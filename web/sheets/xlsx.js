@@ -63,7 +63,7 @@ function formulaOut(f, r, c, names, plain) {
   }
   return s;
 }
-const formulaIn = (s) => s.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|~|_xlfn\.ANCHORARRAY\(([^()]*)\)|_xlfn\.SINGLE\(([^()]*)\)|_xl(?:fn|ws|pm|udf)\./g, (all, a, b) => (all[0] === '"' || all[0] === "'" ? all : all === '~' ? ',' : a !== undefined ? a + '#' : b !== undefined ? '@' + b : ''));
+const formulaIn = (s) => s.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|~|_xlfn\.ANCHORARRAY\(([^()]*)\)|_xlfn\.SINGLE\(([^()]*)\)|_xl(?:fn|ws|pm|udf)\./gi, (all, a, b) => (all[0] === '"' || all[0] === "'" ? all : all === '~' ? ',' : a !== undefined ? a + '#' : b !== undefined ? '@' + b : ''));
 
 /** Before 2019 a range where one value belongs meant the one in the same row or column. Excel puts an @ there now, and so does this. */
 function oldStyle(f, known) {

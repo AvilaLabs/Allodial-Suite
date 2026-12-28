@@ -89,6 +89,16 @@ await live('tools', 7611, async (w) => {
   await s.go('A4'); await p.js(`${S}.explain()`); await sleep(60); const help = await p.js(`document.querySelector('.als-explain').textContent`); w.check('a name spelled wrong', /SUM\b/.test(help), help); await p.key('Escape');
   await s.go('C1'); await p.type('=C2'); await p.key('Enter'); await p.type('=C1'); await p.key('Enter'); await sleep(80); w.same('circles are told', await p.js(`document.querySelector('.als-state').textContent`), 'Going in circles'); await p.click('.als-state'); await sleep(80); w.check('and shown', await p.js(`/C1/.test(document.querySelector('.als-popup')?.textContent||'')`), await p.js(`document.querySelector('.als-popup')?.textContent`)); await p.key('Escape');
 
+  // The wheel over a chart scrolls the sheet and leaves the chart alone
+  await s.fresh('Sheets.sample()'); const drawn = () => p.js(`document.querySelector('.als-chart svg').innerHTML`), pic = await drawn(), over = await p.pos('.als-chart'); await p.c('Input.dispatchMouseEvent', { type: 'mouseWheel', x: over[0], y: over[1], deltaX: 0, deltaY: 240 }); await sleep(300);
+  w.check('the wheel over a chart scrolls the sheet', (await p.js(`${V}.grid.y`)) > 0, await p.js(`${V}.grid.y`)); w.check('and not the chart', (await drawn()) === pic);
+
+  // Every command there is, on a full sheet, on an empty one and on one that can only be read: nothing may break
+  for (const [name, bytes] of [['sample', 'Sheets.sample()'], ['blank', 'Sheets.blank()'], ['project', 'Sheets.TEMPLATES[2].make()']]) {
+    await s.fresh(bytes); const broken = await p.js(`(async()=>{const bad=[];window.print=()=>{};HTMLInputElement.prototype.click=function(){if(this.type!=='file')HTMLElement.prototype.click.call(this)};const n=${S}.commands().length;for(let i=0;i<n;i++){const c=${S}.commands()[i];if(!c)continue;${V}.choose({r1:4,c1:1,r2:7,c2:3});try{c[1]();await new Promise((r)=>setTimeout(r,8))}catch(e){bad.push(c[0]+': '+e.message)}for(const d of document.querySelectorAll('dialog[open]'))d.close();Sheets.ui.closePopup();if(${V}.editing)${V}.cancel?.()}return bad})()`);
+    w.same(`every command on ${name}`, broken, []); await p.js(`delete HTMLInputElement.prototype.click`);
+  }
+
   // Templates, text files and paper
   for (const i of [0, 1, 2, 3]) { await p.js(`page.show(Sheets.TEMPLATES[${i}].make(),Sheets.TEMPLATES[${i}].name)`); await sleep(120); const bad = await p.js(`(()=>{const b=${V}.book;b.run();const l=[];for(const t of b.sheets)t.each((x)=>{if(Sheets.isErr(x.val)||x.f?.wrong)l.push(t.name+Sheets.cellName(x.r,x.c))});return l})()`); w.same('a template without errors', bad, []); await p.key('p', 2); await sleep(150); w.check('and its pages', await p.js(`!!document.querySelector('.als-print-box svg.als-paper text')`)); await p.key('Escape'); await sleep(40); }
   await p.js(`page.show(Sheets.sample(),'Paper')`); await sleep(100); w.same('pages', await p.js(`(()=>{const v=${V},L=Sheets.printLayout(v,v.sheet);return [L.pages.length>=1,Sheets.printPage(v,L,0).querySelectorAll('text').length>60]})()`), [true, true]);
