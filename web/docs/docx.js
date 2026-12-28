@@ -227,7 +227,7 @@
           a.list = level.how !== 'bullet' ? 'number' : box ? 'check' : 'bullet';
           if (box && /[\u2611\u2612\uf0fe\uf052]/.test(box[0])) a.done = 1;
           a.level = Math.min(8, ilvl) || undefined;
-          if (a.list === 'number') { const c = counts.get(n.key) || counts.set(n.key, []).get(n.key); c.length = Math.min(c.length, ilvl + 1); c[ilvl] = c[ilvl] === undefined || n.own.delete(ilvl) ? level.start : c[ilvl] + 1; }
+          if (a.list === 'number') { const c = counts.get(n.key) || counts.set(n.key, []).get(n.key); c.length = Math.min(c.length, ilvl + 1); c[ilvl] = n.own.delete(ilvl) || c[ilvl] === undefined ? level.start : c[ilvl] + 1; }
         } else { const i = got('ind')?.a, left = +(i?.left ?? i?.start ?? 0); a.level = Math.min(8, Math.round(px(left) / 28)) || undefined; if (style === 'quote' && a.level < 3) a.level = undefined; }
         const { parts, after } = await runsOf(c, base, where, its);
         if (on(pp, 'pageBreakBefore') && !flat && out.length) out.push({ id: newId(), kind: 'break' });

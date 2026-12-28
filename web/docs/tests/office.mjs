@@ -17,7 +17,7 @@ const dir = mkdtempSync(TMP + '/office-');
 let bad = 0;
 const check = (name, ok, extra) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'BAD ', name, ok ? '' : String(extra).slice(0, 1500)); };
 try {
-  let d = D.read.markdown('# Title\n\n## Heading\n\nSome **bold** and *italic* with [a link](https://example.org) and a note[^1].\n\n5. five\n6. six\n    1. deep\n7. seven\n\nBetween.\n\n1. again\n\n- a\n    - b\n\n- [x] done\n- [ ] open\n\n> A quote.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nThe end.\n\n[^1]: The note.\n');
+  let d = D.read.markdown('# Title\n\n## Heading\n\nSome **bold** and *italic* with [a link](https://example.org/) and a note[^1].\n\n5. five\n6. six\n    1. deep\n7. seven\n\nBetween.\n\n1. again\n\n- a\n    - b\n\n- [x] done\n- [ ] open\n\n> A quote.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nThe end.\n\n[^1]: The note.\n');
   d = E.addBreak(d, E.caret(d.blocks[d.blocks.length - 1].id)).doc;
   const c = E.addComment(d, { a: { id: d.blocks[2].id, at: 0 }, h: { id: d.blocks[2].id, at: 4 } }, 'A comment', 'Mara');
   d = { ...c.doc, header: ['Left', '', 'Right'], footer: ['', '{page} / {pages}', ''] };
