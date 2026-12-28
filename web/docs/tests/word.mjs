@@ -10,7 +10,7 @@ let seed = Number(process.argv[2]) || 3, bad = 0, checks = 0;
 const rnd = (n) => { seed = Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9 >>> 0; return seed % n; }, pick = (l) => l[rnd(l.length)];
 const check = (n, ok, extra) => { checks++; if (!ok && bad++ < 8) console.log('BAD ', n, extra === undefined ? '' : (typeof extra === 'function' ? extra() : typeof extra === 'string' ? extra : JSON.stringify(extra)).slice(0, 1800)); return ok; };
 const PNG = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAGCAIAAAB1kpiRAAAAEUlEQVR4nGMQTPDHgxgGrzQATCItAX9aEX8AAAAASUVORK5CYII=', 'base64'));
-const bytesOf = async (b) => new Uint8Array(await b.arrayBuffer()), out = async (d) => bytesOf(await D.exports.docx(F.write(d), 'Test')), back = async (b) => F.read(await D.imports.docx(b));
+const bytesOf = async (b) => new Uint8Array(await b.arrayBuffer()), out = async (d) => bytesOf(await D.exports.docx(F.write(d), 'Test')), back = async (b, own) => { const left = [], d = F.read(await D.imports.docx(b, '', { left })); if (own) check('nothing is said about a file that Docs made', !left.length, left); return d; };
 /** A document without the names of its parts. What points to a paragraph says the how manieth it is. */
 function bare(d) {
   const order = new Map(E.places(d).all.map((p, i) => [p.id, i])), who = (id) => { const s = d.suggestions.get(id); return s ? `${s.by} ${s.at}` : 'nobody'; };
@@ -52,7 +52,7 @@ function random() {
 let docs = 0;
 const long = (Number(process.argv[3]) || 20) * 1000, t0 = performance.now();
 for (; performance.now() - t0 < long / 2; docs++) {
-  const d = random(), e = await back(await out(d)), no = differ(bare(d), bare(e));
+  const d = random(), e = await back(await out(d), true), no = differ(bare(d), bare(e));
   if (!check(`document ${docs}`, !no, no || '') && OUT) { mkdirSync(OUT, { recursive: true }); writeFileSync(`${OUT}/bad${docs}.docx`, await out(d)); }
 }
 // Suggested changes: taking all and refusing all have to give the same as here.
@@ -65,7 +65,7 @@ for (; performance.now() - t0 < long; edits++) {
     const next = pick([() => E.type(d, at, 'new'), () => E.type(d, near, 'new'), () => E.remove(d, near), () => E.split(d, at), () => E.erase(d, at, -1), () => E.letters(d, near, () => ({ b: 1 })), () => E.setStyle(d, at, pick(['h2', undefined])), () => (E.tableAt(d, one.id) ? pick([E.addRow, E.dropRow])(d, at, 1) : E.type(d, at, 'x')), () => (E.tableAt(d, one.id) ? E.type(d, at, 'x') : E.addRule(d, at))])();
     s = D.review.suggest(d, next, { by: pick(['Mara', 'Emil']), sel: s.sel });
   }
-  const d = s.doc, e = await back(await out(d));
+  const d = s.doc, e = await back(await out(d), true);
   // A paragraph that was divided around a table has no end before it that Word could take away.
   if (d.blocks.some((b, i) => (b.a?.added || b.a?.removed) && F.isPara(b) && i && !/^(p|rule)$/.test(d.blocks[i - 1].kind) && b.runs.some((r) => !r.a.added && !r.a.removed))) continue;
   // Ids and empty lines around tables aside, it is what the text says that counts.

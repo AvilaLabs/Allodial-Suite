@@ -81,7 +81,8 @@ await live('writing', 7510, async (w) => {
   await t.key('n', CTRL | ALT); await sleep(200); await t.key('Escape'); await sleep(80); check('an empty note doesn’t stay', (await cards()).length === 1, await cards());
   await t.key('/', CTRL); await sleep(60); await t.type('tide'); await sleep(60); await t.key('Enter'); await sleep(200); check('found among the commands', await n(`document.activeElement?.closest('.docs-note')!==null`), await n(`document.activeElement.className+' '+document.activeElement.tagName+Docs.now().around.pinned.size`)); await t.key('Escape');
   check('never on paper', await n(`(()=>{const u=Docs.now().around,p=u.sheets(),s=p.innerHTML;u.unprint();return !/tide|docs-note|docs-sign/.test(s)})()`));
-  check('never in what is downloaded', await n(`(async()=>{const b=Docs.format.write(Docs.now().doc);for(const k of ['md','html','txt','docx']){const s=new TextDecoder('latin1').decode(k==='docx'?await (async()=>{const z=await unzip(new Uint8Array(await (await Docs.exports.docx(b,'x')).arrayBuffer()));let o=[];for(const v of (z.values?z.values():Object.values(z)))o.push(...(v instanceof Uint8Array?v:[]));return new Uint8Array(o)})():new Uint8Array(await (await Docs.exports[k](b,'x')).arrayBuffer()));if(s.includes('tide'))return false}return true})()`).catch((e) => e.message));
+  const loads = await n(`(async()=>{const b=Docs.format.write(Docs.now().doc),o={};for(const k of ['md','html','txt','docx']){const u=new Uint8Array(await (await Docs.exports[k](b,'x')).arrayBuffer());let s='';if(k==='docx'){for(const [f,get] of await Zip.unzip(u))s+=f+new TextDecoder().decode(await new Response(await get()).arrayBuffer())}else s=new TextDecoder().decode(u);o[k]=[s.includes('Paragraph 7'),s.includes('tide')]}return o})()`);
+  check('never in what is downloaded', ['md', 'html', 'txt', 'docx'].every((k) => loads[k][0] && !loads[k][1]), loads);
   check('unless you ask for them', (await n(`Docs.now().around.cardText()`)).includes('Check the tide'));
   check('it reads back the same', await n(`(()=>{const F=Docs.format,b=F.write(Docs.now().doc),c=F.write(F.read(b));return b.length===c.length&&b.every((x,i)=>x===c[i])})()`));
   // Somebody else writes in the same note.
@@ -91,6 +92,10 @@ await live('writing', 7510, async (w) => {
 
   // A strange note does nothing bad.
   await n(`(()=>{const F=Docs.format,s='{"aldoc":2}\\n{"id":"a","text":["Hi"]}\\n{"card":"x","at":"nowhere","text":"<img src=x onerror=window.hit=1>","color":"zzz","w":99999,"strokes":["evil 5 1 1 2 2"]}\\n\\n';Docs.page.show(new TextEncoder().encode(s),'x')})()`); await sleep(300); await t.click('.docs-sign'); await sleep(200); check('what is in a note is only text', !(await n(`window.hit`)) && await n(`document.querySelector('.docs-note textarea').value.startsWith('<img')`));
+
+  // Docs' own page says what a Word file had that isn't there.
+  await n(`(async()=>{const x='<w:document xmlns:w="w" xmlns:c="c"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p><w:p><w:r><w:drawing><c:chart/></w:drawing></w:r></w:p></w:body></w:document>',b=await Zip.zip([{name:'word/document.xml',data:x}]);window.wordFile=new File([b],'a.docx');await Docs.page.take(wordFile)})()`); await sleep(300);
+  check('it says what was left out', await n(`[...document.querySelectorAll('dialog[open] .docs-left li')].map(e=>e.textContent).join()`) === '1 chart'); await t.shot('writing-14-left'); await click('All right', 'dialog'); check('and the document is there', (await line()) === 'Hello' && !(await seen('dialog')));
 
   // Dark, and a phone.
   await t.look(true); await t.open(LONG); await t.at(2, 5); await enter(); await t.key('n', CTRL | ALT); await sleep(200); await t.type('In the dark'); await sleep(100); await t.shot('writing-10-dark'); await t.key('Escape'); await leave(); await t.look(false, true); await enter(); check('without motion', await n(`document.getAnimations().length`) === 0); await leave(); await t.look(false);

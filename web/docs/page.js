@@ -53,8 +53,15 @@
     try {
       if (kind === 'aldoc') { F.read(b); return await show(b, n, from); }
       if (!D.imports[kind]) throw new Error('Docs opens .aldoc, .docx, .md and .txt files.');
-      await show(await D.imports[kind](b, n), n);
+      const left = [];
+      await show(await D.imports[kind](b, n, { left }), n);
       kept = false; state();
+      if (left.length) {
+        const box = h('dialog', { class: 'box' }, h('h2', {}, 'Not everything came along'), h('p', {}, 'Your file has these things, and Docs leaves them out or shows them in another way. The file itself is as it was.'), h('ul', { class: 'docs-left' }, left.map((t) => h('li', {}, t))), h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.close() }, 'All right')));
+        box.addEventListener('close', () => { box.remove(); shown?.editor.focus(); });
+        document.body.append(box);
+        box.showModal();
+      }
     } catch (e) { shown?.editor.tell('says', e.message); }
   }
   addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files') && !e.target.closest?.('.docs-edit')) e.preventDefault(); });
