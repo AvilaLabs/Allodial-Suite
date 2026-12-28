@@ -645,8 +645,9 @@
         if (!isPara(b)) {
           if (gone(b.a)) continue;
           if (b.kind !== 'table') { out.push(b.a ? { ...b, a: calm(b.a, F.kinds[b.kind]) } : b); continue; }
-          const rows = b.rows.filter((r) => !gone(r.a)).map((r) => ({ ...r, a: calm(r.a, F.row), cells: r.cells.map((c) => list(c, b.id + r.id)) }));
-          if (rows.length) out.push(mend(b, { ...b, a: calm(b.a, F.table), rows }));
+          // A larger cell that begins in a row that goes moves on with what is written in it, so that is settled in all rows.
+          const all = b.rows.map((r) => ({ ...r, a: calm(r.a, F.row), cells: r.cells.map((c) => list(c, b.id + r.id)) })), rows = all.filter((_, i) => !gone(b.rows[i].a));
+          if (rows.length) out.push(mend({ ...b, rows: all }, { ...b, a: calm(b.a, F.table), rows }));
           continue;
         }
         const runs = join(b.runs.flatMap((r) => (gone(r.a) ? [] : [run(r.t, calm(r.a, look), r.o)]))), last = out[out.length - 1];
