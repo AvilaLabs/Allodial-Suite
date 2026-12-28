@@ -280,7 +280,7 @@ const side = h('aside', {},
     ...(narrow.matches ? OWN.map(([k, p]) => [p.name, () => openOwn(k)]) : []), // the bar of a phone has no room for them
     ['Upload files', () => picker.click()],
     ['New folder', () => { if (S.view !== 'files') go('files'); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }],
-    ...Object.entries(PROGRAMS).map(([k, p]) => [p.new, () => newFile(k)]),
+    ...Object.entries(PROGRAMS).filter(([, p]) => p.new).map(([k, p]) => [p.new, () => newFile(k)]),
     ['New text file', () => { if (S.view !== 'files') go('files'); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }],
   ]) }, icon('add'), h('span', {}, 'Add')),
   nav, own,
