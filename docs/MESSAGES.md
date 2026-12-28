@@ -309,7 +309,7 @@ in them is not what most people use, so tests by others don't cover it. These ar
 
 **How it was tested.** A simulator lets four people write, react, delete, send files, play and replace their phones, on a host that
 loses, repeats and holds back blocks, while programs stop in the middle of writing their notes, go offline for days, or get an old copy of them
-back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. The longest runs had 5700
+back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. The last long run had 3900
 such worlds. Other tests take the part of the thief, the host, somebody in the middle and a hostile contact. 200 keys and signatures were
 compared with the Python in the Allodial Key repository, and they agree. The app was tried on two emulators with Android 15 that chatted, scanned
 each other's codes with the emulated camera, played a game, and replaced one of the two phones. It hasn't run on a real phone or with a real device.
