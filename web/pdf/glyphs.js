@@ -106,7 +106,8 @@ class TrueType {
       const X = (x, y) => (m[0] * x + m[2] * y + m[4]) * k, Y = (x, y) => (m[1] * x + m[3] * y + m[5]) * k;
       for (let c = 0, from = 0; c < n; c++) {
         const to = ends[c], size = to - from + 1;
-        if (size < 2 || to >= count) { from = to + 1; continue; }
+        if (size < 1 || to >= count) break; // the ends go up, or the rest is damaged
+        if (size < 2) { from = to + 1; continue; }
         const on = (i) => flags[from + i % size] & 1, px = (i) => xs[from + i % size], py = (i) => ys[from + i % size];
         let s = 0;
         while (s < size && !on(s)) s++;
