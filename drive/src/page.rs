@@ -119,6 +119,17 @@ files! {
     "contacts/panels.js" SCRIPT;
     "contacts/contacts.js" SCRIPT;
     "contacts/sample.js" SCRIPT;
+    "notes/notes.css" "text/css; charset=utf-8";
+    "notes/format.js" SCRIPT;
+    "notes/merge.js" SCRIPT;
+    "notes/edit.js" SCRIPT;
+    "notes/find.js" SCRIPT;
+    "notes/convert.js" SCRIPT;
+    "notes/draw.js" SCRIPT;
+    "notes/board.js" SCRIPT;
+    "notes/writer.js" SCRIPT;
+    "notes/pen.js" SCRIPT;
+    "notes/ui.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }

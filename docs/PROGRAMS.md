@@ -1,6 +1,6 @@
 # How a program fits into the suite
 
-Drive keeps files and knows nothing about what is inside of them. A program such as Docs, Sheets, Forms or Contacts is an editor for one kind of file.
+Drive keeps files and knows nothing about what is inside of them. A program such as Docs, Sheets, Forms, Notes or Contacts is an editor for one kind of file.
 It gets the bytes of a file, shows them, and gives bytes back. It never sees a key, the host, or where the file is kept.
 
 

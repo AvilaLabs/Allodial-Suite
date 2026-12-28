@@ -20,6 +20,9 @@ everything in those comes along.
 Allodial Forms makes forms and surveys. People fill them in on your computer, or you send the form as a file
 and they send their answers back. Those answers aren't encrypted on the way. There is no link to a form yet.
 
+Allodial Notes is a board for notes, checklists, pictures and drawings. It can take in your notes from Google
+Keep. Reminders only show while the board is open.
+
 Allodial Contacts is an address book. It reads and writes the contact files of Google, Apple, Outlook and
 Android phones, but it doesn't sync with any of them.
 
@@ -64,7 +67,7 @@ Sharing with other people comes after that.
 ## More to read
 
 - [Storage](docs/STORAGE.md), how it works and what the server still learns
-- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Forms](docs/FORMS.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
+- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
 - [Messages](docs/MESSAGES.md), how it works and what it doesn't stop
 - [Design](docs/DESIGN.md), what each program should do
 - [Sharing](docs/SHARING.md), the plan for more than one person

@@ -7,6 +7,7 @@ const PROGRAMS = {
   sheet: { of: Sheets, name: 'Sheets', blank: 'Untitled', new: 'New spreadsheet', from: ['xlsx', 'csv', 'tsv'], office: 'xlsx' },
   form: { of: Forms, name: 'Forms', blank: 'Untitled', new: 'New form', from: [], office: 'csv' },
   // One of these is usually enough, so the side bar opens it at once.
+  note: { of: Notes, name: 'Notes', blank: 'Notes', new: 'New board of notes', from: [], office: 'zip', side: true },
   contacts: { of: Contacts, name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
 };
 const programOf = (f) => PROGRAMS[f.type]?.of;
@@ -22,6 +23,7 @@ async function bytesOf(f, v) {
   return b.bytes ??= !b.title && !b.rows ? programOf(f).blank()
     : f.type === 'form' ? Forms.write(Forms.sample())
     : f.type === 'contacts' ? Contacts.write(Contacts.sample())
+    : f.type === 'note' ? await Notes.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')), b.title)
     : f.type === 'doc' ? await Docs.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')))
     : await Sheets.imports.csv(out.encode(b.rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')));
 }
