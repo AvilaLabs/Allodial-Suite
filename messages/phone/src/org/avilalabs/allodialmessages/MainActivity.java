@@ -205,7 +205,8 @@ public final class MainActivity extends Activity {
             Integer was = unread.put(n, now);
             if (first || was == null || now <= was || p.optBoolean("muted") || p.optBoolean("mine")) continue;
             boolean open = false;
-            for (Page x : pages) open |= x instanceof Talk t && t.n == n && x == pages.peek();
+            Page x = pages.peek();
+            open |= x instanceof Talk t && t.n == n || x instanceof GamePage g && g.shows(n, p.optString("last_id"));
             if (open || pages.peek() instanceof People && layers.isEmpty() || device != null) continue;
             if (banner != null && banner.say(p)) continue;
             if (banner != null) banner.close();
@@ -240,10 +241,18 @@ public final class MainActivity extends Activity {
             p.settled();
             return;
         }
+        if (p.enter(() -> ended(p))) {
+            slide.set(0);
+            before.view.setTranslationX(0);
+            return;
+        }
         under();
         slide.set(1);
         slide.go(0, 0, () -> finish(false));
     }
+
+    /** A page that moves by itself has arrived, if nothing else happened in the meantime. */
+    private void ended(Page p) { if (leaving == null && pages.peek() == p) finish(false); }
 
     /** What lies under the page in front comes to light, with a shade on it. */
     private void under() {
@@ -305,6 +314,13 @@ public final class MainActivity extends Activity {
         now.fit(bars, keys);
         now.update(state);
         cover();
+        if (p.leave(() -> { if (leaving == p) finish(false); })) {
+            slide.set(0);
+            shade.setVisibility(View.GONE);
+            p.view.setTranslationX(0);
+            now.view.setTranslationX(0);
+            return;
+        }
         slide.set(Math.min(at, .9f));
         slide.go(1, Math.max(0, slide.speed()), () -> finish(false));
     }
@@ -368,6 +384,11 @@ public final class MainActivity extends Activity {
         Layer l = first();
         if (l != null) l.backAt(p);
         else if (pages.size() > 1 && leaving == null) {
+            if (pages.peek().follow(p)) {
+                below().view.setTranslationX(0);
+                below().view.setVisibility(View.VISIBLE);
+                return;
+            }
             under();
             // The page gives way less and less, so it is clear that letting go decides.
             slide.set(.42f * (1 - (1 - p) * (1 - p)));
@@ -377,7 +398,11 @@ public final class MainActivity extends Activity {
     private void backOff() {
         Layer l = first();
         if (l != null) l.backOff();
-        else if (pages.size() > 1 && leaving == null) slide.go(0, 0, () -> finish(false));
+        else if (pages.size() > 1 && leaving == null) {
+            Page p = pages.peek();
+            if (slide.now() == 0) p.unfollow(() -> ended(p));
+            else slide.go(0, 0, () -> finish(false));
+        }
     }
 
     // -- what lies over the pages

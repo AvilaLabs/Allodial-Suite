@@ -273,16 +273,11 @@ pub struct Rows<'a> {
     pub more: bool,
 }
 
-/// Where it stands in the conversation. Everything that orders messages for the screen goes by this.
-pub fn place(e: &Entry) -> (u64, Id) {
-    (e.clock, e.id)
-}
-
 impl Contact {
     /// All that can be seen, in order.
     pub fn in_order(&self) -> Vec<&Entry> {
         let mut all: Vec<&Entry> = self.log.values().filter(|e| !e.hidden()).collect();
-        all.sort_by_key(|e| place(e));
+        all.sort_by_key(|e| e.place());
         all
     }
 }
@@ -307,9 +302,9 @@ impl Phone {
     /// Those before one that is there.
     pub fn earlier(&self, n: u32, before: &Id, most: usize) -> Option<Rows<'_>> {
         let c = self.contact(n)?;
-        let e = place(c.entry(before)?);
+        let e = c.entry(before)?.place();
         let mut all = c.in_order();
-        all.truncate(all.partition_point(|x| place(x) < e));
+        all.truncate(all.partition_point(|x| x.place() < e));
         let entries = all.split_off(all.len().saturating_sub(most));
         Some(Rows { all: false, entries, lifted: vec![], more: !all.is_empty() })
     }

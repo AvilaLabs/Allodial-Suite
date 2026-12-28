@@ -11,7 +11,7 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Stands in for the Allodial Key device. It shows what the device would show, word for word, and has its two buttons. */
+/** Stands in for the signing device. It shows what the device would show, word for word, and has its two buttons. */
 final class Device implements Layer {
     private final MainActivity on;
     private final FrameLayout all;
@@ -28,7 +28,7 @@ final class Device implements Layer {
         int side = Look.dp(on, 22);
         c.setPadding(side, side * 2, side, side);
         Look.add(c, Look.title(on, "Your device"), 0);
-        Look.add(c, Look.text(on, "This page stands in for an Allodial Key device. The real one has its own screen and buttons, so a "
+        Look.add(c, Look.text(on, "This page stands in for a signing device. The real one has its own screen and buttons, so a "
             + "phone that somebody has broken into can't press them. This one has test words that everybody knows.", 15,
             R.color.mid), 12);
         found = Look.add(c, Look.text(on, "", 16, R.color.ink), 18);

@@ -32,6 +32,17 @@ abstract class Page {
     /** Where the system draws, and how high the keyboard stands. It is called for each step while the keyboard moves. */
     void fit(Insets bars, int keys) { view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keys)); }
 
+    /** True if the page comes in and goes out in a way of its own. It says when it is done. */
+    boolean enter(Runnable then) { return false; }
+
+    boolean leave(Runnable then) { return false; }
+
+    /** True if it follows the back gesture in a way of its own, from 0 to 1. */
+    boolean follow(float p) { return false; }
+
+    /** The gesture turned round. */
+    void unfollow(Runnable then) { then.run(); }
+
     /** A column with room at the sides, a way back and a title. */
     LinearLayout plain(String title) {
         LinearLayout c = Look.column(on);

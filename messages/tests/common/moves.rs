@@ -1,0 +1,52 @@
+// A move that somebody could make, from what is shown of a game. Used by the tests of the games and by the storm.
+
+pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut(usize) -> usize) -> Option<Vec<u8>> {
+    let get = |k: &str| view.iter().find(|(n, _)| *n == k).map_or("", |(_, v)| v);
+    let nums = |k: &str| get(k).split([' ', '-', ',']).filter_map(|n| n.parse::<i64>().ok()).collect::<Vec<_>>();
+    let mut pick = |all: Vec<Vec<u8>>| (!all.is_empty()).then(|| all[below(all.len())].clone());
+    let steps = |k: &str| get(k).split_whitespace().map(|m| m.split('-').map(|n| n.parse().unwrap()).collect()).collect();
+    match kind {
+        1 => {
+            let m = nums("moves");
+            pick((0..7).filter(|c| m.iter().filter(|x| *x == c).count() < 6).map(|c| vec![c as u8]).collect())
+        }
+        2 => {
+            let mut m: Vec<u8> = (0..4).map(|_| below(256) as u8).collect();
+            m.extend([below(255) as u8, 255, below(60) as u8, (below(100) as i8 - 60) as u8]);
+            if get("hand") == "1" {
+                let at = |b: &str| b.split_once(',').map(|(x, y)| (x.parse::<i64>().unwrap(), y.parse::<i64>().unwrap()));
+                let balls: Vec<(i64, i64)> = get("balls").split(' ').skip(1).filter_map(at).collect();
+                let (x, y) = loop {
+                    let p = (500 + below(14_800) as i64, 500 + below(30_600) as i64);
+                    if balls.iter().all(|b| (b.0 - p.0).pow(2) + (b.1 - p.1).pow(2) > 940 * 940) {
+                        break p;
+                    }
+                };
+                m.extend((x as u16).to_be_bytes());
+                m.extend((y as u16).to_be_bytes());
+            }
+            Some(m)
+        }
+        3 => {
+            let gone: Vec<i64> = get("theirs").split_whitespace().map(|s| s.split_once('-').unwrap().0.parse().unwrap()).collect();
+            let mut free: Vec<u8> = (0..100).filter(|c| !gone.contains(&i64::from(*c))).collect();
+            let n = get("salvo").parse::<usize>().ok()?;
+            Some((0..n).map(|_| free.swap_remove(below(free.len()))).collect())
+        }
+        4 | 6 => pick(steps("can")),
+        5 => {
+            let side = below(1600) as i16 - 800;
+            let far = 1500 * 16 + below(9000) as u16;
+            Some([side.to_be_bytes(), far.to_be_bytes()].concat())
+        }
+        7 => pick(nums("can").into_iter().map(|c| vec![c as u8]).collect()),
+        8 => pick((0..60).filter(|l| !nums("moves").contains(l)).map(|l| vec![l as u8]).collect()),
+        9 => {
+            let m = nums("moves");
+            // Close to the others, so that somebody wins.
+            let near = |c: &i64| m.is_empty() || m.iter().any(|x| (x % 15 - c % 15).abs() < 2 && (x / 15 - c / 15).abs() < 2);
+            pick((0..225).filter(|c| !m.contains(c) && near(c)).map(|c| vec![c as u8]).collect())
+        }
+        _ => None,
+    }
+}

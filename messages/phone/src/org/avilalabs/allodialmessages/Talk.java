@@ -12,6 +12,7 @@ import android.text.format.DateFormat;
 import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimationControlListener;
@@ -87,6 +88,17 @@ final class Talk extends Page {
     }
 
     String name() { return People.name(person); }
+
+    /** The card of a game. Those that were shown last are kept, so their boards aren't painted again when one scrolls. */
+    GameCard card(String id) {
+        GameCard c = cards.computeIfAbsent(id, k -> new GameCard(this));
+        if (c.getParent() instanceof ViewGroup g) g.removeView(c);
+        return c;
+    }
+
+    private final java.util.LinkedHashMap<String, GameCard> cards = new java.util.LinkedHashMap<>(16, .75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, GameCard> e) { return size() > 12; }
+    };
 
     int width() { return roll != null && roll.getWidth() > 0 ? roll.getWidth() : on.getResources().getDisplayMetrics().widthPixels; }
 
@@ -1085,7 +1097,7 @@ final class Talk extends Page {
         s.line(R.drawable.i_picture, "Pictures", this::pictures);
         s.line(R.drawable.i_file, "File", () -> on.pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
             .addCategory(Intent.CATEGORY_OPENABLE), u -> Pictures.sendFile(on, n, u, how())));
-        s.line(R.drawable.i_game, "Four in a row", () -> on.command("game", n));
+        s.line(R.drawable.i_game, "Game", () -> new GameSheet(this));
         s.line(R.drawable.i_shield, "Ask them to prove it", this::ask);
         s.line(R.drawable.i_clock, "Let new messages disappear", this::times);
     }

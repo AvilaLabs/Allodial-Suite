@@ -18,7 +18,7 @@ final class Start extends Page {
 
     @Override View make() {
         LinearLayout c = plain("Messages");
-        say(c, "This is a try-out. An Allodial Key device should hold your keys, and here a page of the app stands in for it. So the app "
+        say(c, "This is a try-out. A signing device should hold your keys, and here a page of the app stands in for it. So the app "
             + "only takes these four sets of words. Everybody knows them, so everybody can read what you write. Write nothing private.", 14);
         LinearLayout r = Look.row(on);
         for (int i = 0; i < 4; i++) {

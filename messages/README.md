@@ -40,7 +40,7 @@ Without the cable, start the host with `near`, write the address of the computer
 under it. Your firewall has to let the port through.
 
 1. On the first phone tap *Invite*, write a name and make the invitation.
-2. On the second tap *Answer one*, write a name and scan the code.
+2. On the second tap *Answer an invitation*, write a name and scan the code.
 3. The second phone shows a code now. On the first, tap *Scan their code after that*.
 
 The build is signed with a key that is made on the spot and is only good for this. It can be debugged, so somebody with a cable and an unlocked phone can

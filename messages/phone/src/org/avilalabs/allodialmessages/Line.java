@@ -37,7 +37,7 @@ final class Line extends ViewGroup {
     private Words words;
     private Photos photos;
     private Voice.Wave wave;
-    private Board board;
+    private GameCard game;
     private Note card;
 
     private StaticLayout head, note, late, quote;
@@ -139,11 +139,11 @@ final class Line extends ViewGroup {
             case "file" -> n.picture() ? photos() : file();
             case "voice" -> voice();
             case "ask" -> n == card ? body : ask();
-            case "game" -> n == card ? body : game();
+            case "game" -> n == card && body.getParent() == this ? body : game();
             default -> words();
         };
         card = n;
-        if (b != body) {
+        if (b != body || b != null && b.getParent() != this) {
             if (body != null) removeViewInLayout(body);
             body = b;
             if (b != null) {
@@ -579,7 +579,7 @@ final class Line extends ViewGroup {
             View v = g.getChildAt(i);
             v.getLocationOnScreen(at);
             if (m.getRawX() < at[0] || m.getRawY() < at[1] || m.getRawX() > at[0] + v.getWidth() || m.getRawY() > at[1] + v.getHeight()) continue;
-            if (v.isClickable() || v instanceof Board || v instanceof ViewGroup h && over(h, m)) return true;
+            if (v.isClickable() || v instanceof ViewGroup h && over(h, m)) return true;
         }
         return false;
     }
@@ -618,6 +618,7 @@ final class Line extends ViewGroup {
             else if (link != null) talk.link(link);
         } else if (body == wave) wave.tap(bx);
         else if (body == photos) talk.picture(this, photos, photos.at(bx, by));
+        else if (body == game) game.open();
         else if (u.n.is("file")) talk.file(u.n);
     }
 
@@ -634,6 +635,7 @@ final class Line extends ViewGroup {
         s.append(mine() ? "You" : talk.name()).append(": ");
         if (u.notes.length > 1) s.append(u.notes.length).append(" pictures");
         else if (n.is("voice")) s.append("Voice message, ").append(Voice.time(n.e.optLong("long")));
+        else if (game != null && body == game) s.append(game.says());
         else s.append(n.said());
         if (!n.reply.isEmpty() && quote != null) s.append(". Reply to ").append(quote.getText());
         Note m = mark(u);
@@ -742,22 +744,10 @@ final class Line extends ViewGroup {
     }
 
     private View game() {
-        LinearLayout c = card();
-        c.setPadding(dp(12), dp(12), dp(12), dp(12));
-        var e = u.n.e;
-        String id = u.n.id;
-        if (board == null) board = new Board(on);
-        else if (board.getParent() != null) ((LinearLayout) board.getParent()).removeView(board);
-        board.set(e, k -> on.command("play", talk.n, id, k));
-        c.addView(board, new LinearLayout.LayoutParams(dp(252), dp(216)));
-        String words = e.optBoolean("over") ? e.has("won") ? e.optBoolean("won") ? "You won" : "They won" : "Nobody won"
-            : e.optBoolean("turn") ? "Your turn" : "Their turn";
-        TextView t = Look.weight(Look.text(on, words, 15, e.optBoolean("turn") ? R.color.accent : R.color.mid), 500);
-        t.setGravity(Gravity.CENTER);
-        Look.add(c, t, 8, dp(252), 0);
-        if (e.optBoolean("bad")) Look.add(c, Look.text(on, "Their phone sent a move that the rules don't allow. It doesn't count.", 13,
-            R.color.red), 4, dp(252), 0);
-        return c;
+        // A row is used again for other messages, and a card belongs to one game.
+        if (game == null || game.getParent() != this || !game.is(u.n.id)) game = talk.card(u.n.id);
+        game.set(u.n.e);
+        return game;
     }
 
     static void open(MainActivity on, String where) {

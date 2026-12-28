@@ -142,9 +142,13 @@ class Sheet extends FrameLayout implements Layer {
 
     void close() { close(0); }
 
+    /** It goes away. */
+    void ended() { }
+
     private void close(float speed) {
         if (closing) return;
         closing = true;
+        ended();
         on.hideKeys();
         on.closed(this);
         // Whoever taps on goes to the page, although this is still on its way down.

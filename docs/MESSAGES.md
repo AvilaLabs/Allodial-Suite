@@ -7,8 +7,8 @@ the host of [STORAGE.md](STORAGE.md) as it is.
 ## 1. What it is for
 
 Two people write to each other from their phones. The design starts from a phone that somebody has already broken into, since that is the
-part most likely to fail. So the phone holds what it needs from day to day, and an [Allodial Key](https://github.com/AvilaLabs/Allodial-Key)
-device holds what must not be lost with it. You take the device out for three things.
+part most likely to fail. So the phone holds what it needs from day to day, and a signing device that works with
+[Allodial Key](https://github.com/AvilaLabs/Allodial-Key) holds what must not be lost with it. You take the device out for three things.
 
 - To prove that it is really you, when the other person asks.
 - To tell your contacts that you have a new phone.
@@ -129,6 +129,20 @@ off is refused.
 **What you see** under a message is one of three things. It is on its way. It is at the host, which means that your phone read it back from there. Or
 it arrived, which means that the other phone has written it down. It doesn't say whether the person has looked at it.
 
+**Changing a message.** For an hour you can give a text other words, up to ten times, or take back a text, a picture or a file. The other
+phone puts the new text in place and keeps what it said before, so nobody can change what you agreed to without you seeing it. What is
+taken back is erased on both phones, and a line says that something was there. The hour is counted by the clock of the messages.
+Erasing works because the other program goes along with it, so it doesn't help against somebody whose program keeps everything.
+
+**Voice messages** begin when you tap the microphone, and you can listen to one before you send it. The app asks for the
+microphone the first time, and Android shows when it is in use. The sound goes to the host in the same way as a picture (section 6).
+
+**Links** are never fetched to show what is behind them, since that would tell the other end that you got the message. Tapping one shows the
+whole address first.
+
+**What only your phone knows.** The pictures you give people, a name that you change later, who is pinned or muted, and drafts are in the
+sealed notes on the phone and go nowhere else. Searching happens on the phone too, and what you look for isn't kept.
+
 **A copied phone.** If an old copy of the notes is put back, or a second copy runs somewhere, the program sees blocks at the host that carry its own tags and
 that it didn't write. If this happens while it catches up, it begins a new session, and the last one to do so counts. If it happens later, it stops
 writing and says that somebody else is using your key. The phone of the contact knows those tags as well, so it could cause the same. If the host hides those blocks, nothing is confirmed any more, and after some hours without a
@@ -165,9 +179,10 @@ it, and that is who knows whom. We don't offer that.
 So it is made for small hosts. A text takes one block, and arrives after ten seconds on average, and later if the phones have more to say.
 
 The app sends every second for now, since nobody wants to wait when trying something out. That is ten times what the table says. Between two
-emulators on one laptop a text then took 3 to 5 seconds to show up on the other screen.
+emulators on one laptop a text then took 3 to 5 seconds to show up on the other screen. Between two programs without a screen half of 42
+messages took less than a second, and the slowest took 6. With the ten seconds of real use, a move in a game takes as long as any text.
 
-**Pictures** go as pieces, sealed and filled up to 64 KB or 1 MB. The program that stored them then puts a public notice with their names in the
+**Pictures and voice messages** go as pieces, sealed and filled up to 64 KB or 1 MB. The program that stored them then puts a public notice with their names in the
 lane, and every program on the host fetches them, whether they are for it or not. Those that aren't are forgotten. This is done for up to 4 MB for each picture and
 64 MB a day. A larger file, or one that came after those 64 MB, is only fetched when you tap it, and then the host sees that you fetch what the other one stored. The page
 says so before you tap. Pictures are made smaller and lose their hidden data, such as the place where they were taken.
@@ -175,7 +190,7 @@ says so before you tap. Pictures are made smaller and lose their hidden data, su
 What the host learns:
 
 - how many programs run, when each of them runs, and their internet address. Tor isn't in it yet,
-- that somebody stored a picture or a file, when, its size to the next step, and how many fetch it,
+- that somebody stored a picture, a voice message or a file, when, its size to the next step, how many came in a row, and how many fetch it,
 - that each program stores a piece of 64 KB every hour, and in the app every six minutes for now (section 8), and when somebody fetches one, which is a new phone,
 - which programs are around whenever a certain other one is. On a host with few people that says a lot after a while.
 
@@ -247,8 +262,24 @@ and have to invite again.
 
 ## 9. Games
 
-Four in a row is there to begin with. A move is a message like any other. Both programs know the rules, and one that breaks them is ignored
-and shown as such.
+There are nine: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, and five in a row. A game is a
+card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. You see the moves that were made while you
+were away, one after another.
+
+A move is a record like any other and fits into one block with a text. So the host can't tell that you play. Each side has a row of its own
+moves, and both phones work out the game from the two rows. They know the rules, and a move that breaks them is left out and shown as such. If
+one phone has lost something, the two give each other their rows.
+
+**Who begins** is up to the one who asks for the game. For a coin toss one phone sends the hash of a random number, the other sends a number of its
+own, and then the first shows what it had. Neither can choose what comes out.
+
+**Hidden ships.** In sea battle both phones send a hash of where the ships are, with a random number in it, before the first shot. Your
+phone answers the shots by itself. At the end both show their ships, and each phone checks them against the hash and every answer. Whoever
+answered wrong has lost.
+
+**Balls.** In eight ball and cups a phone sends how you aimed and how hard you played, and not what came of it. Both work out the
+rest with whole numbers, so every phone gets exactly the same shot. A changed program can't invent a result, but it can aim perfectly. In the same way
+nothing stops anybody from asking a chess program.
 
 
 ## 10. What it doesn't stop
@@ -302,9 +333,10 @@ everybody who knows the words can read what you write. [How to run it](../messag
 | Invitations, scanning both ways, four words | built |
 | Prove it | built, with a device in software |
 | Text, replies, reactions, effects, pictures, files, disappearing messages | built |
+| Changing and taking back, voice messages, search, forwarding, pinned and muted people | built |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
-| Four in a row | built |
+| Nine games | built. Eight ball and cups can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |
 | Messages while the app is closed | not built. The app works while it is open |
@@ -324,7 +356,8 @@ loses, repeats and holds back blocks, while programs stop in the middle of writi
 back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. The last long run had 3900
 such worlds. Other tests take the part of the thief, the host, somebody in the middle and a hostile contact. 200 keys and signatures were
 compared with the Python in the Allodial Key repository, and they agree. The app was tried on two emulators with Android 15 that chatted, scanned
-each other's codes with the emulated camera, played a game, and replaced one of the two phones. It hasn't run on a real phone or with a real device.
+each other's codes with the emulated camera, played a game, and replaced one of the two phones. It hasn't run on a real phone or with a real
+device. So nobody has yet felt the vibration, heard the sounds, or measured how smoothly it moves on real hardware.
 
 **What we found by attacking it,** and changed.
 

@@ -44,7 +44,7 @@ impl Phone {
             loop {
                 let c = &self.contacts[i];
                 let (mut ids, mut w) = (vec![], Writer::default());
-                for e in c.log.values().filter(|e| e.taken < before && c.settled(e) && e.gone_after() == 0) {
+                for e in c.log.values().filter(|e| e.touched() < before && c.settled(e) && e.gone_after() == 0) {
                     ids.push(e.id);
                     w.bytes(&e.write());
                     if w.0.len() > BUNDLE {

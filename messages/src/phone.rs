@@ -3,16 +3,17 @@
 
 use crate::change::{aside_key, Aside};
 use crate::device::{Answer, Request};
+use crate::games::{self, Begins, Play, Sent, Start, Taken};
 use crate::hello::{self, hear, say, To};
 use crate::invite::{self, commit, Invitation, Mine};
 use crate::pool::{day_of, Place, Pool, DAY};
 use crate::prove;
 use crate::ratchet::Tag;
+use crate::seal::signed;
 use crate::seal::{hash, open, pad, seal, unpad, Key, Pair, Point, Random};
 use crate::talk::{Session, Waiting};
 use crate::tree::{replace_hash, Branch, Watch, CHAT, SEAL};
-use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, TEXT_MOST};
-use crate::{game::Four, seal::signed};
+use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, RECORD_MOST, TEXT_MOST};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use suite_core::crypto::{open_piece, piece_name, seal_piece, BLOCK, PIECE_LARGE, PIECE_ROOM, PIECE_SMALL};
 use suite_core::host::{Blocks, Name, Put};
@@ -26,6 +27,8 @@ pub const COMMON: usize = 4;
 /// How much is fetched in a day because somebody announced it.
 const COMMON_DAY: usize = 64 << 20;
 const SPARE: usize = 16;
+/// Of so many games the moves are sent again if the other side has lost something.
+const REMIND_MOST: usize = 12;
 /// All of them have to fit into one book.
 pub(crate) const CONTACTS_MOST: usize = 140;
 /// Lamport's clock counts 1024 for a second and starts from the host's time. So messages stay in order even if one side has
@@ -99,8 +102,7 @@ pub struct Entry {
     pub proof: Proof,
     pub proof_at: u64,
     pub signature: Option<[u8; 64]>,
-    pub game: Four,
-    pub bad_move: bool,
+    pub play: Option<Box<Play>>,
     /// A file whose parts aren't all at the host yet.
     pub draft: bool,
     /// You asked for this file although it is a large one.
@@ -202,6 +204,8 @@ pub struct Contact {
     /// where that isn't known any more.
     pub(crate) touched: HashMap<Id, u64>,
     pub(crate) lifted: (VecDeque<(u64, Id)>, u64),
+    /// For each kind of game: how often they won, how often we did, and how often nobody.
+    pub score: BTreeMap<u8, [u64; 3]>,
 }
 
 struct Pending {
@@ -322,8 +326,10 @@ impl Entry {
             proof: Proof::Open,
             proof_at: 0,
             signature: None,
-            game: Four::default(),
-            bad_move: false,
+            play: match &r.what {
+                What::Game(s) => Some(Box::new(Play::new(*s, r.at, r.clock))),
+                _ => None,
+            },
             draft: false,
             wanted: false,
             edits: vec![],
@@ -343,6 +349,21 @@ impl Entry {
             Some(What::File { file, .. }) => Some(file),
             _ => None,
         }
+    }
+
+    /// Which side of a game is ours: 0 if we started it.
+    pub fn side(&self) -> usize {
+        usize::from(!self.mine)
+    }
+
+    /// When it came, or for a game, when somebody last did something in it.
+    pub fn touched(&self) -> u64 {
+        self.play.as_ref().map_or(self.taken, |p| p.at.max(self.taken))
+    }
+
+    /// Where it belongs in the conversation. A game goes along with its last move.
+    pub fn place(&self) -> (u64, Id) {
+        (self.play.as_ref().map_or(self.clock, |p| p.clock.max(self.clock)), self.id)
     }
 
     pub(crate) fn gone_after(&self) -> u32 {
@@ -378,8 +399,8 @@ impl Entry {
         w.byte(self.proof as u8);
         w.num(self.proof_at);
         w.bytes(self.signature.as_ref().map_or(&[], |s| &s[..]));
-        w.bytes(&self.game.moves);
-        w.byte(u8::from(self.bad_move) | u8::from(self.draft) << 1 | u8::from(self.wanted) << 2);
+        w.bytes(&self.play.as_ref().map(|p| p.write()).unwrap_or_default());
+        w.byte(u8::from(self.draft) << 1 | u8::from(self.wanted) << 2);
         if self.played || !self.edits.is_empty() {
             w.byte(self.played.into());
             for (at, text) in &self.edits {
@@ -409,9 +430,12 @@ impl Entry {
         e.proof = [Proof::Open, Proof::No, Proof::Wrong, Proof::Proven][usize::from(r.byte()?.min(3))];
         e.proof_at = r.num()?;
         e.signature = r.bytes()?.try_into().ok();
-        e.game.moves = r.bytes()?.to_vec();
+        let play = r.bytes()?;
+        if let Some(What::Game(s)) = e.what() {
+            e.play = Some(Box::new(Play::read(*s, play)?));
+        }
         let flags = r.byte()?;
-        (e.bad_move, e.draft, e.wanted) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+        (e.draft, e.wanted) = (flags & 2 != 0, flags & 4 != 0);
         // Notes of the first version end here.
         e.played = r.byte().unwrap_or_default() == 1;
         while !r.is_empty() {
@@ -468,6 +492,7 @@ impl Contact {
             added: 0,
             touched: HashMap::new(),
             lifted: (VecDeque::new(), 0),
+            score: BTreeMap::new(),
         }
     }
 
@@ -625,6 +650,10 @@ impl Contact {
         if let Some(s) = &self.session {
             s.write(&mut w);
         }
+        for (kind, score) in &self.score {
+            w.byte(*kind);
+            score.iter().for_each(|n| w.num(*n));
+        }
         w.0
     }
 
@@ -671,6 +700,9 @@ impl Contact {
         }
         if r.byte()? == 1 {
             c.session = Some(Session::read(&mut r)?);
+        }
+        while let Some(kind) = r.byte() {
+            c.score.insert(kind, [r.num()?, r.num()?, r.num()?]);
         }
         Some(c)
     }
@@ -1076,6 +1108,10 @@ impl Phone {
     pub(crate) fn push(&mut self, i: usize, what: What, now: u64, random: Random) -> Record {
         let mut id = [0; 16];
         random(&mut id);
+        self.push_as(i, id, what, now)
+    }
+
+    fn push_as(&mut self, i: usize, id: Id, what: What, now: u64) -> Record {
         let c = &mut self.contacts[i];
         let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock: c.tick(now), at: now, what };
         (c.sent_no, c.clock) = (r.no, r.clock);
@@ -1229,24 +1265,162 @@ impl Phone {
         Ok(())
     }
 
-    pub fn start_game(&mut self, n: u32, now: u64, random: Random) -> Result<Id, Problem> {
-        let i = self.at(n)?;
-        let r = self.push(i, What::Game, now, random);
-        self.insert(i, Entry::new(&r, true, now));
-        Ok(r.id)
+    /// Our secret for one game. The other side never learns it, and it can always be worked out again.
+    fn own(&self, i: usize, game: &Id) -> Key {
+        let c = &self.contacts[i];
+        let first = c.entry(game).and_then(|e| e.play.as_ref()?.lanes[e.side()].first());
+        self.own_of(i, game, first)
     }
 
-    pub fn play(&mut self, n: u32, game: Id, column: u8, now: u64, random: Random) -> Result<(), Problem> {
+    /// The secret that made this first move of ours. It is that of our phone before, if it began the game.
+    fn own_of(&self, i: usize, game: &Id, first: Option<&games::Turn>) -> Key {
+        let of = |b: &Branch| games::own(&b.at(&self.contacts[i].context).secret(), game);
+        let old = self.me.old.as_ref().filter(|_| first.is_some()).map(of);
+        old.filter(|o| first.is_some_and(|t| t.mark == games::mark(o, 0, &t.bytes)))
+            .unwrap_or_else(|| of(&self.me.branch))
+    }
+
+    pub fn start_game(&mut self, n: u32, kind: u8, begins: Begins, now: u64, random: Random) -> Result<Id, Problem> {
         let i = self.at(n)?;
-        let e = self.contacts[i].entry_mut(&game).filter(|e| e.what() == Some(&What::Game));
-        let e = e.ok_or("This game isn't here any more.")?;
-        let number = e.game.moves.len() as u8;
-        if !e.game.play(!e.mine, number, column) {
-            return Err("It isn't your turn, or the column is full.");
+        games::name(kind).ok_or("This version doesn't have this game.")?;
+        let (mut id, mut dice) = ([0; 16], [0; 32]);
+        random(&mut id);
+        random(&mut dice);
+        let start = Start::new(kind, begins, &self.own(i, &id), dice);
+        let r = self.push_as(i, id, What::Game(start), now);
+        self.insert(i, Entry::new(&r, true, now));
+        Ok(id)
+    }
+
+    /// Makes a move. An empty one gives the game up.
+    pub fn play(&mut self, n: u32, game: Id, m: &[u8], now: u64) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        let e = self.contacts[i].entry(&game).filter(|e| e.play.is_some());
+        let side = e.ok_or("This game isn't here any more.")?.side();
+        let own = self.own(i, &game);
+        self.make_move(i, &game, side, m.to_vec(), &own, now).ok_or("The rules don't allow this now.")?;
+        self.after_move(i, &game, side, &own, now);
+        let play = self.contacts[i].entry_mut(&game).and_then(|e| e.play.as_mut());
+        if let Some(p) = play {
+            // Whoever moves has seen what was before it.
+            p.seen = p.order.len();
         }
         self.keep(i, &game);
-        self.push(i, What::Move { game, number, column }, now, random);
         Ok(())
+    }
+
+    fn make_move(&mut self, i: usize, game: &Id, side: usize, m: Vec<u8>, own: &Key, now: u64) -> Option<()> {
+        let sent = self.contacts[i].entry_mut(game)?.play.as_mut()?.make(side, m, own)?;
+        let id = hash("game-move", &[own, &sent.number.to_be_bytes()])[..16].try_into().expect("16");
+        let r = self.push_as(i, id, What::Move { game: *game, sent }, now);
+        let p = self.contacts[i].entry_mut(game)?.play.as_mut()?;
+        (p.at, p.clock) = (now, r.clock);
+        Some(())
+    }
+
+    /// What the phone does by itself after a move, and the score.
+    fn after_move(&mut self, i: usize, game: &Id, side: usize, own: &Key, now: u64) {
+        let next = |c: &Contact| c.entry(game)?.play.as_ref()?.answer(side, own);
+        while let Some(m) = next(&self.contacts[i]) {
+            if self.make_move(i, game, side, m, own, now).is_none() {
+                break;
+            }
+        }
+        let c = &mut self.contacts[i];
+        let Some(p) = c.entry_mut(game).and_then(|e| e.play.as_mut()) else { return };
+        let count = p.end().map_or(0, |e| e.won.map_or(3, |w| 1 + u8::from(w == side)));
+        let (kind, before) = (p.start.kind, std::mem::replace(&mut p.counted, count));
+        if count != before {
+            let s = c.score.entry(kind).or_default();
+            if let Some(k) = usize::from(before).checked_sub(1) {
+                s[k] = s[k].saturating_sub(1);
+            }
+            if let Some(k) = usize::from(count).checked_sub(1) {
+                s[k] += 1;
+            }
+        }
+        self.touch(i);
+        self.keep(i, game);
+    }
+
+    /// Hides our ships in a game of sea battle.
+    pub fn hide(&mut self, n: u32, game: Id, fleet: [u8; 5], now: u64) -> Result<(), Problem> {
+        let own = self.own(self.at(n)?, &game);
+        self.play(n, game, &games::hidden(&own, &fleet).ok_or("The ships don't fit like this.")?, now)
+    }
+
+    /// The person has watched the moves up to here.
+    pub fn watched(&mut self, n: u32, game: &Id) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        if let Some(p) = self.contacts[i].entry_mut(game).and_then(|e| e.play.as_mut()) {
+            if p.seen != p.order.len() {
+                p.seen = p.order.len();
+                self.keep(i, game);
+            }
+        }
+        Ok(())
+    }
+
+    /// What to draw of a game, now or after so many of its moves. `e` may be one that was opened again.
+    pub fn view(&self, n: u32, e: &Entry, moves: Option<usize>) -> games::View {
+        let (Ok(i), Some(p)) = (self.at(n), &e.play) else { return vec![] };
+        p.view(e.side(), &self.own(i, &e.id), moves)
+    }
+
+    /// Whether we have to do something in a game.
+    pub fn my_turn(&self, n: u32, e: &Entry) -> bool {
+        let (Ok(i), Some(p)) = (self.at(n), &e.play) else { return false };
+        p.awaits(e.side()) && p.turn(e.side(), &self.own(i, &e.id))
+    }
+
+    fn push_lanes(&mut self, i: usize, game: Id, lanes: games::Lanes, now: u64, random: Random) {
+        let size: usize = lanes.iter().flatten().map(|t| t.bytes.len() + 10).sum();
+        if size < RECORD_MOST - 1000 {
+            self.push(i, What::Lanes { game, lanes }, now, random);
+        }
+    }
+
+    /// A new session often means that somebody has lost something, and moves could be among it.
+    fn remind(&mut self, i: usize, now: u64, random: Random) {
+        let log = self.contacts[i].log.values();
+        let mut all: Vec<_> =
+            log.filter_map(|e| Some((e.id, e.play.as_ref().filter(|p| !p.order.is_empty())?))).collect();
+        all.sort_by_key(|(_, p)| std::cmp::Reverse(p.clock));
+        let all: Vec<_> = all.into_iter().take(REMIND_MOST).map(|(id, p)| (id, p.lanes.clone())).collect();
+        for (id, lanes) in all {
+            self.push_lanes(i, id, lanes, now, random);
+        }
+    }
+
+    /// A move or all moves of a game came from the other side.
+    fn made_move(&mut self, i: usize, r: &Record, now: u64, random: Random) -> Option<()> {
+        let (What::Move { game, .. } | What::Lanes { game, .. }) = &r.what else { return None };
+        let side = self.contacts[i].entry(game).filter(|e| e.play.is_some())?.side();
+        let own = match &r.what {
+            What::Lanes { lanes, .. } if !lanes[side].is_empty() => self.own_of(i, game, lanes[side].first()),
+            _ => self.own(i, game),
+        };
+        let p = self.contacts[i].entry_mut(game)?.play.as_mut()?;
+        let steps = p.order.len();
+        let lacks = match &r.what {
+            What::Move { sent, .. } => p.take(1 - side, Sent::clone(sent)) == Taken::Apart,
+            What::Lanes { lanes, .. } => p.merge(side, lanes, &own).unwrap_or(false),
+            _ => false,
+        };
+        let sync = (lacks && p.may_sync(now)).then(|| p.lanes.clone());
+        if p.order.len() != steps {
+            (p.at, p.clock) = (now.min(r.at.max(p.at)), r.clock.max(p.clock));
+        }
+        let done = p.end().is_some();
+        self.after_move(i, game, side, &own, now);
+        if let Some(lanes) = sync {
+            self.push_lanes(i, *game, lanes, now, random);
+        }
+        let p = self.contacts[i].entry(game)?.play.as_ref()?;
+        if p.order.len() > steps && (p.turn(side, &own) || (done && p.end().is_some() && p.counted > 0)) {
+            self.contacts[i].unread += 1;
+        }
+        Some(())
     }
 
     /// Only here. The other phone keeps it.
@@ -1538,6 +1712,7 @@ impl Phone {
                     c.requeue(no);
                     c.hello = Some((now, self.me.pace * 30));
                 }
+                self.remind(i, now, random);
                 return;
             }
             What::Used => {
@@ -1604,14 +1779,12 @@ impl Phone {
                 self.keep(i, &ask);
                 self.contacts[i].unread += 1;
             }
-            What::Move { game, number, column } => {
-                let game = *game;
-                let Some(e) = c.entry_mut(&game).filter(|e| e.what() == Some(&What::Game)) else { return };
-                if !e.game.play(e.mine, *number, *column) {
-                    e.bad_move = true;
-                }
-                self.keep(i, &game);
-                self.contacts[i].unread += 1;
+            What::Move { .. } | What::Lanes { .. } => drop(self.made_move(i, &r, now, random)),
+            What::Game(_) => {
+                c.unread += 1;
+                let (game, own) = (r.id, self.own(i, &r.id));
+                self.insert(i, Entry::new(&r, false, now));
+                self.after_move(i, &game, 1, &own, now);
             }
             What::Text { gone, .. } | What::File { gone, .. } => {
                 let gone_at = (*gone > 0).then(|| now + u64::from(*gone));
@@ -1628,7 +1801,7 @@ impl Phone {
                 let to = *to;
                 self.took_back(i, &to, r.clock);
             }
-            What::Ask { .. } | What::Game | What::Taken | What::Unknown(_) => {
+            What::Ask { .. } | What::Taken | What::Unknown(_) => {
                 c.unread += 1;
                 self.insert(i, Entry::new(&r, false, now));
             }
@@ -1753,6 +1926,7 @@ impl Phone {
         let r = Record { id: [0; 16], no: 0, before: 0, clock: 0, at: 0, what: What::Got { no: c.got_no } };
         c.queue.push_front(Waiting::new(0, &r.write()));
         c.session = Some(Session::new(h.ratchet, true));
+        self.remind(i, now, random);
         self.touch(i);
         Some(())
     }

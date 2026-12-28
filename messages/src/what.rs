@@ -1,5 +1,6 @@
 //! What people send each other. All of it is written by somebody else's program, so it is read with suspicion.
 
+use crate::games::{read_lanes, write_lanes, Begins, Lanes, Sent, Start, Turn, MOVE_MOST};
 use crate::seal::Point;
 use suite_core::crypto::Seal;
 use suite_core::wire::{Reader, Writer};
@@ -73,13 +74,15 @@ pub enum What {
         ask: Id,
         signature: Option<[u8; 64]>,
     },
-    /// A new game of four in a row. The other one begins.
-    Game,
-    /// The number of the move, and the column.
+    Game(Start),
     Move {
         game: Id,
-        number: u8,
-        column: u8,
+        sent: Sent,
+    },
+    /// All the moves of a game that this side has, when the two sides don't have the same.
+    Lanes {
+        game: Id,
+        lanes: Lanes,
     },
     /// The first record of the one who heard a hello: up to which of the other's records it has everything.
     Got {
@@ -231,12 +234,24 @@ impl What {
                 w.raw(ask);
                 put_maybe(w, signature.as_ref().map(|n| &n[..]));
             }
-            What::Game => w.byte(7),
-            What::Move { game, number, column } => {
+            What::Game(s) => {
+                w.byte(7);
+                w.raw(&[s.kind, s.version, s.begins as u8]);
+                w.raw(&s.dice);
+            }
+            What::Move { game, sent } => {
                 w.byte(8);
                 w.raw(game);
-                w.byte(*number);
-                w.byte(*column);
+                w.num(sent.number.into());
+                w.num(sent.seen.into());
+                w.raw(&sent.known);
+                w.raw(&sent.turn.mark);
+                w.bytes(&sent.turn.bytes);
+            }
+            What::Lanes { game, lanes } => {
+                w.byte(11);
+                w.raw(game);
+                write_lanes(lanes, w);
             }
             What::Got { no } => {
                 w.byte(9);
@@ -275,8 +290,24 @@ impl What {
             4 => What::React { to: r.array()?, mark: text(r, 32, false)? },
             5 => What::Ask { about: text(r, 200, false).filter(|a| crate::prove::plain(a) == *a)?, code: r.array()? },
             6 => What::Proof { ask: r.array()?, signature: maybe(r)? },
-            7 => What::Game,
-            8 => What::Move { game: r.array()?, number: r.byte()?, column: r.byte()? },
+            7 => {
+                let (kind, version) = (r.byte()?, r.byte()?);
+                let s = Start { kind, version, begins: Begins::Other, dice: [0; 32] };
+                if !s.is_known() {
+                    // Whatever a later version adds, it is shown as a game.
+                    r.0 = &[];
+                    return Some(What::Game(s));
+                }
+                What::Game(Start { begins: Begins::from(r.byte()?)?, dice: r.array()?, ..s })
+            }
+            8 => {
+                let game = r.array()?;
+                let (number, seen) = (r.num()?.try_into().ok()?, r.num()?.try_into().ok()?);
+                let (known, mark) = (r.array()?, r.array()?);
+                let bytes = r.bytes().filter(|b| b.len() <= MOVE_MOST)?.to_vec();
+                What::Move { game, sent: Sent { number, seen, known, turn: Turn { bytes, mark } } }
+            }
+            11 => What::Lanes { game: r.array()?, lanes: read_lanes(r)? },
             9 => What::Got { no: r.num()? },
             10 => What::Used,
             // 11 to 39 are left for games.

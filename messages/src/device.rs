@@ -1,4 +1,4 @@
-//! What the program asks an Allodial Key device for, and a device made of software that answers the same way.
+//! What the program asks a signing device for, and a device made of software that answers the same way.
 //!
 //! The requests are four of those in Allodial Key's DESIGN.md section 7, and nothing in the firmware has to change for
 //! them. The program never sees the seed. Somebody has to approve each request on the device, so an answer can
