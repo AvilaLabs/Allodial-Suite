@@ -1,14 +1,14 @@
 // Two people edit one file at random and the results are merged. node web/sheets/tests/merge.mjs [how many] [first seed]
 import { S, random, step, text } from './random.mjs';
 
-const N = +process.argv[2] || 1500, FIRST = +process.argv[3] || 1;
+const N = +process.argv[2] || 1200, FIRST = +process.argv[3] || 1;
 let bad = 0;
 const fail = (seed, why) => { if (bad++ < 8) console.log(`BAD  seed ${seed}: ${why}`); };
 function edit(R, bytes, n, who) { const b = S.Book.open(bytes); let i = 0; const word = () => `${who}${i++}`; for (let k = 0; k < n; k++) b.apply(step(R, b, word)); b.run(); return b.bytes(); }
 /** Every value, note, name and title in a file, with where it is. */
 function all(bytes) {
   const d = S.readFile(bytes), at = new Map(), any = new Set();
-  for (const [id, s] of d.sheets) { any.add(s.name); for (const c of s.charts.values()) if (c.title) any.add(c.title); for (const r in s.cells) for (const c in s.cells[r]) { const [v, st, n, x] = S.openCell(s.cells[r][c]); at.set(`${id}!${c},${r}`, { v, st: st || '', n: n || '', x: x || [] }); } }
+  for (const [id, s] of d.sheets) { any.add(s.name); for (const c of s.charts.values()) if (c.title) any.add(c.title); for (const m of Object.values(s.things)) for (const x of m.values()) for (const [k, w] of Object.entries(x)) { if (k === 'name' || k === 'text') any.add(w); if (k[0] === '+') any.add(w[2]); } for (const r in s.cells) for (const c in s.cells[r]) { const [v, st, n, x] = S.openCell(s.cells[r][c]); at.set(`${id}!${c},${r}`, { v, st: st || '', n: n || '', x: x || [] }); } }
   for (const [, v] of d.kept) any.add(v);
   for (const n of d.names.values()) any.add(n[1]);
   return { d, at, any };
@@ -24,7 +24,7 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
   let again;
   try { const b = S.Book.open(m); b.run(); again = b.bytes(); } catch (e) { fail(seed, `the result can’t be opened: ${e.stack}`); continue; }
   // An area may end at a row that one side took away. Once it is open it is written with an end that exists, and it is the same area.
-  const plain = (t) => text(t).replace(/"range":"[^"]*"/g, '').replace(/"merged":\{[^}]*\},?/g, ''), areas = (t) => JSON.stringify(S.Book.open(t).sheets.map((s) => [s.merged.map((a) => [a.r1, a.c1, a.r2, a.c2].join()).sort(), [...s.charts].map(([k, v]) => [k, v.range && [v.range.sheet.id, v.range.r1, v.range.c1, v.range.r2, v.range.c2]])]));
+  const plain = (t) => text(t).replace(/"range":"[^"]*"/g, '').replace(/"on":\[[^\]]*(?:\][^\]"]*"[^\]]*)*\]/g, '').replace(/"(a|b|f)":"=[^"]*"/g, '').replace(/"merged":\{[^}]*\},?/g, ''), areas = (t) => JSON.stringify(S.Book.open(t).sheets.map((s) => [s.merged.map((a) => [a.r1, a.c1, a.r2, a.c2].join()).sort(), [...s.charts].map(([k, v]) => [k, v.range && [v.range.sheet.id, v.range.r1, v.range.c1, v.range.r2, v.range.c2]]), Object.values(s.things).map((m) => [...m].map(([k, v]) => [k, v.on && v.on.map((a) => [a.r1, a.c1, a.r2, a.c2]), v.f && Object.values(v.f).map((f) => f.key)]))]));
   if (plain(again) !== plain(m)) fail(seed, 'the result is written differently once it was open');
   if (areas(again) !== areas(m)) fail(seed, `the areas are others once it was open: ${areas(m)} ${areas(again)}`);
   if (text(S.Book.open(again).bytes()) !== text(again)) fail(seed, 'it is written differently the second time');

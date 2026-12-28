@@ -17,6 +17,7 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
   try { n = S.Book.open(await S.readXlsx(await bytes(await S.writeXlsx(b.bytes(), 'x')))); n.run(); } catch (e) { fail(seed, e.stack); continue; }
   if (n.sheets.length !== b.sheets.length) { fail(seed, 'not all of the sheets came back'); continue; }
   const circular = (b) => b.sheets.some((s) => s.rows.some((l) => l?.cells.some((x) => x && (x.val === S.E.CIRC || x.val === S.E.SPILL))));
+  const buried = b.sheets.some((s) => s.merged.some((m) => { for (let r = m.r1; r <= m.r2; r++) for (let c = m.c1; c <= m.c2; c++) if ((r > m.r1 || c > m.c1) && s.cell(r, c)?.empty === false) return true; return false; })); // what is under a merged cell is lost, and formulas may use it
   b.sheets.forEach((s, k) => {
     const o = n.sheets[k];
     if (s.name !== o.name) fail(seed, `the sheet ${s.name} is called ${o.name}`);
@@ -26,10 +27,10 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
       if (x?.f?.wrong) { if (y?.v !== '=' + x.f.raw) fail(seed, `${at} should show the broken formula as text`); continue; }
       const fx = x?.f ? b.formulaText(x) : null, fy = y?.f ? n.formulaText(y) : null;
       if (fx !== fy) fail(seed, `${at} was =${fx} and is =${fy}`);
-      if (!circular(b) && ![...b.names.values()].some((q) => q.f.parts.some((x) => x.k === 'gone')) && !circular(n) && !b.sheets.some((q) => q.rows.some((l) => l?.cells.some((z) => z?.f?.wrong))) && show(x?.val ?? null) !== show(y?.val ?? null)) fail(seed, `${at} =${fx} was ${show(x?.val)} and is ${show(y?.val)}`);
-      if ((x?.n || '').trim() !== (y?.n || '')) fail(seed, `the note at ${at} was ${JSON.stringify(x?.n)} and is ${JSON.stringify(y?.n)}`);
+      if (!buried && !circular(b) && ![...b.names.values()].some((q) => q.f.parts.some((x) => x.k === 'gone')) && !circular(n) && !b.sheets.some((q) => q.rows.some((l) => l?.cells.some((z) => z?.f?.wrong))) && show(x?.val ?? null) !== show(y?.val ?? null)) fail(seed, `${at} =${fx} was ${show(x?.val)} and is ${show(y?.val)}`);
+      if ((x?.n || '').trim() !== (y?.n || '') && !S.talks(s).some((t) => t[2] === r && t[3] === c)) fail(seed, `the note at ${at} was ${JSON.stringify(x?.n)} and is ${JSON.stringify(y?.n)}`);
       if ((x?.s || '') !== (y?.s || '') && s.styleId(r, c) !== o.styleId(r, c)) fail(seed, `${at} looked like ${JSON.stringify(S.styleOf(x?.s))} and now ${JSON.stringify(S.styleOf(y?.s))}`);
-      if (s.R.sizeAt(r) !== o.R.sizeAt(r) || s.C.sizeAt(c) !== o.C.sizeAt(c)) fail(seed, `${at} was ${s.C.sizeAt(c)} by ${s.R.sizeAt(r)} and is ${o.C.sizeAt(c)} by ${o.R.sizeAt(r)}`);
+      if ((s.R.sizeAt(r) !== o.R.sizeAt(r) && s.hidden(r) !== 2 && !buried) || s.C.sizeAt(c) !== o.C.sizeAt(c)) fail(seed, `${at} was ${s.C.sizeAt(c)} by ${s.R.sizeAt(r)} and is ${o.C.sizeAt(c)} by ${o.R.sizeAt(r)}`);
     }
     is(`merged cells of seed ${seed}`, o.merged.map((m) => Object.values(m).join()).sort(), s.merged.map((m) => Object.values(m).join()).sort());
     is(`charts of seed ${seed}`, [...o.charts.values()].filter((c) => c.range).length <= [...s.charts.values()].filter((c) => c.range).length, true);
@@ -55,9 +56,13 @@ await sorry('a bomb', async () => S.readXlsx(await pack('<worksheet>' + ' '.repe
 { // CSV
   const b = async (t, n) => S.Book.open(await S.readCsv(typeof t === 'string' ? enc(t) : t, n)), grid = (b) => b.sheets[0].rows.map((l) => l?.cells.map((x) => (x ? x.v : null)));
   is('commas', grid(await b('a,b\n1,"x, ""y""\nz"\n')), [['a', 'b'], [1, 'x, "y"\nz']]);
-  is('semicolons', grid(await b('a;b,c\r\n1;2,5\r\n')), [['a', 'b,c'], [1, '2,5']]);
+  is('semicolons', grid(await b('a;b,c\r\n1;2,5\r\n')), [['a', 'b,c'], [1, 2.5]]);
   is('tabs', grid(await b('a\tb\n3\tTRUE')), [['a', 'b'], [3, true]]);
-  is('nothing is lost', grid(await b('007,+49123,12345678901234567890,1e5,=1+1,-5,(3)')), [['007', '+49123', '12345678901234567890', 100000, '=1+1', -5, -3]]);
+  is('days in both orders', grid(await b('when,n\n25/12/2026,1\n01/02/2026,2\n')).slice(1).map((r) => r[0]), [46381, 46054]);
+  is('months first', grid(await b('when\n12/25/2026\n01/02/2026\n')).slice(1).map((r) => r[0]), [46381, 46024]);
+  is('a code stays a code', grid(await b('a,b\n007,1\n12,2\n')).map((r) => r[0]), ['a', '007', '12']);
+  is('fractions and names of genes stay', grid(await b('3/4\n1-2\nMARCH1\n')).map((r) => r[0]), ['3/4', '1-2', 'MARCH1']);
+  is('nothing is lost', grid(await b('007,+49123,12345678901234567890,1e5,=1+1,-5,(3)')), [['007', '+49123', '12345678901234567890', '1e5', '=1+1', -5, -3]]);
   is('an older encoding', grid(await b(new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x2c, 0x31]))), [['café', 1]]);
   const out = await b('x'); const s = out.sheets[0];
   ['=HYPERLINK("http://x")', '+1+1', '-2+3', '@SUM(A1)', '\t=1', -5, '-5', 'ok'].forEach((v, i) => { const x = s.make(i, 0); x.v = x.val = v; });

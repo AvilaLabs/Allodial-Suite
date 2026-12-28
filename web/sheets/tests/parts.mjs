@@ -13,7 +13,7 @@ await live('parts', 7555, async (w) => {
   await p.key('Escape'); await s.button('Alignment'); await s.menu('Centre'); await sleep(30); w.same('in the middle', (await s.look('B6')).align, 'center');
   await s.button('Borders'); await sleep(60); await p.click('.als-popup button'); await sleep(40); w.check('borders', !!(await s.look('B6')).top && !!(await s.look('B6')).left, await s.look('B6')); await p.key('Escape');
   await s.button('Number format'); await s.menu('Percent'); await sleep(30); w.same('percent', (await s.look('B6')).format, '0.00%');
-  await s.button('Number format'); await s.menu('Another'); await sleep(80); await answer('dialog[open] input', '0.000 "kg"'); await p.key('Enter'); await sleep(150); w.same('a format of my own', await p.js(`Sheets.shownText(${V}.sheet,5,1)`), '4385.000 kg');
+  await s.button('Number format'); await s.menu('Another'); await sleep(80); await answer('dialog[open] input[aria-label="Format in letters"]', '0.000 "kg"'); await p.key('Enter'); await sleep(150); w.same('a format of my own', await p.js(`Sheets.shownText(${V}.sheet,5,1)`), '4385.000 kg');
   await p.click(await s.at('B6')); for (let i = 0; i < 20; i++) await p.key('z', 2); w.same('all of it undone', [await s.look('B6'), await p.js(`${V}.undos.length`)], [{ format: '$#,##0' }, 0]);
 
   // Charts
@@ -23,7 +23,7 @@ await live('parts', 7555, async (w) => {
   await p.drag([a[0] + a[2] / 2, a[1] + a[3] / 2], [a[0] + a[2] / 2 - 60, a[1] + a[3] / 2 + 40]); await sleep(80); const at1 = await chart('v.at'); w.same('moved', [at1.x - at0.x, at1.y - at0.y], [-60, 40]);
   const b = await box(); await p.drag([b[0] + b[2] - 3, b[1] + b[3] - 3], [b[0] + b[2] - 53, b[1] + b[3] - 33]); await sleep(80); const at2 = await chart('v.at'); w.same('smaller', [at2.w - at1.w, at2.h - at1.h], [-50, -30]);
   await p.key('ArrowRight'); await sleep(40); w.check('by key', (await chart('v.at.x')) > at2.x);
-  await p.js(`document.activeElement.querySelector('.als-chart-more').click()`); await sleep(80); await p.click('.als-kinds button:nth-child(1)'); await answer('.als-chart-form input[aria-label=Title]', 'Mine'); await answer('.als-chart-form input[aria-label=Cells]', 'A4:C9'); await sleep(80);
+  await p.js(`document.activeElement.querySelector('.als-chart-more').click()`); await sleep(80); await p.click('.als-tiles button:nth-child(1)'); await answer('.als-side [data-k=title]', 'Mine'); await answer('.als-side [data-k=range]', 'A4:C9'); await sleep(80);
   w.same('another kind, title and cells', await p.js(`(()=>{const c=[...${V}.sheet.charts.values()].at(-1);return [c.type,c.title,Sheets.areaName(c.range)]})()`), ['column', 'Mine', 'A4:C9']); await p.shot('chart-edit'); await p.key('Escape');
   await p.click(await s.at('B6')); for (let i = 0; i < 12; i++) await p.key('z', 2); await sleep(60); w.same('and undone', await chart('l.length'), n0);
 

@@ -301,7 +301,7 @@ function name(v, scope) {
   return both((X) => { const v = raw(X); return v instanceof Fn && v.n === -1 ? E.NAME : deref(X, v); }, raw);
 }
 /** SUM without brackets, as in BYROW(A1:C9,SUM). */
-const handed = (n) => new Fn(-1, (X, values) => { const d = FUNCTIONS.get(n); return values.length < d.least || values.length > d.most ? E.VALUE : call(d, values.map((v) => (v === undefined ? { ...still(null), none: true } : both((Y) => deref(Y, v), () => v))))(X); });
+const handed = (n) => Object.assign(new Fn(-1, (X, values) => { const d = FUNCTIONS.get(n); return values.length < d.least || values.length > d.most ? E.VALUE : call(d, values.map((v) => (v === undefined ? { ...still(null), none: true } : both((Y) => deref(Y, v), () => v))))(X); }), { two: FUNCTIONS.get(n).least === 2 });
 function inName(X, f) { if (++X.book.deep > 300) { X.book.deep = 0; throw E.CALC; } try { return f(); } finally { if (X.book.deep > 0) X.book.deep--; } }
 /** The one value a range has in the row or column of the formula, which older versions of Excel took without asking. */
 function meet(X, v) {

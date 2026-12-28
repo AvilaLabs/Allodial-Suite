@@ -3,7 +3,7 @@
 
 (() => {
 const { Sheets } = globalThis;
-const { ROWS, COLS, isErr, colName, cellName, styleOf, restyle, HEAD, Field, ui } = Sheets;
+const { ROWS, COLS, isErr, colName, cellName, styleOf, restyle, Field, ui } = Sheets;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const MANY = 400000; // cells that one step may change
 
@@ -19,7 +19,7 @@ class View {
   constructor(file, options) {
     this.file = file; this.options = options || {};
     this.at = { r: 0, c: 0 }; this.end = { r: 0, c: 0 }; this.ranges = [{ r1: 0, c1: 0, r2: 0, c2: 0 }];
-    this.undos = []; this.redos = []; this.spots = new Map(); this.editing = null; this.clip = null; this.drag = null; this.touch = false; this.tab = null;
+    this.undos = []; this.redos = []; this.spots = new Map(); this.editing = null; this.clip = null; this.drag = null; this.touch = false; this.tab = null; this.open = new Set(); this.adding = false; // guarded areas that were opened, and whether a click adds to what is selected
     this.cell = new Field('Cell', { input: (e) => this.typed(this.cell, e), keydown: (e) => this.key(e, this.cell), keyup: () => this.moved(this.cell), select: () => this.moved(this.cell), pointerup: () => this.moved(this.cell), blur: () => this.blurred(), copy: (e) => this.copy(e), cut: (e) => this.copy(e, true), paste: (e) => this.paste(e) });
     this.bar = new Field('Formula', { input: (e) => this.typed(this.bar, e), keydown: (e) => this.key(e, this.bar), keyup: () => this.moved(this.bar), select: () => this.moved(this.bar), pointerup: () => this.moved(this.bar), focus: () => { if (!this.editing) this.begin({ field: this.bar, mode: 'edit' }); } });
     this.grid = new Sheets.Grid(this);
@@ -35,7 +35,7 @@ class View {
   /** Works things out in short turns, so that the page never stands still. */
   work() {
     clearTimeout(this.turn);
-    const done = this.book.run(performance.now() + (this.busy ? 30 : 90));
+    const done = this.book.run(performance.now() + (this.busy ? 14 : 45));
     this.size = null;
     if (!done) this.turn = setTimeout(() => this.work(), 0);
     if (this.busy !== !done) { this.busy = !done; this.told?.('busy'); }
@@ -43,10 +43,13 @@ class View {
     this.fresh();
   }
   /** Shows everything anew after a change. */
-  fresh() { this.size = null; this.grid.extent(); this.grid.ask(); this.told?.('cells'); this.say(); }
+  fresh() { if (!this.unsaved && !this.file.readonly && !this.warmed) { this.warmed = true; clearTimeout(this.wait); this.wait = setTimeout(() => this.ahead(), 400); }
+    this.size = null; this.grid.extent(); this.grid.ask(); this.told?.('cells'); this.say(); }
   /** Does something that can be undone. */
   run(steps, { after } = {}) {
     if (this.file.readonly || !steps.length) return false;
+    const guard = this.guarded(steps);
+    if (guard) { this.told?.('guard', { ...guard, again: () => { this.open.add(guard.id); this.run(steps, { after }); } }); return false; }
     const was = this.where(), before = this.book.room, back = this.book.apply(steps);
     if (this.book.room < 6e7 && this.book.room < before - 1e6) { this.book.apply(back); this.book.measure(); this.clamp(); this.work(); ui.toast('These cells would be too far apart'); return false; } // a file like that wouldn't open again
     if (this.clip && steps.some((x) => x.t === 'insert' || x.t === 'remove' || x.t === 'order' || x.t === 'sheet')) this.clip = null; // it was somewhere else
@@ -60,6 +63,18 @@ class View {
     this.clamp(); this.work(); this.save();
     return true;
   }
+  /** The guarded area that some steps would change, if it hasn't been opened yet. */
+  guarded(steps) {
+    if (!this.book.sheets.some((s) => s.things.guards.size)) return null;
+    for (const x of steps) {
+      const s = x.s && this.book.sheet(x.s); if (!s?.things.guards.size) continue;
+      const list = x.t === 'cell' ? [{ r1: s.R.pos(x.r), r2: s.R.pos(x.r), c1: s.C.pos(x.c), c2: s.C.pos(x.c) }] : x.t === 'remove' ? x.ids.map((id) => (x.axis === 'rows' ? { r1: s.R.pos(id), r2: s.R.pos(id), c1: 0, c2: COLS - 1 } : { c1: s.C.pos(id), c2: s.C.pos(id), r1: 0, r2: ROWS - 1 })) : x.t === 'order' ? x.at.map(([id]) => ({ r1: s.R.pos(id), r2: s.R.pos(id), c1: 0, c2: COLS - 1 })) : [];
+      for (const a of list) for (const [id, g] of s.things.guards) if (!this.open.has(id) && g.on.some((b) => b.r1 <= a.r2 && b.r2 >= a.r1 && b.c1 <= a.c2 && b.c2 >= a.c1)) return { id, g, s };
+    }
+    return null;
+  }
+  /** Makes one step to undo out of everything since there were `n` of them. */
+  together(n) { const l = this.undos.splice(n); if (l.length) this.undos.push({ steps: l.reverse().flatMap((u) => u.steps), was: l[l.length - 1].was, is: this.where() }); }
   where() { const s = this.sheet; return { sheet: s.id, at: { ...this.at }, ranges: this.ranges.map((a) => ({ ...a })) }; }
   back(from, to) {
     if (this.editing) this.cancel();
@@ -81,7 +96,12 @@ class View {
     clearTimeout(this.wait);
     this.since ??= performance.now();
     const been = performance.now() - this.since, pause = this.file.pause || 0;
-    this.wait = setTimeout(() => this.flush(), been > Math.max(2500, pause) ? 0 : Math.max(500, pause - been));
+    this.wait = setTimeout(() => this.ahead(() => this.flush()), been > Math.max(2500, pause) ? 0 : Math.max(500, pause - been));
+  }
+  /** Writes a large file a little at a time, so that nobody waits for it, and then does what is asked. */
+  ahead(then) {
+    clearTimeout(this.wait);
+    if (this.book.warm(performance.now() + 6)) then?.(); else this.wait = setTimeout(() => this.ahead(then), 4);
   }
   async flush() {
     clearTimeout(this.wait);
@@ -103,6 +123,7 @@ class View {
     const book = Sheets.Book.open(merged);
     this.book = book;
     const n = book.sheet(s.id) || book.sheets[0], same = n.id === s.id;
+    if (same && s.viewing && n.things.views.has(s.viewing)) { n.viewing = s.viewing; book.refilter(n); }
     this.sheet = n; this.size = null; this.spots.clear();
     if (same) {
       const find = ([r, c, pr, pc]) => { const a = n.R.pos(r), b = n.C.pos(c); return { r: a < 0 ? Math.min(pr, ROWS - 1) : a, c: b < 0 ? Math.min(pc, COLS - 1) : b }; };
@@ -170,7 +191,7 @@ class View {
     if (!shift) { if (dr > 0) r = m.r2; if (dc > 0) c = m.c2; }
     if (page) {
       const { grid: g } = this, [fy, fx] = g.frozen();
-      if (dr) { const y = s.R.start(r) + dr * (g.h - HEAD - fy - 24); r = Math.max(0, Math.min(ROWS - 1, s.R.under(Math.max(0, y)))); g.y = Math.max(0, g.y + dr * (g.h - HEAD - fy - 24)); g.scrollTo(g.x, g.y); } else { const x = s.C.start(c) + dc * (g.w - g.headW - fx - 100); c = Math.max(0, Math.min(COLS - 1, s.C.under(Math.max(0, x)))); }
+      if (dr) { const y = s.R.start(r) + dr * (g.h - g.headH - fy - 24); r = Math.max(0, Math.min(ROWS - 1, s.R.under(Math.max(0, y)))); g.y = Math.max(0, g.y + dr * (g.h - g.headH - fy - 24)); g.scrollTo(g.x, g.y); } else { const x = s.C.start(c) + dc * (g.w - g.headW - fx - 100); c = Math.max(0, Math.min(COLS - 1, s.C.under(Math.max(0, x)))); }
     } else if (ctrl) { if (dr) r = this.jump(r, c, dr, 0); else c = this.jump(r, c, 0, dc); } else { if (dr) r = this.step(s.R, r, dr); if (dc) c = this.step(s.C, c, dc); }
     if (!shift) { this.pick(r, c); return; }
     const a = this.range, cols = wholeCols(a), rows = wholeRows(a);
@@ -227,6 +248,7 @@ class View {
       if (any(Math.max(0, a.r1 - 1), a.c2 + 1, a.r2 + 1, a.c2 + 1)) { a.c2++; again = true; }
       if (any(Math.max(0, a.r1 - 1), a.c1 - 1, a.r2 + 1, a.c1 - 1)) { a.c1--; again = true; }
     }
+    const top = s.frozen[0] - 1; if (r > top && a.r1 < top && full(top, c)) a.r1 = top; // the last frozen row has the headings, and what is above it is a title
     return a;
   }
 
@@ -245,7 +267,9 @@ class View {
   }
   begin({ field = this.cell, mode = 'edit', text, select } = {}) {
     if (this.file.readonly) return;
-    const { r, c } = this.at, t = text ?? this.editable(r, c);
+    const { r, c } = this.at;
+    if (text === undefined && field === this.cell) { const k = Sheets.checkAt(this.sheet, r, c); if (k?.type === 'box') { this.tick(); return; } }
+    const t = text ?? this.editable(r, c);
     this.editing = { sheet: this.sheet, r, c, text: t, mode, field, point: null, was: this.editable(r, c), warned: null };
     this.grid.see(r, c);
     this.fields(t);
@@ -259,6 +283,7 @@ class View {
     if (e && text[0] === '=') {
       const l = Sheets.spots(text.slice(1), e.r, e.c, this.book.sheetId), known = new Map();
       this.pointing = [];
+      if (text.includes('[')) { const named = Sheets.tableRefs(this.book, text.slice(1), e.sheet, e.r, e.c); if (named.length) { for (const x of named) { const k = `${x.s.id}!${x.a.r1},${x.a.c1},${x.a.r2},${x.a.c2}`; if (!known.has(k)) known.set(k, known.size); marks.push([x.from + 1, x.to + 1, known.get(k)]); if (x.s === this.sheet) this.pointing.push([x.a, known.get(k)]); } for (let i = l.length - 1; i >= 0; i--) if (named.some((x) => l[i].from < x.to && l[i].to > x.from)) l.splice(i, 1); } }
       for (const { from, to, ref } of l) {
         if (ref.k === 'gone') continue;
         const p = Sheets.resolve(ref, e.r, e.c), s = ref.s || e.sheet.id, k = `${s}!${p.r1},${p.c1},${p.r2},${p.c2}`;
@@ -266,6 +291,7 @@ class View {
         marks.push([from + 1, to + 1, known.get(k)]);
         if (s === this.sheet.id) this.pointing.push([p, known.get(k)]);
       }
+      marks.sort((a, b) => a[0] - b[0]);
     }
     this.cell.set(text, marks); this.bar.set(text, marks);
   }
@@ -281,8 +307,19 @@ class View {
     }
     const e = this.editing;
     e.text = field.text; e.field = field; e.point = null; e.warned = null;
+    if (ev?.inputType === 'insertText' && !ev.isComposing) this.finish(field);
     if (!ev?.isComposing) this.fields(e.text); else { const o = field === this.cell ? this.bar : this.cell; o.set(e.text, null); field.mark(null); }
     this.grid.draw(); this.helped();
+  }
+  /** Goes on with a text that stands in the same column already. What was added is selected, so typing on replaces it. */
+  finish(field) {
+    const e = this.editing, t = e.text, n = t.length; e.added = null;
+    if (!n || t[0] === '=' || t[0] === "'" || t.includes('\n') || field.box.selectionStart !== n || /^[\d.,+-]*$/.test(t)) return;
+    const s = e.sheet, low = t.toLowerCase(), k = Sheets.checkAt(s, e.r, e.c), found = new Set(); let hit = null;
+    const look = (v) => { if (typeof v !== 'string' || v.length <= n || v.length > 200 || v.includes('\n') || !v.toLowerCase().startsWith(low)) return true; const w = v.toLowerCase(); if (!found.has(w)) { found.add(w); hit = v; } return found.size < 2; };
+    if (k?.type === 'list') { for (const [, v] of Sheets.choices(this.book, s, k, e.r, e.c)) if (!look(v)) break; } else for (const d of [-1, 1]) for (let r = e.r + d, i = 0; i < 5000 && r >= 0; r += d, i++) { const v = s.cell(r, e.c)?.val ?? null; if (v === null) break; if (!look(v)) break; }
+    if (found.size !== 1) return;
+    e.text = t + hit.slice(n); e.added = n; field.box.value = e.text; field.caret(n, e.text.length); this.caretWas = n;
   }
   /** The caret has moved. */
   moved(field) { const e = this.editing; if (!e || field !== e.field) return; const k = field.box.selectionStart; if (e.point && k !== e.point.to) e.point = null; if (this.caretWas !== k) { this.caretWas = k; this.helped(); } }
@@ -325,7 +362,8 @@ class View {
     const { sheet: s, r, c, text } = e;
     if (text === e.was && !all) { this.stop(); this.grid.ask(); return true; }
     const list = all ? this.cells() : [[r, c]], steps = [];
-    const first = this.entry(s, r, c, text);
+    const first = this.entry(s, r, c, text), check = first.f || first.wrong ? null : Sheets.checkAt(s, r, c), why = check && Sheets.checked(this.book, s, check, r, c, Sheets.readTyped(text, styleOf(s.styleId(r, c)).format).v);
+    if (why && check.strict !== false) { e.warned = text; e.wrong = check.say || why; e.fixed = true; this.helped(); return false; }
     for (const [i, k] of list) {
       let { e: v, f, wrong } = i === r && k === c ? first : first.f && !first.f.wrong ? { f: Sheets.fit(first.f, i, k, this.book.formulas) } : this.entry(s, i, k, text);
       if (v === undefined && f) { const x = s.cell(i, k); v = Sheets.pack(Sheets.encode(f, s.id, i, k, this.book.places), s.styleId(i, k), x ? x.n : ''); }
@@ -333,9 +371,54 @@ class View {
       steps.push({ t: 'cell', s: s.id, r: s.R.id(i), c: s.C.id(k), e: v, ...(f && !f.wrong && { f }) });
     }
     this.stop();
-    this.run(steps, { after: () => this.taller(s, list.map((l) => l[0])) });
+    this.run(steps, { after: () => [...this.grow(s, r, c, first.f), ...this.taller(s, list.map((l) => l[0]))] });
+    if (why) ui.toast(check.say || why);
     this.grid.ask();
     return true;
+  }
+  /** A table takes in what is typed right below or beside it, and a formula in an empty column fills the whole column. */
+  grow(s, r, c, f) {
+    if (!s.things.tables.size || s.cell(r, c)?.empty !== false) return [];
+    const { book } = this, back = [], go = (steps) => { if (steps.length) back.unshift(...book.apply(steps)); }, filled = (i, k) => { const x = s.cell(i, k); return !!x && (x.v !== null || !!x.f); };
+    for (const [id, x] of s.things.tables) {
+      const a = x.on[0]; if (!a) continue;
+      if (!x.total && r === a.r2 + 1 && c >= a.c1 && c <= a.c2 && a.r2 > a.r1) { let free = true; for (let k = a.c1; k <= a.c2; k++) if (k !== c && filled(r, k)) free = false; if (free) go(this.longer(s, id, x, c)); return back; }
+      if (c === a.c2 + 1 && r >= a.r1 && r <= a.r2 && !Sheets.tableAt(s, a.r1, c)) { let free = true; for (let i = a.r1; i <= a.r2; i++) if (i !== r && filled(i, c)) free = false; if (!free) continue; const steps = [this.thingStep(s, 'tables', id, { ...book.writeThing(s, x), on: [book.rangeOut(s, { ...a, c2: c })] })]; if (r !== a.r1 && !x.bare) steps.push(this.value(s, a.r1, c, this.freeHead(s, x, `Column ${c - a.c1 + 1}`))); go(steps); }
+    }
+    const t = f && !f.wrong && Sheets.tableAt(s, r, c), b = t && Sheets.tableBody(t[1]);
+    if (b && r >= b.r1 && r <= b.r2 && b.r2 > b.r1) { let free = true; for (let i = b.r1; i <= b.r2 && free; i++) if (i !== r && filled(i, c)) free = false; if (free && b.r2 - b.r1 < 100000) { const src = s.cell(r, c), steps = []; for (let i = b.r1; i <= b.r2; i++) if (i !== r) steps.push(this.copied(src, s, i, c)); go(steps); ui.toast('The whole column has this formula now', 'Only this cell', () => this.undoFill(s, t[0], c, r)); } }
+    return back;
+  }
+  undoFill(s, id, c, r) { const x = s.things.tables.get(id); if (!x?.on[0]) return; const b = Sheets.tableBody(x), steps = []; for (let i = b.r1; i <= b.r2; i++) if (i !== r) { const y = s.cell(i, c); if (y) steps.push({ t: 'cell', s: s.id, r: s.R.id(i), c: s.C.id(c), e: Sheets.pack(null, y.s, y.n) }); } this.run(steps); }
+  freeHead(s, x, name) { const l = new Set(Sheets.tableHeads(this.book, s, x).map((t) => t.toLowerCase())); let n = name; for (let i = 2; l.has(n.toLowerCase()); i++) n = `${name} ${i}`; return n; }
+  thingStep(s, kind, id, v) { return { t: 'prop', s: s.id, what: 'thing', id: [kind, id], v }; }
+  /** Changes some parts of a thing, and leaves what somebody else may have changed. */
+  setThing(kind, id, o, s = this.sheet) { const x = s.things[kind].get(id), was = x ? this.book.writeThing(s, x) : {}; const v = { ...was, ...o }; for (const k in v) if (v[k] === undefined || v[k] === null) delete v[k]; return this.run([this.thingStep(s, kind, id, v)]); }
+  /** Steps for one more row at the end of a table: its formulas and looks, and everything that uses a whole column of it. `skip` is the
+   *  column where something has just been typed. */
+  longer(s, id, x, skip = -1) {
+    const { book } = this, a = x.on[0], b = Sheets.tableBody(x), end = b.r2, to = end + 1, steps = [], base = (i, k) => ({ t: 'cell', s: s.id, r: s.R.id(i), c: s.C.id(k) });
+    if (!x.total) steps.push(this.thingStep(s, 'tables', id, { ...book.writeThing(s, x), on: [book.rangeOut(s, { ...a, r2: a.r2 + 1 })] }));
+    for (let k = a.c1; k <= a.c2; k++) { const above = s.cell(end, k), now = s.cell(to, k); if (!above) continue; if (k === skip) { if (above.s && now && !now.s) { const e = book.pack(now), l = Sheets.openCell(e); steps.push({ ...base(to, k), e: Sheets.pack(l[0], above.s, l[2], l[3]), ...(now.f && { f: now.f }) }); } } else if (above.f && !above.f.wrong && end > b.r1 && s.cell(end - 1, k)?.f) steps.push(this.copied(above, s, to, k)); else if (above.s) steps.push({ ...base(to, k), e: Sheets.pack(null, above.s) }); }
+    // Formulas, charts, colours and lists for the whole column take the new row in.
+    const uses = (p, r, c, own) => { if (p.k !== 'range' || (p.s || own) !== s.id) return p; const q = Sheets.resolve(p, r, c); if (!q || q.r2 !== end || (q.r1 !== b.r1 && q.r1 !== a.r1) || q.r1 === q.r2 || q.c1 < a.c1 || q.c2 > a.c2) return p; return { ...p, r2: p.r2 + 1 }; };
+    for (const o of book.sheets) o.each((y) => { if (!y.f || y.f.wrong || (o === s && y.r === to)) return; const f = Sheets.mapRefs(y.f, (p) => uses(p, y.r, y.c, o.id), book.formulas); if (f !== y.f && f.key !== y.f.key) steps.push({ t: 'cell', s: o.id, r: o.R.id(y.r), c: o.C.id(y.c), e: Sheets.pack(Sheets.encode(f, o.id, y.r, y.c, book.places), y.s, y.n, y.x), f }); });
+    for (const o of book.sheets) for (const [k, v] of o.charts) if (v.range?.sheet === s && v.range.r2 === end && (v.range.r1 === a.r1 || v.range.r1 === b.r1) && v.range.c1 >= a.c1 && v.range.c2 <= a.c2) steps.push({ t: 'prop', s: o.id, what: 'chart', id: k, v: { ...book.writeChart(o, v), range: book.rangeOut(o, { ...v.range, r2: to }) } });
+    for (const kind of ['rules', 'checks']) for (const [k, v] of s.things[kind]) if (v.on.some((y) => y.r2 === end && y.r1 >= a.r1 && y.r1 <= b.r1 && y.c1 >= a.c1 && y.c2 <= a.c2)) steps.push(this.thingStep(s, kind, k, { ...book.writeThing(s, v), on: v.on.map((y) => book.rangeOut(s, y.r2 === end && y.r1 >= a.r1 && y.r1 <= b.r1 && y.c1 >= a.c1 && y.c2 <= a.c2 ? { ...y, r2: to } : y)) }));
+    return steps;
+  }
+  /** One more row at the end of a table, above its totals. */
+  addRow(id) {
+    const s = this.sheet, x = s.things.tables.get(id), a = x.on[0], to = Sheets.tableBody(x).r2 + 1, n = this.undos.length;
+    if (x.total) { this.choose({ r1: a.r2, r2: a.r2, c1: 0, c2: COLS - 1 }); if (!this.insertAt(s, 'rows', a.r2, 1)) return; const y = s.things.tables.get(id), steps = this.longer(s, id, { ...y, on: [{ ...y.on[0], r2: y.on[0].r2 - 1 }] }); this.run(steps); } else this.run(this.longer(s, id, x));
+    this.together(n); this.pick(to, a.c1);
+  }
+  insertAt(s, axis, at, n) { const A = axis === 'rows' ? s.R : s.C; return this.run([{ t: 'insert', s: s.id, axis, ids: Sheets.between(at ? A.slot(at - 1) : null, A.slot(at), n), cells: [] }]); }
+  /** Ticks or clears the boxes that are selected. */
+  tick() {
+    const s = this.sheet, k = Sheets.checkAt(s, this.at.r, this.at.c), on = (s.cell(this.at.r, this.at.c)?.v ?? null) !== (k?.yes ?? true), steps = [];
+    for (const [r, c] of this.cells()) { const x = Sheets.checkAt(s, r, c); if (x?.type === 'box' && !s.cell(r, c)?.f) steps.push(this.value(s, r, c, on ? x.yes ?? true : x.no ?? false)); }
+    return this.run(steps);
   }
   /** Rows with lines that wrap, or large letters, get as high as they need to be. */
   taller(s, rows) {
@@ -418,17 +501,22 @@ class View {
     const [uh, uw] = this.used();
     switch (key) {
       case 'Enter': if (ctrl || alt) return false; if (this.touch && !shift) this.begin(); else this.advance(shift ? -1 : 1, 0); return true;
-      case 'Tab': if (ctrl) return false; this.advance(0, shift ? -1 : 1); return true;
+      case 'Tab': if (ctrl) return false; if (!shift && !this.file.readonly) { const t = Sheets.tableAt(this.sheet, this.at.r, this.at.c), b = t && Sheets.tableBody(t[1]); if (b && this.at.r === b.r2 && this.at.c === b.c2 && this.range.r1 === this.range.r2 && this.range.c1 === this.range.c2) { this.addRow(t[0]); return true; } } this.advance(0, shift ? -1 : 1); return true;
       case 'F2': if (shift) this.told?.('note'); else this.begin(); return true;
       case 'Home': if (ctrl) { const r = this.sheet.frozen[0], c = this.sheet.frozen[1]; if (shift) this.stretch(0, 0); else this.pick(r, c); } else if (shift) this.stretch(this.end.r, 0); else this.pick(this.at.r, 0); return true;
       case 'End': { const r = ctrl ? Math.max(0, uh - 1) : (shift ? this.end : this.at).r, c = Math.max(0, uw - 1); if (shift) this.stretch(r, c); else this.pick(r, c); return true; }
       case 'PageUp': case 'PageDown': { const d = key === 'PageUp' ? -1 : 1; if (ctrl) { const l = this.book.sheets, i = l.indexOf(this.sheet) + d; if (l[i]) this.go(l[i]); } else if (alt) this.arrow(0, d, { shift, page: true }); else this.arrow(d, 0, { shift, page: true }); return true; }
-      case 'Delete': case 'Backspace': if (ctrl && key === 'Backspace') { this.grid.see(this.at.r, this.at.c); return true; } this.clear(); return true;
-      case 'Escape': if (this.clip?.live) { this.clip.live = false; this.grid.ask(); return true; } return false;
+      case 'Delete': case 'Backspace': if (shift && key === 'Backspace') { this.pick(this.at.r, this.at.c); return true; } if (ctrl && key === 'Backspace') { this.grid.see(this.at.r, this.at.c); return true; } this.clear(); return true;
+      case 'Escape': if (this.clip?.live) { this.clip.live = false; this.grid.ask(); return true; } if (this.adding) { this.adding = false; this.told?.('adding'); return true; } return false;
+      case 'F5': if (ctrl) return false; this.told?.('goto'); return true;
+      case 'F8': this.adding = this.adding ? false : shift ? 'more' : 'stretch'; this.told?.('adding'); return true;
+      case 'F9': this.again(); return true;
       case 'F11': if (shift) { this.told?.('new'); return true; } return false;
       case 'F4': return false;
-      case ' ': if (ctrl && shift) { this.all(); return true; } if (ctrl) { this.choose({ ...this.range, r1: 0, r2: ROWS - 1 }, this.at); return true; } if (shift) { this.choose({ ...this.range, c1: 0, c2: COLS - 1 }, this.at); return true; } return false;
+      case ' ': if (ctrl && shift) { this.all(); return true; } if (ctrl) { this.choose({ ...this.range, r1: 0, r2: ROWS - 1 }, this.at); return true; } if (shift) { this.choose({ ...this.range, c1: 0, c2: COLS - 1 }, this.at); return true; } if (!alt && !this.file.readonly && Sheets.checkAt(this.sheet, this.at.r, this.at.c)?.type === 'box') { this.tick(); return true; } return false;
     }
+    if (alt && !ctrl && key === 'ArrowDown') { const f = this.book.filters(this.sheet).find((x) => x.range.r1 === this.at.r && this.at.c >= x.range.c1 && this.at.c <= x.range.c2); if (f) { const b = this.grid.box(this.whole(this.at.r, this.at.c)); this.told?.('filter', { x: b.x + b.w - 21, y: b.y + (b.h - 18) / 2, w: 18, h: 18, r: this.at.r, c: this.at.c, f }); } else this.told?.('list'); return true; }
+    if (alt && shift && !ctrl && (key === 'ArrowRight' || key === 'ArrowLeft')) { this.group(wholeCols(this.range) ? 'cols' : 'rows', key === 'ArrowRight' ? 1 : -1); return true; }
     if (alt && !ctrl && key === '=') { this.sum(); return true; }
     if (!ctrl) return false;
     if (low === 'z') { if (shift) this.redo(); else this.undo(); return true; }
@@ -442,6 +530,24 @@ class View {
     if (low === 'f' && !shift) { this.told?.('find'); return true; }
     if (low === 'h') { this.told?.('replace'); return true; }
     if (code === 'Semicolon') { const n = Sheets.nowSerial(); if (shift) this.put(Math.round((n % 1) * 1440) / 1440, 'h:mm AM/PM'); else this.put(Math.floor(n), 'yyyy-mm-dd'); return true; }
+    if (code === 'Quote') { const { r, c } = this.at, x = r ? this.sheet.cell(r - 1, c) : null; if (!x) return true; if (shift) this.put(x.val instanceof Sheets.Spark ? null : x.val); else this.begin({ mode: 'edit', text: x.f ? this.editable(r - 1, c) : this.editable(r - 1, c) }); return true; }
+    if (code === 'Period' && !alt) { const a = this.range, l = [[a.r1, a.c1], [a.r1, a.c2], [a.r2, a.c2], [a.r2, a.c1]].filter((p, i, all) => all.findIndex((q) => q[0] === p[0] && q[1] === p[1]) === i), i = l.findIndex((p) => p[0] === this.at.r && p[1] === this.at.c), [r, c] = l[(i + 1) % l.length]; this.at = { r, c }; this.end = { r: a.r1 + a.r2 - r, c: a.c1 + a.c2 - c }; this.chosen([r, c]); return true; }
+    if ((code === 'Slash' && !shift) || key === '/') { this.told?.('palette'); return true; }
+    if (low === 'g' && !shift) { this.told?.('goto'); return true; }
+    if (low === 'p' && !shift) { this.told?.('print'); return true; }
+    if (low === 'l' && shift) { this.told?.('filters'); return true; }
+    if (low === 't' && !shift) { this.told?.('table'); return true; }
+    if (low === 'e' && !shift) { this.example(); return true; }
+    if (low === 'm' && alt) { this.told?.('talk'); return true; }
+    if (code === 'Digit1' && !shift) { this.told?.('format'); return true; }
+    if (shift && digit === '8') { this.choose(this.region(this.at.r, this.at.c), this.at); return true; }
+    if (shift && digit === '7') { this.borders('outer', 'thin #000000'); return true; }
+    if (shift && code === 'Minus') { this.borders('none'); return true; }
+    if (shift && code === 'Backquote') { this.style({ format: null }); return true; }
+    if (shift && (digit === '9' || digit === '0')) { this.hide(digit === '9' ? 'rows' : 'cols', false); return true; }
+    if (code === 'BracketLeft' || code === 'BracketRight') { this.trace(code === 'BracketLeft'); return true; }
+    if ((code === 'Minus' || code === 'NumpadSubtract') && !alt && !shift) { if (wholeRows(this.range)) this.remove('rows'); else if (wholeCols(this.range)) this.remove('cols'); else this.told?.('shift', false); return true; }
+    if (((code === 'Equal' && shift) || code === 'NumpadAdd') && !alt) { if (wholeRows(this.range)) this.insert('rows'); else if (wholeCols(this.range)) this.insert('cols'); else this.told?.('shift', true); return true; }
     if (digit === '5' && !shift) { this.toggle('strike'); return true; }
     if (shift && digit) { const f = { 1: '#,##0.00', 2: 'h:mm AM/PM', 3: 'yyyy-mm-dd', 4: '$#,##0.00', 5: '0%', 6: '0.00E+00' }[digit]; if (f) { this.style({ format: f }); return true; } }
     if (digit === '9' && !shift) { this.hide('rows', true); return true; }
@@ -451,23 +557,85 @@ class View {
     if (code === 'Backslash') { this.plain(); return true; }
     return false;
   }
+  /** Works out everything anew, for functions such as NOW and RAND. */
+  again() { this.book.dirty(this.book.moving); this.work(); }
+  /** Goes to the cells that a formula uses, or to the formulas that use this cell. */
+  trace(back) {
+    const s = this.sheet, x = s.cell(this.at.r, this.at.c), l = [];
+    if (back) { if (x?.f) this.book.precedents(x, (o, q) => { if (o === s) l.push({ r1: q.r1, c1: q.c1, r2: q.r2, c2: q.c2 }); }); } else { const add = (y) => { if (y.sheet === s && !l.some((a) => a.r1 === y.r && a.c1 === y.c)) l.push({ r1: y.r, c1: y.c, r2: y.r, c2: y.c }); }; if (x?.deps) { if (x.deps instanceof Set) x.deps.forEach(add); else add(x.deps); } for (const o of this.book.sheets) o.ranges.pass++; s.ranges.over(this.at.r, this.at.c, add); }
+    if (!l.length) { ui.toast(back ? 'No cells of this sheet are used here' : 'No formula in this sheet uses this cell'); return; }
+    this.ranges = l.slice(0, 500); const a = l[0]; this.at = { r: a.r1, c: a.c1 }; this.end = { r: a.r2, c: a.c2 }; this.ranges.push(this.ranges.shift()); this.chosen([a.r1, a.c1]);
+  }
+  /** Moves cells aside to make room, or closes the gap where some are taken away. */
+  shiftCells(make, side) {
+    const s = this.sheet, a = this.trimmed(this.range), [uh, uw] = s.used(), h2 = a.r2 - a.r1 + 1, w = a.c2 - a.c1 + 1, n = this.undos.length;
+    const rest = side ? { r1: a.r1, r2: a.r2, c1: make ? a.c1 : a.c2 + 1, c2: uw - 1 } : { c1: a.c1, c2: a.c2, r1: make ? a.r1 : a.r2 + 1, r2: uh - 1 };
+    if (!make) this.clearAll(a);
+    if (rest.r1 <= rest.r2 && rest.c1 <= rest.c2 && !this.move(s, rest, s, side ? rest.r1 : rest.r1 + (make ? h2 : -h2), side ? rest.c1 + (make ? w : -w) : rest.c1)) { if (this.undos.length > n) this.undo(); return; }
+    this.together(n); this.choose(a);
+  }
+  /** Takes everything out of cells, their looks and notes too. */
+  clearAll(a) { const s = this.sheet, steps = []; for (let r = s.next(a.r1); r <= a.r2; r = s.next(r + 1)) for (let c = a.c1; c <= Math.min(a.c2, (s.rows[r]?.cells.length || 0) - 1); c++) { const x = s.cell(r, c); if (x && !x.empty) steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: null }); } return this.run(steps); }
+  /** Puts rows or columns together in a group, or takes them out of one. */
+  group(axis, d) {
+    const s = this.sheet, A = axis === 'rows' ? s.R : s.C, list = this.lines(axis), what = axis === 'rows' ? 'level' : 'clevel';
+    if (list.length > 100000) { ui.toast(`Select the ${axis === 'rows' ? 'rows' : 'columns'} that belong together`); return; }
+    const steps = list.map((p) => { const id = A.id(p), n = A.level.get(id) || 0; return [id, n, Math.max(0, Math.min(7, n + d))]; }).filter((x) => x[1] !== x[2]).map(([id, , n]) => ({ t: 'prop', s: s.id, what, id, v: n || null }));
+    if (!steps.length) { ui.toast(d < 0 ? 'These aren’t in a group' : 'That is as deep as groups go'); return; }
+    this.run(steps); this.grid.resize();
+  }
+  /** Shuts the group that ends before `p`, or opens it again. */
+  fold(axis, p, level) {
+    const s = this.sheet, A = axis === 'rows' ? s.R : s.C, at = (q) => (q < 0 ? 0 : A.level.get(A.id(q)) || 0); let q = p - 1; const steps = [];
+    if (at(q) < level) { q = p; if (at(q) < level) return; while (at(q + 1) >= level) q++; }
+    const open = !A.sizeAt(q); for (; at(q) >= level; q--) steps.push({ t: 'prop', s: s.id, what: axis === 'rows' ? 'hidden' : 'chidden', id: A.id(q), v: !open });
+    this.run(steps);
+  }
+  /** Shuts or opens every group. */
+  foldAll(shut) { const s = this.sheet; this.run([['hidden', s.R], ['chidden', s.C]].flatMap(([what, A]) => [...A.level.keys()].filter((id) => A.hidden.has(id) !== shut).map((id) => ({ t: 'prop', s: s.id, what, id, v: shut })))); }
+  /** Moves whole rows or columns to another place, with everything that belongs to them. */
+  carry(axis, a, to) {
+    const s = this.sheet, rows = axis === 'rows', p1 = rows ? a.r1 : a.c1, p2 = rows ? a.r2 : a.c2, n = p2 - p1 + 1, [uh, uw] = s.used(), A = rows ? s.R : s.C, u = this.undos.length;
+    if (to >= p1 && to <= p2 + 1) return;
+    const sizes = Array.from({ length: n }, (_, i) => A.size.get(A.id(p1 + i)) ?? null);
+    if (!this.insertAt(s, axis, to, n)) return;
+    const from = to <= p1 ? p1 + n : p1, src = rows ? { r1: from, r2: from + n - 1, c1: 0, c2: Math.max(0, uw - 1) } : { c1: from, c2: from + n - 1, r1: 0, r2: Math.max(0, uh - 1) };
+    const ok = this.move(s, src, s, rows ? to : 0, rows ? 0 : to);
+    if (!ok && [...Array(n)].some((_, i) => (rows ? s.rows[from + i]?.cells.some((x) => x && !x.empty) : s.rows.some((l) => l?.cells[from + i] && !l.cells[from + i].empty)))) { while (this.undos.length > u) this.undo(); return; }
+    this.run([...sizes.map((v, i) => v && { t: 'prop', s: s.id, what: rows ? 'size' : 'csize', id: A.id(to + i), v }).filter(Boolean), { t: 'remove', s: s.id, axis, ids: Array.from({ length: n }, (_, i) => A.id(from + i)) }]);
+    this.together(u);
+    const at = to <= p1 ? to : to - n; this.choose(rows ? { r1: at, r2: at + n - 1, c1: 0, c2: COLS - 1 } : { c1: at, c2: at + n - 1, r1: 0, r2: ROWS - 1 });
+  }
+  /** Fills the rest of a column the way the first cells show, such as first names taken out of full ones. */
+  example() {
+    const s = this.sheet, { c } = this.at, a = this.region(this.at.r, c), left = [];
+    for (let k = a.c1; k <= a.c2; k++) if (k !== c) left.push(k);
+    const rows = []; for (let r = a.r1; r <= a.r2; r++) rows.push([r, left.map((k) => Sheets.shownText(s, r, k)), s.cell(r, c)?.v ?? null, s.cell(r, c)?.f]);
+    const typed = rows.filter((x) => x[2] !== null), some = typed.filter((x) => typeof x[2] !== 'boolean' && x[1].some(Boolean)), fit = (l) => Sheets.byExample(l.map((x) => [x[1], String(x[2])]));
+    let rule = some.length && fit(some); if (!rule && some.length > 1 && typed[0][0] === a.r1) rule = fit(some.slice(1)); // the first may be a heading
+    const steps = []; if (rule) for (const [r, l, v, f] of rows) { if (v !== null || f) continue; const t = rule(l); if (t !== null && t !== '') { const e = this.entry(s, r, c, t); steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: e.e }); } }
+    if (!steps.length) { ui.toast('Type one or two examples beside the data first, then press this again'); return; }
+    this.run(steps); ui.toast(`${count(steps.length, 'cell')} filled like the examples`, 'Undo', () => this.undo());
+  }
   all(first) { const a = first && this.region(this.at.r, this.at.c), now = this.range; if (a && (a.r1 !== a.r2 || a.c1 !== a.c2) && !(a.r1 === now.r1 && a.r2 === now.r2 && a.c1 === now.c1 && a.c2 === now.c2) && !wholeCols(now)) this.choose(a, this.at); else this.choose({ r1: 0, c1: 0, r2: ROWS - 1, c2: COLS - 1 }, this.at); }
 
   // ---- the mouse ---------------------------------------------------------------------------------------------------------------------------------------------
 
   pointers() {
-    const { grid: g } = this, el = g.scroller, xy = (e) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const { grid: g } = this, el = g.scroller, xy = (e) => { const b = el.getBoundingClientRect(); return [(e.clientX - b.left) / g.zoom, (e.clientY - b.top) / g.zoom]; };
     let last = 0, was = null, turn = 0;
     this.grid.el.addEventListener('keydown', () => { last = 0; }, true); // two clicks with a key in between aren't a double click
     const handle = (x, y) => { if (this.ranges.length > 1 || this.file.readonly || this.editing) return false; const b = g.box(this.range), n = this.touch ? 14 : 6; return Math.abs(x - (b.x + b.w - 1)) <= n && Math.abs(y - (b.y + b.h - 1)) <= n && this.range.r2 < ROWS - 1 && this.range.c2 < COLS - 1; };
     const rim = (x, y) => { if (this.ranges.length > 1 || this.file.readonly || this.editing || this.touch) return false; const b = g.box(this.range), n = 3; return x > b.x - n && x < b.x + b.w + n && y > b.y - n && y < b.y + b.h + n && (Math.abs(x - b.x) < n || Math.abs(x - b.x - b.w) < n || Math.abs(y - b.y) < n || Math.abs(y - b.y - b.h) < n) && !wholeCols(this.range) && !wholeRows(this.range); };
-    const button = (x, y) => g.buttons?.find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
-    const cursor = (x, y) => { const t = g.hit(x, y); return button(x, y) ? 'pointer' : handle(x, y) ? 'crosshair' : t.edge !== undefined && !this.file.readonly ? (t.what === 'cols' ? 'col-resize' : 'row-resize') : t.what === 'cell' && rim(x, y) ? 'move' : t.what === 'cell' ? 'cell' : 'default'; };
+    const button = (x, y) => (this.opens && !this.editing ? [this.opens] : []).concat(g.buttons || []).find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+    const box = (t) => t.what === 'cell' && !this.file.readonly && Sheets.checkAt(this.sheet, t.r, t.c)?.type === 'box' && !this.sheet.cell(t.r, t.c)?.f, onBox = (t, x) => { const a = this.whole(t.r, t.c), b = g.box(a), al = styleOf(this.sheet.styleId(a.r1, a.c1)).align, m = al === 'left' ? b.x + 13 : al === 'right' ? b.x + b.w - 14 : b.x + b.w / 2; return Math.abs(x - m) < 12; };
+    const onHead = (t) => !this.file.readonly && t.edge === undefined && !t.group && (t.what === 'cols' ? wholeCols(this.range) && !wholeRows(this.range) && t.c >= this.range.c1 && t.c <= this.range.c2 : t.what === 'rows' && wholeRows(this.range) && !wholeCols(this.range) && t.r >= this.range.r1 && t.r <= this.range.r2) && this.ranges.length === 1;
+    const cursor = (x, y) => { const t = g.hit(x, y); return button(x, y) ? 'pointer' : handle(x, y) ? 'crosshair' : t.group ? 'pointer' : box(t) ? 'pointer' : onHead(t) ? 'grab' : t.edge !== undefined && !this.file.readonly ? (t.what === 'cols' ? 'col-resize' : 'row-resize') : t.what === 'cell' && rim(x, y) ? 'move' : t.what === 'cell' ? 'cell' : 'default'; };
     el.addEventListener('pointerdown', (e) => {
       const [x, y] = xy(e);
       this.touch = e.pointerType === 'touch';
-      if (x >= el.clientWidth || y >= el.clientHeight) return;
-      const t = g.hit(x, y), many = MAC ? e.metaKey : e.ctrlKey;
+      if (x * g.zoom >= el.clientWidth || y * g.zoom >= el.clientHeight) return;
+      const t = g.hit(x, y), many = (MAC ? e.metaKey : e.ctrlKey) || this.adding === 'more', stretch = e.shiftKey || this.adding === 'stretch';
       if (this.touch) { if (handle(x, y)) { e.preventDefault(); el.setPointerCapture(e.pointerId); start({ grow: true }, e); return; } press = setTimeout(() => { held = performance.now(); swallow(); openMenu(e.clientX, e.clientY); }, 520); from = [x, y]; return; } // the finger scrolls, a tap selects, and staying on a cell opens its menu
       e.preventDefault();
       if (e.button === 1) return;
@@ -482,24 +650,26 @@ class View {
       this.cell.focus();
       if (e.button === 2) { if (!this.has(t)) this.pickAt(t); return; }
       const b = button(x, y);
-      if (b) { this.told?.('filter', b); return; }
+      if (b) { if (b.list) this.told?.('list'); else this.told?.('filter', b); return; }
+      if (t.group) { this.fold(t.what, t.what === 'rows' ? t.r : t.c, t.group); return; }
       if (handle(x, y)) { if (twice) { this.fillDown(); return; } start({ from: { ...this.range }, fill: { ...this.range }, filling: true }, e); return; }
       if (t.edge !== undefined && !this.file.readonly) { if (twice) { this.fit(t.what, t.edge); return; } const A = t.what === 'cols' ? this.sheet.C : this.sheet.R; start({ size: t.what, p: t.edge, at: t.what === 'cols' ? x : y, was: A.sizeAt(t.edge), line: t.what === 'cols' ? { x: g.colX(t.edge) + A.sizeAt(t.edge) } : { y: g.rowY(t.edge) + A.sizeAt(t.edge) } }, e); return; }
       if (t.what === 'corner') { this.all(); return; }
       const two = this.clashAt(x, y, t);
       if (two) { this.pick(two.r1, two.c1); this.told?.('clash', two); return; }
       if (t.what === 'cell') {
+        if (!stretch && !many && box(t) && onBox(t, x)) { this.pick(t.r, t.c, { see: false }); this.tick(); last = 0; return; }
         if (twice) { this.begin(); return; }
         if (rim(x, y) && !e.shiftKey && !many) { start({ move: { ...this.range }, grab: t, to: { ...this.range } }, e); return; }
-        if (e.shiftKey) this.stretch(t.r, t.c, false); else this.pick(t.r, t.c, { add: many, see: false });
+        if (stretch) this.stretch(t.r, t.c, false); else this.pick(t.r, t.c, { add: many, see: false });
         start({ select: true }, e);
-      } else { this.pickAt(t, e.shiftKey, many); start({ heads: t.what }, e); }
+      } else if (onHead(t) && !stretch && !many) { start({ carry: t.what, area: { ...this.range }, t, line: null }, e); el.style.cursor = this.cursorIs = 'grabbing'; } else { this.pickAt(t, stretch, many); start({ heads: t.what }, e); }
     });
     let press = 0, from = null, held = -1e9;
     // The finger is still down when the menu comes, and lifting it isn't a tap on what lies under it.
     const swallow = () => { const stop = (e) => { e.stopPropagation(); e.preventDefault(); }, end = () => { removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true); setTimeout(() => removeEventListener('click', stop, true), 60); }; addEventListener('click', stop, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true); };
     const lift = () => { clearTimeout(press); press = 0; };
-    const openMenu = (cx, cy) => { const b = el.getBoundingClientRect(), t = g.hit(cx - b.left, cy - b.top); if (this.editing && !this.commit()) return; if (!this.has(t)) this.pickAt(t); this.told?.('menu', { x: cx, y: cy, what: t.what }); };
+    const openMenu = (cx, cy) => { const b = el.getBoundingClientRect(), t = g.hit((cx - b.left) / g.zoom, (cy - b.top) / g.zoom); if (this.editing && !this.commit()) return; if (!this.has(t)) this.pickAt(t); this.told?.('menu', { x: cx, y: cy, what: t.what }); };
     for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, lift);
     el.addEventListener('scroll', lift, { passive: true });
     el.addEventListener('pointermove', (e) => { if (press) { const p = xy(e); if (Math.abs(p[0] - from[0]) + Math.abs(p[1] - from[1]) > 9) lift(); } });
@@ -509,17 +679,18 @@ class View {
       if (!d) return;
       const [x, y] = d.xy, W = g.w, H = g.h;
       // Near the edge the sheet comes along.
-      const speed = (v, a, b) => (v < a ? Math.max(-40, (v - a) / 3) : v > b ? Math.min(40, (v - b) / 3) : 0), [fy, fx] = g.frozen(), dx = d.heads === 'rows' ? 0 : speed(x, g.headW + (g.x > 0 ? fx : 0), W - 4), dy = d.heads === 'cols' ? 0 : speed(y, HEAD + (g.y > 0 ? fy : 0), H - 4);
+      const speed = (v, a, b) => (v < a ? Math.max(-40, (v - a) / 3) : v > b ? Math.min(40, (v - b) / 3) : 0), [fy, fx] = g.frozen(), dx = d.heads === 'rows' || d.carry === 'rows' ? 0 : speed(x, g.headW + (g.x > 0 ? fx : 0), W - 4), dy = d.heads === 'cols' || d.carry === 'cols' ? 0 : speed(y, g.headH + (g.y > 0 ? fy : 0), H - 4);
       if (!d.size && (dx || dy)) { g.scrollBy(dx, dy); if (!turn) { const again = () => { turn = 0; if (this.drag === d) drag(); }; turn = requestAnimationFrame(again); } }
-      const r = g.rowAt(Math.max(HEAD, Math.min(H - 2, y))), c = g.colAt(Math.max(g.headW, Math.min(W - 2, x)));
+      const r = g.rowAt(Math.max(g.headH, Math.min(H - 2, y))), c = g.colAt(Math.max(g.headW, Math.min(W - 2, x)));
       if (d.point) { this.point(d.whole === 'cols' ? { r: 0, c: d.point.c } : d.point, d.whole === 'cols' ? { r: 0, c } : d.whole === 'rows' ? { r, c: 0 } : { r, c }, d.whole); return; }
       if (d.select || d.grow) { if (this.end.r !== r || this.end.c !== c) this.stretch(r, c, false); return; }
       if (d.heads) { this.end = d.heads === 'cols' ? { r: ROWS - 1, c } : { r, c: COLS - 1 }; const a = area(d.heads === 'cols' ? { r: 0, c: this.at.c } : { r: this.at.r, c: 0 }, this.end); this.ranges[this.ranges.length - 1] = a; this.chosen(); return; }
       if (d.size) { const v = Math.max(d.size === 'cols' ? 16 : 14, Math.min(1500, d.was + (d.size === 'cols' ? x : y) - d.at)); d.now = Math.round(v); const edge = d.size === 'cols' ? g.colX(d.p) : g.rowY(d.p); d.line = d.size === 'cols' ? { x: edge + v } : { y: edge + v }; g.ask(); return; }
-      if (d.filling) { const a = d.from, down = r > a.r2 ? r - a.r2 : r < a.r1 ? r - a.r1 : 0, side = c > a.c2 ? c - a.c2 : c < a.c1 ? c - a.c1 : 0, rows = Math.abs(down) * 24 >= Math.abs(side) * 60; d.fill = rows ? { ...a, r1: Math.min(a.r1, down < 0 ? r : a.r1), r2: Math.max(a.r2, down > 0 ? r : a.r2) } : { ...a, c1: Math.min(a.c1, side < 0 ? c : a.c1), c2: Math.max(a.c2, side > 0 ? c : a.c2) }; g.ask(); return; }
+      if (d.carry) { const cols = d.carry === 'cols', p = cols ? c : r, A = cols ? this.sheet.C : this.sheet.R, at = cols ? g.colX(p) : g.rowY(p), after = (cols ? x : y) > at + A.sizeAt(p) / 2, a = d.area; if (d.to === undefined && Math.abs(cols ? x - d.first?.[0] : y - d.first?.[1]) < 5) return; d.first ??= [x, y]; d.to = p + (after ? 1 : 0); const [p1, p2] = cols ? [a.c1, a.c2] : [a.r1, a.r2]; d.line = d.to >= p1 && d.to <= p2 + 1 ? null : cols ? { x: g.colX(d.to) } : { y: g.rowY(d.to) }; g.ask(); return; }
+      if (d.filling) { const a = d.from, down = r > a.r2 ? r - a.r2 : r < a.r1 ? r - a.r1 : 0, side = c > a.c2 ? c - a.c2 : c < a.c1 ? c - a.c1 : 0, rows = Math.abs(down) * 24 >= Math.abs(side) * 60; d.fill = rows ? { ...a, r1: Math.min(a.r1, down < 0 ? r : a.r1), r2: Math.max(a.r2, down > 0 ? r : a.r2) } : { ...a, c1: Math.min(a.c1, side < 0 ? c : a.c1), c2: Math.max(a.c2, side > 0 ? c : a.c2) }; const k = areaName(d.fill) + !!d.ctrl; if (d.key !== k) { d.key = k; d.ghost = this.ghost(d.from, d.fill, d.ctrl); this.told?.('filling', { x, y }); } g.ask(); return; }
       if (d.move) { const a = d.move, dr = Math.max(-a.r1, Math.min(ROWS - 1 - a.r2, r - d.grab.r)), dc = Math.max(-a.c1, Math.min(COLS - 1 - a.c2, c - d.grab.c)); d.to = { r1: a.r1 + dr, r2: a.r2 + dr, c1: a.c1 + dc, c2: a.c2 + dc }; g.ask(); }
     };
-    el.addEventListener('pointermove', (e) => { const p = xy(e); if (this.drag) { if (Math.abs(p[0] - this.drag.xy[0]) + Math.abs(p[1] - this.drag.xy[1]) > 2) last = 0; this.drag.xy = p; drag(); return; } if (e.pointerType === 'mouse') { const k = p[0] < el.clientWidth && p[1] < el.clientHeight ? cursor(...p) : 'default'; if (this.cursorIs !== k) el.style.cursor = this.cursorIs = k; this.told?.('hover', p); } });
+    el.addEventListener('pointermove', (e) => { const p = xy(e); if (this.drag) { if (Math.abs(p[0] - this.drag.xy[0]) + Math.abs(p[1] - this.drag.xy[1]) > 2) last = 0; this.drag.xy = p; this.drag.ctrl = MAC ? e.metaKey : e.ctrlKey; drag(); return; } if (e.pointerType === 'mouse') { const k = p[0] * g.zoom < el.clientWidth && p[1] * g.zoom < el.clientHeight ? cursor(...p) : 'default'; if (this.cursorIs !== k) el.style.cursor = this.cursorIs = k; this.told?.('hover', p); } });
     const drop = (e, no) => {
       const d = this.drag;
       if (!d) return;
@@ -527,8 +698,8 @@ class View {
       this.drag = null;
       const ctrl = MAC ? e.metaKey : e.ctrlKey;
       if (!no) {
-        if (d.size && d.now !== undefined && d.now !== d.was) this.resize(d.size, d.p, d.now);
-        else if (d.filling && areaName(d.fill) !== areaName(d.from)) this.fill(d.from, d.fill, ctrl);
+        if (d.carry) { if (d.line) this.carry(d.carry, d.area, d.to); else if (d.to === undefined) this.pickAt(d.t); el.style.cursor = this.cursorIs = 'default'; } else if (d.size && d.now !== undefined && d.now !== d.was) this.resize(d.size, d.p, d.now);
+        else if (d.filling && areaName(d.fill) !== areaName(d.from)) this.fill(d.from, d.fill, ctrl), this.told?.('filled', { from: d.from, to: d.fill, ctrl });
         else if (d.move && areaName(d.to) !== areaName(d.move)) { const ok = ctrl ? this.pasteOwn({ sheet: this.sheet.id, area: d.move }, d.to.r1, d.to.c1, {}) : this.move(this.sheet, d.move, this.sheet, d.to.r1, d.to.c1); if (ok) this.choose(d.to); }
       }
       g.ask(); this.told?.('selection');
@@ -540,7 +711,9 @@ class View {
     el.addEventListener('click', (e) => {
       if (!this.touch || performance.now() - held < 1500) return;
       const [x, y] = xy(e), t = g.hit(x, y), b = button(x, y);
-      if (b) { this.told?.('filter', b); return; }
+      if (b) { if (b.list) this.told?.('list'); else this.told?.('filter', b); return; }
+      if (t.group) { this.fold(t.what, t.what === 'rows' ? t.r : t.c, t.group); return; }
+      if (box(t) && onBox(t, x) && !this.editing) { this.pick(t.r, t.c, { see: false }); this.tick(); return; }
       const two = !this.editing && this.clashAt(x, y, t);
       if (two) { this.pick(two.r1, two.c1); this.told?.('clash', two); return; }
       if (this.editing) { if (this.points() && t.what === 'cell') { this.point({ r: t.r, c: t.c }, { r: t.r, c: t.c }); return; } if (!this.commit()) return; }
@@ -548,8 +721,9 @@ class View {
       last = e.timeStamp;
     });
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); lift(); if (performance.now() - held > 1500) { if (this.touch) { held = performance.now(); swallow(); } openMenu(e.clientX, e.clientY); } });
+    el.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); g.setZoom(g.zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) / 400), xy(e)); }, { passive: false });
     // Over a chart or the open cell the wheel moves the sheet too.
-    g.layer.addEventListener('wheel', (e) => { if (e.ctrlKey || (e.target === this.cell.box && this.cell.box.scrollHeight > this.cell.box.clientHeight + 2)) return; e.preventDefault(); const k = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? g.h : 1; g.scrollBy(e.deltaX * k, e.deltaY * k); }, { passive: false });
+    g.layer.addEventListener('wheel', (e) => { if (e.ctrlKey || (e.target === this.cell.box && this.cell.box.scrollHeight > this.cell.box.clientHeight + 2)) return; e.preventDefault(); const k = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? g.h : 1; g.scrollBy(e.deltaX * k / g.zoom, e.deltaY * k / g.zoom); }, { passive: false });
   }
   /** The cell whose red corner is at a point. */
   clashAt(x, y, t) { if (t.what !== 'cell') return null; const m = this.whole(t.r, t.c), b = this.grid.box(m), n = this.touch ? 22 : 11; return this.sheet.cell(m.r1, m.c1)?.x && x > b.x + b.w - n && y < b.y + n ? m : null; }
@@ -711,8 +885,41 @@ class View {
         steps.push(v === undefined ? this.copied(src, s, r, c) : { t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(packed(v), src.s) });
       }
     }
-    this.run(steps, { after: () => this.choose(to, this.at) });
+    const along = down ? [from.r1, to.r1, to.r2 - to.r1 + 1] : [from.c1, to.c1, to.c2 - to.c1 + 1];
+    steps.push(...this.along(s, from, s, down ? along[1] : from.r1, down ? from.c1 : along[1], down ? along[2] : 0, down ? 0 : along[2]));
+    return this.run(steps, { after: () => this.choose(to, this.at) });
   }
+  /** What fill would put into a cell, as [text, style, whether it goes to the right], to show it before the button is let go. */
+  ghost(from, to, ctrl) {
+    const s = this.sheet, down = to.c1 === from.c1 && to.c2 === from.c2, plans = new Map(), n = down ? from.r2 - from.r1 + 1 : from.c2 - from.c1 + 1;
+    return (r, c) => {
+      const k = down ? c : r, j = down ? r - from.r1 : c - from.c1; let p = plans.get(k);
+      if (!p) { const cells = Array.from({ length: n }, (_, i) => (down ? s.cell(from.r1 + i, k) : s.cell(k, from.c1 + i))); plans.set(k, (p = { cells, next: Sheets.series(cells.map((x) => (x && !x.f && !x.from ? { v: x.v, date: Sheets.isDate(styleOf(x.s).format) } : null)), ctrl) })); }
+      const x = p.cells[((j % n) + n) % n], v = p.next(j); if (!x) return null;
+      if (x.f) return x.f.wrong ? null : [Sheets.textOf(Sheets.fit(x.f, r, c), r, c, this.book.sheetName), x.s, false];
+      const y = v === undefined ? x.v : v; return y === null ? null : [Sheets.show(y, styleOf(x.s).format).text, x.s, typeof y === 'number'];
+    };
+  }
+  /** Steps that let the rules and lists of some cells hold for their copies too, which begin at r, c and may go on for `high` rows or
+   *  `wide` columns. With `move` they go along with the cells. */
+  along(from, a, to, r, c, high = 0, wide = 0, move = false) {
+    const steps = [], dr = r - a.r1, dc = c - a.c1, cut = (x) => { const q = { r1: Math.max(x.r1, a.r1), c1: Math.max(x.c1, a.c1), r2: Math.min(x.r2, a.r2), c2: Math.min(x.c2, a.c2) }; return q.r1 <= q.r2 && q.c1 <= q.c2 ? q : null; }, far = (x) => ({ r1: x.r1 + dr, c1: x.c1 + dc, r2: x.r2 + dr, c2: x.c2 + dc }), same = (x, y) => x.r1 === y.r1 && x.c1 === y.c1 && x.r2 === y.r2 && x.c2 === y.c2;
+    for (const kind of ['rules', 'checks']) for (const [id, x] of from.things[kind]) {
+      const parts = x.on.map(cut).filter(Boolean); if (!parts.length) continue;
+      let more = parts.map((p) => { const q = far(p); if (high && p.r1 === a.r1 && p.r2 === a.r2) q.r2 = r + high - 1; if (wide && p.c1 === a.c1 && p.c2 === a.c2) q.c2 = c + wide - 1; return q; }), on = move ? x.on.flatMap((o) => Sheets.without(o, [a])) : x.on.slice();
+      if (from !== to) { if (move) steps.push(on.length ? this.thingOn(from, kind, id, x, on) : this.thingStep(from, kind, id, null)); if (Object.keys(x.f).length) continue; const v = this.thingOn(to, kind, Sheets.tag(), x, more); steps.push(v); continue; }
+      more = more.flatMap((q) => Sheets.without(q, on)); if (!more.length && !move) continue;
+      for (const q of more) { const near = on.find((o) => (o.c1 === q.c1 && o.c2 === q.c2 && (o.r2 + 1 === q.r1 || q.r2 + 1 === o.r1)) || (o.r1 === q.r1 && o.r2 === q.r2 && (o.c2 + 1 === q.c1 || q.c2 + 1 === o.c1))); if (near) on[on.indexOf(near)] = { r1: Math.min(near.r1, q.r1), c1: Math.min(near.c1, q.c1), r2: Math.max(near.r2, q.r2), c2: Math.max(near.c2, q.c2) }; else on.push(q); }
+      if (on.length > 200 || (on.length === x.on.length && on.every((o, i) => same(o, x.on[i])))) continue;
+      steps.push(on.length ? this.thingOn(from, kind, id, x, on) : this.thingStep(from, kind, id, null));
+    }
+    if (move) for (const kind of ['tables', 'guards']) for (const [id, x] of from.things[kind]) if (x.on.length && x.on.every((o) => { const p = cut(o); return p && same(p, o); })) { if (from !== to) steps.push(this.thingStep(from, kind, id, null)); steps.push(this.thingOn(to, kind, id, x, x.on.map(far))); }
+    if (move) for (const [id, x] of from.things.talks) { const [k, i] = x.cell.split(',').map((t, n) => Sheets.readName(t, n ? ROWS : COLS)), p = from.R.pos(i), q = from.C.pos(k); if (p < 0 || q < 0 || !inArea(a, p, q)) continue; if (from !== to) steps.push(this.thingStep(from, 'talks', id, null)); steps.push(this.thingStep(to, 'talks', id, { ...x, cell: this.cellId(to, p + dr, q + dc) })); }
+    return steps;
+  }
+  cellId(s, r, c) { return `${s.C.id(c)},${s.R.id(r)}`; }
+  /** A thing with other areas. Its formulas are seen from the first cell, so they are written anew. */
+  thingOn(s, kind, id, x, on, more) { const v = { ...this.book.writeThing(s, { ...x, on, src: {} }), ...more }; for (const k in v) if (v[k] === undefined || v[k] === null) delete v[k]; return this.thingStep(s, kind, id, v); }
   /** Moves cells. Every formula that used them uses them where they are now. */
   move(from, a, to, r, c) {
     const dr = r - a.r1, dc = c - a.c1, b = { r1: r, c1: c, r2: r + a.r2 - a.r1, c2: c + a.c2 - a.c1 }, { book } = this, done = new Map(), key = (s, i, k) => `${s.id}!${i},${k}`;
@@ -738,6 +945,7 @@ class View {
       steps.push(this.mergeStep(to, [...to.merged.filter((m) => !gone.includes(m) && !(from === to && along.includes(m))), ...moved]));
     }
     for (const s of book.sheets) for (const [id, v] of s.charts) if (v.range?.sheet === from && inside(v.range, a)) steps.push({ t: 'prop', s: s.id, what: 'chart', id, v: { ...book.writeChart(s, v), range: book.rangeOut(s, { sheet: to, r1: v.range.r1 + dr, r2: v.range.r2 + dr, c1: v.range.c1 + dc, c2: v.range.c2 + dc }) } });
+    steps.push(...this.along(from, a, to, r, c, 0, 0, true));
     return this.run(steps);
   }
   /** Sorts the rows of an area by one or more columns, [{ c, down }]. */
@@ -754,7 +962,7 @@ class View {
     const sorted = rows.slice().sort((x, y) => { for (let i = 0; i < keys.length; i++) { const d = compare(x[1][i], y[1][i], keys[i].down); if (d) return d; } return x[0] - y[0]; });
     if (sorted.every((x, i) => x[0] === rows[i][0])) { ui.toast('These rows are in that order already'); return; }
     // If everything in these rows is sorted, the rows themselves move, and what somebody else types into one of them goes along.
-    if (a.c1 === 0 && a.c2 >= uw - 1) { this.run([{ t: 'order', s: s.id, at: sorted.map((x, i) => [s.R.id(x[0]), s.R.slot(rows[i][0])]) }], { after: () => { if (s.filter) book.refilter(s); } }); return; }
+    if (a.c1 === 0 && a.c2 >= uw - 1) { this.run([{ t: 'order', s: s.id, at: sorted.map((x, i) => [s.R.id(x[0]), s.R.slot(rows[i][0])]) }], { after: () => book.refilter(s) }); return; }
     if (rows.length * (a.c2 - a.c1 + 1) > MANY) { ui.toast('That is too much at once'); return; }
     const steps = [];
     sorted.forEach(([from], i) => { const to = rows[i][0]; if (from !== to) for (let c = a.c1; c <= a.c2; c++) steps.push(this.copied(s.cell(from, c), s, to, c)); });
@@ -763,7 +971,7 @@ class View {
   /** What to sort when one cell is selected: everything around it, without a row of headings. */
   sortable(c) {
     let a = this.trimmed(this.range); const s = this.sheet;
-    if ((a.r1 === a.r2 && a.c1 === a.c2) || wholeCols(this.range)) { a = s.filter && inArea(s.filter.range, Math.min(this.at.r, s.filter.range.r2), c) ? { r1: s.filter.range.r1, r2: s.filter.range.r2, c1: s.filter.range.c1, c2: s.filter.range.c2 } : this.region(wholeCols(this.range) ? this.topOf(c) : this.at.r, c); if (this.heading(a)) a = { ...a, r1: a.r1 + 1 }; }
+    if ((a.r1 === a.r2 && a.c1 === a.c2) || wholeCols(this.range)) { const t = this.book.filters(s).map((f) => f.range).find((q) => inArea(q, wholeCols(this.range) ? q.r1 : Math.min(this.at.r, q.r2), c)); a = t ? { r1: t.r1, r2: t.r2, c1: t.c1, c2: t.c2 } : this.region(wholeCols(this.range) ? this.topOf(c) : this.at.r, c); const head = !!t || this.heading(a); a = { ...a, r1: a.r1 + (head ? 1 : 0), head, asked: !wholeCols(this.range) || head }; }
     return a;
   }
   topOf(c) { const [uh] = this.used(); for (let r = 0; r < uh; r++) if ((this.sheet.cell(r, c)?.val ?? null) !== null) return r; return 0; }
@@ -800,13 +1008,31 @@ class View {
   say() {
     if (this.editing || !this.live) return;
     const { r, c } = this.at, s = this.sheet, x = s.cell(r, c), a = this.range, one = areaName(this.whole(r, c)) === areaName(a);
-    const t = `${one ? '' : areaName(a) + ' selected, '}${cellName(r, c)} ${x && x.val !== null ? (isErr(x.val) ? `${x.val.code}, ${x.val.say}` : Sheets.shownText(s, r, c)) : 'empty'}${x?.f ? ', formula' : ''}${x?.n ? ', has a note' : ''}${x?.x ? ', has other values' : ''}`;
+    const k = Sheets.checkAt(s, r, c), t = `${one ? '' : areaName(a) + ' selected, '}${cellName(r, c)} ${x && x.val !== null ? (isErr(x.val) ? `${x.val.code}, ${x.val.say}` : Sheets.shownText(s, r, c)) : 'empty'}${x?.f ? ', formula' : ''}${x?.n ? ', has a note' : ''}${x?.x ? ', has other values' : ''}${k?.type === 'box' ? ', tick box' : k?.type === 'list' ? ', has a list, Alt and down opens it' : ''}`;
     if (t === this.said) return;
     this.said = t;
     this.cell.box.setAttribute('aria-label', t);
     clearTimeout(this.saying); this.saying = setTimeout(() => { this.live.textContent = t; }, 80);
   }
 }
+/** A rule that makes each result out of the texts beside it, from a few examples: parts of words, capitals and fixed texts put together. */
+Sheets.byExample = function byExample(list) {
+  if (!list.length || list.some(([, t]) => t.length > 200)) return null;
+  const forms = [(t) => t, (t) => t.toUpperCase(), (t) => t.toLowerCase(), (t) => t.replace(/[^\s-]+/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase())], tokens = (t, re) => t.match(re) || [], KINDS = [/\p{L}+/gu, /\d+/g, /[\p{L}\p{N}]+/gu, /\S+/g, /[^,;|]+/g, /[^@]+/g];
+  // Every way to take a piece out of one text: a word counted from the front or the back, all of it, or its first letters.
+  const ways = []; for (let k = 0; k < list[0][0].length; k++) { ways.push((l) => l[k]?.trim()); for (const re of KINDS) for (const i of [0, 1, 2, 3, -1, -2, -3]) { const w = (l) => { const t = tokens(l[k] || '', re); return t[i < 0 ? t.length + i : i]?.trim(); }; ways.push(w); if (re === KINDS[0] || re === KINDS[1]) for (const n of [1, 2, 3]) { ways.push((l) => w(l)?.slice(0, n)); if (n > 1) ways.push((l) => w(l)?.slice(-n)); } } }
+  const pieces = ways.flatMap((w) => forms.map((f) => (l) => { const t = w(l); return t === undefined || t === '' ? null : f(t); }));
+  const first = list[0][0].map(String); let tries = 0;
+  const go = (at, parts) => { // left to right through the first example, trying longer pieces first, and checking with the others
+    const t = list[0][1]; if (++tries > 4000) return null;
+    if (at === t.length) { const rule = (l) => { let out = ''; for (const p of parts) { if (typeof p === 'string') out += p; else { const x = p(l); if (x === null || x === undefined) return null; out += x; } } return out; }; return parts.some((p) => typeof p !== 'string') && list.every(([l, w]) => rule(l) === w) ? rule : null; }
+    const seen = new Set(), hits = pieces.map((p) => [p, p(first)]).filter(([, x]) => x && t.startsWith(x, at)).sort((a, b) => b[1].length - a[1].length).filter(([p, x]) => { const k = x + '|' + list.slice(1).map(([l]) => p(l)).join('|'); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 24);
+    for (const [p, x] of hits) { const r = go(at + x.length, [...parts, p]); if (r) return r; }
+    const last = parts[parts.length - 1]; if (/[\p{L}\p{N}]/u.test(t[at]) && hits.length) return null;
+    return go(at + 1, typeof last === 'string' ? [...parts.slice(0, -1), last + t[at]] : [...parts, t[at]]);
+  };
+  return go(0, []);
+};
 const equal = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // ---- series --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
