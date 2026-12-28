@@ -4,7 +4,7 @@ import { live, sleep, textOf } from './live.mjs';
 import { keyapp } from './keyapp.mjs';
 import { readdirSync } from 'node:fs';
 await live('forged', 7421, async (w) => {
-  const { asked, bring, reply, earlier, says, give, sure, start, opened } = keyapp(w);
+  const { toApp, asked, bring, reply, earlier, says, give, sure, start, opened } = keyapp(w);
   const me = 'me', forger = 'forger', stored = () => readdirSync(w.dir + '/drive', { recursive: true }).length;
   const notes = (p) => p.js(`(async()=>{let n=0;for(const d of await indexedDB.databases()){const db=await new Promise((ok,no)=>{const r=indexedDB.open(d.name);r.onsuccess=()=>ok(r.result);r.onerror=no});for(const s of db.objectStoreNames)n+=await new Promise((ok)=>{db.transaction(s).objectStore(s).count().onsuccess=(e)=>ok(e.target.result)});db.close()}return n})()`);
   const fails = (p, x) => p.js(`${x}.then(()=>'',(e)=>e.message)`);
@@ -22,7 +22,7 @@ await live('forged', 7421, async (w) => {
   await give(A, a, 'Use Allodial Key', forger, 0); await w.until('planted files are shown and not taken for granted', async () => { const s = await says(a); return /Are these your files/.test(s) && s.includes('Welcome.txt'); }); await a.shot('forged-planted');
   w.check('still nothing written', await notes(a) === 0 && stored() === before); await a.unwatched(() => a.click(a.text('No, they', 'dialog'), { wait: 900 })); await w.until('that is a no as well', async () => /only yours/.test(await says(a)));
   // a no in Allodial Key
-  await a.click(a.text('Use Allodial Key', 'dialog')); url = await asked(a); await bring(A, new URL(url).searchParams.get('return') + '#allodial-key=denied'); await w.until('it hears of a no', async () => /said no in Allodial Key/.test(await says(a))); await a.shot('forged-denied');
+  await toApp(a); url = await asked(a); await bring(A, new URL(url).searchParams.get('return') + '#allodial-key=denied'); await w.until('it hears of a no', async () => /said no in Allodial Key/.test(await says(a))); await a.shot('forged-denied');
   // Anybody could have sent that, so the answer to the same question still counts.
   await reply(A, me, url, 0); await sure(a); await w.until('the real one opens', opened(a)); await a.add([['Mine.txt', 'with my key']]); await a.safe();
   // the next start, when the notes know the key

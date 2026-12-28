@@ -15,6 +15,9 @@ use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, Fail, Result};
 use suite_host::{read_piece, refusal, Ask, Carry, Far};
 
+/// The words everybody knows, for looking around.
+const TEST_WORDS: &str =
+    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const GENERATIONS: u32 = 16;
 /// Allodial Key takes so many numbers of earlier keys at once.
 const EARLIER: usize = 8;
@@ -69,6 +72,8 @@ enum Write {
 struct Notes {
     key: Key,
     lock: Option<Key>,
+    /// The root is kept under this too, if somebody has chosen a password.
+    password: Option<Password>,
     how: How,
     /// The root in use, with its number at Allodial Key.
     root: Numbered,
@@ -80,7 +85,15 @@ struct Notes {
 }
 
 /// These aren't sealed under `key`, since they are what it takes to get to it.
-const OUTSIDE: [&str; 4] = ["key", "seal", "how", "root"];
+const OUTSIDE: [&str; 5] = ["key", "seal", "how", "root", "pass"];
+
+/// A key that comes from a password, with what it takes to make it again.
+#[derive(Clone)]
+struct Password {
+    salt: [u8; 16],
+    rounds: u32,
+    key: Key,
+}
 
 #[derive(Clone)]
 struct Shared(Arc<Mutex<Notes>>);
@@ -108,6 +121,10 @@ impl Notes {
         small("how", [&[self.how as u8][..], &number.to_be_bytes()].concat());
         if let Some(lock) = &self.lock {
             small("root", seal_under(lock, b"root", &root));
+        }
+        if let Some(p) = &self.password {
+            let sealed = seal_under(&p.key, b"pass", &root);
+            small("pass", [&p.salt[..], &p.rounds.to_be_bytes(), &sealed].concat());
         }
     }
 }
@@ -180,13 +197,14 @@ struct Sending {
 /// Where the keys came from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum How {
+    Words,
     /// The Allodial Key app gave them. The last one is the one it uses now.
     App,
     /// The test words, which everybody knows.
     Try,
 }
 
-const HOW: [(How, &str); 2] = [(How::App, "app"), (How::Try, "try")];
+const HOW: [(How, &str); 3] = [(How::Words, "words"), (How::App, "app"), (How::Try, "try")];
 
 #[derive(Default)]
 struct Engine {
@@ -210,6 +228,10 @@ struct Engine {
     seen: Option<(u64, u64, bool)>,
     /// Whether another computer went on with one of the keys that were given.
     fits: Option<bool>,
+    /// What the notes have that a password opens.
+    pass: Option<Vec<u8>>,
+    /// The password somebody has chosen or typed, until Drive is open.
+    password: Option<Password>,
 }
 
 thread_local! {
@@ -297,14 +319,14 @@ impl Engine {
                 let what = r.byte().ok_or_else(odd)?;
                 let back_to = if what > 0 { Some(r.num().ok_or_else(odd)?) } else { None };
                 if self.how == Some(How::Try) {
-                    self.given = Some((How::Try, keys::test_keys(GENERATIONS - 1)));
+                    self.given = Some((How::Try, Self::from_words(TEST_WORDS)?));
                 }
                 let mut more = what != 2;
                 while more {
                     let mut roots = self.later().ok_or_else(|| Fail::Disk("the new key isn't here yet".into()))?;
                     let app = self.how == Some(How::App);
                     if !app {
-                        roots.truncate(2); // one at a time, as nobody knows which of the later ones another computer has taken
+                        roots.truncate(2); // words lead to every key there will ever be, so it is one at a time
                     }
                     if let (Some(n), Some(g)) = (&self.notes, &self.given) {
                         n.0.lock().expect("one thread").given.extend(&g.1);
@@ -330,6 +352,11 @@ impl Engine {
                 self.web()?.remove(&files, gone)?.to_string().into()
             }
             14 => self.give(r)?.into(),
+            15 => {
+                let mut b = [0; 16];
+                fill(&mut b);
+                keys::new_words(&b).into()
+            }
             16 => loop {
                 let mut b = [0; 32];
                 fill(&mut b);
@@ -355,8 +382,40 @@ impl Engine {
                 }
                 vec![]
             }
+            20 => {
+                let password = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
+                let mut salt = [0; 16];
+                fill(&mut salt);
+                let (rounds, key) = (keys::ROUNDS, keys::from_password(&password, &salt, keys::ROUNDS));
+                self.password = Some(Password { salt, rounds, key });
+                vec![]
+            }
+            21 => {
+                // Whether these words do, before anything goes on with them.
+                let words = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
+                self.judge(How::Words, &Self::from_words(&words)?)?;
+                vec![]
+            }
             _ => return Err(odd()),
         })
+    }
+
+    /// The root that was kept under a password.
+    fn with_password(&mut self, password: &str) -> Result<Key> {
+        let mut r = Reader(self.pass.as_deref().ok_or_else(odd)?);
+        let (salt, rounds) = (r.array().ok_or_else(odd)?, r.array().map(u32::from_be_bytes).ok_or_else(odd)?);
+        if rounds > 10 * keys::ROUNDS {
+            return Err(odd());
+        }
+        let key = keys::from_password(password, &salt, rounds);
+        let root = open_note(&key, b"pass", r.0).and_then(|b| b.try_into().ok());
+        let root = root.ok_or_else(|| Fail::Disk("That isn't the password.".into()))?;
+        self.password = Some(Password { salt, rounds, key });
+        Ok(root)
+    }
+
+    fn from_words(words: &str) -> Result<Vec<Numbered>> {
+        keys::from_words(words, GENERATIONS - 1).map_err(Fail::Disk)
     }
 
     /// Whether the app gave a later key already. If another computer has gone on, it has to be the one that took.
@@ -388,7 +447,7 @@ impl Engine {
         (all.len() > 1).then_some(all)
     }
 
-    /// Takes the keys that the app gave, or the test ones, and says if they do. The page asks somebody first if they don't.
+    /// Takes the keys, from words or from the app, and says if they do. The page asks somebody first if they don't.
     ///
     ///   ready    they do
     ///   new      nobody has used these for Drive yet, but maybe earlier ones that aren't here
@@ -399,6 +458,10 @@ impl Engine {
     /// Beside that it says which numbers there is no key for, and those there is one for that came since the one in use.
     fn give(&mut self, r: &mut Reader) -> Result<String> {
         let (how, keys) = match r.byte().ok_or_else(odd)? {
+            0 => {
+                let words = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
+                (How::Words, Self::from_words(&words)?)
+            }
             1 => {
                 let secret = self.asked.ok_or_else(|| Fail::Disk("this answer was used already".into()))?;
                 let keys = keys::from_app(&secret, r.0);
@@ -406,7 +469,12 @@ impl Engine {
                 self.asked = None; // a spoiled one doesn't use it up
                 (How::App, keys)
             }
-            2 => (How::Try, keys::test_keys(GENERATIONS - 1)),
+            2 => (How::Try, Self::from_words(TEST_WORDS)?),
+            4 => {
+                let password = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
+                let number = self.locked.as_ref().ok_or_else(odd)?.1;
+                (How::Words, vec![(number, self.with_password(&password)?)])
+            }
             _ => self.offered.take().ok_or_else(odd)?, // the same ones again, as something may have changed at the host
         };
         self.offered = None;
@@ -434,7 +502,7 @@ impl Engine {
     fn judge(&self, how: How, keys: &[Numbered]) -> Result<&'static str> {
         let app = how == How::App;
         let wrong = || {
-            let what = if app { "this Allodial Key isn't the one" } else { "the test words aren't the key" };
+            let what = if app { "this Allodial Key isn't the one" } else { "these words aren't the ones" };
             Err(Fail::Disk(format!("{what} that Drive was opened with")))
         };
         let (newest, all) = (keys.last().ok_or_else(odd)?.0, keys.iter().map(|k| k.1).collect::<Vec<_>>());
@@ -444,7 +512,7 @@ impl Engine {
                 // The number says nothing, as there can be another key with the same one.
                 Some((_, number, _)) if app && newest >= *number => Ok("older"),
                 Some(_) => wrong(),
-                // A key of the app is asked about once it is open.
+                // Whoever has just typed the words knows whose they are. A key of the app is asked about once it is open.
                 None if !app || in_use(&Far(Page), &all)?.contains(&true) => Ok("ready"),
                 None if (0..newest).any(|n| keys.iter().all(|k| k.0 != n)) => Ok("new"),
                 None => Ok("ready"),
@@ -481,11 +549,12 @@ impl Engine {
             small.insert(String::from_utf8(place.to_vec()).map_err(|_| odd())?, r.bytes().ok_or_else(odd)?);
         }
         let damaged = || Fail::Disk("the notes in this browser are damaged".into());
-        let [note, seal, kept, locked] = OUTSIDE.map(|name| small.remove(name));
+        let [note, seal, kept, locked, pass] = OUTSIDE.map(|name| small.remove(name));
         let mut n = Notes {
             key: [0; 32],
             lock,
-            how: How::App,
+            password: self.password.clone(),
+            how: How::Words,
             root: (0, [0; 32]),
             given: self.given.iter().flat_map(|g| g.1.clone()).collect(),
             entries: vec![],
@@ -499,13 +568,14 @@ impl Engine {
             n.root.0 = u32::from_be_bytes(number.try_into().map_err(|_| damaged())?);
             let own = lock.zip(locked).and_then(|(lock, b)| open_note(&lock, b"root", b)?.try_into().ok());
             if n.how == How::Try {
-                n.given = keys::test_keys(GENERATIONS - 1);
+                n.given = Self::from_words(TEST_WORDS)?;
             }
             let have: Vec<Key> = n.given.iter().map(|g| g.1).chain(own).collect();
             let Some(all) = known_keys(&have, note) else {
                 self.locked = Some((n.how, n.root.0, note.to_vec()));
-                let how = HOW[n.how as usize].1;
-                return Ok(format!("{{\"locked\":\"{how}\",\"number\":{}}}", n.root.0));
+                self.pass = pass.map(<[u8]>::to_vec);
+                let (how, password) = (HOW[n.how as usize].1, pass.is_some());
+                return Ok(format!("{{\"locked\":\"{how}\",\"number\":{},\"password\":{password}}}", n.root.0));
             };
             n.root.1 = *all.last().expect("never empty");
             let seal = seal.and_then(|b| open_note(&over_notes(&n.root.1), b"seal", b)).ok_or_else(damaged)?;
@@ -541,6 +611,7 @@ impl Engine {
             self.given = None;
         }
         (self.how, self.notes, self.seen, self.locked) = (Some(how), Some(notes), None, None);
+        (self.password, self.pass) = (None, None);
         self.unsure = fresh && how == How::App;
         let found = if self.unsure { self.found()? } else { "null".into() };
         Ok(format!("{{\"open\":\"{}\",\"found\":{found}}}", HOW[how as usize].1))

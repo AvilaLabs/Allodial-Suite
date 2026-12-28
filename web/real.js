@@ -209,7 +209,7 @@ function makeReal() {
     history.replaceState(null, '', '/');
     tell('answer', value).catch(() => {}).then(() => window.close());
   }
-  const keys = { askApp, look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
+  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), check: (w) => tell('check', w), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
   // ---- the desktop app ------------------------------------------------------------------------------------------
 

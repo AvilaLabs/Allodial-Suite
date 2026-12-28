@@ -313,11 +313,22 @@ video.photo { height: auto; }
 .way input::placeholder { color: var(--dim); }
 .found { list-style: none; padding: 0; margin: 10px 0 4px; }
 .found li { font-size: 17px; padding: 5px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.words { list-style: none; counter-reset: w; padding: 0; margin: 14px 0 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 24px; }
+.words li { counter-increment: w; font-size: 17px; }
+.words li::before { content: counter(w); display: inline-block; width: 28px; font-size: 14px; color: var(--dim); }
+.secret { width: 100%; border: 0; outline: 0; border-radius: 99px; padding: 13px 20px; margin-top: 10px; background: none; box-shadow: inset 0 0 0 1px var(--line); font-size: 16px; }
+.secret:focus { box-shadow: inset 0 0 0 1px var(--dim); }
 .card .note, .card .hint { font-size: 13px; color: var(--dim); }
+.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.choices button { background: var(--on); padding: 11px; border-radius: 99px; text-align: center; font-size: 15px; }
+.choices button:hover { background: var(--line); }
+:is(.card, .typing) textarea { border: 0; outline: 0; border-radius: 20px; padding: 14px 18px; margin-top: 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); resize: none; }
+:is(.card, .typing) textarea:focus { box-shadow: inset 0 0 0 1px var(--dim); }
 .link { padding: 0; text-decoration: underline; text-underline-offset: 3px; }
 .link:hover, .card .note a:hover { color: var(--ink); }
 .card .note a, .typing a { color: inherit; text-underline-offset: 3px; }
 .typing { margin-top: 16px; }
+.typing textarea { width: 100%; }
 .typing :is(.hint, .note) { font-size: 13px; color: var(--dim); line-height: 1.6; margin-top: 6px; }
 .conn .quiet { margin: 10px 0 0; }
 .conn .both { display: flex; gap: 8px; }

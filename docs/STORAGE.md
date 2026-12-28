@@ -26,20 +26,23 @@ The suite uses your Allodial Key. Your seed gives a separate key for encryption 
 other key in here is a hash of that one, with a different label for each use. Nobody can get from it to the everyday key that you sign in with, or to
 your words.
 
-Allodial Key is the only way to open Drive. Drive makes no words and takes none. If you don't have a key yet, you make one in the Allodial Key app. You
-don't need a signing device for that, and can move to one later.
+Allodial Key is the only way to open Drive. If you don't have a key yet, Drive makes one with you, as a Bitcoin wallet does. You write down 12 words, it
+asks you for three of them, and you choose a password. The words are the key. They work in the Allodial Key app too and give the same files there. Drive
+forgets them once it is open. From then on the password opens Drive in that browser, and if you forget it you type the words again.
 
-Drive makes a key pair that it uses once, and opens a page of the Allodial Key app with the public half in the link. The app asks you, and seals the
-encryption key for that public half. The browser carries the answer back behind a `#`, and that part of an address isn't sent to any server. Drive takes
-it out of the address bar at once, and only the program that asked can open it. The app has to be on the same computer. How it answers is in section 12
-of its protocol. If you say no there, Drive hears of it and stops waiting.
+If you have a key already, there are two ways.
 
-A second computer opens Drive with the same Allodial Key. If you have a signing device, it gives each of your computers the same everyday key. Without
-one your seed stays on one computer, and Drive opens there.
+- **With the Allodial Key app.** This is also the way for a signing device. Drive makes a key pair that it uses once, and opens a page of the app with the
+  public half in the link. The app asks you, and seals the encryption key for that public half. The browser carries the answer back behind a `#`, and that
+  part of an address isn't sent to any server. Drive takes it out of the address bar at once, and only the program that asked can open it. The app has to
+  be on the same computer. How it answers is in section 12 of its protocol. If you say no there, Drive hears of it and stops waiting.
+- **With your words.** You type them once and choose a password.
 
-**The key is never written down where somebody could read it.** The notes of Drive are encrypted, and take the key to open. A browser has no safe place for
-a key, so it asks you each time Drive starts, and forgets it when you close the last window. The desktop app has the keyring of your system, which opens
-with your login. It keeps a random key there and encrypts Drive's key with that. If there is no keyring, the app asks you each time as well. The folder on
+**The key is never written down where somebody could read it.** The notes of Drive are encrypted, and take the key to open. With a password, the notes also
+have the key that Drive uses now, sealed under a key made from the password with 1.2 million rounds of PBKDF2, as Allodial Key does it. They never have
+the words, so whoever steals the computer and guesses the password doesn't get the next key. If you use the app, the browser keeps no key at all and asks
+the app each time Drive starts. The desktop app has the keyring of your system, which opens
+with your login. It keeps a random key there and encrypts Drive's key with that. If there is no keyring, it does as a browser does. The folder on
 your computer gets the key from the app once Drive is open, and does nothing before. The test words are the exception, since everybody knows them.
 
 **The key can change.** That happens when you replace your everyday key, and also when you add a seed. Drive then goes on under the new one, which section 9
@@ -195,7 +198,7 @@ the old key. It is sent under the new one.
 After that the thief hears nothing new and nobody listens to them. What they could read before, they can still read. So can they read what another of
 your computers sends in the seconds before it hears of the new key.
 
-Drive asks for the key that Allodial Key has after you replaced the everyday key there. Either way the key in use has to come along, or Drive refuses the new one. The app gives the keys it gave before each time, so that
+It asks for your words, or for the key that the Allodial Key app has after you replaced the everyday key there. Either way the key in use has to come along, or Drive refuses the new one. The app gives the keys it gave before each time, so that
 is nearly always so. If your other computers went on with a key from in between, Drive asks the app for those too. It can also be that another computer
 isn't done yet, or that it has another key with the same number as one of yours. Drive says so, lets you look again, and only then asks for more keys.
 
@@ -260,7 +263,7 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 ## 12. What is missing
 
 - **It only runs on one computer.** The program refuses a host that isn't on the same machine, because the connection has no protection of its own yet.
-- **Allodial Key has no release yet.** Until it has one, you build the app from its code. The program for the terminal only has the public test words.
+- **The Allodial Key app has no release yet.** Until it has one, make your key in Drive. The program for the terminal only has the public test words.
 - **Drive notices a replaced key only when it asks the app.** In a browser that is at the next start. The desktop app with a keyring doesn't ask by itself.
 - **An Allodial Key app that is too old** shows its own error, and Drive goes on waiting.
 - **The lanes are never cleaned up.** That is mostly filler, about 9 MB a day for a computer that is always on. The program's own notes grow too.
@@ -301,7 +304,7 @@ says about each file has to agree with the folder. One computer after the other
 comes and goes in there too, with few numbers for all of them.
 
 `web/tests` runs the real page in a browser without a window, against a real host. It adds, edits, renames, moves and deletes, goes back in time,
-locks out a stolen computer, opens Drive with an answer as Allodial Key gives it, goes on with later, earlier and missing keys, gets forged answers and one with 300 keys, looks for the key in the files of the browser, searches, downloads a folder, edits one file in two browsers, writes in a document and a spreadsheet in both at once, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
+locks out a stolen computer, makes a key and opens it with a password, opens Drive with an answer as Allodial Key gives it, goes on with later, earlier and missing keys, gets forged answers and one with 300 keys, looks for the key in the files of the browser, searches, downloads a folder, edits one file in two browsers, writes in a document and a spreadsheet in both at once, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
 
 `desktop/try.py` uses the desktop app on a screen that nobody sees, with a folder beside it and a keyring of its own, and without one. With the folder of
 Allodial Key's repository in `ALLODIAL_KEY`, it and `web/tests` also open Drive with the real app.

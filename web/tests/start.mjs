@@ -1,49 +1,63 @@
-// The first start, with nothing but Allodial Key, and what comes after it.
+// Somebody new makes an Allodial Key: words on paper and a password. After that the password is enough.
 import { live, sleep, textOf } from './live.mjs';
-import { keyapp } from './keyapp.mjs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 await live('start', 7414, async (w) => {
-  const { says, give, sure, start, opened } = keyapp(w), me = 'me';
-  const A = await w.browser(), a = await A.window(), h1 = (p) => p.js(`$('dialog.start h1')?.textContent`);
-  await w.until('it starts with a question', async () => await h1(a) === 'Your files, and only yours'); await a.shot('start-welcome');
-  // Drive makes no words and takes none.
-  const ways = await a.js(`[...document.querySelectorAll('dialog .way strong')].map((e)=>e.textContent).join()`); w.check('there is one way in', ways === 'Use Allodial Key', ways);
-  const seed = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
-  w.check('nothing takes words', await a.js(`!real.keys.words&&!real.keys.newWords`));
-  for (const what of ['words', 'newWords']) {
-    // Somebody who gets around the page finds nothing behind it either.
-    await a.js(`new Promise((r)=>{const s=new SharedWorker('worker.js');s.port.onmessage=()=>{};s.port.start?.();s.port.postMessage({do:'${what}',id:99,value:'${seed}'});setTimeout(r,600)})`);
-    w.check(`not behind the page either (${what})`, await h1(a) === 'Your files, and only yours' && !(await a.js('S.ready||false')));
+  const A = await w.browser(), a = await A.window(), pass = 'four quiet hedgehogs';
+  const h1 = (p = a) => p.js(`$('dialog.start h1')?.textContent`), hint = (p = a) => p.js(`$('dialog .hint').textContent`), opened = (p) => () => p.js(`S.ready&&!$('dialog.start')`);
+  const fill = async (p, ...texts) => { for (const [i, t] of texts.entries()) await p.js(`(()=>{const f=document.querySelectorAll('dialog .secret')[${i}];f.value=${JSON.stringify(t)};f.dispatchEvent(new Event('input'))})()`); };
+  const type = async (p, t) => { await p.js(`(()=>{const f=$('dialog textarea');f.value=${JSON.stringify(t)};f.dispatchEvent(new Event('input'))})()`); await p.click(p.text('Continue', 'dialog')); };
+  const choose = async (p, t) => { await w.until('it asks for a password', async () => await h1(p) === 'Choose a password'); await fill(p, t, t); await p.click(p.text('Continue', 'dialog')); };
+  await w.until('it starts with a question', async () => await h1() === 'Your files, and only yours'); await a.shot('start-welcome');
+  await a.click(a.text('Create an Allodial Key', 'dialog'));
+  await w.until('there are words', async () => (await h1()).startsWith('Write these')); await a.shot('start-words');
+  const words = await a.js(`[...document.querySelectorAll('.words li')].map(l=>l.textContent)`);
+  w.check('twelve, and not the example', words.length === 12 && words.join(' ') !== 'legal winner thank year wave sausage worth useful legal winner thank yellow', words);
+  await a.click(a.text('I wrote them down', 'dialog'));
+  for (let i = 0; i < 3; i++) {
+    const n = +/\d+/.exec(await h1())[0];
+    if (!i) { await a.shot('start-which'); await a.js(`[...document.querySelectorAll('.choices button')].find(b=>b.textContent!==${JSON.stringify(words[n - 1])}).click()`); w.check('a wrong one is noticed', (await hint()).includes(`isn’t word ${n}`)); }
+    await a.js(`[...document.querySelectorAll('.choices button')].find(b=>b.textContent===${JSON.stringify(words[n - 1])}).click()`); await sleep(300);
   }
-  await give(A, a, 'Use Allodial Key', me, 0); await sure(a);
-  await w.until('it is open', opened(a)); await a.shot('start-open');
+  await w.until('it asks for a password', async () => await h1() === 'Choose a password'); await a.shot('start-password');
+  for (const [one, two, says] of [['short', 'short', /12 characters/], ['aaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaa', /easy to guess/], [pass, pass + '!', /aren’t the same/]]) { await fill(a, one, two); await a.click(a.text('Continue', 'dialog')); w.check(`not ${one}, ${two}`, says.test(await hint()), await hint()); }
+  await fill(a, pass, pass); await a.click(a.text('Continue', 'dialog')); await w.until('it is open', opened(a)); await a.shot('start-open');
   await a.add([['Mine.txt', 'under my own key']]); await a.safe();
   w.check('it says that it is early', (await a.js(`$('.low p').textContent`)).startsWith('An early version'));
   // a second window, and the page again, need nothing
   const a2 = await A.window(); await w.until('another window is open at once', opened(a2));
   await a.load(); await w.until('and so is the page when it is loaded again beside it', opened(a)); await a2.close();
-  await a.load(); await w.until('alone it asks for the key again', async () => await h1(a) === 'Open your files'); await a.shot('start-locked');
-  w.check('and only for that', !(await a.js(`!!$('dialog.start :is(input,textarea)')`)));
-  await give(A, a, 'Use Allodial Key', me, 0); await w.until('and has everything', async () => (await a.names()).join() === 'Mine.txt');
-  // another browser with the same key
-  const [B, b] = await start(me, 0); await sure(b, 'Mine.txt'); await w.until('the file is there', async () => await textOf(b, 'Mine.txt') === 'under my own key');
+  // the next start
+  await a.load(); await w.until('alone it asks for the password', async () => await h1() === 'Welcome back'); await a.shot('start-locked');
+  await fill(a, 'four quiet hedgehog'); await a.click(a.text('Open', 'dialog')); await w.until('a wrong one doesn’t open it', async () => /isn't the password/.test(await hint())); w.check('and nothing is', !(await a.js('S.ready||false')));
+  const t = Date.now(); await fill(a, pass); await a.click(a.text('Open', 'dialog')); await w.until('the right one does', opened(a)); w.check(`in ${Date.now() - t} ms`, Date.now() - t < 8000); w.check('with everything', (await a.names()).join() === 'Mine.txt');
+  // Neither the words, the password nor the key are in what the browser has on the disk.
+  await sleep(1500); const root = JSON.parse(await A.inWorker(`words(call('roots'))`)), keys = root.match(/.{64}/g).map((k) => Buffer.from(k, 'hex')); w.check('there is a key to look for', keys.length > 0);
+  const files = readdirSync(A.prof, { recursive: true }).map((f) => `${A.prof}/${f}`).filter((f) => { try { return statSync(f).isFile(); } catch { return false; } });
+  const found = files.filter((f) => { let b; try { b = readFileSync(f); } catch { return false; } return [words.join(' '), pass, root, ...keys].some((x) => b.includes(x)); }); w.check('nothing of it is on the disk', files.length > 20 && !found.length, found);
+  // another browser, with the words typed
+  const B = await w.browser(), b = await B.window(); await w.until('the other one asks', () => b.js(`!!$('dialog.start')`));
+  await b.click(b.text('I have an', 'dialog')); await b.shot('start-have'); await b.click(b.text('On paper', 'dialog')); await type(b, words.slice(0, 11).join(' ') + ' zebr');
+  await w.until('a word that isn’t one is noticed', async () => /word 12/i.test(await hint(b))); await b.shot('start-typed');
+  await type(b, ' ' + words.join('  ').toUpperCase() + ' '); await choose(b, 'another good password'); await w.until('the file is there', async () => (await b.names()).join() === 'Mine.txt' && await textOf(b, 'Mine.txt') === 'under my own key');
   await b.add([['Also.txt', 'x']]); await b.safe();
+  // forgotten, so the words it is, and a new password
+  await sleep(2000); await b.load(); await w.until('it asks for its own', async () => await h1(b) === 'Welcome back'); await b.click(b.text('I forgot it', 'dialog'));
+  await type(b, 'legal winner thank year wave sausage worth useful legal winner thank yellow'); await w.until('other words don’t do', async () => /aren't the ones/.test(await hint(b)));
+  await type(b, words.join(' ')); await choose(b, 'the third password'); await w.until('it is open again', opened(b)); await sleep(2000);
+  await b.load(); await w.until('from then on', async () => await h1(b) === 'Welcome back'); await fill(b, 'another good password'); await b.click(b.text('Open', 'dialog')); await w.until('the old one is over', async () => /isn't the password/.test(await hint(b))); await fill(b, 'the third password'); await b.click(b.text('Open', 'dialog')); await w.until('and the new one opens it', opened(b));
   // somebody with the test words sees none of it
-  const T = await w.browser(), t = await T.window(); await t.ready(); w.check('test words show nothing of it', (await t.names()).length === 0 && (await t.js(`$('.low p').textContent`)).includes('test words'));
-  // stolen, which takes a new key
+  const T = await w.browser(), test = await T.window(); await test.ready(); w.check('test words show nothing of it', (await test.names()).length === 0 && (await test.js(`$('.low p').textContent`)).includes('test words'));
+  // stolen, which takes the words, since the stolen one may have the password
   await a.js(`go('computers')`); await sleep(600); const other = await a.js(`S.computers.find(c=>!c.here).id`);
-  await a.js(`stolen(S.computers.find(c=>c.id===${other}))`); await sleep(500); await a.click(a.text('Put nothing back', 'dialog'));
-  await a.shot('start-again'); await give(A, a, 'I replaced it', 'somebody else', 1);
-  await w.until('another Allodial Key doesn’t do', async () => /key you have now is missing/.test(await says(a))); await give(A, a, 'Ask for it', me, 1);
-  await w.until('mine does', () => a.js(`$('dialog.box h2')?.textContent.startsWith('Lock out')`));
-  await a.click(a.text('Lock it out', 'dialog')); await w.until('it is locked out', () => a.js(`$('dialog h2')?.textContent.endsWith('is locked out')`), 15000); await a.click(a.text('Done', 'dialog'));
+  await a.js(`stolen(S.computers.find(c=>c.id===${other}))`); await sleep(500); await a.click(a.text('Put nothing back', 'dialog')); await a.shot('start-again');
+  await type(a, words.join(' ')); await a.click(a.text('Lock it out', 'dialog')); await w.until('it is locked out', () => a.js(`$('dialog h2')?.textContent.endsWith('is locked out')`), 15000); await a.click(a.text('Done', 'dialog'));
   await w.until('the other one asks for the new key', () => b.js(`$('dialog h2')?.textContent==='There is a new key'`), 15000);
-  await b.click(b.text('Use the new key', 'dialog')); await give(B, b, 'Continue', me, 1);
-  await w.until('and has it', () => b.js(`!$('dialog')&&!S.over`), 15000); await b.add([['After.txt', 'y']]); await b.safe();
+  await b.click(b.text('Use the new key', 'dialog')); await type(b, words.join(' ')); await w.until('and has it', () => b.js(`!$('dialog')&&!S.over`), 15000); await b.add([['After.txt', 'y']]); await b.safe();
   await w.until('they go on together', async () => { await a.js(`S.view==='files'||go('files')`); return (await a.names()).includes('After.txt'); }, 15000);
+  await sleep(2000); await a.load(); await w.until('the password goes along with the new key', async () => await h1() === 'Welcome back'); await fill(a, pass); await a.click(a.text('Open', 'dialog')); await w.until('and opens it', async () => await opened(a)() && await a.js('S.generation===1'));
   // forgetting
   await b.js(`go('computers')`); await sleep(400); await b.shot('start-forget'); await b.click(b.text('Forget everything here', '#page')); await b.unwatched(() => b.click(b.text('Forget it', 'dialog'), { wait: 900 }));
   await w.until('it asks again', async () => await h1(b) === 'Your files, and only yours');
   const left = await b.js(`(async()=>{let n=0;for(const {name} of await indexedDB.databases()){const d=await new Promise(r=>{const q=indexedDB.open(name);q.onsuccess=()=>r(q.result)});for(const s of d.objectStoreNames)n+=await new Promise(r=>{const q=d.transaction(s).objectStore(s).count();q.onsuccess=()=>r(q.result)});d.close()}return n})()`);
   w.check('nothing is left in the browser', left === 0, left);
-  await give(B, b, 'Use Allodial Key', me, 1); await sure(b, 'Mine.txt'); await w.until('and opens again', async () => (await b.names()).length === 3, 15000);
 });

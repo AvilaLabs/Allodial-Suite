@@ -171,7 +171,7 @@ mod tests {
     /// Against docs/examples.json in the Allodial Key repository. It has them for wallet 0.
     #[test]
     fn signs_as_the_device_does() {
-        let seed = suite_core::keys::test_seed(ABOUT);
+        let seed = suite_core::keys::seed(ABOUT).unwrap();
         let h = text_hash("shop.example", "hello");
         assert_eq!(hex(&h), "7163963765d4fab8fa677aa45a2693dac6bc6b2b608aab114ba08dc41267d545");
         let s = Branch::owner(&seed, 0, "shop.example").sign(&h, &mut |b| b.fill(0));
@@ -200,7 +200,7 @@ mod tests {
             } else {
                 "legal winner thank year wave sausage worth useful legal winner thank yellow"
             };
-            let seed = suite_core::keys::test_seed(words);
+            let seed = suite_core::keys::seed(words).unwrap();
             let (wallet, context) = (if i % 3 == 0 { SEAL } else { CHAT }, format!("chat/ana/{}", hex(&b)));
             let text = crate::prove::text(&format!("case {i} of \"many\""), &[i as u8; 8]);
             let owner = Branch::owner(&seed, wallet, &context);
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn answers_fit_their_requests() {
-        let d = SoftDevice(suite_core::keys::test_seed(ABOUT));
+        let d = SoftDevice(suite_core::keys::seed(ABOUT).unwrap());
         let mut random = |b: &mut [u8]| b.fill(7);
         let Ok(Answer::Watch(watch)) = d.answer(&Request::Watch, &mut random) else { panic!() };
         let sign = |t: &str| Request::Sign { context: "chat/ana/x".into(), text: t.into() };

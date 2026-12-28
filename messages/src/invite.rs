@@ -151,7 +151,7 @@ pub fn known_words(s: &str) -> Option<[&'static str; 4]> {
 
 fn list() -> &'static [&'static str] {
     static LIST: std::sync::OnceLock<Vec<&str>> = std::sync::OnceLock::new();
-    LIST.get_or_init(|| include_str!("bip39-english.txt").lines().collect())
+    LIST.get_or_init(|| include_str!("../../core/src/bip39-english.txt").lines().collect())
 }
 
 /// What the second code says, which the one who scanned shows to the one who invited. The number is random and also in the

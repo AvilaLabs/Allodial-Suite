@@ -134,7 +134,7 @@ mod tests {
     /// Against docs/examples.json in the Allodial Key repository.
     #[test]
     fn same_keys_as_allodial_key() {
-        let seed = suite_core::keys::test_seed(ABOUT);
+        let seed = suite_core::keys::seed(ABOUT).unwrap();
         for (wallet, watch, owner, everyday) in [
             (
                 0,

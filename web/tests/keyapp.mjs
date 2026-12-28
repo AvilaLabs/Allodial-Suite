@@ -48,10 +48,12 @@ export function keyapp(w) {
   /** Presses what is there, and answers what the app is asked then. */
   /** Each browser is on a computer of its own, with an app that has given other keys. */
   const reply = (B, who, url, newest, more) => bring(B, answer(who, url, newest, more, ((B.given ??= {})[who] ??= [])));
-  const give = async (B, p, button, who, newest, more) => { await p.click(p.text(button, 'dialog')); const url = await asked(p); await reply(B, who, url, newest, more); return url; };
+  /** At the first start the app is one step further in. */
+  const toApp = async (p) => { if (!(await p.js(`[...document.querySelectorAll('dialog.start .way strong')].some((e)=>e.textContent.startsWith('Create'))`))) return p.click(p.text('Use Allodial Key', 'dialog')); await p.click(p.text('I have an', 'dialog')); await p.click(p.text('In the Allodial Key app', 'dialog')); };
+  const give = async (B, p, button, who, newest, more) => { button === 'Use Allodial Key' ? await toApp(p) : await p.click(p.text(button, 'dialog')); const url = await asked(p); await reply(B, who, url, newest, more); return url; };
   /** The first key of a browser is asked about. `files` is a name that has to be there, or nothing if there are none. */
   const sure = async (p, files) => { await w.until(files ? 'it asks if these files are mine' : 'it asks whose key that is', async () => { const s = await says(p); return files ? /Are these your files/.test(s) && s.includes(files) : /Did your own Allodial Key answer/.test(s); }); await p.click(p.text('Yes', 'dialog')); };
   const start = async (who, newest, more) => { const B = await w.browser(), p = await B.window(); await w.until('a new browser asks', () => p.js(`!!$('dialog.start')`)); return [B, p, await give(B, p, 'Use Allodial Key', who, newest, more)]; };
   const opened = (p) => () => p.js(`S.ready&&!$('dialog.start')`);
-  return { asked, bring, reply, earlier, says, give, sure, start, opened };
+  return { toApp, asked, bring, reply, earlier, says, give, sure, start, opened };
 }

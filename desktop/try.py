@@ -30,6 +30,8 @@ RING = ['sh', '-c', 'exec 3>&1 >/dev/null; exec dbus-run-session -- sh -c "$0" "
 # "abandon" eleven times and "about", and the first key Drive has with them.
 WORDS = 'abandon ' * 11 + 'about'
 # Presses a button in a window of the page.
+# From the first page to the Allodial Key app.
+FIRST = "(['I have an Allodial Key','In the Allodial Key app'].forEach(t=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith(t)).click()),1)"
 BUTTON = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent==='%s').click(),1)"
 ROOT_KEY = bytes.fromhex('10f3a266dbd13f5a965b05cd8695ea13294cf8b82a8364f9af2c0a97aba7344b')
 
@@ -124,7 +126,7 @@ def own_key(at: pathlib.Path):
     files.mkdir(parents=True)
     mine = hmac.new(b'me', b'0', 'sha256').digest()  # what the stand-in gives
     h1, says = "document.querySelector('dialog.start h1')?.textContent", "document.querySelector('dialog.start')?.innerText"
-    use = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('Use Allodial Key')).click(),1)"
+    again = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('Use Allodial Key')).click(),1)"
 
     def nowhere(when: str):
         all_files = [p for p in at.rglob('*') if p.is_file()]
@@ -135,7 +137,7 @@ def own_key(at: pathlib.Path):
 
     a = App(at)
     with Key('me'):
-        a.js(use)
+        a.js(FIRST)
         a.until('it asks whose key that is', f"/Did your own Allodial Key answer/.test({says})")
         a.js(BUTTON % 'Yes, it’s mine')
         a.until('it opens with Allodial Key', "S.ready&&S.how==='app'")
@@ -159,12 +161,12 @@ def own_key(at: pathlib.Path):
     a.until('and the folder waits', 'real.desktop.folder?.at&&real.desktop.folder.id==null&&!real.desktop.folder.trouble')
     a.picture('locked')
     with Key('somebody else'):
-        a.js(use)
+        a.js(again)
         a.until('another Allodial Key doesn’t do', f"/That key doesn’t open your files/.test({says})")
         check('and opens nothing', a.js('!S.ready'))
         a.js(BUTTON % 'Back')
     with Key('me'):
-        a.js(use)
+        a.js(again)
         a.until('the right one does', "S.ready&&!document.querySelector('dialog.start')")
     a.until('also for the folder', f"!!{FILE % '`Third.txt`'}")
     a.until('all of it is safe', 'real.desktop.folder.safe&&S.safe')
@@ -176,6 +178,20 @@ def own_key(at: pathlib.Path):
     a.until('and can forget everything without the key', f"{h1}==='Your files, and only yours'")
     wait('the folder as well', lambda: not (files / '.allodial-drive').exists())
     check('whose files stay', sorted(p.name for p in files.iterdir()) == ['Mine.txt', 'More.txt', 'Third.txt'])
+    # A key that is made here, without the app of Allodial Key
+    a.js(f"real.keys.choose('four quiet hedgehogs').then(()=>real.keys.words('{WORDS}'))")
+    a.until('a key of its own opens it too', "S.ready&&S.how==='words'")
+    a.js("addReal([new File(['by password'],'Password.txt')])")
+    a.until('and is used', 'S.safe&&S.files.size>0')
+    time.sleep(2)
+    a.close()
+    a = App(at, ring=False)
+    a.until('the password is asked for', f"{h1}==='Welcome back'")
+    a.picture('password')
+    a.js("real.keys.password('something else 1').catch(e=>{window.said=e.message})")
+    a.until('another one doesn’t do', "/isn't the password/.test(window.said)")
+    a.js("real.keys.password('four quiet hedgehogs')")
+    a.until('the right one does', f"S.ready&&!!{FILE % '`Password.txt`'}")
     a.close()
 
 
@@ -246,7 +262,7 @@ def main(at: pathlib.Path):
     a.until('forgetting asks again at the start', "document.querySelector('dialog.start h1')?.textContent==='Your files, and only yours'")
     wait('and the folder has no key any more', lambda: not (files / '.allodial-drive').exists())
     # Allodial Key, first when it isn't running
-    a.js("[...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('Use Allodial Key')).click()")
+    a.js(FIRST)
     a.until('it says when Allodial Key isn’t there', "/can’t be reached/.test(document.querySelector('dialog.start').innerText)")
     a.picture('nokey')
     if 'ALLODIAL_KEY' in os.environ:

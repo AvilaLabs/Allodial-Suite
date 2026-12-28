@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, askApp: 16, roots: 17, keep: 18, goOn: 19 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -287,17 +287,20 @@ let sure = null; // called once somebody has said that a new key is theirs
 async function doKey(port, { do: what, id, value }) {
   try {
     let got = null;
-    if (what === 'askApp') got = words(call('askApp'));
+    if (what === 'newWords') got = words(call('newWords'));
+    else if (what === 'choose') call('password', new Bytes().raw(text(value.normalize('NFKD'))));
+    else if (what === 'check') call('check', new Bytes().raw(text(value)));
+    else if (what === 'askApp') got = words(call('askApp'));
     else if (what === 'roots') got = told('roots');
     else if (what === 'begin') { call('goOn'); (sure ?? given)?.(); }
     else if (what === 'again') got = told('key', new Bytes().byte(3)); // the same keys, as another computer may have gone on by now
     else if (what === 'keep') { call('keep', new Bytes().num(value)); await keep(); look(); }
-    else if (what === 'answer' || what === 'try') {
+    else {
       // Anybody can send a browser here with a no in the address, so it does nothing but end the waiting.
       if (what === 'answer' && value === 'denied') throw new Refused('You said no in Allodial Key, so nothing was opened.');
       // 300 keys are 21,698 characters.
       if (what === 'answer' && (value.length % 2 || value.length > 1e5 || !/^[0-9a-f]+$/.test(value))) throw new Refused('The answer from Allodial Key can’t be read.');
-      const r = told('key', what === 'answer' ? new Bytes().byte(1).raw(unhex(value)) : new Bytes().byte(2));
+      const r = told('key', what === 'words' ? new Bytes().byte(0).raw(text(value)) : what === 'password' ? new Bytes().byte(4).raw(text(value.normalize('NFKD'))) : what === 'answer' ? new Bytes().byte(1).raw(unhex(value)) : new Bytes().byte(2));
       if (r.key === 'ready') given?.();
       all(r);
     }
@@ -346,7 +349,7 @@ async function main() {
       if (!r.open) {
         db.close();
         if (mode === 'try' && !r.locked) { call('key', new Bytes().byte(2)); continue; }
-        await new Promise((ok) => { given = ok; say({ online: true, safe: true, notes: [], needs: r.locked || 'new', number: r.number }); });
+        await new Promise((ok) => { given = ok; say({ online: true, safe: true, notes: [], needs: r.locked || 'new', number: r.number, password: !!r.password }); });
         given = null;
         say({ online: true, safe: false, notes: [] });
         continue;

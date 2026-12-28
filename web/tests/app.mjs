@@ -4,11 +4,11 @@ import { NAME, answer, everyday, keyapp } from './keyapp.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 await live('app', 7416, async (w) => {
-  const { asked, bring, earlier, says, give, sure, start, opened } = keyapp(w);
+  const { toApp, asked, bring, earlier, says, give, sure, start, opened } = keyapp(w);
   const me = 'me', A = await w.browser(), a = await A.window();
   await w.until('it starts with a question', () => a.js(`!!$('dialog.start')`));
   const tabs = async () => (await A.raw('Target.getTargets')).result.targetInfos.filter((t) => t.type === 'page').length, before = await tabs();
-  await a.click(a.text('Use Allodial Key', 'dialog')); await a.shot('app-waiting'); w.check('in a tab of its own', await tabs() === before + 1);
+  await toApp(a); await a.shot('app-waiting'); w.check('in a tab of its own', await tabs() === before + 1);
   let url = await asked(a), q = new URL(url).searchParams;
   w.check('it asks the app on this computer', url.startsWith('http://127.0.0.1:47110/authorize?') && q.get('context') === NAME && q.get('return') === 'http://127.0.0.1:7416/' && !q.has('earlier') && !q.has('from'), url);
   const good = answer(me, url, 0), bad = good.slice(0, -2) + (good.endsWith('00') ? '01' : '00');

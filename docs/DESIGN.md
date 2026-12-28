@@ -17,9 +17,9 @@ a real folder that is kept the same on every computer.
 
 ## 2. The key
 
-Allodial Key opens everything, and nothing else does. There are no accounts, and the suite makes no words or passwords of its own. Allodial Key works
-with a signing device, or without one as a seed on your computer under a password. With a device all your computers have the same key. Somebody new makes
-their key in Allodial Key on the way in.
+Allodial Key opens everything, and nothing else does. There are no accounts. Somebody new makes an Allodial Key on the way in, with 12 words on paper and a
+password, and needs no other program for it. Whoever has the Allodial Key app or a signing device uses that. A key that began on a computer can move to a
+device later.
 
 The page comes from a program on your own computer, so nobody else decides what it does with your key.
 
