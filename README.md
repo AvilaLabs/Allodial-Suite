@@ -26,6 +26,9 @@ and they send their answers back. Those answers aren't encrypted on the way. The
 Allodial Notes is a board for notes, checklists, pictures and drawings. It can take in your notes from Google
 Keep. Reminders only show while the board is open.
 
+Allodial Calendar has a day, a week, a month and a list, understands events typed in plain English, and reads and writes the
+.ics files of Google, Apple and Outlook. It reminds you only while it is open.
+
 Allodial Contacts is an address book. It reads and writes the contact files of Google, Apple, Outlook and
 Android phones, but it doesn't sync with any of them.
 
@@ -70,7 +73,7 @@ Sharing with other people comes after that.
 ## More to read
 
 - [Storage](docs/STORAGE.md), how it works and what the server still learns
-- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Slides](docs/SLIDES.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
+- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Slides](docs/SLIDES.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md), [Calendar](docs/CALENDAR.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
 - [Messages](docs/MESSAGES.md), how it works and what it doesn't stop
 - [Design](docs/DESIGN.md), what each program should do
 - [Sharing](docs/SHARING.md), the plan for more than one person

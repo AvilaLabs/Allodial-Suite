@@ -9,6 +9,7 @@ const PROGRAMS = {
   form: { of: Forms, app: 'forms', name: 'Forms', blank: 'Untitled', new: 'New form', from: [], office: 'csv' },
   // One of these is usually enough, so the side bar opens it at once.
   note: { of: Notes, app: 'notes', name: 'Notes', blank: 'Notes', new: 'New board of notes', from: [], office: 'zip', side: true },
+  calendar: { of: Calendar, app: 'calendar', name: 'Calendar', blank: 'Calendar', new: 'New calendar', from: ['ics'], office: 'ics', side: true },
   contacts: { of: Contacts, app: 'contacts', name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
 };
 /** The sign of its app, in front of the name of a file. */
@@ -27,6 +28,7 @@ async function bytesOf(f, v) {
     : f.type === 'deck' ? Slides.sample()
     : f.type === 'form' ? Forms.write(Forms.sample())
     : f.type === 'contacts' ? Contacts.sample()
+    : f.type === 'calendar' ? Calendar.sample()
     : f.type === 'note' ? await Notes.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')), b.title)
     : f.type === 'doc' ? await Docs.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')))
     : await Sheets.imports.csv(out.encode(b.rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')));

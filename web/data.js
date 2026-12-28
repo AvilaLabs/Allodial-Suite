@@ -70,6 +70,7 @@ function madeUpFiles() {
   put('form', 'Garden day in spring.alform', null, 9e3, [[4, D], [1.2, L, { size: 11e3 }]], { body: Forms.preview(Forms.write(Forms.sample())) });
   put('deck', 'Courtyard garden.alslides', null, 21e3, [[3, D]], { body: { title: 'A garden for the courtyard', paras: ['What it could be, and what we need for it'] } });
   put('note', 'Notes.alnotes', null, 5e3, [[21, L], [0.4, D, { size: 6e3 }]], { body: { title: 'Before the trip', paras: ['Water the tomatoes. Ask next door for the ladder.', 'The spare key is with Ruth.'] } });
+  put('calendar', 'Calendar.alcal', null, 12e3, [[40, D], [1, L, { size: 13e3 }]], { body: Calendar.preview(Calendar.sample()) });
   put('contacts', 'Contacts.alcontacts', null, 24e3, [[33, D], [3, L, { size: 26e3 }]], { body: Contacts.preview(Contacts.sample()) });
   put('zip', 'Site photos.zip', work, 1.24e9, [[19, D]]);
   put('text', 'Calls.txt', work, 240, [[17, L, { body: { text: 'Ask about the old map.\nThe gate code is on the back of the letter.' } }], [2.6, L, { body: { text: 'Ask about the old map. Done.\nThe gate code is on the back of the letter.\nRing the river people on Tuesday.' } }]]);
