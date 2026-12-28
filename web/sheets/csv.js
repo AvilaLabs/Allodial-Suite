@@ -10,7 +10,7 @@ function cells(text, mark) {
   if (!mark) {
     const lines = strip(text.slice(0, 20000)).split(/\r\n?|\n/).slice(0, 30).filter(Boolean);
     let best = -1;
-    for (const m of ['\t', ',', ';', '|']) { const n = lines.map((l) => l.split(m).length - 1), least = Math.min(...n); const score = least > 0 ? 1000 + least - (Math.max(...n) - least) : n[0] ? n.filter((x) => x === n[0]).length : 0; if (score > best) { best = score; mark = m; } }
+    for (const m of ['\t', ';', ',', '|']) { const n = lines.map((l) => l.split(m).length - 1), least = Math.min(...n); const score = least > 0 ? 1000 + least - (Math.max(...n) - least) : n[0] ? n.filter((x) => x === n[0]).length : 0; if (score > best) { best = score; mark = m; } }
   }
   const rows = [[]];
   let i = 0, row = rows[0];

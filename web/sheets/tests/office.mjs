@@ -37,7 +37,8 @@ try {
   writeFileSync(join(dir, 'in.xlsx'), new Uint8Array(await (await S.writeXlsx(book, 'in', { values: false })).arrayBuffer()));
   const r = spawnSync(OFFICE, ['-env:UserInstallation=file://' + join(dir, 'profile'), '--headless', '--norestore', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), join(dir, 'in.xlsx')], { encoding: 'utf8', timeout: 120000 });
   if (!existsSync(join(dir, 'out/in.xlsx'))) throw new Error('LibreOffice gave nothing: ' + r.stdout + r.stderr);
-  const parts = await Zip.unzip(new Uint8Array(readFileSync(join(dir, 'out/in.xlsx')))), text = async (n) => new TextDecoder().decode(await parts.get(n)());
+  const theirs = new Uint8Array(readFileSync(join(dir, 'out/in.xlsx'))), back = S.Book.open(await S.readXlsx(theirs)); // the same file through this reader
+  const parts = await Zip.unzip(theirs), text = async (n) => new TextDecoder().decode(await parts.get(n)());
   const strings = [...(await text('xl/sharedStrings.xml')).matchAll(/<si>([^]*?)<\/si>/g)].map((m) => [...m[1].matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map((t) => plain(t[1])).join(''));
   const got = new Map([...(await text('xl/worksheets/sheet1.xml')).matchAll(/<c r="A(\d+)"([^>]*)>([^]*?)<\/c>/g)].map((m) => { const v = /<v>([^<]*)<\/v>/.exec(m[3])?.[1], t = / t="(\w+)"/.exec(m[2])?.[1]; return [+m[1] - 1, v === undefined ? '' : t === 's' ? strings[v] : t === 'str' ? plain(v) : t === 'b' ? v === '1' : t === 'e' ? v : +v]; }));
   // Complex numbers are texts, and their last digits may differ.
@@ -50,6 +51,10 @@ try {
     if (l.differs) { known++; if (l.excel !== undefined && String(mine) !== l.excel) { bad++; console.log(`BAD  ${l.text}\n     here ${say(mine)}, Excel ${l.excel}`); } else if (same) console.log(`note ${l.text} is the same by now`); return; }
     if (!same) { bad++; console.log(`BAD  ${l.text}\n     here ${say(mine)}, LibreOffice ${say(his)}`); }
   });
+  back.run();
+  let read = 0;
+  lines.forEach((l, i) => { const a = book.read(calc, i, 0), b = back.read(back.sheets[0], i, 0), x = S.isErr(a) ? a.code : a, y = S.isErr(b) ? b.code : b; if (x !== y && !(typeof x === 'number' && Math.abs(x - y) <= 1e-9 * Math.abs(x)) && !l.differs) { bad++; console.log(`BAD  ${l.text}\n     here ${say(x)}, and ${say(y)} as =${back.formulaText(back.sheets[0].cell(i, 0))} from the file LibreOffice wrote`); } else read++; });
+  console.log(`${read} of them come to the same when the file LibreOffice wrote is opened here`);
 } finally { rmSync(dir, { recursive: true, force: true }); }
 const used = new Set(lines.flatMap((l) => [...l.text.matchAll(/([A-Z][A-Z0-9.]*)\(/g)].map((m) => m[1])));
 console.log(`${lines.length} formulas with ${used.size} functions, ${bad} differ, ${known} are known to`);

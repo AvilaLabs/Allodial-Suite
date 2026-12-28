@@ -63,7 +63,7 @@ function formulaOut(f, r, c, names, plain) {
   }
   return s;
 }
-const formulaIn = (s) => s.replace(/"(?:[^"]|"")*"|_xlfn\.ANCHORARRAY\(([^()]*)\)|_xlfn\.SINGLE\(([^()]*)\)|_xl(?:fn|ws|pm|udf)\./g, (all, a, b) => (all[0] === '"' ? all : a !== undefined ? a + '#' : b !== undefined ? '@' + b : ''));
+const formulaIn = (s) => s.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|~|_xlfn\.ANCHORARRAY\(([^()]*)\)|_xlfn\.SINGLE\(([^()]*)\)|_xl(?:fn|ws|pm|udf)\./g, (all, a, b) => (all[0] === '"' || all[0] === "'" ? all : all === '~' ? ',' : a !== undefined ? a + '#' : b !== undefined ? '@' + b : ''));
 
 /** Before 2019 a range where one value belongs meant the one in the same row or column. Excel puts an @ there now, and so does this. */
 function oldStyle(f, known) {
@@ -229,7 +229,7 @@ function readSheet(book, sheet, x, { strings, look, days, tables, lost }) {
       case 'row': {
         const at = att(a, 'r'); r = at ? at - 1 : r + 1; c = -1;
         if (!(r >= 0 && r < ROWS)) throw damaged();
-        if (a.includes('ht=') && on(att(a, 'customHeight') ?? '1')) { const h = Math.round(att(a, 'ht') * 4 / 3); if (h >= 2 && Math.abs(h - 20) > 1) sheet.R.size.set(r, Math.min(546, h)); }
+        if (a.includes('ht=')) { const h = Math.round(att(a, 'ht') * 4 / 3); if (h >= 2 && (on(att(a, 'customHeight')) || Math.abs(h - 20) > 1)) sheet.R.size.set(r, Math.min(546, h)); }
         if (on(att(a, 'hidden'))) sheet.R.hidden.add(r);
         if (on(att(a, 'customFormat'))) { const s = look[att(a, 's')]; if (s?.id) sheet.R.style.set(r, s.id); }
         break;

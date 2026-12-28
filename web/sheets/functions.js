@@ -55,19 +55,32 @@ def('MAXA', '!(a)', 'value, …', 'The largest value, with text as 0.', (X, ...a
 
 /** Compares with * and ? in the pattern and ~ in front of real ones. Never goes back more than once, so no pattern can take forever. */
 function wild(pattern) {
-  const p = [], low = lower(pattern);
-  for (let i = 0; i < low.length; i++) { const c = low[i]; if (c === '~' && '*?~'.includes(low[i + 1] || ' ')) p.push([low[++i]]); else p.push(c === '*' ? 1 : c === '?' ? 2 : [c]); }
-  return (text, part = false) => {
-    const s = lower(text);
-    let i = 0, j = 0, star = part ? 0 : -1, back = 0;
-    const q = part ? [1, ...p, 1] : p;
-    while (i < s.length) {
-      const x = q[j];
-      if (x === 1) { star = j++; back = i; } else if (x === 2 || (x && x[0] === s[i])) { i++; j++; } else if (star >= 0 && q[star] === 1) { j = star + 1; i = ++back; } else return false;
+  const g = pieces(pattern);
+  return (v) => typeof v === 'string' && g.at(lower(v), 0, true) === 0;
+}
+/** A pattern as the pieces between its stars. The first place where a piece fits is always good enough, so this never has to go back,
+ *  and no pattern can make it take forever. `at` gives where the pattern is found from `from` on, or −1. */
+function pieces(pattern) {
+  const list = [[]];
+  for (const m of lower(pattern).matchAll(/~([*?~])|([^])/g)) if (m[1]) list[list.length - 1].push(m[1]); else if (m[2] === '*') list.push([]); else list[list.length - 1].push(m[2] === '?' ? null : m[2]);
+  const plain = list.map((l) => (l.includes(null) ? null : l.join('')));
+  const fits = (s, l, i) => { if (i + l.length > s.length) return false; for (let k = 0; k < l.length; k++) if (l[k] !== null && l[k] !== s[i + k]) return false; return true; };
+  const next = (s, n, i) => { if (plain[n] !== null) return s.indexOf(plain[n], i); for (const e = s.length - list[n].length; i <= e; i++) if (fits(s, list[n], i)) return i; return -1; };
+  const at = (s, from, whole) => {
+    const last = list.length - 1;
+    if (whole && last === 0) return s.length === list[0].length && fits(s, list[0], 0) ? 0 : -1;
+    const start = whole ? (fits(s, list[0], 0) ? 0 : -1) : next(s, 0, from);
+    if (start < 0) return -1;
+    let i = start + list[0].length;
+    for (let n = 1; n <= last; n++) {
+      if (whole && n === last) { const e = s.length - list[n].length; return e >= i && fits(s, list[n], e) ? start : -1; }
+      i = next(s, n, i);
+      if (i < 0) return -1;
+      i += list[n].length;
     }
-    while (q[j] === 1) j++;
-    return j === q.length;
+    return start;
   };
+  return { at };
 }
 const isWild = (s) => /[*?~]/.test(s);
 /** A condition such as ">5" or "a*". `exact` is set if it asks for one value, which can be looked up in an index. */
@@ -325,7 +338,7 @@ def('REPT', 'ti', 'text, times', 'The text again and again.', (s, n) => (n < 0 |
 def('EXACT', 'tt', 'text, text', 'Whether two texts are the same, capitals too.', (a, b) => a === b);
 const find = (a, s, n, f) => { if (n < 1 || n > s.length + 1) return E.VALUE; const i = f(s, a, n - 1); return i < 0 ? E.VALUE : i + 1; };
 def('FIND', 'tt/i', 'text, within, [start]', 'Where a text begins in another one. Capitals matter.', (a, s, n = 1) => find(a, s, n, (x, y, k) => x.indexOf(y, k)));
-def('SEARCH', 'tt/i', 'text, within, [start]', 'Where a text begins in another one. * and ? stand for anything.', (a, s, n = 1) => find(a, s, n, (x, y, k) => { if (!isWild(y)) return lower(x).indexOf(lower(y), k); const m = wild(y + '*'); for (let i = k; i <= x.length; i++) if (m(x.slice(i))) return i; return -1; }));
+def('SEARCH', 'tt/i', 'text, within, [start]', 'Where a text begins in another one. * and ? stand for anything.', (a, s, n = 1) => find(a, s, n, (x, y, k) => { if (!isWild(y)) return lower(x).indexOf(lower(y), k); return pieces(y).at(lower(x), k, false); }));
 def('SUBSTITUTE', 'ttt/i', 'text, old, new, [which]', 'Puts another text in place of one.', (s, a, b, n) => { if (n !== undefined && n < 1) return E.VALUE; if (!a) return s; if (n === undefined) return s.length + Math.max(0, b.length - a.length) * (s.split(a).length - 1) > LONG ? E.VALUE : s.split(a).join(b); let i = -1; for (let k = 0; k < n; k++) { i = s.indexOf(a, i < 0 ? 0 : i + a.length); if (i < 0) return s; } return long(s.slice(0, i) + b + s.slice(i + a.length)); });
 def('REPLACE', 'tiit', 'text, start, letters, new', 'Puts a text in place of some letters.', (s, a, n, b) => (a < 1 || n < 0 ? E.VALUE : long(s.slice(0, a - 1) + b + s.slice(a - 1 + n))));
 def('CHAR', 'i', 'number', 'The character with this number.', (n) => (n < 1 || n > 255 ? E.VALUE : n >= 128 && n < 160 ? new TextDecoder('windows-1252').decode(Uint8Array.of(n)) : String.fromCharCode(n)));

@@ -298,7 +298,7 @@ function name(v, scope) {
   let up = 0;
   for (let s = scope; s; s = s.up, up++) if (s.name === low) { const n = up, raw = (X) => { let e = X.env; for (let i = 0; i < n; i++) e = e.up; return e.v; }; return both((X) => deref(X, raw(X)), raw); }
   const raw = (X) => { const d = X.book.name(low); return d ? inName(X, () => compiled(d).raw({ book: X.book, sheet: X.sheet, r: X.r, c: X.c, env: null })) : FUNCTIONS.has(low.toUpperCase()) ? handed(low.toUpperCase()) : E.NAME; };
-  return both((X) => deref(X, raw(X)), raw);
+  return both((X) => { const v = raw(X); return v instanceof Fn && v.n === -1 ? E.NAME : deref(X, v); }, raw);
 }
 /** SUM without brackets, as in BYROW(A1:C9,SUM). */
 const handed = (n) => new Fn(-1, (X, values) => { const d = FUNCTIONS.get(n); return values.length < d.least || values.length > d.most ? E.VALUE : call(d, values.map((v) => (v === undefined ? { ...still(null), none: true } : both((Y) => deref(Y, v), () => v))))(X); });
@@ -342,7 +342,7 @@ const SPECIAL = {
       if (values.length > n) return E.VALUE;
       let env = X.env;
       for (let i = 0; i < n; i++) env = { v: values[i] === undefined ? null : values[i], up: env, none: values[i] === undefined };
-      Y.book.spend(4);
+      Y.book.spend(20);
       return inName(Y, () => body({ book: X.book, sheet: X.sheet, r: X.r, c: X.c, env }));
     }));
   },
