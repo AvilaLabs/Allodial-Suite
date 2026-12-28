@@ -111,7 +111,7 @@ class Builder {
     if (this.doc.form.quiz && Forms.isScored(o)) look.append(h('p', { class: 'alf-hint alf-key' }, `${Forms.plural(o.points, 'point')} for ${Forms.rightWords(o)}`));
     if (this.isPart(o.next)) look.append(h('p', { class: 'alf-hint' }, `After this part: ${this.nameOfGo(o.next)}`));
     look.inert = true;
-    if (this.readonly || !Forms.isKnown(o.kind)) return look;
+    if (this.readonly || !Forms.isKnown(o.kind)) return h('div', { class: 'alf-shown' }, look);
     const edit = h('button', { type: 'button', class: 'alf-edit', 'aria-label': `Edit ${what.toLowerCase()}, ${titleOf(o)}`, 'data-k': `${id}:open`, onclick: (e) => {
       const at = e.detail ? [...look.querySelectorAll('.alf-option:not(.alf-own)')].findIndex((x) => { const r = x.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom; }) : -1, k = at >= 0 && listed(o.options)[at]?.[0];
       this.open(id, k ? `${id}:options:${k}` : `${id}:title`);

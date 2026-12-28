@@ -16,7 +16,8 @@ const RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-i
 const KINDS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function live(name, port, steps, { size = '1360,860' } = {}) {
+/** `patch` changes files on their way out, by their path: a test can try something without it being in the page yet. */
+export async function live(name, port, steps, { size = '1360,860', patch = {} } = {}) {
   mkdirSync(TMP, { recursive: true });
   const dir = mkdtempSync(TMP + '/live-'), out = [], errors = [], pages = [];
   let bad = 0, browser;
@@ -24,7 +25,7 @@ export async function live(name, port, steps, { size = '1360,860' } = {}) {
     const path = normalize(decodeURIComponent(q.url.split('?')[0])), file = join(WEB, path.endsWith('/') ? path + 'index.html' : path);
     if (!file.startsWith(WEB) || !KINDS[extname(file)] || !existsSync(file)) { a.writeHead(404); return a.end(); }
     a.writeHead(200, { 'content-type': KINDS[extname(file)], 'content-security-policy': RULES, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
-    a.end(readFileSync(file));
+    const change = patch[path.replace(/^\//, '')]; a.end(change ? change(readFileSync(file, 'utf8')) : readFileSync(file));
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
   const w = { dir, errors,
