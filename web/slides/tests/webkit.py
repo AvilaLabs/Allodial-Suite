@@ -220,6 +220,7 @@ check('the page closes the window', not notes and js('!Slides.now().around.showi
 key(Gdk.KEY_Escape)
 turn(0.3)
 check('and it ends', js("!Slides.now().around.showing"))
+check('it knows which typefaces are here', js("['No Such Sans','No Such Serif','Arial'].map(Slides.themes.standIn).join()").startswith('Inter,') and js("Slides.themes.standIn('Arial')") is None, js("['No Such Sans','No Such Serif','Arial'].map(Slides.themes.standIn)"))
 js("void (window.out=null,Slides.exports.pptx(Slides.format.write(Slides.now().deck),'x').then(async b=>{const a=await Slides.imports.pptx(new Uint8Array(await b.arrayBuffer()),'x');out=Slides.format.read(a).slides.length},e=>{out=String(e)}))")
 until('PowerPoint goes out and comes back', "window.out===6||window.out", 15)
 print(f'== webkit: {bad} bad', *lines, sep='\n')

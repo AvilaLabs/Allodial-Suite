@@ -179,7 +179,7 @@
       const { missed } = this.desk.deck;
       if (!missed) { this.strip?.remove(); this.strip = null; return; }
       if (this.strip) return;
-      const list = () => this.dialog('Not everything came along', h('p', {}, 'The PowerPoint file has some things that Slides doesn’t have, or keeps in a simpler way. They are still in the file you opened.'), h('ul', { class: 'sl-missed' }, missed.map((m) => h('li', {}, m))), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: (e) => e.target.closest('dialog').close() }, 'OK')));
+      const list = () => this.dialog('Not everything came along', h('p', {}, 'The PowerPoint file has some things that Slides doesn’t have, or keeps in a simpler way. They are still in the file you opened.'), h('ul', { class: 'sl-missed' }, missed.map((m) => h('li', {}, m[0].toUpperCase() + m.slice(1)))), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: (e) => e.target.closest('dialog').close() }, 'OK')));
       this.main.prepend(this.strip = h('div', { class: 'sl-strip', role: 'status' }, h('span', {}, 'Some things in the PowerPoint file couldn’t be brought along as they were.'), h('button', { class: 'quiet', type: 'button', onclick: list }, 'Show them'), h('button', { class: 'quiet', type: 'button', onclick: () => { this.desk.noticed(); this.back(); } }, 'Hide')));
     }
 
