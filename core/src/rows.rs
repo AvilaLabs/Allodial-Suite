@@ -116,7 +116,7 @@ pub struct Rows {
     /// Looking at another generation of the key, without keeping anything yet.
     looking: bool,
     /// How much of a row others have, if they say so.
-    claimed: BTreeMap<u8, u64>,
+    claimed: BTreeMap<u8, (u64, u64)>,
     /// Who is missing something of which row, up to where they have it, and since when.
     stuck: BTreeMap<(u8, u8), (u64, u64)>,
     say_again: BTreeSet<(u8, u64, u64)>,
@@ -647,7 +647,9 @@ impl Rows {
                 continue;
             }
             let claimed = self.claimed.entry(s.computer).or_default();
-            *claimed = (*claimed).max(s.have);
+            if s.have >= claimed.0 {
+                *claimed = (s.have, self.time);
+            }
             let mine = self.incoming.get(&s.computer).map_or(0, Incoming::used_to);
             let who = (from, s.computer);
             if s.have >= mine {
@@ -672,14 +674,18 @@ impl Rows {
 
     /// Says what others have and we don't, and what came back damaged.
     fn point_out_gaps(&mut self) {
+        // Whoever is still there says so again and again, and tells what is missing here within the hour. If only a
+        // computer that is gone ever had it, nobody can.
         let used = |c: &u8| self.incoming.get(c).map_or(0, Incoming::used_to);
-        let behind: Vec<u8> = self.claimed.iter().filter(|(c, &n)| used(c) < n).map(|(&c, _)| c).collect();
+        let now = self.time;
+        self.claimed.retain(|c, (n, heard)| *n <= used(c) || now.saturating_sub(*heard) < WAIT);
+        let behind: Vec<u8> = self.claimed.iter().filter(|(c, &(n, _))| used(c) < n).map(|(&c, _)| c).collect();
         for c in behind {
             self.note(format!("the host doesn't give everything that computer {c} said"));
         }
         let (lost, claimed) = (&self.lost, &self.claimed);
         let missing = |c: u8, i: &Incoming| {
-            let unread = i.have() < i.top() || i.used_to() < claimed.get(&c).copied().unwrap_or(0);
+            let unread = i.have() < i.top() || i.used_to() < claimed.get(&c).map_or(0, |n| n.0);
             unread || lost.keys().any(|l| l.0 == c)
         };
         let gaps = self.incoming.iter().filter(|(&c, i)| c != self.computer && missing(c, i));
@@ -917,7 +923,7 @@ impl Rows {
             .iter()
             .map(|(&c, i)| {
                 // If a block can't be opened, there is at least something.
-                let least = self.claimed.get(&c).copied().unwrap_or(0).max(self.spoiled.contains_key(&c).into());
+                let least = self.claimed.get(&c).map_or(0, |n| n.0).max(self.spoiled.contains_key(&c).into());
                 (c, i, i.top().max(least))
             })
             .filter(|&(c, _, top)| c != self.computer && top > 0)
@@ -1478,7 +1484,7 @@ impl Rows {
         let mut quiet: Vec<(u64, u8, u64)> = Vec::new();
         for (&c, i) in self.incoming.iter().filter(|(c, _)| used.contains(c)) {
             let whole = i.clean()
-                && self.claimed.get(&c).is_none_or(|n| *n <= i.used_to())
+                && self.claimed.get(&c).is_none_or(|n| n.0 <= i.used_to())
                 && !self.lost.keys().any(|l| l.0 == c);
             if let Some(when) = last.get(&c).filter(|_| whole) {
                 quiet.push((*when, c, i.used_to()));
@@ -1658,10 +1664,18 @@ impl Rows {
 
     /// Puts an old version back as the newest one. The one it replaces stays in the history.
     pub fn restore(&mut self, file: Id, version: Id) -> Result<()> {
-        let there = self.state.files.get(&file).is_some_and(|f| f.removed(version).is_none())
-            && !self.lost().unwrap_or_default().contains(&(file, version));
+        let there = self.state.files.get(&file).is_some_and(|f| f.removed(version).is_none());
         let content = self.content_of(file, version).filter(|_| there);
         let content = content.ok_or_else(|| Fail::Disk("there is no such version".into()))?;
+        if let Content::File(data) = &content {
+            // Somebody may have removed it for good without this computer knowing yet, so the host is asked.
+            let proofs = data.parts.iter().filter_map(|h| file_proof(&self.roots, data.sealed, h));
+            for some in proofs.map(|p| p.name()).collect::<Vec<_>>().chunks(1000) {
+                if self.how_it_has(some).is_ok_and(|h| h.contains(&Have::No)) {
+                    return Err(Fail::Lost("doesn't have that version any more".into()));
+                }
+            }
+        }
         let heads = self.state.files[&file].heads().map(|v| v.id).collect();
         let op = self.version_of(file, heads, content);
         self.tell(&[op])?;

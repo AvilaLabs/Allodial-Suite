@@ -446,7 +446,10 @@ impl World {
                 return;
             }
             let (file, version, hash) = all[pick % all.len()];
-            d.restore(file, version).unwrap();
+            match d.restore(file, version) {
+                Err(Fail::Lost(_)) => return, // removed for good, and the host has nothing left of it
+                r => r.unwrap(),
+            }
             assert!(d.state.files[&file]
                 .living()
                 .iter()
@@ -661,6 +664,12 @@ impl World {
                     let d = c.drive.as_ref();
                     println!("{}: {:?} unsent {:?}", c.number, d.map(|d| &d.status), d.map(|d| d.unsent()));
                     println!("   {:?}", walk(&c.dir));
+                    for path in d.iter().flat_map(|d| d.status.waiting.keys()) {
+                        if let Some(Some(hash)) = d.and_then(|d| shown(d).get(path).copied()) {
+                            println!("  waits for {} at {}", self.names[&hash], String::from_utf8_lossy(path));
+                            self.explain(c, hash);
+                        }
+                    }
                 }
                 panic!("they never agree");
             }
@@ -668,8 +677,7 @@ impl World {
     }
 
     /// Prints what became of a content, for whoever has to find out why.
-    fn explain(&self, c: &Computer, name: &str) {
-        let hash = suite_core::crypto::sha256(&content(name));
+    fn explain(&self, c: &Computer, hash: [u8; 32]) {
         for (id, f) in &c.drive.as_ref().unwrap().state.files {
             if !f.versions.values().any(|v| matches!(&v.content, Content::File(d) if d.hash == hash)) {
                 continue;
@@ -685,7 +693,8 @@ impl World {
                     other => format!("{other:?}"),
                 };
                 let from: Vec<_> = v.parents.iter().map(|p| format!("{:02x?}", &p[..3])).collect();
-                println!("    {:02x?} {:?} from {from:?}: {what}", &v.id[..3], v.stamp);
+                let removed = f.removed(v.id).map_or(String::new(), |t| format!(", removed at {t}"));
+                println!("    {:02x?} {:?} at {} from {from:?}: {what}{removed}", &v.id[..3], v.stamp, v.when);
             }
         }
     }
@@ -695,7 +704,7 @@ impl World {
             let there: BTreeSet<String> = walk(&c.dir).into_values().flatten().collect();
             for (name, w) in &self.written {
                 if w.wanted && !there.contains(name) {
-                    self.explain(c, name);
+                    self.explain(c, suite_core::crypto::sha256(&content(name)));
                     panic!("{name} is missing on computer {}: {w:?}", c.number);
                 }
             }

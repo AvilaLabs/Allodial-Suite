@@ -622,6 +622,9 @@ impl Drive {
         let which = w.covers.first().copied().unwrap_or_default();
         let before = self.retry.get(&which).copied().filter(|r| r.2 == f.sealed);
         if before.is_some_and(|r| self.time < r.0) {
+            if self.removed_for_good(f) {
+                return Ok(());
+            }
             return Err(Fail::Lost("doesn't give back all of it. It is tried again later".into()));
         }
         let tmp = self.meta.join("tmp").join(hex(&self.id()));
@@ -636,8 +639,19 @@ impl Drive {
                 self.tell(&[Op::Need { file: which.0, version: which.1 }])?;
                 self.asked.insert(which, self.time);
             }
+            if self.removed_for_good(f) {
+                return Ok(());
+            }
         }
         r
+    }
+
+    /// Somebody removed an old version for good without knowing that a conflict had made a file of its own out of it.
+    /// If no computer was there for the next month, the host has deleted what both are made of. The file stays in
+    /// the list, as a computer that is off now may still have it, but nobody has to wait for it.
+    fn removed_for_good(&self, f: &FileData) -> bool {
+        let same = |v: &Version| matches!(&v.content, Content::File(d) if d.sealed == f.sealed);
+        self.state.files.values().any(|g| g.versions.values().any(|v| g.ever_removed(v.id) && same(v)))
     }
 
     fn put_in_place(&mut self, path: &Path, w: &Want, tmp: &FsPath) -> Result<()> {
