@@ -107,7 +107,8 @@ Numbers have 15 digits as in Excel, dates count from 1900 with the leap day that
 cells next to them. A formula that needs itself gives `#CIRC!`, which Excel shows as a warning and a 0. Only what depends on an edit is
 worked out again. A single cell has a limit to what it may cost, and gives an error if it needs more.
 
-These 484 functions are there. Some are only older names of others, and `PIVOT` is our own, which Excel doesn't know. What isn't there gives `#NAME?`.
+These 484 functions are there. Some are only older names of others, and `PIVOT` is our own, which Excel doesn't know. What isn't there gives `#NAME?`,
+or in a file from Excel the value it had last.
 
 ```
 ABS ACCRINT ACCRINTM ACOS ACOSH ACOT ACOTH ADDRESS AGGREGATE AMORDEGRC AMORLINC AND ARABIC AREAS ARRAYTOTEXT ASC ASIN ASINH ATAN
@@ -176,12 +177,58 @@ Not compared with LibreOffice are those that change each time (`RAND`, `NOW`, `T
 `PIVOT`, `CELL`, `ASC`, `FORMULATEXT`, `HYPERLINK`, `VALUETOTEXT`, `ARRAYTOTEXT`, `TRIMRANGE`, `MODE.MULT` and `PERCENTRANK`.
 
 
+## What you type
+
+A number that would lose something stays the text you typed. That is so for a zero in front of another digit (`007`, `00`, `0123.45`,
+`030 12/34`), for more than 15 digits before the point (cards, accounts), and for a `+` with seven or more digits after it. Typing, pasting
+and text files agree on this. `0`, `0.5`, `-0.5`, `05%` and `08:30` are numbers as before, and digits after the point are rounded to 15. In
+a cell whose format shows it just so, such as `01234` with `00000`, it is the number. Where a rule asks for a number, `05` is 5. `0,5` is
+a text, as numbers are typed the American way.
+
+Such a text is treated as Excel treats it, and files from before give the same results as before.
+
+| | With `007` in A1 |
+| --- | --- |
+| `SUM`, `AVERAGE`, `COUNT`, `MAX` and the like | leave it out |
+| `A1+1`, `A1*1`, `VALUE(A1)` | take it as 7 |
+| `A1=7` | `FALSE`. `A1="007"` is `TRUE` |
+| `VLOOKUP`, `XLOOKUP`, `MATCH` | find it by `"007"`, not by 7 |
+| `COUNTIF`, `SUMIF` | match it with 7 and with `"007"` |
+| Sorting | puts it after all numbers, character by character |
+
+A sum that leaves out such a text says so. You get a message when you type the sum or the text, a button in the bar while the cell is
+selected, and a count at the bottom next to the sum. The message and the button can turn it into a number, and so can *Turn into a number* in the
+menu of the cell and *Turn texts into numbers* among the tools. Texts of more than 15 digits stay texts, because digits would be lost.
+
+`1-2`, `Jan 5` and `3/2020` become days, with this year or the first of the month added. If you didn't mean that, the first undo gives back
+exactly what you typed, as a text, and the second one takes it away. A date with a day, a month and a year is one step.
+
+
 ## Files of other programs
 
 **.xlsx** keeps values, formulas, number formats, looks, sizes, merged cells, frozen and grouped rows, names, notes, comments with replies,
 filters, tables, colours by rule, lists and checks, small charts in cells, page settings and charts. A pivot table goes out as its values, a histogram
-as plain bars, and some icons as others that Excel has. Guards stay behind. From a file of Excel it leaves out pictures, macros, Excel's own pivot
-tables, kinds of charts that aren't here, and links to other files. The fonts become plain, serif or typewriter.
+as plain bars, and some icons as others that Excel has. Guards stay behind. The fonts become plain, serif or typewriter.
+
+`Sheets.imports.xlsx(bytes, name, { left })` puts into the list `left`, in a few words each, what an Excel file has that isn't in the sheet
+or works differently here, such as "macros", "2 pivot tables, now plain cells" or "the function CUBEVALUE, shown as its last value". It has at
+most 12 entries, with what matters most first, and is empty for a file where nothing is lost. Without `left` the sheet is the same.
+The page of its own shows the list after opening. It tells about
+
+- macros, functions that aren't here, formulas that can't be read or that link to other files, what-if tables, names that mean
+  something else on another sheet, and counting with rounded numbers
+- pivot tables, slicers, kinds of charts that aren't here, pictures, text boxes, drawings, embedded files and buttons
+- hidden sheets, which can be seen here, and locked ones
+- connections to other data, live data such as stocks, links in cells, and different looks inside of one cell
+- rules, checks and filters that couldn't be read, symbol fonts, hints, dialog sheets, scenarios, a text of one's own above or below printed
+  pages, sheets from right to left, diagonal lines and signatures
+
+It doesn't tell about fonts, about parts of a chart that are left out, about small differences in looks, or about results that differ from Excel's.
+
+A formula that can't be worked out here keeps the value it had last, if the file has one. It is a plain value then, and writing the file for
+Excel again doesn't bring the formula back. A locked sheet comes in with a guard on its locked cells, which asks before you change them and knows
+no password. If whole rows or columns of it are unlocked, it is open. A sheet with only a chart becomes a sheet with that chart, tick
+boxes stay tick boxes, and a gradient becomes its first colour.
 
 **.csv** shows you first how it will be read, and you can change what is between the cells, the letters and the kind of each column. Zeros in
 front and long numbers stay as they are. If a date can be read two ways, it says so. When it is written, a text that another program would run
@@ -239,5 +286,6 @@ needs LibreOffice and uses a profile of its own.
 | `three.mjs` `newer.mjs` | Three people at once, and files of a later version |
 | `book.mjs` `merge.mjs` `axis.mjs` | Random edits, undone, saved and merged, and small files made to cost a lot |
 | `filter.mjs` `filtered.mjs` | Edits while a filter hides rows, each kind, at random and by key |
-| `xlsx.mjs` | Excel files and CSV there and back, and bad ones |
+| `typing.mjs` `kept.mjs` | What becomes of `007`, long numbers and `1-2`, and what is said about it |
+| `xlsx.mjs` `left.mjs` | Excel files and CSV there and back, bad ones, and what is said to be left out |
 | `grid.mjs` `open.mjs` `parts.mjs` `tools.mjs` `touch.mjs` `hands.mjs` | The page in a browser, by key, mouse and finger, and random commands |

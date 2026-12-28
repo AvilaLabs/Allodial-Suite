@@ -199,7 +199,7 @@ function chartIn(book, sheet, x, X) {
 
 /** A reader for the parts of a sheet that lie over its cells. It is told about every tag, and gives them to the sheet at the end. */
 class Over {
-  constructor(book, sheet, X, dxfs, theme) { Object.assign(this, { book, sheet, X, dxfs, theme, rules: [], checks: [], late: new Map(), sparks: [], cf: null, rule: null, check: null, x14: null, group: null, page: {}, filter: null, buf: null }); }
+  constructor(book, sheet, X, dxfs, theme, lost = null) { Object.assign(this, { book, sheet, X, dxfs, theme, lost, rules: [], checks: [], late: new Map(), sparks: [], cf: null, rule: null, check: null, x14: null, group: null, page: {}, filter: null, buf: null }); }
   areas(t) { return (t || '').trim().split(/\s+/).slice(0, 2000).map(this.X.area).filter(Boolean); }
   open(n, a) {
     const { att, colour } = this.X, on = (v) => v !== undefined && v !== '0' && v !== 'false';
@@ -268,26 +268,126 @@ class Over {
         case 'dataBar': { const l = late.get(r.id), auto = (c) => !c || /^auto/.test(c.type), q = l ? l.cfvo : r.cfvo; x = { type: 'bar', colour: r.colours[0] || '#63b39d', below: l?.below || undefined, only: r.only, from: auto(q[0]) || (q[0].type === 'min' && !l) ? undefined : p(q[0]), to: auto(q[1]) || (q[1].type === 'max' && !l) ? undefined : p(q[1]) }; delete base.look; break; }
         case 'iconSet': { const set = ICONS_IN[r.icons]; if (set) { const m = Sheets.ICONS[set], l = r.cfvo.slice(1).map((c) => c.v), kind = { num: 'number', percentile: 'percentile' }[r.cfvo[1]?.type]; x = { type: 'icons', icons: set, only: r.only, reverse: r.reverse, kind, limits: l.length === m - 1 && (kind || l.some((v, i) => Math.abs(v - ((i + 1) * 100) / m) > 1)) ? l : undefined }; } break; }
       }
-      if (x) this.put('rules', n++, { ...base, ...x });
+      if (x) this.put('rules', n++, { ...base, ...x }); else if (r.type) this.lost?.add('rules');
     }
     n = 0;
     for (const c of this.checks) {
       if (!c.on.length) continue;
       const a = c.on[0], f = c.f.map((t) => this.part(t, a)), base = { on: c.on, order: n + 1, need: c.need && c.type !== 'none' ? true : undefined, strict: c.strict ? undefined : false, say: c.say, help: c.help }; let x = null;
       if (c.type === 'list') { if (typeof f[0] === 'string' && f[0][0] === '=' && !/^\s*"/.test(c.f[0])) x = { type: 'list', from: f[0] }; else if (typeof f[0] === 'string') { const l = f[0].split(',').map((t) => t.trim()).filter(Boolean); x = l.length === 2 && /^true$/i.test(l[0]) && /^false$/i.test(l[1]) ? { type: 'box' } : { type: 'list', items: l }; } } else if (c.type === 'custom') { if (typeof f[0] === 'string' && f[0][0] === '=') x = { type: 'formula', f: f[0] }; } else { const type = { whole: 'whole', decimal: 'number', date: 'date', time: 'time', textLength: 'length' }[c.type], wide = c.type === 'time' ? f[0] === 0 && f[1] > 0.99 : f[0] === (c.type === 'date' ? 0 : -1e300) && f[1] >= 2958465; if (type && f[0] !== null && f[0] !== undefined) x = wide ? { type } : { type, op: OPS_IN[c.op] || 'between', a: f[0], b: f[1] }; }
-      if (x) this.put('checks', n++, { ...base, ...x });
+      if (x) this.put('checks', n++, { ...base, ...x }); else if (c.type !== 'none') this.lost?.add('checks'); else if (c.help) this.lost?.add('hints');
     }
-    for (const g of this.sparks) for (const k of g.l) { if (!k.f || !k.at) continue; const { r1, c1 } = k.at, word = { '#11604f': '' }[g.colour] ?? g.colour, own = Sheets.quoted(s.name) + '!', from = this.X.formulaIn(k.f), f = Sheets.parse(`SPARKLINE(${from.startsWith(own) ? from.slice(own.length) : from}${g.kind !== 'line' || word ? `,"${g.kind}"` : ''}${word ? `,"${word}"` : ''})`, r1, c1, book.sheetId, book.formulas), y = s.make(r1, c1); if (!f.wrong && !y.f) { y.f = f; y.v = null; y.val = null; } }
+    for (const g of this.sparks) for (const k of g.l) { if (!k.f || !k.at) continue; const { r1, c1 } = k.at, word = { '#11604f': '' }[g.colour] ?? g.colour, own = Sheets.quoted(s.name) + '!', from = this.X.formulaIn(k.f), f = Sheets.parse(`SPARKLINE(${from.startsWith(own) ? from.slice(own.length) : from}${g.kind !== 'line' || word ? `,"${g.kind}"` : ''}${word ? `,"${word}"` : ''})`, r1, c1, book.sheetId, book.formulas), y = s.make(r1, c1); if (!f.wrong && !y.f) { y.f = f; y.v = null; y.val = null; } else this.lost?.add('sparks'); }
     const p = this.page, o = { paper: p.paper, turned: p.turned, lines: p.lines, margin: p.margin, fit: p.fits ? (p.tall === '0' || p.tall === undefined ? undefined : 'page') : p.scale && p.scale !== 100 ? p.scale : undefined, breaks: p.breaks?.length ? p.breaks.filter((r) => r > 0 && r < ROWS).map((r) => String(s.R.id(r))) : undefined, heads: this.heads === undefined || this.heads === s.frozen[0] ? undefined : this.heads, on: this.area ? [this.area] : undefined };
     if (Object.values(o).some((v) => v !== undefined)) { const { on, ...v } = o, q = Object.fromEntries(Object.entries(v).filter(([, y]) => y !== undefined)); if (on) q.on = on.map((a) => book.rangeOut(s, a)); s.things.page.set('p', book.readThing(s, q)); }
   }
   /** What a filter column says, for a range. The texts it doesn't let through are the ones that are hidden. */
   filterFor(range) {
     const out = {}, { sheet: s } = this;
-    for (const f of this.columns || []) { const c = range.c1 + f.col; if (!(c >= range.c1 && c <= range.c2) || f.odd) continue; if (f.when.length) out[String(s.C.id(c))] = { when: f.when.slice(0, 2), ...(f.any && f.when.length > 1 && { any: true }) }; else if (f.keep) { const ok = new Set(f.keep.map((t) => t.toLowerCase())), hide = new Map(); for (let r = range.r1 + 1; r <= Math.min(range.r2, range.r1 + 200000); r++) { const y = s.cell(r, c), t = Sheets.shownText(s, r, c), k = t.toLowerCase(); if (!ok.has(k) && !(typeof y?.v === 'number' && ok.has(String(y.v)))) hide.set(k, t); } if (hide.size && hide.size < 20000) out[String(s.C.id(c))] = { hide: [...hide.values()] }; } }
+    for (const f of this.columns || []) { if (f.odd) this.lost?.add('filters'); const c = range.c1 + f.col; if (!(c >= range.c1 && c <= range.c2) || f.odd) continue; if (f.when.length) out[String(s.C.id(c))] = { when: f.when.slice(0, 2), ...(f.any && f.when.length > 1 && { any: true }) }; else if (f.keep) { const ok = new Set(f.keep.map((t) => t.toLowerCase())), hide = new Map(); for (let r = range.r1 + 1; r <= Math.min(range.r2, range.r1 + 200000); r++) { const y = s.cell(r, c), t = Sheets.shownText(s, r, c), k = t.toLowerCase(); if (!ok.has(k) && !(typeof y?.v === 'number' && ok.has(String(y.v)))) hide.set(k, t); } if (hide.size && hide.size < 20000) out[String(s.C.id(c))] = { hide: [...hide.values()] }; } }
     this.columns = null;
     return out;
   }
+}
+// ---- what a file has that isn't here ---------------------------------------------------------------------------------------------------
+
+/** The functions in a formula that aren't here and the names in it: { calls, words }, or null. The names that LET and LAMBDA give are known. */
+const ODD = new WeakMap(), knows = (k) => Sheets.FUNCTIONS.has(k) || Object.hasOwn(Sheets.SPECIAL_WORDS, k);
+function unknown(f) {
+  if (!f.tree) return null;
+  if (ODD.has(f)) return ODD.get(f);
+  const calls = new Set(), words = new Set(), own = new Set();
+  const go = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(go); return; }
+    if (n.t === 'call') { if (!knows(n.f)) calls.add(n.f); if (n.f === 'LET' || n.f === 'LAMBDA') n.args.slice(0, -1).forEach((a, i) => { if (a?.t === 'name' && (n.f === 'LAMBDA' || i % 2 === 0)) own.add(a.v.toLowerCase()); }); } else if (n.t === 'name') words.add(n.v.toLowerCase());
+    for (const k in n) if (typeof n[k] === 'object') go(n[k]);
+  };
+  go(f.tree);
+  for (const l of [calls, words]) for (const w of l) if (own.has(w.toLowerCase())) l.delete(w);
+  const out = calls.size || words.size ? { calls: [...calls], words: [...words] } : null;
+  ODD.set(f, out);
+  return out;
+}
+/** Counts what a file of Excel has that a sheet can't have, and says it. It is told about every tag that isn't a cell. */
+class Left {
+  constructor(X) { this.X = X; this.n = {}; this.calls = new Map(); this.gone = new Set(); this.quiet = 0; this.buf = null; this.links = []; }
+  add(what, n = 1) { if (n) this.n[what] = (this.n[what] || 0) + n; }
+  open(n, a) {
+    if (n === 'Fallback' || n === 'customSheetViews') this.quiet++;
+    if (this.quiet) return;
+    const { att } = this.X;
+    switch (n) {
+      case 'hyperlink': if (this.links.length < 200000) this.links.push({ at: att(a, 'ref'), id: att(a, 'id') }); return;
+      case 'sheetProtection': { const v = att(a, 'sheet'); if (v === '1' || v === 'true') this.locked = true; return; }
+      case 'scenario': this.add('scenarios'); return;
+      case 'picture': case 'legacyDrawingHF': this.add('pictures'); return;
+      case 'oleObject': this.add('files'); return;
+      case 'control': this.add('controls'); this.controls = true; return;
+      case 'sheetView': { const v = att(a, 'rightToLeft'); if (v === '1' || v === 'true') this.add('turned'); return; }
+      case 'oddHeader': case 'oddFooter': case 'evenHeader': case 'evenFooter': case 'firstHeader': case 'firstFooter': this.buf = '';
+    }
+  }
+  text(t) { if (this.buf !== null) this.buf += t; }
+  close(n) {
+    if (n === 'Fallback' || n === 'customSheetViews') { this.quiet--; return; }
+    if (this.buf === null || !/^(odd|even|first)(Header|Footer)$/.test(n)) return;
+    // Page numbers, the date and the names of the file and the sheet are what most files have there. A text of one's own is a loss.
+    const t = this.X.unescText(this.buf).replace(/&"[^"]*"|&K[0-9A-Fa-f+-]{5,6}|&\d+|&[A-Za-z]/g, ' '); this.buf = null;
+    if (/\p{L}/u.test(t.replace(/\b(page|of|seite|von|sur|p)\b/gi, ''))) this.heads = true;
+  }
+  /** At the end of a sheet. `far` has the addresses outside the file. */
+  sheet(s, far) {
+    const plain = (t) => String(t ?? '').trim().toLowerCase().replace(/^(mailto:|https?:\/\/)/, '').replace(/\/$/, '');
+    for (const { at, id } of this.links) { const a = this.X.area(at), x = a && s.cell(a.r1, a.c1); if (id ? plain(far.get(id)) !== plain(x?.val) : true) this.add('links'); }
+    if (this.heads) this.add('heads');
+    this.links = []; this.heads = this.locked = this.controls = false; this.quiet = 0; this.buf = null;
+  }
+  /** What lies over the cells, besides charts. Buttons are told about elsewhere. */
+  drawing(x) {
+    const { walk, att } = this.X, stack = []; let quiet = 0, group = 0, sp = null, text = false;
+    const done = () => { if (sp && !sp.off) { if (sp.text) this.add('texts'); else if (!group) this.add('shapes'); } sp = null; };
+    walk(x, (n, a) => {
+      stack.push(n);
+      if (n === 'Fallback') quiet++; if (quiet) return;
+      if (n === 'grpSp') { if (!group++) this.add('shapes'); } else if (n === 'sp' || n === 'cxnSp') sp = { text: false, off: false };
+      else if (n === 'pic') this.add('pictures');
+      else if (n === 'contentPart') this.add('shapes');
+      else if (n === 'cNvPr' && sp && /^(1|true)$/.test(att(a, 'hidden') || '')) sp.off = true;
+      else if (n === 'compatExt' && sp) sp.off = true;
+      else if (n === 't') text = true;
+      else if (n === 'graphicData') { const u = att(a, 'uri') || ''; if (/diagram/i.test(u)) this.add('shapes'); else if (/slicer/i.test(u)) this.add('slicers'); }
+    }, (t) => { if (text && sp && t.trim()) sp.text = true; }, (n) => { stack.pop(); if (n === 't') text = false; if (n === 'Fallback') { quiet--; return; } if (quiet) return; if (n === 'sp' || n === 'cxnSp') done(); else if (n === 'grpSp') group--; });
+  }
+  /** Buttons of older files, which are only in the drawings that notes are in too. */
+  old(x) { for (const m of x.matchAll(/ObjectType\s*=\s*["'](\w+)["']/g)) if (!/^(Note|Pict|Shape|Group|Rect|Line|Oval)$/.test(m[1])) this.add('controls'); }
+  /** All of it in words, with what matters most first. */
+  words() {
+    const { n } = this, out = [], say = (k, one, many) => { if (n[k]) out.push(n[k] === 1 ? one : `${n[k].toLocaleString('en-US')} ${many}`); }, list = (l) => (l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]), short = (l) => l.map((t) => (t.length > 40 ? t.slice(0, 39) + '…' : t));
+    if (n.macros) out.push('macros');
+    const calls = short([...this.calls].sort((a, b) => b[1] - a[1]).map(([k]) => k)), gone = short([...this.gone].filter((k) => !this.calls.has(k)));
+    if (calls.length) { const k = [...this.calls.values()].reduce((a, b) => a + b, 0) === 1; out.push(`the function${calls.length > 1 ? 's' : ''} ${list(calls)}, shown as ${k ? 'its last value' : calls.length > 1 ? 'their last values' : 'its last values'}`); }
+    if (gone.length) out.push(`the function${gone.length > 1 ? 's' : ''} ${list(gone)}, which ${gone.length > 1 ? 'show' : 'shows'} an error`);
+    say('far', 'a formula with a link to another file, shown as its last value', 'formulas with links to other files, shown as their last values');
+    say('formulas', 'a formula that can’t be read, shown as its last value', 'formulas that can’t be read, shown as their last values');
+    say('tries', 'a cell of a what-if table, shown as its last value', 'cells of what-if tables, shown as their last values');
+    say('same', 'a name that means something else on another sheet', 'names that mean something else on another sheet');
+    say('pivots', 'a pivot table, now plain cells', 'pivot tables, now plain cells'); say('slicers', 'a slicer', 'slicers'); say('charts', 'a chart', 'charts'); say('sparks', 'a small chart in a cell', 'small charts in cells');
+    say('pictures', 'a picture', 'pictures'); say('texts', 'a text box', 'text boxes'); say('shapes', 'a drawing', 'drawings'); say('files', 'an embedded file', 'embedded files'); say('controls', 'a button or other control', 'buttons and other controls');
+    say('hidden', 'a hidden sheet, which you can see now', 'hidden sheets, which you can see now'); say('locked', 'a locked sheet, which now only asks before you change it', 'locked sheets, which now only ask before you change them'); say('open', 'a locked sheet, which is open here', 'locked sheets, which are open here');
+    say('data', 'a connection to other data', 'connections to other data'); say('kinds', 'a cell with live data such as a stock', 'cells with live data such as stocks'); if (n.shown) out.push('the setting that counts with rounded numbers');
+    say('links', 'a link in a cell, now plain text', 'links in cells, now plain text'); say('rich', 'a cell with more than one look in its text', 'cells with more than one look in their text'); say('rules', 'a colour rule', 'colour rules'); say('checks', 'a rule for what may be typed', 'rules for what may be typed'); say('filters', 'a filter by date, colour or rank', 'filters by date, colour or rank');
+    say('symbols', 'a cell in a symbol font, shown as letters', 'cells in a symbol font, shown as letters'); say('hints', 'a hint at a cell', 'hints at cells'); say('dialogs', 'a dialog sheet', 'dialog sheets'); say('scenarios', 'a scenario', 'scenarios'); say('heads', 'the text at the top or bottom of printed pages', 'sheets with a text at the top or bottom of printed pages'); say('turned', 'a sheet from right to left', 'sheets from right to left'); say('slants', 'a cell with a diagonal line', 'cells with diagonal lines');
+    if (n.signed) out.push('the digital signature');
+    return out.slice(0, 12);
+  }
+}
+/** Areas out of single cells that lie together, given by rows. */
+function gathered(cells) {
+  const l = [], open = new Map();
+  for (const [r, c] of cells) { const a = open.get(c); if (a && a.r2 === r - 1) a.r2 = r; else { const n = { r1: r, c1: c, r2: r, c2: c }; open.set(c, n); l.push(n); } }
+  l.sort((a, b) => a.r1 - b.r1 || a.r2 - b.r2 || a.c1 - b.c1);
+  return l.reduce((out, a) => { const p = out.at(-1); if (p && p.r1 === a.r1 && p.r2 === a.r2 && p.c2 === a.c1 - 1) p.c2 = a.c2; else out.push(a); return out; }, []);
 }
 /** Comments with replies, by cell. */
 function talksIn(sheet, x, people, X) {
@@ -298,6 +398,6 @@ function talksIn(sheet, x, people, X) {
   return new Set([...roots.values()].map((t) => t.cell));
 }
 
-Object.assign(Sheets, { excel: { rulesOut, checksOut, tablesOut, tableStyle, sparksOut, pageOut, talksOut, chartOut, chartIn, columnsOut, Over, talksIn, guid, dxf } });
+Object.assign(Sheets, { excel: { rulesOut, checksOut, tablesOut, tableStyle, sparksOut, pageOut, talksOut, chartOut, chartIn, columnsOut, Over, Left, unknown, gathered, talksIn, guid, dxf } });
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();
