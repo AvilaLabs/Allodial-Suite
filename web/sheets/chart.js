@@ -29,7 +29,7 @@ function shorter(s, form, log) {
   if (form && /%/.test(form)) return (v) => full(v, s.step >= 0.01 ? '0%' : '0.0%');
   const sign = /^(?:_?\(?\[\$([^\]-]*)[^\]]*\]|_?\(?"?([$€£¥])"?)/.exec(form || ''), head = sign ? sign[1] || sign[2] : '', step = s.step / by;
   const p = Math.max(0, Math.min(8, -Math.floor(Math.log10(step) + 1e-9))), more = Math.abs(step * 10 ** p - Math.round(step * 10 ** p)) > 1e-6 ? 1 : 0, places = Number.isInteger(Sheets.fifteen(step)) ? 0 : p + more;
-  return (v) => { if (log) return head + full(v, 'General'); const a = Math.abs(v) / by; return (v < 0 ? '−' : '') + head + full(a, `#,##0${places ? '.' + '0'.repeat(places) : ''}`) + (v ? mark : ''); };
+  return (v) => { if (log) return head + full(v, v >= 1000 ? '#,##0' : 'General'); const a = Math.abs(v) / by; return (v < 0 ? '−' : '') + head + full(a, `#,##0${places ? '.' + '0'.repeat(places) : ''}`) + (v ? mark : ''); };
 }
 /** A line through points, as { at(x), say }. */
 function trend(kind, xs, ys) {
@@ -63,7 +63,7 @@ function chart(book, c, w, h, say) {
     if (!sum) return empty('There is nothing above zero to show');
     if (l.length > COLOURS) { const small = new Set(l.slice().sort((a, b) => b.v - a.v).slice(COLOURS - 1)); l = [...l.filter((x) => !small.has(x)), { v: [...small].reduce((a, x) => a + x.v, 0), name: 'The rest', rest: true }]; }
     l.forEach((x, i) => { x.k = i; });
-    const share = (x) => `${Math.round((x.v / sum) * 1000) / 10}%`, side = w > h * 1.15, room = side ? Math.min(w * 0.46, 46 + Math.max(...l.map((x) => wide(x.name) + wide(share(x)) + 12))) : 0, line2 = side ? 0 : 20 * Math.ceil(l.length / 2), low = h - P - (side ? 0 : line2), r = Math.max(10, Math.min(low - top, w - room - 2 * P) / 2), x0 = side ? P + (w - room - 2 * P) / 2 : w / 2, y0 = top + (low - top) / 2, hole = type === 'ring' ? r * 0.62 : 0;
+    const share = (x) => `${((x.v / sum) * 100).toFixed(1)}%`, side = w > h * 1.15, room = side ? Math.min(w * 0.46, 46 + Math.max(...l.map((x) => wide(x.name) + wide(share(x)) + 12))) : 0, line2 = side ? 0 : 20 * Math.ceil(l.length / 2), low = h - P - (side ? 0 : line2), r = Math.max(10, Math.min(low - top, w - room - 2 * P) / 2), x0 = side ? P + (w - room - 2 * P) / 2 : w / 2, y0 = top + (low - top) / 2, hole = type === 'ring' ? r * 0.62 : 0;
     let a = -Math.PI / 2; const g = el('g', { class: 'als-marks' });
     for (const x of l) {
       const b = a + (x.v / sum) * 2 * Math.PI, at = (t, q) => `${(x0 + q * Math.cos(t)).toFixed(2)} ${(y0 + q * Math.sin(t)).toFixed(2)}`, big = b - a > Math.PI ? 1 : 0, col = x.rest ? 'fill:var(--dim)' : fill(x.k);
@@ -82,8 +82,8 @@ function chart(book, c, w, h, say) {
   // ---- everything with axes
   let list = d.series.map((s) => ({ ...s, k: s.n, as: type === 'combo' ? own(s.n).as || (s === d.series.at(-1) && d.series.length > 1 ? 'line' : 'column') : type === 'bar' ? 'column' : type, right: type !== 'bar' && type !== 'scatter' && type !== 'histogram' && !!own(s.n).right })), { labels } = d;
   if (list.every((s) => s.right)) list.forEach((s) => { s.right = false; });
-  const flat = type === 'bar', points = type === 'scatter', histo = type === 'histogram'; let boxes = null;
-  if (histo) { const s = list[0]; boxes = Sheets.histogram(s.values.filter((v) => v !== null), c.bins >= 1 && c.bins <= 200 ? Math.round(c.bins) : 0); const f = shorter({ a: boxes.a, b: boxes.a + boxes.step * boxes.out.length, step: boxes.step }, s.format); labels = boxes.out.map((_, i) => f(Sheets.fifteen(boxes.a + i * boxes.step))); list = [{ ...s, values: boxes.out, as: 'column', format: '' }]; }
+  const flat = type === 'bar', points = type === 'scatter', histo = type === 'histogram'; let boxes = null, edge2 = '';
+  if (histo) { const s = list[0]; boxes = Sheets.histogram(s.values.filter((v) => v !== null), c.bins >= 1 && c.bins <= 200 ? Math.round(c.bins) : 0); const f = shorter({ a: boxes.a, b: boxes.a + boxes.step * boxes.out.length, step: boxes.step }, s.format); labels = boxes.out.map((_, i) => f(Sheets.fifteen(boxes.a + i * boxes.step))); edge2 = f(Sheets.fifteen(boxes.a + boxes.out.length * boxes.step)); list = [{ ...s, values: boxes.out, as: 'column', format: '' }]; }
   const n = labels.length, stacked = !points && !histo && (c.stack === 'stack' || c.stack === 'share') && list.length > 1, piled = (s) => stacked && s.as !== 'line' && !s.right;
   // Where each stacked value begins and ends.
   if (stacked) { const all = c.stack === 'share' ? labels.map((_, i) => list.reduce((a, s) => a + (piled(s) ? Math.abs(s.values[i] || 0) : 0), 0) || 1) : null, up = Array(n).fill(0), down = Array(n).fill(0); for (const s of list) if (piled(s)) s.from = s.values.map((v, i) => { const x = (v || 0) / (all ? all[i] : 1), l = x < 0 ? down : up, a = l[i]; l[i] += x; return [a, l[i]]; }); }
@@ -108,7 +108,7 @@ function chart(book, c, w, h, say) {
   if (flat) {
     const s = share ? scale(0, 1, 5, { min: lo < 0 ? undefined : 0, max: 1 }) : scale(lo, hi, Math.max(2, Math.floor(w / 110)), c), names = s.at.map(shorter(s, format, c.log)), out = c.labels ? 44 : 6;
     const room = Math.min(w * 0.36, Math.max(...labels.slice(0, 400).map((t) => wide(t))) + 10), x0 = P + room + (yName ? 18 : 0), x1 = w - P - out, X = (v) => x0 + s.to(v) * (x1 - x0), band = (y1 - top) / n, every = Math.ceil(16 / band), base = Math.max(s.a, Math.min(s.b, 0));
-    s.at.forEach((v, i) => svg.append(el('path', { d: `M${X(v)} ${top}V${y1}`, class: v === 0 ? 'als-c-zero' : 'als-c-line' }), words(X(v), y1 + 16, names[i], { 'text-anchor': 'middle' })));
+    s.at.forEach((v, i) => svg.append(el('path', { d: `M${X(v)} ${top}V${y1}`, class: v === 0 ? 'als-c-zero' : 'als-c-line' }), words(Math.min(X(v), w - 10 - wide(names[i]) / 2), y1 + 16, names[i], { 'text-anchor': 'middle' })));
     const m = stacked ? 1 : list.length, size = Math.min(26, (band * 0.72) / m), gap = size > 5 ? Math.min(2, size * 0.15) : 0;
     svg.append(marks);
     labels.forEach((t, i) => {
@@ -140,7 +140,7 @@ function chart(book, c, w, h, say) {
   if (points) {
     const xs = d.xs, some = xs.filter((v) => v !== null); if (!some.length) return empty('The first column has to be numbers');
     const X0 = scale(some.reduce((a, b) => Math.min(a, b)), some.reduce((a, b) => Math.max(a, b)), Math.max(2, Math.floor((x1 - x0) / 80))), X = (v) => x0 + X0.to(v) * (x1 - x0), tick = X0.at.map(shorter(X0, d.xFormat));
-    X0.at.forEach((v, i) => svg.append(el('path', { d: `M${X(v)} ${top}V${y1}`, class: 'als-c-line' }), words(X(v), y1 + 17, tick[i], { 'text-anchor': 'middle' })));
+    X0.at.forEach((v, i) => svg.append(el('path', { d: `M${X(v)} ${top}V${y1}`, class: 'als-c-line' }), words(Math.min(X(v), w - 10 - wide(tick[i]) / 2), y1 + 17, tick[i], { 'text-anchor': 'middle' })));
     svg.append(marks);
     const all = [], r = some.length > 2000 ? 1.8 : some.length > 300 ? 2.8 : 4;
     for (const s of list) {
@@ -157,7 +157,7 @@ function chart(book, c, w, h, say) {
 
   const band = (x1 - x0) / n, middle = (i) => x0 + band * (i + 0.5), bars = list.filter((s) => s.as === 'column'), edge = !bars.length && n > 1, at = edge ? (i) => x0 + 4 + (i / (n - 1)) * (x1 - x0 - 8) : middle, stride = edge ? (x1 - x0 - 8) / (n - 1) : band;
   const longest = Math.max(...labels.slice(0, 400).map((t) => wide(t))) + 14, every = Math.max(1, Math.ceil(Math.min(longest, 96) / stride));
-  if (histo) labels.forEach((t, i) => { if (i % every === 0) svg.append(words(x0 + band * i, y1 + 17, t, { 'text-anchor': 'middle' })); });
+  if (histo) [...labels, edge2].forEach((t, i) => { if (i % every === 0) svg.append(words(Math.min(x0 + band * i, w - 10 - wide(t) / 2), y1 + 17, t, { 'text-anchor': 'middle' })); });
   else labels.forEach((t, i) => { if (i % every) return; const s = cut(t, Math.max(stride * every - 6, 24)), W = wide(s); svg.append(words(Math.max(x0 + W / 2 - 6, Math.min(w - P - W / 2, at(i))), y1 + 17, s, { 'text-anchor': 'middle' })); });
   svg.append(marks);
   if (bars.length) {
@@ -169,7 +169,7 @@ function chart(book, c, w, h, say) {
         if (v === null) continue;
         const [f, g] = q.from ? q.from[i] : [zero, v], a = y(Math.max(f, g)), b = y(Math.min(f, g)), x = middle(i) - (size * m) / 2 + size * k + gap / 2, lift = q.from && f !== 0 ? 1.5 : 0;
         bar(x, a + (g < f ? lift : 0), Math.max(0.6, size - gap), Math.max(v ? 0.8 : 0, b - a - lift), last(q, i) ? (g < f ? 'down' : 'up') : '', q.k, i);
-        if (c.labels) { const t = valueOf(q, share && q.from ? g - f : v), W = wide(t, 11); if (q.from ? b - a > 15 && size > W + 2 : W < band * (1 / m) + 14) svg.append(words(x + (size - gap) / 2, q.from ? (a + b) / 2 + 4 : g < f ? b + 13 : a - 5, t, { 'text-anchor': 'middle', class: q.from ? 'als-c-in' : 'als-c-value' })); }
+        if (c.labels) { const room = q.from ? size : band / (stacked ? 1 : m) - 3; let t = valueOf(q, share && q.from ? g - f : v), W = wide(t, 11); if (W > room && !share && Math.abs(v) >= 1000) { t = shorter({ a: 0, b: Math.max(Math.abs(v), 1e4), step: Math.abs(v) < 1e5 ? 100 : 1000 }, q.format)(v); if (wide(t, 11) > room) t = t.replace(/[^\d.,KMBT−]/g, ''); W = wide(t, 11); } if (q.from ? b - a > 15 && size > W + 2 : W < room + 2) svg.append(words(x + (size - gap) / 2, q.from ? (a + b) / 2 + 4 : g < f ? b + 13 : a - 5, t, { 'text-anchor': 'middle', class: q.from ? 'als-c-in' : 'als-c-value' })); }
       }
     }
   }

@@ -108,7 +108,7 @@ class Sheet {
 /** How the parts of a pivot table look, unless its cells have a look of their own. */
 function markStyle(m) {
   if (!m) return '';
-  return (m.id ??= Sheets.styleId({ ...(m.head && { bold: true, fill: '#f3f3f3', ...(m.last && { bottom: 'thin #a6a6a6' }) }), ...(m.right && { align: 'right' }), ...((m.sum === true || m.sum === 'sub' || m.sum === 'all') && { bold: true }), ...(m.sum === 'all' && { top: 'thin #a6a6a6' }), ...(m.format && { format: m.format, ...(m.head && { align: 'right' }) }) }));
+  return (m.id ??= Sheets.styleId({ ...(m.head && { bold: true, fill: '#f3f3f3', ...(m.last && { bottom: 'thin #a6a6a6' }) }), ...(m.right && { align: 'right' }), ...((m.sum === true || m.sum === 'sub' || m.sum === 'all') && { bold: true }), ...(m.sum === 'all' && { top: 'thin #a6a6a6' }), ...(m.format && { format: m.format, ...(m.head && { align: 'right' }) }), ...(m.left && { align: 'left' }) }));
 }
 class Later { constructor() { this.cell = null; } }
 const later = new Later();

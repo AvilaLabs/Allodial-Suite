@@ -10,7 +10,7 @@ const pick = h('input', { type: 'file', accept: '.alsheet,.xlsx,.csv,.tsv,.txt',
 const holder = h('div', { class: 'als-holder' });
 const button = (text, act, kind = 'quiet') => h('button', { class: kind, onclick: act }, text);
 document.getElementById('app').replaceWith(h('div', { class: 'als-page' },
-  h('header', {}, h('span', { class: 'brand' }, icon('logo')), name, h('div', { class: 'actions' }, button('New', () => leave(() => show(Sheets.blank(), 'New sheet'))), button('Open', () => pick.click()), button('Save', (e) => saving(e.currentTarget), 'solid')), pick), holder));
+  h('header', {}, h('span', { class: 'brand' }, icon('logo')), name, h('div', { class: 'actions' }, button('New', (e) => ui.menu(e.currentTarget, [['Empty sheet', () => leave(() => show(Sheets.blank(), 'New sheet'))], null, ...Sheets.TEMPLATES.map((t) => [t.name, () => leave(() => show(t.make(), t.name))])], { right: true })), button('Open', () => pick.click()), button('Save', (e) => saving(e.currentTarget), 'solid')), pick), holder));
 
 name.addEventListener('change', () => { now.file.name = name.value = name.value.trim() || 'New sheet'; document.title = now.file.name; });
 name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
@@ -29,7 +29,8 @@ async function read(f) {
   const end = /\.(\w+)$/.exec(f.name)?.[1].toLowerCase(), title = f.name.replace(/\.\w+$/, '');
   if (f.size > 200e6) { ui.toast('This file is too large to be opened here'); return; }
   try {
-    const bytes = new Uint8Array(await f.arrayBuffer()), own = end === 'alsheet' ? bytes : await (Sheets.imports[end] || Sheets.imports.csv)(bytes, f.name);
+    const bytes = new Uint8Array(await f.arrayBuffer()), text = end === 'csv' || end === 'tsv' || end === 'txt', o = text ? await Sheets.askCsv(bytes, f.name) : {}; if (!o) return;
+    const own = end === 'alsheet' ? bytes : text ? await Sheets.readCsv(bytes, f.name, o) : await (Sheets.imports[end] || Sheets.imports.csv)(bytes, f.name);
     Sheets.readFile(own); // says what is wrong before the open sheet is gone
     await show(own, title);
   } catch (e) { ui.toast(`${f.name} can’t be opened. ${e.message}`); }

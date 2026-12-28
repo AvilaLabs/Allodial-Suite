@@ -231,6 +231,7 @@ Object.assign(View.prototype, {
       if ((!x || !x.s) && from.styleId(sr, sc)) { const e = step.e; step.e = Array.isArray(e) ? Sheets.pack(e[0], from.styleId(sr, sc), e[2], e[3]) : Sheets.pack(e, from.styleId(sr, sc)); }
       steps.push(step);
     }
+    if (!values && !clip.rows) steps.push(...this.along(from, a, s, r, c, h0 * th > h0 ? h0 * th : 0, w0 * tw > w0 ? w0 * tw : 0));
     const list = values || clip.rows ? [] : from.merged.filter((m) => m.r1 >= a.r1 && m.r2 <= a.r2 && m.c1 >= a.c1 && m.c2 <= a.c2);
     if (!values && !looks && (cut.length || list.length)) { const all = s.merged.filter((m) => !cut.includes(m)); for (let i = 0; i < th; i++) for (let k = 0; k < tw; k++) for (const m of list) all.push({ r1: r + i * h0 + m.r1 - a.r1, r2: r + i * h0 + m.r2 - a.r1, c1: c + k * w0 + m.c1 - a.c1, c2: c + k * w0 + m.c2 - a.c1 }); if (cut.length) steps.unshift(this.mergeStep(s, [])); steps.push(this.mergeStep(s, all)); }
     return this.run(steps, { after: () => this.choose(to) });

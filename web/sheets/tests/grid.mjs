@@ -83,11 +83,11 @@ await live('grid', 7551, async (w) => {
   await p.click(await s.head('3'), { button: 'right' }); await s.menu('Insert row above'); w.same('a row goes in', [await s.vals('A2 A3 A4'), await s.text('D1')], [['b', null, 'c'], '=SUM(B2:B5)']);
   await p.click(await s.head('3'), { button: 'right' }); await s.menu('Delete row 3'); w.same('and out', await s.text('D1'), '=SUM(B2:B4)');
   await s.go('A2'); await p.click(await s.at('A2'), { button: 'right' }); await s.menu('Sort A to Z'); w.same('sorted with what is beside it', await s.vals('A1 A2 A3 A4 B2 B3 B4'), ['Name', 'a', 'b', 'c', 1, 2, 3]);
-  await s.button('Filter'); await sleep(60); const f = await p.js(`${V}.grid.buttons.map((b)=>[b.x+9,b.y+9])`); w.same('two buttons', f.length, 2);
+  await s.button('Filter and views'); await s.menu('Filter'); await sleep(60); const f = await p.js(`${V}.grid.buttons.map((b)=>[b.x+9,b.y+9])`); w.same('two buttons', f.length, 2);
   const o = await p.js(`(()=>{const r=${V}.grid.el.getBoundingClientRect();return [r.left,r.top]})()`); await p.click([o[0] + f[0][0], o[1] + f[0][1]]); await p.js(`[...document.querySelectorAll('.als-values label')].find((l)=>l.textContent.startsWith('b')).click()`); await p.shot('filter'); await p.click('.als-filter .solid'); await sleep(60);
   w.same('b is hidden', await p.js(`[1,2,3].map((r)=>${V}.sheet.hidden(r))`), [0, 2, 0]);
   await p.click([o[0] + f[1][0], o[1] + f[1][1]]); await p.js(`(()=>{const s=document.querySelector('.als-rule select');s.value='>';document.querySelector('.als-rule input').value='1'})()`); await p.click('.als-filter .solid'); await sleep(60); w.same('a rule too', await p.js(`[1,2,3].map((r)=>${V}.sheet.hidden(r))`), [2, 2, 0]);
-  await s.button('Filter'); w.same('all again', await p.js(`[1,2,3].map((r)=>${V}.sheet.hidden(r))`), [0, 0, 0]);
+  await s.button('Filter and views'); await s.menu('Take the filter'); w.same('all again', await p.js(`[1,2,3].map((r)=>${V}.sheet.hidden(r))`), [0, 0, 0]);
   const [ex, ey] = await s.head('B'); await p.drag([ex + 49, ey], [ex + 109, ey]); w.same('a wider column', await p.js(`${V}.sheet.C.sizeAt(1)`), 160);
   const [fx2] = await s.head('B'); await p.click([fx2 + 79, ey], { times: 2 }); w.check('and as wide as needed', await p.js(`${V}.sheet.C.sizeAt(1)<60`), await p.js(`${V}.sheet.C.sizeAt(1)`));
   await p.drag(await s.at('F2'), await s.at('G3')); await s.button('Merge'); w.same('merged', await s.sel(), 'F2 F2:G3'); await p.type('m'); await p.key('Enter'); w.same('Enter leaves it below', await s.sel(), 'F4 F4'); await p.key('ArrowUp'); w.same('and goes back in', await s.sel(), 'F2 F2:G3'); await s.button('Merge'); w.same('apart', await p.js(`${V}.sheet.merged.length`), 0);

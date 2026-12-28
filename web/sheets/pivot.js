@@ -95,7 +95,7 @@ function pivot(src, p) {
   if (w > 16384 || h * w > Sheets.MOST) throw E.NUM;
   const d = new Array(h * w).fill(''), marks = new Array(h * w).fill(null), put = (r, c, v, m) => { d[r * w + c] = v; marks[r * w + c] = m; };
   for (let r = 0; r < top; r++) for (let c = 0; c < w; c++) put(r, c, '', { head: true, last: r === top - 1 });
-  R.forEach(([f], i) => put(top - 1, i, f.by && f.by !== 'day' ? `${f.name}, ${PARTS[f.by].toLowerCase()}` : f.name, { head: true, last: true }));
+  R.forEach(([f], i) => put(top - 1, i, f.by && f.by !== 'day' && f.name.toLowerCase() !== f.by ? `${f.name}, ${PARTS[f.by].toLowerCase()}` : f.name, { head: true, last: true }));
   if (!R.length) put(top - 1, 0, V.length === 1 && C.length ? name(V[0][0]) : '', { head: true, last: true });
   side.forEach((x, k) => {
     const c0 = wide + k * many;
@@ -107,7 +107,7 @@ function pivot(src, p) {
   down.forEach((y, j) => {
     const r = top + j, before = j ? down[j - 1].path : [], m = { sum: y.kind };
     if (y.kind === 'all') put(r, 0, 'Total', m); else y.path.forEach((n, i) => { if (y.kind === 'sub' && i < y.path.length - 1 && !p.repeat) { put(r, i, '', m); return; } const same = before[i] === n && !p.repeat && y.kind !== 'sub'; put(r, i, y.kind === 'sub' && i === y.path.length - 1 ? `${show(n.v)} total` : same ? '' : n.v[1], { ...m, format: y.kind === 'sub' ? null : n.v[2] }); });
-    for (let i = 0; i < wide; i++) marks[r * w + i] ??= m;
+    for (let i = 0; i < wide; i++) marks[r * w + i] = { ...(marks[r * w + i] || m), left: true };
     side.forEach((x, k) => V.forEach(([v, , fmt], i) => {
       let q = got(y.n, x.n, i), form = fmt;
       if (v.shown && typeof q === 'number') {

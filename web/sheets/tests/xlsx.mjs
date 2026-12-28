@@ -56,9 +56,9 @@ await sorry('a bomb', async () => S.readXlsx(await pack('<worksheet>' + ' '.repe
 { // CSV
   const b = async (t, n) => S.Book.open(await S.readCsv(typeof t === 'string' ? enc(t) : t, n)), grid = (b) => b.sheets[0].rows.map((l) => l?.cells.map((x) => (x ? x.v : null)));
   is('commas', grid(await b('a,b\n1,"x, ""y""\nz"\n')), [['a', 'b'], [1, 'x, "y"\nz']]);
-  is('semicolons', grid(await b('a;b,c\r\n1;2,5\r\n')), [['a', 'b,c'], [1, '2,5']]);
+  is('semicolons', grid(await b('a;b,c\r\n1;2,5\r\n')), [['a', 'b,c'], [1, 2.5]]);
   is('tabs', grid(await b('a\tb\n3\tTRUE')), [['a', 'b'], [3, true]]);
-  is('nothing is lost', grid(await b('007,+49123,12345678901234567890,1e5,=1+1,-5,(3)')), [['007', '+49123', '12345678901234567890', 100000, '=1+1', -5, -3]]);
+  is('nothing is lost', grid(await b('007,+49123,12345678901234567890,1e5,=1+1,-5,(3)')), [['007', '+49123', '12345678901234567890', '1e5', '=1+1', -5, -3]]);
   is('an older encoding', grid(await b(new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x2c, 0x31]))), [['café', 1]]);
   const out = await b('x'); const s = out.sheets[0];
   ['=HYPERLINK("http://x")', '+1+1', '-2+3', '@SUM(A1)', '\t=1', -5, '-5', 'ok'].forEach((v, i) => { const x = s.make(i, 0); x.v = x.val = v; });

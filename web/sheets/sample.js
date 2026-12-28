@@ -55,6 +55,67 @@ function sample() {
   b.run();
   return b.bytes();
 }
+
+// ---- files to start from ------------------------------------------------------------------------------------------------------------------------
+
+/** A new file with some helpers to fill it. */
+function begin(name) {
+  const b = Book.open(Sheets.blank()), first = b.sheets[0]; b.apply([{ t: 'prop', s: first.id, what: 'name', v: name }, { t: 'prop', s: first.id, what: 'order', v: 'A' }]);
+  const area = (t) => { const [, c1, r1, c2 = c1, r2 = r1] = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(t); return { r1: r1 - 1, c1: colIndex(c1), r2: r2 - 1, c2: colIndex(c2) }; };
+  return { b, first,
+    add: (id, title, order) => { b.apply([{ t: 'sheet', id, doc: { ...Sheets.emptySheet(), name: title, order } }]); return b.sheet(id); },
+    prop: (s, what, id, v) => b.apply([{ t: 'prop', s: s.id, what, id, v }]),
+    wide: (s, l) => b.apply(Object.entries(l).map(([c, v]) => ({ t: 'prop', s: s.id, what: 'csize', id: s.C.id(colIndex(c)), v }))),
+    /** A rule, a list, a table: whatever lies over the cells. A part that begins with = is seen from the first cell. */
+    thing: (s, kind, id, on, v) => { const a = area(on), x = { ...v }; for (const k of ['a', 'b', 'f', 'from']) if (typeof x[k] === 'string' && x[k][0] === '=') x[k] = Sheets.encode(b.parse(x[k].slice(1), s, a.r1, a.c1), s.id, a.r1, a.c1, b.places); b.apply([{ t: 'prop', s: s.id, what: 'thing', id: [kind, id], v: { ...x, on: [b.rangeOut(s, a)] } }]); },
+    chart: (s, id, on, where, more) => b.apply([{ t: 'prop', s: s.id, what: 'chart', id, v: { range: b.rangeOut(s, { sheet: on, ...area(where) }), ...more } }]),
+    page: (s, v) => b.apply([{ t: 'prop', s: s.id, what: 'thing', id: ['page', 'p'], v }]),
+    end: () => { b.relink(); b.all(); b.run(); return b.bytes(); } };
+}
+const SOFT = { color: '#737373' }, IN = { color: '#2456a6' }, CASH = { format: '#,##0.00' }, DAY = { format: 'd mmm yyyy', align: 'left' };
+
+function budget() {
+  const o = begin('Budget'), { b, first: s } = o, t = o.add('spent', 'Spending', 'B'), d = Math.floor(Sheets.nowSerial()), kinds = [['Rent', 1150], ['Food', 480], ['Power and water', 140], ['Getting around', 120], ['Phone and internet', 55], ['Insurance', 90], ['Fun', 150], ['Clothes', 60], ['Everything else', 100]];
+  write(b, t, [['Date', 'What', 'Kind', 'Amount'], [d, 'Rent', 'Rent', 1150], [d, 'Groceries', 'Food', 64.2], [d, 'Bus pass', 'Getting around', 49], [d, 'Cinema', 'Fun', 24]], [['A2:A5', { format: 'd mmm', align: 'left' }], ['D2:D5', CASH]]);
+  o.thing(t, 'tables', 't', 'A1:D5', { name: 'Spent', look: 'green' });
+  write(b, s, [['Budget'], ['Put what you spend on the next sheet, and this one adds it up'], [], ['Coming in', 2600, null, null, 'Left to spend', '=B4-SUM(B8:B16)'], [], [], ['Kind', 'Planned', 'Spent', 'Left', 'Used'], ...kinds.map(([k, n], i) => [k, n, `=SUMIFS(Spending!$D$2:$D$5,Spending!$C$2:$C$5,A${i + 8})`, `=B${i + 8}-C${i + 8}`, `=IF(B${i + 8}=0,0,C${i + 8}/B${i + 8})`]), ['Together', '=SUM(B8:B16)', '=SUM(C8:C16)', '=SUM(D8:D16)', '=IF(B17=0,0,C17/B17)']],
+    [['A1', TITLE], ['A2', SOFT], ['A4:F4', { size: 12 }], ['B4', { ...CASH, ...IN, bold: true }], ['F4', { ...CASH, bold: true }], ['E4', { align: 'right' }], ['A7:E7', HEAD], ['B7:E7', { align: 'right' }], ['B8:D17', CASH], ['B8:B16', IN], ['E8:E17', { format: '0%' }], ['A17:E17', { bold: true, top: 'thin #a6a6a6' }]]);
+  o.thing(s, 'rules', 'bar', 'E8:E17', { type: 'bar', colour: '#63b39d', from: { type: 'number', v: 0 }, to: { type: 'number', v: 1 }, order: 2 }); o.thing(s, 'rules', 'red', 'D8:D17', { type: 'cell', op: '<', a: 0, look: { color: '#b3261e', bold: true }, order: 1 });
+  o.thing(t, 'checks', 'kind', 'C2:C5', { type: 'list', from: '=Budget!$A$8:$A$16' }); o.thing(t, 'checks', 'day', 'A2:A5', { type: 'date' });
+  o.wide(s, { A: 170, E: 120 }); o.wide(t, { A: 100, B: 200, C: 150 }); o.prop(s, 'size', 0, 38);
+  o.chart(s, 'c', s, 'A7:C16', { type: 'bar', title: 'Planned and spent', at: { x: 640, y: 120, w: 460, h: 340 } });
+  return o.end();
+}
+function invoice() {
+  const o = begin('Invoice'), { b, first: s } = o, d = Math.floor(Sheets.nowSerial());
+  write(b, s, [['Invoice', null, null, 'Your name'], ['Number', '2027-001', null, 'Your street and number'], ['Date', d, null, 'Your town'], ['To pay by', '=B3+30', null, 'you@example.org'], [], ['For'], ['Name of the customer'], ['Street and number'], ['Town'], [], ['What', 'How many', 'Price', 'Amount'], ['Design of a small page', 6, 85, null], ['Printing', 250, 0.42, null], ['Delivery', 1, 18, null], [null, null, null, null], [null, null, null, null], [null, null, 'Together', '=SUM(D12:D16)'], [null, 'Tax', 0.2, '=ROUND(D17*C18,2)'], [null, null, 'To pay', '=D17+D18'], [], ['Please pay into account 0000 0000 0000. Thank you.']].map((l, r) => (r >= 11 && r <= 15 ? [...l.slice(0, 3), `=IF(B${r + 1}="","",B${r + 1}*C${r + 1})`] : l)),
+    [['A1', { size: 24 }], ['D1', { bold: true, align: 'right' }], ['D2:D4', { ...SOFT, align: 'right' }], ['A2:A4', SOFT], ['B2:B4', { align: 'left' }], ['B3:B4', DAY], ['A6', SOFT], ['A7', { bold: true }], ['A11:D11', HEAD], ['B11:D11', { align: 'right' }], ['A12:A16', { wrap: true }], ['C12:D16', CASH], ['D17:D19', CASH], ['C17:C19', { align: 'right' }], ['B18', { align: 'right' }], ['C18', { format: '0%', ...IN }], ['A17:D17', { top: 'thin #a6a6a6' }], ['C19:D19', { bold: true, size: 12, top: 'medium #11604f' }], ['A21', SOFT]]);
+  o.wide(s, { A: 280, B: 110, C: 110, D: 160 }); o.prop(s, 'size', 0, 44); o.b.apply([{ t: 'prop', s: s.id, what: 'plain', v: true }]); o.page(s, { numbers: false });
+  return o.end();
+}
+function project() {
+  const o = begin('Plan'), { b, first: s } = o, d = Math.floor(Sheets.nowSerial()), mon = d - ((((d - 2) % 7) + 7) % 7), L = [['Talk to the people who will use it', 'Ada', 'Done', 0, 3], ['Write down what it has to do', 'Ada', 'Done', 2, 3], ['First drawings', 'Ben', 'In progress', 4, 5], ['Build the first version', 'Cleo', 'In progress', 7, 8], ['Try it with five people', 'Ben', 'Open', 14, 3], ['Mend what they found', 'Cleo', 'Open', 17, 4], ['Open it to everybody', 'Ada', 'Open', 23, 1]], n = L.length, last = n + 5, days = 35;
+  const head = ['Task', 'Who', 'Where it stands', 'Start', 'Days', 'End'], line = Array.from({ length: days }, (_, i) => (i ? `=${Sheets.colName(5 + i)}5+1` : '=MIN(D6:D' + last + ')-WEEKDAY(MIN(D6:D' + last + '),3)'));
+  write(b, s, [['Project plan'], ['Change a start or a number of days, and the bars follow'], ['Done', `=COUNTIF(C6:C${last},"Done")/COUNTA(A6:A${last})`], [...Array(6).fill(null), ...line.map((_, i) => (i % 7 ? null : `=TEXT(${Sheets.colName(6 + i)}5,"d mmm")`))], [...head, ...line], ...L.map(([a, w, st, at, k], i) => [a, w, st, mon + at, k, `=WORKDAY(D${i + 6}-1,E${i + 6})`])],
+    [['A1', TITLE], ['A2', SOFT], ['B3', { format: '0%', align: 'left', bold: true }], ['G4:AO4', { format: 'd mmm', color: '#737373', size: 9 }], ['A5:F5', HEAD], ['G5:AO5', { format: 'd', align: 'center', color: '#737373', size: 8, bottom: 'thin #a6a6a6' }], [`D6:D${last}`, { format: 'ddd d mmm', align: 'right' }], [`F6:F${last}`, { format: 'ddd d mmm', align: 'right' }], ['D5:F5', { align: 'right' }]]);
+  o.thing(s, 'checks', 'st', `C6:C${last}`, { type: 'list', items: ['Open', 'In progress', 'Done', 'Waiting'], colours: { Open: '#dbe7fa', 'In progress': '#fdf3c4', Done: '#d5ede6', Waiting: '#fbdcd8' } }); o.thing(s, 'checks', 'day', `D6:D${last}`, { type: 'date' });
+  const grid = `G6:AO${last}`; o.thing(s, 'rules', 'done', grid, { type: 'formula', f: '=AND(G$5>=$D6,G$5<=$F6,WEEKDAY(G$5,2)<6,$C6="Done")', look: { fill: '#a9d3c6' }, order: 1 }); o.thing(s, 'rules', 'on', grid, { type: 'formula', f: '=AND(G$5>=$D6,G$5<=$F6,WEEKDAY(G$5,2)<6)', look: { fill: '#11604f' }, order: 2 }); o.thing(s, 'rules', 'end', grid, { type: 'formula', f: '=WEEKDAY(G$5,2)>5', look: { fill: '#f3f3f3' }, order: 4 }); o.thing(s, 'rules', 'now', 'G5:AO5', { type: 'formula', f: '=G$5=TODAY()', look: { fill: '#11604f', color: '#ffffff', bold: true }, order: 3 });
+  o.wide(s, { A: 240, B: 70, C: 120, D: 90, E: 50, F: 90, ...Object.fromEntries(line.map((_, i) => [Sheets.colName(6 + i), 22])) }); o.prop(s, 'size', 0, 38); b.apply([{ t: 'prop', s: s.id, what: 'frozen', v: [5, 1] }]); o.page(s, { turned: true });
+  return o.end();
+}
+function loan() {
+  const o = begin('Loan'), { b, first: s } = o, d = Sheets.fromSerial(Sheets.nowSerial());
+  const head = ['Month', 'Date', 'Payment', 'Interest', 'Still owed'];
+  // The table stands at the right, so that it can be as long as the loan.
+  write(b, s, [[], [], [null, null, null, ...head], [null, null, null, '=SEQUENCE(B6*12)', '=EDATE(B8,D4#-1)', '=LET(p,B10+B7,s,SCAN(B4,D4#,LAMBDA(a,m,MAX(0,a*(1+B5/12)-p))),v,VSTACK(B4,DROP(s,-1)),v*(1+B5/12)-s)', '=LET(p,B10+B7,s,SCAN(B4,D4#,LAMBDA(a,m,MAX(0,a*(1+B5/12)-p))),v,VSTACK(B4,DROP(s,-1)),v*B5/12)', '=SCAN(B4,D4#,LAMBDA(a,m,MAX(0,a*(1+B5/12)-B10-B7)))']], [['D3:H3', HEAD], ['D3:H3', { align: 'right' }], ['E4:E483', { format: 'mmm yyyy', align: 'right' }], ['F4:H483', CASH]]);
+  write(b, s, [['Loan'], ['Change the blue numbers'], [], ['Borrowed', 240000], ['Interest a year', 0.038], ['Years', 20], ['Paid extra each month', 0], ['First payment', toSerial(d.y, d.m + 1, 1)], [], ['Payment a month', '=-PMT(B5/12,B6*12,B4)'], ['Paid off after', '=COUNTIF(F4#,">0.005")/12'], ['Interest in all', '=SUM(G4#)']],
+    [['A1', TITLE], ['A2', SOFT], ['B4:B8', IN], ['B4', { format: '#,##0' }], ['B5', { format: '0.00%' }], ['B7', { format: '#,##0' }], ['B8', { format: 'd mmm yyyy', align: 'right' }], ['A10:B12', { bold: true }], ['B10', CASH], ['B11', { format: '0.0" years"' }], ['B12', CASH]]);
+  o.thing(s, 'checks', 'years', 'B6', { type: 'whole', op: 'between', a: 1, b: 40 });
+  o.wide(s, { A: 170, B: 110, C: 30, H: 110 }); o.prop(s, 'size', 0, 38); b.apply([{ t: 'prop', s: s.id, what: 'frozen', v: [3, 0] }]);
+  o.chart(s, 'c', s, 'H3:H243', { type: 'area', title: 'Still owed', at: { x: 850, y: 90, w: 480, h: 300 } });
+  return o.end();
+}
+Sheets.TEMPLATES = [{ id: 'budget', name: 'Budget', what: 'What comes in, what goes out, and what is left', make: budget }, { id: 'invoice', name: 'Invoice', what: 'One page, ready to print', make: invoice }, { id: 'project', name: 'Project plan', what: 'Tasks with dates and bars over the weeks', make: project }, { id: 'loan', name: 'Loan', what: 'Payments, interest and what is still owed', make: loan }];
 Sheets.sample = sample;
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();

@@ -83,12 +83,7 @@ function checksOut(book, s, X) {
   }
   return l.length ? `<dataValidations count="${l.length}">${l.join('')}</dataValidations>` : '';
 }
-/** An area without others. */
-function without(a, others) {
-  let l = [a];
-  for (const b of others) l = l.flatMap((x) => { if (b.r1 > x.r2 || b.r2 < x.r1 || b.c1 > x.c2 || b.c2 < x.c1) return [x]; const r1 = Math.max(x.r1, b.r1), r2 = Math.min(x.r2, b.r2); return [x.r1 < b.r1 && { ...x, r2: b.r1 - 1 }, x.r2 > b.r2 && { ...x, r1: b.r2 + 1 }, x.c1 < b.c1 && { r1, r2, c1: x.c1, c2: b.c1 - 1 }, x.c2 > b.c2 && { r1, r2, c1: b.c2 + 1, c2: x.c2 }].filter(Boolean); });
-  return l;
-}
+const { without } = Sheets;
 /** What a filter lets through, in Excel's words. */
 function columnsOut(s, range, columns, X) {
   let out = '';

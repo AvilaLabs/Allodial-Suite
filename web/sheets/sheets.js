@@ -25,7 +25,6 @@ const FORMATS = [
   ['Date', 'yyyy-mm-dd', '2026-12-28'], ['Long date', 'd mmmm yyyy', '28 December 2026'], ['Short date', 'm/d/yyyy', '12/28/2026'], ['Time', 'h:mm AM/PM', '3:45 PM'], ['Date and time', 'yyyy-mm-dd h:mm', '2026-12-28 15:45'], ['Duration', '[h]:mm:ss', '27:15:00'],
 ];
 const LINES = [['thin', 'Thin'], ['medium', 'Medium'], ['thick', 'Thick'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['double', 'Double']];
-const CHARTS = { column: 'Columns', bar: 'Bars', line: 'Lines', pie: 'Pie' };
 
 class Sheet {
   constructor(el, file, options) {
@@ -49,12 +48,13 @@ class Sheet {
     v.bar.el.classList.add('als-bar-field');
     this.formula = h('div', { class: 'als-line' }, h('div', { class: 'als-where' }, this.name, names), this.fx, this.no, this.yes, v.bar.el);
     this.tools = this.readonly ? null : this.toolbar();
-    this.tabs = h('div', { class: 'als-tabs', role: 'tablist', 'aria-label': 'Sheets' }); this.sums = h('button', { class: 'als-sums', title: 'What the selected cells come to', onclick: () => this.totals() }); this.state = h('span', { class: 'als-state', role: 'status' });
-    this.foot = h('div', { class: 'als-foot' }, !this.readonly && h('button', { class: 'als-tool', title: K('New sheet (Shift+F11)'), 'aria-label': 'New sheet', onclick: () => this.on_new() }, mark('add')), h('button', { class: 'als-tool', title: 'All sheets', 'aria-label': 'All sheets', onclick: (e) => menu(e.currentTarget, v.book.sheets.map((s) => [s.name, () => v.go(s), { on: s === v.sheet }]), { up: true, back: v.cell.box }) }, mark('left')), this.tabs, this.state, this.sums);
-    this.el = h('div', { class: `als${this.readonly ? ' als-readonly' : ''}` }, this.tools, this.formula, v.grid.el, this.foot, this.help, this.tip, v.live);
+    this.tabs = h('div', { class: 'als-tabs', role: 'tablist', 'aria-label': 'Sheets' }); this.sums = h('button', { class: 'als-sums', title: 'What the selected cells come to', onclick: () => this.totals() }); this.zoomer = h('button', { class: 'als-zoom', title: 'Size on the screen', 'aria-label': 'Size on the screen', onclick: () => this.zooming() }, '100%'); this.state = h('button', { class: 'als-state', role: 'status', tabindex: '-1', onclick: () => { if (this.view.book?.circular.size) this.circles(this.state); else if (this.view.adding) { this.view.adding = false; this.on_adding(); } } });
+    this.foot = h('div', { class: 'als-foot' }, !this.readonly && h('button', { class: 'als-tool', title: K('New sheet (Shift+F11)'), 'aria-label': 'New sheet', onclick: () => this.on_new() }, mark('add')), h('button', { class: 'als-tool', title: 'All sheets', 'aria-label': 'All sheets', onclick: (e) => menu(e.currentTarget, v.book.sheets.map((s) => [s.name, () => v.go(s), { on: s === v.sheet }]), { up: true, back: v.cell.box }) }, mark('left')), this.tabs, this.state, this.sums, this.zoomer);
+    this.side = h('div', { class: 'als-side', role: 'complementary', hidden: true });
+    this.el = h('div', { class: `als${this.readonly ? ' als-readonly' : ''}` }, this.tools, this.formula, h('div', { class: 'als-body' }, v.grid.el, this.side), this.foot, this.help, this.tip, v.live);
     if (this.readonly) v.bar.box.readOnly = true;
     v.bar.box.addEventListener('input', () => this.tall()); v.bar.box.addEventListener('focus', () => this.tall()); v.bar.box.addEventListener('blur', () => { this.formula.classList.remove('open'); v.bar.el.style.height = ''; });
-    this.el.addEventListener('keydown', (e) => { if (e.target === v.cell.box || e.target === v.bar.box || e.target === this.name || e.target.closest('input, textarea, select')) return; const c = MAC ? e.metaKey : e.ctrlKey; if (c && 'zyfh'.includes(e.key.toLowerCase())) { if (v.command(e, c, e.shiftKey, e.altKey, e.key)) { e.preventDefault(); e.stopPropagation(); } } });
+    this.el.addEventListener('keydown', (e) => { if (e.target === v.cell.box || e.target === v.bar.box || e.target === this.name || e.target.closest('input, textarea, select')) return; const c = MAC ? e.metaKey : e.ctrlKey; if (c && 'zyfhp/'.includes(e.key.toLowerCase())) { if (v.command(e, c, e.shiftKey, e.altKey, e.key)) { e.preventDefault(); e.stopPropagation(); } } });
     el.replaceChildren(this.el);
   }
   async start() {
@@ -63,7 +63,7 @@ class Sheet {
     let bytes;
     try { bytes = await v.file.read(); v.load(bytes); } catch (e) { this.el.replaceChildren(h('div', { class: 'als-broken' }, h('h2', {}, 'This can’t be opened'), h('p', {}, String(e.message || e)))); this.dead = true; return; }
     this.state.textContent = '';
-    v.grid.resize(); this.on_sheets(); this.on_selection(); this.on_unsaved();
+    v.grid.resize(); this.on_sheets(); this.on_selection(); this.on_unsaved(); this.on_zoom(); this.welcome();
     if (!this.view.options.quiet) v.cell.focus();
   }
 
@@ -79,33 +79,25 @@ class Sheet {
       group(drop('format', 'Number format', (el) => this.formats(el), [h('span', {}, 'Automatic'), mark('down')]), quick('less', 'Fewer decimals', () => v.decimals(-1)), quick('extra', 'More decimals', () => v.decimals(1))),
       group(drop('size', 'Size and font', (el) => this.fonts(el), [h('span', {}, '10'), mark('down')]), quick('bold', K('Bold (Ctrl+B)'), () => v.toggle('bold')), quick('italic', K('Italic (Ctrl+I)'), () => v.toggle('italic')), quick('strike', K('Strike through (Ctrl+5)'), () => v.toggle('strike')), colour('ink', 'Text colour', 'color', 'Automatic'), colour('fill', 'Fill colour', 'fill', 'No fill')),
       group(drop('edges', 'Borders', (el) => this.edges(el)), quick('join', 'Merge cells, or take them apart', () => v.join()), drop('left', 'Alignment', (el) => this.alignment(el)), quick('wrap', 'Wrap text', () => v.toggle('wrap'))),
-      group(quick('filter', 'Filter', () => this.toggleFilter()), button('column', 'Chart', () => this.addChart()), drop('sum', K('Sum and other totals (Alt+=)'), (el) => menu(el, [['Sum', () => v.sum('SUM'), { keys: K('Alt+=') }], ['Average', () => v.sum('AVERAGE')], ['Count', () => v.sum('COUNT')], ['Largest', () => v.sum('MAX')], ['Smallest', () => v.sum('MIN')], null, ['More functions', () => this.functions(el)]], { back })), drop('more', 'More', (el) => this.more(el))));
+      group(drop('filter', 'Filter and views', (el) => this.filterMenu(el)), button('column', 'Chart', () => this.addChart()), drop('sum', K('Sum and other totals (Alt+=)'), (el) => menu(el, [['Sum', () => v.sum('SUM'), { keys: K('Alt+=') }], ['Average', () => v.sum('AVERAGE')], ['Count', () => v.sum('COUNT')], ['Largest', () => v.sum('MAX')], ['Smallest', () => v.sum('MIN')], null, ['More functions', () => this.functions(el)]], { back })), drop('add', 'Put something in', (el) => this.adds(el)), drop('more', 'More', (el) => this.more(el))), this.context = h('div', { class: 'als-group als-context' }));
     b.format.classList.add('als-wide'); b.size.classList.add('als-wide');
     // One button can be reached with Tab, and the arrows go on from there.
     bar.addEventListener('keydown', (e) => { const l = [...bar.querySelectorAll('button')], i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (i < 0) return; if (e.key === 'Escape') { v.cell.focus(); return; } if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); } });
     bar.addEventListener('focusin', (e) => { for (const x of bar.querySelectorAll('button')) x.tabIndex = x === e.target ? 0 : -1; });
-    [...bar.querySelectorAll('button')].forEach((x, i) => { x.tabIndex = i ? -1 : 0; });
+    [...bar.querySelectorAll('button')].forEach((x, i) => { x.tabIndex = i ? -1 : 0; }); this.bar = bar;
     return bar;
   }
   formats(el) {
     const v = this.view, now = v.now().format || null;
     menu(el, [...FORMATS.map((f) => f && [f[0], () => v.style({ format: f[1] }), { on: f[1] === now, keys: f[2] }]), null, ['Another one…', () => this.format()]], { back: v.cell.box });
   }
-  format() {
-    const v = this.view, x = v.sheet.cell(v.at.r, v.at.c)?.val ?? 1234.5, input = h('input', { value: v.now().format || '#,##0.00', spellcheck: 'false', 'aria-label': 'Format', autofocus: true }), out = h('p', { class: 'als-sample' });
-    const show = () => { const ok = Sheets.validFormat(input.value); out.textContent = ok ? Sheets.show(x, input.value).text || '(nothing)' : 'This isn’t a format'; out.classList.toggle('als-wrong', !ok); };
-    input.addEventListener('input', show); show();
-    const keep = () => { if (!Sheets.validFormat(input.value)) return; box.close(); v.style({ format: input.value === 'General' ? null : input.value }); };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); keep(); } });
-    const box = dialog('Number format', h('div', { class: 'als-form' }, input, out, h('p', { class: 'als-hint' }, '0 is a digit that is always there and # one that may be missing. d, m, y and h are parts of a date. A second part after ; is for numbers below zero.')), [h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'solid', onclick: keep }, 'Use it')], v.cell.box);
-  }
   fonts(el) {
     const v = this.view, now = v.now();
-    menu(el, ['Font', ['Plain', () => v.style({ font: null }), { on: !now.font }], ['With serifs', () => v.style({ font: 'serif' }), { on: now.font === 'serif' }], ['Typewriter', () => v.style({ font: 'mono' }), { on: now.font === 'mono' }], ['Underlined', () => v.toggle('underline'), { on: !!now.underline, keys: K('Ctrl+U') }], 'Size', h('div', { class: 'als-sizes' }, [8, 9, 10, 11, 12, 14, 18, 24, 36].map((n) => h('button', { class: 'quiet', 'aria-pressed': String((now.size || 10) === n), onclick: () => { closePopup(); v.style({ size: n === 10 ? null : n }); } }, String(n))))], { back: v.cell.box });
+    menu(el, [h('div', { class: 'als-styles' }, Sheets.STYLES.map(([n, o]) => h('button', { type: 'button', onclick: () => { closePopup(); this.dress(o); v.cell.focus(); } }, Sheets.panelParts.sample(o, n)))), null, 'Font', ['Plain', () => v.style({ font: null }), { on: !now.font }], ['With serifs', () => v.style({ font: 'serif' }), { on: now.font === 'serif' }], ['Typewriter', () => v.style({ font: 'mono' }), { on: now.font === 'mono' }], ['Underlined', () => v.toggle('underline'), { on: !!now.underline, keys: K('Ctrl+U') }], 'Size', h('div', { class: 'als-sizes' }, [8, 9, 10, 11, 12, 14, 18, 24, 36].map((n) => h('button', { class: 'quiet', 'aria-pressed': String((now.size || 10) === n), onclick: () => { closePopup(); v.style({ size: n === 10 ? null : n }); } }, String(n))))], { back: v.cell.box });
   }
   alignment(el) {
     const v = this.view, n = v.now();
-    menu(el, [['Left', () => v.style({ align: 'left' }), { on: n.align === 'left', icon: 'left' }], ['Centre', () => v.style({ align: 'center' }), { on: n.align === 'center', icon: 'center' }], ['Right', () => v.style({ align: 'right' }), { on: n.align === 'right', icon: 'right' }], ['Automatic', () => v.style({ align: null }), { on: !n.align }], null, ['Top', () => v.style({ valign: 'top' }), { on: n.valign === 'top', icon: 'top' }], ['Middle', () => v.style({ valign: 'middle' }), { on: n.valign === 'middle', icon: 'middle' }], ['Bottom', () => v.style({ valign: null }), { on: !n.valign, icon: 'bottom' }], null, ['Indent more', () => v.style({ indent: Math.min(15, (n.indent || 0) + 1) })], ['Indent less', () => v.style({ indent: n.indent > 1 ? n.indent - 1 : null }), { off: !n.indent }]], { back: v.cell.box });
+    menu(el, [['Left', () => v.style({ align: 'left' }), { on: n.align === 'left', icon: 'left' }], ['Centre', () => v.style({ align: 'center' }), { on: n.align === 'center', icon: 'center' }], ['Right', () => v.style({ align: 'right' }), { on: n.align === 'right', icon: 'right' }], ['Automatic', () => v.style({ align: null }), { on: !n.align }], null, ['Top', () => v.style({ valign: 'top' }), { on: n.valign === 'top', icon: 'top' }], ['Middle', () => v.style({ valign: 'middle' }), { on: n.valign === 'middle', icon: 'middle' }], ['Bottom', () => v.style({ valign: null }), { on: !n.valign, icon: 'bottom' }], null, ['Indent more', () => v.style({ indent: Math.min(15, (n.indent || 0) + 1) })], ['Indent less', () => v.style({ indent: n.indent > 1 ? n.indent - 1 : null }), { off: !n.indent }], null, 'Turned', ['Straight', () => v.style({ rotate: null }), { on: !n.rotate }], ['Slanted up', () => v.style({ rotate: 45 }), { on: n.rotate === 45 }], ['Slanted down', () => v.style({ rotate: -45 }), { on: n.rotate === -45 }], ['Straight up', () => v.style({ rotate: 90 }), { on: n.rotate === 90 }], ['Straight down', () => v.style({ rotate: -90 }), { on: n.rotate === -90 }]], { back: v.cell.box });
   }
   edges(el) {
     const v = this.view, go = (which) => () => { closePopup(); v.borders(which, `${this.line} ${this.lineColour}`); v.cell.focus(); };
@@ -115,21 +107,41 @@ class Sheet {
     kind.addEventListener('change', () => { this.line = kind.value; }); ink.addEventListener('change', () => { this.lineColour = ink.value.toLowerCase(); });
     popup(el, h('div', { class: 'als-edges' }, h('div', { class: 'als-edge-grid' }, l.map(([k, t, d]) => h('button', { class: 'als-tool', title: t, 'aria-label': t, onclick: go(k) }, pic(d)))), h('div', { class: 'als-edge-line' }, kind, ink)), { back: v.cell.box });
   }
+  adds(el) {
+    const v = this.view, one = (type, more) => () => { const id = this.newCheck({ type, ...more }); if (id && type !== 'box') this.checks(id); };
+    menu(el, [['Chart', () => this.addChart(), { icon: 'column' }], ['Small chart in a cell', () => this.sparkline(), { icon: 'line' }], ['Pivot table', () => this.newPivot(), { icon: 'pivot' }], ['Table', () => this.on_table(), { icon: 'table', keys: K('Ctrl+T') }], null, ['Tick boxes', one('box'), { icon: 'box' }], ['List to choose from', one('list', { items: ['Open', 'In progress', 'Done'] }), { icon: 'list' }], ['Colours by rule', () => this.rules(), { icon: 'scale' }], null, ['Comment', () => this.on_talk(), { icon: 'talk', keys: K('Ctrl+Alt+M') }], ['Note', () => this.on_note(), { icon: 'note', keys: K('Shift+F2') }]], { back: v.cell.box, right: true });
+  }
   more(el) {
-    const v = this.view, s = v.sheet, { r, c } = v.at, kept = v.book.kept.length;
-    menu(el, [['Find and replace', () => this.on_find(), { keys: K('Ctrl+F'), icon: 'search' }], ['Note', () => this.on_note(), { keys: K('Shift+F2'), icon: 'note' }], ['Names', () => this.nameList()], kept ? [`Left over from merging (${kept})`, () => this.kept()] : false, null,
-      s.frozen[0] || s.frozen[1] ? ['Don’t freeze anything', () => v.freeze(0, 0), { icon: 'freeze' }] : false, ['Freeze the first row', () => v.freeze(1, s.frozen[1]), { on: s.frozen[0] === 1 && !s.frozen[1] }], ['Freeze the first column', () => v.freeze(s.frozen[0], 1), { on: s.frozen[1] === 1 && !s.frozen[0] }], r || c ? [`Freeze up to ${cellName(Math.max(0, r - 1), Math.max(0, c - 1))}`, () => v.freeze(r, c)] : false, null,
-      [s.more.plain ? 'Show the grid' : 'Hide the grid', () => v.run([{ t: 'prop', s: s.id, what: 'plain', v: s.more.plain ? null : true }])], ['Clear all looks', () => v.plain(), { keys: K('Ctrl+\\') }], null, ['Keys', () => this.keys()]], { back: v.cell.box, right: true });
+    const v = this.view, s = v.sheet, { r, c } = v.at, kept = v.book.kept.length, talks = s.things.talks.size;
+    menu(el, [['Everything you can do', () => this.on_palette(), { keys: K('Ctrl+/'), icon: 'search' }], ['Find and replace', () => this.on_find(), { keys: K('Ctrl+F') }], ['Names', () => this.nameList()], [talks ? `Comments (${talks})` : 'Comments', () => this.talkPanel()], kept ? [`Left over from merging (${kept})`, () => this.kept()] : false, null,
+      'Data', ['Sort by columns…', () => this.sorting()], ['Split text into columns…', () => this.splitting()], ['Take out duplicates…', () => this.duplicates()], ['What may be typed', () => this.checks()], ['Guarded cells', () => this.guards()], ['Bring in a text file…', () => this.bringIn()], null,
+      'Sheet', s.frozen[0] || s.frozen[1] ? ['Don’t freeze anything', () => v.freeze(0, 0), { icon: 'freeze' }] : false, ['Freeze the first row', () => v.freeze(1, s.frozen[1]), { on: s.frozen[0] === 1 && !s.frozen[1] }], ['Freeze the first column', () => v.freeze(s.frozen[0], 1), { on: s.frozen[1] === 1 && !s.frozen[0] }], r || c ? [`Freeze up to ${cellName(Math.max(0, r - 1), Math.max(0, c - 1))}`, () => v.freeze(r, c)] : false,
+      [s.more.plain ? 'Show the grid' : 'Hide the grid', () => v.run([{ t: 'prop', s: s.id, what: 'plain', v: s.more.plain ? null : true }])], [v.grid.breaksOn ? 'Hide the page breaks' : 'Show the page breaks', () => this.showBreaks(!v.grid.breaksOn)], null, ['Print or save as PDF…', () => this.on_print(), { keys: K('Ctrl+P'), icon: 'print' }], ['Start from a template…', () => this.templates()], ['Keys', () => this.keys()]], { back: v.cell.box, right: true });
+  }
+  /** Buttons that only matter for the cells that are selected. */
+  contextual() {
+    const v = this.view, s = v.sheet, { r, c } = v.at, l = [], x = s.cell(r, c), src = x?.from || x, t = Sheets.tableAt(s, r, c), k = Sheets.checkAt(s, r, c), w = this.context; if (!w) return;
+    if (x && (isErr(x.val) || src.f?.wrong || src.f?.mistake)) l.push(['wrong', 'What is wrong?', () => this.explain()]);
+    if (this.pivotAt(r, c)) l.push(['pivot', 'Pivot table', () => this.pivotPanel()]); else if (t) l.push(['table', t[1].name || 'Table', () => this.tablePanel()]);
+    if (k?.type === 'list') l.push(['list', 'List', () => { const id = [...s.things.checks].find(([, y]) => y === k)?.[0]; this.checks(id); }]);
+    if (s.things.talks.size && Sheets.talks(s).some(([, , p, q]) => p === r && q === c)) l.push(['talk', 'Comment', () => this.on_talk()]);
+    const key = l.map((y) => y[0] + y[1]).join(); if (w.key === key) { w.acts = l; return; } w.key = key; w.acts = l;
+    w.replaceChildren(...l.map(([id, text], i) => h('button', { class: `als-tool als-pill${id === 'wrong' ? ' als-wrong' : ''}`, tabindex: '-1', onclick: () => { if (v.editing && !v.commit()) return; w.acts[i][2](); } }, id === 'wrong' ? null : mark(id), h('span', {}, text))));
+    if (l.length && !ui.still()) w.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
   }
   keys() {
-    const l = [['Edit a cell', 'F2'], ['A new line in a cell', 'Alt+Enter'], ['Fill all selected cells', 'Ctrl+Enter'], ['Dollar signs in a reference', 'F4'], ['To the edge of the data', 'Ctrl+arrow'], ['Select more', 'Shift+arrow'], ['Select a column', 'Ctrl+Space'], ['Select a row', 'Shift+Space'], ['Select all', 'Ctrl+A'], ['Fill down', 'Ctrl+D'], ['Fill to the right', 'Ctrl+R'], ['Paste values only', 'Ctrl+Shift+V'], ['Today', 'Ctrl+;'], ['Now', 'Ctrl+Shift+;'], ['Sum', 'Alt+='], ['Insert rows or columns', 'Ctrl+Alt+='], ['Delete rows or columns', 'Ctrl+Alt+-'], ['Hide rows', 'Ctrl+9'], ['Next sheet', 'Ctrl+PageDown'], ['Find', 'Ctrl+F'], ['Replace', 'Ctrl+H'], ['Percent', 'Ctrl+Shift+5'], ['Dollars', 'Ctrl+Shift+4'], ['Date', 'Ctrl+Shift+3']];
+    const l = [['Everything you can do', 'Ctrl+/'], ['Edit a cell', 'F2'], ['A new line in a cell', 'Alt+Enter'], ['Fill all selected cells', 'Ctrl+Enter'], ['Dollar signs in a reference', 'F4'], ['To the edge of the data', 'Ctrl+arrow'], ['Select more', 'Shift+arrow'], ['Go to a cell', 'Ctrl+G'], ['Add to the selection', 'Shift+F8'], ['Select a column', 'Ctrl+Space'], ['Select a row', 'Shift+Space'], ['Select all', 'Ctrl+A'], ['Fill down', 'Ctrl+D'], ['Fill to the right', 'Ctrl+R'], ['Fill like the examples', 'Ctrl+E'], ['Same as above', "Ctrl+'"], ['Paste values only', 'Ctrl+Shift+V'], ['Open a list or filter', 'Alt+↓'], ['Today', 'Ctrl+;'], ['Now', 'Ctrl+Shift+;'], ['Sum', 'Alt+='], ['Insert cells', 'Ctrl++'], ['Delete cells', 'Ctrl+-'], ['Hide rows', 'Ctrl+9'], ['Group rows', 'Alt+Shift+→'], ['Next sheet', 'Ctrl+PageDown'], ['Find', 'Ctrl+F'], ['Replace', 'Ctrl+H'], ['Number format', 'Ctrl+1'], ['Percent', 'Ctrl+Shift+5'], ['Dollars', 'Ctrl+Shift+4'], ['Date', 'Ctrl+Shift+3'], ['Border around', 'Ctrl+Shift+7'], ['Table', 'Ctrl+T'], ['Filter', 'Ctrl+Shift+L'], ['Chart', 'Alt+F1'], ['Comment', 'Ctrl+Alt+M'], ['Note', 'Shift+F2'], ['Where this comes from', 'Ctrl+['], ['What uses this', 'Ctrl+]'], ['Work it out again', 'F9'], ['Print', 'Ctrl+P']];
     const box = dialog('Keys', h('dl', { class: 'als-keys' }, l.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, h('kbd', {}, K(b)))))), [h('button', { class: 'quiet edge', onclick: () => box.close() }, 'Close')], this.view.cell.box);
   }
   on_busy() { this.on_unsaved(); }
-  on_unsaved() { const v = this.view; this.state.textContent = v.busy ? 'Working it out…' : v.failed ? 'Not saved' : ''; this.state.classList.toggle('als-wrong', !!v.failed); if (this.buttons) { this.buttons.undo.disabled = !v.undos.length; this.buttons.redo.disabled = !v.redos.length; } }
+  on_adding() { this.on_unsaved(); }
+  on_filling() { /* the grid shows what it will be */ }
+  on_unsaved() { const v = this.view; const round = !v.busy && !v.failed && v.book?.circular.size; this.state.textContent = v.busy ? 'Working it out…' : v.failed ? 'Not saved' : round ? 'Going in circles' : v.adding === 'more' ? 'Clicks add to the selection' : v.adding ? 'Clicks stretch the selection' : ''; this.state.classList.toggle('als-wrong', !!v.failed || !!round); this.state.classList.toggle('press', !!round || !!v.adding); if (this.buttons) { this.buttons.undo.disabled = !v.undos.length; this.buttons.redo.disabled = !v.redos.length; } }
   on_saved() { this.on_unsaved(); }
   on_failed(e) { this.on_unsaved(); const why = String(e?.message || '').replace(/[.\s]+$/, ''); toast(`This couldn’t be saved${why && `. ${why[0].toUpperCase()}${why.slice(1)}`}. It is tried again soon.`); }
-  on_cells() { this.on_selection(); this.charts(); this.on_unsaved(); if (this.finding) this.look(false); }
+  on_cells() { this.on_selection(); this.charts(); this.on_unsaved(); if (this.finding) this.look(false); this.view.grid.breaksAt = null; this.welcome(); if (this.filled && this.filled.at.u !== this.view.undos.length) { this.filled.remove(); this.filled = null; } if (this.view.sheet?.viewing && !this.strip) this.viewBar(); this.panelSoon(); }
+  /** The open panel follows what is selected and what changes, as soon as there is time for it. */
+  panelSoon() { if (this.side.hidden) return; clearTimeout(this.paneling); this.paneling = setTimeout(() => this.repanel(), 60); }
 
   // ---- what is selected ---------------------------------------------------------------------------------------------------------------------
 
@@ -148,6 +160,9 @@ class Sheet {
       for (const [k, key] of [['ink', 'color'], ['fill', 'fill']]) { const t = b[k].querySelector('.als-tint'); t.style.color = n[key] ? v.grid.paint(n[key]) : ''; t.style.stroke = k === 'ink' ? (n[key] ? v.grid.paint(n[key]) : 'currentColor') : ''; }
       b.undo.disabled = !v.undos.length; b.redo.disabled = !v.redos.length;
     }
+    if (!this.readonly) this.contextual();
+    const k = !this.readonly && !v.editing && Sheets.checkAt(v.sheet, v.at.r, v.at.c); v.opens = k && (k.type === 'list' || k.type === 'date') ? true : null;
+    if (this.panelKey && this.panelKey !== 'chart') this.panelSoon();
     clearTimeout(this.summing); this.summing = setTimeout(() => this.total(), 60);
   }
   total() {
@@ -221,7 +236,7 @@ class Sheet {
   on_help() {
     const v = this.view, e = v.editing, box = this.help;
     if (!e) { box.hidden = true; this.list = null; return; }
-    if (e.warned && e.warned === e.text) { this.list = null; box.replaceChildren(h('p', { class: 'als-wrong' }, e.wrong), h('p', { class: 'als-hint' }, e.text[0] === '=' && e.wrong !== undefined ? 'Press Enter again to keep it as it is.' : 'Make it shorter.')); this.float(); return; }
+    if (e.warned && e.warned === e.text) { this.list = null; box.replaceChildren(h('p', { class: 'als-wrong' }, e.wrong), h('p', { class: 'als-hint' }, e.fixed ? 'Type something else, or press Escape to leave the cell as it was.' : e.text[0] === '=' && e.wrong !== undefined ? 'Press Enter again to keep it as it is.' : 'Make it shorter.')); this.float(); return; }
     const a = e.point && !e.point.typed ? { ...Sheets.around(e.text, e.point.from), word: '' } : Sheets.around(e.text, e.field.box.selectionStart);
     if (!a) { box.hidden = true; this.list = null; return; }
     const found = Sheets.complete(a.word, [...v.book.names.values()].map((n) => n.name));
@@ -286,6 +301,7 @@ class Sheet {
     const [hw, s] = [g.headW, v.sheet];
     Object.assign(this.frame.style, { left: hw + 'px', top: g.headH + 'px', width: g.w - hw + 'px', height: g.h - g.headH + 'px' });
     for (const [id, x] of this.shapes) { const c = s.charts.get(id); if (!c) continue; const at = x.drag || spot(c); x.el.style.transform = `translate(${at.x - g.x}px, ${at.y - g.y}px)`; }
+    const f = this.filled; if (f) { const show = f.at.s === s, q = show && g.box({ r1: f.at.r, c1: f.at.c, r2: f.at.r, c2: f.at.c }); f.hidden = !show; if (q) f.style.transform = `translate(${Math.min(g.w - 34, q.x + q.w + 5)}px, ${Math.min(g.h - 34, q.y + q.h + 5)}px)`; }
   }
   on_sheets() {
     const v = this.view;
@@ -293,7 +309,7 @@ class Sheet {
     if (v.editing) v.fields(v.editing.text);
     this.tabs.replaceChildren(...v.book.sheets.map((s) => this.tab(s)));
     this.tabs.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    this.charts(true);
+    this.charts(true); this.viewBar(); this.panelSoon();
     if (this.finding) this.look(false);
   }
   tab(s) {
@@ -346,13 +362,14 @@ class Sheet {
     l.push(['Copy', cut('copy'), { keys: K('Ctrl+C') }]);
     if (!ro) {
       l.push(['Paste', () => v.pasteMenu(), { keys: K('Ctrl+V') }], ['Paste values only', () => v.pasteMenu({ values: true }), { keys: K('Ctrl+Shift+V') }], v.clip?.live && !v.clip.cut ? ['Paste looks only', () => v.pasteMenu({ looks: true })] : false, null);
+      const bad = v.sheet.cell(v.at.r, v.at.c), src = bad?.from || bad; if (bad && (isErr(bad.val) || src.f?.wrong || src.f?.mistake)) l.push(['What is wrong here?', () => this.explain()], null);
       if (what === 'cols' || what === 'rows') {
         const col = what === 'cols', n = col ? cols : rows, w = col ? 'column' : 'row', s = v.sheet;
-        l.push([`Insert ${many(n, w)} ${col ? 'to the left' : 'above'}`, () => v.insert(what)], [`Insert ${many(n, w)} ${col ? 'to the right' : 'below'}`, () => v.insert(what, true)], [`Delete ${col ? (n === 1 ? `column ${colName(a.c1)}` : `${n} columns`) : n === 1 ? `row ${a.r1 + 1}` : `${n.toLocaleString('en-US')} rows`}`, () => v.remove(what)], ['Clear', () => v.clear()], null, [`Hide ${n === 1 ? 'it' : 'them'}`, () => v.hide(what, true)], (col ? s.C.hidden : s.R.hidden).size ? ['Show what is hidden here', () => v.hide(what, false)] : false, [col ? 'As wide as needed' : 'As high as needed', () => v.fit(what, col ? a.c1 : a.r1)], [col ? 'Width…' : 'Height…', () => this.measure(what)], null);
+        l.push([`Insert ${many(n, w)} ${col ? 'to the left' : 'above'}`, () => v.insert(what)], [`Insert ${many(n, w)} ${col ? 'to the right' : 'below'}`, () => v.insert(what, true)], [`Delete ${col ? (n === 1 ? `column ${colName(a.c1)}` : `${n} columns`) : n === 1 ? `row ${a.r1 + 1}` : `${n.toLocaleString('en-US')} rows`}`, () => v.remove(what)], ['Clear', () => v.clear()], null, [`Hide ${n === 1 ? 'it' : 'them'}`, () => v.hide(what, true)], (col ? s.C.hidden : s.R.hidden).size ? ['Show what is hidden here', () => v.hide(what, false)] : false, [col ? 'As wide as needed' : 'As high as needed', () => v.fit(what, col ? a.c1 : a.r1)], [col ? 'Width…' : 'Height…', () => this.measure(what)], null, [n === 1 ? 'Group' : 'Group them', () => v.group(what, 1)], v.lines(what).some((p) => (col ? s.C : s.R).level.get((col ? s.C : s.R).id(p))) ? ['Take out of the group', () => v.group(what, -1)] : false, null);
         if (col) l.push(['Sort A to Z', () => v.sort(v.sortable(a.c1), [{ c: a.c1 }])], ['Sort Z to A', () => v.sort(v.sortable(a.c1), [{ c: a.c1, down: true }])]);
         l.push([`Freeze up to ${col ? `column ${colName(a.c2)}` : `row ${a.r2 + 1}`}`, () => (col ? v.freeze(s.frozen[0], a.c2 + 1) : v.freeze(a.r2 + 1, s.frozen[1])), { off: col ? a.c2 >= 30 : a.r2 >= 100 }]);
       } else {
-        l.push([`Insert ${many(rows, 'row')} above`, () => v.insert('rows')], [`Insert ${many(cols, 'column')} to the left`, () => v.insert('cols')], [`Delete ${many(rows, 'row')}`, () => v.remove('rows')], [`Delete ${many(cols, 'column')}`, () => v.remove('cols')], null, ['Sort A to Z', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c }])], ['Sort Z to A', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c, down: true }])], a.r1 !== a.r2 || a.c1 !== a.c2 ? ['Sort by more columns…', () => this.sorting()] : false, null, [v.sheet.cell(v.at.r, v.at.c)?.n ? 'Change the note' : 'Add a note', () => this.on_note()], v.sheet.cell(v.at.r, v.at.c)?.x ? ['See what else was typed here', () => this.clash(v.at.r, v.at.c)] : false, ['Clear', () => v.clear()], ['Clear all looks', () => v.plain()]);
+        l.push([`Insert ${many(rows, 'row')} above`, () => v.insert('rows')], [`Insert ${many(cols, 'column')} to the left`, () => v.insert('cols')], [`Delete ${many(rows, 'row')}`, () => v.remove('rows')], [`Delete ${many(cols, 'column')}`, () => v.remove('cols')], ['Insert cells…', () => this.on_shift(true), { keys: K('Ctrl++') }], ['Delete cells…', () => this.on_shift(false), { keys: K('Ctrl+-') }], null, ['Sort A to Z', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c }])], ['Sort Z to A', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c, down: true }])], a.r1 !== a.r2 || a.c1 !== a.c2 ? ['Sort by more columns…', () => this.sorting()] : false, null, ['Comment', () => this.on_talk(), { keys: K('Ctrl+Alt+M') }], [v.sheet.cell(v.at.r, v.at.c)?.n ? 'Change the note' : 'Add a note', () => this.on_note()], ['Colours by rule', () => this.rules()], ['What may be typed', () => this.checks()], v.sheet.cell(v.at.r, v.at.c)?.x ? ['See what else was typed here', () => this.clash(v.at.r, v.at.c)] : false, ['Clear', () => v.clear()], ['Clear all looks', () => v.plain()]);
       }
     }
     menu({ x, y }, l, { back });
@@ -372,7 +389,7 @@ class Sheet {
     title.addEventListener('change', () => { for (const s of rows.querySelectorAll('select:first-child')) { const was = s.value; s.replaceChildren(...cols().map(([c, t]) => h('option', { value: String(c) }, t))); s.value = was; } });
     const box = dialog('Sort', h('div', { class: 'als-form' }, h('label', { class: 'als-check' }, title, 'The first row has headings'), rows, h('button', { class: 'quiet', onclick: add }, 'Then by another column')), [h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'solid', onclick: () => { const keys = [...rows.children].map((d) => { const [x, y] = d.querySelectorAll('select'); return { c: +x.value, down: !!y.value }; }); box.close(); v.sort(title.checked ? { ...whole, r1: whole.r1 + 1 } : whole, keys); } }, 'Sort')], v.cell.box);
   }
-  under(r, c) { const g = this.view.grid, b = g.box(this.view.whole(r, c)), o = g.el.getBoundingClientRect(); return { x: o.left + b.x, y: o.top + b.y, w: b.w, h: b.h }; }
+  under(r, c) { const g = this.view.grid, b = g.box(this.view.whole(r, c)), o = g.el.getBoundingClientRect(); const z = g.zoom; return { x: o.left + b.x * z, y: o.top + b.y * z, w: b.w * z, h: b.h * z }; }
   on_note() {
     const v = this.view, s = v.sheet, { r, c } = v.at, x = s.cell(r, c), area2 = h('textarea', { rows: '4', 'aria-label': 'Note', placeholder: 'A note for this cell', autofocus: true, readonly: this.readonly });
     area2.value = x?.n || '';
@@ -392,12 +409,13 @@ class Sheet {
   on_hover(p) {
     const v = this.view; clearTimeout(this.waiting);
     if (!p || v.drag || ui.isOpen()) { this.hint(null); return; }
-    const t = v.grid.hit(...p), m = t.what === 'cell' ? v.whole(t.r, t.c) : null, x = m && v.sheet.cell(m.r1, m.c1), key = x && (x.n || x.x || isErr(x.val) || x.f?.wrong || x.f?.mistake) ? `${m.r1},${m.c1}` : null;
+    const t = v.grid.hit(...p), m = t.what === 'cell' ? v.whole(t.r, t.c) : null, s = v.sheet, x = m && s.cell(m.r1, m.c1), src = x?.from || x, talks = m && s.things.talks.size ? Sheets.talks(s).filter(([, y, r, c]) => r === m.r1 && c === m.c1 && !y.done) : [];
+    const check = x && x.val !== null && s.things.checks.size ? Sheets.checkAt(s, m.r1, m.c1) : null, why = check && Sheets.checked(v.book, s, check, m.r1, m.c1, x.val), key = m && (talks.length || why || (x && (x.n || x.x || isErr(x.val) || src.f?.wrong || src.f?.mistake))) ? `${m.r1},${m.c1}` : null;
     if (key === this.hinted) return;
     this.hint(null);
     if (key) this.waiting = setTimeout(() => {
-      const say = x.f?.wrong || x.f?.mistake || (isErr(x.val) ? x.val.say : '');
-      this.hint(key, this.under(m.r1, m.c1), [say && h('p', {}, say), x.n && h('p', { class: 'als-pre' }, x.n), x.x && h('p', {}, `Somebody else typed ${x.x.length === 1 ? 'something' : 'other things'} here at the same time. Click the red corner to see it.`)]);
+      const say = src?.f?.wrong || src?.f?.mistake || (isErr(x?.val) ? x.val.say : ''), help = say && !this.readonly ? this.mends(m.r1, m.c1)[0]?.[0] : null;
+      this.hint(key, this.under(m.r1, m.c1), [say && h('p', {}, isErr(x.val) && h('strong', {}, `${x.val.code} `), say), help && h('p', { class: 'als-hint' }, `${help}? Right click for this.`), why && h('p', {}, check.say || why), ...talks.slice(0, 3).map(([, y]) => h('div', { class: 'als-said' }, h('p', {}, h('strong', {}, y.by || 'Someone'), h('small', {}, this.ago(y.when))), h('p', { class: 'als-pre' }, y.text), Sheets.replies(y).length > 0 && h('p', { class: 'als-hint' }, countOf(Sheets.replies(y).length, 'reply', 'replies')))), x?.n && h('p', { class: 'als-pre' }, x.n), x?.x && h('p', {}, `Somebody else typed ${x.x.length === 1 ? 'something' : 'other things'} here at the same time. Click the red corner to see it.`)]);
     }, 350);
   }
   hint(key, at, what) {
@@ -419,12 +437,13 @@ class Sheet {
     if (s.merged.some((m) => m.r1 !== m.r2 && m.r1 <= a.r2 && m.r2 >= a.r1 && m.c1 <= a.c2 && m.c2 >= a.c1)) { toast('Take the merged cells apart first'); return; }
     v.run([{ t: 'prop', s: s.id, what: 'filter', v: { range: v.book.rangeOut(s, { sheet: s, ...a }), columns: {} } }]);
   }
-  on_filter({ x, y, c }) {
-    const v = this.view, s = v.sheet, f = s.filter, id = String(s.C.id(c)), now = f.columns.get(s.C.id(c)), { range } = f, seen = new Map(), o = v.grid.el.getBoundingClientRect();
+  on_filter({ x, y, c, f }) {
+    const v = this.view, s = v.sheet; f ||= s.filter && { kind: 'filter', ...s.filter }; if (!f) return;
+    const id = String(s.C.id(c)), now = f.columns.get(s.C.id(c)), { range } = f, seen = new Map(), o = v.grid.el.getBoundingClientRect();
     const others = [...f.columns].filter(([k]) => String(k) !== id).map(([k, q]) => [s.C.pos(k), Sheets.filterTest(q)]).filter(([p]) => p >= 0);
     for (let i = s.next(range.r1 + 1); i <= range.r2; i = s.next(i + 1)) { if (!others.every(([p, ok]) => ok(v.book.read(s, i, p), s, i, p))) continue; const t = Sheets.shownText(s, i, c), k = t.toLowerCase(), z = seen.get(k); if (z) z.n++; else seen.set(k, { t, n: 1, v: v.book.read(s, i, c) }); }
     const kind = (q) => (q === null ? 3 : typeof q === 'number' ? 0 : 1), list = [...seen].sort(([, p], [, q]) => kind(p.v) - kind(q.v) || (typeof p.v === 'number' ? p.v - q.v : p.t.localeCompare(q.t))), hidden = new Set((now?.hide || []).map((t) => t.toLowerCase()));
-    const set = (x2) => { const cols = Object.fromEntries([...f.columns].map(([k, q]) => [String(k), q])); if (x2) cols[id] = x2; else delete cols[id]; closePopup(); v.run([{ t: 'prop', s: s.id, what: 'filter', v: { range: v.book.rangeOut(s, range), columns: cols } }]); v.cell.focus(); };
+    const set = (x2) => { const cols = Object.fromEntries([...f.columns].map(([k, q]) => [String(k), q])); if (x2) cols[id] = x2; else delete cols[id]; closePopup(); if (f.kind === 'filter') v.run([{ t: 'prop', s: s.id, what: 'filter', v: { range: v.book.rangeOut(s, range), columns: cols } }]); else v.setThing(f.kind, f.id, { columns: Object.keys(cols).length ? cols : null }); v.cell.focus(); };
     const box = h('div', { class: 'als-values' }), find = h('input', { type: 'search', placeholder: 'Look for a value', 'aria-label': 'Look for a value' });
     const draw = () => { const q = find.value.trim().toLowerCase(), l = q ? list.filter(([k]) => k.includes(q)) : list, all = h('input', { type: 'checkbox', checked: l.every(([k]) => !hidden.has(k)) }); all.indeterminate = !all.checked && l.some(([k]) => !hidden.has(k)); all.addEventListener('change', () => { for (const [k] of l) if (all.checked) hidden.delete(k); else hidden.add(k); draw(); }); box.replaceChildren(h('label', {}, all, q ? 'All of these' : 'All'), ...l.slice(0, 400).map(([k, z]) => { const i = h('input', { type: 'checkbox', checked: !hidden.has(k) }); i.addEventListener('change', () => { if (i.checked) hidden.delete(k); else hidden.add(k); all.checked = l.every(([w]) => !hidden.has(w)); all.indeterminate = !all.checked && l.some(([w]) => !hidden.has(w)); }); return h('label', {}, i, h('span', {}, z.t || '(empty)'), h('small', {}, z.n > 1 ? String(z.n) : '')); }), l.length > 400 && h('p', { class: 'als-hint' }, `and ${(l.length - 400).toLocaleString('en-US')} more. Type to find them.`) || ''); };
     find.addEventListener('input', draw); draw();
@@ -433,7 +452,7 @@ class Sheet {
     const plainStar = (t) => t.replace(/[~*?]/g, '~$&'), keep = () => { const k = op.value, t = val.value.trim(); if (k && (t || k === '=' || k === '<>')) { set({ when: [k === '*' ? `*${plainStar(t)}*` : k === '!*' ? `<>*${plainStar(t)}*` : k === '^' ? `${plainStar(t)}*` : k + t] }); return; } const hide = list.filter(([q]) => hidden.has(q)).map(([, z]) => z.t); set(hide.length ? { hide } : null); };
     val.addEventListener('keydown', (e) => { if (e.key === 'Enter') keep(); }); find.addEventListener('keydown', (e) => { if (e.key === 'Enter') keep(); });
     const sort = (down) => () => { closePopup(); v.sort({ r1: range.r1 + 1, r2: range.r2, c1: range.c1, c2: range.c2 }, [{ c, down }]); }, ro = this.readonly;
-    popup({ x: o.left + x, y: o.top + y, w: 18, h: 18 }, h('div', { class: 'als-filter' }, !ro && h('div', { class: 'als-pair' }, h('button', { class: 'quiet edge', onclick: sort(false) }, 'A to Z'), h('button', { class: 'quiet edge', onclick: sort(true) }, 'Z to A')), h('div', { class: 'als-rule' }, op, val), find, box, !ro && h('div', { class: 'actions end' }, now && h('button', { class: 'quiet', onclick: () => set(null) }, 'Show all'), h('button', { class: 'solid', onclick: keep }, 'Filter'))), { back: v.cell.box, focus: false });
+    const z = v.grid.zoom; popup({ x: o.left + x * z, y: o.top + y * z, w: 18 * z, h: 18 * z }, h('div', { class: 'als-filter' }, !ro && h('div', { class: 'als-pair' }, h('button', { class: 'quiet edge', onclick: sort(false) }, 'A to Z'), h('button', { class: 'quiet edge', onclick: sort(true) }, 'Z to A')), h('div', { class: 'als-rule' }, op, val), find, box, !ro && h('div', { class: 'actions end' }, now && h('button', { class: 'quiet', onclick: () => set(null) }, 'Show all'), h('button', { class: 'solid', onclick: keep }, 'Filter'))), { back: v.cell.box, focus: false });
   }
 
   // ---- find and replace -----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -443,10 +462,10 @@ class Sheet {
     const v = this.view;
     if (this.finding) { if (replace) this.finding.more.hidden = false; this.finding.what.select(); this.finding.what.focus(); return; }
     const what = h('input', { type: 'search', placeholder: 'Find', 'aria-label': 'Find' }), by = h('input', { placeholder: 'Replace with', 'aria-label': 'Replace with' }), n = h('span', { class: 'als-count', role: 'status' });
-    const box2 = (t) => { const i = h('input', { type: 'checkbox' }); i.addEventListener('change', () => this.look(true)); return [i, h('label', { class: 'als-check' }, i, t)]; }, [cased, l1] = box2('Same capitals'), [entire, l2] = box2('Whole cell'), [inside, l3] = box2('In formulas'), [every, l4] = box2('All sheets');
+    const box2 = (t) => { const i = h('input', { type: 'checkbox' }); i.addEventListener('change', () => this.look(true)); return [i, h('label', { class: 'als-check' }, i, t)]; }, [cased, l1] = box2('Same capitals'), [entire, l2] = box2('Whole cell'), [inside, l3] = box2('In formulas'), [every, l4] = box2('All sheets'), [pattern, l5] = box2('Pattern'); l5.title = 'Regular expression: . is any letter, \\d a digit, * as many as there are, ( ) a part that is $1 in the replacement';
     const more = h('div', { class: 'als-replace', hidden: !replace }, h('div', { class: 'als-row' }, by, h('button', { class: 'quiet edge', onclick: () => this.replace(false) }, 'Replace'), h('button', { class: 'quiet edge', onclick: () => this.replace(true) }, 'All')));
-    const box = h('div', { class: 'als-find', role: 'search' }, h('div', { class: 'als-row' }, what, n, h('button', { class: 'als-tool', 'aria-label': 'The one before', title: 'The one before', onclick: () => this.next(-1) }, mark('up')), h('button', { class: 'als-tool', 'aria-label': 'Next', title: 'Next', onclick: () => this.next(1) }, mark('down')), h('button', { class: 'als-tool', 'aria-label': 'Close', title: 'Close', onclick: () => this.unfind() }, mark('close'))), more, h('div', { class: 'als-row als-options' }, l1, l2, l3, l4, !this.readonly && h('button', { class: 'quiet', hidden: replace, onclick: (e) => { more.hidden = false; e.currentTarget.hidden = true; by.focus(); } }, 'Replace')));
-    this.finding = { box, what, by, n, more, cased, entire, inside, every, hits: [], at: -1 };
+    const box = h('div', { class: 'als-find', role: 'search' }, h('div', { class: 'als-row' }, what, n, h('button', { class: 'als-tool', 'aria-label': 'The one before', title: 'The one before', onclick: () => this.next(-1) }, mark('up')), h('button', { class: 'als-tool', 'aria-label': 'Next', title: 'Next', onclick: () => this.next(1) }, mark('down')), h('button', { class: 'als-tool', 'aria-label': 'Close', title: 'Close', onclick: () => this.unfind() }, mark('close'))), more, h('div', { class: 'als-row als-options' }, l1, l2, l3, l4, l5, !this.readonly && h('button', { class: 'quiet', hidden: replace, onclick: (e) => { more.hidden = false; e.currentTarget.hidden = true; by.focus(); } }, 'Replace')));
+    this.finding = { box, what, by, n, more, cased, entire, inside, every, pattern, hits: [], at: -1 };
     box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') this.unfind(); if (e.key === 'Enter' && e.target === what) this.next(e.shiftKey ? -1 : 1); if (e.key === 'Enter' && e.target === by) this.replace(false); });
     what.addEventListener('input', () => { clearTimeout(this.typing); this.typing = setTimeout(() => this.look(true), 120); });
     v.grid.el.append(box);
@@ -456,10 +475,11 @@ class Sheet {
   unfind() { const v = this.view; this.finding?.box.remove(); this.finding = null; v.hits = null; v.grid.ask(); v.cell.focus(); }
   look(go) {
     const v = this.view, f = this.finding, q = f.what.value;
-    f.hits = [];
-    if (q) {
-      const fix = (t) => (f.cased.checked ? t : t.toLowerCase()), w = fix(q);
-      for (const s of f.every.checked ? v.book.sheets : [v.sheet]) s.each((x) => { if (f.hits.length >= 100000 || (x.val === null && !x.f)) return; const t = fix(f.inside.checked ? (x.f ? v.book.formulaText(x) : typeof x.v === 'number' ? Sheets.plain(x.v) : Sheets.shownText(s, x.r, x.c)) : Sheets.shownText(s, x.r, x.c)); if (f.entire.checked ? t === w : t.includes(w)) f.hits.push({ s, r1: x.r, c1: x.c, r2: x.r, c2: x.c }); });
+    f.hits = []; f.bad = null;
+    let re = null; if (q && f.pattern.checked) try { re = Sheets.regex(f.entire.checked ? `^(?:${q})$` : q, !f.cased.checked); } catch (e) { f.bad = String(e.message || 'This isn’t a pattern'); }
+    if (q && !f.bad) {
+      const fix = (t) => (f.cased.checked ? t : t.toLowerCase()), w = fix(q), fits = re ? (t) => re.test(t) : (t) => { t = fix(t); return f.entire.checked ? t === w : t.includes(w); };
+      for (const s of f.every.checked ? v.book.sheets : [v.sheet]) s.each((x) => { if (f.hits.length >= 100000 || (x.val === null && !x.f)) return; const t = f.inside.checked ? (x.f ? v.book.formulaText(x) : typeof x.v === 'number' ? Sheets.plain(x.v) : Sheets.shownText(s, x.r, x.c)) : Sheets.shownText(s, x.r, x.c); if (fits(t)) f.hits.push({ s, r1: x.r, c1: x.c, r2: x.r, c2: x.c }); });
     }
     const rows = new Map(); for (const x of f.hits) if (x.s === v.sheet) { if (rows.has(x.r1)) rows.get(x.r1).push(x); else rows.set(x.r1, [x]); }
     v.hits = { near: (l) => l.flatMap((r) => rows.get(r.p) || []) };
@@ -467,7 +487,7 @@ class Sheet {
     if (go && f.hits.length) { const i = f.hits.findIndex((x) => x.s === v.sheet && (x.r1 > v.at.r || (x.r1 === v.at.r && x.c1 >= v.at.c))); f.at = (i < 0 ? 0 : i) - 1; this.next(1); return; }
     this.counted(); v.grid.ask();
   }
-  counted() { const f = this.finding, n = f.hits.length; f.n.textContent = !f.what.value ? '' : n ? `${f.at >= 0 ? f.at + 1 : '–'} of ${n.toLocaleString('en-US')}` : 'Nothing'; }
+  counted() { const f = this.finding, n = f.hits.length; f.n.textContent = !f.what.value ? '' : f.bad ? f.bad : n ? `${f.at >= 0 ? f.at + 1 : '–'} of ${n.toLocaleString('en-US')}` : 'Nothing'; }
   next(d) {
     const v = this.view, f = this.finding, n = f.hits.length;
     if (!n) { this.counted(); return; }
@@ -480,11 +500,12 @@ class Sheet {
     const v = this.view, f = this.finding, q = f.what.value;
     if (!q || !f.hits.length) return;
     if (!all && f.at < 0) { this.next(1); return; }
+    let own = null; if (f.pattern.checked) try { own = Sheets.regex(f.entire.checked ? `^(?:${q})$` : q, !f.cased.checked); own.replace('', f.by.value); } catch (e) { toast(String(e.message)); return; }
     const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), f.cased.checked ? 'g' : 'gi'), steps = [], by = f.by.value; let left = 0;
     for (const x of all ? f.hits : [f.hits[f.at]]) {
       const c = x.s.cell(x.r1, x.c1);
       if (!c || c.from || (c.f && !f.inside.checked)) { left++; continue; }
-      const was = c.f ? v.book.formulaText(c) : typeof c.v === 'string' ? c.v : Sheets.editable(c.v, styleOf(c.s).format), now = was.replace(re, () => by), t = now === was ? null : typeof c.v === 'string' && !c.f && typeof Sheets.readTyped(now).v !== 'string' && /^['=]|^$/.test(now) ? { e: Sheets.pack(now === '' ? null : Sheets.packedValue(now), c.s, c.n) } : v.entry(x.s, x.r1, x.c1, now);
+      const was = c.f ? v.book.formulaText(c) : typeof c.v === 'string' ? c.v : Sheets.editable(c.v, styleOf(c.s).format), now = own ? own.replace(was, by) : was.replace(re, () => by), t = now === was ? null : typeof c.v === 'string' && !c.f && typeof Sheets.readTyped(now).v !== 'string' && /^['=]|^$/.test(now) ? { e: Sheets.pack(now === '' ? null : Sheets.packedValue(now), c.s, c.n) } : v.entry(x.s, x.r1, x.c1, now);
       if (!t || t.wrong) { left++; continue; }
       steps.push({ t: 'cell', s: x.s.id, r: x.s.R.id(x.r1), c: x.s.C.id(x.c1), e: t.e, ...(t.f && { f: t.f }) });
     }
@@ -513,12 +534,13 @@ class Sheet {
     if (!s) return;
     for (const [id, x] of this.shapes) if (x.sheet !== s.id || !s.charts.has(id)) { x.el.remove(); this.shapes.delete(id); }
     for (const [id, c] of s.charts) { let x = this.shapes.get(id); if (!x) { x = { sheet: s.id, el: this.shape(id) }; this.shapes.set(id, x); this.frame.append(x.el); } if (x.drag) continue; const at = spot(c); x.el.style.width = at.w + 'px'; x.el.style.height = at.h + 'px'; x.el.querySelector('.als-chart-svg')?.remove(); x.el.prepend(Sheets.chart(v.book, c, at.w, at.h, (e, title, rows) => this.point(e, title, rows))); }
+    if (this.panelKey === 'chart') this.panelSoon();
     this.place();
   }
   point(e, title, rows) {
     if (!e) { this.hint(null); return; }
     const o = this.el.getBoundingClientRect();
-    this.tip.replaceChildren(h('p', {}, h('strong', {}, title)), ...rows.map(([n, name, x]) => h('p', { class: 'als-key' }, h('i', { class: `als-b${n}` }), rows.length > 1 || name ? `${name} ` : '', h('span', {}, x || 'nothing'))));
+    this.tip.replaceChildren(h('p', {}, h('strong', {}, title)), ...rows.map(([colour, name, x]) => { const dot = h('i'); dot.style.background = colour; return h('p', { class: 'als-key' }, dot, rows.length > 1 || name ? `${name} ` : '', h('span', {}, x || 'nothing')); }));
     this.tip.hidden = false; this.hinted = 'chart';
     const w = this.tip.offsetWidth, x = e.clientX - o.left + 14; this.tip.style.left = (x + w > o.width - 6 ? e.clientX - o.left - w - 10 : x) + 'px'; this.tip.style.top = Math.min(o.height - this.tip.offsetHeight - 6, e.clientY - o.top + 14) + 'px';
   }
@@ -526,7 +548,7 @@ class Sheet {
     const v = this.view, ro = this.readonly, change = (o) => { const s = v.sheet, c = s.charts.get(id); if (c) v.run([{ t: 'prop', s: s.id, what: 'chart', id, v: { ...v.book.writeChart(s, c), ...o } }]); this.charts(true); };
     const el = h('div', { class: 'als-chart', tabindex: '0', role: 'group', 'aria-label': 'Chart' });
     if (ro) return el;
-    const edit = () => this.editChart(id, change), more = h('button', { class: 'als-tool als-chart-more', 'aria-label': 'Change this chart', title: 'Change this chart', onclick: edit }, mark('more'));
+    const edit = () => this.editChart(id), more = h('button', { class: 'als-tool als-chart-more', 'aria-label': 'Change this chart', title: 'Change this chart', onclick: edit }, mark('more'));
     el.append(more, ...['nw', 'ne', 'sw', 'se'].map((k) => h('i', { class: `als-grip ${k}`, 'data-k': k })));
     el.addEventListener('dblclick', edit);
     el.addEventListener('keydown', (e) => {
@@ -535,11 +557,11 @@ class Sheet {
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); v.run([{ t: 'prop', s: v.sheet.id, what: 'chart', id, v: null }]); this.charts(true); v.cell.focus(); } else if (e.key === 'Escape') v.cell.focus(); else if (e.key === 'Enter') { e.preventDefault(); edit(); } else if (D) { e.preventDefault(); const a = spot(v.sheet.charts.get(id)); change({ at: { ...a, x: Math.max(0, a.x + D[0]), y: Math.max(0, a.y + D[1]) } }); }
     });
     let from = null;
-    el.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button')) return; if (v.editing && !v.commit()) return; el.focus({ preventScroll: true }); e.preventDefault(); from = { x: e.clientX, y: e.clientY, k: e.target.dataset?.k, at: spot(v.sheet.charts.get(id)) }; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button')) return; if (v.editing && !v.commit()) return; el.focus({ preventScroll: true }); if (this.panelKey === 'chart' && this.chartNow !== id) this.editChart(id); e.preventDefault(); from = { x: e.clientX, y: e.clientY, k: e.target.dataset?.k, at: spot(v.sheet.charts.get(id)) }; el.setPointerCapture(e.pointerId); });
     el.addEventListener('pointermove', (e) => {
       if (!from) return;
       this.hint(null);
-      const dx = e.clientX - from.x, dy = e.clientY - from.y, a = { ...from.at }, x = this.shapes.get(id), { k } = from;
+      const z = v.grid.zoom, dx = (e.clientX - from.x) / z, dy = (e.clientY - from.y) / z, a = { ...from.at }, x = this.shapes.get(id), { k } = from;
       if (!k) { a.x = Math.max(0, a.x + dx); a.y = Math.max(0, a.y + dy); } else { if (k.includes('e')) a.w = Math.max(160, a.w + dx); if (k.includes('s')) a.h = Math.max(120, a.h + dy); if (k.includes('w')) { a.w = Math.max(160, a.w - dx); a.x = from.at.x + from.at.w - a.w; } if (k.includes('n')) { a.h = Math.max(120, a.h - dy); a.y = from.at.y + from.at.h - a.h; } }
       x.drag = { x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.w), h: Math.round(a.h) };
       if (k) { el.style.width = x.drag.w + 'px'; el.style.height = x.drag.h + 'px'; el.querySelector('.als-chart-svg')?.remove(); el.prepend(Sheets.chart(v.book, v.sheet.charts.get(id), x.drag.w, x.drag.h, () => {})); }
@@ -549,21 +571,12 @@ class Sheet {
     el.addEventListener('pointerup', drop); el.addEventListener('pointercancel', drop);
     return el;
   }
-  editChart(id, change) {
-    const v = this.view, c = v.sheet.charts.get(id), where = c.range ? (c.range.sheet !== v.sheet ? Sheets.quoted(c.range.sheet.name) + '!' : '') + areaName(c.range) : '';
-    const title = h('input', { value: c.title || '', placeholder: 'Title', 'aria-label': 'Title', maxlength: '200' }), range = h('input', { value: where, 'aria-label': 'Cells', spellcheck: 'false' });
-    title.addEventListener('change', () => change({ title: title.value.trim() || undefined }));
-    range.addEventListener('change', () => { const f = Sheets.parse(range.value.trim(), 0, 0, v.book.sheetId), p = !f.wrong && f.parts.length === 1 && f.parts[0].k && f.parts[0].k !== 'gone' ? f.parts[0] : null, q = p && Sheets.resolve(p, 0, 0); if (!q) { toast('Type an area such as A1:C9'); return; } change({ range: v.book.rangeOut(v.sheet, { ...q, sheet: p.s ? v.book.sheet(p.s) : v.sheet }) }); });
-    const kinds = h('div', { class: 'als-kinds' }, Object.entries(CHARTS).map(([k, t]) => h('button', { class: 'als-tool', title: t, 'aria-label': t, 'aria-pressed': String(k === c.type), onclick: (e) => { change({ type: k }); for (const b of kinds.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } }, mark(k))));
-    const d = c.range, across = c.across ?? (d ? d.c2 - d.c1 > d.r2 - d.r1 : false), turn = h('input', { type: 'checkbox', checked: across });
-    turn.addEventListener('change', () => change({ across: turn.checked }));
-    for (const i of [title, range]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') closePopup(); });
-    popup(this.shapes.get(id).el.querySelector('.als-chart-more'), h('div', { class: 'als-form als-chart-form' }, kinds, title, range, h('label', { class: 'als-check' }, turn, 'Each row is a series'), h('button', { class: 'quiet', onclick: () => { closePopup(); v.run([{ t: 'prop', s: v.sheet.id, what: 'chart', id, v: null }]); this.charts(true); toast('The chart is deleted', 'Undo', () => v.undo()); } }, 'Delete')), { back: v.cell.box, focus: false });
-  }
-  end() { this.gone = true; closePopup(true); for (const t of ['drawing', 'summing', 'typing', 'waiting']) clearTimeout(this[t]); clearTimeout(this.view.turn); this.view.grid.end(); this.el.remove(); }
+  end() { this.gone = true; closePopup(true); for (const t of ['drawing', 'summing', 'typing', 'waiting', 'paneling']) clearTimeout(this[t]); clearTimeout(this.view.turn); this.view.grid.end(); this.el.remove(); }
 }
 /** Where a chart is. A file may say anything. */
 function spot(c) { const a = c.at || {}, n = (v, lo, hi, or) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : or); return { x: n(a.x, 0, 1.6e8, 40), y: n(a.y, 0, 1.6e9, 40), w: n(a.w, 160, 3000, 480), h: n(a.h, 120, 2000, 300) }; }
+
+Sheets.Sheet = Sheet; Object.assign(Sheets, { FORMAT_LIST: FORMATS, keyName: K, chartSpot: spot });
 
 /** Shows a file in `element`. `file` is what docs/PROGRAMS.md describes. */
 Sheets.open = function open(element, file, options) {

@@ -148,12 +148,12 @@ class Grid {
   dressed(r, c) {
     const s = this.sheet, id = s.styleId(r, c), { view } = this;
     if (!s.things.tables.size && !s.things.rules.size) return [this.look(id), null];
-    let m = s.kept?.m.get('looks');
+    const store = this.paper ? 'paper' : 'looks'; let m = s.kept?.m.get(store);
     const key = r * COLS + c, was = m?.get(key);
     if (was && was[2] === id && s.kept.epoch === view.book.epoch && s.kept.things === s.thingsAt) return was;
     if (view.busy && was) return was; // the colours wait until everything is worked out
     const o = Sheets.over(view.book, s, r, c), out = [this.look(o ? Sheets.styleId({ ...o.table, ...styleOf(id), ...o.rule?.look }) : id), o?.rule || null, id];
-    if (s.kept?.epoch === view.book.epoch) { m = s.kept.m.get('looks'); if (!m) s.kept.m.set('looks', (m = new Map())); if (m.size > 60000) m.clear(); m.set(key, out); }
+    if (s.kept?.epoch === view.book.epoch) { m = s.kept.m.get(store); if (!m) s.kept.m.set(store, (m = new Map())); if (m.size > 60000) m.clear(); m.set(key, out); }
     return out;
   }
   width(text, font) {
@@ -248,6 +248,7 @@ class Grid {
     ctx.fillStyle = c.dim;
     if (fy) ctx.fillRect(0, HEAD + fy - 1, W, 1);
     if (fx) ctx.fillRect(hw + fx - 1, 0, 1, H);
+    this.opened();
     this.view.placed?.();
   }
 
@@ -294,6 +295,7 @@ class Grid {
     }
     for (const e of edges) this.border(...e);
     for (const f of this.filters) { const a = f.range, r = rows.find((q) => q.p === a.r1); if (r) for (const c of cols) if (c.p >= a.c1 && c.p <= a.c2 && c.size > 26) this.funnel(c.at + c.size - 21, r.at + (r.size - 18) / 2, f.on.has(c.p), f, c.p); }
+    if (this.paper) return;
     // small corners for notes, and for values that were typed at the same time
     for (const r of rows) { const cells = s.rows[r.p]?.cells; if (cells) for (const c of cols) { const x = cells[c.p]; if (x && (x.n || x.x)) { ctx.fillStyle = x.x ? col.red : col.accent; ctx.beginPath(); const m = covered(r.p, c.p), e = m ? this.box(m).x + this.box(m).w : c.at + c.size; ctx.moveTo(e - 8, r.at); ctx.lineTo(e - 1, r.at); ctx.lineTo(e - 1, r.at + 7); ctx.fill(); } } }
     if (this.talks) for (const r of rows) for (const c of cols) { const open = this.talks.get(r.p * COLS + c.p); if (open === undefined) continue; const m = covered(r.p, c.p), e = m ? this.box(m).x + this.box(m).w : c.at + c.size; ctx.fillStyle = open ? col.accent : col.dim; ctx.beginPath(); ctx.moveTo(e - 1, r.at); ctx.lineTo(e - 1, r.at + 9); ctx.arc(e - 1, r.at, 9, Math.PI / 2, Math.PI); ctx.fill(); }
@@ -442,9 +444,18 @@ class Grid {
       line(f, 1.5, col.accent, [4, 3]);
     }
     if (view.drag?.to) line(view.drag.to, 2, col.accent);
+    if (this.breaksOn) { // where the pages end, whole lines where somebody has put them
+      const k = (this.breaksAt ??= Sheets.pageBreaks(view)); if (k) { ctx.strokeStyle = col.accent; ctx.lineWidth = 1; const go = (x1, y1, x2, y2, own) => { ctx.setLineDash(own ? [] : [6, 5]); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }; for (const [r, own] of k.rows) { const y = this.rowY(r) - 0.5; if (y > py.a && y < py.b) go(px.a, y, px.b, y, own); } for (const c of k.cols) { const x = this.colX(c) - 0.5; if (x > px.a && x < px.b) go(x, py.a, x, py.b); } ctx.setLineDash([]); }
+    }
   }
   /** The button that opens the list of a cell. */
-  opener(a) { const x = this.colX(a.c1), b = this.box(a); return { x: Math.min(b.x + b.w - 21, this.w - 20), y: b.y + b.h - 22, w: 18, h: 18, list: true, left: x }; }
+  opened() {
+    const { view, ctx, col } = this; if (!view.opens) return; if (view.editing || view.drag?.fill || view.drag?.move) { view.opens.x = -99; return; }
+    const m = view.whole(view.at.r, view.at.c), o = this.opener(m); view.opens = o; if (o.left + 24 < this.headW || o.y < this.headH - 4 || o.y > this.h) { o.x = -99; return; }
+    ctx.fillStyle = col.accent; ctx.beginPath(); ctx.roundRect(o.x, o.y, 18, 18, 9); ctx.fill(); ctx.strokeStyle = col.main; ctx.lineWidth = 1.6; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(o.x + 5.8, o.y + 7.6); ctx.lineTo(o.x + 9, o.y + 10.8); ctx.lineTo(o.x + 12.2, o.y + 7.6); ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  }
+  opener(a) { const x = this.colX(a.c1), b = this.box(a); const n = typeof this.view.sheet.cell(a.r1, a.c1)?.val === 'number'; // a number sits at the right: then the button goes beside it
+    return { x: Math.min(b.x + b.w + (n ? 4 : -21), this.w - 20), y: b.y + b.h - 22, w: 18, h: 18, list: true, left: x }; }
   heads(rows, cols) {
     const { ctx, col, sheet: s, view, w: W, h: H } = this, hw = this.headW, HEAD = this.headH, gh = this.gutter(s.C), gw = this.gutter(s.R), font = '12px Inter, system-ui, sans-serif';
     ctx.fillStyle = col.main; ctx.fillRect(0, 0, W, HEAD); ctx.fillRect(0, 0, hw, H);

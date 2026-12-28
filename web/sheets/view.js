@@ -117,6 +117,7 @@ class View {
     const book = Sheets.Book.open(merged);
     this.book = book;
     const n = book.sheet(s.id) || book.sheets[0], same = n.id === s.id;
+    if (same && s.viewing && n.things.views.has(s.viewing)) { n.viewing = s.viewing; book.refilter(n); }
     this.sheet = n; this.size = null; this.spots.clear();
     if (same) {
       const find = ([r, c, pr, pc]) => { const a = n.R.pos(r), b = n.C.pos(c); return { r: a < 0 ? Math.min(pr, ROWS - 1) : a, c: b < 0 ? Math.min(pc, COLS - 1) : b }; };
@@ -524,7 +525,7 @@ class View {
     if (code === 'Semicolon') { const n = Sheets.nowSerial(); if (shift) this.put(Math.round((n % 1) * 1440) / 1440, 'h:mm AM/PM'); else this.put(Math.floor(n), 'yyyy-mm-dd'); return true; }
     if (code === 'Quote') { const { r, c } = this.at, x = r ? this.sheet.cell(r - 1, c) : null; if (!x) return true; if (shift) this.put(x.val instanceof Sheets.Spark ? null : x.val); else this.begin({ mode: 'edit', text: x.f ? this.editable(r - 1, c) : this.editable(r - 1, c) }); return true; }
     if (code === 'Period' && !alt) { const a = this.range, l = [[a.r1, a.c1], [a.r1, a.c2], [a.r2, a.c2], [a.r2, a.c1]].filter((p, i, all) => all.findIndex((q) => q[0] === p[0] && q[1] === p[1]) === i), i = l.findIndex((p) => p[0] === this.at.r && p[1] === this.at.c), [r, c] = l[(i + 1) % l.length]; this.at = { r, c }; this.end = { r: a.r1 + a.r2 - r, c: a.c1 + a.c2 - c }; this.chosen([r, c]); return true; }
-    if (code === 'Slash' && !shift) { this.told?.('palette'); return true; }
+    if ((code === 'Slash' && !shift) || key === '/') { this.told?.('palette'); return true; }
     if (low === 'g' && !shift) { this.told?.('goto'); return true; }
     if (low === 'p' && !shift) { this.told?.('print'); return true; }
     if (low === 'l' && shift) { this.told?.('filters'); return true; }
@@ -877,6 +878,8 @@ class View {
         steps.push(v === undefined ? this.copied(src, s, r, c) : { t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(packed(v), src.s) });
       }
     }
+    const along = down ? [from.r1, to.r1, to.r2 - to.r1 + 1] : [from.c1, to.c1, to.c2 - to.c1 + 1];
+    steps.push(...this.along(s, from, s, down ? along[1] : from.r1, down ? from.c1 : along[1], down ? along[2] : 0, down ? 0 : along[2]));
     return this.run(steps, { after: () => this.choose(to, this.at) });
   }
   /** What fill would put into a cell, as [text, style, whether it goes to the right], to show it before the button is let go. */
@@ -890,6 +893,26 @@ class View {
       const y = v === undefined ? x.v : v; return y === null ? null : [Sheets.show(y, styleOf(x.s).format).text, x.s, typeof y === 'number'];
     };
   }
+  /** Steps that let the rules and lists of some cells hold for their copies too, which begin at r, c and may go on for `high` rows or
+   *  `wide` columns. With `move` they go along with the cells. */
+  along(from, a, to, r, c, high = 0, wide = 0, move = false) {
+    const steps = [], dr = r - a.r1, dc = c - a.c1, cut = (x) => { const q = { r1: Math.max(x.r1, a.r1), c1: Math.max(x.c1, a.c1), r2: Math.min(x.r2, a.r2), c2: Math.min(x.c2, a.c2) }; return q.r1 <= q.r2 && q.c1 <= q.c2 ? q : null; }, far = (x) => ({ r1: x.r1 + dr, c1: x.c1 + dc, r2: x.r2 + dr, c2: x.c2 + dc }), same = (x, y) => x.r1 === y.r1 && x.c1 === y.c1 && x.r2 === y.r2 && x.c2 === y.c2;
+    for (const kind of ['rules', 'checks']) for (const [id, x] of from.things[kind]) {
+      const parts = x.on.map(cut).filter(Boolean); if (!parts.length) continue;
+      let more = parts.map((p) => { const q = far(p); if (high && p.r1 === a.r1 && p.r2 === a.r2) q.r2 = r + high - 1; if (wide && p.c1 === a.c1 && p.c2 === a.c2) q.c2 = c + wide - 1; return q; }), on = move ? x.on.flatMap((o) => Sheets.without(o, [a])) : x.on.slice();
+      if (from !== to) { if (move) steps.push(on.length ? this.thingOn(from, kind, id, x, on) : this.thingStep(from, kind, id, null)); if (Object.keys(x.f).length) continue; const v = this.thingOn(to, kind, Sheets.tag(), x, more); steps.push(v); continue; }
+      more = more.flatMap((q) => Sheets.without(q, on)); if (!more.length && !move) continue;
+      for (const q of more) { const near = on.find((o) => (o.c1 === q.c1 && o.c2 === q.c2 && (o.r2 + 1 === q.r1 || q.r2 + 1 === o.r1)) || (o.r1 === q.r1 && o.r2 === q.r2 && (o.c2 + 1 === q.c1 || q.c2 + 1 === o.c1))); if (near) on[on.indexOf(near)] = { r1: Math.min(near.r1, q.r1), c1: Math.min(near.c1, q.c1), r2: Math.max(near.r2, q.r2), c2: Math.max(near.c2, q.c2) }; else on.push(q); }
+      if (on.length > 200 || (on.length === x.on.length && on.every((o, i) => same(o, x.on[i])))) continue;
+      steps.push(on.length ? this.thingOn(from, kind, id, x, on) : this.thingStep(from, kind, id, null));
+    }
+    if (move) for (const kind of ['tables', 'guards']) for (const [id, x] of from.things[kind]) if (x.on.length && x.on.every((o) => { const p = cut(o); return p && same(p, o); })) { if (from !== to) steps.push(this.thingStep(from, kind, id, null)); steps.push(this.thingOn(to, kind, id, x, x.on.map(far))); }
+    if (move) for (const [id, x] of from.things.talks) { const [k, i] = x.cell.split(',').map((t, n) => Sheets.readName(t, n ? ROWS : COLS)), p = from.R.pos(i), q = from.C.pos(k); if (p < 0 || q < 0 || !inArea(a, p, q)) continue; if (from !== to) steps.push(this.thingStep(from, 'talks', id, null)); steps.push(this.thingStep(to, 'talks', id, { ...x, cell: this.cellId(to, p + dr, q + dc) })); }
+    return steps;
+  }
+  cellId(s, r, c) { return `${s.C.id(c)},${s.R.id(r)}`; }
+  /** A thing with other areas. Its formulas are seen from the first cell, so they are written anew. */
+  thingOn(s, kind, id, x, on, more) { const v = { ...this.book.writeThing(s, { ...x, on, src: {} }), ...more }; for (const k in v) if (v[k] === undefined || v[k] === null) delete v[k]; return this.thingStep(s, kind, id, v); }
   /** Moves cells. Every formula that used them uses them where they are now. */
   move(from, a, to, r, c) {
     const dr = r - a.r1, dc = c - a.c1, b = { r1: r, c1: c, r2: r + a.r2 - a.r1, c2: c + a.c2 - a.c1 }, { book } = this, done = new Map(), key = (s, i, k) => `${s.id}!${i},${k}`;
@@ -915,6 +938,7 @@ class View {
       steps.push(this.mergeStep(to, [...to.merged.filter((m) => !gone.includes(m) && !(from === to && along.includes(m))), ...moved]));
     }
     for (const s of book.sheets) for (const [id, v] of s.charts) if (v.range?.sheet === from && inside(v.range, a)) steps.push({ t: 'prop', s: s.id, what: 'chart', id, v: { ...book.writeChart(s, v), range: book.rangeOut(s, { sheet: to, r1: v.range.r1 + dr, r2: v.range.r2 + dr, c1: v.range.c1 + dc, c2: v.range.c2 + dc }) } });
+    steps.push(...this.along(from, a, to, r, c, 0, 0, true));
     return this.run(steps);
   }
   /** Sorts the rows of an area by one or more columns, [{ c, down }]. */

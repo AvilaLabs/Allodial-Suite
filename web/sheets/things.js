@@ -209,6 +209,13 @@ const guardAt = (s, a) => { for (const [id, x] of s.things.guards) if (x.on.some
 function talks(s) { const out = []; for (const [id, x] of s.things.talks) { const [c, r] = x.cell.split(',').map((k, i) => Sheets.readName(k, i ? ROWS : COLS)), p = s.R.pos(r), q = s.C.pos(c); if (p >= 0 && q >= 0) out.push([id, x, p, q]); } return out.sort((a, b) => a[2] - b[2] || a[3] - b[3] || (a[1].when < b[1].when ? -1 : 1)); }
 const replies = (x) => Object.entries(x).filter(([k, v]) => k[0] === '+' && Array.isArray(v) && v.length >= 3).map(([k, v]) => [k, ...v.map(String)]).sort((a, b) => (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[0] < b[0] ? -1 : 1));
 
+/** An area without others. */
+function without(a, others) {
+  let l = [a];
+  for (const b of others) l = l.flatMap((x) => { if (b.r1 > x.r2 || b.r2 < x.r1 || b.c1 > x.c2 || b.c2 < x.c1) return [x]; const r1 = Math.max(x.r1, b.r1), r2 = Math.min(x.r2, b.r2); return [x.r1 < b.r1 && { ...x, r2: b.r1 - 1 }, x.r2 > b.r2 && { ...x, r1: b.r2 + 1 }, x.c1 < b.c1 && { r1, r2, c1: x.c1, c2: b.c1 - 1 }, x.c2 > b.c2 && { r1, r2, c1: b.c2 + 1, c2: x.c2 }].filter(Boolean); });
+  return l;
+}
+
 // ---- numbers for charts ------------------------------------------------------------------------------------------------------------------
 
 /** Round steps that cover the numbers, with nothing at the bottom unless there is a good reason. */
@@ -226,14 +233,14 @@ function scale(lo, hi, n, { min, max, log } = {}) {
 }
 /** Boxes of equal width with the number of values in each. */
 function spread(l, bins) {
-  const s = Float64Array.from(l).sort(), lo = s[0], hi = s[s.length - 1], q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))], w = (2 * (q(0.75) - q(0.25))) / Math.cbrt(s.length), n = bins || Math.max(4, Math.min(40, w > 0 ? Math.ceil((hi - lo) / w) : Math.ceil(Math.log2(s.length) + 1)));
-  const k = scale(lo, hi, n, { min: undefined }), step = lo === hi ? 1 : k.step, a = Math.floor(lo / step + 1e-9) * step, count = Math.max(1, Math.floor((hi - a) / step + 1e-9) + 1), out = Array(count).fill(0);
+  const s = Float64Array.from(l).sort(), lo = s[0], hi = s[s.length - 1], q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))], w = (2 * (q(0.75) - q(0.25))) / Math.cbrt(s.length), n = bins || Math.max(Math.ceil(Math.log2(s.length) + 1), Math.min(40, w > 0 ? Math.ceil((hi - lo) / w) : Math.ceil(Math.log2(s.length) + 1)));
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), step = lo === hi || !(raw > 0) ? 1 : Sheets.fifteen([1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= raw * 0.999)), a = Math.floor(lo / step + 1e-9) * step, count = Math.max(1, Math.floor((hi - a) / step + 1e-9) + 1), out = Array(count).fill(0);
   for (const v of s) out[Math.min(count - 1, Math.floor((v - a) / step + 1e-9))]++;
   return { a, step, out };
 }
 
 
 Sheets.plainText = (v) => { const t = Sheets.toText(v); return isErr(t) ? (isErr(v) ? v.code : '') : t; };
-Object.assign(Sheets, { RULES, RULE_OPS: OPS, RULE_TEXTS: TEXTS, RULE_DATES: DATES, SCALES, ICONS, CHECKS, TABLES, ruled, ruleList, ruleSay, checkAt, choices, checked, checkAll, tableAt, tableBody: body, tableHeads: heads, tableNamed, tableRefs, untabled, tabled, tableLook, over, guardAt, talks, replies, everyCell: every, mixColour: mix, chartScale: scale, histogram: spread });
+Object.assign(Sheets, { RULES, RULE_OPS: OPS, RULE_TEXTS: TEXTS, RULE_DATES: DATES, SCALES, ICONS, CHECKS, TABLES, ruled, ruleList, ruleSay, checkAt, choices, checked, checkAll, tableAt, tableBody: body, tableHeads: heads, tableNamed, tableRefs, untabled, tabled, tableLook, over, guardAt, talks, replies, everyCell: every, mixColour: mix, chartScale: scale, histogram: spread, without });
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();
