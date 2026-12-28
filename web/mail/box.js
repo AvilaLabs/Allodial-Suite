@@ -87,7 +87,10 @@ Mail.Box = class {
     if (o.kind === 'state' || o.kind === 'changes') {
       const all = new Set([...this.one.state.rows.keys(), ...this.one.changes.rows.keys()]);
       const gone = [...this.places.keys(), ...[...this.folders.keys()].map((k) => `f:${k}`), ...[...this.wishes.keys()].map((k) => `w:${k}`), ...(this.rest ? this.rest.keys() : [])].filter((n) => !all.has(n));
+      const had = new Map([...this.wishes].map(([k, w]) => [k, w.text]));
       for (const n of [...gone, ...all]) this.row(n);
+      // What was done in another window or on another computer goes to the provider from here too, if this window is faster.
+      if ([...this.wishes].some(([k, w]) => had.get(k) !== w.text)) this.tell('wish');
     }
     this.tell(o.kind === 'state' || o.kind === 'changes' ? 'mail' : o.kind);
   }
