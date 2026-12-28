@@ -165,7 +165,7 @@ class Plan {
   }
   /** Other settings. What was there in this round isn't there again. */
   change(set, wide = this.wide) {
-    const was = this.set, w = this.wide; this.set = set; this.wide = wide; this.first = null;
+    const was = this.set, w = this.wide; this.set = set; this.wide = wide; if (this.now) this.first = null;
     if (was.order !== set.order) { this.mark = this.now ? this.items.get(this.now.ids.at(-1)) || null : null; this.early.clear(); }
     if (was.order !== set.order || !was.pairs !== !set.pairs || w !== wide || !was.again !== !set.again) this.again();
   }
