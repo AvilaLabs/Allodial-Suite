@@ -143,6 +143,7 @@
 .als-explain { padding: 14px 16px; width: 290px; display: grid; gap: 12px; line-height: 1.5; } .als-explain strong { font-weight: 500; color: var(--red); } .als-explain > div { display: grid; gap: 5px; justify-items: start; } .als-explain button { white-space: normal; text-align: left; border-radius: 16px; }
 .als-filled { position: absolute; left: 0; top: 0; pointer-events: auto; background: var(--main); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
 .als-pill { gap: 6px; padding: 0 12px 0 8px; background: light-dark(#eef6f3, #1c2c27); color: var(--accent); } .als-pill .icon svg { width: 16px; height: 16px; } .als-pill.als-wrong { background: light-dark(#fdf0ee, #33201d); color: var(--red); padding-left: 12px; }
+.als-pill.als-texts { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--dim); padding-left: 12px; }
 .als-pill:hover:enabled { color: var(--accent); }
 .als-context:empty { display: none; }
 .als-zoom { flex: none; height: 30px; padding: 0 10px; border-radius: 99px; color: var(--dim); min-width: 52px; } .als-zoom:hover { background: var(--on); color: var(--ink); }

@@ -167,7 +167,21 @@ Object.assign(Sheet.prototype, {
     if (v.run(steps)) toast(`${countOf(steps.length, 'cell')} ${say}${out}`, 'Undo', () => v.undo());
   },
   trimming() { this.texts((t) => { const n = t.replace(/[\s\u00a0]+/g, ' ').trim(); return n === t ? undefined : { v: n || null }; }, 'tidied'); },
-  numbering() { this.texts((t, x) => { const m = Sheets.csvPlanned(t, /^\s*[+-]?\d+,\d+\s*$/.test(t) && !/,\d{3}$/.test(t.trim()) ? { type: 'number', comma: true } : { type: 'auto' }); const f = styleOf(x.s).format, y = typeof m.v === 'number' ? m : Sheets.readTyped(t.trim()); return typeof y.v !== 'number' ? undefined : { v: y.v, style: y.nf || f === '@' ? Sheets.restyle(x.s, { format: y.nf || null }) : x.s }; }, 'turned into numbers'); },
+  numbering() { this.texts((t, x) => { const m = Sheets.csvPlanned(t, /^\s*[+-]?\d+,\d+\s*$/.test(t) && !/,\d{3}$/.test(t.trim()) ? { type: 'number', comma: true } : { type: 'auto' }); const f = styleOf(x.s).format, y = typeof m.v === 'number' ? m : Sheets.asNumber(t); return typeof y?.v !== 'number' ? undefined : { v: y.v, style: y.nf || f === '@' ? Sheets.restyle(x.s, { format: y.nf || null }) : x.s }; }, 'turned into numbers'); },
+  /** Turns texts such as 007 into the numbers they look like. */
+  numbers(cells) {
+    const v = this.view, seen = cells.filter(([s, r]) => s.hidden(r) !== 2), steps = [];
+    for (const [s, r, c] of seen) { const x = s.cell(r, c), y = Sheets.numberLike(x); if (y) steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(y.v, y.nf || styleOf(x.s).format === '@' ? Sheets.restyle(x.s, { format: y.nf || null }) : x.s, x.n) }); }
+    if (!steps.length) toast('There is nothing to change here'); else if (v.run(steps)) toast(`${countOf(steps.length, 'cell')} turned into numbers${v.leftOut(cells.length - seen.length)}`, 'Undo', () => v.undo());
+  },
+  /** Says once, right after typing, that a sum leaves out a text such as 007. */
+  on_typed({ s, r, c }) {
+    const v = this.view, x = s.cell(r, c); if (!x) return;
+    const l = x.f ? v.passed(x) : Sheets.numberLike(x) && v.sumsOver(x), at = (y) => `${y.sheet === s ? '' : Sheets.quoted(y.sheet.name) + '!'}${cellName(y.r, y.c)}`;
+    if (!l?.length) return;
+    if (x.f) toast(`${l.length === 1 ? `${at({ sheet: l[0][0], r: l[0][1], c: l[0][2] })} is a text and is` : `${l.length.toLocaleString('en-US')} cells here are texts and are`} left out`, l.length === 1 ? 'Make it a number' : 'Make them numbers', () => this.numbers(l));
+    else toast(`${x.v.trim()} stays a text, so ${at(l[0])} leaves it out`, 'Make it a number', () => this.numbers([[s, r, c]]));
+  },
   /** A small chart of the numbers to the left of a cell, or of what is selected. */
   sparkline() {
     const v = this.view, s = v.sheet, a = v.trimmed(v.range), many = a.r1 !== a.r2 || a.c1 !== a.c2; let from = a, to = [];
@@ -200,7 +214,7 @@ Object.assign(Sheet.prototype, {
     if (isErr(val) && src.f && !src.f.wrong) { // where it comes from
       let found = null, odd = null; v.book.precedents(src, (o, q) => { if (found) return; for (let i = o.next(q.r1); i <= q.r2 && !found; i = o.next(i + 1)) { const l = o.rows[i]?.cells; if (!l) continue; for (let k = q.c1; k <= Math.min(q.c2, l.length - 1); k++) { const y = l[k]; if (!y || y === src || y.from === src) continue; if (isErr(y.val) && y.val.code === val.code) { found = [o, i, k]; break; } if (typeof y.val === 'string' && y.val.trim() && !odd) odd = [o, i, k, y]; } } });
       if (found) out.push([`It comes from ${name(...found)}`, go(...found)]);
-      else if (val.code === '#VALUE!' && odd) { out.push([`Go to ${name(odd[0], odd[1], odd[2])}, which has a text`, go(odd[0], odd[1], odd[2])]); const n = Sheets.readTyped(odd[3].val.trim().replace(/[\u00a0\s]/g, '')); if (!ro && !odd[3].f && !odd[3].from && typeof n.v === 'number') out.push([`Make ${name(odd[0], odd[1], odd[2])} a number`, () => v.run([v.value(odd[0], odd[1], odd[2], n.v, styleOf(odd[3].s).format === '@' ? n.nf || null : n.nf)])]); }
+      else if (val.code === '#VALUE!' && odd) { out.push([`Go to ${name(odd[0], odd[1], odd[2])}, which has a text`, go(odd[0], odd[1], odd[2])]); const n = Sheets.asNumber(odd[3].val.replace(/[\u00a0\s]/g, '')); if (!ro && !odd[3].f && !odd[3].from && n) out.push([`Make ${name(odd[0], odd[1], odd[2])} a number`, () => v.run([v.value(odd[0], odd[1], odd[2], n.v, styleOf(odd[3].s).format === '@' ? n.nf || null : n.nf)])]); }
     }
     if (isErr(val) && val.code === '#SPILL!') { for (let k = 1, hit = null; k < 2000 && !hit; k++) for (const [i, j] of [[src.r + k, src.c], [src.r, src.c + k]]) { const y = s.cell(i, j); if (y && !y.from && (y.v !== null || y.f)) { hit = [s, i, j]; out.push([`Go to ${name(s, i, j)}, which is in the way`, go(s, i, j)]); break; } } }
     if (ro) return out;
