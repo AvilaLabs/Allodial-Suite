@@ -78,6 +78,8 @@ files! {
     "docs/math.js" SCRIPT;
     "docs/tools.js" SCRIPT;
     "docs/palette.js" SCRIPT;
+    "docs/cards.js" SCRIPT;
+    "docs/writing.js" SCRIPT;
     "sheets/sheets.css" "text/css; charset=utf-8";
     "sheets/base.js" SCRIPT;
     "sheets/numbers.js" SCRIPT;
