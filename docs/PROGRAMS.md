@@ -1,0 +1,58 @@
+# How a program fits into the suite
+
+Drive keeps files and knows nothing about what is inside of them. A program such as Docs or Sheets is an editor for one kind of file.
+It gets the bytes of a file, shows them, and gives bytes back. It never sees a key, the host, or where the file is kept.
+
+
+## What a program gives
+
+Each program is a folder in `web/` with plain scripts and one global object.
+
+```js
+const Docs = {
+  ending: 'aldoc',               // how its files end
+  blank(),                       // the bytes of a new, empty file
+  open(element, file, options),  // shows it, and gives { changed(bytes), close() }
+  merge(base, one, other),       // bytes with the edits of both
+  preview(bytes),                // { title, paras } or { rows } for the small picture in Drive
+  text(bytes),                   // all of its words, for searching
+  imports: { docx: async (bytes, name) => bytes },
+  exports: { docx: async (bytes, name) => Blob },
+};
+```
+
+`blank`, `merge`, `preview`, `text` and the imports and exports don't touch the page, so they can be tested without a browser.
+
+
+## What a program gets
+
+`file` is one open file.
+
+```js
+file.name                  // without the ending
+file.readonly              // true for an old version
+await file.read()          // the newest bytes
+await file.save(bytes)     // returns once they are written down on this computer
+await file.rename(name)
+```
+
+If another computer saves the same file while it is open, the program is told with `changed(bytes)`. It merges those with what is on the screen,
+keeps the cursor where it was, and saves the result.
+
+
+## Merging
+
+Two computers can change one file without hearing of each other. Drive then has both versions and the one they were made from, and calls
+`merge`. Each computer may do this on its own, so these have to hold.
+
+- `merge(base, one, other)` and `merge(base, other, one)` give the same bytes, on every computer.
+- `merge(base, one, base)` and `merge(base, one, one)` give `one`.
+- What only one side did is in the result. If both changed the same thing, nothing that somebody typed is lost.
+
+
+## Rules
+
+- A program can't connect to anything. The page forbids it, and everything it needs is in this repository.
+- What is in a file is never trusted. It can't become script or markup in the page, and a damaged file gives a message and not a crash.
+- The format is documented, and a newer version of a program can read what an older one wrote.
+- It looks like the rest and uses the same style sheet, in light and in dark.
