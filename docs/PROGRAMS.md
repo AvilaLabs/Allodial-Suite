@@ -1,6 +1,6 @@
 # How a program fits into the suite
 
-Drive keeps files and knows nothing about what is inside of them. A program such as Docs, Sheets, Slides, Forms, Notes, Calendar or Contacts is an editor for one kind of file.
+Drive keeps files and knows nothing about what is inside of them. A program such as Docs, Sheets, Slides, Forms, Notes, Photos, Calendar or Contacts is an editor for one kind of file.
 It gets the bytes of a file, shows them, and gives bytes back. It never sees a key, the host, or where the file is kept.
 
 
@@ -43,6 +43,9 @@ keeps the cursor where it was, and saves the result.
 `save()` writes down at once what isn't yet, and `unsaved` says if there is something. Drive asks for both when the window goes away. `close()`
 saves too, and fails if that isn't possible, so the file stays on the screen. `options.name` is what comments are signed with.
 `options.add(bytes, name)` puts a new file beside this one, and the ending of the name says which program it belongs to. It isn't there for an old version.
+
+Photos shows files of Drive that aren't its own. A program that needs this has a function `drive(file, { readonly })`, and what it gives is
+`options.drive`. If `open` gives a `look()`, Drive calls it when any file has changed.
 
 
 ## Merging

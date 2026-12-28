@@ -11,6 +11,11 @@ const PROGRAMS = {
   note: { of: Notes, app: 'notes', name: 'Notes', blank: 'Notes', new: 'New board of notes', from: [], office: 'zip', side: true },
   calendar: { of: Calendar, app: 'calendar', name: 'Calendar', blank: 'Calendar', new: 'New calendar', from: ['ics'], office: 'ics', side: true },
   contacts: { of: Contacts, app: 'contacts', name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
+  // It shows the pictures that are in Drive, so there is only one, and nobody makes another from the menu.
+  photos: { of: Photos, app: 'photos', name: 'Photos', blank: 'Photos', from: [], side: true, one: true },
+  // What Photos has learned from the pictures. It can make both again.
+  facts: { of: Photos.facts, app: 'photos', name: 'Photos', from: [] },
+  previews: { of: Photos.small, app: 'photos', name: 'Photos', from: [] },
 };
 /** The sign of its app, in front of the name of a file. */
 const signOf = (kind) => PROGRAMS[kind] && icon(`app-${PROGRAMS[kind].app}`);
@@ -42,9 +47,9 @@ function newFile(kind) {
   view(f);
 }
 
-/** Opens the one that was changed last, and makes one if there is none. */
+/** Opens the one that was changed last, and makes one if there is none. Where there should be `one`, every computer opens the same. */
 function openOwn(kind) {
-  const all = [...S.files.values()].filter((f) => f.type === kind && !f.side && !cur(f).gone).sort((a, b) => cur(b).t - cur(a).t);
+  const all = [...S.files.values()].filter((f) => f.type === kind && !f.side && !cur(f).gone).sort((a, b) => (PROGRAMS[kind].one ? (a.id < b.id ? -1 : 1) : cur(b).t - cur(a).t));
   if (all.length) return view(all[0]);
   go('files');
   newFile(kind);
@@ -97,13 +102,14 @@ function runProgram(f, v, live) {
   };
   /** A program can put a new file beside this one, as Notes does with a document. The ending says which program it is for. */
   const add = async (bytes, name) => { const kind = programFor(name); if (kind) putBeside(kind, name, bytes, cur(f).gone ? null : cur(f).parent); };
-  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name, add: live && add }); };
+  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name, add: live && add, drive: P.drive?.(f, { readonly: !live }) }); };
   const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
   if (wait) el.append(wait); else start();
 
   let busy = null;
   /** Another computer saved it. One side of a conflict isn't shown until both are put together. */
   async function fresh() {
+    open?.look?.(); // for a program that shows more of Drive than its own file
     const now = cur(f);
     if (!live || !open || over || busy || f.waiting || f.clash || f.apart || now.gone || !now.ver || now.body === last) return;
     const back = now.act === 'put back'; // by a person, and not a save that happened to have the same in it
