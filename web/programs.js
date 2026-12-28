@@ -21,7 +21,7 @@ async function bytesOf(f, v) {
   const b = v.body, out = new TextEncoder();
   return b.bytes ??= !b.title && !b.rows ? programOf(f).blank()
     : f.type === 'form' ? Forms.write(Forms.sample())
-    : f.type === 'contacts' ? Contacts.write(Contacts.sample())
+    : f.type === 'contacts' ? Contacts.sample()
     : f.type === 'doc' ? await Docs.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')))
     : await Sheets.imports.csv(out.encode(b.rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')));
 }
