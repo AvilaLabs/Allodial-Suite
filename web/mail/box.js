@@ -7,7 +7,7 @@ Mail.Box = class {
   static FRESH = 256 << 10; static PACK = 10 << 20; static MOST = 2000; static JOURNAL = 48 << 10;
 
   constructor(store, { now = Date.now, wait = 3000 } = {}) {
-    Object.assign(this, { store, now, wait, me: store.me, last: 0, ready: false });
+    Object.assign(this, { store, now, wait, me: store.me, last: 0, ready: false, busy: new Map() });
     this.one = Object.fromEntries(['accounts', 'state', 'changes', 'drafts'].map((k) => [k, { kind: k, id: null, ver: null, rows: new Map(), base: new Map(), dirty: false, size: 0 }]));
     this.mails = new Map(); this.folders = new Map(); this.places = new Map(); this.in = new Map(); this.wishes = new Map();
     this.packs = new Map(); // by the id of the file with the list or the new mails
@@ -263,9 +263,10 @@ Mail.Box = class {
     for (const k of ['add', 'del']) if (!n[k].length) delete n[k];
     this.settle(m, n);
   }
-  /** A wish that has come true isn't kept. */
+  /** A wish that has come true isn't kept. While one is on its way it stays, as what the provider last said may be over in a moment. */
   settle(m, w = this.wishes.get(m.id)) {
     if (!w) return;
+    if (this.busy.get(m.acct)?.has(m.id)) { const { text, ...plain } = w; return this.set(`w:${m.id}`, plain); }
     const r = this.real(m), x = this.wished(m, r, w), done = r.seen === x.seen && r.star === x.star && r.boxes.size === x.boxes.size && [...x.boxes].every((b) => r.boxes.has(b)) && (m.at.length > 0 || w.to === 'gone');
     const { text, ...plain } = w;
     this.set(`w:${m.id}`, done ? null : plain);
@@ -410,6 +411,18 @@ Mail.Box = class {
     return did;
   }
   async drop(p) { const l = this.letters.get(p.id); this.unpack(p); this.letters.delete(p.id); this.held?.delete(p.id); await this.store.remove(p.file); if (l) await this.store.remove(l.id); }
+  /** Takes everything of an account out of the files. */
+  async clear(a) {
+    for (const [id] of this.fresh) if (id.startsWith(`${a}/`)) { this.fresh.delete(id); const m = this.mails.get(id); if (m) this.forget(m); }
+    for (const p of [...this.packs.values()]) {
+      const mine = p.keys.filter((k) => k.startsWith(`${a}/`)).length;
+      if (!mine) continue;
+      const rest = mine === p.keys.length ? [] : (await this.takeOut(p)).filter(([k]) => !k.startsWith(`${a}/`));
+      for (const part of this.portions(rest)) await this.writePack(part);
+      if (p.kind === 'list') await this.drop(p); else { this.unpack(p); await this.store.remove(p.file); }
+    }
+    this.tell();
+  }
   async close() { clearTimeout(this.timer); this.timer = null; let n = 0; while (this.dirty && n++ < 3) await this.save(true); this.closed = true; this.off?.(); }
 
   // ---- lists and the search ----------------------------------------------------------------------------------------------------------------------------

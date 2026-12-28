@@ -1,0 +1,24 @@
+// Made up mails for the tests of what one sees.
+let n = 0;
+const day = 864e5, b64 = (s) => Buffer.from(s).toString('base64').replace(/.{76}/g, '$&\r\n');
+export const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC';
+export function mail({ from = 'Bo Lindgren <bo@example.com>', to = 'Ana Prado <ana@example.org>', cc, subject = 'Hello', text = 'Hello', html, id = `m${++n}@example.com`, re, files = [], more = '' }) {
+  const head = `From: ${from}\r\nTo: ${to}\r\n${cc ? `Cc: ${cc}\r\n` : ''}Subject: ${/^[\x20-\x7e]*$/.test(subject) ? subject : `=?utf-8?B?${Buffer.from(subject).toString('base64')}?=`}\r\nMessage-ID: <${id}>\r\n${re ? `In-Reply-To: <${re}>\r\nReferences: <${re}>\r\n` : ''}${more}MIME-Version: 1.0\r\n`;
+  const t = (k, s) => `Content-Type: text/${k}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(s)}\r\n`;
+  let body = html ? `Content-Type: multipart/alternative; boundary="alt"\r\n\r\n--alt\r\n${t('plain', text)}--alt\r\n${t('html', html)}--alt--\r\n` : t('plain', text);
+  if (files.length) body = `Content-Type: multipart/mixed; boundary="mix"\r\n\r\n--mix\r\n${body}${files.map((f) => `--mix\r\nContent-Type: ${f.kind}${f.kind === 'text/calendar' ? '; method=REQUEST; charset=utf-8' : ''}; name="${f.name}"\r\n${f.cid ? `Content-ID: <${f.cid}>\r\nContent-Disposition: inline; filename="${f.name}"` : `Content-Disposition: attachment; filename="${f.name}"`}\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(f.bytes)}\r\n`).join('')}--mix--\r\n`;
+  return head + body;
+}
+const when = (d) => new Date(d).toISOString().replace(/[-:]|\.\d+/g, '');
+export const invitation = (at) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:date-1@example.com\r\nDTSTAMP:${when(Date.now())}\r\nDTSTART:${when(at)}\r\nDTEND:${when(at + 36e5)}\r\nSUMMARY:Plan the garden\r\nLOCATION:Kitchen table\r\nORGANIZER;CN=Bo Lindgren:mailto:bo@example.com\r\nATTENDEE;CN=Ana Prado;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ana@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+/** Fills a provider with a mailbox as somebody could have it. */
+export function fill(p) {
+  const now = Date.now(), put = (o, ago, seen = true, more = {}) => p.put(mail(o), { date: now - ago, flags: seen ? ['\\Seen'] : [], ...more });
+  for (let i = 0; i < 40; i++) put({ from: `${['Iris Kwan', 'Tomas Reyes', 'Library', 'Mei Sato', 'Jon Holm'][i % 5]} <${['iris', 'tomas', 'desk', 'mei', 'jon'][i % 5]}@example.net>`, subject: `${['Photos from Sunday', 'Rent for the shed', 'A book is due', 'Recipe with quince', 'Bike parts'][i % 5]} ${i + 1}`, text: 'I put it into the box by the door. Take what you need and tell me when it is empty.' }, (8 + i * 3) * day);
+  put({ from: 'Shop <news@shop.example>', subject: 'Your order is on its way', html: `<style>.card{background:#fff;color:#222;padding:24px;font-family:sans-serif}.b{background:#0a58ca;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none}</style><div class="card"><h2>Your order is on its way</h2><p>Two parcels with seeds and a small spade.</p><p><a class="b" href="https://shop.example/track?x=1">See where it is</a></p><img src="https://shop.example/open.gif?who=ana" width="1" height="1"></div>`, text: 'Your order is on its way', more: 'List-Unsubscribe: <https://shop.example/u>\r\n' }, 3 * day);
+  put({ from: 'Mei Sato <mei@example.net>', subject: 'Quince jam', text: 'Here is how it looked. The second jar is yours.', html: '<p>Here is how it looked. The second jar is yours.</p><p><img src="cid:jam@example.net" width="120" height="120"></p>', files: [{ name: 'jam.png', kind: 'image/png', cid: 'jam@example.net', bytes: Buffer.from(PNG, 'base64') }, { name: 'Recipe.txt', kind: 'text/plain', bytes: 'Quinces, sugar, a lemon' }, { name: 'plan.pdf', kind: 'application/pdf', bytes: '%PDF-1.4 not really' }] }, 2 * day);
+  put({ from: '"Ana Prado" <prize@winner.example>', subject: 'Your account will be closed', text: 'Sign in now', html: '<p>Sign in now at <a href="https://winner.example/login">https://bank.example/login</a></p>', }, 1.4 * day, false);
+  put({ subject: 'Garden on Saturday', id: 'garden-1@example.com', text: 'Do you have time on Saturday? The beds need digging before the frost.\r\n\r\nBo' }, 30e6);
+  put({ from: 'Iris Kwan <iris@example.net>', to: 'Ana Prado <ana@example.org>, Bo Lindgren <bo@example.com>', subject: 'Re: Garden on Saturday', id: 'garden-2@example.net', re: 'garden-1@example.com', text: 'I can bring the good spade.\r\n\r\nOn Monday Bo Lindgren wrote:\r\n> Do you have time on Saturday?\r\n> The beds need digging before the frost.' }, 20e6, false);
+  put({ subject: 'Plan the garden', text: 'Bo invites you', files: [{ name: 'invite.ics', kind: 'text/calendar', bytes: invitation(now + 5 * day) }] }, 5e6, false);
+}

@@ -80,7 +80,7 @@ Mail.Sync = class {
       await this.workers.line('send', { server: { ...a.smtp, user: a.smtpUser || a.user, pass: a.pass }, from: a.mail, to: Mail.everybody(o), bytes });
       went = true;
       this.box.keep('drafts', `o:${o.id}`, null);
-      if (o.of && (o.how === 'reply' || o.how === 'forward')) this.accounts.get(a.id)?.answered(o.of, o.how === 'reply' ? 'a' : 'w');
+      if (o.of && ['reply', 'all', 'forward'].includes(o.how)) this.accounts.get(a.id)?.answered(o.of, o.how === 'forward' ? 'w' : 'a');
       for (const f of o.files || []) if (f.part) this.box.store.remove(f.part).catch(() => {});
       this.tell({ sent: o });
       await this.accounts.get(a.id)?.sent(o.mid, bytes);
@@ -369,11 +369,12 @@ Mail.Sync.Account = class {
     }
     // First the marks and then the moves, since a mail has another number afterwards.
     const all = [...groups].map(([k, ps]) => [...JSON.parse(k), ps]).sort((x, y) => (x[1] === 'move' || x[1] === 'remove') - (y[1] === 'move' || y[1] === 'remove'));
-    for (const [f, how, what, labels, ps] of all) for (let i = 0; i < ps.length; i += 200) try { await this.carry(f, how, what, labels, ps.slice(i, i + 200)); } catch (e) {
+    box.busy.set(a, new Set(all.flatMap(([, , , , ps]) => ps.map((p) => p.mail))));
+    try { for (const [f, how, what, labels, ps] of all) for (let i = 0; i < ps.length; i += 200) try { await this.carry(f, how, what, labels, ps.slice(i, i + 200)); } catch (e) {
       if (e.kind !== 'no') throw e;
       for (const p of ps) { box.set(`w:${p.mail}`, null); this.gone.add(f); }
       this.sync.tell({ refused: `${this.about.mail} didn’t allow this. ${e.message}` });
-    }
+    } } finally { box.busy.delete(a); }
     for (const [id] of mine) { const m = box.mails.get(id); if (m) box.settle(m); }
     // A mail that is nowhere was moved, and the server didn't say where to. It is looked for where it should be.
     for (const m of lost) { const w = box.wishes.get(m.id), f = w && (w.to?.startsWith('f:') ? w.to.slice(2) : this.folder(gmail && !['trash', 'junk'].includes(w.to) ? 'all' : w.to)); if (f && !w.sought) { box.set(`w:${m.id}`, { ...this.plain(w), sought: 1 }); this.gone.add(f); } else if (w) box.set(`w:${m.id}`, null); }

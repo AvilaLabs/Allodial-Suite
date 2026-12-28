@@ -1,0 +1,41 @@
+// The first page, connecting an account with real keys, and what one sees then. Also takes the pictures, with SHOTS=folder.
+import { live, sleep } from './live.mjs';
+import { fill } from './sample.mjs';
+live('first', 7950, async (w) => {
+  const p = await w.provider('gmail'), t = await w.window();
+  fill(p);
+  await t.shot('first');
+  w.check('two ways, and one is for later', await t.js(`[...document.querySelectorAll('.almail-choice')].map(e=>e.disabled).join()`) === 'false,true');
+  await t.click(t.button('Connect your emailGmail, iCloud, Yahoo or any other with IMAP. It stays at your provider, and you read and write it here.'));
+  await t.shot('connect');
+  await t.click(`([...document.querySelectorAll('.way')].at(-2))`);
+  await t.js(`document.querySelector('.almail-setup details').open=true`);
+  const f = (i) => `(document.querySelectorAll('.almail-setup input')[${i}])`;
+  for (const [i, s] of [[0, 'Ana Prado'], [1, 'ana@example.org'], [2, 'wrong'], [3, 'localhost'], [5, 'localhost']]) { await t.click(f(i)); await t.type(s); }
+  await t.shot('connect-other');
+  await t.click(t.button('Connect'));
+  await w.until('a wrong password is said', () => t.see('password', '.almail-why'), 9000);
+  await t.shot('connect-wrong');
+  await t.click(f(2)); await t.key('a', 2); await t.type('abcd efgh ijkl mnop'); await t.key('Enter');
+  await w.until('the mail is there', async () => (await t.list()).includes('Garden on Saturday') || (await t.list()).some((s) => s.includes('Garden')), 12000);
+  await w.until('all of it', () => t.js(`Mail.now.app.box.mails.size===46`), 15000);
+  await sleep(300);
+  await t.shot('list');
+  await t.click(t.row('Garden on Saturday'));
+  await w.until('the conversation is read', async () => (await t.frame(1) ?? await t.frame(0))?.includes('good spade'));
+  await sleep(300);
+  await t.shot('thread');
+  await t.click(t.row('Quince jam'));
+  await w.until('a picture in it', () => t.js(`document.querySelector('.almail-pane iframe')?.contentDocument.querySelector('img')?.naturalWidth===8`));
+  await sleep(200); await t.shot('files');
+  await t.click(t.row('order')); await w.until('it says what it did not load', () => t.see('wanted to load', '.almail-pane')); await sleep(200); await t.shot('shop');
+  await t.click(t.row('account will')); await w.until('it warns', () => t.see('leads to another', '.almail-pane')); await sleep(200); await t.shot('warn');
+  await t.click(t.row('Plan the garden')); await w.until('the invitation', () => t.see('Kitchen table', '.almail-pane')); await sleep(200); await t.shot('invited');
+  await t.look(true); await sleep(300); await t.shot('invited-dark');
+  await t.click(t.row('order')); await sleep(500); await t.shot('shop-dark');
+  await t.click(t.row('Garden on Saturday')); await sleep(500); await t.key('r'); await sleep(400); await t.type('Yes, I will be there at nine.'); await sleep(200); await t.shot('reply-dark');
+  await t.look(false); await t.shot('reply'); await t.key('Escape');
+  await t.size(390, 800, true); await sleep(400); await t.shot('phone-thread');
+  await t.js(`Mail.now.app.shut()`); await sleep(200); await t.shot('phone'); await t.click('.almail-top .round'); await sleep(300); await t.shot('phone-side');
+  await t.js(`Mail.now.app.root.classList.remove('side');void Mail.now.app.write()`); await sleep(300); await t.shot('phone-write');
+});

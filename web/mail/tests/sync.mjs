@@ -105,6 +105,22 @@ await it('away from the network and back', async () => {
   assert.ok(l[1].flags.has('\\Seen') && l[2].flags.has('\\Seen') && !l[1].labels.has('\\Inbox') && l[3].labels.has('\\Inbox'));
 });
 
+for (const kind of ['gmail', 'dovecot']) await it(`changing one's mind while it is on its way, ${kind}`, async () => {
+  const p = await provider(kind), box = kind === 'gmail' ? p.folder('[Gmail]/All Mail') : p.folder('INBOX');
+  p.put(mail('one')); p.put(mail('two'));
+  const c = await computer(new Shelf());
+  await c.on();
+  for (let i = 0; i < 25; i++) {
+    const back = c.box.act([c.m('one')], i % 2 ? { to: 'archive' } : { star: 1 });
+    await sleep(i % 9 * 3);
+    back();
+    await sleep(i % 4 * 5);
+  }
+  await until('it is as at first', () => !c.box.wishes.size && c.subjects('inbox').length === 2 && !c.m('one').star);
+  await sleep(300);
+  const there = kind === 'gmail' ? box.mails.filter((m) => m.labels.has('\\Inbox')) : box.mails;
+  assert.equal(there.length, 2); assert.ok(there.every((m) => !m.flags.has('\\Flagged'))); assert.equal(c.subjects('inbox').length, 2);
+});
 await it('the numbers of the mails begin again', async () => {
   const p = await provider('dovecot'), shelf = new Shelf();
   for (let i = 0; i < 40; i++) p.put(mail(`M${i}`));
