@@ -131,7 +131,8 @@ function makeReal() {
       jobs.delete(m.done || m.failed);
       for (const f of job.files) {
         f.waiting--;
-        if (m.failed) f.sync = { state: 'stuck', why: m.why, fix: 'Try again', again: () => { f.sync = { state: 'moving', p: 0 }; commit(job.changes, job.files); } };
+        if (m.failed) f.sync = { state: 'stuck', why: m.why, fix: 'Try again', again: () => again(job) };
+        else f.there = true;
       }
       onsync(job.files);
     }
@@ -245,6 +246,15 @@ function makeReal() {
 
   const jobs = new Map();
   let job = 0;
+  /** If the engine has heard of this file. */
+  const arrived = (f) => !!(f.head || f.there);
+  /** Sends what is still stuck of a job. A file that never arrived goes as it is now, and not as it was then. */
+  function again(job) {
+    const left = job.files.filter((f) => f.sync.state === 'stuck' && !f.waiting), fresh = left.filter((f) => !arrived(f)), rest = left.filter(arrived);
+    if (fresh.length) change(fresh.map((f) => { const v = f.v[f.v.length - 1]; return [f, undefined, v, v]; }));
+    for (const f of rest) f.sync = { state: 'moving', p: 0 };
+    if (rest.length) commit(job.changes.filter((c) => rest.some((f) => f.id === c.file)), rest);
+  }
   function commit(changes, files) {
     const said = new Promise((ok, no) => jobs.set(++job, { changes, files, ok, no }));
     said.catch(() => {}); // most only look at the marks
@@ -261,7 +271,7 @@ function makeReal() {
       if (!was || back || was.name !== is.name || was.parent !== is.parent) c.place = [is.parent, is.name];
       if (is.gone) c.content = was.gone ? null : ['deleted'];
       else if (f.type === 'folder') c.content = !was || back ? ['folder'] : null;
-      else if (patch.ver && (back || patch.ver !== was.ver)) c.content = ['like', patch.of || f.id, patch.ver];
+      else if (patch.ver && (back || patch.ver !== was?.ver)) c.content = ['like', patch.of || f.id, patch.ver];
       else if (back && is.ver) c.content = ['like', f.id, is.ver];
       else if (!was || back || patch.body && patch.body !== was.body) {
         c.content = ['blob', is.body.blob, is.body.blob.lastModified || Date.now()];
@@ -292,5 +302,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keepFor, keys, desktop, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, arrived, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keepFor, keys, desktop, withText, withFile, typeOf, newId, dropped };
 }

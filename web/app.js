@@ -31,8 +31,10 @@ function change(list, act, by = HERE) {
   const done = [];
   for (const [f, patch] of list) {
     const t = Math.max(now(), (f.v[f.v.length - 1]?.t || 0) + 1), was = cur(f);
-    if (real && f.sync.state === 'stuck' && !f.head) { // it never got there, so there is nothing to tell
-      if (patch.gone) S.files.delete(f.id);
+    if (real && was && !f.waiting && !real.arrived(f)) { // it never got there, so it goes as a new file, with all that was changed since
+      if (patch.gone) { S.files.delete(f.id); f.sync = { state: 'safe' }; continue; }
+      f.v = [{ ...was, ...patch, t, by, act: 'added', on: null, goesOn: false }];
+      done.push([f, undefined, cur(f), cur(f)]);
       continue;
     }
     f.v.push({ ...(was || {}), ...patch, t, by, act });

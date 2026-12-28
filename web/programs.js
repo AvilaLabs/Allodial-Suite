@@ -84,8 +84,8 @@ function runProgram(f, v, live) {
       try { made = await done; } catch (e) {
         // The program tries again with everything, so this one never was.
         if (last === body) last = before;
-        f.v = f.v.filter((x) => x !== mine);
-        f.sync = { state: 'safe' };
+        // A new file that never arrived stays stuck and keeps the newest there is of it.
+        if (real.arrived(f)) { f.v = f.v.filter((x) => x !== mine); f.sync = { state: 'safe' }; }
         throw e;
       }
       // This one, and not whatever this window wrote last. That can be two versions put together, which the program hasn't seen.

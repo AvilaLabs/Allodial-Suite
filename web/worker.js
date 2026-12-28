@@ -219,15 +219,16 @@ async function doIt(port, job, changes) {
         else if (content[0] === 'blob') b.byte(3).num(sent).num(Math.floor((content[2] || Date.now()) / 1000));
         else b.byte(4).raw(unhex(content[1])).raw(unhex(content[2]));
         // A window that writes again before it heard back goes on from what it wrote before.
-        const from = base === 'mine' ? port.made.get(file) : base;
+        const from = base === 'mine' || !base && content?.[0] === 'blob' ? port.made.get(file) : base;
+        if (base === 'mine' && !from) throw new Refused('What came before it couldn’t be saved.');
         if (from && side) b.byte(2).raw(unhex(from)).raw(unhex(side)); else if (from) b.byte(1).raw(unhex(from)); else b.byte(0);
         b.byte(goesOn ? 1 : 0);
       }
       dirty++;
       return told('change', b);
     });
-    await keep();
     for (const [f, v] of Object.entries(made)) port.made.set(f, v);
+    await keep();
     port.postMessage({ done: job, files: changes.map((c) => c.file), made });
     look();
   } finally { for (const n of sent) call('forget', new Bytes().num(n)); }
