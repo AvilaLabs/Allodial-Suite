@@ -8,12 +8,14 @@ use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
+use suite_messages::qr;
 use suite_messages_run::app::{App, PEOPLE};
 
 const HELP: &str = "\
 state | talk|N | invite|NAME | accept|LETTERS|NAME | confirm|N|CODE | compared|N|1
 write|N|TEXT||EFFECT|SECONDS | react|N|ID|MARK | delete|N|ID | send|N|PATH | save|N|ID|PATH
 ask|N|ABOUT | prove|N|ID|1 | approve | refuse | game|N | play|N|ID|COLUMN
+code|LETTERS | scan|PICTURE.pgm
 open-old | close-old | remove|N | go-on|N | wait|VERSION|MS | quit";
 
 fn main() {
@@ -76,6 +78,8 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
             ["save", n, id, path] => run(&["whole", n, id])
                 .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
                 .map(|()| b"{}".to_vec()),
+            ["code", letters] => code(letters),
+            ["scan", path] => scan(path),
             _ => run(&parts),
         };
         match out {
@@ -86,6 +90,36 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
     }
     app.stop();
     Ok(())
+}
+
+/// Two rows of the code in one line of text, light on dark.
+fn code(letters: &str) -> Result<Vec<u8>, String> {
+    let c = qr::write(&letters.to_ascii_uppercase()).ok_or("This doesn't fit in a code.")?;
+    let n = c.side as i32;
+    let dark = |x: i32, y: i32| (0..n).contains(&x) && (0..n).contains(&y) && c.dark[(y * n + x) as usize];
+    let mut out = String::new();
+    for y in (-2..n + 2).step_by(2) {
+        out.extend((-2..n + 2).map(|x| match (dark(x, y), dark(x, y + 1)) {
+            (false, false) => '\u{2588}',
+            (false, true) => '\u{2580}',
+            (true, false) => '\u{2584}',
+            (true, true) => ' ',
+        }));
+        out.push('\n');
+    }
+    Ok(out.into_bytes())
+}
+
+/// Reads a code from a picture in the simplest format there is, P5.
+fn scan(path: &str) -> Result<Vec<u8>, String> {
+    let b = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut parts = b.splitn(4, |c| c.is_ascii_whitespace());
+    let mut next = || parts.next().and_then(|p| std::str::from_utf8(p).ok()).unwrap_or_default().to_string();
+    let (kind, w, h) = (next(), next().parse().unwrap_or(0), next().parse().unwrap_or(0));
+    if kind != "P5" || b.len() < w * h {
+        return Err("This isn't a picture in the format P5.".into());
+    }
+    qr::read(&b[b.len() - w * h..], w, h).map(String::into_bytes).ok_or_else(|| "There is no code in it.".into())
 }
 
 /// The key for the notes lies beside them here, so whoever has the folder can read it. The phone keeps it in Android's key store.

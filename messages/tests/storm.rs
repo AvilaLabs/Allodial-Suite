@@ -176,6 +176,7 @@ struct Person {
     who: HashMap<usize, u32>,
     /// When the notes were last set back, or the phone replaced.
     broken: u64,
+    replaced: u64,
 }
 
 /// One that was written: from, to, the text, when.
@@ -235,6 +236,7 @@ impl World {
                     off_until: 0,
                     who: HashMap::new(),
                     broken: 0,
+                    replaced: 0,
                 }
             })
             .collect();
@@ -350,6 +352,11 @@ impl World {
     /// The device names a new phone, for all contacts.
     fn replace(&mut self, i: usize) {
         let now = self.now();
+        // If two of them each get two new phones before a book is written, neither knows a key that the other still has.
+        // They have to meet again then.
+        if self.people.iter().any(|p| p.replaced + 1800 > now) {
+            return;
+        }
         let p = &mut self.people[i];
         let g = p.phone.lock().unwrap().generation();
         let d = &mut p.dice;
@@ -378,7 +385,7 @@ impl World {
         drop(old);
         p.copies.clear();
         p.notes.all.lock().unwrap().clear();
-        p.broken = now;
+        (p.broken, p.replaced) = (now, now);
         *p.phone.lock().unwrap() = phone;
         self.with(i, |_, _, _| ());
     }
