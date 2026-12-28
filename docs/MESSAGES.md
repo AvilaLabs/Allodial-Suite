@@ -158,6 +158,9 @@ it, and that is who knows whom. We don't offer that.
 
 So it is made for small hosts. A text takes one block, and arrives after ten seconds on average, and later if the phones have more to say.
 
+The app sends every second for now, since nobody wants to wait when trying something out. That is ten times what the table says. Between two
+emulators on one laptop a text then took 3 to 5 seconds to show up on the other screen.
+
 **Pictures** go as pieces, sealed and filled up to 64 KB or 1 MB. The program that stored them then puts a public notice with their names in the
 lane, and every program on the host fetches them, whether they are for it or not. Those that aren't are forgotten. This is done for up to 4 MB for each picture and
 64 MB a day. A larger file is only fetched when you tap it, and then the host sees that you fetch what the other one stored. The page
@@ -195,8 +198,9 @@ To read them you connect the device and approve that it gives out the key once m
 forgets the key. A hacked phone could keep it, and then has everything that was sealed so far. So the device gives a new one at the
 same time, and what is sealed later is out of reach again.
 
-The words of your seed bring back the keys, and no conversations. Those are nowhere but on the two phones. If the words leak, whoever has them
-still needs the phone.
+The words of your seed bring back the keys, and no conversations. Those are nowhere but on the two phones. Whoever finds
+the words can't read what you wrote without the phone. But they can do everything that the device can. So they can prove that they are you, and set up a new phone
+in your place as in section 8.
 
 
 ## 8. A new phone
@@ -210,11 +214,11 @@ otherwise the host would see when you add somebody. So a contact from the last h
 1. The device gives the new phone the old everyday branch, and the phone finds the book.
 2. The device gives it the next generation, which the old phone doesn't have.
 3. For each contact, the device signs that the everyday key is now the one of that generation (`authority_replace`). It works out
-   the new key itself, so the phone can't put in another.
+   the new key itself, so the phone can't put in another. You approve this once for each contact.
 4. The new phone says hello to each contact with that signature. Their program checks it against your owner key, takes the new key, and
-   drops the old phone. You approve this once for each contact. They see a line that says you have a new phone. There is nothing to click away.
+   drops the old phone. They see a line that says you have a new phone. There is nothing to click away.
 
-This hello is the pattern IK of Noise with the shared secret mixed in, so the thief can't read it or answer it. What your contacts wrote and the old phone never
+This hello is the pattern IK of Noise. It is sealed for the key of your contact, so the thief can't read it or answer it. What your contacts wrote and the old phone never
 confirmed is sent again to the new one. The rest stays on the old phone, unless you still have it.
 
 Until you do this, a thief with the unlocked phone is you to your contacts. They can also write a false address book. Your contacts'
