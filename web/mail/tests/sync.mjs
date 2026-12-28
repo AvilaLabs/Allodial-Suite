@@ -1,0 +1,253 @@
+// A mailbox in step with its provider, on one computer and on two, on and off, against the small provider. Without a browser.
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import { Provider } from './provider.mjs';
+import { pipe, worker } from './pipe.mjs';
+import { Shelf } from './shelf.mjs';
+const need = createRequire(import.meta.url), Mail = need('../files.js');
+globalThis.wordsOf = need('../words.js');
+for (const n of ['workers', 'box', 'sync']) need(`../${n}.js`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let bad = 0, n = 0;
+const only = process.argv[2], t0 = Date.now();
+const it = async (name, f) => { if (only && !name.includes(only)) return; const t = Date.now(); try { await f(); console.log('ok  ', name, `${Date.now() - t} ms`); } catch (e) { bad++; console.log('BAD ', name, e.stack.split('\n').slice(0, 7).join('\n')); } for (const f of ends.splice(0).reverse()) await f(); };
+const ends = [];
+const until = async (what, f, ms = 8000) => { const t = Date.now(); let v, e; do { try { v = await f(); e = null; } catch (x) { e = x; v = false; } if (v) return v; await sleep(15); } while (Date.now() - t < ms); throw new Error(`never: ${what}${e ? ` (${e.message})` : ''}`); };
+const mail = (s, { text = 'Hello', from = 'Bo <bo@example.com>', re, more = '' } = {}) => `From: ${from}\r\nTo: Ana <ana@example.org>\r\nSubject: ${s}\r\nMessage-ID: <${++n}@example.com>\r\nDate: Mon, 28 Dec 2026 12:00:00 +0000\r\n${re ? `In-Reply-To: <${re}@example.com>\r\nReferences: <${re}@example.com>\r\n` : ''}${more}\r\n${text}\r\n`;
+async function provider(kind, o) { const p = await new Provider(kind, o).start(7971, 7972); ends.push(() => p.stop()); return p; }
+const ACCOUNT = { mail: 'ana@example.org', name: 'Ana', user: 'ana@example.org', pass: 'abcd efgh ijkl mnop', imap: { host: 'localhost', port: 7971 }, smtp: { host: 'localhost', port: 7972 }, added: 1 };
+async function computer(shelf, me = 'one', { account = true, pause = 0.02, sync = true } = {}) {
+  const way = pipe(), workers = Mail.workers((name) => worker(name, name === 'line.js' ? way : null)), store = shelf.computer(me), box = await new Mail.Box(store, { wait: 60 }).open();
+  if (account && !box.accounts.length) box.keep('accounts', 'a:a1', ACCOUNT);
+  const s = sync ? new Mail.Sync(box, workers, { online: () => !way.off, pause }) : null, c = { way, workers, store, box, sync: s, told: [] };
+  s?.on((m) => typeof m === 'object' && c.told.push(m));
+  c.stop = async () => { s?.stop(); await box.close(); workers.stop(); way.stop(); store.away = true; };
+  c.acct = () => s.accounts.get('a1');
+  c.on = () => until('connected', () => c.acct()?.checked && !c.acct().filling);
+  c.subjects = (b) => box.list(b).map(({ th }) => { const l = box.of(th, b); if (!l.length) throw new Error(JSON.stringify([[...th.mails].map((m) => [m.about.s, m.boxes, m.at.map((p) => p.row), m.about.i, m.packs.length, box.mails.get(m.id) === m]), box.wishes.size, me])); return l.at(-1).about.s; });
+  c.m = (s) => [...box.mails.values()].find((m) => m.about.s === s);
+  ends.push(() => c.stop());
+  return c;
+}
+const boxOf = (kind) => (kind === 'gmail' ? '[Gmail]/All Mail' : 'INBOX'), trash = { gmail: '[Gmail]/Trash', icloud: 'Deleted Messages', yahoo: 'Trash', dovecot: 'INBOX.Trash', old: 'Trash' }, junk = { gmail: '[Gmail]/Spam', icloud: 'Junk', yahoo: 'Bulk', dovecot: 'INBOX.Junk', old: 'Junk' };
+const has = (p, f, s) => p.folder(f)?.mails.some((m) => m.raw.includes(`Subject: ${s}\r\n`));
+
+for (const kind of ['gmail', 'icloud', 'yahoo', 'dovecot', 'old']) await it(`${kind}: read, star, archive, delete, junk, undo, and new mail`, async () => {
+  const p = await provider(kind), shelf = new Shelf();
+  for (let i = 0; i < 90; i++) p.put(mail(`M${i}`, { text: `word${i} common`, re: i % 10 === 9 ? n : 0 }), { flags: i % 2 ? ['\\Seen'] : [], date: Date.now() - (90 - i) * 60e3 });
+  const c = await computer(shelf), box = boxOf(kind);
+  await c.on();
+  assert.equal(c.box.mails.size, 90);
+  assert.equal(c.box.list('inbox').length, 81);
+  assert.equal(c.subjects('inbox')[0], 'M89');
+  assert.equal(c.box.unread('inbox'), 45);
+  const at = (f, s) => p.folder(f).mails.find((m) => m.raw.includes(`Subject: ${s}\r\n`));
+  c.box.act([c.m('M80'), c.m('M82')], { see: 1 });
+  c.box.act([c.m('M80')], { star: 1 });
+  await until('seen and starred there', () => at(box, 'M80').flags.has('\\Seen') && at(box, 'M80').flags.has('\\Flagged') && at(box, 'M82').flags.has('\\Seen'));
+  const undo = c.box.act([c.m('M71'), c.m('M72')], { to: 'archive' });
+  assert.ok(!c.subjects('inbox').includes('M71'));
+  await until('archived there', () => (kind === 'gmail' ? !at(box, 'M71').labels.has('\\Inbox') : !has(p, 'INBOX', 'M71')) && !c.box.wishes.size);
+  assert.ok(c.subjects('archive').includes('M71'), c.subjects('archive'));
+  undo();
+  assert.ok(c.subjects('inbox').includes('M71'));
+  await until('back there', () => (kind === 'gmail' ? at(box, 'M71').labels.has('\\Inbox') : has(p, 'INBOX', 'M71')) && !c.box.wishes.size);
+  const back = c.box.act([c.m('M73')], { to: 'trash' });
+  await until('in the bin there', () => has(p, trash[kind], 'M73') && !has(p, box, 'M73') && !c.box.wishes.size);
+  back();
+  await until('out of the bin', () => has(p, box, 'M73') && !has(p, trash[kind], 'M73') && !c.box.wishes.size);
+  assert.ok(c.subjects('inbox').includes('M73'), [c.m('M73').boxes, c.m('M73').at]);
+  c.box.act([c.m('M74')], { to: 'junk' });
+  await until('junk there', () => has(p, junk[kind], 'M74') && !c.box.wishes.size);
+  c.box.act([c.m('M75')], { to: 'trash' });
+  await until('deleted', () => has(p, trash[kind], 'M75') && !c.box.wishes.size);
+  c.box.act([c.m('M75')], { to: 'gone' });
+  await until('deleted for good', () => !has(p, trash[kind], 'M75') && !c.box.wishes.size);
+  assert.deepEqual(c.m('M75').boxes, []);
+  if (kind === 'gmail') { c.box.act([c.m('M60')], { add: ['Reise & Büro'] }); await until('a label', () => at(box, 'M60').labels.has('Reise & Büro') && !c.box.wishes.size); assert.ok(c.m('M60').boxes.includes('l:a1/Reise & Büro')); }
+  // Somebody uses another program.
+  at(box, 'M50').flags.add('\\Seen'); p.change(p.folder(box), at(box, 'M50'));
+  p.drop(p.folder(box), at(box, 'M51'));
+  p.put(mail('New one', { from: 'Cy <cy@example.net>' }));
+  await until('news arrive', () => c.m('New one')?.boxes.includes('inbox') && c.m('M50').seen && !c.m('M51').boxes.length, kind === 'old' ? 15000 : 8000);
+  assert.ok(c.told.some((m) => m.came?.[0].about.s === 'New one'));
+  assert.deepEqual(c.box.find('word44').map(({ th }) => [...th.mails].map((m) => m.about.s)), [['M44']]);
+  assert.equal(c.box.find('from:cy new').length, 1);
+  assert.equal(c.box.find('from:cy -subject:new').length, 0);
+  const { raw } = await c.box.letter(c.m('M44'));
+  assert.ok(Buffer.from(raw).equals(p.folder(box).mails.find((m) => m.raw.includes('Subject: M44\r\n')).raw));
+  // Closed and opened again, everything is there without the provider.
+  await c.stop();
+  const d = await computer(shelf, 'one', { sync: false });
+  assert.deepEqual(d.subjects('inbox'), c.subjects('inbox'));
+  assert.equal(d.box.unread('inbox'), c.box.unread('inbox'));
+  assert.equal(d.box.find('word44').length, 1);
+  assert.ok(!p.log.some((l) => /BAD |ERROR/.test(l)), p.log.filter((l) => /BAD |ERROR/.test(l)));
+});
+
+await it('away from the network and back', async () => {
+  const p = await provider('gmail'), shelf = new Shelf();
+  for (let i = 0; i < 30; i++) p.put(mail(`M${i}`));
+  const c = await computer(shelf);
+  await c.on();
+  c.way.off = true; p.cut(); c.way.stop();
+  await until('it knows', () => c.acct().state === 'wait');
+  c.box.act([c.m('M1'), c.m('M2')], { see: 1 });
+  c.box.act([c.m('M1')], { to: 'archive' });
+  c.box.act([c.m('M3')], { to: 'trash' });
+  c.box.act([c.m('M3')], { to: 'inbox' });
+  p.put(mail('Meanwhile'));
+  await c.box.save();
+  c.way.off = false;
+  c.sync.now();
+  await until('all of it', () => !c.box.wishes.size && c.m('Meanwhile'));
+  const l = p.folder('[Gmail]/All Mail').mails;
+  assert.ok(l[1].flags.has('\\Seen') && l[2].flags.has('\\Seen') && !l[1].labels.has('\\Inbox') && l[3].labels.has('\\Inbox'));
+});
+
+for (const kind of ['gmail', 'dovecot', 'yahoo']) await it(`mail that comes at any moment, ${kind}`, async () => {
+  const p = await provider(kind);
+  p.put(mail('first'));
+  const c = await computer(new Shelf());
+  await c.on();
+  for (let i = 0; i < 24; i++) {
+    if (i % 3 === 1) c.box.act([c.m('first')], { star: i % 2 }); // so that the connection is busy with something else
+    if (i % 3 === 2) c.sync.now();
+    await sleep(i * 31 % 97);
+    p.put(mail(`N${i}`));
+    if (i % 4 === 3) await until(`N${i} is there`, () => c.m(`N${i}`), 4000);
+  }
+  const asked = p.log.length;
+  await sleep(1500);
+  assert.ok(p.log.length - asked < 14, 'it comes to rest');
+});
+for (const kind of ['gmail', 'dovecot']) await it(`changing one's mind while it is on its way, ${kind}`, async () => {
+  const p = await provider(kind), box = kind === 'gmail' ? p.folder('[Gmail]/All Mail') : p.folder('INBOX');
+  p.put(mail('one')); p.put(mail('two'));
+  const c = await computer(new Shelf());
+  await c.on();
+  for (let i = 0; i < 25; i++) {
+    const back = c.box.act([c.m('one')], i % 2 ? { to: 'archive' } : { star: 1 });
+    await sleep(i % 9 * 3);
+    back();
+    await sleep(i % 4 * 5);
+  }
+  await until('it is as at first', () => !c.box.wishes.size && c.subjects('inbox').length === 2 && !c.m('one').star).catch((e) => { throw new Error(`${e.message} ${JSON.stringify([[...c.box.wishes], c.subjects('inbox'), c.m('one').at.map((x) => [x.row, x.flags, x.labels]), box.mails.map((m) => [m.uid, [...m.flags], [...m.labels]]), c.acct().state])} ${p.log.slice(-14).join('\n')}`); });
+  await sleep(300);
+  const there = kind === 'gmail' ? box.mails.filter((m) => m.labels.has('\\Inbox')) : box.mails;
+  assert.equal(there.length, 2); assert.ok(there.every((m) => !m.flags.has('\\Flagged'))); assert.equal(c.subjects('inbox').length, 2);
+});
+await it('the numbers of the mails begin again', async () => {
+  const p = await provider('dovecot'), shelf = new Shelf();
+  for (let i = 0; i < 40; i++) p.put(mail(`M${i}`));
+  const c = await computer(shelf);
+  await c.on();
+  const before = p.log.filter((l) => /BODY.PEEK\[\]/.test(l)).length, f = p.folder('INBOX');
+  f.validity++; f.mails.reverse(); f.mails.forEach((m, i) => { m.uid = i + 1; });
+  p.cut();
+  await until('all are there again', () => c.acct().up && c.box.in.get(c.acct().main)?.get(1)?.mail === c.m('M39').id && c.subjects('inbox').length === 40);
+  assert.equal(p.log.filter((l) => /BODY.PEEK\[\]/.test(l)).length, before, 'nothing is fetched twice');
+});
+
+await it('a mailbox that says it has mails and shows none', async () => {
+  const p = await provider('dovecot'), shelf = new Shelf();
+  for (let i = 0; i < 10; i++) p.put(mail(`M${i}`));
+  const c = await computer(shelf);
+  await c.on();
+  p.odd['UID SEARCH'] = '* SEARCH\r\nTAG OK x\r\n';
+  p.put(mail('x')); p.cut();
+  await sleep(600);
+  assert.equal(c.subjects('inbox').length, 10);
+});
+
+await it('two computers, and nothing stays twice', async () => {
+  const p = await provider('icloud'), shelf = new Shelf();
+  for (let i = 0; i < 700; i++) p.put(mail(`M${i}`, { text: `text ${i} `.repeat(60) }), { folder: i % 7 ? 'INBOX' : 'Archive' });
+  const a = await computer(shelf, 'one'), b = await computer(shelf, 'two');
+  await a.on(); await b.on();
+  a.box.act([a.m('M1')], { see: 1 }); b.box.act([b.m('M2')], { star: 1 }); b.box.act([b.m('M1')], { to: 'trash' });
+  for (let i = 0; i < 5; i++) p.put(mail(`Both ${i}`));
+  const same = () => { const f = (c) => JSON.stringify([...c.box.mails.values()].filter((m) => m.boxes.length).map((m) => [m.about.s, m.seen, m.star, [...m.boxes].sort()]).sort()); return f(a) === f(b) && a.box.mails.size === 705 && a.m('M1').boxes[0] === 'trash' && a.m('M1').seen && a.m('M2').star; };
+  await until('both show the same', same, 15000);
+  await until('all is written', async () => { await a.box.save(true); await b.box.save(true); return !a.box.fresh.size && !b.box.fresh.size && !a.box.dirty && !b.box.dirty; });
+  for (let i = 0; i < 4; i++) { await a.box.tidy(); await sleep(50); await b.box.tidy(); await sleep(50); }
+  await until('both know it', () => a.box.packs.size === b.box.packs.size);
+  const times = [...a.box.mails.values()].map((m) => m.packs.filter((x) => x.kind === 'list').length);
+  assert.ok(times.every((x) => x <= 1), `some are stored ${Math.max(...times)} times`);
+  assert.ok([...a.box.mails.values()].every((m) => m.packs.length), 'some are nowhere');
+  await a.stop(); await b.stop();
+  const c = await computer(shelf, 'three', { sync: false });
+  assert.equal(c.box.mails.size, 705);
+  assert.deepEqual(c.subjects('inbox').sort(), a.subjects('inbox').sort());
+  for (const m of [...c.box.mails.values()].slice(0, 30)) assert.ok((await c.box.letter(m)).raw.length > 100);
+});
+
+await it('what was deleted for good goes out of the packs after a while', async () => {
+  const p = await provider('dovecot'), shelf = new Shelf();
+  for (let i = 0; i < 12; i++) p.put(mail(`M${i}`, { text: `secret${i}`, date: Date.now() - (60 - i) * 60e3 }));
+  const c = await computer(shelf); await c.on(); await c.box.save(true);
+  const all = [...c.box.fresh]; for (const part of all.length ? [] : [await c.box.takeOut([...c.box.packs.values()][0])]) { const old = [...c.box.packs.values()]; await c.box.writePack(part); for (const o of old) { c.box.unpack(o); await shelf.computer('x').remove(o.file); } }
+  c.box.act([c.m('M3')], { to: 'gone' }); await until('gone there', () => !has(p, 'INBOX', 'M3') && !c.box.wishes.size); await c.box.save(true);
+  const inside = async () => { let n = 0; for (const x of c.box.packs.values()) if (x.kind === 'list' && x.keys.length) n += x.keys.length; return n; };
+  assert.equal(await inside(), 12); await c.box.tidy(); assert.equal(await inside(), 12, 'not at once');
+  const now = c.box.now; c.box.now = () => now.call(c.box) + 31 * 864e5;
+  await c.box.tidy(); assert.equal(await inside(), 11); c.box.now = now;
+  assert.equal([...shelf.files.values()].filter((f) => / letters/.test(f.name)).length, 1);
+  const raw = await c.box.letter(c.m('M4')); assert.ok(new TextDecoder().decode(raw.raw).includes('Subject: M4'));
+});
+
+await it('sending, and the copy of it is there once', async () => {
+  for (const kind of ['gmail', 'icloud']) {
+    const p = await provider(kind), shelf = new Shelf(), c = await computer(shelf);
+    p.put(mail('Question'));
+    await c.on();
+    const post = (o) => c.box.keep('drafts', `o:${o.id}`, { acct: 'a1', to: [['bo@example.com', 'Bo']], subject: 'Answer', text: 'Yes', html: '<p>Yes</p>', by: 'one', state: 'waiting', when: Date.now(), made: Date.now(), mid: `${o.id}@example.org`, files: [], ...o });
+    post({ id: 'x1', bcc: [['secret@example.com']], of: c.m('Question').id, how: 'reply', answers: c.m('Question').about.i, before: [c.m('Question').about.i] });
+    await until('it went', () => p.sent.length === 1);
+    assert.deepEqual(p.sent[0].to, ['bo@example.com', 'secret@example.com']);
+    assert.ok(!/secret|bcc|X-Mailer|User-Agent/i.test(p.sent[0].raw) && /\+0000/.test(p.sent[0].raw), p.sent[0].raw);
+    await until('it is in the conversation', () => c.box.list('inbox').some(({ th }) => c.box.of(th).length === 2) && !c.box.all('drafts', 'o:').length);
+    await sleep(200);
+    assert.equal(c.box.list('sent').length, 1);
+    assert.equal(p.folder(kind === 'gmail' ? '[Gmail]/All Mail' : 'Sent Messages').mails.filter((m) => m.raw.includes('x1@example.org')).length, 1);
+    await until('the question is marked', () => c.m('Question').answered);
+    post({ id: 'x2', when: Date.now() + 400 });
+    await sleep(200); assert.equal(p.sent.length, 1); await until('later', () => p.sent.length === 2);
+    p.odd.cutAfter = true;
+    post({ id: 'x3' });
+    await until('it isn’t sure', () => c.box.all('drafts', 'o:')[0]?.state === 'unsure');
+    post({ id: 'x3', state: 'none' }); post({ id: 'x4', to: [['nobody@example.com']] });
+    await until('refused', () => c.box.all('drafts', 'o:').find((o) => o.id === 'x4').state === 'refused');
+    post({ id: 'x5', by: 'two' });
+    await sleep(200); assert.equal(p.sent.length, 3, 'only the computer where it was written sends it');
+    await c.stop(); p.stop();
+  }
+});
+
+await it('a wrong password isn’t tried again by itself', async () => {
+  const p = await provider('gmail', { pass: 'other' }), c = await computer(new Shelf());
+  await until('it says so', () => c.acct().state === 'login');
+  await sleep(500);
+  assert.equal(p.log.filter((l) => /AUTHENTICATE|LOGIN/.test(l)).length, 1);
+  c.box.keep('accounts', 'a:a1', { ...ACCOUNT, pass: 'other' });
+  await until('the right one', () => c.acct()?.state === 'on');
+});
+
+await it('the host can’t be reached for a while', async () => {
+  const p = await provider('dovecot'), shelf = new Shelf();
+  const c = await computer(shelf);
+  await c.on();
+  shelf.down = true;
+  p.put(mail('Kept'));
+  await until('it is shown', () => c.m('Kept'));
+  c.box.act([c.m('Kept')], { star: 1 });
+  await sleep(400);
+  assert.ok(c.box.dirty && c.box.problem);
+  shelf.down = false;
+  await c.box.save(true);
+  assert.ok(!c.box.dirty && !c.box.problem);
+  await c.stop();
+  assert.ok((await computer(shelf, 'one', { sync: false })).m('Kept').star);
+});
+console.log(`${bad} bad, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+process.exit(bad ? 1 : 0);

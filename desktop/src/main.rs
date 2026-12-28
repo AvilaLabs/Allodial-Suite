@@ -7,6 +7,7 @@ mod gtk;
 mod keyring;
 
 use allodial_drive::page;
+use allodial_drive::pass::Pass;
 use folder::{quoted, Folder, Order};
 use gtk::*;
 use std::cell::RefCell;
@@ -35,6 +36,7 @@ struct App {
     key: Obj,
     orders: mpsc::Sender<Order>,
     host: Arc<dyn Host>,
+    pass: Arc<Pass>,
     store: String,
     home: PathBuf,
 }
@@ -149,7 +151,7 @@ unsafe fn begin(app: Obj, home: PathBuf) -> Result<()> {
         connect(window, "delete-event", std::mem::transmute::<Delete, Callback>(closing), null_mut());
         gtk_container_add(window, view);
         let store = format!("{}\napp\n{computer}", name.trim());
-        APP.set(Some(App { app, window, view, key: null_mut(), orders, host, store, home }));
+        APP.set(Some(App { app, window, view, key: null_mut(), orders, host, pass: Arc::default(), store, home }));
         gtk_widget_show_all(window);
         webkit_web_view_load_uri(view, c(PAGE).as_ptr());
     }
@@ -184,7 +186,7 @@ unsafe extern "C" fn ask(request: Obj, _: Obj) {
     if path == "/lock" {
         return unsafe { give_lock(request) };
     }
-    if method != "POST" || path != "/" {
+    if method != "POST" || !["/", "/mail"].contains(&path) {
         let given = match path {
             "/store" => with(|a| page::store(&a.store)),
             _ => page::find(path),
@@ -193,11 +195,20 @@ unsafe extern "C" fn ask(request: Obj, _: Obj) {
         return unsafe { answer(request, status, given.unwrap_or_else(nothing)) };
     }
     let body = unsafe { read_all(webkit_uri_scheme_request_get_http_body(request)) };
-    let Some(host) = with(|a| a.host.clone()) else { return };
+    let Some((host, pass)) = with(|a| (a.host.clone(), a.pass.clone())) else { return };
+    let mail = path == "/mail";
     let request = unsafe { g_object_ref(request) } as usize;
     std::thread::spawn(move || {
-        let (status, body) = server::reply(&body, &*host);
-        let status = status[..3].parse().expect("a number first");
+        let (status, body) = if mail {
+            // Bytes for a mail provider. The page's own address only exists in here, so nobody else can ask.
+            match pass.answer(&body) {
+                Ok(b) => (200, b),
+                Err(why) => (409, why.into_bytes()),
+            }
+        } else {
+            let (status, body) = server::reply(&body, &*host);
+            (status[..3].parse().expect("a number first"), body)
+        };
         later(move || unsafe {
             answer(request as Obj, status, Given { kind: "application/octet-stream", body, ..nothing() });
             g_object_unref(request as Obj);

@@ -184,3 +184,40 @@ fn other_websites_are_refused() {
     assert_eq!(ask("evil.example", "Origin: http://evil.example\n"), no);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// What is beside the host only answers a page that a browser got from here.
+#[test]
+fn only_our_own_page_gets_past_the_host() {
+    use std::io::{Read, Write};
+    let dir = std::env::temp_dir().join(format!("allodial-beside-{}", std::process::id()));
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    let host = Arc::new(DiskHost::open(&dir).unwrap());
+    let beside =
+        suite_host::server::Beside { path: "/mail", largest: 8, answer: Arc::new(|b| Ok([b"got ", b].concat())) };
+    std::thread::spawn(move || suite_host::server::serve_beside(l, host, None, Some(beside)));
+    let ask = |path: &str, head: &str, body: &str| {
+        let mut s = std::net::TcpStream::connect(at).unwrap();
+        write!(s, "POST {path} HTTP/1.1\r\n{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        s.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut b = String::new();
+        let _ = s.read_to_string(&mut b);
+        b
+    };
+    let ours = format!("Host: {at}\r\nOrigin: http://{at}\r\n");
+    assert!(ask("/mail", &ours, "hello").ends_with("got hello"));
+    assert!(ask("/mail", &format!("{ours}Sec-Fetch-Site: same-origin\r\n"), "hello").ends_with("got hello"));
+    for (path, head, body) in [
+        ("/mail", format!("Host: {at}\r\n"), "hello"),
+        ("/mail", format!("Host: {at}\r\nOrigin: null\r\n"), "hello"),
+        ("/mail", format!("Host: {at}\r\nOrigin: http://evil.example\r\n"), "hello"),
+        ("/mail", format!("Host: evil.example:{0}\r\nOrigin: http://evil.example:{0}\r\n", at.port()), "hello"),
+        ("/mail", format!("{ours}Sec-Fetch-Site: cross-site\r\n"), "hello"),
+        ("/mail", ours.clone(), "far too long"),
+        ("/other", ours.clone(), "hello"),
+    ] {
+        let b = ask(path, &head, body);
+        assert!(b.starts_with("HTTP/1.1 400"), "{path} {head} {b}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

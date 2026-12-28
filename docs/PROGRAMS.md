@@ -1,6 +1,7 @@
 # How a program fits into the suite
 
 Drive keeps files and knows nothing about what is inside of them. A program such as Docs, Sheets, Slides, Forms, Notes, Photos, Calendar or Contacts is an editor for one kind of file.
+Mail is the exception. It has several files that belong together, so Drive opens it as a whole, with `whole` in `programs.js`.
 It gets the bytes of a file, shows them, and gives bytes back. It never sees a key, the host, or where the file is kept.
 
 

@@ -29,8 +29,13 @@ Keep. Reminders only show while the board is open.
 Allodial Photos shows the pictures in your Drive by date, with albums, search and editing. It takes in the zips that Google Photos
 gives you, with their dates and captions. It has no backup from a phone yet.
 
+Allodial Mail reads and writes the email you already have, from Gmail, iCloud, Yahoo or another provider with IMAP. Your computer
+talks to the provider itself. The provider still sees your mail, but what Drive keeps of it is encrypted. So far it has only been
+tried with a stand-in for those providers, never with a real account. Outlook.com doesn't work yet.
+
 Allodial Calendar has a day, a week, a month and a list, understands events typed in plain English, and reads and writes the
-.ics files of Google, Apple and Outlook. It reminds you only while it is open.
+.ics files of Google, Apple and Outlook. It reminds you only while it is open. You also find it as a tab
+in Mail, where an invitation goes into it when you say yes.
 
 Allodial Contacts is an address book. It reads and writes the contact files of Google, Apple, Outlook and
 Android phones, but it doesn't sync with any of them.
@@ -47,7 +52,7 @@ need it. Drive makes an Allodial Key with you when you begin.
 
 You need Linux, Rust, and clang with llvm-ar.
 
-    rustup target add wasm32-unknown-unknown
+    rustup target add wasm32-unknown-unknown wasm32-wasip1
     web/build.sh
     cargo run -p allodial-drive -- demo ~/allodial-demo
 
@@ -76,7 +81,7 @@ Sharing with other people comes after that.
 ## More to read
 
 - [Storage](docs/STORAGE.md), how it works and what the server still learns
-- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Slides](docs/SLIDES.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md), [Photos](docs/PHOTOS.md), [Calendar](docs/CALENDAR.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
+- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Slides](docs/SLIDES.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md), [Photos](docs/PHOTOS.md), [Mail](docs/MAIL.md), [Calendar](docs/CALENDAR.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
 - [Messages](docs/MESSAGES.md), how it works and what it doesn't stop
 - [Design](docs/DESIGN.md), what each program should do
 - [Sharing](docs/SHARING.md), the plan for more than one person

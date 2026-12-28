@@ -166,7 +166,7 @@ async function downloads(ids) {
 // ---- looking inside files -----------------------------------------------------------------------------
 
 /** What can be read in a file, or null if there is nothing or it is too large to look at. */
-const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (programOf(f) && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
+const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (programOf(f) && !PROGRAMS[f.type].whole && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
 async function textIn(f, v) {
   if (f.type === 'text') return v.body.text ?? (await real.blob(v)).text();
   const bytes = await bytesOf(f, v), P = programOf(f) || importer(f, v).of;
@@ -670,6 +670,7 @@ function paper(f, v, edit) {
 }
 
 function view(f, history = false) {
+  if (PROGRAMS[f.type]?.whole) return PROGRAMS[f.type].whole();
   const from = items.get(f.id)?.firstChild.getBoundingClientRect();
   const past = S.time;
   let tape = null, t = past, sig = '';

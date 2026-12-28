@@ -25,7 +25,23 @@ pub struct Given {
 /// Finds a file by its path, which begins with a slash.
 pub type Page = Arc<dyn Fn(&str) -> Option<Given> + Send + Sync>;
 
+/// What comes of a request, or in words why nothing does.
+pub type Answers = Arc<dyn Fn(&[u8]) -> std::result::Result<Vec<u8>, String> + Send + Sync>;
+
+/// Something else the page may ask for, by a path of its own and with a body no longer than that. Only a page from here gets an
+/// answer, and nobody who doesn't say where they are from.
+#[derive(Clone)]
+pub struct Beside {
+    pub path: &'static str,
+    pub largest: usize,
+    pub answer: Answers,
+}
+
 pub fn serve(listener: TcpListener, host: Arc<dyn Host>, page: Option<Page>) {
+    serve_beside(listener, host, page, None)
+}
+
+pub fn serve_beside(listener: TcpListener, host: Arc<dyn Host>, page: Option<Page>, beside: Option<Beside>) {
     let open = Arc::new(AtomicUsize::new(0));
     for s in listener.incoming() {
         let Ok(s) = s else {
@@ -36,25 +52,32 @@ pub fn serve(listener: TcpListener, host: Arc<dyn Host>, page: Option<Page>) {
             open.fetch_sub(1, Ordering::SeqCst);
             continue;
         }
-        let (host, open, page) = (host.clone(), open.clone(), page.clone());
+        let (host, open, page, beside) = (host.clone(), open.clone(), page.clone(), beside.clone());
         std::thread::spawn(move || {
-            let _ = talk(s, &*host, page.as_ref());
+            let _ = talk(s, &*host, page.as_ref(), beside.as_ref());
             open.fetch_sub(1, Ordering::SeqCst);
         });
     }
 }
 
-fn talk(s: TcpStream, host: &dyn Host, page: Option<&Page>) -> std::io::Result<()> {
+fn talk(s: TcpStream, host: &dyn Host, page: Option<&Page>, beside: Option<&Beside>) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(60)))?;
     s.set_write_timeout(Some(Duration::from_secs(60)))?;
     s.set_nodelay(true)?;
     let mut out = s.try_clone()?;
     let mut r = BufReader::new(s);
     loop {
-        let body = match read_request(&mut r)? {
+        let body = match read_request(&mut r, beside)? {
             Request::Over => return Ok(()),
             Request::Unknown => return answer(&mut out, "400 Bad Request", b"not a request this host knows"),
             Request::Ask(body) => body,
+            Request::Beside(body, b) => {
+                match (b.answer)(&body) {
+                    Ok(a) => answer(&mut out, "200 OK", &a)?,
+                    Err(why) => answer(&mut out, "409 Conflict", why.as_bytes())?,
+                }
+                continue;
+            }
             Request::Get(path) => {
                 match page.and_then(|p| p(&path)) {
                     Some(g) => give(&mut out, &g)?,
@@ -121,15 +144,16 @@ fn give(out: &mut TcpStream, g: &Given) -> std::io::Result<()> {
     out.write_all(&[head.as_bytes(), &g.body].concat())
 }
 
-enum Request {
+enum Request<'a> {
     /// They hung up.
     Over,
     Unknown,
     Get(String),
     Ask(Vec<u8>),
+    Beside(Vec<u8>, &'a Beside),
 }
 
-fn read_request(r: &mut impl BufRead) -> std::io::Result<Request> {
+fn read_request<'a>(r: &mut impl BufRead, beside: Option<&'a Beside>) -> std::io::Result<Request<'a>> {
     let first = read_line(r)?;
     if first.is_empty() {
         return Ok(Request::Over);
@@ -141,12 +165,22 @@ fn read_request(r: &mut impl BufRead) -> std::io::Result<Request> {
             Ok(Request::Get(path.split('?').next().unwrap_or_default().to_string()))
         }
         (["POST", "/", "HTTP/1.1"], Some(len @ 1..=LARGEST)) if head.is_from_here(true) => {
-            let mut body = Vec::new();
-            r.take(len as u64).read_to_end(&mut body)?;
-            Ok(if body.len() == len { Request::Ask(body) } else { Request::Unknown })
+            Ok(read_body(r, len)?.map_or(Request::Unknown, Request::Ask))
+        }
+        (["POST", path, "HTTP/1.1"], Some(len)) if head.is_our_page() => {
+            match beside.filter(|b| b.path == *path && len <= b.largest) {
+                Some(b) => Ok(read_body(r, len)?.map_or(Request::Unknown, |body| Request::Beside(body, b))),
+                None => Ok(Request::Unknown),
+            }
         }
         _ => Ok(Request::Unknown),
     }
+}
+
+fn read_body(r: &mut impl BufRead, len: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let mut body = Vec::new();
+    r.take(len as u64).read_to_end(&mut body)?;
+    Ok((body.len() == len).then_some(body))
 }
 
 pub(crate) fn read_line(r: &mut impl BufRead) -> std::io::Result<String> {
@@ -161,6 +195,8 @@ pub(crate) struct Head {
     pub len: Option<usize>,
     origin: Option<String>,
     host: String,
+    /// What the browser says about where the request came from, if it is one that says so.
+    site: Option<String>,
 }
 
 impl Head {
@@ -176,6 +212,13 @@ impl Head {
     }
 }
 
+impl Head {
+    /// Only for a page that a browser got from here. It has to say so, which no page of somebody else can.
+    fn is_our_page(&self) -> bool {
+        self.origin.is_some() && self.is_from_here(true) && self.site.as_deref().is_none_or(|s| s == "same-origin")
+    }
+}
+
 /// Reads the rest of the head.
 pub(crate) fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
     let mut head = Head::default();
@@ -188,6 +231,7 @@ pub(crate) fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
             match name.to_ascii_lowercase().as_str() {
                 "content-length" => head.len = value.trim().parse().ok(),
                 "origin" => head.origin = Some(value.trim().to_string()),
+                "sec-fetch-site" => head.site = Some(value.trim().to_string()),
                 "host" => head.host = value.trim().to_string(),
                 _ => {}
             }

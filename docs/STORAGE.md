@@ -324,11 +324,11 @@ No power cut has been tried on a real disk, nor a full disk at the host, nor ver
 
 ## 14. Trying it
 
-    rustup target add wasm32-unknown-unknown
+    rustup target add wasm32-unknown-unknown wasm32-wasip1
     web/build.sh
     cargo run -p allodial-drive -- demo ~/allodial-demo
 
-Then open http://127.0.0.1:7391 in a browser. `web/build.sh` makes the part that runs in there, and it needs a clang that knows WebAssembly.
+Then open http://127.0.0.1:7391 in a browser. `web/build.sh` makes the parts that run in there, and it needs a clang that knows WebAssembly.
 
 You also get two folders, `laptop` and `desktop`, and a host in a third. Put files in one and they appear in the other and on the page. The `host` folder is all that
 a host would have. Stop it whenever you like, delete the `laptop` folder, and start it again.

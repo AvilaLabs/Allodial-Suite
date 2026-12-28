@@ -7,6 +7,8 @@ const PROGRAMS = {
   sheet: { of: Sheets, app: 'sheets', name: 'Sheets', blank: 'Untitled', new: 'New spreadsheet', from: ['xlsx', 'csv', 'tsv'], office: 'xlsx' },
   deck: { of: Slides, app: 'slides', name: 'Slides', blank: 'Untitled', new: 'New presentation', from: ['pptx'], office: 'pptx' },
   form: { of: Forms, app: 'forms', name: 'Forms', blank: 'Untitled', new: 'New form', from: [], office: 'csv' },
+  // Mail has several files that belong together, so it opens as a whole and not with one of them.
+  mail: { of: Mail, app: 'mail', name: 'Mail', blank: 'Mail', from: [], side: true, whole: () => Mail.drive.show() },
   // One of these is usually enough, so the side bar opens it at once.
   note: { of: Notes, app: 'notes', name: 'Notes', blank: 'Notes', new: 'New board of notes', from: [], office: 'zip', side: true },
   calendar: { of: Calendar, app: 'calendar', name: 'Calendar', blank: 'Calendar', new: 'New calendar', from: ['ics'], office: 'ics', side: true },
@@ -49,6 +51,7 @@ function newFile(kind) {
 
 /** Opens the one that was changed last, and makes one if there is none. Where there should be `one`, every computer opens the same. */
 function openOwn(kind) {
+  if (PROGRAMS[kind].whole) return PROGRAMS[kind].whole();
   const all = [...S.files.values()].filter((f) => f.type === kind && !f.side && !cur(f).gone).sort((a, b) => (PROGRAMS[kind].one ? (a.id < b.id ? -1 : 1) : cur(b).t - cur(a).t));
   if (all.length) return view(all[0]);
   go('files');
@@ -72,7 +75,7 @@ function putBeside(kind, name, bytes, parent) {
 }
 
 /** Shows a file in its program, in an element of its own. With `live` it can be edited, and `live` is called after each save. */
-function runProgram(f, v, live) {
+function runProgram(f, v, live, more = {}) {
   const P = programOf(f), el = h('div', { class: 'program' });
   // What is on the screen was made from the version `on`, and `last` is what the program and Drive both know.
   let on = v.ver || 'mine', last = v.body, open = null, over = false;
@@ -102,7 +105,7 @@ function runProgram(f, v, live) {
   };
   /** A program can put a new file beside this one, as Notes does with a document. The ending says which program it is for. */
   const add = async (bytes, name) => { const kind = programFor(name); if (kind) putBeside(kind, name, bytes, cur(f).gone ? null : cur(f).parent); };
-  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name, add: live && add, drive: P.drive?.(f, { readonly: !live }) }); };
+  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name, add: live && add, drive: P.drive?.(f, { readonly: !live }), ...more }); };
   const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
   if (wait) el.append(wait); else start();
 

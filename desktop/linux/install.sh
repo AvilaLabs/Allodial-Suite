@@ -9,7 +9,7 @@ if [ "$1" = remove ]; then
     rm -f "$bin/allodial-drive-app" "$app" "$icon"
     exit
 fi
-[ -f web/engine.wasm ] || web/build.sh
+[ -f web/engine.wasm ] && [ -f web/mail/engine.wasm ] || web/build.sh
 cargo build --release -p allodial-drive-app
 mkdir -p "$bin" "${app%/*}" "${icon%/*}"
 install -m 755 "${CARGO_TARGET_DIR:-target}/release/allodial-drive-app" "$bin/"
