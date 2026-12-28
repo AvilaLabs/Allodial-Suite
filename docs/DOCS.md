@@ -11,8 +11,12 @@ The document editor of Allodial Suite. It lives in `web/docs/` and does what [PR
 | `convert.js` | Markdown, HTML and plain text |
 | `docx.js` | Word files, in and out |
 | `paste.js` | what other programs put on the clipboard |
+| `review.js` | what is different between two versions, and suggested edits |
+| `math.js` | equations, from the text you type to a drawing |
 | `draw.js`, `layout.js` | paragraphs as elements, and which of them stand on which page |
 | `editor.js`, `ui.js` | the text you write in, and what is around it |
+| `tools.js` | what stands next to a selection, a table or a picture |
+| `palette.js` | all commands in one list, templates, and writing with nothing around it |
 | `index.html`, `page.js`, `page.css` | the page of its own |
 
 Everything up to `docx.js` also runs in Node. The files are loaded in the order in which `index.html` has them.
@@ -24,7 +28,7 @@ An `.aldoc` file is lines of JSON in UTF-8, then an empty line, then the bytes o
 line is about the whole document. Every line after it is one paragraph, table, page break, footnote, comment or suggestion.
 
 ```
-{"aldoc":1,"page":{"size":"a4","margins":[25,25,25,25]},"footer":["","{page}",""],"seen":{"20261228x7k2m":3},"pics":[["p1","image/png",5120]]}
+{"aldoc":2,"page":{"size":"a4","margins":[25,25,25,25]},"footer":["","{page}",""],"seen":{"20261228x7k2m":3},"pics":[["p1","image/png",5120]]}
 {"id":"a","style":"h1","text":["A garden"]}
 {"id":"b","text":["The courtyard has been ",["gravel",{"b":1}]," for years",{"note":"n1"},"."]}
 {"id":"c","list":"check","done":1,"text":["Ask the owner"]}
@@ -34,21 +38,26 @@ line is about the whole document. Every line after it is one paragraph, table, p
 {"comment":"k1","by":"Mara","at":1766900000000,"text":"Is it?","quote":"gravel","replies":[]}
 ```
 
-- **page** has `size` (`a4` or `letter`), `wide` if it lies on its side, and `margins` in millimetres: top, right, bottom, left.
+- **page** has `size` (`a4` or `letter`), `wide` if it lies on its side, and `margins` in millimetres: top, right, bottom, left. `columns` can be 2 or 3.
   `header` and `footer` have a left, a middle and a right text, where `{page}` and `{pages}` stand for the numbers. `first` leaves both out
   on the first page.
 - **id** is given once and never changes. Ids are up to 64 letters, digits, dots, dashes and tildes.
-- **A paragraph** can have `style` (`title`, `subtitle`, `h1` to `h4`, `quote`, `code`), `list` (`bullet`, `number`, `check`) with `level`
+- **A paragraph** can have `style` (`title`, `subtitle`, `h1` to `h4`, `quote`, `code`, `caption`), `list` (`bullet`, `number`, `check`) with `level`
   1 to 8 for nested ones, `start` for the first number and `done` for a ticked item, `align` (`center`, `right`, `justify`) and `line`, the space between lines.
-- **text** is a row of parts. A part is a string, or a string with its look, or a picture `{"pic","w","h","alt"}`, or a footnote `{"note"}`. An object can have its look in `look`.
-- **A look** has `b`, `i`, `u`, `s`, `code`, `up` (`super` or `sub`), `size` in points, `color` and `mark` as `#rrggbb`, `link` (only http, https and
-  mailto), `comments` (the ids of those about it), and `added` or `removed` (the id of a suggested edit).
+- **text** is a row of parts. A part is a string, or a string with its look, or a picture `{"pic","w","h","alt"}`, or a footnote `{"note"}`, or an equation `{"eq"}` as it was typed. An object can have its look in `look`.
+  A picture can have a `side` (`left`, `right`) where the text goes around it, and `crop`, the parts that are cut off at the top, right, bottom and left.
+- **A look** has `b`, `i`, `u`, `s`, `code`, `up` (`super` or `sub`), `size` in points, `color` and `mark` as `#rrggbb`, `link` (http, https and
+  mailto, or `#` and the id of a paragraph), `font` (`serif` or `mono`), `comments` (the ids of those about it), and `added` or `removed` (the id of a suggested edit).
 - **A table** has columns with an id and a width, where only the proportions of the widths matter, and rows with an id. A cell is a list of paragraphs.
+  It can have a colour, `fill`, and a place in its height, `across`. If it belongs to a larger cell, `of` names the row and the column where that one begins.
+- **Suggested edits** are marked where they are, with `added`, `removed` or `changed` and the id of the suggestion. What changed only in its look has the old one in `was`.
+- **Other blocks** are a page break, a line across and a table of contents, with `kind` set to `break`, `rule` or `toc`.
 - **pics** in the first line gives the id, the type and the length of each picture. PNG, JPEG, GIF and WebP are taken.
 - **seen** says which edits this version has in it. See below.
 
-The same document always gives the same bytes. What isn't known or isn't allowed is left out when a file is read. A file that is cut off,
-or that a newer version made, isn't opened and says why. An empty file is an empty document.
+The same document always gives the same bytes. What isn't allowed is left out when a file is read. A document that has nothing new in it
+says 1 in its first line and opens in older copies of Docs too. Otherwise it says 2, which those refuse to open. From 2 on, what a program doesn't know stays in the file, and it isn't
+shown. A file that is cut off isn't opened and says why. An empty file is an empty document.
 
 
 ## Merging
@@ -84,6 +93,8 @@ In `web/docs/tests/`, each run with plain `node`. Those that need a browser star
 
 | Test | What it checks |
 | --- | --- |
+| `newer.mjs` | what the second version of the file added, and files from other versions |
+| `word.mjs`, `more.mjs` | the same in Word files, and in the browser |
 | `merge.mjs`, `edit.mjs` | many random edits on both sides, and every change by itself |
 | `together.mjs` | two to four people who write at once |
 | `convert.mjs` | Word, Markdown, HTML and text, in and out, and hostile files |
@@ -95,10 +106,12 @@ In `web/docs/tests/`, each run with plain `node`. Those that need a browser star
 
 ## What is missing
 
-- There is one typeface, Inter. A Word file with others keeps its text and sizes, but not the typeface, so its pages break elsewhere.
-- Suggested edits from Word are shown, and you can accept or reject them. You can't write in a mode that suggests yet.
-- Cells can't be merged. Merged ones from Word become separate cells. There are no tables inside of tables.
-- No columns, sections with their own page size, drawings, equations, fields or tables of contents.
+- There are three typefaces, one plain, one with serifs and one like a typewriter. A Word file with others keeps its text and sizes, but its pages break elsewhere.
+- No drawings, no sections with their own page size, and no tables inside of tables.
 - You don't see the cursors of others.
-- Paragraphs in Arabic or Hebrew run from right to left, but list marks, indents and tables stay on the left.
+- If two people work on the same sentence at once, a word can now and then be there twice. That was so in 11 of 6,642 random merges.
+- If a suggestion divides a paragraph around a table, Word doesn't get it as a suggestion.
+- Selecting by dragging doesn't work if you begin under the small bar that stands at a selection.
+- In a document of 300 pages, a letter can take up to two pictures to show on a busy computer.
 - Text boxes from Word come after the paragraph they were next to.
+- It was never opened in Word itself, on a real phone, or with a screen reader.

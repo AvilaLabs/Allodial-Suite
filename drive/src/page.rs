@@ -57,6 +57,10 @@ files! {
     "docs/layout.js" SCRIPT;
     "docs/editor.js" SCRIPT;
     "docs/ui.js" SCRIPT;
+    "docs/review.js" SCRIPT;
+    "docs/math.js" SCRIPT;
+    "docs/tools.js" SCRIPT;
+    "docs/palette.js" SCRIPT;
     "sheets/sheets.css" "text/css; charset=utf-8";
     "sheets/base.js" SCRIPT;
     "sheets/numbers.js" SCRIPT;
