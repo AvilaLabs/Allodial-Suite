@@ -312,6 +312,12 @@ class Imap {
     });
     return out;
   }
+  /** Only the tops, to find out which mails are here already. */
+  async heads(uids) {
+    const out = [];
+    await this.fetch(uids, 'UID BODY.PEEK[HEADER]', (uid, m) => { for (const [k, v] of m) if (k.startsWith('BODY[')) out.push([uid, v instanceof Uint8Array ? v : text(v ?? '')]); });
+    return out;
+  }
   /** One part of a mail, as it was before it was packed for the way. */
   async part(uid, path, encoding) {
     if (!/^\d{1,3}(\.\d{1,3}){0,9}$/.test(path)) throw new Trouble('This part isn’t there.', 'no');
@@ -450,6 +456,7 @@ const DO = {
   flags: ({ id, folder, which, since }) => within(id, folder, (c) => c.flags(which, since)),
   about: ({ id, folder, uids }) => within(id, folder, (c) => c.about(uids)),
   mails: ({ id, folder, uids, cut }) => within(id, folder, (c) => c.mails(uids, cut)),
+  heads: ({ id, folder, uids }) => within(id, folder, (c) => c.heads(uids)),
   part: ({ id, folder, uid, path, encoding }) => within(id, folder, (c) => c.part(uid, path, encoding)),
   store: ({ id, folder, uids, how, what, labels }) => within(id, folder, (c) => c.store(uids, how, what, labels)),
   move: ({ id, folder, uids, to }) => within(id, folder, (c) => c.move(uids, to)),

@@ -260,7 +260,7 @@ Mail.files = (() => {
     return write(make(a.kind, mergeRows(read(base).rows, x.rows, y.rows), [], x.head));
   }
 
-  return { make, read, readLater, write, writeSmall, pack, unpack, merge, mergeRows, index, openIndex, wordsBack, join, same, bad };
+  return { make, read, readLater, write, writeSmall, pack, unpack, merge, mergeRows, index, openIndex, wordsBack, join, same, bad, short };
 })();
 
 // What Drive asks of a program. Drive shows these files as they are, and Mail opens all of them together.

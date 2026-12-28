@@ -9,13 +9,15 @@ const pack = async (b) => new Uint8Array(await new Response(new Blob([b]).stream
 const empty = (n) => { for (let i = 0; i + 1 < n.length; i++) if (n[i] === 10 && (n[i + 1] === 10 || (n[i + 1] === 13 && n[i + 2] === 10))) return i + 1; return n.length; };
 const clip = (s, n) => (s.length > n ? s.slice(0, n) : s);
 
+/** The name of a mail comes from its top and its length, so every computer gives it the same. */
+const nameOf = (raw, size, gmid) => (gmid ? `g${gmid}` : b64(call('digest', raw.subarray(0, empty(raw)), text(`\n${size}`)).subarray(0, 12)));
+
 const DO = {
   /** The mails as they are stored: the packed letter, what the list shows, and the words for the search. */
   async take({ mails }) {
     const out = [];
     for (let { raw, size, parts, gmid } of mails) {
-      // The name of a mail comes from its top and its length, so every computer gives it the same.
-      const key = gmid ? `g${gmid}` : b64(call('digest', raw.subarray(0, empty(raw)), text(`\n${size}`)).subarray(0, 12));
+      const key = nameOf(raw, size, gmid);
       if (parts) raw = call('trim', raw);
       const l = json('look', raw), files = parts ? parts.filter((p) => p[6]).map(([path, kind, name, n, encoding, id]) => ({ path, kind, name, size: encoding === 'base64' ? Math.floor(n / 78 * 57) : n, id, encoding })) : l.files;
       const people = (k) => l[k].slice(0, 200).map(([n, a]) => (n && n !== a ? [clip(a, 254), clip(n, 200)] : [clip(a, 254)]));
@@ -32,6 +34,7 @@ const DO = {
     }
     return out;
   },
+  names: ({ mails }) => mails.map(({ raw, size, gmid }) => nameOf(raw, size, gmid)),
   look: ({ raw }) => json('look', raw),
   show: ({ raw }) => json('show', raw),
   part: ({ raw, path }) => call('part', piece(path), piece(raw)),
