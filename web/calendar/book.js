@@ -294,7 +294,7 @@ function rows(list, from, to) {
   return out;
 }
 
-Object.assign(Calendar, { Book, several, columns, rows, changedEvent: changed, removedEvent: removed, foldText: fold, preview, text });
+Object.assign(Calendar, { Book, movedRule, several, columns, rows, changedEvent: changed, removedEvent: removed, foldText: fold, preview, text });
 
 // ---- what Drive asks for ---------------------------------------------------------------------------------------------------------------------------------------------------
 
