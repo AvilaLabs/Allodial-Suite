@@ -6,6 +6,10 @@
   const D = Docs, F = D.format, E = D.edit, M = D.merging, { OBJECT, slice, length } = F;
   const quiet = matchMedia('(prefers-reduced-motion: reduce)'), MAC = /Mac|iP(hone|ad)/.test(navigator.platform);
   const GAP = 20, NARROW = 700, OURS = 'application/x-allodial-docs';
+  /** What somebody chose once for all documents. Nothing of a document is in it. */
+  const prefs = { smart: true, spelling: false, mini: true };
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem('docs') || '{}')); } catch {}
+  const prefer = (k, v) => { prefs[k] = v; try { localStorage.setItem('docs', JSON.stringify(prefs)); } catch {} };
   const el = (tag, name, ...kids) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...kids); return e; };
   const sameText = (a, b) => ['blocks', 'notes', 'comments', 'suggestions', 'page', 'header', 'footer', 'first', 'styles', 'goal'].every((k) => a[k] === b[k]);
 
@@ -19,7 +23,7 @@
       this.measure.setAttribute('aria-hidden', 'true');
       const aside = el('div', 'docs-aside', this.measure);
       this.paper.setAttribute('aria-hidden', 'true');
-      Object.assign(this.edit, { contentEditable: this.readonly ? 'false' : 'true', spellcheck: false, tabIndex: 0 });
+      Object.assign(this.edit, { contentEditable: this.readonly ? 'false' : 'true', spellcheck: prefs.spelling, tabIndex: 0 });
       for (const [k, v] of Object.entries({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': file.name || 'Document', ...(this.readonly ? { 'aria-readonly': 'true' } : {}), autocapitalize: 'sentences' })) this.edit.setAttribute(k, v);
       this.desk.append(this.paper, this.edit, this.over, this.talk);
       this.scroller.append(this.desk);
@@ -160,6 +164,7 @@
     /** Takes over what a function of edit.js gave. `how` groups the letters of a word for undo. */
     apply(out, how = 'edit', o = {}) {
       if (!out || this.readonly) return;
+      if (this.suggesting && !o.direct && out.doc !== this.doc) out = D.review.suggest(this.doc, out, { by: this.options.name || '', at: Date.now(), sel: this.sel });
       if (out.doc !== this.doc) {
         const t = performance.now(), last = this.undos[this.undos.length - 1];
         if (how !== 'edit' && last && last.how === how && last.open && sameText(last.after, this.doc) && t - last.t < 1500 && t - last.began < 8000) Object.assign(last, { after: out.doc, to: out.sel, t });
@@ -199,7 +204,7 @@
 
     /** The room there is. A narrow window shows the text without pages, as wide as the window. */
     resize() {
-      const wide = this.scroller.clientWidth || 800, talk = this.showTalk && (this.drafting || [...this.doc.comments.values()].some((c) => !c.done)) && wide > 1000 ? 292 : 0;
+      const wide = this.scroller.clientWidth || 800, talk = this.wantsTalk() && wide > 1000 ? 292 : 0;
       this.wide = wide;
       this.flowing = wide < NARROW;
       this.root.toggleAttribute('data-flow', this.flowing);
@@ -212,6 +217,8 @@
       Object.assign(this.desk.style, { width: `${W}px`, marginLeft: `${x}px`, transform: this.scale === 1 ? '' : `scale(${this.scale})` });
       Object.assign(this.talk.style, { left: `${W + 24 / this.scale}px`, transform: this.scale === 1 ? '' : `scale(${1 / this.scale})`, transformOrigin: '0 0' });
     }
+    /** Whether there is something for the margin: open comments, or suggested edits. */
+    wantsTalk() { return !!this.showTalk && (!!this.drafting || [...this.doc.comments.values()].some((c) => !c.done) || (this.doc.suggestions.size > 0 && E.edits(this.doc).length > 0)); }
     topOf(n) {
       if (!this.flowing) return GAP + Math.floor(n / this.layout.g.cols) * (this.layout.g.H + GAP);
       let y = 24;
@@ -273,7 +280,7 @@
     }
     height() {
       const { layout } = this, h = this.flowing ? this.topOf(layout.count) + 120 : this.topOf(layout.count);
-      if (this.high !== h || this.highAt !== this.scale) { this.high = h; this.highAt = this.scale; this.desk.style.height = `${h}px`; this.desk.style.marginBottom = `${h * (this.scale - 1)}px`; }
+      if (this.high !== h || this.highAt !== this.scale) { this.high = h; this.highAt = this.scale; this.desk.style.height = `${h}px`; this.desk.style.marginBottom = `${h * (this.scale - 1) + (this.typewriter ? this.scroller.clientHeight * 0.55 : 0)}px`; }
       if (this.total !== layout.count) { this.total = layout.count; for (const [n, s] of this.sheets) this.slots(s, n); }
     }
     /** Puts these pages, and the ones with the ends of the selection, into the page. The others leave it. */
@@ -420,11 +427,19 @@
       if (!this.leaves.has(n)) this.draw([n]);
       const b = this.boxOf(p), box = this.scroller.getBoundingClientRect();
       if (!b) return;
+      if (this.typewriter && !middle && p === this.sel.h) { this.level(b.top + b.height / 2 - box.top - box.height * 0.45); return; }
       const near = Math.min(56, box.height / 5), up = b.top - box.top - near, down = b.bottom - box.bottom + near;
       if (middle && (up < 0 || down > 0)) this.scroller.scrollTop += b.top - box.top - box.height / 3;
       else if (up < 0) this.scroller.scrollTop += up; else if (down > 0) this.scroller.scrollTop += down;
       if (this.flowing || this.scroller.scrollWidth <= this.scroller.clientWidth) return;
       if (b.left < box.left + 8) this.scroller.scrollLeft += b.left - box.left - 40; else if (b.right > box.right - 8) this.scroller.scrollLeft += b.right - box.right + 40;
+    }
+    /** The line that is written stays at the same height, and the paper moves. */
+    level(d) {
+      if (Math.abs(d) < 2) return;
+      this.scroller.scrollTop += d;
+      const moved = quiet.matches || Math.abs(d) > 200 ? 0 : d;
+      if (moved) this.desk.animate([{ translate: `0 ${moved}px` }, { translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
     /** Goes to a place and shows it a third from the top. */
     go(p, h = p) {
@@ -528,7 +543,7 @@
         case 'insertLineBreak': this.type('\n'); break;
         case 'insertParagraph': this.enter(); break;
         case 'deleteContentBackward': case 'deleteContentForward': case 'deleteWordBackward': case 'deleteWordForward':
-          this.apply(E.erase(doc, sel, t.endsWith('Forward') ? 1 : -1, t.includes('Word')), E.shut(sel) ? 'erase' : 'edit'); break;
+          this.apply(E.erase(doc, this.suggesting && E.shut(sel) ? E.caret(sel.h.id, D.review.hop(doc, sel.h, t.endsWith('Forward') ? 1 : -1).at) : sel, t.endsWith('Forward') ? 1 : -1, t.includes('Word')), E.shut(sel) ? 'erase' : 'edit'); break;
         case 'deleteSoftLineBackward': case 'deleteSoftLineForward': case 'deleteHardLineBackward': case 'deleteHardLineForward': {
           const r = E.shut(sel) ? target() : sel;
           this.apply(E.shut(r) ? E.erase(doc, sel, t.endsWith('Forward') ? 1 : -1) : E.remove(doc, r)); break;
@@ -548,15 +563,34 @@
       if (space && here && this.linkify()) return;
       this.apply(E.type(this.doc, sel, text, this.pending || undefined), here && text !== '\n' ? 'type' : 'edit');
       if (/\s/.test(text)) this.closeGroup();
+      if (here && text.length <= 2 && this.better(text)) return;
       if (!space) return;
       // "# " and the like, at the start of a line. It is a step of its own, so taking it back leaves what was typed.
       const p = this.sel.h, b = E.get(this.doc, p.id), head = p.at < 7 && F.plain(slice(b.runs, 0, p.at)), a = head && !head.includes(OBJECT) && E.shorthand(head, b.a);
       if (!a) return;
       const place = E.placeOf(this.doc, p.id);
       this.apply({ doc: E.setPara(this.doc, place, F.para(b.id, F.shape(a), slice(b.runs, p.at))), sel: E.caret(b.id) });
+      this.closeGroup();
+    }
+    /** Quotes that point the right way, dashes, **bold** and the like. Always a step of its own, so taking it back leaves what was typed. */
+    better(text) {
+      const p = this.sel.h, b = E.get(this.doc, p.id);
+      if (b.a.style === 'code' || E.lookAt(this.doc, p).code) return false;
+      if (text === '/' && p.at === 1 && length(b.runs) === 1) { this.closeGroup(); this.tell('slash', p.id); return true; }
+      const before = F.plain(slice(b.runs, Math.max(0, p.at - text.length - 60), p.at - text.length));
+      const m = prefs.smart && E.smart(before, text, navigator.language), done = !m && /[*_`~$]$/.test(text) && E.inline(this.doc, p);
+      if (!m && !done) return false;
+      this.closeGroup();
+      if (done) { const now = done.look && F.look({ ...E.lookAt(done.doc, done.sel.h), [done.look]: undefined }); this.apply(done); if (now) { this.pending = now; this.tell('selection'); } } else this.apply(E.type(this.doc, { a: { id: p.id, at: p.at - m.cut }, h: p }, m.put));
+      this.closeGroup();
+      return true;
     }
     enter() {
       this.linkify('');
+      const p = this.sel.h, b = E.get(this.doc, p.id), text = E.shut(this.sel) && length(b.runs) < 12 && !b.a.list && b.a.style !== 'code' ? F.plain(b.runs) : '', place = E.placeOf(this.doc, p.id);
+      const bare = (a) => ({ doc: E.setPara(this.doc, place, F.para(b.id, F.shape(a), [])), sel: E.caret(b.id) });
+      if (text === '```') { this.apply(bare({ style: 'code' })); this.closeGroup(); return; }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(text) && !place.story && place.r === undefined) { const o = bare({}); this.apply(E.addRule(o.doc, o.sel)); this.closeGroup(); return; }
       this.apply(E.split(this.doc, this.sel));
       this.closeGroup();
     }
@@ -579,6 +613,7 @@
       }
       if (!this.composing && this.readSel()) { this.pending = null; this.closeGroup(); }
       const mod = MAC ? e.metaKey : e.ctrlKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key, code = /^(Digit|Key)(.)$/.exec(e.code)?.[2]?.toLowerCase();
+      if (this.around?.keyFirst?.(e, k)) { e.preventDefault(); e.stopPropagation(); return; }
       const act = this.keyFor({ mod, alt: e.altKey, shift: e.shiftKey, k, code, ctrl: e.ctrlKey });
       if (act) { e.preventDefault(); e.stopPropagation(); act(); return; }
       if (mod && !e.altKey && ['a', 'Home', 'End'].includes(k)) {
@@ -641,12 +676,14 @@
         const r = para.getBoundingClientRect(), pad = parseFloat(getComputedStyle(para).paddingLeft) * this.scale;
         if (e.clientX < r.left + pad && e.clientX > r.left + pad - 32 * this.scale && e.clientY < r.top + 26 * this.scale) { e.preventDefault(); this.check(para.b.id); return; }
       }
-      const thing = t.dataset?.o && para;
+      const to = t.closest?.('.toc a');
+      if (to) { e.preventDefault(); this.go({ id: to.dataset.to, at: 0 }); return; }
+      const thing = para && t.closest('[data-o]');
       if (thing) {
         e.preventDefault();
-        const at = this.place(para, [...para.childNodes].indexOf(t));
+        const at = this.place(para, [...para.childNodes].indexOf(thing));
         this.focus();
-        if (t.dataset.o === 'note') { const l = this.doc.notes.get(t.dataset.note); if (l) this.go({ id: l[0].id, at: 0 }); return; }
+        if (thing.dataset.o === 'note') { const l = this.doc.notes.get(thing.dataset.note); if (l) this.go({ id: l[0].id, at: 0 }); return; }
         this.sel = { a: at, h: { id: at.id, at: at.at + 1 } };
         this.closeGroup();
         this.show();
@@ -729,7 +766,7 @@
     async paste(data, plain) {
       const mine = data.getData(OURS), html = data.getData('text/html'), text = data.getData('text/plain'), files = [...data.files];
       this.closeGroup();
-      const put = (part) => { this.apply(E.paste(this.doc, this.sel, part.blocks, part)); this.closeGroup(); };
+      const put = (part) => { this.apply(E.paste(this.doc, this.sel, part.blocks, part)); this.closeGroup(); if (html || mine) this.tell('pasted', text); };
       const { style } = E.get(this.doc, this.sel.h.id).a;
       if (plain || (style === 'code' && text)) return text && this.apply(E.type(this.doc, this.sel, text.replace(/\r\n?/g, '\n')));
       if (mine) try { const part = F.read(unbase64(mine)); return put(part); } catch {}
@@ -795,5 +832,5 @@
   }
 
   D.Editor = Editor;
-  D.tools = { el, quiet, MAC, sameText, base64, unbase64, picture };
+  D.tools = { prefs, prefer, el, quiet, MAC, sameText, base64, unbase64, picture };
 })();

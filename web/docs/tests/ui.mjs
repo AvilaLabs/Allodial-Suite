@@ -46,10 +46,10 @@ await live('ui', 7506, async (w) => {
   // Suggested edits from a Word file.
   await n(`{const F=Docs.format,d=Docs.read.markdown('x'),b=d.blocks[0];Docs.page.show(F.write({...d,blocks:[F.para(b.id,F.NORMAL,[F.run('Keep '),F.run('new',F.look({added:'s1'})),F.run('old',F.look({removed:'s1'})),F.run(' end')])],suggestions:new Map([['s1',{by:'Emil',at:1}]])}),'S')}`); await sleep(200);
   await t.click('.docs-edit .added'); await sleep(80); await t.shot('suggestion');
-  check('it says who', (await n(`document.querySelector('.docs-pop')?.textContent||''`)).includes('Emil'));
-  await click('Accept', '.docs-pop');
+  check('it says who', (await n(`document.querySelector('.docs-card')?.textContent||''`)).includes('Emil'));
+  await click('Accept', '.docs-card');
   check('accepting', (await t.lines())[0] === 'Keep new end' && await n(`!document.querySelector('.docs-edit .added')`), await t.lines());
-  await t.key('z', CTRL); await sleep(50); await t.click('.docs-edit .removed'); await sleep(80); await click('Reject', '.docs-pop');
+  await t.key('z', CTRL); await sleep(50); await t.click('.docs-edit .removed'); await sleep(80); await click('Refuse', '.docs-card');
   check('rejecting', (await t.lines())[0] === 'Keep old end', await t.lines());
 
   // Headings.

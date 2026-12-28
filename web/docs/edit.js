@@ -360,6 +360,43 @@
     return a.list ? null : { ...a, list: 'bullet' };
   }
 
+  const QUOTES = { de: '„“‚‘', cs: '„“‚‘', sk: '„“‚‘', sl: '„“‚‘', da: '„“‚‘', is: '„“‚‘', pl: '„”‚’', ro: '„”‚’', hu: '„”‚’', sv: '””’’', fi: '””’’', fr: '«»‹›', it: '“”‘’' };
+  /**
+   * What the letter `c`, typed after `text`, should really be, as { cut: letters before the cursor that go, put: what comes instead }, or
+   * null. Two dashes and the like only count once the next letter shows that they weren't the start of something else, such as --help.
+   */
+  function smart(text, c, lang = 'en') {
+    if (c === '"' || c === "'") {
+      const q = QUOTES[lang.slice(0, 2).toLowerCase()] || '“”‘’', prev = text.slice(-1), open = !prev || /[\s([{/\-–—“‘„‚«‹]/.test(prev), one = c === "'";
+      if (open) return { cut: 1, put: q[one ? 2 : 0] + (q[0] === '«' ? '\u202f' : '') };
+      const from = text.lastIndexOf(q[2]);
+      if (one && (q[2] === q[3] || from < 0 || text.indexOf(q[3], from + 1) > 0 || !/[\s\p{P}]/u.test(text[from - 1] || ' '))) return { cut: 1, put: '’' };
+      return { cut: 1, put: (q[0] === '«' ? '\u202f' : '') + q[one ? 3 : 1] };
+    }
+    const all = text + c;
+    if (/\s--\s$/.test(all)) return { cut: 3, put: '–' + c };
+    if (/[\p{L}\p{N}]--[\p{L}\p{N}]$/u.test(all)) return { cut: 3, put: '—' + c };
+    if (/(^|[^.])\.\.\.$/.test(all)) return { cut: 3, put: '…' };
+    const arrow = /(^|\s)(->|<-|=>)\s$/.exec(all);
+    return arrow ? { cut: 3, put: { '->': '→', '<-': '←', '=>': '⇒' }[arrow[2]] + c } : null;
+  }
+  const INLINE = [['b', '**'], ['s', '~~'], ['i', '*'], ['i', '_'], ['code', '`'], ['eq', '$$']];
+  /** Words between two signs, such as **these**, once the last sign is typed. Gives { doc, sel, look }, or null. */
+  function inline(doc, p) {
+    const b = get(doc, p.id), from = Math.max(0, p.at - 1000), text = F.plain(slice(b.runs, from, p.at));
+    for (const [name, sign] of INLINE) {
+      if (!text.endsWith(sign)) continue;
+      const n = sign.length, i = text.lastIndexOf(sign, text.length - n - 1), words = text.slice(i + n, text.length - n);
+      if (i < 0 || !words || /^\s|\s$/.test(words) || (i && /[\p{L}\p{N}\\]/u.test(text[i - 1])) || words.includes(sign[0]) || text[i - 1] === sign[0]) continue;
+      const a = from + i, z = p.at - n, id = b.id;
+      if (name === 'eq') return { ...put(doc, { a: at(id, a), h: p }, [run(OBJECT, PLAIN, F.thing({ eq: words.replaceAll(OBJECT, '') }))]), look: null };
+      let d = remove(doc, { a: at(id, z), h: p }).doc;
+      d = remove(d, { a: at(id, a), h: at(id, a + n) }).doc;
+      return { doc: letters(d, { a: at(id, a), h: at(id, z - n) }, () => ({ [name]: 1 })).doc, sel: caret(id, z - n), look: name };
+    }
+    return null;
+  }
+
   // ---- things in the text --------------------------------------------------------------------------------------------------------------
 
   /** What stands at a place, if it is a thing and not a letter. */
@@ -387,7 +424,7 @@
     if (p.r !== undefined || p.story) return { doc, sel };
     const now = blockAt(doc, p), n = sel.h.at, long = length(now.runs), list = doc.blocks;
     if (!n && long) return { doc: setList(doc, p, swap(list, p.i, 0, b)), sel };
-    if (n === long && list[p.i + 1]?.kind === 'p' && !(b.kind === 'break' && !long)) return { doc: setList(doc, p, swap(list, p.i + 1, 0, b)), sel: caret(list[p.i + 1].id) };
+    if (n === long && long && list[p.i + 1]?.kind === 'p') return { doc: setList(doc, p, swap(list, p.i + 1, 0, b)), sel: caret(list[p.i + 1].id) };
     const late = para(newId(), n === long ? NORMAL : now.a, slice(now.runs, n));
     return { doc: setList(doc, p, swap(list, p.i, 1, ...(long || list[p.i - 1]?.kind !== 'p' ? [para(now.id, now.a, slice(now.runs, 0, n))] : []), b, late)), sel: caret(late.id) };
   }
@@ -670,6 +707,6 @@
   const tocOf = (doc, b) => headings(doc).filter((x) => x.level >= 1 && x.level <= (b.a?.levels || 3));
 
   D.edit = { regionsOf, covered, thingAt, addRule, addToc, addEquation, addCaption, sectionOf, moveSection, shift, changeCase, setStyles, joinCells, splitCells, canSplit, lookCells, cellLook, setTable, sortRows, canSort, evenColumns, shiftColumn, insertRow, insertColumn, changeTable, settleAll, edits, tocOf, setList, swap, area, places, placeOf, listOf, own, get, blockAt, setPara, noteOrder, caret, shut, start, inside, ordered, before, span, pieces, lookAt, remove, put, type, split, step, word, erase, copy, paste, letters, common, paras, setStyle, toggleList, indent,
-    numbers, shorthand, object, addPic, setThing, addNote, addBreak, addTable, tableAt, addRow, addColumn, dropRow, dropColumn, dropTable, widths, nextCell, textIn, addComment, setComment, settle, search, replace, words, headings };
+    numbers, smart, inline, shorthand, object, addPic, setThing, addNote, addBreak, addTable, tableAt, addRow, addColumn, dropRow, dropColumn, dropTable, widths, nextCell, textIn, addComment, setComment, settle, search, replace, words, headings };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

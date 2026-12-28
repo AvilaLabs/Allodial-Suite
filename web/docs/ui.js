@@ -1,7 +1,7 @@
 // What is around the text: the bar, menus, finding, comments, headings, printing. `h`, `svg`, `line` and ICON are from ../art.js.
 'use strict';
 (() => {
-  const D = Docs, F = D.format, E = D.edit, M = D.merging, { Editor, tools: { el, quiet, MAC } } = D;
+  const D = Docs, F = D.format, E = D.edit, M = D.merging, { Editor, tools: { el, quiet, MAC, prefs, prefer } } = D;
   const EASE = 'cubic-bezier(.2,.8,.2,1)';
   const p = (d, more = '') => svg(20, `<path ${line} d="${d}"/>${more}`);
   const thick = line.replace('1.6', '2');
@@ -12,11 +12,11 @@
     link: p('M8.6 11.4a3 3 0 0 0 4.3 0l2.6-2.6a3 3 0 0 0-4.3-4.3l-1 1M11.4 8.6a3 3 0 0 0-4.3 0l-2.6 2.6a3 3 0 0 0 4.3 4.3l1-1'), comment: p('M3.6 4.4h12.8v9H9.2L6 16.4v-3H3.6z'),
     left: p('M3.5 5h13M3.5 8.4h8M3.5 11.8h13M3.5 15.2h8'), center: p('M3.5 5h13M6 8.4h8M3.5 11.8h13M6 15.2h8'), right: p('M3.5 5h13M8.5 8.4h8M3.5 11.8h13M8.5 15.2h8'), justify: p('M3.5 5h13M3.5 8.4h13M3.5 11.8h13M3.5 15.2h13'),
     bullet: p('M8 5h9M8 10h9M8 15h9', '<g fill="currentColor"><circle cx="4" cy="5" r="1.2"/><circle cx="4" cy="10" r="1.2"/><circle cx="4" cy="15" r="1.2"/></g>'), number: p('M9 5h8M9 10h8M9 15h8M3.4 4.4 4.6 3.6v3.6M3.2 12.4c.4-.9 2-.8 2 .3 0 1-2 1.6-2 2.7h2.2'), check: p('M10.5 5.6h6.5M10.5 14.4h6.5M3 5.6l1.7 1.7 3-3.4M3 14.4l1.7 1.7 3-3.4'),
-    outline: p('M3.5 5h13M7 10h9.5M7 15h9.5'), down: p('m5.5 7.8 4.5 4.6 4.5-4.6'), table: p('M3 4h14v12H3zM3 8h14M8 4v12M12.6 4v12'), up: p('M10 16V4.5M5.5 9 10 4.5 14.5 9'), below: p('M10 4v11.5M5.5 11l4.5 4.5 4.5-4.5'), close: p('m5 5 10 10M15 5 5 15'),
+    outline: p('M3.5 5h13M7 10h9.5M7 15h9.5'), down: p('m5.5 7.8 4.5 4.6 4.5-4.6'), table: p('M3 4h14v12H3zM3 8h14M8 4v12M12.6 4v12'), up: p('M10 16V4.5M5.5 9 10 4.5 14.5 9'), below: p('M10 4v11.5M5.5 11l4.5 4.5 4.5-4.5'), close: p('m5 5 10 10M15 5 5 15'), review: p('M4 16l.8-3.6L13 4.2a1.6 1.6 0 0 1 2.3 0l.5.5a1.6 1.6 0 0 1 0 2.3L7.6 15.2zM11.5 5.7l2.8 2.8'),
   };
   const pic = (name) => h('span', { class: 'icon', html: DRAW[name] || ICON[name] });
   const key = (s) => (MAC ? s.replace('Ctrl+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : s);
-  const STYLES = [[undefined, 'Normal text', '0'], ['title', 'Title'], ['subtitle', 'Subtitle'], ['h1', 'Heading 1', '1'], ['h2', 'Heading 2', '2'], ['h3', 'Heading 3', '3'], ['h4', 'Heading 4', '4'], ['quote', 'Quote'], ['code', 'Code']];
+  const STYLES = [[undefined, 'Normal text', '0'], ['title', 'Title'], ['subtitle', 'Subtitle'], ['h1', 'Heading 1', '1'], ['h2', 'Heading 2', '2'], ['h3', 'Heading 3', '3'], ['h4', 'Heading 4', '4'], ['quote', 'Quote'], ['code', 'Code'], ['caption', 'Caption']];
   const COLOURS = [['Black', '#0d0d0d'], ['Grey', '#737373'], ['Red', '#b3261e'], ['Orange', '#a8560b'], ['Yellow', '#8a6d00'], ['Green', '#11604f'], ['Olive', '#5a6b1f'], ['Teal', '#0b6b7a'], ['Blue', '#1f4fa8'], ['Indigo', '#4338a0'], ['Purple', '#74308f'], ['Pink', '#a92c66'], ['Brown', '#6f4a33'], ['Slate', '#44546a']];
   const MARKS = [['Yellow', '#fff3a3'], ['Green', '#cdeed6'], ['Teal', '#c5ecec'], ['Blue', '#d3e4ff'], ['Purple', '#e8dbfb'], ['Pink', '#fcd9e6'], ['Grey', '#e6e6e6']];
   const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 24, 30, 36, 48, 60];
@@ -29,7 +29,9 @@
     return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}, ${time}`;
   }
 
+  /** What stands around the text. tools.js and palette.js add to it, and what they need at the start is in `more`. */
   class Around {
+    static more = [];
     constructor(ed) {
       this.ed = ed;
       ed.showTalk = true;
@@ -55,12 +57,13 @@
       ed.listen(ed.edit, 'pointermove', (e) => this.edgeOf(e));
       ed.listen(ed.edit, 'pointerdown', (e) => this.dragEdge(e), { capture: true });
       ed.listen(ed.edit, 'click', (e) => this.onClick(e));
-      ed.listen(ed.edit, 'dblclick', () => { if (ed.pic && !ed.readonly) this.describe(); });
+      ed.listen(ed.edit, 'dblclick', () => { if (ed.pic && !ed.readonly && E.thingAt(ed.doc, ed.pic)?.pic) this.describe(); });
       ed.listen(window, 'beforeprint', () => { if (!this.printing) this.sheets(); });
       ed.listen(window, 'afterprint', () => this.unprint());
       ed.hidePrint = () => this.unprint();
+      for (const f of Around.more) f.call(this, ed);
       ed.listen(document, 'pointerdown', (e) => { if (this.popped && !this.popped.contains(e.target) && !this.popped.from?.contains?.(e.target)) this.shut(); }, { capture: true });
-      ed.listen(ed.scroller, 'scroll', () => { if (this.popped?.floats) this.shut(); }, { passive: true });
+      ed.listen(ed.scroller, 'scroll', () => { if (this.popped?.floats) this.shut(); if (this.side) this.headSoon ||= requestAnimationFrame(() => { this.headSoon = 0; if (!ed.shut) this.nowHeading(); }); }, { passive: true });
       ed.listen(ed.root, 'keydown', (e) => {
         if (e.key === 'Escape' && (this.popped || this.find)) { e.preventDefault(); e.stopPropagation(); if (this.popped) { this.shut(); ed.focus(); } else this.findShut(); return; }
         if (e.target.closest('.docs-edit, dialog')) return;
@@ -77,11 +80,11 @@
       const gap = () => h('i');
       const drop = (cls, label, act) => h('button', { type: 'button', class: cls, 'aria-label': label, title: label, 'aria-haspopup': 'true', 'aria-expanded': 'false', tabindex: -1, onclick: (e) => act(e.currentTarget) }, h('span', {}, ''), h('span', { class: 'icon down', html: DRAW.down }));
       this.b = {};
-      const end = [h('span', { class: 'gap' }), b('search', 'Find', () => this.findOpen(), 'Ctrl+F'), b('outline', 'Headings', () => this.outline(), '', { 'aria-pressed': 'false' }), b('more', 'More', (e) => this.more(e), '', { 'aria-haspopup': 'true' })];
-      if (ed.readonly) this.bar.append(...end);
+      const end = [h('span', { class: 'gap' }), ed.readonly ? null : b('review', 'Review', (e) => this.reviews(e), '', { 'aria-haspopup': 'true', 'aria-expanded': 'false' }), b('search', 'Find', () => this.findOpen(), 'Ctrl+F'), b('outline', 'Headings', () => this.outline(), '', { 'aria-pressed': 'false' }), b('more', 'More', (e) => this.more(e), '', { 'aria-haspopup': 'true' })];
+      if (ed.readonly) this.bar.append(...end.filter(Boolean));
       else {
         this.style = drop('wide', 'Paragraph style', (e) => this.styles(e));
-        this.size = drop('small', 'Text size', (e) => this.menu(e, SIZES.map((n) => [String(n), () => ed.look('size', n === this.usual() ? null : n), { on: n === this.sizeNow() }])));
+        this.size = drop('small', 'Text size', (e) => this.sizes(e));
         this.table = list('table', 'Table', (e) => this.tables(e));
         this.bar.append(b('undo', 'Undo', () => { ed.undo(); ed.focus(); }, 'Ctrl+Z'), b('redo', 'Redo', () => { ed.redo(); ed.focus(); }, 'Ctrl+Y'), gap(), this.style, this.size, gap(),
           b('bold', 'Bold', () => ed.look('b'), 'Ctrl+B', { 'aria-pressed': 'false' }), b('italic', 'Italic', () => ed.look('i'), 'Ctrl+I', { 'aria-pressed': 'false' }), b('underline', 'Underline', () => ed.look('u'), 'Ctrl+U', { 'aria-pressed': 'false' }),
@@ -95,7 +98,14 @@
     }
     /** Tab enters the bar once, and the arrows move inside of it. */
     roam(e, focus) { for (const o of this.bar.querySelectorAll('[tabindex="0"]')) o.tabIndex = -1; e.tabIndex = 0; if (focus) { e.focus(); e.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } }
-    usual() { return { title: 26, subtitle: 14, h1: 20, h2: 15, h3: 12, code: 10 }[E.get(this.ed.doc, this.ed.sel.h.id)?.a.style] || 11; }
+    usual() { const s = E.get(this.ed.doc, this.ed.sel.h.id)?.a.style, { styles } = this.ed.doc; return styles[s || 'normal']?.size || { title: 26, subtitle: 14, h1: 20, h2: 15, h3: 12, code: 10, caption: 9 }[s] || styles.normal?.size || 11; }
+    /** A list of sizes, with a field for any other. */
+    sizes(e) {
+      const { ed } = this, now = this.sizeNow(), set = (n) => { this.shut(); if (n >= 4 && n <= 400) ed.look('size', n === this.usual() ? null : n); ed.focus(); };
+      const input = h('input', { type: 'text', inputmode: 'decimal', value: String(now), 'aria-label': 'Text size', onkeydown: (k) => { if (k.key === 'Enter') { k.preventDefault(); set(Math.round(parseFloat(input.value.replace(',', '.')) * 2) / 2); } } });
+      this.menu(e, SIZES.map((n) => [String(n), () => set(n), { on: n === now }]));
+      if (this.popped) { this.popped.firstChild.prepend(h('div', { class: 'docs-size' }, input)); this.popped.firstChild.classList.add('narrow'); input.focus({ preventScroll: true }); input.select(); }
+    }
     sizeNow() { return this.ed.now().size || this.usual(); }
     soon() { this.waits ||= requestAnimationFrame(() => { this.waits = 0; if (!this.ed.shut) this.refresh(); }); }
     refresh() {
@@ -111,26 +121,32 @@
         b.colour.style.setProperty('--with', a.color ? D.draw.ink(a.color) : 'currentColor'); b.mark.style.setProperty('--with', a.mark ? D.draw.wash(a.mark) : 'currentColor');
         const al = para.a.align || 'left'; if (this.al !== al) { this.al = al; b.left.firstChild.innerHTML = DRAW[al]; }
         this.table.hidden = !E.tableAt(doc, sel.h.id);
+        b.review.setAttribute('aria-pressed', String(!!ed.suggesting));
       }
       const here = new Set(ed.now().comments || []);
       if (!E.shut(sel) && !here.size) for (const x of E.pieces(doc, sel).slice(0, 20)) for (const r of F.slice(x.b.runs, x.from, x.to)) r.a.comments?.forEach((c) => here.add(c));
-      const now = [...here].find((c) => doc.comments.get(c) && !doc.comments.get(c).done) || null;
+      const now = [...here].find((c) => doc.comments.get(c) && !doc.comments.get(c).done) || this.editHere() || null;
       if (now !== this.talking && !this.typing()) { this.talking = now; this.cards(); }
       if (this.stale) {
         this.stale = false;
-        const room = [...doc.comments.values()].some((c) => !c.done) || !!this.draft;
+        const room = ed.wantsTalk();
         if (room !== this.room) { this.room = room; const top = ed.anchor(); ed.resize(); ed.show({ top }); }
         clearTimeout(this.slow);
-        this.slow = setTimeout(() => { if (!ed.shut) { this.words = E.words(ed.doc); this.stateText(); this.headings(); if (this.find) this.look(false); } }, this.words === undefined ? 0 : 250);
+        this.slow = setTimeout(() => { if (!ed.shut) { this.words = E.words(ed.doc); this.stateText(true); this.headings(); if (this.find) this.look(false); } }, this.words === undefined ? 0 : 250);
       }
       this.stateText();
       this.nowHeading();
       this.frame();
+      this.float();
     }
-    stateText() {
+    stateText(met) {
       const { ed } = this, n = E.shut(ed.sel) ? 0 : F.countWords(E.textIn(ed.doc, ed.sel)), page = Math.floor(ed.layout.find(E.placeOf(ed.doc, ed.sel.h.id), ed.sel.h.at) / ed.layout.g.cols) + 1;
-      const s = `${ed.flowing ? '' : `Page ${num(page)} of ${num(ed.sheetCount)}, `}${n ? `${num(n)} of ` : ''}${many(this.words || 0, 'word')}`;
+      const s = `${ed.flowing ? '' : `Page ${num(page)} of ${num(ed.sheetCount)}, `}${n ? `${num(n)} of ` : ''}${many(this.words || 0, 'word')}`, { goal } = ed.doc;
       if (this.state.textContent !== s) this.state.textContent = s;
+      const far = goal ? Math.min(1, (this.words || 0) / goal) : 0;
+      this.state.classList.toggle('goal', !!goal); this.state.style.setProperty('--far', far.toFixed(3));
+      if (goal) this.state.title = `${num(this.words || 0)} of ${num(goal)} words`; else this.state.removeAttribute('title');
+      if (met) { if (goal && far === 1 && this.far < 1) this.say(`You have written ${many(goal, 'word')}`); this.far = far; }
     }
     say(text) {
       this.says?.remove();
@@ -143,7 +159,7 @@
 
     // ---- menus --------------------------------------------------------------------------------------------------------------------
 
-    shut() { const l = this.popped; if (!l) return; this.popped = null; l.from?.setAttribute?.('aria-expanded', 'false'); l.remove(); this.ed.keepSel = !!this.find || !!this.draft; this.ed.showKept(); }
+    shut() { const l = this.popped; if (!l) return; this.popped = null; l.from?.setAttribute?.('aria-expanded', 'false'); l.remove(); this.ed.keepSel = !!this.find || !!this.draft; this.ed.showKept(); this.soon(); }
     pop(near, content, { floats, focus = true, end } = {}) {
       this.shut();
       const r = near.getBoundingClientRect ? near.getBoundingClientRect() : near, e = h('div', { class: 'docs-pop' }, content);
@@ -162,7 +178,7 @@
     /** Lines as [text, what to do, { on, keys, off, class }], or null for a line between. */
     menu(near, lines, o) {
       if (this.popped?.from === near && near.isConnected) { this.shut(); this.ed.focus(); return; }
-      const box = h('div', { class: 'docs-menu', role: 'menu' }, lines.map((l) => (l ? h('button', { type: 'button', role: 'menuitem', disabled: l[2]?.off, class: [l[2]?.class, l[2]?.on && 'on'].filter(Boolean).join(' ') || null, onclick: () => { this.shut(); if (!l[2]?.stays) this.ed.focus(); l[1](near); } }, l[2]?.on ? h('span', {}, l[0]) : l[0], l[2]?.keys && h('small', {}, key(l[2].keys))) : h('hr'))));
+      const box = h('div', { class: 'docs-menu', role: 'menu' }, lines.map((l) => (l ? h('button', { type: 'button', role: 'menuitem', disabled: l[2]?.off, class: [l[2]?.class, l[2]?.on && 'on'].filter(Boolean).join(' ') || null, onclick: () => { this.shut(); if (!l[2]?.stays) this.ed.focus(); l[1](near); } }, l[2]?.icon && pic(l[2].icon), l[2]?.on ? h('span', {}, l[0]) : l[0], l[2]?.keys && h('small', {}, key(l[2].keys))) : h('hr'))));
       box.addEventListener('keydown', (e) => {
         const all = [...box.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement), n = all.length;
         const to = { ArrowDown: i + 1, ArrowUp: i - 1 + n, Home: 0, End: n - 1 }[e.key] ?? (e.key.length === 1 && !e.ctrlKey && !e.metaKey ? all.findIndex((_, k) => all[(i + 1 + k) % n].textContent.toLowerCase().startsWith(e.key.toLowerCase())) + i + 1 : undefined);
@@ -170,7 +186,7 @@
       });
       this.pop(near, box, o);
     }
-    styles(e) { const now = E.get(this.ed.doc, this.ed.sel.h.id).a.style; this.menu(e, STYLES.map(([s, name, k]) => [name, () => this.ed.do('setStyle', s), { on: s === now, class: 'is-' + s, keys: k && `Ctrl+Alt+${k}` }])); }
+    styles(e) { const now = E.get(this.ed.doc, this.ed.sel.h.id).a.style; this.menu(e, STYLES.map(([s, name, k]) => [name, () => this.ed.do('setStyle', s), { on: s === now, class: 'is-' + s, keys: k && `Ctrl+Alt+${k}` }]).concat([null, ['Change how styles look', () => this.looks(), { stays: true }]])); }
     aligns(e) { const { a } = E.get(this.ed.doc, this.ed.sel.h.id), set = (align) => () => this.ed.paras(() => ({ align })), gap = (v) => () => this.ed.paras(() => ({ line: v })); this.menu(e, [['Left', set(undefined), { on: !a.align, keys: 'Ctrl+Shift+L' }], ['Centre', set('center'), { on: a.align === 'center', keys: 'Ctrl+Shift+E' }], ['Right', set('right'), { on: a.align === 'right', keys: 'Ctrl+Shift+R' }], ['Justified', set('justify'), { on: a.align === 'justify', keys: 'Ctrl+Shift+J' }], null, ['Usual line spacing', gap(undefined), { on: !a.line }], ['Tight', gap(1.15), { on: a.line === 1.15 }], ['Wide', gap(1.8), { on: a.line === 1.8 }], ['Double', gap(2.2), { on: a.line === 2.2 }], null, ['More indent', () => this.ed.do('indent', 1), { keys: 'Ctrl+]' }], ['Less indent', () => this.ed.do('indent', -1), { keys: 'Ctrl+[' }]]); }
     colours(e, name, all) {
       const { ed } = this, now = ed.now()[name], set = (v) => { this.shut(); if (v !== now) ed.look(name, v ?? null); ed.focus(); };
@@ -182,7 +198,7 @@
     }
     insert(e) {
       const { ed } = this, flat = !!E.placeOf(ed.doc, ed.sel.h.id).story || !!E.tableAt(ed.doc, ed.sel.h.id);
-      this.menu(e, [['Picture', () => this.pickPic(), { stays: true }], ['Table', () => this.sizesOf(e), { off: flat, stays: true }], ['Footnote', () => this.note(), { off: !!E.placeOf(ed.doc, ed.sel.h.id).story, keys: 'Ctrl+Alt+F' }], ['Link', () => this.link(), { stays: true, keys: 'Ctrl+K' }], ['Page break', () => ed.do('addBreak'), { off: flat, keys: 'Ctrl+Enter' }], null, ['Header, footer and page numbers', () => this.setup(), { stays: true }]]);
+      this.menu(e, [['Picture', () => this.pickPic(), { stays: true }], ['Table', () => this.sizesOf(e), { off: flat, stays: true }], ['Footnote', () => this.note(), { off: !!E.placeOf(ed.doc, ed.sel.h.id).story, keys: 'Ctrl+Alt+F' }], ['Link', () => this.link(), { stays: true, keys: 'Ctrl+K' }], ['Equation', () => this.equation(), { stays: true, keys: 'Ctrl+Alt+E' }], ['Page break', () => ed.do('addBreak'), { off: flat, keys: 'Ctrl+Enter' }], ['Line across', () => ed.do('addRule'), { off: flat }], ['Table of contents', () => ed.do('addToc'), { off: flat }], null, ['Header, footer and page numbers', () => this.setup(), { stays: true }]]);
     }
     note() { this.ed.do('addNote'); this.ed.reveal(); }
     pickPic() {
@@ -202,18 +218,15 @@
       this.pop(near, box);
       grid.focus();
     }
-    tables(e) { const d = (n, ...a) => () => this.ed.do(n, ...a); this.menu(e, [['Row above', d('addRow', -1)], ['Row below', d('addRow', 1)], ['Column on the left', d('addColumn', -1)], ['Column on the right', d('addColumn', 1)], null, ['Delete row', d('dropRow')], ['Delete column', d('dropColumn')], ['Delete table', d('dropTable')]]); }
     more(e) {
-      const { ed } = this, open = [...ed.doc.comments.values()].length;
-      this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], open ? [ed.showTalk ? 'Hide comments' : 'Show comments', () => { ed.showTalk = !ed.showTalk; ed.resize(); ed.show(); }] : false, ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the picture', () => this.describe(), { stays: true }] : false,
+      const { ed } = this, settled = [...ed.doc.comments.values()].filter((c) => c.done).length;
+      this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], settled && ed.readonly ? ['Settled comments', () => this.settled(), { stays: true }] : false, ['Focus on the writing', () => this.focusOn(), { on: this.quietly, keys: 'Ctrl+Shift+F', off: ed.readonly }], ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, off: ed.readonly }], ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the picture', () => this.describe(), { stays: true }] : false,
         ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as', () => this.downloads(e), { stays: true }], null,
-        ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Mark spelling', () => { ed.edit.spellcheck = !ed.edit.spellcheck; if (ed.edit.spellcheck) this.say('Your browser marks it. Some browsers can be set to send the text to a company for that'); }, { on: ed.edit.spellcheck }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
+        ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ed.readonly ? false : ['Mark spelling', () => { ed.edit.spellcheck = !ed.edit.spellcheck; prefer('spelling', ed.edit.spellcheck); if (ed.edit.spellcheck) this.say('Your browser marks it. Some browsers can be set to send the text to a company for that'); }, { on: ed.edit.spellcheck }], ['All commands', () => this.palette(), { stays: true, keys: 'Ctrl+/' }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
     }
     zooms(near) { const { ed } = this; this.menu(near, [0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => [`${z * 100}%`, () => { const top = ed.anchor(); ed.zoom = z; ed.resize(); ed.show({ top }); }, { on: ed.zoom === z }]), { end: true }); }
     downloads(near) {
-      this.menu(near, [['Word', 'docx'], ['Markdown', 'md'], ['Web page', 'html'], ['Plain text', 'txt']].map(([n, k]) => [n, async () => {
-        try { this.give(await D.exports[k](F.write(this.ed.doc), this.ed.file.name || 'Document'), `${this.ed.file.name || 'Document'}.${k}`); } catch (e) { this.say(e.message); }
-      }]), { end: true });
+      this.menu(near, [['Word', 'docx'], ['Markdown', 'md'], ['Web page', 'html'], ['Plain text', 'txt']].map(([n, k]) => [n, () => this.download(k)]), { end: true });
     }
     give(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
@@ -233,31 +246,41 @@
       const { ed } = this, tell = (doc) => { const t = F.textOf(doc); return [F.countWords(t), [...t.replace(/\n/g, '')].length, [...t.replace(/\s/g, '')].length]; };
       ed.layout.run();
       const all = tell(ed.doc), part = !E.shut(ed.sel) && (() => { const t = E.textIn(ed.doc, ed.sel); return [F.countWords(t), [...t.replace(/\n/g, '')].length, [...t.replace(/\s/g, '')].length]; })();
-      const box = this.dialog('Word count', h('div', { class: 'docs-count' }, [['Words', 0], ['Letters', 1], ['Letters without spaces', 2]].flatMap(([n, i]) => [h('span', {}, n), h('b', {}, part ? `${num(part[i])} of ${num(all[i])}` : num(all[i]))]), ed.flowing ? [] : [h('span', {}, 'Pages'), h('b', {}, num(ed.sheetCount))]),
+      const box = this.dialog('Word count', h('div', { class: 'docs-count' }, [['Words', 0], ['Letters', 1], ['Letters without spaces', 2]].flatMap(([n, i]) => [h('span', {}, n), h('b', {}, part ? `${num(part[i])} of ${num(all[i])}` : num(all[i]))]), ed.flowing ? [] : [h('span', {}, 'Pages'), h('b', {}, num(ed.sheetCount))], h('span', {}, 'Time to read'), h('b', {}, this.minutes(all[0])), h('span', {}, 'Time to say'), h('b', {}, this.minutes(all[0], 130))),
+        ed.readonly ? null : this.goal(),
         h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => box.close() }, 'Close')));
     }
+    minutes(n, each = 230) { const m = n / each; return !n ? 'None' : m < 1 ? 'Under a minute' : m < 90 ? many(Math.round(m), 'minute') : `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`; }
+    /** How many words it should have. It's part of the document, so everybody who writes in it sees the same. */
+    goal() {
+      const { ed } = this, input = h('input', { type: 'text', inputmode: 'numeric', value: ed.doc.goal || '', placeholder: 'None', 'aria-label': 'Goal in words', onchange: () => {
+        const n = parseInt(input.value.replace(/\D/g, '')) || undefined, goal = n && Math.min(n, 1e7);
+        input.value = goal || ''; ed.apply({ doc: { ...ed.doc, goal }, sel: ed.sel }, 'edit', { follow: false }); this.far = 1; this.stateText();
+      } });
+      return h('label', { class: 'docs-goal' }, h('span', {}, 'Goal in words'), input);
+    }
     keys() {
-      const l = [['Bold, italic, underline', 'Ctrl+B  I  U'], ['Strike through', 'Ctrl+Shift+X'], ['Link', 'Ctrl+K'], ['Heading 1 to 4', 'Ctrl+Alt+1 to 4'], ['Normal text', 'Ctrl+Alt+0'], ['Lists', 'Ctrl+Shift+7  8  9'], ['Tick an item', 'Ctrl+Alt+Enter'], ['More or less indent', 'Ctrl+]  ['], ['Comment', 'Ctrl+Alt+M'], ['Footnote', 'Ctrl+Alt+F'], ['Page break', 'Ctrl+Enter'], ['Paste without formatting', 'Ctrl+Shift+V'], ['Find, replace', 'Ctrl+F  H'], ['Leave the text with Tab', 'Esc, then Tab']];
-      const box = this.dialog('Keyboard', h('p', {}, 'At the start of a line, #, -, 1., [], > and ``` followed by a space make a heading, a list, a checklist, a quote and code.'), h('div', { class: 'docs-count' }, l.flatMap(([a, b]) => [h('span', {}, a), h('b', {}, key(b))])), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => box.close() }, 'Close')));
+      const l = [['Bold, italic, underline', 'Ctrl+B  I  U'], ['Strike through', 'Ctrl+Shift+X'], ['Link', 'Ctrl+K'], ['Heading 1 to 4', 'Ctrl+Alt+1 to 4'], ['Normal text', 'Ctrl+Alt+0'], ['Lists', 'Ctrl+Shift+7  8  9'], ['Tick an item', 'Ctrl+Alt+Enter'], ['More or less indent', 'Ctrl+]  ['], ['Comment', 'Ctrl+Alt+M'], ['Footnote', 'Ctrl+Alt+F'], ['Page break', 'Ctrl+Enter'], ['Paste without formatting', 'Ctrl+Shift+V'], ['Find, replace', 'Ctrl+F  H'], ['All commands', 'Ctrl+/'], ['Equation', 'Ctrl+Alt+E'], ['Move a paragraph or row', 'Alt+Shift+↑  ↓'], ['Suggest instead of change', 'Ctrl+Alt+S'], ['Focus on the writing', 'Ctrl+Shift+F'], ['Leave the text with Tab', 'Esc, then Tab']];
+      const box = this.dialog('Keyboard', h('p', {}, 'At the start of a line, #, -, 1., [], > and ``` followed by a space make a heading, a list, a checklist, a quote and code. Three dashes and Enter draw a line. A / on an empty line lists everything that can be put there. **bold**, *italic*, `code` and $$x^2$$ work while you type.'), h('div', { class: 'docs-count' }, l.flatMap(([a, b]) => [h('span', {}, a), h('b', {}, key(b))])), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => box.close() }, 'Close')));
     }
     setup() {
       const { ed } = this, { page, header, footer, first } = ed.doc;
-      let size = page.size, wide = !!page.wide;
+      let size = page.size, wide = !!page.wide, columns = page.columns || 1;
       const pick = (all, now, act) => { const box = h('div', { class: 'docs-pick' }, all.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === now), onclick: (e) => { for (const b of box.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); act(v); } }, n))); return box; };
       const m = ['Top', 'Right', 'Bottom', 'Left'].map((n, i) => h('input', { type: 'number', min: 0, max: 120, step: 1, value: page.margins[i], 'aria-label': `${n} margin in millimetres` }));
       const slots = (l, n) => l.map((t, i) => h('input', { value: t, maxlength: 500, 'aria-label': `${n}, ${['left', 'middle', 'right'][i]}`, placeholder: ['Left', 'Middle', 'Right'][i] })), top = slots(header, 'Header'), low = slots(footer, 'Footer'), skip = h('input', { type: 'checkbox', checked: !!first });
       const save = () => {
-        const next = { size, ...(wide ? { wide: 1 } : {}), margins: m.map((e, i) => (e.value !== '' && +e.value >= 0 && +e.value <= 120 ? Math.round(e.value * 10) / 10 : page.margins[i])) };
+        const next = { ...page, size, wide: wide ? 1 : undefined, columns: columns > 1 ? columns : undefined, margins: m.map((e, i) => (e.value !== '' && +e.value >= 0 && +e.value <= 120 ? Math.round(e.value * 10) / 10 : page.margins[i])) };
         box.close();
-        ed.apply({ doc: { ...ed.doc, page: JSON.stringify(next) === JSON.stringify(page) ? page : next, header: F.three(top.map((e) => e.value)), footer: F.three(low.map((e) => e.value)), first: skip.checked ? 1 : undefined }, sel: ed.sel });
+        ed.apply({ doc: { ...ed.doc, page: JSON.stringify(F.page(next)) === JSON.stringify(page) ? page : F.page(next), header: F.three(top.map((e) => e.value)), footer: F.three(low.map((e) => e.value)), first: skip.checked ? 1 : undefined }, sel: ed.sel });
         for (const [n, s] of ed.sheets) ed.sheet(s, n);
         ed.resize(); ed.show();
       };
       const box = this.dialog('Page setup', h('form', { class: 'docs-setup', method: 'dialog', onsubmit: (e) => { e.preventDefault(); save(); } },
-        h('div', { class: 'actions' }, pick([['a4', 'A4'], ['letter', 'Letter']], size, (v) => { size = v; }), pick([[false, 'Upright'], [true, 'Sideways']], wide, (v) => { wide = v; })),
+        h('div', { class: 'actions' }, pick([['a4', 'A4'], ['letter', 'Letter']], size, (v) => { size = v; }), pick([[false, 'Upright'], [true, 'Sideways']], wide, (v) => { wide = v; }), pick([[1, 'One column'], [2, 'Two'], [3, 'Three']], columns, (v) => { columns = v; })),
         h('fieldset', {}, h('legend', {}, 'Margins in millimetres'), h('div', { class: 'four' }, m.map((e, i) => h('label', {}, ['Top', 'Right', 'Bottom', 'Left'][i], e)))),
         h('fieldset', {}, h('legend', {}, 'Header'), h('div', { class: 'slots' }, top)),
-        h('fieldset', {}, h('legend', {}, 'Footer'), h('div', { class: 'slots' }, low), h('p', {}, '{page} stands for the number of the page and {pages} for how many there are.'), h('button', { type: 'button', class: 'quiet edge', style: 'justify-self:start', onclick: () => { low[1].value = 'Page {page} of {pages}'; } }, 'Number the pages')),
+        h('fieldset', {}, h('legend', {}, 'Footer'), h('div', { class: 'slots' }, low), h('p', {}, '{page} stands for the number of the page, {pages} for how many there are, {title} for the title and {date} for today.'), h('button', { type: 'button', class: 'quiet edge', style: 'justify-self:start', onclick: () => { low[1].value = 'Page {page} of {pages}'; } }, 'Number the pages')),
         h('label', { class: 'tick' }, skip, 'Leave them out on the first page'),
         h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'solid' }, 'Save'))));
     }
@@ -265,9 +288,11 @@
     // ---- links -----------------------------------------------------------------------------------------------------------------------------
 
     onClick(e) {
-      const edit = e.target.closest?.('.added, .removed');
       this.ed.readSel();
-      if (edit && !this.ed.readonly && E.shut(this.ed.sel)) { this.suggestion(edit); return; }
+      const eq = e.target.closest?.('[data-o=eq]');
+      if (eq && !this.ed.readonly && this.ed.pic) { this.equation(this.ed.pic); return; }
+      const edit = e.target.closest?.('[data-s]');
+      if (edit && !this.ed.readonly && E.shut(this.ed.sel) && !this.ed.talkRoom) { this.suggestion(edit); return; }
       const a = e.target.closest?.('a');
       if (!a) return;
       if (e.ctrlKey || e.metaKey || this.ed.readonly) { this.visit(a.getAttribute('href')); return; }
@@ -276,8 +301,8 @@
     /** An edit that somebody only suggested, from a Word file for example. */
     suggestion(near) {
       const { ed } = this, id = near.dataset.s, s = ed.doc.suggestions.get(id);
-      const act = (yes) => () => { this.shut(); const doc = E.settle(ed.doc, id, yes); ed.apply({ doc, sel: E.inside(doc, { a: M.follows(ed.doc, doc, ed.sel.h), h: M.follows(ed.doc, doc, ed.sel.h) }) }); ed.focus(); };
-      this.pop(near, h('div', { class: 'docs-ask' }, h('span', {}, `${s?.by ? s.by + ' suggested ' : 'Suggested '}${near.classList.contains('added') ? 'this' : 'taking this out'}`), h('button', { type: 'button', class: 'quiet', onclick: act(true) }, 'Accept'), h('button', { type: 'button', class: 'quiet', onclick: act(false) }, 'Reject')), { floats: true, focus: false });
+      const act = (yes) => () => { this.shut(); const doc = E.settle(ed.doc, id, yes); ed.apply({ doc, sel: E.inside(doc, { a: M.follows(ed.doc, doc, ed.sel.h), h: M.follows(ed.doc, doc, ed.sel.h) }) }, 'edit', { direct: true }); ed.focus(); };
+      this.pop(near, h('div', { class: 'docs-ask' }, h('span', {}, `${s?.by ? s.by + ' suggested ' : 'Suggested '}${near.classList.contains('added') ? 'this' : near.classList.contains('removed') ? 'taking this out' : 'another look'}`), h('button', { type: 'button', class: 'quiet', onclick: act(true) }, 'Accept'), h('button', { type: 'button', class: 'quiet', onclick: act(false) }, 'Refuse')), { floats: true, focus: false });
     }
     /** What a picture shows, for those who can't see it. */
     describe() {
@@ -286,7 +311,7 @@
       const now = F.slice(E.get(ed.doc, spot.id).runs, spot.at, spot.at + 1)[0].o.alt || '', input = h('input', { type: 'text', value: now, maxlength: 1000, placeholder: 'What does the picture show?', 'aria-label': 'What the picture shows' });
       this.pop(this.box || ed.root, h('form', { class: 'docs-ask', onsubmit: (e) => { e.preventDefault(); this.shut(); ed.apply({ doc: E.setThing(ed.doc, spot, { alt: input.value.trim() }).doc, sel: ed.sel }, 'edit', { follow: false }); ed.focus(); } }, input, h('button', { class: 'solid' }, 'Save')), { floats: true });
     }
-    visit(url) { const l = F.link(url); if (l) window.open(l, '_blank', 'noopener,noreferrer'); }
+    visit(url) { if (url?.[0] === '#') { const id = url.slice(1); if (E.placeOf(this.ed.doc, id)) this.ed.go({ id, at: 0 }); else this.say('The place it leads to is gone'); return; } const l = F.link(url); if (l) window.open(l, '_blank', 'noopener,noreferrer'); }
     /** The whole link around the cursor. */
     around() {
       const { ed } = this, { id, at } = ed.sel.h, { runs } = E.get(ed.doc, id), u = ed.now().link || F.slice(runs, at, at + 1)[0]?.a.link;
@@ -298,23 +323,33 @@
     showLink(a) {
       const { ed } = this, l = this.around(), url = a.getAttribute('href');
       if (!l) return;
-      this.pop(a, h('div', { class: 'docs-ask' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title: url }, url.replace(/^https?:\/\/(www\.)?|^mailto:/, '')), h('button', { type: 'button', class: 'quiet', onclick: () => { ed.sel = l.sel; this.link(); } }, 'Edit'), h('button', { type: 'button', class: 'quiet', onclick: () => { this.shut(); ed.apply({ doc: E.letters(ed.doc, l.sel, () => ({ link: undefined })).doc, sel: ed.sel }); ed.focus(); } }, 'Remove')), { floats: true, focus: false });
+      this.pop(a, h('div', { class: 'docs-ask' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title: url, onclick: (e) => { e.preventDefault(); this.shut(); this.visit(url); } }, url[0] === '#' ? this.named(url) || 'A place that is gone' : url.replace(/^https?:\/\/(www\.)?|^mailto:/, '')), h('button', { type: 'button', class: 'quiet', onclick: () => { ed.sel = l.sel; this.link(); } }, 'Edit'), h('button', { type: 'button', class: 'quiet', onclick: () => { this.shut(); ed.apply({ doc: E.letters(ed.doc, l.sel, () => ({ link: undefined })).doc, sel: ed.sel }); ed.focus(); } }, 'Remove')), { floats: true, focus: false });
     }
+    /** The first words of the paragraph that a link leads to. */
+    named(url) { const b = E.get(this.ed.doc, url.slice(1)); return b ? F.plain(b.runs).slice(0, 80) : ''; }
     link() {
       const { ed } = this;
       if (ed.readonly) return;
       let { sel } = ed;
       if (E.shut(sel)) { const l = this.around(); if (l) sel = ed.sel = l.sel; }
-      const now = ed.now().link || '', input = h('input', { type: 'text', inputmode: 'url', value: now, placeholder: 'Address, such as example.org', 'aria-label': 'Address', spellcheck: 'false', autocapitalize: 'off' });
-      const save = () => {
-        const v = input.value.trim(), url = !v ? undefined : F.link(v) || F.link(/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(v) ? 'mailto:' + v : /^[\w-]+(\.[\w-]+)+([/?#:]|$)/.test(v) ? 'https://' + v : '');
+      const now = ed.now().link || '', input = h('input', { type: 'text', inputmode: 'url', value: now[0] === '#' ? this.named(now) : now, placeholder: 'Address, or a heading', 'aria-label': 'Address', spellcheck: 'false', autocapitalize: 'off' });
+      const list = h('div', { class: 'docs-menu inner' }), heads = () => {
+        const v = input.value.trim().toLowerCase(), all = v === now.toLowerCase() || F.link(v) ? [] : E.headings(ed.doc).filter((x) => x.text.toLowerCase().includes(v)).slice(0, 6);
+        list.replaceChildren(...all.map((x) => h('button', { type: 'button', onclick: () => save('#' + x.id) }, x.text)));
+        list.hidden = !all.length;
+      };
+      const save = (to) => {
+        const v = input.value.trim(), url = to || (now[0] === '#' && v === this.named(now)) ? to || now : !v ? undefined : F.link(v) || F.link(/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(v) ? 'mailto:' + v : /^[\w-]+(\.[\w-]+)+([/?#:]|$)/.test(v) ? 'https://' + v : '');
         if (v && !url) { this.say('Only addresses of web pages and mail can be linked'); return; }
         this.shut();
-        if (E.shut(sel)) { if (url) ed.apply(E.put(ed.doc, sel, [F.run(v, F.look({ ...ed.now(), link: url }))])); } else ed.apply({ doc: E.letters(ed.doc, sel, () => ({ link: url })).doc, sel: { a: sel.h, h: sel.h } });
+        if (E.shut(sel)) { if (url) ed.apply(E.put(ed.doc, sel, [F.run(to ? this.named(to) : v, F.look({ ...ed.now(), link: url }))])); } else ed.apply({ doc: E.letters(ed.doc, sel, () => ({ link: url })).doc, sel: { a: sel.h, h: sel.h } });
         ed.focus();
       };
       const box = ed.boxOf(E.ordered(ed.doc, sel)[0]) || ed.root;
-      this.pop(box, h('form', { class: 'docs-ask', onsubmit: (e) => { e.preventDefault(); save(); } }, input, h('button', { class: 'solid' }, now ? 'Change' : 'Link')), { floats: true });
+      input.addEventListener('input', heads); input.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' && !list.hidden) { e.preventDefault(); list.firstChild.focus(); } });
+      list.addEventListener('keydown', (e) => { const i = [...list.children].indexOf(document.activeElement) + { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (Number.isNaN(i)) return; e.preventDefault(); (list.children[i] || input).focus(); });
+      heads();
+      this.pop(box, h('div', {}, h('form', { class: 'docs-ask', onsubmit: (e) => { e.preventDefault(); save(); } }, input, h('button', { class: 'solid' }, now ? 'Change' : 'Link')), list), { floats: true });
       input.select();
     }
 
@@ -330,8 +365,9 @@
         const other = h('input', { placeholder: 'Replace with', 'aria-label': 'Replace with', spellcheck: 'false', onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); this.swap(); } } });
         const exact = h('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Match capital letters', title: 'Match capital letters', class: 'round', onclick: () => { const on = exact.getAttribute('aria-pressed') !== 'true'; exact.setAttribute('aria-pressed', String(on)); exact.style.color = on ? 'var(--accent)' : ''; this.look(true); } }, 'Aa');
         exact.style.textAlign = 'center';
+        const whole = h('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Whole words only', title: 'Whole words only', class: 'round', html: svg(20, `<path ${line} d="M3 7v6M17 7v6M6.5 10h7"/>`), onclick: () => { const on = whole.getAttribute('aria-pressed') !== 'true'; whole.setAttribute('aria-pressed', String(on)); whole.style.color = on ? 'var(--accent)' : ''; this.look(true); } });
         const row = h('div', {}, other, h('button', { type: 'button', onclick: () => this.swap() }, 'Replace'), h('button', { type: 'button', onclick: () => this.swap(true) }, 'All'));
-        this.find = Object.assign(h('div', { class: 'docs-find', role: 'search' }, h('div', {}, words, says, exact, act('up', 'Previous', () => this.step(-1)), act('below', 'Next', () => this.step(1)), act('close', 'Close', () => this.findShut())), row), { words, says, other, exact, row });
+        this.find = Object.assign(h('div', { class: 'docs-find', role: 'search' }, h('div', {}, words, says, exact, whole, act('up', 'Previous', () => this.step(-1)), act('below', 'Next', () => this.step(1)), act('close', 'Close', () => this.findShut())), row), { words, says, other, exact, whole, row });
         ed.root.append(this.find);
         if (!still()) this.find.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 150, easing: EASE });
       }
@@ -353,7 +389,7 @@
     /** Looks again. `go` moves to the first one after the cursor. */
     look(go) {
       const { ed, find } = this;
-      this.hits = E.search(ed.doc, find.words.value, { exact: find.exact.getAttribute('aria-pressed') === 'true' });
+      this.hits = E.search(ed.doc, find.words.value, { exact: find.exact.getAttribute('aria-pressed') === 'true', whole: find.whole.getAttribute('aria-pressed') === 'true' });
       this.byId = Map.groupBy ? Map.groupBy(this.hits, (m) => m.id) : this.hits.reduce((m, x) => { (m.get(x.id) || m.set(x.id, []).get(x.id)).push(x); return m; }, new Map());
       if (this.hit) this.hit = this.hits.find((m) => m.id === this.hit.id && m.from === this.hit.from) || null;
       if (go && this.hits.length && !this.hit) { const [from] = E.ordered(ed.doc, ed.sel); this.show(this.hits.find((m) => !E.before(ed.doc, { id: m.id, at: m.from }, from) || (m.id === from.id && m.from === from.at)) || this.hits[0]); } else this.lit();
@@ -401,16 +437,49 @@
       if (sig === this.heads) { if (this.side.children.length) return; }
       this.heads = sig;
       const low = Math.min(...all.map((x) => x.level));
-      this.side.replaceChildren(h('h2', {}, 'Headings'), ...(all.length ? all.map((x) => h('button', { type: 'button', style: `--deep:${Math.min(4, x.level - low)}`, 'data-to': x.id, onclick: () => { ed.go({ id: x.id, at: 0 }); if (ed.flowing) this.outline(); } }, x.text)) : [h('p', {}, 'Headings of the document are listed here.')]));
+      this.side.replaceChildren(h('h2', {}, 'Headings'), ...(all.length ? all.map((x) => h('button', { type: 'button', style: `--deep:${Math.min(4, x.level - low)}`, 'data-to': x.id, onclick: () => { if (this.dragged) return; ed.go({ id: x.id, at: 0 }); if (ed.flowing) this.outline(); }, onpointerdown: (e) => this.dragHead(e, x), onkeydown: (e) => { if (e.altKey && e.shiftKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); this.moveHead(x, e.key === 'ArrowUp' ? -1 : 1); } } }, x.text)) : [h('p', {}, 'Headings of the document are listed here.')]));
       this.nowHeading();
     }
     nowHeading() {
       if (!this.side) return;
-      const { ed } = this, by = E.places(ed.doc).by, me = by.get(ed.sel.h.id);
-      let now = null;
+      const { ed } = this, by = E.places(ed.doc).by, view = ed.scroller.getBoundingClientRect(), c = document.activeElement === ed.edit && ed.caretBox();
+      // Where the cursor is, or what is at the top if the cursor isn't on the screen.
+      let me = by.get(ed.sel.h.id), now = null;
+      if (!c || c.bottom < view.top || c.top > view.bottom) for (const [, leaf] of [...ed.leaves].sort((a, b) => a[0] - b[0])) { const e = [...leaf.firstChild.querySelectorAll('.para')].find((x) => x.getBoundingClientRect().bottom > view.top + 60); if (e) { me = by.get(e.b.id) || me; break; } }
       for (const b of this.side.querySelectorAll('button')) { const q = by.get(b.dataset.to); if (q && !me.story && q.n <= me.n) now = b; }
       for (const b of this.side.querySelectorAll('[aria-current]')) if (b !== now) b.removeAttribute('aria-current');
-      now?.setAttribute('aria-current', 'true');
+      if (now && !now.hasAttribute('aria-current')) { now.setAttribute('aria-current', 'true'); now.scrollIntoView({ block: 'nearest' }); }
+    }
+    /** Puts a heading with all that belongs to it in front of the one before it, or behind the one after it. */
+    moveHead(x, d) {
+      const { ed } = this, all = E.headings(ed.doc), i = all.findIndex((y) => y.id === x.id), [, end] = E.sectionOf(ed.doc, x.id), at = (y) => E.placeOf(ed.doc, y.id).i;
+      let to;
+      if (d < 0) { let k = i - 1; while (k >= 0 && all[k].level > x.level) k--; if (k < 0 || !all[k].level) return; to = at(all[k]); } else { const next = all.find((y) => at(y) >= end); if (!next || next.level < x.level) return; [, to] = E.sectionOf(ed.doc, next.id); }
+      ed.apply(E.moveSection(ed.doc, ed.sel, x.id, to), 'edit', { follow: false });
+      this.headings();
+      this.side.querySelector(`[data-to="${x.id}"]`)?.focus();
+    }
+    dragHead(e, x) {
+      const { ed } = this, b = e.currentTarget;
+      this.dragged = false;
+      if (ed.readonly || e.button || e.pointerType === 'touch' || !x.level) return;
+      const all = [...this.side.querySelectorAll('button')], [from, end] = E.sectionOf(ed.doc, x.id), at = (y) => E.placeOf(ed.doc, y.dataset.to).i, own = all.filter((y) => at(y) >= from && at(y) < end), mark = h('div', { class: 'docs-drop' }), box = this.side.getBoundingClientRect();
+      let to = null;
+      b.setPointerCapture(e.pointerId);
+      const move = (m) => {
+        if (!this.dragged) { if (Math.abs(m.clientY - e.clientY) < 5) return; this.dragged = true; this.side.append(mark); for (const y of own) y.classList.add('lifted'); }
+        for (const y of own) y.style.translate = `0 ${m.clientY - e.clientY}px`;
+        const rest = all.filter((y) => !own.includes(y)), next = rest.find((y) => { const r = y.getBoundingClientRect(); return m.clientY < r.top + r.height / 2; }), last = rest[rest.length - 1], r = (next || last || b).getBoundingClientRect();
+        to = next ? at(next) : ed.doc.blocks.length;
+        mark.style.cssText = `left:14px;right:14px;height:2px;top:${(next ? r.top : r.bottom) - box.top + this.side.scrollTop - 1}px`;
+      };
+      const stop = (m) => {
+        for (const [n, f] of [['pointermove', move], ['pointerup', stop], ['pointercancel', stop]]) b.removeEventListener(n, f);
+        mark.remove(); for (const y of own) { y.classList.remove('lifted'); y.style.translate = ''; }
+        if (this.dragged && m.type === 'pointerup' && to !== null && (to < from || to > end)) { ed.apply(E.moveSection(ed.doc, ed.sel, x.id, to), 'edit', { follow: false }); this.headings(); }
+        setTimeout(() => { this.dragged = false; }, 0);
+      };
+      for (const [n, f] of [['pointermove', move], ['pointerup', stop], ['pointercancel', stop]]) b.addEventListener(n, f);
     }
 
     // ---- comments ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -437,18 +506,20 @@
       const { ed } = this, { doc } = ed;
       if (this.typing() && this.kept === doc.comments) { this.stack(); return; }
       this.kept = doc.comments;
+      const edits = this.edits();
       const have = this.have ??= new Map(), want = [], shown = ed.showTalk;
       if (shown) for (const e of ed.edit.querySelectorAll('.said')) for (const c of e.dataset.c.split(' ')) if (doc.comments.has(c) && !doc.comments.get(c).done && !want.includes(c)) want.push(c);
       for (const e of ed.edit.querySelectorAll('.said')) { const ids = e.dataset.c.split(' '); e.classList.toggle('now', !!this.talking && ids.includes(this.talking)); e.classList.toggle('done', !shown || ids.every((c) => !doc.comments.has(c) || doc.comments.get(c).done)); }
       const small = !ed.talkRoom, list = small ? want.filter((c) => c === this.talking) : want;
+      if (shown && !small) for (const e of ed.edit.querySelectorAll('[data-s]')) { const s = 's:' + e.dataset.s; if (edits.has(e.dataset.s) && !list.includes(s)) list.push(s); }
       for (const [id, e] of have) if (!list.includes(id)) { e.remove(); have.delete(id); }
       let box = small && (list.length || this.draft) ? this.sheetlet ??= h('div', { class: 'docs-sheetlet' }) : null;
       if (box) { if (!box.isConnected) ed.root.append(box); } else if (this.sheetlet) { this.sheetlet.remove(); this.sheetlet = null; }
       box ??= ed.talk;
       for (const id of list) {
-        const c = doc.comments.get(id), old = have.get(id), sig = JSON.stringify(c), now = id === this.talking;
+        const s = id.startsWith('s:') && edits.get(id.slice(2)), c = s || doc.comments.get(id), old = have.get(id), sig = JSON.stringify(c), now = id === this.talking;
         let e = old;
-        if (!e || e.sig !== sig) { e = this.card(id, c); e.sig = sig; if (old) old.replaceWith(e); have.set(id, e); }
+        if (!e || e.sig !== sig) { e = s ? this.edit(s) : this.card(id, c); e.sig = sig; if (old) old.replaceWith(e); have.set(id, e); }
         if (e.parentNode !== box) box.append(e);
         e.classList.toggle('now', now);
       }
@@ -462,7 +533,7 @@
       if (!ed.talkRoom) return;
       const desk = ed.desk.getBoundingClientRect(), all = [];
       const y = (e) => e && e.getBoundingClientRect().top - desk.top;
-      for (const [id, e] of this.have || []) { const t = ed.edit.querySelector(`.said[data-c~="${id}"]`); if (t) all.push({ e, y: y(t), now: id === this.talking }); }
+      for (const [id, e] of this.have || []) { const t = ed.edit.querySelector(id.startsWith('s:') ? `[data-s="${id.slice(2)}"]` : `.said[data-c~="${id}"]`); if (t) all.push({ e, y: y(t), now: id === this.talking }); }
       if (this.draftCard) { const b = ed.boxOf(E.ordered(ed.doc, this.draft.sel)[0]); all.push({ e: this.draftCard, y: b ? b.top - desk.top : 0, now: true }); }
       all.sort((a, b) => a.y - b.y);
       const pin = Math.max(0, all.findIndex((c) => c.now)), high = all.map((c) => c.e.offsetHeight), top = all.map((c) => c.y);
@@ -496,17 +567,18 @@
     /** The frame around a selected picture. Its corners change the size. */
     frame() {
       const { ed } = this, { a, h: to } = ed.sel, one = a.id === to.id && Math.abs(a.at - to.at) === 1 && E.get(ed.doc, a.id), at = Math.min(a.at, to.at), r = one && F.slice(one.runs, at, at + 1)[0];
-      ed.pic = r?.o?.pic ? { id: a.id, at } : null;
+      ed.pic = r?.o?.pic || r?.o?.eq !== undefined ? { id: a.id, at } : null;
       if (this.pulling) return;
       if (!ed.pic) { this.box?.remove(); this.box = null; return; }
       const e = ed.dom({ id: a.id, at }), img = e && (e[0].nodeType === 1 ? e[0].childNodes[e[1]] : e[0].nextSibling || e[0].parentNode.nextSibling);
-      if (img?.dataset?.o !== 'pic') { this.box?.remove(); this.box = null; return; }
+      if (!img?.dataset?.o) { this.box?.remove(); this.box = null; return; }
       if (!this.box) {
         this.box = h('div', { class: 'docs-frame' }, ed.readonly ? [] : [0, 1, 2, 3].map(() => h('b')));
         this.box.addEventListener('pointerdown', (ev) => this.pull(ev));
         ed.over.append(this.box);
       }
       this.img = img;
+      this.box.classList.toggle('plain', img.dataset.o !== 'pic');
       this.around_(img);
     }
     around_(img) {
@@ -535,14 +607,14 @@
       if (this.pulling || e.pointerType === 'touch' || this.ed.readonly) return;
       const td = e.target.closest?.('td');
       let on = null;
-      if (td) { const r = td.getBoundingClientRect(), i = [...td.parentNode.children].indexOf(td); if (e.clientX > r.right - 5 && td.nextSibling) on = i; else if (e.clientX < r.left + 5 && i > 0) on = i - 1; }
+      if (td) { const r = td.getBoundingClientRect(), i = td.c, last = i + td.across - 1; if (e.clientX > r.right - 5 && last + 1 < td.closest('table').b.cols.length) on = last; else if (e.clientX < r.left + 5 && i > 0) on = i - 1; }
       this.edge = on === null ? null : { grid: td.closest('table'), i: on };
       this.ed.edit.classList.toggle('docs-edge', !!this.edge);
     }
     dragEdge(e) {
       if (!this.edge || e.button || e.pointerType === 'touch') return;
       e.preventDefault(); e.stopPropagation();
-      const { ed } = this, { grid, i } = this.edge, cols = [...grid.querySelectorAll('col')], w = [...grid.rows[0].cells].map((c) => c.getBoundingClientRect().width / ed.scale), all = w.reduce((a, b) => a + b, 0), start = [...w];
+      const { ed } = this, { grid, i } = this.edge, cols = [...grid.querySelectorAll('col')], full = grid.getBoundingClientRect().width / ed.scale, sum = grid.b.cols.reduce((n, c) => n + c.w, 0), w = grid.b.cols.map((c) => c.w / sum * full), all = full, start = [...w];
       this.pulling = true;
       const move = (m) => { const d = Math.max(28 - start[i], Math.min(start[i + 1] - 28, (m.clientX - e.clientX) / ed.scale)); w[i] = start[i] + d; w[i + 1] = start[i + 1] - d; cols.forEach((c, k) => { c.style.width = `${w[k] / all * 100}%`; }); };
       const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); this.pulling = false; grid.shape = null; ed.apply({ doc: E.widths(ed.doc, grid.dataset.id, w), sel: ed.sel }, 'edit', { follow: false }); };
@@ -589,22 +661,26 @@
     }
   }
 
+  D.Around = Around;
+  D.ui = { p, pic, key, num, many, still, when, EASE, STYLES, COLOURS, MARKS, DRAW };
+
   /** What a key does, or nothing. */
   Editor.prototype.keyFor = function ({ mod, alt, shift, k, code }) {
     const u = this.around, look = (n) => () => this.look(n), style = (s) => () => this.do('setStyle', s), list = (n) => () => this.do('toggleList', n), align = (a) => () => this.paras(() => ({ align: a }));
-    if (!mod) return alt && shift && code === '5' ? look('s') : null;
+    if (!mod) return alt && shift ? { 5: look('s') }[code] || { ArrowUp: () => this.do('shift', -1), ArrowDown: () => this.do('shift', 1) }[k] || null : null;
     if (!alt && !shift && k === 'f') return () => u.findOpen();
     if (!alt && !shift && k === 'p') return () => u.print();
+    if (k === '/' && !alt) return () => u.palette();
     if (this.readonly) return null;
     if (!alt && !shift) {
       const plain = { b: look('b'), i: look('i'), u: look('u'), k: () => u.link(), h: () => u.findOpen(true), z: () => this.undo(), y: () => this.redo(), s: () => { this.dirty = true; this.save(); u.say('Saved'); }, ']': () => this.do('indent', 1), '[': () => this.do('indent', -1), '\\': () => this.plain(), Enter: () => this.do('addBreak'), '.': () => this.look('up', 'super'), ',': () => this.look('up', 'sub'), e: look('code') };
       return plain[k] || null;
     }
     if (shift && !alt) {
-      const byCode = { 7: list('number'), 8: list('bullet'), 9: list('check') }, byKey = { z: () => this.redo(), x: look('s'), l: align(undefined), e: align('center'), r: align('right'), j: align('justify') };
+      const byCode = { 7: list('number'), 8: list('bullet'), 9: list('check') }, byKey = { f: () => u.focusOn(), z: () => this.redo(), x: look('s'), l: align(undefined), e: align('center'), r: align('right'), j: align('justify') };
       return byCode[code] || byKey[k] || null;
     }
-    if (alt && !shift) return { 0: style(undefined), 1: style('h1'), 2: style('h2'), 3: style('h3'), 4: style('h4'), m: () => u.comment(), f: () => u.note() }[code] || (k === 'Enter' ? () => { const { a, id } = E.get(this.doc, this.sel.h.id); if (a.list === 'check') this.check(id); } : null);
+    if (alt && !shift) return { 0: style(undefined), 1: style('h1'), 2: style('h2'), 3: style('h3'), 4: style('h4'), m: () => u.comment(), f: () => u.note(), e: () => u.equation(), s: () => u.suggesting() }[code] || (k === 'Enter' ? () => { const { a, id } = E.get(this.doc, this.sel.h.id); if (a.list === 'check') this.check(id); } : null);
     return null;
   };
 
