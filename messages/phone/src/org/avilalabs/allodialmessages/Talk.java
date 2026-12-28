@@ -519,30 +519,32 @@ final class Talk extends Page {
     private WindowInsetsAnimationController control;
     private CancellationSignal asked;
     private float grip;
-    private int full;
+    private int full, held;
 
-    /** Pulled down over the keyboard, the finger takes it along. */
-    void dragged(float y, boolean vertical) {
+    /** Pulled down over the keyboard, the finger takes it along. Gives back how far, since the rows go with it by themselves. */
+    float dragged(float y, boolean vertical) {
         if (control != null) {
-            int h = Math.round(Look.clamp(full - (y - grip), 0, full));
+            int h = Math.round(Look.clamp(full - (y - grip), 0, full)), before = held;
+            held = h;
             control.setInsetsAndAlpha(Insets.of(0, 0, 0, h), 1, 1 - h / (float) full);
-            return;
+            return before - h;
         }
-        if (!vertical || keys == 0 || asked != null || !Look.moves()) return;
+        if (!vertical || keys == 0 || asked != null || !Look.moves()) return 0;
         int[] at = new int[2];
         write.getLocationOnScreen(at);
-        if (y < at[1]) return;
+        if (y < at[1]) return 0;
         grip = y;
         asked = new CancellationSignal();
         view.getWindowInsetsController().controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1, null, asked,
             new WindowInsetsAnimationControlListener() {
                 @Override public void onReady(WindowInsetsAnimationController c, int types) {
                     control = c;
-                    full = Math.max(1, c.getShownStateInsets().bottom);
+                    held = full = Math.max(1, c.getShownStateInsets().bottom);
                 }
                 @Override public void onFinished(WindowInsetsAnimationController c) { free(); }
                 @Override public void onCancelled(WindowInsetsAnimationController c) { free(); }
             });
+        return 0;
     }
 
     private void free() {

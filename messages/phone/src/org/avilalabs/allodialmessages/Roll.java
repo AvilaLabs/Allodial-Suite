@@ -524,12 +524,11 @@ final class Roll extends ViewGroup {
                 lastY = m.getY();
                 lastX = m.getX();
                 switch (mode) {
-                    case UP -> drag(dy);
+                    case UP -> drag(dy - talk.dragged(m.getRawY(), true));
                     case TIMES -> times.set(-Look.clamp(m.getX() - downX, -dp(64), 0) + Math.max(0, Look.rubber(downX - m.getX() - dp(64), dp(24))));
                     case REPLY -> held.swipe(m.getX() - downX);
                     default -> { }
                 }
-                talk.dragged(m.getRawY(), mode == UP);
             }
             case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> end(m, true);
             default -> { }

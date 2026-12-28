@@ -711,6 +711,7 @@ final class Line extends ViewGroup {
 
     private View ask() {
         LinearLayout c = card();
+        c.setMinimumWidth(Math.min(most(), dp(262)));
         String proof = u.n.e.optString("proof"), at = Talk.full(on, u.n.e.optLong("proof_at")), id = u.n.id;
         Look.add(c, Look.weight(Look.text(on, mine() ? "You asked them to prove it" : "Prove that it is you", 16, R.color.ink), 550), 0,
             LayoutParams.WRAP_CONTENT, 0);
