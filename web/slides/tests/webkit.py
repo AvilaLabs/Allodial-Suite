@@ -13,7 +13,7 @@ if not os.environ.get('INSIDE'):
     env = {k: v for k, v in os.environ.items() if not k.startswith(('XDG_', 'DBUS_', 'WAYLAND_'))}
     env |= {'INSIDE': '1', 'HOME': home, 'TMPDIR': home, 'GDK_BACKEND': 'x11', 'NO_AT_BRIDGE': '1', 'DBUS_SESSION_BUS_ADDRESS': 'disabled:', 'GIO_USE_VFS': 'local', 'GSETTINGS_BACKEND': 'memory'}
     try:
-        sys.exit(subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 1360x860x24', sys.executable, __file__, *sys.argv[1:]], env=env, timeout=120).returncode)
+        sys.exit(subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 2720x860x24', sys.executable, __file__, *sys.argv[1:]], env=env, timeout=120).returncode)
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
@@ -170,8 +170,53 @@ turn(0.6)
 check('a key brings the next step', js("Slides.now().around.showing.n") == 1, js("Slides.now().around.showing.n"))
 key(Gdk.KEY_s)
 turn(0.5)
-check('without a second window the notes are beside the slide', js("!!document.querySelector('.sl-show.beside .sl-speaker')"))
+check('without a second window it asks before the notes are beside the slide', js("!!document.querySelector('.sl-who')&&!document.querySelector('.sl-speaker')"))
 picture('5')
+key(Gdk.KEY_Escape)
+turn(0.1)
+check('and no is no', js("!!Slides.now().around.showing&&!document.querySelector('.sl-who,.sl-speaker')"))
+
+# What the desktop app has to do for a second window: answer `create` with a view that belongs to this one, let its empty page through,
+# show it when it is ready, take it away when it closes, and say in `Slides.apart` whether the two are on different monitors.
+notes = []
+
+
+def create(_, action):
+    if action.get_request().get_uri() not in ('', 'about:blank', None):
+        return None
+    child, w = WebKit2.WebView.new_with_related_view(view), Gtk.Window()
+    w.set_default_size(700, 500)
+    w.add(child)
+    child.connect('ready-to-show', lambda *_: (w.show_all(), w.move(*notes[2])))
+    child.connect('close', lambda *_: (w.destroy(), notes.clear()))
+    notes[:] = [w, child, (1400, 60)]
+    return child
+
+
+def monitor(w):
+    """The screen is as wide as two monitors, and each half stands for one."""
+    return w.get_window().get_origin()[1] // 1360
+
+
+view.connect('create', create)
+key(Gdk.KEY_s)
+turn(1)
+there = "Slides.now().around.showing.other?.document.body.innerText||''"
+check('with one the notes have a window', len(notes) == 3 and js('!!Slides.now().around.showing.other'))
+check('which shows none until it is known where it is', 'only you see' in js(there), js(there))
+say = lambda: js(f"void (Slides.apart={'true' if monitor(notes[0]) != monitor(window) else 'false'})")
+say()
+turn(0.6)
+picture('6')
+check('on another monitor they are there', monitor(notes[0]) != monitor(window) and 'only you see' not in js(there) and '0:0' in js(there), [monitor(notes[0]), monitor(window), js(there)])
+notes[0].move(100, 100)
+turn(0.4)
+say()
+turn(0.6)
+check('and beside the slide they are not', monitor(notes[0]) == monitor(window) and 'only you see' in js(there), [monitor(notes[0]), monitor(window), js(there)])
+key(Gdk.KEY_s)
+turn(0.4)
+check('the page closes the window', not notes and js('!Slides.now().around.showing.view'))
 key(Gdk.KEY_Escape)
 turn(0.3)
 check('and it ends', js("!Slides.now().around.showing"))

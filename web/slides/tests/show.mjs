@@ -1,4 +1,4 @@
-// Presenting with keys, mouse and touch, what appears step by step, the speaker's window, and paper.
+// Presenting with keys, mouse and touch, what appears step by step, and paper.
 import { live, SHIFT, sleep } from './live.mjs';
 
 import { writeFileSync } from 'node:fs';
@@ -26,17 +26,6 @@ live('show', 7705, async (w) => {
   await p.key('ArrowLeft'); await p.key('3'); await p.key('Enter'); await sleep(60); await p.click(`(document.querySelector('.sl-wall .sl-o[data-id=k]'))`); await sleep(60); check('a link to a slide', await now() === 'a,0,,false', await now());
   for (let i = 0; i < 7; i++) await p.key('ArrowRight'); check('somebody fast sees no leftovers', await p.js(`document.querySelector('.sl-wall').children.length`) === 1, await now());
   if (await now()) await p.key('Escape'); await sleep(200); check('Escape ends it', !await now() && !await p.js(`!!document.querySelector('.sl-show')`));
-  // The speaker's window
-  await p.js(`Slides.now().go('a')`); await p.key('F5'); await sleep(200); const before = (await p.c('Target.getTargets').catch(() => ({ targetInfos: [] }))).targetInfos.length;
-  await p.click([300, 300]); await p.key('Home'); await p.js(`document.querySelector('.sl-show-bar button[aria-label="Speaker view"]').click()`); await sleep(500);
-  const other = await p.js(`!!Slides.now().around.showing.other`); w.say(other ? 'the notes are in a window of their own' : 'there was no second window'); void before;
-  const v = (e) => p.js(`(()=>{const s=Slides.now().around.showing,v=s.view;return ${e}})()`);
-  check('it has the notes, a clock and the next slide', /Say hello/.test(await v('v.textContent')) && /0:0/.test(await v('v.textContent')) && /Second/.test(await v('s.v.then.textContent')), await v('v.textContent'));
-  if (other) { await v(`(s.other.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})),1)`); await sleep(100); check('its keys go on in the presentation', await now() === 'b,0,,false', await now()); check('and it has the look of the rest', await v(`s.other.document.styleSheets.length`) >= 2); await v('(s.other.close(),1)'); await sleep(200); check('closing it leaves the presentation', !!await now() && !await v('!!v')); }
-  await p.key('Escape'); await sleep(150);
-  // Where there can't be a second window
-  await p.js(`window.open=()=>null`); await p.js(`Slides.now().go('a')`); await p.key('F5'); await sleep(200); await p.key('s'); await sleep(300); check('the notes are beside the slide', await p.js(`!!document.querySelector('.sl-show.beside .sl-speaker')&&/Say hello/.test(document.querySelector('.sl-speaker').textContent)`)); await p.shot('show-beside');
-  await p.key('ArrowRight'); await sleep(500); await p.shot('show-beside-2'); await p.key('s'); check('and go away again', !await p.js(`!!document.querySelector('.sl-speaker')`)); await p.key('Escape'); await sleep(100);
   // By itself
   await p.js(`(()=>{const d=Slides.now(),X=Slides.edit;d.apply(X.slideProps(d.deck,['a'],{wait:0.3}));d.go('a')})()`); await p.key('F5'); await until('a slide that goes on by itself', async () => await now() === 'b,0,,false', 2000); await p.key('Escape');
   // Paper

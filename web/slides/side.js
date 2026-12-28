@@ -130,7 +130,7 @@
       body.style.color = '';
       D.paras(body, deck, st, s.notes);
       const bare = !F.docs.plain(s.notes.flatMap((q) => q.runs)) && s.notes.length === 1;
-      body.classList.toggle('bare', bare); body.dataset.prompt = desk.readonly ? 'No notes' : 'Notes for yourself. Only you see them when you present.';
+      body.classList.toggle('bare', bare); body.dataset.prompt = desk.readonly ? 'No notes' : 'Notes for yourself. They aren’t on the slides.';
       this.notesWriter?.showSel();
     };
     const shut = () => { const w = this.notesWriter; if (!w) return; this.notesWriter = null; if (desk.writer === w) desk.writer = null; w.close(); body.setAttribute('aria-label', 'Notes'); body.tabIndex = 0; desk.pause(); desk.tell('selection'); };

@@ -4,6 +4,7 @@
 (() => {
   const F = Slides.format, X = Slides.edit, T = Slides.themes, D = Slides.draw, { Around, tools } = Slides, { EASE, prefs, prefer } = tools, { pic, still } = Slides.ui;
   const NOTE = { size: 20, weight: 400, face: 'sans', ink: 'ink', dot: 'ink', align: 'left', line: 1.5, track: 0, above: 0, below: 6, pad: [0, 0, 0, 0], fit: 'none' };
+  const finger = () => !matchMedia('(any-pointer: fine)').matches && matchMedia('(any-pointer: coarse)').matches;
   const clock = (ms) => { const s = Math.floor(ms / 1000), m = Math.floor(s / 60); return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`; };
 
   // ---- what can be seen after some clicks -------------------------------------------------------------------------------------
@@ -34,7 +35,7 @@
       this.cover = h('div', { class: 'sl-cover', hidden: true });
       const b = (icon, label, act, k) => h('button', { type: 'button', 'aria-label': label, title: k ? `${label}  ${k}` : label, onclick: (e) => { e.stopPropagation(); act(); } }, pic(icon));
       this.count = h('span', { class: 'count' });
-      this.bar = h('div', { class: 'sl-show-bar' }, b('back', 'Back', () => this.go(-1)), this.count, b('next', 'Next', () => this.go(1)), this.laser = b('motion', 'Pointer', () => this.pointer(), 'L'), b('notes', 'Speaker view', () => this.speak(), 'S'), b('close', 'End', () => this.close(), 'Esc'));
+      this.bar = h('div', { class: 'sl-show-bar' }, b('before', 'Back', () => this.go(-1)), this.count, b('next', 'Next', () => this.go(1)), this.laser = b('motion', 'Pointer', () => this.pointer(), 'L'), this.fuller = b('fuller', 'Full screen', () => this.fullScreen(), 'F'), b('notes', 'Your notes', () => this.speak(), 'S'), b('close', 'End', () => this.close(), 'Esc'));
       this.box = h('dialog', { class: 'sl-show', 'aria-label': 'Presentation' }, this.page, this.dot, this.cover, this.bar, this.heard = h('div', { class: 'sl-aside', 'aria-live': 'polite' }));
       desk.root.append(this.box);
       desk.around.showing = this;
@@ -48,7 +49,9 @@
       on(this.box, 'touchstart', (e) => { const t = e.touches[0]; this.touch = e.touches.length === 1 ? [t.clientX, t.clientY] : null; }, { passive: true });
       on(this.box, 'touchend', (e) => { const t = e.changedTouches[0], s = this.touch; this.touch = null; if (!s) return; const dx = t.clientX - s[0], dy = t.clientY - s[1]; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { this.swiped = Date.now(); this.go(dx < 0 ? 1 : -1); } });
       on(window, 'resize', () => this.size());
-      on(document, 'fullscreenchange', () => { if (document.fullscreenElement === this.box) this.full = true; else if (this.full) { this.full = false; if (Date.now() - (this.opened || 0) > 1500) this.close(); } });
+      on(window, 'pagehide', () => this.other?.close());
+      on(document, 'fullscreenchange', () => { this.fuller.hidden = !!document.fullscreenElement; if (document.fullscreenElement === this.box) this.full = true; else if (this.full) { this.full = false; if (Date.now() - (this.opened || 0) > 1500) this.close(); } });
+      this.fuller.hidden = !document.fullscreenEnabled;
       desk.on('close', () => this.close());
       if (speaker) this.speak(); else this.fullScreen();
       this.size();
@@ -160,8 +163,10 @@
       if (e.ctrlKey || e.metaKey || e.altKey) { if (!'cC'.includes(e.key)) e.preventDefault(); return; }
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (k === 'Tab') return;
+      if (this.asks && k === 'Escape') { e.preventDefault(); this.unask(); return; }
       if ((k === 'Enter' || k === ' ') && e.target.closest?.('button, a')) return;
       e.preventDefault();
+      if (k !== 's') this.unask();
       if (/^\d$/.test(k)) { this.typed = (this.typed + k).slice(-4); return; }
       if (k === 'Enter' && this.typed) { const s = this.deck.slides[+this.typed - 1]; this.typed = ''; if (s) { const i = this.slides.indexOf(s); if (i >= 0) this.to(i); } return; }
       this.typed = '';
@@ -181,7 +186,8 @@
       return true;
     }
     click(e) {
-      if (e.target.closest('.sl-show-bar, .sl-speaker') && !e.target.closest('.sl-screen')) return;
+      if (e.target.closest('.sl-show-bar, .sl-speaker, .sl-who') && !e.target.closest('.sl-screen')) return;
+      if (this.asks) { this.unask(); return; }
       if (Date.now() - (this.swiped || 0) < 500) return;
       if (!this.black && !this.over && this.follow(e)) return;
       this.go(matchMedia('(pointer: coarse)').matches && e.clientX < innerWidth * 0.25 ? -1 : 1);
@@ -197,51 +203,73 @@
 
     // ---- for the person who speaks ---------------------------------------------------------------------------------------------------------------
 
-    /** Opens the notes in a second window. Where there can't be one, such as in the desktop app, they are shown beside the slide. */
+    /** The notes come in a window of their own and never beside the slide without asking, as the screen with the slide is the one that others see. */
     speak() {
-      if (this.view) { if (this.other) { this.other.close(); this.unspeak(); } else this.unspeak(); return; }
-      let w = null;
+      if (this.asks) { this.unask(); return; }
+      if (this.view) { const { other } = this; this.unspeak(); other?.close(); return; }
+      this.agreed = false;
       this.opened = Date.now();
-      try { w = window.open('', '', 'popup,width=1040,height=720'); } catch {}
-      const v = this.view = this.build2();
-      if (!w || w.closed) {
-        this.other = null;
-        this.box.classList.add('beside');
-        this.box.append(v);
-        if (!prefs.told) { prefer('told', 1); this.desk.around.say('There is no second window here, so the notes are beside the slide.'); }
-      } else {
-        this.other = w;
-        const d = w.document;
-        d.title = `Notes, ${this.desk.file.name}`;
-        d.documentElement.lang = 'en';
-        for (const l of document.querySelectorAll('link[rel=stylesheet]')) { const c = d.createElement('link'); c.rel = 'stylesheet'; c.href = l.href; c.addEventListener('load', () => this.drawSpeaker()); d.head.append(c); }
-        d.body.className = 'sl-speaker-window';
-        d.body.append(v);
-        w.addEventListener('keydown', (e) => this.key(e));
-        w.addEventListener('resize', () => this.drawSpeaker());
-        w.addEventListener('pagehide', () => { if (this.other === w) { this.other = null; this.unspeak(); } });
-        w.focus();
-      }
-      this.tick = setInterval(() => this.time(), 500);
-      this.size();
-      this.drawSpeaker();
+      let w = null;
+      // On a phone a second window would only lie over the first.
+      if (!finger()) try { w = window.open('', '', 'popup,width=1040,height=720'); } catch {}
+      if (!w || w.closed) { this.ask(); return; }
+      this.other = w;
+      const d = w.document, v = this.view = this.build2();
+      d.title = `Notes, ${this.desk.file.name}`;
+      d.documentElement.lang = 'en';
+      for (const l of document.querySelectorAll('link[rel=stylesheet]')) { const c = d.createElement('link'); c.rel = 'stylesheet'; c.href = l.href; c.addEventListener('load', () => this.drawSpeaker()); d.head.append(c); }
+      d.body.className = 'sl-speaker-window';
+      d.body.append(v);
+      w.addEventListener('keydown', (e) => this.key(e));
+      w.addEventListener('resize', () => this.drawSpeaker());
+      w.addEventListener('pagehide', () => { if (this.other === w) this.unspeak(); });
+      w.focus();
+      this.spoken();
     }
+    /** There is only this screen, so whoever speaks decides. */
+    ask() {
+      const web = /^(http|file)/.test(location.protocol) && !finger(), no = h('button', { type: 'button', class: 'quiet', onclick: () => this.unask() }, 'Cancel');
+      this.box.append(this.asks = h('div', { class: 'sl-who', role: 'alertdialog', 'aria-labelledby': 'sl-who', 'aria-describedby': 'sl-who-why' }, h('h2', { id: 'sl-who' }, 'Everybody who sees this screen would see your notes'),
+        h('p', { id: 'sl-who-why' }, `A second window couldn’t be opened, so your notes can only be next to the slide.${web ? ' If your browser held the window back, allow it there and try again.' : ''}`),
+        h('div', { class: 'actions end' }, no, h('button', { type: 'button', class: 'solid', onclick: () => { this.unask(); this.agreed = true; this.box.classList.add('beside'); this.box.append(this.view = this.build2()); this.spoken(); } }, 'Show them here'))));
+      no.focus();
+    }
+    unask() { if (!this.asks) return; this.asks.remove(); this.asks = null; if (!this.gone) this.box.focus(); }
+    spoken() { this.tick = setInterval(() => { this.time(); if (this.other && this.was !== this.apart) this.drawSpeaker(); }, 300); this.size(); this.drawSpeaker(); }
     unspeak() { clearInterval(this.tick); this.view?.remove(); this.view = null; this.other = null; this.box.classList.remove('beside'); this.size(); if (!this.gone) this.box.focus(); }
+    /** Whether the notes are on another screen than the slides. A program around the page can know it and says so in `Slides.apart`. Otherwise
+     *  it is seen from where the two screens begin. Two that show the same are one, and a browser that keeps your screens to itself always says
+     *  that there is one, so the window has a button as well. */
+    get apart() {
+      if (!this.other) return false;
+      if (typeof Slides.apart === 'boolean') return Slides.apart;
+      const a = window.screen, b = this.other.screen;
+      return a.isExtended !== false && ['availLeft', 'availTop'].some((k) => Number.isFinite(a[k]) && Number.isFinite(b[k]) && a[k] !== b[k]);
+    }
     build2() {
       const b = (icon, label, act) => h('button', { type: 'button', class: 'round', 'aria-label': label, title: label, onclick: (e) => { e.stopPropagation(); act(); } }, pic(icon));
       this.v = { now: h('div', { class: 'mini' }), then: h('div', { class: 'mini' }), notes: h('div', { class: 'said' }), time: h('b', { class: 'time', role: 'timer' }), clock: h('span'), of: h('span'), stop: h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); if (this.paused) { this.began += Date.now() - this.paused; this.paused = 0; } else this.paused = Date.now(); this.time(); } }, 'Pause') };
-      const { v } = this, frame = h('div', { class: 'now' }, v.now);
+      const { v } = this;
+      v.hides = h('div', { class: 'hides' }, h('h2', {}, 'Is this the screen that only you see?'), h('p', {}, 'The slides may be on this one too, and then everybody would see your notes. Move this window to your own screen first. If the browser notices that, your notes appear by themselves.'),
+        h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); this.agreed = true; this.drawSpeaker(); } }, 'Show my notes here'));
+      v.open = h('p', { class: 'open', role: 'note' }, 'Whoever sees this screen sees your notes');
+      const frame = h('div', { class: 'now' }, v.now);
       frame.addEventListener('pointermove', (e) => { if (!this.points) return; const r = v.now.getBoundingClientRect(), p = this.wall.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (x < 0 || y < 0 || x > 1 || y > 1) this.lase(null); else this.lase(p.left + x * p.width, p.top + y * p.height); });
       frame.addEventListener('pointerleave', () => { if (this.points) this.lase(null); });
       frame.addEventListener('click', () => this.go(1));
       const size = (d) => { prefer('noteSize', Math.max(12, Math.min(48, (prefs.noteSize || 20) + d))); this.drawSpeaker(); };
-      return h('div', { class: 'sl-speaker' }, h('header', {}, v.time, v.stop, h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); this.began = Date.now(); if (this.paused) this.paused = this.began; this.time(); } }, 'From zero'), h('span', { class: 'gap' }), v.clock), frame, h('div', { class: 'then' }, h('p', {}, 'Next'), v.then),
-        h('div', { class: 'notes' }, h('div', { class: 'tools' }, b('back', 'Back', () => this.go(-1)), v.of, b('next', 'Next', () => this.go(1)), b('motion', 'Pointer', () => this.pointer()), b('eye', 'Black screen', () => this.dark(this.black ? null : 'black')), h('span', { class: 'gap' }), h('button', { type: 'button', class: 'round', 'aria-label': 'Smaller notes', onclick: (e) => { e.stopPropagation(); size(-2); } }, 'A−'), h('button', { type: 'button', class: 'round', 'aria-label': 'Larger notes', onclick: (e) => { e.stopPropagation(); size(2); } }, 'A+'), b('close', 'End', () => this.close())), v.notes));
+      return h('div', { class: 'sl-speaker' }, h('header', {}, v.time, v.stop, h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); this.began = Date.now(); if (this.paused) this.paused = this.began; this.time(); } }, 'From zero'), v.open, h('span', { class: 'gap' }), v.clock), frame, h('div', { class: 'then' }, h('p', {}, 'Next'), v.then),
+        h('div', { class: 'notes' }, h('div', { class: 'tools' }, b('before', 'Back', () => this.go(-1)), v.of, b('next', 'Next', () => this.go(1)), b('motion', 'Pointer', () => this.pointer()), b('eye', 'Black screen', () => this.dark(this.black ? null : 'black')), h('span', { class: 'gap' }), h('button', { type: 'button', class: 'round', 'aria-label': 'Smaller notes', onclick: (e) => { e.stopPropagation(); size(-2); } }, 'A−'), h('button', { type: 'button', class: 'round', 'aria-label': 'Larger notes', onclick: (e) => { e.stopPropagation(); size(2); } }, 'A+'), b('close', 'End', () => this.close())), v.notes), v.hides);
     }
     time() { const { v } = this; if (!v) return; v.time.textContent = clock((this.paused || Date.now()) - this.began); v.stop.textContent = this.paused ? 'Go on' : 'Pause'; v.clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
     drawSpeaker() {
       const { v, deck } = this;
       if (!this.view || !v) return;
+      const apart = this.was = this.apart;
+      if (apart) this.agreed = false; // that was for the screen it was on
+      const hides = !apart && !this.agreed;
+      v.hides.hidden = !hides; v.open.hidden = hides || apart;
+      if (hides) { v.notes.replaceChildren(); v.notes.styleKey = ''; v.now.replaceChildren(); v.then.replaceChildren(); v.now.key = v.then.key = null; return; }
       const o = { url: this.desk.url }, more = this.n < this.last, next = more ? this.slide : this.slides[this.i + 1], draw = (e, s, n) => { const room = e.parentElement, wide = Math.max(80, Math.min(room.clientWidth, (room.clientHeight - (room.className === 'then' ? 30 : 0)) * deck.size[0] / deck.size[1])); e.key = null; D.small(e, deck, s, deck.slides.indexOf(s), wide, o); stateOf(e.firstChild, s, n); };
       v.of.textContent = `${this.i + 1} of ${this.slides.length}`;
       v.now.hidden = false;
@@ -261,7 +289,7 @@
       this.gone = true;
       clearTimeout(this.next); clearTimeout(this.idle);
       const { other, desk, slide } = this;
-      this.other = null; this.unspeak(); other?.close();
+      this.unask(); this.unspeak(); other?.close();
       this.end.abort();
       if (document.fullscreenElement === this.box) document.exitFullscreen?.();
       this.box.close(); this.box.remove();
