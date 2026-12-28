@@ -48,6 +48,8 @@ function factOf({ id, name, time, is, old }, { r, none, w, h, hue, long }) {
   return P.fact({ id, is, t, how, day, w: w || r.w, h: h || r.h, kind: r.screen || SCREEN.test(name) ? 'screen' : r.kind, hue, camera: r.camera, lat: r.place ? r.place[0] : null, lon: r.place ? r.place[1] : null, long: r.long || (Number.isFinite(long) ? long : 0), zone, none });
 }
 
+/** A picture on the page may just have begun to load it, so an address is given up a little later. */
+const letGo = (url) => setTimeout(() => URL.revokeObjectURL(url), 3000);
 class Library {
   constructor(drive, book) {
     Object.assign(this, { drive, book, items: new Map(), list: [], facts: FACTS.make(), base: FACTS.make(), index: null, packs: new Map(), fresh: new Map(), urls: new Map(), sharps: new Map(), queue: [], soon: new Set(), failed: new Map(), working: 0, done: 0, total: 0, hears: {}, over: false, paused: 0 });
@@ -88,7 +90,7 @@ class Library {
       if (f.dirs?.some((d) => out.has(d))) continue;
       const it = this.items.get(f.id) || { id: f.id, url: null }, was = it.is;
       Object.assign(it, f); it.video = kindOf(f.name) === 'video';
-      if (was && was !== f.is) { this.failed.delete(f.id); this.sharps.delete(f.id); it.w = 0; }
+      if (was && was !== f.is) { this.failed.delete(f.id); const s = this.sharps.get(f.id); if (s) { letGo(s.url); this.sharps.delete(f.id); } it.w = 0; }
       let fact = this.facts.facts.get(f.id) || null;
       if (fact && !fact.is && f.is) this.facts.facts.set(f.id, (fact = { ...fact, is: f.is }));
       it.fact = fact;
@@ -218,7 +220,7 @@ class Library {
     this.packs.set(key, p);
     return p.ready;
   }
-  forget(id) { const u = this.urls.get(id); if (u) { URL.revokeObjectURL(u); this.urls.delete(id); } }
+  forget(id) { const u = this.urls.get(id); if (u) { letGo(u); this.urls.delete(id); } }
   /** The small picture of one, at once if it is there, or later. Null if there is none yet. */
   small(it) {
     const have = this.urls.get(it.id);
@@ -239,9 +241,9 @@ class Library {
     try { s = await shrink(b, b.width, b.height, side, side * 4, 0.8); } finally { b.close(); }
     const url = URL.createObjectURL(new Blob([s.data], { type: 'image/webp' })), old = this.sharps.get(it.id);
     if (this.over) { URL.revokeObjectURL(url); return null; }
-    if (old) URL.revokeObjectURL(old.url);
+    if (old) letGo(old.url);
     this.sharps.set(it.id, { url, side });
-    for (const [id, o] of this.sharps) { if (this.sharps.size <= SHARP) break; URL.revokeObjectURL(o.url); this.sharps.delete(id); }
+    for (const [id, o] of this.sharps) { if (this.sharps.size <= SHARP) break; letGo(o.url); this.sharps.delete(id); }
     return url;
   }
   async close() {
