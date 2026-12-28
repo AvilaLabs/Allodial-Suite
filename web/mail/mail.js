@@ -20,7 +20,7 @@ Mail.App = class {
     this.tabs = h('div', { class: 'almail-tabs', role: 'tablist' }, ['Mail', 'Calendar'].map((n) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(n === 'Mail'), onclick: () => this.tab(n) }, pic(n.toLowerCase()), n)));
     this.tabs.hidden = !(shelf.calendar && typeof Calendar === 'object');
     this.state = h('button', { type: 'button', class: 'almail-state', onclick: () => this.stateMenu() });
-    this.side = h('div', { class: 'almail-side' }, h('div', { class: 'almail-head' }, shelf.leave ? round('back', 'Back to Drive', () => this.leave()) : null, h('span', { class: 'brand' }, shelf.leave ? null : icon('logo'), 'Allodial Mail')), this.tabs, h('button', { type: 'button', class: 'almail-new', onclick: () => this.write(), title: key('c') }, pic('write'), 'Write'), this.places, h('div', { class: 'almail-low' }, this.state, h('button', { type: 'button', class: 'almail-place', onclick: () => Mail.Setup.settings(this) }, pic('settings'), 'Settings')));
+    this.side = h('div', { class: 'almail-side' }, h('div', { class: 'almail-head' }, shelf.leave ? round('back', 'Back to Drive', () => this.leave()) : null, h('span', { class: 'brand' }, shelf.leave ? null : icon(ICON['app-mail'] ? 'app-mail' : 'logo'), 'Allodial Mail')), this.tabs, h('button', { type: 'button', class: 'almail-new', onclick: () => this.write(), title: key('c') }, pic('write'), 'Write'), this.places, h('div', { class: 'almail-low' }, this.state, h('button', { type: 'button', class: 'almail-place', onclick: () => Mail.Setup.settings(this) }, pic('settings'), 'Settings')));
     this.bar = h('div', { class: 'almail-bar' });
     this.rows = h('div', { class: 'almail-rows' });
     this.list = h('div', { class: 'almail-list', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Conversations', tabindex: 0, onscroll: () => this.drawRows() }, this.rows);
@@ -70,7 +70,7 @@ Mail.App = class {
   }
   async leave() { if (this.writer) this.writer.close(); this.shelf.leave(); }
   save() { this.writer?.save(); this.calendar?.save?.(); return this.box.save(true); }
-  get unsaved() { return !!(this.writer?.unsaved || this.box.dirty || this.calendar?.unsaved); }
+  get unsaved() { return !!(this.writer?.unsaved || this.box.owed || this.calendar?.unsaved); }
 
   // ---- what is said ------------------------------------------------------------------------------------------------------------------------
 
@@ -194,7 +194,7 @@ Mail.App = class {
     if (at) this.list.setAttribute('aria-activedescendant', at.id); else this.list.removeAttribute('aria-activedescendant');
   }
   mailsOf(x) { return x.th ? (x.of ??= this.box.of(x.th, this.query ? undefined : this.view)) : []; }
-  signOf(x, i) { const l = this.mailsOf(x); return `${x.last} ${i === this.at} ${this.picked.has(x.id)} ${this.open === x.id} ${x.d ? `${x.d.t} ${x.d.state}` : l.map((m) => `${m.id}${+m.seen}${+m.star}${+!!m.answered}${m.boxes.length}`).join()}`; }
+  signOf(x, i) { const l = this.mailsOf(x); return `${this.query ? 'q' : this.view} ${this.acct} ${x.last} ${i === this.at} ${this.picked.has(x.id)} ${this.open === x.id} ${x.d ? `${x.d.t} ${x.d.state}` : l.map((m) => `${m.id}${+m.seen}${+m.star}${+!!m.answered}${m.boxes.length}`).join()}`; }
   row(x, i) {
     const { pic, short, nameOf } = Mail.ui, picked = this.picked.has(x.id), id = `almail-r${(this.count = (this.count || 0) + 1)}`;
     const make = (cls, from, date, subject, snip, extra = []) => h('div', { class: `almail-item ${cls}${picked ? ' picked' : ''}${i === this.at ? ' at' : ''}${this.open === x.id ? ' shown' : ''}`, role: 'option', id, 'aria-selected': String(picked || this.open === x.id), 'data-id': x.id },

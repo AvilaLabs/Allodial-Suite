@@ -8,7 +8,7 @@ const link = (u) => h('a', { href: u, target: '_blank', rel: 'noopener noreferre
 Mail.Setup = {
   /** Two ways that count the same. The second isn't there yet, and says so. */
   first(app) {
-    return h('div', { class: 'almail-first' }, h('div', {},
+    return h('div', { class: 'almail-first' }, app.shelf.leave ? Mail.ui.round('back', 'Back to Drive', () => app.leave(), '', { class: 'round almail-away' }) : null, h('div', {},
       h('h1', {}, 'Allodial Mail'),
       h('div', { class: 'almail-two' },
         h('button', { type: 'button', class: 'almail-choice', onclick: () => Mail.Setup.connect(app) }, pic('mail'), h('strong', {}, 'Connect your email'), h('span', {}, 'Gmail, iCloud, Yahoo or any other with IMAP. It stays at your provider, and you read and write it here.')),

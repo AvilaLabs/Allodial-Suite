@@ -313,6 +313,8 @@ Mail.Box = class {
   // ---- writing ----------------------------------------------------------------------------------------------------------------------------------------
 
   later(ms = this.wait) { if (this.closed || (this.timer && this.due <= Date.now() + ms)) return; clearTimeout(this.timer); this.due = Date.now() + ms; this.timer = setTimeout(() => { this.timer = null; this.save().catch(() => {}); }, ms); this.timer.unref?.(); }
+  /** Something that somebody did and that isn't stored. What only came from the provider can come again. */
+  get owed() { return this.one.accounts.dirty || this.one.drafts.dirty || (this.one.changes.dirty && this.wishes.size > 0); }
   get dirty() { return Object.values(this.one).some((o) => o.dirty) || this.fresh.size > 0; }
   /** Writes everything that isn't in a file yet. `mails` says if new mails too, which wait for a moment since another computer may have them. */
   save(mails = false) {

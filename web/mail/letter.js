@@ -26,7 +26,7 @@ Mail.contents = (app, m) => {
         return a ? a.part(m, f.path, f.encoding || '8bit') : Promise.reject(Mail.trouble('This file is still at your provider, and this window has no connection to it.'));
       };
       const bytes = (f) => (f.bytes ??= fetch(f).catch((e) => { f.bytes = null; throw e; })), used = new Set(shown.flatMap((s) => s.pictures));
-      return { raw, whole: !parts, shown, look, bytes, files, attached: files.filter((f) => !(f.id && used.has(f.id)) && f.kind !== 'application/pgp-signature'), of: (id) => files.find((f) => f.id === id) };
+      return { raw, whole: !parts, shown, look, bytes, files, attached: files.filter((f) => !(f.id && used.has(f.id)) && f.kind !== 'application/pgp-signature' && !(f.kind === 'text/calendar' && !f.name)), of: (id) => files.find((f) => f.id === id) };
     })();
     c.catch(() => held.delete(m.id));
   }
@@ -174,6 +174,7 @@ Mail.Letter = class {
 
   /** Shows what an invitation is about. Nothing gets into the calendar before somebody presses a button here. */
   async invited(c, files, holder) {
+    if (this.app.mine(this.m.about.f[0]?.[0])) return; // what one sent oneself
     const { app, m } = this, seen = new Set(), acct = app.box.accounts.find((a) => a.id === m.acct) || {}, shelf = app.shelf.calendar;
     for (const f of files.slice(0, 5)) {
       const inv = Calendar.invitation(await c.bytes(f));

@@ -191,7 +191,8 @@ button.almail-file:hover { background: var(--hover); }
 .almail-pick .menu { max-height: 300px; overflow-y: auto; }
 .almail-pick .menu button { overflow: hidden; text-overflow: ellipsis; }
 .almail-popup { max-height: calc(100dvh - 16px); overflow-y: auto; }
-.almail-toasts { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 30; }
+.almail-toasts { position: absolute; left: 246px; bottom: 20px; z-index: 30; }
+.almail-popup .menu button:disabled { max-width: 300px; white-space: normal; font-size: 13px; }
 
 /* The first page, connecting and settings */
 .almail-first { height: 100%; overflow-y: auto; display: grid; place-items: center; padding: 32px 24px; }
@@ -267,4 +268,6 @@ button.almail-file:hover { background: var(--hover); }
 .almail.narrow .almail-ask > span { grid-column: 1 / -1; }
 .almail-float { display: none; }
 .almail.narrow:not(.reading, .cal, .none) .almail-float { position: absolute; right: 18px; bottom: 18px; z-index: 5; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--ink); color: var(--main); box-shadow: var(--shadow); }
-.almail.narrow .almail-toasts { bottom: 84px; }
+.almail.narrow .almail-toasts { left: 14px; bottom: 84px; }
+.almail-away { position: absolute; left: 14px; top: 14px; }
+.almail-viewer[open] { display: block; }

@@ -154,8 +154,9 @@ Mail.Writer = class {
 
   files(near) {
     const { shelf, layer } = this.app;
-    if (!shelf.pick) return this.pick.click();
-    layer.menu(near, [['From this computer', () => this.pick.click()], ['From Drive', async () => { try { for (const f of await shelf.pick(near) || []) this.put({ name: f.name, size: f.size, kind: Mail.kindOf({ name: f.name, kind: 'application/octet-stream' }), drive: f.id }); } catch (e) { layer.toast(e.message); } }]], { above: true });
+    if (!shelf.files) return this.pick.click();
+    const drive = () => { const all = shelf.files(); layer.pick(near, 'Search your files', (q) => all.filter((f) => f.name.toLowerCase().includes(q.toLowerCase())).map((f) => [f.name, () => this.put({ name: f.name, size: f.size, kind: Mail.kindOf({ name: f.name, kind: 'application/octet-stream' }), drive: f.id }), { note: `${f.where}, ${size(f.size)}` }])); };
+    layer.menu(near, [['From this computer', () => this.pick.click()], ['From Drive', drive]], { above: true });
   }
   get weight() { return this.d.files.reduce((n, f) => n + f.size, 0); }
   heavy() { if (this.weight > LARGEST) this.app.layer.toast(`These files are ${size(this.weight)} together. Most providers take about 18 MB in one mail.`); }
