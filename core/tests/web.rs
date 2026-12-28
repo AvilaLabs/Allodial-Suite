@@ -593,9 +593,16 @@ fn a_stolen_computer_is_locked_out() {
     // A browser that was only looking until now can do it as well.
     let mut c = w.browser(&Notes::default());
     for (i, wrong) in [vec![[1; 32]], vec![[3; 32], [2; 32]]].iter().enumerate() {
-        assert!(c.next_key(wrong, None).is_err(), "{i}");
+        assert!(c.next_key(wrong).is_err(), "{i}");
     }
-    let n = a.next_key(&roots, Some(when)).unwrap();
+    a.next_key(&roots).unwrap();
+    // Without a connection it can only go back a little, and never halfway.
+    let ruined = a.state().layout();
+    *w.line.cut.lock().unwrap() = true;
+    let r = a.go_back(when);
+    *w.line.cut.lock().unwrap() = false;
+    assert!(r.is_ok() || a.state().layout() == ruined);
+    let n = r.unwrap_or_else(|_| a.go_back(when).unwrap());
     assert_eq!((n, a.generation()), (3, 1));
     let same = |x: &Web, y: &BTreeMap<Vec<u8>, suite_core::model::Want>| {
         let all = x.state().layout();
@@ -617,8 +624,8 @@ fn a_stolen_computer_is_locked_out() {
         w.browser(&other)
     };
     w.run(&mut [&mut b], &mut [&mut d]);
-    b.next_key(&roots, None).unwrap();
-    c.next_key(&roots, None).unwrap();
+    b.next_key(&roots).unwrap();
+    c.next_key(&roots).unwrap();
     w.run(&mut [], &mut [&mut d]);
     w.sync(&mut [&mut a, &mut b, &mut c], &mut []);
     assert!(a.state().files.contains_key(&id(4)) && !d.state.files.contains_key(&id(4)));
@@ -734,7 +741,8 @@ fn a_thief_removes_everything() {
     w.sync(&mut [&mut a, &mut t], &mut []);
     assert!(a.show().is_empty());
     w.wait(20 * 86_400);
-    a.next_key(&[[1; 32], [2; 32]], Some(when)).unwrap();
+    a.next_key(&[[1; 32], [2; 32]]).unwrap();
+    a.go_back(when).unwrap();
     w.sync(&mut [&mut a], &mut []);
     assert_eq!((a.show().len(), w.line.host.leaving.lock().unwrap().len()), (2, 0));
     for _ in 0..20 {
@@ -766,10 +774,10 @@ fn only_the_newest_key() {
     let one = send(&mut a, &w.line, b"one");
     a.change(&[add(id(1), None, "a.txt", one)]).unwrap();
     w.sync(&mut [&mut a], &mut []);
-    a.next_key(&all[..2], None).unwrap();
+    a.next_key(&all[..2]).unwrap();
     let two = send(&mut a, &w.line, b"two");
     a.change(&[add(id(2), None, "b.txt", two)]).unwrap();
-    a.next_key(&all, None).unwrap();
+    a.next_key(&all).unwrap();
     w.sync(&mut [&mut a], &mut []);
     let mut b = start(&[UNKNOWN, UNKNOWN, all[2]], 2);
     assert_eq!((b.generation(), b.show()), (2, a.show()));
@@ -780,8 +788,8 @@ fn only_the_newest_key() {
         assert!(w.line.host.get_piece(suite_core::crypto::piece_name(&seal, &f.parts[0])).unwrap().is_some());
     }
     // It also goes on from there, and checks the next key against what it knows.
-    assert!(b.next_key(&[[9; 32], all[1], all[2], [4; 32]], None).is_err());
-    b.next_key(&[UNKNOWN, UNKNOWN, all[2], [4; 32]], None).unwrap();
+    assert!(b.next_key(&[[9; 32], all[1], all[2], [4; 32]]).is_err());
+    b.next_key(&[UNKNOWN, UNKNOWN, all[2], [4; 32]]).unwrap();
     w.sync(&mut [&mut b], &mut []);
     assert_eq!(start(&[UNKNOWN, UNKNOWN, UNKNOWN, [4; 32]], 3).show(), b.show());
     // A key nobody has used says so, and nothing is looked for under those that aren't known.

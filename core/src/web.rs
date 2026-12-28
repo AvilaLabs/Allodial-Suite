@@ -127,9 +127,7 @@ impl Web {
         let before = self.number();
         let r = self.all();
         if self.number() != before {
-            // It had to take a new number, and says everything again under that one.
-            let end = self.rows.end();
-            self.said.values_mut().for_each(|at| *at = end);
+            self.all_said_again(); // under a new number, which it had to take
         }
         let confirmed = self.rows.confirmed();
         self.said.retain(|_, at| *at > confirmed);
@@ -201,18 +199,27 @@ impl Web {
     }
 
     /// Goes on under the next generation of the key, which the stolen computer doesn't have. `roots` has the keys
-    /// up to that one. With a moment, everything also goes back to how it was then, and it says how much that was.
-    /// Another computer that has moved already is followed the same way.
-    pub fn next_key(&mut self, roots: &[Key], back_to: Option<u64>) -> Result<usize> {
+    /// up to that one. Another computer that has moved already is followed the same way.
+    pub fn next_key(&mut self, roots: &[Key]) -> Result<()> {
         self.rows.receive()?;
         if self.number() == 0 && !self.rows.state.over {
             self.take_number()?;
         }
         self.rows.next_generation(roots)?;
-        let n = back_to.map_or(Ok(0), |when| self.rows.rewind(when))?;
+        self.all_said_again();
+        Ok(())
+    }
+
+    /// Puts everything back to how it was at a moment, and says how much that was.
+    pub fn go_back(&mut self, when: u64) -> Result<usize> {
+        let n = self.rows.rewind(when)?;
+        self.all_said_again();
+        Ok(n)
+    }
+
+    fn all_said_again(&mut self) {
         let end = self.rows.end();
         self.said.values_mut().for_each(|at| *at = end);
-        Ok(n)
     }
 
     fn take_number(&mut self) -> Result<()> {

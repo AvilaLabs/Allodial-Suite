@@ -177,7 +177,8 @@ function makeReal() {
 
   /** Goes on with the next key, and with a moment also puts everything back to how it was then. */
   let turning = null;
-  const nextKey = (to) => new Promise((ok, no) => { turning = { ok, no }; port.postMessage({ next: { to } }); });
+  /** Gives how many files went back, or -1 if that didn't work. The key is changed then all the same, and `only` tries the rest. */
+  const nextKey = (to, only) => new Promise((ok, no) => { turning = { ok, no }; port.postMessage({ next: { to, only } }); });
 
   /** Everything in these files that isn't in use, or the last time that was asked for, taken back. */
   const letGo = (files, gone) => new Promise((ok, no) => { asked.set(++next, { ok, no }); port.postMessage({ remove: next, files, gone }); });

@@ -263,9 +263,9 @@ async function removeForGood(port, { remove, files, gone }) {
 }
 
 /** After a computer was stolen, or after another one said so. */
-async function nextKey(port, { to }) {
+async function nextKey(port, { to, only }) {
   try {
-    const n = told('next', to == null ? new Bytes().byte(0) : new Bytes().byte(1).num(Math.floor(to / 1000)));
+    const n = told('next', to == null ? new Bytes().byte(0) : new Bytes().byte(only ? 2 : 1).num(Math.floor(to / 1000)));
     dirty++;
     await keep();
     say({ ...state, over: false, safe: false, notes: [] });

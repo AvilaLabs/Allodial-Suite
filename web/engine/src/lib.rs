@@ -247,21 +247,26 @@ impl Engine {
                 open_piece(&key, hash, &body).ok_or_else(|| Fail::Lost("gave back a damaged piece".into()))?
             }
             12 => {
-                let back_to = if r.byte() == Some(1) { r.num() } else { None };
+                // 0 only the new key, 1 the files go back as well, 2 only that, if it didn't work the first time.
+                let what = r.byte().ok_or_else(odd)?;
+                let back_to = if what > 0 { Some(r.num().ok_or_else(odd)?) } else { None };
                 if self.how == Some(How::Try) {
                     self.given = Some((How::Try, self.keys_of(TEST_WORDS)?));
                 }
-                while let Some(roots) = self.next_keys() {
+                let mut there = what == 2;
+                while !there {
+                    let roots = self.next_keys().ok_or_else(|| Fail::Disk("the new key isn't here yet".into()))?;
                     // The app may be further ahead. With words it is always one step.
-                    let last =
-                        self.how != Some(How::App) || self.given.as_ref().is_none_or(|g| g.1.len() == roots.len());
-                    let n = self.web()?.next_key(&roots, back_to.filter(|_| last))?;
-                    if last {
-                        self.given = None; // so that a thief doesn't find the keys that come after this one
-                        return Ok(n.to_string().into());
-                    }
+                    there = self.how != Some(How::App) || self.given.as_ref().is_none_or(|g| g.1.len() == roots.len());
+                    self.web()?.next_key(&roots)?;
                 }
-                return Err(Fail::Disk("the new key isn't here yet".into()));
+                self.given = None; // so that a thief doesn't find the keys that come after this one
+                                   // The key is changed by now, whatever comes of the files.
+                match back_to.map_or(Ok(0), |when| self.web()?.go_back(when)) {
+                    Ok(n) => n.to_string().into(),
+                    Err(Fail::Crash) => return Err(Fail::Crash),
+                    Err(_) => "-1".to_string().into(),
+                }
             }
             13 => {
                 let (gone, mut files) = (r.byte() == Some(1), Vec::new());

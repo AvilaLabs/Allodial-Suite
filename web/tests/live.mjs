@@ -25,6 +25,7 @@ export async function live(name, port, steps) {
   };
   try { await w.start(); await steps(w); } catch (e) { bad++; out.push('STOPPED ' + e.stack.split('\n').slice(0, 4).join(' | ')); let i = 0; for (const p of w.pages || []) await p.shot(`${name}-stopped${i++}`).catch(() => {}); }
   console.log(`== ${name}: ${bad} bad\n${out.join('\n')}\nerrors: ${w.errors.length ? w.errors.slice(0, 8).join('\n  ') : 'none'}`);
+  bad += w.errors.length;
   for (const p of procs) try { p.group ? process.kill(-p.pid) : p.kill(); } catch {}
   await sleep(500); rmSync(dir, { recursive: true, force: true });
   process.exit(bad ? 1 : 0);
@@ -65,6 +66,8 @@ async function browser(w, procs, port, old) {
       const c = async (m, p) => { const r = await raw(m, p, sessionId); if (r.error) throw new Error(m + ' ' + JSON.stringify(r.error)); return r.result; };
       for (const d of ['Page', 'Runtime', 'Log', 'DOM']) await c(d + '.enable');
       const js = async (e) => { const r = await c('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(e + ' → ' + r.exceptionDetails.exception?.description); return r.result.value; };
+      // A word like this in the page is a mistake in the program, unless it is in somebody's file.
+      const odd = async () => { const s = await js(`(()=>{if(!document.body)return '';const l=document.createTreeWalker(document.body,4);for(let n;(n=l.nextNode());)if(/^(null|undefined|false|true|NaN)$|\\[object |\\bNaN\\b|\\bundefined\\b/.test(n.data.trim())&&!n.parentElement.closest('script,style,.docs-edit,.paper,.sheet,[contenteditable]'))return n.parentElement.outerHTML.slice(0,200);return ''})()`).catch(() => ''); if (s) note('a stray word: ' + s); };
       const mouse = (type, x, y, o = {}) => c('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o });
       const t = { c, js, B, mouse, id: targetId,
         close: () => raw('Target.closeTarget', { targetId }), unwatched: loaded,
@@ -78,7 +81,7 @@ async function browser(w, procs, port, old) {
         safe: (ms) => w.until('everything is safe', () => js(`$('#foot').textContent.includes('Everything is safe')`), ms),
   item: (name) => `([...document.querySelectorAll('.item')].find(e=>e.querySelector('.name')?.textContent===${JSON.stringify(name)}))`,
   text: (s, within = 'body') => `([...document.querySelectorAll('${within} button')].filter(e=>e.offsetParent!==null||e.closest('dialog,.popup,#toasts')).find(e=>e.textContent.trim().startsWith(${JSON.stringify(s)})))`,
-  click: async (q, o = {}) => { const p = await t.pos(q); if (!p) throw new Error('not there: ' + q); await mouse('mouseMoved', ...p, { button: 'none' }); for (let i = 1; i <= (o.times || 1); i++) { await mouse('mousePressed', ...p, { ...o, clickCount: i }); await mouse('mouseReleased', ...p, { ...o, clickCount: i }); } await sleep(o.wait ?? 450); },
+  click: async (q, o = {}) => { const p = await t.pos(q); if (!p) throw new Error('not there: ' + q); await mouse('mouseMoved', ...p, { button: 'none' }); for (let i = 1; i <= (o.times || 1); i++) { await mouse('mousePressed', ...p, { ...o, clickCount: i }); await mouse('mouseReleased', ...p, { ...o, clickCount: i }); } await sleep(o.wait ?? 450); await odd(); },
   drag: async (a, b, o = {}) => { const p = Array.isArray(a) ? a : await t.pos(a), q = Array.isArray(b) ? b : await t.pos(b); await mouse('mouseMoved', ...p, { button: 'none' }); await mouse('mousePressed', ...p); for (let i = 1; i <= 12; i++) { await mouse('mouseMoved', p[0] + (q[0] - p[0]) * i / 12, p[1] + (q[1] - p[1]) * i / 12, { buttons: 1 }); await sleep(16); } if (o.mid) await o.mid(); await mouse('mouseReleased', ...q); await sleep(500); },
   key: async (key, mod = 0) => { const code = { Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, F2: 113, Backspace: 8 }[key] || key.toUpperCase().charCodeAt(0); await c('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: code, modifiers: mod, ...(key.length === 1 && !mod ? { text: key } : key === 'Enter' ? { text: '\r' } : {}) }); await c('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code, modifiers: mod }); await sleep(40); },
   type: (text) => c('Input.insertText', { text }),

@@ -11,7 +11,7 @@ await live('stolen', 7411, async (w) => {
   await t.js(`remove([${F('Photo.txt')}.id])`); await t.safe(); await sleep(1500);
   await setText(t, 'Plan.txt', 'spoiled'); await t.safe();
   await w.until('the damage is everywhere', async () => (await a.names()).length === 2 && await textOf(a, 'Plan.txt') === 'spoiled');
-  await a.js(`go('computers')`); await sleep(500); await a.shot('stolen-computers');
+  await a.click('[data-go=computers]', { wait: 500 }); await a.shot('stolen-computers');
   const rows = () => a.js(`[...document.querySelectorAll('#page .row')].map(r=>r.innerText.replace(/\\s+/g,' '))`);
   w.check('three computers', (await rows()).length === 3, await rows());
   const thief = await t.js('S.computers.find(c=>c.here).id');
@@ -19,8 +19,13 @@ await live('stolen', 7411, async (w) => {
   await a.js(`$('dialog .tape').focus()`); await a.key('End'); await sleep(500);
   await a.key('ArrowLeft'); await sleep(500); await a.key('ArrowLeft'); await sleep(700); await a.shot('stolen-when');
   await a.click(a.text('Continue', 'dialog')); await a.shot('stolen-lock');
+  // the first time the host stops answering when the key is changed already
+  await a.js(`{ const next = real.nextKey; real.nextKey = async (to, only) => { real.nextKey = next; await next(null); return -1; }; }`);
   await a.click(a.text('Lock it out', 'dialog'));
-  await w.until('it says that it is done', () => a.js(`$('dialog h2')?.textContent.endsWith('is locked out')`)); await a.shot('stolen-done');
+  await w.until('it offers to put the files back once more', () => a.js(`!!${a.text('Put them back', 'dialog')}`)); await a.shot('stolen-half');
+  w.check('they are as the thief left them', await textOf(a, 'Plan.txt') === 'spoiled');
+  await a.click(a.text('Put them back', 'dialog'));
+  await w.until('it says that it is done', () => a.js(`$('dialog h2')?.textContent.endsWith('is locked out')&&!!${a.text('Done', 'dialog')}`)); await a.shot('stolen-done');
   await a.click(a.text('Done', 'dialog')); await a.js(`go('files')`);
   await w.until('everything is back', async () => (await a.names()).join() === 'From the desk.txt,Photo.txt,Plan.txt' && await textOf(a, 'Plan.txt') === 'mine');
   await a.safe();

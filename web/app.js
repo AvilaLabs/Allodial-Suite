@@ -517,7 +517,7 @@ function show(f) {
 function stepsOf(all) {
   const steps = [];
   let last;
-  for (const e of all) {
+  for (const e of [...all].sort((a, b) => a.v.t - b.v.t)) {
     const step = steps[steps.length - 1], more = last && last.f === e.f && last.v.act === 'edited' && e.v.act === 'edited';
     if (more && e.v.t - last.v.t < 10 * MINUTE && e.v.t - step[0] < HOUR) step[1] = e.v.t; else steps.push([e.v.t, e.v.t]);
     last = e;
@@ -1022,7 +1022,7 @@ function realComputers() {
   fill();
   page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening this page or by running Drive. A browser that has forgotten its storage counts as a new one.'),
     rows,
-    real.desktop && folderHere(),
+    ...(real.desktop ? [folderHere()] : []),
     h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')),
     h('div', { class: 'conn' }, h('strong', {}, HERE), h('p', {}, `It keeps the key to your files, so that you don’t have to open them each time. Somebody else who can use ${real.desktop ? 'your computer' : 'it'} can read them.`), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
 }
@@ -1064,11 +1064,14 @@ function stolen(c) {
       h('p', {}, t == null ? 'No file is put back.' : `All files go back to ${words.moment(t)}.`), h('p', {}, 'Your other computers need the new key as well. Drive asks for it when you open it there.'),
       ...(trouble ? [h('p', { class: 'hint', role: 'alert' }, trouble)] : []),
       h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'solid danger', onclick: go }, trouble ? 'Try again' : 'Lock it out')));
-    async function go() {
-      box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), t == null ? 'Changing the key' : 'Changing the key and putting files back')));
+    const others = 'Open Drive on your other computers and use the new key there too.';
+    async function go(e, only) {
+      box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), t == null ? 'Changing the key' : only ? 'Putting files back' : 'Changing the key and putting files back')));
       let n;
-      try { n = await real.nextKey(t); } catch (e) { return lock(e.message); }
-      box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${n ? `${words.count(n, 'file')} and folders went back to how they were.`.replace('1 file and folders', '1 file') : 'No file had to be put back.'} Open Drive on your other computers and use the new key there too.`),
+      try { n = await real.nextKey(t, only); } catch (e) { if (!only) return lock(e.message); n = -1; }
+      if (n < 0) return void box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', { role: 'alert' }, 'The files couldn’t be put back yet, maybe because the server didn’t answer. The key is changed all the same.'), h('p', {}, others),
+        h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Leave them'), h('button', { class: 'solid', onclick: () => go(null, true) }, 'Put them back')));
+      box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${n ? `${words.count(n, 'file')} and folders went back to how they were.`.replace('1 file and folders', '1 file') : 'No file had to be put back.'} ${others}`),
         h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.shut() }, 'Done')));
     }
   }

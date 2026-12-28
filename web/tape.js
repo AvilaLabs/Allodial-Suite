@@ -2,7 +2,7 @@
 // narrow, because it is usually the last hours that somebody wants back.
 'use strict';
 
-function makeTape({ events, steps = events.map((e) => [e, e]), from, label, onmove }) {
+function makeTape({ events, steps = [...new Set(events)].sort((a, b) => a - b).map((e) => [e, e]), from, label, onmove }) {
   const now = Date.now(), K = 210, SOFT = Math.min(2 * HOUR, (now - from) / 12); // young files get a tape in minutes
   const x = (t) => K * Math.log(1 + Math.max(0, now - t) / SOFT);
   const t = (px) => now - SOFT * (Math.exp(Math.max(0, px) / K) - 1);
