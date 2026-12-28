@@ -6,7 +6,7 @@ This is what the programs are meant to do and why. Much of it isn't built. [Stor
 ## 1. The parts
 
 The programs are separate and share one base. The base has the key, the encryption, the syncing and the way back from the key.
-Allodial Drive uses it for files, and Allodial Docs, Sheets, Forms, Notes and Contacts open inside Drive. Each program can also be used alone, so Docs can save to
+Allodial Drive uses it for files, and Allodial Docs, Sheets, Slides, Forms, Notes and Contacts open inside Drive. Each program can also be used alone, so Docs can save to
 an ordinary folder. [Programs](PROGRAMS.md) says how one fits in.
 
 The first version is for one person with several computers. Sharing with others comes later, and [Sharing](SHARING.md) has the plan for it.

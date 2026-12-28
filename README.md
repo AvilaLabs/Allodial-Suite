@@ -17,6 +17,9 @@ Allodial Docs and Allodial Sheets open inside Drive. You can write in the same d
 at once, and both end with the same text. They open and save Word and Excel files too, though not
 everything in those comes along.
 
+Allodial Slides makes presentations and shows them, with your notes in a second window. It opens and saves
+PowerPoint files, though not everything in those comes along.
+
 Allodial Forms makes forms and surveys. People fill them in on your computer, or you send the form as a file
 and they send their answers back. Those answers aren't encrypted on the way. There is no link to a form yet.
 
@@ -67,7 +70,7 @@ Sharing with other people comes after that.
 ## More to read
 
 - [Storage](docs/STORAGE.md), how it works and what the server still learns
-- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
+- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Slides](docs/SLIDES.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
 - [Messages](docs/MESSAGES.md), how it works and what it doesn't stop
 - [Design](docs/DESIGN.md), what each program should do
 - [Sharing](docs/SHARING.md), the plan for more than one person

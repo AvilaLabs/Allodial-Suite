@@ -131,6 +131,23 @@ files! {
     "notes/writer.js" SCRIPT;
     "notes/pen.js" SCRIPT;
     "notes/ui.js" SCRIPT;
+    "slides/slides.css" "text/css; charset=utf-8";
+    "slides/format.js" SCRIPT;
+    "slides/themes.js" SCRIPT;
+    "slides/merge.js" SCRIPT;
+    "slides/edit.js" SCRIPT;
+    "slides/forms.js" SCRIPT;
+    "slides/convert.js" SCRIPT;
+    "slides/pptx-read.js" SCRIPT;
+    "slides/pptx-write.js" SCRIPT;
+    "slides/draw.js" SCRIPT;
+    "slides/write.js" SCRIPT;
+    "slides/clip.js" SCRIPT;
+    "slides/desk.js" SCRIPT;
+    "slides/stage.js" SCRIPT;
+    "slides/ui.js" SCRIPT;
+    "slides/side.js" SCRIPT;
+    "slides/show.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }

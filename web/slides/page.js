@@ -7,7 +7,7 @@
   const title = h('input', { 'aria-label': 'Name', spellcheck: 'false', oninput: () => { name = title.value.trim(); document.title = `${name || 'Presentation'}, Allodial Slides`; if (shown) shown.file.name = name; } });
   const says = h('span', { class: 'kept', 'aria-live': 'polite' }), stage = h('div', { style: 'min-height:0;overflow:hidden' });
   const TYPES = [{ description: 'Presentation', accept: { 'application/x-allodial-slides': ['.alslides'] } }];
-  document.getElementById('alone').append(h('header', { class: 'sl-top' }, h('span', { class: 'icon icon-logo', html: ICON.logo }), h('h1', {}, title), says,
+  document.getElementById('alone').append(h('header', { class: 'sl-top' }, icon('app-slides'), h('h1', {}, title), says,
     h('div', { class: 'actions' }, h('button', { class: 'quiet', type: 'button', onclick: () => leave(() => show(P.blank(), 'New presentation')) }, 'New'), h('button', { class: 'quiet', type: 'button', onclick: () => leave(pick) }, 'Open'), h('button', { class: 'solid', type: 'button', onclick: save }, 'Save'))), stage);
   const state = () => { says.textContent = kept ? (handle ? 'Saved' : '') : 'Not saved to your computer yet'; };
 
