@@ -95,7 +95,7 @@
     if (a.list) k += ' item ' + a.list + (a.done ? ' done' : '');
     if (first || from > 0) k += ' first';
     if (from > 0) k += ' goes-on';
-    if (to < long) k += ' cut';
+    if (to < long) k += ' cut'; else if (part.end) k += ' end';
     if (e.className !== k) e.className = k;
     if (e.dataset.id !== b.id) e.dataset.id = b.id;
     const s = (a.level ? `--level:${a.level};` : '') + (a.align ? `text-align:${a.align};` : '') + (a.line ? `--line:${a.line};` : '');

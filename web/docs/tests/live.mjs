@@ -30,6 +30,8 @@ export async function live(name, port, steps) {
     check: (n, ok, extra = '') => { if (!ok) bad++; out.push(`${ok ? 'ok  ' : 'BAD '} ${n}${ok ? '' : ' ' + JSON.stringify(extra)?.slice(0, 900)}`); },
     say: (s) => out.push('     ' + s),
     async until(n, f, ms = 6000) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(30); } w.check(n, !!v, e || v); return v; } };
+  // Stopped from outside, it takes its own browser with it.
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { try { process.kill(-b.p.pid); } catch {} setTimeout(() => { rmSync(dir, { recursive: true, force: true }); process.exit(1); }, 300); });
   try { b = await browser(w, dir); w.window = (o) => page(w, b, port, o); await steps(w); } catch (e) { bad++; out.push('STOPPED ' + e.stack.split('\n').slice(0, 4).join(' | ')); await w.page?.shot(`${name}-stopped`).catch(() => {}); }
   if (w.errors.length) bad++;
   console.log(`== ${name}: ${bad} bad\n${out.join('\n')}\nerrors: ${w.errors.length ? w.errors.slice(0, 8).join('\n  ') : 'none'}`);

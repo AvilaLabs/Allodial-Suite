@@ -1,13 +1,21 @@
 // Cuts a document into pages. The browser says how tall a paragraph is and where its lines end, and everything after that is
 // adding up numbers, so a change on page 3 of 300 costs almost nothing.
 //
-// A page starts at a spot: { i: block, k: line of it, r: row of a table, cut: where each cell goes on, notes: footnotes that go on }.
+// A page starts at a spot: { i: block, k: letters of it that were on the page before, r: row of a table, cut: where each cell goes on, notes: footnotes that go on }.
 // If a page after a change starts at the same spot as an old one, all the old pages after it are still right.
 'use strict';
 (() => {
   const F = Docs.format, { length, slice, factsOf, OBJECT } = F;
   const MM = 96 / 25.4, SIZE = { a4: [210, 297], letter: [215.9, 279.4] }, LOOSE = 0.6;
   const HEADING = /^(title|subtitle|h\d)$/;
+
+  /** Where the letter at `i` begins and ends. An emoji and a letter with marks on it are several places long, and are never cut. */
+  const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter() : null;
+  function letterAt(s, i) {
+    if (!seg || (s.charCodeAt(i) < 0x300 && !(s.charCodeAt(i + 1) >= 0x300))) return [i, i + 1];
+    const from = Math.max(0, i - 40), q = seg.segment(s.slice(from, i + 40)).containing(i - from);
+    return q ? [from + q.index, from + q.index + q.segment.length] : [i, i + 1];
+  }
 
   /** Lengths on the page, in pixels. */
   function geometry(page) {
@@ -21,7 +29,7 @@
   class Layout {
     /** `box` is an element that is never seen, where things are measured. `c` is what draw.js needs. */
     constructor(box, c) {
-      this.box = box; this.c = c; this.pages = []; this.rest = []; this.list = []; this.spot = null; this.known = new WeakMap(); this.noted = new WeakMap();
+      this.box = box; this.c = c; this.pages = []; this.rest = []; this.list = []; this.spot = null; this.known = new WeakMap(); this.noted = new WeakMap(); this.cuts = new WeakMap();
     }
     get done() { return !this.spot; }
 
@@ -44,7 +52,8 @@
       this.held = null;
       const high = els.map((e) => e.getBoundingClientRect().height);
       all.forEach((b, n) => {
-        if (b.kind === 'table') { this.known.set(b, { width, h: high[n], rows: [...els[n].rows].map((r) => r.getBoundingClientRect().height) }); return; }
+        if (b.kind === 'table') { // How the browser divides the width among the columns has to be asked, as a hair less can move a word to the next line.
+          this.known.set(b, { width, h: high[n], rows: [...els[n].rows].map((r) => r.getBoundingClientRect().height), widths: [...els[n].rows[0].cells].map((c) => c.firstChild.getBoundingClientRect().width) }); return; }
         const { pt, pb, lh } = this.kind(els[n], b.a, small), even = !b.runs.some((r) => r.o?.pic || r.a.size);
         this.known.set(b, { width, small, h: high[n], pt, pb, lh, even, n: even ? Math.max(1, Math.round((high[n] - pt - pb) / lh)) : 0, tops: [0], starts: [0] });
       });
@@ -76,7 +85,7 @@
           const n = e.childNodes[k];
           if (r.o) { const q = n.getBoundingClientRect(); return r.o.pic ? q.bottom - 2 : q.top + q.height / 2; }
           const t = n.nodeType === 3 ? n : n.firstChild;
-          range.setStart(t, i - at); range.setEnd(t, i - at + 1);
+          range.setStart(t, i - at); range.setEnd(t, Math.min(t.data.length, Math.max(i - at + 1, letterAt(r.t, i - at)[1])));
           const all = range.getClientRects(), q = all[all.length - 1];
           return q ? q.top + q.height / 2 : null;
         }
@@ -100,7 +109,7 @@
           if (bottom >= 0 && mid > bottom - 1 && q.left < right + 1) {
             // The first letter of this run that is on the new line.
             let lo = from, hi = at;
-            while (lo < hi) { const x = lo + hi >> 1, y = r.o ? mid : this.middle(e, b, x); if (y === null || y < q.top) lo = x + 1; else hi = x; }
+            while (lo < hi) { const x = lo + hi >> 1, z = r.o ? x : from + letterAt(r.t, x - from)[0], y = r.o ? mid : this.middle(e, b, z); if (y === null || y < q.top) lo = x + 1; else hi = z; }
             if (lo > starts[starts.length - 1] && lo < long) starts.push(lo);
             bottom = q.bottom;
           } else bottom = Math.max(bottom, q.bottom);
@@ -129,16 +138,32 @@
       if (k <= 0) return 0;
       if (k >= m.n) return length(b.runs);
       if (m.starts[k] !== undefined) return m.starts[k];
-      const e = this.hold(b, m), y = e.getBoundingClientRect().top + m.pt + k * m.lh;
+      const e = this.hold(b, m), y = e.getBoundingClientRect().top + m.pt + k * m.lh, text = F.plain(b.runs);
       let lo = 0, hi = length(b.runs);
       for (let j = k - 1; j >= 0; j--) if (m.starts[j] !== undefined) { lo = m.starts[j]; break; }
       while (lo < hi) {
-        const x = lo + hi >> 1, mid = this.middle(e, b, x);
-        if (mid === null || mid < y) lo = x + 1; else hi = x;
+        const x = lo + hi >> 1, z = letterAt(text, x)[0], mid = this.middle(e, b, z);
+        if (mid === null || mid < y) lo = x + 1; else hi = z;
       }
       return m.starts[k] = lo;
     }
     lines(b, m) { if (!m.even) this.uneven(b, m); return m.n; }
+
+    /** How many lines, at most `n`, are not taller than `room`. */
+    most(b, m, room, n) {
+      if (m.even) return Math.max(0, Math.min(n, Math.floor((room + LOOSE) / m.lh)));
+      let lo = 0, hi = n;
+      while (lo < hi) { const x = lo + hi + 1 >> 1; if (this.top(b, m, x) <= room + LOOSE) lo = x; else hi = x - 1; }
+      return lo;
+    }
+    /** What is left of a paragraph after `k` letters. It is measured by itself, as its lines can end elsewhere than they did in the whole. */
+    left(b, k) {
+      if (!k) return b;
+      let all = this.cuts.get(b);
+      if (!all) this.cuts.set(b, all = new Map());
+      if (!all.has(k)) all.set(k, F.para(b.id, b.a, slice(b.runs, k, length(b.runs))));
+      return all.get(k);
+    }
 
     /**
      * As much of a row of paragraphs as fits into `room`, from a spot { j, k }. Used for footnotes and tall cells.
@@ -146,21 +171,23 @@
      */
     fit(list, at, room, width, small, force) {
       const parts = [];
-      let { j, k } = at || { j: 0, k: 0 }, y = 0;
+      let { j, k } = at || { j: 0, k: 0 }, y = 0, tail = 0; // the space under the last paragraph, which a cell leaves out
       this.take(list, width, small);
       for (; j < list.length; j++, k = 0) {
-        const b = list[j], m = this.of(b, width, small), n = this.lines(b, m), pt = k || !parts.length ? 0 : m.pt, base = this.top(b, m, k);
-        if (y + pt + this.top(b, m, n) - base <= room + LOOSE) { parts.push(this.part(b, m, k, n, !parts.length)); y += pt + this.top(b, m, n) - base + m.pb; continue; }
-        let e = n - 1;
-        while (e > k && y + pt + this.top(b, m, e) - base > room + LOOSE) e--;
-        if (e === k && force && !parts.length) e = k + 1;
-        if (e > k) { parts.push(this.part(b, m, k, e, !parts.length)); y += pt + this.top(b, m, e) - base; }
-        if (e >= n) { continue; }
-        return { parts, h: y, on: { j, k: e } };
+        const b = this.left(list[j], k), m = this.of(b, width, small), n = this.lines(b, m), pt = k || !parts.length ? 0 : m.pt, all = this.top(b, m, n), first = !parts.length;
+        let e = y + pt + all <= room + LOOSE ? n : this.most(b, m, room - y - pt, n - 1);
+        if (!e && force && first) e = 1;
+        if (e >= n) { parts.push({ b: list[j], from: k, to: length(list[j].runs), first }); y += pt + all + m.pb; tail = m.pb; continue; }
+        if (e) { tail = 0; const to = k + Math.max(1, this.start(b, m, e)); parts.push({ b: list[j], from: k, to, first }); y += pt + this.top(b, m, e); k = to; }
+        return { parts, h: y, tail, on: { j, k } };
       }
-      return { parts, h: y, on: null };
+      return { parts, h: y, tail, on: null };
     }
-    part(b, m, k, e, first) { return { b, from: this.start(b, m, k), to: this.start(b, m, e), first, k, e }; }
+    /** After a list and after code there is a little more room than between their lines. */
+    after(list, i) {
+      const a = list[i].a, next = list[i + 1];
+      return !next || next.kind === 'break' ? 0 : a.style === 'code' ? (next.a?.style === 'code' ? 0 : 10) : a.list && !next.a?.list ? 5 : 0;
+    }
 
     // ---- one page -----------------------------------------------------------------------------------------------------------
 
@@ -194,15 +221,24 @@
         for (const [n, id] of all.entries()) { const h = this.noteHeight(id); if (h > left + LOOSE) return n === all.length - 1 && more.length > 0 && (force ? left > LINE : h > H * 0.35 && left > LINE * 3); left -= h; }
         return left >= -LOOSE;
       };
+      /** The part of a row that is taller than a page. Its footnotes need some of the room. */
+      const high = (cells) => EDGE + Math.max(...cells.map((c) => c.h - c.tail)) + (cells.some((c) => c.on) ? 0 : AFTER - 1);
+      const within = (cells) => cells.flatMap((c) => c.parts.flatMap((p) => this.refs(p.b, p.from, p.to)));
+      const tall = (row, cut, widths) => {
+        const go = (room) => row.map((l, c) => (cut && !cut[c] ? { parts: [], h: 0, tail: 0, on: null } : this.fit(l, cut?.[c], room, widths[c], false, true)));
+        const cells = go(H - EDGE), ids = within(cells);
+        return ids.length || on.length ? go(H - EDGE - RULE - used - Math.min(H * 0.35, ids.reduce((n, id) => n + this.noteHeight(id), 0))) : cells;
+      };
       while (i < list.length && !end) {
         const b = list[i];
-        if (b.kind === 'break') { items.push({ b, i }); i++; end = i < list.length; break; }
+        if (b.kind === 'break') { items.push({ b, i, h: 0 }); i++; end = i < list.length; break; }
         if (b.kind === 'table') {
-          const m = this.of(b), r0 = r, widths = b.cols.map((c) => c.w / b.cols.reduce((n, x) => n + x.w, 0) * this.g.w - CELL);
+          const m = this.of(b), r0 = r, { widths } = m;
           if (cut) { // the rest of a row that began on the page before
-            const cells = b.rows[r].cells.map((l, c) => (cut[c] ? this.fit(l, cut[c], H - EDGE, widths[c], false, true) : { parts: [], h: 0, on: null }));
-            items.push({ b, i, r0: r, r1: r + 1, cut: cells.map((c, n) => ({ parts: c.parts, on: !!cut[n] })) });
-            y += Math.max(...cells.map((c) => c.h)) + EDGE;
+            const cells = tall(b.rows[r].cells, cut, widths);
+            items.push({ b, i, r0: r, r1: r + 1, cut: cells.map((c, n) => ({ parts: c.parts, on: !!cut[n] })), h: high(cells) });
+            seen.push(...within(cells));
+            y += high(cells);
             cut = cells.some((c) => c.on) ? cells.map((c) => c.on) : null;
             if (cut) { end = true; break; }
             r++;
@@ -215,75 +251,63 @@
             const alone = !items.length && r === r0;
             if (!room(more, y + m.rows[r], alone) && !(alone && m.rows[r] <= H)) {
               if (!alone) { end = true; break; }
-              const cells = b.rows[r].cells.map((l, c) => this.fit(l, null, H - EDGE, widths[c], false, true));
-              items.push({ b, i, r0: r, r1: r + 1, cut: cells.map((c) => ({ parts: c.parts, on: false })) });
+              const cells = tall(b.rows[r].cells, null, widths);
+              items.push({ b, i, r0: r, r1: r + 1, cut: cells.map((c) => ({ parts: c.parts, on: false })), h: high(cells) });
               cut = cells.some((c) => c.on) ? cells.map((c) => c.on) : null;
               end = true;
               break;
             }
             y += m.rows[r]; seen.push(...more);
           }
-          if (r > r0 && !cut) items.push({ b, i, r0, r1: r });
+          if (r > r0 && !cut) items.push({ b, i, r0, r1: r, h: y - top + AFTER });
           if (r >= b.rows.length) { r = 0; i++; y += AFTER; } else if (y === top && !cut && items.length) break;
           continue;
         }
-        const m = this.of(b), n = this.lines(b, m), first = !items.length, pt = first || k ? 0 : m.pt, base = k ? this.top(b, m, k) : 0, from = k ? this.start(b, m, k) : 0, all = this.refs(b, from);
-        const long = this.top(b, m, n) - base;
-        if (room(all, y + pt + long, first && n - k === 1)) { items.push({ b, i, k, e: n, from, to: length(b.runs), first }); seen.push(...all); y += pt + long + m.pb; i++; k = 0; continue; }
-        let e = Math.min(n - 1, k + Math.floor((H - y - pt + LOOSE) / m.lh) + 1);
-        if (!m.even) e = n - 1;
-        const refs = () => (all.length ? this.refs(b, from, this.start(b, m, e)) : all);
-        while (e > k && !room(refs(), y + pt + this.top(b, m, e) - base, false)) e--;
+        const x = this.left(b, k), m = this.of(x), n = this.lines(x, m), first = !items.length, pt = first || k ? 0 : m.pt, all = this.refs(b, k), long = this.top(x, m, n);
+        const whole = () => { const end = this.after(list, i), h = pt + long + m.pb + end; items.push({ b, i, from: k, to: length(b.runs), first, end, h }); seen.push(...all); y += h; i++; k = 0; };
+        if (room(all, y + pt + long, first && n === 1)) { whole(); continue; }
+        let e = this.most(x, m, H - y - pt, n - 1);
+        const to = () => k + Math.max(1, this.start(x, m, e)), refs = () => (all.length ? this.refs(b, k, to()) : all);
+        while (e > 0 && !room(refs(), y + pt + this.top(x, m, e), false)) e--;
         // Never one line alone at the bottom or the top, and a heading stays in one piece.
-        if (n - e === 1 && e > k) e--;
-        if ((k === 0 && e < 2) || HEADING.test(b.a.style)) e = k;
-        if (e <= k && first) { e = k + 1; while (e + 1 < n && y + pt + this.top(b, m, e + 1) - base <= H) e++; }
-        if (e > k) {
-          if (e >= n) { items.push({ b, i, k, e: n, from, to: length(b.runs), first }); seen.push(...all); i++; k = 0; } else {
-            items.push({ b, i, k, e, from, to: this.start(b, m, e), first }); seen.push(...refs()); k = e;
-          }
-        }
+        if (n - e === 1 && e > 0) e--;
+        if ((!k && e < 2) || HEADING.test(b.a.style)) e = 0;
+        if (!e && first) e = Math.max(1, this.most(x, m, H - y - pt, n - 1));
+        if (e >= n) whole(); else if (e > 0) { const z = to(); seen.push(...refs()); items.push({ b, i, from: k, to: z, first, h: pt + this.top(x, m, e) }); k = z; }
         end = true;
       }
       // A heading goes to the next page together with what it's for.
       if (i < list.length && !k && !r && !cut) while (items.length > 1) {
         const l = items[items.length - 1];
-        if (l.b.kind !== 'p' || !HEADING.test(l.b.a.style) || l.k) break;
+        if (l.b.kind !== 'p' || !HEADING.test(l.b.a.style) || l.from) break;
         items.pop(); i = l.i;
       }
       const notes = [], next = [];
-      let left = H - this.bottom(items) - RULE;
+      let free = H - this.bottom(items) - RULE;
       const put = (id, from, room, force) => {
         const f = this.fit(this.doc.notes.get(id) || [], from, room, this.g.w - NOTE, true, force);
         if (f.parts.length) notes.push({ id, parts: f.parts, on: !!from });
         if (f.on) next.push({ id, at: f.on });
-        left -= f.h;
+        free -= f.h;
       };
-      for (const n of on) if (next.length) next.push(n); else put(n.id, n.at, Math.min(left, H * 0.7), !notes.length);
+      for (const n of on) if (next.length) next.push(n); else put(n.id, n.at, Math.min(free, H * 0.7), !notes.length);
       const mine = items.flatMap((p) => (p.b.kind === 'p' ? this.refs(p.b, p.from, p.to) : p.b.kind === 'table' ? (p.cut ? p.cut.flatMap((c) => c.parts.flatMap((q) => this.refs(q.b, q.from, q.to))) : p.b.rows.slice(p.r0, p.r1).flatMap((row) => row.cells.flatMap((l) => l.flatMap((q) => this.refs(q))))) : []));
-      for (const id of mine) if (next.length) next.push({ id, at: null }); else put(id, null, left, !notes.length);
+      for (const id of mine) if (next.length) next.push({ id, at: null }); else put(id, null, free, !notes.length);
       const more = i < list.length || next.length;
       return { start: at, items, notes, next: more ? { i, k, r, cut, notes: next.length ? next : undefined } : null };
     }
     /** Where the text of a page ends. */
-    bottom(items) {
-      let y = 0;
-      for (const p of items) {
-        if (p.b.kind === 'break') continue;
-        const m = this.of(p.b);
-        if (p.b.kind === 'table') { y += p.cut ? EDGE + Math.max(0, ...p.cut.map((c, n) => { const w = p.b.cols[n].w / p.b.cols.reduce((s, x) => s + x.w, 0) * this.g.w - CELL; let h = 0; for (const q of c.parts) { const v = this.of(q.b, w); h += (q.k || q.first ? 0 : v.pt) + this.top(q.b, v, q.e) - this.top(q.b, v, q.k) + (q.e >= v.n ? v.pb : 0); } return h; })) : m.rows.slice(p.r0, p.r1).reduce((a, b) => a + b, 0) + AFTER; continue; }
-        y += (p.first || p.k ? 0 : m.pt) + this.top(p.b, m, p.e) - (p.k ? this.top(p.b, m, p.k) : 0) + (p.e >= m.n ? m.pb : 0);
-      }
-      return y;
-    }
+    bottom(items) { return items.reduce((n, p) => n + p.h, 0); }
     /** Without pages: pieces of about a screen or two, so that a long text doesn't have to be in the page at once. */
     piece(at) {
       const { list } = this, items = [];
       let { i } = at, h = 0;
       for (; i < list.length && h < 1800; i++) {
         const b = list[i], m = b.kind === 'break' ? { h: BREAK } : this.of(b);
-        items.push({ b, i, from: 0, to: Infinity, k: 0, e: m.n || 0 });
-        h += m.h + (b.kind === 'table' ? AFTER : 0);
+        const end = b.kind === 'p' ? this.after(list, i) : 0;
+        const high = m.h + (b.kind === 'table' ? AFTER : end);
+        items.push({ b, i, from: 0, to: Infinity, end, h: high });
+        h += high;
       }
       let notes = [];
       if (i >= list.length) {
@@ -365,7 +389,7 @@
       return page.items.some((x) => x.i === p.i && (x.b.kind === 'p' ? at >= x.from && (at < x.to || x.to >= length(x.b.runs)) : p.r === undefined || (p.r >= x.r0 && p.r < x.r1 && (!x.cut || x.cut[p.c].parts.some((y) => y.b.id === p.id && at >= y.from && at <= y.to)))));
     }
   }
-  const RULE = 17, NOTE = 22, CELL = 21, EDGE = 13, AFTER = 10, BREAK = 26;
+  const RULE = 17, NOTE = 22, EDGE = 14, AFTER = 11, BREAK = 26;
   Docs.Layout = Layout;
   Docs.geometry = geometry;
 })();

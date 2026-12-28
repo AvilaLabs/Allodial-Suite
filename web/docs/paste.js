@@ -6,10 +6,19 @@
   const SKIP = new Set(['script', 'style', 'head', 'meta', 'title', 'link', 'template', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math', 'canvas', 'video', 'audio', 'select', 'button', 'textarea', 'input', 'datalist', 'xml']);
   const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'figure', 'figcaption', 'address', 'details', 'summary', 'fieldset', 'form', 'hr', 'body', 'center']);
 
+  /** Any way to write a colour as #rrggbb. The browser knows them all. What can be seen through is left out. */
+  let brush = null;
+  const known = new Map();
   function hex(v) {
-    const m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:\s*[,/]\s*([\d.]+)%?)?\s*\)$/.exec(v || '');
-    if (!m || m[4] === '0') return undefined;
-    return '#' + m.slice(1, 4).map((n) => Math.min(255, +n).toString(16).padStart(2, '0')).join('');
+    if (!v) return undefined;
+    if (!known.has(v)) {
+      brush ??= document.createElement('canvas').getContext('2d');
+      brush.fillStyle = '#010203'; brush.fillStyle = v;
+      const c = brush.fillStyle;
+      if (known.size > 500) known.clear();
+      known.set(v, /^#[0-9a-f]{6}$/.test(c) && c !== '#010203' ? c : undefined);
+    }
+    return known.get(v);
   }
   const PT = { px: 0.75, pt: 1, em: 11, rem: 12, in: 72, cm: 28.35, mm: 2.835 };
   const points = (v) => { const m = /^([\d.]+)(px|pt|r?em|in|cm|mm)$/.exec(v || ''); return m ? +m[1] * PT[m[2]] : undefined; };

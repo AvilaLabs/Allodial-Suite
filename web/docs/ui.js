@@ -549,7 +549,7 @@
         sheet.style.top = '0';
         leaf.style.cssText = `top:0;width:${g.W}px;height:${g.H}px;padding:${g.top}px ${g.right}px ${g.bottom}px ${g.left}px`;
         ed.fill(leaf, page);
-        out.append(h('div', { class: 'paper docs-text', style: `width:${g.W}px;height:${(g.H - 0.6).toFixed(2)}px` }, sheet, leaf));
+        out.append(h('div', { class: 'docs-page docs-text', style: `width:${g.W}px;height:${(g.H - 0.6).toFixed(2)}px` }, sheet, leaf));
       });
       ed.layout = was; ed.flowing = flow;
       box.remove();

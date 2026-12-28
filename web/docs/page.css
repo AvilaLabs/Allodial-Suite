@@ -1,5 +1,5 @@
 /* Only for the page that has Docs alone. */
-#page { height: 100%; display: grid; grid-template-rows: 60px minmax(0, 1fr); background: var(--main); }
+#alone { height: 100%; display: grid; grid-template-rows: 60px minmax(0, 1fr); background: var(--main); }
 .docs-top { display: flex; align-items: center; gap: 12px; padding: 0 16px 0 18px; }
 .docs-top h1 { font-size: 16px; letter-spacing: -.01em; min-width: 0; }
 .docs-top h1 input { width: 100%; max-width: 420px; border: 0; background: none; outline: 0; padding: 5px 10px; margin-left: -4px; border-radius: 10px; field-sizing: content; min-width: 90px; text-overflow: ellipsis; }
@@ -8,4 +8,4 @@
 .docs-top .kept { color: var(--dim); font-size: 13px; white-space: nowrap; }
 .docs-top .actions { margin-left: auto; }
 @media (max-width: 760px) { .docs-top { gap: 6px; padding: 0 8px 0 14px; } .docs-top .kept { display: none; } .docs-top .quiet { padding: 7px 10px; } }
-@media print { #page { display: none !important; } }
+@media print { #alone { display: none !important; } }
