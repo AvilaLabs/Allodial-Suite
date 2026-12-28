@@ -75,8 +75,9 @@ readers.
 A document is one file, and it is stored whole each time. Storing only the paragraphs that changed would take less space and is left for later. Office files
 are read and written by our own code. The original is always kept, because formatting can be lost.
 
-The cryptography is only what Bitcoin uses, with two exceptions. One is Tor, and what depends on it is in section 7. The other is the
-connection of Mail to a mail provider, since providers only speak TLS.
+The cryptography is only what Bitcoin uses, with three exceptions. One is Tor, and what depends on it is in section 7. Another is the
+connection of Mail to a mail provider, since providers only speak TLS. The third is old PDF files with a password, which PDF can open. It never locks
+anything with that.
 
 
 ## 6. Privacy
