@@ -58,6 +58,7 @@ final class Line extends ViewGroup {
 
     private final GestureDetector gestures;
     private boolean swallow, taken;
+    private float fromX, fromY;
 
     Line(Talk talk, Ink ink) {
         super(talk.on);
@@ -546,7 +547,18 @@ final class Line extends ViewGroup {
             return true;
         }
         if (m.getActionMasked() == MotionEvent.ACTION_DOWN) taken = super.dispatchTouchEvent(m) && over(this, m);
-        gestures.onTouchEvent(m);
+        if (m.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            fromX = m.getX();
+            fromY = m.getY();
+        }
+        // A very quick swipe can end without having moved in between, and it isn't a tap.
+        boolean far = m.getActionMasked() == MotionEvent.ACTION_UP && Math.hypot(m.getX() - fromX, m.getY() - fromY) > dp(24);
+        if (far) {
+            MotionEvent end = MotionEvent.obtain(m);
+            end.setAction(MotionEvent.ACTION_CANCEL);
+            gestures.onTouchEvent(end);
+            end.recycle();
+        } else gestures.onTouchEvent(m);
         if (m.getActionMasked() == MotionEvent.ACTION_UP || m.getActionMasked() == MotionEvent.ACTION_CANCEL) press.go(1);
         if (swallow) {
             talk.trail(m.getRawX(), m.getRawY(), m.getActionMasked() == MotionEvent.ACTION_UP);

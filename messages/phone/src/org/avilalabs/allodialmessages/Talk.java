@@ -134,7 +134,10 @@ final class Talk extends Page {
         top.setBackground(new Edge(ink.main, true));
         all.addView(top, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         day = Look.weight(Look.text(on, "", 12, R.color.mid), 550);
-        day.setBackground(Look.round(ink.on, dp(14)));
+        android.graphics.drawable.GradientDrawable shape = Look.round(on.getColor(R.color.sheet), dp(14));
+        shape.setStroke(dp(1), ink.line);
+        day.setBackground(shape);
+        day.setElevation(dp(3));
         day.setPadding(dp(12), dp(5), dp(12), dp(5));
         day.setAlpha(0);
         day.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

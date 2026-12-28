@@ -204,6 +204,8 @@ final class Roll extends ViewGroup {
         if (l == null) l = new Line(talk, ink);
         else spare.remove(l);
         addViewInLayout(l, at, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT), true);
+        // Moving a row alone doesn't make this draw the rows that are new.
+        invalidate();
         lines.add(at, l);
         l.from = 0;
         l.reveal(times.now());
@@ -225,6 +227,7 @@ final class Roll extends ViewGroup {
         lines.remove(l);
         filling = true;
         removeViewInLayout(l);
+        invalidate();
         filling = false;
         l.animate().cancel();
         l.setTranslationY(0);
