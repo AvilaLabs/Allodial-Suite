@@ -30,6 +30,9 @@ final class Talk extends Page {
     /** How many are shown at first. */
     private static final int MANY = 80;
 
+    /** What was written and not sent, as long as the app runs. */
+    static final Map<Integer, String> UNSENT = new HashMap<>();
+
     final int n;
     private final Map<String, Line> lines = new HashMap<>();
     private LinearLayout rows, quote;
@@ -45,6 +48,12 @@ final class Talk extends Page {
     Talk(MainActivity on, int n) {
         super(on);
         this.n = n;
+        gone = on.getPreferences(0).getInt("gone" + n, 0);
+    }
+
+    /** Kept, since somebody who turned it on doesn't look every time whether it still is. */
+    static void keepTime(MainActivity on, int n, int seconds) {
+        on.getPreferences(0).edit().putInt("gone" + n, seconds).apply();
     }
 
     @Override View make() {
@@ -123,11 +132,16 @@ final class Talk extends Page {
             return true;
         });
         f.addView(send, new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
-        ready(false);
+        write.setText(UNSENT.getOrDefault(n, ""));
+        write.setSelection(write.length());
+        ready(write.length() > 0);
         write.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable e) { ready(e.toString().trim().length() > 0); }
+            @Override public void afterTextChanged(Editable e) {
+                ready(e.toString().trim().length() > 0);
+                UNSENT.put(n, e.toString());
+            }
         });
         return f;
     }
@@ -310,6 +324,7 @@ final class Talk extends Page {
             int t = TIMES[i];
             s.line(TIME_NAMES[i] + (t == gone ? "  \u2713" : ""), () -> {
                 gone = t;
+                keepTime(on, n, t);
                 update(on.state());
             });
         }

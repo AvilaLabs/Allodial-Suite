@@ -65,8 +65,16 @@ public final class MainActivity extends Activity {
         }, s -> {
             state = s;
             push(s.optBoolean("ready") ? new People(this) : new Start(this));
+            // Android builds everything anew when the theme changes. Whoever was writing goes on there.
+            int n = b == null ? 0 : b.getInt("talk");
+            if (Person.find(s, n) != null) push(new Talk(this, n));
             fresh(s);
         });
+    }
+
+    @Override protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        if (pages.peek() instanceof Talk t) b.putInt("talk", t.n);
     }
 
     @Override protected void onResume() {

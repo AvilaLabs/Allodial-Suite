@@ -126,7 +126,7 @@ fn repair(block: &mut [u8], n: usize) -> bool {
     let omega: Vec<u8> = (0..n).map(|i| (0..=i.min(c.len() - 1)).fold(0, |x, k| x ^ f.mul(c[k], s[i - k]))).collect();
     let at = |p: &[u8], x: u8| p.iter().rev().fold(0, |v, c| f.mul(v, x) ^ c);
     let mut found = 0;
-    for i in 0..len {
+    for (i, b) in block.iter_mut().enumerate() {
         let x = f.pow(255 - (len - 1 - i) % 255);
         if at(&c, x) != 0 {
             continue;
@@ -137,7 +137,7 @@ fn repair(block: &mut [u8], n: usize) -> bool {
             return false;
         }
         // The first power of the generator is 0, which gives one more factor.
-        block[i] ^= f.mul(f.mul(at(&omega, x), f.inv(d)), f.inv(x));
+        *b ^= f.mul(f.mul(at(&omega, x), f.inv(d)), f.inv(x));
         found += 1;
     }
     found == l && syndromes(block).iter().all(|x| *x == 0)
@@ -361,7 +361,8 @@ fn read_grid(g: &[bool], n: usize) -> Option<String> {
     let far = |k: u8| seen.iter().map(|s| (s ^ format(k)).count_ones()).min().unwrap_or(15);
     let k = (0..8u8).min_by_key(|k| far(*k)).filter(|k| far(*k) <= 3)?;
     let bits: Vec<bool> = path(version).iter().map(|p| g[*p] ^ mask(k, p % n, p / n)).collect();
-    let bytes: Vec<u8> = bits.chunks_exact(8).map(|c| c.iter().fold(0, |b, x| b << 1 | u8::from(*x))).collect();
+    let bytes: Vec<u8> =
+        bits.as_chunks::<8>().0.iter().map(|c| c.iter().fold(0, |b, x| b << 1 | u8::from(*x))).collect();
     let (check, groups) = BLOCKS[version - 1];
     let mut blocks: Vec<Vec<u8>> = groups.iter().flat_map(|(n, d)| (0..*n).map(|_| Vec::with_capacity(*d))).collect();
     let sizes: Vec<usize> = groups.iter().flat_map(|(n, d)| (0..*n).map(|_| *d)).collect();
@@ -572,10 +573,8 @@ impl Map {
             }
             for r in 0..8 {
                 if r != c {
-                    let q = m[r][c] / m[c][c];
-                    for k in c..9 {
-                        m[r][k] -= q * m[c][k];
-                    }
+                    let (q, from) = (m[r][c] / m[c][c], m[c]);
+                    m[r].iter_mut().zip(from).skip(c).for_each(|(to, from)| *to -= q * from);
                 }
             }
         }

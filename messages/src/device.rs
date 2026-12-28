@@ -183,6 +183,36 @@ mod tests {
         assert_eq!(hex(&h), "d17bb7457bc841dbbab37a0a783b039707544f4d547f4b5d2d35c1faff8247b4");
     }
 
+    /// Prints cases for tests/allodial_key.py, which holds them against the Python in the Allodial Key repository.
+    #[test]
+    #[ignore = "needs the Allodial Key repository"]
+    fn cases_for_allodial_key() {
+        let mut n = 0u64;
+        let mut random = |b: &mut [u8]| {
+            n += 1;
+            b.iter_mut().zip(crate::seal::hash("cases", &[&n.to_be_bytes()]).iter().cycle()).for_each(|(b, x)| *b = *x);
+        };
+        for i in 0..200u32 {
+            let mut b = [0; 4];
+            random(&mut b);
+            let words = if i % 2 == 0 {
+                ABOUT
+            } else {
+                "legal winner thank year wave sausage worth useful legal winner thank yellow"
+            };
+            let seed = suite_core::keys::seed(words).unwrap();
+            let (wallet, context) = (if i % 3 == 0 { SEAL } else { CHAT }, format!("chat/ana/{}", hex(&b)));
+            let text = crate::prove::text(&format!("case {i} of \"many\""), &[i as u8; 8]);
+            let owner = Branch::owner(&seed, wallet, &context);
+            let everyday = Branch::everyday(&seed, wallet, i % 5 + 1).at(&context).point;
+            let signed = owner.sign(&text_hash(&context, &text), &mut random);
+            let replaced = owner.sign(&replace_hash(&context, i % 5 + 1, &everyday), &mut random);
+            let w = Branch::watch(&seed, wallet);
+            let (o, s, g, e, r) = (hex(&owner.point), hex(&signed), i % 5 + 1, hex(&everyday), hex(&replaced));
+            println!("X|{words}|{wallet}|{context}|{text}|{o}|{s}|{g}|{e}|{r}|{}|{}", hex(&w.chain), hex(&w.key));
+        }
+    }
+
     #[test]
     fn answers_fit_their_requests() {
         let d = SoftDevice(suite_core::keys::seed(ABOUT).unwrap());

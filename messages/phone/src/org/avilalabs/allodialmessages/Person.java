@@ -147,6 +147,8 @@ final class Person extends Page {
 
     private void gone(Sheet s) {
         s.close();
+        Talk.keepTime(on, n, 0);
+        Talk.UNSENT.remove(n);
         on.act(() -> Core.run("remove", n), r -> on.only(new People(on)));
     }
 
