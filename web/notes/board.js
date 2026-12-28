@@ -234,7 +234,7 @@
 
     onClick(e) {
       const { app } = this, c = e.target.closest('.nt-card');
-      if (this.quiet && performance.now() - this.quiet < 400) { this.quiet = 0; e.preventDefault(); return; }
+      if (this.quiet) { this.quiet = false; e.preventDefault(); return; } // the end of moving a card isn't a click on it
       if (!c) { if (!e.target.closest('button') && app.picked.size) app.unpick(); return; }
       const id = c.dataset.id, act = e.target.closest('[data-act]')?.dataset.act, tick = e.target.closest('[data-tick]')?.dataset.tick;
       if (act === 'pick' || (app.picked.size && !act) || e.ctrlKey || e.metaKey || e.shiftKey) {
@@ -250,6 +250,7 @@
       app.openNote(id);
     }
     onPress(e) {
+      this.quiet = false;
       const c = e.target.closest('.nt-card');
       this.touched = e.pointerType !== 'mouse';
       if (!c || e.button || this.drag || e.target.closest('.nt-acts, .nt-pick')) return;
@@ -269,10 +270,10 @@
         const { lifted } = this;
         c.classList.remove('lifted');
         over();
-        if (this.drag) { this.quiet = performance.now(); this.drop(true); } else if (lifted) { this.quiet = performance.now(); this.app.pick([id]); }
+        if (this.drag) { this.quiet = true; this.drop(true); } else if (lifted) { this.quiet = true; this.app.pick([id]); }
       }, o);
       addEventListener('pointercancel', () => { c.classList.remove('lifted'); over(); if (this.drag) this.drop(false); }, o);
-      addEventListener('keydown', (k) => { if (k.key === 'Escape' && this.drag) { k.preventDefault(); k.stopPropagation(); this.quiet = performance.now() + 1e4; over(); this.drop(false); } }, { ...o, capture: true });
+      addEventListener('keydown', (k) => { if (k.key === 'Escape' && this.drag) { k.preventDefault(); k.stopPropagation(); this.quiet = true; over(); this.drop(false); } }, { ...o, capture: true });
     }
     take(id, e, at) {
       const { app } = this, ids = app.picked.has(id) ? this.order.filter((k) => app.picked.has(k)) : [id], p = this.at.get(id), b = this.el.getBoundingClientRect();
@@ -280,7 +281,7 @@
       this.drag = { ids, id, notes: ids.map((k) => this.at.get(k).n), dx: at[0] - b.left - p.x, dy: at[1] - b.top - p.y, key: g.key, i: g.notes.filter((n) => !ids.includes(n.id) || n.id === id).findIndex((n) => n.id === id), skip: null };
       this.first = `${this.drag.key} ${this.drag.i}`;
       this.lifting = this.cards.get(id).el.cloneNode(true);
-      this.lifting.className += ' lifting';
+      this.lifting.className += ' lifting'; this.lifting.style.width = `${this.w}px`;
       if (ids.length > 1) this.lifting.append(h('b', { class: 'nt-many' }, String(ids.length)));
       app.root.append(this.lifting);
       document.documentElement.classList.add('dragging');
@@ -334,7 +335,7 @@
         if (after || before) board = E.arrange(board, d.ids, after ? { before: after.id } : { after: before.id });
         if (app.look.view !== 'away' && d.key !== 'away') board = E.patch(board, d.ids, { pin: d.key === 'pin' ? 1 : undefined, away: undefined });
       }
-      if (board !== app.board) app.apply(board, { moves: true, say: 'Moved' }); else this.show({ moves: true });
+      if (board !== app.board) { app.apply(board, { moves: true }); app.speak('Moved'); } else this.show({ moves: true });
       this.setFocus(d.id);
       const { after: then } = this;
       if (then) { this.after = null; setTimeout(then, 200); }

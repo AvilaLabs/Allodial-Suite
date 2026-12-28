@@ -78,6 +78,7 @@ button.nt-chip.due:hover:enabled { color: var(--main); }
 .nt-write { display: flex; align-items: center; gap: 2px; width: min(600px, calc(100% - 48px)); height: 46px; margin: 6px auto 14px; padding: 0 6px 0 0; border-radius: 14px; background: var(--main); box-shadow: 0 0 0 1px var(--line), 0 1px 5px rgb(0 0 0 / .05); }
 .nt-new { flex: 1; height: 100%; padding: 0 18px; border-radius: 14px; color: var(--dim); cursor: text; }
 .nt-empty { padding: 9vh 24px 0; text-align: center; color: var(--dim); }
+.nt-empty.few { padding: 6px 24px 8px; }
 .nt-dues { width: min(600px, calc(100% - 48px)); margin: 0 auto; }
 .nt-due { display: flex; align-items: center; gap: 8px; min-height: 42px; margin-bottom: 8px; padding: 3px 6px 3px 14px; border-radius: 14px; box-shadow: 0 0 0 1px var(--accent); }
 .nt-due > .icon { color: var(--accent); }
@@ -123,12 +124,14 @@ button.nt-chip.due:hover:enabled { color: var(--main); }
 .nt-card.picked .nt-pick { background: var(--ink); color: var(--main); box-shadow: none; }
 .nt-card:hover > .nt-acts, .nt-card:focus-within > .nt-acts, .nt-card:hover > .nt-pick, .nt-card:focus-visible > .nt-pick, .picking .nt-pick { opacity: 1; }
 .picking .nt-acts, .lifting .nt-acts, .lifting .nt-pick, .nt-ghost .nt-acts, .nt-ghost .nt-pick { display: none; }
-@media (hover: none) { .nt-acts { display: none; } .nt-board:not(.picking) .nt-pick { display: none; } }
+.touch .nt-acts, .touch .nt-board:not(.picking) .nt-pick { display: none; }
 .dragging .nt-card:not(.lifting) :is(.nt-acts, .nt-pick) { opacity: 0; }
-.listed .nt-write, .listed .nt-dues { width: min(640px, calc(100% - 48px)); }
+.listed .nt-write, .listed .nt-empty.few { padding: 6px 24px 8px; }
+.nt-dues { width: min(640px, calc(100% - 48px)); }
 .narrow .nt-write { position: absolute; left: 10px; right: 10px; bottom: 10px; width: auto; margin: 0; z-index: 2; box-shadow: 0 0 0 1px var(--line), var(--shadow); }
 .narrow .nt-scroll { padding-bottom: 70px; }
-.narrow .nt-dues { width: calc(100% - 20px); }
+.narrow .nt-empty.few { padding: 6px 24px 8px; }
+.nt-dues { width: calc(100% - 20px); }
 .narrow .nt-due > span:not(.icon) { display: none; }
 .narrow .nt-card h3 { font-size: 14px; padding: 11px 12px 0; }
 .narrow .nt-card > .nt-text { margin: 9px 12px 12px; max-height: 260px; font-size: 13.5px; }
@@ -191,7 +194,7 @@ button.nt-chip.due:hover:enabled { color: var(--main); }
 .nt-mark .nt-box::before { content: ''; position: absolute; inset: -7px -5px; }
 .nt-grip { left: 0; top: 4.5px; width: 22px; height: 22px; display: grid; place-items: center; color: var(--dim); cursor: grab; opacity: 0; touch-action: none; transition: opacity .12s; }
 .nt-mark:hover .nt-grip, .nt-note:hover .nt-grip { opacity: .55; } .nt-mark .nt-grip:hover { opacity: 1; }
-@media (hover: none) { .nt-grip { opacity: .55; } }
+.touch .nt-grip { opacity: .55; }
 .lifting .ln, .lifting .nt-mark { transition: transform .16s var(--ease); }
 .lifting .ln.up, .lifting .nt-mark.up { transition: none; z-index: 1; }
 .lifting .ln.up { background: var(--card); border-radius: 8px; box-shadow: 0 0 0 1px var(--edge), 0 4px 14px rgb(0 0 0 / .12); }
@@ -215,7 +218,7 @@ button.nt-chip.due:hover:enabled { color: var(--main); }
 .nt-one > .nt-knob svg { width: 14px; height: 14px; }
 .nt-one > .nt-knob:hover:enabled { background: var(--card); }
 .nt-one:hover > .nt-knob, .nt-one > .nt-knob:focus-visible { opacity: 1; }
-@media (hover: none) { .nt-one > .nt-knob { opacity: 1; } }
+.touch .nt-one > .nt-knob { opacity: 1; }
 .nt-ghost.nt-card { position: absolute; inset: 0 auto auto 0; box-shadow: none; background: none; pointer-events: none; }
 .narrow > .nt-note { left: 0; top: 0; width: 100%; height: 100%; max-height: none; border-radius: 0; box-shadow: none; }
 .narrow > .nt-note .nt-in, .narrow > .nt-note .nt-pics { border-radius: 0; }
@@ -237,7 +240,7 @@ button.nt-chip.due:hover:enabled { color: var(--main); }
 .nt-sheet .rubs { cursor: cell; } .nt-sheet path.gone { opacity: .2; }
 
 /* ---- menus, questions and messages ---- */
-.nt-pop { position: absolute; z-index: 12; min-width: 190px; max-width: calc(100% - 16px); overflow: auto; border-radius: 16px; background: var(--main); box-shadow: 0 0 0 1px var(--line), var(--shadow); scrollbar-width: thin; }
+.nt-pop { position: absolute; z-index: 12; width: max-content; min-width: 190px; max-width: calc(100% - 16px); overflow: auto; border-radius: 16px; background: var(--main); box-shadow: 0 0 0 1px var(--line), var(--shadow); scrollbar-width: thin; }
 .nt-menu, .nt-ticks { display: grid; padding: 6px; }
 .nt-ticks { max-height: 260px; overflow: auto; padding-top: 0; }
 :is(.nt-menu, .nt-ticks) button, .nt-line { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 14px 8px 11px; border-radius: 10px; }
@@ -257,7 +260,7 @@ button.nt-chip.due:hover:enabled { color: var(--main); }
 .nt-line { justify-content: space-between; } .nt-line i { font-style: normal; color: var(--dim); font-size: 13px; }
 .nt-remind form { display: grid; gap: 6px; padding: 6px 6px 8px; }
 .nt-pop .row, .nt-ask .row { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; }
-.nt-remind [type=time] { flex: 0 0 112px; }
+.nt-remind [type=time] { flex: 0 0 128px; }
 .nt-hint { font-size: 12.5px; line-height: 1.45; color: var(--dim); }
 .nt-remind .nt-hint, .nt-ticks .nt-hint { padding: 4px 10px 8px; }
 .nt-link { width: 300px; display: grid; gap: 8px; padding: 10px; }

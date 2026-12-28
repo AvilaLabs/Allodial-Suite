@@ -167,7 +167,7 @@
       const sig = l.map((e) => e.outerHTML).join('');
       if (sig !== this.chipSig) { this.chipSig = sig; this.chips.replaceChildren(...l); }
       this.chips.hidden = !l.length;
-      this.when.textContent = n.at && !F.bare(n) ? `Edited ${D.timeSays(new Date(n.at), now).toLowerCase()}` : '';
+      this.when.textContent = n.at && !F.bare(n) ? `Edited ${D.timeSays(new Date(n.at), now).replace(/^(Today|Yesterday)/, (s) => s.toLowerCase())}` : '';
     }
     /** One line of the text. `from` is the line in memory that it shows. */
     line(l, n) {

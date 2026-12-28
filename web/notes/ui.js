@@ -15,6 +15,7 @@
   class App {
     constructor(element, file, options) {
       Object.assign(this, { file, options, readonly: !!file.readonly, end: new AbortController(), board: F.make(), look: S.start(), picked: new Set(), undos: [], redos: [], urls: new Map(), minute: 0, labelTurn: 0, had: [], count: 0, me: Math.floor(Date.now() / 864e5).toString(36) + F.newId(8) });
+      this.url = this.url.bind(this);
       this.prefs = {};
       try { this.prefs = JSON.parse(localStorage.getItem('notes')) || {}; } catch {}
       this.root = h('div', { class: 'nt', tabindex: -1 });
@@ -41,6 +42,9 @@
       this.listen(document, 'keydown', (e) => this.onKey(e));
       this.listen(document, 'paste', (e) => { if (this.mine(e) && !this.writer && !this.box && !this.readonly && !e.target.closest?.(FIELD)) { e.preventDefault(); this.write_()?.paste(e.clipboardData); } });
       this.listen(document, 'pointerdown', (e) => { if (this.popped && !this.popped.contains(e.target)) { this.skip = this.popped.from?.contains?.(e.target) ? this.popped.from : null; this.closeMenus(); } else this.skip = null; if (this.root.classList.contains('places') && !e.target.closest('.nt-side, [data-do=menu]')) this.root.classList.remove('places'); }, { capture: true });
+      // Buttons that show up under the mouse make no sense for a finger. Many computers have both, so what was used last counts.
+      this.root.classList.toggle('touch', matchMedia('(hover: none)').matches);
+      this.listen(this.root, 'pointerdown pointermove', (e) => this.root.classList.toggle('touch', e.pointerType === 'touch'), { capture: true, passive: true });
       const files = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
       this.listen(this.root, 'dragover', (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); if (!this.readonly) this.root.classList.add('dropping'); });
       this.listen(this.root, 'dragleave', (e) => { if (!this.root.contains(e.relatedTarget)) this.root.classList.remove('dropping'); });
@@ -280,6 +284,7 @@
       const n = S.groups(board, look, now).length, q = look.q.trim();
       this.empty.hidden = !!n && look.view !== 'gone';
       this.empty.textContent = narrowed ? (n ? '' : q ? `There is no note with “${q.slice(0, 60)}”.` : 'There is no such note.') : { notes: this.readonly ? 'This board is empty.' : 'Start typing to write a note. Press Escape and it is kept.', remind: 'A note with a reminder is listed here.', away: 'What you archive is kept here, out of the way.', gone: n ? `Notes in the trash are deleted after ${E.DAYS} days.` : 'The trash is empty.', label: 'No note has this label yet.' }[look.view];
+      this.empty.classList.toggle('few', !!n);
       this.filters();
     }
     filters() {
@@ -295,7 +300,6 @@
     see(look) {
       this.look = look;
       if (this.search.value !== look.q) this.search.value = look.q;
-      this.view.quiet = 0;
       this.show({ top: 0 });
       if (S.narrowed(look)) { clearTimeout(this.tells); this.tells = setTimeout(() => this.speak(many(this.view.order.length, 'note')), 500); }
     }
