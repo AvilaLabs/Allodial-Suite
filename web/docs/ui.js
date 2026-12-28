@@ -406,8 +406,9 @@
         ed.sel = { a: { id: b.id, at: n - l }, h: { id: b.id, at: n + r } };
       }
       this.draft = { sel: ed.sel };
+      ed.drafting = true;
       ed.keepSel = true;
-      if (!ed.showTalk || !this.room) { ed.showTalk = true; this.room = true; }
+      ed.showTalk = true;
       this.stale = true;
       this.refresh();
       this.cards();
@@ -465,7 +466,7 @@
     newCard() {
       const { ed } = this;
       const area = h('textarea', { rows: 2, placeholder: 'What do you want to say about it?', 'aria-label': 'Comment', onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); drop(); } } });
-      const over = () => { this.draft = null; ed.keepSel = !!this.find; area.blur(); this.stale = true; };
+      const over = () => { this.draft = null; ed.drafting = false; ed.keepSel = !!this.find; area.blur(); this.stale = true; };
       const drop = () => { over(); this.cards(); this.soon(); ed.focus(); };
       const send = () => { const text = area.value.trim(), { sel } = this.draft; if (!text) return drop(); over(); const out = E.addComment(ed.doc, sel, text, ed.options.name || ''); this.talking = out.id; ed.apply({ doc: out.doc, sel: { a: sel.h, h: sel.h } }, 'edit', { follow: false }); ed.focus(); this.cards(); };
       return h('div', { class: 'docs-card now', role: 'article' }, area, h('div', { class: 'row' }, h('button', { type: 'button', onclick: send }, 'Comment'), h('button', { type: 'button', onclick: drop }, 'Cancel')));

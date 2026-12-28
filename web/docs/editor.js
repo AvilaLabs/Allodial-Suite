@@ -163,7 +163,7 @@
 
     /** The room there is. A narrow window shows the text without pages, as wide as the window. */
     resize() {
-      const wide = this.scroller.clientWidth || 800, talk = this.showTalk && this.doc.comments.size && [...this.doc.comments.values()].some((c) => !c.done) && wide > 1000 ? 292 : 0;
+      const wide = this.scroller.clientWidth || 800, talk = this.showTalk && (this.drafting || [...this.doc.comments.values()].some((c) => !c.done)) && wide > 1000 ? 292 : 0;
       this.wide = wide;
       this.flowing = wide < NARROW;
       this.root.toggleAttribute('data-flow', this.flowing);
@@ -412,7 +412,7 @@
       if (this.readonly) return;
       this.listen(edit, 'beforeinput', (e) => this.onBefore(e));
       this.listen(edit, 'input', (e) => this.onInput(e));
-      this.listen(edit, 'compositionstart', () => { this.composing = true; this.later = false; });
+      this.listen(edit, 'compositionstart', () => { this.readSel(); this.took = null; this.composing = true; this.later = false; });
       this.listen(edit, 'compositionend', () => { this.absorb(); this.composing = false; this.settle(true); });
       this.listen(edit, 'blur', () => this.settle());
       this.listen(edit, 'paste', (e) => { e.preventDefault(); this.paste(e.clipboardData); });
@@ -460,6 +460,8 @@
     }
     onBefore(e) {
       const t = e.inputType;
+      // The browser says that the cursor moved only a little later, and a key may come before that.
+      if (!this.composing && this.readSel()) { this.pending = null; this.closeGroup(); }
       if (this.composing || t === 'insertCompositionText' || !e.cancelable) {
         if (!this.composing) this.took = null;
         // Joining two paragraphs can't be read back from the page, so it's done here afterwards and the page is made again.
@@ -531,6 +533,7 @@
         if (!this.composing && !this.readonly && !E.shut(this.sel) && this.sel.a.id !== this.sel.h.id) this.apply(E.remove(this.doc, this.sel));
         return;
       }
+      if (!this.composing && this.readSel()) { this.pending = null; this.closeGroup(); }
       const mod = MAC ? e.metaKey : e.ctrlKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key, code = /^(Digit|Key)(.)$/.exec(e.code)?.[2]?.toLowerCase();
       const act = this.keyFor({ mod, alt: e.altKey, shift: e.shiftKey, k, code, ctrl: e.ctrlKey });
       if (act) { e.preventDefault(); e.stopPropagation(); act(); return; }
