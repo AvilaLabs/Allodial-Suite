@@ -344,6 +344,16 @@ impl Rows {
         self.base + self.own.len() as u64
     }
 
+    /// Which of the computers with this key it is.
+    pub fn number(&self) -> u8 {
+        self.computer
+    }
+
+    /// The keys so far. The last one is in use, and `UNKNOWN` stands for those that aren't here.
+    pub fn roots(&self) -> &[Key] {
+        &self.roots[..=self.generation as usize]
+    }
+
     pub(crate) fn root(&self) -> &Key {
         &self.roots[self.generation as usize]
     }
@@ -662,14 +672,15 @@ impl Rows {
 
     /// Says what others have and we don't, and what came back damaged.
     fn point_out_gaps(&mut self) {
-        let have = |c: &u8| self.incoming.get(c).map_or(0, Incoming::have);
-        let behind: Vec<u8> = self.claimed.iter().filter(|(c, &n)| have(c) < n).map(|(&c, _)| c).collect();
+        let used = |c: &u8| self.incoming.get(c).map_or(0, Incoming::used_to);
+        let behind: Vec<u8> = self.claimed.iter().filter(|(c, &n)| used(c) < n).map(|(&c, _)| c).collect();
         for c in behind {
             self.note(format!("the host doesn't give everything that computer {c} said"));
         }
         let (lost, claimed) = (&self.lost, &self.claimed);
         let missing = |c: u8, i: &Incoming| {
-            i.have() < i.top().max(claimed.get(&c).copied().unwrap_or(0)) || lost.keys().any(|l| l.0 == c)
+            let unread = i.have() < i.top() || i.used_to() < claimed.get(&c).copied().unwrap_or(0);
+            unread || lost.keys().any(|l| l.0 == c)
         };
         let gaps = self.incoming.iter().filter(|(&c, i)| c != self.computer && missing(c, i));
         let old = |c: &u8, used: u64| self.gaps.get(c).filter(|g| g.0 == used).map_or(self.time, |g| g.1);
@@ -907,10 +918,16 @@ impl Rows {
             .map(|(&c, i)| {
                 // If a block can't be opened, there is at least something.
                 let least = self.claimed.get(&c).copied().unwrap_or(0).max(self.spoiled.contains_key(&c).into());
-                (c, i.have(), i.top().max(least))
+                (c, i, i.top().max(least))
             })
             .filter(|&(c, _, top)| c != self.computer && top > 0)
-            .map(|(computer, have, top)| (top - have, Seen { computer, have, top }))
+            .map(|(computer, i, top)| {
+                // Only what could be used counts as had. Two copies of a folder may have left a mix that nobody can
+                // read, and whoever was stolen while saying something never ends it.
+                let have = i.used_to();
+                let top = if i.have() < top { top } else { have };
+                (top - have, Seen { computer, have, top })
+            })
             .collect();
         seen.sort_by_key(|(hole, s)| (std::cmp::Reverse(*hole), s.computer));
         let seen: Vec<Seen> = seen.into_iter().map(|s| s.1).collect();

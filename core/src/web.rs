@@ -182,6 +182,11 @@ impl Web {
 
     // ---- after a computer was stolen ---------------------------------------------------------------
 
+    /// The keys so far. The last one is in use.
+    pub fn roots(&self) -> &[crate::crypto::Key] {
+        self.rows.roots()
+    }
+
     pub fn generation(&self) -> u32 {
         self.rows.generation()
     }

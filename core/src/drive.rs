@@ -107,6 +107,11 @@ impl Drive {
     /// Sets up a folder. Whatever the host has under these keys is brought in, and what is already in the
     /// folder is kept. `roots` has one key for each generation that may have been used.
     pub fn create(dir: &FsPath, roots: Vec<Key>, out: Outside) -> Result<(Drive, Found)> {
+        Self::create_from(dir, roots, 0, out)
+    }
+
+    /// The same, with the generation to begin with if none was used yet.
+    pub fn create_from(dir: &FsPath, roots: Vec<Key>, first: u32, out: Outside) -> Result<(Drive, Found)> {
         let meta = dir.join(".allodial-drive");
         if Self::is_set_up(dir) {
             return Err(Fail::Disk("this folder is already set up".into()));
@@ -119,7 +124,7 @@ impl Drive {
         fs::create_dir_all(meta.join("aside"))?;
         let journal = fs::File::options().append(true).create_new(true).open(meta.join("journal"))?;
         let keep = OnThisDisk { meta: meta.clone(), journal };
-        let (rows, found) = Rows::start(Box::new(keep), roots, 0, out)?;
+        let (rows, found) = Rows::start(Box::new(keep), roots, first, out)?;
         let mut d = Drive::on(dir, meta, rows, BTreeMap::new(), alone);
         d.start_fresh()?;
         d.save_index()?;
@@ -859,6 +864,19 @@ impl Drive {
         self.index_ahead = false;
         Ok(())
     }
+}
+
+/// Leaves the folder as it is, and takes away the notes and the key.
+pub fn stop(mut d: Drive) -> Result<()> {
+    d.aside_kept = 0;
+    d.clear_aside()?; // what was changed there since goes back into the folder
+    if fs::read_dir(d.meta.join("aside"))?.next().is_some() {
+        return Err(Fail::Disk("a file that was moved out of the way can't be put back yet".into()));
+    }
+    let meta = d.meta.clone();
+    fs::remove_file(meta.join("ready"))?; // first, so that half of it isn't taken for all
+    drop(d);
+    Ok(fs::remove_dir_all(meta)?)
 }
 
 /// What is known about a folder, without starting to work on it. Another program may be doing that.

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use suite_core::crypto::Proof;
 use suite_core::drive::{Drive, Outside};
 use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
-use suite_core::model::Content;
+use suite_core::model::{Content, State};
 use suite_core::{Fail, Result};
 
 #[derive(Clone)]
@@ -115,8 +115,12 @@ struct Written {
 type Shown = BTreeMap<Vec<u8>, Option<[u8; 32]>>;
 
 fn shown(d: &Drive) -> Shown {
+    shows(&d.state)
+}
+
+fn shows(state: &State) -> Shown {
     let hash = |c: &Content| if let Content::File(f) = c { Some(f.hash) } else { None };
-    d.state.layout().into_iter().map(|(p, w)| (p, hash(&w.content))).collect()
+    state.layout().into_iter().map(|(p, w)| (p, hash(&w.content))).collect()
 }
 
 struct Computer {
@@ -409,7 +413,16 @@ impl World {
         let c = &mut self.computers[i];
         let Some(d) = c.drive.as_mut().filter(|d| d.time() > 0) else { return };
         c.then.retain(|t| t.0 < d.time()); // what follows is recorded in the same second
-        let before = shown(d);
+                                           // Going back is also about the side of a conflict that isn't shown yet.
+        let mut all = d.state.clone();
+        loop {
+            let ops = all.settle(0, 0);
+            if ops.is_empty() {
+                break;
+            }
+            ops.iter().for_each(|o| all.apply(o));
+        }
+        let before = shows(&all);
         let what = if rewind {
             if c.then.is_empty() {
                 return;
