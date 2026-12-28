@@ -15,7 +15,7 @@ const RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-i
 const KINDS = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2', png: 'image/png', jpg: 'image/jpeg' };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function live(name, port, steps) {
+export async function live(name, port, steps, more = []) {
   mkdirSync(TMP, { recursive: true });
   const dir = mkdtempSync(TMP + '/live-'), out = [];
   let bad = 0, b;
@@ -32,7 +32,7 @@ export async function live(name, port, steps) {
     async until(n, f, ms = 6000) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(30); } w.check(n, !!v, e || v); return v; } };
   // Stopped from outside, it takes its own browser with it.
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { try { process.kill(-b.p.pid); } catch {} setTimeout(() => { rmSync(dir, { recursive: true, force: true }); process.exit(1); }, 300); });
-  try { b = await browser(w, dir); w.window = (o) => page(w, b, port, o); await steps(w); } catch (e) { bad++; out.push('STOPPED ' + e.stack.split('\n').slice(0, 4).join(' | ')); await w.page?.shot(`${name}-stopped`).catch(() => {}); }
+  try { b = await browser(w, dir, more); w.raw = b.raw; w.window = (o) => page(w, b, port, o); await steps(w); } catch (e) { bad++; out.push('STOPPED ' + e.stack.split('\n').slice(0, 4).join(' | ')); await w.page?.shot(`${name}-stopped`).catch(() => {}); }
   if (w.errors.length) bad++;
   console.log(`== ${name}: ${bad} bad\n${out.join('\n')}\nerrors: ${w.errors.length ? w.errors.slice(0, 8).join('\n  ') : 'none'}`);
   try { process.kill(-b.p.pid); } catch {}
@@ -40,8 +40,8 @@ export async function live(name, port, steps) {
   await sleep(300); rmSync(dir, { recursive: true, force: true });
   process.exit(bad ? 1 : 0);
 }
-async function browser(w, dir) {
-  const p = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir + '/profile', '--no-first-run', '--disable-background-networking', '--password-store=basic', '--window-size=1360,860', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+async function browser(w, dir, more) {
+  const p = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir + '/profile', '--no-first-run', '--disable-background-networking', '--password-store=basic', '--window-size=1360,860', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   const url = await new Promise((ok, no) => { let s = ''; p.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 20000).unref(); });
   const ws = new WebSocket(url);
   await new Promise((r) => (ws.onopen = r));

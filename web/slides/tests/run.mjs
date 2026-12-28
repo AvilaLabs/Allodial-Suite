@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const at = dirname(fileURLToPath(import.meta.url)), picked = process.argv.slice(2);
-const ALL = [['together.mjs'], ['office.mjs'], ['stage.mjs'], ['save.mjs'], ['show.mjs'], ['text.mjs'], ['deck.mjs'], ['phone.mjs'], ['webkit.py'], ['format.mjs']].filter(([f]) => !picked.length || picked.includes(f.split('.')[0]));
+const ALL = [['together.mjs'], ['office.mjs'], ['stage.mjs'], ['save.mjs'], ['show.mjs'], ['notes.mjs'], ['text.mjs'], ['deck.mjs'], ['phone.mjs'], ['webkit.py'], ['format.mjs']].filter(([f]) => !picked.length || picked.includes(f.split('.')[0]));
 let bad = 0;
 async function worker() {
   for (let t; (t = ALL.shift());) {

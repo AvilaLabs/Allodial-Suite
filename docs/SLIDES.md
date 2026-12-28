@@ -96,11 +96,30 @@ colours to choose from. Objects with a role and colours from the theme change wi
 | A certain slide | its number, then Enter |
 | Black, white | B, W |
 | Pointer | L |
-| Notes for you | S |
+| Your notes | S |
+| Full screen | F |
 | End | Esc |
 
-The notes open in a window of their own, with the slide, the next one, a clock and a timer. Where a program can't open a second window, as in the desktop app,
-they are next to the slide in the same window. A transition of the kind `move` lets things that are on both slides glide to their new place. With reduced motion set, nothing moves.
+A transition of the kind `move` lets things that are on both slides glide to their new place. With reduced motion set, nothing moves.
+
+### Your notes
+
+Presenting shows the slides and nothing else. Your notes are in a window of their own, with the slide, the next one, a clock and a timer.
+
+- **Two screens.** The window opens on the screen that you are on, and it is empty until it is on another one than the slides. Move it to the screen that only you
+  see, and the notes appear. If it comes back to the slides, they hide again.
+- **A browser that doesn't say which screen a window is on**, such as Brave. The window has a button for the notes, and you decide.
+- **One screen, or two that show the same.** Whoever sees the slides sees that window too. It is the same button, and a line stays there that says so.
+- **No second window**, because the browser holds it back, on a phone, and in the desktop app as it is now. You are asked first, and the question says that everybody
+  who sees this screen would see your notes. Only then are they next to the slide, with the line above them. The next time you are asked again.
+
+If the slides are on a screen that others see, the editor is there too before you begin and after you end, with the notes below the slide. "Notes" under More hides them there.
+
+A program around the page can say in `Slides.apart` whether the window with the notes is on another screen than the slides, as `true` or `false`. Without it the page
+goes by what the browser says. The page needs only that `window.open` gives it an empty window that it can write in.
+
+
+### Paper
 
 Printing puts one slide on each page, in the size of the slides, or a slide with its notes on A4. "Save as PDF" is one of the browser's printers.
 
@@ -112,15 +131,29 @@ layouts, notes, links, slide numbers and footers, skipped slides, transitions, a
 
 When a file is opened, the layouts of its template become layouts of the deck.
 
-What can't be brought along is listed above the slide after an import, and shown after a download. The main ones are
+A background that the theme has ready comes along too, and so do buttons that go to the next, the previous, the first or the last slide. They go to the slide that it was when
+the file was opened.
 
-- charts, whose numbers become a table
-- diagrams, which become single shapes
+What can't be brought along is told in a few words, the most important first and at most twelve, such as "2 films, now pictures" or "the typeface Futura, shown as Inter".
+`Slides.imports.pptx(bytes, name, { left })` puts them in the list `left`, for Drive to show. Without a list they are kept in the deck, and stand above the slide until
+you hide them. What is told:
+
 - films and sound, of which the picture stays
-- equations, which become plain text
-- transitions and effects of other kinds, which fade
-- comments, macros, handwriting, glow and reflections
-- text in columns or running upwards, patterns, and round colour gradients
+- charts, whose numbers become a table of at most 60 rows and 12 columns of numbers, or a picture if it is one of the newer kinds
+- diagrams, which become single shapes
+- pictures that a browser can't show, such as EMF, and those that are only on the web
+- typefaces that this computer doesn't have, with the one that is shown instead. One with letters of the same widths isn't told
+- equations, which become plain text or a picture
+- objects of other programs, 3D models and drawings by hand, which become pictures
+- comments, hidden objects, sections, custom shows and macros
+- links to files and to other programs
+- transitions and effects of other kinds, which fade, and effects that move or change something
+- text in columns, running upwards or bent into a shape
+- glow, reflections and depth, patterns, round colour gradients, and shapes that have no counterpart
+
+Not everything is noticed. Small differences in spacing, in the lines of tables and in gradients with many colours aren't told.
+
+A PowerPoint file that you download has its own list, with what PowerPoint doesn't have.
 
 
 ## Tests
@@ -134,8 +167,9 @@ What can't be brought along is listed above the slide after an import, and shown
 | `office.mjs` | PowerPoint there and back, alone and through LibreOffice, and damaged and hostile files |
 | `stage.mjs` `text.mjs` `deck.mjs` | working with the mouse and the keyboard in a browser |
 | `save.mjs` | saving, and what arrives from elsewhere while you type or drag |
-| `show.mjs` | presenting, the window with the notes, and paper |
+| `show.mjs` | presenting, and paper |
+| `notes.mjs` | your notes with one screen, with two, without a second window and on a phone |
 | `phone.mjs` | a narrow window and a finger |
-| `webkit.py` | the same page in WebKitGTK, which the desktop app uses |
+| `webkit.py` | the same page in WebKitGTK, which the desktop app uses, without a second window and with one |
 
 `SHOTS=folder` keeps pictures of the page. They need a browser of the Chrome family, LibreOffice for `office.mjs`, and `xvfb-run` for `webkit.py`.

@@ -190,8 +190,32 @@
   const LIKE = { Arial: 'Helvetica, "Liberation Sans"', Calibri: 'Carlito', Cambria: 'Caladea', Garamond: '"EB Garamond"', 'Times New Roman': 'Times, "Liberation Serif"', 'Courier New': 'Courier, "Liberation Mono"', Impact: '"Arial Narrow"' };
   const SERIF = /times|georgia|garamond|palatino|cambria|antiqua|baskerville|bodoni|didot|caslon|constantia|schoolbook|minion|charter|serif(?<!sans.?serif)|playfair|merriweather|lora|roman/i, MONO = /courier|consol|mono|menlo/i;
   /** The family of a typeface that is called by its weight, such as “Inter Medium”. */
-  const family = (v) => { const f = v.replace(/ (thin|extra ?light|light|regular|book|medium|semi ?bold|demi|extra ?bold|black|heavy)$/i, ''); return f === v ? '' : `"${f}", `; };
-  const css = (v) => STACKS[v] || `"${v}", ${family(v)}${LIKE[v] ? LIKE[v] + ', ' : ''}${MONO.test(v) ? 'monospace' : SERIF.test(v) ? 'serif' : 'sans-serif'}`;
+  const family = (v) => { const f = v.replace(/ (thin|extra ?light|light|regular|book|medium|semi ?bold|demi|extra ?bold|bold|black|heavy)$/i, ''); return f === v ? '' : `"${f}", `; };
+  const like = (v) => LIKE[v] || LIKE[family(v).slice(1, -3)];
+  const css = (v) => STACKS[v] || `"${v}", ${family(v)}${like(v) ? like(v) + ', ' : ''}${STACKS[MONO.test(v) ? 'mono' : SERIF.test(v) ? 'serif' : 'sans']}`;
+  // These have letters of the same widths as the one they stand in for, so nothing moves.
+  const TWINS = new Set(['Helvetica', 'Liberation Sans', 'Carlito', 'Caladea', 'Times', 'Liberation Serif', 'Courier', 'Liberation Mono']);
+  let pen; const here = new Map();
+  /** Whether this computer has a typeface. If it hasn't, the letters are as wide as those of each one that is named after it. */
+  function has(name) {
+    if (!here.has(name)) {
+      pen ||= document.createElement('canvas').getContext('2d');
+      const wide = (f) => { pen.font = `72px ${f}`; return pen.measureText('mmMWliQ@& 0129 agfRy').width; };
+      here.set(name, ['monospace', 'serif', 'sans-serif'].some((g) => Math.abs(wide(`"${name}", ${g}`) - wide(g)) > 0.01));
+    }
+    return here.get(name);
+  }
+  /** What is shown for a typeface that this computer doesn't have: its name, '' if that can't be known, or null if nothing looks different. */
+  function standIn(v) {
+    if (STACKS[v] || typeof document === 'undefined' || has(v)) return null;
+    const own = family(v).slice(1, -3);
+    for (const q of css(v).split(',').slice(1)) {
+      const n = q.trim().replace(/['"]/g, '');
+      if (/^(ui-|system-ui|serif|sans-serif|monospace)/.test(n)) return '';
+      if (n === 'Inter' || has(n)) return n === own || TWINS.has(n) ? null : n;
+    }
+    return '';
+  }
 
   /** How the text in a cell looks. A cell with a colour gets letters that can be read on it. */
   function cellStyle(deck, slide, o, r, c) {
@@ -201,6 +225,6 @@
   }
 
   S.cellStyle = cellStyle;
-  S.themes = { THEMES, LAYOUTS, SLOTS, SLOT_NAMES, FACES, PROMPTS, themeOf, coloursOf, colour, mix, light, contrast, inkOn, layoutOf, layoutsOf, roleOf, boxOf, fillOf, styleOf, sizeAt, css };
+  S.themes = { THEMES, LAYOUTS, SLOTS, SLOT_NAMES, FACES, PROMPTS, themeOf, coloursOf, colour, mix, light, contrast, inkOn, layoutOf, layoutsOf, roleOf, boxOf, fillOf, styleOf, sizeAt, css, family: (v) => family(v).slice(1, -3) || v, standIn };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');
