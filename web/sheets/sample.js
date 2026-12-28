@@ -40,7 +40,7 @@ function sample() {
     ['Year', '=SUM(B5:B16)', '=SUM(C5:C16)', '=SUM(D5:D16)', '=SUM(E5:E16)', '=SUM(F5:F16)', '=SUM(G5:G16)'], [],
     ['Best month', '=INDEX(A5:A16,MATCH(MAX(E5:E16),E5:E16,0))'], ['On average', '=AVERAGE(E5:E16)'], ['Top three', '=TAKE(SORT(E5:E16,,-1),3)'],
   ], [['A1', TITLE], ['A2', { color: '#737373' }], ['A4:G4', HEAD], ['B4:G4', { align: 'right' }], ['A5:A16', { format: 'mmmm', align: 'left' }], ['B5:E17', MONEY], ['F5:F17', { format: '0.0%' }], ['G5:G17', { format: '$#,##0;[Red]-$#,##0' }], ['A17:G17', { bold: true, top: 'thin #a6a6a6' }], ['B19', { format: 'mmmm', align: 'right' }], ['B20:B23', MONEY]]);
-  wide(sales, { A: 120, F: 130 }); wide(costs, { A: 150 });
+  wide(sales, { A: 120, F: 140 }); wide(costs, { A: 150 });
   write(b, loan, [['Borrowed', 18000], ['Interest a year', 0.059], ['Years', 5], ['Payment a month', '=-PMT(Rate/12,Years*12,Borrowed)'], ['Paid in all', '=B4*Years*12'], [], ['Month', 'Payment', 'Interest', 'Paid back', 'Still owed'],
     ['=SEQUENCE(Years*12)', '=IF(A8#,B4)', '=-IPMT(Rate/12,A8#,Years*12,Borrowed)', '=-PPMT(Rate/12,A8#,Years*12,Borrowed)', '=Borrowed-SCAN(0,D8#,LAMBDA(a,x,a+x))']],
     [['B1', MONEY], ['B2', { format: '0.0%' }], ['B4:B5', { format: '$#,##0.00', bold: true }], ['A1:A5', { color: '#5d5d5d' }], ['A7:E7', HEAD], ['A7:E7', { align: 'right' }], ['A8:A67', {}], ['B8:E67', { format: '#,##0.00' }]]);
@@ -48,7 +48,7 @@ function sample() {
   const name = (n, at) => { const f = b.parse(`'Oven loan'!${at}`, sales, 0, 0); b.apply([{ t: 'name', id: n.toLowerCase(), v: [n, Sheets.encode(f, sales.id, 0, 0, b.places)] }]); };
   name('Borrowed', '$B$1'); name('Rate', '$B$2'); name('Years', '$B$3');
   const chart = (s, id, on, a, more) => b.apply([{ t: 'prop', s: s.id, what: 'chart', id, v: { range: b.rangeOut(s, { sheet: on, ...a }), ...more } }]);
-  chart(sales, 'c1', sales, { r1: 3, c1: 0, r2: 15, c2: 3 }, { type: 'column', title: 'Sales by month', at: { x: 780, y: 122, w: 520, h: 330 } });
+  chart(sales, 'c1', sales, { r1: 3, c1: 0, r2: 15, c2: 3 }, { type: 'column', title: 'Sales by month', at: { x: 790, y: 122, w: 510, h: 330 } });
   chart(costs, 'c2', costs, { r1: 1, c1: 0, r2: 7, c2: 2 }, { type: 'pie', title: 'Where the money goes', at: { x: 490, y: 24, w: 440, h: 280 } });
   chart(loan, 'c3', loan, { r1: 6, c1: 2, r2: 66, c2: 3 }, { type: 'line', title: 'Interest gives way to paying back', at: { x: 590, y: 24, w: 500, h: 300 } });
   b.apply([{ t: 'prop', s: sales.id, what: 'frozen', v: [4, 0] }, { t: 'prop', s: sales.id, what: 'size', id: 0, v: 38 }, { t: 'prop', s: loan.id, what: 'frozen', v: [7, 0] }, { t: 'cell', s: sales.id, r: 15, c: 3, e: Sheets.pack(4120, styleId(MONEY), 'The Christmas orders') }]);

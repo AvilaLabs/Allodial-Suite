@@ -80,7 +80,7 @@ await live('grid', 7551, async (w) => {
 
   // rows and columns
   await s.fresh(); await s.put('A1', ['Name', 'b', 'c', 'a']); await s.put('B1', ['Size', '2', '3', '1']); await s.put('D1', ['=SUM(B2:B4)']);
-  await p.click(await s.head('3'), { button: 'right' }); await s.menu('Put in row above'); w.same('a row goes in', [await s.vals('A2 A3 A4'), await s.text('D1')], [['b', null, 'c'], '=SUM(B2:B5)']);
+  await p.click(await s.head('3'), { button: 'right' }); await s.menu('Insert row above'); w.same('a row goes in', [await s.vals('A2 A3 A4'), await s.text('D1')], [['b', null, 'c'], '=SUM(B2:B5)']);
   await p.click(await s.head('3'), { button: 'right' }); await s.menu('Delete row 3'); w.same('and out', await s.text('D1'), '=SUM(B2:B4)');
   await s.go('A2'); await p.click(await s.at('A2'), { button: 'right' }); await s.menu('Sort A to Z'); w.same('sorted with what is beside it', await s.vals('A1 A2 A3 A4 B2 B3 B4'), ['Name', 'a', 'b', 'c', 1, 2, 3]);
   await s.button('Filter'); await sleep(60); const f = await p.js(`${V}.grid.buttons.map((b)=>[b.x+9,b.y+9])`); w.same('two buttons', f.length, 2);

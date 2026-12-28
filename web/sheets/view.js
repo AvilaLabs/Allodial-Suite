@@ -463,7 +463,7 @@ class View {
       this.touch = e.pointerType === 'touch';
       if (x >= el.clientWidth || y >= el.clientHeight) return;
       const t = g.hit(x, y), many = MAC ? e.metaKey : e.ctrlKey;
-      if (this.touch) { if (handle(x, y)) { e.preventDefault(); el.setPointerCapture(e.pointerId); el.style.touchAction = 'none'; start({ grow: true }, e); } return; } // the finger scrolls, and a tap selects
+      if (this.touch) { if (handle(x, y)) { e.preventDefault(); el.setPointerCapture(e.pointerId); start({ grow: true }, e); return; } press = setTimeout(() => { held = performance.now(); swallow(); openMenu(e.clientX, e.clientY); }, 520); from = [x, y]; return; } // the finger scrolls, a tap selects, and staying on a cell opens its menu
       e.preventDefault();
       if (e.button === 1) return;
       const part = handle(x, y) ? 'handle' : t.what, twice = e.timeStamp - last < 420 && was && was.part === part && was.r === t.r && was.c === t.c; last = twice ? 0 : e.timeStamp; was = { part, r: t.r, c: t.c };
@@ -490,6 +490,14 @@ class View {
         start({ select: true }, e);
       } else { this.pickAt(t, e.shiftKey, many); start({ heads: t.what }, e); }
     });
+    let press = 0, from = null, held = -1e9;
+    // The finger is still down when the menu comes, and lifting it isn't a tap on what lies under it.
+    const swallow = () => { const stop = (e) => { e.stopPropagation(); e.preventDefault(); }, end = () => { removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true); setTimeout(() => removeEventListener('click', stop, true), 60); }; addEventListener('click', stop, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true); };
+    const lift = () => { clearTimeout(press); press = 0; };
+    const openMenu = (cx, cy) => { const b = el.getBoundingClientRect(), t = g.hit(cx - b.left, cy - b.top); if (this.editing && !this.commit()) return; if (!this.has(t)) this.pickAt(t); this.told?.('menu', { x: cx, y: cy, what: t.what }); };
+    for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, lift);
+    el.addEventListener('scroll', lift, { passive: true });
+    el.addEventListener('pointermove', (e) => { if (press) { const p = xy(e); if (Math.abs(p[0] - from[0]) + Math.abs(p[1] - from[1]) > 9) lift(); } });
     const start = (d, e) => { this.drag = d; d.xy = xy(e); el.setPointerCapture?.(e.pointerId); g.ask(); };
     const drag = () => {
       const d = this.drag;
@@ -510,7 +518,8 @@ class View {
     const drop = (e, no) => {
       const d = this.drag;
       if (!d) return;
-      this.drag = null; el.style.touchAction = '';
+      if (!no) { d.xy = xy(e); drag(); }
+      this.drag = null;
       const ctrl = MAC ? e.metaKey : e.ctrlKey;
       if (!no) {
         if (d.size && d.now !== undefined && d.now !== d.was) this.resize(d.size, d.p, d.now);
@@ -521,9 +530,10 @@ class View {
     };
     el.addEventListener('pointerup', (e) => drop(e)); el.addEventListener('pointercancel', (e) => drop(e, true));
     el.addEventListener('pointerleave', () => this.told?.('hover', null));
+    el.addEventListener('touchstart', (e) => { if (this.drag && e.cancelable) e.preventDefault(); }, { passive: false }); // pulling the handle doesn't scroll
     // A finger: one tap selects, and one more on the same cell opens it.
     el.addEventListener('click', (e) => {
-      if (!this.touch) return;
+      if (!this.touch || performance.now() - held < 1500) return;
       const [x, y] = xy(e), t = g.hit(x, y), b = button(x, y);
       if (b) { this.told?.('filter', b); return; }
       const two = !this.editing && this.clashAt(x, y, t);
@@ -532,7 +542,7 @@ class View {
       if (t.what === 'cell' && t.r === this.at.r && t.c === this.at.c && e.timeStamp - last > 250) this.begin(); else if (t.what === 'corner') this.all(); else this.pickAt(t);
       last = e.timeStamp;
     });
-    el.addEventListener('contextmenu', (e) => { e.preventDefault(); const [x, y] = xy(e), t = g.hit(x, y); if (this.editing && !this.commit()) return; if (!this.has(t)) this.pickAt(t); this.told?.('menu', { x: e.clientX, y: e.clientY, what: t.what }); });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); lift(); if (performance.now() - held > 1500) { if (this.touch) { held = performance.now(); swallow(); } openMenu(e.clientX, e.clientY); } });
     // Over a chart or the open cell the wheel moves the sheet too.
     g.layer.addEventListener('wheel', (e) => { if (e.ctrlKey || (e.target === this.cell.box && this.cell.box.scrollHeight > this.cell.box.clientHeight + 2)) return; e.preventDefault(); const k = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? g.h : 1; g.scrollBy(e.deltaX * k, e.deltaY * k); }, { passive: false });
   }

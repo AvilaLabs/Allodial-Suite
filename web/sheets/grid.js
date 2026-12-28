@@ -251,6 +251,7 @@ class Grid {
       if (cells) for (let c = Math.min(c0, cells.length) - 1, n = 0; c >= 0 && n < 60; c--, n++) { const x = cells[c]; if (!x || x.val === null) continue; if (typeof x.val === 'string' && s.C.sizeAt(c) && !(merged.length && covered(r.p, c))) texts.push([x, this.look(s.styleId(r.p, c)), { p: c, at: this.colX(c), size: s.C.sizeAt(c) }, r]); break; }
       if (cells) { const c = cells.findIndex((x, k) => k > cn && x && x.val !== null); if (c > 0 && c < cn + 40) { const x = cells[c], l = this.look(s.styleId(r.p, c)); if (typeof x.val === 'string' && (l.s.align === 'right' || l.s.align === 'center') && s.C.sizeAt(c)) texts.push([x, l, { p: c, at: this.colX(c), size: s.C.sizeAt(c) }, r]); } }
     }
+    if (this.view.hits) for (const h2 of this.view.hits.near(rows)) { const b = this.box(this.view.whole(h2.r1, h2.c1)); ctx.fillStyle = col.wash; ctx.fillRect(b.x, b.y, b.w - 1, b.h - 1); }
     for (const [x, l, c, r] of texts) this.write(x, l, c.at, r.at, c.size, r.size, r.p, c.p);
     for (const m of merged) {
       const b = this.box(m), x = s.cell(m.r1, m.c1), l = this.look(s.styleId(m.r1, m.c1));
@@ -265,6 +266,7 @@ class Grid {
   }
   write(x, l, X, Y, w, h2, r, c, single = false) {
     const { ctx, sheet: s, col } = this, o = this.shown(x, l, w), align = l.s.align || (o.right ? 'right' : o.centre ? 'center' : 'left');
+    if (s.filter && align !== 'left' && r === s.filter.range.r1 && c >= s.filter.range.c1 && c <= s.filter.range.c2 && w > 60) w -= 20; // there is a button
     this.pen(l.font);
     ctx.fillStyle = o.colour ? this.paint(NAMED[o.colour] || o.colour) : isErr(o.v) ? l.color || col.red : l.color || col.ink;
     const lines = o.lines, n = lines ? lines.length : 1, high = n * l.line, base = l.px * 0.36 + l.line / 2;
@@ -316,7 +318,6 @@ class Grid {
     const line = (a, w, k, dash) => { let [x, y, z, t] = rect(a); if (z <= 0 || t <= 0) return; if (w === 2) { const u = x <= px.a ? 1 : 0, v = y <= py.a ? 1 : 0; x += 0.5 + u; y += 0.5 + v; z -= 1 + u; t -= 1 + v; } ctx.strokeStyle = k; ctx.lineWidth = w; if (dash) ctx.setLineDash(dash); ctx.strokeRect(x - 0.5, y - 0.5, z, t); ctx.setLineDash([]); };
     const act = view.whole(view.at.r, view.at.c), many = view.ranges.length > 1, here = view.sheet === (view.editing?.sheet || view.sheet);
     if (view.pointing) for (const [a, i] of view.pointing) { const k = col.refs[i % REFS]; ctx.globalAlpha = 0.1; ctx.fillStyle = k; ctx.fillRect(...rect(a)); ctx.globalAlpha = 1; line(a, 1.5, k); }
-    if (view.hits) for (const x of view.hits.near(py, this)) { ctx.fillStyle = col.wash; ctx.globalAlpha = 0.55; ctx.fillRect(...rect(x)); ctx.globalAlpha = 1; }
     if (here && !view.editing) {
       for (const a of view.ranges) {
         if (a.r1 !== a.r2 || a.c1 !== a.c2 || many) { ctx.save(); ctx.beginPath(); ctx.rect(...rect(a)); ctx.rect(...rect(act)); ctx.clip('evenodd'); ctx.globalAlpha = 0.09; ctx.fillStyle = col.accent; ctx.fillRect(...rect(a)); ctx.restore(); ctx.globalAlpha = 1; line(a, 1, col.accent); }

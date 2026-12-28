@@ -107,7 +107,7 @@ export function cells(p, V = 'page.now.program.sheet.view') {
     paste: (html, text) => p.js(`(()=>{const d=new DataTransfer();${html === null ? '' : `d.setData('text/html',${JSON.stringify(html)});`}d.setData('text/plain',${JSON.stringify(text)});document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))})()`),
     copy: (cut) => p.js(`(()=>{const d=new DataTransfer();document.activeElement.dispatchEvent(new ClipboardEvent('${cut ? 'cut' : 'copy'}',{clipboardData:d,bubbles:true,cancelable:true}));return window.got=[d.getData('text/html'),d.getData('text/plain')]})()`),
     menu: async (text) => { const q = `[...document.querySelectorAll('.als-menu button')].find((b)=>b.textContent.startsWith(${JSON.stringify(text)}))`; const at = await p.pos(`(${q})`); if (!at) throw new Error(`no ${text} in the menu: ` + await p.js(`[...document.querySelectorAll('.als-menu button')].map((b)=>b.textContent).join()`)); await p.click(at); },
-    button: (label) => p.click(`(${`[...document.querySelectorAll('.als button, .als-popup button, dialog button')].find((b)=>(b.getAttribute('aria-label')||b.textContent).startsWith(${JSON.stringify(label)}))`})`),
+    button: (label) => p.click(`((n)=>{const l=[...document.querySelectorAll('button')],t=(b)=>b.getAttribute('aria-label')||b.textContent;return l.find((b)=>t(b)===n)||l.find((b)=>t(b).startsWith(n))})(${JSON.stringify(label)})`),
     fresh: async (bytes = 'Sheets.blank()') => { await p.js(`page.show(${bytes},'Test')`); await sleep(120); },
   };
   return t;
