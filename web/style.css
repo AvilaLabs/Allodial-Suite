@@ -224,9 +224,6 @@ dialog { color: var(--ink); border: 0; padding: 0; }
 .photo.real { object-fit: contain; aspect-ratio: auto; border-radius: 0; }
 .paper { width: min(720px, 100%); min-height: min(100%, 860px); padding: clamp(24px, 6vw, 64px); background: var(--main); border-radius: 16px; box-shadow: 0 0 0 1px var(--line); font-size: 16px; line-height: 1.75; }
 .paper.text { white-space: pre-wrap; border: 0; resize: none; outline: 0; display: block; height: 100%; }
-.paper.pdf { background: #fff; color: #0d0d0d; align-self: start; }
-.paper.pdf h2 { font-size: 28px; margin-bottom: 24px; }
-.paper.pdf p { margin-bottom: 14px; }
 .paper.table { padding: 0; min-height: 0; overflow: auto; }
 .paper table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
 .paper td, .paper th { padding: 9px 18px; border-top: 1px solid var(--line); text-align: right; font-weight: 400; }
@@ -236,7 +233,6 @@ dialog { color: var(--ink); border: 0; padding: 0; }
 .paper.none.wait { background: none; box-shadow: none; color: var(--mid); }
 .paper.none.wait .mark { width: 28px; height: 28px; }
 .paper.none.wait .mark svg { width: 100%; height: 100%; }
-.paper.frame { padding: 0; border: 0; height: 100%; width: min(980px, 100%); }
 .paper.pic { padding: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; }
 .paper.pic .thumb { width: 100%; height: 220px; }
 video.photo { height: auto; }

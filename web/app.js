@@ -620,7 +620,6 @@ function paper(f, v, edit) {
   const b = v.body || {};
   if (real && !real.isOpen(f, b)) return opening(f, v, edit);
   if (real && f.type === 'video') return h('video', { class: 'photo real', src: b.url, controls: true, 'aria-label': v.name });
-  if (real && f.type === 'pdf') return h('iframe', { class: 'paper frame', src: b.url, title: v.name });
   if (f.type === 'image') return h('img', { class: `photo${b.url ? ' real' : ''}`, src: b.url || photo(b.seed), alt: v.name, draggable: 'false' });
   if (f.type === 'text') {
     if (!edit) return h('div', { class: 'paper text' }, b.text || '');
@@ -653,7 +652,6 @@ function paper(f, v, edit) {
     area.addEventListener('blur', save);
     return area;
   }
-  if (f.type === 'pdf') return h('div', { class: 'paper pdf' }, h('h2', {}, b.title), b.paras.map((p) => h('p', {}, p)));
   const p = importer(f, v);
   if (p) {
     const says = h('p', {}, `A copy that you can edit here goes beside it. This one stays as it is.`);

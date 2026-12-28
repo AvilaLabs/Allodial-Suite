@@ -7,7 +7,7 @@ await live('media', 7410, async (w) => {
   const B = await w.browser(), b = await B.window(); await b.ready();
   await w.until('a small picture', () => b.js(`!!${b.item('pic.jpg')}.querySelector('img')?.naturalWidth`)); w.check('it is small', await b.js(`${b.item('pic.jpg')}.querySelector('img').naturalWidth`) < 800);
   await b.shot('media-list');
-  for (const [n, q] of [['pic.jpg', `$('dialog.viewer img')?.naturalWidth===1600`], ['doc.pdf', `!!$('dialog.viewer iframe')`], ['tone.wav', `$('dialog.viewer video')?.readyState>=2`]]) {
+  for (const [n, q] of [['pic.jpg', `$('dialog.viewer img')?.naturalWidth===1600`], ['doc.pdf', `!!$('dialog.viewer .alp canvas')`], ['tone.wav', `$('dialog.viewer video')?.readyState>=2`]]) {
     if (!existsSync(media(n))) continue;
     await b.click(b.item(n), { times: 2, wait: 500 }); await w.until(n + ' opens', () => b.js(q)); await sleep(1200); await b.shot('media-' + n); await b.key('Escape'); await b.js(`$('dialog.viewer [aria-label=Close]')?.click()`); await sleep(500);
   }

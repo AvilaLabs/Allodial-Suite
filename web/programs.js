@@ -8,6 +8,8 @@ const PROGRAMS = {
   form: { of: Forms, name: 'Forms', blank: 'Untitled', new: 'New form', from: [], office: 'csv' },
   // One of these is usually enough, so the side bar opens it at once.
   contacts: { of: Contacts, name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
+  // Not a kind of its own. The file stays a PDF that every other program reads.
+  pdf: { of: Pdf, app: 'pdf', name: 'PDF', blank: 'Untitled', new: 'New PDF', from: [], office: 'pdf' },
 };
 const programOf = (f) => PROGRAMS[f.type]?.of;
 const programFor = (name) => Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of.ending === extension(name));
@@ -22,6 +24,7 @@ async function bytesOf(f, v) {
   return b.bytes ??= !b.title && !b.rows ? programOf(f).blank()
     : f.type === 'form' ? Forms.write(Forms.sample())
     : f.type === 'contacts' ? Contacts.sample()
+    : f.type === 'pdf' ? Pdf.sample({ title: b.title, paras: b.paras })
     : f.type === 'doc' ? await Docs.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')))
     : await Sheets.imports.csv(out.encode(b.rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')));
 }
