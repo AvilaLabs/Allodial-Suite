@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const require = createRequire(import.meta.url);
-require('../merge.js'); require('../edit.js'); require('../convert.js');
+require('../review.js'); require('../edit.js'); require('../convert.js');
 const D = require('../docx.js'), Zip = require('../../zip.js'), F = D.format, E = D.edit;
 const seed = +process.argv[2] || 1, OUT = process.env.OUT;
 let state = seed * 2654435761 >>> 0, bad = 0, n = 0;
@@ -82,6 +82,21 @@ console.log(`${docs} documents through Word, ${mds} through Markdown`);
   const html = D.write.html(d, '<script>x</script>');
   check('html has no script', !/<script/i.test(html) && html.includes('&lt;script&gt;'));
   check('text', D.write.text(d).includes('3. three') && D.write.text(d).includes('[1] A note'));
+}
+
+// ---- what is newer, as Markdown, a page and text ----
+{
+  const md = '# Report\n\n[TOC]\n\n## First part\n\nIt is $\\frac{a}{b}$ and costs \\$5, see [below](#second-part).\n\n$$\\sum_{i=1}^{n} i$$\n\n---\n\n| Name | Price |\n| --- | ---: |\n| Soil | 280 |\n\n## Second part\n\nThe end.\n';
+  let d = D.read.markdown(md); const kinds = d.blocks.map((b) => (b.kind === 'p' ? b.a.style || 'p' : b.kind)).join();
+  check('markdown with more in it', kinds === 'title,toc,h1,p,p,rule,table,h1,p' && d.blocks[3].runs[1].o.eq === '\\frac{a}{b}' && F.plain(d.blocks[3].runs).includes('costs $5') && d.blocks[3].runs.at(-2).a.link === '#' + d.blocks[7].id && d.blocks[6].a.head === 1 && d.blocks[6].rows[1].cells[1][0].a.align === 'right', kinds + JSON.stringify(d.blocks[3]));
+  check('and out again', D.write.markdown(d).replace(/\s+/g, '') === md.replace(/\s+/g, ''), D.write.markdown(d));
+  d = E.joinCells(d, { a: { id: d.blocks[6].rows[0].cells[0][0].id, at: 0 }, h: { id: d.blocks[6].rows[0].cells[1][0].id, at: 0 } }).doc;
+  d = E.setStyles(d, 'h1', { size: 30 }); d = E.setStyles(d, 'normal', { font: 'serif' });
+  const h = D.write.html(d, 'x');
+  check('a page', ['<math', '<hr>', '<nav><a href="#first-part"', '<h1 id="second-part">', 'href="#second-part"', '<th colspan="2">', 'font-size:30pt', 'font-family:Georgia'].every((x) => h.includes(x)), ['<math', '<hr>', '<nav><a href="#first-part"', '<h1 id="second-part">', 'href="#second-part"', '<th colspan="2">', 'font-size:30pt', 'font-family:Georgia'].filter((x) => !h.includes(x)).join() + h.slice(-2600));
+  const s = D.review.suggest(d, E.type(d, E.caret(d.blocks[8].id, 3), ' very'), { by: 'Mara', sel: E.start(d) }).doc;
+  check('what is suggested', D.write.html(s).includes('<ins> very</ins>') && D.write.markdown(s).includes('The very end.') && D.write.text(s).includes('The very end.'));
+  for (const t of ['$5 and $6', 'a $ b $ c', '$x', '$$', '$$$$', 'cost: $20,000 and $30,000']) { const x = D.read.markdown(t); check('money is not an equation: ' + t, x.blocks.every((b) => b.runs.every((r) => !r.o)), JSON.stringify(x.blocks)); }
 }
 
 // ---- hostile and damaged ----

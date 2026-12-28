@@ -6,8 +6,12 @@
   const D = Docs, F = D.format, E = D.edit, M = D.merging, { OBJECT, slice, length } = F;
   const quiet = matchMedia('(prefers-reduced-motion: reduce)'), MAC = /Mac|iP(hone|ad)/.test(navigator.platform);
   const GAP = 20, NARROW = 700, OURS = 'application/x-allodial-docs';
+  /** What somebody chose once for all documents. Nothing of a document is in it. */
+  const prefs = { smart: true, spelling: false, mini: true };
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem('docs') || '{}')); } catch {}
+  const prefer = (k, v) => { prefs[k] = v; try { localStorage.setItem('docs', JSON.stringify(prefs)); } catch {} };
   const el = (tag, name, ...kids) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...kids); return e; };
-  const sameText = (a, b) => ['blocks', 'notes', 'comments', 'suggestions', 'page', 'header', 'footer', 'first'].every((k) => a[k] === b[k]);
+  const sameText = (a, b) => ['blocks', 'notes', 'comments', 'suggestions', 'page', 'header', 'footer', 'first', 'styles', 'goal'].every((k) => a[k] === b[k]);
 
   class Editor {
     constructor(element, file, options = {}) {
@@ -19,13 +23,16 @@
       this.measure.setAttribute('aria-hidden', 'true');
       const aside = el('div', 'docs-aside', this.measure);
       this.paper.setAttribute('aria-hidden', 'true');
-      Object.assign(this.edit, { contentEditable: this.readonly ? 'false' : 'true', spellcheck: false, tabIndex: 0 });
+      Object.assign(this.edit, { contentEditable: this.readonly ? 'false' : 'true', spellcheck: prefs.spelling, tabIndex: 0 });
       for (const [k, v] of Object.entries({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': file.name || 'Document', ...(this.readonly ? { 'aria-readonly': 'true' } : {}), autocapitalize: 'sentences' })) this.edit.setAttribute(k, v);
       this.desk.append(this.paper, this.edit, this.over, this.talk);
       this.scroller.append(this.desk);
       this.root.append(this.scroller, aside);
       element.append(this.root);
-      this.draws = { pic: (id) => this.url(id), note: (id) => (this.noteNumbers ??= new Map(E.noteOrder(this.doc).map((n, i) => [n, i + 1]))).get(id) || '?', number: (id) => (this.listNumbers ??= this.allNumbers()).get(id) || '' };
+      this.draws = { pic: (id) => this.url(id), note: (id) => (this.noteNumbers ??= new Map(E.noteOrder(this.doc).map((n, i) => [n, i + 1]))).get(id) || '?', number: (id) => (this.listNumbers ??= this.allNumbers()).get(id) || '', page: (id) => (this.flowing ? '' : this.layout.sheetOf(id) || '') };
+      // The styles that were changed for this document are rules of their own, and only count inside of it.
+      this.own = 'own-' + F.newId(); this.rules = document.createElement('style'); this.root.append(this.rules);
+      for (const e of [this.edit, this.measure]) e.classList.add(this.own);
       this.layout = new D.Layout(this.measure, this.draws);
       this.end = new AbortController();
     }
@@ -45,7 +52,19 @@
       this.wire();
       this.show();
     }
-    changedDoc() { this.noteNumbers = this.listNumbers = null; this.found = null; }
+    changedDoc() { this.dress(); this.noteNumbers = this.listNumbers = null; this.found = null; }
+    /** What the document says about its styles, as rules for the page. */
+    dress() {
+      if (this.worn === this.doc.styles) return;
+      this.worn = this.doc.styles;
+      const FONT = { sans: 'Inter, system-ui, sans-serif', serif: 'var(--serif)', mono: 'var(--mono)' }, w = (v, on, off) => (v === undefined ? '' : v ? on : off);
+      this.rules.textContent = Object.entries(this.doc.styles).map(([n, a]) => {
+        const text = (a.font ? `font-family:${FONT[a.font]};` : '') + (a.size ? `font-size:${a.size}pt;` : '') + (a.color ? `color:${D.draw.ink(a.color)};` : '') + w(a.b, 'font-weight:650;', 'font-weight:400;') + w(a.i, 'font-style:italic;', 'font-style:normal;') + w(a.u, 'text-decoration:underline;', '');
+        const lines = (a.line ? `--line:${a.line};` : '') + (a.align ? `text-align:${a.align};` : '') + (a.above !== undefined ? `padding-top:${a.above}pt;` : '') + (a.below !== undefined ? `padding-bottom:${a.below}pt;` : ''), at = `.docs-text.${this.own}`;
+        if (n !== 'normal') return `${at} .para.${n}{${text}${lines}}`;
+        return `${at}{${text}}` + (lines ? `${at} .para:not(.title,.subtitle,.h1,.h2,.h3,.h4,.quote,.code,.caption,.item){${lines}}` : '');
+      }).join('\n') + (Object.keys(this.doc.styles).length ? `\n.docs-text.${this.own} .para.first{padding-top:0}\n.docs-text.${this.own} .para.cut{padding-bottom:0}\n.docs-text.${this.own} td .para:last-child{padding-bottom:0}` : '');
+    }
     url(id) {
       if (!this.urls.has(id)) { const p = this.doc.pics.get(id); if (!p) return ''; this.urls.set(id, URL.createObjectURL(new Blob([p.bytes], { type: p.type }))); }
       return this.urls.get(id);
@@ -145,6 +164,7 @@
     /** Takes over what a function of edit.js gave. `how` groups the letters of a word for undo. */
     apply(out, how = 'edit', o = {}) {
       if (!out || this.readonly) return;
+      if (this.suggesting && !o.direct && out.doc !== this.doc) out = D.review.suggest(this.doc, out, { by: this.options.name || '', at: Date.now(), sel: this.sel });
       if (out.doc !== this.doc) {
         const t = performance.now(), last = this.undos[this.undos.length - 1];
         if (how !== 'edit' && last && last.how === how && last.open && sameText(last.after, this.doc) && t - last.t < 1500 && t - last.began < 8000) Object.assign(last, { after: out.doc, to: out.sel, t });
@@ -184,7 +204,7 @@
 
     /** The room there is. A narrow window shows the text without pages, as wide as the window. */
     resize() {
-      const wide = this.scroller.clientWidth || 800, talk = this.showTalk && (this.drafting || [...this.doc.comments.values()].some((c) => !c.done)) && wide > 1000 ? 292 : 0;
+      const wide = this.scroller.clientWidth || 800, talk = this.wantsTalk() && wide > 1000 ? 292 : 0;
       this.wide = wide;
       this.flowing = wide < NARROW;
       this.root.toggleAttribute('data-flow', this.flowing);
@@ -197,8 +217,10 @@
       Object.assign(this.desk.style, { width: `${W}px`, marginLeft: `${x}px`, transform: this.scale === 1 ? '' : `scale(${this.scale})` });
       Object.assign(this.talk.style, { left: `${W + 24 / this.scale}px`, transform: this.scale === 1 ? '' : `scale(${1 / this.scale})`, transformOrigin: '0 0' });
     }
+    /** Whether there is something for the margin: open comments, or suggested edits. */
+    wantsTalk() { return !!this.showTalk && !this.root.hasAttribute('data-quiet') && (!!this.drafting || [...this.doc.comments.values()].some((c) => !c.done) || (this.doc.suggestions.size > 0 && E.edits(this.doc).length > 0)); }
     topOf(n) {
-      if (!this.flowing) return GAP + n * (this.layout.g.H + GAP);
+      if (!this.flowing) return GAP + Math.floor(n / this.layout.g.cols) * (this.layout.g.H + GAP);
       let y = 24;
       for (let i = 0; i < n; i++) y += this.layout.pages[i]?.h ?? 1800;
       return y;
@@ -206,7 +228,7 @@
     /** Which pages are on the screen. */
     seen() {
       const from = this.scroller.scrollTop / this.scale, to = from + this.scroller.clientHeight / this.scale;
-      if (!this.flowing) { const each = this.layout.g.H + GAP; return [Math.max(0, Math.floor((from - GAP) / each)), Math.max(0, Math.floor((to - GAP) / each))]; }
+      if (!this.flowing) { const each = this.layout.g.H + GAP, k = this.layout.g.cols; return [Math.max(0, Math.floor((from - GAP) / each)) * k, Math.max(0, Math.floor((to - GAP) / each)) * k + k - 1]; }
       let y = 24, a = -1, n = 0;
       for (; n < this.layout.pages.length; n++) { const h = this.layout.pages[n].h; if (a < 0 && y + h > from) a = n; y += h; if (y > to) break; }
       return [Math.max(0, a < 0 ? n - 1 : a), n];
@@ -229,8 +251,13 @@
       }
       const [from, to] = this.seen();
       layout.run(to + 1);
-      if (follow) { const n = h; this.draw([n], a, h); this.reveal(); }
-      this.draw(this.range(), a, h);
+      // If the cursor is on a page that is there anyway, all of them are drawn at once. Drawing only its own would throw the others away, to be made again right after.
+      let did = null;
+      if (follow) { const near = this.range(); this.draw(did = near.includes(h) ? near : [h], a, h); this.reveal(); }
+      const list = this.range();
+      if (!did || did.join() !== list.join()) this.draw(list, a, h);
+      const { header, footer, first } = this.doc, lines = [...header, ...footer].join('\n'), said = `${first ? 1 : 0}${lines}\n${lines.includes('{title}') ? this.titleOf() : ''}`;
+      if (this.said !== said) { this.said = said; for (const [n, s] of this.sheets) this.slots(s, n); }
       if (!still) this.showSel();
       this.countOn();
       this.tell('changed');
@@ -238,7 +265,8 @@
     range() {
       const [from, to] = this.seen(), out = [];
       this.layout.run(to + 1);
-      for (let n = Math.max(0, from - 1); n <= to + 1; n++) out.push(n);
+      const k = this.layout.g.cols;
+      for (let n = Math.max(0, from - k); n <= to + k; n++) out.push(n);
       return out;
     }
     /** Counts the rest of the pages when there is time for it. */
@@ -257,12 +285,12 @@
     }
     height() {
       const { layout } = this, h = this.flowing ? this.topOf(layout.count) + 120 : this.topOf(layout.count);
-      if (this.high !== h || this.highAt !== this.scale) { this.high = h; this.highAt = this.scale; this.desk.style.height = `${h}px`; this.desk.style.marginBottom = `${h * (this.scale - 1)}px`; }
+      if (this.high !== h || this.highAt !== this.scale) { this.high = h; this.highAt = this.scale; this.desk.style.height = `${h}px`; this.desk.style.marginBottom = `${h * (this.scale - 1) + (this.typewriter ? this.scroller.clientHeight * 0.55 : 0)}px`; }
       if (this.total !== layout.count) { this.total = layout.count; for (const [n, s] of this.sheets) this.slots(s, n); }
     }
     /** Puts these pages, and the ones with the ends of the selection, into the page. The others leave it. */
     draw(list, a = this.layout.find(E.placeOf(this.doc, this.sel.a.id), this.sel.a.at), h = this.layout.find(E.placeOf(this.doc, this.sel.h.id), this.sel.h.at)) {
-      const { layout } = this, want = new Set([...list, a, h].filter((n) => layout.pages[n])), { g } = layout;
+      const { layout } = this, { g } = layout, want = new Set([...list, a, h].flatMap((n) => (g.cols > 1 ? Array.from({ length: g.cols }, (_, i) => Math.floor(n / g.cols) * g.cols + i) : [n])).filter((n) => layout.pages[n]));
       for (const [n, e] of this.leaves) if (!want.has(n)) { e.remove(); this.leaves.delete(n); }
       for (const [n, e] of this.sheets) if (!want.has(n)) { e.remove(); this.sheets.delete(n); }
       let before = this.edit.firstChild;
@@ -272,9 +300,9 @@
           leaf = el('div', 'docs-leaf', el('div', 'flow'));
           this.leaves.set(n, leaf);
           this.edit.insertBefore(leaf, before);
-          if (!this.flowing) { const s = el('div', 'docs-sheet'); this.sheets.set(n, s); this.paper.append(s); this.sheet(s, n); }
+          if (!this.flowing && !(n % g.cols)) { const s = el('div', 'docs-sheet'); this.sheets.set(n, s); this.paper.append(s); this.sheet(s, n); }
         } else before = leaf.nextSibling;
-        const css = this.flowing ? `top:${this.topOf(n)}px;width:${g.W}px;` : `top:${this.topOf(n)}px;width:${g.W}px;height:${g.H}px;padding:${g.top}px ${g.right}px ${g.bottom}px ${g.left}px;`;
+        const css = this.flowing ? `top:${this.topOf(n)}px;width:${g.W}px;` : this.leafCss(n);
         if (leaf.css !== css) { leaf.style.cssText = css; leaf.css = css; if (this.sheets.has(n)) this.sheet(this.sheets.get(n), n); }
         this.fill(leaf, layout.pages[n]);
       }
@@ -282,6 +310,12 @@
       if (this.root.hasAttribute('data-empty') !== bare) this.root.toggleAttribute('data-empty', bare);
       this.tell('drawn');
     }
+    leafCss(n, top = this.topOf(n)) {
+      const { g } = this.layout;
+      return g.cols > 1 ? `top:${top}px;left:${g.left + n % g.cols * (g.w + g.gap)}px;width:${g.w}px;height:${g.H}px;padding:${g.top}px 0 ${g.bottom}px;` : `top:${top}px;width:${g.W}px;height:${g.H}px;padding:${g.top}px ${g.right}px ${g.bottom}px ${g.left}px;`;
+    }
+    /** How many sheets there are, and which one a page is on. */
+    get sheetCount() { return Math.ceil(this.layout.count / this.layout.g.cols); }
     fill(leaf, page) {
       const c = this.draws;
       D.draw.kids(leaf.firstChild, page.items, c);
@@ -301,6 +335,7 @@
       }
       for (const e of have.values()) e.remove();
     }
+    titleOf() { const b = this.doc.blocks.find((x) => x.a?.style === 'title') || this.doc.blocks.find((x) => x.a?.style === 'h1'); return b ? F.plain(b.runs).replaceAll(OBJECT, '').trim() : this.file.name || ''; }
     sheet(s, n) {
       const { g } = this.layout;
       s.style.cssText = `top:${this.topOf(n)}px;width:${g.W}px;height:${g.H}px;`;
@@ -309,7 +344,8 @@
     /** The lines at the top and the bottom of every page. */
     slots(s, n) {
       const { g } = this.layout, { header, footer, first } = this.doc, out = [];
-      const say = (t) => t.replace(/\{pages\}/g, this.layout.count).replace(/\{page\}/g, n + 1);
+      // The title and the date take a while, so they are only looked up where they are used.
+      const what = { pages: () => this.sheetCount, page: () => n / g.cols + 1, title: () => this.titleOf(), date: () => new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }) }, say = (t) => t.replace(/\{(pages|page|title|date)\}/g, (_, k) => what[k]());
       if (!(first && n === 0)) for (const [l, top] of [[header, true], [footer, false]]) if (l.some(Boolean)) {
         const e = el('div', 'docs-slots', ...l.map((t) => el('span', '', say(t))));
         e.style.cssText = `left:${g.left}px;right:${g.right}px;` + (top ? `top:${Math.max(8, g.top / 2 - 8)}px` : `bottom:${Math.max(8, g.bottom / 2 - 8)}px`);
@@ -368,6 +404,8 @@
       }
       this.tell('selection');
     }
+    /** Takes over where the browser has the cursor. With a finger the click comes before the browser says that it moved, so both end here. */
+    moved() { if (!this.readSel()) return; if (!this.composing) { this.pending = null; this.closeGroup(); } this.tell('selection'); }
     readSel() {
       const s = getSelection();
       if (!s.anchorNode || !this.edit.contains(s.anchorNode) || !this.edit.contains(s.focusNode)) return false;
@@ -397,11 +435,19 @@
       if (!this.leaves.has(n)) this.draw([n]);
       const b = this.boxOf(p), box = this.scroller.getBoundingClientRect();
       if (!b) return;
+      if (this.typewriter && !middle && p === this.sel.h) { this.level(b.top + b.height / 2 - box.top - box.height * 0.45); return; }
       const near = Math.min(56, box.height / 5), up = b.top - box.top - near, down = b.bottom - box.bottom + near;
       if (middle && (up < 0 || down > 0)) this.scroller.scrollTop += b.top - box.top - box.height / 3;
       else if (up < 0) this.scroller.scrollTop += up; else if (down > 0) this.scroller.scrollTop += down;
       if (this.flowing || this.scroller.scrollWidth <= this.scroller.clientWidth) return;
       if (b.left < box.left + 8) this.scroller.scrollLeft += b.left - box.left - 40; else if (b.right > box.right - 8) this.scroller.scrollLeft += b.right - box.right + 40;
+    }
+    /** The line that is written stays at the same height, and the paper moves. */
+    level(d) {
+      if (Math.abs(d) < 2) return;
+      this.scroller.scrollTop += d;
+      const moved = quiet.matches || Math.abs(d) > 200 ? 0 : d;
+      if (moved) this.desk.animate([{ translate: `0 ${moved}px` }, { translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
     /** Goes to a place and shows it a third from the top. */
     go(p, h = p) {
@@ -421,7 +467,7 @@
       this.listen(this.scroller, 'scroll', () => { if (!this.drawing) this.drawing = requestAnimationFrame(() => { this.drawing = 0; if (this.shut || this.composing) return; this.draw(this.range()); this.showKept(); }); }, { passive: true });
       this.watch = new ResizeObserver(() => { if (this.scroller.clientWidth !== this.wide && this.scroller.clientWidth) { const top = this.anchor(); this.resize(); this.show({ top }); } });
       this.watch.observe(this.scroller);
-      this.listen(document, 'selectionchange', () => { if (this.shut || !this.readSel()) return; if (!this.composing) { this.pending = null; this.closeGroup(); } this.tell('selection'); });
+      this.listen(document, 'selectionchange', () => { if (!this.shut) this.moved(); });
       this.listen(edit, 'copy cut', (e) => this.onCopy(e));
       this.listen(edit, 'keydown', (e) => this.onKey(e));
       this.listen(edit, 'pointerdown', (e) => this.onPointer(e));
@@ -505,7 +551,7 @@
         case 'insertLineBreak': this.type('\n'); break;
         case 'insertParagraph': this.enter(); break;
         case 'deleteContentBackward': case 'deleteContentForward': case 'deleteWordBackward': case 'deleteWordForward':
-          this.apply(E.erase(doc, sel, t.endsWith('Forward') ? 1 : -1, t.includes('Word')), E.shut(sel) ? 'erase' : 'edit'); break;
+          this.apply(E.erase(doc, this.suggesting && E.shut(sel) ? E.caret(sel.h.id, D.review.hop(doc, sel.h, t.endsWith('Forward') ? 1 : -1).at) : sel, t.endsWith('Forward') ? 1 : -1, t.includes('Word')), E.shut(sel) ? 'erase' : 'edit'); break;
         case 'deleteSoftLineBackward': case 'deleteSoftLineForward': case 'deleteHardLineBackward': case 'deleteHardLineForward': {
           const r = E.shut(sel) ? target() : sel;
           this.apply(E.shut(r) ? E.erase(doc, sel, t.endsWith('Forward') ? 1 : -1) : E.remove(doc, r)); break;
@@ -525,15 +571,34 @@
       if (space && here && this.linkify()) return;
       this.apply(E.type(this.doc, sel, text, this.pending || undefined), here && text !== '\n' ? 'type' : 'edit');
       if (/\s/.test(text)) this.closeGroup();
+      if (here && text.length <= 2 && this.better(text)) return;
       if (!space) return;
       // "# " and the like, at the start of a line. It is a step of its own, so taking it back leaves what was typed.
       const p = this.sel.h, b = E.get(this.doc, p.id), head = p.at < 7 && F.plain(slice(b.runs, 0, p.at)), a = head && !head.includes(OBJECT) && E.shorthand(head, b.a);
       if (!a) return;
       const place = E.placeOf(this.doc, p.id);
       this.apply({ doc: E.setPara(this.doc, place, F.para(b.id, F.shape(a), slice(b.runs, p.at))), sel: E.caret(b.id) });
+      this.closeGroup();
+    }
+    /** Quotes that point the right way, dashes, **bold** and the like. Always a step of its own, so taking it back leaves what was typed. */
+    better(text) {
+      const p = this.sel.h, b = E.get(this.doc, p.id);
+      if (b.a.style === 'code' || E.lookAt(this.doc, p).code) return false;
+      if (text === '/' && p.at === 1 && length(b.runs) === 1) { this.closeGroup(); this.tell('slash', p.id); return true; }
+      const before = F.plain(slice(b.runs, Math.max(0, p.at - text.length - 60), p.at - text.length));
+      const m = prefs.smart && E.smart(before, text, navigator.language), done = !m && /[*_`~$]$/.test(text) && E.inline(this.doc, p);
+      if (!m && !done) return false;
+      this.closeGroup();
+      if (done) { const now = done.look && F.look({ ...E.lookAt(done.doc, done.sel.h), [done.look]: undefined }); this.apply(done); if (now) { this.pending = now; this.tell('selection'); } } else this.apply(E.type(this.doc, { a: { id: p.id, at: p.at - m.cut }, h: p }, m.put));
+      this.closeGroup();
+      return true;
     }
     enter() {
       this.linkify('');
+      const p = this.sel.h, b = E.get(this.doc, p.id), text = E.shut(this.sel) && length(b.runs) < 12 && !b.a.list && b.a.style !== 'code' ? F.plain(b.runs) : '', place = E.placeOf(this.doc, p.id);
+      const bare = (a) => ({ doc: E.setPara(this.doc, place, F.para(b.id, F.shape(a), [])), sel: E.caret(b.id) });
+      if (text === '```') { this.apply(bare({ style: 'code' })); this.closeGroup(); return; }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(text) && !place.story && place.r === undefined) { const o = bare({}); this.apply(E.addRule(o.doc, o.sel)); this.closeGroup(); return; }
       this.apply(E.split(this.doc, this.sel));
       this.closeGroup();
     }
@@ -556,6 +621,7 @@
       }
       if (!this.composing && this.readSel()) { this.pending = null; this.closeGroup(); }
       const mod = MAC ? e.metaKey : e.ctrlKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key, code = /^(Digit|Key)(.)$/.exec(e.code)?.[2]?.toLowerCase();
+      if (this.around?.keyFirst?.(e, k)) { e.preventDefault(); e.stopPropagation(); return; }
       const act = this.keyFor({ mod, alt: e.altKey, shift: e.shiftKey, k, code, ctrl: e.ctrlKey });
       if (act) { e.preventDefault(); e.stopPropagation(); act(); return; }
       if (mod && !e.altKey && ['a', 'Home', 'End'].includes(k)) {
@@ -618,12 +684,14 @@
         const r = para.getBoundingClientRect(), pad = parseFloat(getComputedStyle(para).paddingLeft) * this.scale;
         if (e.clientX < r.left + pad && e.clientX > r.left + pad - 32 * this.scale && e.clientY < r.top + 26 * this.scale) { e.preventDefault(); this.check(para.b.id); return; }
       }
-      const thing = t.dataset?.o && para;
+      const to = t.closest?.('.toc a');
+      if (to) { e.preventDefault(); this.go({ id: to.dataset.to, at: 0 }); return; }
+      const thing = para && t.closest('[data-o]');
       if (thing) {
         e.preventDefault();
-        const at = this.place(para, [...para.childNodes].indexOf(t));
+        const at = this.place(para, [...para.childNodes].indexOf(thing));
         this.focus();
-        if (t.dataset.o === 'note') { const l = this.doc.notes.get(t.dataset.note); if (l) this.go({ id: l[0].id, at: 0 }); return; }
+        if (thing.dataset.o === 'note') { const l = this.doc.notes.get(thing.dataset.note); if (l) this.go({ id: l[0].id, at: 0 }); return; }
         this.sel = { a: at, h: { id: at.id, at: at.at + 1 } };
         this.closeGroup();
         this.show();
@@ -706,7 +774,7 @@
     async paste(data, plain) {
       const mine = data.getData(OURS), html = data.getData('text/html'), text = data.getData('text/plain'), files = [...data.files];
       this.closeGroup();
-      const put = (part) => { this.apply(E.paste(this.doc, this.sel, part.blocks, part)); this.closeGroup(); };
+      const put = (part) => { this.apply(E.paste(this.doc, this.sel, part.blocks, part)); this.closeGroup(); if (html || mine) this.tell('pasted', text); };
       const { style } = E.get(this.doc, this.sel.h.id).a;
       if (plain || (style === 'code' && text)) return text && this.apply(E.type(this.doc, this.sel, text.replace(/\r\n?/g, '\n')));
       if (mine) try { const part = F.read(unbase64(mine)); return put(part); } catch {}
@@ -747,7 +815,7 @@
     /** While something else has the keyboard, the selection is still shown. */
     showKept() {
       if (!window.Highlight) return;
-      const lost = this.keepSel && document.activeElement !== this.edit && !E.shut(this.sel);
+      const lost = this.keepSel && !this.pic && document.activeElement !== this.edit && !E.shut(this.sel);
       const all = lost ? E.pieces(this.doc, this.sel).flatMap((p) => this.ranges(p.b.id, p.from, p.to)) : [];
       if (!CSS.highlights) return;
       if (all.length) CSS.highlights.set('docs-kept', new Highlight(...all)); else CSS.highlights.delete('docs-kept');
@@ -772,5 +840,5 @@
   }
 
   D.Editor = Editor;
-  D.tools = { el, quiet, MAC, sameText, base64, unbase64, picture };
+  D.tools = { prefs, prefer, el, quiet, MAC, sameText, base64, unbase64, picture };
 })();

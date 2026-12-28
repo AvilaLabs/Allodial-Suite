@@ -37,7 +37,7 @@
       out.push({ k: (isPara(b) ? '\u0001' : '\u0002') + b.id, b });
       if (!isPara(b)) continue;
       for (const r of b.runs) {
-        if (r.o) out.push({ k: r.o.pic ? '\u0003' + r.o.pic : '\u0004' + r.o.note, t: r.t, a: r.a, o: r.o, home: b });
+        if (r.o) out.push({ k: r.o.pic ? '\u0003' + r.o.pic : r.o.note ? '\u0004' + r.o.note : '\u0005' + JSON.stringify(r.o), t: r.t, a: r.a, o: r.o, home: b });
         else for (const t of letters(r.t)) out.push({ k: t, t, a: r.a, home: b });
       }
     }
@@ -151,7 +151,7 @@
 
   // ---- small things that both may have changed ------------------------------------------------------------------------------------
 
-  const one = (b, o, x, same = (p, q) => p === q) => (same(o, b) ? x : o); // of two changes to the same thing, the first
+  const one = (b, o, x) => (F.equal(o, b) ? x : o); // of two changes to the same thing, the first
   const fields = (b, o, x) => { const out = {}; for (const k of new Set([...Object.keys(o), ...Object.keys(x)])) { const v = k === 'comments' ? both(b[k], o[k], x[k]) : one(b[k], o[k], x[k]); if (v !== undefined) out[k] = v; } return out; };
   const both = (b = [], o = [], x = []) => [...new Set([...o, ...x])].filter((c) => (o.includes(c) && x.includes(c)) || !b.includes(c));
   function memo(make) {
@@ -165,7 +165,10 @@
       return m.get(key);
     };
   }
-  const looks = memo(F.look), shapes = memo(F.shape), things = memo(F.thing);
+  const looks = memo(F.look), shapes = memo(F.shape), things = memo(F.thing), tables = memo(F.table), rowsOf = memo(F.row), colsOf = memo(F.col), cellsOf = memo(F.cell), styles = memo(F.styled);
+  const kinds = Object.fromEntries(Object.entries(F.kinds).map(([k, make]) => [k, memo(make)]));
+  /** What two things have in common, so that it counts as old. */
+  const alikeIn = (o = {}, x = {}) => { const out = {}; for (const k of Object.keys(o)) if (F.equal(o[k], x[k])) out[k] = o[k]; return out; };
 
   /** One order for everything in the three lists. What a side moved is moved, and what is new goes after what was before it. */
   function weave(b, o, x) {
@@ -219,14 +222,13 @@
     if (same(o, x)) return o;
     if (o.kind !== x.kind) return null;
     if (isPara(o)) {
-      const p = row([o]), q = row([x]), runs = [...align(p, q)].filter((i) => i > 0).map((i) => run(p[i].t, p[i].a, p[i].o)), a = {};
-      for (const k of Object.keys(o.a)) if (o.a[k] === x.a[k]) a[k] = o.a[k];
-      return para(o.id, F.shape(a), join(runs));
+      const p = row([o]), q = row([x]), runs = [...align(p, q)].filter((i) => i > 0).map((i) => run(p[i].t, p[i].a, p[i].o));
+      return para(o.id, F.shape(alikeIn(o.a, x.a)), join(runs));
     }
     if (o.kind === 'table') {
-      const cols = o.cols.filter((c) => x.cols.some((d) => d.id === c.id));
-      const rows = o.rows.filter((r) => x.rows.some((s) => s.id === r.id));
-      return { ...o, cols, rows: rows.map((r) => ({ id: r.id, cells: cols.map((c) => { const p = cell(o, r.id, c.id), q = cell(x, r.id, c.id); return alike(p, q) ? p : []; }) })) };
+      const cols = o.cols.filter((c) => x.cols.some((d) => d.id === c.id)), at = (r) => x.rows.find((s) => s.id === r.id);
+      const rows = o.rows.filter(at);
+      return { ...o, a: F.table(alikeIn(o.a, x.a)), cols, rows: rows.map((r) => ({ id: r.id, a: F.row(alikeIn(r.a, at(r).a)), looks: Object.fromEntries(cols.map((c) => [c.id, F.cell(alikeIn(r.looks?.[c.id], at(r).looks?.[c.id]))])), cells: cols.map((c) => { const p = cell(o, r.id, c.id), q = cell(x, r.id, c.id); return alike(p, q) ? p : []; }) })) };
     }
     return o;
   }
@@ -334,7 +336,7 @@
       if ((io < 0 || ix < 0) && !stays[g]) continue;
       if (io < 0 && ix < 0) continue;
       const base = b[g], a = io < 0 ? x.s[ix] : o.s[io], c = ix < 0 ? a : x.s[ix];
-      if (base.b) put({ k: base.k, b: isPara(base.b) ? para(base.b.id, shapes(base.b.a, a.b.a, c.b.a), []) : base.b.kind === 'table' ? table(base.b, a.b, c.b, ctx) : base.b });
+      if (base.b) put({ k: base.k, b: isPara(base.b) ? para(base.b.id, shapes(base.b.a, a.b.a, c.b.a), []) : base.b.kind === 'table' ? table(base.b, a.b, c.b, ctx) : base.b.kind === 'other' ? { ...base.b, raw: fields(base.b.raw, a.b.raw, c.b.raw) } : { ...base.b, a: kinds[base.b.kind](base.b.a, a.b.a, c.b.a) } });
       else put({ k: base.k, t: base.t, a: looks(base.a, a.a, c.a), home: a.home, o: base.o && things(base.o, a.o, c.o) });
     }
     return build(out);
@@ -375,7 +377,7 @@
     if (calm(o, 0)) return x;
     const grid = (t) => new Map(t.rows.map((r) => [r.id, new Map(t.cols.map((c, i) => [c.id, r.cells[i]]))]));
     const [gb, go, gx] = [b, o, x].map(grid), at = (g, r, c) => g.get(r)?.get(c) || null;
-    const wrote = (g, r, c) => { const was = at(gb, r, c), now = at(g, r, c); return !!now && (was ? !alike(was, now) : now.some((p) => factsOf(p).text)); };
+    const wrote = (g, r, c) => { const was = at(gb, r, c), now = at(g, r, c); return !!now && (was ? !alike(was, now) : now.some((p) => p.runs?.length)); };
     const ids = (l) => l.map((c) => c.id), has = (l, id) => l.some((c) => c.id === id);
     const pick = (name, near, touched) => weave(ids(b[name]), ids(o[name]), ids(x[name])).filter((id) => {
       if (!has(b[name], id)) return true;
@@ -383,14 +385,18 @@
       return (po && px) || ((po || px) && ids((po ? o : x)[near]).some((n) => touched(po ? go : gx, id, n)));
     });
     const cols = pick('cols', 'rows', (g, c, r) => wrote(g, r, c)), rows = pick('rows', 'cols', (g, r, c) => wrote(g, r, c));
-    const wide = (id) => { const [p, q, s] = [b, o, x].map((t) => t.cols.find((c) => c.id === id)?.w); return q === undefined ? s : s === undefined ? q : one(p, q, s); };
+    /** What a row, a column or a cell has, from three tables. One that is only on one side is as it is there. */
+    const of = (all, make) => { const [p, q, s] = all; return !q ? s : !s ? q : make(p, q, s); };
+    const wide = (id) => { const l = [b, o, x].map((t) => t.cols.find((c) => c.id === id)); return { id, w: of(l, (p, q, s) => ({ ...q, w: one(p?.w, q.w, s.w) })).w, a: of(l.map((c) => c && (c.a || F.col({}))), (p, q, s) => colsOf(p || F.col({}), q, s)) }; };
+    const line = (id) => { const l = [b, o, x].map((t) => t.rows.find((r) => r.id === id)); return { id, a: of(l.map((r) => r && (r.a || F.row({}))), (p, q, s) => rowsOf(p || F.row({}), q, s)), looks: Object.fromEntries(cols.map((c) => [c, of(l.map((r, n) => r && has([b, o, x][n].cols, c) && (r.looks?.[c] || F.BARE)), (p, q, s) => cellsOf(p || F.BARE, q, s))]).filter(([, a]) => a && a !== F.BARE)) }; };
     if (!cols.length || !rows.length) return o;
-    return { id: b.id, kind: 'table', cols: cols.map((id) => ({ id, w: wide(id) })), rows: rows.map((r) => ({ id: r, cells: cols.map((c) => {
+    return { id: b.id, kind: 'table', a: tables(b.a || F.table({}), o.a || F.table({}), x.a || F.table({})), cols: cols.map(wide), rows: rows.map((r) => ({ ...line(r), cells: cols.map((c) => {
       const p = at(go, r, c), q = at(gx, r, c);
       return F.whole(p && q ? blocks(at(gb, r, c) || [], p, q, ctx) : p || q || [], b.id + r + c);
     }) })) };
   }
 
+  const EMPTY = F.styled({});
   // ---- whole documents --------------------------------------------------------------------------------------------------------------------
 
   function text(b, o, x) {
@@ -399,9 +405,7 @@
   }
   /** `o` goes first where the two say different things, so callers put them in an order that everybody agrees on. */
   function docs(b, o, x) {
-    const page = { size: one(b.page.size, o.page.size, x.page.size) }, wide = one(b.page.wide, o.page.wide, x.page.wide);
-    if (wide) page.wide = 1;
-    page.margins = o.page.margins.map((m, i) => one(b.page.margins[i], m, x.page.margins[i]));
+    const page = F.page({ ...fields(b.page, o.page, x.page), margins: o.page.margins.map((m, i) => one(b.page.margins[i], m, x.page.margins[i])) });
     const ctx = { changed: [o, x].map((d) => new Set([...d.notes].filter(([n, l]) => b.notes.has(n) && !alike(l, b.notes.get(n))).map(([n]) => n))) }, body = F.whole(blocks(b.blocks, o.blocks, x.blocks, ctx));
     const notes = new Map(), ids = new Set();
     for (const p of body) factsOf(p).notes.forEach((n) => ids.add(n));
@@ -415,19 +419,22 @@
     for (const id of [...new Set([...o.comments.keys(), ...x.comments.keys()])].sort()) {
       const [p, q, r] = [b, o, x].map((d) => d.comments.get(id)), plain = JSON.stringify;
       if (!q || !r) { if (!p || plain(p) !== plain(q || r)) comments.set(id, q || r); continue; }
-      const old = p || { ...q, replies: [] }, all = new Map([...r.replies, ...q.replies].map((e) => [e.id, e]));
+      const old = p || { ...q, replies: [] }, all = new Map([...r.replies, ...q.replies].map((e) => [e.id, e])), odd = (p, q, r) => { const [i, j, k] = [p || {}, q, r].map((c) => F.rest(c, F.SAID)); return fields(i, j, k); };
       const replies = weave(...[old, q, r].map((c) => c.replies.map((e) => e.id))).filter((e) => {
         const [i, j, k] = [old, q, r].map((c) => c.replies.find((z) => z.id === e));
         return !i || (j && k) || plain(i) !== plain(j || k);
-      }).map((e) => { const [i, j, k] = [old, q, r].map((c) => c.replies.find((z) => z.id === e)); return j && k ? { ...j, text: text(i?.text ?? '', j.text, k.text) } : all.get(e); });
-      const c = { id, by: q.by, at: q.at, text: q.text === r.text ? q.text : text(p ? p.text : '', q.text, r.text), quote: one(old.quote, q.quote, r.quote), replies }, done = one(old.done, q.done, r.done);
+      }).map((e) => { const [i, j, k] = [old, q, r].map((c) => c.replies.find((z) => z.id === e)); return j && k ? { id: j.id, by: j.by, at: j.at, text: text(i?.text ?? '', j.text, k.text), ...odd(i, j, k) } : all.get(e); });
+      const c = { id, by: q.by, at: q.at, text: q.text === r.text ? q.text : text(p ? p.text : '', q.text, r.text), quote: one(old.quote, q.quote, r.quote), replies, ...odd(p, q, r) }, done = one(old.done, q.done, r.done);
       if (done) c.done = 1;
       comments.set(id, c);
     }
     const all = (name, pick) => { const m = new Map(x[name]); for (const [k, v] of o[name]) m.set(k, m.has(k) ? pick(v, m.get(k)) : v); return m; };
     const seen = { ...x.seen };
     for (const [k, n] of Object.entries(o.seen)) seen[k] = Math.max(n, seen[k] || 0);
-    return { page, header: o.header.map((s, i) => text(b.header[i], s, x.header[i])), footer: o.footer.map((s, i) => text(b.footer[i], s, x.footer[i])), first: one(b.first, o.first, x.first), seen,
+    const sheets = {}, odd = new Map();
+    for (const n of new Set([...Object.keys(o.styles), ...Object.keys(x.styles)])) sheets[n] = styles(b.styles[n] || EMPTY, o.styles[n] || EMPTY, x.styles[n] || EMPTY);
+    for (const k of new Set([...o.odd.keys(), ...x.odd.keys()])) { const [p, q, r] = [b, o, x].map((d) => d.odd.get(k)), v = q && r ? fields(p || {}, q, r) : one(p, q, r); if (v) odd.set(k, v); }
+    return { page, styles: F.readStyles(sheets), goal: one(b.goal, o.goal, x.goal), more: F.rest(fields(b.more, o.more, x.more), F.HEAD), odd, header: o.header.map((s, i) => text(b.header[i], s, x.header[i])), footer: o.footer.map((s, i) => text(b.footer[i], s, x.footer[i])), first: one(b.first, o.first, x.first), seen,
       blocks: ones[0], notes, comments, suggestions: all('suggestions', (p) => p), pics: all('pics', (p, q) => (order(p.bytes, q.bytes) <= 0 ? p : q)) };
   }
   /** No id twice, even if a paragraph went into a table on one side and stayed where it was on the other. */
@@ -571,6 +578,6 @@
   }
 
   D.merge = merge;
-  D.merging = { docs, meet, NAMES, find, follows, letters, weave, align, row, common, order };
+  D.merging = { docs, meet, NAMES, find, follows, letters, weave, unique, align, row, common, order };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

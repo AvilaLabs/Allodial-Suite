@@ -47,6 +47,7 @@
     return out;
   }
 
+  const isMath = (e) => /(^|\s)(katex|mwe-math-element|MathJax)(\s|$)/.test(e.getAttribute('class') || '') || e.localName === 'mjx-container';
   function html(source) {
     const doc = new DOMParser().parseFromString(source, 'text/html'), pics = new Map(), blocks = [];
     // Sizes and colours of a web page belong to its design. Those of a document are meant.
@@ -78,24 +79,38 @@
     }
     function table(e, at) {
       const rows = [...e.querySelectorAll('tr')].filter((r) => r.closest('table') === e);
-      const wide = Math.min(200, Math.max(0, ...rows.map((r) => [...r.cells].reduce((n, c) => n + Math.min(200, c.colSpan || 1), 0))));
-      if (!wide) return;
+      // Where every cell stands. One that goes over rows moves those of the rows below to the side.
+      const spot = [], ends = [];
+      let wide = 0;
+      rows.forEach((r, y) => {
+        let x = 0;
+        spot.push([]);
+        for (const c of r.cells) {
+          while (ends[x] > y) x++;
+          const across = Math.min(200, c.colSpan || 1), down = Math.min(rows.length - y, c.rowSpan || 1);
+          if (x + across > 200) break;
+          for (let k = x; k < x + across; k++) ends[k] = y + down;
+          spot[y].push({ c, x, across, down });
+          x += across; wide = Math.max(wide, x);
+        }
+      });
       // One cell is how some programs draw a frame around text.
       if (wide === 1 && rows.length === 1) { walk(rows[0].cells[0], at); return; }
       end();
-      const out = rows.map((r) => {
-        const cells = [];
-        for (const c of r.cells) {
-          const was = blocks.length;
-          now = null; walk(c, { a: {}, p: {} }); end();
-          const mine = blocks.splice(was).flatMap((b) => (b.kind === 'table' ? b.rows.flatMap((x) => x.cells.flat()) : b.kind ? [] : [paraOf(b)]));
-          cells.push(mine.length ? mine : [F.empty()]);
-          for (let n = 1; n < Math.min(200, c.colSpan || 1); n++) cells.push([F.empty()]);
-        }
-        while (cells.length < wide) cells.push([F.empty()]);
-        return { id: newId(), cells: cells.slice(0, wide) };
-      });
-      blocks.push({ id: newId(), kind: 'table', cols: Array.from({ length: wide }, () => ({ id: newId(), w: 100 })), rows: out });
+      const cap = [...e.children].find((c) => c.localName === 'caption');
+      if (cap?.textContent.trim()) { open({ style: 'caption' }); walk(cap, { a: {}, p: {}, flat: 1 }); end(); }
+      const cols = Array.from({ length: wide }, () => ({ id: newId(), w: 100, a: F.col({}) })), out = rows.map(() => ({ id: newId(), a: F.row({}), looks: {}, cells: cols.map(() => [F.empty()]) }));
+      const head = !!rows[0].cells.length && (!!rows[0].closest('thead') || [...rows[0].cells].every((c) => c.localName === 'th'));
+      spot.forEach((l, y) => l.forEach(({ c, x, across, down }) => {
+        const was = blocks.length, a = lookOf(c, {}, rich);
+        now = null; walk(c, { a: { ...a, mark: undefined, size: undefined, ...(c.localName === 'th' ? { b: undefined } : {}) }, p: {}, flat: 1 }); end();
+        const mine = blocks.splice(was).flatMap((b) => (b.kind === 'table' ? b.rows.flatMap((x) => x.cells.flat()) : b.kind ? [] : [paraOf(b)])), side = /^(center|right)$/.exec(c.style.textAlign || c.getAttribute('align') || '')?.[1];
+        if (mine.length) out[y].cells[x] = head && !y ? mine.map((p) => para(p.id, p.a, join(p.runs.map((r) => run(r.t, look({ ...r.a, b: undefined }), r.o))))) : mine;
+        if (side) out[y].cells[x] = out[y].cells[x].map((p) => (p.a.align ? p : para(p.id, shape({ ...p.a, align: side }), p.runs)));
+        const fill = rich && hex(c.style.backgroundColor || c.getAttribute('bgcolor')), stand = /^(middle|bottom)$/.exec(c.style.verticalAlign || c.getAttribute('valign') || '')?.[1];
+        for (let r = y; r < y + down; r++) for (let k = x; k < x + across; k++) { const o = F.cell({ fill: fill && fill !== '#ffffff' ? fill : undefined, across: r === y && k === x ? stand : undefined, of: r === y && k === x ? undefined : [out[y].id, cols[x].id] }); if (o !== F.BARE) out[r].looks[cols[k].id] = o; }
+      }));
+      blocks.push({ id: newId(), kind: 'table', a: F.table({ head: head ? 1 : undefined }), cols, rows: out });
     }
     const paraOf = (p) => para(newId(), shape(p.a), join(p.runs));
     /** `at` has the look, what kind of paragraph this is in, and the list. */
@@ -110,6 +125,8 @@
         }
         if (c.nodeType !== 1) continue;
         const t = c.localName, s = c.style;
+        if (t === 'math' || isMath(c)) { const m = t === 'math' ? c : c.querySelector('math'), eq = m && Docs.math.fromMathml(m); if (eq) { now ??= { a: {}, runs: [] }; now.runs.push(run(OBJECT, look({}), F.thing({ eq }))); } if (m) continue; }
+        if (t === 'script' && /^math\/tex/.test(c.type)) { if (c.textContent.trim()) { now ??= { a: {}, runs: [] }; now.runs.push(run(OBJECT, look({}), F.thing({ eq: c.textContent }))); } continue; }
         if (SKIP.has(t) || s?.display === 'none' || c.hidden) continue;
         if (/mso-list:\s*ignore/i.test(c.getAttribute('style') || '')) { // the number or dot that Word writes in front
           if (now && now.a.list) now.a.list = /[\p{L}\p{N}]+[.)]/u.test(c.textContent) ? 'number' : 'bullet';
@@ -119,7 +136,7 @@
         if (t === 'img') { picture(c, at.a); continue; }
         const a = lookOf(c, at.a, rich);
         if (!BLOCK.has(t)) { walk(c, { ...at, a }); continue; }
-        if (t === 'hr') { end(); if (/page-break-before:\s*always|break-before/i.test(c.getAttribute('style') || '')) blocks.push({ id: newId(), kind: 'break' }); continue; }
+        if (t === 'hr') { end(); if (/page-break-before:\s*always|break-before/i.test(c.getAttribute('style') || '')) blocks.push(F.mark('break', {})); else if (at.flat === undefined) blocks.push(F.mark('rule', {})); continue; }
         if (t === 'table') { table(c, at); continue; }
         if (t === 'ul' || t === 'ol') { end(); const box = { kind: t === 'ol' ? 'number' : 'bullet', level: at.list ? at.list.level + 1 : 0, start: +c.getAttribute('start') || 1 }; walk(c, { ...at, a, list: box }); end(); continue; }
         const p = { ...at.p }, align = /^(center|right|justify)$/.exec(s?.textAlign || c.getAttribute('align') || '')?.[1];
@@ -128,8 +145,10 @@
         if (/^h[1-6]$/.test(t)) { p.style = 'h' + Math.min(4, +t[1]); next.a = { ...a, b: undefined, size: undefined }; next.head = true; }
         if (t === 'blockquote') { p.style = 'quote'; }
         if (t === 'pre') { p.style = 'code'; pre = true; next.a = { ...a, code: undefined }; }
+        if (t === 'figcaption' || t === 'caption') p.style = 'caption';
         if (t === 'center') p.align = 'center';
         if (/^Mso(Title|Subtitle|Quote)/.test(c.className)) p.style = { T: 'title', S: 'subtitle', Q: 'quote' }[c.className[3]];
+        if (/^Mso(Caption)/.test(c.className) || c.classList.contains('caption')) p.style = 'caption';
         if (c.classList.contains('title')) p.style = 'title'; if (c.classList.contains('subtitle')) p.style = 'subtitle';
         next.pre = pre;
         if (t === 'li' && at.list) {

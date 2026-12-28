@@ -50,6 +50,7 @@ await live('editor', 7501, async (w) => {
   await t.click(await spot(1, 9), { times: 3 });
   const s3 = await t.sel();
   check('three take the paragraph', s3[0] === 1 && s3[1] === 0 && (same(s3.slice(2), [1, 17]) || same(s3.slice(2), [2, 0])), s3);
+  await t.key('ArrowLeft'); await sleep(60); // the bar over the selection goes
   await t.drag(await spot(0, 6), await spot(2, 3));
   check('dragging over three paragraphs', same(await t.sel(), [0, 6, 2, 3]), await t.sel());
   await t.type('Z');

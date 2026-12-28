@@ -3,13 +3,14 @@
 'use strict';
 (() => {
   const D = typeof module !== 'undefined' ? require('./format.js') : Docs, F = D.format;
-  if (typeof module !== 'undefined' && !D.edit) require('./edit.js');
+  if (typeof module !== 'undefined') { if (!D.edit) require('./edit.js'); if (!D.math) require('./math.js'); }
   const { run, look, shape, para, join, plain, slice, OBJECT, PLAIN, NORMAL, newId } = F, E = D.edit;
   const zipper = () => (typeof Zip !== 'undefined' ? Zip : require('../zip.js'));
   const bad = () => new Error('This Word file is damaged, and can’t be read.');
 
   // ---- XML ---------------------------------------------------------------------------------------------------------------
 
+  const HEAD_GREY = '#f5f5f5'; // behind the first row of a table that has one for its names
   const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
   const plainOf = (s) => (s.includes('&') ? s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (m, d, x, n) => { if (n) return NAMED[n] ?? ''; const c = d ? +d : parseInt(x, 16); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : ''; }) : s);
   /** An element is { n: name without its prefix, a: attributes, k: what is inside }. Text is a string. */
@@ -48,11 +49,23 @@
   function* all(x, n) { for (const c of x.k) if (c.n) { if (c.n === n) yield c; else yield* all(c, n); } }
   const wordsIn = (x) => x.k.map((c) => (typeof c === 'string' ? c : wordsIn(c))).join('');
 
+  // Where a line across or a paragraph stands, and whether all of it was put in or taken out.
+  const lineOrText = (b) => b.kind === 'p' || b.kind === 'rule', wholly = (b, k) => b.kind === 'rule' || b.runs.every((r) => r.a[k]);
+
   // ---- reading ---------------------------------------------------------------------------------------------------------------
 
   const MARKS = { yellow: '#fff3a3', green: '#cdeed6', cyan: '#c5ecec', magenta: '#fcd9e6', blue: '#d3e4ff', red: '#fcd9e6', darkBlue: '#d3e4ff', darkCyan: '#c5ecec', darkGreen: '#cdeed6', darkMagenta: '#e8dbfb', darkRed: '#fcd9e6', darkYellow: '#fff3a3', darkGray: '#e6e6e6', lightGray: '#e6e6e6', black: '#e6e6e6' };
-  const MONO = /courier|consol|mono|menlo|lucida console/i;
-  const px = (twips) => twips / 15;
+  const MONO = /courier|consol|mono|menlo|lucida console/i, SERIF = /times|georgia|garamond|palatino|palladio|cambria(?! math)|antiqua|baskerville|bodoni|didot|caslon|constantia|schoolbook|minion|charter|tinos|iowan|(?<!sans[ -]?)serif|roman/i;
+  /** How the styles look by themselves, as docs.css draws them: points, and the distance between lines as a factor of the size. */
+  const GREY = '#595959', LOOKS = {
+    normal: { size: 11, line: 1.5, above: 0, below: 6 }, title: { size: 26, line: 1.2, above: 0, below: 4 }, subtitle: { size: 14, line: 1.35, above: 0, below: 12, color: GREY },
+    h1: { size: 20, line: 1.25, above: 16, below: 6 }, h2: { size: 15, line: 1.3, above: 12, below: 4 }, h3: { size: 12, line: 1.4, above: 9, below: 3, b: 1 }, h4: { size: 11, line: 1.4, above: 7, below: 3, b: 1, color: GREY },
+    quote: { size: 11, line: 1.5, above: 0, below: 6, color: GREY }, code: { size: 10, line: 1.5, above: 0, below: 0, font: 'mono' }, caption: { size: 9, line: 1.45, above: 0, below: 6, color: GREY } };
+  const WORD_LINE = 1.2; // a single line of Word is about this many times the size of the letters
+  /** What a style has in this document: its own look, what the text has, and what was changed. */
+  const styleIs = (all, n) => { const { font, size, color, b, i, u } = all.normal || {}, from = n === 'normal' ? {} : { font, color, b, i, u, ...(n === 'quote' ? { size } : {}) }; for (const k in from) if (from[k] === undefined) delete from[k]; return { ...from, ...LOOKS[n], ...(n === 'quote' && size ? { size } : {}), ...all[n] }; };
+  const px = (twips) => twips / 15, BLACK = '#000000';
+  const HEBREW = /^[^\p{L}]*[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u;
   const when = (s) => { const t = Date.parse(s || ''); return Number.isFinite(t) ? t : 0; };
 
   async function read(bytes, name) {
@@ -71,29 +84,46 @@
 
     // Styles. Each one adds to the one that it is based on.
     const styles = new Map(), sheet = (await loaded('styles'))?.x, defs = kid(sheet && kid(sheet, 'styles'), 'docDefaults');
-    for (const s of sheet ? all(sheet, 'style') : []) styles.set(s.a.styleId, { id: s.a.styleId, name: (val(s, 'name') || '').toLowerCase(), on: val(s, 'basedOn'), p: kid(s, 'pPr'), r: kid(s, 'rPr'), usual: s.a.default === '1' && s.a.type === 'paragraph' });
+    for (const s of sheet ? all(sheet, 'style') : []) styles.set(s.a.styleId, { id: s.a.styleId, name: (val(s, 'name') || '').toLowerCase(), on: val(s, 'basedOn'), p: kid(s, 'pPr'), r: kid(s, 'rPr'), t: kid(s, 'tblPr'), parts: kids(s, 'tblStylePr'), type: s.a.type, usual: s.a.default === '1' && s.a.type === 'paragraph' });
     const chain = (id) => { const l = []; for (let s = styles.get(id); s && l.length < 20 && !l.includes(s); s = styles.get(s.on)) l.unshift(s); return l; };
-    const NAMES = [[/^title$/, 'title'], [/^subtitle$/, 'subtitle'], [/^heading 1$/, 'h1'], [/^heading 2$/, 'h2'], [/^heading 3$/, 'h3'], [/^heading [4-9]$/, 'h4'], [/quote$|^quotations$/, 'quote'], [/^(code|source code|html preformatted|preformatted text|macro text|plain text)$/, 'code']];
+    const NAMES = [[/^title$/, 'title'], [/^subtitle$/, 'subtitle'], [/^heading 1$/, 'h1'], [/^heading 2$/, 'h2'], [/^heading 3$/, 'h3'], [/^heading [4-9]$/, 'h4'], [/quote$|^quotations$/, 'quote'], [/^(code|source code|html preformatted|preformatted text|macro text|plain text)$/, 'code'], [/^(caption|image caption|table caption|figure|illustration)$/, 'caption']];
     const styleOf = (l) => { for (let i = l.length - 1; i >= 0; i--) { const n = NAMES.find(([re]) => re.test(l[i].name)); if (n) return n[1]; const o = +val(l[i].p, 'outlineLvl'); if (o >= 0 && o < 9) return 'h' + Math.min(4, o + 1); } return undefined; };
     const usual = [...styles.values()].find((s) => s.usual);
+    const theme = {}, themeXml = (await loaded('theme'))?.x;
+    for (const n of ['major', 'minor']) theme[n] = themeXml && all(themeXml, n + 'Font').next().value?.k.find((c) => c.n === 'latin')?.a.typeface;
     /** What run properties say, on top of `a`. */
     function props(r, a) {
       if (!r) return a;
       const o = { ...a }, set = (k, n) => { const v = on(r, n); if (v !== undefined) o[k] = v ? 1 : undefined; };
       set('b', 'b'); set('i', 'i'); set('s', 'strike'); if (on(r, 'dstrike')) o.s = 1;
       const u = kid(r, 'u'); if (u) o.u = u.a.val && u.a.val !== 'none' ? 1 : undefined;
-      const c = val(r, 'color'); if (c !== undefined) o.color = /^[0-9a-f]{6}$/i.test(c) && !/^(000000|0d0d0d)$/i.test(c) ? '#' + c.toLowerCase() : undefined;
+      const c = val(r, 'color'); if (c !== undefined) o.color = c === 'auto' || /^(000000|0d0d0d)$/i.test(c) ? BLACK : /^[0-9a-f]{6}$/i.test(c) ? '#' + c.toLowerCase() : undefined;
       const h = val(r, 'highlight'); if (h !== undefined) o.mark = MARKS[h];
       const f = kid(r, 'shd')?.a.fill; if (f && h === undefined) o.mark = /^[0-9a-f]{6}$/i.test(f) && !/^ffffff$/i.test(f) ? '#' + f.toLowerCase() : undefined;
       const z = +val(r, 'sz'); if (z) o.size = z / 2;
       const v = val(r, 'vertAlign'); if (v !== undefined) o.up = v === 'superscript' ? 'super' : v === 'subscript' ? 'sub' : undefined;
-      const m = kid(r, 'rFonts')?.a.ascii; if (m) o.code = MONO.test(m) ? 1 : undefined;
+      const face = kid(r, 'rFonts')?.a, m = face && (face.ascii || face.hAnsi || theme[/^major/.test(face.asciiTheme || face.hAnsiTheme || '') ? 'major' : 'minor']);
+      if (face && m) { o.code = MONO.test(m) && !/courier/i.test(m) ? 1 : undefined; o.font = /courier/i.test(m) ? 'mono' : SERIF.test(m) ? 'serif' : undefined; }
+      if (o.code === 1 || /courier/i.test(m || '')) { if (f && /^#(..)\1\1$/.test('#' + f)) { o.code = 1; o.font = undefined; } }
       if (on(r, 'vanish')) o.gone = true;
       return o;
     }
-    const ground = props(usual?.r, props(kid(kid(defs, 'rPrDefault'), 'rPr'), {})), body11 = ground.size || 10;
+    const under = props(kid(kid(defs, 'rPrDefault'), 'rPr'), {}), body10 = under.size || 10;
     const lineOf = (p) => { const s = kid(p, 'spacing')?.a; return s?.line && (s.lineRule || 'auto') === 'auto' ? s.line / 240 : undefined; };
-    const ground2 = lineOf(usual?.p) ?? lineOf(kid(kid(defs, 'pPrDefault'), 'pPr')) ?? 1;
+    const JC = { center: 'center', right: 'right', end: 'right', both: 'justify', distribute: 'justify', left: 'left', start: 'left' };
+    /** All that a chain of styles says: how letters look, and how lines and paragraphs stand. */
+    const resolved = new Map();
+    function resolve(l) {
+      const key = l.map((s) => s.id).join('\n');
+      if (resolved.has(key)) return resolved.get(key);
+      const ps = [kid(kid(defs, 'pPrDefault'), 'pPr'), ...l.map((s) => s.p)], out = { r: l.reduce((a, s) => props(s.r, a), under), line: 1, above: 0, below: 0, align: undefined };
+      for (const q of ps) { const a = kid(q, 'spacing')?.a, jc = val(q, 'jc'); if (a?.before !== undefined) out.above = +a.before / 20 || 0; if (a?.after !== undefined) out.below = +a.after / 20 || 0; out.line = lineOf(q) ?? out.line; if (JC[jc]) out.align = JC[jc]; }
+      out.r = { ...out.r, size: out.r.size ?? body10 };
+      resolved.set(key, out);
+      return out;
+    }
+    /** The styles of the file that stand for each style here, as they are found in the text. */
+    const worn = new Map([['normal', usual ? chain(usual.id) : []]]);
 
     // Lists.
     const nums = new Map(), abstract = new Map(), counts = new Map(), wants = new Map(), numbering = (await loaded('numbering'))?.x;
@@ -120,36 +150,53 @@
       doc.comments.set(id, { id, ...one, quote: '', ...(done.has(last) ? { done: 1 } : {}), replies: [] });
     }
     const open = new Set(), quotes = new Map();
-    let last = null; // what was put in right after something that the same person took out is one suggestion
-    const suggestion = (x) => { const key = `${x.a.author}|${x.a.date}`; if (last?.key !== key) { last = { key, id: newId() }; doc.suggestions.set(last.id, { by: x.a.author || '', at: when(x.a.date) }); } return last.id; };
+    // What was put in right after something that the same person took out is one suggestion. So are rows and looks that follow each other.
+    const last = {};
+    const suggestion = (x, kind = 'text') => { const key = `${x.a.author}|${x.a.date}`, l = last[kind]?.key === key ? last[kind] : (kind !== 'look' && [last.text, last.row].find((o) => o?.key === key)); if (l) return (last[kind] = l).id; last[kind] = { key, id: newId() }; doc.suggestions.set(last[kind].id, { by: x.a.author || '', at: when(x.a.date) }); return last[kind].id; };
     let missed = 0;
     const media = new Map();
-    async function picture(where, id, w, h, alt) {
+    async function picture(where, id, w, h, alt, more = {}) {
       const r = where.rels.get(id), path = r && !r.out && from(where.path, r.to);
       if (!path) { missed++; return null; }
       if (!media.has(path)) { const b = await take(path), p = b && F.picture(b); if (p?.w) { const pic = newId(); doc.pics.set(pic, { type: p.type, bytes: b }); media.set(path, { pic, w: p.w, h: p.h }); } else media.set(path, null); }
       const p = media.get(path);
       if (!p) { missed++; return null; }
-      return F.thing({ pic: p.pic, w: w || p.w, h: h || p.h, alt: alt || '' });
+      return F.thing({ pic: p.pic, w: w || p.w, h: h || p.h, alt: alt || '', ...more });
     }
 
+    // Places that something points to. The paragraph that one is in, or the next one after it, gets its id before anything is read.
+    const places = new Map(), placed = new WeakMap(), waiting = [];
+    (function find(x) {
+      for (const c of x.k) {
+        if (!c.n) continue;
+        if (c.n === 'p') { const l = waiting.splice(0); for (const b of all(c, 'bookmarkStart')) l.push(b.a.name); if (l.length) { const id = newId(); placed.set(c, id); for (const n of l) if (!places.has(n)) places.set(n, id); } } else if (c.n === 'bookmarkStart') waiting.push(c.a.name); else find(c);
+      }
+    })(body);
+    const inside = (name) => (places.has(name) ? '#' + places.get(name) : '');
+    const goes = (say) => { const m = /^\s*(?:HYPERLINK\s+(?:"([^"]+)")?\s*(?:\\l\s+"([^"]+)")?|(?:PAGE)?REF\s+(\S+)[^]*\\h)/i.exec(say || ''); return m ? (m[1] ? F.link(m[1]) : inside(m[2] || m[3])) || '' : ''; };
+
+    /** Takes away what the style says anyway, and what this format doesn't have. */
+    function tidy(l, its) {
+      l = { ...l };
+      const { firm } = l;
+      delete l.gone; delete l.fixed; delete l.firm;
+      if (l.link) { l.u = undefined; l.color = undefined; }
+      if (l.color === BLACK && (!its.color || its.color === BLACK)) l.color = undefined;
+      if (l.size === undefined || Math.abs(l.size - its.size) < 0.26) l.size = undefined;
+      for (const k of ['b', 'i', 'u', 's', 'color', 'font', 'mark', 'up', 'code']) if (l[k] === its[k] && !(firm && k === 'b')) l[k] = undefined;
+      if (l.code && /^#(..)\1\1$/.test(l.mark)) l.mark = undefined; // the grey behind code is drawn anyway
+      return l;
+    }
     /** The runs of a paragraph. Gives a list of pieces, as a page break can stand in the middle. */
     async function runsOf(p, base, where, plainStyle) {
       const out = [[]], fields = [], after = [], put = (t, a, o) => {
         if (fields.some((f) => !f.shown) || !t) return;
-        const l = { ...a, comments: open.size ? [...open] : undefined };
-        if (l.gone) return;
-        delete l.gone;
-        if (!l.added && !l.removed) last = null;
-        const url = fields.findLast?.((f) => f.link)?.link;
-        if (url) l.link = url;
-        if (l.link) { l.u = undefined; l.color = undefined; }
-        if (l.size === undefined || Math.abs(l.size - plainStyle.size) < 0.26) l.size = undefined;
-        if (l.color === plainStyle.color) l.color = undefined;
-        if (l.code && /^#(..)\1\1$/.test(l.mark)) l.mark = undefined; // the grey behind code is drawn anyway
-        if (plainStyle.code) l.code = undefined;
+        if (a.gone) return;
+        if (!a.added && !a.removed) last.text = null;
+        const url = fields.findLast?.((f) => f.link)?.link || a.link, l = { ...tidy({ ...a, link: url }, plainStyle), comments: open.size ? [...open] : undefined };
+        if (a.was) l.was = tidy({ ...a.was, link: url }, plainStyle);
         for (const c of open) if (!o) quotes.set(c, (quotes.get(c) || '') + t);
-        out[out.length - 1].push(run(F.clean(t), o ? look({ comments: l.comments, link: l.link, added: l.added, removed: l.removed }) : look(l), o));
+        out[out.length - 1].push(run(F.clean(t), o ? look({ comments: l.comments, link: l.link, added: l.added, removed: l.removed, ...(o.eq !== undefined ? { size: l.size, color: l.color } : {}) }) : look(l), o));
       };
       async function walk(x, a) {
         for (const c of x.k) {
@@ -159,22 +206,25 @@
               const rp = kid(c, 'rPr'), st = val(rp, 'rStyle');
               let l = a.fixed ? a : { ...base, link: a.link, added: a.added, removed: a.removed };
               for (const s of chain(st)) if (!/hyperlink|footnote|endnote|annotation/.test(s.name)) l = props(s.r, l);
+              const plainly = l, before = kid(rp, 'rPrChange');
               l = props(rp, l);
+              if (on(rp, 'b')) l.firm = true; // bold letters in a heading that is bold already
+              if (before) l = { ...l, changed: suggestion(before, 'look'), was: { ...props(kid(before, 'rPr'), plainly), firm: on(kid(before, 'rPr'), 'b') } };
               await walk(c, { ...l, fixed: true });
               break;
             }
             case 't': case 'delText': put(wordsIn(c), a); break;
             case 'tab': put('\t', a); break;
-            case 'br': if (c.a.type === 'page') { if (!fields.some((f) => !f.shown)) out.push([]); } else if (c.a.type !== 'column') put('\n', a); break;
+            case 'br': if (c.a.type === 'page') { if (!fields.some((f) => !f.shown)) { out.push([]); out[out.length - 1].broke = { added: a.added, removed: a.removed }; } } else if (c.a.type !== 'column') put('\n', a); break;
             case 'cr': put('\n', a); break;
             case 'noBreakHyphen': put('\u2011', a); break;
             case 'sym': { const n = parseInt(c.a.char, 16); if (n && (n < 0xe000 || n > 0xf8ff)) put(String.fromCharCode(n), a); break; }
-            case 'hyperlink': { const r = c.a.id && where.rels.get(c.a.id), l = r?.out ? F.link(r.to + (c.a.anchor ? '#' + c.a.anchor : '')) : ''; await walk(c, { ...a, link: l || a.link }); break; }
+            case 'hyperlink': { const r = c.a.id && where.rels.get(c.a.id), l = r?.out ? F.link(r.to + (c.a.anchor ? '#' + c.a.anchor : '')) : c.a.anchor ? inside(c.a.anchor) : ''; await walk(c, { ...a, link: l || a.link }); break; }
             case 'ins': case 'moveTo': await walk(c, { ...a, added: suggestion(c) }); break;
             case 'del': case 'moveFrom': await walk(c, { ...a, removed: suggestion(c) }); break;
-            case 'fldChar': if (c.a.fldCharType === 'begin') fields.push({ say: '' }); else if (fields.length) { const f = fields[fields.length - 1]; if (c.a.fldCharType === 'separate' || c.a.fldCharType === 'end') { f.link ??= F.link(/^\s*HYPERLINK\s+"([^"]+)"/i.exec(f.say)?.[1] || ''); f.shown = true; } if (c.a.fldCharType === 'end') fields.pop(); } break;
+            case 'fldChar': if (c.a.fldCharType === 'begin') fields.push({ say: '' }); else if (fields.length) { const f = fields[fields.length - 1]; if (c.a.fldCharType === 'separate' || c.a.fldCharType === 'end') { f.link ??= goes(f.say); f.shown = true; } if (c.a.fldCharType === 'end') fields.pop(); } break;
             case 'instrText': if (fields.length) fields[fields.length - 1].say += wordsIn(c); break;
-            case 'fldSimple': await walk(c, { ...a, link: F.link(/^\s*HYPERLINK\s+"([^"]+)"/i.exec(c.a.instr || '')?.[1] || '') || a.link }); break;
+            case 'fldSimple': await walk(c, { ...a, link: goes(c.a.instr) || a.link }); break;
             case 'footnoteReference': case 'endnoteReference': { const n = noteText.get(c.n.replace('Reference', '') + c.a.id); if (n && !n.id && !where.note) { n.id = newId(); doc.notes.set(n.id, []); put(OBJECT, a, F.thing({ note: n.id })); } break; }
             case 'commentRangeStart': { const id = commentIds.get(c.a.id); if (id) { open.add(id); saidBy.set(id, true); } break; }
             case 'commentRangeEnd': open.delete(commentIds.get(c.a.id)); break;
@@ -185,83 +235,151 @@
               const blip = all(c, 'blip').next().value, img = all(c, 'imagedata').next().value, size = all(c, 'extent').next().value, name = all(c, 'docPr').next().value, id = blip?.a.embed || img?.a.id;
               if (!id) { if (c.n === 'drawing') missed++; break; }
               const css = img && all(c, 'shape').next().value?.a.style || '', pt = (n) => +(new RegExp(`(?:^|;)${n}:([\\d.]+)pt`).exec(css)?.[1] || 0) * 4 / 3;
-              const o = await picture(where, id, size ? size.a.cx / 9525 : pt('width'), size ? size.a.cy / 9525 : pt('height'), name?.a.descr);
+              const cut = all(c, 'srcRect').next().value?.a, crop = cut && [cut.t, cut.r, cut.b, cut.l].map((v) => Math.max(0, (+v || 0) / 100000)), float = all(c, 'anchor').next().value;
+              let side;
+              if (float && ['wrapSquare', 'wrapTight', 'wrapThrough'].some((n) => kid(float, n))) { const h = kid(float, 'positionH'), al = h && kid(h, 'align'), off = h && kid(h, 'posOffset'); side = al ? (/right|outside/.test(wordsIn(al)) ? 'right' : 'left') : +(off ? wordsIn(off) : 0) / 9525 > 200 ? 'right' : 'left'; }
+              const o = await picture(where, id, size ? size.a.cx / 9525 : pt('width'), size ? size.a.cy / 9525 : pt('height'), name?.a.descr, { crop, side });
               if (o) put(OBJECT, a, o);
               break;
             }
             case 'AlternateContent': await walk(kid(c, 'Choice') || kid(c, 'Fallback') || { k: [] }, a); break;
-            case 'oMath': case 'oMathPara': put([...all(c, 't')].map(wordsIn).join(''), a); break;
+            case 'oMathPara': for (const [i, m] of kids(c, 'oMath').entries()) { if (i) put('\n', a); await walk({ k: [m] }, a); } break;
+            case 'oMath': { const eq = D.math.fromOmml(c); if (eq) put(OBJECT, { ...base, ...a, ...props(kid(all(c, 'r').next().value, 'rPr'), {}), font: undefined, code: undefined, i: undefined }, F.thing({ eq })); break; }
             case 'pPr': case 'rPr': break;
             case 'smartTag': case 'sdt': case 'sdtContent': case 'customXml': case 'dir': case 'bdo': case 'Choice': case 'Fallback': await walk(c, a); break;
           }
         }
       }
       await walk(p, {});
-      return { parts: out.map((l) => join(l)), after };
+      return { parts: out.map((l) => join(l)), breaks: out.map((l) => l.broke), after };
     }
 
-    async function blocksOf(x, where, flat) {
+    const visible = (e) => !!e && !/^(nil|none)$/.test(e.a.val || 'nil');
+    /** What the properties of a paragraph say about it, without counting its list on. */
+    function shapeOf(pp, l, style) {
+      const got = (n) => { let v = kid(pp, n); for (let i = l.length - 1; !v && i >= 0; i--) v = kid(l[i].p, n); return v; };
+      const its = resolve(style ? worn.get(style) : worn.get('normal')), whole = resolve(l), a = { style }, num = got('numPr'), id = val(num, 'numId'), ilvl = +(val(num, 'ilvl') || 0), n = id !== '0' && nums.get(id), level = n && n.levels.get(ilvl);
+      const rtl = on(pp, 'bidi'), turn = (v) => (rtl && (v === 'left' || v === 'right') ? (v === 'left' ? undefined : 'left') : v), align = turn(JC[got('jc')?.a.val] || whole.align);
+      const line = lineOf(pp) ?? whole.line, isList = level && level.how !== 'none' && !/^h|title/.test(style || ''), base = isList && !style ? 1.5 : its.line * WORD_LINE, usualAlign = isList && !style ? undefined : its.align;
+      a.align = align === usualAlign || (align === 'left' && (!usualAlign || usualAlign === 'left') && !rtl) ? undefined : align;
+      if (Math.abs(line * WORD_LINE - base) > 0.06) a.line = Math.round(Math.min(4, Math.max(0.8, line * WORD_LINE)) * 20) / 20;
+      if (isList) {
+        const box = /^[\u2610\u2611\u2612\u25a1\uf0a8\uf06f\uf0fe\uf052]/.exec(level.text);
+        a.list = level.how !== 'bullet' ? 'number' : box ? 'check' : 'bullet';
+        if (box && /[\u2611\u2612\uf0fe\uf052]/.test(box[0])) a.done = 1;
+        a.level = Math.min(8, ilvl) || undefined;
+      } else { const i = got('ind')?.a, left = +(i?.left ?? i?.start ?? 0); a.level = Math.min(8, Math.round(px(left) / 28)) || undefined; if (style === 'quote' && a.level < 3) a.level = undefined; }
+      return { a, n, ilvl, level };
+    }
+    /** How many fields a paragraph opens and closes, and whether one of them is a table of contents. */
+    function fieldsOf(c) {
+      let open = 0, toc = null;
+      for (const f of all(c, 'fldChar')) open += f.a.fldCharType === 'begin' ? 1 : f.a.fldCharType === 'end' ? -1 : 0;
+      const say = [...all(c, 'instrText'), ...all(c, 'delInstrText')].map(wordsIn).join('') || all(c, 'fldSimple').next().value?.a.instr || '';
+      if (/^\s*TOC\b/i.test(say) && !/\\[ac]\b/i.test(say)) toc = +/\\o\s*"\s*1\s*-\s*(\d)/i.exec(say)?.[1] || 3;
+      return { open, toc };
+    }
+
+    async function blocksOf(x, where, flat, cond) {
       const out = [], list = (e) => e.k.flatMap((c) => (!c.n ? [] : /^(sdt|sdtContent|customXml|ins|del|moveTo|moveFrom|AlternateContent|Choice)$/.test(c.n) ? list(c) : [c]));
+      const marked = new Map(); // what somebody did to the ends of the paragraphs
+      let toc = 0;
       for (const c of list(x)) {
         if (c.n === 'tbl') {
+          if (toc) continue;
           if (flat) { for (const t of kids(c, 'tr')) for (const d of kids(t, 'tc')) out.push(...await blocksOf(d, where, true)); continue; }
           const t = await tableOf(c, where);
           if (t) out.push(t);
           continue;
         }
         if (c.n !== 'p') continue;
+        const field = !flat && fieldsOf(c);
+        if (toc) { toc = Math.max(0, toc + field.open); continue; }
+        if (field?.toc) { const t = {}; for (const [k, tag] of [['added', 'ins'], ['removed', 'del']]) { const m = all(c, tag).next().value; if (m) t[k] = suggestion(m); } out.push(F.mark('toc', { levels: Math.min(4, field.toc), ...t })); toc = Math.max(0, field.open); continue; }
         const pp = kid(c, 'pPr'), l = chain(val(pp, 'pStyle') ?? usual?.id), style = styleOf(l), known = l.findLastIndex?.((s) => NAMES.some(([re]) => re.test(s.name))) ?? -1;
-        // The looks of a style that exists here are left to it. Those of any other style are kept.
-        let base = props(kid(kid(defs, 'rPrDefault'), 'rPr'), {}), its = { size: body11, color: ground.color };
-        for (const [i, s] of l.entries()) { base = props(s.r, base); if (style && i === Math.max(known, 0)) { its = { ...base, size: base.size ?? body11 }; base = {}; } }
-        if (where.note) { its = { ...base, size: base.size ?? body11 }; base = {}; }
-        its.code = style === 'code';
-        const got = (n) => { let v = kid(pp, n); for (let i = l.length - 1; !v && i >= 0; i--) v = kid(l[i].p, n); return v; };
-        const a = { style }, jc = got('jc')?.a.val, num = got('numPr'), id = val(num, 'numId'), ilvl = +(val(num, 'ilvl') || 0), n = id !== '0' && nums.get(id);
-        a.align = { center: 'center', right: 'right', end: 'right', both: 'justify', distribute: 'justify' }[jc];
-        const line = lineOf(pp) ?? l.reduceRight((v, s) => v ?? lineOf(s.p), undefined), rate = line && line / ground2;
-        if (rate && Math.abs(rate - 1) > 0.12 && !style) a.line = Math.round(Math.min(3, Math.max(1, rate * 1.5)) * 20) / 20;
-        const level = n && n.levels.get(ilvl);
-        if (level && level.how !== 'none' && !/^h|title/.test(style || '')) {
-          const box = /^[\u2610\u2611\u2612\u25a1\uf0a8\uf06f\uf0fe\uf052]/.exec(level.text);
-          a.list = level.how !== 'bullet' ? 'number' : box ? 'check' : 'bullet';
-          if (box && /[\u2611\u2612\uf0fe\uf052]/.test(box[0])) a.done = 1;
-          a.level = Math.min(8, ilvl) || undefined;
-          if (a.list === 'number') { const c = counts.get(n.key) || counts.set(n.key, []).get(n.key); c.length = Math.min(c.length, ilvl + 1); c[ilvl] = n.own.delete(ilvl) || c[ilvl] === undefined ? level.start : c[ilvl] + 1; }
-        } else { const i = got('ind')?.a, left = +(i?.left ?? i?.start ?? 0); a.level = Math.min(8, Math.round(px(left) / 28)) || undefined; if (style === 'quote' && a.level < 3) a.level = undefined; }
-        const { parts, after } = await runsOf(c, base, where, its);
-        if (on(pp, 'pageBreakBefore') && !flat && out.length) out.push({ id: newId(), kind: 'break' });
+        // The looks of a style that exists here go to that style. Those of any other style are kept on the letters.
+        if (style && !worn.has(style)) worn.set(style, l.slice(0, known < 0 ? undefined : known + 1));
+        const base = cond ? props(cond, resolve(l).r) : resolve(l).r, its = where.note ? resolve(l).r : resolve(worn.get(style || 'normal')).r;
+        const { a, n, ilvl, level } = shapeOf(pp, l, style), before = kid(pp, 'pPrChange');
+        if (where.note) a.line = undefined;
+        if (before) { const inner = kid(before, 'pPr'), l2 = chain(val(inner, 'pStyle') ?? usual?.id), s2 = styleOf(l2); if (s2 && !worn.has(s2)) worn.set(s2, l2); a.changed = suggestion(before, 'look'); a.was = shapeOf(inner, l2, s2).a; }
+        if (a.list === 'number') { const c = counts.get(n.key) || counts.set(n.key, []).get(n.key); c.length = Math.min(c.length, ilvl + 1); c[ilvl] = n.own.delete(ilvl) || c[ilvl] === undefined ? level.start : c[ilvl] + 1; }
+        const { parts, breaks, after } = await runsOf(c, base, where, its), ends = kid(pp, 'rPr'), border = kid(pp, 'pBdr'), bare = parts.length === 1 && !parts[0].length;
+        if (on(pp, 'pageBreakBefore') && !flat && out.length) out.push({ id: newId(), kind: 'break', a: F.kinds.break({}) });
+        // In Word it is the end of a paragraph that is put in or taken out. Here it is the paragraph that this end makes.
+        const end = {};
+        for (const [k, tag] of [['added', 'ins'], ['removed', 'del']]) { const m = kid(ends, tag); if (m) end[k] = suggestion(m); }
+        const line = all(c, 'rect').next().value;
+        if (bare && !flat && !a.list && !after.length && ((border && !kid(border, 'left') && (visible(kid(border, 'bottom')) || visible(kid(border, 'top')))) || (line && /^(t|true|1)$/.test(line.a.hr || '')))) {
+          marked.set(out.length, end);
+          out.push(F.mark('rule', {}));
+          continue;
+        }
         parts.forEach((runs, i) => {
-          if (i && !flat) out.push({ id: newId(), kind: 'break' });
+          if (i && !flat) out.push({ id: newId(), kind: 'break', a: F.kinds.break(breaks[i] || {}) });
           if (!runs.length && parts.length > 1) return;
-          const b = para(newId(), shape(i ? { ...a, list: undefined } : a), runs);
+          const b = para(!i && placed.get(c) || newId(), shape(i ? { ...a, list: undefined } : a), runs);
           if (a.list === 'number' && !i) wants.set(b.id, counts.get(n.key)[ilvl]);
           out.push(b);
         });
+        if (out[out.length - 1]?.kind === 'p') marked.set(out.length - 1, end);
         for (const box of after) out.push(...await blocksOf(box, where, true));
         const sect = kid(pp, 'sectPr');
-        if (sect && !flat && val(sect, 'type') !== 'continuous') out.push({ id: newId(), kind: 'break' });
+        if (sect && !flat && val(sect, 'type') !== 'continuous') out.push({ id: newId(), kind: 'break', a: F.kinds.break({}) });
       }
+      const got = new Map();
+      for (const k of ['added', 'removed']) for (let i = 0; i < out.length; i++) {
+        if (!marked.get(i)?.[k]) continue;
+        let j = i;
+        while (marked.get(j + 1)?.[k]) j++;
+        const next = j + 1 < out.length && lineOrText(out[j + 1]), text = out.findIndex((b, n) => n >= i && n <= j && !wholly(b, k));
+        for (let n = i; n <= j; n++) { const to = n + (next && text >= 0 && n >= text ? 1 : 0); got.set(to, { ...got.get(to), [k]: marked.get(n)[k] }); }
+        i = j;
+      }
+      for (const [i, a] of got) out[i] = out[i].kind === 'p' ? para(out[i].id, shape({ ...out[i].a, ...a }), out[i].runs) : F.mark('rule', a, out[i].id);
       return out;
     }
+    const fillOf = (p) => { const f = kid(p, 'shd')?.a.fill; return f && /^[0-9a-f]{6}$/i.test(f) && !/^ffffff$/i.test(f) ? '#' + f.toLowerCase() : undefined; };
     async function tableOf(x, where) {
-      const rows = [];
-      let wide = 0;
-      const deep = (e, n) => e.k.flatMap((c) => (c.n === n ? [c] : /^(sdt|sdtContent|customXml|ins)$/.test(c.n) ? deep(c, n) : []));
-      for (const r of deep(x, 'tr').slice(0, 5000)) {
-        const cells = Array.from({ length: Math.min(60, +(val(kid(r, 'trPr'), 'gridBefore') || 0)) }, () => [F.empty()]);
-        for (const c of deep(r, 'tc')) {
+      const rows = [], looks = [], marks = [], ids = [], cols = [];
+      let wide = 0, across = 0, down = 0;
+      const colId = (i) => (cols[i] ??= newId());
+      const deep = (e, n) => e.k.flatMap((c) => (c.n === n ? [c] : /^(sdt|sdtContent|customXml|ins)$/.test(c.n) ? deep(c, n) : [])), all2 = deep(x, 'tr').slice(0, 5000);
+      const tp = kid(x, 'tblPr'), chained = chain(val(tp, 'tblStyle')), ours = chained.some((s) => s.name === 'allodial table'), tl = kid(tp, 'tblLook')?.a || {}, bit = (n, k) => (tl[n] !== undefined ? /^(1|true)$/.test(tl[n]) : !!(parseInt(tl.val || '0', 16) & k));
+      const part = (type) => { for (let i = chained.length - 1; i >= 0; i--) { const p = chained[i].parts?.find((q) => q.a.type === type); if (p) return p; } return null; };
+      const top = bit('firstRow', 0x20) ? part('firstRow') : null, bands = !bit('noHBand', 0x200) && (part('band1Horz') || part('band2Horz')), headed = !!all2.length && !!(on(kid(all2[0], 'trPr'), 'tblHeader') || top);
+      const topFill = !ours && top ? fillOf(kid(top, 'tcPr')) : undefined, grey = (f) => f === HEAD_GREY;
+      const above = []; // the larger cell that each column is in, from the rows so far
+      for (const [r, row] of all2.entries()) {
+        const rp = kid(row, 'trPr'), rid = newId(), cells = [], look = {}, skip = Math.min(60, +(val(rp, 'gridBefore') || 0));
+        for (let i = 0; i < skip; i++) { colId(i); cells.push([F.empty()]); above[i] = null; }
+        marks.push({});
+        for (const [tag, k] of [['ins', 'added'], ['del', 'removed']]) { const m = kid(rp, tag); if (m) marks[r][k] = suggestion(m, 'row'); }
+        for (const c of deep(row, 'tc')) {
           if (cells.length >= 200) break;
-          const cp = kid(c, 'tcPr'), v = kid(cp, 'vMerge'), b = v && v.a.val !== 'restart' ? [] : await blocksOf(c, where, true);
-          cells.push(b.length ? b.filter((q) => q.kind === 'p') : [F.empty()]);
-          for (let n = 1; n < Math.min(60, +(val(cp, 'gridSpan') || 1)); n++) cells.push([F.empty()]);
+          const cp = kid(c, 'tcPr'), v = kid(cp, 'vMerge'), at = cells.length, n = Math.max(1, Math.min(60, 200 - at, +(val(cp, 'gridSpan') || 1))), goesOn = v && v.a.val !== 'restart' && above[at];
+          const b = v && v.a.val !== 'restart' ? [] : await blocksOf(c, where, true, r === 0 && !ours ? kid(top, 'rPr') : null), edge = kid(cp, 'tcBorders');
+          if (edge) { if (['left', 'right', 'start', 'end'].some((k) => visible(kid(edge, k)))) across++; if (['top', 'bottom'].some((k) => visible(kid(edge, k)))) down++; }
+          const fill = fillOf(cp) ?? (r === 0 ? topFill : undefined), stand = { center: 'middle', bottom: 'bottom' }[val(cp, 'vAlign')], owner = goesOn || [rid, colId(at)];
+          for (let i = 0; i < n; i++) {
+            const id = colId(at + i), own = !i && !goesOn;
+            cells.push(own && b.length ? b.filter((q) => q.kind === 'p') : [F.empty()]);
+            const a = F.cell({ fill: headed && r === 0 && grey(fill) ? undefined : fill, across: own ? stand : undefined, of: own ? undefined : owner });
+            if (a !== F.BARE) look[id] = a;
+            above[at + i] = v ? owner : null;
+          }
         }
         wide = Math.max(wide, cells.length);
-        rows.push(cells);
+        rows.push(cells); looks.push(look); ids.push(rid);
       }
       if (!wide) return null;
-      const w = kids(kid(x, 'tblGrid'), 'gridCol').map((g) => Math.max(1, Math.round(px(+g.a.w || 0))));
-      return { id: newId(), kind: 'table', cols: Array.from({ length: wide }, (_, i) => ({ id: newId(), w: w.length === wide ? w[i] : 100 })), rows: rows.map((r) => ({ id: newId(), cells: Array.from({ length: wide }, (_, i) => r[i] || [F.empty()]) })) };
+      const w = kids(kid(x, 'tblGrid'), 'gridCol').map((g) => Math.max(1, Math.round(px(+g.a.w || 0)))), borders = [tp, ...chained.map((s) => s.t).reverse()].map((q) => kid(q, 'tblBorders')).find(Boolean);
+      const has = (...l) => l.some((k) => visible(kid(borders, k))), v = across || has('insideV'), h = down || has('insideH', 'top', 'bottom') || has('insideH');
+      const same = (k) => marks[0]?.[k] && marks.every((m) => m[k] === marks[0][k]) ? marks[0][k] : undefined, all3 = { added: same('added'), removed: same('removed') };
+      // In the first row everything is bold by itself.
+      if (headed) rows[0] = rows[0].map((l) => (l.every((q) => q.runs.every((k) => k.a.b || !k.t.trim() || k.o)) ? l.map((q) => para(q.id, q.a, join(q.runs.map((k) => run(k.t, look({ ...k.a, b: undefined }), k.o))))) : l));
+      return { id: newId(), kind: 'table', a: F.table({ head: headed ? 1 : undefined, lines: bands ? 'bands' : v ? undefined : h ? 'rows' : 'none', ...all3 }), cols: Array.from({ length: wide }, (_, i) => ({ id: colId(i), w: w.length === wide ? w[i] : 100, a: F.col({}) })),
+        rows: rows.map((r, n) => ({ id: ids[n], a: F.row({ added: all3.added ? undefined : marks[n]?.added, removed: all3.removed ? undefined : marks[n]?.removed }), looks: looks[n], cells: Array.from({ length: wide }, (_, i) => r[i] || [F.empty()]) })) };
     }
 
     const where = { rels: mainRels, path: main };
@@ -290,13 +408,14 @@
     // The page.
     const sect = kid(body, 'sectPr'), size = kid(sect, 'pgSz')?.a, mar = kid(sect, 'pgMar')?.a, mm = (t, or) => (t === undefined ? or : Math.round(Math.min(120, Math.max(0, Math.abs(+t) / 56.6929)) * 10) / 10);
     if (size) { const w = Math.min(+size.w, +size.h), wide = +size.w > +size.h; doc.page = { size: Math.abs(w - 12240) < Math.abs(w - 11906) ? 'letter' : 'a4', ...(wide ? { wide: 1 } : {}), margins: [mm(mar?.top, 25), mm(mar?.right, 25), mm(mar?.bottom, 25), mm(mar?.left, 25)] }; }
+    const SLOT = /^\s*(PAGE|NUMPAGES|SECTIONPAGES|TITLE|DATE|TIME)\b/i, SLOTS = { PAGE: '{page}', NUMPAGES: '{pages}', SECTIONPAGES: '{pages}', TITLE: '{title}', DATE: '{date}', TIME: '{date}' };
     async function slots(kind) {
       const r = kids(sect, kind + 'Reference').find((x) => (x.a.type || 'default') === 'default'), rel = r && mainRels.get(r.a.id), x = rel && await xml(from(main, rel.to));
       if (!x) return ['', '', ''];
       const lines = [];
       for (const p of all(x, 'p')) {
         let s = '', say = null;
-        const go = (e) => { for (const c of e.k) { if (!c.n) continue; if (c.n === 'fldChar') { if (c.a.fldCharType === 'begin') say = ''; else if (say !== null) { const f = /^\s*(PAGE|NUMPAGES|SECTIONPAGES)\b/i.exec(say); if (f) { s += f[1].toUpperCase() === 'PAGE' ? '{page}' : '{pages}'; go.skip = c.a.fldCharType !== 'end'; } say = null; if (c.a.fldCharType === 'end') go.skip = false; } else if (c.a.fldCharType === 'end') go.skip = false; } else if (c.n === 'instrText') { if (say !== null) say += wordsIn(c); } else if (c.n === 'fldSimple') { const f = /^\s*(PAGE|NUMPAGES)\b/i.exec(c.a.instr || ''); if (f) s += f[1].toUpperCase() === 'PAGE' ? '{page}' : '{pages}'; else go(c); } else if (/^(pPr|rPr|drawing|pict)$/.test(c.n)) continue; else if (c.n === 't') s += go.skip ? '' : wordsIn(c); else if (c.n === 'tab' || c.n === 'ptab') s += go.skip ? '' : '\t'; else go(c); } };
+        const go = (e) => { for (const c of e.k) { if (!c.n) continue; if (c.n === 'fldChar') { if (c.a.fldCharType === 'begin') say = ''; else if (say !== null) { const f = SLOT.exec(say); if (f) { s += SLOTS[f[1].toUpperCase()]; go.skip = c.a.fldCharType !== 'end'; } say = null; if (c.a.fldCharType === 'end') go.skip = false; } else if (c.a.fldCharType === 'end') go.skip = false; } else if (c.n === 'instrText') { if (say !== null) say += wordsIn(c); } else if (c.n === 'fldSimple') { const f = SLOT.exec(c.a.instr || ''); if (f) s += SLOTS[f[1].toUpperCase()]; else go(c); } else if (/^(pPr|rPr|drawing|pict)$/.test(c.n)) continue; else if (c.n === 't') s += go.skip ? '' : wordsIn(c); else if (c.n === 'tab' || c.n === 'ptab') s += go.skip ? '' : '\t'; else go(c); } };
         go.skip = false; go(p);
         if (!s.trim()) continue;
         const jc = val(kid(p, 'pPr'), 'jc');
@@ -304,6 +423,23 @@
       }
       return F.three([0, 1, 2].map((i) => lines.map((l) => (i === 2 ? l.slice(2).join(' ') : l[i] || '').trim()).filter(Boolean).join(' ')));
     }
+    const columns = +(kid(sect, 'cols')?.a.num || 1);
+    if (columns > 1) doc.page = { ...(doc.page || F.PAGE), columns: Math.min(3, columns) };
+    // How the styles look in this file, as far as it isn't how they look here by themselves.
+    for (const s of styles.values()) { const n = s.type === 'paragraph' && NAMES.find(([re]) => re.test(s.name))?.[1]; if (n && !worn.has(n)) worn.set(n, chain(s.id)); }
+    const styled = {};
+    for (const [n, l] of worn) {
+      const x = resolve(l), usualLook = styleIs(styled, n), o = {}, near = (p, q, by) => Math.abs((p || 0) - (q || 0)) <= by, color = x.r.color === BLACK ? undefined : x.r.color;
+      if (!near(x.r.size, usualLook.size, 0.26)) o.size = x.r.size;
+      const font = x.r.code ? 'mono' : x.r.font; if (font !== usualLook.font) o.font = font || 'sans';
+      if (color !== usualLook.color) o.color = color || BLACK;
+      for (const k of ['b', 'i', 'u']) if (!!x.r[k] !== !!usualLook[k]) o[k] = x.r[k] ? 1 : 0;
+      if (x.align && x.align !== 'left') o.align = x.align;
+      if (!near(x.line * WORD_LINE, usualLook.line, 0.06)) o.line = Math.round(x.line * WORD_LINE * 20) / 20;
+      for (const k of ['above', 'below']) if (!near(x[k], usualLook[k], 0.9)) o[k] = Math.min(120, Math.round(x[k]));
+      styled[n] = o;
+    }
+    doc.styles = F.readStyles(styled);
     doc.header = await slots('header'); doc.footer = await slots('footer');
     if (on(sect, 'titlePg')) doc.first = 1;
     while (blocks.length && blocks[blocks.length - 1].kind === 'break') blocks.pop();
@@ -317,68 +453,84 @@
   const esc = (s) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
   const W14 = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" mc:Ignorable="w14 w15"';
+  const WP = 'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"', GAP = 7.4; // between two columns, in millimetres
   const TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
-  const twips = (mm) => Math.round(mm * 56.6929), STYLE_ID = { title: 'Title', subtitle: 'Subtitle', h1: 'Heading1', h2: 'Heading2', h3: 'Heading3', h4: 'Heading4', quote: 'Quote', code: 'Code' };
+  const twips = (mm) => Math.round(mm * 56.6929), STYLE_ID = { title: 'Title', subtitle: 'Subtitle', h1: 'Heading1', h2: 'Heading2', h3: 'Heading3', h4: 'Heading4', quote: 'Quote', code: 'Code', caption: 'Caption' };
   const STEP = 420; // how far a level of a list is moved in, 28 px
 
-  function stylesXml() {
-    const sp = (before, after, line) => `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="auto"/>`;
-    const one = (id, name, p, r, next = 'Normal') => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="${next}"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr>${p}</w:pPr><w:rPr>${r}</w:rPr></w:style>`;
-    const head = (n, before, after, line, r) => one('Heading' + n, 'heading ' + n, `<w:keepNext/><w:keepLines/>${sp(before, after, line)}<w:outlineLvl w:val="${n - 1}"/>`, r);
-    return `${HEAD}<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Inter" w:hAnsi="Inter" w:cs="Inter"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>${sp(0, 120, 300)}</w:pPr></w:pPrDefault></w:docDefaults>`
-      + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>'
-      + one('Title', 'Title', sp(0, 90, 240), '<w:spacing w:val="-10"/><w:sz w:val="52"/>') + one('Subtitle', 'Subtitle', sp(0, 240, 270), '<w:color w:val="595959"/><w:sz w:val="28"/>')
-      + head(1, 330, 120, 250, '<w:sz w:val="40"/>') + head(2, 240, 90, 260, '<w:sz w:val="30"/>') + head(3, 180, 60, 280, '<w:b/><w:sz w:val="24"/>') + head(4, 150, 60, 280, '<w:b/><w:color w:val="595959"/>')
-      + one('Quote', 'Quote', '<w:pBdr><w:left w:val="single" w:sz="12" w:space="12" w:color="D9D9D9"/></w:pBdr><w:ind w:left="270"/>', '<w:color w:val="595959"/>', 'Quote') + one('Code', 'Code', `<w:shd w:val="clear" w:color="auto" w:fill="F5F5F5"/>${sp(0, 0, 300)}<w:ind w:left="180" w:right="180"/>`, '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="20"/>', 'Code')
-      + one('FootnoteText', 'footnote text', sp(0, 40, 270), '<w:sz w:val="18"/>', 'FootnoteText') + one('Header', 'header', sp(0, 0, 240), '<w:color w:val="737373"/><w:sz w:val="18"/>', 'Header')
+  const FONTS = { sans: 'Inter', serif: 'Georgia', mono: 'Courier New' }, face = (f) => `<w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:cs="${f}"/>`;
+  const JCS = { left: 'left', center: 'center', right: 'right', justify: 'both' };
+  /** How letters look, in the order that Word wants. Nothing is written about what isn't there. */
+  const lettersXml = (a, code) => (code ? face('Consolas') : a.font ? face(FONTS[a.font]) : '') + (a.b === undefined ? '' : a.b ? '<w:b/>' : '<w:b w:val="0"/>') + (a.i === undefined ? '' : a.i ? '<w:i/>' : '<w:i w:val="0"/>') + (a.s ? '<w:strike/>' : '')
+    + (a.color ? `<w:color w:val="${a.color.slice(1).toUpperCase()}"/>` : '') + (a.size ? `<w:sz w:val="${Math.round(a.size * 2)}"/><w:szCs w:val="${Math.round(a.size * 2)}"/>` : '') + (a.u ? '<w:u w:val="single"/>' : a.u === 0 ? '<w:u w:val="none"/>' : '')
+    + (a.mark || code ? `<w:shd w:val="clear" w:color="auto" w:fill="${(a.mark || '#f0f0f0').slice(1).toUpperCase()}"/>` : '') + (a.up ? `<w:vertAlign w:val="${a.up === 'sub' ? 'subscript' : 'superscript'}"/>` : '');
+
+  function stylesXml(changed, inner) {
+    const is = (n) => styleIs(changed, n), sp = (a) => `<w:spacing w:before="${Math.round(a.above * 20)}" w:after="${Math.round(a.below * 20)}" w:line="${Math.round(a.line * 200)}" w:lineRule="auto"/>`, normal = is('normal');
+    const one = (id, name, n, { front = '', after = '', next = 'Normal' } = {}) => { const a = is(n), { font } = a, jc = a.align || (normal.align ? 'left' : ''); return `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="${next}"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr>${front}${sp(a)}${after}${jc ? `<w:jc w:val="${JCS[jc]}"/>` : ''}${/^h/.test(n) ? `<w:outlineLvl w:val="${n[1] - 1}"/>` : ''}</w:pPr><w:rPr>${lettersXml({ ...a, font: n === 'code' && font === 'mono' ? undefined : font, u: a.u || undefined }, false).replace(/^/, n === 'code' && font === 'mono' ? face('Consolas') : '')}</w:rPr></w:style>`; };
+    const head = (n) => one('Heading' + n, 'heading ' + n, 'h' + n, { front: '<w:keepNext/><w:keepLines/>' }), small = (id, name, p, r2, next = id) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="${next}"/><w:uiPriority w:val="39"/><w:pPr>${p}</w:pPr><w:rPr>${r2}</w:rPr></w:style>`;
+    const line = (n, c = 'D0D0D0', z = 4) => `<w:${n} w:val="single" w:sz="${z}" w:space="0" w:color="${c}"/>`;
+    return `${HEAD}<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr>${face(FONTS[normal.font || 'sans'])}<w:sz w:val="${normal.size * 2}"/><w:szCs w:val="${normal.size * 2}"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>${sp(normal)}</w:pPr></w:pPrDefault></w:docDefaults>`
+      + `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>${normal.align ? `<w:pPr><w:jc w:val="${JCS[normal.align]}"/></w:pPr>` : ''}<w:rPr>${lettersXml({ b: normal.b || undefined, i: normal.i || undefined, u: normal.u || undefined, color: normal.color })}</w:rPr></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>`
+      + one('Title', 'Title', 'title') + one('Subtitle', 'Subtitle', 'subtitle') + head(1) + head(2) + head(3) + head(4)
+      + one('Quote', 'Quote', 'quote', { front: '<w:pBdr><w:left w:val="single" w:sz="12" w:space="12" w:color="D9D9D9"/></w:pBdr>', after: '<w:ind w:left="270"/>', next: 'Quote' }) + one('Code', 'Code', 'code', { front: '<w:shd w:val="clear" w:color="auto" w:fill="F5F5F5"/>', after: '<w:ind w:left="180" w:right="180"/>', next: 'Code' }) + one('Caption', 'caption', 'caption')
+      + small('FootnoteText', 'footnote text', '<w:spacing w:before="0" w:after="40" w:line="270" w:lineRule="auto"/>', '<w:sz w:val="18"/>') + small('Header', 'header', '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>', '<w:color w:val="737373"/><w:sz w:val="18"/>')
+      + [1, 2, 3, 4].map((n) => small('TOC' + n, 'toc ' + n, `<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${inner}"/></w:tabs><w:spacing w:before="0" w:after="60"/>${n > 1 ? `<w:ind w:left="${(n - 1) * 240}"/>` : ''}`, '', 'Normal')).join('')
+      + `<w:style w:type="table" w:styleId="AllodialTable"><w:name w:val="Allodial table"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="39"/><w:tblPr><w:tblStyleRowBandSize w:val="1"/></w:tblPr><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr><w:tcPr><w:tcBorders>${line('bottom', 'A0A0A0', 8)}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="${HEAD_GREY.slice(1).toUpperCase()}"/></w:tcPr></w:tblStylePr><w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="F5F5F5"/></w:tcPr></w:tblStylePr></w:style>`
       + '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="11604F"/><w:u w:val="single"/></w:rPr></w:style><w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style></w:styles>';
   }
 
-  async function write(doc, title = '') {
+  /** `page` tells the number of the page that a heading is on, if somebody knows it. */
+  async function write(doc, title = '', { page: pageFor } = {}) {
     const rels = [], files = [], enc = (name, s) => files.push({ name, data: s, modified: new Date(1980, 0, 1) }), links = new Map(), pics = new Map(), types = new Set();
     const rel = (type, to, out) => { rels.push(`<Relationship Id="rId${rels.length + 1}" Type="${type.includes(':') ? type : TYPE + type}" Target="${esc(to)}"${out ? ' TargetMode="External"' : ''}/>`); return 'rId' + rels.length; };
     let part = rel; // footnotes and headers have a list of links of their own
     const noteNo = new Map(E.noteOrder(doc).filter((n) => doc.notes.has(n)).map((n, i) => [n, i + 1])), comNo = new Map([...doc.comments.keys()].map((c, i) => [c, i])), g = pageOf(doc.page);
     let shapes = 0, changes = 1000;
     const iso = (t) => new Date(t || 0).toISOString().replace(/\.\d+Z/, 'Z');
+    const by = (id) => { const q = doc.suggestions.get(id); return `w:id="${changes++}" w:author="${esc(q?.by || 'Somebody')}" w:date="${iso(q?.at)}"`; };
+    // Everything that something points to gets a name, and so does every heading that a table of contents lists.
+    const names = new Map(), called = (id) => { if (!names.has(id)) names.set(id, `_Ref${100000 + names.size}`); return names.get(id); }, tocs = new Map(doc.blocks.filter((b) => b.kind === 'toc').map((b) => [b.id, E.tocOf(doc, b)]));
+    for (const l of tocs.values()) for (const x of l) called(x.id);
+    for (const l of F.stories(doc)) for (const b of l) for (const q of b.kind === 'p' ? [b] : b.kind === 'table' ? b.rows.flatMap((r) => r.cells.flat()) : []) for (const r of q.runs) if (r.a.link?.[0] === '#') called(r.a.link.slice(1));
+    const place = (b) => (names.has(b.id) ? `<w:bookmarkStart w:id="${changes}" w:name="${names.get(b.id)}"/><w:bookmarkEnd w:id="${changes++}"/>` : '');
+    const lettersOf = (a) => (a.link ? '<w:rStyle w:val="Hyperlink"/>' : '') + lettersXml(a, a.code);
     const runXml = (r, inside = '') => {
-      const { a } = r, p = [];
-      if (a.link) p.push('<w:rStyle w:val="Hyperlink"/>');
-      if (a.code) p.push('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>');
-      if (a.b) p.push('<w:b/>'); if (a.i) p.push('<w:i/>'); if (a.s) p.push('<w:strike/>');
-      if (a.color) p.push(`<w:color w:val="${a.color.slice(1).toUpperCase()}"/>`);
-      if (a.size) p.push(`<w:sz w:val="${Math.round(a.size * 2)}"/><w:szCs w:val="${Math.round(a.size * 2)}"/>`);
-      if (a.u) p.push('<w:u w:val="single"/>');
-      if (a.mark || a.code) p.push(`<w:shd w:val="clear" w:color="auto" w:fill="${(a.mark || '#f0f0f0').slice(1).toUpperCase()}"/>`);
-      if (a.up) p.push(`<w:vertAlign w:val="${a.up === 'sub' ? 'subscript' : 'superscript'}"/>`);
-      const pr = p.length ? `<w:rPr>${p.join('')}</w:rPr>` : '';
+      const { a } = r, change = a.changed ? `<w:rPrChange ${by(a.changed)}><w:rPr>${lettersOf(a.was || {})}</w:rPr></w:rPrChange>` : '', rtl = !r.o && /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(r.t) ? '<w:rtl/>' : '', p = lettersOf(a) + rtl + change;
+      const pr = p ? `<w:rPr>${p}</w:rPr>` : '';
       if (inside) return `<w:r>${pr}${inside}</w:r>`;
       const t = a.removed ? 'delText' : 't';
       return `<w:r>${pr}${r.t.split(/([\t\n])/).filter(Boolean).map((s) => (s === '\t' ? '<w:tab/>' : s === '\n' ? '<w:br/>' : `<w:${t} xml:space="preserve">${esc(s)}</w:${t}>`)).join('')}</w:r>`;
     };
-    const object = (r) => {
+    const object = (r, alone) => {
       const { o } = r;
+      if (o.eq !== undefined) { const m = D.math.omml(o.eq, lettersXml({ color: r.a.color, size: r.a.size })); return alone ? `<m:oMathPara><m:oMathParaPr><m:jc m:val="${{ center: 'center', right: 'right' }[alone.align] || 'left'}"/></m:oMathParaPr>${m}</m:oMathPara>` : m; }
+      if (!o.note && !o.pic) return '';
       if (o.note) return noteNo.has(o.note) ? `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${noteNo.get(o.note)}"/></w:r>` : '';
       const p = doc.pics.get(o.pic);
       if (!p) return '';
       const key = o.pic + (part === rel ? '' : ' note');
       if (!pics.has(key)) { const file = `media/${o.pic}.${p.ends || p.type.split('/')[1].replace('jpeg', 'jpg')}`; if (!files.some((f) => f.name === 'word/' + file)) files.push({ name: 'word/' + file, data: p.bytes, modified: new Date(1980, 0, 1) }); types.add(p.type); pics.set(key, part('image', file)); }
       const w = Math.round(o.w * 9525), h = Math.round(o.h * 9525), id = ++shapes;
-      return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${w}" cy="${h}"/><wp:docPr id="${id}" name="Picture ${id}" descr="${esc(o.alt || '')}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${pics.get(key)}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+      const cut = o.crop ? `<a:srcRect ${['t', 'r', 'b', 'l'].map((k, i) => (o.crop[i] ? `${k}="${Math.round(o.crop[i] * 100000)}"` : '')).filter(Boolean).join(' ')}/>` : '';
+      const inside = `<wp:docPr id="${id}" name="Picture ${id}" descr="${esc(o.alt || '')}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${pics.get(key)}"/>${cut}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+      return `<w:r><w:drawing>${o.side ? `<wp:anchor distT="0" distB="76200" distL="152400" distR="152400" simplePos="0" relativeHeight="${251658240 + id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>${o.side}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${w}" cy="${h}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>${inside}</wp:anchor>` : `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${w}" cy="${h}"/>${inside}</wp:inline>`}</w:drawing></w:r>`;
     };
     // A comment begins at its first letter and ends after its last, which can be paragraphs apart.
     const ends = new Map();
     let at = 0;
     for (const p of E.places(doc).all) for (const r of E.blockAt(doc, p).runs) { at++; for (const c of r.a.comments || []) if (comNo.has(c)) { if (ends.has(c)) ends.get(c)[1] = at; else ends.set(c, [at, at]); } }
     at = 0;
-    const words = (runs) => {
+    const words = (runs, shape) => {
       let out = '';
+      const alone = shape && runs.length === 1 && runs[0].o?.eq !== undefined && !runs[0].a.link ? shape : null;
       for (const r of runs) {
         at++;
         for (const c of r.a.comments || []) if (ends.get(c)?.[0] === at) for (const n of thread(c)) out += `<w:commentRangeStart w:id="${n}"/>`;
-        let s = r.o ? object(r) : runXml(r);
-        if (r.a.link && s) { const k = r.a.link + (part === rel ? '' : ' note'); if (!links.has(k)) links.set(k, part('hyperlink', r.a.link, true)); s = `<w:hyperlink r:id="${links.get(k)}">${s}</w:hyperlink>`; }
-        for (const [k, tag] of [['removed', 'del'], ['added', 'ins']]) if (r.a[k]) { const q = doc.suggestions.get(r.a[k]); s = `<w:${tag} w:id="${changes++}" w:author="${esc(q?.by || 'Somebody')}" w:date="${iso(q?.at)}">${s}</w:${tag}>`; }
+        let s = r.o ? object(r, alone) : runXml(r);
+        if (r.a.link?.[0] === '#' && s) s = `<w:hyperlink w:anchor="${called(r.a.link.slice(1))}">${s}</w:hyperlink>`;
+        else if (r.a.link && s) { const k = r.a.link + (part === rel ? '' : ' note'); if (!links.has(k)) links.set(k, part('hyperlink', r.a.link, true)); s = `<w:hyperlink r:id="${links.get(k)}">${s}</w:hyperlink>`; }
+        for (const [k, tag] of [['removed', 'del'], ['added', 'ins']]) if (r.a[k] && s) s = `<w:${tag} ${by(r.a[k])}>${s}</w:${tag}>`;
         out += s;
         for (const c of r.a.comments || []) if (ends.get(c)?.[1] === at) for (const n of thread(c)) out += `<w:commentRangeEnd w:id="${n}"/><w:r><w:commentReference w:id="${n}"/></w:r>`;
       }
@@ -397,49 +549,106 @@
       if (a.start || !now[l]) { lists.push({ [l]: a.start || 1 }); now[l] = lists.length + 4; }
       return now[l];
     };
-    const props = (b, extra = '', style) => {
-      const { a } = b, l = a.level || 0, p = [];
-      if (style || a.style) p.push(`<w:pStyle w:val="${style || STYLE_ID[a.style]}"/>`);
+    const normal = styleIs(doc.styles, 'normal'), loose = normal.line !== 1.5 || normal.above || normal.align; // lists don't follow the text in these
+    let below = null; // a paragraph right after a table gets some room above it
+    const inShape = (b, a, extra, list) => {
+      const l = a.level || 0, p = [], back = HEBREW.test(F.factsOf(b).text), items = a.list && !a.style;
+      if (a.style) p.push(`<w:pStyle w:val="${STYLE_ID[a.style]}"/>`);
       p.push(extra);
-      if (a.list) p.push(`<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${listOf(a, l)}"/></w:numPr>`);
-      else if (F.factsOf(b).text || !l) now.length = 0;
-      if (a.line) p.push(`<w:spacing${a.list ? ' w:after="45"' : ''} w:line="${Math.round(a.line * 200)}" w:lineRule="auto"/>`); else if (a.list) p.push('<w:spacing w:after="45"/>');
+      if (list) p.push(`<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${list}"/></w:numPr>`);
+      if (back) p.push('<w:bidi/>');
+      const line = a.line || (items && loose ? 1.5 : 0), low = below === b && !/^h|title/.test(a.style || '');
+      if (line || a.list || low) p.push(`<w:spacing${low ? ' w:before="180"' : items && loose ? ' w:before="0"' : ''}${a.list ? ' w:after="45"' : ''}${line ? ` w:line="${Math.round(line * 200)}" w:lineRule="auto"` : ''}/>`);
       if (!a.list && l) p.push(`<w:ind w:left="${l * STEP + (a.style === 'quote' ? 270 : 0)}"/>`);
-      if (a.align) p.push(`<w:jc w:val="${a.align === 'justify' ? 'both' : a.align}"/>`);
-      const s = p.join('');
+      const { align } = a;
+      if (!align && items && normal.align) p.push('<w:jc w:val="left"/>');
+      if (align) p.push(`<w:jc w:val="${back && align === 'left' ? 'right' : back && align === 'right' ? 'left' : JCS[align]}"/>`);
+      return p.join('');
+    };
+    /** `ends` has what a suggestion does to the end of this paragraph. */
+    const props = (b, extra = '', ends = '') => {
+      const { a } = b, list = a.list && listOf(a, a.level || 0);
+      if (!a.list && (F.factsOf(b).text || !a.level)) now.length = 0;
+      const was = a.was || {}, s = inShape(b, a, extra, list) + ends + (a.changed ? `<w:pPrChange ${by(a.changed)}><w:pPr>${inShape(b, was, '', was.list && (was.list === 'number' ? now[was.level || 0] || 2 : was.list === 'check' ? (was.done ? 4 : 3) : 1))}</w:pPr></w:pPrChange>` : '');
       return s ? `<w:pPr>${s}</w:pPr>` : '';
     };
+    /** What is done to the end of each paragraph of a list, so that taking it back in Word gives what it gives here. */
+    function endsOf(list) {
+      const out = new Map(), tags = { added: 'ins', removed: 'del' };
+      for (const k of ['added', 'removed']) for (let i = 0; i < list.length; i++) {
+        if (!lineOrText(list[i]) || !list[i].a[k]) continue;
+        let j = i;
+        while (j + 1 < list.length && lineOrText(list[j + 1]) && list[j + 1].a[k]) j++;
+        const before = i > 0 && lineOrText(list[i - 1]), after = j + 1 < list.length && lineOrText(list[j + 1]);
+        let own = j + 1; // from here on nothing else is in them, so they can go with their own ends
+        while (after && own > i && wholly(list[own - 1], k)) own--;
+        for (let n = i; n <= j; n++) { const to = n - (before && n < own ? 1 : 0); out.set(to, (out.get(to) || '') + `<w:${tags[k]} ${by(list[n].a[k])}/>`); }
+        i = j;
+      }
+      return (i) => (out.has(i) ? `<w:rPr>${out.get(i)}</w:rPr>` : '');
+    }
     /** The last paragraph of a cell has no space below it. */
-    const tight = (s) => (!s ? '<w:pPr><w:spacing w:after="0"/></w:pPr>' : s.includes('w:after="45"') ? s.replace('w:after="45"', 'w:after="0"') : s.includes('<w:spacing') ? s.replace('<w:spacing', '<w:spacing w:after="0"') : /<w:(ind|jc) /.test(s) ? s.replace(/<w:(ind|jc) /, '<w:spacing w:after="0"/>$&') : s.replace('</w:pPr>', '<w:spacing w:after="0"/></w:pPr>'));
-    let text = '', broken = false;
-    for (const b of doc.blocks) {
-      if (b.kind === 'break') { if (broken) text += '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'; broken = true; now.length = 0; continue; }
-      if (b.kind === 'table') {
-        if (broken) { text += '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'; broken = false; }
+    const tight = (s) => { if (!s) return '<w:pPr><w:spacing w:after="0"/></w:pPr>'; const [, mine, rest] = /^([^]*?)(<w:pPrChange [^]*)?$/.exec(s), t = mine.includes('w:after="45"') ? mine.replace('w:after="45"', 'w:after="0"') : mine.includes('<w:spacing') ? mine.replace('<w:spacing', '<w:spacing w:after="0"') : /<w:(ind|jc) |<w:rPr>/.test(mine) ? mine.replace(/<w:(ind|jc) |<w:rPr>/, '<w:spacing w:after="0"/>$&') : mine.includes('</w:pPr>') ? mine.replace('</w:pPr>', '<w:spacing w:after="0"/></w:pPr>') : mine + '<w:spacing w:after="0"/>'; return t + (rest || ''); };
+    const broke = (a) => { const r = '<w:r><w:br w:type="page"/></w:r>', k = a?.added ? 'added' : a?.removed ? 'removed' : ''; return `<w:p>${k ? `<w:${k === 'added' ? 'ins' : 'del'} ${by(a[k])}>${r}</w:${k === 'added' ? 'ins' : 'del'}>` : r}</w:p>`; };
+    const field = (say, shown, dirty) => `<w:r><w:fldChar w:fldCharType="begin"${dirty ? ' w:dirty="true"' : ''}/></w:r><w:r><w:instrText xml:space="preserve"> ${say} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${shown}`, closed = '<w:r><w:fldChar w:fldCharType="end"/></w:r>', said2 = (t) => `<w:r><w:t xml:space="preserve">${esc(t)}</w:t></w:r>`;
+    function contents(b) {
+      const k = b.a.added ? 'ins' : b.a.removed ? 'del' : '', own = (x) => (!k ? x : `<w:${k} ${by(b.a.added || b.a.removed)}>${k === 'ins' ? x : x.replace(/<(\/?)w:t\b/g, '<$1w:delText').replace(/<(\/?)w:instrText\b/g, '<$1w:delInstrText')}</w:${k}>`), end = k ? `<w:rPr><w:${k} ${by(b.a.added || b.a.removed)}/></w:rPr>` : '';
+      const l = tocs.get(b.id), low = Math.min(...l.map((x) => x.level)), begin = own(field(`TOC \\o "1-${b.a.levels || 3}" \\h \\z \\u`, '', !pageFor));
+      if (!l.length) return `<w:p>${end ? `<w:pPr>${end}</w:pPr>` : ''}${begin}${own(closed)}</w:p>`;
+      return l.map((x, i) => { const n = pageFor?.(x.id), at = names.get(x.id); return `<w:p><w:pPr><w:pStyle w:val="TOC${Math.min(4, x.level - low + 1)}"/>${end}</w:pPr>${i ? '' : begin}<w:hyperlink w:anchor="${at}" w:history="1">${own(`${said2(x.text)}<w:r><w:tab/></w:r>${field(`PAGEREF ${at} \\h`, n ? said2(String(n)) : '') + closed}`)}</w:hyperlink>${i === l.length - 1 ? own(closed) : ''}</w:p>`; }).join('');
+    }
+    function tableXml(b) {
+      const all = b.cols.reduce((n, c) => n + c.w, 0), room = Math.round((g.inner - (g.cols - 1) * GAP) / g.cols * 56.6929), w = b.cols.map((c) => Math.round(c.w / all * room)), line = (n, on) => `<w:${n} w:val="${on ? 'single' : 'nil'}"${on ? ' w:sz="4" w:space="0" w:color="D0D0D0"' : ''}/>`;
+      const { head, lines } = b.a, regions = E.regionsOf(b), h = !lines || lines === 'rows', edges = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((n) => line(n, /left|right|V/.test(n) ? !lines : h)).join('');
+      const cellXml = (r, i) => {
+        const at = regions?.at[r][i], row = b.rows[r];
+        let across = 1, merge = '', c = row.cells[i], [y, x] = [r, i];
+        if (at) { across = at.across; if (at.down > 1) merge = '<w:vMerge w:val="restart"/>'; } else if (at === 0) {
+          while (x > 0 && regions.at[y][x] === 0 && !(regions.at[y][x] === 0 && ownerOf(y, x)[1] === x)) x--;
+          const [oy, ox] = ownerOf(r, i);
+          if (ox !== i || oy === r) return '';
+          across = regions.at[oy][ox].across; merge = '<w:vMerge/>'; c = [F.empty()]; y = oy; x = ox;
+        }
+        const a = b.rows[y].looks?.[b.cols[x].id] || F.BARE, own = row.looks?.[b.cols[i].id] || F.BARE, fill = a.fill || own.fill;
         now.length = 0;
-        const all = b.cols.reduce((n, c) => n + c.w, 0), room = Math.round(g.inner * 56.6929), w = b.cols.map((c) => Math.round(c.w / all * room)), line = (n) => `<w:${n} w:val="single" w:sz="4" w:space="0" w:color="D0D0D0"/>`;
-        text += `<w:tbl><w:tblPr><w:tblW w:w="${room}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(line).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="150" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="150" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${w.map((n) => `<w:gridCol w:w="${n}"/>`).join('')}</w:tblGrid>`
-          + b.rows.map((r) => `<w:tr>${r.cells.map((c, i) => { now.length = 0; return `<w:tc><w:tcPr><w:tcW w:w="${w[i]}" w:type="dxa"/></w:tcPr>${c.map((q, k) => `<w:p>${k === c.length - 1 ? tight(props(q)) : props(q)}${words(q.runs)}</w:p>`).join('')}</w:tc>`; }).join('')}</w:tr>`).join('') + '</w:tbl>';
+        const ends = endsOf(c);
+        return `<w:tc><w:tcPr><w:tcW w:w="${w.slice(i, i + across).reduce((p, q) => p + q, 0)}" w:type="dxa"/>${across > 1 ? `<w:gridSpan w:val="${across}"/>` : ''}${merge}${fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill.slice(1).toUpperCase()}"/>` : ''}${a.across ? `<w:vAlign w:val="${a.across === 'middle' ? 'center' : 'bottom'}"/>` : ''}</w:tcPr>${c.map((q, k) => { const s = props(q, '', ends(k)); return `<w:p>${k === c.length - 1 ? tight(s) : s}${place(q)}${words(q.runs, q.a)}</w:p>`; }).join('')}</w:tc>`;
+      };
+      const ownerOf = (r, c) => { for (let y = r; y >= 0; y--) for (let x = c; x >= 0; x--) { const p = regions.at[y][x]; if (p && y + p.down > r && x + p.across > c) return [y, x]; } return [r, c]; };
+      return `<w:tbl><w:tblPr><w:tblStyle w:val="AllodialTable"/><w:tblW w:w="${room}" w:type="dxa"/><w:tblBorders>${edges}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="150" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="150" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="${(0x400 | (head ? 0x20 : 0) | (lines === 'bands' ? 0 : 0x200)).toString(16).padStart(4, '0').toUpperCase()}" w:firstRow="${head ? 1 : 0}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${lines === 'bands' ? 0 : 1}" w:noVBand="1"/></w:tblPr><w:tblGrid>${w.map((n) => `<w:gridCol w:w="${n}"/>`).join('')}</w:tblGrid>`
+        + b.rows.map((r, y) => { const p = [head && !y ? '<w:tblHeader/>' : '', ...[['added', 'ins'], ['removed', 'del']].map(([k, tag]) => { const id = r.a?.[k] || b.a[k]; return id ? `<w:${tag} ${by(id)}/>` : ''; })].join(''); return `<w:tr>${p ? `<w:trPr>${p}</w:trPr>` : ''}${r.cells.map((_, i) => cellXml(y, i)).join('')}</w:tr>`; }).join('') + '</w:tbl>';
+    }
+    let text = '', broken = null;
+    const ends0 = endsOf(doc.blocks);
+    for (const [i, b] of doc.blocks.entries()) {
+      if (b.kind === 'other') continue;
+      if (b.kind === 'break') { if (broken) text += broke(broken.a); broken = b; now.length = 0; if (b.a && (b.a.added || b.a.removed)) { text += broke(b.a); broken = null; } continue; }
+      if (b.kind !== 'p') {
+        if (broken) { text += broke(broken.a); broken = null; }
+        now.length = 0;
+        if (b.kind === 'table') text += tableXml(b); else if (b.kind === 'toc') text += contents(b);
+        else text += `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="D0D0D0"/></w:pBdr><w:spacing w:before="60" w:after="180" w:line="240" w:lineRule="auto"/>${ends0(i)}</w:pPr></w:p>`;
         now.length = 0;
         continue;
       }
-      if (broken && !text) { text = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'; broken = false; }
-      text += `<w:p>${props(b, broken ? '<w:pageBreakBefore/>' : '')}${words(b.runs)}</w:p>`;
-      broken = false;
+      if (broken && !text) { text = broke(broken.a); broken = null; }
+      below = !broken && doc.blocks[i - 1]?.kind === 'table' ? b : null;
+      text += `<w:p>${props(b, broken ? '<w:pageBreakBefore/>' : '', ends0(i))}${place(b)}${words(b.runs, b.a)}</w:p>`;
+      broken = null;
     }
-    if (broken) text += '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    if (broken) text += broke(broken.a);
 
     // Headers and footers, with the numbers as fields.
-    const slots = (l, tag) => { const field = (s) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${s} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`, one = (s) => s.split(/(\{pages?\})/).filter(Boolean).map((t) => (t === '{page}' ? field('PAGE') : t === '{pages}' ? field('NUMPAGES') : `<w:r><w:t xml:space="preserve">${esc(t)}</w:t></w:r>`)).join(''); return `${HEAD}<w:${tag} ${W}><w:p><w:pPr><w:pStyle w:val="Header"/><w:tabs><w:tab w:val="center" w:pos="${Math.round(g.inner * 28.3465)}"/><w:tab w:val="right" w:pos="${Math.round(g.inner * 56.6929)}"/></w:tabs></w:pPr>${one(l[0])}${l[1] || l[2] ? '<w:r><w:tab/></w:r>' : ''}${one(l[1])}${l[2] ? '<w:r><w:tab/></w:r>' : ''}${one(l[2])}</w:p></w:${tag}>`; };
+    const slots = (l, tag) => { const FIELD = { '{page}': ['PAGE', '1'], '{pages}': ['NUMPAGES', '1'], '{title}': ['TITLE', title], '{date}': ['DATE', new Date().toLocaleDateString()] }, one = (s) => s.split(/(\{(?:pages?|title|date)\})/).filter(Boolean).map((t) => (FIELD[t] ? field(FIELD[t][0], said2(FIELD[t][1])) + closed : said2(t))).join(''); return `${HEAD}<w:${tag} ${W}><w:p><w:pPr><w:pStyle w:val="Header"/><w:tabs><w:tab w:val="center" w:pos="${Math.round(g.inner * 28.3465)}"/><w:tab w:val="right" w:pos="${Math.round(g.inner * 56.6929)}"/></w:tabs></w:pPr>${one(l[0])}${l[1] || l[2] ? '<w:r><w:tab/></w:r>' : ''}${one(l[1])}${l[2] ? '<w:r><w:tab/></w:r>' : ''}${one(l[2])}</w:p></w:${tag}>`; };
     const over = [];
     let refs = '';
     for (const [l, tag, name] of [[doc.header, 'hdr', 'header'], [doc.footer, 'ftr', 'footer']]) if (l.some(Boolean)) { enc(`word/${name}1.xml`, slots(l, tag)); over.push([`/word/${name}1.xml`, name]); refs += `<w:${name}Reference w:type="default" r:id="${rel(name, name + '1.xml')}"/>`; }
     const [t, r2, b2, l2] = doc.page.margins, [W0, H0] = g.mm;
-    const sect = `<w:sectPr>${refs}<w:pgSz w:w="${twips(W0)}" w:h="${twips(H0)}"${doc.page.wide ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${twips(t)}" w:right="${twips(r2)}" w:bottom="${twips(b2)}" w:left="${twips(l2)}" w:header="${twips(t / 2.4)}" w:footer="${twips(b2 / 2.4)}" w:gutter="0"/>${doc.first && refs ? '<w:titlePg/>' : ''}</w:sectPr>`;
-    enc('word/document.xml', `${HEAD}<w:document ${W} ${R} xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${text}${sect}</w:body></w:document>`);
-    enc('word/styles.xml', stylesXml()); rel('styles', 'styles.xml'); over.push(['/word/styles.xml', 'styles']);
+    const sect = `<w:sectPr>${refs}<w:pgSz w:w="${twips(W0)}" w:h="${twips(H0)}"${doc.page.wide ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${twips(t)}" w:right="${twips(r2)}" w:bottom="${twips(b2)}" w:left="${twips(l2)}" w:header="${twips(t / 2.4)}" w:footer="${twips(b2 / 2.4)}" w:gutter="0"/>${g.cols > 1 ? `<w:cols w:num="${g.cols}" w:space="${twips(GAP)}"/>` : ''}${doc.first && refs ? '<w:titlePg/>' : ''}</w:sectPr>`;
+    enc('word/document.xml', `${HEAD}<w:document ${W} ${R} ${WP}><w:body>${text}${sect}</w:body></w:document>`);
+    enc('word/styles.xml', stylesXml(doc.styles, twips((g.inner - (g.cols - 1) * GAP) / g.cols))); rel('styles', 'styles.xml'); over.push(['/word/styles.xml', 'styles']);
     enc('word/settings.xml', `${HEAD}<w:settings ${W}>${noteNo.size ? '<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`); rel('settings', 'settings.xml'); over.push(['/word/settings.xml', 'settings']);
-    enc('word/fontTable.xml', `${HEAD}<w:fonts ${W}><w:font w:name="Inter"><w:altName w:val="Arial"/><w:family w:val="swiss"/><w:pitch w:val="variable"/></w:font><w:font w:name="Consolas"><w:altName w:val="Courier New"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font></w:fonts>`); rel('fontTable', 'fontTable.xml'); over.push(['/word/fontTable.xml', 'fontTable']);
+    enc('word/fontTable.xml', `${HEAD}<w:fonts ${W}><w:font w:name="Inter"><w:altName w:val="Arial"/><w:family w:val="swiss"/><w:pitch w:val="variable"/></w:font><w:font w:name="Georgia"><w:altName w:val="Times New Roman"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font><w:font w:name="Consolas"><w:altName w:val="Courier New"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font></w:fonts>`); rel('fontTable', 'fontTable.xml'); over.push(['/word/fontTable.xml', 'fontTable']);
     const FORMATS = [['decimal', 'lowerLetter', 'lowerRoman'], ['•', '◦', '▪']];
     const lvls = (f) => Array.from({ length: 9 }, (_, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/>${f(i)}<w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${(i + 1) * STEP}" w:hanging="${STEP - 60}"/></w:pPr>`).map((s, i) => s + (f === mark2 || f === mark3 ? '<w:rPr><w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol" w:eastAsia="Segoe UI Symbol" w:cs="Segoe UI Symbol"/></w:rPr>' : '') + '</w:lvl>').join('');
     const bullet = (i) => `<w:numFmt w:val="bullet"/><w:lvlText w:val="${FORMATS[1][i % 3]}"/>`, number = (i) => `<w:numFmt w:val="${FORMATS[0][i % 3]}"/><w:lvlText w:val="%${i + 1}."/>`, mark2 = () => '<w:numFmt w:val="bullet"/><w:lvlText w:val="☐"/>', mark3 = () => '<w:numFmt w:val="bullet"/><w:lvlText w:val="☑"/>';
@@ -450,7 +659,7 @@
       part = (type, to, out) => { own.push(`<Relationship Id="rId${own.length + 1}" Type="${TYPE + type}" Target="${esc(to)}"${out ? ' TargetMode="External"' : ''}/>`); return 'rId' + own.length; };
       const list = [...noteNo].map(([id, n]) => `<w:footnote w:id="${n}">${doc.notes.get(id).map((p, i) => `<w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>${i ? '' : '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>'}${words(p.runs)}</w:p>`).join('')}</w:footnote>`).join('');
       part = rel;
-      enc('word/footnotes.xml', `${HEAD}<w:footnotes ${W} ${R} xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${list}</w:footnotes>`);
+      enc('word/footnotes.xml', `${HEAD}<w:footnotes ${W} ${R} ${WP}><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${list}</w:footnotes>`);
       if (own.length) enc('word/_rels/footnotes.xml.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${own.join('')}</Relationships>`);
       rel('footnotes', 'footnotes.xml'); over.push(['/word/footnotes.xml', 'footnotes']);
     }
@@ -468,7 +677,7 @@
   /** The sheet in millimetres, and how wide the text on it is. */
   function pageOf(page) {
     const [w, h] = { a4: [210, 297], letter: [215.9, 279.4] }[page.size], mm = page.wide ? [h, w] : [w, h];
-    return { mm, inner: Math.max(20, mm[0] - page.margins[1] - page.margins[3]) };
+    return { mm, inner: Math.max(20, mm[0] - page.margins[1] - page.margins[3]), cols: page.columns || 1 };
   }
   /** Word can't show WebP pictures, so the browser makes them PNG first. */
   async function safe(doc) {
@@ -483,8 +692,8 @@
     return { ...doc, pics };
   }
 
-  D.docx = { read, write, parse };
+  D.docx = { read, write, parse, styleIs };
   D.imports = { ...D.imports, docx: async (bytes, name) => F.write(await read(bytes, name)) };
-  D.exports = { ...D.exports, docx: async (bytes, name) => write(await safe(F.read(bytes)), name) };
+  D.exports = { ...D.exports, docx: async (bytes, name, how) => write(await safe(F.read(bytes)), name, how) };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

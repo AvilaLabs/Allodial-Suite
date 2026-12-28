@@ -5,6 +5,9 @@
   const D = typeof module !== 'undefined' ? require('./format.js') : Docs, F = D.format;
   const { run, look, shape, para, join, plain, slice, OBJECT, PLAIN, NORMAL, newId } = F;
   const edit = () => D.edit || require('./edit.js').edit;
+  const math = () => D.math || require('./math.js').math, settled = (doc) => (doc.suggestions.size ? edit().settleAll(doc, () => true, true) : doc); // what is suggested counts as said
+  /** The name that a heading has as a place in a page, the way most programs make them. */
+  const slugs = (doc) => { const out = new Map(), had = new Map(); for (const h of edit().headings(doc)) { const s = h.text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-') || 'part', n = had.get(s) || 0; had.set(s, n + 1); out.set(h.id, n ? `${s}-${n}` : s); } return out; };
   const base64 = (b) => { if (typeof Buffer !== 'undefined') return Buffer.from(b).toString('base64'); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
   const unbase64 = (s) => Uint8Array.from(atob(s.replace(/\s+/g, '')), (c) => c.charCodeAt(0));
   /** The bytes of a picture that is written into a text as an address. */
@@ -18,10 +21,13 @@
   // ---- plain text -------------------------------------------------------------------------------------------------------
 
   function text(doc, { apart = false } = {}) {
+    doc = settled(doc);
     const notes = numberOf(doc), nums = edit().numbers(doc.blocks);
-    const words = (b) => b.runs.map((r) => (r.o ? (r.o.note ? `[${notes.get(r.o.note)}]` : r.o.alt || '') : r.t)).join('');
+    const words = (b) => b.runs.map((r) => (r.o ? (r.o.note ? `[${notes.get(r.o.note)}]` : r.o.eq ?? (r.o.alt || '')) : r.t)).join('');
     const one = (b) => {
-      if (b.kind === 'break') return '';
+      if (b.kind === 'rule') return '———';
+      if (b.kind === 'toc') return edit().tocOf(doc, b).map((h) => '  '.repeat(Math.max(0, h.level - 1)) + h.text).join('\n');
+      if (b.kind !== 'p' && b.kind !== 'table') return '';
       if (b.kind === 'table') return b.rows.map((r) => r.cells.map((c) => c.map((p) => words(p)).join(' ').replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
       const mark = b.a.list === 'bullet' ? '• ' : b.a.list === 'number' ? nums.get(b.id) + ' ' : b.a.list === 'check' ? (b.a.done ? '[x] ' : '[ ] ') : '';
       return '  '.repeat(b.a.list ? b.a.level || 0 : 0) + mark + words(b);
@@ -40,24 +46,30 @@
   // ---- HTML ----------------------------------------------------------------------------------------------------------------
 
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const TAGS = { title: 'h1', subtitle: 'p', h1: 'h1', h2: 'h2', h3: 'h3', h4: 'h4', quote: 'blockquote', code: 'pre' };
-  const SHEET = 'body{font:16px/1.6 system-ui,sans-serif;max-width:46em;margin:3em auto;padding:0 1em;color:#111}h1,h2,h3,h4{font-weight:500;line-height:1.25}.title{font-size:2.2em;font-weight:300}.subtitle{font-size:1.2em;color:#555}p,li,blockquote,pre,td{white-space:pre-wrap;overflow-wrap:anywhere}blockquote{margin:1em 0;padding-left:1em;border-left:2px solid #ccc;color:#555}pre{margin:0;padding:0 1em;background:#f4f4f4}code{background:#f0f0f0;padding:.1em .3em;border-radius:3px}pre code{padding:0}table{border-collapse:collapse;width:100%;margin:1em 0}td{border:1px solid #ccc;padding:.4em .7em;vertical-align:top}td p{margin:0}img{max-width:100%;height:auto}.checks{list-style:none;padding-left:1.4em}.break{break-after:page}section{margin-top:3em;border-top:1px solid #ccc;font-size:.88em}';
+  const TAGS = { title: 'h1', subtitle: 'p', h1: 'h1', h2: 'h2', h3: 'h3', h4: 'h4', quote: 'blockquote', code: 'pre' }, CROPS = (o) => { const [t, right, b, l] = o.crop, w = o.w / (1 - l - right), h = o.h / (1 - t - b), n = (x) => Math.round(x * 10) / 10; return [`display:inline-block;overflow:hidden;width:${o.w}px;height:${o.h}px`, `max-width:none;width:${n(w)}px;height:${n(h)}px;margin:${n(-t * h)}px 0 0 ${n(-l * w)}px`]; };
+  /** The styles that were changed for this document, as rules for a page. */
+  const FACE = { sans: 'Inter,system-ui,sans-serif', serif: 'Georgia,serif', mono: 'ui-monospace,Consolas,monospace' };
+  const worn = (styles) => Object.entries(styles).map(([n, a]) => `${{ normal: 'body', title: '.title', subtitle: '.subtitle', h1: 'h1:not(.title)', quote: 'blockquote', code: 'pre', caption: '.caption' }[n] || n}{${[a.font && `font-family:${FACE[a.font]}`, a.size && `font-size:${a.size}pt`, a.color && `color:${a.color}`, a.b !== undefined && `font-weight:${a.b ? 'bold' : 'normal'}`, a.i !== undefined && `font-style:${a.i ? 'italic' : 'normal'}`, a.u && 'text-decoration:underline', a.line && `line-height:${a.line}`, a.align && `text-align:${a.align}`, a.above !== undefined && `margin-top:${a.above}pt`, a.below !== undefined && `margin-bottom:${a.below}pt`].filter(Boolean).join(';')}}`).join('')
+  const SHEET = 'body{font:16px/1.6 system-ui,sans-serif;max-width:46em;margin:3em auto;padding:0 1em;color:#111}h1,h2,h3,h4{font-weight:500;line-height:1.25}.title{font-size:2.2em;font-weight:300}.subtitle{font-size:1.2em;color:#555}p,li,blockquote,pre,td{white-space:pre-wrap;overflow-wrap:anywhere}blockquote{margin:1em 0;padding-left:1em;border-left:2px solid #ccc;color:#555}pre{margin:0;padding:0 1em;background:#f4f4f4}code{background:#f0f0f0;padding:.1em .3em;border-radius:3px}pre code{padding:0}table{border-collapse:collapse;width:100%;margin:1em 0}td{border:1px solid #ccc;padding:.4em .7em;vertical-align:top}td p{margin:0}img{max-width:100%;height:auto}th{border:1px solid #ccc;padding:.4em .7em;text-align:start;font-weight:600;background:#f5f5f5}th p{margin:0}.rows :is(td,th){border-width:1px 0}.none :is(td,th),.bands :is(td,th){border:0;background:none}.bands tr:nth-child(even){background:#f5f5f5}.caption{font-size:.82em;color:#555}hr{border:0;border-top:1px solid #ccc;margin:1.5em 0}nav a{display:block;color:inherit;text-decoration:none}ins{color:#11604f}del{color:#b3261e}.left{float:left;margin:0 1em .5em 0}.right{float:right;margin:0 0 .5em 1em}.checks{list-style:none;padding-left:1.4em}.break{break-after:page}section{margin-top:3em;border-top:1px solid #ccc;font-size:.88em}';
   /** `bare` leaves out what is around the text, for the clipboard. */
   function html(doc, title = '', bare = false) {
+    const names = slugs(doc), pointed = new Map(), place = (b) => (bare ? '' : names.has(b.id) ? ` id="${esc(names.get(b.id))}"` : pointed.has(b.id) ? ` id="${pointed.get(b.id)}"` : '');
+    if (!bare) for (const l of F.stories(doc)) for (const b of l) for (const q of b.kind === 'p' ? [b] : b.kind === 'table' ? b.rows.flatMap((x) => x.cells.flat()) : []) for (const x of q.runs) if (x.a.link?.[0] === '#' && !names.has(x.a.link.slice(1))) pointed.set(x.a.link.slice(1), 'place-' + x.a.link.slice(1));
     const notes = numberOf(doc);
     const words = (runs) => runs.map((r) => {
       const { a, o } = r;
       let s;
-      if (o?.note) { const n = notes.get(o.note); s = bare ? '' : `<sup><a href="#note${n}" id="ref${n}">${n}</a></sup>`; } else if (o?.pic) { const p = doc.pics.get(o.pic); s = p ? `<img src="data:${p.type};base64,${base64(p.bytes)}" alt="${esc(o.alt || '')}" width="${o.w}" height="${o.h}">` : ''; } else s = esc(r.t).replace(/\n/g, '<br>');
+      if (o?.note) { const n = notes.get(o.note); s = bare ? '' : `<sup><a href="#note${n}" id="ref${n}">${n}</a></sup>`; } else if (o?.eq !== undefined) s = math().mathml(o.eq, runs.length === 1); else if (o?.pic) { const p = doc.pics.get(o.pic), cut = o.crop && !bare && CROPS(o), side = o.side ? ` class="${o.side}"` : ''; s = p ? `<img${cut ? ` style="${cut[1]}"` : side} src="data:${p.type};base64,${base64(p.bytes)}" alt="${esc(o.alt || '')}"${cut ? '' : ` width="${o.w}" height="${o.h}"`}>` : ''; if (s && cut) s = `<span${side} style="${cut[0]}">${s}</span>`; } else if (o) s = ''; else s = esc(r.t).replace(/\n/g, '<br>');
       if (a.code) s = `<code>${s}</code>`;
       if (a.up) s = a.up === 'sub' ? `<sub>${s}</sub>` : `<sup>${s}</sup>`;
-      const css = [a.color && `color:${a.color}`, a.mark && `background-color:${a.mark}`, a.size && `font-size:${a.size}pt`].filter(Boolean).join(';');
+      const css = [a.color && `color:${a.color}`, a.mark && `background-color:${a.mark}`, a.size && `font-size:${a.size}pt`, a.font && `font-family:${FACE[a.font]}`].filter(Boolean).join(';');
       if (css) s = `<span style="${css}">${s}</span>`;
       if (a.s) s = `<s>${s}</s>`;
       if (a.u) s = `<u>${s}</u>`;
       if (a.i) s = `<em>${s}</em>`;
       if (a.b) s = `<strong>${s}</strong>`;
-      return a.link ? `<a href="${esc(a.link)}">${s}</a>` : s;
+      if (a.link?.[0] === '#') { const to = a.link.slice(1), n = names.get(to) || pointed.get(to); if (n && !bare) s = `<a href="#${esc(n)}">${s}</a>`; } else if (a.link) s = `<a href="${esc(a.link)}">${s}</a>`;
+      return a.added ? `<ins>${s}</ins>` : a.removed ? `<del>${s}</del>` : s;
     }).join('');
     const list = (blocks) => {
       let out = '';
@@ -74,8 +86,14 @@
         }
         shut(-1);
         if (b.kind === 'break') out += bare ? '' : '<div class="break"></div>';
-        else if (b.kind === 'table') out += `<table><tbody>${b.rows.map((r) => `<tr>${r.cells.map((c) => `<td>${list(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-        else { const tag = TAGS[b.a.style] || 'p', s = words(b.runs) || '<br>'; out += `<${tag}${/^(sub)?title$/.test(b.a.style) ? ` class="${b.a.style}"` : ''}${css(b.a)}>${tag === 'pre' ? `<code>${s}</code>` : s}</${tag}>`; }
+        else if (b.kind === 'rule') out += '<hr>';
+        else if (b.kind === 'toc') out += bare ? '' : `<nav>${edit().tocOf(doc, b).map((h) => `<a href="#${esc(names.get(h.id))}" style="margin-left:${(h.level - 1) * 1.4}em">${esc(h.text)}</a>`).join('')}</nav>`;
+        else if (b.kind === 'other') continue;
+        else if (b.kind === 'table') {
+          const g = edit().regionsOf(b)?.at, one = (c, r, i) => { const s = g?.[r][i], a = b.rows[r].looks?.[b.cols[i].id] || {}, t = b.a.head && !r ? 'th' : 'td', css = [a.fill && `background-color:${a.fill}`, a.across && `vertical-align:${a.across}`].filter(Boolean).join(';'); return s === 0 ? '' : `<${t}${s?.across > 1 ? ` colspan="${s.across}"` : ''}${s?.down > 1 ? ` rowspan="${s.down}"` : ''}${css ? ` style="${css}"` : ''}>${list(c)}</${t}>`; }, rows = b.rows.map((r, n) => `<tr>${r.cells.map((c, i) => one(c, n, i)).join('')}</tr>`);
+          out += `<table${b.a.lines ? ` class="${b.a.lines}"` : ''}>${b.a.head ? `<thead>${rows.shift()}</thead>` : ''}<tbody>${rows.join('')}</tbody></table>`;
+        }
+        else { const tag = TAGS[b.a.style] || 'p', s = words(b.runs) || '<br>'; out += `<${tag}${/^((sub)?title|caption)$/.test(b.a.style) ? ` class="${b.a.style}"` : ''}${place(b)}${css(b.a)}>${tag === 'pre' ? `<code>${s}</code>` : s}</${tag}>`; }
         if (!bare) out += '\n';
       }
       shut(-1);
@@ -85,20 +103,24 @@
     const body = list(doc.blocks), all = [...notes].filter(([n]) => doc.notes.has(n));
     if (bare) return `<meta charset="utf-8">${body}`;
     const under = all.length ? `<section><ol>${all.map(([n, k]) => `<li id="note${k}">${doc.notes.get(n).map((p) => words(p.runs)).join('<br>')} <a href="#ref${k}">↩</a></li>`).join('')}</ol></section>\n` : '';
-    return `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(title)}</title>\n<style>${SHEET}</style>\n</head>\n<body>\n${body}${under}</body>\n</html>\n`;
+    return `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(title)}</title>\n<style>${SHEET}${worn(doc.styles)}</style>\n</head>\n<body>\n${body}${under}</body>\n</html>\n`;
   }
 
   // ---- to Markdown ------------------------------------------------------------------------------------------------------------
 
   function markdown(doc) {
+    doc = settled(doc);
+    const names = slugs(doc);
     const notes = numberOf(doc), pics = new Map(), nums = edit().numbers(doc.blocks), titled = doc.blocks.some((b) => b.a?.style === 'title') ? 1 : 0;
-    const safe = (s) => s.replace(/[\\`*_[\]<]/g, '\\$&').replace(/~~+/g, (m) => '\\~'.repeat(m.length)).replace(/!$/, '\\!').replace(/&(?=#?\w+;)/g, '\\&');
+    const safe = (s) => s.replace(/[\\`*_[\]<]|\$(?=\S)|(?<=\S)\$/g, '\\$&').replace(/~~+/g, (m) => '\\~'.repeat(m.length)).replace(/!$/, '\\!').replace(/&(?=#?\w+;)/g, '\\&');
     const words = (runs, cell) => {
       let out = '';
       const br = cell ? '<br>' : '\\\n', punct = /[!-/:-@[-`{-~\u2010-\u2027]/, plainEnd = (c) => !c || /\s/.test(c) || punct.test(c);
       for (const [n, r] of runs.entries()) {
         const { a, o } = r;
         if (o?.note) { out += doc.notes.has(o.note) ? `[^${notes.get(o.note)}]` : ''; continue; }
+        if (o?.eq !== undefined) { const t = math().latex(o.eq).replace(/\s+/g, ' ').replace(/\$/g, '\\$').trim(); if (t) out += cell ? `$${t.replace(/\|/g, '\\vert ')}$` : runs.length === 1 ? `$$${t}$$` : `$${t}$`; continue; }
+        if (o && !o.pic) continue;
         if (o?.pic) { if (!doc.pics.has(o.pic)) continue; if (!pics.has(o.pic)) pics.set(o.pic, `picture${pics.size + 1}`); out += `![${safe(o.alt || '')}][${pics.get(o.pic)}]`; continue; }
         // Marks have to touch the words, so spaces at the ends go outside.
         const [, front, mid, back] = /^(\s*)([^]*?)(\s*)$/.exec(r.t), gap = (s) => s.replace(/\n/g, br);
@@ -109,12 +131,12 @@
         if (a.mark) s = `<mark>${s}</mark>`;
         if (a.u) s = `<u>${s}</u>`;
         // Marks next to a letter only count if they don't touch a comma or the like on the inside. Then tags say the same.
-        const next = runs[n + 1], after = back || (next && (next.o || next.a !== PLAIN ? '<' : next.t[0])), stars = a.link || ((!punct.test(s[0]) || plainEnd(front || out[out.length - 1])) && (!punct.test(s[s.length - 1]) || plainEnd(after)));
+        const next = runs[n + 1], after = back || (next && (next.o || next.a !== PLAIN ? '<' : next.t[0])), stars = (a.link && (a.link[0] !== '#' || names.has(a.link.slice(1)))) || ((!punct.test(s[0]) || plainEnd(front || out[out.length - 1])) && (!punct.test(s[s.length - 1]) || plainEnd(after)));
         const wrap = (m, tag) => (stars ? m + s + m : `<${tag}>${s}</${tag}>`);
         if (a.s) s = wrap('~~', 's');
         if (a.i) s = wrap('*', 'em');
         if (a.b) s = wrap('**', 'strong');
-        if (a.link) s = `[${s}](${a.link.replace(/[()\\<>]/g, (c) => '%' + c.charCodeAt(0).toString(16))})`;
+        if (a.link?.[0] === '#') { const to = names.get(a.link.slice(1)); if (to) s = `[${s}](#${to})`; } else if (a.link) s = `[${s}](${a.link.replace(/[()\\<>]/g, (c) => '%' + c.charCodeAt(0).toString(16))})`;
         // Two marks that touch would be read as one, so an empty comment goes between.
         out += gap(front) + (/[*~]$/.test(out) && !front && /^[*~]/.test(s) ? '<!---->' : '') + s + gap(back);
       }
@@ -126,9 +148,13 @@
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
       if (b.kind === 'break') { out.push('<div style="page-break-after: always"></div>', ''); continue; }
+      if (b.kind === 'rule') { out.push('---', ''); continue; }
+      if (b.kind === 'toc') { out.push('[TOC]', ''); continue; }
+      if (b.kind === 'other') continue;
       if (b.kind === 'table') {
+        const sides = b.cols.map((_, i) => { const l = new Set(b.rows.flatMap((r) => r.cells[i]).filter((p) => p.runs.length).map((p) => p.a.align)); return l.size === 1 ? { center: ' :---: |', right: ' ---: |' }[[...l][0]] || ' --- |' : ' --- |'; });
         const cell = (c) => c.map((p) => words(p.runs, true)).join('<br>').trim() || ' ', line = (r) => `| ${r.cells.map(cell).join(' | ')} |`;
-        out.push(line(b.rows[0]), `|${b.cols.map(() => ' --- |').join('')}`, ...b.rows.slice(1).map(line), '');
+        out.push(line(b.rows[0]), `|${sides.join('')}`, ...b.rows.slice(1).map(line), '');
         continue;
       }
       const { a } = b;
@@ -204,9 +230,10 @@
           const words = s.slice(i + 1, e), after = s.slice(e + 1, e + 4200);
           let url = null, l = 0;
           if ((m = /^\(\s*<?((?:[^\s()<>]|\([^\s()]*\))*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/.exec(after))) { url = m[1]; l = m[0].length; } else if ((m = /^\[([^\]]*)\]/.exec(after)) && ctx.refs.has((m[1] || words).toLowerCase())) { url = ctx.refs.get((m[1] || words).toLowerCase()); l = m[0].length; } else if (ctx.refs.has(words.toLowerCase())) url = ctx.refs.get(words.toLowerCase());
-          if (url !== null) { const to = F.link(url); put(inline(words, ctx, {}, deep + 1).map((r) => (to ? run(r.t, look({ ...r.a, link: to }), r.o) : r))); i = e + 1 + l; continue; }
+          if (url !== null) { const to = url[0] === '#' ? '#' + ctx.place(url.slice(1)) : F.link(url); put(inline(words, ctx, {}, deep + 1).map((r) => (to ? run(r.t, look({ ...r.a, link: to }), r.o) : r))); i = e + 1 + l; continue; }
         }
       }
+      if (c === '$' && (m = /^\$\$((?:[^$\\]|\\[^])+)\$\$/.exec(rest()) || /^\$(?![\s$])((?:[^$\\]|\\[^])*?[^\s\\$]|\\.)\$(?!\d)/.exec(rest()))) { put([run(OBJECT, PLAIN, F.thing({ eq: m[1].replace(/\\\$/g, '$') }))]); i += m[0].length; continue; }
       if (c === '<') {
         if ((m = /^<((?:https?:\/\/|mailto:)[^\s<>]+|[\w.+-]+@[\w.-]+\.\w+)>/i.exec(rest()))) { const l = F.link(/^(https?|mailto):/i.test(m[1]) ? m[1] : 'mailto:' + m[1]); flush(); say(m[1].replace(/^mailto:/i, ''), l ? { link: l } : {}); i += m[0].length; continue; }
         if ((m = /^<br\s*\/?>/i.exec(rest()))) { buf += '\n'; i += m[0].length; continue; }
@@ -249,7 +276,8 @@
   function fromMarkdown(source) {
     let lines = F.clean(source).split('\n').map((l) => l.replace(/^\t+/, (t) => '    '.repeat(t.length)));
     const notes = new Map(), refs = new Map(), pics = new Map(), found = new Map(), used = new Map();
-    const ctx = { notes, refs, missed: 0, pic: (p) => { const k = base64(p.bytes); if (!found.has(k)) { const id = newId(); found.set(k, id); pics.set(id, { type: p.type, bytes: p.bytes }); } return found.get(k); }, note: (n) => { if (used.has(n)) return null; used.set(n, newId()); return F.thing({ note: used.get(n) }); } };
+    const wanted = new Map(); // the places that something points to, by their names, with the id that each will have
+    const ctx = { notes, refs, missed: 0, place: (n) => { try { n = decodeURIComponent(n); } catch {} n = n.toLowerCase(); if (!wanted.has(n)) wanted.set(n, newId()); return wanted.get(n); }, pic: (p) => { const k = base64(p.bytes); if (!found.has(k)) { const id = newId(); found.set(k, id); pics.set(id, { type: p.type, bytes: p.bytes }); } return found.get(k); }, note: (n) => { if (used.has(n)) return null; used.set(n, newId()); return F.thing({ note: used.get(n) }); } };
     // Addresses and footnotes are written at the end, so they are looked for first.
     const rest = [];
     let fence = null;
@@ -303,15 +331,17 @@
         }
         levels = [];
         if ((m = /^ {0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/.exec(l))) { add(m[2], shape({ style: 'h' + Math.min(4, m[1].length) })); continue; }
-        if (/^ {0,3}([-*_])( *\1){2,}\s*$/.test(l)) continue;
+        if (/^ {0,3}([-*_])( *\1){2,}\s*$/.test(l)) { if (!quote) blocks.push(F.mark('rule', {})); continue; }
+        if (/^ {0,3}\[{1,2}_?toc_?\]{1,2}\s*$/i.test(l)) { if (!quote) blocks.push(F.mark('toc', { levels: 3 })); continue; }
+        if (/^ {0,3}\$\$\s*$/.test(l)) { const to = list.findIndex((x, n) => n > i && /\$\$\s*$/.test(x)); if (to > 0) { const eq = [...list.slice(i + 1, to), list[to].replace(/\$\$\s*$/, '')].join(' ').trim(); if (eq) blocks.push(para(newId(), mine({}), [run(OBJECT, PLAIN, F.thing({ eq }))])); i = to; continue; } }
         if (/^<div[^>]*page-break-after[^>]*>\s*(<\/div>)?$/i.test(l.trim())) { if (!quote) blocks.push({ id: newId(), kind: 'break' }); continue; }
         if (/^ {0,3}>/.test(l)) { const q = []; for (; i < list.length && list[i].trim() && (/^ {0,3}>/.test(list[i]) || !starts(list[i])); i++) q.push(list[i].replace(/^ {0,3}> ?/, '')); i--; part(q, true); continue; }
         if (l.includes('|') && i + 1 < list.length && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(list[i + 1]) && list[i + 1].includes('-') && cellsOf(l).length === cellsOf(list[i + 1]).length && !quote) {
-          const rows = [cellsOf(l)];
+          const rows = [cellsOf(l)], head = list[i + 1];
           for (i += 2; i < list.length && list[i].includes('|') && list[i].trim(); i++) rows.push(cellsOf(list[i]));
           i--;
-          const n = Math.min(200, rows[0].length);
-          blocks.push({ id: newId(), kind: 'table', cols: Array.from({ length: n }, () => ({ id: newId(), w: 100 })), rows: rows.map((r) => ({ id: newId(), cells: Array.from({ length: n }, (_, k) => [para(newId(), NORMAL, inline(r[k] || '', ctx))]) })) });
+          const n = Math.min(200, rows[0].length), sides = cellsOf(head).map((x) => (/^:-+:$/.test(x) ? 'center' : /^-+:$/.test(x) ? 'right' : undefined));
+          blocks.push({ id: newId(), kind: 'table', a: F.table({ head: 1 }), cols: Array.from({ length: n }, () => ({ id: newId(), w: 100 })), rows: rows.map((r) => ({ id: newId(), cells: Array.from({ length: n }, (_, k) => [para(newId(), shape({ align: sides[k] }), inline(r[k] || '', ctx))]) })) });
           continue;
         }
         let text = l.trim();
@@ -332,6 +362,13 @@
     if (ones.length === 1 && blocks[0] === ones[0] && heads.length > 1) list = blocks.map((b) => (!/^h\d$/.test(b.a?.style || '') ? b : para(b.id, shape({ ...b.a, style: b === ones[0] ? 'title' : 'h' + (b.a.style[1] - 1) }), b.runs)));
     const texts = new Map();
     for (const [n, t] of notes) if (used.has(n)) texts.set(used.get(n), [para(newId(), NORMAL, inline(soft(t), { ...ctx, notes: new Map() }))]);
+    // Links to a heading find it by the name it gets from its words.
+    if (wanted.size) {
+      const by = new Map(); for (const [id, n] of slugs({ blocks: list })) by.set(n.toLowerCase(), id);
+      const real = new Map([...wanted].map(([n, id]) => ['#' + id, by.has(n) ? '#' + by.get(n) : undefined])), fix = (p) => (p.runs.some((x) => real.has(x.a.link)) ? para(p.id, p.a, join(p.runs.map((x) => (real.has(x.a.link) ? run(x.t, look({ ...x.a, link: real.get(x.a.link) }), x.o) : x)))) : p);
+      list = list.map((b) => (b.kind === 'p' ? fix(b) : b.kind === 'table' ? { ...b, rows: b.rows.map((x) => ({ ...x, cells: x.cells.map((c) => c.map(fix)) })) } : b));
+      for (const [n, l] of texts) texts.set(n, l.map(fix));
+    }
     return F.make({ blocks: F.whole(list), notes: texts, pics });
   }
 

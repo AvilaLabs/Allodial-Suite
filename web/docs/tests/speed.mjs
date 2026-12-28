@@ -21,6 +21,7 @@ await live('speed', 7502, async (w) => {
   await t.js(`{window.T=[];let a;addEventListener('beforeinput',()=>{a=performance.now()},true);addEventListener('beforeinput',()=>{const from=a,work=performance.now()-a;requestAnimationFrame(()=>{const c=new MessageChannel();c.port1.onmessage=()=>{T.push([work,performance.now()-from])};c.port2.postMessage(0)})});
     window.LONG=[];new PerformanceObserver((l)=>{for(const x of l.getEntries())LONG.push(Math.round(x.duration))}).observe({entryTypes:['longtask']});
     if(${!!process.env.WHO}){window.WHO={};const e=Docs.now();for(const [o,n] of [[e,'save'],[e,'show'],[e,'apply'],[e,'draw'],[e,'showSel'],[e.layout,'run'],[e.around,'refresh'],[e.around,'stateText'],[e.around,'cards'],[e.around,'nowHeading'],[e.around,'headings'],[Docs.edit,'words'],[Docs.format,'write'],[Docs.format,'read'],[Docs.merging,'docs'],[e,'reveal'],[e,'anchor'],[e,'resize'],[e.layout,'set'],[e,'base'],[Docs.edit,'places']]){const f=o[n];o[n]=function(...a){const t=performance.now();try{return f.apply(this,a)}finally{const d=performance.now()-t;WHO[n]=Math.max(WHO[n]||0,Math.round(d*10)/10)}}}}}`);
+  await t.c('Performance.enable', { timeDomain: 'threadTicks' });
   const typing = async (name, place) => {
     await t.js(`{const e=Docs.now(),a=Docs.edit.places(e.doc).all.filter(p=>!p.story&&p.r===undefined);e.go({id:a[Math.floor((a.length-1)*${place})].id,at:20});T.length=0;LONG.length=0;window.WHO={}}`);
     await sleep(600);
@@ -29,6 +30,13 @@ await live('speed', 7502, async (w) => {
     say(`${name}: work for a letter ${work[0]} ms (95 of 100 under ${work[1]}, most ${work[2]}), until it's drawn ${frame[0]} ms (${frame[1]}, ${frame[2]})`);
     if (process.env.WHO) say(await t.js(`JSON.stringify([LONG,WHO])`));
     check(`${name}: a letter takes less than a frame`, work[0] < 16.7, work);
+    // The clock on the wall also counts what other programs do. The time of the page's own thread doesn't, and has everything in it: our work, the layout and the drawing.
+    const spent = async () => (await t.c('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000, each = [], none = [];
+    for (let i = 0; i < 40; i++) { const a = await spent(); await sleep(40); none.push(await spent() - a); }
+    for (let i = 0; i < 70; i++) { const a = await spent(); await t.type('and so it goes on '[i % 18]); await sleep(40); each.push(await spent() - a); }
+    none.sort((a, b) => a - b); each.sort((a, b) => a - b);
+    say(`${name}: ${each[35].toFixed(1)} ms of the processor for a letter with everything (95 of 100 under ${each[66].toFixed(1)}, most ${each[69].toFixed(1)}), ${none[20].toFixed(1)} without one`);
+    check(`${name}: 95 of 100 letters cost less than 16 ms`, each[66] < 16, each.slice(60));
   };
   await typing('at the beginning', 0.002); await typing('in the middle', 0.5); await typing('at the end', 1);
   const step = async (name, js) => { const ms = await t.js(`(()=>{const e=Docs.now(),a=performance.now();${js};const b=performance.now()-a;document.body.offsetHeight;return Math.round(b*10)/10})()`); say(`${name} ${ms} ms`); return ms; };
