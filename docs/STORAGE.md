@@ -141,6 +141,9 @@ one with its first change, so looking at your files uses up none.
 You can go back in time on the page, for one file or for everything. If a text is open while somebody changes it on another computer, the new text
 shows. If you were typing, both versions are kept and the page asks you which one you want.
 
+Search goes by the names of your files, and by what is in the ones made of text. All of it happens in the browser. The host only sees that the page gets many files at
+once. A folder is downloaded as one zip file, which the browser puts together.
+
 
 ## 10. What the host learns
 
@@ -169,7 +172,8 @@ A host that is dishonest can refuse to give things back, or act as if the newest
   other computer had heard it. If the host loses that, nobody can bring it back, and only some of it can be noticed.
 - **The page comes from the host.** That is fine while the host is your own computer. A dishonest one could send a page that steals your files, so later it has to come
   from somewhere else.
-- The page can't remove anything for good, download a whole folder or search inside files.
+- The page can't remove anything for good.
+- Search looks inside files made of text, and in no others yet. A browser has to get each of them from the host once for that, every time you open the page.
 - A browser may put a large file that you opened on your disk for a while, without sealing it.
 - What you can try now sends a block every second and not every ten, so that you don't have to wait.
 - If the host's clock and yours are wrong together, by more than a few days, the program can't tell.
@@ -198,7 +202,7 @@ says about each file has to agree with the folder. One computer after the other
 comes and goes in there too, with few numbers for all of them.
 
 `web/tests` runs the real page in a browser without a window, against a real host. It adds, edits, renames, moves and deletes, goes back in time,
-locks out a stolen computer, edits one file in two browsers, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
+locks out a stolen computer, searches, downloads a folder, edits one file in two browsers, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
 
 No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
 

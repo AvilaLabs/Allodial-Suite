@@ -134,7 +134,68 @@ const download = (f, v = cur(f)) => {
   if (!real) return toast('In the real one, this saves the file to your computer');
   real.save(f, v).catch((e) => toast(e.message));
 };
-const downloads = (ids) => ids.map((id) => S.files.get(id)).filter((f) => !isFolder(f)).forEach((f) => download(f));
+/** One file as it is, and folders or several things in one zip file. */
+async function downloads(ids) {
+  const picked = ids.map((id) => S.files.get(id));
+  if (!real || (picked.length === 1 && !isFolder(picked[0]))) return download(picked[0]);
+  const list = [], add = (f, path) => {
+    const v = cur(f), name = path + v.name;
+    if (!isFolder(f)) return void list.push({ name, f, v, modified: new Date(v.t) });
+    list.push({ name: name + '/', modified: new Date(v.t) });
+    for (const c of S.files.values()) if (!cur(c).gone && cur(c).parent === f.id) add(c, name + '/');
+  };
+  picked.forEach((f) => add(f, ''));
+  let stop = false, n = 0;
+  const files = list.filter((e) => e.f), said = toast(`Getting ${words.count(files.length, 'file')}`, 'Cancel', () => { stop = true; }, true);
+  try {
+    const todo = [...files];
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let e; !stop && (e = todo.shift()); said.say(`Getting ${words.count(files.length, 'file')}, ${Math.floor((++n / files.length) * 100)} %`)) e.data = await real.blob(e.v);
+    }));
+    if (stop) return;
+    said.say('Putting them into one file');
+    const whole = await Zip.zip(list);
+    if (stop) return;
+    real.give(whole, `${picked.length === 1 ? cur(picked[0]).name : 'Allodial Drive'}.zip`);
+    said.end();
+  } catch (e) { stop = true; said.end(); toast(e.message); }
+}
+
+// ---- looking inside files -----------------------------------------------------------------------------
+
+/** What can be read in a file, or null if there is nothing or it is too large to look at. */
+const readable = (f, v) => f.type === 'text' && v.size < 4e6;
+async function textIn(f, v) { return v.body.text ?? (await real.blob(v)).text(); }
+
+const looks = { busy: 0, left: 0, wait: 0, soon: 0, missed: 0 };
+/** Goes through the files while somebody searches, the newest first. What was read once stays in this window's memory. */
+async function lookInside() {
+  if (looks.busy) return;
+  const todo = () => (S.query.length < 2 ? [] : [...S.files.values()].filter((f) => !f.side && !isFolder(f)).map((f) => ({ f, v: at(f, S.time) }))
+    .filter(({ f, v }) => v?.body && v.body.inside === undefined && (!v.gone || S.view === 'deleted') && (real || v.body.text != null) && readable(f, v))).sort((a, b) => b.v.t - a.v.t);
+  const list = todo();
+  looks.missed = 0;
+  looks.left = list.length;
+  if (!list.length) return;
+  looks.busy = 4;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let e; S.query && (e = list.shift()); ) {
+      try { e.v.body.inside = (await textIn(e.f, e.v)).replace(/\s+/g, ' '); } catch (x) { if (x.later) looks.missed++; else e.v.body.inside = ''; }
+      looks.left = list.length;
+      looks.wait ||= setTimeout(() => { looks.wait = 0; if (S.query) render(); }, 120);
+    }
+    looks.busy--;
+  }));
+  looks.left = 0;
+  if (S.query) render();
+}
+/** Where the words are in a file, with a little of what is around them. */
+function found(v) {
+  const s = v.body?.inside, i = S.query.length < 2 || !s ? -1 : s.toLowerCase().indexOf(S.query.toLowerCase());
+  if (i < 0) return null;
+  const from = i < 14 ? 0 : s.indexOf(' ', i - 14) + 1 || i, start = from > i ? i : from;
+  return [start ? '… ' : '', s.slice(start, i), h('mark', {}, s.slice(i, i + S.query.length)), s.slice(i + S.query.length, i + 90)];
+}
 
 // ---- pretending to send -------------------------------------------------------------------------------
 
@@ -200,6 +261,8 @@ search.addEventListener('input', () => {
   if (S.query && !['files', 'recent', 'deleted'].includes(S.view)) S.view = 'files';
   S.picked.clear();
   render();
+  clearTimeout(looks.soon);
+  looks.soon = setTimeout(lookInside, 150);
 });
 
 const PLACES = [['files', 'Files'], ['recent', 'Recent'], ['deleted', 'Deleted'], ['storage', 'Storage']];
@@ -236,12 +299,12 @@ function go(place, folder = null, from = null) {
 
 function shown() {
   const all = [...S.files.values()].filter((f) => !f.side).map((f) => ({ f, v: at(f, S.time) })).filter((i) => i.v);
-  const q = S.query.toLowerCase();
+  const q = S.query.toLowerCase(), has = (v) => v.name.toLowerCase().includes(q) || found(v);
   let out;
-  if (S.view === 'deleted') out = all.filter((i) => i.v.gone && (!q || i.v.name.toLowerCase().includes(q)));
+  if (S.view === 'deleted') out = all.filter((i) => i.v.gone && (!q || has(i.v)));
   else {
     out = all.filter((i) => !i.v.gone);
-    if (q) out = out.filter((i) => i.v.name.toLowerCase().includes(q) && pathAt(S.files, i.f.id, S.time));
+    if (q) out = out.filter((i) => has(i.v) && pathAt(S.files, i.f.id, S.time));
     else if (S.view === 'recent') out = out.filter((i) => !isFolder(i.f) && pathAt(S.files, i.f.id, S.time)).sort((a, b) => b.v.t - a.v.t).slice(0, 24);
     else out = S.folder && !pathAt(S.files, S.folder, S.time) ? [] : out.filter((i) => i.v.parent === S.folder);
   }
@@ -339,13 +402,14 @@ const newest = (f) => [...S.files.values()].map((c) => [c, at(c, S.time)]).filte
   .sort((a, b) => b[1].t - a[1].t).slice(0, 2).reverse();
 
 function fill(el, { f, v }) {
-  const then = S.time !== Infinity, key = `${f.v.indexOf(v)} ${v.name} ${v.parent} ${v.body?.n} ${f.type} ${S.view} ${then} ${f.clash ? 1 : 0} ${f.sync.state} ${S.online} ${S.query}`;
+  const then = S.time !== Infinity, key = `${f.v.indexOf(v)} ${v.name} ${v.parent} ${v.body?.n} ${f.type} ${S.view} ${then} ${f.clash ? 1 : 0} ${f.sync.state} ${S.online} ${S.query} ${v.body?.inside === undefined}`;
   const picked = S.picked.has(f.id);
   el.classList.toggle('picked', picked);
   el.setAttribute('aria-selected', picked);
   if (el.dataset.key === key && !isFolder(f)) { $('.when', el).textContent = words.when(v.t); return; }
   el.dataset.key = key;
-  const where = S.query || S.view !== 'files' ? pathOf(v.parent) : '';
+  const says = S.query && found(v), where = says || (S.query || S.view !== 'files' ? pathOf(v.parent) : '');
+  el.classList.toggle('inside', !!says);
   el.replaceChildren(thumb(f, v, isFolder(f) ? newest(f) : []),
     h('div', { class: 'name' }, markOf(f), h('span', { title: v.name }, ...lit(v.name))),
     h('div', { class: 'where' }, where),
@@ -362,7 +426,7 @@ const pathOf = (parent) => ['Files', ...(pathAt(S.files, parent, S.time) || []).
 
 function emptiness() {
   if (!S.ready) return h('div', {}, h('p', {}, S.trouble || 'Opening your files'));
-  const [big, small] = S.query ? [`Nothing is called “${S.query}”`, 'Search looks at the names of all your files.']
+  const [big, small] = S.query && looks.left ? ['Looking inside your files', `${words.count(looks.left, 'file')} left`] : S.query && looks.missed ? [`Nothing has “${S.query}” in it so far`, `${words.count(looks.missed, 'file')} couldn’t be looked into without a connection.`] : S.query ? [`Nothing has “${S.query}” in it`, 'Search looks at the names of all your files, and inside the ones made of text.']
     : S.view === 'deleted' ? ['Nothing is deleted', real ? 'What you delete waits here, and you can bring it back.' : 'What you delete waits here until you remove it for good.']
     : S.time !== Infinity ? ['Nothing was here yet', 'Pull the tape to a later day.']
     : S.view === 'recent' ? ['Nothing yet', 'Files you add or change show up here.']
@@ -379,13 +443,13 @@ function header(want) {
     const path = S.folder ? pathAt(S.files, S.folder, then ? S.time : Infinity) || pathAt(S.files, S.folder, Infinity) || [] : [];
     const crumb = (id, name, last) => last ? h('h1', {}, name) : [h('button', { 'data-drop': id || 'top', onclick: () => (then ? (S.folder = id, render()) : go('files', id)) }, name), h('i', {}, '/')];
     left = h('div', { class: 'title path' }, crumb(null, 'Files', !path.length), path.map((p, i) => crumb(p.f.id, p.v.name, i === path.length - 1)));
-  } else left = h('div', { class: 'title' }, h('h1', {}, S.query ? words.count(want.length, 'match', 'matches') : { recent: 'Recent', deleted: 'Deleted', storage: 'Storage', computers: 'Computers' }[S.view]));
+  } else left = h('div', { class: 'title' }, h('h1', {}, S.query ? words.count(want.length, 'match', 'matches') : { recent: 'Recent', deleted: 'Deleted', storage: 'Storage', computers: 'Computers' }[S.view]), S.query && looks.left && want.length ? h('span', { class: 'many' }, `Looking inside ${words.count(looks.left, 'more file')}`) : '');
   if (picked.length && !then) {
     const one = picked.length === 1 && picked[0], ids = picked.map((f) => f.id);
     right = S.view === 'deleted'
       ? [button('Bring back', () => bringBack(ids), { class: 'solid' }), !real && button('Remove for good', () => forGood(ids))]
       : [one && button('Open', () => open(one)), one && !isFolder(one) && button('History', () => view(one, true)), one && button('Rename', () => rename(one)),
-        button('Move', () => chooseFolder(ids)), !(real && picked.some(isFolder)) && button('Download', () => (real ? downloads(ids) : download(one))), button('Delete', () => remove(ids))];
+        button('Move', () => chooseFolder(ids)), button('Download', () => downloads(ids)), button('Delete', () => remove(ids))];
     if (!one) right.unshift(h('span', { class: 'many' }, `${picked.length} selected`));
     right.push(h('button', { class: 'round', 'aria-label': 'Clear the selection', onclick: () => { S.picked.clear(); render(); } }, icon('close')));
   } else {
@@ -1068,12 +1132,14 @@ function menu(near, entries, up) {
 
 const toasts = h('div', { id: 'toasts', role: 'status' });
 document.body.append(toasts);
-function toast(text, button, act) {
-  const t = h('div', { class: 'toast' }, h('span', {}, text), button && h('button', { onclick: () => { end(); act(); } }, button));
+/** With `stay` it is there until it is told to end. */
+function toast(text, button, act, stay) {
+  const said = h('span', {}, text), t = h('div', { class: 'toast' }, said, button && h('button', { onclick: () => { end(); act(); } }, button));
   let gone = false;
   const end = () => { if (gone) return; gone = true; if (still()) return t.remove(); t.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(6px)' }], { duration: 140 }).onfinish = () => t.remove(); };
   toasts.replaceChildren(t);
   if (!still()) t.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+  if (stay) return { say: (s) => { said.textContent = s; }, end };
   let wait = setTimeout(end, button ? 7000 : 3200);
   t.addEventListener('pointerenter', () => clearTimeout(wait));
   t.addEventListener('pointerleave', () => { wait = setTimeout(end, 2500); });
@@ -1191,7 +1257,7 @@ list.addEventListener('contextmenu', (e) => {
   const ids = [...S.picked], one = ids.length === 1;
   menu({ x: e.clientX, y: e.clientY }, S.view === 'deleted' ? [['Bring back', () => bringBack(ids)], !real && ['Remove for good', () => forGood(ids)]] : [
     one && ['Open', () => open(f)], one && !isFolder(f) && ['History', () => view(f, true)], one && ['Rename', () => rename(f)], ['Move', () => chooseFolder(ids)],
-    one && (S.view !== 'files' || S.query) && ['Show where it is', () => show(f)], !(real && ids.some((i) => isFolder(S.files.get(i)))) && ['Download', () => (real ? downloads(ids) : download(f))], ['Delete', () => remove(ids)]]);
+    one && (S.view !== 'files' || S.query) && ['Show where it is', () => show(f)], ['Download', () => downloads(ids)], ['Delete', () => remove(ids)]]);
 });
 
 addEventListener('keydown', (e) => {
@@ -1250,6 +1316,7 @@ function follow() {
       .sort((a, b) => b.here - a.here || b.seen - a.seen);
     S.ready = true;
     render({ fresh: first });
+    if (S.query) lookInside();
     for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();
     document.querySelector('dialog.viewer')?.fresh?.();
     next = performance.now() + (performance.now() - t) * 4; // so there is always time left for the person

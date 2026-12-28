@@ -98,7 +98,7 @@ fn page(store: String) -> server::Page {
             "/style.css" => ("style.css", "text/css; charset=utf-8"),
             "/engine.wasm" => ("engine.wasm", "application/wasm"),
             "/font/inter.woff2" => ("font/inter.woff2", "font/woff2"),
-            "/art.js" | "/data.js" | "/tape.js" | "/real.js" | "/app.js" | "/worker.js" => {
+            "/art.js" | "/data.js" | "/tape.js" | "/zip.js" | "/real.js" | "/app.js" | "/worker.js" => {
                 (&path[1..], "text/javascript; charset=utf-8")
             }
             "/store" => {

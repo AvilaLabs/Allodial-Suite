@@ -97,6 +97,9 @@ main { display: flex; flex-direction: column; min-height: 0; background: var(--m
 [data-layout=pictures] .item > .thumb, .ghost[data-layout=pictures] > .thumb { height: 116px; margin-bottom: 10px; }
 [data-layout=pictures] .size, [data-layout=pictures] .where, .ghost[data-layout=pictures] :is(.size, .where) { display: none; }
 [data-layout=pictures] .when { padding-left: 20px; }
+[data-layout=pictures] .item.inside .where { display: block; padding-left: 20px; }
+[data-layout=pictures] .item.inside .when { display: none; }
+.where mark { background: none; color: var(--ink); border-bottom: 2px dotted var(--accent); }
 [data-layout=pictures][data-view=deleted] .when { padding-left: 0; }
 
 [data-layout=list] .item, .item.ghost[data-layout=list] { display: grid; grid-template-columns: 38px minmax(0, 1fr) minmax(0, 170px) 160px 76px; align-items: center; gap: 14px; height: 48px; padding: 0 14px 0 10px; }

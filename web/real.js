@@ -53,11 +53,12 @@ function makeReal() {
   }
   const isOpen = (f, b) => (f.type === 'text' ? b.text != null : !KINDS[f.type] || b.url);
 
-  async function save(f, v) {
-    const url = URL.createObjectURL(new Blob([await blobOf(v.body)], { type: 'application/octet-stream' }));
-    h('a', { href: url, download: v.name }).click();
+  function give(blob, name) {
+    const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
+    h('a', { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60e3);
   }
+  const save = async (f, v) => give(await blobOf(v.body), v.name);
 
   // The small pictures are made when they come into sight.
   const sight = new IntersectionObserver((list) => {
@@ -207,5 +208,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, open, isOpen, save, later, nextKey, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, withText, withFile, typeOf, newId, dropped };
 }
