@@ -95,14 +95,14 @@ function preview(bytes) {
     const doc = new Doc(bytes), g = Pdf.textSteps(doc, doc.pages[0], 250); let r; do r = g.next(); while (!r.done);
     const l = copyOf(r.value).split(/\n+/).map((s) => s.trim()).filter(Boolean);
     return { title: (l[0] || '').slice(0, 80), paras: l.slice(1, 8).map((s) => s.slice(0, 240)) };
-  } catch (e) { return { title: '', paras: [e?.kind === 'locked' ? 'This file has a password.' : ''].filter(Boolean) }; }
+  } catch (e) { return e?.kind === 'locked' || e?.kind === 'sealed' ? { title: '', paras: ['This file has a password.'], locked: true } : { title: '', paras: [] }; }
 }
 const image = (b) => fromPictures([b]);
 Object.assign(Pdf, {
   copyOf, readPicture, fromPictures, toPictures, text, preview,
   imports: { png: image, jpg: image, jpeg: image, webp: image, gif: image, bmp: image },
   exports: {
-    txt: async (bytes) => new Blob([await text(bytes)], { type: 'text/plain;charset=utf-8' }),
+    txt: async (bytes) => { new Doc(bytes); return new Blob([await text(bytes)], { type: 'text/plain;charset=utf-8' }); },
     zip: async (bytes, name) => { const { zip } = Zip; return zip((await toPictures(bytes, { name })).map((p) => ({ name: p.name, data: p.blob }))); },
   },
 });

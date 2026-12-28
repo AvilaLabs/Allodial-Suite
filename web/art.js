@@ -107,6 +107,7 @@ function thumb(f, v, kids = []) {
   const page = h('div', { class: `sheet ${f.type}` });
   if (f.type === 'text' && !(real && b.text == null)) page.textContent = (b.text || '').slice(0, 420);
   else if (f.type === 'text') return real.later(h('div', { class: 'thumb page' }, page), f, v);
+  else if (b.locked) page.append(h('span', { class: 'lock', html: '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M4.5 9h11v7.5h-11zM7 9V6.3a3 3 0 0 1 6 0V9M10 12v1.8"/></svg>' }), h('p', {}, b.paras[0]));
   else if (real && programOf(f) && !b.paras && !b.rows && !b.broken) return real.later(h('div', { class: 'thumb page' }, page), f, v);
   else if (f.type === 'sheet' && b.rows) {
     for (const row of b.rows.slice(0, 9)) page.append(h('div', {}, row.slice(0, 3).map((c) => h('span', {}, c))));

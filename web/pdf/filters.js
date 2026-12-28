@@ -1,5 +1,232 @@
-// What a stream was packed with. Deflate is in base.js, JBIG2 and JPEG have files of their own.
+// Opening files that have a password, and what a stream was packed with. Deflate is in base.js, JBIG2 and JPEG have files of their own.
+//
+// THE CRYPTOGRAPHY IN THIS SCRIPT IS OLD, AND IT ONLY READS. RC4 and MD5 are broken, and AES the way PDF uses it doesn't notice when a file
+// was tampered with. They are here because PDF files that already exist were locked with them, and for nothing else. Nothing here can lock a
+// file, nothing of the suite is protected with it, and no other part of the suite may use it. That is why RC4, MD5, SHA-2 and AES stay in the
+// first block below. It gives out one function, which opens a PDF.
+//
+// The browser's own `crypto.subtle` isn't used. It has neither RC4 nor MD5, it only answers later, and the small picture that Drive shows of a
+// file has to be there at once.
 'use strict';
+
+(() => {
+const { Dict, Stream, Trouble, join, nameOf } = Pdf;
+const rol = (x, n) => x << n | x >>> 32 - n, latin = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 255);
+/** Makes something the first time it is needed. */
+const once = (f) => { let v; return () => (v ??= f()); };
+
+function rc4(key, b) {
+  const s = new Uint8Array(256), out = new Uint8Array(b.length); let i = 0, j = 0;
+  for (; i < 256; i++) s[i] = i;
+  for (i = 0; i < 256; i++) { j = j + s[i] + key[i % key.length] & 255; const t = s[i]; s[i] = s[j]; s[j] = t; }
+  i = j = 0;
+  for (let n = 0; n < b.length; n++) { i = i + 1 & 255; const t = s[i]; j = j + t & 255; s[i] = s[j]; s[j] = t; out[n] = b[n] ^ s[s[i] + t & 255]; }
+  return out;
+}
+
+const SINES = once(() => Int32Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) | 0)), TURNS = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+/** What all three hashes do first: a one, zeros, and the length in bits. */
+function padded(b, block, big) {
+  const tail = block >> 3, n = Math.ceil((b.length + 1 + tail) / block) * block, p = new Uint8Array(n), v = new DataView(p.buffer);
+  p.set(b); p[b.length] = 128; v.setUint32(big ? n - 4 : n - 8, b.length << 3, !big); v.setUint32(big ? n - 8 : n - 4, b.length / 2 ** 29, !big);
+  return v;
+}
+function md5(b) {
+  const v = padded(b, 64, false), K = SINES(), s = new Int32Array([0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]);
+  for (let o = 0; o < v.byteLength; o += 64) {
+    let [a, x, y, z] = s;
+    for (let i = 0; i < 64; i++) {
+      const r = i >> 4, f = r === 0 ? x & y | ~x & z : r === 1 ? z & x | ~z & y : r === 2 ? x ^ y ^ z : y ^ (x | ~z), g = r === 0 ? i : r === 1 ? 5 * i + 1 & 15 : r === 2 ? 3 * i + 5 & 15 : 7 * i & 15;
+      const t = a + f + K[i] + v.getInt32(o + g * 4, true) | 0; a = z; z = y; y = x; x = x + rol(t, TURNS[r * 4 + (i & 3)]) | 0;
+    }
+    s[0] += a; s[1] += x; s[2] += y; s[3] += z;
+  }
+  return new Uint8Array(s.buffer);
+}
+
+/** The numbers of SHA-2 are what comes after the point in the roots of the first primes, 64 bits of it. SHA-256 takes the first half of each. */
+const ROOTS = once(() => {
+  const primes = []; for (let n = 2; primes.length < 80; n++) if (primes.every((p) => n % p)) primes.push(n);
+  const root = (p, k) => { const x = BigInt(p) << BigInt(64 * k); let lo = 0n, hi = 1n << 70n; while (hi - lo > 1n) { const m = lo + hi >> 1n; if (m ** BigInt(k) <= x) lo = m; else hi = m; } return BigInt.asUintN(64, lo); };
+  const halves = (l) => Int32Array.from(l.flatMap((x) => [Number(x >> 32n) | 0, Number(x & 0xffffffffn) | 0]));
+  return { cube: halves(primes.map((p) => root(p, 3))), square: halves(primes.slice(0, 16).map((p) => root(p, 2))) };
+});
+const out32 = (s, n) => { const b = new Uint8Array(n), v = new DataView(b.buffer); for (let i = 0; i * 4 < n; i++) v.setInt32(i * 4, s[i]); return b; };
+function sha256(b) {
+  const v = padded(b, 64, true), { cube, square } = ROOTS(), s = Int32Array.from({ length: 8 }, (_, i) => square[i * 2]), w = new Int32Array(64);
+  for (let o = 0; o < v.byteLength; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = v.getInt32(o + i * 4);
+    for (let i = 16; i < 64; i++) { const a = w[i - 15], e = w[i - 2]; w[i] = w[i - 16] + w[i - 7] + (rol(a, 25) ^ rol(a, 14) ^ a >>> 3) + (rol(e, 15) ^ rol(e, 13) ^ e >>> 10) | 0; }
+    let [a, c, d, e, f, g, x, y] = s;
+    for (let i = 0; i < 64; i++) {
+      const t = y + (rol(f, 26) ^ rol(f, 21) ^ rol(f, 7)) + (f & g ^ ~f & x) + cube[i * 2] + w[i] | 0, u = (rol(a, 30) ^ rol(a, 19) ^ rol(a, 10)) + (a & c ^ a & d ^ c & d) | 0;
+      y = x; x = g; g = f; f = e + t | 0; e = d; d = c; c = a; a = t + u | 0;
+    }
+    s[0] += a; s[1] += c; s[2] += d; s[3] += e; s[4] += f; s[5] += g; s[6] += x; s[7] += y;
+  }
+  return out32(s, 32);
+}
+/** SHA-512, or SHA-384 with `size` 48. Each number of 64 bits is two of 32, the higher one first. */
+function sha512(b, size = 64) {
+  const v = padded(b, 128, true), { cube, square } = ROOTS(), s = Int32Array.from(square.subarray(size === 64 ? 0 : 16, size === 64 ? 16 : 32)), w = new Int32Array(160), q = new Int32Array(16);
+  for (let o = 0; o < v.byteLength; o += 128) {
+    for (let i = 0; i < 32; i++) w[i] = v.getInt32(o + i * 4);
+    for (let i = 32; i < 160; i += 2) {
+      const ah = w[i - 30], al = w[i - 29], eh = w[i - 4], el = w[i - 3];
+      const lo = (w[i - 31] >>> 0) + (w[i - 13] >>> 0) + (((al >>> 1 | ah << 31) ^ (al >>> 8 | ah << 24) ^ (al >>> 7 | ah << 25)) >>> 0) + (((el >>> 19 | eh << 13) ^ (eh >>> 29 | el << 3) ^ (el >>> 6 | eh << 26)) >>> 0);
+      w[i] = w[i - 32] + w[i - 14] + ((ah >>> 1 | al << 31) ^ (ah >>> 8 | al << 24) ^ ah >>> 7) + ((eh >>> 19 | el << 13) ^ (el >>> 29 | eh << 3) ^ eh >>> 6) + (lo / 2 ** 32 | 0) | 0; w[i + 1] = lo | 0;
+    }
+    q.set(s);
+    for (let i = 0; i < 160; i += 2) {
+      const ah = q[0], al = q[1], eh = q[8], el = q[9];
+      const lo = (q[15] >>> 0) + (((el >>> 14 | eh << 18) ^ (el >>> 18 | eh << 14) ^ (eh >>> 9 | el << 23)) >>> 0) + ((el & q[11] ^ ~el & q[13]) >>> 0) + (cube[i + 1] >>> 0) + (w[i + 1] >>> 0);
+      const hi = q[14] + ((eh >>> 14 | el << 18) ^ (eh >>> 18 | el << 14) ^ (el >>> 9 | eh << 23)) + (eh & q[10] ^ ~eh & q[12]) + cube[i] + w[i] + (lo / 2 ** 32 | 0) | 0;
+      const lu = (((al >>> 28 | ah << 4) ^ (ah >>> 2 | al << 30) ^ (ah >>> 7 | al << 25)) >>> 0) + ((al & q[3] ^ al & q[5] ^ q[3] & q[5]) >>> 0);
+      const hu = ((ah >>> 28 | al << 4) ^ (al >>> 2 | ah << 30) ^ (al >>> 7 | ah << 25)) + (ah & q[2] ^ ah & q[4] ^ q[2] & q[4]) + (lu / 2 ** 32 | 0) | 0;
+      q.copyWithin(2, 0, 14);
+      const lx = (q[9] >>> 0) + (lo >>> 0), la = (lo >>> 0) + (lu >>> 0);
+      q[8] = q[8] + hi + (lx >= 2 ** 32 ? 1 : 0) | 0; q[9] = lx | 0; q[0] = hi + hu + (la >= 2 ** 32 ? 1 : 0) | 0; q[1] = la | 0;
+    }
+    for (let i = 0; i < 16; i += 2) { const lo = (s[i + 1] >>> 0) + (q[i + 1] >>> 0); s[i] = s[i] + q[i] + (lo >= 2 ** 32 ? 1 : 0); s[i + 1] = lo | 0; }
+  }
+  return out32(s, size);
+}
+
+/** The tables of AES, worked out from what they mean. `up` is for the way in, which only the hash of the newest files needs, `down` for the way out. */
+const TABLES = once(() => {
+  const S = new Uint8Array(256), I = new Uint8Array(256), up = [0, 1, 2, 3].map(() => new Int32Array(256)), down = [0, 1, 2, 3].map(() => new Int32Array(256)), two = (x) => (x << 1 ^ (x >> 7) * 0x11b);
+  for (let p = 1, q = 1, first = true; first || p !== 1; first = false) { p = p ^ two(p); q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255; if (q & 128) q ^= 9; const x = q ^ (q << 1 | q >> 7) ^ (q << 2 | q >> 6) ^ (q << 3 | q >> 5) ^ (q << 4 | q >> 4); S[p] = x & 255 ^ 99; }
+  S[0] = 99; for (let i = 0; i < 256; i++) I[S[i]] = i;
+  for (let i = 0; i < 256; i++) {
+    const s = S[i], s2 = two(s), e = s2 << 24 | s << 16 | s << 8 | s2 ^ s, x = I[i], x2 = two(x), x4 = two(x2), x8 = two(x4), d = (x8 ^ x4 ^ x2) << 24 | (x8 ^ x) << 16 | (x8 ^ x4 ^ x) << 8 | x8 ^ x2 ^ x;
+    for (let k = 0; k < 4; k++) { up[k][i] = rol(e, 32 - 8 * k); down[k][i] = rol(d, 32 - 8 * k); }
+  }
+  return { S, I, up, down };
+});
+function schedule(key, back) {
+  const { S, down } = TABLES(), n = key.length >> 2, rounds = n + 6, w = new Int32Array(4 * rounds + 4), v = new DataView(key.buffer, key.byteOffset, key.length), sub = (t) => S[t >>> 24] << 24 | S[t >>> 16 & 255] << 16 | S[t >>> 8 & 255] << 8 | S[t & 255];
+  for (let i = 0, c = 1; i < w.length; i++) { if (i < n) { w[i] = v.getInt32(i * 4); continue; } let t = w[i - 1]; if (i % n === 0) { t = sub(rol(t, 8)) ^ c << 24; c = c << 1 ^ (c >> 7) * 0x11b; } else if (n > 6 && i % n === 4) t = sub(t); w[i] = w[i - n] ^ t; }
+  if (!back) return w;
+  const r = new Int32Array(w.length);
+  for (let i = 0; i < w.length; i++) { const t = w[w.length - 4 - (i & ~3) + (i & 3)]; r[i] = i < 4 || i >= w.length - 4 ? t : down[0][S[t >>> 24]] ^ down[1][S[t >>> 16 & 255]] ^ down[2][S[t >>> 8 & 255]] ^ down[3][S[t & 255]]; }
+  return r;
+}
+/** AES with chained blocks, there or back, over whole blocks and with nothing filled up. */
+function aes(key, iv, b, back) {
+  const { S, I, up, down } = TABLES(), w = schedule(key, back), T = back ? down : up, L = back ? I : S, [t0, t1, t2, t3] = T, end = b.length & ~15, out = new Uint8Array(end), v = new DataView(b.buffer, b.byteOffset, b.length), o = new DataView(out.buffer), f = new DataView(iv.buffer, iv.byteOffset, 16), last = w.length - 4;
+  let p = f.getInt32(0), q = f.getInt32(4), r = f.getInt32(8), s = f.getInt32(12);
+  for (let at = 0; at < end; at += 16) {
+    const c0 = v.getInt32(at), c1 = v.getInt32(at + 4), c2 = v.getInt32(at + 8), c3 = v.getInt32(at + 12);
+    let x0 = c0 ^ w[0], x1 = c1 ^ w[1], x2 = c2 ^ w[2], x3 = c3 ^ w[3], k = 4;
+    if (!back) { x0 ^= p; x1 ^= q; x2 ^= r; x3 ^= s; }
+    // On the way back the rows move the other way, which is the same as taking the second and the fourth word the other way round.
+    if (back) for (; k < last; k += 4) { const y0 = t0[x0 >>> 24] ^ t1[x3 >>> 16 & 255] ^ t2[x2 >>> 8 & 255] ^ t3[x1 & 255] ^ w[k], y1 = t0[x1 >>> 24] ^ t1[x0 >>> 16 & 255] ^ t2[x3 >>> 8 & 255] ^ t3[x2 & 255] ^ w[k + 1], y2 = t0[x2 >>> 24] ^ t1[x1 >>> 16 & 255] ^ t2[x0 >>> 8 & 255] ^ t3[x3 & 255] ^ w[k + 2]; x3 = t0[x3 >>> 24] ^ t1[x2 >>> 16 & 255] ^ t2[x1 >>> 8 & 255] ^ t3[x0 & 255] ^ w[k + 3]; x0 = y0; x1 = y1; x2 = y2; }
+    else for (; k < last; k += 4) { const y0 = t0[x0 >>> 24] ^ t1[x1 >>> 16 & 255] ^ t2[x2 >>> 8 & 255] ^ t3[x3 & 255] ^ w[k], y1 = t0[x1 >>> 24] ^ t1[x2 >>> 16 & 255] ^ t2[x3 >>> 8 & 255] ^ t3[x0 & 255] ^ w[k + 1], y2 = t0[x2 >>> 24] ^ t1[x3 >>> 16 & 255] ^ t2[x0 >>> 8 & 255] ^ t3[x1 & 255] ^ w[k + 2]; x3 = t0[x3 >>> 24] ^ t1[x0 >>> 16 & 255] ^ t2[x1 >>> 8 & 255] ^ t3[x2 & 255] ^ w[k + 3]; x0 = y0; x1 = y1; x2 = y2; }
+    const one = (a, c, d, e, n) => L[a >>> 24] << 24 ^ L[c >>> 16 & 255] << 16 ^ L[d >>> 8 & 255] << 8 ^ L[e & 255] ^ w[last + n];
+    let z0 = back ? one(x0, x3, x2, x1, 0) : one(x0, x1, x2, x3, 0), z1 = back ? one(x1, x0, x3, x2, 1) : one(x1, x2, x3, x0, 1), z2 = back ? one(x2, x1, x0, x3, 2) : one(x2, x3, x0, x1, 2), z3 = back ? one(x3, x2, x1, x0, 3) : one(x3, x0, x1, x2, 3);
+    if (back) { z0 ^= p; z1 ^= q; z2 ^= r; z3 ^= s; p = c0; q = c1; r = c2; s = c3; } else { p = z0; q = z1; r = z2; s = z3; }
+    o.setInt32(at, z0); o.setInt32(at + 4, z1); o.setInt32(at + 8, z2); o.setInt32(at + 12, z3);
+  }
+  return out;
+}
+const NONE = new Uint8Array(16);
+/** A stream or a string: the first block says where the chain begins, and the last one is filled up with how much was missing. */
+function unchained(key, b) { if (b.length < 32) return b.subarray(0, 0); const x = aes(key, b.subarray(0, 16), b.subarray(16), true), n = x[x.length - 1]; return n > 0 && n < 17 ? x.subarray(0, x.length - n) : x; }
+
+// ---- which key it is ---------------------------------------------------------------------------------------------------------------
+
+const PAD = latin('\x28\xbf\x4e\x5e\x4e\x75\x8a\x41\x64\x00\x4e\x56\xff\xfa\x01\x08\x2e\x2e\x00\xb6\xd0\x68\x3e\x80\x2f\x0c\xa9\xfe\x64\x53\x69\x7a');
+const alike = (a, b, n) => { let d = 0; for (let i = 0; i < n; i++) d |= a[i] ^ b[i]; return d === 0; };
+/** The hash of PDF 2.0. It goes round 64 times and then until the last byte is small enough, which is after 288 at the latest. */
+function hash(password, salt, more, r) {
+  let k = sha256(join([password, salt, more]));
+  if (r < 6) return k;
+  for (let i = 0, last = 0; i < 64 || last > i - 32; i++) {
+    if (i > 300) break;
+    const one = join([password, k, more]), all = new Uint8Array(one.length * 64); for (let n = 0; n < 64; n++) all.set(one, n * one.length);
+    const e = aes(k.subarray(0, 16), k.subarray(16, 32), all, false); let m = 0; for (let n = 0; n < 16; n++) m += e[n];
+    k = m % 3 === 0 ? sha256(e) : sha512(e, m % 3 === 1 ? 48 : 64); last = e[e.length - 1];
+  }
+  return k.subarray(0, 32);
+}
+/** One password can be written as bytes in several ways, and files don't say in which one theirs was. */
+function spellings(password, r) {
+  const utf = (s) => new TextEncoder().encode(s);
+  if (r >= 5) { const s = password.replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, ' ').replace(/[\u00ad\u034f\u1806\u180b-\u180d\u200b-\u200d\u2060\ufe00-\ufe0f\ufeff]/g, ''); return [...new Set([s.normalize('NFKC'), password.normalize('NFC'), password])].map((x) => utf(x).subarray(0, 127)); }
+  const own = Pdf.string(password.normalize('NFC')), out = own.startsWith('\xfe\xff') ? [] : [latin(own)];
+  for (const s of new Set([password.normalize('NFC'), password])) { if (!/[^\0-\xff]/.test(s)) out.push(latin(s)); out.push(utf(s)); }
+  return out.filter((b, i) => !out.slice(0, i).some((q) => q.length === b.length && alike(q, b, b.length)));
+}
+const DAMAGED = 'The part of this file that says how it is encrypted is damaged, so it can’t be opened.';
+/** What the author asked for. It is only a wish, as whoever can read the file can do all of it. */
+const limits = (p, r) => [!(p & 4) && 'print', !(p & 8) && 'change', !(p & 16) && 'copy', r > 2 && !(p & 32) && !(p & 256) && 'fill'].filter(Boolean);
+
+/** Opens a file with a password: { by, limits, open(object, number, generation) }. `by` is who has this password, 'owner' or 'user'. */
+function unlock(doc, d, password) {
+  const kind = d.name('Filter'), v = d.num('V'), r = d.num('R'), sealed = (s) => new Trouble(s, 'sealed');
+  if (/PubSec|PPKLite|PPKMS/i.test(kind || '') || (kind !== 'Standard' && Array.isArray(d.get('Recipients')))) throw sealed('This file is encrypted for certain people, with their certificates. This program only opens files that are locked with a password.');
+  if (kind !== 'Standard' || ![1, 2, 4, 5].includes(v) || r < 2 || r > 6) { if (!kind && !v) throw sealed(DAMAGED); throw sealed('This file is encrypted in a way that this program doesn’t know.'); }
+  const text = (k, n) => { const s = d.get(k); if (typeof s !== 'string' || s.length < n) throw sealed(DAMAGED); return latin(s.slice(0, n)); };
+  const id = latin(String((doc.trailer.list('ID') || [])[0] ?? '')), p = d.num('P') | 0, meta = d.get('EncryptMetadata') !== false, filters = d.dict('CF');
+  /** Which way a filter goes: null leaves everything as it is. */
+  const way = (name) => {
+    if (!name || name === 'Identity') return null;
+    const f = filters?.dict(name), m = f?.name('CFM'); if (!f) throw sealed(DAMAGED);
+    if (!m || m === 'None') return null; if (!['V2', 'AESV2', 'AESV3'].includes(m) || (m === 'AESV3') !== (v === 5)) throw sealed('This file is encrypted in a way that this program doesn’t know.');
+    return m;
+  };
+  const streams = v < 4 ? 'V2' : way(d.name('StmF')), strings = v < 4 ? 'V2' : way(d.name('StrF')), files = v < 4 ? 'V2' : d.has('EFF') ? way(d.name('EFF')) : streams;
+  let key = null, by = 'user';
+  if (r >= 5) {
+    const O = text('O', 48), U = text('U', 48), OE = text('OE', 32), UE = text('UE', 32), none = new Uint8Array(0);
+    for (const w of spellings(password, r)) {
+      if (alike(hash(w, O.subarray(32, 40), U, r), O, 32)) { by = 'owner'; key = aes(hash(w, O.subarray(40, 48), U, r), NONE, OE, true); break; }
+      if (alike(hash(w, U.subarray(32, 40), none, r), U, 32)) { key = aes(hash(w, U.subarray(40, 48), none, r), NONE, UE, true); break; }
+    }
+  } else {
+    const O = text('O', 32), U = text('U', r === 2 ? 32 : 16), P = new Uint8Array(new Int32Array([p]).buffer), over = (k, i) => k.map((x) => x ^ i);
+    // Some programs leave out how long the key is, or count it in the wrong unit. The check says which length was right.
+    const said = d.num('Length'), lengths = r === 2 ? [5] : [...new Set([v === 4 ? 16 : said / 8, said / 8, said, filters?.dict('StdCF')?.num('Length'), 16, 5])].filter((n) => Number.isInteger(n) && n >= 5 && n <= 16);
+    const fill = (w) => join([w.subarray(0, 32), PAD]).subarray(0, 32), wide = (b, n) => { let k = md5(b); if (r > 2) for (let i = 0; i < 50; i++) k = md5(k.subarray(0, n)); return k.subarray(0, n); };
+    const opens = (w, n) => {
+      const k = wide(join([fill(w), O, P, id, r > 3 && !meta ? new Uint8Array([255, 255, 255, 255]) : new Uint8Array(0)]), n); if (r === 2) return alike(rc4(k, PAD), U, 32) ? k : null;
+      let x = md5(join([PAD, id])); for (let i = 0; i < 20; i++) x = rc4(over(k, i), x); return alike(x, U, 16) ? k : null;
+    };
+    outer: for (const w of spellings(password, r)) for (const n of lengths) {
+      const k = wide(fill(w), n); let x = O; for (let i = r > 2 ? 19 : 0; i >= 0; i--) x = rc4(over(k, i), x);
+      if ((key = opens(x, n))) { by = 'owner'; break outer; } if ((key = opens(w, n))) break outer;
+    }
+  }
+  if (!key) { const e = new Trouble('This file has a password.', 'locked'); e.wrong = password !== ''; throw e; }
+  const plain = (m, b, num, gen) => {
+    if (!m || !b.length) return b; if (m === 'AESV3') return unchained(key, b);
+    const k = md5(join([key, new Uint8Array([num, num >> 8, num >> 16, gen, gen >> 8]), m === 'AESV2' ? latin('sAlT') : new Uint8Array(0)])).subarray(0, Math.min(16, key.length + 5)); return m === 'V2' ? rc4(k, b) : unchained(k, b);
+  };
+  const say = (s, num, gen) => Pdf.raw(plain(strings, latin(s), num, gen));
+  /** The strings in an object. What a signature holds never was encrypted. */
+  const within = (x, num, gen, deep = 0) => {
+    if (deep > Pdf.MOST.depth) return; const list = Array.isArray(x) ? [...x.entries()] : x instanceof Dict ? [...x.map] : [];
+    for (const [k, y] of list) { if (typeof y === 'string') { if (!(k === 'Contents' && x.has('ByteRange'))) { const s = say(y, num, gen); if (Array.isArray(x)) x[k] = s; else x.map.set(k, s); } } else within(y, num, gen, deep + 1); }
+  };
+  return { by, limits: by === 'owner' ? [] : limits(p, r), open(x, num, gen) {
+    if (typeof x === 'string') return say(x, num, gen); if (!(x instanceof Stream)) { within(x, num, gen); return x; }
+    const { dict } = x, type = nameOf(dict.raw('Type')); if (type === 'XRef') return x; within(dict, num, gen);
+    const list = (k) => { const l = dict.get(k); return l == null ? [] : Array.isArray(l) ? [...l] : [l]; }, how = list('Filter'), set = list('DecodeParms'), own = how.findIndex((f) => nameOf(doc.get(f)) === 'Crypt'); let m = type === 'EmbeddedFile' ? files : type === 'Metadata' && !meta ? null : streams;
+    // A stream can name a filter of its own. It is undone here, so it goes from the list.
+    if (own >= 0) { const s = doc.get(set[own]); m = way(s instanceof Dict ? s.name('Name') : null); how.splice(own, 1); set.splice(own, 1); if (how.length) dict.set('Filter', how); else dict.map.delete('Filter'); if (set.some((q) => q !== null)) dict.set('DecodeParms', set); else dict.map.delete('DecodeParms'); }
+    return new Stream(dict, plain(m, x.body, num, gen));
+  } };
+}
+/** A file as one without a password that is only kept in memory: { doc, lock }. `lock` is null if it wasn't encrypted, and says otherwise who has
+ *  this password, what the author asked for, and whether a password was needed. The bytes that were given stay as they are. */
+function plain(bytes, password = '') {
+  const d = new Pdf.Doc(bytes, password); if (!d.lock) return { doc: d, lock: null };
+  if (!d.pages.length) return { doc: d, lock: d.lock };
+  const { by, limits: asks } = d.lock, damaged = d.repaired; Pdf.mend(d);
+  return { doc: new Pdf.Doc(Pdf.clean(d)), lock: { by, limits: asks, needed: password !== '', damaged } };
+}
+Object.assign(Pdf, { unlock, plain });
+})();
 
 (() => {
 const { MOST, Sink, inflate, Dict, SPACE } = Pdf;
