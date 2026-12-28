@@ -168,6 +168,25 @@ function cut(b, edits) {
 /** The words of these letters, for looking whether they are somewhere else. */
 const wordsOf = (gone) => { const t = Pdf.buildText(gone).s, out = new Set(); for (const line of t.split(/[\n\t]/)) for (const w of line.split(/\s+/)) { const k = w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''); if (k.length > 2 || /\d\d/.test(k)) out.add(k); } return [...out]; };
 
+/** Goes over one page with the knife and puts the new drawing in the place of the old one. */
+function* carve(t, p, knife, run) {
+  const { doc } = t;
+  knife.run = run;
+  let whole = null; const see = run.stream; run.stream = function (b, res) { if (!whole) whole = b; return see.call(this, b, res); };
+  yield* run.page(p, Pdf.ONE);
+  const { edits, names } = knife.top, res = doc.get(doc.inherited(p, 'Resources'));
+  if (edits.length) t.edit(p.ref, (d) => { d.set('Contents', t.add(Pdf.stream(doc, [], cut(whole, edits)))); if (names.length) d.set('Resources', more(doc, res instanceof Dict ? res : new Dict(doc), names)); });
+}
+/** Takes away the letters that are in the file but aren't seen. */
+class Ghosts extends Knife {
+  constructor(doc, t) { super(doc, [], t); this.image = function* () {}; this.path = this.clip = undefined; this.op = undefined; }
+  glyphs(list, font, g, run) { if (g.mode !== 3) return; this.letter = () => true; super.glyphs(list, font, g, run); }
+}
+function* dropUnseen(t) {
+  const old = new Set();
+  for (let n = 0; n < t.doc.pages.length; n++) { const p = t.doc.pages[n]; if (!p.ref) Pdf.flatPages(t); const k = new Ghosts(t.doc, t); yield* carve(t, t.doc.pages[n], k, new Run(t.doc, k, { most: 60000 })); for (const v of k.old) old.add(v); }
+  if (old.size) yield* forget(t, old);
+}
 /** Blacks out boxes: Map of page to a list of [x0, y0, x1, y1] in the measure of the page. Works as a generator, and gives
  *  { words, notes }. The file must be written with Pdf.clean afterwards. */
 function* blackout(t, map, { color = [0] } = {}) {
@@ -176,13 +195,10 @@ function* blackout(t, map, { color = [0] } = {}) {
     const page = doc.pages[n]; if (!page || !list.length) continue;
     if (!page.ref) Pdf.flatPages(t);
     const boxes = list.map(upright), p = doc.pages[n], knife = new Knife(doc, boxes, t), run = new Run(doc, knife, { most: 120000 });
-    knife.run = run;
-    let whole = null; const see = run.stream; run.stream = function (b, res) { if (!whole) whole = b; return see.call(this, b, res); };
-    yield* run.page(p, Pdf.ONE);
+    yield* carve(t, p, knife, run);
     all.push(...knife.gone); for (const s of knife.notes) notes.add(s); for (const n of knife.old) old.add(n);
     if (knife.ids.size) ids.set(n, knife.ids);
-    const { edits, names } = knife.top, res = doc.get(doc.inherited(p, 'Resources'));
-    t.edit(p.ref, (d) => { if (edits.length) { d.set('Contents', t.add(Pdf.stream(doc, [], cut(whole, edits)))); if (names.length) d.set('Resources', more(doc, res instanceof Dict ? res : new Dict(doc), names)); } for (const k of ['Thumb', 'PieceInfo', 'Metadata']) d.map.delete(k); });
+    t.edit(p.ref, (d) => { for (const k of ['Thumb', 'PieceInfo', 'Metadata']) d.map.delete(k); });
     dropUnder(t, p.ref, boxes);
     Pdf.drawOver(t, p.ref, `q ${P(...color)} ${color.length === 1 ? 'g' : 'rg'} ${boxes.map((b) => `${P(b[0], b[1], b[2] - b[0], b[3] - b[1])} re`).join(' ')} f Q\n`);
   }
@@ -265,5 +281,5 @@ function* findWords(doc, list) {
 }
 /** Which letters of a page lie under these boxes now? There shouldn't be any. */
 function lettersUnder(doc, n, boxes) { const k = new Knife(doc, boxes.map(upright), null); k.hush = () => {}; k.change = () => {}; k.image = function* () {}; k.enter = k.leave = undefined; k.path = k.clip = undefined; const r = new Run(doc, k, { most: 60000 }); k.run = r; Pdf.finish(r.page(doc.pages[n], Pdf.ONE)); return k.gone.map((x) => x.c.text).join('').trim(); }
-Object.assign(Pdf, { blackout, findWords, lettersUnder });
+Object.assign(Pdf, { dropUnseen, blackout, findWords, lettersUnder });
 })();

@@ -90,6 +90,8 @@ class Engine {
     this.texts.set(id, t);
     return t;
   }
+  /** Something that takes longer and gives a new file, such as blacking out. */
+  async work({ what, bytes, args }, stop) { return drive(Pdf.WORK[what](bytes, args || {}), stop); }
   async reading({ page }, stop) { return Pdf.reading(this.doc, page, await this.text({ page }, stop)); }
 }
 
@@ -120,7 +122,7 @@ function engine(bytes) {
     port.postMessage({ open: bytes });
   } catch { local(); }
   return {
-    render: (a) => ask('render', a), small: (a) => ask('small', a), text: (page) => ask('text', { page }), reading: (page) => ask('reading', { page }),
+    render: (a) => ask('render', a), small: (a) => ask('small', a), text: (page) => ask('text', { page }), reading: (page) => ask('reading', { page }), work: (what, bytes, args) => ask('work', { what, bytes, args }),
     update(list, trailer, ink) { updates.push([list, trailer, ink]); if (own) own.update(list, trailer, ink); else port.postMessage({ update: list, trailer, ink }); },
     close() { dead = true; port?.terminate(); jobs.clear(); own = null; port = null; },
     get worker() { return !!port; },

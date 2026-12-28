@@ -35,6 +35,7 @@ function labels(doc) {
 }
 /** Another order. `to` has the old places of the pages, and null where a new one comes, whose references are in `fresh`. */
 function arrange(t, to, fresh = []) {
+  for (const r of fresh || []) t.edit(r, (d) => d.set('ALDL_Id', Pdf.newId())); // so that merging knows a new page again
   const { doc } = t, was = flat(t), names = labels(doc); let k = 0;
   const refs = to.map((i) => (i === null ? fresh[k++] : was[i]));
   if (!refs.length) throw new Pdf.Trouble('A PDF needs at least one page.');
@@ -102,7 +103,7 @@ function bring(t, from, list) {
     }
     if (deep > 100) return null;
     if (Array.isArray(x)) return x.map((v) => go(v, deep + 1));
-    if (x instanceof Dict) { const d = t.dict(); for (const [k, v] of x.map) { if (k === 'StructParent' || k === 'StructParents') continue; d.set(k, go(v, deep + 1)); } return d; }
+    if (x instanceof Dict) { const d = t.dict(); for (const [k, v] of x.map) { if (k === 'StructParent' || k === 'StructParents') continue; d.set(k, k === 'NM' ? Pdf.newId() : go(v, deep + 1)); } return d; }
     if (x instanceof Stream) return new Stream(go(x.dict, deep + 1), x.body);
     return x;
   };

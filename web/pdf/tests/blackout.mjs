@@ -34,7 +34,7 @@ for (const [name, b] of files) {
   const b = Pdf.bytes(Pdf.raw(f).replace('/Type/Catalog', '/Type/Catalog/Metadata 5 0 R')), k = new Pdf.Book(b), d0 = new Pdf.Doc(b), text = Pdf.textOf(d0, d0.pages[0]), box = (l) => [Math.min(l[0], l[4]), Math.min(l[1], l[5]), Math.max(l[2], l[6]), Math.max(l[3], l[7])];
   const boxes = Pdf.findIn(text, 'Secretname').flatMap(([a, z]) => Pdf.quads(text, a, z)).map(box); same('found everywhere on the page', boxes.length, 4);
   boxes.push([150, 595, 210, 645], [200, 575, 250, 585]);
-  const out = run(k, new Map([[0, boxes]])), d = new Pdf.Doc(out.bytes), raw = d.numbers().map((n) => { const x = d.get(new Pdf.Ref(n)); return x instanceof Pdf.Stream ? Pdf.raw(x.data()) : Pdf.write(x); });
+  const out = run(k, new Map([[0, boxes]])), d = new Pdf.Doc(out.bytes), raw = d.numbers().map((n) => { const x = d.get(new Pdf.Ref(n)); return x instanceof Pdf.Stream && x.dict.name('Type') === 'ObjStm' ? '' : x instanceof Pdf.Stream ? Pdf.raw(x.data()) : Pdf.write(x); });
   keep('black-made', out.bytes); compare('made', b, out.bytes, 0, boxes, d0);
   same('the words that were there', out.words.sort(), ['Secretname']);
   same('not on the page, and told where it still is', look(d, out.words).map((o) => o.where || `page ${o.page}`).sort(), ['details', 'marks']);

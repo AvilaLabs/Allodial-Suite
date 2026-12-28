@@ -9,7 +9,7 @@ import vm from 'node:vm';
 export const HERE = dirname(fileURLToPath(import.meta.url)), PDF = join(HERE, '..');
 export const list = readFileSync(join(PDF, 'worker.js'), 'utf8').match(/importScripts\(([^)]*)\)/)[1].match(/[\w./-]+\.js/g);
 export const later = [...readFileSync(join(PDF, 'index.html'), 'utf8').matchAll(/src="([\w-]+\.js)"/g)].map((m) => m[1]);
-for (const f of [...list, 'edit.js', 'fields.js', 'marks.js', 'pages.js', 'blackout.js', 'hidden.js', 'merge.js']) if (existsSync(join(PDF, f))) vm.runInThisContext(readFileSync(join(PDF, f), 'utf8'), { filename: f });
+for (const f of [...list, 'merge.js']) if (existsSync(join(PDF, f))) vm.runInThisContext(readFileSync(join(PDF, f), 'utf8'), { filename: f });
 export const Pdf = vm.runInThisContext('Pdf');
 
 let bad = 0, good = 0;
