@@ -3,7 +3,7 @@
 
 (() => {
 const { Sheets } = globalThis;
-const { View, HEAD, isErr, colName, cellName, styleOf, areaName, ui, countOf, wholeRows, wholeCols } = Sheets;
+const { View, isErr, colName, cellName, styleOf, areaName, ui, countOf, wholeRows, wholeCols } = Sheets;
 const { mark, popup, menu, dialog, toast, closePopup } = ui;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform), K = (s) => (MAC ? s.replace('Ctrl+', '⌘').replace('Shift+', '⇧').replace('Alt+', '⌥') : s);
 
@@ -280,11 +280,11 @@ class Sheet {
       if (el.key !== key) { el.key = key; style.font = font; style.lineHeight = l.line + 'px'; }
       style.left = b.x - 2 + 'px'; style.top = b.y - 2 + 'px'; style.width = w + 3 + 'px'; style.minHeight = b.h + 3 + 'px';
       style.background = l.fill || ''; style.color = l.color || ''; style.textAlign = l.s.align || 'left';
-      v.cell.box.style.height = '0'; const high = Math.min(Math.max(b.h + 1, v.cell.box.scrollHeight), Math.max(60, g.h - Math.max(b.y, HEAD) - 10)); v.cell.box.style.height = high + 'px';
+      v.cell.box.style.height = '0'; const high = Math.min(Math.max(b.h + 1, v.cell.box.scrollHeight), Math.max(60, g.h - Math.max(b.y, g.headH) - 10)); v.cell.box.style.height = high + 'px';
       if (!this.help.hidden) this.float();
-    } else { const x = Math.max(g.headW, Math.min(g.w - 4, b.x)), y = Math.max(HEAD, Math.min(g.h - 20, b.y)); el.key = null; Object.assign(el.style, { left: x + 'px', top: y + 'px', width: '2px', minHeight: '16px', font: '', lineHeight: '', background: '', color: '' }); v.cell.box.style.height = '16px'; }
+    } else { const x = Math.max(g.headW, Math.min(g.w - 4, b.x)), y = Math.max(g.headH, Math.min(g.h - 20, b.y)); el.key = null; Object.assign(el.style, { left: x + 'px', top: y + 'px', width: '2px', minHeight: '16px', font: '', lineHeight: '', background: '', color: '' }); v.cell.box.style.height = '16px'; }
     const [hw, s] = [g.headW, v.sheet];
-    Object.assign(this.frame.style, { left: hw + 'px', top: HEAD + 'px', width: g.w - hw + 'px', height: g.h - HEAD + 'px' });
+    Object.assign(this.frame.style, { left: hw + 'px', top: g.headH + 'px', width: g.w - hw + 'px', height: g.h - g.headH + 'px' });
     for (const [id, x] of this.shapes) { const c = s.charts.get(id); if (!c) continue; const at = x.drag || spot(c); x.el.style.transform = `translate(${at.x - g.x}px, ${at.y - g.y}px)`; }
   }
   on_sheets() {
@@ -500,7 +500,7 @@ class Sheet {
     let a = v.trimmed(v.range);
     if (a.r1 === a.r2 && a.c1 === a.c2) a = v.region(a.r1, a.c1);
     if ((a.r1 === a.r2 && a.c1 === a.c2) || !Sheets.chartData(v.book, { range: { sheet: s, ...a } }).series.length) { toast('Select some cells with numbers first'); return; }
-    const g = v.grid, [fy, fx] = g.frozen(), right = s.C.start(a.c2) + s.C.sizeAt(a.c2) + 24, room = g.w - g.headW, w = Math.min(480, Math.max(240, room - 24)), hh = 300, x = right + w <= g.x + room ? right : Math.max(g.x + fx + 12, g.x + room - w - 24), y = Math.max(g.y + fy + 12, Math.min(s.R.start(a.r1), g.y + Math.max(0, g.h - HEAD - hh - 24)));
+    const g = v.grid, [fy, fx] = g.frozen(), right = s.C.start(a.c2) + s.C.sizeAt(a.c2) + 24, room = g.w - g.headW, w = Math.min(480, Math.max(240, room - 24)), hh = 300, x = right + w <= g.x + room ? right : Math.max(g.x + fx + 12, g.x + room - w - 24), y = Math.max(g.y + fy + 12, Math.min(s.R.start(a.r1), g.y + Math.max(0, g.h - g.headH - hh - 24)));
     const d = Sheets.chartData(v.book, { range: { sheet: s, ...a } }), dates = d.labelsAt && Sheets.isDate(styleOf(s.styleId(d.labelsAt.r1, d.labelsAt.c1)).format), id = Sheets.tag();
     v.run([{ t: 'prop', s: s.id, what: 'chart', id, v: { type: dates || d.labels.length > 30 ? 'line' : 'column', range: v.book.rangeOut(s, { sheet: s, ...a }), title: d.series.length === 1 && d.series[0].head ? d.series[0].name.slice(0, 200) : '', at: { x: Math.round(x), y: Math.round(y), w, h: hh } } }]);
     this.charts(true); this.shapes.get(id)?.el.focus({ preventScroll: true });

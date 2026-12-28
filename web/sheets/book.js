@@ -58,7 +58,7 @@ class Ranges {
 const WIDE = [0, 5, 14];
 
 class Sheet {
-  constructor(book, id) { this.book = book; this.id = id; this.name = ''; this.order = ''; this.rows = []; this.R = new Axis(ROWS, 24); this.C = new Axis(COLS, 100); this.frozen = [0, 0]; this.merged = []; this.filter = null; this.charts = new Map(); this.more = {}; this.ranges = new Ranges(); this.blocked = new Set(); this.wide = 0; this.far = false; this.spots = null; this.count = 0; this.things = Object.fromEntries(Sheets.KINDS.map((k) => [k, new Map()])); this.viewing = null; }
+  constructor(book, id) { this.book = book; this.id = id; this.name = ''; this.order = ''; this.rows = []; this.R = new Axis(ROWS, 24); this.C = new Axis(COLS, 100); this.frozen = [0, 0]; this.merged = []; this.filter = null; this.charts = new Map(); this.more = {}; this.ranges = new Ranges(); this.blocked = new Set(); this.wide = 0; this.far = false; this.spots = null; this.count = 0; this.things = Object.fromEntries(Sheets.KINDS.map((k) => [k, new Map()])); this.viewing = null; this.thingsAt = 0; this.kept = null; }
   get slots() { return { rows: this.R, cols: this.C }; }
   cell(r, c) { return this.rows[r]?.cells[c] || null; }
   make(r, c) {
@@ -90,7 +90,10 @@ class Sheet {
   /** 0 if a row is seen, 1 if somebody hid it and 2 if a filter did. */
   hidden(r) { const { hidden, filtered } = this.R; if (!hidden.size && !filtered.size) return 0; const id = this.R.id(r); return filtered.has(id) ? 2 : hidden.has(id) ? 1 : 0; }
   /** The style a cell shows, which may come from its row or column. */
-  styleId(r, c) { const x = this.rows[r]?.cells[c]; if (x && (x.s || x.v !== null || x.f)) return x.s; return (this.R.style.size && this.R.style.get(this.R.id(r))) || (this.C.style.size && this.C.style.get(this.C.id(c))) || (x ? x.s : ''); }
+  styleId(r, c) {
+    const x = this.rows[r]?.cells[c];
+    if (x) { const src = x.from || x; if (!x.s && src.arr?.marks) return markStyle(src.arr.marks[(r - src.r) * src.arr.w + c - src.c]); if (x.s || x.v !== null || x.f) return x.s; }
+    return (this.R.style.size && this.R.style.get(this.R.id(r))) || (this.C.style.size && this.C.style.get(this.C.id(c))) || (x ? x.s : ''); }
   each(f) { for (let r = this.next(0); r < Infinity; r = this.next(r + 1)) { const row = this.rows[r]; if (row) for (const x of row.cells) if (x) f(x); } }
   /** The last row and column with something in them, as [rows, columns]. */
   used(shown = false) {
@@ -102,6 +105,11 @@ class Sheet {
   mergedAt(r, c) { for (const m of this.merged) if (r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2) return m; return null; }
 }
 
+/** How the parts of a pivot table look, unless its cells have a look of their own. */
+function markStyle(m) {
+  if (!m) return '';
+  return (m.id ??= Sheets.styleId({ ...(m.head && { bold: true, fill: '#f3f3f3', ...(m.last && { bottom: 'thin #a6a6a6' }) }), ...(m.right && { align: 'right' }), ...((m.sum === true || m.sum === 'sub' || m.sum === 'all') && { bold: true }), ...(m.sum === 'all' && { top: 'thin #a6a6a6' }), ...(m.format && { format: m.format, ...(m.head && { align: 'right' }) }) }));
+}
 class Later { constructor() { this.cell = null; } }
 const later = new Later();
 
@@ -111,6 +119,7 @@ class Book {
     this.sheets = []; this.byId = new Map(); this.names = new Map(); this.kept = []; this.formulas = new Map();
     this.queue = []; this.moving = new Set(); this.epoch = 0; this.deep = 0; this.cost = 0; this.frames = []; this.wait = []; this.running = false;
     this.cache = new Map(); this.changed = new Set();
+    this.circular = new Set(); this.loops = 0; this.loopers = new Set(); // cells in circles, how often they may go around, and those that do
     this.room = 1e8; // how many empty places before cells far to the right there may be
     if (doc) this.load(doc);
   }
@@ -239,8 +248,10 @@ class Book {
   sheetId = (n) => this.sheetNamed(n)?.id;
   name(low) { return this.names.get(low)?.f || null; }
   readNames() { for (const n of this.names.values()) { n.f = Sheets.decode(n.src, this.sheets[0].id, 0, 0, this.places, this.formulas).f; } }
-  parse(text, sheet, r, c) { return Sheets.parse(text, r, c, this.sheetId, this.formulas); }
-  formulaText(cell) { return Sheets.textOf(cell.f, cell.r, cell.c, this.sheetName); }
+  parse(text, sheet, r, c) { return Sheets.parse(Sheets.untabled ? Sheets.untabled(this, text, sheet, r, c) : text, r, c, this.sheetId, this.formulas); }
+  formulaText(cell) { const t = Sheets.textOf(cell.f, cell.r, cell.c, this.sheetName); return Sheets.tabled ? Sheets.tabled(this, t, cell.sheet, cell.r, cell.c) : t; }
+  /** The formula with plain ranges only, for other programs. */
+  plainFormula(cell) { return Sheets.textOf(cell.f, cell.r, cell.c, this.sheetName); }
 
   /** Calls `g` with every range a formula names, also those behind names. */
   precedents(cell, g) {
@@ -292,7 +303,7 @@ class Book {
     for (const x of cells) if (x.f && !x.dirty) { x.dirty = true; this.queue.push(x); now.push(x); if (x.arr) this.ghosts(x, (g) => { g.dirty = true; now.push(g); }); }
     this.touch(now);
   }
-  all() { this.epoch++; this.cache.clear(); this.queue = []; const many = [], rest = []; for (const s of this.sheets) s.each((x) => { if (x.f) { x.dirty = true; (x.arr || /[A-Z]\(/.test(x.f.key) && MANY.test(x.f.key) ? many : rest).push(x); } else if (x.from) { x.dirty = true; } }); for (const x of many) this.queue.push(x); for (const x of rest) this.queue.push(x); }
+  all() { this.setting(); this.circular.clear(); this.epoch++; this.cache.clear(); this.queue = []; const many = [], rest = []; for (const s of this.sheets) s.each((x) => { if (x.f) { x.dirty = true; (x.arr || /[A-Z]\(/.test(x.f.key) && MANY.test(x.f.key) ? many : rest).push(x); } else if (x.from) { x.dirty = true; } }); for (const x of many) this.queue.push(x); for (const x of rest) this.queue.push(x); }
   ghosts(cell, g) { const { h, w } = cell.arr; for (let r = 0; r < h; r++) { const l = cell.sheet.rows[cell.r + r]?.cells; if (l) for (let c = 0; c < w; c++) { const x = l[cell.c + c]; if (x && x.from === cell) g(x); } } }
 
   // ---- working it out ----------------------------------------------------------------------------------------------------------------
@@ -314,9 +325,24 @@ class Book {
       if ((++n & 63) === 0 && performance.now() > until) { this.at++; return false; }
     }
     this.queue = []; this.at = 0;
+    if (this.loopers.size) this.around();
     return true;
   }
   at = 0;
+  /** Works out formulas that go in circles again and again, until next to nothing changes any more. Only if the file asks for it. */
+  around() {
+    const l = [...this.loopers].filter((x) => x.f); this.loopers.clear();
+    for (let i = 1, most = 1; i < this.loops && most > this.least; i++) {
+      most = 0;
+      for (const x of l) { const was = x.val; x.dirty = true; this.solve(x); most = Math.max(most, typeof x.val === 'number' && typeof was === 'number' ? Math.abs(x.val - was) : x.val === was ? 0 : 1); }
+      this.loopers.clear();
+    }
+    this.touch(l); for (const x of l) x.dirty = false;
+    for (const x of this.queue) if (x.dirty && x.f) this.solve(x);
+    this.queue = []; this.at = 0; this.loopers.clear();
+  }
+  /** Whether formulas may go in circles is said by the first sheet that says something about it. */
+  setting() { const p = this.sheets.map((s) => s.things.page.get('p')?.loops).find((n) => n > 0); this.loops = p ? Math.min(1000, Math.floor(p)) : 0; this.least = 0.0001; }
   /** A cell and all it needs. Deep chains are worked off in a list, as the browser only lets functions call each other so deep. */
   solve(cell) {
     const wait = this.wait = [cell];
@@ -353,14 +379,15 @@ class Book {
     } while (x.stale && ++tries < 5);
     this.cost = cost; this.deep = deep;
     x.busy = false; this.frames.pop();
-    if (x.circle) { x.circle = false; v = E.CIRC; }
+    if (x.circle) { x.circle = false; if (this.loops) this.loopers.add(x); else v = E.CIRC; }
+    if (v === E.CIRC) this.circular.add(x); else if (this.circular.size) this.circular.delete(x);
     this.finish(x, v);
   }
   /** Every formula between this one and itself is part of the circle. */
   circles(x) {
     const i = this.frames.indexOf(x);
     if (i >= 0) { for (let k = i; k < this.frames.length; k++) this.frames[k].circle = true; } else { for (let k = this.wait.indexOf(x); k < this.wait.length; k++) this.wait[k].circle = true; for (const f of this.frames) f.circle = true; }
-    x.val = E.CIRC;
+    if (this.loops) { if (isErr(x.val) || x.val === null) x.val = 0; } else x.val = E.CIRC;
   }
   finish(x, v) {
     if (v === null || v === undefined) v = 0;
@@ -490,7 +517,7 @@ class Book {
         case 'insert': { const b = this.bring(s, x); if (b) { back.push(b); whole = true; } break; }
         case 'remove': { back.push(...this.take(s, x)); whole = true; break; }
         case 'order': { back.push(this.reorder(s, x)); whole = true; break; }
-        case 'prop': { const was = this.prop(s, x.what, x.id, x.v); back.push({ t: 'prop', s: x.s, what: x.what, id: x.id, v: was }); if (x.what === 'name') whole = true; if (x.what === 'merged') this.loose = [...(this.loose || []), ...s.blocked, ...this.spilled(s)]; if (x.what === 'filter' || x.what === 'hidden' || (x.what === 'thing' && (x.id[0] === 'tables' || x.id[0] === 'views'))) whole = whole || this.sees(); break; }
+        case 'prop': { const was = this.prop(s, x.what, x.id, x.v); back.push({ t: 'prop', s: x.s, what: x.what, id: x.id, v: was }); if (x.what === 'name' || (x.what === 'thing' && x.id[0] === 'page')) whole = true; if (x.what === 'merged') this.loose = [...(this.loose || []), ...s.blocked, ...this.spilled(s)]; if (x.what === 'filter' || x.what === 'hidden' || (x.what === 'thing' && (x.id[0] === 'tables' || x.id[0] === 'views'))) whole = whole || this.sees(); break; }
         case 'sheet': {
           if (x.doc) { if (this.byId.has(x.id)) break; const made = this.addSheet(x.id, x.doc); this.arrange(); this.fill(made, x.doc); this.again(); for (const o of this.sheets) for (const [k, v] of o.charts) if (!v.range) o.charts.set(k, this.readChart(o, { ...v, range: v.src })); back.push({ t: 'sheet', id: x.id, doc: null }); } else {
             const old = this.byId.get(x.id);
@@ -710,7 +737,7 @@ class Book {
       case 'merged': was = s.merged.map((m) => this.rangeOut(s, m)); s.merged = v.map((m) => this.rangeIn(s, m)).filter(Boolean).map(({ r1, c1, r2, c2 }) => ({ r1, c1, r2, c2 })); return was;
       case 'filter': was = s.filter && this.writeFilter(s, s.filter); s.filter = v && this.readFilter(s, v); this.refilter(s); return was;
       case 'level': case 'clevel': { const A = what === 'level' ? s.R : s.C; was = A.level.get(id) || null; if (v) A.level.set(id, v); else A.level.delete(id); return was; }
-      case 'thing': { const [kind, k] = id, m = s.things[kind], x = m.get(k); was = x ? this.writeThing(s, x) : null; if (v) m.set(k, this.readThing(s, v)); else m.delete(k); if (kind === 'tables' || kind === 'views') this.refilter(s); return was; }
+      case 'thing': { s.thingsAt++; const [kind, k] = id, m = s.things[kind], x = m.get(k); was = x ? this.writeThing(s, x) : null; if (v) m.set(k, this.readThing(s, v)); else m.delete(k); if (kind === 'tables' || kind === 'views') this.refilter(s); return was; }
       case 'chart': { const c = s.charts.get(id); was = c ? this.writeChart(s, c) : null; if (v) s.charts.set(id, this.readChart(s, v)); else s.charts.delete(id); return was; }
     }
     return null;
@@ -747,7 +774,7 @@ function shown(s, r, c) { const v = s.book.read(s, r, c); return v === null ? ''
 const isBlank = (e) => e === null || (Array.isArray(e) && e[0] === null);
 const sameCell = (a, b) => a === b || ((typeof a === 'object' || typeof b === 'object') && JSON.stringify(a) === JSON.stringify(b));
 /** Functions that often give many cells. They go first, so that nothing has to be worked out twice. */
-const MANY = /\b(SEQUENCE|FILTER|SORT|SORTBY|UNIQUE|TRANSPOSE|RANDARRAY|TEXTSPLIT|VSTACK|HSTACK|TAKE|DROP|CHOOSECOLS|CHOOSEROWS|TOCOL|TOROW|WRAPROWS|WRAPCOLS|EXPAND|MAKEARRAY|MAP|SCAN|BYROW|BYCOL|MMULT|MINVERSE|MUNIT|LINEST|LOGEST|TREND|GROWTH|FREQUENCY|LET|XLOOKUP|TRIMRANGE)\(/;
+const MANY = /\b(SEQUENCE|FILTER|SORT|SORTBY|UNIQUE|TRANSPOSE|RANDARRAY|TEXTSPLIT|VSTACK|HSTACK|TAKE|DROP|CHOOSECOLS|CHOOSEROWS|TOCOL|TOROW|WRAPROWS|WRAPCOLS|EXPAND|MAKEARRAY|MAP|SCAN|BYROW|BYCOL|MMULT|MINVERSE|MUNIT|LINEST|LOGEST|TREND|GROWTH|FREQUENCY|LET|XLOOKUP|TRIMRANGE|GROUPBY|PIVOTBY|PIVOT|REGEXEXTRACT)\(/;
 /** Words in a formula that may be names, in small letters. */
 function wordsOf(f) {
   const out = new Set();

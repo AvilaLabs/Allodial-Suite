@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-const Sheets = typeof module !== 'undefined' ? require('./money.js') : globalThis.Sheets;
+const Sheets = typeof module !== 'undefined' ? require('./pivot.js') : globalThis.Sheets;
 const { ROWS, COLS, order, readName, hash } = Sheets;
 
 const VERSION = 2; // 1 is still written as long as nothing in the file needs more, so that older programs can open it

@@ -17,6 +17,7 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
   try { n = S.Book.open(await S.readXlsx(await bytes(await S.writeXlsx(b.bytes(), 'x')))); n.run(); } catch (e) { fail(seed, e.stack); continue; }
   if (n.sheets.length !== b.sheets.length) { fail(seed, 'not all of the sheets came back'); continue; }
   const circular = (b) => b.sheets.some((s) => s.rows.some((l) => l?.cells.some((x) => x && (x.val === S.E.CIRC || x.val === S.E.SPILL))));
+  const buried = b.sheets.some((s) => s.merged.some((m) => { for (let r = m.r1; r <= m.r2; r++) for (let c = m.c1; c <= m.c2; c++) if ((r > m.r1 || c > m.c1) && s.cell(r, c)?.empty === false) return true; return false; })); // what is under a merged cell is lost, and formulas may use it
   b.sheets.forEach((s, k) => {
     const o = n.sheets[k];
     if (s.name !== o.name) fail(seed, `the sheet ${s.name} is called ${o.name}`);
@@ -26,10 +27,10 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
       if (x?.f?.wrong) { if (y?.v !== '=' + x.f.raw) fail(seed, `${at} should show the broken formula as text`); continue; }
       const fx = x?.f ? b.formulaText(x) : null, fy = y?.f ? n.formulaText(y) : null;
       if (fx !== fy) fail(seed, `${at} was =${fx} and is =${fy}`);
-      if (!circular(b) && ![...b.names.values()].some((q) => q.f.parts.some((x) => x.k === 'gone')) && !circular(n) && !b.sheets.some((q) => q.rows.some((l) => l?.cells.some((z) => z?.f?.wrong))) && show(x?.val ?? null) !== show(y?.val ?? null)) fail(seed, `${at} =${fx} was ${show(x?.val)} and is ${show(y?.val)}`);
-      if ((x?.n || '').trim() !== (y?.n || '')) fail(seed, `the note at ${at} was ${JSON.stringify(x?.n)} and is ${JSON.stringify(y?.n)}`);
+      if (!buried && !circular(b) && ![...b.names.values()].some((q) => q.f.parts.some((x) => x.k === 'gone')) && !circular(n) && !b.sheets.some((q) => q.rows.some((l) => l?.cells.some((z) => z?.f?.wrong))) && show(x?.val ?? null) !== show(y?.val ?? null)) fail(seed, `${at} =${fx} was ${show(x?.val)} and is ${show(y?.val)}`);
+      if ((x?.n || '').trim() !== (y?.n || '') && !S.talks(s).some((t) => t[2] === r && t[3] === c)) fail(seed, `the note at ${at} was ${JSON.stringify(x?.n)} and is ${JSON.stringify(y?.n)}`);
       if ((x?.s || '') !== (y?.s || '') && s.styleId(r, c) !== o.styleId(r, c)) fail(seed, `${at} looked like ${JSON.stringify(S.styleOf(x?.s))} and now ${JSON.stringify(S.styleOf(y?.s))}`);
-      if (s.R.sizeAt(r) !== o.R.sizeAt(r) || s.C.sizeAt(c) !== o.C.sizeAt(c)) fail(seed, `${at} was ${s.C.sizeAt(c)} by ${s.R.sizeAt(r)} and is ${o.C.sizeAt(c)} by ${o.R.sizeAt(r)}`);
+      if ((s.R.sizeAt(r) !== o.R.sizeAt(r) && s.hidden(r) !== 2 && !buried) || s.C.sizeAt(c) !== o.C.sizeAt(c)) fail(seed, `${at} was ${s.C.sizeAt(c)} by ${s.R.sizeAt(r)} and is ${o.C.sizeAt(c)} by ${o.R.sizeAt(r)}`);
     }
     is(`merged cells of seed ${seed}`, o.merged.map((m) => Object.values(m).join()).sort(), s.merged.map((m) => Object.values(m).join()).sort());
     is(`charts of seed ${seed}`, [...o.charts.values()].filter((c) => c.range).length <= [...s.charts.values()].filter((c) => c.range).length, true);

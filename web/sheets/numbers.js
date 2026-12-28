@@ -292,6 +292,7 @@ function show(v, code = 'General', room = 11) {
   if (v === null || v === undefined || v === '') return { text: '' };
   if (isErr(v)) return { text: v.code };
   if (typeof v === 'boolean') return { text: v ? 'TRUE' : 'FALSE' };
+  if (typeof v === 'object') return { text: '' }; // a small chart
   if (code === 'General' || !code) return { text: typeof v === 'number' ? general(v, room) : v };
   const f = compile(code);
   if (typeof v === 'string') {
