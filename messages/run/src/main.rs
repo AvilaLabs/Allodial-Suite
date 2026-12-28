@@ -14,7 +14,8 @@ use suite_messages_run::app::{App, PEOPLE};
 const HELP: &str = "\
 state | talk|N | invite|NAME | accept|LETTERS|NAME | confirm|N|CODE | compared|N|1
 write|N|TEXT||EFFECT|SECONDS | react|N|ID|MARK | delete|N|ID | send|N|PATH | save|N|ID|PATH
-ask|N|ABOUT | prove|N|ID|1 | approve | refuse | game|N | play|N|ID|COLUMN
+ask|N|ABOUT | prove|N|ID|1 | approve | refuse 
+game|N|KIND|0 | play|N|ID|MOVE IN HEX | hide|N|ID|SHIPS IN HEX | game-at|N|ID|MOVE | watched|N|ID
 code|LETTERS | scan|PICTURE.pgm
 open-old | close-old | remove|N | go-on|N | wait|VERSION|MS | quit";
 

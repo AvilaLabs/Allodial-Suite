@@ -2,7 +2,7 @@
 
 pub mod away;
 pub mod device;
-pub mod game;
+pub mod games;
 pub mod hello;
 pub mod invite;
 pub mod old;

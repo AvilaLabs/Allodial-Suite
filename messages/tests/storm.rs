@@ -17,11 +17,14 @@ use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::device::{Answer, Request, SoftDevice};
+use suite_messages::games::{Begins, Lanes};
 use suite_messages::phone::{Body, Given, How, Note, Phone, Proof, Standing, State};
 use suite_messages::pool::DAY;
 use suite_messages::tree::CHAT;
 use suite_messages::turn::{Change, Keep, Turn};
-use suite_messages::what::{What, TEXT_MOST};
+use suite_messages::what::{Id, What, TEXT_MOST};
+
+include!("common/moves.rs");
 
 #[derive(Clone)]
 struct Dice(u64);
@@ -212,6 +215,14 @@ fn give(a: Vec<Answer>, generation: u32, seal_generation: u32) -> Given {
     Given { watch: watch.clone(), branch: branch.clone(), generation, old: None, seal: seal.clone(), seal_generation }
 }
 
+fn games_of(p: &Person, n: u32) -> HashMap<Id, Lanes> {
+    let p = p.phone.lock().unwrap();
+    let log = &p.contact(n).unwrap().log;
+    let bad = log.values().find(|e| e.play.as_ref().is_some_and(|p| p.bad));
+    assert!(bad.is_none(), "nobody cheated: {bad:?}");
+    log.values().filter_map(|e| Some((e.id, e.play.as_ref()?.lanes.clone()))).collect()
+}
+
 impl World {
     fn new(seed: u64, people: usize) -> World {
         let mut dice = Dice(seed);
@@ -331,19 +342,7 @@ impl World {
                     let _ = self.with(a, |p, now, r| p.react(n, id, "\u{2764}", now, r));
                 }
             }
-            1 => {
-                let game = {
-                    let p = self.people[a].phone.lock().unwrap();
-                    let c = p.contact(n).unwrap();
-                    let last = c.log.values().rev().find(|e| e.what() == Some(&What::Game)).map(|e| e.id);
-                    last
-                };
-                let column = d.below(7) as u8;
-                match game {
-                    Some(g) => drop(self.with(a, |p, now, r| p.play(n, g, column, now, r))),
-                    None => drop(self.with(a, |p, now, r| p.start_game(n, now, r))),
-                }
-            }
+            1 | 3..=5 => self.play(a, n, &mut d),
             2 if self.count.is_multiple_of(5) => {
                 let mut body = vec![0; 2000];
                 d.fill(&mut body);
@@ -351,6 +350,50 @@ impl World {
             }
             _ => self.write(a, b),
         }
+    }
+
+    /// Makes a move in a game that waits for one, or starts another.
+    fn play(&mut self, a: usize, n: u32, d: &mut Dice) {
+        let open: Vec<_> = {
+            let p = self.people[a].phone.lock().unwrap();
+            let log = &p.contact(n).unwrap().log;
+            let mine = log.values().filter(|e| p.my_turn(n, e));
+            mine.map(|e| (e.id, e.play.as_ref().unwrap().start.kind, p.view(n, e, None))).collect()
+        };
+        if open.is_empty() || d.below(12) == 0 {
+            let begins = Begins::from(d.below(3) as u8).unwrap();
+            let kind = 1 + d.below(9) as u8;
+            self.with(a, |p, now, r| p.start_game(n, kind, begins, now, r).unwrap());
+            return;
+        }
+        let (id, kind, view) = &open[d.below(open.len())];
+        self.with(a, |p, now, _| {
+            if view.contains(&("phase", "place".into())) {
+                return p.hide(n, *id, [d.below(6) as u8, 10, 20, 30, 40 + d.below(9) as u8], now).unwrap();
+            }
+            let m = any_move(*kind, view, &mut |n| d.below(n)).unwrap();
+            p.play(n, *id, &m, now).unwrap();
+        });
+    }
+
+    /// Both phones have the same moves of every game that both have.
+    fn compare_games(&self) -> usize {
+        let mut count = 0;
+        for a in &self.people {
+            let who = |b: &usize| a.who[b];
+            for b in a.who.keys() {
+                let mine: HashMap<_, _> = games_of(a, who(b));
+                let me = self.people.iter().position(|p| std::ptr::eq(p, a)).unwrap();
+                let theirs = games_of(&self.people[*b], self.people[*b].who[&me]);
+                for (id, lanes) in &mine {
+                    if let Some(l) = theirs.get(id) {
+                        assert_eq!(l, lanes, "{me} and {b}");
+                        count += 1;
+                    }
+                }
+            }
+        }
+        count
     }
 
     /// The device names a new phone, for all contacts.
@@ -567,6 +610,7 @@ fn storm(seed: u64, breaks: bool) {
     }
     w.all_turn(200);
     w.check(seed);
+    println!("{seed}: {} games are the same on both sides", w.compare_games());
 }
 
 #[test]
@@ -628,7 +672,7 @@ fn a_quiet_day() {
     let no = w.with(0, |p, now, r| p.ask_proof(n, "something else", now, r).unwrap());
     let small = w.with(0, |p, now, r| {
         p.send_file(n, "a.txt", &[7; 5000], None, How::default(), now, r).unwrap();
-        p.start_game(n, now, r).unwrap()
+        p.start_game(n, 1, Begins::Other, now, r).unwrap()
     });
     w.all_turn(20);
     let q = w.people[1].phone.lock().unwrap().proof_request(m, &ask).unwrap();
@@ -642,15 +686,15 @@ fn a_quiet_day() {
     assert!(w.with(1, |p, now, r| p.prove(m, &ask, Some(&b), now, r)).is_err());
     w.with(1, |p, now, r| p.prove(m, &ask, Some(&a), now, r).unwrap());
     w.with(1, |p, now, r| p.prove(m, &no, None, now, r).unwrap());
-    assert!(w.with(0, |p, now, r| p.play(n, small, 3, now, r)).is_err(), "the other one begins");
-    w.with(1, |p, now, r| p.play(m, small, 3, now, r).unwrap());
+    assert!(w.with(0, |p, now, _| p.play(n, small, &[3], now)).is_err(), "the other one begins");
+    w.with(1, |p, now, _| p.play(m, small, &[3], now).unwrap());
     w.all_turn(20);
-    w.with(0, |p, now, r| p.play(n, small, 3, now, r).unwrap());
+    w.with(0, |p, now, _| p.play(n, small, &[3], now).unwrap());
     let p = w.people[0].phone.lock().unwrap();
     let c = p.contact(n).unwrap();
     assert_eq!(c.entry(&ask).unwrap().proof, Proof::Proven);
     assert_eq!(c.entry(&no).unwrap().proof, Proof::No);
-    assert_eq!(c.entry(&small).unwrap().game.moves, [3, 3]);
+    assert_eq!(c.entry(&small).unwrap().play.as_ref().unwrap().order, [1, 0]);
     drop(p);
     let p = w.people[1].phone.lock().unwrap();
     let c = p.contact(m).unwrap();

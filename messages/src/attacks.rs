@@ -4,6 +4,7 @@
 use super::*;
 use crate::away;
 use crate::device::SoftDevice;
+use crate::games::{Turn as Ply, FOUR};
 use crate::turn::{Change, Keep, Turn};
 use std::sync::{Arc, Mutex};
 use suite_core::host::{Host, MemoryHost};
@@ -487,17 +488,23 @@ fn a_hostile_contact_breaks_nothing() {
     turns(&mut [&mut a, &mut b], 20);
     let good = a.with(|p, now, r| p.write(n, "mine", How::default(), now, r).unwrap());
     let ask = a.with(|p, now, r| p.ask_proof(n, "x", now, r).unwrap());
-    let game = a.with(|p, now, r| p.start_game(n, now, r).unwrap());
+    let game = a.with(|p, now, r| p.start_game(n, FOUR, Begins::Other, now, r).unwrap());
     turns(&mut [&mut a, &mut b], 10);
+    let empty = b.with(|p, _, _| p.contact(k).unwrap().entry(&game).unwrap().play.as_ref().unwrap().known_now());
+    let sent = |number, bytes| Sent { number, seen: 0, known: empty, turn: Ply { bytes, mark: [0; 8] } };
     let samples = [
         What::Text { text: "a\u{202e}b\0c".into(), reply: Some(good), effect: 255, gone: u32::MAX },
         What::React { to: good, mark: "\u{202e}\u{1f600}".into() },
         What::React { to: [9; 16], mark: "x".into() },
         What::Proof { ask, signature: Some([0; 64]) },
         What::Proof { ask: good, signature: Some([1; 64]) },
-        What::Move { game, number: 0, column: 200 },
-        What::Move { game, number: 200, column: 0 },
-        What::Move { game: good, number: 0, column: 0 },
+        What::Move { game, sent: sent(0, vec![200]) },
+        What::Move { game, sent: sent(200, vec![0]) },
+        What::Move { game, sent: Sent { seen: 9, ..sent(0, vec![0]) } },
+        What::Move { game: good, sent: sent(0, vec![0]) },
+        What::Game(Start { kind: 99, version: 9, begins: Begins::Coin, dice: [1; 32] }),
+        What::Game(Start { kind: 3, version: 1, begins: Begins::Coin, dice: [1; 32] }),
+        What::Lanes { game, lanes: [vec![sent(0, vec![1]).turn], vec![]] },
         What::Hi { name: "New".into(), context: "chat/x".into(), owner: [5; 32], number: None },
         What::Got { no: 0 },
         What::Used,
@@ -554,7 +561,8 @@ fn a_hostile_contact_breaks_nothing() {
             Some(&What::Text { text: "mine".into(), reply: None, effect: 0, gone: 0 })
         );
         assert_ne!(c.entry(&ask).unwrap().proof, Proof::Proven);
-        assert!(c.entry(&game).unwrap().bad_move);
+        let play = c.entry(&game).unwrap().play.as_ref().unwrap();
+        assert!(play.bad && play.lanes[0].is_empty(), "{play:?}");
         assert!(c.owner != Some([5; 32]), "the device's key is taken once");
         assert!(c.clock < (h.now().unwrap() + 2 * DAY) << 10);
         for e in c.log.values() {

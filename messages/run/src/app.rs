@@ -1,6 +1,7 @@
 //! One program for one person, as a set of commands. Each takes a few byte strings and gives back JSON, or the bytes of a
 //! file. The phone app calls them over JNI, and the program in the terminal calls them for each line that is typed.
 
+use crate::games;
 use crate::json::{object, Json};
 use crate::keep::Folder;
 use crate::runner::{clock, Line, Shared};
@@ -12,6 +13,7 @@ use suite_core::crypto::Key;
 use suite_core::wire::{Reader, Writer};
 use suite_messages::away::{self, Found};
 use suite_messages::device::{Answer, Request, SoftDevice};
+use suite_messages::games::Begins;
 use suite_messages::phone::{Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State};
 use suite_messages::tree::{Branch, CHAT, GENERATIONS};
 use suite_messages::turn::Keep;
@@ -103,6 +105,11 @@ fn id(s: &str) -> Result<Id, String> {
     }
     let b: Option<Vec<u8>> = (0..16).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect();
     b.and_then(|b| b.try_into().ok()).ok_or_else(bad)
+}
+
+fn bytes(s: &str) -> Result<Vec<u8>, String> {
+    let b = s.as_bytes().chunks(2).map(|c| std::str::from_utf8(c).ok().filter(|_| c.len() == 2));
+    b.map(|c| u8::from_str_radix(c?, 16).ok()).collect::<Option<_>>().ok_or_else(|| "This isn't a move.".into())
 }
 
 fn said(p: Problem) -> String {
@@ -422,13 +429,39 @@ impl App {
                 .map(ok)
             }
             "game" => {
-                let n = a.num()?;
-                let id = change(&s, |p, now| p.start_game(n, now, r))?;
+                let (n, kind, begins) = (a.num()?, a.num()?, a.num()?);
+                let begins = Begins::from(begins).ok_or("Somebody has to begin.")?;
+                let id = change(&s, |p, now| p.start_game(n, kind, begins, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
+            // Moves are written as hex, and none gives up.
             "play" => {
-                let (n, id, column) = (a.num()?, a.id()?, a.num()?);
-                change(&s, |p, now| p.play(n, id, column, now, r)).map(ok)
+                let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
+                change(&s, |p, now| p.play(n, id, &m, now)).map(ok)
+            }
+            "hide" => {
+                let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
+                let fleet = m[..].try_into().map_err(|_| "There are five ships.")?;
+                change(&s, |p, now| p.hide(n, id, fleet, now)).map(ok)
+            }
+            "watched" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, _| p.watched(n, &id)).map(ok)
+            }
+            // The game before its move number K with that move, and what rolled and flew in it.
+            "game-at" | "track" => {
+                let (n, id, k) = (a.num()?, a.id()?, a.num()?);
+                let (p, gone) = (lock(&s.phone), "This game isn't here any more.");
+                let shown = p.shown.iter().find(|(m, e)| *m == n && e.id == id).map(|(_, e)| e);
+                let e = p.contact(n).and_then(|c| c.entry(&id)).or(shown).ok_or(gone)?;
+                if what == "game-at" {
+                    return Ok(object(|j| games::at(j, &p, n, e, k)).into_bytes());
+                }
+                // Working it out takes a moment, and nobody else has to wait for it.
+                let play = e.play.clone().ok_or(gone)?;
+                drop(p);
+                drop(i);
+                Ok(play.track(k).map(|t| t.bytes()).unwrap_or_default())
             }
             _ => Err("There is no such command.".into()),
         }
@@ -616,11 +649,11 @@ fn state(i: &Inner) -> String {
                     if let Some(l) = c.confirm_code() {
                         j.put("confirm", &l);
                     }
-                    let said = c.log.values().rev().find(|e| matches!(e.body, Body::Said(_)));
-                    if let Some(e) = said.or(c.log.values().last()) {
-                        j.num("at", e.at);
-                        j.flag("mine", e.mine);
-                        j.put("last", &short(e));
+                    let said = c.log.values().filter(|e| matches!(e.body, Body::Said(_)));
+                    if let Some(e) = said.max_by_key(|e| e.place()).or(c.log.values().last()) {
+                        j.num("at", e.play.as_ref().map_or(e.at, |p| p.at.max(e.at)));
+                        j.flag("mine", e.mine && e.play.is_none());
+                        j.put("last", &if e.play.is_some() { games::short(&p, c.n, e) } else { short(e) });
                     }
                 });
             }
@@ -642,7 +675,7 @@ fn short(e: &Entry) -> String {
         Body::Said(What::File { file, .. }) if file.picture.is_some() => "Picture".into(),
         Body::Said(What::File { file, .. }) => file.name.clone(),
         Body::Said(What::Ask { .. }) => "Prove it".into(),
-        Body::Said(What::Game) => "Four in a row".into(),
+        Body::Said(What::Game(s)) => suite_messages::games::name(s.kind).unwrap_or("A game").into(),
         Body::Said(_) => "Something this version doesn't know".into(),
     }
 }
@@ -662,7 +695,10 @@ fn talk(p: &Phone, c: &Contact) -> String {
         j.list("entries", |j| {
             let old = p.shown.iter().filter(|(n, _)| *n == c.n);
             old.for_each(|(_, e)| entry(j, p, c, e, true));
-            c.log.values().for_each(|e| entry(j, p, c, e, false));
+            // A game stands where its last move was made.
+            let mut all: Vec<&Entry> = c.log.values().collect();
+            all.sort_by_key(|e| e.place());
+            all.into_iter().for_each(|e| entry(j, p, c, e, false));
         });
     })
 }
@@ -737,21 +773,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 );
                 j.num("proof_at", e.proof_at);
             }
-            Body::Said(What::Game) => {
-                j.put("kind", "game");
-                j.put("text", "Four in a row");
-                j.list("moves", |j| e.game.moves.iter().for_each(|m| j.text(&m.to_string())));
-                // The one who didn't start the game begins.
-                let first = !e.mine;
-                j.flag("first", first);
-                j.flag("turn", !e.game.over() && e.game.moves.len().is_multiple_of(2) == first);
-                j.flag("over", e.game.over());
-                j.flag("bad", e.bad_move);
-                if let Some(w) = e.game.won() {
-                    j.flag("won", (e.game.moves.len() % 2 == 1) == first);
-                    j.list("line", |j| w.iter().for_each(|(r, c)| j.text(&(r * 7 + c).to_string())));
-                }
-            }
+            Body::Said(What::Game(_)) => games::entry(j, p, c, e),
             Body::Said(_) => {
                 j.put("kind", "unknown");
                 j.put("text", "This was sent by a newer version, and this one can't show it.");
