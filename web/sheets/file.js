@@ -18,7 +18,7 @@ const COLOUR = /^#[0-9a-f]{6}$/, LINE = /^(thin|medium|thick|dashed|dotted|doubl
 const yes = (v) => v === true, oneOf = (...l) => (v) => l.includes(v), like = (re) => (v) => typeof v === 'string' && re.test(v);
 const STYLE = {
   bold: yes, italic: yes, underline: yes, strike: yes, wrap: yes, size: (v) => Number.isInteger(v) && v >= 6 && v <= 96, font: oneOf('serif', 'mono'),
-  color: like(COLOUR), fill: like(COLOUR), align: oneOf('left', 'center', 'right'), valign: oneOf('top', 'middle', 'bottom'), indent: (v) => Number.isInteger(v) && v > 0 && v <= 15,
+  color: like(COLOUR), fill: like(COLOUR), align: oneOf('left', 'center', 'right'), valign: oneOf('top', 'middle'), indent: (v) => Number.isInteger(v) && v > 0 && v <= 15,
   format: (v) => typeof v === 'string' && v !== '' && v !== 'General' && v.length <= 255, top: like(LINE), right: like(LINE), bottom: like(LINE), left: like(LINE),
 };
 const STYLE_KEYS = Object.keys(STYLE).sort();

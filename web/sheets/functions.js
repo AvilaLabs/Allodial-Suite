@@ -144,7 +144,7 @@ function seen(X, refs, { hidden, errors, nested }) {
 function run(X, name, list, k) {
   const f = FUNCTION(name), a = new Arr(list.length || 1, 1, list.length ? list : [null]);
   if (name === 'COUNTA') return list.length;
-  return f.own ? f.does(X, a) : f.does(numbersIn(X, a), k);
+  return f.own ? f.does(X, a) : k === undefined ? f.does(numbersIn(X, a)) : f.does(numbersIn(X, a), k);
 }
 def('SUBTOTAL', '!ir(r)', 'kind, range, …', 'A sum (9), mean (1), count (2) or another total that leaves out other subtotals and rows a filter hides.', (X, k, ...refs) => { const n = k > 100 ? k - 100 : k; need(n >= 1 && n <= 11, E.VALUE); return run(X, KINDS[n], seen(X, refs, { hidden: k > 100, errors: false, nested: true })); }, { sees: true });
 def('AGGREGATE', '!iia(a)', 'kind, what to leave out, range, …', 'Like SUBTOTAL, and it can also leave out errors.', (X, k, o, ...refs) => {
