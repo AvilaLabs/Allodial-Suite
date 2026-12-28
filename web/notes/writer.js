@@ -148,6 +148,7 @@
       this.sel = this.sel ? E.inside(this.body, this.sel) : E.caret(this.body[0].id);
       this.showLines(moves);
       this.showChips(n);
+      this.fit();
       if (document.activeElement === this.edit) this.showSel();
       this.refresh();
     }
@@ -206,8 +207,11 @@
       }
     }
     tops() { return new Map([...this.lines].map(([k, e]) => [k, e.offsetTop])); }
+    /** There is only a scroll bar if the note is longer than the window. A picture gets lower beside one, and then the browser can't make up its mind. */
+    fit() { const { scroll: s } = this, top = s.scrollTop; s.style.overflowY = 'hidden'; if (s.scrollHeight > s.clientHeight + 1) s.style.overflowY = 'auto'; if (s.scrollTop !== top) s.scrollTop = top; }
     /** The boxes and handles stand beside the text, as buttons of their own, so they can't get in the way of the cursor. */
     place() {
+      this.fit();
       const want = [];
       for (const [k, e] of this.lines) if (e.l?.a.is === 'check') want.push([k, e, e.offsetTop, e.offsetHeight]);
       const keep = new Set(want.map(([k]) => k));
@@ -308,8 +312,8 @@
       if (this.format) this.listen(this.format, 'pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
       this.listen(edit, 'click', (e) => { const a = e.target.closest?.('a'); if (!a) return; e.preventDefault(); const p = this.where(a.firstChild, 0); if (e.ctrlKey || e.metaKey || this.readonly) this.follows(a.href); else if (p) this.linkBox(E.linkAt(this.body, { id: p.id, at: p.at + 1 }), p.id, a); });
       this.listen(document, 'selectionchange', () => { if (!this.composing && document.activeElement === edit && this.readSel()) { this.pending = null; app.closeGroup(); this.refresh(); } });
-      this.watch = new ResizeObserver(() => { if (this.shut) return; if (edit.clientWidth !== this.wide) { this.wide = edit.clientWidth; this.tall(); this.place(); } });
-      this.watch.observe(edit);
+      this.watch = new ResizeObserver(() => { if (this.shut) return; if (edit.clientWidth !== this.wide) { this.wide = edit.clientWidth; this.tall(); this.place(); } else this.fit(); });
+      this.watch.observe(edit); this.watch.observe(root);
       this.end.signal.addEventListener('abort', () => this.watch.disconnect());
       this.listen(edit, 'copy cut', (e) => this.onCopy(e));
       this.listen(edit, 'dragstart', (e) => { if (e.target.closest?.('a')) e.preventDefault(); else if (e.dataTransfer) this.give(e.dataTransfer); });
