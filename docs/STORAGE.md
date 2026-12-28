@@ -22,8 +22,8 @@ host has seen the pieces already, so counting the blocks tells it nothing more.
 
 ## 2. The key
 
-Your words give a seed, and the seed gives an everyday key for the suite, on the same path that Allodial Key uses for its other
-everyday keys. Every other key is a hash of that one, with a different label for each use. The computer holds the everyday key and
+The suite uses your Allodial Key. Its seed gives an everyday key for each thing you use it with, and the suite has one of those. The program you can
+try isn't connected to the Allodial Key app yet. It makes that everyday key itself, from the public test words. Every other key is a hash of that one, with a different label for each use. The computer holds the everyday key and
 never needs the words again.
 
 There is a first everyday key, a second, a third and so on. You only move to the next one if a computer is stolen.

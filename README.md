@@ -1,9 +1,8 @@
 # Allodial Suite
 
 Allodial Suite keeps your files on a server that can't read them. Your computer encrypts each file,
-its name and its folder before anything is sent. The key comes from 12 or 24 words that you write
-down, as in [Allodial Key](https://github.com/AvilaLabs/Allodial-Key), so there are no accounts or
-passwords.
+its name and its folder before anything is sent. You open it with your
+[Allodial Key](https://github.com/AvilaLabs/Allodial-Key), so there are no accounts or passwords.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/drive-dark.png">
@@ -15,7 +14,8 @@ all of your computers. Old versions and deleted files can be brought back. If yo
 two computers at once, it keeps both.
 
 **Don't use it for your own files yet.** It's new and nobody outside the project has reviewed it. It
-only takes test words that everybody knows, and the server has to be on the same computer.
+isn't connected to the Allodial Key app yet and uses a test key that everybody knows. The server has
+to be on the same computer.
 
 
 ## Trying it
@@ -32,7 +32,8 @@ computers, and `host` has everything the server gets to see.
 
 ## What's missing
 
-- Using your own words, or a server on another computer
+- Opening it with your own Allodial Key
+- A server on another computer
 - Removing a file for good
 - Downloading a whole folder, and searching inside files
 
