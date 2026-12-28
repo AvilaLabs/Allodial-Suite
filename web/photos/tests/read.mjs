@@ -52,6 +52,7 @@ for (const n of ['camera.jpg', 'camera.png', 'camera.webp', 'camera.avif']) {
   }
 }
 { const b = await W.withExif(file('plain.webp'), W.fresh({ date: 1709649012 })), out = execFileSync('convert', ['webp:-', 'info:-'], { input: new Uint8Array(await b.arrayBuffer()) }).toString(); t.check('others can read it', out.includes('60x40'), out); }
+{ const x = await R.read(await W.withExif(file('plain.jpg'), W.fresh({ date: 1709649012, zone: -210, camera: 'Pixel 8', place: [-33.8688, 151.2093], turn: 6 }))); t.same('EXIF of our own', [date(x), x.date.zone, x.camera, x.place, x.turn], ['2024-03-05T14:30:12', -210, 'Pixel 8', [-33.8688, 151.2093], 6]); }
 // turning
 for (const n of ['camera.jpg', 'turned.jpg', 'plain.jpg']) { const b = await W.turned(file(n), 8), x = await R.read(b), a = await R.read(file(n)); t.same(`${n} turned`, [x.turn, x.w, x.h, date(x)], [8, 40, 60, date(a)]); }
 t.same('a PNG can’t be', await W.turned(file('camera.png'), 8), null);

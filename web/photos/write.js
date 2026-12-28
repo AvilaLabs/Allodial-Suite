@@ -42,19 +42,26 @@ function patched(tiff, { turn, w, h, place = true, small = true } = {}) {
   }
   return b;
 }
-/** A small EXIF with only how the picture is turned and when it was taken. `date` is seconds on the clock of the place. */
-function fresh({ turn, date, zone } = {}) {
-  const day = date !== undefined && date !== null ? new Date(date * 1000).toISOString().slice(0, 19).replace(/-/g, ':').replace('T', ' ') + '\0' : '';
-  const z = day && Number.isInteger(zone) ? `${zone < 0 ? '-' : '+'}${String(Math.floor(Math.abs(zone) / 60)).padStart(2, '0')}:${String(Math.abs(zone) % 60).padStart(2, '0')}\0` : '';
-  const main = [[0x0112, 3, 1, turn || 1], ...(day ? [[0x8769, 4, 1, 0]] : [])], sub = [[0x9003, 2, 20, day], ...(z ? [[0x9011, 2, 7, z]] : [])];
-  const at = 8 + 2 + main.length * 12 + 4, more = at + 2 + sub.length * 12 + 4, b = new Uint8Array(day ? more + 28 : at), v = view(b);
-  b.set(enc('MM')); v.setUint16(2, 42); v.setUint32(4, 8); v.setUint16(8, main.length);
-  main.forEach(([tag, type, n, x], i) => { const e = 10 + i * 12; v.setUint16(e, tag); v.setUint16(e + 2, type); v.setUint32(e + 4, n); if (type === 3) v.setUint16(e + 8, x); else v.setUint32(e + 8, at); });
-  if (!day) return b;
-  v.setUint16(at, sub.length);
-  let to = more;
-  sub.forEach(([tag, type, n, x], i) => { const e = at + 2 + i * 12; v.setUint16(e, tag); v.setUint16(e + 2, type); v.setUint32(e + 4, n); v.setUint32(e + 8, to); b.set(enc(x), to); to += 20; });
-  return b;
+/** A small EXIF of our own. `date` is seconds on the clock of the place, and what isn't given isn't in it. */
+function fresh({ turn, date, zone, camera, place } = {}) {
+  const two = (n) => String(Math.floor(n)).padStart(2, '0'), text = (tag, s) => [tag, 2, enc(`${s}\0`)], short = (tag, n) => [tag, 3, Uint8Array.of(n >> 8, n)], parts = (n) => { n = Math.round(Math.abs(n) * 360000); return join(...[Math.floor(n / 360000), 1, Math.floor(n / 6000) % 60, 1, n % 6000, 100].map(big)); };
+  const main = [...(camera ? [text(0x0110, camera.replace(/[^ -~]/g, ''))] : []), short(0x0112, turn || 1)], sub = [], spot = [];
+  if (date !== undefined && date !== null) { sub.push(text(0x9003, new Date(date * 1000).toISOString().slice(0, 19).replace(/-/g, ':').replace('T', ' '))); if (Number.isInteger(zone)) sub.push(text(0x9011, `${zone < 0 ? '-' : '+'}${two(Math.abs(zone) / 60)}:${two(Math.abs(zone) % 60)}`)); }
+  if (place) spot.push(text(1, place[0] < 0 ? 'S' : 'N'), [2, 5, parts(place[0])], text(3, place[1] < 0 ? 'W' : 'E'), [4, 5, parts(place[1])]);
+  if (sub.length) main.push([0x8769, 4, null]);
+  if (spot.length) main.push([0x8825, 4, null]);
+  // A list of entries, then what is too long to be in one of them.
+  const sizeOf = (l) => 6 + l.reduce((n, [, , d]) => n + 12 + (d && d.length > 4 ? d.length + (d.length & 1) : 0), 0), at = { 0x8769: 8 + sizeOf(main), 0x8825: 8 + sizeOf(main) + (sub.length ? sizeOf(sub) : 0) };
+  const list = (l, from) => {
+    const head = [Uint8Array.of(0, l.length)], more = []; let to = from + 6 + l.length * 12;
+    for (const [tag, type, d] of l) {
+      const n = d ? d.length / ({ 2: 1, 3: 2, 5: 8 }[type]) : 1, e = [Uint8Array.of(tag >> 8, tag, 0, type), big(n)];
+      if (!d) e.push(big(at[tag])); else if (d.length <= 4) e.push(join(d, new Uint8Array(4 - d.length))); else { e.push(big(to)); const x = d.length & 1 ? join(d, Uint8Array.of(0)) : d; more.push(x); to += x.length; }
+      head.push(...e);
+    }
+    return join(...head, big(0), ...more);
+  };
+  return join(enc('MM'), Uint8Array.of(0, 42), big(8), list(main, 8), ...(sub.length ? [list(sub, at[0x8769])] : []), ...(spot.length ? [list(spot, at[0x8825])] : []));
 }
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
 function crc(b) { let c = -1; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; }
