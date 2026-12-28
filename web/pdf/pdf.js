@@ -129,7 +129,7 @@ class App {
   async insert(files, at) {
     if (!this.may()) return; const parts = [];
     for (const f of files) { try { const b = new Uint8Array(await f.arrayBuffer()); if (Pdf.find(b, '%PDF', 0, 1100) >= 0) { const d = new Pdf.Doc(b); if (!d.pages.length) throw new Trouble('It has no page that can be read.'); parts.push({ doc: d }); } else parts.push({ picture: await Pdf.readPicture(b) }); } catch (e) { toast(`${f.name} can’t be put in. ${e.message}`); } }
-    if (!parts.length) return; const n = this.view.sheets.length, { box, turn } = this.book.doc.frame(this.book.doc.pages[Math.max(0, Math.min(n - 1, at - 1))]), wide = [box[2] - box[0], box[3] - box[1]].sort((a, b) => a - b); void turn; let came = 0;
+    if (!parts.length) return; const n = this.view.sheets.length, { box, turn } = this.book.doc.frame(this.book.doc.pages[Math.max(0, Math.min(n - 1, at - 1))]), wide = [box[2] - box[0], box[3] - box[1]].sort((a, b) => a - b); let came = 0;
     if (this.do('Put pages in', (t) => { const fresh = parts.flatMap((p) => (p.doc ? Pdf.bring(t, p.doc, p.doc.pages.map((_, i) => i)) : [Pdf.picturePage(t, p.picture, wide)])); came = fresh.length; Pdf.arrange(t, [...Array(at).keys(), ...fresh.map(() => null), ...Array.from({ length: n - at }, (_, i) => at + i)], fresh); return true; })) { this.view.go(at); toast(`${Pdf.manyOf(came, 'page')} came in`, 'Undo', () => this.undo()); }
   }
   pickPicture() { this.pickFiles(([f]) => this.placePicture(f), 'image/*', false); }

@@ -72,7 +72,7 @@ class Tools {
       if (ends) { this.box.classList.add('line'); } else if (m.kind !== 'note' && m.kind !== 'file') for (const g of ['nw', 'ne', 'sw', 'se', ...(m.kind === 'picture' || SIGNS.has(m.kind) ? [] : ['n', 's', 'w', 'e'])]) this.box.append(h('i', { 'data-grip': g }));
     }
     Object.assign(this.box.style, this.view.spot(x, m.rect));
-    if (ends && this.may(m)) [0, 2].forEach((k) => { const [a, b, c, d] = m.rect, [l, t, r, u] = Pdf.around(x.m, m.rect), [px, py] = Pdf.put(x.m, ends[k], ends[k + 1]), i = h('i', { 'data-grip': k ? 'end' : 'start' }); void a; void b; void c; void d; i.style.left = `${(px - l) / (r - l) * 100}%`; i.style.top = `${(py - t) / (u - t) * 100}%`; this.box.append(i); });
+    if (ends && this.may(m)) [0, 2].forEach((k) => { const [a, b, c, d] = m.rect, [l, t, r, u] = Pdf.around(x.m, m.rect), [px, py] = Pdf.put(x.m, ends[k], ends[k + 1]), i = h('i', { 'data-grip': k ? 'end' : 'start' }); i.style.left = `${(px - l) / (r - l) * 100}%`; i.style.top = `${(py - t) / (u - t) * 100}%`; this.box.append(i); });
     x.over.append(this.box);
   }
   /** Which marks the page is drawn without, as they are being moved or written. */
@@ -155,7 +155,7 @@ class Tools {
     }
     const { o } = act; if (!this.may(o.m) || (!act.may && !(act.may = this.app.may()))) { this.stop(); return; }
     if (!act.lifted) { act.lifted = true; this.lift(o); }
-    const [px, py] = Pdf.put(x.inv, (act.x - x.el.getBoundingClientRect().left) / view.k, (act.y - x.el.getBoundingClientRect().top) / view.k); void px; void py;
+    const [px, py] = Pdf.put(x.inv, (act.x - x.el.getBoundingClientRect().left) / view.k, (act.y - x.el.getBoundingClientRect().top) / view.k);
     const dx = a - act.p.x, dy = b - act.p.y, R = o.m.rect;
     if (act.kind === 'mark') { const [bx0, by0, bx1, by1] = x.box, mx = Math.max(bx0 - R[0], Math.min(bx1 - R[2], dx)), my = Math.max(by0 - R[1], Math.min(by1 - R[3], dy)); act.to = [R[0] + mx, R[1] + my, R[2] + mx, R[3] + my]; this.place(o, act.to); return; }
     if (act.grip === 'start' || act.grip === 'end') { const l = o.m.d.list('L').slice(); l[act.grip === 'start' ? 0 : 2] = a; l[act.grip === 'start' ? 1 : 3] = b; act.line = l; const [p0, p1] = [Pdf.put(x.m, l[0], l[1]), Pdf.put(x.m, l[2], l[3])]; if (o.el) o.el.style.display = 'none'; if (this.box) this.box.style.visibility = 'hidden'; this.draft(x, `M${p0}L${p1}`, { stroke: css(o.m.color?.length === 3 ? o.m.color : [0]), 'stroke-width': o.m.d.dict('BS')?.num('W', 1) ?? 1 }); return; }
@@ -243,7 +243,7 @@ class Tools {
   writeText(o, fresh = null) {
     if (!this.app.may()) return;
     this.write?.done(); const x = o ? o.x : fresh.x, turned = (this.doc.frame(x.page).turn % 360) !== 0, d = o?.m.d, own = o ? Pdf.textStyle(d.get('DA')) : null, st = o ? { size: own.size || 12, color: own.color } : this.style('text'), was = o ? o.m.text : '';
-    let rect = o ? o.m.rect : fresh.r || [fresh.p.x - 2, fresh.p.y - st.size * 0.75 - 2, fresh.p.x + 60, fresh.p.y + st.size * 0.75], fixed = o ? was.includes('\n') || Pdf.freeText(d, this.doc).lines.length > 1 : !!fresh.r, ref = o?.m.ref || null; void turned;
+    let rect = o ? o.m.rect : fresh.r || [fresh.p.x - 2, fresh.p.y - st.size * 0.75 - 2, fresh.p.x + 60, fresh.p.y + st.size * 0.75], fixed = o ? was.includes('\n') || Pdf.freeText(d, this.doc).lines.length > 1 : !!fresh.r, ref = o?.m.ref || null;
     const area = h('textarea', { class: 'alp-write', 'aria-label': 'Text on the page', spellcheck: 'true' }), pen = document.createElement('canvas').getContext('2d'); area.value = was;
     const fit = () => {
       const { size } = this.write; if (!fixed) { pen.font = `${size}px Arial, Helvetica, sans-serif`; const w = Math.max(size * 1.5, ...area.value.split('\n').map((l) => pen.measureText(l).width * 1.02)) + 5; rect = [rect[0], rect[1], Math.min(rect[0] + w, Math.max(rect[0] + 40, x.box[2])), rect[3]]; if (rect[0] + w > x.box[2]) { fixed = true; } }
@@ -383,7 +383,7 @@ class Fill {
     return e;
   }
   show(x, f, s, force = false) {
-    const e = x.fields.querySelector(`[data-spot="${s.ref.num}"]`); f = this.now(f); if (!e || e.dataset.dirty) return; void force;
+    const e = x.fields.querySelector(`[data-spot="${s.ref.num}"]`); f = this.now(f); if (!e || e.dataset.dirty) return;
     if (f.kind === 'tick' || f.kind === 'radio') e.checked = f.value === (f.spots.find((q) => q.ref.num === s.ref.num)?.on ?? s.on); else if (e.tagName === 'SELECT') for (const o of e.options) o.selected = f.value.includes(o.value) || (f.kind === 'choice' && !f.value.length && o.value === ''); else if (e.tagName !== 'BUTTON') { const v = f.kind === 'choice' ? f.options.find((o) => o[0] === f.value[0])?.[1] ?? f.value[0] ?? '' : f.value; if (e.value !== v) { const at = document.activeElement === e ? e.selectionStart : null; e.value = v; if (at !== null) e.setSelectionRange(at, at); } }
   }
   set(f, v) { this.app.do('Fill in', (t) => { Pdf.setField(t, this.now(f), v); return true; }, { join: `field:${f.ref.num}` }); }

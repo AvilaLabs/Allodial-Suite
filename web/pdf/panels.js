@@ -44,7 +44,7 @@ class Side {
     const f = this.body.contains(document.activeElement) && document.activeElement, back = f && (f.dataset.id ? `.alp-small[data-id="${f.dataset.id}"]` : f.ariaLabel && `.alp-acts [aria-label="${f.ariaLabel}"]`);
     this.body.replaceChildren(...[acts, say, list].filter(Boolean)); this.body.scrollTop = top; if (f) (back && this.body.querySelector(back) || list.children[view.at] || list.firstChild)?.focus({ preventScroll: true }); this.count = say; this.list = list; this.said();
     for (const e of list.children) this.eyes.observe(e); this.turned(!kept);
-    list.addEventListener('pointerdown', (e) => this.grab(e)); list.addEventListener('keydown', (e) => this.key(e)); void n;
+    list.addEventListener('pointerdown', (e) => this.grab(e)); list.addEventListener('keydown', (e) => this.key(e));
   }
   said() { if (this.count) this.count.textContent = this.chosen.size > 1 ? `${many(this.chosen.size, 'page')} marked` : ''; }
   picks() { const { view } = this.app, l = view.sheets.filter((x) => this.chosen.has(String(x.id))).map((x) => x.i); return l.length ? l : [view.at]; }
