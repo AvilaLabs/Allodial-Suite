@@ -63,7 +63,9 @@ function zoneOf(name) {
   return z;
 }
 const isZone = (name) => typeof name === 'string' && name.length < 64 && /^[A-Za-z]/.test(name) && !!zoneOf(name);
-const here = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+let place = null, asked = 0;
+/** The zone of this computer. Asking takes long, and somebody may travel, so it is asked again each minute. */
+const here = () => { const t = Date.now(); if (!place || t - asked > MS || t < asked) { place = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; asked = t; } return place; };
 
 /** How many minutes a zone is ahead of Greenwich, asked of the browser. */
 function ask(z, utc) {

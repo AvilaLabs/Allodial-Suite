@@ -107,7 +107,7 @@ function cleanEvent(v) {
   Object.assign(out, others(left));
   if (isObject(v.changed)) {
     const c = {};
-    for (const k of Object.keys(v.changed).filter(isKey).sort(byText).slice(0, 20000)) { const s = single(v.changed[k]); if (!s) continue; for (const p of Object.keys(s)) if (s[p] === null && out[p] === undefined) delete s[p]; c[k] = s; }
+    for (const k of Object.keys(v.changed).filter(isKey).sort(byText).slice(0, 20000)) { const s = single(v.changed[k]); if (!s) continue; for (const p of Object.keys(s)) if (s[p] === null && out[p] === undefined) delete s[p]; if (out.part || Object.keys(s).length) c[k] = s; }
     if (Object.keys(c).length) out.changed = c;
   }
   // Of a date that was both taken away and changed, the change counts.
