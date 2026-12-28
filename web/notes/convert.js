@@ -420,19 +420,77 @@ const close = (m, from) => {
     });
   }
 
+  // ---- zip files of any size --------------------------------------------------------------------------------------------------------------
+
+  // A takeout can have many GB, with everything else that Google has. Only the list at its end is read, and then each file when it
+  // is its turn, so the whole never has to fit into memory.
+  const SUMS = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; }), BIG = 0xffffffff;
+  const broken = () => new Error('This isn’t a whole zip file. It may not have been downloaded to the end, so download it again.'), torn = () => new Error('A file in it is damaged.');
+  const piece = async (blob, at, n) => { const b = new Uint8Array(await blob.slice(at, at + n).arrayBuffer()); return [b, new DataView(b.buffer)]; }, long = (v, at) => v.getUint32(at, true) + v.getUint32(at + 4, true) * 2 ** 32;
+  /** What is in a zip, as [{ name, size, get }]. `get` gives the bytes of one file, and fails if it is damaged. */
+  async function inZip(blob) {
+    const [b, v] = await piece(blob, Math.max(0, blob.size - 65577), 65577), out = [];
+    let end = b.length - 22;
+    while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+    if (end < 0) throw broken();
+    let many = v.getUint16(end + 10, true), size = v.getUint32(end + 12, true), at = v.getUint32(end + 16, true);
+    if (end >= 20 && v.getUint32(end - 20, true) === 0x07064b50 && (many === 0xffff || size === BIG || at === BIG)) {
+      const [, w] = await piece(blob, long(v, end - 12), 56);
+      if (w.byteLength < 56 || w.getUint32(0, true) !== 0x06064b50) throw broken();
+      many = long(w, 32); size = long(w, 40); at = long(w, 48);
+    }
+    if (at + size > blob.size) throw broken();
+    if (size > 500e6 || many > 5e6) throw new Error('There are too many files in this zip file.');
+    const [c, w] = await piece(blob, at, size);
+    try {
+      for (let i = 0, p = 0; i < many; i++) {
+        if (w.getUint32(p, true) !== 0x02014b50) throw broken();
+        const flags = w.getUint16(p + 8, true), how = w.getUint16(p + 10, true), sum = w.getUint32(p + 16, true), [n, extra, note] = [28, 30, 32].map((o) => w.getUint16(p + o, true)), name = new TextDecoder().decode(c.subarray(p + 46, p + 46 + n));
+        let packed = w.getUint32(p + 20, true), whole = w.getUint32(p + 24, true), from = w.getUint32(p + 42, true);
+        for (let q = p + 46 + n; q + 4 <= p + 46 + n + extra; q += 4 + w.getUint16(q + 2, true)) {
+          if (w.getUint16(q, true) !== 1) continue;
+          let r = q + 4;
+          if (whole === BIG) { whole = long(w, r); r += 8; }
+          if (packed === BIG) { packed = long(w, r); r += 8; }
+          if (from === BIG) from = long(w, r);
+        }
+        out.push({ name, size: whole, get: () => one({ flags, how, sum, packed, whole, from }) });
+        p += 46 + n + extra + note;
+      }
+    } catch (e) { throw e instanceof RangeError ? broken() : e; }
+    async function one({ flags, how, sum, packed, whole, from }) {
+      if (flags & 1 || (how !== 0 && how !== 8) || whole > LARGEST) throw torn();
+      const [, v] = await piece(blob, from, 30);
+      if (v.byteLength < 30 || v.getUint32(0, true) !== 0x04034b50) throw torn();
+      const start = from + 30 + v.getUint16(26, true) + v.getUint16(28, true), body = blob.slice(start, start + packed), out = new Uint8Array(whole), r = (how ? body.stream().pipeThrough(new DecompressionStream('deflate-raw')) : body.stream()).getReader();
+      let to = 0, c = -1;
+      for (let x; !(x = await r.read()).done; to += x.value.length) {
+        if (to + x.value.length > whole) { r.cancel().catch(() => {}); throw torn(); }
+        out.set(x.value, to);
+        for (const y of x.value) c = SUMS[(c ^ y) & 255] ^ (c >>> 8);
+      }
+      if (to !== whole || (~c >>> 0) !== sum) throw torn();
+      return out;
+    }
+    return out;
+  }
+
   // ---- in ---------------------------------------------------------------------------------------------------------------------------------
 
+  const LARGEST = 80e6; // bytes of one picture or one page. What is larger isn't opened
   const base = (p) => p.split('/').pop(), stem = (p) => base(p).replace(/\.[^.]*$/, ''), ending = (p) => (/\.([a-z0-9]+)$/i.exec(p) || [])[1]?.toLowerCase() || '';
   /**
    * Notes from files, as a board of their own. `files` are { name, get }, where `get` gives the bytes. `missed` counts pictures
-   * that aren't there or can't be read, and `odd` files that aren't notes.
+   * that aren't there or can't be read, and `odd` files that aren't notes. Once the pictures have `most` bytes, `over` counts those
+   * that are left out. The newest notes come first, so those keep theirs. `stop` can say that nobody waits for it any more.
    */
-  async function gather(files, progress = () => {}) {
-    const all = [], out = { missed: 0, odd: 0 }, pictures = new Map(), have = new Set(files.map((f) => f.name));
+  async function gather(files, progress = () => {}, { most = Infinity, stop = () => false } = {}) {
+    const all = [], out = { missed: 0, odd: 0, over: 0 }, pictures = new Map(), have = new Set(files.map((f) => f.name));
     for (const f of files) if (/^(png|jpe?g|gif|webp|bmp|heic|avif)$/.test(ending(f.name))) for (const k of [f.name, base(f.name), stem(f.name)]) if (!pictures.has(k)) pictures.set(k, f);
     let n = 0;
     for (const f of files) {
-      progress(n++ / files.length);
+      if (stop()) return null;
+      progress(0.2 * n++ / files.length);
       const kind = ending(f.name), twin = f.name.replace(/\.[^.]*$/, '.json');
       if (!['json', 'html', 'htm', 'md', 'markdown', 'txt'].includes(kind) || (kind.startsWith('htm') && have.has(twin)) || base(f.name) === 'Labels.txt') continue;
       try {
@@ -442,10 +500,13 @@ const close = (m, from) => {
         else all.push(...fromFile(kind === 'markdown' ? 'md' : kind, bytes, stem(f.name)));
       } catch { out.odd++; }
     }
-    let board = F.make();
+    let board = F.make(), held = 0;
     const made = new Map(), ids = new Set(), notes = [];
-    for (const [i, { note, labels, files: wants }] of all.entries()) {
-      progress(i / all.length);
+    // Text files have no time in them, so those stay in the order they came in. The rest goes from new to old, as Keep shows it.
+    const sorted = all.map((x, i) => [x, i]).sort(([{ note: a }, i], [{ note: b }, k]) => (a.made && b.made ? b.made - a.made : 0) || i - k).map(([x]) => x);
+    for (const [i, { note, labels, files: wants }] of sorted.entries()) {
+      if (stop()) return null;
+      progress(0.2 + 0.8 * i / all.length);
       if (ids.has(note.id)) continue;
       ids.add(note.id);
       const on = [], media = [];
@@ -454,24 +515,25 @@ const close = (m, from) => {
         let name = src;
         try { name = decodeURIComponent(src); } catch {}
         const f = pictures.get(name) || pictures.get(base(name)) || pictures.get(stem(name));
-        if (!made.has(src)) made.set(src, (f || /^data:/.test(src)) ? await (async () => { try { return await shrink(f ? await f.get() : fromData(src)); } catch { return null; } })() : null);
+        if (!made.has(src)) made.set(src, (f || /^data:/.test(src)) ? held >= most ? OVER : await (async () => { try { return await shrink(f ? await f.get() : fromData(src)); } catch { return null; } })() : null);
         const p = made.get(src);
+        if (p === OVER) { out.over++; continue; }
         if (!p) { if (!/\.svg$/.test(src)) out.missed++; continue; }
         const id = F.nameOf(p.bytes);
+        if (!board.pics.has(id)) { if (held + p.bytes.length > most) { made.set(src, OVER); out.over++; continue; } held += p.bytes.length; }
         board.pics.set(id, { type: p.type, bytes: p.bytes });
         if (!media.some((m) => m.pic === id)) media.push(F.thing({ pic: id, w: p.w, h: p.h, alt }));
       }
       notes.push({ ...note, labels: F.some(on), media });
     }
-    // Text files have no time in them, so those stay in the order they came in. The rest goes from new to old, as Keep shows it.
-    board.notes = notes.map((x, i) => [x, i]).sort(([a, i], [b, k]) => (a.made && b.made ? b.made - a.made : 0) || i - k).map(([x]) => x);
+    board.notes = notes;
     return { board, ...out };
   }
-  /** Everything in a zip as files. Folders and what a small file would blow up to are left out. */
-  async function unpack(bytes) {
-    const all = await zipper().unzip(bytes, { most: 64 << 20 });
-    if (all.size > 60000) throw new Error('There is too much in this zip file.');
-    return [...all].filter(([name]) => !name.endsWith('/') && !/(^|\/)(__MACOSX|\.)/.test(name)).map(([name, get]) => ({ name, get }));
+  const OVER = {};
+  /** The files in a zip. Of a takeout with everything that Google has, only the folder of Keep is looked at. */
+  async function unpack(blob) {
+    const all = (await inZip(blob)).filter(({ name }) => !name.endsWith('/') && !/(^|\/)(__MACOSX|\.)/.test(name)), keep = /(^|\/)Keep\/[^/]+$/;
+    return all.some(({ name }) => keep.test(name) && /\.(json|html)$/i.test(name)) ? all.filter(({ name }) => keep.test(name)) : all;
   }
   /** Puts notes from elsewhere on a board, below the ones that are there. What is there already isn't added again. */
   function addAll(board, part) {
@@ -483,10 +545,42 @@ const close = (m, from) => {
     for (const [k, v] of part.pics) if (!pics.has(k)) pics.set(k, v);
     return { board: news.length ? { ...out, pics, notes: [...out.notes, ...news.map((n) => ({ ...n, labels: F.some(n.labels.map((l) => names.get(l))) }))] } : board, ids: news.map((n) => n.id), had: part.notes.length - news.length };
   }
-  async function bring(files, progress) {
+  /** Notes from files of any kind. A zip that comes as a `blob` isn't read as a whole. */
+  async function bring(files, progress, o) {
     const all = [];
-    for (const f of files) { if (ending(f.name) !== 'zip') { all.push(f); continue; } all.push(...await unpack(await f.get())); }
-    return gather(all, progress);
+    for (const f of files) {
+      if (/\.(tgz|tar\.gz|tar)$/i.test(f.name)) throw new Error('This is a .tgz file, which Notes can’t open. Ask Google for a .zip file, or unpack it and choose the files of the folder Keep.');
+      if (ending(f.name) === 'zip') all.push(...await unpack(f.blob || new Blob([await f.get()]))); else all.push(f);
+    }
+    return gather(all, progress, o);
+  }
+  /** How many bytes a board has in its file, near enough. */
+  const weigh = (n) => F.lineOf(n).length;
+  const weight = (board) => { let n = 0; for (const id of F.used(board)) n += board.pics.get(id).bytes.length; for (const x of board.notes) n += weigh(x); return n; };
+  /**
+   * Divides notes over boards that have `most` bytes at the most. The first ones fit on `board`, and the others are boards of
+   * their own, in the same order. `cut` counts pictures of a note that is too large for any board.
+   */
+  function spread(board, part, most) {
+    const ids = new Set(board.notes.map((n) => n.id)), news = part.notes.filter((n) => !ids.has(n.id)), boards = [], none = new Set();
+    let now = { notes: [], pics: new Set(F.used(board)) }, room = most - weight(board), left = F.MOST.notes - 1 - board.notes.length, cut = 0;
+    for (let n of news) {
+      const need = (has) => { let k = weigh(n); for (const id of new Set(n.media.map((m) => m.pic).filter(Boolean))) if (!has.has(id)) k += part.pics.get(id).bytes.length; return k; };
+      while (need(none) > most && n.media.some((m) => m.pic)) { n = { ...n, media: n.media.slice(0, n.media.findLastIndex((m) => m.pic)) }; cut++; }
+      if (need(now.pics) > room || !left) { boards.push(now); now = { notes: [], pics: new Set() }; room = most; left = F.MOST.notes - 1; }
+      room -= need(now.pics); left--;
+      now.notes.push(n);
+      for (const m of n.media) if (m.pic) now.pics.add(m.pic);
+    }
+    boards.push(now);
+    const [first, ...rest] = boards.map(({ notes }) => { const has = new Set(notes.flatMap((n) => n.media.map((m) => m.pic))); return { ...part, notes, pics: new Map([...part.pics].filter(([id]) => has.has(id))) }; });
+    return { ...addAll(board, first), had: part.notes.length - news.length, rest: rest.map((p) => addAll(F.make(), p).board), cut };
+  }
+  /** The same notes without their pictures, and how many that were. A note that was only a picture goes with it. */
+  function pictureless(part) {
+    let left = 0;
+    const notes = part.notes.map((n) => { const media = n.media.filter((m) => !m.pic); left += n.media.length - media.length; return media.length < n.media.length ? { ...n, media } : n; });
+    return { part: { ...part, notes: notes.filter((n, i) => n === part.notes[i] || !F.bare(n)), pics: new Map() }, left };
   }
 
   // ---- out ----------------------------------------------------------------------------------------------------------------------------------
@@ -521,7 +615,7 @@ const close = (m, from) => {
     return zipper().zip(files, { pack: true });
   }
 
-  N.convert = { fromText, toText, toMarkdown, noteMarkdown, fromMarkdown, fromHtml, toHtml, tree, fromKeep, fromKeepHtml, shrink, fromData, linked, gather, bring, addAll, boardMarkdown, boardZip, path, svgOf, PENS, SIDE, ending, stem };
+  N.convert = { fromText, toText, toMarkdown, noteMarkdown, fromMarkdown, fromHtml, toHtml, tree, fromKeep, fromKeepHtml, shrink, fromData, linked, gather, inZip, bring, addAll, weight, spread, pictureless, boardMarkdown, boardZip, path, svgOf, PENS, SIDE, ending, stem };
   const one = (kind) => async (bytes, name = '') => F.write((await bring([{ name: `${name || 'Notes'}.${kind}`, get: async () => (bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)) }])).board);
   N.imports = Object.fromEntries(['zip', 'json', 'html', 'md', 'markdown', 'txt'].map((k) => [k, one(k)]));
   N.exports = { md: async (bytes) => new Blob([boardMarkdown(F.read(bytes))], { type: 'text/markdown' }), zip: async (bytes) => boardZip(F.read(bytes)) };

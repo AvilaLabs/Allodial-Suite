@@ -7,9 +7,117 @@
   const { length, plain, slice, NORMAL } = F, OURS = 'application/x-allodial-notes', MAC = /Mac|iP(hone|ad)/.test(navigator.platform);
   const FULL = 200000; // letters in one note that can be typed or pasted
 
+  // ---- finding in the note --------------------------------------------------------------------------------------------------------
+
+  const FOUND = ['notes-found', 'notes-here'], small = new WeakMap(), folded = (l) => { let s = small.get(l); if (s === undefined) small.set(l, s = F.fold(plain(l.runs))); return s; };
+  /**
+   * The bar in an open note, and the marks on what it found. The marks are painted by the browser over the text and are never in
+   * the text itself, so they can't get into the note. A place is { id, from, to }, and the title has no id.
+   */
+  class Seek {
+    constructor(w, q) {
+      Object.assign(this, { w, hits: [], hit: null });
+      const act = (name, label, f, keys) => D.knob(name, label, f, { keys: key(keys) });
+      this.input = h('input', { type: 'text', value: q, placeholder: 'Find in this note', 'aria-label': 'Find in this note', spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'search', maxlength: 200, oninput: () => { this.hit = null; this.look(); this.nearest(); } });
+      this.says = h('span', { 'aria-live': 'polite' });
+      this.bar = h('div', { class: 'nt-seek', role: 'search' }, D.pic('search'), this.input, this.says, this.up = act('up', 'Previous', () => this.step(-1), 'Shift+Enter'), this.down = act('down', 'Next', () => this.step(1), 'Enter'), act('close', 'Close', () => this.close(true), 'Escape'));
+      this.bar.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // the cursor stays where it is
+      this.over = h('div', { class: 'nt-title nt-over', 'aria-hidden': 'true', dir: 'auto', hidden: true });
+      w.title.after(this.over);
+      w.root.firstChild.prepend(this.bar);
+      w.end.signal.addEventListener('abort', () => this.clear());
+      this.look();
+    }
+    clear() { this.gone = true; if (CSS.highlights) for (const k of FOUND) CSS.highlights.delete(k); }
+    /** Every place, in the order it is read in. If the words aren't there one after the other, each of them is looked for. */
+    find() {
+      const { w } = this, q = F.fold(this.input.value), texts = [[null, F.fold(w.title.value)], ...E.lines(w.body, false).map((l) => [l.id, folded(l)])];
+      if (!q.trim()) return [];
+      const all = (words) => texts.flatMap(([id, s]) => { const out = []; for (const x of words) for (let i = s.indexOf(x); i >= 0; i = s.indexOf(x, i + x.length)) out.push({ id, from: i, to: i + x.length }); return words.length > 1 ? out.sort((a, b) => a.from - b.from || b.to - a.to).filter((x, i, l) => !i || x.from >= l[i - 1].to) : out; });
+      const whole = all([q]);
+      return whole.length ? whole : all(N.find.terms(q));
+    }
+    /** Looks again, as the text or the words are different now. */
+    look() {
+      if (this.gone) return;
+      this.hits = this.find();
+      const { hit: h } = this;
+      if (h) this.hit = this.hits.find((x) => x.id === h.id && x.from <= h.from && x.to > h.from) || this.hits.find((x) => x.id === h.id && x.from >= h.from) || null;
+      this.paint();
+    }
+    paint() {
+      const { w, hits, hit } = this, n = hits.length;
+      this.says.textContent = !this.input.value.trim() ? '' : !n ? 'Nothing found' : hit ? `${(hits.indexOf(hit) + 1).toLocaleString('en')} of ${n.toLocaleString('en')}` : n.toLocaleString('en');
+      this.up.disabled = this.down.disabled = !n;
+      // The title is a field, where nothing can be marked. The same words lie over it, and only the marked ones are seen.
+      const top = hits.filter((x) => x.id === null), t = w.title.value, kids = [];
+      this.over.hidden = !top.length;
+      if (top.length) { let at = 0; for (const x of top) { kids.push(t.slice(at, x.from), h('mark', { class: x === hit ? 'here' : null }, t.slice(x.from, x.to))); at = x.to; } this.over.replaceChildren(...kids, t.slice(at)); this.over.style.top = `${w.title.offsetTop}px`; }
+      if (!CSS.highlights) return; // an older browser still goes from one to the next
+      const all = [], here = [];
+      for (let i = 0; i < n;) {
+        const { id } = hits[i], e = id !== null && w.lines.get(id), nodes = [];
+        let long = 0;
+        if (e) { const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let x; (x = walk.nextNode());) { nodes.push([x, long]); long += x.data.length; } }
+        const spot = (at) => { let k = 0; while (k + 1 < nodes.length && nodes[k + 1][1] <= at) k++; return [nodes[k][0], Math.min(at - nodes[k][1], nodes[k][0].data.length)]; };
+        for (; i < n && hits[i].id === id; i++) if (nodes.length) { const r = new Range(); r.setStart(...spot(hits[i].from)); const [x, at] = spot(hits[i].to - 1); r.setEnd(x, Math.min(at + 1, x.data.length)); (hits[i] === hit ? here : all).push(r); }
+      }
+      CSS.highlights.set(FOUND[0], new Highlight(...all)); CSS.highlights.set(FOUND[1], new Highlight(...here));
+    }
+    /** Where the search goes on from. While you write in the text that is the cursor. */
+    after(p) {
+      const seq = new Map([[null, -1], ...E.lines(this.w.body, false).map((l, i) => [l.id, i])]), at = seq.get(p.id) ?? -1;
+      const i = this.hits.findIndex((x) => { const k = seq.get(x.id); return k > at || (k === at && x.from >= p.at); });
+      return i < 0 ? 0 : i;
+    }
+    nearest() { if (!this.hit && this.hits.length) this.go(this.hits[this.after(E.shut(this.w.sel) ? this.w.sel.h : { id: this.w.sel.a.id, at: Math.min(this.w.sel.a.at, this.w.sel.h.at) })]); }
+    step(d) {
+      const { w, hits } = this, n = hits.length;
+      if (!n) return;
+      let i = this.hit ? hits.indexOf(this.hit) + d : 0;
+      if (document.activeElement === w.edit) { w.readSel(); const k = this.after(w.sel.h), last = k === 0 && !(hits[0].id === w.sel.h.id && hits[0].from >= w.sel.h.at); i = d > 0 ? k : (last ? n : k) - 1; if (d < 0) { const x = hits[(i + n) % n]; if (x.id === w.sel.h.id && x.to === w.sel.h.at) i--; } } else if (!this.hit) i = d > 0 ? this.after(w.sel.h) : this.after(w.sel.h) - 1;
+      this.go(hits[(i + n) % n]);
+      if (document.activeElement === w.edit) this.put();
+    }
+    /** Shows one place. If it is among ticked items that are folded away, they open. */
+    go(hit) {
+      const { w } = this;
+      this.hit = hit;
+      if (hit.id !== null && !w.lines.has(hit.id)) { w.folded = false; w.show(); } else this.paint();
+      let b = null;
+      if (hit.id === null) b = w.title.getBoundingClientRect();
+      else { const a = w.spot({ id: hit.id, at: hit.from }), r = new Range(); if (!a) return; r.setStart(...a); r.setEnd(...w.spot({ id: hit.id, at: hit.to })); b = r.getBoundingClientRect(); if (!b.height) b = w.lines.get(hit.id).getBoundingClientRect(); }
+      const box = w.scroll.getBoundingClientRect();
+      if (b.top < box.top + 8 || b.bottom > box.bottom - 12) w.scroll.scrollTop += b.top - box.top - Math.max(8, (box.height - b.height) / 3);
+    }
+    /** The cursor goes behind the place that is shown. */
+    put(focus) {
+      const { w, hit } = this;
+      if (!hit) return;
+      if (hit.id === null) { if (focus && !w.readonly) { w.title.focus({ preventScroll: true }); w.title.setSelectionRange(hit.to, hit.to); } return; }
+      w.sel = E.caret(hit.id, hit.to); w.pending = null;
+      if (document.activeElement === w.edit) w.showSel();
+    }
+    /** After the note was opened out of a search. */
+    land(focus) { this.nearest(); if (this.hits.length && this.hit !== this.hits[0]) this.go(this.hits[0]); if (this.hit?.id !== null) this.put(focus); }
+    /** What another computer wrote moved the text. */
+    moved(from, to) { if (this.hit?.id) { const p = M.follows(from, to, { id: this.hit.id, at: this.hit.from }); this.hit = { ...this.hit, id: p.id, from: p.at }; } }
+    close(back) {
+      const { w } = this;
+      w.sought = this.input.value;
+      w.seek = null;
+      const title = back && this.hit?.id === null;
+      if (back) this.put(true);
+      this.clear(); this.bar.remove(); this.over.remove();
+      if (back && !title) { if (w.readonly) w.edit.focus({ preventScroll: true }); else w.focus(); }
+      if (back) w.follow();
+      w.place();
+    }
+  }
+
   class Writer {
     /** `id` is a note on the board, or `fresh` is one that isn't there until something is in it. */
-    constructor(app, { id, fresh, from }) {
+    constructor(app, { id, fresh, from, seek }) {
       Object.assign(this, { app, id: id || fresh.id, fresh: fresh || null, isNew: !!fresh, session: {}, folded: !!app.prefs.folded, lines: new Map(), marks: new Map(), pending: null, composing: false, free: false, end: new AbortController(), began: app.undos.length });
       const n = this.note, ro = this.readonly = app.readonly || !!n.gone;
       const b = (name, label, act, keys, more = {}) => D.knob(name, label, act, { keys: keys && key(keys), more: { 'data-do': name, ...more } }), menu = { 'aria-haspopup': 'true' };
@@ -24,7 +132,7 @@
       this.format = ro ? null : h('div', { class: 'nt-format', role: 'toolbar', 'aria-label': 'Text', hidden: !app.prefs.format }, look('b', 'bold', 'Bold', 'Ctrl+B'), look('i', 'italic', 'Italic', 'Ctrl+I'), look('u', 'underline', 'Underline', 'Ctrl+U'), look('s', 'strike', 'Strike through', 'Ctrl+Shift+X'), h('i'), kind('h1', 'h1', 'Heading', 'Ctrl+Alt+1'), kind('h2', 'h2', 'Small heading', 'Ctrl+Alt+2'), h('i'), kind('bullet', 'bullet', 'Bulleted list', 'Ctrl+Shift+8'), kind('number', 'number', 'Numbered list', 'Ctrl+Shift+7'), h('i'), b('link', 'Link', () => this.askLink(), 'Ctrl+K'));
       this.when = h('span', { class: 'nt-when' });
       const one = () => [this.id], shut = h('button', { type: 'button', class: 'quiet nt-shut', onclick: () => this.close() }, 'Close');
-      this.foot = h('div', { class: 'nt-foot', role: 'toolbar', 'aria-label': 'Note' }, ro ? (n.gone && !app.readonly ? [h('button', { type: 'button', class: 'quiet edge', onclick: () => { app.back([this.id]); this.close(); } }, 'Put back'), h('button', { type: 'button', class: 'quiet', onclick: () => app.forGood([this.id]) }, 'Delete for good')] : []) : [
+      this.foot = h('div', { class: 'nt-foot', role: 'toolbar', 'aria-label': 'Note' }, ro ? (n.gone && !app.readonly ? [h('button', { type: 'button', class: 'quiet edge', onclick: () => { app.back([this.id]); this.close(); } }, 'Put back'), h('button', { type: 'button', class: 'quiet', onclick: () => app.forGood([this.id]) }, 'Delete for good')] : []).concat(b('search', 'Find in this note', () => this.find(), 'Ctrl+F')) : [
         kind('check', 'check', 'Checklist', 'Ctrl+Shift+9'), b('text', 'Text', () => this.toggleFormat(), '', { 'aria-pressed': String(!!app.prefs.format) }), b('picture', 'Add a picture', () => app.choosePics((files) => this.addPics(files))), b('draw', 'Draw', () => this.draw()), h('i'),
         b('remind', 'Remind me', (e) => app.remindMenu(one(), e.currentTarget), '', menu), b('colour', 'Colour', (e) => app.colourMenu(one(), e.currentTarget), '', menu), b('label', 'Labels', (e) => app.labelMenu(one(), e.currentTarget), '', menu), b('more', 'More', (e) => app.noteMenu(one(), e.currentTarget, this), '', menu)], this.when, shut);
       this.root = h('div', { class: 'nt-note', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Note' }, h('div', { class: 'nt-hold' }, this.scroll, this.format, this.foot));
@@ -32,6 +140,7 @@
       app.root.append(this.scrim, this.root);
       this.wire();
       this.show();
+      if (seek) { this.seek = new Seek(this, seek); if (!this.seek.hits.length) this.seek.close(); }
       this.appear(from);
     }
     get note() { return E.find(this.app.board, this.id) || this.fresh || this.last; }
@@ -150,6 +259,7 @@
       this.showChips(n);
       this.fit();
       if (document.activeElement === this.edit) this.showSel();
+      this.seek?.look();
       this.refresh();
     }
     tall() { const t = this.title; t.style.height = '0'; t.style.height = `${t.scrollHeight}px`; }
@@ -297,7 +407,7 @@
       if (this.fresh && !E.find(this.app.board, this.id)) return;
       const n = E.find(this.app.board, this.id);
       if (!n || (n.gone && !this.readonly)) { this.app.say(n ? 'This note was put in the trash on another computer' : 'This note was deleted on another computer'); return this.close(); }
-      if (before && before.body !== n.body && before.body.length && n.body.length) this.sel = { a: M.follows(before.body, n.body, this.sel.a), h: M.follows(before.body, n.body, this.sel.h) };
+      if (before && before.body !== n.body && before.body.length && n.body.length) { this.sel = { a: M.follows(before.body, n.body, this.sel.a), h: M.follows(before.body, n.body, this.sel.h) }; this.seek?.moved(before.body, n.body); }
       if (this.titling) this.titling = false;
       this.show();
     }
@@ -328,8 +438,8 @@
       this.listen(edit, 'compositionstart', () => { this.readSel(); if (!E.shut(this.sel) && this.sel.a.id !== this.sel.h.id) { this.apply(this.act('remove')); this.showSel(); } this.composing = true; this.later = false; });
       this.listen(edit, 'compositionend', () => { this.absorb(); this.composing = false; this.settle(true); });
       this.listen(edit, 'blur', () => this.settle());
-      this.listen(root, 'paste', (e) => { if (e.target === title && ![...e.clipboardData.files].length) return; e.preventDefault(); this.paste(e.clipboardData); });
-      this.listen(root, 'dragover', (e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = [...e.dataTransfer.types].includes('Files') ? 'copy' : 'move'; });
+      this.listen(root, 'paste', (e) => { if (this.seek?.bar.contains(e.target) || (e.target === title && ![...e.clipboardData.files].length)) return; e.preventDefault(); this.paste(e.clipboardData); });
+      this.listen(root, 'dragover', (e) => { if (this.seek?.bar.contains(e.target)) return e.stopPropagation(); e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = [...e.dataTransfer.types].includes('Files') ? 'copy' : 'move'; });
       this.listen(root, 'drop', (e) => this.onDrop(e));
     }
     setTitle() { const t = F.oneLine(this.title.value, 1000); if (t !== this.note.title) this.set({ title: t }, { how: 'title' }); }
@@ -442,20 +552,26 @@
     onKeys(e) {
       if (e.isComposing || e.keyCode === 229) return;
       const { app } = this, mod = MAC ? e.metaKey : e.ctrlKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key, code = /^(Digit|Key)(.)$/.exec(e.code)?.[2]?.toLowerCase(), inText = e.target === this.edit, stop = () => { e.preventDefault(); e.stopPropagation(); };
+      if ((mod && !e.altKey && !e.shiftKey && k === 'f') || (k === 'F3' && !this.seek)) { stop(); return this.find(); }
+      if (this.seek) {
+        if (k === 'Escape') { stop(); return this.seek.close(true); }
+        if (k === 'F3' || (mod && !e.altKey && k === 'g')) { stop(); return this.seek.step(e.shiftKey ? -1 : 1); }
+        if (e.target === this.seek.input && !['Tab', 'F6'].includes(k) && !(mod && k === 's')) { if (k === 'Enter') { stop(); this.seek.step(e.shiftKey ? -1 : 1); } return; }
+      }
       if (k === 'Escape') { stop(); return this.close(); }
       if (k === 'Tab') {
         if (inText && !mod && !e.altKey && !this.readonly) {
           this.readSel();
           if (E.isList(E.get(this.body, this.sel.h.id)) && !(e.shiftKey && !E.get(this.body, this.sel.h.id).a.in)) { stop(); return this.apply(this.act('indent', e.shiftKey ? -1 : 1)); }
         }
-        const all = [...this.root.querySelectorAll('button:not(:disabled), textarea, .nt-edit')].filter((x) => x.offsetParent && x.tabIndex >= 0), i = all.indexOf(document.activeElement);
+        const all = [...this.root.querySelectorAll('button:not(:disabled), input, textarea, .nt-edit')].filter((x) => x.offsetParent && x.tabIndex >= 0), i = all.indexOf(document.activeElement);
         stop();
         return all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus();
       }
       if (k === 'F6') { stop(); return (inText || e.target === this.title ? this.foot.querySelector('button') : this.edit).focus(); }
       if (/^Arrow(Left|Right)$/.test(k) && e.target.closest('[role=toolbar]')) { stop(); const all = [...e.target.closest('[role=toolbar]').querySelectorAll('button:not(:disabled)')], i = all.indexOf(e.target); return all[(i + (k === 'ArrowRight' ? 1 : -1) + all.length) % all.length].focus(); }
       if (this.readonly) return;
-      if (!mod && !e.altKey && !e.ctrlKey && !inText && e.target !== this.title && k.length === 1 && k !== ' ') return this.focus(); // the letter goes there
+      if (!mod && !e.altKey && !e.ctrlKey && !inText && e.target !== this.title && !this.seek?.bar.contains(e.target) && k.length === 1 && k !== ' ') return this.focus(); // the letter goes there
       const at = E.get(this.body, this.sel.h.id), lists = { 7: 'number', 8: 'bullet', 9: 'check' };
       let act = null;
       if (mod && !e.altKey && !e.shiftKey) act = { z: () => app.undo(), y: () => app.redo(), ...(inText ? { b: () => this.look('b'), i: () => this.look('i'), u: () => this.look('u'), k: () => this.askLink(), ']': () => this.apply(this.act('indent', 1)), '[': () => this.apply(this.act('indent', -1)), Enter: () => at.a.is === 'check' && this.tick(at.id) } : {}), Enter: inText && at.a.is === 'check' ? () => this.tick(at.id) : () => this.close(), s: () => { app.dirty = true; app.save(); app.say('Saved'); } }[k];
@@ -464,6 +580,17 @@
       else if (e.altKey && e.shiftKey && inText && /^Arrow(Up|Down)$/.test(k)) act = () => { this.readSel(); this.apply(this.act('shift', k === 'ArrowUp' ? -1 : 1), 'edit', { moves: true }); };
       else if (inText && k === 'ArrowUp' && !e.shiftKey && !mod && !e.altKey) { this.readSel(); const first = E.lines(this.body, this.folded)[0], r = getSelection().rangeCount && getSelection().getRangeAt(0).getBoundingClientRect(), top = this.lines.get(first.id)?.getBoundingClientRect().top; if (E.shut(this.sel) && this.sel.h.id === first.id && (!r?.height || r.top < top + 12)) act = () => { this.title.focus(); this.title.setSelectionRange(1e6, 1e6); }; }
       if (act) { stop(); this.readSel(); act(); }
+    }
+
+    /** Opens the bar to find something in this note, or goes to it. */
+    find() {
+      if (this.shut || this.pen) return;
+      this.settle();
+      this.readSel();
+      const { a, h: z } = this.sel, some = document.activeElement === this.title ? this.title.value.slice(this.title.selectionStart, this.title.selectionEnd) : a.id === z.id && a.at !== z.at ? plain(slice(E.get(this.body, a.id).runs, Math.min(a.at, z.at), Math.max(a.at, z.at))) : '', q = some.trim() && some.length < 200 ? some : '';
+      if (!this.seek) { this.seek = new Seek(this, q || this.sought || ''); if (!this.app.still()) this.seek.bar.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 140, easing: EASE }); } else if (q) { this.seek.input.value = q; this.seek.hit = null; this.seek.look(); }
+      this.seek.input.focus({ preventScroll: true }); this.seek.input.select();
+      this.seek.nearest();
     }
 
     // ---- links --------------------------------------------------------------------------------------------------------------------------------
@@ -518,6 +645,7 @@
       if (web) this.app.say(web === 1 ? 'A picture is only on the web, so it was left out' : `${web} pictures are only on the web, so they were left out`);
     }
     onDrop(e) {
+      if (this.seek?.bar.contains(e.target)) return e.stopPropagation();
       e.preventDefault(); e.stopPropagation();
       const files = [...e.dataTransfer.files], c = document.caretPositionFromPoint?.(e.clientX, e.clientY), r = !c && document.caretRangeFromPoint?.(e.clientX, e.clientY), p = c ? this.where(c.offsetNode, c.offset) : r ? this.where(r.startContainer, r.startOffset) : null;
       if (files.length) return this.addPics(files);

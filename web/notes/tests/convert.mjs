@@ -79,7 +79,7 @@ const page = (cls, inner) => `<?xml version="1.0" ?><!DOCTYPE html><html><head><
   ];
   const zip = new Uint8Array(await (await Zip.zip(files.map(([name, data]) => ({ name, data })), { pack: true })).arrayBuffer());
   const g = await C.bring([{ name: 'takeout.zip', get: async () => zip }]), by = Object.fromEntries(g.board.notes.map((n) => [F.nameOfNote(n), n])), labels = (n) => n.labels.map((l) => g.board.labels.get(l)).sort().join();
-  check('all notes and nothing else', g.board.notes.length === 4 && g.missed === 1 && g.odd === 3, [Object.keys(by), g.missed, g.odd]);
+  check('all notes and nothing else', g.board.notes.length === 4 && g.missed === 1 && g.odd === 2, [Object.keys(by), g.missed, g.odd]);
   const [s, i, o, p] = ['Shopping', 'First', 'thrown away', 'Only & page'].map((k) => by[k]);
   check('a list', said(s.body) === '+ Milk|o Bread & butter' && s.color === 'sand' && s.pin === 1 && labels(s) === 'Home' && s.made === 1600000000000 && s.at === 1700000000000, s);
   check('text with a picture, a link and labels', said(i.body) === '{b:First}|See https://a.de/x for more|{link:Page}' && i.away === 1 && labels(i) === 'Home,Work' && i.media.length === 1 && g.board.pics.size === 1, [i, said(i.body)]);
@@ -89,6 +89,58 @@ const page = (cls, inner) => `<?xml version="1.0" ?><!DOCTYPE html><html><head><
   check('the same takeout again adds nothing', twice.had === 4 && !twice.ids.length && twice.board.notes.length === 4);
   check('as Drive asks for it', back(await N.imports.zip(zip, 'takeout')).notes.length === 4 && back(await N.imports.json(bytes(files[2][1]), 'x')).notes[0].title === 'Shopping');
   await refuses('a zip that isn’t one', () => N.imports.zip(bytes('PK nothing'), 'x'), /zip/);
+}
+// ---- large takeouts ------------------------------------------------------------------------------------------------------------------
+{
+  // A zip of 6 GB with photos in front of the notes. The photos are one piece of memory many times, and nobody ever reads them.
+  const LE = (...l) => { const b = Buffer.alloc(l.reduce((n, [k]) => n + k, 0)); let at = 0; for (const [k, v] of l) { if (k === 8) b.writeBigUInt64LE(BigInt(v), at); else b.writeUIntLE(v, at, k); at += k; } return b; };
+  const { crc32, deflateRawSync } = need('node:zlib'), BIG = 0xffffffff, block = new Blob([new Uint8Array(1 << 26)]);
+  function large(files, between) {
+    const parts = [], index = [];
+    let at = 0;
+    const put = (b) => { parts.push(b); at += b.size ?? b.length; };
+    for (const [name, data] of files) {
+      const n = Buffer.from(name), raw = Buffer.from(data ?? ''), photo = data === undefined, body = photo ? null : deflateRawSync(raw), size = photo ? between : raw.length, packed = photo ? between : body.length, from = at;
+      put(LE([4, 0x04034b50], [2, 45], [2, 0x800], [2, photo ? 0 : 8], [4, 0], [4, crc32(raw)], [4, photo ? BIG : packed], [4, photo ? BIG : size], [2, n.length], [2, 0])); put(n);
+      if (photo) for (let k = 0; k < between; k += block.size) put(block); else put(body);
+      const wide = [...(photo ? [[8, size], [8, packed]] : []), ...(from >= BIG ? [[8, from]] : [])];
+      index.push(LE([4, 0x02014b50], [2, 45], [2, 45], [2, 0x800], [2, photo ? 0 : 8], [4, 0], [4, crc32(raw)], [4, photo ? BIG : packed], [4, photo ? BIG : size], [2, n.length], [2, wide.length ? 4 + wide.length * 8 : 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, from >= BIG ? BIG : from]), n, ...(wide.length ? [LE([2, 1], [2, wide.length * 8], ...wide)] : []));
+    }
+    const start = at; index.forEach(put); const end = at;
+    put(LE([4, 0x06064b50], [8, 44], [2, 45], [2, 45], [4, 0], [4, 0], [8, files.length], [8, files.length], [8, end - start], [8, start])); put(LE([4, 0x07064b50], [4, 0], [8, end], [4, 1])); put(LE([4, 0x06054b50], [2, 0], [2, 0], [2, 0xffff], [2, 0xffff], [4, BIG], [4, BIG], [2, 0]));
+    return file(parts);
+  }
+  /** Node has no Blob of more than 4 GB, so this one gives real ones for its slices. */
+  const file = (parts) => { const at = [0]; for (const p of parts) at.push(at.at(-1) + (p.size ?? p.length)); const size = at.at(-1); return { size, slice: (a, z = size) => { a = Math.min(a, size); z = Math.min(z, size); return new Blob(parts.flatMap((p, i) => (at[i + 1] <= a || at[i] >= z ? [] : [p.slice(Math.max(0, a - at[i]), Math.min(at[i + 1], z) - at[i])]))); } }; };
+  const big = large([['Takeout/Google Photos/a.mp4'], ['Takeout/Google Photos/a.json', keep({ title: 'not a note of Keep' })], ['Takeout/Keep/A.json', keep({ title: 'Behind 6 GB' })]], 96 * block.size), t = Date.now();
+  const got = await C.bring([{ name: 'takeout.zip', blob: big, get: () => { throw new Error('read as a whole'); } }]);
+  check('a takeout of 6 GB, where only Keep is looked at', big.size > 6e9 && got.board.notes.map((n) => n.title).join() === 'Behind 6 GB' && !got.odd && Date.now() - t < 3000, [big.size, got.board.notes, Date.now() - t]);
+  await refuses('one that was cut off says what to do', () => C.bring([{ name: 'x.zip', blob: file([big.slice(0, 1e9)]) }]), /download it again/);
+  await refuses('and so does a .tgz', () => C.bring([{ name: 'takeout-001.tgz', blob: new Blob(['x']) }]), /ask google for a \.zip/i);
+  // A damaged file in it is left out and counted, and the rest comes in.
+  const two = Buffer.from(await (await Zip.zip([['Keep/A.json', keep({ title: 'whole' })], ['Keep/B.json', keep({ title: 'broken' })]].map(([name, data]) => ({ name, data })))).arrayBuffer());
+  two[two.indexOf('"broken"') + 2] ^= 1;
+  const part = await C.bring([{ name: 'x.zip', get: async () => two }]);
+  check('a damaged file is counted', part.board.notes.length === 1 && part.odd === 1, part);
+  // The pictures of the newest notes come in first, up to what fits.
+  const pics = Array.from({ length: 6 }, (_, i) => { const p = Buffer.concat([PNG, Buffer.alloc(1000, i)]); return p; }), files = pics.flatMap((p, i) => [[`Keep/${i}.json`, keep({ title: `n${i}`, createdTimestampUsec: 16e14 + i * 1e9, attachments: [{ filePath: `p${i}.png` }] })], [`Keep/p${i}.png`, p]]).map(([name, data]) => ({ name, get: async () => new Uint8Array(Buffer.from(data)) }));
+  const some = await C.bring(files, undefined, { most: 2 * pics[0].length + 10 });
+  check('pictures over the most are counted, those of the oldest notes', some.over === 4 && some.missed === 0 && some.board.notes.map((n) => `${n.title}:${n.media.length}`).join() === 'n5:1,n4:1,n3:0,n2:0,n1:0,n0:0', [some.over, some.board.notes.map((n) => [n.title, n.media.length])]);
+  check('it can be stopped', (await C.bring(files, undefined, { stop: () => true })) === null);
+  // Dividing, at random.
+  const HOME = E.label(F.make(), 'Home').id;
+  let seed = 5, wrong = 0, most = 0;
+  const rnd = (n) => { seed = Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9 >>> 0; return seed % n; };
+  for (let k = 0; k < 400; k++) {
+    const make = (n, p) => { const pics = new Map(Array.from({ length: 1 + rnd(12) }, (_, i) => [`${p % 2 ? 's' : 'p' + p}${i}`, { type: 'image/png', bytes: new Uint8Array(1 + (p % 2 ? i * 70 : rnd(900))) }])), ids = [...pics.keys()]; return F.make({ labels: new Map([[HOME, 'Home']]), pics, notes: Array.from({ length: n }, (_, i) => F.note({ id: `${p}${i}`, title: 'x'.repeat(rnd(300)), labels: rnd(2) ? [HOME] : [], media: Array.from({ length: rnd(5) }, () => ids[rnd(ids.length)]).filter((x, i, l) => l.indexOf(x) === i).map((pic) => ({ pic, w: 1, h: 1 })) })) }); };
+    const mine = make(rnd(4), 1), part = make(rnd(30), rnd(2) ? 3 : 2), full = Math.max(2000, C.weight(mine)), r = C.spread(mine, part, full), all = [r.board, ...r.rest], notes = all.flatMap((b) => b.notes);
+    most = Math.max(most, all.length);
+    if (all.some((b) => C.weight(b) > full) || notes.length !== mine.notes.length + part.notes.length || notes.slice(mine.notes.length).some((n, i) => n.id !== part.notes[i].id) || r.rest.some((b) => !b.notes.length)
+      || notes.slice(mine.notes.length).reduce((s, n, i) => s + part.notes[i].media.length - n.media.length, 0) !== r.cut || all.some((b) => b.notes.some((n) => n.media.some((m) => !b.pics.has(m.pic)) || n.labels.some((l) => b.labels.get(l) !== 'Home')))) wrong++;
+  }
+  check('no board is too large, and no note is lost or in another order', !wrong && most > 4, [wrong, most]);
+  const b = F.make({ pics: new Map([['p', { type: 'image/png', bytes: PNG }]]), notes: [F.note({ id: 'a', title: 'x', media: [{ pic: 'p', w: 1, h: 1 }] }), F.note({ id: 'b', media: [{ pic: 'p', w: 1, h: 1 }] }), F.note({ id: 'c', title: 'y' })] }), no = C.pictureless(b);
+  check('without pictures', no.left === 2 && no.part.notes.map((n) => n.id).join() === 'a,c' && !no.part.pics.size, no);
 }
 // ---- out and in again --------------------------------------------------------------------------------------------------------------
 {
