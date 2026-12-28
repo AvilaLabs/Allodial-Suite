@@ -807,7 +807,7 @@
     /** While something else has the keyboard, the selection is still shown. */
     showKept() {
       if (!window.Highlight) return;
-      const lost = this.keepSel && document.activeElement !== this.edit && !E.shut(this.sel);
+      const lost = this.keepSel && !this.pic && document.activeElement !== this.edit && !E.shut(this.sel);
       const all = lost ? E.pieces(this.doc, this.sel).flatMap((p) => this.ranges(p.b.id, p.from, p.to)) : [];
       if (!CSS.highlights) return;
       if (all.length) CSS.highlights.set('docs-kept', new Highlight(...all)); else CSS.highlights.delete('docs-kept');
