@@ -382,7 +382,8 @@ class Sheet {
     input.select();
   }
   sorting() {
-    const v = this.view, a = v.sortable(v.at.c), whole = v.trimmed(v.range), head = v.heading(whole), title = h('input', { type: 'checkbox', checked: head }), rows = h('div', { class: 'als-sorts' });
+    const v = this.view, a = v.sortable(v.at.c), whole = a.asked ? { ...a, r1: a.r1 - (a.head ? 1 : 0) } : v.trimmed(v.range), head = a.asked ? !!a.head : v.heading(whole);
+    const title = h('input', { type: 'checkbox', checked: head }), rows = h('div', { class: 'als-sorts' });
     const cols = () => Array.from({ length: Math.min(200, a.c2 - a.c1 + 1) }, (_, i) => [a.c1 + i, (title.checked && Sheets.shownText(v.sheet, whole.r1, a.c1 + i)) || `Column ${colName(a.c1 + i)}`]);
     const add = () => rows.append(h('div', {}, h('select', { 'aria-label': 'Sort by' }, cols().map(([c, t]) => h('option', { value: String(c) }, t))), h('select', { 'aria-label': 'Order' }, h('option', { value: '' }, 'A to Z'), h('option', { value: '1' }, 'Z to A')), h('button', { class: 'als-tool', 'aria-label': 'Leave this out', onclick: (e) => { if (rows.children.length > 1) e.currentTarget.parentElement.remove(); } }, mark('close'))));
     add();

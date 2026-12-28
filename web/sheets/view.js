@@ -248,6 +248,7 @@ class View {
       if (any(Math.max(0, a.r1 - 1), a.c2 + 1, a.r2 + 1, a.c2 + 1)) { a.c2++; again = true; }
       if (any(Math.max(0, a.r1 - 1), a.c1 - 1, a.r2 + 1, a.c1 - 1)) { a.c1--; again = true; }
     }
+    const top = s.frozen[0] - 1; if (r > top && a.r1 < top && full(top, c)) a.r1 = top; // the last frozen row has the headings, and what is above it is a title
     return a;
   }
 
@@ -970,7 +971,7 @@ class View {
   /** What to sort when one cell is selected: everything around it, without a row of headings. */
   sortable(c) {
     let a = this.trimmed(this.range); const s = this.sheet;
-    if ((a.r1 === a.r2 && a.c1 === a.c2) || wholeCols(this.range)) { const t = this.book.filters(s).map((f) => f.range).find((q) => inArea(q, wholeCols(this.range) ? q.r1 : Math.min(this.at.r, q.r2), c)); a = t ? { r1: t.r1, r2: t.r2, c1: t.c1, c2: t.c2 } : this.region(wholeCols(this.range) ? this.topOf(c) : this.at.r, c); if (t || this.heading(a)) a = { ...a, r1: a.r1 + 1 }; }
+    if ((a.r1 === a.r2 && a.c1 === a.c2) || wholeCols(this.range)) { const t = this.book.filters(s).map((f) => f.range).find((q) => inArea(q, wholeCols(this.range) ? q.r1 : Math.min(this.at.r, q.r2), c)); a = t ? { r1: t.r1, r2: t.r2, c1: t.c1, c2: t.c2 } : this.region(wholeCols(this.range) ? this.topOf(c) : this.at.r, c); const head = !!t || this.heading(a); a = { ...a, r1: a.r1 + (head ? 1 : 0), head, asked: !wholeCols(this.range) || head }; }
     return a;
   }
   topOf(c) { const [uh] = this.used(); for (let r = 0; r < uh; r++) if ((this.sheet.cell(r, c)?.val ?? null) !== null) return r; return 0; }

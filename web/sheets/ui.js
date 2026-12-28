@@ -103,9 +103,9 @@ function toHsl(x) { const [r, g, b] = [1, 3, 5].map((i) => parseInt(x.slice(i, i
 function fromHsl(a, s, l) { const c = (1 - Math.abs(2 * l - 1)) * s, f = (n) => { const k = (n + a / 60) % 6; return Math.round((l + c * (Math.max(0, Math.min(1, Math.abs(k - 3) - 1)) - 0.5)) * 255); }; return '#' + [0, 4, 2].map((n) => Math.max(0, Math.min(255, f(n))).toString(16).padStart(2, '0')).join(''); }
 const turned = new Map();
 /** A colour somebody chose on white paper, the way it looks on a dark one. Light becomes dark and the hue stays. */
-function dark(x) {
-  let y = turned.get(x);
-  if (y === undefined) { const [a, s, l] = toHsl(x); turned.set(x, (y = fromHsl(a, s * (l > 0.75 ? 0.62 : 0.85), 0.925 - l * 0.835))); }
+function dark(x, area) {
+  const key = area ? x + '+' : x; let y = turned.get(key);
+  if (y === undefined) { const [a, s, l] = toHsl(x), k = 0.925 - l * 0.835; turned.set(key, (y = fromHsl(a, s * (l > 0.75 ? 0.62 : area && s > 0.25 && k > 0.56 ? 0.6 : 0.85), area && s > 0.25 ? Math.min(k, 0.56) : k))); } // a whole area of a bright colour would glare
   return y;
 }
 const PALETTE = [

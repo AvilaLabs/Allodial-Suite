@@ -134,13 +134,13 @@ class Grid {
     document.documentElement.classList.toggle('als-dark', this.dark);
     this.looks.clear();
   }
-  paint(c) { return this.dark ? Sheets.ui.dark(c) : c; }
+  paint(c, area) { return this.dark ? Sheets.ui.dark(c, area) : c; }
   /** A style, ready to draw with. */
   look(id) {
     let l = this.looks.get(id);
     if (l) return l;
     const s = styleOf(id), px = s.size ? Math.round(s.size * 4 / 3) : 13;
-    l = { s, px, font: `${s.italic ? 'italic ' : ''}${s.bold ? '600 ' : ''}${px}px ${FACE[s.font] || 'Inter, system-ui, sans-serif'}`, color: s.color ? this.paint(s.color) : null, fill: s.fill ? this.paint(s.fill) : null, line: Math.round(px * 1.35), edges: s.top || s.right || s.bottom || s.left ? s : null, indent: (s.indent || 0) * 12, turn: s.rotate ? (-s.rotate * Math.PI) / 180 : 0 };
+    l = { s, px, font: `${s.italic ? 'italic ' : ''}${s.bold ? '600 ' : ''}${px}px ${FACE[s.font] || 'Inter, system-ui, sans-serif'}`, color: s.color ? this.paint(s.color) : null, fill: s.fill ? this.paint(s.fill, true) : null, line: Math.round(px * 1.35), edges: s.top || s.right || s.bottom || s.left ? s : null, indent: (s.indent || 0) * 12, turn: s.rotate ? (-s.rotate * Math.PI) / 180 : 0 };
     this.looks.set(id, l);
     return l;
   }
@@ -430,6 +430,7 @@ class Grid {
       for (const a of view.ranges) {
         if (a.r1 !== a.r2 || a.c1 !== a.c2 || many) { ctx.save(); ctx.beginPath(); ctx.rect(...rect(a)); ctx.rect(...rect(act)); ctx.clip('evenodd'); ctx.globalAlpha = 0.09; ctx.fillStyle = col.accent; ctx.fillRect(...rect(a)); ctx.restore(); ctx.globalAlpha = 1; line(a, 1, col.accent); }
       }
+      if (this.dressed(act.r1, act.c1)[0].fill) line(act, 5, col.main); // on a coloured cell the frame needs something to stand on
       line(act, 2, col.accent);
       const a = view.ranges.at(-1);
       if (!many && !view.file.readonly && !view.drag?.fill) { const [x, y, z, t] = rect(a), big = view.touch ? 6 : 3.5; if (a.r2 < ROWS - 1 && a.c2 < COLS - 1) { const hx = x + z - 1, hy = y + t - 1; ctx.fillStyle = col.main; ctx.beginPath(); if (view.touch) ctx.arc(hx, hy, big + 2, 0, 7); else ctx.rect(hx - big - 1, hy - big - 1, 2 * big + 2, 2 * big + 2); ctx.fill(); ctx.fillStyle = col.accent; ctx.beginPath(); if (view.touch) ctx.arc(hx, hy, big, 0, 7); else ctx.rect(hx - big, hy - big, 2 * big, 2 * big); ctx.fill(); } }
