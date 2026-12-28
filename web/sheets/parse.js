@@ -297,13 +297,15 @@ function shift(f, own, r, c, r2, c2, sheet, axis, at, n, known) {
   }, known);
 }
 /** The formula after the cells in `area` of `sheet` were moved by (dr, dc), maybe to another sheet. `was` and `is` are where the
- *  formula was and is, as { s, r, c }. */
+ *  formula was and is, as { s, r, c }. If not every row moved, or not all by as much, `dr` is a function that says where the rows from one
+ *  to another are now, as [first, last], or null if some of them stayed. */
 function moved(f, was, is, sheet, area, to, dr, dc, known) {
   return mapRefs(f, (x) => {
     const p = resolve(x, was.r, was.c), on = x.s ?? was.s;
     if (!p) return x;
     let { r1, c1, r2, c2 } = p, s = on;
-    if (on === sheet && r1 >= area.r1 && r2 <= area.r2 && c1 >= area.c1 && c2 <= area.c2) { r1 += dr; r2 += dr; c1 += dc; c2 += dc; s = to; }
+    const now = on === sheet && r1 >= area.r1 && r2 <= area.r2 && c1 >= area.c1 && c2 <= area.c2 ? (typeof dr === 'function' ? dr(r1, r2) : [r1 + dr, r2 + dr]) : null;
+    if (now) { [r1, r2] = now; c1 += dc; c2 += dc; s = to; }
     if (!inside(r1, c1) || !inside(r2, c2)) return { k: 'gone', s: null };
     const out = { k: x.k, s: s === is.s && x.s === null ? null : s, r1: x.R1 ? r1 : r1 - is.r, R1: x.R1, c1: x.C1 ? c1 : c1 - is.c, C1: x.C1 };
     if (x.k !== 'cell') Object.assign(out, { r2: x.R2 ? r2 : r2 - is.r, R2: x.R2, c2: x.C2 ? c2 : c2 - is.c, C2: x.C2 });
