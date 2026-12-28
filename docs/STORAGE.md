@@ -7,8 +7,8 @@ than one person.
 ## 1. What there is
 
 You have a folder on each of your computers, or a page open in a browser, and a host somewhere that all of them can reach. The host keeps two kinds of
-things and knows how to do very little with them. It can store one and it can give it back. It has no way to change one or
-to delete one.
+things and knows how to do very little with them. It can store one and it can give it back. It has no way to change one.
+One kind it can also delete, if somebody asks who has your key, and only 30 days later.
 
 A *piece* is a part of a file, sealed and filled up to 64 KB or 1 MB. A file is cut into as many as it needs.
 
@@ -42,14 +42,30 @@ has the name and the other is put beside it, as "notes (other version, 2026-12-2
 Deleting a file is a version too, one that says the file is gone. The old versions are still at the host, so all of it can be taken back.
 
 
-## 4. Reading what the others did
+## 4. Removing something for good
+
+On the page you can remove a deleted file for good, or the old versions of all your files. Drive says so in the lane, so none of your computers offer
+them any more, and then asks the host to let their pieces go. What is in use now is never removed this way.
+
+The name of a piece is a hash of a secret that only somebody with your key can work out. To let a piece go you show the host that secret, so nobody else can ask for
+it. The host marks the piece and deletes it 30 days later. Until then any of your computers can take that back, and each of them does
+so once a day for every piece that is still needed. That is why a thief with one of your computers can't destroy your files. You have 30 days to
+notice, lock the computer out and go back to how things were before.
+
+If you change your mind, you can undo it right away, or go back in time to before you removed it. After 30 days it is gone, and the words don't
+bring it back either. A computer that is still set to put back something the host has already deleted marks it as gone again.
+
+What is in the folders of your computers isn't touched by any of this.
+
+
+## 5. Reading what the others did
 
 Each lane has a new name every day. The name is a hash of the key, the number of the computer and the date, so your computers can work out where to look
 and nobody else can. A key has room for 64 computers at a time.
 
 When all 64 numbers have been used, a new computer takes the one that has been quiet the longest, for three days at least. It has to have read
 everything the last owner said. Then it goes on in the same lane and says everything it knows again. If the last owner comes back it finds
-blocks that it didn't write, and does what section 7 says, so nothing of its work is lost. If all 64 really are in use, a new computer still gets
+blocks that it didn't write, and does what section 8 says, so nothing of its work is lost. If all 64 really are in use, a new computer still gets
 everything, and says that it can only receive.
 
 A block says where in the row it belongs. If one is missing there is a hole, and the reader says so in its own next
@@ -65,7 +81,7 @@ The program calls a file safe when its pieces are stored and it has read its own
 says what is still waiting, and why.
 
 
-## 5. Changing the folder without losing anything
+## 6. Changing the folder without losing anything
 
 Before a downloaded file goes into the folder, every byte of it is checked. The file it replaces is not deleted. It is moved aside for ten
 minutes, and if some program was still writing to it, it comes back under another name.
@@ -79,7 +95,7 @@ The program can be stopped at any moment. It writes down which files it is about
 ones it can't be sure about, and it treats those as new files, so the worst that happens is a second copy.
 
 
-## 6. Coming back from the words
+## 7. Coming back from the words
 
 Once a month each computer leaves a backup at the host, with the list of all files and versions and how far it had read each lane. It only does
 this once everything in the list has also been said in its lane.
@@ -95,17 +111,17 @@ You can put back one old version of a file, or the whole folder as it was at som
 matter what a thief's computer said about the time. Names come back too. What is there now stays in the history.
 
 
-## 7. A copied folder
+## 8. A copied folder
 
 If you copy the whole folder to another computer, or put a disk back from an old image, two programs write under one number. Each
 of them finds blocks in the lane that it didn't write. It then takes a new number, says everything it knows again, and reads
 the old lane as somebody else's.
 
 
-## 8. A stolen computer
+## 9. A stolen computer
 
-Whoever has your computer unlocked has the everyday key. They can read everything there is and add to it. They can't delete
-anything at the host, because the host can't either.
+Whoever has your computer unlocked has the everyday key. They can read everything there is and add to it. They can ask the
+host to delete pieces, but it waits 30 days with that, and your other computers take it back.
 
 On the page, open Computers and press "It was stolen" beside the one that is gone. You say when you last had it, and Drive moves to the next
 everyday key and puts everything back to how it was then. The new key comes from the words, so it isn't on the stolen computer. For a folder there is
@@ -122,7 +138,7 @@ your computers sends in the seconds before it hears of the new key.
 The program you can try only has the public test words, so there it makes the new key by itself, without asking you for anything.
 
 
-## 9. In a browser
+## 10. In a browser
 
 The page is a computer without a folder. The same Rust code runs in it, compiled to WebAssembly. A file is sealed in the browser before it is
 sent, and it is only fetched when you open it or when its small picture comes into sight.
@@ -145,7 +161,7 @@ Search goes by the names of your files, and by what is in the ones made of text.
 once. A folder is downloaded as one zip file, which the browser puts together.
 
 
-## 10. What the host learns
+## 11. What the host learns
 
 It sees sealed blocks and pieces, and names that look random. It doesn't see contents, file names, folders, or how many files there are.
 
@@ -153,6 +169,7 @@ It does learn these things today.
 
 - How much you store, to the nearest piece. One large file is a row of large pieces that arrive together, so its size can be guessed.
 - When you save the contents of a file. A new name or a deletion hides in the steady blocks. Pieces don't.
+- Which pieces you remove, and that they go together. That tells it roughly how large the removed file was.
 - When a page opens a file, and roughly how large the file is. A folder on your computer has everything already and asks for nothing.
 - When each computer is on.
 - Which lanes and pieces belong to one person, since they are asked for over one connection. Your computers are also connected with each other this way.
@@ -161,18 +178,19 @@ It does learn these things today.
 A host that is dishonest can refuse to give things back, or act as if the newest blocks don't exist. It can't make up a file or change one.
 
 
-## 11. What is missing
+## 12. What is missing
 
 - **It only runs on one computer.** The program refuses a host that isn't on the same machine, because the connection has no protection of its own yet.
 - **It only has the public test words as its key.** There is no way to type others in.
-- **Nothing is ever cleaned up.** Every version stays, and so does all the filler, which is about 9 MB a day for a computer that is always on. The
-  program's own notes grow too.
+- **The lanes are never cleaned up.** That is mostly filler, about 9 MB a day for a computer that is always on. The program's own notes grow too.
 - **There is no limit** on how much somebody stores, and no way to pay.
 - **If the only copy is damaged, it is gone.** An old version is only at the host. So is what a computer said shortly before it was stolen, if no
   other computer had heard it. If the host loses that, nobody can bring it back, and only some of it can be noticed.
 - **The page comes from the host.** That is fine while the host is your own computer. A dishonest one could send a page that steals your files, so later it has to come
   from somewhere else.
-- The page can't remove anything for good.
+- If none of your computers is on for 30 days after a thief asked the host to delete something, it is deleted. What is in a folder on one of them is still there
+  and is sent again.
+- Only the page can remove something for good. There is no command for a folder yet.
 - Search looks inside files made of text, and in no others yet. A browser has to get each of them from the host once for that, every time you open the page.
 - A browser may put a large file that you opened on your disk for a while, without sealing it.
 - What you can try now sends a block every second and not every ten, so that you don't have to wait.
@@ -181,12 +199,12 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 - Everything has been tried on Linux only, and the page only in Brave and Firefox.
 
 
-## 12. How it is tested
+## 13. How it is tested
 
 `core/tests/storm.rs` is a simulator. It has up to five computers and one host, and somebody who writes, edits, renames and deletes files on
 them. Programs are stopped in the middle of what they do, the network fails before or after the host did its part, the host throws away blocks it said it
 had stored, computers are stolen, folders are copied and put back from old images, and months pass. The key is changed, folders are put back to how they
-were, clocks are wrong by days or by months, and the host loses or damages part of what it has. Every content is unique, so each
+were, old versions are removed for good and brought back, clocks are wrong by days or by months, and the host loses or damages part of what it has. Every content is unique, so each
 one can be followed. At the end these have to hold.
 
 - What nobody replaced or deleted is in the folder, on every computer.
@@ -211,7 +229,7 @@ No power cut has been tried on a real disk, nor a full disk at the host, nor ver
     node web/tests/run.mjs                                         # the page. It needs Brave, Chromium or Chrome
 
 
-## 13. Trying it
+## 14. Trying it
 
     rustup target add wasm32-unknown-unknown
     web/build.sh

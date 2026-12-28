@@ -4,7 +4,7 @@
 //! other one was made from is a head. Deleting is a version too. Computers that know the same operations
 //! agree on everything, in whatever order they learned them.
 
-use crate::crypto::{th, Key};
+use crate::crypto::{th, Key, Proof, Seal};
 use crate::wire::{Reader, Writer};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -123,6 +123,14 @@ pub enum Op {
         stamp: Stamp,
         before: Stamp,
     },
+    /// Nobody wants this old version any more, so its pieces can go. Or somebody does after all.
+    Removed {
+        file: Id,
+        version: Id,
+        stamp: Stamp,
+        when: u64,
+        gone: bool,
+    },
 }
 
 pub fn valid_path(p: &[u8]) -> bool {
@@ -227,6 +235,15 @@ pub fn write_ops(ops: &[Op]) -> Vec<u8> {
                 w.num(before.0);
                 w.byte(before.1);
             }
+            Op::Removed { file, version, stamp, when, gone } => {
+                w.byte(13);
+                w.raw(file);
+                w.raw(version);
+                w.num(stamp.0);
+                w.byte(stamp.1);
+                w.num(*when);
+                w.byte((*gone).into());
+            }
         }
     }
     w.0
@@ -285,6 +302,13 @@ pub fn read_ops(bytes: &[u8]) -> Option<Vec<Op>> {
                 stamp: (r.num()?, r.byte()?),
                 name: String::from_utf8(r.bytes()?.to_vec()).ok()?,
             },
+            13 => Op::Removed {
+                file: r.array()?,
+                version: r.array()?,
+                stamp: (r.num()?, r.byte()?),
+                when: r.num()?,
+                gone: r.byte()? == 1,
+            },
             12 => Op::Was { stamp: (r.num()?, r.byte()?), before: (r.num()?, r.byte()?) },
             _ => return None,
         });
@@ -300,6 +324,8 @@ pub struct File {
     pub versions: BTreeMap<Id, Version>,
     replaced: BTreeSet<Id>,
     resealed: BTreeMap<Id, Resealed>,
+    /// What was last said about removing a version, and when.
+    removed: BTreeMap<Id, (Stamp, u64, bool)>,
 }
 
 /// When, under which key, and the pieces.
@@ -318,9 +344,28 @@ impl File {
         }
     }
 
+    /// An old version that was removed for good, and when. What is still in use never counts as that.
+    pub fn removed(&self, version: Id) -> Option<u64> {
+        let &(_, when, gone) = self.removed.get(&version)?;
+        let living = |v: &Version| v.content != Content::Deleted && !self.replaced.contains(&v.id);
+        (gone && !self.versions.get(&version).is_some_and(living)).then_some(when)
+    }
+
+    /// Which removal it was that a version is gone by.
+    pub(crate) fn removed_by(&self, version: Id) -> Option<Stamp> {
+        self.removed(version)?;
+        self.removed.get(&version).map(|r| r.0)
+    }
+
+    /// Somebody removed it at some time, even if that was taken back.
+    pub(crate) fn ever_removed(&self, version: Id) -> bool {
+        self.removed.contains_key(&version)
+    }
+
     /// Leaves only the versions from up to a moment.
     pub fn forget_after(&mut self, when: u64) {
         self.versions.retain(|_, v| v.when <= when);
+        self.removed.retain(|_, r| r.1 <= when);
         self.replaced = self.versions.values().flat_map(|v| v.parents.iter().copied()).collect();
     }
 
@@ -384,6 +429,11 @@ impl State {
                 }
                 f.reseal(*version);
             }
+            Op::Removed { file, version, stamp, when, gone } => {
+                self.counter = self.counter.max(stamp.0);
+                let known = self.files.entry(*file).or_default().removed.entry(*version).or_default();
+                *known = (*known).max((*stamp, *when, *gone));
+            }
             Op::Over => self.over = true,
             Op::Called { computer, stamp, name } => {
                 self.counter = self.counter.max(stamp.0);
@@ -437,6 +487,9 @@ impl State {
             for (version, (stamp, sealed, parts)) in &f.resealed {
                 let (version, stamp, sealed, parts) = (*version, *stamp, *sealed, parts.clone());
                 ops.push(Op::Sealed { file: *id, version, stamp, sealed, parts });
+            }
+            for (&version, &(stamp, when, gone)) in &f.removed {
+                ops.push(Op::Removed { file: *id, version, stamp, when, gone });
             }
             ops.extend(f.versions.values().map(|v| Op::Version { file: *id, version: v.clone() }));
         }
@@ -588,6 +641,25 @@ pub fn date(seconds: u64) -> (u64, u64, u64) {
 }
 
 /// The key of one file. Handing it over later shares that file and nothing else.
-pub fn file_key(roots: &[Key], sealed: (u32, Id)) -> Option<Key> {
-    Some(th("allodial-suite/v0/file-key", &[roots.get(sealed.0 as usize)?, &sealed.1]))
+pub fn file_key(roots: &[Key], sealed: (u32, Id)) -> Option<Seal> {
+    Some(Seal::new("file-key", roots.get(sealed.0 as usize)?, &sealed.1))
+}
+
+/// What the host has to see before it lets a piece of a file go.
+pub fn file_proof(roots: &[Key], sealed: (u32, Id), hash: &[u8; 32]) -> Option<Proof> {
+    Some(file_key(roots, sealed)?.proof("file-key", roots.get(sealed.0 as usize)?, &sealed.1, hash))
+}
+
+/// The versions that nobody gets to see, because something else stands for them. The side of a conflict that
+/// became a file of its own is one, and so is one of two equal files at one path.
+pub fn hidden(state: &State) -> Vec<(Id, &Version)> {
+    let mut out = Vec::new();
+    for (&id, f) in &state.files {
+        let twin = |h: &Version| f.versions.values().any(|v| h.id == made("twin-gone", v));
+        let all = f.living().is_empty() && f.heads().any(twin);
+        out.extend(
+            f.versions.values().filter(|v| all || f.versions.contains_key(&made("split-gone", v))).map(|v| (id, v)),
+        );
+    }
+    out
 }

@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -139,6 +139,7 @@ onconnect = (e) => {
     else if (m.job) work(port, m);
     else if (m.get) fetchFile(port, m);
     else if (m.next) nextKey(port, m.next);
+    else if (m.remove) removeForGood(port, m);
   };
   if (view) port.postMessage({ view });
   port.postMessage({ state });
@@ -237,6 +238,22 @@ async function fetchFile(port, { get, file, version }) {
     });
     port.postMessage({ got: get, blob });
   } catch (e) { port.postMessage({ got: get, why: e.message, later: !!e.later }); }
+}
+
+/** Lets go of all that isn't in use in these files, or takes that back. What was asked for before comes first. */
+async function removeForGood(port, { remove, files, gone }) {
+  try {
+    await Promise.allSettled(files.map((f) => last.get(f)).filter(Boolean));
+    const b = new Bytes().byte(gone ? 1 : 0);
+    for (const f of files) b.raw(unhex(f));
+    const n = told('remove', b);
+    dirty++;
+    await keep();
+    view = told('view');
+    port.postMessage({ view });
+    port.postMessage({ removed: remove, n });
+    look();
+  } catch (e) { port.postMessage({ unremoved: remove, why: e.message }); }
 }
 
 /** After a computer was stolen, or after another one said so. */

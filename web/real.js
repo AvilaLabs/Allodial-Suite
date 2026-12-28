@@ -107,6 +107,10 @@ function makeReal() {
       const a = asked.get(m.got);
       asked.delete(m.got);
       m.blob ? a.ok(m.blob) : a.no(Object.assign(new Error(m.why), { later: m.later }));
+    } else if (m.removed || m.unremoved) {
+      const a = asked.get(m.removed || m.unremoved);
+      asked.delete(m.removed || m.unremoved);
+      m.removed ? a.ok(m.n) : a.no(new Error(m.why));
     } else if (m.moved != null) turning.ok(m.moved);
     else if (m.unmoved) turning.no(new Error(m.unmoved));
     else if (m.getting) asked.get(m.getting)?.progress(m.p);
@@ -161,6 +165,9 @@ function makeReal() {
   let turning = null;
   const nextKey = (to) => new Promise((ok, no) => { turning = { ok, no }; port.postMessage({ next: { to } }); });
 
+  /** Everything in these files that isn't in use, or the last time that was asked for, taken back. */
+  const letGo = (files, gone) => new Promise((ok, no) => { asked.set(++next, { ok, no }); port.postMessage({ remove: next, files, gone }); });
+
   // ---- what the person does -----------------------------------------------------------------------------------
 
   const jobs = new Map();
@@ -208,5 +215,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, withText, withFile, typeOf, newId, dropped };
 }

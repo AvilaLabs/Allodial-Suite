@@ -7,7 +7,8 @@ pub mod disk;
 #[cfg(unix)]
 pub mod server;
 
-use suite_core::host::{Blocks, Host, Name, Put};
+use suite_core::crypto::Proof;
+use suite_core::host::{Blocks, Have, Host, Name, Put};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
 
@@ -21,6 +22,7 @@ pub enum Ask {
     PutPiece { name: Name, body: Vec<u8> },
     GetPiece(Name),
     Have(Vec<Name>),
+    Leave(Vec<Proof>, bool),
 }
 
 impl Ask {
@@ -55,6 +57,11 @@ impl Ask {
                 w.byte(5);
                 names.iter().for_each(|n| w.raw(n));
             }
+            Ask::Leave(pieces, go) => {
+                w.byte(6);
+                w.byte((*go).into());
+                pieces.iter().for_each(|p| w.raw(&[p.secret, p.inner].concat()));
+            }
         }
         w.0
     }
@@ -87,6 +94,13 @@ impl Ask {
                     names.push(r.array()?);
                 }
                 Ask::Have(names)
+            }
+            6 => {
+                let (go, mut pieces) = (r.byte()? == 1, Vec::new());
+                while !r.is_empty() {
+                    pieces.push(Proof { secret: r.array()?, inner: r.array()? });
+                }
+                Ask::Leave(pieces, go)
             }
             _ => return None,
         })
@@ -185,8 +199,18 @@ impl<C: Carry> Host for Far<C> {
         sense(read_piece(self.ask(&Ask::GetPiece(name))?))
     }
 
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         let b = self.ask(&Ask::Have(names.to_vec()))?;
-        sense((b.len() == names.len()).then(|| b.iter().map(|&x| x == 1).collect()))
+        let how = |x: &u8| match x {
+            0 => Some(Have::No),
+            1 => Some(Have::Yes),
+            2 => Some(Have::Leaving),
+            _ => None,
+        };
+        sense(b.iter().map(how).collect::<Option<Vec<_>>>().filter(|h| h.len() == names.len()))
+    }
+
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        sense(self.ask(&Ask::Leave(pieces.to_vec(), go))?.is_empty().then_some(()))
     }
 }

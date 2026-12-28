@@ -2,8 +2,8 @@
 //!
 //! It knows nothing about folders. `drive` puts one on top of it, and `web` a browser, which has none.
 
-use crate::crypto::{self, sha256, th, Key, Lane, BLOCK, PIECE_ROOM};
-use crate::host::{Host, Name, Put};
+use crate::crypto::{self, sha256, th, Key, Lane, Proof, Seal, BLOCK, PIECE_ROOM};
+use crate::host::{Have, Host, Name, Put, LEAVING};
 use crate::model::*;
 use crate::stream::{record, Incoming, Message, Seen, APART, HEAD};
 use crate::wire::{Reader, Writer};
@@ -124,6 +124,8 @@ pub struct Rows {
     spoiled: BTreeMap<u8, u64>,
     /// Whether the lists of this computer were checked since somebody couldn't read one, or since yesterday.
     pub(crate) lists_checked: bool,
+    /// The host was told which pieces can go and which can't.
+    sorted_out: bool,
     /// Records whose pieces couldn't be had, and when to try again.
     lost: BTreeMap<(u8, u64), u64>,
     /// Those that weren't reported yet, and those that others reported and that are known here, since when.
@@ -300,6 +302,7 @@ impl Rows {
             say_again: BTreeSet::new(),
             spoiled: BTreeMap::new(),
             lists_checked: false,
+            sorted_out: false,
             lost: BTreeMap::new(),
             unread: BTreeSet::new(),
             reported: BTreeMap::new(),
@@ -396,6 +399,10 @@ impl Rows {
     }
 
     pub(crate) fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+        Ok(self.how_it_has(names)?.into_iter().map(|h| h != Have::No).collect())
+    }
+
+    fn how_it_has(&self, names: &[Name]) -> Result<Vec<Have>> {
         let have = self.out.host.have(names)?;
         if have.len() != names.len() {
             return Err(Fail::Host("answered something else".into()));
@@ -406,6 +413,7 @@ impl Rows {
     pub(crate) fn learn(&mut self, ops: &[u8]) -> Vec<Op> {
         let ops = read_ops(ops).unwrap_or_default();
         ops.iter().for_each(|o| self.state.apply(o));
+        self.sorted_out &= !ops.iter().any(|o| matches!(o, Op::Removed { .. }));
         ops
     }
 
@@ -783,7 +791,7 @@ impl Rows {
         }
     }
 
-    pub(crate) fn part(&self, key: &Key, hash: &[u8; 32]) -> Result<Vec<u8>> {
+    pub(crate) fn part(&self, key: &Seal, hash: &[u8; 32]) -> Result<Vec<u8>> {
         let body = self
             .out
             .host
@@ -852,7 +860,7 @@ impl Rows {
         Ok(())
     }
 
-    pub(crate) fn put_part(&mut self, key: &Key, part: &[u8]) -> Result<()> {
+    pub(crate) fn put_part(&mut self, key: &Seal, part: &[u8]) -> Result<()> {
         let piece = crypto::seal_piece(key, part);
         self.point()?;
         match self.out.host.put_piece(piece.name, &piece.body)? {
@@ -1042,12 +1050,16 @@ impl Rows {
     pub(crate) fn upkeep(&mut self) -> Result<()> {
         if self.new_day() {
             self.lists_checked = false;
+            self.sorted_out = false;
             self.checked_day = self.unseen_from;
             self.backup = None; // it is looked at again too, and made again if it is gone
         }
         if !self.lists_checked {
             self.check_lists()?;
             self.lists_checked = true;
+        }
+        if !self.sorted_out && !self.state.over {
+            self.sorted_out = self.sort_out()?;
         }
         let now = (self.generation, self.computer, month(self.unseen_from));
         // Only once everything in it has been said, or a new computer would know things that nobody else does.
@@ -1059,6 +1071,118 @@ impl Rows {
             self.backup = Some(now);
         }
         Ok(())
+    }
+
+    /// Lets the pieces go that only removed versions have, and holds on to all others that somebody wants to go. That
+    /// is what a thief would do, or a computer that removes something while another one brings it back.
+    fn sort_out(&mut self) -> Result<bool> {
+        // Some of what the others said may still be on its way here, and it could need one of them.
+        let sure = !self.incomplete() && self.confirmed() >= self.end();
+        let mut pieces: BTreeMap<Name, (Proof, bool)> = BTreeMap::new();
+        for f in self.state.files.values() {
+            for v in f.versions.values() {
+                let Content::File(data) = &v.content else { continue };
+                let wanted = f.removed(v.id).is_none();
+                for proof in data.parts.iter().filter_map(|h| file_proof(&self.roots, data.sealed, h)) {
+                    pieces.entry(proof.name()).or_insert((proof, false)).1 |= wanted;
+                }
+            }
+        }
+        let all: Vec<(Name, (Proof, bool))> = pieces.into_iter().collect();
+        for some in all.chunks(1000) {
+            let have = self.how_it_has(&some.iter().map(|p| p.0).collect::<Vec<_>>())?;
+            let those = |how, wanted| -> Vec<Proof> {
+                let fits = some.iter().zip(&have).filter(|((_, p), h)| **h == how && p.1 == wanted);
+                fits.map(|((_, p), _)| p.0).collect()
+            };
+            for (pieces, go) in [(those(Have::Leaving, true), false), (those(Have::Yes, false), true)] {
+                if !pieces.is_empty() && (sure || !go) {
+                    self.point()?;
+                    self.out.host.leave(&pieces, go)?;
+                }
+            }
+        }
+        if sure {
+            // Taking something back can come too late. Then it is gone, and nobody should be offered it.
+            let late: Vec<(Id, Id)> =
+                self.lost()?.into_iter().filter(|(f, v)| self.state.files[f].removed(*v).is_none()).collect();
+            if !late.is_empty() {
+                let stamp = (self.state.counter.saturating_add(1), self.computer);
+                let op = |(file, version)| Op::Removed { file, version, stamp, when: 0, gone: true };
+                self.tell(&late.into_iter().map(op).collect::<Vec<_>>())?;
+            }
+        }
+        Ok(sure)
+    }
+
+    /// Old versions that somebody removed once, and that the host doesn't have any more.
+    fn lost(&self) -> Result<BTreeSet<(Id, Id)>> {
+        let mut pieces: Vec<(Name, (Id, Id))> = Vec::new();
+        for (id, f) in &self.state.files {
+            let living: BTreeSet<Id> = f.living().iter().map(|v| v.id).collect();
+            for v in f.versions.values().filter(|v| f.ever_removed(v.id) && !living.contains(&v.id)) {
+                if let Content::File(data) = &v.content {
+                    let proofs = data.parts.iter().filter_map(|h| file_proof(&self.roots, data.sealed, h));
+                    pieces.extend(proofs.map(|p| (p.name(), (*id, v.id))));
+                }
+            }
+        }
+        let mut lost = BTreeSet::new();
+        for some in pieces.chunks(1000) {
+            let have = self.how_it_has(&some.iter().map(|p| p.0).collect::<Vec<_>>())?;
+            lost.extend(some.iter().zip(have).filter(|(_, h)| *h == Have::No).map(|(p, _)| p.1));
+        }
+        Ok(lost)
+    }
+
+    /// Something is wanted again, so the host shouldn't delete it. It is told at once if there is a connection, since
+    /// this computer may be off for the next month.
+    pub(crate) fn hold_on(&mut self) -> Result<()> {
+        self.sorted_out = false;
+        match self.sort_out() {
+            Err(Fail::Crash) => Err(Fail::Crash),
+            _ => Ok(()), // the next round does it again
+        }
+    }
+
+    /// Removes every version of these files that isn't in use, which is all of them if the file is deleted. Or takes
+    /// the last time back that this was done to them, for as long as the host still has them. It says how many
+    /// versions it was.
+    pub fn remove(&mut self, files: &[Id], gone: bool) -> Result<usize> {
+        // Without a connection it can only go by the time.
+        let lost = if gone { BTreeSet::new() } else { self.lost().unwrap_or_default() };
+        let hidden = hidden(&self.state);
+        let unseen: BTreeSet<Id> = hidden.iter().map(|h| h.1.id).collect();
+        let these = files.iter().filter_map(|id| self.state.files.get(id));
+        let last = these.flat_map(|f| f.versions.keys().filter_map(|v| f.removed_by(*v))).max();
+        let mut list: BTreeSet<(Id, Id)> = BTreeSet::new();
+        let mut hashes = BTreeSet::new();
+        for (id, f) in files.iter().filter_map(|id| Some((*id, self.state.files.get(id)?))) {
+            let living: BTreeSet<Id> = f.living().iter().map(|v| v.id).collect();
+            let old = f.versions.values().filter(|v| v.content != Content::Deleted && !living.contains(&v.id));
+            let fits = |v: &&Version| match f.removed(v.id) {
+                Some(_) if f.removed_by(v.id) != last => false,
+                None => gone,
+                Some(when) => !gone && self.time < when + LEAVING, // after that the host has nothing left of it
+            };
+            for v in old.filter(fits).filter(|v| !lost.contains(&(id, v.id))) {
+                list.insert((id, v.id));
+                if let (Content::File(data), false) = (&v.content, unseen.contains(&v.id)) {
+                    hashes.insert(data.hash);
+                }
+            }
+        }
+        // What stood for something else has the same in it, and would keep it there.
+        let same = |v: &Version| matches!(&v.content, Content::File(f) if hashes.contains(&f.hash));
+        list.extend(hidden.iter().filter(|(_, v)| same(v)).map(|(file, v)| (*file, v.id)));
+        let when = self.time;
+        self.state.counter = self.state.counter.saturating_add(1);
+        let stamp = (self.state.counter, self.computer);
+        let ops: Vec<Op> =
+            list.iter().map(|&(file, version)| Op::Removed { file, version, stamp, when, gone }).collect();
+        self.tell(&ops)?;
+        self.hold_on()?;
+        Ok(ops.len())
     }
 
     /// How much of its own row this computer has read back from the host.
@@ -1358,6 +1482,7 @@ impl Rows {
     }
 
     fn begin(&mut self, computer: u8, base: u64) -> Result<()> {
+        self.sorted_out = false;
         self.newly = Some(if self.copied { (0, 0) } else { std::mem::take(&mut self.named) });
         (self.computer, self.base) = (computer, base);
         self.own.clear();
@@ -1493,10 +1618,14 @@ impl Rows {
 
     /// Puts an old version back as the newest one. The one it replaces stays in the history.
     pub fn restore(&mut self, file: Id, version: Id) -> Result<()> {
-        let content = self.content_of(file, version).ok_or_else(|| Fail::Disk("there is no such version".into()))?;
+        let there = self.state.files.get(&file).is_some_and(|f| f.removed(version).is_none())
+            && !self.lost().unwrap_or_default().contains(&(file, version));
+        let content = self.content_of(file, version).filter(|_| there);
+        let content = content.ok_or_else(|| Fail::Disk("there is no such version".into()))?;
         let heads = self.state.files[&file].heads().map(|v| v.id).collect();
         let op = self.version_of(file, heads, content);
-        self.tell(&[op])
+        self.tell(&[op])?;
+        self.hold_on()
     }
 
     /// Puts everything back to how it was here at a moment, for when a thief or a program ruined it. It goes by
@@ -1522,14 +1651,26 @@ impl Rows {
             }
             ops.iter().for_each(|o| then.apply(o));
         }
-        let mut back = Vec::new();
+        let missing = self.lost().unwrap_or_default();
+        let (mut back, mut kept) = (Vec::new(), Vec::new());
         // Something that was here then may not have counted any more after the key was changed.
         let nothing = Default::default();
         let all: BTreeSet<&Id> = self.state.files.keys().chain(then.files.keys()).collect();
         for id in all {
             let f = self.state.files.get(id).unwrap_or(&nothing);
             let was = then.files.get(id);
+            let old = f.versions.keys().filter(|v| was.is_none_or(|w| w.removed(**v).is_none()));
+            let old = old.filter(|v| !missing.contains(&(*id, **v)));
+            for version in old.filter(|v| f.removed(**v).is_some_and(|at| self.time < at + LEAVING)) {
+                kept.push((*id, *version));
+            }
             let content = was.and_then(|w| w.living().first().map(|v| (v.id, v.content.clone())));
+            let lost = |c: &(Id, Content)| {
+                missing.contains(&(*id, c.0)) || f.removed(c.0).is_some() && !kept.contains(&(*id, c.0))
+            };
+            if content.as_ref().is_some_and(|c| c.1 != Content::Folder && lost(c)) {
+                continue; // it was removed for good, and there is nothing left of it
+            }
             // The pieces may have been sealed again since.
             let content = content.map_or(Content::Deleted, |(v, c)| self.content_of(*id, v).unwrap_or(c));
             let heads: Vec<&Version> = f.heads().collect();
@@ -1548,7 +1689,13 @@ impl Rows {
             ops.extend(version.map(|(heads, c)| self.version_of(file, heads, c)));
             ops.extend(place.map(|p| self.place(file, &p)));
         }
+        // What was removed since then stays after all.
+        for (file, version) in kept {
+            let stamp = (self.state.counter.saturating_add(1), self.computer);
+            ops.push(Op::Removed { file, version, stamp, when: self.time, gone: false });
+        }
         self.tell(&ops)?;
+        self.hold_on()?;
         Ok(n)
     }
 
@@ -1690,7 +1837,7 @@ pub fn history(state: &State, path: &[u8]) -> Vec<(Id, Version)> {
         .files
         .iter()
         .filter(|(_, f)| f.places.keys().any(|p| p.1 == path))
-        .flat_map(|(id, f)| f.versions.values().map(|v| (*id, v.clone())))
+        .flat_map(|(id, f)| f.versions.values().filter(|v| f.removed(v.id).is_none()).map(|v| (*id, v.clone())))
         .collect();
     all.sort_by_key(|(_, v)| (v.stamp, v.id));
     all
@@ -1746,8 +1893,8 @@ impl Payload {
     }
 }
 
-fn list_key(root: &Key, id: &Id) -> Key {
-    th("allodial-suite/v0/list", &[root, id])
+fn list_key(root: &Key, id: &Id) -> Seal {
+    Seal::new("list", root, id)
 }
 
 fn write_places(w: &mut Writer, places: &BTreeMap<u8, Place>) {

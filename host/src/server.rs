@@ -82,7 +82,11 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
             Some(b) => [&[1], &b[..]].concat(),
             None => vec![0],
         },
-        Ask::Have(names) => host.have(&names)?.into_iter().map(u8::from).collect(),
+        Ask::Have(names) => host.have(&names)?.into_iter().map(|h| h as u8).collect(),
+        Ask::Leave(pieces, go) => {
+            host.leave(&pieces, go)?;
+            vec![]
+        }
     })
 }
 

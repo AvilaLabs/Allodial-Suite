@@ -34,8 +34,8 @@ computers, and `host` has everything the server gets to see.
 
 - Opening it with your own Allodial Key
 - A server on another computer
-- Removing a file for good
-- Downloading a whole folder, and searching inside files
+- Searching inside anything but text files
+- Cleaning up what your computers told each other long ago
 
 The desktop app is next, then Allodial Docs, then sharing with other people.
 

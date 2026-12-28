@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, th, Hash, Key};
+use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, th, Hash, Key, Seal};
 use suite_core::model::{FileData, Id};
 use suite_core::rows::{hex, Keep, Outside};
 use suite_core::web::{Change, New, Web};
@@ -135,7 +135,7 @@ impl Keep for Shared {
 /// A file on its way to the host.
 struct Sending {
     sealed: (u32, Id),
-    key: Key,
+    key: Seal,
     whole: Hash,
     size: u64,
     parts: Vec<[u8; 32]>,
@@ -235,6 +235,13 @@ impl Engine {
                 let roots = roots.get(..up_to).ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;
                 web.next_key(roots, back_to)?.to_string().into()
             }
+            13 => {
+                let (gone, mut files) = (r.byte() == Some(1), Vec::new());
+                while !r.is_empty() {
+                    files.push(r.array().ok_or_else(odd)?);
+                }
+                self.web()?.remove(&files, gone)?.to_string().into()
+            }
             _ => return Err(odd()),
         })
     }
@@ -307,7 +314,7 @@ impl Engine {
         Some(Change { file, place, content, base })
     }
 
-    fn pieces(&mut self, r: &mut Reader) -> Result<(Key, FileData)> {
+    fn pieces(&mut self, r: &mut Reader) -> Result<(Seal, FileData)> {
         let (file, version) = r.array().zip(r.array()).ok_or_else(odd)?;
         self.web()?.pieces(file, version).ok_or_else(|| Fail::Disk("there is no such version".into()))
     }

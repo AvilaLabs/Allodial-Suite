@@ -15,8 +15,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use suite_core::crypto::Proof;
 use suite_core::drive::{Drive, Outside};
-use suite_core::host::{Blocks, Host, MemoryHost, Name, Put};
+use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
 use suite_core::model::Content;
 use suite_core::{Fail, Result};
 
@@ -91,8 +92,11 @@ impl Host for BadHost {
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
         self.through(|| self.real.get_piece(name))
     }
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         self.through(|| self.real.have(names))
+    }
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        self.through(|| self.real.leave(pieces, go))
     }
 }
 
@@ -147,6 +151,8 @@ struct World {
     names: HashMap<[u8; 32], String>,
     /// The host lost things for good, so old versions may be gone.
     damaged: bool,
+    /// Somebody removed these for good.
+    removed: BTreeSet<[u8; 32]>,
 }
 
 fn walk(root: &Path) -> BTreeMap<String, Option<String>> {
@@ -232,6 +238,7 @@ impl World {
             generation: 0,
             names: HashMap::new(),
             damaged: false,
+            removed: BTreeSet::new(),
         }
     }
 
@@ -409,7 +416,9 @@ impl World {
             }
             let (when, was) = c.then[pick % c.then.len()].clone();
             d.rewind(when).unwrap();
-            assert_eq!(shown(d), was, "computer {} doesn't show what it did at {when}", c.number);
+            if was.values().flatten().all(|h| !self.removed.contains(h)) {
+                assert_eq!(shown(d), was, "computer {} doesn't show what it did at {when}", c.number);
+            }
             format!("goes back to {when}")
         } else {
             let all: Vec<_> = d
@@ -417,7 +426,7 @@ impl World {
                 .files
                 .iter()
                 .filter(|(_, f)| f.place.is_some())
-                .flat_map(|(id, f)| f.versions.values().map(move |v| (*id, v)))
+                .flat_map(|(id, f)| f.versions.values().filter(|v| f.removed(v.id).is_none()).map(move |v| (*id, v)))
                 .filter_map(|(id, v)| if let Content::File(f) = &v.content { Some((id, v.id, f.hash)) } else { None })
                 .collect();
             if all.is_empty() {
@@ -437,6 +446,26 @@ impl World {
         let number = c.number;
         gone.iter().for_each(|c| self.unwant(c));
         self.note(format!("computer {number} {what}, without {gone:?}"));
+    }
+
+    /// Removes some old versions for good, or takes that back.
+    fn remove(&mut self, i: usize) {
+        let gone = self.dice.chance(85);
+        let c = &mut self.computers[i];
+        let Some(d) = c.drive.as_mut().filter(|d| d.time() > 0 && d.computer() > 0) else { return };
+        let some: Vec<_> = d.state.files.keys().copied().filter(|_| self.dice.chance(30)).collect();
+        let n = d.remove(&some, gone).unwrap();
+        for f in d.state.files.values() {
+            for v in f.versions.values().filter(|v| f.removed(v.id).is_some()) {
+                if let Content::File(data) = &v.content {
+                    self.removed.insert(data.hash);
+                    // It can still be in some folder, and stays there, but nobody promises to bring it back.
+                    self.written.get_mut(&self.names[&data.hash]).unwrap().safe = false;
+                }
+            }
+        }
+        let number = c.number;
+        self.note(format!("computer {number} removes {n} old versions of {} files: {gone}", some.len()));
     }
 
     /// The host loses or spoils part of what it holds, when every computer has everything.
@@ -692,10 +721,11 @@ impl World {
         let mut kept = BTreeSet::new();
         let tmp = self.base.join("fetched");
         for f in d.state.files.values() {
-            for v in f.versions.values() {
+            for v in f.versions.values().filter(|v| f.removed(v.id).is_none()) {
                 if let Content::File(data) = &v.content {
                     match d.fetch(data, &tmp) {
-                        Err(Fail::Lost(_)) if self.damaged => continue,
+                        // Somebody took it back while they had no connection, and that lasted too long.
+                        Err(Fail::Lost(_)) if self.damaged || self.removed.contains(&data.hash) => continue,
                         r => r.unwrap(),
                     }
                     kept.insert(label(&fs::read(&tmp).unwrap()));
@@ -704,7 +734,12 @@ impl World {
         }
         for (name, w) in &self.written {
             assert!(!w.wanted || there.contains(name), "{name} didn't come back: {w:?}");
-            assert!(!w.safe || kept.contains(name), "{name} was called safe and can't be brought back: {w:?}");
+            // If a computer that is behind removes something, and nobody else is there for a month, it is gone.
+            let removed = self.removed.contains(&suite_core::crypto::sha256(&content(name)));
+            assert!(
+                !w.safe || removed || kept.contains(name),
+                "{name} was called safe and can't be brought back: {w:?}"
+            );
         }
     }
 }
@@ -720,11 +755,24 @@ struct Mix {
     keys: u64,
     back: u64,
     clock: u64,
+    /// The same for removing old versions for good.
+    remove: u64,
     damage: bool,
 }
 
-const CALM: Mix =
-    Mix { crash: 0, steal: 0, copies: 0, jump: 0, fail: 0, drop_block: 0, keys: 0, back: 0, clock: 0, damage: false };
+const CALM: Mix = Mix {
+    crash: 0,
+    steal: 0,
+    copies: 0,
+    jump: 0,
+    fail: 0,
+    drop_block: 0,
+    keys: 0,
+    back: 0,
+    clock: 0,
+    remove: 0,
+    damage: false,
+};
 
 fn storm(seed: u64, steps: usize, mix: &Mix) {
     let mut w = World::new(seed);
@@ -768,6 +816,9 @@ fn storm(seed: u64, steps: usize, mix: &Mix) {
             }
             if w.dice.next() % 1000 < mix.back {
                 w.put_back(i);
+            }
+            if mix.remove > 0 && w.dice.next() % 1000 < mix.remove {
+                w.remove(i);
             }
             if w.dice.next() % 1000 < mix.clock {
                 let days = [-20, -2, -1, 1, 2, 30, 500][w.dice.below(7)];
@@ -877,6 +928,12 @@ fn put_back() {
 }
 
 #[test]
+fn removed_for_good() {
+    let mix = Mix { crash: 10, steal: 5, jump: 4, fail: 10, keys: 5, back: 40, remove: 60, ..CALM };
+    seeds().for_each(|s| storm(s, 150, &mix));
+}
+
+#[test]
 fn wrong_clocks() {
     let mix = Mix { crash: 5, jump: 3, clock: 40, ..CALM };
     seeds().for_each(|s| storm(s, 150, &mix));
@@ -900,6 +957,7 @@ fn everything_at_once() {
         keys: 6,
         back: 15,
         clock: 6,
+        remove: 20,
         damage: true,
     };
     seeds().for_each(|s| storm(s, 250, &mix));

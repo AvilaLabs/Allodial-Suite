@@ -111,17 +111,63 @@ pub struct Piece {
     pub body: Vec<u8>,
 }
 
-pub fn piece_name(key: &Key, hash: &[u8; 32]) -> [u8; 32] {
+/// What opens the pieces of a file, and what has to be shown to have them removed. The name of a piece is made from
+/// the hash of that, so whoever can only read a file can't remove it, and the host has nothing more to keep.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Seal {
+    pub key: Key,
+    lock: [u8; 32],
+}
+
+/// Shows the host that a piece may be removed by whoever asks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Proof {
+    pub secret: Key,
+    pub inner: [u8; 32],
+}
+
+impl Proof {
+    pub fn name(&self) -> [u8; 32] {
+        outer_name(&sha256(&self.secret), &self.inner)
+    }
+}
+
+impl Seal {
+    /// For something with an id of its own. Nobody can work out the secret without the root.
+    pub fn new(what: &str, root: &Key, id: &[u8]) -> Seal {
+        let key = th(&format!("allodial-suite/v0/{what}"), &[root, id]);
+        Seal { key, lock: sha256(&Self::secret(what, root, id)) }
+    }
+
+    fn secret(what: &str, root: &Key, id: &[u8]) -> Key {
+        th(&format!("allodial-suite/v0/{what}-remover"), &[root, id])
+    }
+
+    pub fn proof(&self, what: &str, root: &Key, id: &[u8], hash: &[u8; 32]) -> Proof {
+        Proof { secret: Self::secret(what, root, id), inner: inner_name(&self.key, hash) }
+    }
+}
+
+fn inner_name(key: &Key, hash: &[u8; 32]) -> [u8; 32] {
     th("allodial-suite/v0/piece-name", &[key, hash])
 }
 
-pub fn seal_piece(key: &Key, part: &[u8]) -> Piece {
+fn outer_name(lock: &[u8; 32], inner: &[u8; 32]) -> [u8; 32] {
+    th("allodial-suite/v0/piece-lock", &[lock, inner])
+}
+
+pub fn piece_name(seal: &Seal, hash: &[u8; 32]) -> [u8; 32] {
+    outer_name(&seal.lock, &inner_name(&seal.key, hash))
+}
+
+pub fn seal_piece(seal: &Seal, part: &[u8]) -> Piece {
     let hash = sha256(part);
-    Piece { name: piece_name(key, &hash), body: pad_and_seal(&th("allodial-suite/v0/piece-key", &[key, &hash]), part) }
+    let once = th("allodial-suite/v0/piece-key", &[&seal.key, &hash]);
+    Piece { name: piece_name(seal, &hash), body: pad_and_seal(&once, part) }
 }
 
 /// None if it isn't the part with that hash.
-pub fn open_piece(key: &Key, hash: &[u8; 32], body: &[u8]) -> Option<Vec<u8>> {
+pub fn open_piece(Seal { key, .. }: &Seal, hash: &[u8; 32], body: &[u8]) -> Option<Vec<u8>> {
     let part = open_padded(&th("allodial-suite/v0/piece-key", &[key, hash]), body)?;
     (sha256(&part) == *hash).then_some(part)
 }

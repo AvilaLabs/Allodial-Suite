@@ -1,14 +1,14 @@
 //! A browser among computers with folders: what a person does in one has to be right in the other.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{seal_piece, sha256, PIECE_ROOM};
+use suite_core::crypto::{seal_piece, sha256, Proof, PIECE_ROOM};
 use suite_core::drive::{Drive, Outside};
-use suite_core::host::{Blocks, Host, MemoryHost, Name, Put};
-use suite_core::model::{Content, FileData, Id};
+use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
+use suite_core::model::{file_proof, Content, FileData, Id};
 use suite_core::rows::Keep;
 use suite_core::web::{Change, New, Shown, Web};
 use suite_core::{Fail, Result};
@@ -72,8 +72,11 @@ impl Host for Line {
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
         self.up()?.get_piece(name)
     }
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         self.up()?.have(names)
+    }
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        self.up()?.leave(pieces, go)
     }
 }
 
@@ -602,6 +605,116 @@ fn a_stolen_computer_is_locked_out() {
     assert_eq!(a.show(), b.show());
 }
 
+/// After a month, the host has the pieces of everything that anybody can still get at, and no others.
+fn pieces_are_right(w: &World, web: &Web) {
+    let (state, mut wanted, mut others) = (web.state(), BTreeSet::new(), BTreeSet::new());
+    let seen: BTreeSet<Id> = web.show().iter().flat_map(|s| s.life.iter().map(|m| m.version)).collect();
+    for f in state.files.values() {
+        for v in f.versions.values() {
+            let Content::File(data) = &v.content else { continue };
+            let gone = f.removed(v.id).is_some();
+            assert!(!gone || !seen.contains(&v.id), "it was removed and still shows");
+            for hash in &data.parts {
+                let name = file_proof(&[[1; 32], [2; 32]], data.sealed, hash).unwrap().name();
+                if gone { &mut others } else { &mut wanted }.insert(name);
+            }
+        }
+    }
+    let there = w.line.host.pieces.lock().unwrap();
+    assert!(wanted.iter().all(|n| there.contains_key(n)), "something that is still wanted is gone");
+    assert!(others.difference(&wanted).all(|n| !there.contains_key(n)), "something that was removed is still there");
+}
+
+fn month(w: &World, webs: &mut [&mut Web], drives: &mut [&mut Drive]) {
+    for _ in 0..16 {
+        w.wait(2 * 86_400);
+        w.sync(webs, drives);
+    }
+}
+
+#[test]
+fn removed_for_good() {
+    let w = World::new();
+    let notes = Notes::default();
+    let (mut a, mut b, mut d) = (w.browser(&notes), w.browser(&Notes::default()), w.folder("Laptop"));
+    let texts = [b"one".as_slice(), b"two", b"three", b"four"];
+    let [one, two, three, four] = texts.map(|t| send(&mut a, &w.line, t));
+    let count = |w: &World| w.line.host.pieces.lock().unwrap().values().filter(|p| p.len() < 70_000).count();
+    a.change(&[add(id(1), None, "a.txt", one), add(id(2), None, "b.txt", three), add(id(3), None, "c.txt", four)])
+        .unwrap();
+    let head = |x: &Web, n: u8| x.show().iter().find(|s| s.id == id(n)).unwrap().head;
+    let first = head(&a, 1);
+    w.wait(5);
+    a.change(&[Change { base: Some(first), ..become_(id(1), two) }]).unwrap();
+    a.change(&[become_(id(2), New::Deleted), become_(id(3), New::Deleted)]).unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut [&mut d]);
+    let before = count(&w);
+
+    // Somebody who has no connection brings back a file that is removed meanwhile.
+    let back = Change { base: None, ..add(id(3), None, "c.txt", New::Like(id(3), head(&b, 3))) };
+    let version = b.state().files[&id(3)].versions.values().find(|v| v.content != Content::Deleted).unwrap().id;
+    b.change(&[Change { content: Some(New::Like(id(3), version)), ..back }]).unwrap();
+    assert_eq!(a.remove(&[id(1), id(2), id(3)], true).unwrap(), 3);
+    assert_eq!(a.show().iter().map(|s| (s.id, s.life.len())).collect::<Vec<_>>(), [(id(1), 1)]);
+    w.sync(&mut [&mut a], &mut []);
+    assert_eq!(w.line.host.leaving.lock().unwrap().len(), 3);
+    w.sync(&mut [&mut a, &mut b], &mut [&mut d]);
+    assert_eq!(w.line.host.leaving.lock().unwrap().len(), 2);
+    assert_eq!(b.show().len(), 2);
+
+    // It can be taken back for a while.
+    assert_eq!(b.remove(&[id(1)], false).unwrap(), 1);
+    w.sync(&mut [&mut a, &mut b], &mut [&mut d]);
+    assert_eq!((w.line.host.leaving.lock().unwrap().len(), a.show()[0].life.len()), (1, 2));
+    b.remove(&[id(1)], true).unwrap();
+    month(&w, &mut [&mut a, &mut b], &mut [&mut d]);
+    pieces_are_right(&w, &a);
+    assert!(count(&w) < before + 60, "{before} {}", count(&w));
+    assert!(d.restore(id(2), version).is_err());
+    assert_eq!(names(&w.dir.join("Laptop")), ["a.txt", "c.txt"]);
+    // Whoever comes from the words doesn't see it either.
+    let c = w.browser(&Notes::default());
+    assert_eq!(c.show(), a.show());
+    drop(a);
+    assert_eq!(w.browser(&notes).show(), c.show());
+}
+
+/// A thief can ask the host to delete everything. All of it is taken back in time, again and again.
+#[test]
+fn a_thief_removes_everything() {
+    let w = World::new();
+    let (mut a, mut t) = (w.browser(&Notes::default()), w.browser(&Notes::default()));
+    let one = send(&mut a, &w.line, b"one");
+    a.change(&[add(id(1), None, "a.txt", one)]).unwrap();
+    let two = send(&mut a, &w.line, b"two");
+    a.change(&[add(id(2), None, "b.txt", two)]).unwrap();
+    w.sync(&mut [&mut a, &mut t], &mut []);
+    let when = *w.line.host.time.lock().unwrap();
+    w.wait(100);
+    t.change(&[become_(id(1), New::Deleted), become_(id(2), New::Deleted)]).unwrap();
+    assert_eq!(t.remove(&[id(1), id(2)], true).unwrap(), 2);
+    w.sync(&mut [&mut a, &mut t], &mut []);
+    assert!(a.show().is_empty());
+    w.wait(20 * 86_400);
+    a.next_key(&[[1; 32], [2; 32]], Some(when)).unwrap();
+    w.sync(&mut [&mut a], &mut []);
+    assert_eq!((a.show().len(), w.line.host.leaving.lock().unwrap().len()), (2, 0));
+    for _ in 0..20 {
+        // The thief still has the old key, and every name.
+        let state = a.state().clone();
+        for v in state.files.values().flat_map(|f| f.versions.values()) {
+            if let Content::File(f) = &v.content {
+                let all: Vec<Proof> = f.parts.iter().map(|h| file_proof(&[[1; 32]], f.sealed, h).unwrap()).collect();
+                w.line.leave(&all, true).unwrap();
+            }
+        }
+        w.wait(5 * 86_400);
+        w.sync(&mut [&mut a], &mut []);
+    }
+    pieces_are_right(&w, &a);
+    assert_eq!(a.show().len(), 2);
+}
+
 /// Many new files don't wait for one block after the other, and the host can't tell from the blocks how many
 /// files the pieces were.
 #[test]
@@ -686,7 +799,12 @@ fn many_things_at_once() {
             let name = format!("n{}", roll(6));
             let text = format!("text {}", roll(4));
             let one = |list: &[&Shown], n: usize| (!list.is_empty()).then(|| list[n % list.len()].clone());
-            match roll(11) {
+            match roll(12) {
+                11 => {
+                    if let Some(s) = one(&some, roll(99)) {
+                        b.remove(&[s.id], roll(5) > 0).unwrap();
+                    }
+                }
                 0 => drop(b.change(&[add(new, folder, &name, New::Folder)]).unwrap()),
                 1 | 2 => {
                     let c = send(b, &w.line, text.as_bytes());
@@ -740,7 +858,11 @@ fn many_things_at_once() {
         let want: Vec<String> =
             a.state().layout().into_keys().map(|p| String::from_utf8_lossy(&p).into_owned()).collect();
         assert_eq!(names(&dir), want);
-        assert_eq!(webs[0].show(), webs[1].show());
+        assert_eq!(a.show(), b.show());
+        if seed % 4 == 0 {
+            month(&w, &mut [a, b], &mut [&mut d]);
+            pieces_are_right(&w, a);
+        }
     }
 }
 

@@ -3,8 +3,8 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use suite_core::crypto::BLOCK;
-use suite_core::host::{Host, MemoryHost, Put};
+use suite_core::crypto::{Seal, BLOCK};
+use suite_core::host::{Have, Host, MemoryHost, Put, LEAVING};
 use suite_host::{client::at, disk::DiskHost, server::serve};
 
 fn folder(name: &str) -> PathBuf {
@@ -56,6 +56,41 @@ fn the_same_as_in_memory() {
             }
         }
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_piece_that_goes() {
+    let dir = folder("leaving");
+    let (root, body) = ([7; 32], vec![5; 70_000]);
+    let of = |id: u8| Seal::new("file-key", &root, &[id]).proof("file-key", &root, &[id], &[1; 32]);
+    let (a, b, c) = (of(1), of(2), of(3));
+    let h = DiskHost::open(&dir).unwrap();
+    let now = h.now().unwrap();
+    for p in [a, b, c] {
+        assert_eq!(h.put_piece(p.name(), &body).unwrap(), Put::Stored);
+    }
+    h.leave(&[a, b, c], true).unwrap();
+    // One is taken back, and one is stored again, which is the same.
+    h.leave(&[b], false).unwrap();
+    h.put_piece(c.name(), &body).unwrap();
+    let names = [a.name(), b.name(), c.name()];
+    assert_eq!(h.have(&names).unwrap(), [Have::Leaving, Have::Yes, Have::Yes]);
+    // Nobody gets anywhere with a secret of their own.
+    let mut wrong = b;
+    wrong.secret = [9; 32];
+    h.leave(&[wrong], true).unwrap();
+    h.sweep(now + LEAVING - 100).unwrap();
+    assert_eq!(h.have(&names).unwrap(), [Have::Leaving, Have::Yes, Have::Yes]);
+    drop(h);
+    let h = DiskHost::open(&dir).unwrap();
+    h.sweep(now + LEAVING + 100).unwrap();
+    assert_eq!(h.have(&names).unwrap(), [Have::No, Have::Yes, Have::Yes]);
+    assert_eq!(h.get_piece(a.name()).unwrap(), None);
+    // It can come back, and stays then.
+    h.put_piece(a.name(), &body).unwrap();
+    h.sweep(now + 3 * LEAVING).unwrap();
+    assert_eq!(h.have(&names).unwrap(), [Have::Yes; 3]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

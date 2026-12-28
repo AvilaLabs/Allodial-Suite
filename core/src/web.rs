@@ -3,7 +3,7 @@
 //! It knows every file and every version, and gets what is inside of one only when it is opened. Changes are
 //! asked for by a person here, so nothing has to be looked for.
 
-use crate::crypto::Key;
+use crate::crypto::{Key, Seal};
 use crate::model::*;
 use crate::rows::{Keep, Outside, Rows, Status};
 use crate::{Fail, Result};
@@ -213,7 +213,7 @@ impl Web {
     // ---- changing something ------------------------------------------------------------------------
 
     /// The id and the key for a new version. Its pieces are sealed under it before anybody hears of it.
-    pub fn new_seal(&mut self) -> ((u32, Id), Key) {
+    pub fn new_seal(&mut self) -> ((u32, Id), Seal) {
         let sealed = (self.rows.generation, self.rows.id());
         (sealed, file_key(&self.rows.roots, sealed).expect("our own generation"))
     }
@@ -226,6 +226,9 @@ impl Web {
         }
         let ops = self.plan(list)?;
         self.rows.tell(&ops)?;
+        if list.iter().any(|c| matches!(c.content, Some(New::Like(..)))) {
+            self.rows.hold_on()?;
+        }
         let end = self.rows.end();
         let mut new = Vec::new();
         for op in &ops {
@@ -241,6 +244,15 @@ impl Web {
             }
         }
         Ok(new)
+    }
+
+    /// Removes the old versions of these files for good, and all of a file that is deleted. Or takes that back.
+    pub fn remove(&mut self, files: &[Id], gone: bool) -> Result<usize> {
+        self.rows.guess_time();
+        if self.number() == 0 {
+            self.take_number()?;
+        }
+        self.rows.remove(files, gone)
     }
 
     fn plan(&mut self, list: &[Change]) -> Result<Vec<Op>> {
@@ -390,7 +402,7 @@ impl Web {
     }
 
     /// The key of a version and what it is made of.
-    pub fn pieces(&self, file: Id, version: Id) -> Option<(Key, FileData)> {
+    pub fn pieces(&self, file: Id, version: Id) -> Option<(Seal, FileData)> {
         match self.rows.content_of(file, version)? {
             Content::File(f) => Some((file_key(&self.rows.roots, f.sealed)?, f)),
             _ => None,
@@ -465,6 +477,10 @@ impl Web {
                 continue;
             }
             let f = &state.files[&id];
+            let life = without_removed(f, t.life);
+            if life.is_empty() {
+                continue;
+            }
             let living = f.living();
             let head = living.first().copied().or_else(|| f.heads().next()).map_or(id, |v| v.id);
             let clash = f.versions.values().map(|v| made("split-file", v)).find(|other| {
@@ -473,7 +489,7 @@ impl Web {
                     && other.is_some_and(|o| !o.living().is_empty() && o.versions.len() == 1 && o.places.len() == 1)
             });
             let moving = self.said.contains_key(&id);
-            out.push(Shown { id, is_folder: t.is_folder, life: t.life, head, clash, moving });
+            out.push(Shown { id, is_folder: t.is_folder, life, head, clash, moving });
         }
         out
     }
@@ -519,6 +535,32 @@ struct Story {
     versions: BTreeSet<Id>,
     /// Where a folder was before this step.
     left: BTreeSet<Path>,
+}
+
+/// Leaves out what was removed for good. A deletion stays if there is something left that was deleted.
+fn without_removed(f: &File, all: Vec<Moment>) -> Vec<Moment> {
+    let mut life: Vec<Moment> = Vec::new();
+    for mut m in all {
+        if f.removed(m.version).is_some() {
+            // The same contents may be there in a version that stays.
+            let was = f.versions.get(&m.version);
+            let mut others = f.versions.values().filter(|v| f.removed(v.id).is_none());
+            if let Some(other) = was.and_then(|w| others.find(|v| v.content.same(&w.content))) {
+                m.version = other.id;
+            } else {
+                match life.last() {
+                    Some(last) if m.gone && !last.gone => {
+                        (m.version, m.size, m.hash) = (last.version, last.size, last.hash);
+                    }
+                    _ => continue,
+                }
+            }
+        }
+        if !m.gone || !life.is_empty() {
+            life.push(m);
+        }
+    }
+    life
 }
 
 /// How many versions with the same stamp this one comes after. A version made to settle something has the stamp

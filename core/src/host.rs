@@ -1,6 +1,8 @@
-//! What a host does. It keeps blocks and pieces and gives them back, and has no way to delete either.
+//! What a host does. It keeps blocks and pieces and gives them back. It has no way to delete a block. A piece goes
+//! when somebody asks who can show that they may, and only after a while, so that somebody who steals a computer
+//! can't destroy anything before its owner notices.
 
-use crate::crypto::sha256;
+use crate::crypto::{sha256, Proof};
 use crate::{Fail, Result};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -12,6 +14,17 @@ pub enum Put {
     Stored,
     /// Something else is already there, and it stays.
     Taken,
+}
+
+/// How long a piece stays after somebody asked for it to go.
+pub const LEAVING: u64 = 30 * 86_400;
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Have {
+    No,
+    Yes,
+    /// It is there, and somebody has asked for it to go.
+    Leaving,
 }
 
 /// The blocks of the first lanes that were asked for, in the same order.
@@ -30,7 +43,9 @@ pub trait Host: Send + Sync {
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks>;
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put>;
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>>;
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>>;
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>>;
+    /// Lets pieces go, or takes that back. Whoever stores one again takes it back as well.
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()>;
 }
 
 #[derive(Default)]
@@ -46,17 +61,33 @@ pub struct MemoryHost {
     pub time: Mutex<u64>,
     pub lanes: Mutex<HashMap<Name, MemoryLane>>,
     pub pieces: Mutex<HashMap<Name, Vec<u8>>>,
+    /// The ones that go, and since when.
+    pub leaving: Mutex<HashMap<Name, u64>>,
 }
 
 impl Default for MemoryHost {
     fn default() -> Self {
-        MemoryHost { limit: 4096, time: Mutex::default(), lanes: Mutex::default(), pieces: Mutex::default() }
+        MemoryHost {
+            limit: 4096,
+            time: Mutex::default(),
+            lanes: Mutex::default(),
+            pieces: Mutex::default(),
+            leaving: Mutex::default(),
+        }
     }
 }
 
 impl Host for MemoryHost {
     fn now(&self) -> Result<u64> {
-        Ok(*self.time.lock().unwrap())
+        let now = *self.time.lock().unwrap();
+        self.leaving.lock().unwrap().retain(|name, since| {
+            let stays = now < *since + LEAVING;
+            if !stays {
+                self.pieces.lock().unwrap().remove(name);
+            }
+            stays
+        });
+        Ok(now)
     }
 
     fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
@@ -100,7 +131,10 @@ impl Host for MemoryHost {
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
         let mut p = self.pieces.lock().unwrap();
         match p.get(&name) {
-            Some(b) if b == body => Ok(Put::Stored),
+            Some(b) if b == body => {
+                self.leaving.lock().unwrap().remove(&name);
+                Ok(Put::Stored)
+            }
             Some(_) => Ok(Put::Taken),
             None => {
                 p.insert(name, body.to_vec());
@@ -113,8 +147,26 @@ impl Host for MemoryHost {
         Ok(self.pieces.lock().unwrap().get(&name).cloned())
     }
 
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
-        let p = self.pieces.lock().unwrap();
-        Ok(names.iter().map(|n| p.contains_key(n)).collect())
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
+        let (leaving, p) = (self.leaving.lock().unwrap(), self.pieces.lock().unwrap());
+        let how = |n| match (p.contains_key(n), leaving.contains_key(n)) {
+            (false, _) => Have::No,
+            (true, false) => Have::Yes,
+            (true, true) => Have::Leaving,
+        };
+        Ok(names.iter().map(how).collect())
+    }
+
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        let (now, mut leaving, p) =
+            (*self.time.lock().unwrap(), self.leaving.lock().unwrap(), self.pieces.lock().unwrap());
+        for name in pieces.iter().map(Proof::name).filter(|n| p.contains_key(n)) {
+            if go {
+                leaving.entry(name).or_insert(now);
+            } else {
+                leaving.remove(&name);
+            }
+        }
+        Ok(())
     }
 }

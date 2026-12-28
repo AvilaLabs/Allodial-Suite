@@ -427,7 +427,7 @@ const pathOf = (parent) => ['Files', ...(pathAt(S.files, parent, S.time) || []).
 function emptiness() {
   if (!S.ready) return h('div', {}, h('p', {}, S.trouble || 'Opening your files'));
   const [big, small] = S.query && looks.left ? ['Looking inside your files', `${words.count(looks.left, 'file')} left`] : S.query && looks.missed ? [`Nothing has “${S.query}” in it so far`, `${words.count(looks.missed, 'file')} couldn’t be looked into without a connection.`] : S.query ? [`Nothing has “${S.query}” in it`, 'Search looks at the names of all your files, and inside the ones made of text.']
-    : S.view === 'deleted' ? ['Nothing is deleted', real ? 'What you delete waits here, and you can bring it back.' : 'What you delete waits here until you remove it for good.']
+    : S.view === 'deleted' ? ['Nothing is deleted', 'What you delete waits here until you remove it for good.']
     : S.time !== Infinity ? ['Nothing was here yet', 'Pull the tape to a later day.']
     : S.view === 'recent' ? ['Nothing yet', 'Files you add or change show up here.']
     : ['This folder is empty', 'Drop files here, or use Add.'];
@@ -447,7 +447,7 @@ function header(want) {
   if (picked.length && !then) {
     const one = picked.length === 1 && picked[0], ids = picked.map((f) => f.id);
     right = S.view === 'deleted'
-      ? [button('Bring back', () => bringBack(ids), { class: 'solid' }), !real && button('Remove for good', () => forGood(ids))]
+      ? [button('Bring back', () => bringBack(ids), { class: 'solid' }), button('Remove for good', () => forGood(ids))]
       : [one && button('Open', () => open(one)), one && !isFolder(one) && button('History', () => view(one, true)), one && button('Rename', () => rename(one)),
         button('Move', () => chooseFolder(ids)), button('Download', () => downloads(ids)), button('Delete', () => remove(ids))];
     if (!one) right.unshift(h('span', { class: 'many' }, `${picked.length} selected`));
@@ -858,21 +858,21 @@ function storagePage() {
     land.clear();
     page.replaceChildren(h('p', { class: 'sum' }), (map = h('div', { class: 'land' })), h('div', { class: 'free' }));
   }
-  const live = [], gone = [];
+  const live = [], dead = [];
   let old = 0;
   for (const f of S.files.values()) {
     if (isFolder(f)) continue;
-    const v = cur(f);
-    (pathAt(S.files, f.id, Infinity) ? live : gone).push({ id: f.id, f, name: v.name, size: v.size });
-    if (!f.trimmed) old += f.v.slice(0, -1).filter((o, i) => o.body !== f.v[i + 1].body || o.size !== f.v[i + 1].size).reduce((n, o) => n + (o.size || 0), 0);
+    const v = cur(f), there = pathAt(S.files, f.id, Infinity);
+    there ? live.push({ id: f.id, f, name: v.name, size: v.size }) : dead.push({ id: f.id, f, name: v.name, size: whole(f) });
+    if (there && !f.trimmed) old += f.v.slice(0, -1).filter((o, i) => o.body !== f.v[i + 1].body || o.size !== f.v[i + 1].size).reduce((n, o) => n + (o.size || 0), 0);
   }
-  const sum = (l) => l.reduce((n, i) => n + i.size, 0), used = sum(live) + sum(gone) + old;
+  const sum = (l) => l.reduce((n, i) => n + i.size, 0), used = sum(live) + sum(dead) + old;
   $('.sum', page).textContent = !used ? 'Nothing is stored yet.' : `${words.size(used)} ${real ? '' : `of ${words.size(QUOTA)} `}used. The larger the plot, the more it takes. Click one to go there.`;
   const W = map.clientWidth || 900, H = Math.max(260, Math.min(460, innerHeight - 330));
   map.style.height = H + 'px';
   const small = live.filter((i) => i.size < used / 160), big = live.filter((i) => i.size >= used / 160);
   const plots = [...big, small.length && { id: 'small', name: words.count(small.length, 'smaller file'), size: sum(small) },
-    gone.length && { id: 'gone', name: 'Deleted files', size: sum(gone), kind: 'gone' }].filter(Boolean);
+    dead.length && { id: 'gone', name: 'Deleted files', size: sum(dead), kind: 'gone' }].filter(Boolean);
   const seen = new Set(plots.map((p) => p.id));
   for (const [id, el] of land) if (!seen.has(id)) { el.style.opacity = 0; land.delete(id); setTimeout(() => el.remove(), 250); }
   for (const p of parcels(plots, 0, 0, W, H)) {
@@ -888,21 +888,45 @@ function storagePage() {
     Object.assign(el.style, { left: p.x + 'px', top: p.y + 'px', width: p.w + 'px', height: p.h + 'px' });
   }
   $('.free', page).replaceChildren(
-    gone.length ? h('div', {}, h('p', {}, h('strong', {}, `Deleted files, ${words.size(sum(gone))}`), real ? 'They can be brought back. Removing them for good isn’t built yet.' : 'They can be brought back until you remove them for good.'), !real && h('button', { class: 'quiet edge', onclick: () => forGood(gone.map((i) => i.id)) }, 'Remove for good')) : '',
-    old > 0 ? h('div', {}, h('p', {}, h('strong', {}, `Old versions, ${words.size(old)}`), 'They are what lets you go back in time.'), !real && h('button', { class: 'quiet edge', onclick: () => ask('Remove old versions?', `This frees ${words.size(old)}. You keep every file as it is now, and can’t go back to how they were before.`, 'Remove old versions', () => {
-      for (const f of S.files.values()) { f.v = f.v.slice(-1); f.trimmed = true; }
-      render(); toast(`${words.size(old)} freed`);
-    }) }, 'Remove old versions')) : '');
+    dead.length ? h('div', {}, h('p', {}, h('strong', {}, `Deleted files, ${words.size(sum(dead))}`), 'They can be brought back until you remove them for good.'),
+      h('button', { class: 'quiet edge', onclick: () => forGood([...S.files.values()].filter((f) => cur(f).gone).map((f) => f.id)) }, 'Remove for good')) : '',
+    old > 0 ? h('div', {}, h('p', {}, h('strong', {}, `Old versions, ${words.size(old)}`), 'They are what lets you go back in time.'), h('button', { class: 'quiet edge', onclick: () => noOld(old) }, 'Remove old versions')) : '');
 }
 
+/** Something deleted, with what was in it when it was. What was deleted before that is there by itself. */
+function gone(ids) {
+  const under = (f) => { for (let n = f; n; n = S.files.get(cur(n).parent)) { if (ids.includes(n.id)) return true; if (cur(n).gone) return false; } return false; };
+  return [...S.files.values()].filter(under);
+}
+/** What all the versions of a file take, where the same contents count once. */
+const whole = (f) => [...new Map(f.v.filter((v) => v.body).map((v) => [v.body, v.size || 0])).values()].reduce((n, s) => n + s, 0);
+const LATER = 'The host waits 30 days before it deletes anything, so nobody who steals a computer of yours can destroy your files before you notice. After that they can’t be brought back, not even with your words.';
+
 function forGood(ids) {
-  const all = ids.map((id) => S.files.get(id)), n = all.reduce((s, f) => s + (cur(f).size || 0), 0);
-  ask(ids.length === 1 ? `Remove ${cur(all[0]).name} for good?` : `Remove ${words.count(ids.length, 'file')} for good?`, `This frees ${words.size(n)}. Nobody can bring ${ids.length === 1 ? 'it' : 'them'} back after that, not even with your words.`, 'Remove for good', () => {
-    ids.forEach((id) => S.files.delete(id));
+  const all = gone(ids), n = all.reduce((s, f) => s + whole(f), 0), one = ids.length === 1;
+  const what = one ? cur(S.files.get(ids[0])).name : words.count(ids.length, 'file');
+  ask(`Remove ${what} for good?`, real ? `This frees ${words.size(n)}. ${LATER}` : `This frees ${words.size(n)}. Nobody can bring ${one ? 'it' : 'them'} back after that, not even with your words.`, 'Remove for good', () => {
     S.picked.clear();
+    if (real) return letGo(all.map((f) => f.id), `${what} removed for good`);
+    all.forEach((f) => S.files.delete(f.id));
     render();
     toast(`${words.size(n)} freed`);
   });
+}
+
+function noOld(size) {
+  const all = [...S.files.values()].filter((f) => !isFolder(f) && pathAt(S.files, f.id, Infinity));
+  ask('Remove old versions?', `This frees ${words.size(size)}. You keep every file as it is now, and can’t go back to how they were before.${real ? ` ${LATER}` : ''}`, 'Remove old versions', () => {
+    if (real) return letGo(all.map((f) => f.id), 'Old versions removed');
+    for (const f of all) { f.v = f.v.slice(-1); f.trimmed = true; }
+    render();
+    toast(`${words.size(size)} freed`);
+  });
+}
+
+async function letGo(ids, said) {
+  const go = async (is) => { try { await real.letGo(ids, is); render(); return true; } catch (e) { toast(e.message); } };
+  if (await go(true)) toast(said, 'Undo', () => go(false));
 }
 
 // ---- computers -------------------------------------------------------------------------------------------------
@@ -1255,7 +1279,7 @@ list.addEventListener('contextmenu', (e) => {
   const f = S.files.get(el.dataset.id);
   if (!S.picked.has(f.id)) pick(f.id, {});
   const ids = [...S.picked], one = ids.length === 1;
-  menu({ x: e.clientX, y: e.clientY }, S.view === 'deleted' ? [['Bring back', () => bringBack(ids)], !real && ['Remove for good', () => forGood(ids)]] : [
+  menu({ x: e.clientX, y: e.clientY }, S.view === 'deleted' ? [['Bring back', () => bringBack(ids)], ['Remove for good', () => forGood(ids)]] : [
     one && ['Open', () => open(f)], one && !isFolder(f) && ['History', () => view(f, true)], one && ['Rename', () => rename(f)], ['Move', () => chooseFolder(ids)],
     one && (S.view !== 'files' || S.query) && ['Show where it is', () => show(f)], ['Download', () => downloads(ids)], ['Delete', () => remove(ids)]]);
 });

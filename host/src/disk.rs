@@ -1,18 +1,20 @@
 //! Everything a host keeps, as files.
 //!
 //! A lane is one file: the hash of its writer's secret, then its blocks in order, all of the same size. A
-//! piece is one file too. Neither is ever changed or removed once it is there.
+//! piece is one file too. Neither is ever changed. A piece that somebody lets go has a second file with the time of
+//! that, and both are deleted when it was long enough ago.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{sha256, BLOCK};
+use suite_core::crypto::{sha256, Proof, BLOCK};
 use suite_core::disk::move_new;
 use suite_core::drive::hex;
-use suite_core::host::{Blocks, Host, Name, Put};
+use suite_core::host::{Blocks, Have, Host, Name, Put, LEAVING};
 use suite_core::{Fail, Result};
 
 const ENTRY: u64 = 4 + BLOCK as u64;
@@ -23,13 +25,15 @@ pub struct DiskHost {
     root: PathBuf,
     /// Two requests about one name take turns.
     turns: Mutex<HashMap<Name, Arc<Mutex<()>>>>,
-    next: std::sync::atomic::AtomicU64,
+    next: AtomicU64,
+    /// When it last looked for pieces whose time has come.
+    swept: AtomicU64,
     _alone: fs::File,
 }
 
 impl DiskHost {
     pub fn open(root: &Path) -> Result<DiskHost> {
-        for d in ["lanes", "pieces", "tmp"] {
+        for d in ["lanes", "pieces", "leaving", "tmp"] {
             fs::create_dir_all(root.join(d))?;
         }
         let alone = fs::File::create(root.join("lock"))?;
@@ -37,7 +41,13 @@ impl DiskHost {
         for f in fs::read_dir(root.join("tmp"))? {
             fs::remove_file(f?.path())?; // cut off while it was arriving
         }
-        Ok(DiskHost { root: root.to_path_buf(), turns: Mutex::default(), next: Default::default(), _alone: alone })
+        Ok(DiskHost {
+            root: root.to_path_buf(),
+            turns: Mutex::default(),
+            next: AtomicU64::new(0),
+            swept: AtomicU64::new(0),
+            _alone: alone,
+        })
     }
 
     fn path(&self, kind: &str, name: &Name) -> PathBuf {
@@ -57,6 +67,30 @@ impl DiskHost {
         f()
     }
 
+    /// Deletes what was let go long enough ago.
+    pub fn sweep(&self, now: u64) -> Result<()> {
+        for f in fs::read_dir(self.root.join("leaving"))? {
+            let mark = f?;
+            let Some(name) = mark.file_name().to_str().and_then(name_of) else { continue };
+            self.in_turn(&name, || {
+                // It may have been taken back a moment ago.
+                let Some(since) = since(&mark.path())? else { return Ok(()) };
+                if now < since.saturating_add(LEAVING) {
+                    return Ok(());
+                }
+                let p = self.path("pieces", &name);
+                gone(fs::remove_file(&p))?;
+                suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
+                gone(fs::remove_file(mark.path()))
+            })?;
+        }
+        Ok(())
+    }
+
+    fn mark(&self, name: &Name) -> PathBuf {
+        self.root.join("leaving").join(hex(name))
+    }
+
     fn new_folder(p: &Path) -> Result<()> {
         let up = p.parent().expect("inside a folder");
         if !up.is_dir() {
@@ -64,6 +98,31 @@ impl DiskHost {
             suite_core::disk::sync_folder(up.parent().expect("inside a folder"))?;
         }
         Ok(())
+    }
+}
+
+fn name_of(hex: &str) -> Option<Name> {
+    let mut n = [0; 32];
+    for (i, b) in n.iter_mut().enumerate() {
+        *b = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    (hex.len() == 64).then_some(n)
+}
+
+/// When a piece was let go, if it was. A time that was cut off while it was written counts as no time.
+fn since(mark: &Path) -> Result<Option<u64>> {
+    match fs::read(mark) {
+        Ok(b) => Ok(b.try_into().ok().map(u64::from_be_bytes)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// It doesn't matter if it wasn't there.
+fn gone(r: std::io::Result<()>) -> Result<()> {
+    match r {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
     }
 }
 
@@ -103,7 +162,11 @@ fn open_if_there(p: &Path) -> Result<Option<fs::File>> {
 impl Host for DiskHost {
     fn now(&self) -> Result<u64> {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-        Ok(t.map_err(|_| Fail::Host("the clock is wrong".into()))?.as_secs())
+        let now = t.map_err(|_| Fail::Host("the clock is wrong".into()))?.as_secs();
+        if now.abs_diff(self.swept.load(Relaxed)) > 3600 && self.swept.swap(now, Relaxed) != now {
+            self.sweep(now)?;
+        }
+        Ok(now)
     }
 
     fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
@@ -171,10 +234,16 @@ impl Host for DiskHost {
             if let Some(mut f) = open_if_there(&p)? {
                 let mut there = Vec::new();
                 f.read_to_end(&mut there)?;
-                return Ok(if there == body { Put::Stored } else { Put::Taken });
+                if there != body {
+                    return Ok(Put::Taken);
+                }
+                gone(fs::remove_file(self.mark(&name)))?;
+                return Ok(Put::Stored);
             }
+            // A mark from before must not take the new one with it.
+            gone(fs::remove_file(self.mark(&name)))?;
             Self::new_folder(&p)?;
-            let n = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let n = self.next.fetch_add(1, Relaxed);
             let tmp = self.root.join("tmp").join(n.to_string());
             let mut f = fs::File::create(&tmp)?;
             f.write_all(body)?;
@@ -192,7 +261,29 @@ impl Host for DiskHost {
         Ok(Some(b))
     }
 
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
-        Ok(names.iter().map(|n| self.path("pieces", n).is_file()).collect())
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
+        let how = |n| match self.path("pieces", n).is_file() {
+            true if self.mark(n).is_file() => Have::Leaving,
+            true => Have::Yes,
+            false => Have::No,
+        };
+        Ok(names.iter().map(how).collect())
+    }
+
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        let now = self.now()?;
+        for name in pieces.iter().map(Proof::name) {
+            self.in_turn(&name, || {
+                let mark = self.mark(&name);
+                if !go {
+                    return gone(fs::remove_file(mark));
+                }
+                if self.path("pieces", &name).is_file() && since(&mark)?.is_none() {
+                    fs::write(mark, now.to_be_bytes())?;
+                }
+                Ok(())
+            })?;
+        }
+        suite_core::disk::sync_folder(&self.root.join("leaving"))
     }
 }

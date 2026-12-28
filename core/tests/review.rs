@@ -7,9 +7,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{sha256, th, Lane};
+use suite_core::crypto::{sha256, th, Lane, Proof};
 use suite_core::drive::{Drive, Outside};
-use suite_core::host::{Blocks, Host, MemoryHost, Name, Put};
+use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
 use suite_core::{Fail, Result};
 
 const DAY: u64 = 86_400;
@@ -145,9 +145,12 @@ impl Host for Hook {
         self.go("get_piece", &name)?;
         self.real.get_piece(name)
     }
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         self.go("have", &[0; 32])?;
         self.real.have(names)
+    }
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        self.real.leave(pieces, go)
     }
 }
 
@@ -279,8 +282,11 @@ impl Host for Collector {
         }
         self.real.get_piece(name)
     }
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         self.real.have(names)
+    }
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        self.real.leave(pieces, go)
     }
 }
 
@@ -993,8 +999,11 @@ impl Host for Endless {
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
         self.0.get_piece(name)
     }
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         self.0.have(names)
+    }
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        self.0.leave(pieces, go)
     }
 }
 
@@ -1030,8 +1039,11 @@ impl Host for Clock {
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
         self.0.get_piece(name)
     }
-    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         self.0.have(names)
+    }
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        self.0.leave(pieces, go)
     }
 }
 
