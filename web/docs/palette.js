@@ -63,7 +63,7 @@
       return out;
     },
     pageHere() { const { ed } = this; return Math.floor(ed.layout.find(E.placeOf(ed.doc, ed.sel.h.id), ed.sel.h.at) / ed.layout.g.cols) * ed.layout.g.cols; },
-    async download(k) { try { this.give(await D.exports[k](F.write(this.ed.doc), this.ed.file.name || 'Document'), `${this.ed.file.name || 'Document'}.${k}`); } catch (e) { this.say(e.message); } },
+    async download(k) { try { if (k === 'docx' && this.ed.doc.blocks.some((b) => b.kind === 'toc')) this.ed.layout.run(); this.give(await D.exports[k](F.write(this.ed.doc), this.ed.file.name || 'Document', { page: (id) => this.ed.layout.sheetOf(id) }), `${this.ed.file.name || 'Document'}.${k}`); } catch (e) { this.say(e.message); } },
 
     /** One command as a line of a list. */
     item(c, act) { return h('button', { type: 'button', role: 'option', id: 'docs-c-' + F.newId(), tabindex: -1, 'aria-selected': 'false', onclick: () => act(c) }, h('span', { class: 'icon', html: DRAW[c.icon] || ICON[c.icon] || '' }), h('span', { class: 'name' }, c.name), c.on ? h('span', { class: 'dot', 'aria-label': 'on' }) : null, c.small && h('small', {}, c.small), !c.small && c.keys && h('small', {}, key(c.keys))); },

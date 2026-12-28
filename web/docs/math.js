@@ -426,7 +426,7 @@
     const said = (y) => (typeof y === 'string' ? y : y.k.map(said).join(''));
     function go(c) {
       switch (c.n) {
-        case 'r': { const s = c.k.filter((t) => t.n === 't').map(said).join(''), p = kid(c, 'rPr'); return kid(p, 'nor') || (kid(p, 'sty')?.a.val === 'p' && /^[a-z]{2,}$/i.test(s)) || FUNCTIONS.has(s) ? word(s) : /^[a-z]{4,}$/i.test(s) ? `\\text{${s}}` : signs(s); }
+        case 'r': { const s = c.k.filter((t) => t.n === 't').map(said).join(''), p = kid(c, 'rPr'); if (/^[^\p{L}\p{N}\s]{1,2}$/u.test(s)) return signs(s); return kid(p, 'nor') || (kid(p, 'sty')?.a.val === 'p' && /^[a-z]{2,}$/i.test(s)) || FUNCTIONS.has(s) ? word(s) : /^[a-z]{4,}$/i.test(s) ? `\\text{${s}}` : signs(s); }
         case 'f': return kid(kid(c, 'fPr'), 'type')?.a.val === 'noBar' ? `{\\binom${e(c, 'num')}${e(c, 'den')}}` : `\\frac${e(c, 'num')}${e(c, 'den')}`;
         case 'rad': { const n = all(kid(c, 'deg')); return `\\sqrt${n.trim() ? `[${n}]` : ''}${e(c)}`; }
         case 'sSup': return `${e(c)}^${e(c, 'sup')}`; case 'sSub': return `${e(c)}_${e(c, 'sub')}`; case 'sSubSup': return `${e(c)}_${e(c, 'sub')}^${e(c, 'sup')}`; case 'sPre': return `{}_${e(c, 'sub')}^${e(c, 'sup')}${e(c)}`;

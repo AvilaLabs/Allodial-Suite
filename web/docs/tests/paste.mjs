@@ -26,19 +26,23 @@ await live('paste', 7503, async (w) => {
   const t = await w.window(), { check } = w;
   const paste = async (html, text = '') => { await t.js(`{const d=new DataTransfer();${html ? `d.setData('text/html',${JSON.stringify(html)});` : ''}d.setData('text/plain',${JSON.stringify(text)});Docs.now().edit.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}`); await sleep(80); };
   const fresh = async () => { await t.open(''); await t.click('.docs-leaf'); };
-  const is = async (name, want) => { const l = await t.js(`Docs.now().doc.blocks.map(b=>Docs.format.lineOf(b).replace(/"id":"[^"]*",?/g,'').replace(/\\["[a-z0-9]{10}",(\\d+)\\]/g,'$1').replace(/"pic":"[^"]*"/,'"pic"'))`); let i = 0; while (i < want.length && l[i] === want[i]) i++; check(name, i === want.length && l.length === want.length, [i, l[i], want[i], l.length, want.length]); };
+  const is = async (name, want) => { const l = await t.js(`Docs.now().doc.blocks.map(b=>Docs.format.lineOf(b).replace(/"id":"[^"]*",?/g,'').replace(/\\["[a-z0-9]{10}",(\\d+)\\]/g,'$1').replace(/"pic":"[^"]*"/,'"pic"').replace(/"looks":\\{"\\w+":\\{"of":\\["\\w+","\\w+"/g,'"looks":{"B":{"of":["A","B"'))`); let i = 0; while (i < want.length && l[i] === want[i]) i++; check(name, i === want.length && l.length === want.length, [i, l[i], want[i], l.length, want.length]); };
 
   await fresh(); await paste(WORD);
   await is('Word', ['{"style":"h1","text":["A heading"]}', '{"text":["Plain ",["bold",{"b":1}]," and ",["red",{"color":"#ff0000"}]," text here"]}', '{"list":"number","text":["First"]}', '{"list":"bullet","level":1,"text":["Inner"]}', '{"list":"bullet","text":["Dot"]}',
-    '{"kind":"table","cols":[100,100],"rows":[{"cells":[[{"text":["Wide"]}],[{}]]},{"cells":[[{"text":["a"]}],[{"text":["b"]}]]}]}', '{"align":"center","text":["Middle ",["big",{"size":20}]]}']);
+    '{"kind":"table","cols":[100,100],"rows":[{"looks":{"B":{"of":["A","B"]}},"cells":[[{"text":["Wide"]}],[{}]]},{"cells":[[{"text":["a"]}],[{"text":["b"]}]]}]}', '{"align":"center","text":["Middle ",["big",{"size":20}]]}']);
   await t.shot('paste-word');
   await fresh(); await paste(GOOGLE);
   await is('Google Docs', ['{"style":"h2","text":["From Google"]}', '{"text":["Some ",["bold",{"b":1}],[" slanted",{"i":1}]," ",["link",{"link":"https://example.org/"}]]}', '{"list":"bullet","text":["one"]}', '{"list":"bullet","level":1,"text":["two"]}', '{"list":"check","done":1,"text":["ticked"]}', '{}', '{"text":[["marked",{"mark":"#ffff00"}]]}']);
   await fresh(); await paste(PAGE);
   await is('a web page', ['{"style":"h1","text":["A page"]}', '{"text":["Text in a ",["box",{"b":1}]," with spaces and ",["a link",{"link":"https://example.org/a?b=c&d"}],".\\nNext line"]}', '{"list":"number","start":3,"text":["three"]}', '{"list":"number","text":["four"]}', '{"list":"bullet","level":1,"text":["under"]}', '{"style":"quote","text":["Said by somebody"]}', '{"style":"code","text":["let a = 1;"]}', '{"style":"code","text":["  let b = 2;"]}', '{"text":["Code ",["inline",{"code":1}],", H",["2",{"up":"sub"}],"O"]}',
-    '{"kind":"table","cols":[100,100],"rows":[{"cells":[[{"text":["A"]}],[{"text":["B"]}]]},{"cells":[[{"text":["1"]}],[{"text":["2"]}]]}]}', '{"text":[{"pic","w":10,"h":8,"alt":"Mine"}]}']);
+    '{"kind":"table","head":1,"cols":[100,100],"rows":[{"cells":[[{"text":["A"]}],[{"text":["B"]}]]},{"cells":[[{"text":["1"]}],[{"text":["2"]}]]}]}', '{"text":[{"pic","w":10,"h":8,"alt":"Mine"}]}']);
   check('it says what was left out', /picture is only/.test(await t.js(`document.querySelector('.docs-says')?.textContent||''`)), await t.js(`document.querySelector('.docs-says')?.textContent||''`));
   await t.shot('paste-web');
+
+  await fresh(); await paste('<p>So <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>a</mi></mrow><annotation encoding="application/x-tex">\\frac{a}{b}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">ab</span></span> and <math><msup><mi>x</mi><mn>2</mn></msup></math></p><hr><table><caption>Prices</caption><tr><td rowspan="2">A</td><td align="right">1</td></tr><tr><td>2</td></tr></table>');
+  const eqs = await t.js(`Docs.now().doc.blocks[0].runs.map(r=>r.o?.eq||r.t).join('|')`);
+  check('equations, a line, and cells over two rows', eqs === 'So |\\frac{a}{b}| and |x^{2}' && await t.js(`(()=>{const [p,h,c,t]=Docs.now().doc.blocks,g=Docs.edit.regionsOf(t).at;return h.kind==='rule'&&c.a.style==='caption'&&g[0][0].down===2&&t.rows[1].cells[1][0].runs[0].t==='2'&&t.rows[0].cells[1][0].a.align==='right'})()`), eqs);
 
   await fresh(); await paste(EVIL); await sleep(200);
   check('nothing harmful runs', (await t.js(`window.hurt`)) === undefined);

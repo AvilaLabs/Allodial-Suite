@@ -152,7 +152,7 @@
     const open = new Set(), quotes = new Map();
     // What was put in right after something that the same person took out is one suggestion. So are rows and looks that follow each other.
     const last = {};
-    const suggestion = (x, kind = 'text') => { const key = `${x.a.author}|${x.a.date}`, l = last[kind]?.key === key ? last[kind] : Object.values(last).find((o) => o?.key === key); if (l) return (last[kind] = l).id; last[kind] = { key, id: newId() }; doc.suggestions.set(last[kind].id, { by: x.a.author || '', at: when(x.a.date) }); return last[kind].id; };
+    const suggestion = (x, kind = 'text') => { const key = `${x.a.author}|${x.a.date}`, l = last[kind]?.key === key ? last[kind] : (kind !== 'look' && [last.text, last.row].find((o) => o?.key === key)); if (l) return (last[kind] = l).id; last[kind] = { key, id: newId() }; doc.suggestions.set(last[kind].id, { by: x.a.author || '', at: when(x.a.date) }); return last[kind].id; };
     let missed = 0;
     const media = new Map();
     async function picture(where, id, w, h, alt, more = {}) {
@@ -550,14 +550,15 @@
       return now[l];
     };
     const normal = styleIs(doc.styles, 'normal'), loose = normal.line !== 1.5 || normal.above || normal.align; // lists don't follow the text in these
+    let below = null; // a paragraph right after a table gets some room above it
     const inShape = (b, a, extra, list) => {
       const l = a.level || 0, p = [], back = HEBREW.test(F.factsOf(b).text), items = a.list && !a.style;
       if (a.style) p.push(`<w:pStyle w:val="${STYLE_ID[a.style]}"/>`);
       p.push(extra);
       if (list) p.push(`<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${list}"/></w:numPr>`);
       if (back) p.push('<w:bidi/>');
-      const line = a.line || (items && loose ? 1.5 : 0);
-      if (line || a.list) p.push(`<w:spacing${items && loose ? ' w:before="0"' : ''}${a.list ? ' w:after="45"' : ''}${line ? ` w:line="${Math.round(line * 200)}" w:lineRule="auto"` : ''}/>`);
+      const line = a.line || (items && loose ? 1.5 : 0), low = below === b && !/^h|title/.test(a.style || '');
+      if (line || a.list || low) p.push(`<w:spacing${low ? ' w:before="180"' : items && loose ? ' w:before="0"' : ''}${a.list ? ' w:after="45"' : ''}${line ? ` w:line="${Math.round(line * 200)}" w:lineRule="auto"` : ''}/>`);
       if (!a.list && l) p.push(`<w:ind w:left="${l * STEP + (a.style === 'quote' ? 270 : 0)}"/>`);
       const { align } = a;
       if (!align && items && normal.align) p.push('<w:jc w:val="left"/>');
@@ -631,6 +632,7 @@
         continue;
       }
       if (broken && !text) { text = broke(broken.a); broken = null; }
+      below = !broken && doc.blocks[i - 1]?.kind === 'table' ? b : null;
       text += `<w:p>${props(b, broken ? '<w:pageBreakBefore/>' : '', ends0(i))}${place(b)}${words(b.runs, b.a)}</w:p>`;
       broken = null;
     }

@@ -49,7 +49,7 @@ await live('more', 7508, async (w) => {
   const at = await mid('.docs-edit tr:nth-child(2) td:nth-child(2)');
   await t.mouse('mouseMoved', ...at); await sleep(60); check('handles', await n(`document.querySelectorAll('.docs-grip').length`) === 4);
   await t.click('.docs-grip.col'); await sleep(60); await click('Sort, largest first', '.docs-menu'); check('in order of a column', (await cells()) === 'n:m,a:10,b:2,c:1', await cells());
-  await t.mouse('mouseMoved', ...at); await sleep(60); const g = await mid('.docs-grip.row'); await t.drag(g, [g[0], g[1] + 62]); await sleep(80); check('pulling a row somewhere else', (await cells()) === 'n:m,b:2,c:1,a:10', await cells());
+  await t.mouse('mouseMoved', ...at); await sleep(60); const g = await mid('.docs-grip.row'); await t.drag(g, [g[0], g[1] + 92]); await sleep(80); check('pulling a row somewhere else', (await cells()) === 'n:m,b:2,c:1,a:10', await cells());
   await t.mouse('mouseMoved', ...at); await sleep(60); await t.mouse('mouseMoved', at[0] + 2, at[1]); await t.click('.docs-grip.right'); await sleep(80); check('a column more', (await cells()).startsWith('n:m:,b:2:'), await cells());
   await t.mouse('mouseMoved', ...at); await sleep(60); await t.click('.docs-grip.down'); await sleep(80); check('a row more', (await cells()).endsWith(',::'), await cells());
   const p = await mid('.docs-edit tr:nth-child(2) td:nth-child(1)'), q = await mid('.docs-edit tr:nth-child(3) td:nth-child(2)'); await t.drag(p, q); await sleep(100);
