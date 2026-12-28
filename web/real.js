@@ -143,7 +143,10 @@ function makeReal() {
     port = program ? new Worker('worker.js') : new SharedWorker('worker.js').port;
     port.onmessage = hear;
     addEventListener('pagehide', () => port.postMessage({ bye: true }));
-    addEventListener('pageshow', () => port.postMessage({ hello: true }));
+    addEventListener('pageshow', () => port.postMessage({ hello: WIN }));
+    port.postMessage({ hello: WIN });
+    // For as long as this window is there it holds this, so that the worker can tell which drafts nobody writes on any more.
+    navigator.locks?.request('allodial-window-' + WIN, () => new Promise(() => {})).catch(() => {});
     answered();
     program?.postMessage('hello');
   }
@@ -218,6 +221,17 @@ function makeReal() {
   for (const what of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup']) addEventListener(what, moved, { passive: true, capture: true });
   const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords', new Uint8Array(new Float64Array(moves).buffer)), check: (w) => tell('check', w), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
+  // ---- drafts ---------------------------------------------------------------------------------------------------
+
+  const WIN = newId(), asking = (m) => new Promise((ok, no) => { asked.set(++next, { ok, no }); port.postMessage({ ...m, id: next }); });
+  /** What isn't saved yet is written down on this computer, encrypted. `about` says which file it is and which version it goes on from. */
+  const drafts = {
+    put: (about, bytes) => asking({ draft: 'put', key: `${about.file}.${WIN}`, about, bytes }),
+    over: (file) => asking({ draft: 'over', key: `${file}.${WIN}` }).catch(() => {}),
+    left: () => asking({ draft: 'left' }),
+    bytes: async (d) => (await asking({ draft: 'bytes', key: d.key, list: d.list })).arrayBuffer().then((b) => new Uint8Array(b)),
+  };
+
   // ---- the desktop app ------------------------------------------------------------------------------------------
 
   // The program this page runs in, if it isn't a browser. It can keep a folder on this computer the same.
@@ -278,6 +292,7 @@ function makeReal() {
         c.content = ['blob', is.body.blob, is.body.blob.lastModified || Date.now()];
         c.side = patch.with;
         c.goesOn = !!patch.goesOn;
+        c.draft = patch.draft;
         c.base = !was ? null : patch.on || (f.waiting ? 'mine' : f.head);
         is.ver = null;
       }
@@ -303,5 +318,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, arrived, open, isOpen, save, give, blob: (v, progress) => blobOf(v.body, progress), later, nextKey, letGo, keepFor, keys, desktop, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, arrived, open, isOpen, save, give, blob: (v, progress) => blobOf(v.body, progress), later, nextKey, letGo, keepFor, keys, drafts, desktop, withText, withFile, typeOf, newId, dropped };
 }

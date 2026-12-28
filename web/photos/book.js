@@ -121,6 +121,8 @@ class Book {
     clearTimeout(this.timer);
   }
   get unsaved() { return !this.readonly && (this.dirty || !!this.saving); }
+  /** The file as it is on the screen, for the draft. It isn't saved with that. */
+  bytes() { if (this.readonly) return null; this.number(); return F.write(this.doc); }
   /** Old versions are kept because one of them is what the next one from elsewhere was made from. */
   keep(doc) {
     const n = name(doc), i = this.had.findLastIndex((d) => name(d) === n), most = doc.pics.size + doc.albums.size > 2000 ? 60 : 400;

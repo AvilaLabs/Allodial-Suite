@@ -628,16 +628,20 @@ function paper(f, v, edit) {
     if (!edit) return h('div', { class: 'paper text' }, b.text || '');
     const area = h('textarea', { class: 'paper text', spellcheck: 'false', 'aria-label': v.name, placeholder: 'Write something' });
     area.value = b.text || '';
-    let wait = 0, on = v.ver || 'mine';
+    let wait = 0, on = v.ver || 'mine', first = 0;
+    const draft = keepDrafts(f, { owes: () => !!wait || !!f.waiting, bytes: () => new TextEncoder().encode(area.value), on: () => on, says: edit.says });
+    area.end = () => draft.end();
     const save = () => {
       clearTimeout(wait);
+      first = 0;
       if (!wait || area.value === cur(f).body.text) return void (wait = 0);
       wait = 0;
       change([[f, { ...(cur(f).gone ? home(f) : {}), body: words2body(area.value), size: new Blob([area.value]).size, ver: null, on }]], 'edited');
       on = 'mine';
       edit();
     };
-    area.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(save, real ? 2000 : 900); });
+    // After a pause, and at the latest after ten seconds for somebody who never makes one.
+    area.addEventListener('input', () => { clearTimeout(wait); first ||= performance.now(); wait = setTimeout(save, Math.max(0, Math.min(real ? 2000 : 900, first + 1e4 - performance.now()))); draft.look(); });
     // What another computer writes shows up here, unless something is being typed. What is typed says which
     // version it goes on from, so nothing that came in between gets lost.
     area.fresh = async () => {
@@ -681,6 +685,7 @@ function view(f, history = false) {
   let program = null;
   const sheet = () => {
     const v = at(f, t) || f.v[0];
+    stage.firstChild?.end?.();
     program?.close().catch(() => {});
     program = null;
     box.classList.toggle('full', !!programOf(f));
@@ -693,7 +698,7 @@ function view(f, history = false) {
   };
   // The bar keeps its buttons, and only what they say changes. One that is replaced while somebody presses it does nothing.
   const step = async (d) => { const o = around[(around.indexOf(f) + d + around.length) % around.length]; if (await close(true)) view(o); };
-  const shown = () => at(f, t) || f.v[0], name = h('h1', {}), about = h('span', {}), actions = h('div', { class: 'actions' });
+  const shown = () => at(f, t) || f.v[0], name = h('h1', {}), about = h('span', {}), state = h('span', { class: 'saves' }), actions = h('div', { class: 'actions' });
   const steps = [h('button', { class: 'round', 'aria-label': 'Previous file', onclick: () => step(-1) }, icon('back')), h('button', { class: 'round', 'aria-label': 'Next file', onclick: () => step(1) }, icon('next'))];
   const versions = h('button', { class: 'quiet', onclick: async () => { document.activeElement?.blur(); if (!await put()) return; history = !history; low.className = 'viewlow'; t = Infinity; draw(); } });
   const ours = h('button', { class: 'quiet', onclick: async () => {
@@ -701,7 +706,9 @@ function view(f, history = false) {
     try { const made = await openAsOurs(f, at(f, t)); if (!made) return; await close(true); view(made); } catch (e) { toast(`It can’t be read. ${e.message}`); }
   } });
   const save = h('button', { class: 'quiet', onclick: () => download(f, shown()) }, 'Download');
-  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), signOf(f.type) ?? '', h('div', { class: 'title' }, name, about), actions);
+  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), signOf(f.type) ?? '', h('div', { class: 'title' }, name, h('div', {}, about, state)), actions);
+  const SAYS = { owed: 'Not saved yet', kept: 'Draft kept on this computer', safe: 'Saved' };
+  topbar.says = (s) => { state.textContent = SAYS[s]; state.dataset.is = s; };
   function topbar() {
     const v = shown(), other = real && f.type === 'text' && !history && importer(f, v);
     name.textContent = v.name;
@@ -748,6 +755,7 @@ function view(f, history = false) {
   }
   /** What was typed is written down before the program goes. If that fails it stays, as nothing else has it. */
   async function put() {
+    stage.firstChild?.end?.();
     try { await program?.close(); } catch (e) { toast(e.message); return false; }
     program = box.program = null;
     return true;
@@ -1615,7 +1623,7 @@ function follow() {
       .sort((a, b) => b.here - a.here || b.seen - a.seen);
     [S.ready, S.keep] = [true, view.keep];
     render({ fresh: first });
-    if (first) starting?.();
+    if (first) { starting?.(); bringDrafts().catch((e) => console.warn(e)); }
     if (S.query) lookInside();
     joinVersions();
     for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();

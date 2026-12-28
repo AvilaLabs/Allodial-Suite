@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -70,9 +70,12 @@ let db = null;
 const done = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.oncomplete = () => ok(); r.onerror = r.onabort = () => no(r.error); });
 
 async function openNotes(name) {
-  const r = indexedDB.open('drive-' + name, 2);
-  // The first kind had the key in it, for everybody to read.
-  r.onupgradeneeded = () => { for (const s of ['entries', 'small']) { if (r.result.objectStoreNames.contains(s)) r.result.deleteObjectStore(s); r.result.createObjectStore(s); } };
+  const r = indexedDB.open('drive-' + name, 3);
+  r.onupgradeneeded = ({ oldVersion: old }) => {
+    // The first kind had the key in it, for everybody to read.
+    if (old < 2) for (const s of ['entries', 'small']) { if (r.result.objectStoreNames.contains(s)) r.result.deleteObjectStore(s); r.result.createObjectStore(s); }
+    r.result.createObjectStore('drafts');
+  };
   db = await done(r);
   db.where = 'drive-' + name;
   const t = db.transaction(['entries', 'small']), all = (s) => done(t.objectStore(s).getAll()), keys = (s) => done(t.objectStore(s).getAllKeys());
@@ -95,8 +98,11 @@ function* writes(b) {
 let writing = Promise.resolve(), dirty = 0;
 function keep() {
   return (writing = writing.catch(() => {}).then(async () => {
-    for (let b; (b = call('writes')).length; ) {
-      const t = db.transaction(['entries', 'small'], 'readwrite', { durability: 'strict' });
+    for (let b; (b = call('writes')).length || changed.size; ) {
+      const t = db.transaction(['entries', 'small', 'drafts'], 'readwrite', { durability: 'strict' });
+      // A draft goes in the same step in which its file is saved, so it never comes back beside what it became.
+      for (const key of changed) noteDraft(t.objectStore('drafts'), key);
+      changed.clear();
       for (const [kind, place, body] of writes(b)) {
         if (kind === 0) t.objectStore('entries').put(body, +place);
         else if (kind === 1) t.objectStore('entries').delete(IDBKeyRange.lowerBound(+place));
@@ -105,6 +111,100 @@ function keep() {
       await done(t);
     }
   }));
+}
+
+// ---- drafts, which are what is open in a window and not saved yet -------------------------------------------------
+
+// Under `<file>.<window>` is what it belongs to and the list of its pieces, and under `<file>.<window>/<number>` is each piece.
+// Everything is sealed under the key of the notes. A new draft only writes the pieces that the last one didn't have.
+const drafts = new Map(), changed = new Set(), taken = new Map();
+let drafting = Promise.resolve(), order = 0;
+const inTurn = (f) => (drafting = drafting.catch(() => {}).then(f));
+const under = (key) => IDBKeyRange.bound(key + '/', key + '/\uffff');
+const placeOf = (key) => new Bytes().bytes(text(key));
+
+function noteDraft(store, key) {
+  const d = drafts.get(key);
+  if (d?.about) store.put(call('sealDraft', placeOf(key).raw(text(JSON.stringify({ ...d.about, list: d.list })))), key);
+  else store.delete(key);
+  if (!d || d.over && !d.about) { store.delete(under(key)); drafts.delete(key); }
+}
+
+/** Everything from the first look at how things are until it is on its way to the disk happens in one go, so nothing can come in between. */
+async function writeDraft(port, { key, about, bytes }, when) {
+  const landed = port.landed.get(about.file);
+  if (landed?.began > when || !windows.has(port)) return;
+  // The window may not have heard yet that a save went through.
+  if (landed && (about.on === 'mine' || about.on === landed.from)) about.on = landed.ver;
+  if (about.on === 'mine') about.on = null;
+  let d = drafts.get(key);
+  if (!d) drafts.set(key, (d = { port, known: new Map(), next: 0 }));
+  const cuts = call('cut', new Bytes().raw(bytes)), v = new DataView(cuts.buffer), known = new Map(), list = [], fresh = [];
+  for (let i = 0, at = 0; i < cuts.length; i += 20) {
+    const n = v.getUint32(i), hash = String.fromCharCode(...cuts.subarray(i + 4, i + 20));
+    let id = known.get(hash) ?? d.known.get(hash);
+    if (id === undefined) { id = d.next++; fresh.push([id, call('sealDraft', placeOf(`${key}/${id}`).raw(bytes.subarray(at, at + n)))]); }
+    known.set(hash, id);
+    list.push(id);
+    at += n;
+  }
+  const same = d.about && !fresh.length && d.list.join() === list.join() && d.about.on === about.on && d.about.name === about.name;
+  const old = [...d.known].filter(([hash]) => !known.has(hash));
+  Object.assign(d, { known, list, about, when });
+  if (same) return;
+  // It is with the system then, which is enough if only this browser stops. Waiting for the disk each time would wear it out.
+  const t = db.transaction('drafts', 'readwrite', { durability: 'relaxed' }), store = t.objectStore('drafts');
+  for (const [id, b] of fresh) store.put(b, `${key}/${id}`);
+  for (const [, id] of old) store.delete(`${key}/${id}`);
+  noteDraft(store, key);
+  await done(t);
+}
+
+/** These files are saved. What a window wrote after it asked for that goes on from there, and the rest isn't needed any more. */
+function landed(port, began, changes, made) {
+  for (const { file, from, content, draft } of changes) {
+    if (draft) { drafts.delete(draft); changed.add(draft); }
+    if (content?.[0] !== 'blob' || !made[file]) continue;
+    port.landed.set(file, { began, from, ver: made[file] });
+    for (const [key, d] of drafts) if (d.port === port && d.about?.file === file) {
+      if (d.when < began) d.about = null; else d.about.on = made[file];
+      changed.add(key);
+    }
+  }
+}
+
+/** A window is done with a file, or gone. What isn't saved yet stays until it is. */
+function endDrafts(which) {
+  for (const [key, d] of drafts) if (which(key, d)) { d.over = true; if (!d.about) changed.add(key); }
+  if (changed.size && db) keep().catch(() => {});
+}
+
+/** What windows left behind that aren't there any more. */
+async function leftDrafts(port) {
+  const held = new Set((await self.navigator.locks?.query().catch(() => null))?.held.map((l) => l.name));
+  const there = (w) => held.has('allodial-window-' + w) || [...windows].some((p) => p.win === w), of = (key) => key.split('/')[0].split('.')[1];
+  const s = db.transaction('drafts').objectStore('drafts'), keys = await done(s.getAllKeys()), out = [];
+  const left = keys.filter((k) => !there(of(k)) && !there(taken.get(k.split('/')[0]))), notes = left.filter((k) => !k.includes('/'));
+  for (const key of notes) {
+    const sealed = await done(db.transaction('drafts').objectStore('drafts').get(key));
+    if (!sealed || there(taken.get(key))) continue;
+    try { out.push({ key, ...JSON.parse(words(call('openDraft', placeOf(key).raw(sealed)))) }); taken.set(key, port.win); } catch (e) { console.warn(e); }
+  }
+  const alone = left.filter((k) => k.includes('/') && !notes.includes(k.split('/')[0]));
+  if (alone.length) { const t = db.transaction('drafts', 'readwrite'); for (const k of alone) t.objectStore('drafts').delete(k); await done(t); }
+  return out;
+}
+async function draftBytes({ key, list }) {
+  const s = db.transaction('drafts').objectStore('drafts'), all = await Promise.all(list.map((n) => done(s.get(`${key}/${n}`))));
+  if (all.includes(undefined)) throw new Error('A part of the draft is missing.');
+  return new Blob(all.map((b, i) => call('openDraft', placeOf(`${key}/${list[i]}`).raw(b))));
+}
+async function doDraft(port, m) {
+  const when = ++order;
+  try {
+    const value = await inTurn(() => (m.draft === 'left' ? leftDrafts(port) : m.draft === 'bytes' ? draftBytes(m) : m.draft === 'over' ? endDrafts((k) => k === m.key) : writeDraft(port, m, when)));
+    port.postMessage({ did: m.id, value });
+  } catch (e) { port.postMessage({ undid: m.id, why: e.message }); }
 }
 
 // ---- the windows ---------------------------------------------------------------------------------------------
@@ -135,9 +235,11 @@ function say(next) {
 function connect(port) {
   windows.add(port);
   port.made = new Map();
+  port.landed = new Map();
   port.onmessage = ({ data: m }) => {
-    if (m.hello) windows.add(port);
-    else if (m.bye) windows.delete(port);
+    if (m.hello) { windows.add(port); port.win = m.hello; }
+    else if (m.bye) { windows.delete(port); endDrafts((k, d) => d.port === port); }
+    else if (m.draft) doDraft(port, m);
     else if (m.job) work(port, m);
     else if (m.get) fetchFile(port, m);
     else if (m.next) nextKey(port, m.next);
@@ -195,22 +297,24 @@ async function send(blob, progress, soon) {
 
 const last = new Map(); // the last job of each file, since they have to happen in order
 function work(port, { job, changes }) {
+  const began = ++order;
   const files = changes.map((c) => c.file);
   const before = [...files, ...changes.map((c) => c.place?.[0])].map((f) => last.get(f)).filter(Boolean);
-  const p = Promise.allSettled(before).then(() => doIt(port, job, changes)).catch((e) => {
+  const p = Promise.allSettled(before).then(() => doIt(port, job, changes, began)).catch((e) => {
     port.postMessage({ failed: job, files, why: e.message });
   }).finally(() => { for (const f of files) if (last.get(f) === p) last.delete(f); });
   files.forEach((f) => last.set(f, p));
 }
 
-async function doIt(port, job, changes) {
+async function doIt(port, job, changes, began) {
   const sent = [];
   try {
     for (const c of changes) if (c.content?.[0] === 'blob')
       sent.push(c.sent = await uploads(() => send(c.content[1], (p) => port.postMessage({ moving: c.file, p }), c.goesOn)));
     const made = await patiently(() => {
       const b = new Bytes();
-      for (const { file, place, content, base, side, sent, goesOn } of changes) {
+      for (const c of changes) {
+        const { file, place, content, base, side, sent, goesOn } = c;
         b.raw(unhex(file));
         if (!place) b.byte(0); else if (!place[0]) b.byte(1).bytes(text(place[1])); else b.byte(2).raw(unhex(place[0])).bytes(text(place[1]));
         if (!content) b.byte(0);
@@ -219,13 +323,15 @@ async function doIt(port, job, changes) {
         else if (content[0] === 'blob') b.byte(3).num(sent).num(Math.floor((content[2] || Date.now()) / 1000));
         else b.byte(4).raw(unhex(content[1])).raw(unhex(content[2]));
         // A window that writes again before it heard back goes on from what it wrote before.
-        const from = base === 'mine' || !base && content?.[0] === 'blob' ? port.made.get(file) : base;
+        const from = c.from = base === 'mine' || !base && content?.[0] === 'blob' ? port.made.get(file) : base;
         if (base === 'mine' && !from) throw new Refused('What came before it couldn’t be saved.');
         if (from && side) b.byte(2).raw(unhex(from)).raw(unhex(side)); else if (from) b.byte(1).raw(unhex(from)); else b.byte(0);
         b.byte(goesOn ? 1 : 0);
       }
       dirty++;
-      return told('change', b);
+      const made = told('change', b);
+      landed(port, began, changes, made);
+      return made;
     });
     for (const [f, v] of Object.entries(made)) port.made.set(f, v);
     await keep();

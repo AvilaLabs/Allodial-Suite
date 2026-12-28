@@ -221,6 +221,7 @@ files! {
     "mail/setup.js" SCRIPT;
     "mail/mail.js" SCRIPT;
     "mail/drive.js" SCRIPT;
+    "drafts.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }

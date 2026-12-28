@@ -293,6 +293,8 @@ Forms.open = function open(element, file, options) {
     async save() { await ready; await app.save(); },
     async close() { await ready; await app.close(); },
     get unsaved() { return !app.dead && !app.gone && !app.readonly && !!(app.dirty || app.saving); },
+    /** The file as it is on the screen, for the draft. It isn't saved with that. */
+    bytes: () => { if (app.dead || app.gone || app.readonly || !app.doc) return null; app.number(); return write(app.doc); },
   };
 };
 })();

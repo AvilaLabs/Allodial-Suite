@@ -23,10 +23,13 @@ export async function live(name, port, steps) {
     async stop() { w.host.kill('SIGKILL'); await new Promise((r) => (w.host.exitCode ?? w.host.signalCode) != null ? r() : w.host.once('exit', r)); },
     browser: (prof) => browser(w, procs, port, prof),
   };
+  // Stopped from outside, it takes its browsers and its host with it.
+  const end = () => { for (const p of procs) try { p.group ? process.kill(-p.pid) : p.kill(); } catch {} };
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { end(); process.stdout.on('error', () => {}); console.log(`== ${name}: STOPPED from outside\n${out.join('\n')}`); setTimeout(() => { rmSync(dir, { recursive: true, force: true }); process.exit(1); }, 500); });
   try { await w.start(); await steps(w); } catch (e) { bad++; out.push('STOPPED ' + e.stack.split('\n').slice(0, 4).join(' | ')); let i = 0; for (const p of w.pages || []) await p.shot(`${name}-stopped${i++}`).catch(() => {}); }
   console.log(`== ${name}: ${bad} bad\n${out.join('\n')}\nerrors: ${w.errors.length ? w.errors.slice(0, 8).join('\n  ') : 'none'}`);
   bad += w.errors.length;
-  for (const p of procs) try { p.group ? process.kill(-p.pid) : p.kill(); } catch {}
+  end();
   await sleep(500); rmSync(dir, { recursive: true, force: true });
   process.exit(bad ? 1 : 0);
 }

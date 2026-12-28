@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, th, Hash, Key, Seal};
+use suite_core::cut::cut;
 use suite_core::keys::Numbered;
 use suite_core::model::{FileData, Id};
 use suite_core::rows::{hex, in_use, known_keys, note_keys, Keep, Outside};
@@ -394,8 +395,33 @@ impl Engine {
                 self.judge(How::Words, &Self::from_words(&words)?)?;
                 vec![]
             }
+            // What is being written is also kept by the page, sealed under the key of the notes. First it is cut into pieces, of which
+            // the page keeps the new ones. Each is said with its length and what it is known by.
+            22 => {
+                let say = |p: &[u8]| [&(p.len() as u32).to_be_bytes()[..], &sha256(p)[..16]].concat();
+                cut(r.0).into_iter().flat_map(say).collect()
+            }
+            23 => {
+                let place = Self::draft(r)?;
+                self.notes()?.seal(&place, r.0)
+            }
+            24 => {
+                let place = Self::draft(r)?;
+                let n = self.notes()?;
+                open_note(&n.key, &place, r.0).ok_or_else(|| Fail::Disk("a draft was damaged".into()))?
+            }
             _ => return Err(odd()),
         })
+    }
+
+    /// The place of a piece of a draft, so that none can be put where another belongs.
+    fn draft(r: &mut Reader) -> Result<Vec<u8>> {
+        Ok([b"draft/", r.bytes().ok_or_else(odd)?].concat())
+    }
+
+    fn notes(&self) -> Result<std::sync::MutexGuard<'_, Notes>> {
+        let notes = self.notes.as_ref().ok_or_else(|| Fail::Disk("it isn't open yet".into()))?;
+        Ok(notes.0.lock().expect("one thread"))
     }
 
     /// The root that was kept under a password.

@@ -715,6 +715,8 @@
       close: () => (ready ? ed.close() : (ed.shut = true, ed.root.remove(), Promise.resolve())),
       save: () => (ready ? ed.save() : undefined),
       get unsaved() { return ready && !ed.readonly && ed.dirty; },
+      /** The file as it is on the screen, for the draft. It isn't saved with that. */
+      bytes: () => { if (!ready || ed.readonly) return null; ed.number(); return Docs.format.write(ed.doc); },
       editor: ed,
     };
   };

@@ -589,6 +589,8 @@ Sheets.open = function open(element, file, options) {
     async close() { await ready; if (s.gone) return; if (!s.dead) { if (s.view.editing) { if (!s.view.commit()) s.view.commit(); } await s.view.flush(); if (s.view.unsaved && !s.readonly) throw new Error('This couldn’t be saved, so it is still open.'); } s.end(); },
     save: () => (s.dead || s.gone ? undefined : s.view.flush()),
     get unsaved() { return !s.dead && !s.gone && !s.readonly && !!s.view.unsaved; },
+    /** The file as it is on the screen, for the draft. It isn't saved with that. */
+    bytes: () => (s.dead || s.gone || s.readonly || !s.view ? null : s.view.book.bytes()),
     sheet: s, // for the tests
   };
 };

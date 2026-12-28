@@ -79,6 +79,7 @@ function runProgram(f, v, live, more = {}) {
   const P = programOf(f), el = h('div', { class: 'program' });
   // What is on the screen was made from the version `on`, and `last` is what the program and Drive both know.
   let on = v.ver || 'mine', last = v.body, open = null, over = false;
+  const draft = live && keepDrafts(f, { owes: () => !!open?.unsaved || !!f.waiting, bytes: () => open?.bytes?.(), on: () => on, says: live.says });
   const file = {
     get name() { return withoutEnding(cur(f).name); },
     readonly: !live,
@@ -86,7 +87,7 @@ function runProgram(f, v, live, more = {}) {
     get pause() { return Math.max(real ? 3000 : 800, Math.min(120e3, cur(f).size / 50)); },
     read: () => bytesOf(f, v),
     async save(bytes) {
-      const body = holding(P, bytes), before = last;
+      const body = holding(P, bytes), before = last, t = performance.now();
       last = body;
       const done = change([[f, { ...(cur(f).gone ? home(f) : {}), body, size: bytes.length, ver: null, on, goesOn: true }]], 'edited'), mine = cur(f);
       live();
@@ -100,6 +101,7 @@ function runProgram(f, v, live, more = {}) {
       }
       // This one, and not whatever this window wrote last. That can be two versions put together, which the program hasn't seen.
       on = made?.[f.id] || 'mine';
+      draft?.saved(t);
     },
     async rename(name) { change([[f, { name: freeName(`${name}.${P.ending}`, cur(f).parent, f) }]], 'renamed'); render(); live(); },
   };
@@ -132,10 +134,10 @@ function runProgram(f, v, live, more = {}) {
     await busy;
   }
   return {
-    el, fresh,
+    el, fresh, bytes: () => open?.bytes?.(),
     save: () => open?.save?.(),
     get unsaved() { return !!open?.unsaved; },
-    async close() { await busy; await open?.close(); over = true; },
+    async close() { await busy; await open?.close(); over = true; draft?.end(); },
   };
 }
 

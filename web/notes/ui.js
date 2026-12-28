@@ -572,6 +572,8 @@
       close: () => (ready ? app.close() : (app.shut = true, app.root.remove(), Promise.resolve())),
       save: () => { if (!ready) return undefined; app.writer?.settle(); return app.save(); },
       get unsaved() { return ready && !app.readonly && !!app.dirty; },
+      /** The file as it is on the screen, for the draft. It isn't saved with that. */
+      bytes: () => { if (!ready || app.readonly) return null; app.number(); return F.write(app.board); },
       editor: app,
     };
   };

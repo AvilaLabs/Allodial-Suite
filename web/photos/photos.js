@@ -273,7 +273,7 @@ P.open = function open(element, file, options = {}) {
   const ready = (async () => {
     try { const bytes = await file.read(); if (over) return; app = new App(element, file, bytes, drive); for (const b of early.splice(0)) app.book.changed(b); await app.ready; } catch (e) { if (!over) element.replaceChildren(h('div', { class: 'alp alp-broken' }, h('div', { class: 'alp-empty' }, P.ui.mark('photos'), h('h2', {}, 'Photos can’t open this file'), h('p', {}, e.message)))); if (app) throw e; }
   })();
-  return { ready, get app() { return app; }, changed: (bytes) => { if (app) app.book.changed(bytes); else early.push(bytes); }, look: () => app?.lib.look(), save: async () => { await app?.book.save(); app?.lib.flush().catch(() => {}); }, get unsaved() { return !!app?.unsaved; }, async close() { if (app) await app.close(); over = true; } };
+  return { ready, get app() { return app; }, changed: (bytes) => { if (app) app.book.changed(bytes); else early.push(bytes); }, look: () => app?.lib.look(), save: async () => { await app?.book.save(); app?.lib.flush().catch(() => {}); }, get unsaved() { return !!app?.unsaved; }, bytes: () => app?.book.bytes(), async close() { if (app) await app.close(); over = true; } };
 };
 /** Photos without a Drive has albums and nothing in them. */
 P.emptyDrive = () => ({ readonly: true, keeps: 0, has: () => false, list: () => [], folderName: () => '', watch: () => () => {}, get: async () => { throw new Error('There is no Drive here.'); }, adder: () => ({ add() { throw new Error('There is no Drive here.'); } }), versions: () => [], own: { list: () => [], read: async () => new Blob([]), write: async () => {}, make: async () => '', remove() {} } });

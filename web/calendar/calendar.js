@@ -488,6 +488,8 @@ Calendar.open = function open(element, file, options) {
     async close() { await ready; await a.close(); },
     save: () => (a.dead || a.gone || !a.book ? undefined : a.saveAll()),
     get unsaved() { return !a.dead && !a.gone && !!a.book && a.unsaved; },
+    /** The file as it is on the screen, for the draft. It isn't saved with that. */
+    bytes: () => (a.dead || a.gone || a.readonly || !a.book ? null : a.book.asSaved()),
     /** Goes to an event and opens it. */
     async show(uid) { await ready; if (a.dead || a.gone) return false; const e = a.book.find(uid); if (!e) return false; const s = Calendar.nextDate(e, a.now, a.zone) || Calendar.lastDate(e, a.now, a.zone) || a.book.shown(e.id); a.go(div(s.a / DAY)); a.settleDown?.(); a.view.see?.(s); const el = a.view.el.querySelector(`[data-k="${CSS.escape(keyOfShown(s))}"]`); a.card(s, el || a.title); return true; },
     async goTo(ms) { await ready; if (!a.dead && !a.gone) a.go(div(toWall(a.zone, ms / MS) / DAY)); },

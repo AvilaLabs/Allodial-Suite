@@ -370,6 +370,7 @@ function open(element, file, options = {}) {
     changed(bytes) { if (app) app.book.changed(bytes); else late = bytes; },
     async save() { await ready; await app?.book.save(); },
     get unsaved() { return !!app?.book.unsaved; },
+    bytes: () => app?.book.bytes(),
     async close() { shut = true; await ready.catch(() => {}); if (app) await app.close(); else element.replaceChildren(); },
   };
   return program;

@@ -65,6 +65,8 @@ class Book {
   redo() { return this.back(this.redos, this.undos); }
   /** Marks what is here as saved by this window, and gives the bytes. */
   toSave() { this.data = stamped(this.data, this.name); this.keep(this.data); return this.bytes(); }
+  /** The same bytes without marking anything. */
+  asSaved() { return writeFile(stamped(this.data, this.name)); }
   keep(d) { this.had.push(d); if (this.had.length > 30) this.had.splice(1, 1); }
   /** Takes in what somebody else saved. Gives whether anything is new here, and whether there is anything here that they don't have. */
   take(bytes) {
