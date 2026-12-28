@@ -26,6 +26,7 @@ function makeReal() {
     let b = bodies.get(hash);
     if (!b) bodies.set(hash, (b = body({ size })));
     b.from = [file, version];
+    b.hash = hash;
     if (size === 0) b.blob = new Blob([]);
     return b;
   }
@@ -292,5 +293,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keepFor, keys, desktop, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, open, isOpen, save, give, blob: (v, progress) => blobOf(v.body, progress), later, nextKey, letGo, keepFor, keys, desktop, withText, withFile, typeOf, newId, dropped };
 }
