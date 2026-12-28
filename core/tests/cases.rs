@@ -281,3 +281,20 @@ fn half_a_year_away_and_wrong_words() {
     let (_, found) = Drive::create(&c, vec![[99; 32]], outside(&h, 3)).unwrap();
     assert_eq!(found, Found::Nothing);
 }
+
+#[test]
+fn a_folder_is_let_go_right_after_files_were_replaced() {
+    let (p, h) = (Place::new("letgo"), host());
+    let (one, two) = (p.dir("one"), p.dir("two"));
+    let (mut a, mut b) = (add(&h, &one, 1), add(&h, &two, 2));
+    let names: Vec<String> = (0..20).map(|n| format!("{n}.txt")).collect();
+    names.iter().for_each(|n| fs::write(one.join(n), format!("first {n}")).unwrap());
+    sync(&h, &mut [&mut a, &mut b]);
+    names.iter().for_each(|n| fs::write(one.join(n), format!("second {n}")).unwrap());
+    sync(&h, &mut [&mut a, &mut b]);
+    suite_core::drive::stop(b).unwrap();
+    let left = show(&two);
+    assert_eq!(left.len(), 20, "{:?}", left.keys());
+    assert!(names.iter().all(|n| left[n] == format!("second {n}").as_bytes()));
+    assert!(!two.join(".allodial-drive").exists());
+}

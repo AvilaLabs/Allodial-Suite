@@ -751,7 +751,7 @@ impl Drive {
             let age = std::time::SystemTime::now().duration_since(since).map_or(0, |d| d.as_secs());
             if age >= self.aside_kept {
                 let path = fs::read(p.with_extension("name"))?;
-                let r = self.clear_one(&p, &path);
+                let r = self.clear_one(&p, &path).and_then(|()| Ok(fs::remove_file(p.with_extension("name"))?));
                 self.waits(&path, r)?;
             }
         }

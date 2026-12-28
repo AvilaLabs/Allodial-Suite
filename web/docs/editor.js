@@ -56,7 +56,7 @@
       this.shut = true;
       this.end.abort();
       this.watch?.disconnect();
-      cancelIdleCallback?.(this.idle);
+      globalThis.cancelIdleCallback?.(this.idle);
       this.hidePrint?.();
       this.root.remove();
       for (const u of this.urls.values()) URL.revokeObjectURL(u);
