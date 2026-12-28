@@ -398,7 +398,7 @@ final class GamePage extends Page {
             Sheet h = new Sheet(on, Games.name(e.optInt("game")));
             for (String l : Games.how(e.optInt("game"))) Look.add(h.in, Look.text(on, l, 16, R.color.mid), 12);
         });
-        if (e.optInt("steps") > e.optInt("from") && !show.busy()) s.line("Show the last move again", show::again);
+        if (e.optInt("steps") > e.optInt("from") && !show.busy() && !e.optString("why").equals("gave-up")) s.line("Show the last move again", show::again);
         var kept = on.getSharedPreferences("games", 0);
         s.line(sounds(on) ? "Turn sounds off" : "Turn sounds on", () -> kept.edit().putBoolean("sounds", !sounds(on)).apply());
         s.line(feels(on) ? "Turn vibration off" : "Turn vibration on", () -> kept.edit().putBoolean("feels", !feels(on)).apply());
