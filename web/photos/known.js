@@ -17,7 +17,7 @@ function known(app, it, r) {
   note.value = p.note;
   const fit = () => { note.style.height = 'auto'; note.style.height = `${note.scrollHeight + 2}px`; };
   note.addEventListener('input', () => { fit(); book.change({ pics: [F.pic({ ...book.pic(it.id), note: note.value })] }, { what: 'the caption', key: `note ${it.id}` }); });
-  note.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); note.blur(); } e.stopPropagation(); });
+  note.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); note.closest('.alp-view')?.focus({ preventScroll: true }); } e.stopPropagation(); });
   requestAnimationFrame(fit);
   const el = h('div', { class: 'alp-known' }, h('h2', {}, 'Details'), note);
 

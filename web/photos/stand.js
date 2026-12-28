@@ -6,7 +6,7 @@
 Photos.stand = (start = [], { slow = 0, keeps = 30, readonly = false } = {}) => {
   const files = new Map(), dirs = new Map(), ears = new Set(), { kindOf } = Photos.given, wait = () => new Promise((r) => setTimeout(r, slow));
   let n = 0, down = null; const tell = () => { for (const f of ears) f(); };
-  const hashed = async (b) => (await Photos.unzip.hash(b) || `none ${++n}`).slice(0, 16), put = async (f, blob, act, name = f.name) => { const v = { blob, name, size: blob.size, t: Date.now(), act, is: '', n: ++n, gone: false }; f.v.push(v); f.name = name; f.gone = false; v.is = await hashed(blob); if (slow) await wait(); tell(); };
+  const hashed = async (b) => (await Photos.unzip.hash(b) || `none ${++n}`).slice(0, 16), put = async (f, blob, act, name = f.name) => { if (typeof blob === 'function') blob = await blob(); const v = { blob, name, size: blob.size, t: Date.now(), act, is: '', n: ++n, gone: false }; f.v.push(v); f.name = name; f.gone = false; v.is = await hashed(blob); if (slow) await wait(); tell(); };
   const cur = (f) => f.v.at(-1), file = (id) => { const f = files.get(id); if (!f) throw new Error('This file isn’t in Drive any more.'); return f; };
   const folder = (parent, name) => { for (const [id, d] of dirs) if (d.parent === parent && d.name === name) return id; const id = `d${++n}`; dirs.set(id, { name, parent }); return id; }, up = (id) => (id ? [...up(dirs.get(id).parent), id] : []);
   const free = (parent, name) => { const had = new Set([...files.values()].filter((f) => !f.gone && f.parent === parent).map((f) => f.name)), dot = name.lastIndexOf('.'); let to = name; for (let i = 2; had.has(to); i++) to = `${name.slice(0, dot)} (${i})${name.slice(dot)}`; return to; };

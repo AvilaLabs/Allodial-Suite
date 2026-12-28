@@ -52,13 +52,15 @@ const KINDS = [
   [/^(?:panoramas?)$/, 'Panoramas', (x) => x.fact?.w > 2.2 * x.fact?.h],
   [/^(?:undated)$/, 'Without a date of their own', (x) => x.how === P.HOW.file || !x.how],
   [/^(?:gifs?|animations?)$/, 'GIF', (x) => /\.gif$/i.test(x.name)],
+  [/^(?:duplicates?|copies)$/, 'Exact copies', (x, more) => !!more.twin],
+  [/^(?:albumless)$/, 'Not in an album', (x, more) => !!more.loose],
   [/^(?:heic|heif)$/, 'HEIC', (x) => /\.hei[cf]$/i.test(x.name)],
 ];
 
 /** What somebody typed, as { dates, kinds, words, chips }. Each word has to be somewhere, and one of the dates has to fit. */
 function parse(query, now) {
   const { dates, rest } = D.find(query, now), kinds = [], quoted = [];
-  const left = rest.replace(/"([^"]+)"/g, (m, s) => { quoted.push(fold(s)); return ' '; }).split(/[\s,]+/).filter((w) => w && !/^(?:in|from|at|of|the|and|with|near|on|my)$/.test(w));
+  const left = rest.replace(/\b(?:not in (?:an|any) album|(?:in )?no album|without (?:an )?album)\b/gi, ' albumless ').replace(/\bexact copies\b/gi, ' copies ').replace(/"([^"]+)"/g, (m, s) => { quoted.push(fold(s)); return ' '; }).split(/[\s,]+/).filter((w) => w && !/^(?:in|from|at|of|the|and|with|near|on|my)$/.test(w));
   // Several words can be one kind.
   const words = [];
   for (let i = 0; i < left.length; i++) {
@@ -73,13 +75,19 @@ function wordsOf(x, albums = []) {
   return fold(`${x.name} \n${x.note || ''} \n${albums.join(' \n')} \n${x.fact?.camera || ''} \n${t ? `${t.name} ${t.state || ''} ${t.land}` : ''} \n${x.folder || ''}`);
 }
 /** If a picture fits. A word counts from the beginning of a word, except in names of files, where there are no gaps. */
-function hits(q, x, text) {
+function hits(q, x, text, more = {}) {
   if (q.dates.length) {
     const spans = q.dates.filter((d) => !d.months && !d.days), again = q.dates.filter((d) => d.months || d.days);
     if ((spans.length && !spans.some((d) => D.fits(d, x.t))) || (again.length && !again.some((d) => D.fits(d, x.t)))) return false;
   }
-  if (!q.kinds.every(([, , f]) => f(x))) return false;
+  if (!q.kinds.every(([, , f]) => f(x, more))) return false;
   return q.words.every((w) => { for (let i = -1; (i = text.indexOf(w, i + 1)) >= 0;) if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1]) || i < x.name.length) return true; return false; });
 }
-P.finding = { fold, near, apart, placeName, placeFull, parse, wordsOf, hits, KINDS };
+/** Files with exactly the same content, as a list for each content that is there more than once. */
+function copies(list) {
+  const by = new Map();
+  for (const x of list) if (x.is && x.size) { const k = `${x.is} ${x.size}`, l = by.get(k); if (l) l.push(x); else by.set(k, [x]); }
+  return [...by.values()].filter((l) => l.length > 1);
+}
+P.finding = { copies, fold, near, apart, placeName, placeFull, parse, wordsOf, hits, KINDS };
 })();

@@ -99,10 +99,9 @@
 .striped .alp-strip { display: block; }
 .alp-strip span { position: absolute; right: 14px; translate: 0 -50%; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; pointer-events: none; }
 .alp-strip i { position: absolute; right: 26px; width: 3px; height: 3px; translate: 0 -50%; border-radius: 50%; background: var(--line); pointer-events: none; }
-.alp-strip b { position: absolute; right: 4px; top: -1px; width: 46px; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.alp-strip b { position: absolute; right: 0; top: -1px; width: 10px; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; }
 .thin .alp-strip { width: 38px; }
-.thin .alp-strip span { right: 6px; }
-.thin .alp-strip b { width: 32px; }
+.thin .alp-strip span { right: 12px; }
 .alp-bubble { position: absolute; right: 60px; top: 0; padding: 4px 12px; border-radius: 99px; background: var(--ink); color: var(--main); font-size: 13px; opacity: 0; transition: opacity .14s; pointer-events: none; white-space: nowrap; }
 .striped .alp-bubble.on { opacity: 1; }
 
@@ -238,6 +237,7 @@
 .alp-tabs button:hover, .alp-tabs button[aria-selected=true] { background: var(--on); color: var(--ink); }
 .alp-tool { display: flex; flex-direction: column; gap: 18px; }
 .alp-row { display: flex; align-items: center; gap: 6px; }
+.alp-row > button { justify-content: center; }
 .alp-slide { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; }
 .alp-slide output { color: var(--dim); font-variant-numeric: tabular-nums; }
 .alp-slide input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
@@ -252,5 +252,7 @@
 .thin .alp-view.informed { grid-template: 56px minmax(0, 1fr) minmax(0, 46%) / minmax(0, 1fr); }
 .thin .alp-panel { grid-column: 1; grid-row: 3; border-left: 0; border-top: 1px solid var(--line); }
 .thin .alp-looks { grid-template-columns: repeat(4, 1fr); }
-.thin .alp-viewbar { gap: 6px; padding: 0 6px; }
+.thin .alp-viewbar { gap: 4px; padding: 0 4px; }
+.thin .alp-viewbar .alp-title strong { font-size: 13px; }
+.thin .alp-viewbar .alp-title span { font-size: 12px; }
 @media (hover: none) { .alp-prev, .alp-next { display: none; } .alp-end { opacity: 1; } }

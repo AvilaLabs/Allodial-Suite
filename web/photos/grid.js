@@ -9,7 +9,7 @@ let count = 0;
 class Grid {
   /** `app` gets open(id), pick(ids, on), and can have order(ids, before) when the pictures can be put in another order. */
   constructor(app) {
-    Object.assign(this, { app, lib: app.lib, name: `alp${++count}`, items: [], index: new Map(), tiles: new Map(), heads: new Map(), layout: null, level: 3, withHeads: true, cursor: null, from: null, keys: false, end: new AbortController() });
+    Object.assign(this, { app, lib: app.lib, name: `alp${++count}`, items: [], index: new Map(), tiles: new Map(), bare: new Set(), heads: new Map(), layout: null, level: 3, withHeads: true, cursor: null, from: null, keys: false, end: new AbortController() });
     this.space = h('div', { class: 'alp-space', role: 'presentation' });
     this.scroll = h('div', { class: 'alp-scroll', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Pictures' }, this.space);
     this.strip = h('div', { class: 'alp-strip', 'aria-hidden': 'true' });
@@ -57,10 +57,11 @@ class Grid {
     const L = this.layout; if (!L) return;
     const top = this.scroll.scrollTop, H = this.scroll.clientHeight, want = new Set(), see = [];
     for (let r = L.rowAt(top - NEAR); r < L.rows.length && L.rows[r].y < top + H + NEAR; r++) { const row = L.rows[r], in_ = row.y + row.h > top && row.y < top + H; for (let i = row.from; i < row.to; i++) { want.add(this.items[i].id); if (in_) see.push(this.items[i]); } }
-    for (const [id, t] of this.tiles) if (!want.has(id)) { t.remove(); this.tiles.delete(id); }
+    for (const [id, t] of this.tiles) if (!want.has(id)) { t.remove(); this.tiles.delete(id); this.bare.delete(id); }
     const add = [];
     for (const id of want) { let t = this.tiles.get(id); const i = this.index.get(id); if (!t) { t = this.tile(this.items[i]); this.tiles.set(id, t); add.push(t); } else if (!whole) continue; this.put(t, i); }
     if (add.length) this.space.append(...add);
+    this.paint(new Set(see.map((x) => x.id)));
     const heads = new Set();
     for (let n = L.headAt(top - NEAR); n < L.heads.length && L.heads[n].y < top + H + NEAR; n++) { const x = L.heads[n], k = `${x.kind}${x.t}${x.from}`; heads.add(k); let e = this.heads.get(k); if (!e) { e = this.head(x); this.heads.set(k, e); this.space.append(e); } e.x = x; Object.assign(e.style, { transform: `translate(${x.x}px,${x.y}px)`, width: `${x.w}px` }); }
     for (const [k, e] of this.heads) if (!heads.has(k)) { e.remove(); this.heads.delete(k); }
@@ -68,6 +69,15 @@ class Grid {
     if (whole) this.marks();
     clearTimeout(this.rest); this.rest = setTimeout(() => this.sharpen(), 320);
     this.where();
+  }
+  /** The pictures themselves, those on the screen first. When there are too many for one frame, the others come in the next. */
+  paint(seen) {
+    const t0 = performance.now(), list = [...this.bare]; cancelAnimationFrame(this.painting); this.painting = 0;
+    if (seen) list.sort((a, b) => seen.has(b) - seen.has(a));
+    for (const id of list) {
+      if (performance.now() - t0 > 5) { this.bare = new Set(list.filter((x) => this.bare.has(x))); this.painting = requestAnimationFrame(() => this.paint()); return; }
+      this.bare.delete(id); const t = this.tiles.get(id), it = this.lib.items.get(id); if (t && it) this.picture(t, it);
+    }
   }
   put(t, i) { const b = this.layout.box(i); Object.assign(t.style, { transform: `translate(${b.x}px,${b.y}px)`, width: `${b.w}px`, height: `${b.h}px` }); t.classList.toggle('tiny', b.h < 90 || b.w < 70); t.setAttribute('aria-posinset', i + 1); t.setAttribute('aria-setsize', this.items.length); }
   head(x) {
@@ -82,11 +92,11 @@ class Grid {
     const t = h('div', { class: 'alp-tile', role: 'option', id: `${this.name}-${it.id}`, 'data-id': it.id });
     t.img = h('img', { alt: '', draggable: 'false' }); t.img.onload = () => t.classList.add('there'); t.img.onerror = () => { t.img.removeAttribute('src'); };
     t.append(t.img, h('span', { class: 'alp-check' }, mark('check')));
-    this.fill(t, it);
+    this.fill(t, it, false); this.bare.add(it.id);
     return t;
   }
   /** Everything on a tile that can change. */
-  fill(t, it) {
+  fill(t, it, whole = true) {
     const hue = it.fact?.hue; if (hue && t.hue !== hue) { t.hue = hue; t.style.background = `linear-gradient(#${hue.slice(0, 3)},#${hue.slice(3)})`; }
     const now = JSON.stringify([it.star, it.video, it.fact?.long, it.fact?.none, it.t, it.note, it.name, it.state, it.lat]);
     if (t.now !== now) {
@@ -96,6 +106,9 @@ class Grid {
       if (it.video) t.append(h('span', { class: 'alp-long' }, it.fact?.long ? said.long(it.fact.long) : '', mark('play')));
       if (it.fact?.none) t.append(h('span', { class: 'alp-none' }, mark(it.fact.none === P.NONE.damaged ? 'broken' : it.video ? 'video' : 'photos'), h('small', {}, it.name)));
     }
+    if (whole) this.picture(t, it);
+  }
+  picture(t, it) {
     const u = this.lib.sharpNow(it, this.side(t)) || this.lib.small(it), put = (x) => { if (x && t.isConnected !== undefined && t.img.src !== x) t.img.src = x; };
     if (typeof u === 'string') put(u); else if (u) u.then((x) => { if (this.tiles.get(it.id) === t) put(x); });
   }
