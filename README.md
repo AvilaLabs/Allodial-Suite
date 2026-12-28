@@ -9,8 +9,8 @@ its name and its folder before anything is sent. You open it with your
   <img src="docs/drive-light.png" alt="Allodial Drive with folders, pictures and documents">
 </picture>
 
-Allodial Drive is the first program. It works in your browser, or as a folder that stays the same on
-all of your computers. Old versions and deleted files can be brought back. If you change a file on
+Allodial Drive is the first program. It works in your browser and as an app for Linux, which can also
+keep a folder on your computer the same. Old versions and deleted files can be brought back. If you change a file on
 two computers at once, it keeps both.
 
 **Don't keep your only copy of anything in it yet.** It's new and nobody outside the project has
@@ -30,6 +30,11 @@ Then open http://127.0.0.1:7391. The `laptop` and `desktop` folders in `~/allodi
 computers, and `host` has everything the server gets to see. The demo uses test words that everybody
 knows. To begin with words of your own, run `web` instead of `demo`, with another folder.
 
+The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are called `libgtk-3-dev` and
+`libwebkit2gtk-4.1-dev` on Debian and Ubuntu. This builds it and puts it with your other apps:
+
+    desktop/linux/install.sh
+
 
 ## What's missing
 
@@ -38,8 +43,9 @@ knows. To begin with words of your own, run `web` instead of `demo`, with anothe
 - A server on another computer
 - Searching inside anything but text files
 - Cleaning up what your computers told each other long ago
+- The app on macOS and Windows
 
-The desktop app is next, then Allodial Docs, then sharing with other people.
+Allodial Docs is next, then sharing with other people.
 
 
 ## More to read

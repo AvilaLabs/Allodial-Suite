@@ -1,0 +1,62 @@
+//! The files the page is made of, and what each may do. The desktop app has them inside of it. The program for the
+//! terminal reads them from where it was built, so that a change shows without building it again.
+
+use suite_host::server::Given;
+
+/// The page can't connect to anything. Only the worker beside it can, and only to where it came from.
+const PAGE_RULES: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+     img-src 'self' data: blob:; media-src blob:; frame-src blob:; font-src 'self'; worker-src 'self'; \
+     connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const WORKER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'";
+
+const SCRIPT: &str = "text/javascript; charset=utf-8";
+
+macro_rules! files {
+    ($($name:literal $kind:expr;)*) => {
+        fn body(name: &str) -> Option<(&'static str, Vec<u8>)> {
+            match name {
+                $($name => Some(($kind, read!($name)?)),)*
+                _ => None,
+            }
+        }
+    };
+}
+
+#[cfg(feature = "inside")]
+macro_rules! read {
+    ($name:literal) => {
+        Some(include_bytes!(concat!("../../web/", $name)).to_vec())
+    };
+}
+#[cfg(not(feature = "inside"))]
+macro_rules! read {
+    ($name:literal) => {
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/", $name)).ok()
+    };
+}
+
+files! {
+    "index.html" "text/html; charset=utf-8";
+    "style.css" "text/css; charset=utf-8";
+    "font/inter.woff2" "font/woff2";
+    "engine.wasm" "application/wasm";
+    "worker.js" SCRIPT;
+    "art.js" SCRIPT;
+    "data.js" SCRIPT;
+    "tape.js" SCRIPT;
+    "zip.js" SCRIPT;
+    "real.js" SCRIPT;
+    "app.js" SCRIPT;
+}
+
+/// Finds a file by its path, which begins with a slash.
+pub fn find(path: &str) -> Option<Given> {
+    let name = if path == "/" { "index.html" } else { path.strip_prefix('/')? };
+    let (kind, body) = body(name)?;
+    Some(Given { kind, rules: if name == "worker.js" { WORKER_RULES } else { PAGE_RULES }, body })
+}
+
+/// Which host this is, which the worker asks for before anything else.
+pub fn store(name: &str) -> Given {
+    Given { kind: "text/plain", rules: "default-src 'none'", body: name.into() }
+}

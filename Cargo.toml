@@ -1,5 +1,7 @@
 [workspace]
-members = ["core", "host", "drive", "web/engine"]
+members = ["core", "host", "drive", "desktop", "web/engine"]
+# The desktop app needs GTK and WebKit to be built, and the page with its engine.
+default-members = ["core", "host", "drive", "web/engine"]
 resolver = "2"
 
 [workspace.package]

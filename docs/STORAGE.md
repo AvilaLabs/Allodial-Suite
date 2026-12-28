@@ -177,6 +177,15 @@ Search goes by the names of your files, and by what is in the ones made of text.
 once. A folder is downloaded as one zip file, which the browser puts together.
 
 
+**The desktop app** shows the same page in the web view that comes with the system. The page is inside the program and has an address that only exists there, so
+it doesn't come from a server and there is no port that another program could take. Drive's page can't go anywhere else in that window. A link opens in your
+browser.
+
+The app can also keep a folder on the computer the same. That is the folder of section 6 with a number of its own, so on the Computers page it is beside the app.
+The page gives it the key, and the next one after a computer was stolen. The key is then in the hidden `.allodial-drive` of that folder too, and the files in the folder aren't
+encrypted. If you stop keeping it, the key and the notes are deleted there and the files stay. The folder is only looked after while the app is open.
+
+
 ## 11. What the host learns
 
 It sees sealed blocks and pieces, and names that look random. It doesn't see contents, file names, folders, or how many files there are.
@@ -202,8 +211,8 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 - **There is no limit** on how much somebody stores, and no way to pay.
 - **If the only copy is damaged, it is gone.** An old version is only at the host. So is what a computer said shortly before it was stolen, if no
   other computer had heard it. If the host loses that, nobody can bring it back, and only some of it can be noticed.
-- **The page comes from the host.** That is fine while the host is your own computer. A dishonest one could send a page that steals your files, so later it has to come
-  from somewhere else.
+- **In a browser, the page comes from the host.** That is fine while the host is your own computer. A dishonest one could send a page that steals your files. The desktop
+  app has its page inside of it.
 - If none of your computers is on for 30 days after a thief asked the host to delete something, it is deleted. What is in a folder on one of them is still there
   and is sent again.
 - Only the page can remove something for good. There is no command for a folder yet.
@@ -212,7 +221,7 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 - What you can try now sends a block every second and not every ten, so that you don't have to wait.
 - If the host's clock and yours are wrong together, by more than a few days, the program can't tell.
 - Links, and the finer rights of files, aren't kept. Only whether a file is a program is.
-- Everything has been tried on Linux only, and the page only in Brave and Firefox.
+- Everything has been tried on Linux only, and the page only in Brave, Firefox and the web view of GNOME.
 
 
 ## 13. How it is tested
@@ -237,6 +246,8 @@ comes and goes in there too, with few numbers for all of them.
 
 `web/tests` runs the real page in a browser without a window, against a real host. It adds, edits, renames, moves and deletes, goes back in time,
 locks out a stolen computer, opens Drive with words and with an answer as Allodial Key gives it, searches, downloads a folder, edits one file in two browsers, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
+
+`desktop/try.py` uses the desktop app on a screen that nobody sees, with a folder beside it.
 
 No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
 

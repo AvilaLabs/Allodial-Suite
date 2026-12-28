@@ -2,7 +2,7 @@
 // things between the two. Opened as a file from a folder, the page shows made-up files and none of this runs.
 'use strict';
 
-const real = /^http/.test(location.protocol) ? makeReal() : null;
+const real = /^(http|allodial:)/.test(location.protocol) ? makeReal() : null;
 
 function makeReal() {
   const KINDS = {
@@ -132,7 +132,7 @@ function makeReal() {
   }
   function start(on) {
     ({ view: onview, state: onstate, sync: onsync } = on);
-    port = new SharedWorker('worker.js').port;
+    port = program ? new Worker('worker.js') : new SharedWorker('worker.js').port;
     port.onmessage = hear;
     addEventListener('pagehide', () => port.postMessage({ bye: true }));
     addEventListener('pageshow', () => port.postMessage({ hello: true }));
@@ -185,7 +185,7 @@ function makeReal() {
   async function askApp(heard, from) {
     const to = await tell('askApp');
     onkey = heard;
-    const q = new URLSearchParams({ action: 'key', context: 'allodial-suite', to, return: location.origin + '/', ...(from == null ? {} : { from }) });
+    const q = new URLSearchParams({ action: 'key', context: 'allodial-suite', to, return: program ? 'http://127.0.0.1:7391/' : location.origin + '/', ...(from == null ? {} : { from }) });
     return `${APP}?${q}`;
   }
   /** The page that brings the answer. The window that asked for it goes on by itself, so this one can close. */
@@ -196,7 +196,33 @@ function makeReal() {
     history.replaceState(null, '', '/');
     tell('answer', value).then(() => window.close(), () => {});
   }
-  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), look: () => tell('try'), begin: () => tell('begin'), leave: () => port.postMessage({ leave: true }) };
+  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), look: () => tell('try'), begin: () => tell('begin'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
+
+  // ---- the desktop app ------------------------------------------------------------------------------------------
+
+  // The program this page runs in, if it isn't a browser. It can keep a folder on this computer the same.
+  const program = location.protocol === 'allodial:' ? window.webkit.messageHandlers.drive : null;
+  const said = (what, more) => program.postMessage(more ? `${what} ${more}` : what);
+  const desktop = program && {
+    folder: null, changed: () => {}, saved: () => {},
+    choose: async () => said('folder', await tell('roots')),
+    stop: () => said('stop'), show: () => said('show'), ask: (url) => said('ask', url), close: () => said('close'),
+    /** The folder goes on under the new key as well. */
+    follow: async (generation) => {
+      const f = desktop.folder;
+      if (!f?.at || f.generation == null || f.generation >= generation || f.told === generation) return;
+      f.told = generation;
+      said('keys', await tell('roots'));
+    },
+  };
+  if (program) {
+    window.fromDesktop = (what, x) => {
+      if (what === 'folder') { desktop.folder = { ...x, told: desktop.folder?.told }; desktop.changed(); }
+      else if (what === 'answer') tell('answer', x).catch(() => {});
+      else if (what === 'nokey') onkey('no', 'Allodial Key can’t be reached. Start it on this computer, and then try again.');
+      else if (what === 'saved') desktop.saved();
+    };
+  }
 
   // ---- what the person does -----------------------------------------------------------------------------------
 
@@ -245,5 +271,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keys, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keys, desktop, withText, withFile, typeOf, newId, dropped };
 }

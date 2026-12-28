@@ -1,0 +1,15 @@
+[package]
+name = "allodial-drive-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# For tests only. Every line that comes in is JavaScript for the page, and what comes of it is printed.
+tried = []
+
+[dependencies]
+allodial-drive = { path = "../drive", features = ["inside"] }
+suite-core = { path = "../core" }
+suite-host = { path = "../host" }

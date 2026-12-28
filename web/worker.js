@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -131,8 +131,7 @@ function say(next) {
   all({ state });
 }
 
-onconnect = (e) => {
-  const port = e.ports[0];
+function connect(port) {
   windows.add(port);
   port.made = new Map();
   port.onmessage = ({ data: m }) => {
@@ -147,7 +146,10 @@ onconnect = (e) => {
   };
   if (view) port.postMessage({ view });
   port.postMessage({ state });
-};
+}
+// The desktop app has one window, and a worker that belongs to it.
+if ('onconnect' in self) self.onconnect = (e) => connect(e.ports[0]);
+else connect(self);
 
 // ---- changes ---------------------------------------------------------------------------------------------------
 
@@ -283,6 +285,7 @@ async function doKey(port, { do: what, id, value }) {
     let got = null;
     if (what === 'newWords') got = words(call('newWords'));
     else if (what === 'askApp') got = words(call('askApp'));
+    else if (what === 'roots') got = told('roots');
     else {
       if (what === 'answer' && !/^([0-9a-f]{2}){1,2000}$/.test(value)) throw new Refused('The answer from Allodial Key can’t be read.');
       // `begin` goes on with a key that nobody has used for this yet.
@@ -309,7 +312,8 @@ async function leave() {
 
 // ---- the beat ------------------------------------------------------------------------------------------------------
 
-function browser() {
+function browser(computer) {
+  if (computer) return computer; // the desktop app says what it is called
   const u = navigator.userAgent;
   const what = navigator.brave ? 'Brave' : /Firefox/.test(u) ? 'Firefox' : /Edg\//.test(u) ? 'Edge' : /Chrome/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : 'Browser';
   const where = /Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /Linux/.test(u) ? 'Linux' : '';
@@ -320,9 +324,9 @@ async function main() {
   for (let open = false; !open; ) {
     try {
       engine ??= (await WebAssembly.instantiateStreaming(fetch('/engine.wasm'), { page })).instance.exports;
-      const [store, mode] = (await (await fetch('/store')).text()).split('\n');
+      const [store, mode, computer] = (await (await fetch('/store')).text()).split('\n');
       const b = await openNotes(store);
-      how = told('open', new Bytes().bytes(text(browser())).raw(new Uint8Array(await new Blob(b.list).arrayBuffer())));
+      how = told('open', new Bytes().bytes(text(browser(computer))).raw(new Uint8Array(await new Blob(b.list).arrayBuffer())));
       if (!how) {
         db.close();
         if (mode === 'try') { call('key', new Bytes().byte(2)); continue; }

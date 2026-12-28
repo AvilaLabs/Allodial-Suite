@@ -287,6 +287,11 @@ impl Engine {
                     break to.iter().map(|x| format!("{x:02x}")).collect::<String>().into();
                 }
             },
+            17 => {
+                // Only for the desktop app, whose folder goes on under the same key.
+                let keys = self.web()?.roots().concat();
+                format!("\"{}\"", keys.iter().map(|x| format!("{x:02x}")).collect::<String>()).into()
+            }
             _ => return Err(odd()),
         })
     }

@@ -1,9 +1,9 @@
 //! Allodial Drive, for trying out. The page in the browser takes your own key. This program only has the test words, for
 //! the demo and for folders, so nobody's own key passes through it.
 
+use allodial_drive::{now, page};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use suite_core::model::{Content, Id, Version};
 use suite_core::{keys, Fail, Result};
 use suite_host::client;
 use suite_host::disk::DiskHost;
-use suite_host::server::{self, Given};
+use suite_host::server;
 
 const TEST_WORDS: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -69,69 +69,24 @@ fn wrong<T>(m: impl Into<String>) -> Result<T> {
     Err(Fail::Disk(m.into()))
 }
 
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-fn outside(address: &str) -> Result<Outside> {
-    let mut random = fs::File::open("/dev/urandom")?;
-    Ok(Outside {
-        numbers: suite_core::rows::COMPUTERS,
-        host: Arc::new(client::at(address)),
-        // Going on without randomness would reuse a key, so it stops here instead.
-        random: Box::new(move |b| random.read_exact(b).expect("no randomness from the system")),
-        clock: Box::new(now),
-    })
-}
-
-/// The files the page is made of. They are read from where this was built, as long as this is for trying out.
-const PAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../web");
-/// The page can't connect to anything. Only the worker beside it can, and only to this host.
-const PAGE_RULES: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-     img-src 'self' data: blob:; media-src blob:; frame-src blob:; font-src 'self'; worker-src 'self'; \
-     connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
-const WORKER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'";
-
-fn page(store: String) -> server::Page {
-    Arc::new(move |path| {
-        let (file, kind) = match path {
-            "/" => ("index.html", "text/html; charset=utf-8"),
-            "/style.css" => ("style.css", "text/css; charset=utf-8"),
-            "/engine.wasm" => ("engine.wasm", "application/wasm"),
-            "/font/inter.woff2" => ("font/inter.woff2", "font/woff2"),
-            "/art.js" | "/data.js" | "/tape.js" | "/zip.js" | "/real.js" | "/app.js" | "/worker.js" => {
-                (&path[1..], "text/javascript; charset=utf-8")
-            }
-            "/store" => {
-                return Some(Given { kind: "text/plain", rules: "default-src 'none'", body: store.clone().into() })
-            }
-            _ => return None,
-        };
-        let rules = if path == "/worker.js" { WORKER_RULES } else { PAGE_RULES };
-        Some(Given { kind, rules, body: fs::read(Path::new(PAGE).join(file)).ok()? })
-    })
+fn outside(address: &str) -> Outside {
+    allodial_drive::outside(Arc::new(client::at(address)))
 }
 
 /// Starts a host with its page, and gives its address. With `test` the page opens with the test words by itself.
 fn host(folder: &Path, port: u16, test: bool) -> Result<(TcpListener, Arc<DiskHost>, server::Page)> {
-    if folder.is_dir() && !folder.join("host/lanes").is_dir() && fs::read_dir(folder)?.next().is_some() {
-        return wrong(format!("{} has other things in it, so pick a new folder", folder.display()));
-    }
-    if !Path::new(PAGE).join("engine.wasm").exists() {
+    if page::find("/engine.wasm").is_none() {
         return wrong("the engine for the browser isn't built yet. Run web/build.sh");
     }
-    let host = DiskHost::open(&folder.join("host"))?;
-    // A browser that has notes about another host must not take this one for it.
-    let name = folder.join("host/name");
-    if !name.exists() {
-        let mut b = [0; 16];
-        fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
-        suite_core::disk::write_whole(&name, hex(&b).as_bytes())?;
-    }
-    let store = fs::read_to_string(name)? + if test { "\ntry" } else { "" };
+    let (host, name) = allodial_drive::host(folder)?;
+    let store = name + if test { "\ntry" } else { "" };
     let l = TcpListener::bind(("127.0.0.1", port))
         .map_err(|e| Fail::Disk(format!("port {port} can't be used, maybe because this runs already: {e}")))?;
-    Ok((l, Arc::new(host), page(store)))
+    let page: server::Page = Arc::new(move |path| match path {
+        "/store" => Some(page::store(&store)),
+        _ => page::find(path),
+    });
+    Ok((l, Arc::new(host), page))
 }
 
 fn web(folder: &Path, port: u16) -> Result<()> {
@@ -158,11 +113,11 @@ fn demo(folder: &Path) -> Result<()> {
 
 fn start(name: &str, dir: &Path, address: &str) -> Result<Drive> {
     if Drive::is_set_up(dir) {
-        return Drive::open(dir, outside(address)?);
+        return Drive::open(dir, outside(address));
     }
     fs::create_dir_all(dir)?;
     let roots = keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?;
-    let (d, found) = Drive::create(dir, roots, outside(address)?)?;
+    let (d, found) = Drive::create(dir, roots, outside(address))?;
     match found {
         Found::Nothing => say(name, "set up. The host has nothing for this key yet"),
         Found::Damaged => say(name, "set up. The host has something for this key, and it can't be read"),

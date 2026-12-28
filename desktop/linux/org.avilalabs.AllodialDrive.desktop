@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Allodial Drive
+Comment=Your files, and only yours
+Exec=allodial-drive-app
+Icon=org.avilalabs.AllodialDrive
+Categories=Utility;FileTools;
+StartupWMClass=org.avilalabs.AllodialDrive

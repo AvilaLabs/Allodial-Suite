@@ -3,7 +3,8 @@
 //!
 //! It can give out a page as well, for trying things on one computer.
 
-use crate::{write_blocks, write_put, Ask, LARGEST};
+pub use crate::LARGEST;
+use crate::{write_blocks, write_put, Ask};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -62,13 +63,22 @@ fn talk(s: TcpStream, host: &dyn Host, page: Option<&Page>) -> std::io::Result<(
                 continue;
             }
         };
-        match Ask::read(&body).map(|a| do_it(a, host)) {
-            Some(Ok(b)) => answer(&mut out, "200 OK", &b)?,
-            Some(Err(Fail::Host(m))) => answer(&mut out, "409 Conflict", m.as_bytes())?,
-            // What went wrong on this disk is nobody else's business.
-            Some(Err(_)) => answer(&mut out, "500 Internal Server Error", b"the host has trouble with its disk")?,
-            None => return answer(&mut out, "400 Bad Request", b"not a request this host knows"),
+        let (status, body) = reply(&body, host);
+        answer(&mut out, status, &body)?;
+        if status.starts_with("400") {
+            return Ok(());
         }
+    }
+}
+
+/// What the host answers to the body of a request, with the status of HTTP.
+pub fn reply(body: &[u8], host: &dyn Host) -> (&'static str, Vec<u8>) {
+    match Ask::read(body).map(|a| do_it(a, host)) {
+        Some(Ok(b)) => ("200 OK", b),
+        Some(Err(Fail::Host(m))) => ("409 Conflict", m.into_bytes()),
+        // What went wrong on this disk is nobody else's business.
+        Some(Err(_)) => ("500 Internal Server Error", b"the host has trouble with its disk".to_vec()),
+        None => ("400 Bad Request", b"not a request this host knows".to_vec()),
     }
 }
 

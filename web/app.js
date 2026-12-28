@@ -6,7 +6,7 @@ const quietMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const still = () => quietMotion.matches;
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 
-const HERE = 'This browser';
+const HERE = real?.desktop ? 'This app' : 'This browser';
 const S = {
   files: real ? new Map() : madeUpFiles(),
   computers: real ? [] : COMPUTERS.map((c) => ({ ...c })),
@@ -18,7 +18,7 @@ const S = {
 
 const now = () => Date.now();
 // In the middle of a sentence.
-const where = (by) => (by === HERE ? 'this browser' : by);
+const where = (by) => (by === HERE ? HERE.replace('T', 't') : by);
 const when = (t) => words.when(t).replace(/^[TYJ]/, (c) => c.toLowerCase());
 const $ = (q, e = document) => e.querySelector(q);
 const cur = (f) => at(f, Infinity);
@@ -472,7 +472,7 @@ function status() {
   const one = (list, text, act, kind) => list.length && h('button', { class: `alert ${kind}`, onclick: act }, text);
   const line = !S.online ? ['stuck', n ? `No connection. ${words.count(n, 'change')} ${n === 1 ? 'is' : 'are'} waiting here` : 'No connection. You can go on working']
     : n ? ['moving', `${words.count(n, 'file')} on ${n === 1 ? 'its' : 'their'} way`]
-    : S.over ? ['stuck', 'This browser needs the new key']
+    : S.over ? ['stuck', `${HERE} needs the new key`]
     : S.trouble ? ['stuck', S.trouble]
     : !S.ready ? ['moving', 'Opening']
     : !S.safe && !wrong.length ? ['moving', 'Making sure that everything is stored']
@@ -947,22 +947,34 @@ function computersPage() {
 function realComputers() {
   const day = (t) => { const d = Math.round((new Date(now()).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
   const row = (c) => h('div', { class: 'row' }, icon('computers'),
-    h('div', {}, h('strong', {}, c.name), h('span', {}, c.here ? HERE : `Number ${c.id % 256}`)),
+    h('div', {}, h('strong', {}, c.name), h('span', {}, c.here ? HERE : c.id === real.desktop?.folder?.id ? 'The folder on this computer' : `Number ${c.id % 256}`)),
     h('span', { class: 'seen' }, c.here ? 'You are here' : `Last seen ${day(c.seen)}`),
-    c.here ? h('span', {}) : c.behind ? h('span', { class: 'seen' }, 'No new key yet') : h('button', { class: 'quiet edge', onclick: () => stolen(c) }, 'It was stolen'));
+    c.here || c.id === real.desktop?.folder?.id ? h('span', {}) : c.behind ? h('span', { class: 'seen' }, 'No new key yet') : h('button', { class: 'quiet edge', onclick: () => stolen(c) }, 'It was stolen'));
   const old = S.computers.filter((c) => !c.here && c.seen < now() - 30 * DAY), rows = h('div', { class: 'rows' });
   const fill = () => rows.replaceChildren(...S.computers.filter((c) => S.allComputers || !old.includes(c)).map(row),
     ...(old.length && !S.allComputers ? [h('button', { class: 'quiet', onclick: () => { S.allComputers = true; fill(); } }, `Show ${words.count(old.length, 'computer')} not seen for a month`)] : []));
   fill();
   page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening this page or by running Drive. A browser that has forgotten its storage counts as a new one.'),
     rows,
+    real.desktop && folderHere(),
     h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')),
-    h('div', { class: 'conn' }, h('strong', {}, 'This browser'), h('p', {}, 'It keeps the key to your files, so that you don’t have to open them each time. Somebody else who can use it can read them.'), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
+    h('div', { class: 'conn' }, h('strong', {}, HERE), h('p', {}, `It keeps the key to your files, so that you don’t have to open them each time. Somebody else who can use ${real.desktop ? 'your computer' : 'it'} can read them.`), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
+}
+
+/** The folder that the desktop app keeps the same. */
+function folderHere() {
+  const f = real.desktop.folder, box = h('div', { class: 'conn' }, h('strong', {}, 'Folder on this computer'));
+  const say = (t) => t[0].toUpperCase() + t.slice(1), button = (t, onclick) => h('button', { class: 'quiet edge', onclick }, t);
+  if (!f?.at) box.append(h('p', {}, 'Your files can also be in a folder, where every program on this computer can open them. What you change there shows here, and the other way round. They aren’t encrypted in it.'), button('Choose a folder', real.desktop.choose));
+  else box.append(h('p', {}, h('span', { class: 'path' }, f.at), ` has ${words.count(f.files, 'file')}, ${words.size(f.bytes)}. ${f.safe ? 'All of it is safe.' : f.trouble ? '' : 'Some of it is on its way.'}`), h('div', { class: 'both' }, button('Open it', real.desktop.show), button('Stop keeping it', () =>
+    ask('Stop keeping this folder?', `The files in ${f.at} stay there. What you change in it no longer comes here, and what you change here no longer goes there.`, 'Stop', real.desktop.stop))));
+  if (f?.trouble) box.append(h('p', { class: 'hint', role: 'alert' }, `${say(f.trouble)}.`.replace(/\.\.$/, '.')));
+  return box;
 }
 
 function forgetHere() {
   const back = { words: 'You can open them again with your words.', app: 'You can open them again with your Allodial Key.' }[S.how] || '';
-  ask('Forget everything here?', `${S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}This browser forgets the key and what it knows about your files. The files stay where they are. ${back}`, 'Forget it', real.keys.leave);
+  ask('Forget everything here?', `${S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', real.keys.leave);
 }
 
 function stolen(c) {
@@ -1039,12 +1051,12 @@ function newKeyThere(over) {
   if (!over) { newer?.shut(); return void (newer = null); }
   if (newer || locking) return; // locking a computer out takes the new key itself
   const box = (newer = dialog());
-  const first = (trouble) => box.replaceChildren(h('h2', {}, 'There is a new key'), h('p', {}, S.newer ? 'You replaced the key in Allodial Key. Your files here are still under the one from before, so whoever has that one can still read them. If a computer was stolen, use “It was stolen” on the Computers page instead. That also puts back what was changed since.' : 'One of your computers was reported stolen, and your files go on under a new key. This browser needs it too before it shows anything new. What you change here until then comes along.'),
+  const first = (trouble) => box.replaceChildren(h('h2', {}, 'There is a new key'), h('p', {}, S.newer ? 'You replaced the key in Allodial Key. Your files here are still under the one from before, so whoever has that one can still read them. If a computer was stolen, use “It was stolen” on the Computers page instead. That also puts back what was changed since.' : `One of your computers was reported stolen, and your files go on under a new key. ${HERE} needs it too before it shows anything new. What you change here until then comes along.`),
     ...(trouble ? [h('p', { class: 'hint', role: 'alert' }, trouble)] : []),
     h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Later'), h('button', { class: 'solid', autofocus: true, onclick: () => theNextKey(box, null, use) }, trouble ? 'Try again' : 'Use the new key')));
   async function use() {
     box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), 'Changing the key')));
-    try { await real.nextKey(null); box.shut(); toast('This browser has the new key'); } catch (e) { first(e.message); }
+    try { await real.nextKey(null); box.shut(); toast(`${HERE} has the new key`); } catch (e) { first(e.message); }
   }
   first();
   box.showModal();
@@ -1079,7 +1091,8 @@ async function fromApp(show, ok, no, fresh, from) {
   const heard = (is, why) => { if (over || !show.here()) return; over = true; is === 'ready' ? ok() : is === 'new' ? fresh() : no(why); };
   const url = await real.keys.askApp(heard, from), link = h('a', { href: url, target: '_blank', rel: 'opener' }, 'Ask again');
   show(waitingFor('Waiting for your key'), h('p', { class: 'note' }, 'Nothing opened, or the page can’t be reached? Start the Allodial Key app on this computer, and then ', link, '.'));
-  window.open(url, '_blank');
+  if (real.desktop) real.desktop.ask(url);
+  else window.open(url, '_blank');
 }
 
 /** Words that somebody types in. `use` gets them, and what it throws is shown. */
@@ -1428,9 +1441,14 @@ function follow() {
     document.querySelector('dialog.viewer')?.fresh?.();
     next = performance.now() + (performance.now() - t) * 4; // so there is always time left for the person
   };
+  if (real.desktop) {
+    real.desktop.changed = () => { if (S.view === 'computers') render(); real.desktop.follow(S.generation); };
+    real.desktop.saved = () => toast('It is in your folder for downloads');
+    addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 'q' || e.key === 'w')) { e.preventDefault(); real.desktop.close(); } });
+  }
   real.start({
     view: (v) => { view = v; take(); },
-    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.generation = s.generation; S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(); },
+    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.generation = s.generation; real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(); },
     sync: (which, p) => {
       for (const id of which) {
         const f = id.sync ? id : S.files.get(id);
