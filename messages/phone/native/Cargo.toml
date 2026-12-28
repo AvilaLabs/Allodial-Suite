@@ -1,0 +1,14 @@
+[package]
+name = "suite-messages-phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "messages_phone"
+crate-type = ["staticlib"]
+
+[dependencies]
+suite-messages = { path = "../.." }
+suite-messages-run = { path = "../../run" }

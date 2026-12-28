@@ -245,6 +245,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "suite-messages-phone"
+version = "0.0.1"
+dependencies = [
+ "suite-messages",
+ "suite-messages-run",
+]
+
+[[package]]
 name = "suite-messages-run"
 version = "0.0.1"
 dependencies = [

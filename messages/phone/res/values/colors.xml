@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- as web/style.css -->
+<resources>
+    <color name="main">#ffffff</color>
+    <color name="side">#f9f9f9</color>
+    <color name="on">#ececec</color>
+    <color name="ink">#0d0d0d</color>
+    <color name="mid">#5d5d5d</color>
+    <color name="dim">#737373</color>
+    <color name="line">#e2e2e2</color>
+    <color name="red">#c0271a</color>
+    <color name="accent">#11604f</color>
+    <color name="on_accent">#ffffff</color>
+    <color name="icon_back">#11604f</color>
+    <bool name="light">true</bool>
+</resources>
