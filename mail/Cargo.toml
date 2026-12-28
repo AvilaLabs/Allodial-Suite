@@ -1,0 +1,19 @@
+[package]
+name = "allodial-mail"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# For tests only. It also trusts the authority whose certificate is in the file MAIL_TEST_CA names when this is built.
+tried = []
+
+# Mail providers speak TLS, so this is the one place in the suite with cryptography that Bitcoin doesn't use. Nothing else in
+# the workspace may depend on this crate's outside code. Everything but TLS is written here.
+[dependencies]
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0.12"
