@@ -13,6 +13,7 @@ import android.view.ViewGroup.LayoutParams;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 
@@ -38,7 +39,8 @@ final class Lift extends FrameLayout implements Layer {
     private final Runnable gone;
     private final View dim;
     private final ImageView bubble;
-    private final LinearLayout bar, menu;
+    private final LinearLayout bar, items;
+    private final ScrollView menu;
     private final ArrayList<View> marks = new ArrayList<>();
     private final int edge;
     private float x0, y0, dx, dy, small = 1;
@@ -118,12 +120,15 @@ final class Lift extends FrameLayout implements Layer {
         }
         addView(bar, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
-        menu = Look.column(on);
+        items = Look.column(on);
+        items.setPadding(0, Look.dp(on, 6), 0, Look.dp(on, 6));
+        items();
+        // On a low screen it scrolls.
+        menu = Look.scroll(items);
+        menu.setFillViewport(false);
         menu.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, 24)));
         menu.setClipToOutline(true);
         menu.setElevation(Look.dp(on, 8));
-        menu.setPadding(0, Look.dp(on, 6), 0, Look.dp(on, 6));
-        items();
         addView(menu, new LayoutParams(Look.dp(on, 232), LayoutParams.WRAP_CONTENT));
         bar.setAlpha(0);
         menu.setAlpha(0);
@@ -161,10 +166,18 @@ final class Lift extends FrameLayout implements Layer {
             close();
             tap.run();
         });
-        Look.add(menu, t, 0);
+        Look.add(items, t, 0);
     }
 
     @Override public void fit(Insets b, int keys) { if (laid) requestLayout(); }
+
+    @Override protected void onMeasure(int w, int h) {
+        super.onMeasure(w, h);
+        Insets in = on.bars();
+        int most = MeasureSpec.getSize(h) - in.top - in.bottom - bar.getMeasuredHeight() - Look.dp(on, 32 + 44);
+        if (menu.getMeasuredHeight() > most) menu.measure(MeasureSpec.makeMeasureSpec(menu.getMeasuredWidth(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(Math.max(Look.dp(on, 96), most), MeasureSpec.EXACTLY));
+    }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
@@ -266,7 +279,7 @@ final class Lift extends FrameLayout implements Layer {
         if (!moved) return;
         View now = null;
         for (View v : marks) if (over(v, x, y, Look.dp(on, 14))) now = v;
-        for (int i = 0; i < menu.getChildCount() && now == null; i++) if (over(menu.getChildAt(i), x, y, 0)) now = menu.getChildAt(i);
+        for (int i = 0; i < items.getChildCount() && now == null; i++) if (over(items.getChildAt(i), x, y, 0)) now = items.getChildAt(i);
         if (now != under) {
             if (under != null) shown(under, false);
             under = now;

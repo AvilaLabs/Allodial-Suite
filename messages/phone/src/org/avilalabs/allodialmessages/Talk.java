@@ -165,7 +165,12 @@ final class Talk extends Page {
             this.bars = bars;
             top.setPadding(bars.left, bars.top, bars.right, 0);
             write.setPadding(bars.left, dp(6), bars.right, bars.bottom);
-            roll.setPadding(0, 0, 0, 0);
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) roll.getLayoutParams();
+            p.setMargins(bars.left, 0, bars.right, 0);
+            roll.setLayoutParams(p);
+            p = (FrameLayout.LayoutParams) jump.getLayoutParams();
+            p.rightMargin = bars.right;
+            jump.setLayoutParams(p);
         }
         room();
     }
