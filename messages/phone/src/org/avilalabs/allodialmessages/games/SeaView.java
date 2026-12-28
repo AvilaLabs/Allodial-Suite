@@ -528,7 +528,7 @@ final class SeaView extends GameView {
         if (seen <= 0) return;
         p.setColor(Stuff.clear(color(R.color.mid), seen));
         p.setTextSize(13.5f * d);
-        c.drawText(k == 1 ? "Their ships" : "Still afloat here", x, y + 12 * d, p);
+        c.drawText(k == 1 ? "Their ships" : "Your ships", x, y + 12 * d, p);
         for (int i = 0; i < 5; i++) {
             int ship = i;
             boolean down = parts[k].sunk.stream().anyMatch(q -> q[0] == ship);
