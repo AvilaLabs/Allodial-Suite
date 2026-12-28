@@ -100,7 +100,7 @@
       bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       if (this.last && !M.order(this.last, bytes)) return;
       let other;
-      try { other = F.read(bytes); } catch (e) { this.tell('says', `What another computer saved can’t be read. ${e.message}`); return; }
+      try { other = this.alike(F.read(bytes)); } catch (e) { this.tell('says', `What another computer saved can’t be read. ${e.message}`); return; }
       const mine = this.doc, first = M.order(F.write(mine), bytes) <= 0;
       const doc = this.readonly ? other : first ? M.docs(this.base(other.seen), mine, other) : M.docs(this.base(other.seen), other, mine);
       this.keep(other);
@@ -112,6 +112,12 @@
       const bare = (d) => F.write({ ...d, seen: {} });
       if (M.order(bare(doc), bare(other))) this.unsaved(); else this.keep(doc);
       this.tell('merged');
+    }
+    /** Paragraphs that are the same as the ones here become the ones here, so nothing has to be measured or drawn again. */
+    alike(other) {
+      const mine = this.doc, by = new Map(mine.blocks.map((b) => [b.id, b])), one = (b) => { const m = by.get(b.id); return m && F.lineOf(m) === F.lineOf(b) ? m : b; };
+      const notes = new Map([...other.notes].map(([id, l]) => { const m = mine.notes.get(id); return [id, m && m.length === l.length && m.every((b, i) => F.lineOf(b) === F.lineOf(l[i])) ? m : l]; }));
+      return { ...other, blocks: other.blocks.map(one), notes };
     }
     /** The paragraph that has to stay where it is on the screen, and where that is. */
     anchor() {
