@@ -2,7 +2,7 @@
 // narrow, because it is usually the last hours that somebody wants back.
 'use strict';
 
-function makeTape({ events, from, label, onmove }) {
+function makeTape({ events, steps = events.map((e) => [e, e]), from, label, onmove }) {
   const now = Date.now(), K = 210, SOFT = Math.min(2 * HOUR, (now - from) / 12); // young files get a tape in minutes
   const x = (t) => K * Math.log(1 + Math.max(0, now - t) / SOFT);
   const t = (px) => now - SOFT * (Math.exp(Math.max(0, px) / K) - 1);
@@ -125,14 +125,19 @@ function makeTape({ events, from, label, onmove }) {
     el.addEventListener('pointercancel', up);
   });
   el.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; // only sideways, up and down belongs to the page
     e.preventDefault(); stop();
-    set(at - (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY));
+    set(at - e.deltaX);
   }, { passive: false });
 
-  /** Takes back one more change, or puts the next one in place again. */
+  /** Takes back one more step, or puts the next one in place again. `steps` has when each begins and ends. */
   function step(back) {
-    const time = here(), last = moments.findLastIndex((m) => m <= time);
-    const to = back ? (last < 0 ? from : moments[last] - 1) : last + 2 < moments.length ? moments[last + 1] : Infinity;
+    const time = here(), i = steps.findLastIndex((s) => s[0] <= time);
+    let to = i < 0 ? from : steps[i][0] - 1;
+    if (!back) {
+      const next = i < 0 || time >= steps[i][1] ? i + 1 : i;
+      to = next + 1 < steps.length ? steps[next][1] : Infinity;
+    }
     glide(to === Infinity ? 0 : x(to), to);
   }
   el.addEventListener('keydown', (e) => {

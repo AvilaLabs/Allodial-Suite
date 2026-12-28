@@ -510,6 +510,21 @@ function show(f) {
 
 // ---- the whole folder at another time --------------------------------------------------------------------
 
+/**
+ * A program saves every few seconds while somebody writes. All of that is one step back in time, until there is a break of
+ * ten minutes, an hour is over or something else happens. It says when each step begins and ends.
+ */
+function stepsOf(all) {
+  const steps = [];
+  let last;
+  for (const e of all) {
+    const step = steps[steps.length - 1], more = last && last.f === e.f && last.v.act === 'edited' && e.v.act === 'edited';
+    if (more && e.v.t - last.v.t < 10 * MINUTE && e.v.t - step[0] < HOUR) step[1] = e.v.t; else steps.push([e.v.t, e.v.t]);
+    last = e;
+  }
+  return steps;
+}
+
 function enterTime() {
   toasts.replaceChildren(); // they would cover the tape
   if (!['files', 'recent'].includes(S.view) || S.query) go('files');
@@ -527,7 +542,7 @@ function enterTime() {
     const next = all.filter((e) => e.v.t <= t).length + (t === Infinity ? 'n' : '');
     if (next !== sig) { sig = next; render(); }
   };
-  S.tape = makeTape({ events: all.map((e) => e.v.t), from: real ? Math.min(...all.map((e) => e.v.t), now() - MINUTE) - 1000 : now() - 90 * DAY, label: 'Time', onmove: move });
+  S.tape = makeTape({ events: all.map((e) => e.v.t), steps: stepsOf(all), from: real ? Math.min(...all.map((e) => e.v.t), now() - MINUTE) - 1000 : now() - 90 * DAY, label: 'Time', onmove: move });
   foot.dataset.sig = '';
   foot.className = 'time';
   foot.replaceChildren(h('div', { class: 'moment' }, h('div', { 'aria-live': 'polite' }, title, what),
@@ -684,7 +699,7 @@ function view(f, history = false) {
     const v = shown(), other = real && f.type === 'text' && !history && importer(f, v);
     name.textContent = v.name;
     about.textContent = `${words.size(v.size)}, ${v.act} on ${where(v.by)}, ${when(v.t)}`;
-    versions.textContent = history ? 'Close history' : `History (${f.v.length})`;
+    versions.textContent = history ? 'Close history' : `History (${stepsOf(f.v.map((v) => ({ f, v }))).length})`;
     versions.setAttribute('aria-pressed', String(history));
     if (other) ours.textContent = `Open in ${other.name}`;
     const all = [...(around.length > 1 && !history ? steps : []), past === Infinity && versions, other && ours, (real || !history) && save].filter(Boolean);
@@ -706,8 +721,8 @@ function view(f, history = false) {
     const move = (time) => {
       t = time === Infinity ? Infinity : Math.max(time, f.v[0].t);
       const v = at(f, t), n = f.v.indexOf(v);
-      title.textContent = `Version ${n + 1} of ${f.v.length}`;
-      what.textContent = `${v.act[0].toUpperCase()}${v.act.slice(1)} on ${where(v.by)}, ${words.moment(v.t)}`;
+      title.textContent = v === cur(f) ? 'Now' : words.moment(v.t);
+      what.textContent = `${v.act[0].toUpperCase()}${v.act.slice(1)} on ${where(v.by)}${v === cur(f) ? `, ${words.moment(v.t)}` : ''}`;
       ok.disabled = v === cur(f) || v.gone;
       if (sig === n) return;
       const first = sig === '';
@@ -716,7 +731,7 @@ function view(f, history = false) {
       if (!first && !still()) stage.firstChild.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
     };
     sig = '';
-    tape = makeTape({ events: f.v.map((v) => v.t), from: Math.min(f.v[0].t - 1, now() - MINUTE), label: 'Versions', onmove: move });
+    tape = makeTape({ events: f.v.map((v) => v.t), steps: stepsOf(f.v.map((v) => ({ f, v }))), from: Math.min(f.v[0].t - 1, now() - MINUTE), label: 'Versions', onmove: move });
     low.replaceChildren(h('div', { class: 'moment' }, h('div', { 'aria-live': 'polite' }, title, what), h('div', { class: 'actions' },
       h('button', { class: 'round', 'aria-label': 'Older version', onclick: () => tape.step(true) }, icon('back')),
       h('button', { class: 'round', 'aria-label': 'Newer version', onclick: () => tape.step(false) }, icon('next')), ok)), tape.el);

@@ -41,12 +41,17 @@ await live('programs', 7417, async (w) => {
   await open(b, 'Untitled.aldoc'); await w.until('open again', async () => (await screen(b))?.includes('a7'));
   await open(a, 'Untitled.aldoc'); await w.until('and here', async () => (await screen(a))?.includes('a7'));
   await a.click(a.text('History', '.viewbar'), { wait: 900 }); await a.shot('live-doc-history');
+  const now = () => a.js(`$('dialog.viewer .moment strong').textContent`), many = +await a.js(`${F('Untitled.aldoc')}.v.length`);
+  let back = 0; while (back < 60) { const is = await a.js(`$('dialog.viewer .tape').getAttribute('aria-valuetext')`); await a.click('[aria-label="Older version"]'); await sleep(700); if (await a.js(`$('dialog.viewer .tape').getAttribute('aria-valuetext')`) === is) break; back++; }
+  w.check('writing without a break is one step', back > 0 && back < many / 3, [back, many]);
+  for (let i = 0; i <= back + 1; i++) { await a.click('[aria-label="Newer version"]'); await sleep(700); }
+  w.check('and forward again to the end', await now() === 'Now', await now());
   w.check('an old version can only be read', await a.js(`$('dialog.viewer').program.el.querySelector('.docs-edit')?.isContentEditable!==true`));
   for (let i = 0; i < 40 && await a.js(`!$('dialog.viewer .docs-edit')||$('dialog.viewer .docs-edit').textContent.includes('a7')||$('[aria-label="Older version"]')==null`); i++) { await a.click('[aria-label="Older version"]'); await sleep(250); }
   const old = await screen(a);
   await a.click(a.text('Bring this version back')); await sleep(300);
   await w.until('the old version is back on the other screen', async () => (await screen(b)) === old && !old.includes('a7'), 15000);
-  await sleep(1500); await b.click('.docs-edit'); await b.type(' after');
+  await sleep(1500); await b.click('.docs-edit'); await b.type('The hedge is after');
   await w.until('and writing goes on from it', async () => { const t = await words(a, 'Untitled.aldoc'); return t.includes('after') && !t.includes('a7'); }, 15000);
   // news comes between pressing and letting go
   await b.safe(20000);
