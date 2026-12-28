@@ -1,5 +1,5 @@
 # One formula in each line. They stand in column A of a sheet and use the sheet Data. tests/office.mjs has LibreOffice work them out too.
-# A line with ~ in front is one where the two are known to differ. What Excel gives stands behind the ⇒.
+# A line with ~ in front is one where the two are known to differ. What Excel should give stands behind the ⇒, except for BESSELK, where it is the exact value.
 SUM(Data!A1:A10)
 ~SUM(Data!A1:A10,5,TRUE,"3") ⇒ 75
 SUM(Data!A:A)

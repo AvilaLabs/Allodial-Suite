@@ -79,7 +79,7 @@ class Sheet {
       group(drop('format', 'Number format', (el) => this.formats(el), [h('span', {}, 'Automatic'), mark('down')]), quick('less', 'Fewer decimals', () => v.decimals(-1)), quick('extra', 'More decimals', () => v.decimals(1))),
       group(drop('size', 'Size and font', (el) => this.fonts(el), [h('span', {}, '10'), mark('down')]), quick('bold', K('Bold (Ctrl+B)'), () => v.toggle('bold')), quick('italic', K('Italic (Ctrl+I)'), () => v.toggle('italic')), quick('strike', K('Strike through (Ctrl+5)'), () => v.toggle('strike')), colour('ink', 'Text colour', 'color', 'Automatic'), colour('fill', 'Fill colour', 'fill', 'No fill')),
       group(drop('edges', 'Borders', (el) => this.edges(el)), quick('join', 'Merge cells, or take them apart', () => v.join()), drop('left', 'Alignment', (el) => this.alignment(el)), quick('wrap', 'Wrap text', () => v.toggle('wrap'))),
-      group(quick('filter', 'Filter', () => this.toggleFilter()), quick('column', 'Chart', () => this.addChart()), drop('sum', K('Sum and other totals (Alt+=)'), (el) => menu(el, [['Sum', () => v.sum('SUM'), { keys: K('Alt+=') }], ['Average', () => v.sum('AVERAGE')], ['Count', () => v.sum('COUNT')], ['Largest', () => v.sum('MAX')], ['Smallest', () => v.sum('MIN')], null, ['More functions', () => this.functions(el)]], { back })), drop('more', 'More', (el) => this.more(el))));
+      group(quick('filter', 'Filter', () => this.toggleFilter()), button('column', 'Chart', () => this.addChart()), drop('sum', K('Sum and other totals (Alt+=)'), (el) => menu(el, [['Sum', () => v.sum('SUM'), { keys: K('Alt+=') }], ['Average', () => v.sum('AVERAGE')], ['Count', () => v.sum('COUNT')], ['Largest', () => v.sum('MAX')], ['Smallest', () => v.sum('MIN')], null, ['More functions', () => this.functions(el)]], { back })), drop('more', 'More', (el) => this.more(el))));
     b.format.classList.add('als-wide'); b.size.classList.add('als-wide');
     // One button can be reached with Tab, and the arrows go on from there.
     bar.addEventListener('keydown', (e) => { const l = [...bar.querySelectorAll('button')], i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (i < 0) return; if (e.key === 'Escape') { v.cell.focus(); return; } if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); } });
@@ -128,7 +128,7 @@ class Sheet {
   on_busy() { this.on_unsaved(); }
   on_unsaved() { const v = this.view; this.state.textContent = v.busy ? 'Working it out…' : v.failed ? 'Not saved' : ''; this.state.classList.toggle('als-wrong', !!v.failed); if (this.buttons) { this.buttons.undo.disabled = !v.undos.length; this.buttons.redo.disabled = !v.redos.length; } }
   on_saved() { this.on_unsaved(); }
-  on_failed(e) { this.on_unsaved(); toast(`This couldn’t be saved. ${e?.message || ''} It is tried again.`); }
+  on_failed(e) { this.on_unsaved(); const why = String(e?.message || '').replace(/[.\s]+$/, ''); toast(`This couldn’t be saved${why && `. ${why[0].toUpperCase()}${why.slice(1)}`}. It is tried again soon.`); }
   on_cells() { this.on_selection(); this.charts(); this.on_unsaved(); if (this.finding) this.look(false); }
 
   // ---- what is selected ---------------------------------------------------------------------------------------------------------------------
@@ -387,7 +387,7 @@ class Sheet {
     const v = this.view, s = v.sheet, x = s.cell(r, c), set = (e, f) => { closePopup(); v.run([{ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e, ...(f && { f }) }]); };
     const say = (o) => { if (typeof o === 'string' && o[0] === '=' && o[1] !== '#') return Sheets.textOf(Sheets.decode(o, s.id, r, c, v.book.places).f, r, c, v.book.sheetName); return typeof o === 'string' ? o.replace(/^'/, '') : typeof o === 'number' ? Sheets.show(o, styleOf(x.s).format).text : String(o).toUpperCase(); };
     const now = v.book.value(x), rest = (o) => { const l = [now, ...x.x].filter((q) => q !== o && q !== null); return l.length ? l : null; };
-    popup(this.under(r, c), h('div', { class: 'als-clash' }, h('p', {}, 'Somebody else typed this into the cell at the same time.'), x.x.map((o) => h('div', {}, h('strong', {}, say(o)), !this.readonly && h('button', { class: 'quiet edge', onclick: () => set(Sheets.pack(o, x.s, x.n, rest(o))) }, 'Use it'))), !this.readonly && h('button', { class: 'quiet', onclick: () => set(Sheets.pack(now, x.s, x.n), x.f) }, 'Keep it as it is')), { back: v.cell.box, focus: false });
+    popup(this.under(r, c), h('div', { class: 'als-clash' }, h('p', {}, 'Two people typed into this cell at the same time. This was typed too.'), x.x.map((o) => h('div', {}, h('strong', {}, say(o)), !this.readonly && h('button', { class: 'quiet edge', onclick: () => set(Sheets.pack(o, x.s, x.n, rest(o))) }, 'Use it'))), !this.readonly && h('button', { class: 'quiet', onclick: () => set(Sheets.pack(now, x.s, x.n), x.f) }, 'Keep it as it is')), { back: v.cell.box, focus: false });
   }
   on_hover(p) {
     const v = this.view; clearTimeout(this.waiting);
@@ -571,7 +571,7 @@ Sheets.open = function open(element, file, options) {
   return {
     ready,
     async changed(bytes) { await ready; if (!s.dead && !s.gone) await s.view.changed(bytes); },
-    async close() { await ready; if (s.gone) return; if (!s.dead) { if (s.view.editing) { if (!s.view.commit()) s.view.commit(); } await s.view.flush(); } s.end(); },
+    async close() { await ready; if (s.gone) return; if (!s.dead) { if (s.view.editing) { if (!s.view.commit()) s.view.commit(); } await s.view.flush(); if (s.view.unsaved && !s.readonly) throw new Error('This couldn’t be saved, so it is still open.'); } s.end(); },
     sheet: s, // for the tests
   };
 };
