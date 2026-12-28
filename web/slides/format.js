@@ -117,7 +117,7 @@ var Slides = globalThis.Slides || { ending: 'alslides' };
   /** Puts an object together, so that each kind surely has what it needs. */
   function object({ id = newId(), kind, box: b = null, a = {}, text: t, table: tab }) {
     if (!b && !a.role) b = [0, 0, 100, 60];
-    const out = { id, kind, box: b, a };
+    const out = { id, kind, box: b, a: take(a, OBJECT, OWN) };
     if (kind === 'text' || kind === 'shape') out.text = Array.isArray(t) && t[0]?.runs ? t : readText(t || [], undefined, id);
     if (kind === 'table') out.table = tab?.kind === 'table' && tab.cols?.[0]?.id ? tab : readTable(tab);
     return out;
@@ -143,7 +143,7 @@ var Slides = globalThis.Slides || { ending: 'alslides' };
   }
   const PLAIN = Object.freeze({ name: 'plain' });
   function readTheme(o) {
-    const out = { name: /^[a-z]{1,20}$/.test(o?.name) ? o.name : 'plain' }, colours = {};
+    const out = { name: typeof o?.name === 'string' && /^[a-z]{1,20}$/.test(o.name) ? o.name : 'plain' }, colours = {};
     if (o?.colours && typeof o.colours === 'object') for (const k of ['bg', 'ink', 'soft', 'dim', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6']) if (hex(o.colours[k])) colours[k] = hex(o.colours[k]);
     if (Object.keys(colours).length) out.colours = colours;
     for (const k of ['head', 'body']) if (face(o?.[k])) out[k] = face(o[k]);

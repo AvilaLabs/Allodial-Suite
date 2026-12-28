@@ -242,7 +242,7 @@
 
   // ---- building up -----------------------------------------------------------------------------------------------------------------------
 
-  const setSteps = (deck, sid, f) => set(deck, sid, (s) => ({ ...s, steps: f(s.steps) }));
+  const setSteps = (deck, sid, f) => set(deck, sid, (s) => ({ ...s, steps: f(s.steps).map((t) => ({ id: t.id, a: { how: 'appear', ...F.take(t.a, F.STEP, { id: 1 }) } })) }));
   /** The steps of a slide, as lists of what happens at each click: [[{ step, para }], …]. Text by paragraph is one click for each. */
   function clicks(slide) {
     const out = [[]];
