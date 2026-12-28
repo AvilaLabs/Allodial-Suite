@@ -1,3 +1,4 @@
 /target/
 /.claude/
 /web/engine.wasm
+__pycache__/
