@@ -434,8 +434,48 @@
     const sheets = {}, odd = new Map();
     for (const n of new Set([...Object.keys(o.styles), ...Object.keys(x.styles)])) sheets[n] = styles(b.styles[n] || EMPTY, o.styles[n] || EMPTY, x.styles[n] || EMPTY);
     for (const k of new Set([...o.odd.keys(), ...x.odd.keys()])) { const [p, q, r] = [b, o, x].map((d) => d.odd.get(k)), v = q && r ? fields(p || {}, q, r) : one(p, q, r); if (v) odd.set(k, v); }
-    return { page, styles: F.readStyles(sheets), goal: one(b.goal, o.goal, x.goal), more: F.rest(fields(b.more, o.more, x.more), F.HEAD), odd, header: o.header.map((s, i) => text(b.header[i], s, x.header[i])), footer: o.footer.map((s, i) => text(b.footer[i], s, x.footer[i])), first: one(b.first, o.first, x.first), seen,
-      blocks: ones[0], notes, comments, suggestions: all('suggestions', (p) => p), pics: all('pics', (p, q) => (order(p.bytes, q.bytes) <= 0 ? p : q)) };
+    return rehome({ page, styles: F.readStyles(sheets), goal: one(b.goal, o.goal, x.goal), more: F.rest(fields(b.more, o.more, x.more), F.HEAD), odd, header: o.header.map((s, i) => text(b.header[i], s, x.header[i])), footer: o.footer.map((s, i) => text(b.footer[i], s, x.footer[i])), first: one(b.first, o.first, x.first), seen,
+      blocks: ones[0], notes, comments, suggestions: all('suggestions', (p) => p), cards: b.cards === o.cards ? x.cards : pinned(b.cards, o.cards, x.cards), pics: all('pics', (p, q) => (order(p.bytes, q.bytes) <= 0 ? p : q)) }, o, x, b);
+  }
+  const PLACE = ['at', 'x', 'y', 'edge'], placeOf = (c) => PLACE.map((k) => c[k] ?? null);
+  /** Two sides of the notes that are pinned to the text. Where a note is pinned is one thing, and lines that were drawn add up. */
+  function pinned(b, o, x) {
+    const cards = new Map(), said = (c) => JSON.stringify({ ...c, at: 0, x: 0, y: 0, edge: 0 });
+    for (const id of [...new Set([...o.keys(), ...x.keys()])].sort()) {
+      const [p, q, r] = [b, o, x].map((l) => l.get(id));
+      if (!q || !r) { if (!p || said(p) !== said(q || r)) cards.set(id, q || r); continue; } // one that was deleted here and written in there stays
+      if (q === r || F.equal(q, r)) { cards.set(id, q); continue; }
+      const old = p || {}, c = { ...fields({ ...old, strokes: 0, text: 0 }, { ...q, strokes: 0, text: 0 }, { ...r, strokes: 0, text: 0 }) }, from = !p || JSON.stringify(placeOf(q)) !== JSON.stringify(placeOf(p)) ? q : r;
+      for (const k of PLACE) c[k] = from[k];
+      cards.set(id, F.card({ ...c, id, text: q.text === r.text ? q.text : text(old.text || '', q.text, r.text), strokes: both(old.strokes, q.strokes, r.strokes) }));
+    }
+    return cards;
+  }
+  const idsIn = new WeakMap();
+  /** The ids of all paragraphs, one after the other. */
+  function idsUnder(list) {
+    let l = idsIn.get(list);
+    if (!l) { l = []; const add = (b) => { if (isPara(b)) l.push(b.id); else if (b.kind === 'table') for (const r of b.rows) for (const c of r.cells) c.forEach(add); }; list.forEach(add); idsIn.set(list, l); }
+    return l;
+  }
+  /** A note whose paragraph is gone goes to the one before it. `had` are versions that may know where it was. */
+  function rehome(doc, ...had) {
+    if (!doc.cards.size) return doc;
+    const all = (d) => F.stories(d).flatMap(idsUnder), here = new Set(all(doc));
+    let cards = null;
+    for (const [id, c] of doc.cards) {
+      if (here.has(c.at)) continue;
+      for (const d of had) {
+        const l = all(d), i = l.indexOf(c.at);
+        if (i < 0) continue;
+        let k = i - 1;
+        while (k >= 0 && !here.has(l[k])) k--;
+        if (k < 0) for (k = i + 1; k < l.length && !here.has(l[k]);) k++;
+        (cards ??= new Map(doc.cards)).set(id, F.card({ ...c, at: l[k] ?? doc.blocks.find(isPara).id }));
+        break;
+      }
+    }
+    return cards ? { ...doc, cards } : doc;
   }
   /** No id twice, even if a paragraph went into a table on one side and stayed where it was on the other. */
   function unique(lists) {
@@ -578,6 +618,6 @@
   }
 
   D.merge = merge;
-  D.merging = { docs, meet, NAMES, find, follows, letters, weave, unique, align, row, common, order };
+  D.merging = { docs, meet, NAMES, find, follows, letters, weave, unique, align, row, common, order, rehome };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

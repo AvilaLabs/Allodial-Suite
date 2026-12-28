@@ -23,7 +23,7 @@
       if (E.shut(ed.sel)) return '';
       const s = ed.sel.a.id !== ed.sel.h.id && E.span(ed.doc, ed.sel);
       if (s?.table) return 'cells';
-      return this.byHand && prefs.mini && document.activeElement === ed.edit ? 'text' : '';
+      return this.byHand && prefs.mini && !ed.writing && document.activeElement === ed.edit ? 'text' : '';
     },
     float() {
       const kind = this.kindOf(), { ed } = this;

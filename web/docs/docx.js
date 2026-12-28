@@ -68,7 +68,34 @@
   const HEBREW = /^[^\p{L}]*[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u;
   const when = (s) => { const t = Date.parse(s || ''); return Number.isFinite(t) ? t : 0; };
 
-  async function read(bytes, name) {
+  const FORMATS = [['decimal', 'lowerLetter', 'lowerRoman'], ['•', '◦', '▪']]; // how lists count, level by level
+  // Letters of the two typefaces that have signs where others have letters.
+  const SIGNS = { wing: { 0x28: '☎', 0x2a: '✉', 0x4a: '☺', 0x6c: '●', 0x6e: '■', 0x6f: '□', 0x71: '❑', 0x75: '◆', 0x76: '❖', 0x9f: '•', 0xa7: '▪', 0xa8: '☐', 0xd8: '➢', 0xdf: '←', 0xe0: '→', 0xe1: '↑', 0xe2: '↓', 0xf0: '⇨', 0xfb: '✗', 0xfc: '✓', 0xfd: '☒', 0xfe: '☑' }, symbol: { 0xa3: '≤', 0xa5: '∞', 0xac: '←', 0xae: '→', 0xb0: '°', 0xb1: '±', 0xb3: '≥', 0xb4: '×', 0xb7: '•', 0xb9: '≠', 0xbb: '≈' } };
+  [...'αβχδεφγηιϕκλμνοπθρστυϖωξψζ'].forEach((c, i) => { SIGNS.symbol[0x61 + i] = c; });
+  for (const [a, c] of ['DΔ', 'FΦ', 'GΓ', 'LΛ', 'PΠ', 'QΘ', 'SΣ', 'WΩ', 'XΞ', 'YΨ'].map((s) => [...s])) SIGNS.symbol[a.charCodeAt(0)] = c;
+  const signOf = (n, font) => (n < 0xe000 || n > 0xf8ff ? String.fromCharCode(n) : (/^wingdings$/i.test(font || '') ? SIGNS.wing : /^symbol$/i.test(font || '') ? SIGNS.symbol : {})[n & 0xff]);
+  /** A number as a list writes it. */
+  function counted(n, how) {
+    if (/Letter$/.test(how) && n > 0) { const s = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.min(9, Math.ceil(n / 26))); return how[0] === 'u' ? s.toUpperCase() : s; }
+    if (/Roman$/.test(how) && n > 0 && n < 4000) { let s = ''; for (const [v, t] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) while (n >= v) { s += t; n -= v; } return how[0] === 'u' ? s.toUpperCase() : s; }
+    return how === 'decimalZero' && n < 10 ? '0' + n : String(n);
+  }
+  /**
+   * What a file had that isn't in the document, or that looks different in it. The most important comes first. Each one is a key, and
+   * what is said about it when it was there `n` times.
+   */
+  const some = (one, many) => (n) => (n === 1 ? `1 ${one}` : `${n.toLocaleString('en')} ${many || one + 's'}`), LEFT = {
+    picture: some('picture'), chart: some('chart'), diagram: some('diagram'), equation: some('equation of an old kind', 'equations of an old kind'), object: some('file inside the document', 'files inside the document'), rows: some('row of a very long table', 'rows of very long tables'), drawing: some('drawing'), sign: some('sign of a special typeface', 'signs of a special typeface'),
+    hidden: () => 'hidden text', link: some('link to a file or program', 'links to files or programs'), logoheader: () => 'the picture at the top of the pages', logofooter: () => 'the picture at the bottom of the pages', boxheader: () => 'the text box at the top of the pages', boxfooter: () => 'the text box at the bottom of the pages', firstpage: () => 'the other header or footer of the first page', evenpage: () => 'the other headers or footers of left pages', parts: () => 'the other headers or footers of some parts',
+    watermark: () => 'the watermark', macro: () => 'macros', nested: (n) => (n === 1 ? 'a table inside a table, now as text' : `${n} tables inside tables, now as text`), across: () => 'landscape pages', upright: () => 'upright pages', size: () => 'the size of the pages', columns: () => 'columns in some parts', numbering: () => 'page numbers that start again or aren’t 1, 2, 3',
+    list: (n, eg) => `list numbers like “${eg}”`, box: (n) => (n === 1 ? '1 text box, now between the paragraphs' : `${n} text boxes, now between the paragraphs`), float: (n) => (n === 1 ? '1 picture over or behind the text, now in it' : `${n} pictures over or behind the text, now in it`), heading: () => 'the counting of headings, now plain numbers', endnote: (n) => (n === 1 ? '1 endnote, now a footnote' : `${n} endnotes, now footnotes`),
+    tab: some('line with tab stops', 'lines with tab stops'), indent: () => 'indents of first lines', caps: () => 'capitals and small capitals, now ordinary letters', border: () => 'lines or colour around paragraphs', drop: () => 'large first letters', turned: () => 'turned text in tables', frame: () => 'the line around the pages', lines: () => 'numbers beside the lines' };
+  // What Word and others take when nobody chose anything. Docs has letters much like these.
+  const COMMON = /^(aptos|calibri|carlito|cambria|caladea|arial|helvetica|times|courier|consolas|liberation|free(sans|serif|mono)|nimbus|dejavu|noto|segoe|inter\b|georgia|symbol|wingdings|webdings|opensymbol|starsymbol|ms (gothic|mincho)|yu )/i;
+
+  /** `left` gets what isn't in the document or looks different, in words. */
+  async function read(bytes, name, left) {
+    const gone = new Map(), faces = new Map(), miss = (k, eg) => { const g = gone.get(k); if (g) g[0]++; else gone.set(k, [1, eg]); };
     let files;
     try { files = await zipper().unzip(bytes, { most: 400 << 20 }); } catch { throw new Error(/^\xd0\xcf\x11\xe0/.test(String.fromCharCode(...bytes.slice(0, 4))) ? 'This is a file of an old Word, or one with a password. Save it as .docx first.' : 'This Word file is damaged, and can’t be read.'); }
     const take = async (path) => { const f = files.get(path); if (!f) return null; try { const b = await f(); return b instanceof Uint8Array ? b : new Uint8Array(await new Response(b).arrayBuffer()); } catch { throw bad(); } };
@@ -103,8 +130,10 @@
       const z = +val(r, 'sz'); if (z) o.size = z / 2;
       const v = val(r, 'vertAlign'); if (v !== undefined) o.up = v === 'superscript' ? 'super' : v === 'subscript' ? 'sub' : undefined;
       const face = kid(r, 'rFonts')?.a, m = face && (face.ascii || face.hAnsi || theme[/^major/.test(face.asciiTheme || face.hAnsiTheme || '') ? 'major' : 'minor']);
+      if (m) o.face = m;
       if (face && m) { o.code = MONO.test(m) && !/courier/i.test(m) ? 1 : undefined; o.font = /courier/i.test(m) ? 'mono' : SERIF.test(m) ? 'serif' : undefined; }
       if (o.code === 1 || /courier/i.test(m || '')) { if (f && /^#(..)\1\1$/.test('#' + f)) { o.code = 1; o.font = undefined; } }
+      for (const n of ['caps', 'smallCaps']) { const v = on(r, n); if (v !== undefined) o.caps = v; }
       if (on(r, 'vanish')) o.gone = true;
       return o;
     }
@@ -127,7 +156,7 @@
 
     // Lists.
     const nums = new Map(), abstract = new Map(), counts = new Map(), wants = new Map(), numbering = (await loaded('numbering'))?.x;
-    const levels = (x) => new Map(kids(x, 'lvl').map((l) => [+l.a.ilvl, { how: val(l, 'numFmt') || 'decimal', text: val(l, 'lvlText') || '', start: +(val(l, 'start') ?? 1) }]));
+    const levels = (x) => new Map(kids(x, 'lvl').map((l) => [+l.a.ilvl, { how: val(l, 'numFmt') || 'decimal', text: val(l, 'lvlText') || '', start: +(val(l, 'start') ?? 1), legal: on(l, 'isLgl') }]));
     for (const x of numbering ? all(numbering, 'abstractNum') : []) abstract.set(x.a.abstractNumId, levels(x));
     for (const x of numbering ? kids(kid(numbering, 'numbering'), 'num') : []) {
       const l = new Map(abstract.get(val(x, 'abstractNumId')) || []);
@@ -153,14 +182,14 @@
     // What was put in right after something that the same person took out is one suggestion. So are rows and looks that follow each other.
     const last = {};
     const suggestion = (x, kind = 'text') => { const key = `${x.a.author}|${x.a.date}`, l = last[kind]?.key === key ? last[kind] : (kind !== 'look' && [last.text, last.row].find((o) => o?.key === key)); if (l) return (last[kind] = l).id; last[kind] = { key, id: newId() }; doc.suggestions.set(last[kind].id, { by: x.a.author || '', at: when(x.a.date) }); return last[kind].id; };
-    let missed = 0;
     const media = new Map();
     async function picture(where, id, w, h, alt, more = {}) {
       const r = where.rels.get(id), path = r && !r.out && from(where.path, r.to);
-      if (!path) { missed++; return null; }
+      if (!path) { if (!more.quiet) miss('picture'); return null; }
       if (!media.has(path)) { const b = await take(path), p = b && F.picture(b); if (p?.w) { const pic = newId(); doc.pics.set(pic, { type: p.type, bytes: b }); media.set(path, { pic, w: p.w, h: p.h }); } else media.set(path, null); }
       const p = media.get(path);
-      if (!p) { missed++; return null; }
+      if (!p) { if (!more.quiet) miss('picture'); return null; }
+      delete more.quiet;
       return F.thing({ pic: p.pic, w: w || p.w, h: h || p.h, alt: alt || '', ...more });
     }
 
@@ -179,7 +208,7 @@
     function tidy(l, its) {
       l = { ...l };
       const { firm } = l;
-      delete l.gone; delete l.fixed; delete l.firm;
+      for (const k of ['gone', 'fixed', 'firm', 'face', 'caps']) delete l[k];
       if (l.link) { l.u = undefined; l.color = undefined; }
       if (l.color === BLACK && (!its.color || its.color === BLACK)) l.color = undefined;
       if (l.size === undefined || Math.abs(l.size - its.size) < 0.26) l.size = undefined;
@@ -191,7 +220,8 @@
     async function runsOf(p, base, where, plainStyle) {
       const out = [[]], fields = [], after = [], put = (t, a, o) => {
         if (fields.some((f) => !f.shown) || !t) return;
-        if (a.gone) return;
+        if (a.gone) { if (t.trim()) miss('hidden'); return; }
+        if (!o && /[\p{L}\p{N}]/u.test(t)) { if (a.face) faces.set(a.face, (faces.get(a.face) || 0) + t.length); if (a.caps && /\p{Ll}/u.test(t)) miss('caps'); }
         if (!a.added && !a.removed) last.text = null;
         const url = fields.findLast?.((f) => f.link)?.link || a.link, l = { ...tidy({ ...a, link: url }, plainStyle), comments: open.size ? [...open] : undefined };
         if (a.was) l.was = tidy({ ...a.was, link: url }, plainStyle);
@@ -213,38 +243,41 @@
               await walk(c, { ...l, fixed: true });
               break;
             }
-            case 't': case 'delText': put(wordsIn(c), a); break;
+            case 't': case 'delText': put(wordsIn(c).replace(/[\uf000-\uf0ff]/g, (s) => signOf(s.charCodeAt(0), a.face) ?? (miss('sign'), '')), a); break;
             case 'tab': put('\t', a); break;
             case 'br': if (c.a.type === 'page') { if (!fields.some((f) => !f.shown)) { out.push([]); out[out.length - 1].broke = { added: a.added, removed: a.removed }; } } else if (c.a.type !== 'column') put('\n', a); break;
             case 'cr': put('\n', a); break;
             case 'noBreakHyphen': put('\u2011', a); break;
-            case 'sym': { const n = parseInt(c.a.char, 16); if (n && (n < 0xe000 || n > 0xf8ff)) put(String.fromCharCode(n), a); break; }
-            case 'hyperlink': { const r = c.a.id && where.rels.get(c.a.id), l = r?.out ? F.link(r.to + (c.a.anchor ? '#' + c.a.anchor : '')) : c.a.anchor ? inside(c.a.anchor) : ''; await walk(c, { ...a, link: l || a.link }); break; }
+            case 'sym': { const n = parseInt(c.a.char, 16); const s = n && signOf(n, c.a.font); if (s) put(s, a); else miss('sign'); break; }
+            case 'hyperlink': { const r = c.a.id && where.rels.get(c.a.id), l = r?.out ? F.link(r.to + (c.a.anchor ? '#' + c.a.anchor : '')) : c.a.anchor ? inside(c.a.anchor) : ''; if (r?.out && r.to && !l) miss('link'); await walk(c, { ...a, link: l || a.link }); break; }
             case 'ins': case 'moveTo': await walk(c, { ...a, added: suggestion(c) }); break;
             case 'del': case 'moveFrom': await walk(c, { ...a, removed: suggestion(c) }); break;
-            case 'fldChar': if (c.a.fldCharType === 'begin') fields.push({ say: '' }); else if (fields.length) { const f = fields[fields.length - 1]; if (c.a.fldCharType === 'separate' || c.a.fldCharType === 'end') { f.link ??= goes(f.say); f.shown = true; } if (c.a.fldCharType === 'end') fields.pop(); } break;
+            case 'fldChar': if (c.a.fldCharType === 'begin') { const f = kid(c, 'ffData'), box = kid(f, 'checkBox'), menu = kid(f, 'ddList'); if (box) put((on(box, 'checked') ?? on(box, 'default')) ? '☒' : '☐', a); if (menu) put(kids(menu, 'listEntry')[+(val(menu, 'result') ?? val(menu, 'default') ?? 0)]?.a.val || '', a); fields.push({ say: '' }); } else if (fields.length) { const f = fields[fields.length - 1]; if (c.a.fldCharType === 'separate' || c.a.fldCharType === 'end') { f.link ??= goes(f.say); f.shown = true; } if (c.a.fldCharType === 'end') fields.pop(); } break;
             case 'instrText': if (fields.length) fields[fields.length - 1].say += wordsIn(c); break;
             case 'fldSimple': await walk(c, { ...a, link: goes(c.a.instr) || a.link }); break;
-            case 'footnoteReference': case 'endnoteReference': { const n = noteText.get(c.n.replace('Reference', '') + c.a.id); if (n && !n.id && !where.note) { n.id = newId(); doc.notes.set(n.id, []); put(OBJECT, a, F.thing({ note: n.id })); } break; }
+            case 'footnoteReference': case 'endnoteReference': { const n = noteText.get(c.n.replace('Reference', '') + c.a.id); if (n && !n.id && !where.note) { n.id = newId(); if (c.n === 'endnoteReference') miss('endnote'); doc.notes.set(n.id, []); put(OBJECT, a, F.thing({ note: n.id })); } break; }
             case 'commentRangeStart': { const id = commentIds.get(c.a.id); if (id) { open.add(id); saidBy.set(id, true); } break; }
             case 'commentRangeEnd': open.delete(commentIds.get(c.a.id)); break;
             case 'commentReference': { const id = commentIds.get(c.a.id); if (id && !saidBy.has(id)) { const l = out[out.length - 1], last = l[l.length - 1]; if (last) l[l.length - 1] = run(last.t, look({ ...last.a, comments: [...(last.a.comments || []), id] }), last.o); quotes.set(id, last?.t || ''); } break; }
             case 'drawing': case 'pict': case 'object': {
-              const boxes = [...all(c, 'txbxContent')];
-              if (boxes.length) { after.push(...boxes); break; }
+              const boxes = [...all(c, 'txbxContent')].filter((b) => wordsIn(b).trim() || all(b, 'blip').next().value || all(b, 'tbl').next().value);
+              if (boxes.length) { after.push(...boxes); miss('box'); for (let n = [...all(c, 'blip')].length - boxes.reduce((s, b) => s + [...all(b, 'blip')].length, 0); n > 0; n--) miss('picture'); break; }
+              const ole = c.n === 'object' && all(c, 'OLEObject').next().value;
+              if (ole) { const eq = /^equation/i.test(ole.a.ProgID || ''); miss(eq ? 'equation' : 'object'); if (eq) break; }
               const blip = all(c, 'blip').next().value, img = all(c, 'imagedata').next().value, size = all(c, 'extent').next().value, name = all(c, 'docPr').next().value, id = blip?.a.embed || img?.a.id;
-              if (!id) { if (c.n === 'drawing') missed++; break; }
+              if (!id) { if (!ole) { if (all(c, 'chart').next().value) miss('chart'); else if (all(c, 'relIds').next().value) miss('diagram'); else if (c.n === 'drawing' || ['shape', 'line', 'rect', 'oval', 'roundrect', 'polyline', 'group'].some((n) => { const s = all(c, n).next().value; return s && !/^(t|true|1)$/.test(s.a.hr || ''); })) miss('drawing'); } break; }
               const css = img && all(c, 'shape').next().value?.a.style || '', pt = (n) => +(new RegExp(`(?:^|;)${n}:([\\d.]+)pt`).exec(css)?.[1] || 0) * 4 / 3;
               const cut = all(c, 'srcRect').next().value?.a, crop = cut && [cut.t, cut.r, cut.b, cut.l].map((v) => Math.max(0, (+v || 0) / 100000)), float = all(c, 'anchor').next().value;
               let side;
               if (float && ['wrapSquare', 'wrapTight', 'wrapThrough'].some((n) => kid(float, n))) { const h = kid(float, 'positionH'), al = h && kid(h, 'align'), off = h && kid(h, 'posOffset'); side = al ? (/right|outside/.test(wordsIn(al)) ? 'right' : 'left') : +(off ? wordsIn(off) : 0) / 9525 > 200 ? 'right' : 'left'; }
-              const o = await picture(where, id, size ? size.a.cx / 9525 : pt('width'), size ? size.a.cy / 9525 : pt('height'), name?.a.descr, { crop, side });
+              const o = await picture(where, id, size ? size.a.cx / 9525 : pt('width'), size ? size.a.cy / 9525 : pt('height'), name?.a.descr, { crop, side, ...(ole ? { quiet: true } : {}) });
+              if (o && float && kid(float, 'wrapNone')) miss('float');
               if (o) put(OBJECT, a, o);
               break;
             }
             case 'AlternateContent': await walk(kid(c, 'Choice') || kid(c, 'Fallback') || { k: [] }, a); break;
             case 'oMathPara': for (const [i, m] of kids(c, 'oMath').entries()) { if (i) put('\n', a); await walk({ k: [m] }, a); } break;
-            case 'oMath': { const eq = D.math.fromOmml(c); if (eq) put(OBJECT, { ...base, ...a, ...props(kid(all(c, 'r').next().value, 'rPr'), {}), font: undefined, code: undefined, i: undefined }, F.thing({ eq })); break; }
+            case 'oMath': { const eq = D.math.fromOmml(c); if (!eq) miss('equation'); if (eq) put(OBJECT, { ...base, ...a, ...props(kid(all(c, 'r').next().value, 'rPr'), {}), font: undefined, code: undefined, i: undefined }, F.thing({ eq })); break; }
             case 'pPr': case 'rPr': break;
             case 'smartTag': case 'sdt': case 'sdtContent': case 'customXml': case 'dir': case 'bdo': case 'Choice': case 'Fallback': await walk(c, a); break;
           }
@@ -269,8 +302,10 @@
         if (box && /[\u2611\u2612\uf0fe\uf052]/.test(box[0])) a.done = 1;
         a.level = Math.min(8, ilvl) || undefined;
       } else { const i = got('ind')?.a, left = +(i?.left ?? i?.start ?? 0); a.level = Math.min(8, Math.round(px(left) / 28)) || undefined; if (style === 'quote' && a.level < 3) a.level = undefined; }
-      return { a, n, ilvl, level };
+      return { a, n, ilvl, level, got };
     }
+    /** What Word writes in front of a paragraph of a list, such as "2.1". */
+    const labelOf = (n, ilvl) => { const c = counts.get(n.key) || [], { text, legal } = n.levels.get(ilvl); return text.replace(/%([1-9])/g, (m, d) => { const l = n.levels.get(d - 1); return l ? counted(c[d - 1] ?? l.start, legal ? 'decimal' : l.how) : ''; }).trim(); };
     /** How many fields a paragraph opens and closes, and whether one of them is a table of contents. */
     function fieldsOf(c) {
       let open = 0, toc = null;
@@ -287,7 +322,7 @@
       for (const c of list(x)) {
         if (c.n === 'tbl') {
           if (toc) continue;
-          if (flat) { for (const t of kids(c, 'tr')) for (const d of kids(t, 'tc')) out.push(...await blocksOf(d, where, true)); continue; }
+          if (flat) { miss('nested'); for (const t of kids(c, 'tr')) for (const d of kids(t, 'tc')) out.push(...await blocksOf(d, where, true)); continue; }
           const t = await tableOf(c, where);
           if (t) out.push(t);
           continue;
@@ -300,11 +335,22 @@
         // The looks of a style that exists here go to that style. Those of any other style are kept on the letters.
         if (style && !worn.has(style)) worn.set(style, l.slice(0, known < 0 ? undefined : known + 1));
         const base = cond ? props(cond, resolve(l).r) : resolve(l).r, its = where.note ? resolve(l).r : resolve(worn.get(style || 'normal')).r;
-        const { a, n, ilvl, level } = shapeOf(pp, l, style), before = kid(pp, 'pPrChange');
+        const { a, n, ilvl, level, got } = shapeOf(pp, l, style), before = kid(pp, 'pPrChange');
         if (where.note) a.line = undefined;
         if (before) { const inner = kid(before, 'pPr'), l2 = chain(val(inner, 'pStyle') ?? usual?.id), s2 = styleOf(l2); if (s2 && !worn.has(s2)) worn.set(s2, l2); a.changed = suggestion(before, 'look'); a.was = shapeOf(inner, l2, s2).a; }
-        if (a.list === 'number') { const c = counts.get(n.key) || counts.set(n.key, []).get(n.key); c.length = Math.min(c.length, ilvl + 1); c[ilvl] = n.own.delete(ilvl) || c[ilvl] === undefined ? level.start : c[ilvl] + 1; }
+        let label = '';
+        if (level && !/^(none|bullet)$/.test(level.how)) {
+          const c = counts.get(n.key) || counts.set(n.key, []).get(n.key);
+          c.length = Math.min(c.length, ilvl + 1); c[ilvl] = n.own.delete(ilvl) || c[ilvl] === undefined ? level.start : c[ilvl] + 1;
+          if (a.list !== 'number') label = labelOf(n, ilvl); // a heading: its number becomes text
+          else if (!/^%\d[.)]?$/.test(level.text) || !(level.how === 'decimal' || level.how === FORMATS[0][ilvl % 3])) miss('list', labelOf(n, ilvl));
+        }
         const { parts, breaks, after } = await runsOf(c, base, where, its), ends = kid(pp, 'rPr'), border = kid(pp, 'pBdr'), bare = parts.length === 1 && !parts[0].length;
+        if (label && parts[0].length) { const { added, removed } = parts[0][0].a; parts[0] = join([run(F.clean(label) + ' ', look({ added, removed })), ...parts[0]]); miss('heading'); }
+        if (!bare && !/^(quote|code)$/.test(style || '')) { const edges = got('pBdr'); if ((edges && ['top', 'bottom', 'left', 'right'].some((k) => visible(kid(edges, k)))) || fillOf({ k: [got('shd')].filter(Boolean) })) miss('border'); }
+        if (!bare && !level) { const i = got('ind')?.a, by = +(i?.firstLine ?? 0) || +(i?.hanging ?? 0); if (by > 100 && !where.note) miss('indent'); }
+        if (kid(pp, 'framePr')?.a.dropCap && !/none/.test(kid(pp, 'framePr').a.dropCap)) miss('drop');
+        if (!l.some((s) => /^toc|table of/.test(s.name)) && kids(got('tabs'), 'tab').some((t) => /^(right|end|center|decimal)$/.test(t.a.val) || !/^(none)?$/.test(t.a.leader || '')) && [...all(c, 'r')].some((r) => kid(r, 'tab'))) miss('tab');
         if (on(pp, 'pageBreakBefore') && !flat && out.length) out.push({ id: newId(), kind: 'break', a: F.kinds.break({}) });
         // In Word it is the end of a paragraph that is put in or taken out. Here it is the paragraph that this end makes.
         const end = {};
@@ -325,7 +371,7 @@
         if (out[out.length - 1]?.kind === 'p') marked.set(out.length - 1, end);
         for (const box of after) out.push(...await blocksOf(box, where, true));
         const sect = kid(pp, 'sectPr');
-        if (sect && !flat && val(sect, 'type') !== 'continuous') out.push({ id: newId(), kind: 'break', a: F.kinds.break({}) });
+        if (sect && !flat && val(sects[sects.findIndex((s) => s.x === sect) + 1]?.x, 'type') !== 'continuous') out.push({ id: newId(), kind: 'break', a: F.kinds.break({}) });
       }
       const got = new Map();
       for (const k of ['added', 'removed']) for (let i = 0; i < out.length; i++) {
@@ -344,7 +390,8 @@
       const rows = [], looks = [], marks = [], ids = [], cols = [];
       let wide = 0, across = 0, down = 0;
       const colId = (i) => (cols[i] ??= newId());
-      const deep = (e, n) => e.k.flatMap((c) => (c.n === n ? [c] : /^(sdt|sdtContent|customXml|ins)$/.test(c.n) ? deep(c, n) : [])), all2 = deep(x, 'tr').slice(0, 5000);
+      const deep = (e, n) => e.k.flatMap((c) => (c.n === n ? [c] : /^(sdt|sdtContent|customXml|ins)$/.test(c.n) ? deep(c, n) : [])), every = deep(x, 'tr'), all2 = every.slice(0, 5000);
+      for (let i = 5000; i < every.length; i++) miss('rows');
       const tp = kid(x, 'tblPr'), chained = chain(val(tp, 'tblStyle')), ours = chained.some((s) => s.name === 'allodial table'), tl = kid(tp, 'tblLook')?.a || {}, bit = (n, k) => (tl[n] !== undefined ? /^(1|true)$/.test(tl[n]) : !!(parseInt(tl.val || '0', 16) & k));
       const part = (type) => { for (let i = chained.length - 1; i >= 0; i--) { const p = chained[i].parts?.find((q) => q.a.type === type); if (p) return p; } return null; };
       const top = bit('firstRow', 0x20) ? part('firstRow') : null, bands = !bit('noHBand', 0x200) && (part('band1Horz') || part('band2Horz')), headed = !!all2.length && !!(on(kid(all2[0], 'trPr'), 'tblHeader') || top);
@@ -357,6 +404,7 @@
         for (const [tag, k] of [['ins', 'added'], ['del', 'removed']]) { const m = kid(rp, tag); if (m) marks[r][k] = suggestion(m, 'row'); }
         for (const c of deep(row, 'tc')) {
           if (cells.length >= 200) break;
+          if (/^(tb|bt)/i.test(val(kid(c, 'tcPr'), 'textDirection') || '')) miss('turned');
           const cp = kid(c, 'tcPr'), v = kid(cp, 'vMerge'), at = cells.length, n = Math.max(1, Math.min(60, 200 - at, +(val(cp, 'gridSpan') || 1))), goesOn = v && v.a.val !== 'restart' && above[at];
           const b = v && v.a.val !== 'restart' ? [] : await blocksOf(c, where, true, r === 0 && !ours ? kid(top, 'rPr') : null), edge = kid(cp, 'tcBorders');
           if (edge) { if (['left', 'right', 'start', 'end'].some((k) => visible(kid(edge, k)))) across++; if (['top', 'bottom'].some((k) => visible(kid(edge, k)))) down++; }
@@ -382,6 +430,11 @@
         rows: rows.map((r, n) => ({ id: ids[n], a: F.row({ added: all3.added ? undefined : marks[n]?.added, removed: all3.removed ? undefined : marks[n]?.removed }), looks: looks[n], cells: Array.from({ length: wide }, (_, i) => r[i] || [F.empty()]) })) };
     }
 
+    // A document can have parts with pages of their own. This format has one kind of page, so the part with the most in it decides.
+    const sects = [{ x: null, n: 0 }];
+    (function go(x) { for (const c of x.k) { if (!c.n) continue; const s = c.n === 'p' ? kid(kid(c, 'pPr'), 'sectPr') : c.n === 'sectPr' && x === body ? c : null; if (c.n === 'p') sects[sects.length - 1].n += 60 + wordsIn(c).length; else if (c.n !== 'sectPr') go(c); if (s) { sects[sects.length - 1].x = s; if (c.n === 'p') sects.push({ x: null, n: 0 }); } } })(body);
+    if (sects.length > 1 && !sects[sects.length - 1].x) sects.pop();
+    const most = sects.reduce((b, s, i) => (s.n >= sects[b].n ? i : b), 0);
     const where = { rels: mainRels, path: main };
     let blocks = await blocksOf(body, where, false);
     for (const n of noteText.values()) if (n.id) {
@@ -406,12 +459,26 @@
     blocks = settle(blocks).map((b) => (b.kind === 'table' ? { ...b, rows: b.rows.map((r) => ({ ...r, cells: r.cells.map(settle) })) } : b));
 
     // The page.
-    const sect = kid(body, 'sectPr'), size = kid(sect, 'pgSz')?.a, mar = kid(sect, 'pgMar')?.a, mm = (t, or) => (t === undefined ? or : Math.round(Math.min(120, Math.max(0, Math.abs(+t) / 56.6929)) * 10) / 10);
+    const sect = sects[most].x, size = kid(sect, 'pgSz')?.a, mar = kid(sect, 'pgMar')?.a, mm = (t, or) => (t === undefined ? or : Math.round(Math.min(120, Math.max(0, Math.abs(+t) / 56.6929)) * 10) / 10);
     if (size) { const w = Math.min(+size.w, +size.h), wide = +size.w > +size.h; doc.page = { size: Math.abs(w - 12240) < Math.abs(w - 11906) ? 'letter' : 'a4', ...(wide ? { wide: 1 } : {}), margins: [mm(mar?.top, 25), mm(mar?.right, 25), mm(mar?.bottom, 25), mm(mar?.left, 25)] }; }
     const SLOT = /^\s*(PAGE|NUMPAGES|SECTIONPAGES|TITLE|DATE|TIME)\b/i, SLOTS = { PAGE: '{page}', NUMPAGES: '{pages}', SECTIONPAGES: '{pages}', TITLE: '{title}', DATE: '{date}', TIME: '{date}' };
-    async function slots(kind) {
-      const r = kids(sect, kind + 'Reference').find((x) => (x.a.type || 'default') === 'default'), rel = r && mainRels.get(r.a.id), x = rel && await xml(from(main, rel.to));
+    const slotted = new Map();
+    /** The header or footer of a part. One that says nothing about it has that of the part before it. */
+    async function slots(kind, i = most, type = 'default') {
+      let r;
+      for (let k = i; k >= 0 && !r; k--) r = kids(sects[k].x, kind + 'Reference').find((x) => (x.a.type || 'default') === type);
+      const rel = r && mainRels.get(r.a.id), path = rel && from(main, rel.to);
+      if (!path) return ['', '', ''];
+      if (!slotted.has(path)) slotted.set(path, await slotsIn(await xml(path), kind));
+      return slotted.get(path);
+    }
+    async function slotsIn(x, kind) {
       if (!x) return ['', '', ''];
+      for (const d of [...all(x, 'drawing'), ...all(x, 'pict')]) {
+        if (all(d, 'textpath').next().value || /watermark/i.test(all(d, 'docPr').next().value?.a.name || all(d, 'shape').next().value?.a.id || '')) miss('watermark');
+        else if ([...all(d, 'txbxContent')].some((b) => wordsIn(b).trim())) miss('box' + kind);
+        else if (all(d, 'blip').next().value || all(d, 'imagedata').next().value) miss('logo' + kind);
+      }
       const lines = [];
       for (const p of all(x, 'p')) {
         let s = '', say = null;
@@ -441,11 +508,33 @@
     }
     doc.styles = F.readStyles(styled);
     doc.header = await slots('header'); doc.footer = await slots('footer');
-    if (on(sect, 'titlePg')) doc.first = 1;
+    // The first page: without header and footer, or with ones of its own, which this format doesn't have.
+    const says = (...l) => l.flat().join('').trim(), same = says(doc.header, doc.footer);
+    if (on(sects[0].x, 'titlePg')) { doc.first = 1; if (says(await slots('header', 0, 'first'), await slots('footer', 0, 'first'))) miss('firstpage'); }
+    else if (most && same && !says(await slots('header', 0), await slots('footer', 0))) doc.first = 1;
+    for (let i = 0; i < sects.length; i++) { const t = says(await slots('header', i), await slots('footer', i)); if (t && t !== same) { miss('parts'); break; } }
+    if (on(kid((await loaded('settings'))?.x, 'settings'), 'evenAndOddHeaders')) { const t = says(await slots('header', most, 'even'), await slots('footer', most, 'even')); if (t !== same) miss('evenpage'); }
+    // The pages of the other parts, and what a page has here that Docs doesn't.
+    const flatOf = (s) => { const z = kid(s, 'pgSz')?.a; return z ? +z.w > +z.h : !!doc.page?.wide; }, colsOf = (s) => +(kid(s, 'cols')?.a.num || 1);
+    if (size && [[210, 297], [215.9, 279.4]].every(([w, h]) => Math.abs(Math.min(+size.w, +size.h) / 56.6929 - w) > 4 || Math.abs(Math.max(+size.w, +size.h) / 56.6929 - h) > 4)) miss('size');
+    for (const { x } of sects) {
+      if (!x) continue;
+      if (flatOf(x) !== flatOf(sect)) miss(flatOf(x) ? 'across' : 'upright');
+      if (colsOf(x) !== columns || columns > 3) miss('columns');
+      const p = kid(x, 'pgNumType')?.a; if (p && /\{page\}/.test(same) && (!/^[01]$/.test(p.start ?? '1') || (x !== sects[0].x && p.start !== undefined) || !/^decimal$/.test(p.fmt || 'decimal'))) miss('numbering');
+      if (['top', 'bottom', 'left', 'right'].some((k) => visible(kid(kid(x, 'pgBorders'), k)))) miss('frame');
+      if (kid(x, 'lnNumType')) miss('lines');
+    }
+    if ([...files.keys()].some((f) => /vbaProject\.bin$/i.test(f))) miss('macro');
     while (blocks.length && blocks[blocks.length - 1].kind === 'break') blocks.pop();
-    const done2 = F.read(F.write({ ...doc, blocks: F.whole(blocks) }));
-    done2.missed = missed;
-    return done2;
+    if (left) {
+      const all = Object.keys(LEFT).filter((k) => gone.has(k)).map((k) => LEFT[k](...gone.get(k)));
+      // Typefaces that somebody chose. The most used one comes first.
+      const own = [...faces].filter(([f]) => !COMMON.test(f)).sort((a, b) => b[1] - a[1]).map(([f]) => F.clean(f).slice(0, 60)), like = (f) => (MONO.test(f) ? 'as another like a typewriter' : SERIF.test(f) ? 'as another with serifs' : 'as Inter');
+      if (own.length) all.push(own.length === 1 ? `the typeface ${own[0]}, shown ${like(own[0])}` : own.length < 4 ? `the typefaces ${own.slice(0, -1).join(', ')} and ${own[own.length - 1]}, shown as others` : `${own.length} typefaces, ${own[0]} first of all, shown as others`);
+      left.push(...(all.length > 12 ? [...all.slice(0, 11), `${all.length - 11} smaller things`] : all));
+    }
+    return F.read(F.write({ ...doc, blocks: F.whole(blocks) }));
   }
 
   // ---- writing --------------------------------------------------------------------------------------------------------------------
@@ -649,7 +738,6 @@
     enc('word/styles.xml', stylesXml(doc.styles, twips((g.inner - (g.cols - 1) * GAP) / g.cols))); rel('styles', 'styles.xml'); over.push(['/word/styles.xml', 'styles']);
     enc('word/settings.xml', `${HEAD}<w:settings ${W}>${noteNo.size ? '<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`); rel('settings', 'settings.xml'); over.push(['/word/settings.xml', 'settings']);
     enc('word/fontTable.xml', `${HEAD}<w:fonts ${W}><w:font w:name="Inter"><w:altName w:val="Arial"/><w:family w:val="swiss"/><w:pitch w:val="variable"/></w:font><w:font w:name="Georgia"><w:altName w:val="Times New Roman"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font><w:font w:name="Consolas"><w:altName w:val="Courier New"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font></w:fonts>`); rel('fontTable', 'fontTable.xml'); over.push(['/word/fontTable.xml', 'fontTable']);
-    const FORMATS = [['decimal', 'lowerLetter', 'lowerRoman'], ['•', '◦', '▪']];
     const lvls = (f) => Array.from({ length: 9 }, (_, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/>${f(i)}<w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${(i + 1) * STEP}" w:hanging="${STEP - 60}"/></w:pPr>`).map((s, i) => s + (f === mark2 || f === mark3 ? '<w:rPr><w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol" w:eastAsia="Segoe UI Symbol" w:cs="Segoe UI Symbol"/></w:rPr>' : '') + '</w:lvl>').join('');
     const bullet = (i) => `<w:numFmt w:val="bullet"/><w:lvlText w:val="${FORMATS[1][i % 3]}"/>`, number = (i) => `<w:numFmt w:val="${FORMATS[0][i % 3]}"/><w:lvlText w:val="%${i + 1}."/>`, mark2 = () => '<w:numFmt w:val="bullet"/><w:lvlText w:val="☐"/>', mark3 = () => '<w:numFmt w:val="bullet"/><w:lvlText w:val="☑"/>';
     enc('word/numbering.xml', `${HEAD}<w:numbering ${W}>${[bullet, number, mark2, mark3].map((f, i) => `<w:abstractNum w:abstractNumId="${i}"><w:multiLevelType w:val="hybridMultilevel"/>${lvls(f)}</w:abstractNum>`).join('')}${[1, 2, 3, 4].map((n) => `<w:num w:numId="${n}"><w:abstractNumId w:val="${n - 1}"/></w:num>`).join('')}${lists.map((s, i) => `<w:num w:numId="${i + 5}"><w:abstractNumId w:val="1"/>${Array.from({ length: 9 }, (_, l) => `<w:lvlOverride w:ilvl="${l}"><w:startOverride w:val="${s[l] || 1}"/></w:lvlOverride>`).join('')}</w:num>`).join('')}</w:numbering>`);
@@ -693,7 +781,7 @@
   }
 
   D.docx = { read, write, parse, styleIs };
-  D.imports = { ...D.imports, docx: async (bytes, name) => F.write(await read(bytes, name)) };
+  D.imports = { ...D.imports, docx: async (bytes, name, { left } = {}) => F.write(await read(bytes, name, left)) };
   D.exports = { ...D.exports, docx: async (bytes, name, how) => write(await safe(F.read(bytes)), name, how) };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

@@ -9,3 +9,4 @@
 .docs-top .actions { margin-left: auto; }
 @media (max-width: 760px) { .docs-top { gap: 6px; padding: 0 8px 0 14px; } .docs-top .kept { display: none; } .docs-top .quiet { padding: 7px 10px; } }
 @media print { #alone { display: none !important; } }
+.docs-left { margin: 0 0 18px; padding-left: 20px; max-height: 50vh; overflow-y: auto; } .docs-left li { padding: 3px 0; }
