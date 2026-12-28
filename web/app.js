@@ -164,7 +164,7 @@ async function downloads(ids) {
 // ---- looking inside files -----------------------------------------------------------------------------
 
 /** What can be read in a file, or null if there is nothing or it is too large to look at. */
-const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (programOf(f) && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
+const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (programOf(f) && !PROGRAMS[f.type].whole && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
 async function textIn(f, v) {
   if (f.type === 'text') return v.body.text ?? (await real.blob(v)).text();
   const bytes = await bytesOf(f, v), P = programOf(f) || importer(f, v).of;
@@ -276,10 +276,11 @@ const side = h('aside', {},
   h('button', { class: 'add', onclick: (e) => menu(e.currentTarget, [
     ['Upload files', () => picker.click()],
     ['New folder', () => { if (S.view !== 'files') go('files'); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }],
-    ...Object.entries(PROGRAMS).map(([k, p]) => [p.new, () => newFile(k)]),
+    ...Object.entries(PROGRAMS).filter(([, p]) => p.new).map(([k, p]) => [p.new, () => newFile(k)]),
     ['New text file', () => { if (S.view !== 'files') go('files'); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }],
   ]) }, icon('add'), h('span', {}, 'Add')),
   nav,
+  h('nav', { 'aria-label': 'Programs' }, Object.values(PROGRAMS).filter((p) => p.whole).map((p) => h('button', { onclick: p.whole }, Mail.ui.pic(p.app), h('span', {}, p.name)))),
   h('div', { class: 'low' },
     h('button', { 'data-go': 'computers', onclick: () => go('computers') }, icon('computers'), h('span', {}, 'Computers')),
     h('button', { class: 'demo', onclick: (e) => menu(e.currentTarget, real ? [['Change dark and light', darkLight]] : [
@@ -664,6 +665,7 @@ function paper(f, v, edit) {
 }
 
 function view(f, history = false) {
+  if (PROGRAMS[f.type]?.whole) return PROGRAMS[f.type].whole();
   const from = items.get(f.id)?.firstChild.getBoundingClientRect();
   const past = S.time;
   let tape = null, t = past, sig = '';

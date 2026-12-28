@@ -107,6 +107,22 @@ files! {
     "mail/engine.wasm" "application/wasm";
     "mail/line.js" SCRIPT;
     "mail/reader.js" SCRIPT;
+    "mail/engine.js" SCRIPT;
+    "mail/mail.css" "text/css; charset=utf-8";
+    "mail/words.js" SCRIPT;
+    "mail/files.js" SCRIPT;
+    "mail/workers.js" SCRIPT;
+    "mail/box.js" SCRIPT;
+    "mail/sync.js" SCRIPT;
+    "mail/ui.js" SCRIPT;
+    "mail/signs.js" SCRIPT;
+    "mail/rich.js" SCRIPT;
+    "mail/providers.js" SCRIPT;
+    "mail/letter.js" SCRIPT;
+    "mail/compose.js" SCRIPT;
+    "mail/setup.js" SCRIPT;
+    "mail/mail.js" SCRIPT;
+    "mail/drive.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }

@@ -5,6 +5,8 @@
 const PROGRAMS = {
   doc: { of: Docs, name: 'Docs', blank: 'Untitled', new: 'New document', from: ['docx', 'md', 'markdown'], office: 'docx' },
   sheet: { of: Sheets, name: 'Sheets', blank: 'Untitled', new: 'New spreadsheet', from: ['xlsx', 'csv', 'tsv'], office: 'xlsx' },
+  // Mail has several files that belong together, so it opens as a whole and not with one of them.
+  mail: { of: Mail, app: 'mail', name: 'Mail', blank: 'Mail', new: null, from: [], whole: () => Mail.drive.show() },
 };
 const programOf = (f) => PROGRAMS[f.type]?.of;
 const programFor = (name) => Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of.ending === extension(name));
@@ -43,7 +45,7 @@ async function openAsOurs(f, v) {
 }
 
 /** Shows a file in its program, in an element of its own. With `live` it can be edited, and `live` is called after each save. */
-function runProgram(f, v, live) {
+function runProgram(f, v, live, more = {}) {
   const P = programOf(f), el = h('div', { class: 'program' });
   // What is on the screen was made from the version `on`, and `last` is what the program and Drive both know.
   let on = v.ver || 'mine', last = v.body, open = null, over = false;
@@ -71,7 +73,7 @@ function runProgram(f, v, live) {
     },
     async rename(name) { change([[f, { name: freeName(`${name}.${P.ending}`, cur(f).parent, f) }]], 'renamed'); render(); live(); },
   };
-  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name }); };
+  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name, ...more }); };
   const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
   if (wait) el.append(wait); else start();
 
