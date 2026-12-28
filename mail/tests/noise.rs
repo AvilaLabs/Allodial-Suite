@@ -181,7 +181,7 @@ fn harmless(h: &str) {
                 assert!(v.to_lowercase().starts_with("data:image/"), "{v} in {h}");
             }
             if k == "style" {
-                sheet_is_harmless(&v);
+                sheet_is_harmless(&format!(";{v}"));
             }
             if k == "class" || k == "id" {
                 assert!(v == "q" || v == "plain" || v.split(' ').all(|c| c.starts_with("m-")), "{v} in {h}");
@@ -191,7 +191,7 @@ fn harmless(h: &str) {
     }
 }
 fn sheet_is_harmless(s: &str) {
-    let l = format!(";{}", s.to_lowercase());
+    let l = s.to_lowercase();
     for bad in [
         "url(",
         "expression(",
@@ -260,7 +260,7 @@ fn styles_of_all_kinds() {
     ];
     each(0x5eed2, l, |s| {
         let s = String::from_utf8_lossy(s);
-        sheet_is_harmless(&css::style(&s, &mut css::Seen::default()));
+        sheet_is_harmless(&format!(";{}", css::style(&s, &mut css::Seen::default())));
         sheet_is_harmless(&css::sheet(&s, &mut css::Seen::default()));
     });
 }
