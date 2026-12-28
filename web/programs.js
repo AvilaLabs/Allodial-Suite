@@ -35,9 +35,12 @@ async function openAsOurs(f, v) {
   const old = await bytesOf(f, v), asks = p.of === Sheets && ['csv', 'tsv'].includes(extension(v.name)), how = asks && await Sheets.askCsv(old, v.name);
   if (asks && !how) return null; // somebody looked at the preview and left it
   const bytes = asks ? await Sheets.readCsv(old, withoutEnding(v.name), how) : await p.of.imports[extension(v.name)](old, withoutEnding(v.name));
-  const id = real ? real.newId() : `n${Math.random().toString(36).slice(2)}`, made = { id, type: kind, v: [], sync: { state: 'safe' } };
+  return putBeside(kind, `${withoutEnding(v.name)}.${p.of.ending}`, bytes, parent);
+}
+function putBeside(kind, name, bytes, parent) {
+  const P = PROGRAMS[kind].of, id = real ? real.newId() : `n${Math.random().toString(36).slice(2)}`, made = { id, type: kind, v: [], sync: { state: 'safe' } };
   S.files.set(id, made);
-  change([[made, { name: freeName(`${withoutEnding(v.name)}.${p.of.ending}`, parent), parent, gone: false, body: holding(p.of, bytes), size: bytes.length }]], 'added');
+  change([[made, { name: freeName(name, parent), parent, gone: false, body: holding(P, bytes), size: bytes.length }]], 'added');
   render();
   return made;
 }
@@ -71,7 +74,9 @@ function runProgram(f, v, live) {
     },
     async rename(name) { change([[f, { name: freeName(`${name}.${P.ending}`, cur(f).parent, f) }]], 'renamed'); render(); live(); },
   };
-  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name }); };
+  /** A program can put a new file beside this one, as Notes does with a document. The ending says which program it is for. */
+  const add = async (bytes, name) => { const kind = programFor(name); if (kind) putBeside(kind, name, bytes, cur(f).gone ? null : cur(f).parent); };
+  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name, add: live && add }); };
   const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
   if (wait) el.append(wait); else start();
 
