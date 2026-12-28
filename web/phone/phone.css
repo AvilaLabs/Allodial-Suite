@@ -4,7 +4,8 @@
 /* Rings are for keyboards. A finger knows what it touched. */
 .phone:not(.keys) :focus-visible { outline: 0; }
 /* What Drive has around the files and the programs, for fingers. */
-.phone :is(#top, #head, .viewbar) .round, .phone #head .switch button, .phone .back-in-time { width: 42px; height: 42px; }
+.phone :is(#top, #head, .viewbar) .round, .phone #head .switch button { width: 42px; height: 42px; }
+@media (max-width: 760px) { .phone .back-in-time { width: 42px; height: 42px; } }
 .phone .viewbar .sign { width: 40px; height: 42px; display: grid; place-items: center; }
 .phone .viewbar { gap: 4px; }
 .phone :is(dialog, #head, .toast) button:is(.quiet, .solid) { min-height: 42px; }

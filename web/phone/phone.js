@@ -116,6 +116,28 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     || S.tape || S.query || S.picked.size > 0 || !!S.folder || S.view !== home.view || S.kind !== home.kind;
   const backOf = (box) => $$('.actions button', box).find((b) => b.textContent === 'Back');
 
+  /** Closes what Escape closes in a program on a computer, such as a note or what was found, and says if there was anything. Drive keeps
+   *  Escape from closing the file itself, which counts as nothing. */
+  async function escape(box) {
+    const keep = $$('button[aria-label="Keep what was typed"]', box).find(there); // Escape would throw it away
+    if (keep) { keep.click(); return true; }
+    const el = box.program?.el || box.firstElementChild, a = document.activeElement, e = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+    let used = false, kept = 0;
+    e.preventDefault = () => { kept++; }; // and it isn't marked, since some programs leave alone what is
+    e.stopPropagation = () => { used = true; Event.prototype.stopPropagation.call(e); };
+    e.stopImmediatePropagation = () => { used = true; Event.prototype.stopImmediatePropagation.call(e); };
+    const after = () => { used ||= kept > 0; }, seen = new MutationObserver(() => { changed = true; });
+    let changed = false;
+    seen.observe(el, { subtree: true, childList: true, attributes: true, characterData: true });
+    el.addEventListener('keydown', after);
+    const r = el.getBoundingClientRect(), middle = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    ([a, middle].find((x) => x !== el && el.contains(x)) || el).dispatchEvent(e);
+    el.removeEventListener('keydown', after);
+    // Some take the key without having anything to close.
+    if (used || kept > 1) await new Promise((r) => { setTimeout(r, 60); });
+    seen.disconnect();
+    return changed && (used || kept > 1);
+  }
   async function back() {
     const pop = pops().at(-1), box = boxes().at(-1);
     if (popped) return closePopup();
@@ -132,7 +154,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
         if (box.dispatchEvent(new Event('cancel', { cancelable: true })) && box.open) box.close();
         return;
       }
-      if (box.program?.back?.()) return;
+      if (box.program?.back?.() || await escape(box)) return;
       if (box.classList.contains('almail-viewer')) return Mail.drive.hide();
       return box.back();
     }

@@ -53,6 +53,9 @@ Photos shows files of Drive that aren't its own. A program that needs this has a
 `options.drive`. If `open` gives a `look()`, Drive calls it when any file has changed.
 
 
+On a phone the back button first closes what is open inside of a program. If `open` gives a `back()`, Drive calls it, and it says with true that it closed
+something. Without one the program gets the key Escape, as on a computer.
+
 `bytes()` gives the file as it is on the screen without saving it, or null. While something isn't saved yet, Drive asks for it every few seconds and keeps it as a
 draft on this computer, encrypted. After a crash Drive makes a version out of the draft, as if the program had saved it. So the bytes have to be as good
 as saved ones, and if `merge` goes by numbers of what everybody has seen, by a number that a save didn't have.

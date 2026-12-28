@@ -155,11 +155,22 @@ try {
   await back();
   check('and then leaves', front() !== APP, front());
 
-  console.log('\nTurning the phone');
   start();
   await sleep(1500);
   page = null;
-  await ready('it is there again');
+  await ready('it opens again');
+  await js(`newFile('contacts')`);
+  await until('the address book is open', () => js(`!!document.querySelector('.viewer .alc-listbox, .viewer .alc-scroll')`));
+  await js(`[...document.querySelectorAll('.viewer button')].find((b) => /^Add somebody/.test(b.ariaLabel || b.textContent)).click()`);
+  await sleep(800);
+  await js('document.activeElement.blur()');
+  await sleep(800);
+  await back();
+  check('in a program it closes the inner page first', await js(`!document.querySelector('.alc-form') && !!document.querySelector('dialog.viewer[open]')`));
+  await back();
+  check('and then the file', await js(`!document.querySelector('dialog.viewer[open]')`));
+
+  console.log('\nTurning the phone');
   await js(`view(${file('Untitled.aldoc')})`);
   await sleep(800);
   await js('window.same = 1');
