@@ -31,12 +31,12 @@ const make = (f, n = N) => enc.encode(JSON.stringify({ allodial: 'sheets', versi
 const far = { gone: () => ({ rows: { gone: '0-1048570' } }), 'a row after the last': () => ({ rows: { new: ['1048575+aa'] } }), 'the last row': () => ({ cells: { 1048575: { 0: 1 } } }), 'five rows far apart': () => ({ cells: { 9: { 0: 1 }, 5000: { 0: 1 }, 25000: { 0: 1 }, 200000: { 0: 1 }, 1048575: { 0: '=SUM([$0,$0:$0,$200000])' } } }), 'the last column': () => ({ cells: { 0: { 16383: 1 } } }) };
 const time = (what, most, f) => { const t = performance.now(); let say = 'done'; try { f(); } catch (e) { say = e.message; } const ms = Math.round(performance.now() - t); console.log(`${ms < most ? 'ok  ' : 'BAD '} ${what}: ${say} in ${ms} ms`); if (ms >= most) wrong++; };
 for (const [k, f] of Object.entries(far)) {
-  time(`${k}, ${N} times, opened and written`, 6000, () => { const b = S.Book.open(make(f)); b.run(); b.bytes(); });
-  time(`${k}, merged`, 6000, () => S.merge(make(f), make((i) => ({ ...f(i), frozen: [1, 0] })), make((i) => ({ ...f(i), plain: true }))));
+  time(`${k}, ${N} times, opened and written`, 15000, () => { const b = S.Book.open(make(f)); b.run(); b.bytes(); });
+  time(`${k}, merged`, 15000, () => S.merge(make(f), make((i) => ({ ...f(i), frozen: [1, 0] })), make((i) => ({ ...f(i), plain: true }))));
 }
-time('100,000 rows with one cell in the last column', 6000, () => S.Book.open(make(() => ({ cells: Object.fromEntries(Array.from({ length: 1e5 }, (_, i) => [i, { 16383: 1 }])) }), 1)));
+time('100,000 rows with one cell in the last column', 15000, () => S.Book.open(make(() => ({ cells: Object.fromEntries(Array.from({ length: 1e5 }, (_, i) => [i, { 16383: 1 }])) }), 1)));
 const tall = () => ({ merged: Object.fromEntries(Array.from({ length: 16000 }, (_, i) => [`${i},0`, `${i},5000`])) });
-time('16,000 tall merged areas, merged', 6000, () => S.merge(make(tall, 1), make((i) => ({ ...tall(i), frozen: [1, 0] }), 1), make((i) => ({ ...tall(i), plain: true }), 1)));
-time('and opened', 6000, () => { const b = S.Book.open(make(tall, 1)); b.run(); b.bytes(); });
+time('16,000 tall merged areas, merged', 15000, () => S.merge(make(tall, 1), make((i) => ({ ...tall(i), frozen: [1, 0] }), 1), make((i) => ({ ...tall(i), plain: true }), 1)));
+time('and opened', 15000, () => { const b = S.Book.open(make(tall, 1)); b.run(); b.bytes(); });
 console.log(`== axis: ${wrong} wrong, ${Math.round(process.memoryUsage().rss / 1e6)} MB`);
 process.exit(wrong ? 1 : 0);

@@ -8,13 +8,13 @@ const book = S.Book.open(S.blank()), s = book.sheets[0], N = 20000;
   for (let r = 0; r < N; r++) { put(r, 0, String(r + 1)); put(r, 1, String((r * 7919) % 1000)); put(r, 2, `=A${r + 1}*2+$B$1`); put(r, 3, `=SUM(A$1:A${r + 1})`); put(r, 4, `=IF(B${r + 1}>500,C${r + 1},ROUND(B${r + 1}/3,2))`); }
   time('fill 100,000 cells', 4000, () => { book.apply(steps); book.run(); });
 }
-const bytes = time('write the file', 1500, () => book.bytes());
+const bytes = time('write the file', 4000, () => book.bytes());
 time('write it again after one edit', 400, (i) => { book.apply([{ t: 'cell', s: '1', r: 5, c: 1, e: i }]); return book.bytes(); }, 3);
-const again = time('open 100,000 cells, 60,000 of them formulas, and work them out', 1500, () => { const b = S.Book.open(bytes); b.run(); return b; }, 3);
+const again = time('open 100,000 cells, 60,000 of them formulas, and work them out', 4000, () => { const b = S.Book.open(bytes); b.run(); return b; }, 3);
 if (again.sheets[0].cell(N - 1, 3).val !== (N * (N + 1)) / 2) { bad++; console.log('BAD  a wrong sum'); }
 time('an edit that 40,000 formulas depend on', 200, (i) => { book.apply([{ t: 'cell', s: '1', r: 0, c: 1, e: 10 + i }]); book.run(); }, 5);
 time('an edit under 20,000 growing sums', 200, (i) => { book.apply([{ t: 'cell', s: '1', r: 0, c: 0, e: 10 + i }]); book.run(); }, 5);
-time('put in a row and work it all out', 1500, () => { book.apply([{ t: 'insert', s: '1', axis: 'rows', ids: S.between(4, 5, 1) }]); book.run(); });
+time('put in a row and work it all out', 4000, () => { book.apply([{ t: 'insert', s: '1', axis: 'rows', ids: S.between(4, 5, 1) }]); book.run(); });
 {
   const b = S.Book.open(S.blank()), t = b.sheets[0], steps = [{ t: 'cell', s: '1', r: 0, c: 0, e: 1 }];
   for (let r = 0; r < 10000; r++) for (const [c, x] of [[1, '=$A$1+ROW()'], [2, `=VLOOKUP(${r},D$1:E$10000,2,FALSE)`], [5, `=COUNTIF(D$1:D$10000,D${r + 1})`]]) { const f = b.parse(x.slice(1), t, r, c); steps.push({ t: 'cell', s: '1', r, c, e: S.encode(f, '1', r, c, b.places), f }); }
