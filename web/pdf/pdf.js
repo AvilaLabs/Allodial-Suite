@@ -7,6 +7,26 @@ const { ui, Trouble } = Pdf, { button, tool, menu, mark, dialog, toast, closePop
 const same = (a, b) => a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
 const stored = () => { try { return JSON.parse(localStorage.getItem('pdf')) || {}; } catch { return {}; } };
 
+// ---- files with a password -------------------------------------------------------------------------------------------------------------
+
+/** The field for a password. `open` gives what went wrong, or nothing. The field isn't part of a form, says that it holds a code for once,
+ *  and is emptied before it goes away, so that no browser offers to remember what was in it. */
+function passwordField(open) {
+  const say = h('p', { class: 'alpdf-wrong', role: 'alert' }), input = h('input', { type: 'password', class: 'alpdf-line', 'aria-label': 'Password', autocomplete: 'one-time-code', autocapitalize: 'off', spellcheck: 'false' });
+  const see = button('Show', () => { const on = input.type === 'password'; input.type = on ? 'text' : 'password'; see.textContent = on ? 'Hide' : 'Show'; see.setAttribute('aria-label', on ? 'Hide the password' : 'Show the password'); input.focus(); }, 'alpdf-text', { 'aria-label': 'Show the password' });
+  const go = async () => {
+    if (yes.disabled) return; if (!input.value) { say.textContent = 'Type the password first.'; input.focus(); return; }
+    yes.disabled = true; say.textContent = ''; await Pdf.rest(); let wrong; try { wrong = await open(input.value); } finally { yes.disabled = false; }
+    if (wrong) { say.textContent = wrong; input.focus(); input.select(); } else input.value = '';
+  }, yes = button('Open', go, 'solid');
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }); input.addEventListener('input', () => { say.textContent = ''; });
+  return { el: h('div', { class: 'alpdf-password' }, h('div', {}, input, see, yes), say), input };
+}
+const WRONG = 'That password doesn’t open it. Capital letters count.';
+const WISH = { print: 'printed', change: 'changed', copy: 'copied from', fill: 'filled in' };
+/** "printed, changed or copied from" */
+const wishes = (l) => l.map((k) => WISH[k]).join(', ').replace(/, ([^,]*)$/, ' or $1');
+
 // ---- the bars above the pages ---------------------------------------------------------------------------------------------------
 
 const GROUPS = { mark: ['highlight', 'underline', 'strike'], sign: ['tick', 'cross', 'dot'], shape: ['box', 'oval', 'line', 'arrow'] };
@@ -64,17 +84,41 @@ class Bars {
 
 class App {
   constructor(el, file, options) {
-    this.file = file; this.name = options.name || ''; this.readonly = !!file.readonly; this.prefs = stored(); this.last = null; this.dirty = this.failed = false;
+    this.file = file; this.name = options.name || ''; this.readonly = !!file.readonly; this.prefs = stored(); this.last = this.base = this.lock = null; this.password = ''; this.dirty = this.failed = false;
     this.el = h('div', { class: 'alpdf', tabindex: '-1' }, h('p', { class: 'alpdf-none', role: 'status' }, 'Opening')); el.append(this.el);
   }
   async start() {
     const bytes = await this.file.read(); this.last = bytes;
-    try { this.book = new Pdf.Book(bytes); if (!this.book.doc.pages.length) throw new Trouble('No page in this file can be read. It is damaged, or it isn’t a PDF.'); } catch (e) { if (!(e instanceof Trouble)) console.warn(e); this.book = null; this.cant(e instanceof Trouble ? e : new Trouble('This file is damaged and can’t be shown here.')); return; }
-    this.engine = Pdf.engine(bytes); this.book.heard = (x) => this.heard(x); this.view = new Pdf.View(this); this.side = new Pdf.Side(this); this.tools = new Pdf.Tools(this); this.fill = new Pdf.Fill(this); this.search = new Pdf.Search(this); this.bars = new Bars(this);
+    try { this.take(bytes); } catch (e) { if (e.kind === 'locked') { this.askFor(bytes); return; } this.broken(e); return; }
+    await this.show();
+  }
+  /** A file with a password is opened into memory, and everything here works with that. What is in Drive stays as it is until something changes.
+   *  `last` is what Drive has, and `base` is the same without a password. */
+  take(bytes) { const { doc, lock } = Pdf.plain(bytes, this.password); if (!doc.pages.length) throw new Trouble('No page in this file can be read. It is damaged, or it isn’t a PDF.'); this.book = new Pdf.Book(doc); this.base = doc.whole; this.lock = lock && { ...lock, whole: bytes, plain: doc.whole }; }
+  broken(e) { if (!(e instanceof Trouble)) console.warn(e); this.book = null; this.cant(e instanceof Trouble ? e : new Trouble('This file is damaged and can’t be shown here.')); }
+  /** Asks as often as it takes. The password is only kept while the file is open. */
+  askFor(bytes) {
+    const field = passwordField(async (p) => {
+      this.password = p; try { this.take(bytes); } catch (e) { this.password = ''; if (e.kind === 'locked') return WRONG; this.broken(e); return null; }
+      field.input.value = ''; this.show().catch((e) => { console.error(e); this.cant(new Trouble('Something went wrong while this file was opened.')); }); return null;
+    });
+    this.el.replaceChildren(h('div', { class: 'alpdf-cant alpdf-locked' }, ui.mark('lock'), h('h2', {}, 'This PDF has a password'), h('p', {}, 'Whoever sent it to you can tell you. It is only used here, to open the file, and it isn’t kept.'), field.el, button('The browser’s own viewer', () => this.browserView(), 'alpdf-text')));
+    if (!document.activeElement || document.activeElement === document.body || this.el.contains(document.activeElement) || this.el.closest('dialog')?.contains(document.activeElement)) field.input.focus({ preventScroll: true });
+  }
+  /** What goes into Drive. If nothing is changed that is the file as it came, with its password. */
+  asSaved(b) { return this.lock && b === this.lock.plain ? this.lock.whole : b; }
+  bytes() { return this.asSaved(this.book.bytes()); }
+  /** Whether something of the file is lost if it is saved: its password, or what its author asked for. */
+  get guarded() { return !!this.lock && (this.lock.needed || this.lock.limits.length > 0); }
+  /** Says it for as long as it is so. */
+  bare(on) { if (!on) { this.saidBare?.remove(); this.saidBare = null; } else if (!this.saidBare?.isConnected && !this.toldBare) { this.toldBare = true; this.saidBare = this.bars.notice('This file has no password any more. Anybody who gets a copy of it can open it. The version with the password is under History.'); } }
+  async show() {
+    if (this.gone) return;
+    this.engine = Pdf.engine(this.base); this.book.heard = (x) => this.heard(x); this.view = new Pdf.View(this); this.side = new Pdf.Side(this); this.tools = new Pdf.Tools(this); this.fill = new Pdf.Fill(this); this.search = new Pdf.Search(this); this.bars = new Bars(this);
     this.el.replaceChildren(this.bars.el, this.bars.notes, h('div', { class: 'alpdf-main' }, this.side.el, h('div', { class: 'alpdf-stage' }, this.view.el, this.bars.props, this.search.el)), (this.quietly = h('p', { class: 'alpdf-away', role: 'status' }))); this.dark(!!this.prefs.dark, true);
     this.el.addEventListener('keydown', (e) => this.key(e));
     // After a button went away the keys belong to nobody, and then they still are for this file.
-    this.onkey = (e) => { if (!this.el.contains(e.target) && e.target.contains?.(this.el)) this.key(e, true); }; document.addEventListener('keydown', this.onkey); this.oncopy = (e) => { if (!this.view.sel || !this.el.isConnected || document.activeElement?.closest?.('input, textarea')) return; if (!this.el.contains(document.activeElement) && document.activeElement !== document.body) return; e.preventDefault(); e.clipboardData.setData('text/plain', this.view.copied()); }; document.addEventListener('copy', this.oncopy);
+    this.onkey = (e) => { if (!this.el.contains(e.target) && e.target.contains?.(this.el)) this.key(e, true); }; document.addEventListener('keydown', this.onkey); this.oncopy = (e) => { if (!this.view.sel || !this.el.isConnected || document.activeElement?.closest?.('input, textarea')) return; if (!this.el.contains(document.activeElement) && document.activeElement !== document.body) return; e.preventDefault(); e.clipboardData.setData('text/plain', this.view.copied()); if (this.lock?.limits.includes('copy')) toast(this.copied); }; document.addEventListener('copy', this.oncopy);
     this.onpaste = (e) => { if (!this.el.contains(document.activeElement) || document.activeElement.closest('input, textarea') || this.readonly) return; const f = [...e.clipboardData.files].find((q) => q.type.startsWith('image/')), t = e.clipboardData.getData('text/plain'); if (f) { e.preventDefault(); this.placePicture(f); } else if (t.trim() && this.may()) { e.preventDefault(); const r = this.view.el.getBoundingClientRect(), p = this.view.place(r.left + r.width / 2, r.top + r.height / 2); if (p) { this.tools.writeText(null, { x: p.sheet, p, r: [p.x - 120, p.y - 20, p.x + 120, p.y + 20] }); this.tools.write.area.value = t.slice(0, 20000); this.tools.write.set({}); } } }; document.addEventListener('paste', this.onpaste);
     this.mark = this.keyOf(); const seen = this.prefs.seen?.[this.mark];
     // Drive shows the program in a window that still has to open.
@@ -88,20 +132,27 @@ class App {
     const { doc } = this.book, own = () => button('The browser’s own viewer', () => this.browserView(), 'alpdf-text'), signed = Pdf.signatures(doc).filter((s) => !s.stamp); this.signed = signed.length > 0;
     if (Pdf.onlyXfa(doc)) this.bars.notice('This form is made in a way (XFA) that only a few programs can show. What you see here is the page for all the others.', own());
     if (signed.length) this.bars.notice(`This file is digitally signed${signed[0].by ? ` by ${signed[0].by}` : ''}. This program doesn’t check that.`);
-    if (doc.repaired) this.bars.notice('This file is damaged. Everything that could still be read is shown.', own());
+    if (doc.repaired || this.lock?.damaged) this.bars.notice('This file is damaged. Everything that could still be read is shown.', own());
     if (!this.readonly && Pdf.fields(doc).some((f) => f.auto)) this.bars.notice('Some fields of this form are worked out by a script. Scripts in files aren’t run here, so please fill those in yourself.');
   }
-  cant(e) { this.el.replaceChildren(h('div', { class: 'alpdf-cant' }, h('h2', {}, e.kind === 'locked' ? 'This file has a password' : 'This file can’t be shown here'), h('p', {}, e.message), h('p', {}, 'The browser may be able to. It shows the file as it is, and nothing leaves this computer.'), button('Open it with the browser’s own viewer', () => this.browserView(), 'solid'))); }
+  cant(e) { this.el.replaceChildren(h('div', { class: 'alpdf-cant' }, h('h2', {}, e.kind === 'sealed' ? 'This file is encrypted' : 'This file can’t be shown here'), h('p', {}, e.message), h('p', {}, 'The browser may be able to. It shows the file as it is, and nothing leaves this computer.'), button('Open it with the browser’s own viewer', () => this.browserView(), 'solid'))); }
   async browserView() {
-    if (this.book) { await this.save(); } const bytes = this.book ? this.book.bytes() : this.last, url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), box = h('div', { class: 'alpdf-browser' }, h('div', { class: 'alpdf-bar' }, button('Back', () => { box.remove(); URL.revokeObjectURL(url); this.view?.el.focus({ preventScroll: true }); }), h('p', { class: 'alpdf-hint' }, 'The browser’s own viewer. What you write in it isn’t kept in Drive.')), h('iframe', { src: url, title: this.file.name })); this.el.append(box); box.querySelector('button').focus();
+    if (this.book) { await this.save(); } const bytes = this.book ? this.bytes() : this.last, url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), box = h('div', { class: 'alpdf-browser' }, h('div', { class: 'alpdf-bar' }, button('Back', () => { box.remove(); URL.revokeObjectURL(url); (this.view?.el || this.el.querySelector('.alpdf-password input'))?.focus({ preventScroll: true }); }), h('p', { class: 'alpdf-hint' }, 'The browser’s own viewer. What you write in it isn’t kept in Drive.')), h('iframe', { src: url, title: this.file.name })); this.el.append(box); box.querySelector('button').focus();
   }
 
   // ---- changing ---------------------------------------------------------------------------------------------------------------------------
 
   /** Whether this may be changed. For a signed file that has to be said once. */
   may() {
-    if (this.readonly) { toast('This is an earlier version. It can’t be changed.'); return false; } if (!this.signed || this.agreed) return true;
-    if (!this.asking) { this.asking = true; const box = dialog('This file is signed', h('div', {}, h('p', {}, 'If you change it, the digital signature no longer holds for the file as it is then. Other programs will say that it was changed after it was signed.'), h('p', { class: 'alpdf-hint' }, 'What was signed stays in the file as it was, and your change is written behind it.')), [button('Leave it as it is', () => box.close(), 'quiet', { autofocus: true }), button('Change it anyway', () => { this.agreed = true; box.close(); }, 'solid')], { back: this.view.el }); box.addEventListener('close', () => { this.asking = false; }); } return false;
+    if (this.readonly) { toast('This is an earlier version. It can’t be changed.'); return false; } const { signed, guarded, lock } = this; if ((!signed && !guarded) || this.agreed) return true;
+    if (!this.asking) {
+      this.asking = true; const text = [];
+      if (guarded && lock.needed) text.push(h('p', {}, 'If you change it, the new version is saved without the password. This program only reads the old kind of encryption that passwords in PDFs use, and doesn’t write it.'), h('p', {}, 'In Drive the file stays encrypted like everything else there. But a copy that you download or send can be opened by anybody who gets it.'));
+      if (guarded && lock.limits.length) text.push(h('p', {}, `The author asked that this file isn’t ${wishes(lock.limits)}. ${lock.needed ? 'The new version doesn’t say that any more.' : 'If you change it, the new version doesn’t say that any more.'}`));
+      if (signed) text.push(h('p', {}, guarded ? 'The file is digitally signed too. It has to be written anew, so the new version has no signature that holds.' : 'If you change it, the digital signature no longer holds for the file as it is then. Other programs will say that it was changed after it was signed.'));
+      text.push(h('p', { class: 'alpdf-hint' }, guarded ? 'The version you have now stays as it is, under History.' : 'What was signed stays in the file as it was, and your change is written behind it.'));
+      const box = dialog(guarded ? lock.needed ? 'This file has a password' : 'The author set limits' : 'This file is signed', h('div', {}, text), [button('Leave it as it is', () => box.close(), 'quiet', { autofocus: true }), button(guarded && lock.needed ? 'Change it without the password' : 'Change it anyway', () => { this.agreed = true; box.close(); }, 'solid')], { back: this.view.el }); box.addEventListener('close', () => { this.asking = false; });
+    } return false;
   }
   do(label, f, o) { if (!this.may()) return null; try { return this.book.do(label, f, o) ?? true; } catch (e) { if (!(e instanceof Trouble)) console.error(e); toast(e instanceof Trouble ? e.message : 'This didn’t work, and nothing was changed.'); return null; } }
   pageRef(t, i) { if (!t.doc.pages[i].ref) Pdf.flatPages(t); return t.doc.pages[i].ref; }
@@ -128,9 +179,17 @@ class App {
   /** Pages of other files, or pictures, before the page `at`. */
   async insert(files, at) {
     if (!this.may()) return; const parts = [];
-    for (const f of files) { try { const b = new Uint8Array(await f.arrayBuffer()); if (Pdf.find(b, '%PDF', 0, 1100) >= 0) { const d = new Pdf.Doc(b); if (!d.pages.length) throw new Trouble('It has no page that can be read.'); parts.push({ doc: d }); } else parts.push({ picture: await Pdf.readPicture(b) }); } catch (e) { toast(`${f.name} can’t be put in. ${e.message}`); } }
+    for (const f of files) { try { const b = new Uint8Array(await f.arrayBuffer()); if (Pdf.find(b, '%PDF', 0, 1100) >= 0) { const d = await this.openOther(f.name, b); if (!d) continue; if (!d.pages.length) throw new Trouble('It has no page that can be read.'); parts.push({ doc: d }); } else parts.push({ picture: await Pdf.readPicture(b) }); } catch (e) { toast(`${f.name} can’t be put in. ${e.message}`); } }
     if (!parts.length) return; const n = this.view.sheets.length, { box, turn } = this.book.doc.frame(this.book.doc.pages[Math.max(0, Math.min(n - 1, at - 1))]), wide = [box[2] - box[0], box[3] - box[1]].sort((a, b) => a - b); let came = 0;
     if (this.do('Put pages in', (t) => { const fresh = parts.flatMap((p) => (p.doc ? Pdf.bring(t, p.doc, p.doc.pages.map((_, i) => i)) : [Pdf.picturePage(t, p.picture, wide)])); came = fresh.length; Pdf.arrange(t, [...Array(at).keys(), ...fresh.map(() => null), ...Array.from({ length: n - at }, (_, i) => at + i)], fresh); return true; })) { this.view.go(at); toast(`${Pdf.manyOf(came, 'page')} came in`, 'Undo', () => this.undo()); }
+  }
+  /** Another file for its pages. If it has a password, that is asked for, and null comes back if somebody doesn't want to say it. */
+  async openOther(name, b) {
+    try { return Pdf.plain(b).doc; } catch (e) { if (e.kind !== 'locked') throw e; }
+    return new Promise((ok) => {
+      let doc = null; const field = passwordField((p) => { try { ({ doc } = Pdf.plain(b, p)); } catch (e) { if (e.kind === 'locked') return WRONG; toast(e.message); } field.input.value = ''; box.close(); return null; });
+      const box = dialog(`${name} has a password`, h('div', {}, field.el, h('p', { class: 'alpdf-hint' }, 'Its pages come in without it. Anybody who can open this file can see them.')), [button('Cancel', () => box.close())], { back: this.view.el }); field.input.focus(); box.addEventListener('close', () => { field.input.value = ''; ok(doc); });
+    });
   }
   pickPicture() { this.pickFiles(([f]) => this.placePicture(f), 'image/*', false); }
   async placePicture(f) {
@@ -151,7 +210,9 @@ class App {
   remember() { if (!this.ready_) return; clearTimeout(this.soon); this.soon = setTimeout(() => this.rememberNow(), 400); }
   rememberNow() { clearTimeout(this.soon); const { view } = this, y = view?.el.scrollTop, x = view?.sheetAt(y); if (!x || !this.ready_ || !view.el.clientHeight) return; const seen = { ...stored().seen }; delete seen[this.mark]; const l = Object.entries(seen).slice(-59); this.keepPrefs({ seen: { ...Object.fromEntries(l), [this.mark]: [x.i, +((y - x.top) / (x.h * view.k)).toFixed(4)] } }); }
   copy() { this.copyText(this.view.copied()); }
-  async copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { const had = document.activeElement, a = h('textarea', { class: 'alpdf-away' }); a.value = t; this.el.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); had?.focus?.({ preventScroll: true }); toast(ok ? 'Copied' : 'The browser doesn’t allow copying here.'); } }
+  /** An author can ask that nothing is copied. A file can't enforce that, so it is said and not refused. */
+  get copied() { return this.lock?.limits.includes('copy') ? 'Copied. The author asked that nothing is copied from this file.' : 'Copied'; }
+  async copyText(t) { try { await navigator.clipboard.writeText(t); toast(this.copied); } catch { const had = document.activeElement, a = h('textarea', { class: 'alpdf-away' }); a.value = t; this.el.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); had?.focus?.({ preventScroll: true }); toast(ok ? this.copied : 'The browser doesn’t allow copying here.'); } }
   key(e, loose = false) {
     if (e.defaultPrevented || document.querySelector('.alpdf-popup, .alpdf-box[open]') || this.el.querySelector('.alpdf-browser')) return; const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), typing = e.target.closest?.('input, textarea, select, .alpdf-field'); let ate = true;
     if (ctrl && k === 'f') this.search.show(); else if (ctrl && k === 'p') this.print(); else if (ctrl && (k === '+' || k === '=')) this.view.zoomStep(1); else if (ctrl && k === '-') this.view.zoomStep(-1); else if (ctrl && k === '0') this.view.zoomTo(1);
@@ -170,29 +231,32 @@ class App {
     if (!this.book) return Promise.resolve(); this.flush(); clearTimeout(this.timer); this.timer = null;
     if (this.saving) return this.dirty ? (this.next ??= this.saving.then(() => { this.next = null; return this.save(); })) : this.saving;
     if (!this.dirty || this.readonly) return Promise.resolve();
-    this.dirty = false; const bytes = this.book.bytes();
-    this.saving = (async () => { try { await this.file.save(bytes); this.last = bytes; this.failed = false; } catch (e) { if (!this.failed) toast(`It couldn’t be saved. ${e?.message || ''}`); this.failed = this.dirty = true; if (!this.gone) this.timer ||= setTimeout(() => this.save(), 4000); } finally { this.saving = null; } })();
+    this.dirty = false; const plain = this.book.bytes(), bytes = this.asSaved(plain);
+    this.saving = (async () => { try { await this.file.save(bytes); this.last = bytes; this.base = plain; this.failed = false; if (this.lock?.needed && !this.gone) this.bare(bytes !== this.lock.whole); } catch (e) { if (!this.failed) toast(`It couldn’t be saved. ${e?.message || ''}`); this.failed = this.dirty = true; if (!this.gone) this.timer ||= setTimeout(() => this.save(), 4000); } finally { this.saving = null; } })();
     return this.saving;
   }
   /** Another computer saved this file. If both changed the same thing this fails, and Drive keeps both versions. */
   async changed(bytes) {
     await this.working; if (this.gone) return; if (!this.book) { this.last = bytes; await this.start(); return; }
-    this.flush(); const mine = this.dirty || this.saving ? this.book.bytes() : this.last; if (same(bytes, mine)) { this.last = bytes; return; }
-    let out = bytes; if (!same(mine, this.last)) try { out = Pdf.merge(this.last, mine, bytes); } catch (e) { toast('Another computer changed the same thing. Drive keeps both versions.'); throw e; }
+    this.flush(); const mine = this.dirty || this.saving ? this.book.bytes() : this.base, own = !same(mine, this.base); if (same(bytes, this.asSaved(mine))) { this.last = bytes; this.base = mine; return; }
+    let now; try { now = Pdf.plain(bytes, this.password); } catch (e) { if (e.kind === 'locked') toast('What another computer saved has another password. Drive keeps both versions.'); throw e; }
+    // A password that somebody has just given the file isn't dropped without asking.
+    const theirs = now.doc.whole, lock = now.lock && { ...now.lock, whole: bytes, plain: theirs }; if (own && lock?.needed && !(this.lock?.needed && this.agreed)) { toast('Another computer gave this file a password. Drive keeps both versions.'); throw new Trouble('One version has a password, so both are kept.', 'clash'); }
+    let out = theirs; if (own) try { out = Pdf.merge(this.base, mine, theirs); } catch (e) { toast('Another computer changed the same thing. Drive keeps both versions.'); throw e; }
     const book = new Pdf.Book(out); if (!book.doc.pages.length) throw new Trouble('What another computer saved can’t be read.');
-    const { tools, view } = this, on = tools.on?.num, w = tools.write; if (w) w.done(); book.heard = (x) => this.heard(x); this.book = book; this.last = bytes; this.reopen(); view.build(); view.stale(null, true); tools.held.clear(); tools.black = tools.black.filter((b) => view.sheets.some((x) => x.id === b.id)); tools.on = null; if (on) { const o = tools.find(on); if (o) tools.pick(o, true); }
-    this.side.fill(); if (!this.search.el.hidden) this.search.find(); this.bars.tool(); if (!same(out, bytes)) this.changedHere(); else { this.dirty = false; }
+    const { tools, view } = this, on = tools.on?.num, w = tools.write; if (w) w.done(); book.heard = (x) => this.heard(x); const had = this.lock; this.book = book; this.last = bytes; this.base = theirs; this.lock = lock; if (lock && !own) this.agreed = false; if (had?.needed) this.bare(!lock?.needed); this.reopen(); view.build(); view.stale(null, true); tools.held.clear(); tools.black = tools.black.filter((b) => view.sheets.some((x) => x.id === b.id)); tools.on = null; if (on) { const o = tools.find(on); if (o) tools.pick(o, true); }
+    this.side.fill(); if (!this.search.el.hidden) this.search.find(); this.bars.tool(); if (!same(out, theirs)) this.changedHere(); else { this.dirty = false; }
   }
   async close() {
     while (this.book && !this.readonly && (this.saving || this.dirty)) { await this.save(); if (this.failed) throw new Error('It couldn’t be saved, so it is still open. It is tried again in a moment.'); }
     this.flush(); if (this.dirty && this.book) return this.close(); if (this.view) this.rememberNow();
-    this.gone = true; clearTimeout(this.timer); clearTimeout(this.soon); closePopup(true); document.removeEventListener('keydown', this.onkey); document.removeEventListener('copy', this.oncopy); document.removeEventListener('paste', this.onpaste); this.side?.close(); this.view?.close(); this.engine?.close(); this.el.remove();
+    this.gone = true; this.password = ''; this.el.querySelectorAll('.alpdf-password input').forEach((i) => { i.value = ''; }); clearTimeout(this.timer); clearTimeout(this.soon); closePopup(true); document.removeEventListener('keydown', this.onkey); document.removeEventListener('copy', this.oncopy); document.removeEventListener('paste', this.onpaste); this.side?.close(); this.view?.close(); this.engine?.close(); this.el.remove();
   }
 }
 Object.assign(App.prototype, Pdf.jobs);
 
 Object.assign(Pdf, {
-  App,
+  App, wishes,
   open(element, file, options = {}) {
     const app = new App(element, file, options), ready = app.start();
     ready.catch((e) => { console.error(e); app.cant(new Trouble('Something went wrong while this file was opened.')); });
@@ -202,7 +266,7 @@ Object.assign(Pdf, {
       async save() { await ready; await app.save(); },
       async close() { await ready.catch(() => {}); await app.close(); },
       /** The file as it is on the screen, for a draft. */
-      bytes() { if (!app.book || app.readonly || app.gone) return null; app.flush(); return app.book.bytes(); },
+      bytes() { if (!app.book || app.readonly || app.gone) return null; app.flush(); return app.bytes(); },
       get unsaved() { return !app.gone && !app.readonly && !!(app.dirty || app.saving || app.fill?.wait.size || (app.tools?.write && app.tools.write.area.value !== '' && app.tools.write.area.value.trimEnd() !== (app.tools.write.ref ? Pdf.words(app.book.doc.get(app.tools.write.ref)?.get('Contents')) : ''))); },
     };
   },
