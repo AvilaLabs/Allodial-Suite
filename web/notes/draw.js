@@ -52,20 +52,33 @@
     e.setAttribute('class', `ink-${F.INKS.includes(c) ? c : 'ink'}`); e.setAttribute('stroke-width', w); e.setAttribute('d', N.convert.path(s));
     return e;
   }
+  const parts = new WeakMap();
+  /** The part of the paper that was drawn on, so that a small drawing isn't lost on a large sheet. */
+  function partOf(m) {
+    let b = parts.get(m);
+    if (b) return b;
+    let [l, t, r, d] = [m.w, m.h, 0, 0];
+    for (const s of m.strokes) { const { width, points } = N.pens.read(s); for (const [x, y] of points) { l = Math.min(l, x - width); r = Math.max(r, x + width); t = Math.min(t, y - width); d = Math.max(d, y + width); } }
+    if (r < l || d < t) [l, t, r, d] = [0, 0, m.w, m.h];
+    const pad = 36, wide = Math.max(420, r - l + 2 * pad), tall = Math.max(wide * 0.36, d - t + 2 * pad);
+    parts.set(m, b = { x: Math.round((l + r - wide) / 2), y: Math.round((t + d - tall) / 2), w: Math.round(wide), h: Math.round(tall) });
+    return b;
+  }
   function drawing(m) {
-    const e = document.createElementNS(SVG, 'svg');
-    e.setAttribute('viewBox', `0 0 ${m.w} ${m.h}`); e.setAttribute('class', 'nt-ink'); e.setAttribute('role', 'img'); e.setAttribute('aria-label', 'A drawing');
+    const e = document.createElementNS(SVG, 'svg'), b = partOf(m);
+    e.setAttribute('viewBox', `${b.x} ${b.y} ${b.w} ${b.h}`); e.setAttribute('class', 'nt-ink'); e.setAttribute('role', 'img'); e.setAttribute('aria-label', 'A drawing');
     e.append(...m.strokes.map(stroke));
     return e;
   }
   const seen = (m) => !m.odd;
   function media(m, url) {
-    return h('div', { class: `nt-pic${m.draw ? ' drawn' : ''}`, style: `aspect-ratio:${m.w}/${m.h}` }, m.draw ? drawing(m) : h('img', { src: url(m.pic) || null, alt: m.alt || 'A picture', draggable: 'false', decoding: 'async' }));
+    const { w, h: tall } = m.draw ? partOf(m) : m;
+    return h('div', { class: `nt-pic${m.draw ? ' drawn' : w > tall * 1.2 ? ' wide' : ''}`, style: `aspect-ratio:${w}/${tall}` }, m.draw ? drawing(m) : h('img', { src: url(m.pic) || null, alt: m.alt || 'A picture', draggable: 'false', decoding: 'async' }));
   }
 
   // ---- times ---------------------------------------------------------------------------------------------------------------------------
 
-  const hour = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const hour = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   /** A day as people say it. */
   function daySays(d, now = new Date()) {
     const far = Math.round((new Date(d).setHours(12, 0, 0, 0) - new Date(now).setHours(12, 0, 0, 0)) / 864e5);

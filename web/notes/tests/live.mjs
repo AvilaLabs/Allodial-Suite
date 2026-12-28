@@ -15,7 +15,8 @@ const RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-i
 const KINDS = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', png: 'image/png', jpg: 'image/jpeg' };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function live(name, port, steps) {
+/** `change` can give other bytes for a file, by its path. */
+export async function live(name, port, steps, change) {
   mkdirSync(TMP, { recursive: true });
   const dir = mkdtempSync(TMP + '/live-'), out = [];
   let bad = 0, b;
@@ -23,7 +24,7 @@ export async function live(name, port, steps) {
     const path = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)), file = join(WEB, path.endsWith('/') ? path + 'index.html' : path), kind = KINDS[file.split('.').pop()];
     if (!file.startsWith(WEB) || !kind || !existsSync(file)) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { 'content-type': kind, 'content-security-policy': RULES, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' });
-    r.end(readFileSync(file));
+    r.end(change ? change(path, readFileSync(file)) : readFileSync(file));
   });
   await new Promise((ok, no) => { server.on('error', no); server.listen(port, '127.0.0.1', ok); });
   const w = { dir, errors: [], says: [],
@@ -70,7 +71,7 @@ async function page(w, b, port, { width = 1360, height = 860, dark = false, path
     size: (width, height, phone = false) => c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone }),
     look: (dark, still = false) => c('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: still ? 'reduce' : 'no-preference' }] }),
     load: async () => { await c('Page.navigate', { url: `http://127.0.0.1:${port}${path}` }); await t.ready(); },
-    ready: () => w.until('the page is open', () => js(`!!Notes.now()?.view&&!!document.querySelector('.nt-card')`), 15000),
+    ready: () => w.until('the page is open', () => js(path !== '/notes/' ? `!!document.querySelector('#list, #page')` : `!!Notes.now()?.view&&!!document.querySelector('.nt-card')`), 15000),
     shot: async (f) => SHOTS && (mkdirSync(SHOTS, { recursive: true }), writeFileSync(`${SHOTS}/${f}.png`, Buffer.from((await c('Page.captureScreenshot', { format: 'png' })).data, 'base64'))),
     mouse: (type, x, y, o = {}) => c('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !o.buttons ? 'none' : 'left', clickCount: 1, ...o }),
     pos: (q) => js(`(()=>{const e=${q.startsWith('(') ? q : `document.querySelector(${JSON.stringify(q)})`};if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`),

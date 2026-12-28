@@ -41,6 +41,9 @@ await live('board', 7802, async (w) => {
   await t.click(t.button('Reminders', '.nt-side')); await same('in order', order, 'Pic Crème brûlée'); await t.click(t.button('Notes', '.nt-side'));
   await t.js(`(()=>{const at=new Date(2031,0,1,8,59,59,700).getTime()-performance.now();Notes.time=()=>at+performance.now();Notes.now().clock()})()`); await w.until('when it is due, Notes says so', () => t.js(`document.querySelector('.nt-due .name')?.textContent==='Pic'&&document.querySelector('.nt-says').textContent.includes('Due now. Pic')`), 4000); await sleep(250); await t.shot('due');
   await t.click(t.button('Done', '.nt-due')); await same('done', () => t.is(`a.board.notes[3].remind.done`), 1);
+  // Without motion everything is where it belongs at once.
+  await t.look(false, true); await t.js(`Notes.now().view.go('n0')`); await t.key('Enter'); w.check('without motion a note is open at once', await t.js(`document.querySelector('.nt-note').getAnimations().length===0`)); await t.key('Escape'); w.check('and closed at once', await t.js(`!document.querySelector('.nt-note,.nt-scrim')`)); await t.look(false);
+  await sleep(700); w.check('cards stand in the page in the order they are read', await t.js(`(()=>{const l=[...document.querySelectorAll('.nt-board>.nt-card')].map(e=>+e.getAttribute('aria-posinset'));return l.every((n,i)=>!i||n>l[i-1])})()`));
   // List view, and a narrow window with a finger.
   await t.click(t.button('As a list', '.nt-bar')); await sleep(260); await t.shot('listview'); w.check('one column', await t.js(`new Set([...document.querySelectorAll('.nt-board .nt-card')].map(e=>e.getBoundingClientRect().left)).size===1`)); await t.click(t.button('In columns', '.nt-bar'));
   await t.size(390, 780, true); await t.c('Emulation.setTouchEmulationEnabled', { enabled: true }); await t.open(six); await sleep(200);

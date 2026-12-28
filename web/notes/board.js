@@ -8,7 +8,7 @@
   class Board {
     constructor(app) {
       Object.assign(this, { app, cards: new Map(), at: new Map(), heads: new Map(), high: new WeakMap(), groups: [], order: [], total: 0, words: [], focus: null });
-      this.el = h('div', { class: 'nt-board', role: 'region', 'aria-label': 'Notes' });
+      this.el = h('div', { class: 'nt-board', role: 'feed', 'aria-label': 'Notes' });
       this.probe = h('div', { class: 'nt-probe', 'aria-hidden': 'true' });
       this.scroller = h('div', { class: 'nt-scroll' }, this.el, this.probe);
       const { scroller } = this, on = (t, names, f, o) => app.listen(t, names, f, o);
@@ -24,7 +24,7 @@
       this.watch = new ResizeObserver(() => { if (scroller.clientWidth && scroller.clientWidth !== this.wide) this.show(); else if (scroller.clientHeight !== this.tall) this.scrolled(); });
       this.watch.observe(scroller);
     }
-    end() { this.watch.disconnect(); cancelAnimationFrame(this.waits); clearTimeout(this.rest); }
+    end() { this.watch.disconnect(); cancelAnimationFrame(this.waits); clearTimeout(this.rest); clearTimeout(this.later); clearTimeout(this.calm); }
 
     // ---- where everything goes ----------------------------------------------------------------------------------------
 
@@ -160,7 +160,7 @@
         el.classList.toggle('out', app.writer?.id === id);
         el.setAttribute('aria-posinset', this.order.indexOf(id) + 1); el.setAttribute('aria-setsize', this.order.length);
         el.tabIndex = id === (this.focus || this.order[0]) ? 0 : -1;
-        if (app.picked.size) el.setAttribute('aria-selected', String(app.picked.has(id))); else el.removeAttribute('aria-selected');
+        el.querySelector('.nt-pick')?.setAttribute('aria-pressed', String(app.picked.has(id)));
       }
       this.el.classList.toggle('picking', app.picked.size > 0);
       for (const [key, e] of this.heads) if (!this.heads2.has(key)) { e.remove(); this.heads.delete(key); }
@@ -170,7 +170,16 @@
         if (e.textContent !== p.name) e.textContent = p.name;
         e.style.transform = `translate(${this.left + 4}px,${p.y + 6}px)`;
       }
+      clearTimeout(this.later);
+      this.later = setTimeout(() => this.tidy(), 300);
       if (this.regain) { this.cards.get(this.regain)?.el.focus({ preventScroll: true }); this.regain = null; }
+    }
+    /** Once nothing moves, the cards stand in the page in the order they are read in. The one with the focus isn't touched. */
+    tidy() {
+      if (this.drag || this.app.shut) return;
+      const all = this.order.map((id) => this.cards.get(id)?.el).filter(Boolean), at = document.activeElement?.closest?.('.nt-card'), i = all.indexOf(at);
+      if (all.every((e, k) => !k || all[k - 1].compareDocumentPosition(e) & 4)) return;
+      if (i < 0) this.el.append(...all); else { for (const e of all.slice(0, i)) at.before(e); this.el.append(...all.slice(i + 1)); }
     }
     rect(id) {
       const p = this.at.get(id), c = this.cards.get(id);

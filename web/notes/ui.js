@@ -344,7 +344,7 @@
     /** If something that happened on the page is meant for this board, and not for something else on it. */
     mine(e) { const t = e.target; return !this.shut && (this.root.contains(t) || t === document.body || (t?.contains?.(this.root) ?? false)); }
     onKey(e) {
-      if (e.defaultPrevented || !this.mine(e)) return;
+      if ((e.defaultPrevented && e.key !== 'Escape') || !this.mine(e)) return; // Drive already keeps Escape from closing the file
       // The button that had the focus may be gone, and then the keys still belong to the open note.
       if (this.writer && !this.box && !this.popped && !this.writer.root.contains(e.target)) return this.writer.pen ? this.writer.pen.onKey(e) : this.writer.onKeys(e);
       if (this.writer || this.box || this.popped || this.view.drag) return;

@@ -1,0 +1,23 @@
+// Notes inside of Drive, with its made-up files: a new board, Escape, saving, the small picture, history, a copy into Docs.
+import { live, sleep, SHIFT } from './live.mjs';
+// Until Drive knows Notes by itself, this page is told about it here.
+const FILES = ['format', 'merge', 'edit', 'find', 'convert', 'draw', 'board', 'writer', 'pen', 'ui'];
+const change = (path, bytes) => {
+  let s = bytes.toString();
+  if (/^\/(index\.html)?$/.test(path) && !s.includes('notes/format.js')) s = s.replace('</head>', '<link rel="stylesheet" href="notes/notes.css">\n</head>').replace('<script src="programs.js">', `${FILES.map((f) => `<script src="notes/${f}.js"></script>`).join('\n')}\n<script src="programs.js">`);
+  else if (path === '/programs.js' && !s.includes('of: Notes')) s = s.replace('const PROGRAMS = {', "const PROGRAMS = {\n  note: { of: Notes, name: 'Notes', blank: 'Notes', new: 'New board of notes', from: [], office: 'zip' },");
+  else if (path === '/real.js') s = s.replace("/^(http|allodial:)/.test(location.protocol)", 'false'); // no host here, so it shows made-up files
+  else return bytes;
+  return Buffer.from(s);
+};
+await live('drive', 7805, async (w) => {
+  const t = await w.window({ path: '/' }), here = (s) => t.js(`document.querySelector('dialog.viewer')?.textContent.includes(${JSON.stringify(s)})`), text = (s, q = 'button') => `([...document.querySelectorAll('${q}')].find(e=>e.offsetParent&&e.textContent.trim()===${JSON.stringify(s)}))`;
+  await sleep(400);
+  if (await t.js(`!!document.querySelector('dialog.start')`)) { await t.js(`document.querySelector('dialog.start').remove()`); }
+  await t.js(`newFile('note')`); await w.until('a new board opens', () => t.js(`!!document.querySelector('dialog.viewer .nt-write')`)); await sleep(400);
+  await t.type('Written in Drive'); await sleep(250); await t.shot('drive-note'); await t.key('Escape'); await sleep(250); w.check('Escape closes the note', await t.js(`!document.querySelector('.nt-note')&&!!document.querySelector('.nt-card')`)); w.check('and not the board', await here('Written in Drive'));
+  await t.key(' '); await sleep(50); await t.key('Escape'); w.check('Escape also ends picking', await t.js(`document.querySelector('.nt-picks').hidden&&!!document.querySelector('dialog.viewer')`)); await t.key('Escape'); await t.key('Escape'); w.check('it doesn’t close the board', await t.js(`!!document.querySelector('dialog.viewer .nt')`));
+  await w.until('it is saved', () => t.js(`[...S.files.values()].some(f=>f.type==='note'&&f.v.length>1&&Notes.text(cur(f).body.bytes).includes('Written in Drive'))`));
+  await t.js(`document.querySelector('.nt-card').focus()`); await t.key('F10', SHIFT); w.check('Docs is there, so a note can go into a document', await t.js(`!!${text('Copy into a new document')}`)); await t.click(text('Copy into a new document')); await w.until('and it does', () => t.js(`[...S.files.values()].some(f=>cur(f).name==='Written in Drive.aldoc'&&Docs.text(cur(f).body.bytes).includes('Written in Drive'))`)); await t.shot('drive-board');
+  await t.type('Last thing'); await t.click('.viewbar [aria-label=Close]'); await w.until('the board closes', () => t.js(`!document.querySelector('dialog.viewer')`)); w.check('with what was open in it', await t.js(`[...S.files.values()].some(f=>f.type==='note'&&Notes.text(cur(f).body.bytes).includes('Last thing'))`)); await sleep(300); await t.shot('drive-files');
+}, change);
