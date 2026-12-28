@@ -5,7 +5,7 @@
 const Sheets = typeof module !== 'undefined' ? require('./money.js') : globalThis.Sheets;
 const { ROWS, COLS, order, readName, hash } = Sheets;
 
-const VERSION = 1;
+const VERSION = 2; // 1 is still written as long as nothing in the file needs more, so that older programs can open it
 const bad = (say = 'This file is damaged and can’t be opened.') => { throw new Error(say); };
 const plainObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
@@ -18,9 +18,15 @@ const COLOUR = /^#[0-9a-f]{6}$/, LINE = /^(thin|medium|thick|dashed|dotted|doubl
 const yes = (v) => v === true, oneOf = (...l) => (v) => l.includes(v), like = (re) => (v) => typeof v === 'string' && re.test(v);
 const STYLE = {
   bold: yes, italic: yes, underline: yes, strike: yes, wrap: yes, size: (v) => Number.isInteger(v) && v >= 6 && v <= 96, font: oneOf('serif', 'mono'),
-  color: like(COLOUR), fill: like(COLOUR), align: oneOf('left', 'center', 'right'), valign: oneOf('top', 'middle'), indent: (v) => Number.isInteger(v) && v > 0 && v <= 15,
+  color: like(COLOUR), fill: like(COLOUR), align: oneOf('left', 'center', 'right'), valign: oneOf('top', 'middle'), indent: (v) => Number.isInteger(v) && v > 0 && v <= 15, rotate: (v) => Number.isInteger(v) && v !== 0 && v >= -90 && v <= 90,
   format: (v) => typeof v === 'string' && v !== '' && v !== 'General' && v.length <= 255, top: like(LINE), right: like(LINE), bottom: like(LINE), left: like(LINE),
 };
+/** What lies over the cells, by its kind. Each is an object with a name of its own, and is merged part by part.
+ *    rules   colours, bars and icons that follow the values      checks  what may be typed, lists to choose from, and boxes to tick
+ *    tables  a header, stripes, totals and filters              views   filters that only show for whoever opens them
+ *    guards  areas that ask before they are changed             talks   comments with replies
+ *    page    how the sheet is printed */
+const KINDS = ['rules', 'checks', 'tables', 'views', 'guards', 'talks', 'page'];
 const STYLE_KEYS = Object.keys(STYLE).sort();
 /** The name of a style. What isn't a style is left out. */
 function styleId(s) {
@@ -70,7 +76,7 @@ class Runs {
  *  numbers, { p, n, first }, or a list of names, { p, n, list }. A row that was sorted is at the place `at` gives for it, and otherwise
  *  at the one it is named after. Only rows in a list are ever in `at`. */
 class Axis {
-  constructor(most, usual) { this.most = most; this.usual = usual; this.parts = []; this.end = 0; this.off = 0; this.at = new Map(); this.size = new Map(); this.hidden = new Set(); this.filtered = new Set(); this.style = new Map(); this.sums = null; }
+  constructor(most, usual) { this.most = most; this.usual = usual; this.parts = []; this.end = 0; this.off = 0; this.at = new Map(); this.size = new Map(); this.hidden = new Set(); this.filtered = new Set(); this.style = new Map(); this.level = new Map(); this.sums = null; }
   get plain() { return !this.parts.length && !this.off; }
   id(p) { if (p >= this.end) return p + this.off; const x = this.parts[this.part(p)]; return x.list ? x.list[p - x.p] : x.first + p - x.p; }
   /** The part a position is in. */
@@ -199,6 +205,7 @@ function axisFrom(x, most, usual) {
   for (const [k, v] of x.size) a.size.set(readName(k, most), v);
   for (const k of x.hidden) a.hidden.add(readName(k, most));
   for (const [k, v] of x.style) a.style.set(readName(k, most), v);
+  for (const [k, v] of x.level) a.level.set(readName(k, most), v);
   return a;
 }
 /** The other way round. */
@@ -210,9 +217,10 @@ function axisInto(a) {
   for (const [k, v] of a.size) if (a.pos(k) >= 0 && v !== a.usual) x.size.set(String(k), v);
   for (const k of a.hidden) if (a.pos(k) >= 0) x.hidden.add(String(k));
   for (const [k, v] of a.style) if (v && a.pos(k) >= 0) x.style.set(String(k), v);
+  for (const [k, v] of a.level) if (v && a.pos(k) >= 0) x.level.set(String(k), v);
   return x;
 }
-const emptyAxis = () => ({ fresh: new Set(), gone: new Runs(), at: new Map(), size: new Map(), hidden: new Set(), style: new Map() });
+const emptyAxis = () => ({ fresh: new Set(), gone: new Runs(), at: new Map(), size: new Map(), hidden: new Set(), style: new Map(), level: new Map() });
 
 // ---- reading ------------------------------------------------------------------------------------------------------------------------
 
@@ -238,6 +246,7 @@ function readAxis(x, most, fix) {
   for (const [k, v] of Object.entries(x.size || {})) { if (!(typeof v === 'number' && v >= 2 && v <= 2000)) bad(); a.size.set(nameOf(k, most), Math.round(v)); }
   for (const k of x.hidden || []) a.hidden.add(nameOf(k, most));
   for (const [k, v] of Object.entries(x.style || {})) { const s = fix(v); if (s) a.style.set(nameOf(k, most), s); }
+  for (const [k, v] of Object.entries(x.level || {})) { if (!Number.isInteger(v) || v < 1 || v > 7) bad(); a.level.set(nameOf(k, most), v); }
   return a;
 }
 const corner = (s) => { const m = /^([^,]+),([^,]+)$/.exec(s); return m && readName(m[1], COLS) !== null && readName(m[2], ROWS) !== null ? s : bad(); };
@@ -256,13 +265,14 @@ function read(bytes) {
   if (!plainObject(j.sheets) || !Object.keys(j.sheets).length) bad();
   for (const [id, s] of Object.entries(j.sheets)) {
     if (!ID.test(id) || !plainObject(s) || typeof s.name !== 'string' || !s.name || typeof s.order !== 'string') bad();
-    const sh = { name: s.name, order: s.order, frozen: [0, 0], rows: readAxis(s.rows, ROWS, fix), cols: readAxis(s.cols, COLS, fix), merged: new Map(), filter: null, charts: new Map(), cells: s.cells ?? {}, more: {} };
+    const sh = { name: s.name, order: s.order, frozen: [0, 0], rows: readAxis(s.rows, ROWS, fix), cols: readAxis(s.cols, COLS, fix), merged: new Map(), filter: null, charts: new Map(), cells: s.cells ?? {}, more: {}, things: {} };
     if (s.frozen) { if (!Array.isArray(s.frozen) || s.frozen.length !== 2 || s.frozen.some((n) => !Number.isInteger(n) || n < 0 || n > 1000)) bad(); sh.frozen = s.frozen; }
     if (s.plain === true) sh.more.plain = true;
     if (s.tab !== undefined) { if (!COLOUR.test(s.tab)) bad(); sh.more.tab = s.tab; }
     for (const [k, v] of Object.entries(s.merged || {})) sh.merged.set(corner(k), corner(v));
     if (s.filter) { const f = s.filter; if (!plainObject(f) || typeof f.range !== 'string' || !plainObject(f.columns || {})) bad(); sh.filter = f; }
     for (const [k, v] of Object.entries(s.charts || {})) { if (!ID.test(k) || !plainObject(v) || typeof v.range !== 'string') bad(); sh.charts.set(k, v); }
+    for (const kind of KINDS) for (const [k, v] of Object.entries(s[kind] || {})) { if (!ID.test(k) || !plainObject(v) || !fits(kind, v)) bad(); (sh.things[kind] ??= new Map()).set(k, v); }
     if (!plainObject(sh.cells)) bad();
     for (const r in sh.cells) {
       const row = sh.cells[r];
@@ -282,6 +292,9 @@ function read(bytes) {
   }
   return doc;
 }
+/** Whether something over the cells has the parts that everything else relies on. The rest is looked at where it is used. */
+const areasIn = (l) => Array.isArray(l) && l.length > 0 && l.length <= 2000 && l.every((x) => typeof x === 'string' && x[0] === '=');
+const fits = (kind, v) => (kind === 'talks' ? typeof v.cell === 'string' && !!corner(v.cell) && typeof v.text === 'string' : kind === 'page' ? true : areasIn(v.on) && (v.columns === undefined || plainObject(v.columns)));
 const scalar = (v) => v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && isFinite(v));
 
 // ---- writing ---------------------------------------------------------------------------------------------------------------------------
@@ -302,11 +315,13 @@ function axisText(a, most, used) {
   if (a.size.size) p.push(`"size":${mapText(a.size, most)}`);
   if (a.hidden.size) p.push(`"hidden":${JSON.stringify([...a.hidden].sort(byName(most)))}`);
   if (a.style.size) { a.style.forEach((v) => used.add(v)); p.push(`"style":${mapText(a.style, most)}`); }
+  if (a.level.size) p.push(`"level":${mapText(a.level, most)}`);
   return p.length ? `{${p.join(',')}}` : '';
 }
 /** `rows` in a sheet may be a list of ready [name, text, styles] instead of `cells`, so that a large sheet isn't written anew each time. */
 function write(doc) {
   const used = new Set(), sheets = [];
+  let newer = false;
   for (const id of [...doc.sheets.keys()].sort()) {
     const s = doc.sheets.get(id), p = [`"name":${JSON.stringify(s.name)}`, `"order":${JSON.stringify(s.order)}`];
     if (s.frozen[0] || s.frozen[1]) p.push(`"frozen":[${s.frozen}]`);
@@ -318,6 +333,8 @@ function write(doc) {
     if (s.merged.size) p.push(`"merged":${mapText(s.merged)}`);
     if (s.filter) p.push(`"filter":${steady(s.filter)}`);
     if (s.charts.size) p.push(`"charts":{${[...s.charts.keys()].sort().map((k) => `"${k}":${steady(s.charts.get(k))}`).join(',')}}`);
+    if (s.rows.level.size || s.cols.level.size) newer = true;
+    for (const kind of KINDS) { const m = s.things?.[kind]; if (m?.size) { newer = true; p.push(`"${kind}":{${[...m.keys()].sort().map((k) => `"${k}":${steady(m.get(k))}`).join(',\n')}}`); } }
     const lines = [];
     if (s.ready) for (const [r, text, st] of s.ready) { if (text) lines.push(`"${r}":{${text}}`); for (const x of st) used.add(x); }
     else for (const r of keysOf(s.cells, ROWS)) { const row = s.cells[r], text = cellsText(row); if (!text) continue; lines.push(`"${r}":{${text}}`); for (const c in row) if (Array.isArray(row[c]) && row[c][1]) used.add(row[c][1]); }
@@ -326,7 +343,8 @@ function write(doc) {
   }
   used.delete('');
   const st = [...used].sort().map((k) => `"${k}":${JSON.stringify(styles.get(k))}`).join(',\n');
-  return `{"allodial":"sheets","version":${VERSION},\n` + (st && `"styles":{\n${st}\n},\n`) + (doc.names.size ? `"names":${mapText(doc.names)},\n` : '') + (doc.kept.length ? `"kept":${JSON.stringify([...doc.kept].sort((a, b) => (a.join('\u0000') < b.join('\u0000') ? -1 : 1)))},\n` : '') + `"sheets":{\n${sheets.join(',\n')}\n}}\n`;
+  newer ||= [...used].some((k) => styles.get(k)?.rotate);
+  return `{"allodial":"sheets","version":${newer ? VERSION : 1},\n` + (st && `"styles":{\n${st}\n},\n`) + (doc.names.size ? `"names":${mapText(doc.names)},\n` : '') + (doc.kept.length ? `"kept":${JSON.stringify([...doc.kept].sort((a, b) => (a.join('\u0000') < b.join('\u0000') ? -1 : 1)))},\n` : '') + `"sheets":{\n${sheets.join(',\n')}\n}}\n`;
 }
 const encoder = new TextEncoder();
 const blank = () => encoder.encode('{"allodial":"sheets","version":1,\n"sheets":{\n"1":{"name":"Sheet 1",\n"order":"V",\n"cells":{}}\n}}\n');
@@ -382,7 +400,8 @@ function mergeAxis(b, o, t, touched, names) {
   for (const id of new Set([...o.fresh, ...t.fresh])) if ((o.fresh.has(id) && t.fresh.has(id)) || !b.fresh.has(id) || touched(id, o.fresh.has(id) ? 'o' : 't')) fresh.add(id);
   const live = (k) => (k.includes('+') ? fresh.has(k) : !gone.has(+k)), keep = (m) => { for (const k of [...m.keys()]) if (!live(k)) m.delete(k); return m; };
   const A = (x) => mapText(x.at), at = A(o) === A(t) || A(t) === A(b) ? o.at : A(o) === A(b) ? t.at : A(o) > A(t) ? o.at : t.at; // of two sorts, one
-  const out = { gone, fresh, at: keep(new Map(at)), size: keep(mergeMaps(b.size, o.size, t.size)), hidden: keep(mergeSets(b.hidden, o.hidden, t.hidden)), style: new Map() };
+  const out = { gone, fresh, at: keep(new Map(at)), size: keep(mergeMaps(b.size, o.size, t.size)), hidden: keep(mergeSets(b.hidden, o.hidden, t.hidden)), style: new Map(), level: keep(mergeMaps(b.level, o.level, t.level)) };
+  for (const [k, v] of b.level) if ((!o.level.has(k) && t.level.get(k) === v) || (!t.level.has(k) && o.level.get(k) === v)) out.level.delete(k); // a group that one side took apart
   for (const k of new Set([...o.style.keys(), ...t.style.keys()])) { const s = mergeStyles(b.style.get(k) || '', o.style.get(k) || '', t.style.get(k) || ''); if (s && live(k)) out.style.set(k, s); }
   if (out.at.size) { // a place that two rows would share means the sort can't be kept
     const places = new Set(); let ok = true;
@@ -392,6 +411,30 @@ function mergeAxis(b, o, t, touched, names) {
   }
   return { ...out, live };
 }
+
+/** What somebody wrote themselves. If both sides changed it, the other one is kept as well. */
+const LEFT = { name: 'Name of a table or an area', text: 'Text of a comment', say: 'Words for a cell' };
+const absent = (v) => v === undefined;
+/** An object by its parts, where a part that one side took away and the other left alone is gone. `columns` has parts of its own. */
+function mergeParts(b, o, t, both) {
+  const c = {}, p = b || {};
+  for (const f of new Set([...Object.keys(o), ...Object.keys(t)])) {
+    if ((absent(o[f]) && same(t[f], p[f])) || (absent(t[f]) && same(o[f], p[f]))) continue;
+    const v = f === 'columns' && plainObject(o[f]) && plainObject(t[f]) ? mergeParts(plainObject(p[f]) ? p[f] : {}, o[f], t[f]) : three(p[f], o[f], t[f], both?.(f));
+    if (!absent(v)) c[f] = v;
+  }
+  return c;
+}
+/** Things with names, such as charts. One that was taken away stays if the other side changed it. */
+function mergeThings(b, o, t, both) {
+  const out = new Map();
+  for (const k of new Set([...o.keys(), ...t.keys()])) {
+    const p = b.get(k), x = o.get(k), y = t.get(k);
+    if (x && y) out.set(k, mergeParts(p, x, y, both)); else { const z = x || y; if (!p || steady(z) !== steady(p)) out.set(k, z); }
+  }
+  return out;
+}
+const mergeFilter = (b, o, t) => (o && t && !same(o, t) && !same(o, b) && !same(t, b) ? mergeParts(b, { columns: {}, ...o }, { columns: {}, ...t }) : three(b, o, t));
 
 function mergeSheet(b, o, t, kept) {
   const S = { o, t }, has = (x, r, c) => (r.includes('+') ? x.rows.fresh.has(r) : !x.rows.gone.has(+r)) && (c.includes('+') ? x.cols.fresh.has(c) : !x.cols.gone.has(+c));
@@ -419,20 +462,15 @@ function mergeSheet(b, o, t, kept) {
     if (any) cells[r] = row;
   }
   const say = (what) => (x, y) => { kept(what, y); return x; };
-  const charts = new Map(), none = {};
-  for (const k of new Set([...o.charts.keys(), ...t.charts.keys()])) {
-    const p = b.charts.get(k), x = o.charts.get(k), y = t.charts.get(k);
-    if (!x || !y) { const z = x || y; if (!p || steady(z) !== steady(p)) charts.set(k, z); continue; }
-    const c = {};
-    for (const f of new Set([...Object.keys(x), ...Object.keys(y)])) { const v = three((p || none)[f], x[f], y[f], f === 'title' ? say('Title of a chart') : undefined); if (v !== undefined && !(x[f] === undefined && same(y[f], p?.[f])) && !(y[f] === undefined && same(x[f], p?.[f]))) c[f] = v; }
-    charts.set(k, c);
-  }
+  const charts = mergeThings(b.charts, o.charts, t.charts, (f) => (f === 'title' ? say('Title of a chart') : undefined)), things = {};
+  for (const kind of KINDS) if (o.things[kind] || t.things[kind]) { const m = mergeThings(b.things[kind] || new Map(), o.things[kind] || new Map(), t.things[kind] || new Map(), (f) => (LEFT[f] ? say(LEFT[f]) : undefined)); if (m.size) things[kind] = m; }
   const more = {};
   for (const k of ['plain', 'tab']) { const v = three(b.more[k], o.more[k], t.more[k]); if (v !== undefined) more[k] = v; }
-  const out = { name: three(b.name, o.name, t.name, say('Name of a sheet')), order: three(b.order, o.order, t.order), frozen: [0, 1].map((i) => three(b.frozen[i], o.frozen[i], t.frozen[i])), rows, cols, merged: mergeMaps(b.merged, o.merged, t.merged), filter: three(b.filter, o.filter, t.filter), charts, cells, more };
+  const out = { name: three(b.name, o.name, t.name, say('Name of a sheet')), order: three(b.order, o.order, t.order), frozen: [0, 1].map((i) => three(b.frozen[i], o.frozen[i], t.frozen[i])), rows, cols, merged: mergeMaps(b.merged, o.merged, t.merged), filter: mergeFilter(b.filter, o.filter, t.filter), charts, things, cells, more };
   // What was taken away on one side and left alone on the other is gone.
   for (const [k, v] of b.merged) if ((!o.merged.has(k) && t.merged.get(k) === v) || (!t.merged.has(k) && o.merged.get(k) === v)) out.merged.delete(k);
   if ((!o.filter && same(b.filter, t.filter)) || (!t.filter && same(b.filter, o.filter))) out.filter = null;
+  if (out.filter) { const m = /^=\[([^,:]+),([^,:]+)(?::([^,:]+),([^,:]+))?\]$/.exec(out.filter.range); if (m && !area(axisFrom(rows, ROWS, 1), axisFrom(cols, COLS, 1), m[1], m[2], m[3] ?? m[1], m[4] ?? m[2])) out.filter = null; } // the rows it was for are gone
   separate(out);
   return out;
 }
@@ -480,7 +518,7 @@ function area(R, C, c1, r1, c2, r2) {
   return a.r1 <= a.r2 && a.c1 <= a.c2 && a.r2 < ROWS && a.c2 < COLS ? a : null;
 }
 
-const emptySheet = () => ({ name: '', order: '', frozen: [0, 0], rows: emptyAxis(), cols: emptyAxis(), merged: new Map(), filter: null, charts: new Map(), cells: {}, more: {} });
+const emptySheet = () => ({ name: '', order: '', frozen: [0, 0], rows: emptyAxis(), cols: emptyAxis(), merged: new Map(), filter: null, charts: new Map(), things: {}, cells: {}, more: {} });
 const equal = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const asBytes = (x) => (typeof x === 'string' ? encoder.encode(x) : x instanceof Uint8Array ? x : new Uint8Array(x));
 
@@ -518,6 +556,6 @@ function merge(base, one, other) {
   return encoder.encode(write({ sheets, names: defined, kept: [...kept.values()] }));
 }
 
-Object.assign(Sheets, { ending: 'alsheet', readFile: read, writeFile: write, blank, merge, Axis, Apart, axisFrom, axisInto, emptyAxis, emptySheet, styleId, styleOf, restyle, pack, openCell: open, steady, areaOf: area, cellsText });
+Object.assign(Sheets, { ending: 'alsheet', KINDS, readFile: read, writeFile: write, blank, merge, Axis, Apart, axisFrom, axisInto, emptyAxis, emptySheet, styleId, styleOf, restyle, pack, openCell: open, steady, areaOf: area, cellsText });
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();

@@ -58,7 +58,7 @@ class Ranges {
 const WIDE = [0, 5, 14];
 
 class Sheet {
-  constructor(book, id) { this.book = book; this.id = id; this.name = ''; this.order = ''; this.rows = []; this.R = new Axis(ROWS, 24); this.C = new Axis(COLS, 100); this.frozen = [0, 0]; this.merged = []; this.filter = null; this.charts = new Map(); this.more = {}; this.ranges = new Ranges(); this.blocked = new Set(); this.wide = 0; this.far = false; this.spots = null; this.count = 0; }
+  constructor(book, id) { this.book = book; this.id = id; this.name = ''; this.order = ''; this.rows = []; this.R = new Axis(ROWS, 24); this.C = new Axis(COLS, 100); this.frozen = [0, 0]; this.merged = []; this.filter = null; this.charts = new Map(); this.more = {}; this.ranges = new Ranges(); this.blocked = new Set(); this.wide = 0; this.far = false; this.spots = null; this.count = 0; this.things = Object.fromEntries(Sheets.KINDS.map((k) => [k, new Map()])); this.viewing = null; }
   get slots() { return { rows: this.R, cols: this.C }; }
   cell(r, c) { return this.rows[r]?.cells[c] || null; }
   make(r, c) {
@@ -126,7 +126,7 @@ class Book {
     this.readNames();
     for (const [id, s] of doc.sheets) this.fill(this.byId.get(id), s);
     this.relink();
-    for (const s of this.sheets) if (s.filter) this.refilter(s);
+    for (const s of this.sheets) this.refilter(s);
     this.all();
   }
   addSheet(id, s) {
@@ -141,6 +141,7 @@ class Book {
     for (const [k, v] of s.merged) { const [c1, r1] = k.split(','), [c2, r2] = v.split(','), a = Sheets.areaOf(sheet.R, sheet.C, c1, r1, c2, r2); if (a) sheet.merged.push(a); }
     sheet.filter = s.filter && this.readFilter(sheet, s.filter);
     for (const [k, v] of s.charts) sheet.charts.set(k, this.readChart(sheet, v));
+    for (const kind in s.things) for (const [k, v] of s.things[kind]) sheet.things[kind].set(k, this.readThing(sheet, v));
     const cols = new Map(), irregular = !sheet.R.plain;
     for (const r in s.cells) {
       const rid = Sheets.readName(r, ROWS), p = irregular ? sheet.R.pos(rid) : rid, row = s.cells[r];
@@ -198,7 +199,7 @@ class Book {
       if (s.R.at.size) ready.sort((a, b) => order(a[0], b[0]));
       const slot = (r, c) => `${s.C.slot(c)},${s.R.slot(r)}`;
       const charts = new Map([...s.charts].map(([k, v]) => [k, this.writeChart(s, v)]));
-      sheets.set(s.id, { name: s.name, order: s.order, frozen: s.frozen, rows: axisInto(s.R), cols: axisInto(s.C), merged: new Map(s.merged.map((m) => [slot(m.r1, m.c1), slot(m.r2, m.c2)])), filter: s.filter && this.writeFilter(s, s.filter), charts, more: s.more, ready });
+      sheets.set(s.id, { name: s.name, order: s.order, frozen: s.frozen, rows: axisInto(s.R), cols: axisInto(s.C), merged: new Map(s.merged.map((m) => [slot(m.r1, m.c1), slot(m.r2, m.c2)])), filter: s.filter && this.writeFilter(s, s.filter), charts, things: Object.fromEntries(Object.entries(s.things).map(([kind, m]) => [kind, new Map([...m].map(([k, v]) => [k, this.writeThing(s, v)]))])), more: s.more, ready });
     }
     const names = new Map([...this.names].map(([k, n]) => [k, [n.name, n.src]]));
     return Sheets.writeFile({ sheets, names, kept: this.kept });
@@ -212,6 +213,23 @@ class Book {
   writeChart(s, v) { const { src, ...o } = v; return { ...o, range: v.range ? this.rangeOut(s, v.range) : src }; }
   readFilter(s, v) { const range = this.rangeIn(s, v.range); return range && { range, columns: new Map(Object.entries(v.columns || {}).map(([k, x]) => [Sheets.readName(k, COLS), x]).filter(([k]) => k !== null)) }; }
   writeFilter(s, v) { return { range: this.rangeOut(s, v.range), columns: Object.fromEntries([...v.columns].map(([k, x]) => [String(k), x])) }; }
+
+  /** Something that lies over the cells. `on` has its areas, and `f` the formulas in it, which are written as seen from the first cell. */
+  readThing(s, v) {
+    if (!v.on) return { ...v };
+    const on = v.on.map((r) => this.rangeIn(s, r)).filter((a) => a && a.sheet === s).map(({ r1, c1, r2, c2 }) => ({ r1, c1, r2, c2 })), x = { ...v, on, was: v.on, f: {}, src: {} };
+    for (const k of INSIDE) if (typeof v[k] === 'string' && v[k][0] === '=') { x.src[k] = v[k]; x.f[k] = Sheets.decode(v[k], s.id, on[0]?.r1 ?? 0, on[0]?.c1 ?? 0, this.places, this.formulas).f; }
+    return x;
+  }
+  writeThing(s, x) {
+    if (!x.on) return x;
+    const { f, src, was, ...v } = x;
+    v.on = x.on.length ? x.on.map((a) => this.rangeOut(s, a)) : was;
+    for (const k in f) v[k] = src[k] ??= Sheets.encode(f[k], s.id, x.on[0]?.r1 ?? 0, x.on[0]?.c1 ?? 0, this.places);
+    return v;
+  }
+  /** Everything with areas, as [sheet, kind, name, what the file says]. */
+  thingList() { const l = []; for (const s of this.sheets) for (const kind in s.things) for (const [k, v] of s.things[kind]) if (v.on) l.push([s.id, kind, k, this.writeThing(s, v)]); return l; }
 
   // ---- what depends on what -----------------------------------------------------------------------------------------------------
 
@@ -472,7 +490,7 @@ class Book {
         case 'insert': { const b = this.bring(s, x); if (b) { back.push(b); whole = true; } break; }
         case 'remove': { back.push(...this.take(s, x)); whole = true; break; }
         case 'order': { back.push(this.reorder(s, x)); whole = true; break; }
-        case 'prop': { const was = this.prop(s, x.what, x.id, x.v); back.push({ t: 'prop', s: x.s, what: x.what, id: x.id, v: was }); if (x.what === 'name') whole = true; if (x.what === 'merged') this.loose = [...(this.loose || []), ...s.blocked, ...this.spilled(s)]; if (x.what === 'filter' || x.what === 'hidden') whole = whole || this.sees(); break; }
+        case 'prop': { const was = this.prop(s, x.what, x.id, x.v); back.push({ t: 'prop', s: x.s, what: x.what, id: x.id, v: was }); if (x.what === 'name') whole = true; if (x.what === 'merged') this.loose = [...(this.loose || []), ...s.blocked, ...this.spilled(s)]; if (x.what === 'filter' || x.what === 'hidden' || (x.what === 'thing' && (x.id[0] === 'tables' || x.id[0] === 'views'))) whole = whole || this.sees(); break; }
         case 'sheet': {
           if (x.doc) { if (this.byId.has(x.id)) break; const made = this.addSheet(x.id, x.doc); this.arrange(); this.fill(made, x.doc); this.again(); for (const o of this.sheets) for (const [k, v] of o.charts) if (!v.range) o.charts.set(k, this.readChart(o, { ...v, range: v.src })); back.push({ t: 'sheet', id: x.id, doc: null }); } else {
             const old = this.byId.get(x.id);
@@ -532,13 +550,15 @@ class Book {
   number(s) { let w = 0; for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const row = s.rows[r]; if (row) { row.cells.forEach((x, c) => { if (x) { x.r = r; x.c = c; } }); w = Math.max(w, row.cells.length); } } s.wide = w; }
 
   /** The merged areas, the filter and the charts that a change of rows may have to bring back. */
-  areas(s) { return { merged: s.merged.map((m) => this.rangeOut(s, m)), filter: s.filter && this.writeFilter(s, s.filter), charts: this.sheets.flatMap((o) => [...o.charts].filter(([, v]) => v.range ? v.range.sheet === s : v.src === '=#REF!').map(([k, v]) => [o.id, k, this.writeChart(o, v).range])) }; }
+  areas(s) { return { merged: s.merged.map((m) => this.rangeOut(s, m)), filter: s.filter && this.writeFilter(s, s.filter), things: this.thingList(), charts: this.sheets.flatMap((o) => [...o.charts].filter(([, v]) => v.range ? v.range.sheet === s : v.src === '=#REF!').map(([k, v]) => [o.id, k, this.writeChart(o, v).range])) }; }
   /** Brings them back, if nobody has changed them since. */
   areasBack(s, was, then, now) {
     if (!was) return;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (same(now.merged, then.merged)) s.merged = was.merged.map((m) => this.rangeIn(s, m)).filter(Boolean).map(({ r1, c1, r2, c2 }) => ({ r1, c1, r2, c2 }));
     if (same(now.filter, then.filter)) s.filter = was.filter && this.readFilter(s, was.filter);
+    const key = (x) => x.slice(0, 3).join('|'), a = new Map(then.things.map((x) => [key(x), x[3]])), b = new Map(now.things.map((x) => [key(x), x[3]]));
+    for (const x of was.things) if (same(a.get(key(x)), b.get(key(x)))) { const o = this.byId.get(x[0]); if (o) o.things[x[1]].set(x[2], this.readThing(o, x[3])); }
     for (const [i, [o, k, src]] of was.charts.entries()) { const own = this.byId.get(o), v = own?.charts.get(k), l = now.charts.find((c) => c[0] === o && c[1] === k); if (v && l && l[2] === then.charts[i]?.[2]) own.charts.set(k, this.readChart(own, { ...this.writeChart(own, v), range: src })); }
   }
 
@@ -564,7 +584,7 @@ class Book {
       if (rows) s.slide(g.i, n); else for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const row = s.rows[r]; if (!row || row.cells.length <= g.i) continue; row.cells = [...row.cells.slice(0, g.i), ...Array(n).fill(null), ...row.cells.slice(g.i)]; if (row.cells.length > COLS) row.cells.length = COLS; }
       this.slideAll(s, x.axis, g.i, n);
     }
-    for (const k of ['size', 'style']) if (x[k]) for (const [id, v] of x[k]) A[k].set(id, v);
+    for (const k of ['size', 'style', 'level']) if (x[k]) for (const [id, v] of x[k]) A[k].set(id, v);
     if (x.hidden) for (const id of x.hidden) A.hidden.add(id);
     A.sums = null;
     this.number(s);
@@ -603,7 +623,7 @@ class Book {
     const ids = list.map((l) => l[1]), cells = [], gone = new Set(ids), has = (m) => [...m].filter(([k]) => gone.has(k));
     const grab = (y) => { if (y && !y.empty) cells.push([s.R.id(y.r), s.C.id(y.c), this.pack(y)]); if (y?.from) { y.from = null; y.val = null; } };
     for (const [p] of list) if (rows) s.rows[p]?.cells.forEach(grab); else for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) grab(s.rows[r]?.cells[p]);
-    const back = { t: 'insert', s: s.id, axis: x.axis, ids, cells, restore: true, at: has(A.at), size: has(A.size), style: has(A.style), hidden: ids.filter((id) => A.hidden.has(id)), areas: this.areas(s), ...(x.ends && { ends: x.ends.map(([o, r, c, was, now]) => [o, r, c, now, was]) }) };
+    const back = { t: 'insert', s: s.id, axis: x.axis, ids, cells, restore: true, at: has(A.at), size: has(A.size), style: has(A.style), level: has(A.level), hidden: ids.filter((id) => A.hidden.has(id)), areas: this.areas(s), ...(x.ends && { ends: x.ends.map(([o, r, c, was, now]) => [o, r, c, now, was]) }) };
     for (let i = list.length - 1; i >= 0;) { // from the end, in runs
       let k = i;
       while (k && list[k - 1][0] === list[k][0] - 1) k--;
@@ -613,7 +633,7 @@ class Book {
       this.slideAll(s, x.axis, p, -n);
       i = k - 1;
     }
-    for (const id of ids) { A.at.delete(id); A.size.delete(id); A.style.delete(id); A.hidden.delete(id); A.filtered.delete(id); }
+    for (const id of ids) { A.at.delete(id); A.size.delete(id); A.style.delete(id); A.level.delete(id); A.hidden.delete(id); A.filtered.delete(id); }
     A.close();
     this.number(s);
     this.asBefore(x.ends);
@@ -638,6 +658,14 @@ class Book {
     const fix = (a) => { const y = down ? Sheets.slide(a.r1, a.r2, at, n, most) : Sheets.slide(a.c1, a.c2, at, n, most); if (!y) return null; return down ? { ...a, r1: y[0], r2: y[1] } : { ...a, c1: y[0], c2: y[1] }; };
     s.merged = s.merged.map(fix).filter((m) => m && (m.r1 !== m.r2 || m.c1 !== m.c2));
     if (s.filter) { const a = fix(s.filter.range); s.filter = a && { ...s.filter, range: a }; }
+    for (const o of this.sheets) for (const kind in o.things) for (const [id, v] of o.things[kind]) {
+      if (!v.on || (o !== s && !Object.keys(v.f).length)) continue;
+      const first = o === s ? v.on.findIndex(fix) : 0, was = v.on[first], on = o === s ? v.on.map(fix).filter(Boolean) : v.on;
+      if (!was) { if (v.on.length) o.things[kind].delete(id); continue; }
+      const top = down ? was.r1 : was.c1, from = o === s && n < 0 && top >= at && top < at - n ? at - n : top; // the first cell that is still there
+      for (const k in v.f) { const f = Sheets.shift(v.f[k], o.id, down ? from : was.r1, down ? was.c1 : from, on[0].r1, on[0].c1, s.id, axis, at, n, known); if (from !== top) v.src[k] = null; v.f[k] = f; }
+      v.on = on;
+    }
     for (const o of this.sheets) for (const v of o.charts.values()) if (v.range && v.range.sheet === s) { const a = fix(v.range); if (a) v.range = a; else { v.src = '=#REF!'; v.range = null; } }
   }
   /** Rows change places. `at` has [row, place]. References to other rows of the same sheet stay as far away as they were. */
@@ -681,20 +709,33 @@ class Book {
       case 'plain': case 'tab': was = s.more[what] ?? null; if (v === null || v === false) delete s.more[what]; else s.more[what] = v; return was;
       case 'merged': was = s.merged.map((m) => this.rangeOut(s, m)); s.merged = v.map((m) => this.rangeIn(s, m)).filter(Boolean).map(({ r1, c1, r2, c2 }) => ({ r1, c1, r2, c2 })); return was;
       case 'filter': was = s.filter && this.writeFilter(s, s.filter); s.filter = v && this.readFilter(s, v); this.refilter(s); return was;
+      case 'level': case 'clevel': { const A = what === 'level' ? s.R : s.C; was = A.level.get(id) || null; if (v) A.level.set(id, v); else A.level.delete(id); return was; }
+      case 'thing': { const [kind, k] = id, m = s.things[kind], x = m.get(k); was = x ? this.writeThing(s, x) : null; if (v) m.set(k, this.readThing(s, v)); else m.delete(k); if (kind === 'tables' || kind === 'views') this.refilter(s); return was; }
       case 'chart': { const c = s.charts.get(id); was = c ? this.writeChart(s, c) : null; if (v) s.charts.set(id, this.readChart(s, v)); else s.charts.delete(id); return was; }
     }
     return null;
   }
+  /** The filters of a sheet as { range, columns, kind, id }. A view that is open here takes the place of the filter that all see. */
+  filters(s) {
+    const own = s.viewing && s.things.views.get(s.viewing), l = [], cols = (x) => new Map(Object.entries(x || {}).map(([k, v]) => [Sheets.readName(k, COLS), v]).filter(([k, v]) => k !== null && v && typeof v === 'object'));
+    if (own?.on[0]) l.push({ range: own.on[0], columns: cols(own.columns), kind: 'views', id: s.viewing }); else if (s.filter) l.push({ range: s.filter.range, columns: s.filter.columns, kind: 'filter' });
+    for (const [id, t] of s.things.tables) if (t.on[0] && !t.bare) l.push({ range: t.total ? { ...t.on[0], r2: t.on[0].r2 - 1 } : t.on[0], columns: cols(t.columns), kind: 'tables', id });
+    return l;
+  }
   /** Hides the rows a filter leaves out. */
   refilter(s) {
-    const A = s.R; A.filtered.clear(); A.sums = null;
-    if (!s.filter) return;
-    this.run();
-    const { range, columns } = s.filter, tests = [...columns].map(([id, x]) => [s.C.pos(id), filterTest(x)]).filter(([c]) => c >= range.c1 && c <= range.c2);
-    if (!tests.length) return;
-    for (let r = range.r1 + 1; r <= range.r2; r++) if (!tests.every(([c, ok]) => ok(this.read(s, r, c), s, r, c))) A.filtered.add(A.id(r));
+    const A = s.R; if (A.filtered.size) { A.filtered.clear(); A.sums = null; }
+    for (const { range, columns } of this.filters(s)) {
+      const tests = [...columns].map(([id, x]) => [s.C.pos(id), filterTest(x)]).filter(([c]) => c >= range.c1 && c <= range.c2);
+      if (!tests.length) continue;
+      this.run();
+      A.sums = null;
+      for (let r = range.r1 + 1; r <= range.r2; r++) if (!tests.every(([c, ok]) => ok(this.read(s, r, c), s, r, c))) A.filtered.add(A.id(r));
+    }
   }
 }
+/** Parts of rules and checks that may be formulas. */
+const INSIDE = ['a', 'b', 'f', 'from'];
 /** A filter for one column: { hide: [texts] } or { when: [">5", …], any: true }. */
 function filterTest(x) {
   if (Array.isArray(x.when)) { const l = x.when.map((w) => Sheets.condition(typeof w === 'string' ? w : '')); return x.any ? (v) => l.some((f) => f(v)) : (v) => l.every((f) => f(v)); }

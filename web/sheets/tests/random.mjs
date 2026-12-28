@@ -15,8 +15,8 @@ export function entry(R, book, sheet, r, c, word) {
   return { f: book.parse(t, sheet, r, c) };
 }
 export function step(R, book, word) {
-  const s = R.of(book.sheets), id = s.id, r = R.int(H), c = R.int(W), k = R.int(40), rid = s.R.id(r), cid = s.C.id(c);
-  const cell = (r, c) => { let v = entry(R, book, s, r, c, word); const x = { t: 'cell', s: id, r: s.R.id(r), c: s.C.id(c) }; if (v && v.f) { x.f = v.f; v = S.encode(v.f, id, r, c, book.places); } else if (S.isErr(v)) v = '=' + v.code; else if (typeof v === 'string' && /^[=']/.test(v)) v = "'" + v; const st = R() < 0.3 ? S.styleId(R.of([{ bold: true }, { fill: '#ffeeaa' }, { format: '0.00' }, { italic: true, align: 'right' }])) : '', n = R() < 0.1 ? word() : ''; x.e = S.pack(v, st, n, null); return x; };
+  const s = R.of(book.sheets), id = s.id, r = R.int(H), c = R.int(W), k = R.int(48), rid = s.R.id(r), cid = s.C.id(c);
+  const cell = (r, c) => { let v = entry(R, book, s, r, c, word); const x = { t: 'cell', s: id, r: s.R.id(r), c: s.C.id(c) }; if (v && v.f) { x.f = v.f; v = S.encode(v.f, id, r, c, book.places); } else if (S.isErr(v)) v = '=' + v.code; else if (typeof v === 'string' && /^[=']/.test(v)) v = "'" + v; const st = R() < 0.3 ? S.styleId(R.of([{ bold: true }, { fill: '#ffeeaa' }, { format: '0.00' }, { italic: true, align: 'right' }, { rotate: 45 }])) : '', n = R() < 0.1 ? word() : ''; x.e = S.pack(v, st, n, null); return x; };
   if (k < 20) return [cell(r, c)];
   if (k < 22) return [cell(r, c), cell(R.int(H), R.int(W)), cell(R.int(H), R.int(W))];
   if (k < 24) return [{ t: 'cell', s: id, r: rid, c: cid, e: null }];
@@ -29,6 +29,16 @@ export function step(R, book, word) {
   if (k === 36) { const n = Math.max(...book.sheets.map((x) => +x.id || 0)) + 1 + R.int(100); if (book.sheets.length > 3) return [{ t: 'sheet', id, doc: null }]; return [{ t: 'sheet', id: String(n), doc: { ...S.emptySheet(), name: `T ${n}`, order: 'W' + n } }]; }
   if (k === 37) return [{ t: 'prop', s: id, what: 'name', v: R.of(['It’s', "O'x", 'A b', 'Sum']) + R.int(1000) }];
   if (k === 38) return [{ t: 'prop', s: id, what: 'chart', id: 'c' + R.int(5), v: { type: 'line', range: book.rangeOut(s, { sheet: R.of(book.sheets), r1: r, c1: c, r2: r + 4, c2: c + 1 }), title: word(), at: { x: 1, y: 2, w: 300, h: 200 } } }];
+  if (k > 39) {
+    const kind = R.of(S.KINDS), n = kind[0] + R.int(4), at = () => { const r = R.int(H), c = R.int(W); return book.rangeOut(s, { r1: r, c1: c, r2: r + R.int(4), c2: c + R.int(3) }); }, now = s.things[kind].get(n), was = now && book.writeThing(s, now);
+    const v = (v) => [{ t: 'prop', s: id, what: 'thing', id: [kind, n], v }], inside = (t) => { const a = was?.on ? now.on[0] : null; return S.encode(book.parse(t, s, a?.r1 ?? 0, a?.c1 ?? 0), id, a?.r1 ?? 0, a?.c1 ?? 0, book.places); };
+    if (k > 44) return R() < 0.5 ? [{ t: 'prop', s: id, what: 'level', id: rid, v: R.of([null, 1, 2]) }, { t: 'prop', s: id, what: 'clevel', id: cid, v: R.of([null, 1]) }] : [{ t: 'prop', s: id, what: 'filter', v: s.filter && R() < 0.3 ? null : { range: s.filter ? book.rangeOut(s, s.filter.range) : at(), columns: { ...(s.filter && book.writeFilter(s, s.filter).columns), [cid]: { hide: [word()] } } } }];
+    if (was && R() < 0.2) return v(null);
+    if (kind === 'talks') return v(was ? { ...was, ['+' + word()]: ['Ana', '2026-12-28T10:00', word()], ...(R() < 0.3 && { text: word() }) } : { cell: `${cid},${rid}`, by: 'Ana', when: '2026-12-28T10:00', text: word() });
+    if (kind === 'page') return v({ ...was, [R.of(['land', 'grid', 'heads'])]: R() < 0.5 });
+    if (was && now.on.length) return v(R() < 0.4 ? { ...was, on: [...was.on, at()].slice(-3), a: undefined, f: undefined } : { ...was, ...(kind === 'tables' && { columns: { ...was.columns, [cid]: { hide: [word()] } } }), name: word(), order: R.int(9), a: R() < 0.5 ? '5' : inside(`${S.cellName(R.int(H), R.int(W))}*2`) });
+    return v({ on: [at()], name: word(), type: 'formula', f: S.encode(book.parse('1+1', s, 0, 0), id, 0, 0, book.places) });
+  }
   return [{ t: 'name', id: 'rate', v: ['Rate', S.encode(book.parse(`$${S.colName(c)}$${r + 1}`, s, 0, 0), book.sheets[0].id, 0, 0, book.places)] }, { t: 'prop', s: id, what: 'style', id: rid, v: S.styleId({ bold: true }) }];
 }
 export const text = (b) => new TextDecoder().decode(b);
