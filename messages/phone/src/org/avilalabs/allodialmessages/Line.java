@@ -645,10 +645,15 @@ final class Line extends ViewGroup {
         return s;
     }
 
+    /** How far down in the row the bubble begins. */
+    int head() { return body == null ? 0 : body.getTop(); }
+
     @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo i) {
         super.onInitializeAccessibilityNodeInfo(i);
         i.setContentDescription(getContentDescription());
         if (u == null || u.n.is("note")) return;
+        i.setClickable(true);
+        i.setLongClickable(true);
         i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
         i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Reactions and more"));
         if (u.n.links.length > 0) i.addAction(new AccessibilityAction(R.id.link, "Open the link"));

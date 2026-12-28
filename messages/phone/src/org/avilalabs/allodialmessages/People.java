@@ -551,11 +551,11 @@ final class People extends Page {
         int sealed = s.optInt("sealed"), shown = s.optInt("shown");
         if (shown > 0) h.line("Close the old messages", () -> on.command("close-old"));
         else if (sealed > 0) h.line("Open old messages with the device", () -> on.act(() -> Core.json("open-old"), on::fresh));
-        Look.add(h.in, Look.text(on, "Set of words " + (s.optInt("person") + 1) + ". This phone was replaced " + switch (s.optInt("generation")) {
-            case 0 -> "never";
-            case 1 -> "once";
-            default -> s.optInt("generation") + " times";
-        } + " before. A new phone will ask for that.", 14, R.color.dim), 6);
+        Look.add(h.in, Look.text(on, "Set of words " + (s.optInt("person") + 1) + ", " + switch (s.optInt("generation")) {
+            case 0 -> "never replaced";
+            case 1 -> "replaced once";
+            default -> "replaced " + s.optInt("generation") + " times";
+        } + ". A new phone will ask for both.", 14, R.color.dim), 6);
         h.line("Address of the host", this::host);
         h.line("What this app doesn't do", () -> on.push(new Limits(on)));
     }

@@ -131,7 +131,8 @@ final class Roll extends ViewGroup {
             }
         }
         Map<String, Float> was = new HashMap<>();
-        for (Line l : lines) was.put(l.u.key, l.top + l.getTranslationY());
+        // The bubble is what stays in its place, whatever was put above it in its row.
+        for (Line l : lines) was.put(l.u.key, l.top + l.head() + l.getTranslationY());
         int before = rows.all.length;
         rows = now;
         if (end || stay == null) {
@@ -165,7 +166,7 @@ final class Roll extends ViewGroup {
         boolean moved = false;
         for (Line l : lines) {
             Float old = was.get(l.u.key);
-            l.from = old == null ? 0 : Look.clamp(old - l.top - pulled(), -getHeight(), getHeight());
+            l.from = old == null ? 0 : Look.clamp(old - l.top - l.head() - pulled(), -getHeight(), getHeight());
             moved |= Math.abs(l.from) > .5f;
             if (old == null && before > 0 && l.index >= before - 2) {
                 // It comes from below, together with those that make room for it.

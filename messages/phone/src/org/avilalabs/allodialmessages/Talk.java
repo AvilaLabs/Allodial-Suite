@@ -113,7 +113,8 @@ final class Talk extends Page {
         for (TextView x : new TextView[] {name, under}) {
             x.setSingleLine();
             x.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            Look.add(t, x, 0);
+            // As wide as its words, so that the bell stands next to them.
+            Look.add(t, x, 0, LayoutParams.WRAP_CONTENT, 0);
         }
         LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
         w.leftMargin = dp(11);

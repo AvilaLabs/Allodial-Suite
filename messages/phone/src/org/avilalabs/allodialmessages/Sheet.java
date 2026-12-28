@@ -36,6 +36,7 @@ class Sheet extends FrameLayout implements Layer {
         in.setClickable(true);
         int side = Look.dp(on, 22);
         in.setPadding(side, side, side, side);
+        in.setClipToPadding(false);
         box = Look.scroll(in);
         box.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, 30)));
         box.setClipToOutline(true);
@@ -123,7 +124,12 @@ class Sheet extends FrameLayout implements Layer {
             close();
             tap.run();
         });
-        return Look.add(in, t, 0);
+        Look.add(in, t, 0);
+        // Its words stand under the heading, and what lights up when it is pressed is a little wider.
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) t.getLayoutParams();
+        p.leftMargin = p.rightMargin = -Look.dp(on, 14);
+        t.setLayoutParams(p);
+        return t;
     }
 
     /** A line with a drawing in front. */

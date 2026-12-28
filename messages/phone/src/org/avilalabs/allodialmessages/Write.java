@@ -72,7 +72,7 @@ final class Write extends LinearLayout {
         field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setMaxLines(6);
         field.setLineSpacing(0, 1.12f);
-        field.setMinHeight(Look.dp(on, 46));
+        field.setMinHeight(Look.dp(on, 48));
         field.setGravity(Gravity.CENTER_VERTICAL);
         field.setPadding(Look.dp(on, 17), Look.dp(on, 10), Look.dp(on, 50), Look.dp(on, 11));
         box.addView(field, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -275,7 +275,7 @@ final class Write extends LinearLayout {
             addView(Look.button(on, R.drawable.i_trash, ink.mid, "Throw it away", () -> away(true)),
                 new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
             loud = new Loud();
-            addView(loud, new LayoutParams(0, Look.dp(on, 46), 1));
+            addView(loud, new LayoutParams(0, Look.dp(on, 48), 1));
             stop = Look.button(on, R.drawable.i_pause, ink.mid, "Stop and listen", this::listen);
             addView(stop, new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
             ImageView go = round(R.drawable.i_up, ink.accent, ink.onAccent);
