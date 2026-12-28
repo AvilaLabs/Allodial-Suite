@@ -102,6 +102,23 @@ files! {
     "forms/builder.js" SCRIPT;
     "forms/results.js" SCRIPT;
     "forms/forms.js" SCRIPT;
+    "contacts/contacts.css" "text/css; charset=utf-8";
+    "contacts/format.js" SCRIPT;
+    "contacts/merge.js" SCRIPT;
+    "contacts/book.js" SCRIPT;
+    "contacts/find.js" SCRIPT;
+    "contacts/same.js" SCRIPT;
+    "contacts/vcard.js" SCRIPT;
+    "contacts/csv.js" SCRIPT;
+    "contacts/signature.js" SCRIPT;
+    "contacts/qr.js" SCRIPT;
+    "contacts/given.js" SCRIPT;
+    "contacts/ui.js" SCRIPT;
+    "contacts/list.js" SCRIPT;
+    "contacts/person.js" SCRIPT;
+    "contacts/panels.js" SCRIPT;
+    "contacts/contacts.js" SCRIPT;
+    "contacts/sample.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }

@@ -271,15 +271,19 @@ search.addEventListener('input', () => {
 
 const PLACES = [['files', 'Files'], ['recent', 'Recent'], ['deleted', 'Deleted'], ['storage', 'Storage']];
 const nav = h('nav', { 'aria-label': 'Places' }, PLACES.map(([id, name]) => h('button', { 'data-go': id, onclick: () => go(id) }, icon(id), h('span', {}, name))));
+const OWN = Object.entries(PROGRAMS).filter(([, p]) => p.side);
+const own = h('nav', { class: 'own', 'aria-label': 'Programs' }, OWN.map(([k, p]) => h('button', { 'data-own': k, onclick: () => openOwn(k) }, icon(k), h('span', {}, p.name))));
+const narrow = matchMedia('(max-width: 760px)');
 const side = h('aside', {},
   h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')),
   h('button', { class: 'add', onclick: (e) => menu(e.currentTarget, [
+    ...(narrow.matches ? OWN.map(([k, p]) => [p.name, () => openOwn(k)]) : []), // the bar of a phone has no room for them
     ['Upload files', () => picker.click()],
     ['New folder', () => { if (S.view !== 'files') go('files'); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }],
     ...Object.entries(PROGRAMS).map(([k, p]) => [p.new, () => newFile(k)]),
     ['New text file', () => { if (S.view !== 'files') go('files'); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }],
   ]) }, icon('add'), h('span', {}, 'Add')),
-  nav,
+  nav, own,
   h('div', { class: 'low' },
     h('button', { 'data-go': 'computers', onclick: () => go('computers') }, icon('computers'), h('span', {}, 'Computers')),
     h('button', { class: 'demo', onclick: (e) => menu(e.currentTarget, real ? [['Change dark and light', darkLight]] : [

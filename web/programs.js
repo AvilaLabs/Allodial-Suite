@@ -6,6 +6,8 @@ const PROGRAMS = {
   doc: { of: Docs, name: 'Docs', blank: 'Untitled', new: 'New document', from: ['docx', 'md', 'markdown'], office: 'docx' },
   sheet: { of: Sheets, name: 'Sheets', blank: 'Untitled', new: 'New spreadsheet', from: ['xlsx', 'csv', 'tsv'], office: 'xlsx' },
   form: { of: Forms, name: 'Forms', blank: 'Untitled', new: 'New form', from: [], office: 'csv' },
+  // One of these is usually enough, so the side bar opens it at once.
+  contacts: { of: Contacts, name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
 };
 const programOf = (f) => PROGRAMS[f.type]?.of;
 const programFor = (name) => Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of.ending === extension(name));
@@ -19,6 +21,7 @@ async function bytesOf(f, v) {
   const b = v.body, out = new TextEncoder();
   return b.bytes ??= !b.title && !b.rows ? programOf(f).blank()
     : f.type === 'form' ? Forms.write(Forms.sample())
+    : f.type === 'contacts' ? Contacts.write(Contacts.sample())
     : f.type === 'doc' ? await Docs.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')))
     : await Sheets.imports.csv(out.encode(b.rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')));
 }
@@ -29,6 +32,14 @@ function newFile(kind) {
   const p = PROGRAMS[kind], bytes = p.of.blank(), f = add(kind, `${p.blank}.${p.of.ending}`, holding(p.of, bytes), bytes.length);
   render();
   view(f);
+}
+
+/** Opens the one that was changed last, and makes one if there is none. */
+function openOwn(kind) {
+  const all = [...S.files.values()].filter((f) => f.type === kind && !f.side && !cur(f).gone).sort((a, b) => cur(b).t - cur(a).t);
+  if (all.length) return view(all[0]);
+  go('files');
+  newFile(kind);
 }
 
 /** A Word or Excel file stays as it is, and beside it comes one that can be edited here. A text file shows first how it will be read. */

@@ -24,6 +24,7 @@ const ICON = {
   deleted: svg(20, `<path ${line} d="M3.5 5.5h13M8 5.3V3.5h4v1.8M5.2 5.8l.7 10.7h8.2l.7-10.7M8.4 8.8v4.6M11.6 8.8v4.6"/>`),
   storage: svg(20, `<path ${line} d="M3 3h14v14H3zM3 10.5h8M11 3v14M11 7h6"/>`),
   computers: svg(20, `<path ${line} d="M4 4.2h12v8.3H4zM2 15.8h16"/>`),
+  contacts: svg(20, `<circle ${line} cx="7.5" cy="6.8" r="2.8"/><path ${line} d="M2.5 16c.3-2.7 2.3-4.2 5-4.2s4.7 1.5 5 4.2M13 4.3a2.6 2.6 0 0 1 0 5M14.3 12c1.8.4 3 1.8 3.2 4"/>`),
   search: svg(20, `<circle ${line} cx="9" cy="9" r="5.4"/><path ${line} d="m13.2 13.2 3.6 3.6"/>`),
   add: svg(20, `<path ${line} d="M10 4v12M4 10h12"/>`),
   list: svg(20, `<path ${line} d="M3 5h14M3 10h14M3 15h14"/>`),
@@ -108,4 +109,4 @@ function thumb(f, v, kids = []) {
   return h('div', { class: 'thumb page' }, page);
 }
 
-const extension = (name) => (/\.([a-z0-9]{1,7})$/i.exec(name) || [])[1]?.toLowerCase() || '';
+const extension = (name) => (/\.([a-z0-9]{1,10})$/i.exec(name) || [])[1]?.toLowerCase() || '';
