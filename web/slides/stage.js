@@ -24,6 +24,7 @@
       desk.on('selection', () => { if (this.crop && !desk.sel.includes(this.crop)) this.crop = null; this.mark(); });
       desk.on('fonts', () => { for (const e of this.face.querySelectorAll('.sl-o')) e.unfit = true; D.fitAll(this.face); });
       desk.on('unwrite', () => this.unwrite());
+      desk.on('still', () => this.stop?.());
       desk.on('settle', () => { this.stop?.(); this.unwrite(); });
       desk.on('close', () => { this.unwrite(); this.seen?.disconnect(); });
       this.seen = new ResizeObserver(() => this.size());

@@ -454,7 +454,7 @@
       }
       if (alt) return false;
       if (k === 'f') { this.findOpen(); return true; } if (k === 'h') { this.findOpen(!ro); return true; } if (k === 'p') { this.print(); return true; }
-      if (k === 's' && !shift) { desk.tell('settle'); desk.save(); return true; }
+      if (k === 's' && !shift) { Promise.resolve(desk.save()).then(() => { if (!desk.failed) this.say('Saved'); }); return true; }
       if (ro) return false;
       if (k === 'k') { this.link(); return true; } if (k === 'm' && !shift) { this.newSlide(); return true; }
       if (shift && (k === '>' || k === '.' || e.code === 'Period')) { this.grow(1); return true; } if (shift && (k === '<' || k === ',' || e.code === 'Comma')) { this.grow(-1); return true; }

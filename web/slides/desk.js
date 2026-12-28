@@ -91,8 +91,8 @@
     }
     /** Only your own edits. What came from elsewhere since then stays, as taking back an edit is a merge too. */
     back(from, to) {
-      if (this.readonly) return;
-      this.tell('settle');
+      if (this.readonly || this.composing) return;
+      this.tell('still');
       const e = from.pop();
       if (!e) return;
       const now = this.deck, place = this.place(), plain = sameDeck(now, e.after);
@@ -245,6 +245,6 @@
         desk.start(deck);
       } catch (e) { clearTimeout(slow); desk.broken = true; wait.className = 'sl-wait bad'; wait.textContent = e.message; }
     })();
-    return { editor: desk, ready: desk.ready, changed: async (bytes) => { await desk.ready; if (!desk.broken) desk.changed(bytes); }, save: () => { if (desk.deck) { desk.tell('settle'); return desk.save(); } }, get unsaved() { return !!(desk.dirty || desk.saving); }, close: async () => { await desk.ready; return desk.close(); } };
+    return { editor: desk, ready: desk.ready, changed: async (bytes) => { await desk.ready; if (!desk.broken) desk.changed(bytes); }, save: () => { if (desk.deck) return desk.save(); }, get unsaved() { return !!(desk.dirty || desk.saving); }, close: async () => { await desk.ready; return desk.close(); } };
   };
 })();
