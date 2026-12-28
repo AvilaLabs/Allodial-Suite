@@ -428,7 +428,10 @@ impl World {
                 return;
             }
             let (when, was) = c.then[pick % c.then.len()].clone();
-            d.rewind(when).unwrap();
+            match d.rewind(when) {
+                Err(Fail::Host(_)) if d.computer() == 0 => return,
+                r => r.unwrap(),
+            };
             if was.values().flatten().all(|h| !self.removed.contains(h)) {
                 assert_eq!(shown(d), was, "computer {} doesn't show what it did at {when}", c.number);
             }
@@ -448,6 +451,7 @@ impl World {
             let (file, version, hash) = all[pick % all.len()];
             match d.restore(file, version) {
                 Err(Fail::Lost(_)) => return, // removed for good, and the host has nothing left of it
+                Err(Fail::Host(_)) if d.computer() == 0 => return,
                 r => r.unwrap(),
             }
             assert!(d.state.files[&file]
@@ -642,6 +646,12 @@ impl World {
             let none = |d: &Drive| d.computer() == 0 || d.generation() < self.generation;
             if n % 10 == 9 && self.computers.iter().any(|c| c.drive.as_ref().is_some_and(none)) {
                 self.pass(86_400);
+            }
+            // The number of a computer that is gone stays its own if the host lost some of what it said. When too few
+            // are left for everybody, only another key helps, or here some more numbers.
+            if n == 200 && self.most < 64 {
+                self.most = 64;
+                self.computers.iter_mut().for_each(|c| c.drive = None);
             }
             let trees: Vec<_> = self.computers.iter().map(|c| walk(&c.dir)).collect();
             let done = self

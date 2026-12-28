@@ -82,7 +82,8 @@ Each lane has a new name every day. The name is a hash of the key, the number of
 and nobody else can. A key has room for 64 computers at a time.
 
 When all 64 numbers have been used, a new computer takes the one that has been quiet the longest, for three days at least. It has to have read
-everything the last owner said. Then it goes on in the same lane and says everything it knows again. If the last owner comes back it finds
+everything the last owner said. If the host lost some of that, the number isn't given away until you change the key. Otherwise the new computer
+goes on in the same lane and says everything it knows again. If the last owner comes back it finds
 blocks that it didn't write, and does what section 8 says, so nothing of its work is lost. If all 64 really are in use, a new computer still gets
 everything, and says that it can only receive.
 

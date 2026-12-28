@@ -7,7 +7,7 @@
 use crate::crypto::{self, sha256, Key, PIECE_ROOM};
 use crate::disk::{self, exists, join, move_new, stat, write_whole, Scan, Seen as OnDisk, Stat};
 use crate::model::*;
-use crate::rows::{checked, read_journal, replay, unchecked, Event, Keep, Rows, COMPUTERS, DAY};
+use crate::rows::{checked, only_receives, read_journal, replay, unchecked, Event, Keep, Rows, DAY};
 use crate::wire::{Reader, Writer};
 use crate::{Fail, Result};
 use sha2::{Digest, Sha256};
@@ -226,7 +226,7 @@ impl Drive {
             self.checked_day = self.unseen_from;
         }
         if self.computer == 0 {
-            let why = format!("all {COMPUTERS} computer numbers of this key are in use, so this one only receives");
+            let why = only_receives();
             self.status.notes.push(why);
         }
         let r = self.arrange();

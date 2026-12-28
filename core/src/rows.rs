@@ -27,6 +27,12 @@ const OFF: u64 = 2;
 const EARLIER: u64 = 2 * OFF + 1;
 const LATER: u64 = 2 * OFF;
 const BACKUP_TRIES: u32 = 8;
+
+/// Why a computer without a number can't say anything.
+pub(crate) fn only_receives() -> String {
+    format!("all {COMPUTERS} computer numbers of this key are in use, so this one only receives")
+}
+
 /// The number of a computer that left no block for this many days can go to another one. If it comes back it
 /// takes a new number itself, so nothing depends on this. It only shouldn't happen every weekend.
 const QUIET: u64 = 3;
@@ -847,7 +853,7 @@ impl Rows {
     /// `instead` is where in the row the record begins that this one stands for.
     pub(crate) fn record(&mut self, ops: &[Op], index: Vec<u8>, again: bool, instead: Option<u64>) -> Result<()> {
         if self.computer == 0 {
-            return Err(Fail::Disk("this computer has no number, so it can't say anything".into()));
+            return Err(Fail::Host(only_receives()));
         }
         if self.time == 0 {
             return Err(Fail::Host("has to be asked for the time first".into()));
@@ -1602,6 +1608,11 @@ impl Rows {
     fn say_it_is_over(&mut self) -> Result<()> {
         for _ in 0..50 {
             self.receive()?;
+            if !self.state.over && self.computer == 0 {
+                // The others wouldn't hear of it, and what they say from now on would be lost.
+                let why = "computer numbers of this key are in use, so another computer has to change the key first";
+                return Err(Fail::Host(format!("all {COMPUTERS} {why}")));
+            }
             if !self.state.over {
                 self.tell(&[Op::Over])?;
             }
