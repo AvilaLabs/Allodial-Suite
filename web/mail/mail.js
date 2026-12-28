@@ -99,10 +99,18 @@ Mail.App = class {
     return (this.met = { n, all, names });
   }
   known(name) { return this.people.names.get(name) || []; }
+  /** The address books, read again only if one of them has changed. */
+  async contacts() {
+    const c = this.shelf.contacts;
+    if (!c || typeof Contacts === 'undefined') return null;
+    const v = c.version();
+    if (this.book?.v !== v) this.book = { v, look: c.read().then((all) => (all.length ? Contacts.lookup(...all) : null)) };
+    return this.book.look;
+  }
   async suggest(q) {
     const f = Mail.signs.flat(q), words = f.split(' ').filter(Boolean), out = new Map(), fits = (a, n) => { const t = `${Mail.signs.flat(n || '')} ${a.toLowerCase()}`; return a.toLowerCase().startsWith(q.toLowerCase()) || (words.length && words.every((w) => t.split(/[ @.]/).some((x) => x.startsWith(w)))); };
     // Contacts are a program of their own, and Mail also works without them.
-    try { for (const c of (typeof Contacts === 'undefined' ? null : await Contacts.find?.(q)) || []) for (const a of [c.mail ?? c.email ?? c.mails ?? []].flat()) { const x = typeof a === 'string' ? a : a?.mail ?? a?.value; if (x && Mail.address(x)) out.set(x.toLowerCase(), [x, c.name].filter(Boolean)); } } catch (e) { console.warn(e); }
+    try { for (const c of (await this.contacts())?.emails(q, { limit: 8 }) ?? []) if (Mail.address(c.address)) out.set(c.address.toLowerCase(), [c.address, c.name].filter(Boolean)); } catch (e) { console.warn(e); }
     const l = [];
     for (const p of this.people.all.values()) if (!out.has(p.a.toLowerCase()) && Mail.address(p.a) && fits(p.a, p.name)) l.push(p);
     l.sort((a, b) => b.n - a.n || b.last - a.last);

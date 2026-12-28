@@ -50,6 +50,9 @@ Mail.drive = (() => {
     on: (f) => { hears.add(f); return () => hears.delete(f); },
   };
 
+  const books = () => { const k = typeof Contacts === 'undefined' ? null : Object.keys(PROGRAMS).find((x) => PROGRAMS[x].of === Contacts); return k ? [...S.files.values()].filter((f) => f.type === k && !f.side && !cur(f).gone) : []; };
+  const contacts = { version: () => books().map((f) => `${f.id} ${cur(f).ver} ${cur(f).t}`).join(), read: async () => { const out = []; for (const f of books()) try { out.push(await bytesOf(f, cur(f))); } catch (e) { console.warn(e); } return out; } };
+
   /** The calendar that was changed last. Mail and the calendar's own window have the same file. */
   const kind = () => (typeof Calendar === 'undefined' ? null : Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of === Calendar));
   const book = () => [...S.files.values()].filter((f) => f.type === kind() && !f.side && !cur(f).gone).sort((a, b) => cur(b).t - cur(a).t)[0];
@@ -67,7 +70,7 @@ Mail.drive = (() => {
   };
 
   const shelf = {
-    store,
+    store, contacts,
     get calendar() { return kind() ? calendar : null; },
     /** A file out of a mail becomes a file in Drive, at the top. */
     keep: async (name, bytes) => { const clean = name.replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 200) || 'File', type = real ? real.typeOf(clean) : 'zip'; await put(type, clean, bytes, null, PROGRAMS[type]?.of); render(); },

@@ -22,6 +22,9 @@ live('read', 7950, async (w) => {
   await t.js(`${paper}.style.cssText='left:0;z-index:99;background:#fff'`); await t.shot('paper'); await t.js(`${paper}.gone()`);
   await t.key('u'); await t.click(`(${t.row('Bike parts 5')}.querySelector('.almail-tick'))`); await t.click(`(${t.row('Garden on Saturday')}.querySelector('.almail-tick'))`); await t.key('p', CTRL);
   await w.until('several are printed together', () => t.js(`${paper}?.contentDocument.querySelectorAll('article').length===3`)); await t.js(`${paper}.gone()`); await t.key('Escape');
+  // Names from the contacts, which are read again only after a change
+  await t.js(`(()=>{let n=0;globalThis.reads=()=>n;globalThis.Contacts={lookup:(b)=>({emails:(q)=>'zoe'.startsWith(q)?[{id:'1',name:b,address:'zoe@example.net'}]:[]})};${app}.shelf.contacts={version:()=>globalThis.bookVersion??1,read:async()=>{n++;return ['Zoe '+n]}}})()`);
+  w.check('contacts are suggested', await t.js(`(async()=>{const a=await ${app}.suggest('zo'),b=await ${app}.suggest('z');globalThis.bookVersion=2;const c=await ${app}.suggest('zoe');return [a[0],b[0][1],c[0][1],reads()].join()})()`) === 'zoe@example.net,Zoe 1,Zoe 1,Zoe 2,2');
   // Two accounts and one inbox
   await t.js(`${app}.box.keep('accounts','a:a2',{mail:'ana@work.example',name:'Ana Prado',user:'ana@example.org',pass:'abcd efgh ijkl mnop',imap:{host:'localhost',port:993},smtp:{host:'localhost',port:465},added:2})`).catch(() => {});
   w.say(await t.js(`JSON.stringify(${app}.box.accounts.map(a=>a.mail))`));

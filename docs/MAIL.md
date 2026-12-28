@@ -203,12 +203,13 @@ each time.
 | `files()` | files that can go into a mail. Optional |
 | `keep(name, bytes)` | saves an attachment. Optional |
 | `calendar` | `read()`, `write(bytes)` and `open(element, { me, send })` of a calendar. Optional |
+| `contacts` | `version()`, which is another one after a change, and `read()` with the bytes of all address books. Optional |
 | `leave()` | goes back to where Mail was opened. Optional |
 
 `write` has to say which version it goes on from, and whoever keeps the files has to call `Mail.merge` if there are two. In Drive that is `drive.js`.
 
-`Contacts.find(text)` suggests names while you write an address, if there is a program of that name. Mail also knows everybody you have written to or
-heard from.
+Names are suggested from Allodial Contacts while you write an address, with `Contacts.lookup`, if it is there. Mail also knows everybody you
+have written to or heard from.
 
 Only one window of a computer talks to the providers. The others follow through the files, as another computer would.
 
