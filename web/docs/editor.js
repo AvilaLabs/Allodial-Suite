@@ -23,7 +23,7 @@
       this.measure.setAttribute('aria-hidden', 'true');
       const aside = el('div', 'docs-aside', this.measure);
       this.paper.setAttribute('aria-hidden', 'true');
-      Object.assign(this.edit, { contentEditable: this.readonly ? 'false' : 'true', spellcheck: prefs.spelling, tabIndex: 0 });
+      Object.assign(this.edit, { contentEditable: this.readonly ? 'false' : 'true', spellcheck: this.marks && prefs.spelling, tabIndex: 0 });
       for (const [k, v] of Object.entries({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': file.name || 'Document', ...(this.readonly ? { 'aria-readonly': 'true' } : {}), autocapitalize: 'sentences' })) this.edit.setAttribute(k, v);
       this.desk.append(this.paper, this.edit, this.over, this.talk);
       this.scroller.append(this.desk);
@@ -36,6 +36,9 @@
       this.layout = new D.Layout(this.measure, this.draws);
       this.end = new AbortController();
     }
+    /** The one place that says whether anything may be marked in what you write. Spelling asks it, and so has everything like it. */
+    get marks() { return !this.writing; }
+    spell() { this.edit.spellcheck = this.marks && prefs.spelling; }
     on(name, f) { (this.hears[name] ??= []).push(f); }
     tell(name, ...a) { for (const f of this.hears[name] || []) f(...a); }
     listen(target, names, f, o = {}) { for (const n of names.split(' ')) target.addEventListener(n, f, { signal: this.end.signal, ...o }); }
@@ -166,7 +169,7 @@
       if (!out || this.readonly) return;
       if (this.suggesting && !o.direct && out.doc !== this.doc) out = D.review.suggest(this.doc, out, { by: this.options.name || '', at: Date.now(), sel: this.sel });
       if (out.doc !== this.doc) {
-        if (out.doc.cards.size && E.places(out.doc) !== E.places(this.doc)) out = { ...out, doc: M.rehome(out.doc, this.doc) };
+        if (out.doc.cards.size && (out.doc.blocks !== this.doc.blocks || out.doc.notes !== this.doc.notes) && E.places(out.doc) !== E.places(this.doc)) out = { ...out, doc: M.rehome(out.doc, this.doc) };
         const t = performance.now(), last = this.undos[this.undos.length - 1];
         if (how !== 'edit' && last && last.how === how && last.open && sameText(last.after, this.doc) && t - last.t < 1500 && t - last.began < 8000) Object.assign(last, { after: out.doc, to: out.sel, t });
         else this.undos.push({ before: this.doc, after: out.doc, from: this.sel, to: out.sel, how, t, began: t, open: true });
@@ -203,26 +206,43 @@
 
     // ---- showing ---------------------------------------------------------------------------------------------------------------
 
+    /**
+     * The text as one column to write in, with `look` = { size, column, face }, or as before without one. The column has measurements of its own,
+     * so what is known about the pages is still there afterwards.
+     */
+    asColumn(look) {
+      const was = this.writing;
+      if (!this.paged) { this.paged = this.layout; this.column = el('div', `docs-measure docs-text writes ${this.own}`); this.column.setAttribute('aria-hidden', 'true'); this.measure.after(this.column); }
+      this.writing = look;
+      if (!look) this.layout = this.paged; else if (!was || was.face !== look.face) this.layout = new D.Layout(this.column, this.draws);
+      if (!look) this.column.replaceChildren();
+      for (const l of [this.leaves, this.sheets]) { for (const e of l.values()) e.remove(); l.clear(); }
+      this.high = this.total = null;
+      this.spell();
+    }
+    /** How wide the text is where there are no pages. */
+    flowWidth() { return this.writing ? Math.min(this.writing.column, (this.wide - 40) / this.writing.size) : this.wide - 40; }
+    /** The room above the first line where there are no pages. */
+    get head() { return this.writing ? 88 : 24; }
     /** The room there is. A narrow window shows the text without pages, as wide as the window. */
     resize() {
       const wide = this.scroller.clientWidth || 800, talk = this.wantsTalk() && wide > 1000 ? 292 : 0;
       this.wide = wide;
-      this.flowing = wide < NARROW;
+      this.flowing = !!this.writing || wide < NARROW;
       this.root.toggleAttribute('data-flow', this.flowing);
-      this.pad = this.flowing ? 20 : 0;
-      this.layout.set(this.doc, { flow: this.flowing ? wide - 2 * this.pad : 0 });
+      this.layout.set(this.doc, { flow: this.flowing ? this.flowWidth() : 0 });
       const { W } = this.layout.g, room = wide - talk - 40;
-      this.scale = this.flowing ? 1 : Math.min(this.zoom, Math.max(room / W, 0.4));
+      this.scale = this.writing ? this.writing.size : this.flowing ? 1 : Math.min(this.zoom, Math.max(room / W, 0.4));
       this.talkRoom = talk;
-      const x = this.flowing ? this.pad : Math.max(20, (wide - talk - W * this.scale) / 2);
+      const x = this.writing ? (wide - W * this.scale) / 2 : this.flowing ? 20 : Math.max(20, (wide - talk - W * this.scale) / 2);
       Object.assign(this.desk.style, { width: `${W}px`, marginLeft: `${x}px`, transform: this.scale === 1 ? '' : `scale(${this.scale})` });
       Object.assign(this.talk.style, { left: `${W + 24 / this.scale}px`, transform: this.scale === 1 ? '' : `scale(${1 / this.scale})`, transformOrigin: '0 0' });
     }
     /** Whether there is something for the margin: open comments, or suggested edits. */
-    wantsTalk() { return !!this.showTalk && !this.root.hasAttribute('data-quiet') && (!!this.drafting || [...this.doc.comments.values()].some((c) => !c.done) || (this.doc.suggestions.size > 0 && E.edits(this.doc).length > 0)); }
+    wantsTalk() { return !!this.showTalk && !this.writing && (!!this.drafting || [...this.doc.comments.values()].some((c) => !c.done) || (this.doc.suggestions.size > 0 && E.edits(this.doc).length > 0)); }
     topOf(n) {
       if (!this.flowing) return GAP + Math.floor(n / this.layout.g.cols) * (this.layout.g.H + GAP);
-      let y = 24;
+      let y = this.head;
       for (let i = 0; i < n; i++) y += this.layout.pages[i]?.h ?? 1800;
       return y;
     }
@@ -230,7 +250,7 @@
     seen() {
       const from = this.scroller.scrollTop / this.scale, to = from + this.scroller.clientHeight / this.scale;
       if (!this.flowing) { const each = this.layout.g.H + GAP, k = this.layout.g.cols; return [Math.max(0, Math.floor((from - GAP) / each)) * k, Math.max(0, Math.floor((to - GAP) / each)) * k + k - 1]; }
-      let y = 24, a = -1, n = 0;
+      let y = this.head, a = -1, n = 0;
       for (; n < this.layout.pages.length; n++) { const h = this.layout.pages[n].h; if (a < 0 && y + h > from) a = n; y += h; if (y > to) break; }
       return [Math.max(0, a < 0 ? n - 1 : a), n];
     }
@@ -241,7 +261,7 @@
       if (this.shut) return;
       const { layout } = this;
       if (this.composing) { this.later = true; this.tell('changed'); return; }
-      layout.set(this.doc, { flow: this.flowing ? this.wide - 2 * this.pad : 0 });
+      layout.set(this.doc, { flow: this.flowing ? this.flowWidth() : 0 });
       const places = E.places(this.doc), spot = (p) => places.by.get(p.id);
       let a = layout.find(spot(this.sel.a), this.sel.a.at), h = this.sel.h.id === this.sel.a.id && this.sel.h.at === this.sel.a.at ? a : layout.find(spot(this.sel.h), this.sel.h.at);
       if (top) {
@@ -286,7 +306,7 @@
     }
     height() {
       const { layout } = this, h = this.flowing ? this.topOf(layout.count) + 120 : this.topOf(layout.count);
-      if (this.high !== h || this.highAt !== this.scale) { this.high = h; this.highAt = this.scale; this.desk.style.height = `${h}px`; this.desk.style.marginBottom = `${h * (this.scale - 1) + (this.typewriter ? this.scroller.clientHeight * 0.55 : 0)}px`; }
+      if (this.high !== h || this.highAt !== this.scale) { this.high = h; this.highAt = this.scale; this.desk.style.height = `${h}px`; this.desk.style.marginBottom = `${h * (this.scale - 1) + (this.typewriter ? this.scroller.clientHeight * 0.55 : this.writing ? this.scroller.clientHeight * 0.3 : 0)}px`; }
       if (this.total !== layout.count) { this.total = layout.count; for (const [n, s] of this.sheets) this.slots(s, n); }
     }
     /** Puts these pages, and the ones with the ends of the selection, into the page. The others leave it. */
@@ -434,21 +454,24 @@
     reveal(p = this.sel.h, middle) {
       const n = this.layout.find(E.placeOf(this.doc, p.id), p.at);
       if (!this.leaves.has(n)) this.draw([n]);
+      const left = this.typewriter && this.lifting?.playState === 'running' ? parseFloat(getComputedStyle(this.desk).translate.split(' ')[1]) || 0 : 0; // still on its way from the line before
+      if (left) this.lifting.cancel();
       const b = this.boxOf(p), box = this.scroller.getBoundingClientRect();
       if (!b) return;
-      if (this.typewriter && !middle && p === this.sel.h) { this.level(b.top + b.height / 2 - box.top - box.height * 0.45); return; }
-      const near = Math.min(56, box.height / 5), up = b.top - box.top - near, down = b.bottom - box.bottom + near;
+      if (this.typewriter && !middle && p === this.sel.h) { this.level(b.top + b.height / 2 - box.top - box.height * 0.45, left); return; }
+      const near = Math.min(56, box.height / 5), up = b.top - box.top - near, down = b.bottom - box.bottom + (this.writing ? box.height * 0.22 : near); // what you write never sticks to the lower edge
       if (middle && (up < 0 || down > 0)) this.scroller.scrollTop += b.top - box.top - box.height / 3;
       else if (up < 0) this.scroller.scrollTop += up; else if (down > 0) this.scroller.scrollTop += down;
       if (this.flowing || this.scroller.scrollWidth <= this.scroller.clientWidth) return;
       if (b.left < box.left + 8) this.scroller.scrollLeft += b.left - box.left - 40; else if (b.right > box.right - 8) this.scroller.scrollLeft += b.right - box.right + 40;
     }
     /** The line that is written stays at the same height, and the paper moves. */
-    level(d) {
-      if (Math.abs(d) < 2) return;
+    level(d, left = 0) {
+      if (Math.abs(d) < 2 && !left) return;
+      const was = this.scroller.scrollTop;
       this.scroller.scrollTop += d;
-      const moved = quiet.matches || Math.abs(d) > 200 ? 0 : d;
-      if (moved) this.desk.animate([{ translate: `0 ${moved}px` }, { translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      const moved = quiet.matches || Math.abs(d) > 200 ? 0 : this.scroller.scrollTop - was + left;
+      if (moved) this.lifting = this.desk.animate([{ translate: `0 ${moved}px` }, { translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
     /** Goes to a place and shows it a third from the top. */
     go(p, h = p) {
@@ -621,7 +644,7 @@
         return;
       }
       if (!this.composing && this.readSel()) { this.pending = null; this.closeGroup(); }
-      const mod = MAC ? e.metaKey : e.ctrlKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key, code = /^(Digit|Key)(.)$/.exec(e.code)?.[2]?.toLowerCase();
+      const mod = MAC ? e.metaKey : e.ctrlKey && !e.getModifierState?.('AltGraph'), k = e.key.length === 1 ? e.key.toLowerCase() : e.key, code = /^(Digit|Key)(.)$/.exec(e.code)?.[2]?.toLowerCase();
       if (this.around?.keyFirst?.(e, k)) { e.preventDefault(); e.stopPropagation(); return; }
       const act = this.keyFor({ mod, alt: e.altKey, shift: e.shiftKey, k, code, ctrl: e.ctrlKey });
       if (act) { e.preventDefault(); e.stopPropagation(); act(); return; }

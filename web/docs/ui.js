@@ -146,7 +146,7 @@
       const far = goal ? Math.min(1, (this.words || 0) / goal) : 0;
       this.state.classList.toggle('goal', !!goal); this.state.style.setProperty('--far', far.toFixed(3));
       if (goal) this.state.title = `${num(this.words || 0)} of ${num(goal)} words`; else this.state.removeAttribute('title');
-      if (met) { if (goal && far === 1 && this.far < 1) this.say(`You have written ${many(goal, 'word')}`); this.far = far; }
+      if (met) { if (goal && far === 1 && this.far < 1 && !ed.writing) this.say(`You have written ${many(goal, 'word')}`); this.far = far; }
     }
     say(text) {
       this.says?.remove();
@@ -198,7 +198,7 @@
     }
     insert(e) {
       const { ed } = this, flat = !!E.placeOf(ed.doc, ed.sel.h.id).story || !!E.tableAt(ed.doc, ed.sel.h.id);
-      this.menu(e, [['Picture', () => this.pickPic(), { stays: true }], ['Table', () => this.sizesOf(e), { off: flat, stays: true }], ['Footnote', () => this.note(), { off: !!E.placeOf(ed.doc, ed.sel.h.id).story, keys: 'Ctrl+Alt+F' }], ['Link', () => this.link(), { stays: true, keys: 'Ctrl+K' }], ['Equation', () => this.equation(), { stays: true, keys: 'Ctrl+Alt+E' }], ['Page break', () => ed.do('addBreak'), { off: flat, keys: 'Ctrl+Enter' }], ['Line across', () => ed.do('addRule'), { off: flat }], ['Table of contents', () => ed.do('addToc'), { off: flat }], null, ['Header, footer and page numbers', () => this.setup(), { stays: true }]]);
+      this.menu(e, [['Picture', () => this.pickPic(), { stays: true }], ['Table', () => this.sizesOf(e), { off: flat, stays: true }], ['Footnote', () => this.note(), { off: !!E.placeOf(ed.doc, ed.sel.h.id).story, keys: 'Ctrl+Alt+F' }], this.addCard && ['Note beside the text', () => this.addCard(), { stays: true, keys: 'Ctrl+Alt+N' }], ['Link', () => this.link(), { stays: true, keys: 'Ctrl+K' }], ['Equation', () => this.equation(), { stays: true, keys: 'Ctrl+Alt+E' }], ['Page break', () => ed.do('addBreak'), { off: flat, keys: 'Ctrl+Enter' }], ['Line across', () => ed.do('addRule'), { off: flat }], ['Table of contents', () => ed.do('addToc'), { off: flat }], null, ['Header, footer and page numbers', () => this.setup(), { stays: true }]].filter((l) => l !== undefined));
     }
     note() { this.ed.do('addNote'); this.ed.reveal(); }
     pickPic() {
@@ -220,13 +220,13 @@
     }
     more(e) {
       const { ed } = this, settled = [...ed.doc.comments.values()].filter((c) => c.done).length;
-      this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], settled && ed.readonly ? ['Settled comments', () => this.settled(), { stays: true }] : false, ['Focus on the writing', () => this.focusOn(), { on: this.quietly, keys: 'Ctrl+Shift+F', off: ed.readonly }], ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, off: ed.readonly }], ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the picture', () => this.describe(), { stays: true }] : false,
+      this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], settled && ed.readonly ? ['Settled comments', () => this.settled(), { stays: true }] : false, this.write ? ['Writing mode', () => this.write(), { on: this.writes, keys: 'Ctrl+Shift+F', off: ed.readonly }] : false, ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, off: ed.readonly }], ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the picture', () => this.describe(), { stays: true }] : false,
         ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as', () => this.downloads(e), { stays: true }], null,
-        ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ed.readonly ? false : ['Mark spelling', () => { ed.edit.spellcheck = !ed.edit.spellcheck; prefer('spelling', ed.edit.spellcheck); if (ed.edit.spellcheck) this.say('Your browser marks it. Some browsers can be set to send the text to a company for that'); }, { on: ed.edit.spellcheck }], ['All commands', () => this.palette(), { stays: true, keys: 'Ctrl+/' }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
+        ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ed.readonly ? false : ['Mark spelling', () => { prefer('spelling', !prefs.spelling); ed.spell(); if (prefs.spelling) this.say('Your browser marks it. Some browsers can be set to send the text to a company for that'); }, { on: prefs.spelling }], ['All commands', () => this.palette(), { stays: true, keys: 'Ctrl+/' }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
     }
     zooms(near) { const { ed } = this; this.menu(near, [0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => [`${z * 100}%`, () => { const top = ed.anchor(); ed.zoom = z; ed.resize(); ed.show({ top }); }, { on: ed.zoom === z }]), { end: true }); }
     downloads(near) {
-      this.menu(near, [['Word', 'docx'], ['Markdown', 'md'], ['Web page', 'html'], ['Plain text', 'txt']].map(([n, k]) => [n, () => this.download(k)]), { end: true });
+      this.menu(near, [['Word', 'docx'], ['Markdown', 'md'], ['Web page', 'html'], ['Plain text', 'txt']].map(([n, k]) => [n, () => this.download(k)]).concat(this.ed.doc.cards.size && this.cardText ? [null, ['Only the notes beside the text', () => this.give(new Blob([this.cardText()], { type: 'text/plain' }), `${this.ed.file.name || 'Document'}, notes.txt`)]] : []), { end: true });
     }
     give(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
@@ -260,7 +260,7 @@
       return h('label', { class: 'docs-goal' }, h('span', {}, 'Goal in words'), input);
     }
     keys() {
-      const l = [['Bold, italic, underline', 'Ctrl+B  I  U'], ['Strike through', 'Ctrl+Shift+X'], ['Link', 'Ctrl+K'], ['Heading 1 to 4', 'Ctrl+Alt+1 to 4'], ['Normal text', 'Ctrl+Alt+0'], ['Lists', 'Ctrl+Shift+7  8  9'], ['Tick an item', 'Ctrl+Alt+Enter'], ['More or less indent', 'Ctrl+]  ['], ['Comment', 'Ctrl+Alt+M'], ['Footnote', 'Ctrl+Alt+F'], ['Page break', 'Ctrl+Enter'], ['Paste without formatting', 'Ctrl+Shift+V'], ['Find, replace', 'Ctrl+F  H'], ['All commands', 'Ctrl+/'], ['Equation', 'Ctrl+Alt+E'], ['Move a paragraph or row', 'Alt+Shift+↑  ↓'], ['Suggest instead of change', 'Ctrl+Alt+S'], ['Focus on the writing', 'Ctrl+Shift+F'], ['Leave the text with Tab', 'Esc, then Tab']];
+      const l = [['Bold, italic, underline', 'Ctrl+B  I  U'], ['Strike through', 'Ctrl+Shift+X'], ['Link', 'Ctrl+K'], ['Heading 1 to 4', 'Ctrl+Alt+1 to 4'], ['Normal text', 'Ctrl+Alt+0'], ['Lists', 'Ctrl+Shift+7  8  9'], ['Tick an item', 'Ctrl+Alt+Enter'], ['More or less indent', 'Ctrl+]  ['], ['Comment', 'Ctrl+Alt+M'], ['Footnote', 'Ctrl+Alt+F'], ['Page break', 'Ctrl+Enter'], ['Paste without formatting', 'Ctrl+Shift+V'], ['Find, replace', 'Ctrl+F  H'], ['All commands', 'Ctrl+/'], ['Equation', 'Ctrl+Alt+E'], ['Move a paragraph or row', 'Alt+Shift+↑  ↓'], ['Suggest instead of change', 'Ctrl+Alt+S'], ['Writing mode', 'Ctrl+Shift+F'], ['Note beside the text', 'Ctrl+Alt+N'], ['Hide or show the notes', 'Ctrl+Alt+H'], ['Leave the text with Tab', 'Esc, then Tab']];
       const box = this.dialog('Keyboard', h('p', {}, 'At the start of a line, #, -, 1., [], > and ``` followed by a space make a heading, a list, a checklist, a quote and code. Three dashes and Enter draw a line. A / on an empty line lists everything that can be put there. **bold**, *italic*, `code` and $$x^2$$ work while you type.'), h('div', { class: 'docs-count' }, l.flatMap(([a, b]) => [h('span', {}, a), h('b', {}, key(b))])), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => box.close() }, 'Close')));
     }
     setup() {
@@ -292,7 +292,7 @@
       const eq = e.target.closest?.('[data-o=eq]');
       if (eq && !this.ed.readonly && this.ed.pic) { this.equation(this.ed.pic); return; }
       const edit = e.target.closest?.('[data-s]');
-      if (edit && !this.ed.readonly && E.shut(this.ed.sel) && !this.ed.talkRoom) { this.suggestion(edit); return; }
+      if (edit && !this.ed.readonly && E.shut(this.ed.sel) && !this.ed.talkRoom && !this.ed.writing) { this.suggestion(edit); return; }
       const a = e.target.closest?.('a');
       if (!a) return;
       if (e.ctrlKey || e.metaKey || this.ed.readonly) { this.visit(a.getAttribute('href')); return; }
@@ -507,7 +507,7 @@
       if (this.typing() && this.kept === doc.comments) { this.stack(); return; }
       this.kept = doc.comments;
       const edits = this.edits();
-      const have = this.have ??= new Map(), want = [], shown = ed.showTalk;
+      const have = this.have ??= new Map(), want = [], shown = ed.showTalk && !ed.writing;
       if (shown) for (const e of ed.edit.querySelectorAll('.said')) for (const c of e.dataset.c.split(' ')) if (doc.comments.has(c) && !doc.comments.get(c).done && !want.includes(c)) want.push(c);
       for (const e of ed.edit.querySelectorAll('.said')) { const ids = e.dataset.c.split(' '); e.classList.toggle('now', !!this.talking && ids.includes(this.talking)); e.classList.toggle('done', !shown || ids.every((c) => !doc.comments.has(c) || doc.comments.get(c).done)); }
       const small = !ed.talkRoom, list = small ? want.filter((c) => c === this.talking) : want;
@@ -629,7 +629,7 @@
       const { ed } = this;
       this.unprint();
       let { layout } = ed;
-      const box = h('div', { class: `docs-measure docs-text ${ed.own}` });
+      const box = h('div', { class: `docs-measure docs-text paper ${ed.own}` });
       if (ed.flowing) { ed.measure.after(box); layout = new D.Layout(box, ed.draws); layout.set(ed.doc); }
       layout.run();
       const { g } = layout, out = h('div', { class: 'docs-print' });
@@ -678,10 +678,10 @@
       return plain[k] || null;
     }
     if (shift && !alt) {
-      const byCode = { 7: list('number'), 8: list('bullet'), 9: list('check') }, byKey = { f: () => u.focusOn(), z: () => this.redo(), x: look('s'), l: align(undefined), e: align('center'), r: align('right'), j: align('justify') };
+      const byCode = { 7: list('number'), 8: list('bullet'), 9: list('check') }, byKey = { f: () => u.write?.(), z: () => this.redo(), x: look('s'), l: align(undefined), e: align('center'), r: align('right'), j: align('justify') };
       return byCode[code] || byKey[k] || null;
     }
-    if (alt && !shift) return { 0: style(undefined), 1: style('h1'), 2: style('h2'), 3: style('h3'), 4: style('h4'), m: () => u.comment(), f: () => u.note(), e: () => u.equation(), s: () => u.suggesting() }[code] || (k === 'Enter' ? () => { const { a, id } = E.get(this.doc, this.sel.h.id); if (a.list === 'check') this.check(id); } : null);
+    if (alt && !shift) return { 0: style(undefined), 1: style('h1'), 2: style('h2'), 3: style('h3'), 4: style('h4'), m: () => u.comment(), f: () => u.note(), e: () => u.equation(), s: () => u.suggesting(), n: () => u.addCard?.(), h: () => u.hideCards?.() }[code] || (k === 'Enter' ? () => { const { a, id } = E.get(this.doc, this.sel.h.id); if (a.list === 'check') this.check(id); } : null);
     return null;
   };
 
