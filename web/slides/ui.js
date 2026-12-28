@@ -73,7 +73,7 @@
       const list = (name, label, act, k, o) => { const e = b(name, label, act, k, { 'aria-haspopup': 'true', 'aria-expanded': 'false', ...o }); e.append(h('span', { class: 'icon down', html: DRAW.down })); return e; };
       const words = (name, label, act, o) => h('button', { type: 'button', class: 'worded', 'data-do': name, tabindex: -1, onclick: (e) => act(e.currentTarget), ...o }, label);
       const drop = (cls, name, label, act) => h('button', { type: 'button', class: cls, 'data-do': name, 'aria-label': label, title: label, 'aria-haspopup': 'true', 'aria-expanded': 'false', tabindex: -1, onclick: (e) => act(e.currentTarget) }, h('span', {}, ''), h('span', { class: 'icon down', html: DRAW.down }));
-      const part = (name, ...kids) => { const e = h('div', { class: 'part', role: 'group' }, kids); this.parts[name] = e; return e; }, state = { 'aria-pressed': 'false' }, insert = (kind) => (e, ev) => this.tool({ kind }, ev);
+      const part = (name, ...kids) => { const e = h('div', { class: 'part', role: 'group', 'data-part': name }, kids); this.parts[name] = e; return e; }, state = { 'aria-pressed': 'false' }, insert = (kind) => (e, ev) => this.tool({ kind }, ev);
       this.parts = {}; this.b = {};
       const show = h('button', { type: 'button', class: 'solid', 'data-do': 'show', title: `Present  ${key('Ctrl+F5')}`, tabindex: -1, onclick: () => this.present() }, pic('play'), h('span', {}, 'Present'));
       const end = [h('span', { class: 'gap' }), desk.readonly ? null : b('motion', 'Motion', () => this.panel('motion'), '', state), desk.readonly ? null : b('arrange', 'Arrange', () => this.panel('arrange'), '', state), b('search', 'Find', () => this.findOpen(), 'Ctrl+F'), b('more', 'More', (e) => this.more(e), '', { 'aria-haspopup': 'true' }), show].filter(Boolean);
@@ -97,6 +97,7 @@
       const { desk, b, stage } = this, list = desk.objects, kinds = new Set(list.map((o) => o.kind)), one = list.length === 1 && list[0], put = (e, v) => { if (e.textContent !== v) e.textContent = v; }, press = (n, v) => b[n]?.setAttribute('aria-pressed', String(!!v));
       if (!desk.readonly) {
         const worded = list.some((o) => o.text || o.table), { parts } = this;
+        if (this.bar.classList.toggle('picked', !!list.length) !== this.had) { this.had = !!list.length; this.bar.scrollLeft = 0; }
         parts.none.hidden = !!list.length; parts.look.hidden = !list.length; parts.type.hidden = !worded; parts.crop.hidden = !(one && one.kind === 'pic' && one.a.pic); parts.cells.hidden = !(one && one.kind === 'table' && desk.writer);
         b.undo.disabled = !desk.undos.length; b.redo.disabled = !desk.redos.length;
         b.fill.hidden = !list.some((o) => ['shape', 'text'].includes(o.kind) || (o.kind === 'table' && desk.writer)); b.stroke.hidden = b.weight.hidden = !list.some((o) => ['shape', 'text', 'line', 'pic'].includes(o.kind)) || kinds.has('table');
@@ -222,12 +223,12 @@
     /** The layouts as small slides, drawn with the theme of the deck. */
     layouts(near, act, now) {
       if (this.twice(near)) return;
-      const { desk } = this, { deck } = desk, box = this.grid(h('div', { class: 'sl-layouts' }), 3);
+      const { desk } = this, { deck } = desk, box = this.grid(h('div', { class: 'sl-layouts' }), 3), wide = innerWidth < 440 ? 96 : 116;
       for (const [id, name] of T.layoutsOf(deck)) {
-        const thumb = h('div', { class: 'mini' }), s = X.newSlide(deck, id);
+        const thumb = h('div', { class: 'mini', style: `width:${wide}px;height:${Math.round(wide * deck.size[1] / deck.size[0])}px` }), s = X.newSlide(deck, id);
         box.append(h('button', { type: 'button', 'aria-label': name, 'aria-pressed': String(id === now), onclick: () => { this.shut(); this.back(); act(id); } }, thumb, h('span', {}, name)));
         s.objects = s.objects.map((o) => (o.text ? { ...o, text: o.a.role === 'title' ? F.text('Title') : /^body/.test(o.a.role) ? F.text('What there is to say', 'What follows from it', 'And what comes next') : F.text('A line below it') } : o));
-        thumb.draws = () => D.small(thumb, deck, s, 0, 116, { url: desk.url, edit: false });
+        thumb.draws = () => D.small(thumb, deck, s, 0, wide, { url: desk.url, edit: false });
       }
       this.pop(near, box);
       for (const e of box.querySelectorAll('.mini')) e.draws();
@@ -352,7 +353,7 @@
 
     more(near) {
       const { desk } = this, ro = desk.readonly;
-      this.menu(near, [ro ? false : ['Theme', () => this.panel('theme'), { stays: true }], ro ? false : ['Slide size', () => this.setup(), { stays: true }], ro ? false : ['Slide numbers and footer', () => this.footer(), { stays: true }], ['Notes', () => this.notesOn(), { on: tools.prefs.notes, stays: true }], ro ? false : null,
+      this.menu(near, [ro ? false : ['Theme', () => this.panel('theme'), { stays: true }], ro ? false : ['Slide size', () => this.setup(), { stays: true }], ro ? false : ['Slide numbers and footer', () => this.footer(), { stays: true }], ['Notes', () => this.notesOn(), { on: this.notesShown(), stays: true }], ro ? false : null,
         ro ? false : ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true }], ['Zoom', () => this.zooms(near), { stays: true }], ['Keyboard shortcuts', () => this.shortcuts(), { stays: true }], null,
         ['Present from the start', () => this.present(true), { stays: true }], ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as PowerPoint', () => this.download('pptx'), { stays: true }]], { end: true });
     }

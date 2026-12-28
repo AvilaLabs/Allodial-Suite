@@ -172,18 +172,20 @@ input[type=color].sl-well, .slides input[type=color] { width: 30px; height: 30px
 .sl-show.beside .sl-screen { bottom: 62%; } .sl-show.beside .sl-speaker { position: absolute; inset: 38% 0 0; grid-template: auto minmax(0, 1fr) / minmax(0, 3fr) minmax(0, 1fr); } .sl-show.beside .sl-speaker .now { display: none; } .sl-show.beside .sl-speaker .notes { grid-area: 2 / 1; } .sl-show.beside .sl-speaker .then { grid-area: 2 / 2; } .sl-show.beside .sl-show-bar { display: none; }
 
 /* A narrow window: the slides stand in a row at the bottom, and the bar is where the thumbs are. */
-@media (max-width: 1180px) { .sl-side { position: absolute; right: 0; top: 48px; bottom: 0; z-index: 6; box-shadow: var(--shadow); } }
+@media (max-width: 1180px) { .sl-side { position: absolute; grid-area: auto; right: 0; top: 48px; bottom: 0; z-index: 6; box-shadow: var(--shadow); } }
 @media (max-width: 760px) {
   .slides { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
   .sl-main { grid-row: 1; } .sl-list { grid-row: 2; flex-direction: row; overflow: auto hidden; padding: 6px 14px 8px; gap: 10px; border-top: 1px solid var(--line); scrollbar-width: none; }
   .sl-list .leaf { grid-template-columns: auto; padding: 4px 0; } .sl-list .n { position: absolute; left: 5px; bottom: 8px; z-index: 1; padding: 0 6px; border-radius: 99px; background: rgb(0 0 0 / .55); color: #fff !important; font-size: 11px; } .sl-list .marks { display: none; }
   .sl-list .drop { left: auto; right: auto; top: 8px; bottom: 8px; width: 3px; height: auto; }
   .sl-bar { grid-row: 3; border-bottom: 0; border-top: 1px solid var(--line); padding: 5px 8px; } .sl-bar button { min-width: 42px; height: 42px; } .sl-bar .solid { padding: 0 12px; } .sl-bar .solid span:last-child { display: none; } .sl-bar .gap { display: none; }
+  .sl-bar.picked [data-part=insert], .sl-bar.picked .twin { display: none; } .sl-bar .solid { position: sticky; right: 0; box-shadow: 0 0 0 9px var(--main), -14px 0 12px 2px var(--main); }
   .sl-side { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: min(62%, 460px); border-left: 0; border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; }
   .sl-find { left: 8px; right: 8px; top: 8px; } .sl-find input { flex: 1; width: 0; } .sl-shapes { grid-template-columns: repeat(7, 42px); } .sl-shapes button { height: 42px; } .sl-says { bottom: 170px; }
   .sl-dot, .sl-knob, .sl-spin { width: 16px; height: 16px; margin: -8px; } .sl-dot::after, .sl-knob::after, .sl-spin::after { inset: -10px; } .sl-spin { top: -34px; } .sl-spin::before { top: 14px; height: 18px; } .sl-notes { max-height: 30%; }
   .sl-choices { grid-template-columns: repeat(2, 1fr); }
 }
+.sl-o.held { touch-action: none; }
 @media (hover: none) { .sl-menu button small { display: none; } .sl-dot[data-grip=n], .sl-dot[data-grip=s] { opacity: .9; } .sl-hold > .sl-dot, .sl-hold > .sl-grip, .sl-hold > .sl-spin, .sl-hold > .sl-knob, .sl-dot.end { touch-action: none; } }
 @media (prefers-reduced-motion: reduce) { .slides *, .sl-show * { transition: none !important; } }
 

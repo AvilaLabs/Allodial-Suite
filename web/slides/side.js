@@ -114,7 +114,8 @@
     const body = this.notes = h('div', { class: 'sl-notes-text', tabindex: desk.readonly ? null : 0, 'aria-label': 'Notes' }), edge = h('div', { class: 'sl-notes-edge', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Height of the notes', tabindex: 0 }), box = h('div', { class: 'sl-notes' }, edge, body);
     this.main.append(box);
     const height = (v) => { const n = Math.max(44, Math.min(window.innerHeight * 0.5, v)); box.style.height = `${n}px`; prefs.notesTall = n; };
-    this.notesOn = (on = !prefs.notes) => { prefer('notes', on); box.hidden = !on; if (on) body.focus(); else this.stage.focus(); };
+    this.notesOn = (on = box.hidden) => { prefer('notes', on); box.hidden = !on; if (on) body.focus(); else this.stage.focus(); };
+    this.notesShown = () => !box.hidden;
     box.hidden = !prefs.notes || matchMedia('(max-width: 760px)').matches;
     height(prefs.notesTall || 76);
     desk.listen(edge, 'pointerdown', (e) => { e.preventDefault(); const y = e.clientY, was = box.offsetHeight, end = new AbortController(); edge.setPointerCapture(e.pointerId); edge.addEventListener('pointermove', (m) => height(was + y - m.clientY), { signal: end.signal }); for (const n of ['pointerup', 'pointercancel']) edge.addEventListener(n, () => { end.abort(); prefer('notesTall', box.offsetHeight); }, { signal: end.signal }); });
@@ -175,7 +176,7 @@
     Object.assign(e, { name, body });
     desk.root.append(e);
     desk.root.classList.add('sided');
-    if (fresh && !still()) e.animate([{ opacity: 0, transform: 'translateX(16px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE });
+    if (fresh && !still()) e.animate([{ opacity: 0, transform: matchMedia('(max-width: 760px)').matches ? 'translateY(24px)' : 'translateX(16px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE });
     e.addEventListener('keydown', (k) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); this.panel(); } });
     this.drawSide(true);
     this.soon();

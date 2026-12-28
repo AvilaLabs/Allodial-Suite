@@ -9,6 +9,7 @@
   /** What an object is called, for people who listen and in lists. */
   const nameOf = (o) => { const words = F.wordsOf(o).trim().replace(/\s+/g, ' ').slice(0, 60); return o.a.name || o.a.alt || [ROLES[o.a.role] || (o.kind === 'shape' && G.FORMS[o.a.form]?.title) || NAMES[o.kind], words].filter(Boolean).join(', '); };
 
+  const coarse = matchMedia('(pointer: coarse)');
   class Stage {
     constructor(desk) {
       Object.assign(this, { desk, zoom: 0, z: 1, tool: null, within: null, crop: null });
@@ -73,6 +74,7 @@
       if (!s) return;
       const list = s.objects.filter((o) => desk.sel.includes(o.id)), kids = [], place = (e, [x, y, w, h], turn) => { Object.assign(e.style, { left: `${x * z}px`, top: `${y * z}px`, width: `${w * z}px`, height: `${h * z}px`, transform: turn ? `rotate(${turn}deg)` : '' }); return e; };
       const one = list.length === 1 && list[0], busy = this.busy, writes = this.writer?.id;
+      for (const e of this.face.querySelectorAll('.sl-over > .sl-o')) e.classList.toggle('held', !desk.readonly && e.dataset.id !== writes && desk.sel.includes(e.dataset.id)); // a finger moves these and scrolls on others
       if (this.crop && one) this.cropMarks(kids, one, place);
       else {
         for (const o of list) if (o.kind !== 'line') kids.push(place(el('div', `sl-frame${o.id === writes ? ' writes' : ''}${one ? '' : ' part'}`), this.boxOf(o), o.a.turn));
@@ -81,16 +83,16 @@
             if (one.a.bend) kids.push(this.dot('mid', this.bendAt(one), 'Bend'));
             X.endsOf(one).forEach((p, i) => kids.push(this.dot('end' + i, p, i ? 'End' : 'Start')));
           } else {
-            const box = one ? this.boxOf(one) : X.boundsOf(this.deck, s, list), turn = one ? one.a.turn || 0 : 0, hold = place(el('div', 'sl-hold'), box, turn), small = Math.min(box[2], box[3]) * z < 34;
+            const box = one ? this.boxOf(one) : X.boundsOf(this.deck, s, list), turn = one ? one.a.turn || 0 : 0, hold = place(el('div', 'sl-hold'), box, turn), room = coarse.matches ? 60 : 34, small = Math.min(box[2], box[3]) * z < room;
             for (const side of ['t', 'r', 'b', 'l']) { const g = el('div', 'sl-grip ' + side); g.dataset.grip = 'move'; hold.append(g); }
             const lone = one && one.kind !== 'line' && !one.a.lock;
             for (const [name, x, y] of HANDLES) {
-              if (small && x * y === 0 && ((x && box[3] * z < 34) || (y && box[2] * z < 34))) continue;
+              if (small && x * y === 0 && ((x && box[3] * z < room) || (y && box[2] * z < room))) continue;
               const b = el('div', 'sl-dot'); b.dataset.grip = name; b.style.left = `${(x + 1) * 50}%`; b.style.top = `${(y + 1) * 50}%`; b.style.cursor = cursor(x, y, turn);
               hold.append(b);
             }
             if (lone || !one) { const r = el('div', 'sl-spin'); r.dataset.grip = 'turn'; hold.append(r); }
-            if (one?.kind === 'shape' && busy !== 'size') this.knobs(hold, one, box);
+            if (one?.kind === 'shape' && busy !== 'size' && !(small && coarse.matches)) this.knobs(hold, one, box);
             kids.push(hold);
           }
         }
@@ -175,7 +177,7 @@
         Object.assign(this, { stop: null, busy: null, guides: null, spots: null, tip: null, rubber: null });
         desk.trial = null;
         this.area.classList.remove('drags');
-        if (keep && going) { desk.pause(); done(deck, last); desk.pause(); } else if (keep) tap?.(last); else this.draw();
+        if (keep && going) { desk.pause(); done(deck, last); desk.pause(); } else if (keep) { if (tap) tap(last); else if (e.pointerType === 'touch') this.twice(e); } else this.draw(); // a finger that hits a handle of something small means the thing
         if (keep && !going) this.mark();
         desk.late();
       };
