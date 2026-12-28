@@ -426,13 +426,15 @@ impl World {
             ops.iter().for_each(|o| all.apply(o));
         }
         let before = shows(&all);
+        let as_it_was = shown(d);
         let what = if rewind {
             if c.then.is_empty() {
                 return;
             }
             let (when, was) = c.then[pick % c.then.len()].clone();
             match d.rewind(when) {
-                Err(Fail::Host(_)) if d.computer() == 0 => return,
+                // The host is needed for it. All of it happens or nothing.
+                Err(Fail::Host(_)) => return assert_eq!(shown(d), as_it_was),
                 r => r.unwrap(),
             };
             if was.values().flatten().all(|h| !self.removed.contains(h)) {
@@ -454,7 +456,7 @@ impl World {
             let (file, version, hash) = all[pick % all.len()];
             match d.restore(file, version) {
                 Err(Fail::Lost(_)) => return, // removed for good, and the host has nothing left of it
-                Err(Fail::Host(_)) if d.computer() == 0 => return,
+                Err(Fail::Host(_)) => return assert_eq!(shown(d), as_it_was),
                 r => r.unwrap(),
             }
             assert!(d.state.files[&file]

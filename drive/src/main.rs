@@ -1,14 +1,15 @@
 //! Allodial Drive, for trying out. The page in the browser takes your own key. This program only has the test words, for
 //! the demo and for folders, so nobody's own key passes through it.
 
+use allodial_drive::wishes::{self, Wish};
 use allodial_drive::{now, page};
-use std::collections::BTreeMap;
 use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use suite_core::drive::{hex, history, peek, Drive, Found, Outside};
+use std::time::Duration;
+use suite_core::crypto::Key;
+use suite_core::drive::{history, peek, Drive, Found, Outside};
 use suite_core::model::{Content, Id, Version};
 use suite_core::{keys, Fail, Result};
 use suite_host::client;
@@ -51,9 +52,9 @@ fn main() {
         ["run", folder, address] => run(&[("This computer", Path::new(folder))], address, 10),
         ["history", file] => show_history(Path::new(file)),
         ["restore", file, number] => restore(Path::new(file), number),
-        ["rewind", folder, time] => rewind(Path::new(folder), "rewind", time),
+        ["rewind", folder, time] => rewind(Path::new(folder), false, time),
         ["new-key", folder] => new_key(Path::new(folder)),
-        ["new-key", folder, time] => rewind(Path::new(folder), "new-key", time),
+        ["new-key", folder, time] => rewind(Path::new(folder), true, time),
         _ => {
             println!("{HELP}");
             return;
@@ -116,8 +117,7 @@ fn start(name: &str, dir: &Path, address: &str) -> Result<Drive> {
         return Drive::open(dir, outside(address));
     }
     fs::create_dir_all(dir)?;
-    let roots = keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?;
-    let (d, found) = Drive::create(dir, roots, outside(address))?;
+    let (d, found) = Drive::create(dir, roots()?, outside(address))?;
     match found {
         Found::Nothing => say(name, "set up. The host has nothing for this key yet"),
         Found::Damaged => say(name, "set up. The host has something for this key, and it can't be read"),
@@ -179,19 +179,9 @@ fn one_round(name: &str, dir: &Path, address: &str, drive: &mut Option<Drive>) -
     let d = drive.as_mut().expect("just started");
     d.round()?;
     // Without the host there is no telling what time it was then.
-    let wishes = if d.status.online { take_wishes(dir)? } else { vec![] };
-    for what in &wishes {
-        let r = match *what {
-            Wish::Restore(file, version) => d.restore(file, version).map(|()| "an old version is put back".into()),
-            Wish::Rewind(when) => put_back(d, when),
-            Wish::NewKey(when) => new_generation(d).and_then(|()| match when {
-                Some(when) => put_back(d, when).map(|line| format!("this folder has the new key, and {line}")),
-                None => Ok("this folder has the new key".into()),
-            }),
-        };
-        say(name, &r.unwrap_or_else(|e| e.to_string()));
-    }
-    if !wishes.is_empty() {
+    let (done, later) = if d.status.online { wishes::carry_out(d, dir, &roots()?)? } else { (vec![], None) };
+    done.iter().for_each(|what| say(name, what));
+    if !done.is_empty() {
         d.round()?;
     }
     let sent = d.beat();
@@ -218,23 +208,17 @@ fn one_round(name: &str, dir: &Path, address: &str, drive: &mut Option<Drive>) -
     for note in s.notes.iter().take(5) {
         line += &format!("\n              {note}");
     }
+    if let Some(e) = later {
+        line += &format!("\n              {e}. It is tried again");
+    }
     if let (Err(e), true) = (&sent, s.online) {
         line += &format!("\n              {e}");
     }
     Ok((line, sent.unwrap_or(false)))
 }
 
-fn put_back(d: &mut Drive, when: u64) -> Result<String> {
-    let then = d.time().saturating_sub(now().saturating_sub(when));
-    d.rewind(then).map(|n| format!("{n} files and folders are put back to how they were"))
-}
-
-fn new_generation(d: &mut Drive) -> Result<()> {
-    let roots = keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?;
-    match roots.get(..d.generation() as usize + 2) {
-        Some(roots) => d.next_generation(roots),
-        None => wrong("there is no key after this one"),
-    }
+fn roots() -> Result<Vec<Key>> {
+    keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)
 }
 
 /// Names come from other computers too, so nothing in them may reach the terminal as a command.
@@ -263,48 +247,10 @@ fn ago(t: u64) -> String {
 
 // ---- things asked from another terminal ------------------------------------------------------------
 
-enum Wish {
-    Restore(Id, Id),
-    Rewind(u64),
-    NewKey(Option<u64>),
-}
-
-/// The program that looks after the folder does these, as only one may.
-fn wish(dir: &Path, w: &str) -> Result<()> {
-    let wishes = dir.join(".allodial-drive/wishes");
-    fs::create_dir_all(&wishes)?;
-    let n = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    suite_core::disk::write_whole(&wishes.join(format!("{n}.wish")), w.as_bytes())?;
+fn wish(dir: &Path, w: Wish) -> Result<()> {
+    wishes::leave(dir, &w)?;
     println!("Done as soon as Allodial Drive runs for this folder, which is right away if it already does.");
     Ok(())
-}
-
-fn take_wishes(dir: &Path) -> Result<Vec<Wish>> {
-    let Ok(entries) = fs::read_dir(dir.join(".allodial-drive/wishes")) else { return Ok(vec![]) };
-    let mut all = BTreeMap::new();
-    for e in entries {
-        let p = e?.path();
-        if p.extension().is_some_and(|x| x == "wish") {
-            all.insert(p.clone(), fs::read_to_string(&p)?);
-        }
-    }
-    let mut wishes = Vec::new();
-    for (p, text) in all {
-        fs::remove_file(p)?;
-        let words: Vec<&str> = text.split(' ').collect();
-        wishes.extend(match words[..] {
-            ["restore", file, version] => id(file).zip(id(version)).map(|(f, v)| Wish::Restore(f, v)),
-            ["rewind", when] => when.parse().ok().map(Wish::Rewind),
-            ["new-key"] => Some(Wish::NewKey(None)),
-            ["new-key", when] => when.parse().ok().map(|when| Wish::NewKey(Some(when))),
-            _ => None,
-        });
-    }
-    Ok(wishes)
-}
-
-fn id(hex: &str) -> Option<Id> {
-    u128::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 32).map(u128::to_be_bytes)
 }
 
 /// The synced folder a file is in, and its path inside of it. The file itself may be gone.
@@ -346,7 +292,7 @@ fn restore(file: &Path, number: &str) -> Result<()> {
     let n: usize = number.parse().unwrap_or(0);
     match all.get(n.wrapping_sub(1)) {
         Some((_, v)) if v.content == Content::Deleted => wrong("that is the moment it was deleted, so pick another"),
-        Some((file, v)) => wish(&dir, &format!("restore {} {}", hex(file), hex(&v.id))),
+        Some((file, v)) => wish(&dir, Wish::Restore(*file, v.id)),
         None => wrong(format!("there are {} versions, numbered from 1", all.len())),
     }
 }
@@ -355,10 +301,10 @@ fn new_key(dir: &Path) -> Result<()> {
     if !Drive::is_set_up(dir) {
         return wrong(format!("{} isn't a synced folder", dir.display()));
     }
-    wish(dir, "new-key")
+    wish(dir, Wish::NewKey { to: None, when: None })
 }
 
-fn rewind(dir: &Path, what: &str, time: &str) -> Result<()> {
+fn rewind(dir: &Path, new_key: bool, time: &str) -> Result<()> {
     if !Drive::is_set_up(dir) {
         return wrong(format!("{} isn't a synced folder", dir.display()));
     }
@@ -371,7 +317,10 @@ fn rewind(dir: &Path, what: &str, time: &str) -> Result<()> {
     };
     let n: Option<u64> = time.get(..time.len().saturating_sub(1)).and_then(|n| n.parse().ok());
     match n.and_then(|n| n.checked_mul(unit)).filter(|_| unit > 0) {
-        Some(seconds) => wish(dir, &format!("{what} {}", now().saturating_sub(seconds))),
+        Some(seconds) => {
+            let when = now().saturating_sub(seconds);
+            wish(dir, if new_key { Wish::NewKey { to: None, when: Some(when) } } else { Wish::Rewind(when) })
+        }
         None => wrong("say how long ago, for example 10m or 2h or 3d"),
     }
 }
