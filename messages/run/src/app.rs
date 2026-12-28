@@ -304,11 +304,13 @@ impl App {
             }
             "invite" => {
                 let name = a.text()?;
+                named(name)?;
                 let n = change(&s, |p, now| p.invite(name, now, r))?;
                 Ok(object(|j| j.num("n", n)).into_bytes())
             }
             "accept" => {
                 let (letters, name) = (a.text()?, a.text()?);
+                named(name)?;
                 let scanned = a.num::<u8>().is_ok_and(|x| x == 1);
                 let n = change(&s, |p, now| {
                     let n = p.accept(letters, name, now, r)?;
@@ -535,6 +537,19 @@ fn standing(c: &Contact) -> &'static str {
     }
 }
 
+/// The device shows this name when it signs something for them. Without one, nobody could tell there who asks.
+fn named(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("Write what you call them. Your device shows that name.".into());
+    }
+    if !prove::plain(name).contains(|c: char| c.is_ascii_alphanumeric()) {
+        return Err("Your device can only show the letters A to Z and digits. Write the name with those. You can change it in the \
+                    list afterwards."
+            .into());
+    }
+    Ok(())
+}
+
 fn state(i: &Inner) -> String {
     object(|j| {
         j.flag("ready", i.shared.is_some());
@@ -601,7 +616,8 @@ fn state(i: &Inner) -> String {
                     if let Some(l) = c.confirm_code() {
                         j.put("confirm", &l);
                     }
-                    if let Some(e) = c.log.values().last() {
+                    let said = c.log.values().rev().find(|e| matches!(e.body, Body::Said(_)));
+                    if let Some(e) = said.or(c.log.values().last()) {
                         j.num("at", e.at);
                         j.flag("mine", e.mine);
                         j.put("last", &short(e));

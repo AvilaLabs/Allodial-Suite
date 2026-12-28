@@ -1,7 +1,6 @@
 # Allodial Messages
 
-This is the design of the messenger. It was written before the code, and section 13 says what is built. Nobody outside the project has
-reviewed it. It uses the host of [STORAGE.md](STORAGE.md) as it is.
+This is the design of the messenger. Section 13 says what is built and how it was tested. Nobody outside the project has reviewed it. It uses the host of [STORAGE.md](STORAGE.md) as it is.
 
 
 ## 1. What it is for
@@ -36,14 +35,14 @@ keys can only be connected with the watch-only key. So two of your contacts can'
 can from the name you go by, if you use the same one.
 
 The device shows the context each time it signs. The contact is told the context too, since they need it to check a signature. So they see
-what you called them in it.
+what you called them in it. Everything else that you change later, such as the name you see in the list, stays on your phone.
 
 
 ## 3. Adding somebody
 
-You make an invitation and give it to the other person. It is a code to scan or 63 letters to send, and it holds 32 bytes, a random secret of 16
-and the first 16 of a hash of your keys for them. The keys go to the host, sealed with the secret. The other program finds them there, checks them against the
-hash, and answers. The letters are written as Bech32m (BIP350), so a typing mistake is noticed.
+You make an invitation and give it to the other person. It is a code to scan or 167 letters to send. It holds a random secret of 16 bytes, a
+one-time key, your everyday key for them, and 16 bytes that commit you to a number you show later. Nothing is stored at the host for it. The
+other program answers with a block that looks like any other. The letters are written as Bech32m (BIP350), so a typing mistake is noticed.
 
 The exchange is the pattern IX of the Noise framework, with the secret mixed in first (psk0 there). It uses secp256k1 where Noise has
 X25519, HMAC-SHA512 cut in two halves as in BIP32 where Noise has HKDF, and ChaCha20-Poly1305. The one who invites sends a one-time key and
@@ -52,7 +51,8 @@ private keys, so no signature is needed, and nobody can show the exchange to oth
 
 **If you meet,** one phone shows the code and the other scans it. Then the other shows one and the first scans that. The secret has never
 been on the internet. It goes into every key from then on, so somebody who recorded everything and breaks the curve years later still
-can't read it. The second code tells the first phone that the answer came from the person in the room.
+can't read it. The second code is a random number that is also in the sealed answer, so it tells the first phone that the answer came from the
+person in the room.
 
 **If you send the letters,** somebody may see them on the way.
 
@@ -60,8 +60,8 @@ can't read it. The second code tells the first phone that the answer came from t
   come, you are told that too.
 - If they can also change what your friend gets, they can stand in the middle and pass everything on. So both programs show the same four
   words, and you compare them by voice. If somebody is in the middle the words differ, except by a chance of one in 17 million million for each try.
-  The words can be this short because each side first commits to a random number and shows it afterwards. Bluetooth and ZRTP compare
-  numbers in the same way (Vaudenay, 2005).
+  They can be this short because the one who invites has committed to a random number in the invitation and shows it only after the
+  answer. So nobody in the middle can try keys until the words fit. ZRTP and Bluetooth do the same (Vaudenay, 2005).
 
 An invitation is good for 14 days.
 
@@ -71,9 +71,11 @@ An invitation is good for 14 days.
 Somebody calls and sounds like Ben. Or Ben's phone writes that he has a new account number. You tap *Prove it*, and say what it is about.
 
 1. Your program makes a random code of 60 bits and sends the question.
-2. Ben's phone shows it, and passes it to his device if he agrees. The device shows the context, which has your name in it, and this text.
+2. Ben's phone shows it, and passes it to his device if he agrees. The device shows the context, which has the name Ben gave you, and
+   this text.
 
-       Ana asks you to prove that it is you. About: "the new account number". Code 7kq2-m4xa-9d3f
+       chat/ana/3sz27b3v
+       Prove that it is you. About: "the new account number". Code 5AAQ-E3WQ-9RLB
 
 3. Ben approves it on the device. The device signs the text with his owner key for you (`authority_sign`), and the signature comes back
    in the conversation.
@@ -90,7 +92,7 @@ These things it does not do.
 - **If your own phone is hacked,** it can say that Ben proved it when he didn't.
 - **If Ben's phone was already hacked when you added him,** it may have given you a key that isn't his device's. The device can't show its
   key in a form that two people can compare. Section 11 has the change that this needs.
-- **A person can be talked into approving.** That is why the text says who asks and what about.
+- **A person can be talked into approving.** That is why the device shows who asks and what about.
 - It only uses the BIP340 signature. Allodial Key makes a hash-based one with it for the time when the curve is broken, which is 9.5 KB
   and would take minutes at the pace of section 6. A question is answered now, so a computer that breaks the curve later is no use against it.
 
@@ -112,15 +114,19 @@ in front of each block, made from the header key and the number of the message, 
 
 **Order and loss.** Between two phones there is one row of bytes in each direction, cut into records, and each block says where its
 bytes belong. The receiver says up to where it has them, after it has written them down, and also up to where it has read what the host has. If a
-block should have been seen by then and wasn't, its bytes are sent again in a new block. A message is taken once, whatever the
-host repeats. Both sides sort by a counter that goes up with everything they have seen (Lamport, 1978), so both show the same order, and no clock matters for it.
+block should have been seen by then and wasn't, its bytes are sent again in a new block. The confirmation also has a hash of all
+records so far, so that one meant for a lost copy of the notes doesn't count for something else. A message is taken once, whatever the
+host repeats. Both sides sort by a counter that goes up with everything they have seen (Lamport, 1978), so both show the same order. The
+counter starts from the time at the host, so that it goes on after an old copy of the notes was put back. A host whose clock is more than a day
+off is refused.
 
 **What you see** under a message is one of three things. It is on its way. It is at the host, which means that your phone read it back from there. Or
 it arrived, which means that the other phone has written it down. It doesn't say whether the person has looked at it.
 
 **A copied phone.** If an old copy of the notes is put back, or a second copy runs somewhere, the program sees blocks at the host that carry its own tags and
 that it didn't write. If this happens while it catches up, it begins a new session, and the last one to do so counts. If it happens later, it stops
-writing and says that somebody else is using your key. Both sides count what they took in each direction, so messages that went to the
+writing and says that somebody else is using your key. If the host hides those blocks, nothing is confirmed any more, and after some hours without a
+confirmation the program begins a new session by itself. Both sides count what they took in each direction, so messages that went to the
 other copy are shown as missing and not left out silently.
 
 **Disappearing messages** are deleted by both programs some time after they arrived. That tidies up between people who
@@ -138,7 +144,8 @@ others, 2017). So the moment of a block says nothing, and neither do two blocks 
 
 All programs on a host write into the same lane. It has a new name every day that anybody can work out. Every program reads all of
 it and keeps the blocks whose tags it knows. The host sees that everybody asks for the same thing, and learns nothing from that about who
-writes with whom. Bitcoin nodes get their blocks in the same way.
+writes with whom. Bitcoin nodes get their
+blocks in the same way.
 
 Lanes of their own for each pair of people would be cheaper to read. The host would then see one connection write a lane and another read
 it, and that is who knows whom. We don't offer that.
@@ -160,7 +167,7 @@ What the host learns:
 
 - how many programs run, when each of them runs, and their internet address. Tor isn't in it yet,
 - that somebody stored a picture or a file, when, its size to the next step, and how many fetch it,
-- when a phone was set up from another one's address book (section 8), and the pieces that the book is made of,
+- that each program stores a piece of 64 KB every hour (section 8), and when somebody fetches one, which is a new phone,
 - which programs are around whenever a certain other one is. On a host with few people that says a lot after a while.
 
 It doesn't learn who writes with whom, when somebody writes, how much, or how many contacts anybody has.
@@ -196,23 +203,30 @@ still needs the phone.
 
 If the phone is lost or stolen, you take the device to a new one.
 
-Four times a day the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch. It has your
-contacts, their public keys and the secret you share with each. It has no messages. It is written whether or not anything changed.
+Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch. It has your
+contacts, their public keys and the secret you share with each. It has no messages. It is written whether or not anything changed, because
+otherwise the host would see when you add somebody. So a contact from the last hour isn't in it, and the app shows that on their page.
 
 1. The device gives the new phone the old everyday branch, and the phone finds the book.
 2. The device gives it the next generation, which the old phone doesn't have.
 3. For each contact, the device signs that the everyday key is now the one of that generation (`authority_replace`). It works out
    the new key itself, so the phone can't put in another.
 4. The new phone says hello to each contact with that signature. Their program checks it against your owner key, takes the new key, and
-   drops the old phone. They see a line that says you have a new phone. There is nothing to click away.
+   drops the old phone. You approve this once for each contact. They see a line that says you have a new phone. There is nothing to click away.
 
 This hello is the pattern IK of Noise with the shared secret mixed in, so the thief can't read it or answer it. What your contacts wrote and the old phone never
 confirmed is sent again to the new one. The rest stays on the old phone, unless you still have it.
 
 Until you do this, a thief with the unlocked phone is you to your contacts. They can also write a false address book. Your contacts'
 keys in it are only believed if they were already there on the day the contact was added, and pieces at the host can't be replaced. A
-contact whose keys don't agree with that day is left out, and the phone tells you. The thief also has the secret you shared when you met. So
-for your protection against somebody who breaks the curve one day, meet again.
+contact whose keys don't agree with that day is left out, and the phone tells you.
+
+The thief also keeps the secret that you shared when you met. We first replaced it with each new phone, and took that out again, since the
+two sides could end up with different ones when a phone was replaced while the other was away. With the old secret the thief can see when
+somebody says hello again, and can't read it. If you want the protection against somebody who breaks the curve one day, meet again.
+
+If both of you replace your phones twice within about an hour, and neither has heard of the other's first new phone, you lose each other
+and have to invite again.
 
 
 ## 9. Games
@@ -234,7 +248,7 @@ and shown as such.
 
 ## 11. What Allodial Key would need
 
-Nothing has to change for what is described here. Two changes would close gaps.
+Nothing has to change for what is described here. Three changes would make it better.
 
 1. **Words for a key.** When the device is asked for an owner key (`authority_get_pubkey`), its screen should also show eight words made
    from that key, the first 88 bits of a hash of it in the BIP39 list. Two people who meet could then read them from the
@@ -242,6 +256,9 @@ Nothing has to change for what is described here. Two changes would close gaps.
    and all later proofs are for that one.
 2. **Opening one thing.** A request that takes a public point and gives back the shared secret with a key of the SEAL wallet, after showing which
    conversation and month it is for. Then the phone would never get the key itself, and could open one month and no more.
+
+3. **Many at once.** `authority_replace` is approved for one contact at a time. With fifty contacts that is fifty times. A request with a list of
+   contexts and one generation would need one approval, and the screen would show how many there are and let you page through them.
 
 The Allodial Key app on the phone has the cable, and Messages doesn't. For the two to work together the app needs an intent that takes one request of the
 table in its DESIGN.md section 7 from Messages, passes it to the device, and gives the answer back. It should take only `authority_get_watchonly`, `authority_get_everyday`
@@ -257,3 +274,6 @@ Every record has a kind, and a program that doesn't know one says so in its plac
 - *A second computer* would need the same between your own devices.
 - *Payments.* A request to pay can be signed like an answer to *Prove it*.
 - *Conversations only on the device,* where the phone carries records that it can't open.
+
+
+@@13@@

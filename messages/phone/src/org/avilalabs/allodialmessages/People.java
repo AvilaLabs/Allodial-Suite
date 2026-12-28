@@ -128,7 +128,7 @@ final class People extends Page {
     private void invite() {
         Sheet s = new Sheet(on, "Invite somebody");
         EditText name = Look.add(s.in, Look.field(on, "What you call them", false), 14);
-        Look.add(s.in, Look.text(on, "They will see this name, since your device shows it each time it signs something for them.", 14,
+        Look.add(s.in, Look.text(on, "Your device shows this name each time it signs something for them, and they see it then too.", 14,
             R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Make the invitation", () -> on.act(() -> Core.json("invite", name.getText()), r -> {
             s.close();
@@ -139,8 +139,14 @@ final class People extends Page {
     private void answer() {
         Sheet s = new Sheet(on, "Answer an invitation");
         EditText name = Look.add(s.in, Look.field(on, "What you call them", false), 14);
+        Look.add(s.in, Look.text(on, "Your device shows this name each time it signs something for them, and they see it then too.", 14,
+            R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Scan their code", () -> {
-            String n = name.getText().toString();
+            String n = name.getText().toString().trim();
+            if (n.isEmpty()) {
+                on.tell("Write what you call them. Your device shows that name.");
+                return;
+            }
             s.close();
             on.camera(() -> on.push(new Scan(on, "Point it at their phone", t -> accept(t, n))));
         }), 14);
