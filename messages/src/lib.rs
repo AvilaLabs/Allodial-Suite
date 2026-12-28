@@ -1,0 +1,17 @@
+//! The messenger of the suite, without network, files or screen. docs/MESSAGES.md has the design.
+
+pub mod away;
+pub mod device;
+pub mod game;
+pub mod hello;
+pub mod invite;
+pub mod old;
+pub mod phone;
+pub mod pool;
+pub mod prove;
+pub mod ratchet;
+pub mod seal;
+pub mod talk;
+pub mod tree;
+pub mod turn;
+pub mod what;

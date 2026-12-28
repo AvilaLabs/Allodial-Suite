@@ -1,0 +1,117 @@
+//! What a program does again and again: read, put one block, fetch and store pieces. The state is locked only while
+//! nothing waits for the network.
+
+use crate::phone::{piece_key, Phone};
+use crate::seal::Random;
+use std::sync::{Mutex, MutexGuard};
+use suite_core::host::{Host, Name, Put};
+use suite_core::{Fail, Result};
+
+/// One change to what is written down, or with None a removal.
+pub type Change = (String, Option<Vec<u8>>);
+
+/// Where the notes of a phone are.
+pub trait Keep: Send + Sync {
+    /// All of it or nothing, even if the power fails.
+    fn write(&self, changes: &[Change]) -> Result<()>;
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>>;
+}
+
+pub struct Turn<'a> {
+    pub phone: &'a Mutex<Phone>,
+    pub keep: &'a dyn Keep,
+    pub host: &'a dyn Host,
+}
+
+impl Turn<'_> {
+    fn lock(&self) -> MutexGuard<'_, Phone> {
+        self.phone.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Writes down what changed. It is done under the lock, so nothing can overtake it.
+    pub fn save(&self, phone: &mut Phone) -> Result<()> {
+        let c = phone.changes();
+        if c.is_empty() {
+            return Ok(());
+        }
+        self.keep.write(&c)
+    }
+
+    /// Reads all there is, and does what the time asks for.
+    pub fn read(&self, random: Random) -> Result<u64> {
+        let now = self.host.now()?;
+        loop {
+            let ask = self.lock().ask(now);
+            let got = self.host.get_blocks(&ask)?;
+            let mut p = self.lock();
+            let all = p.took(now, &got, random);
+            if all {
+                p.tick(now, random);
+            }
+            self.save(&mut p)?;
+            if all {
+                return Ok(now);
+            }
+        }
+    }
+
+    /// Puts one block, wherever there is room.
+    pub fn put(&self, random: Random) -> Result<()> {
+        // Others put blocks as well, so the place may be taken a few times.
+        for _ in 0..20 {
+            let now = self.read(random)?;
+            let (lane, secret, number, block) = {
+                let mut p = self.lock();
+                let b = p.putting(now, random);
+                self.save(&mut p)?;
+                b
+            };
+            let put = self.host.put_block(lane, secret, number, &block);
+            self.lock().put_was(put.as_ref().ok().copied());
+            if put? == Put::Stored {
+                return Ok(());
+            }
+        }
+        Err(Fail::Host("the host has no room for a block".into()))
+    }
+
+    /// Pieces that were announced, files that were sent, and the address book. True if something was done.
+    pub fn pieces(&self, random: Random) -> Result<bool> {
+        let next = self.lock().next_piece();
+        if let Some(name) = next {
+            let body = self.host.get_piece(name)?;
+            let mut p = self.lock();
+            p.got_piece(&name, body);
+            self.save(&mut p)?;
+            return Ok(true);
+        }
+        let next = self.lock().uploads();
+        if let Some((n, id, names)) = next {
+            for name in &names {
+                self.store(name)?;
+            }
+            let now = self.host.now()?;
+            let mut p = self.lock();
+            p.uploaded(n, &id, now, random);
+            self.save(&mut p)?;
+            return Ok(true);
+        }
+        let now = self.host.now()?;
+        let next = self.lock().book(now, random);
+        if let Some((name, body)) = next {
+            // If one is there already, it stays.
+            self.host.put_piece(name, &body)?;
+            self.lock().book_done(now);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn store(&self, name: &Name) -> Result<()> {
+        if self.host.have(&[*name])? != [true] {
+            let body = self.keep.get(&piece_key(name))?.ok_or_else(|| Fail::Lost("a part of a file".into()))?;
+            self.host.put_piece(*name, &body)?;
+        }
+        Ok(())
+    }
+}

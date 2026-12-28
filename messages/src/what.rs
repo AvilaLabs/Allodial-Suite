@@ -1,0 +1,260 @@
+//! What people send each other. All of it is written by somebody else's program, so it is read with suspicion.
+
+use crate::seal::Point;
+use suite_core::wire::{Reader, Writer};
+
+/// A random number for each message, made by the one who writes it.
+pub type Id = [u8; 16];
+
+pub const TEXT_MOST: usize = 16 * 1024;
+pub const NAME_MOST: usize = 64;
+pub const RECORD_MOST: usize = 40 * 1024;
+/// A small picture to show before the real one is there.
+pub const SMALL_MOST: usize = 12 * 1024;
+/// 64 parts of nearly 1 MB.
+pub const PARTS_MOST: usize = 64;
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct File {
+    pub name: String,
+    pub size: u64,
+    pub key: [u8; 32],
+    pub parts: Vec<[u8; 32]>,
+    /// For a picture: width, height, and a small one.
+    pub picture: Option<(u32, u32, Vec<u8>)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum What {
+    /// The first thing each side says. `number` is what the invitation committed to, from the one who invited.
+    Hi {
+        name: String,
+        context: String,
+        owner: Point,
+        number: Option<[u8; 16]>,
+    },
+    Text {
+        text: String,
+        reply: Option<Id>,
+        effect: u8,
+        /// Seconds after arrival, or 0.
+        gone: u32,
+    },
+    File {
+        file: File,
+        reply: Option<Id>,
+        gone: u32,
+    },
+    /// An empty one takes it back.
+    React {
+        to: Id,
+        mark: String,
+    },
+    /// Prove it.
+    Ask {
+        about: String,
+        code: [u8; 8],
+    },
+    Proof {
+        ask: Id,
+        signature: Option<[u8; 64]>,
+    },
+    /// A new game of four in a row. The other one begins.
+    Game,
+    /// The number of the move, and the column.
+    Move {
+        game: Id,
+        number: u8,
+        column: u8,
+    },
+    /// The first record of the one who heard a hello: up to which of the other's records it has everything.
+    Got {
+        no: u64,
+    },
+    /// "Somebody has answered this invitation before you."
+    Used,
+    /// Something a later version sends.
+    Unknown(u8),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub id: Id,
+    /// Goes up with every record from one side, and is never used again.
+    pub no: u64,
+    /// The one before it, so that a gap is seen.
+    pub before: u64,
+    /// Lamport's clock.
+    pub clock: u64,
+    pub at: u64,
+    pub what: What,
+}
+
+/// Takes out what could make a text look like something else: control characters and marks that turn the direction.
+pub fn clean(s: &str, lines: bool) -> String {
+    s.chars()
+        .filter(|c| {
+            (lines && *c == '\n')
+                || !(c.is_control()
+                    || matches!(*c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'))
+        })
+        .collect()
+}
+
+fn text(r: &mut Reader, most: usize, lines: bool) -> Option<String> {
+    let b = r.bytes()?;
+    (b.len() <= most).then(|| clean(&String::from_utf8_lossy(b), lines))
+}
+
+fn maybe<const N: usize>(r: &mut Reader) -> Option<Option<[u8; N]>> {
+    match r.byte()? {
+        0 => Some(None),
+        1 => Some(Some(r.array()?)),
+        _ => None,
+    }
+}
+
+fn put_maybe(w: &mut Writer, v: Option<&[u8]>) {
+    w.byte(v.is_some().into());
+    w.raw(v.unwrap_or_default());
+}
+
+impl File {
+    fn write(&self, w: &mut Writer) {
+        w.bytes(self.name.as_bytes());
+        w.num(self.size);
+        w.raw(&self.key);
+        w.num(self.parts.len() as u64);
+        self.parts.iter().for_each(|p| w.raw(p));
+        w.byte(self.picture.is_some().into());
+        if let Some((x, y, small)) = &self.picture {
+            w.num((*x).into());
+            w.num((*y).into());
+            w.bytes(small);
+        }
+    }
+
+    fn read(r: &mut Reader) -> Option<File> {
+        let name = text(r, 255, false)?.replace(['/', '\\'], "_");
+        let (size, key, n) = (r.num()?, r.array()?, r.num()? as usize);
+        if n == 0 || n > PARTS_MOST || size > (n * suite_core::crypto::PIECE_ROOM) as u64 {
+            return None;
+        }
+        let parts = (0..n).map(|_| r.array()).collect::<Option<_>>()?;
+        let picture = match r.byte()? {
+            0 => None,
+            1 => {
+                let (x, y) = (r.num()?.try_into().ok()?, r.num()?.try_into().ok()?);
+                let small = r.bytes()?;
+                if x == 0 || y == 0 || x > 20_000 || y > 20_000 || small.len() > SMALL_MOST {
+                    return None;
+                }
+                Some((x, y, small.to_vec()))
+            }
+            _ => return None,
+        };
+        Some(File { name, size, key, parts, picture })
+    }
+}
+
+impl What {
+    pub fn write(&self, w: &mut Writer) {
+        match self {
+            What::Hi { name, context, owner, number } => {
+                w.byte(1);
+                w.bytes(name.as_bytes());
+                w.bytes(context.as_bytes());
+                w.raw(owner);
+                put_maybe(w, number.as_ref().map(|n| &n[..]));
+            }
+            What::Text { text, reply, effect, gone } => {
+                w.byte(2);
+                w.bytes(text.as_bytes());
+                put_maybe(w, reply.as_ref().map(|n| &n[..]));
+                w.byte(*effect);
+                w.num((*gone).into());
+            }
+            What::File { file, reply, gone } => {
+                w.byte(3);
+                file.write(w);
+                put_maybe(w, reply.as_ref().map(|n| &n[..]));
+                w.num((*gone).into());
+            }
+            What::React { to, mark } => {
+                w.byte(4);
+                w.raw(to);
+                w.bytes(mark.as_bytes());
+            }
+            What::Ask { about, code } => {
+                w.byte(5);
+                w.bytes(about.as_bytes());
+                w.raw(code);
+            }
+            What::Proof { ask, signature } => {
+                w.byte(6);
+                w.raw(ask);
+                put_maybe(w, signature.as_ref().map(|n| &n[..]));
+            }
+            What::Game => w.byte(7),
+            What::Move { game, number, column } => {
+                w.byte(8);
+                w.raw(game);
+                w.byte(*number);
+                w.byte(*column);
+            }
+            What::Got { no } => {
+                w.byte(9);
+                w.num(*no);
+            }
+            What::Used => w.byte(10),
+            What::Unknown(k) => w.byte(*k),
+        }
+    }
+
+    pub fn read(r: &mut Reader) -> Option<What> {
+        Some(match r.byte()? {
+            1 => What::Hi {
+                name: text(r, NAME_MOST, false)?,
+                context: String::from_utf8(r.bytes()?.to_vec()).ok().filter(|c| crate::tree::is_context(c))?,
+                owner: r.array()?,
+                number: maybe(r)?,
+            },
+            2 => What::Text {
+                text: text(r, TEXT_MOST, true)?,
+                reply: maybe(r)?,
+                effect: r.byte()?,
+                gone: r.num()?.try_into().ok()?,
+            },
+            3 => What::File { file: File::read(r)?, reply: maybe(r)?, gone: r.num()?.try_into().ok()? },
+            4 => What::React { to: r.array()?, mark: text(r, 32, false)? },
+            5 => What::Ask { about: text(r, 200, false).filter(|a| crate::prove::plain(a) == *a)?, code: r.array()? },
+            6 => What::Proof { ask: r.array()?, signature: maybe(r)? },
+            7 => What::Game,
+            8 => What::Move { game: r.array()?, number: r.byte()?, column: r.byte()? },
+            9 => What::Got { no: r.num()? },
+            10 => What::Used,
+            k => {
+                r.0 = &[];
+                What::Unknown(k)
+            }
+        })
+    }
+}
+
+impl Record {
+    pub fn write(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.raw(&self.id);
+        [self.no, self.before, self.clock, self.at].iter().for_each(|n| w.num(*n));
+        self.what.write(&mut w);
+        w.0
+    }
+
+    /// Something that can't be read is still a message that came, so it is given as unknown if its front is whole.
+    pub fn read(b: &[u8]) -> Option<Record> {
+        let mut r = Reader(b);
+        let (id, no, before, clock, at) = (r.array()?, r.num()?, r.num()?, r.num()?, r.num()?);
+        let what = What::read(&mut r).filter(|_| r.is_empty()).unwrap_or(What::Unknown(0));
+        Some(Record { id, no, before, clock, at, what })
+    }
+}

@@ -1,0 +1,608 @@
+//! Four people, one host, and everything that can go wrong at once.
+//!
+//! They write, react, play and send files. Meanwhile programs stop in the middle of anything, the network fails before
+//! or after the host did its part, the host loses, repeats, swaps and holds back blocks, phones are off for days, their notes
+//! are put back from an older copy, and phones are replaced with the help of the device. Every message is unique, so at
+//! the end each can be accounted for:
+//!
+//!   - nobody has a message twice, or one that wasn't sent to them, or two in the wrong order
+//!   - what a program called arrived is there, unless the notes there were set back or the phone replaced afterwards
+//!   - everything else arrived too, or a line in the conversation says that something is missing
+//!   - both show the messages in the same order
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use suite_core::host::{Blocks, Host, MemoryHost, Name, Put};
+use suite_core::{Fail, Result};
+use suite_messages::away;
+use suite_messages::device::{Answer, Request, SoftDevice};
+use suite_messages::phone::{Body, Given, How, Note, Phone, Proof, Standing, State};
+use suite_messages::pool::DAY;
+use suite_messages::tree::CHAT;
+use suite_messages::turn::{Change, Keep, Turn};
+use suite_messages::what::What;
+
+#[derive(Clone)]
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn chance(&mut self, percent: u64) -> bool {
+        self.next() % 100 < percent
+    }
+    fn fill(&mut self, b: &mut [u8]) {
+        for c in b.chunks_mut(8) {
+            let v = self.next().to_be_bytes();
+            c.copy_from_slice(&v[..c.len()]);
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Trouble {
+    fail: u64,
+    lose: u64,
+    swap: u64,
+    hide: u64,
+    crash: u64,
+}
+
+/// The host as one of them sees it.
+struct BadHost {
+    real: Arc<MemoryHost>,
+    trouble: Arc<Mutex<Trouble>>,
+    dice: Mutex<Dice>,
+}
+
+impl BadHost {
+    fn through<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        let (p, a, b) = {
+            let mut d = self.dice.lock().unwrap();
+            (self.trouble.lock().unwrap().fail, d.chance(100) && d.next() % 100 < 50, d.next() % 100)
+        };
+        if b < p && a {
+            return Err(Fail::Host("before".into()));
+        }
+        let r = f()?;
+        if b < p {
+            return Err(Fail::Host("after".into()));
+        }
+        Ok(r)
+    }
+}
+
+impl Host for BadHost {
+    fn now(&self) -> Result<u64> {
+        self.through(|| self.real.now())
+    }
+    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
+        let (lose, t) = (self.trouble.lock().unwrap().lose, self.dice.lock().unwrap().next() % 100);
+        if t < lose {
+            return Ok(Put::Stored);
+        }
+        self.through(|| self.real.put_block(lane, secret, number, block))
+    }
+    fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
+        let t = *self.trouble.lock().unwrap();
+        let mut b = self.through(|| self.real.get_blocks(lanes))?;
+        let mut d = self.dice.lock().unwrap();
+        for l in &mut b.lanes {
+            if d.chance(t.hide) && !l.is_empty() {
+                let i = d.below(l.len());
+                l.remove(i);
+            }
+            if d.chance(t.swap) && l.len() > 1 {
+                let i = d.below(l.len() - 1);
+                let x = l[i].1.clone();
+                l[i].1 = std::mem::replace(&mut l[i + 1].1, x);
+            }
+            if d.chance(t.swap) && !l.is_empty() {
+                // One of them again, in the place of another.
+                let (i, k) = (d.below(l.len()), d.below(l.len()));
+                l[i].1 = l[k].1.clone();
+            }
+        }
+        Ok(b)
+    }
+    fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
+        self.through(|| self.real.put_piece(name, body))
+    }
+    fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
+        self.through(|| self.real.get_piece(name))
+    }
+    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+        self.through(|| self.real.have(names))
+    }
+}
+
+struct Notes {
+    all: Mutex<BTreeMap<String, Vec<u8>>>,
+    trouble: Arc<Mutex<Trouble>>,
+    dice: Mutex<Dice>,
+}
+
+impl Keep for Notes {
+    fn write(&self, changes: &[Change]) -> Result<()> {
+        let (a, b) = {
+            let mut d = self.dice.lock().unwrap();
+            let p = self.trouble.lock().unwrap().crash;
+            (d.chance(p), d.chance(p))
+        };
+        if a {
+            return Err(Fail::Crash);
+        }
+        let mut all = self.all.lock().unwrap();
+        for (k, v) in changes {
+            match v {
+                Some(v) => all.insert(k.clone(), v.clone()),
+                None => all.remove(k),
+            };
+        }
+        if b {
+            return Err(Fail::Crash);
+        }
+        Ok(())
+    }
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self.all.lock().unwrap().get(key).cloned())
+    }
+}
+
+fn unhex(s: &str) -> Name {
+    std::array::from_fn(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+}
+
+fn open(notes: &Notes) -> Phone {
+    let (pieces, rest): (Vec<_>, Vec<_>) =
+        notes.all.lock().unwrap().clone().into_iter().partition(|(k, _)| k.starts_with("p/"));
+    Phone::open(rest.into_iter().collect(), pieces.iter().map(|(k, _)| unhex(&k[2..])).collect()).expect("the notes")
+}
+
+struct Person {
+    device: SoftDevice,
+    phone: Mutex<Phone>,
+    notes: Notes,
+    host: BadHost,
+    dice: Dice,
+    /// Older copies of the notes.
+    copies: Vec<BTreeMap<String, Vec<u8>>>,
+    off_until: u64,
+    /// The number of the contact for each of the others.
+    who: HashMap<usize, u32>,
+    /// When the notes were last set back, or the phone replaced.
+    broken: u64,
+}
+
+/// One that was written: from, to, the text, when.
+struct Sent {
+    from: usize,
+    to: usize,
+    text: String,
+    at: u64,
+}
+
+struct World {
+    real: Arc<MemoryHost>,
+    trouble: Arc<Mutex<Trouble>>,
+    people: Vec<Person>,
+    sent: Vec<Sent>,
+    /// Pairs in which a message was called arrived, and when that was seen.
+    arrived: HashMap<String, u64>,
+    count: usize,
+}
+
+const PACE: u64 = 2;
+
+fn given(device: &SoftDevice, requests: &[Request], random: &mut dyn FnMut(&mut [u8])) -> Vec<Answer> {
+    requests.iter().map(|q| device.answer(q, random).unwrap()).collect()
+}
+
+fn give(a: Vec<Answer>, generation: u32, seal_generation: u32) -> Given {
+    let [Answer::Watch(watch), Answer::Everyday(branch), Answer::Everyday(seal)] = &a[..] else { panic!() };
+    Given { watch: watch.clone(), branch: branch.clone(), generation, old: None, seal: seal.clone(), seal_generation }
+}
+
+impl World {
+    fn new(seed: u64, people: usize) -> World {
+        let mut dice = Dice(seed);
+        let real = Arc::new(MemoryHost { limit: 50, ..Default::default() });
+        *real.time.lock().unwrap() = 20_000 * DAY + 80_000;
+        let trouble = Arc::new(Mutex::new(Trouble::default()));
+        let people = (0..people)
+            .map(|_| {
+                let mut s = [0; 64];
+                dice.fill(&mut s);
+                let device = SoftDevice(s);
+                let mut d = Dice(dice.next());
+                let g = give(given(&device, &Given::requests(0, 0), &mut |b| d.fill(b)), 0, 0);
+                let phone = Phone::new("Somebody", g, PACE, real.now().unwrap());
+                Person {
+                    device,
+                    phone: Mutex::new(phone),
+                    notes: Notes {
+                        all: Mutex::default(),
+                        trouble: trouble.clone(),
+                        dice: Mutex::new(Dice(dice.next())),
+                    },
+                    host: BadHost { real: real.clone(), trouble: trouble.clone(), dice: Mutex::new(Dice(dice.next())) },
+                    dice: d,
+                    copies: vec![],
+                    off_until: 0,
+                    who: HashMap::new(),
+                    broken: 0,
+                }
+            })
+            .collect();
+        World { real, trouble, people, sent: vec![], arrived: HashMap::new(), count: 0 }
+    }
+
+    fn now(&self) -> u64 {
+        self.real.now().unwrap()
+    }
+
+    fn pass(&self, seconds: u64) {
+        *self.real.time.lock().unwrap() += seconds;
+    }
+
+    /// Does something with a phone and writes it down, as the screen does it.
+    fn with<T>(&mut self, i: usize, f: impl FnOnce(&mut Phone, u64, &mut dyn FnMut(&mut [u8])) -> T) -> T {
+        let now = self.now();
+        let p = &mut self.people[i];
+        let mut phone = p.phone.lock().unwrap();
+        let d = &mut p.dice;
+        let out = f(&mut phone, now, &mut |b| d.fill(b));
+        let c = phone.changes();
+        let mut all = p.notes.all.lock().unwrap();
+        for (k, v) in c {
+            match v {
+                Some(v) => all.insert(k, v),
+                None => all.remove(&k),
+            };
+        }
+        out
+    }
+
+    fn turn(&mut self, i: usize) {
+        if self.people[i].off_until > self.now() {
+            return;
+        }
+        let p = &mut self.people[i];
+        let d = &mut p.dice;
+        let r = {
+            let t = Turn { phone: &p.phone, keep: &p.notes, host: &p.host };
+            t.put(&mut |b| d.fill(b)).and_then(|()| {
+                for _ in 0..3 {
+                    t.pieces(&mut |b| d.fill(b))?;
+                }
+                t.read(&mut |b| d.fill(b))
+            })
+        };
+        if let Err(Fail::Crash) = r {
+            *p.phone.lock().unwrap() = open(&p.notes);
+        }
+    }
+
+    fn all_turn(&mut self, times: usize) {
+        for _ in 0..times {
+            self.pass(1);
+            for i in 0..self.people.len() {
+                self.turn(i);
+            }
+        }
+    }
+
+    fn meet(&mut self, a: usize, b: usize) {
+        let n = self.with(a, |p, now, r| p.invite("friend", now, r).unwrap());
+        let letters = self.people[a].phone.lock().unwrap().letters(n).unwrap();
+        let m = self.with(b, |p, now, r| p.accept(&letters, "friend", now, r).unwrap());
+        self.people[a].who.insert(b, n);
+        self.people[b].who.insert(a, m);
+    }
+
+    fn write(&mut self, a: usize, b: usize) {
+        self.count += 1;
+        let long = if self.count.is_multiple_of(9) { "x".repeat(self.count * 37 % 9000) } else { String::new() };
+        let text = format!("{a} to {b}, number {}.{long}", self.count);
+        let n = self.people[a].who[&b];
+        let how = How { effect: 1, ..Default::default() };
+        self.with(a, |p, now, r| p.write(n, &text, how, now, r).unwrap());
+        self.sent.push(Sent { from: a, to: b, text, at: self.now() });
+    }
+
+    fn something(&mut self) {
+        let mut d = Dice(self.people[0].dice.next());
+        let (a, b) = (d.below(self.people.len()), d.below(self.people.len()));
+        let Some(&n) = self.people[a].who.get(&b) else { return };
+        let last = self.people[a].phone.lock().unwrap().contact(n).unwrap().log.values().last().map(|e| e.id);
+        match d.below(12) {
+            0 => {
+                if let Some(id) = last {
+                    let _ = self.with(a, |p, now, r| p.react(n, id, "\u{2764}", now, r));
+                }
+            }
+            1 => {
+                let game = {
+                    let p = self.people[a].phone.lock().unwrap();
+                    let c = p.contact(n).unwrap();
+                    let last = c.log.values().rev().find(|e| e.what() == Some(&What::Game)).map(|e| e.id);
+                    last
+                };
+                let column = d.below(7) as u8;
+                match game {
+                    Some(g) => drop(self.with(a, |p, now, r| p.play(n, g, column, now, r))),
+                    None => drop(self.with(a, |p, now, r| p.start_game(n, now, r))),
+                }
+            }
+            2 if self.count.is_multiple_of(5) => {
+                let mut body = vec![0; 2000];
+                d.fill(&mut body);
+                let _ = self.with(a, |p, now, r| p.send_file(n, "a.bin", &body, None, How::default(), now, r));
+            }
+            _ => self.write(a, b),
+        }
+    }
+
+    /// The device names a new phone, for all contacts.
+    fn replace(&mut self, i: usize) {
+        let now = self.now();
+        let p = &mut self.people[i];
+        let g = p.phone.lock().unwrap().generation();
+        let d = &mut p.dice;
+        let mut random = |b: &mut [u8]| d.fill(b);
+        let Answer::Everyday(old) =
+            p.device.answer(&Request::Everyday { wallet: CHAT, generation: g }, &mut random).unwrap()
+        else {
+            panic!()
+        };
+        let Some(found) = away::find(&old, &*self.real, now, None).unwrap() else { return };
+        assert_eq!(found.left_out, Vec::<String>::new());
+        let a = given(&p.device, &found.requests(g + 1), &mut random);
+        let s = found.book.seal_generation;
+        let mut phone = found.phone(give(a, g + 1, s), now, &mut random).unwrap();
+        for (n, q) in phone.moves() {
+            let a = p.device.answer(&q, &mut random).unwrap();
+            phone.moved(n, &a, now).unwrap();
+        }
+        // Contacts whose keys came after the last book aren't in it. Here everybody knows everybody long before.
+        assert_eq!(phone.contacts.len(), p.who.len());
+        let old = p.phone.lock().unwrap();
+        for n in p.who.values_mut() {
+            let context = &old.contact(*n).unwrap().context;
+            *n = phone.contacts.iter().find(|c| c.context == *context).unwrap().n;
+        }
+        drop(old);
+        p.copies.clear();
+        p.notes.all.lock().unwrap().clear();
+        p.broken = now;
+        *p.phone.lock().unwrap() = phone;
+        self.with(i, |_, _, _| ());
+    }
+
+    fn set_back(&mut self, i: usize) {
+        let now = self.now();
+        let p = &mut self.people[i];
+        if p.copies.is_empty() {
+            return;
+        }
+        let k = p.dice.below(p.copies.len());
+        *p.notes.all.lock().unwrap() = p.copies[k].clone();
+        p.copies.truncate(k + 1);
+        *p.phone.lock().unwrap() = open(&p.notes);
+        p.broken = now;
+    }
+
+    fn note_arrivals(&mut self) {
+        let now = self.now();
+        for p in &self.people {
+            let p = p.phone.lock().unwrap();
+            for c in &p.contacts {
+                for e in c.log.values().filter(|e| e.mine && c.state(e) == State::Arrived) {
+                    if let Some(What::Text { text, .. }) = e.what() {
+                        self.arrived.entry(text.clone()).or_insert(now);
+                    }
+                }
+            }
+        }
+    }
+
+    fn texts(&self, i: usize, with: usize) -> Vec<String> {
+        let p = self.people[i].phone.lock().unwrap();
+        let c = p.contact(self.people[i].who[&with]).unwrap();
+        c.log
+            .values()
+            .filter_map(|e| if let Some(What::Text { text, .. }) = e.what() { Some(text.clone()) } else { None })
+            .collect()
+    }
+
+    fn check(&mut self, seed: u64) {
+        self.note_arrivals();
+        for a in 0..self.people.len() {
+            for (&b, &n) in &self.people[a].who {
+                let p = self.people[b].phone.lock().unwrap();
+                let m = self.people[b].who[&a];
+                let c = p.contact(m).unwrap();
+                assert_eq!(c.standing(), Standing::Connected, "{seed}: {a} {b}");
+                let got: Vec<&str> = (c.log.values())
+                    .filter(|e| !e.mine)
+                    .filter_map(|e| if let Some(What::Text { text, .. }) = e.what() { Some(&text[..]) } else { None })
+                    .collect();
+                let missing_line = c.log.values().any(|e| matches!(e.body, Body::Note(_)));
+                let all: Vec<&Sent> = self.sent.iter().filter(|s| (s.from, s.to) == (a, b)).collect();
+                let place: HashMap<&str, usize> = all.iter().enumerate().map(|(i, s)| (&s.text[..], i)).collect();
+                let order: Vec<usize> = got.iter().map(|t| *place.get(t).expect("sent to somebody else")).collect();
+                assert_eq!(order.iter().collect::<HashSet<_>>().len(), order.len(), "{seed}: twice");
+                assert!(order.windows(2).all(|w| w[0] < w[1]), "{seed}: {a} to {b} in the wrong order {order:?}");
+                let got: HashSet<&str> = got.into_iter().collect();
+                for s in all.iter().filter(|s| !got.contains(&s.text[..])) {
+                    let (from, to) = (self.people[a].broken, self.people[b].broken);
+                    // Somebody who was off may read the confirmation of the old phone after there is a new one.
+                    if let Some(at) = self.arrived.get(&s.text) {
+                        assert!(s.at <= to, "{seed}: {a} to {b}, called arrived at {at} and isn't there: {}", s.text);
+                    }
+                    assert!(
+                        missing_line || s.at <= from,
+                        "{seed}: {a} to {b}, missing without a word: {} (now {}, sent {}, broken {from} {to})",
+                        s.text,
+                        self.now(),
+                        s.at
+                    );
+                }
+                let here = got.len();
+                drop(p);
+                if self.people[a].broken == 0 && self.people[b].broken == 0 {
+                    assert_eq!(here, all.len(), "{seed}: {a} to {b}");
+                    assert_eq!(self.texts(a, b), self.texts(b, a), "{seed}: not the same order");
+                }
+                let p = self.people[a].phone.lock().unwrap();
+                let c = p.contact(n).unwrap();
+                for e in c.log.values().filter(|e| !matches!(c.state(e), State::Arrived | State::Theirs)) {
+                    let (from, to) = (self.people[a].broken, self.people[b].broken);
+                    let q = self.people[b].phone.lock().unwrap();
+                    eprintln!("{}\n{}\nnow {}", c.inside(), q.contact(self.people[b].who[&a]).unwrap().inside(), self.now());
+                    panic!("{seed}: {a} to {b}, {:?} at {}: {:?} (broken {from} {to})", c.state(e), e.at, e.what());
+                }
+            }
+        }
+    }
+}
+
+fn storm(seed: u64, breaks: bool) {
+    let mut w = World::new(seed, 4);
+    let mut d = Dice(seed ^ 0xabcdef);
+    for (a, b) in [(0, 1), (0, 2), (1, 2), (3, 0)] {
+        w.meet(a, b);
+    }
+    w.all_turn(60);
+    // A book that has everybody.
+    w.pass(7 * 3600);
+    w.all_turn(10);
+    for _ in 0..12 {
+        *w.trouble.lock().unwrap() = Trouble {
+            fail: d.next() % 40,
+            lose: d.next() % 20,
+            swap: d.next() % 15,
+            hide: d.next() % 15,
+            crash: d.next() % 6,
+        };
+        for _ in 0..30 {
+            if d.chance(50) {
+                w.something();
+            }
+            let i = d.below(4);
+            match d.below(100) {
+                0..=3 => w.people[i].off_until = w.now() + d.next() % (3 * DAY),
+                4..=5 => w.pass(d.next() % DAY),
+                6..=20 if breaks => {
+                    let copy = w.people[i].notes.all.lock().unwrap().clone();
+                    w.people[i].copies.push(copy);
+                }
+                21..=22 if breaks => w.set_back(i),
+                23 if breaks && d.chance(50) => w.replace(i),
+                _ => {}
+            }
+            w.all_turn(1);
+            w.note_arrivals();
+        }
+    }
+    // Then everything works again for a while.
+    *w.trouble.lock().unwrap() = Trouble::default();
+    w.people.iter_mut().for_each(|p| p.off_until = 0);
+    for _ in 0..8 {
+        w.all_turn(60);
+        w.pass(DAY / 3);
+        // Something new from everybody, so that nobody waits for a sign of life.
+        for (a, b) in [(0, 1), (0, 2), (1, 2), (3, 0), (1, 0), (2, 0), (2, 1), (0, 3)] {
+            w.write(a, b);
+        }
+        for i in 0..4 {
+            let copied: Vec<u32> = {
+                let p = w.people[i].phone.lock().unwrap();
+                p.contacts.iter().filter(|c| c.copied).map(|c| c.n).collect()
+            };
+            assert!(copied.is_empty(), "{seed}: a copy was seen that doesn't exist");
+        }
+    }
+    w.all_turn(200);
+    w.check(seed);
+}
+
+#[test]
+fn weather() {
+    (0..12).for_each(|s| storm(s, false));
+}
+
+#[test]
+fn storms() {
+    (100..112).for_each(|s| storm(s, true));
+}
+
+#[test]
+#[ignore = "for a long run: STORMS=from-to"]
+fn many_storms() {
+    let v = std::env::var("STORMS").expect("STORMS=from-to");
+    let (a, b) = v.split_once('-').unwrap();
+    (a.parse().unwrap()..b.parse().unwrap()).for_each(|s| storm(s, s % 3 != 0));
+}
+
+/// What a file, a proof, a game and four words look like when nothing goes wrong.
+#[test]
+fn a_quiet_day() {
+    let mut w = World::new(7, 3);
+    w.meet(0, 1);
+    w.meet(1, 2);
+    w.all_turn(20);
+    let (n, m) = (w.people[0].who[&1], w.people[1].who[&0]);
+    let words = |w: &World, i: usize, n: u32| w.people[i].phone.lock().unwrap().contact(n).unwrap().words;
+    assert!(words(&w, 0, n).is_some());
+    assert_eq!(words(&w, 0, n), words(&w, 1, m));
+    // The second code fits, and any other doesn't.
+    let code = w.people[1].phone.lock().unwrap().contact(m).unwrap().confirm_code().unwrap();
+    let other = w.people[2].phone.lock().unwrap().contacts[0].confirm_code().unwrap();
+    assert!(w.with(0, |p, _, _| p.scan_confirm(n, &other)).is_err());
+    assert_eq!(w.with(0, |p, _, _| p.scan_confirm(n, &code)), Ok(true));
+
+    let ask = w.with(0, |p, now, r| p.ask_proof(n, "the new account number", now, r).unwrap());
+    let no = w.with(0, |p, now, r| p.ask_proof(n, "something else", now, r).unwrap());
+    let small = w.with(0, |p, now, r| {
+        p.send_file(n, "a.txt", &[7; 5000], None, How::default(), now, r).unwrap();
+        p.start_game(n, now, r).unwrap()
+    });
+    w.all_turn(20);
+    let q = w.people[1].phone.lock().unwrap().proof_request(m, &ask).unwrap();
+    let wrong = w.people[1].phone.lock().unwrap().proof_request(m, &no).unwrap();
+    assert!(q.screen()[1].starts_with("Prove that it is you. About: \"the new account number\". Code "));
+    let (a, b) = {
+        let p = &mut w.people[1];
+        let d = &mut p.dice;
+        (p.device.answer(&q, &mut |b| d.fill(b)).unwrap(), p.device.answer(&wrong, &mut |b| d.fill(b)).unwrap())
+    };
+    assert!(w.with(1, |p, now, r| p.prove(m, &ask, Some(&b), now, r)).is_err());
+    w.with(1, |p, now, r| p.prove(m, &ask, Some(&a), now, r).unwrap());
+    w.with(1, |p, now, r| p.prove(m, &no, None, now, r).unwrap());
+    assert!(w.with(0, |p, now, r| p.play(n, small, 3, now, r)).is_err(), "the other one begins");
+    w.with(1, |p, now, r| p.play(m, small, 3, now, r).unwrap());
+    w.all_turn(20);
+    w.with(0, |p, now, r| p.play(n, small, 3, now, r).unwrap());
+    let p = w.people[0].phone.lock().unwrap();
+    let c = p.contact(n).unwrap();
+    assert_eq!(c.entry(&ask).unwrap().proof, Proof::Proven);
+    assert_eq!(c.entry(&no).unwrap().proof, Proof::No);
+    assert_eq!(c.entry(&small).unwrap().game.moves, [3, 3]);
+    drop(p);
+    let p = w.people[1].phone.lock().unwrap();
+    let c = p.contact(m).unwrap();
+    let f = c.log.values().find_map(|e| e.file()).unwrap();
+    assert!(p.whole(f), "the announced file was fetched by itself");
+    let notes = &w.people[1].notes;
+    assert_eq!(Phone::join(f, &mut |k| notes.get(k).unwrap()).unwrap(), [7; 5000]);
+    assert!(!c.log.values().any(|e| matches!(e.body, Body::Note(Note::Gap))));
+}
