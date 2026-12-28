@@ -29,7 +29,7 @@ function zoneField(app, zone, label, changed, none, when = app.now) {
   const set = (z) => { now = z; field.value = say(z) || ''; pop?.close(true); changed(z); };
   const fill = (text) => {
     const words = Calendar.foldText(text).split(/[\s/]+/).filter(Boolean), exact = findZone(text), l = zones().filter(([z, t]) => z === exact || words.every((w) => t.includes(w))).slice(0, 80);
-    box.replaceChildren(...(none && !text ? [h('button', { type: 'button', role: 'option', tabindex: '-1', onclick: () => set(undefined) }, none)] : []), ...l.map(([z]) => h('button', { type: 'button', role: 'option', tabindex: '-1', onclick: () => set(z) }, h('span', {}, zoneCity(z), h('small', {}, z.includes('/') ? z.split('/')[0] : '')), h('small', {}, clock(toWall(z, app.now), app.clock)))), ...(l.length ? [] : [h('p', {}, 'No place is called that. Try a larger city nearby.')]));
+    box.replaceChildren(...(none && !text ? [h('button', { type: 'button', role: 'option', tabindex: '-1', onclick: () => set(undefined) }, none)] : []), ...l.map(([z]) => h('button', { type: 'button', role: 'option', tabindex: '-1', onclick: () => set(z) }, h('span', {}, zoneCity(z), h('small', {}, z.includes('/') ? z.split('/')[0] : '')), h('small', {}, clock(div(toWall(z, app.now)), app.clock)))), ...(l.length ? [] : [h('p', {}, 'No place is called that. Try a larger city nearby.')]));
   };
   const open = () => { if (pop) return; box = h('div', { class: 'alcal-times alcal-zones', role: 'listbox' }); fill(''); pop = app.layer.popup(field, box, { focus: false, inside: true, label, shut: () => { pop = null; field.value = say(now) || ''; } }); };
   field.addEventListener('focus', () => field.select()); field.addEventListener('click', open); field.addEventListener('input', () => { open(); fill(field.value); });
@@ -95,7 +95,7 @@ class Form {
   facts() { return facts(cleanEvent({ id: 'x', ...pickWhen(this.now) })); }
   set(change, redraw) { Object.assign(this.now, change); this.show(); if (redraw) this.draw(redraw); else this.head(); }
   show() { this.app.trying(this.now, this.at); }
-  head() { const off = !this.at || this.dirty ? null : true; if (this.saver) this.saver.disabled = !!off; }
+  head() { const off = this.at && !this.dirty && !this.steps; if (this.saver) this.saver.disabled = !!off; }
 
   // ---- times
   times(a, b, f = this.facts()) { return { to: undefined, zone: undefined, toZone: undefined, ...forTimes(a, b, f.zone, this.now.toZone) }; }
@@ -169,7 +169,7 @@ class Form {
   }
   guestsPart() {
     const { app, now } = this, g = now.guests || {}, me = app.me, mine = !now.by || app.isMe(now.by.mail), add = h('input', { class: 'alcal-field', placeholder: 'Guests, by email address', 'aria-label': 'Add a guest', autocomplete: 'off', inputmode: 'email' });
-    const list = Object.entries(g).map(([mail, x]) => h('div', { class: 'alcal-guest' }, h('span', {}, nameOf(x, mail), h('small', {}, app.isMe(mail) ? 'You' : (ANSWER[x.answer] || ANSWER.open)[0], now.by?.mail === mail ? ', made it' : '')), mine && round('close', `Take ${nameOf(x, mail)} off`, () => { const n = { ...g }; delete n[mail]; this.set({ guests: Object.keys(n).some((m) => !app.isMe(m)) ? n : undefined }, 'guests'); })));
+    const list = Object.entries(g).map(([mail, x]) => h('div', { class: 'alcal-guest' }, h('span', {}, nameOf(x, mail), h('small', {}, app.isMe(mail) ? 'You' : (ANSWER[x.answer] || ANSWER.open)[0], now.by?.mail === mail && !app.isMe(mail) ? ', made it' : '')), mine && !app.isMe(mail) && round('close', `Take ${nameOf(x, mail)} off`, () => { const n = { ...g }; delete n[mail]; this.set({ guests: Object.keys(n).some((m) => !app.isMe(m)) ? n : undefined }, 'guests'); })));
     if (!mine) return [...list, h('p', { class: 'alcal-hint' }, `${nameOf(now.by, now.by.mail)} made this event. What you change here is only changed for you.`)];
     const take = () => {
       const n = { ...g }; let bad = '';

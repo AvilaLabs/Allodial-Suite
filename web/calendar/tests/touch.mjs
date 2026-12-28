@@ -1,0 +1,22 @@
+// A phone: fingers scroll, turn the days, tap, and hold to move. And everything fits into the width.
+import { live, calendar, sleep } from './live.mjs';
+
+await live('touch', 7906, async (w) => {
+  const p = await w.window(), t = calendar(p), A = t.A;
+  await p.size(390, 780, true); await p.c('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }); await p.js('page.shown'); await t.fresh(); await sleep(300);
+  const touch = (type, pts) => p.c('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) }), finger = async (a, b, { hold = 0, n = 10 } = {}) => { await touch('touchStart', [a]); if (hold) await sleep(hold); for (let i = 1; i <= n; i++) { await touch('touchMove', [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]]); await sleep(16); } await touch('touchEnd', []); await sleep(300); }, tap = async (a) => { await touch('touchStart', [a]); await touch('touchEnd', []); await sleep(250); };
+  await t.go('2027-02-10', 'week'); await t.put([{ title: 'Lunch', at: '2027-02-11T12:00', to: '13:00' }]); await t.scroll(480); await sleep(100);
+  w.check('three days', await p.js(`${A}.view.count===3`)); const top = () => p.js(`${A}.view.scroll.scrollTop`), from = () => p.js(`Calendar.dayText(${A}.view.from)`), y0 = await top();
+  await finger([200, 600], [200, 420]); await sleep(300); w.check('a finger scrolls', (await top()) > y0 + 60, [y0, await top()]); w.same('and changes nothing', [await t.events(), await from()], [[['Lunch', '2027-02-11T12:00', '13:00', null]], '2027-02-10']);
+  await finger([300, 500], [90, 505]); w.same('to the side it turns', await from(), '2027-02-13'); await finger([90, 500], [300, 495]); w.same('and back', await from(), '2027-02-10'); await t.scroll(480);
+  const a = await p.pos(t.ev('Lunch')); await finger(a, [a[0], a[1] + 52], { hold: 480 }); w.same('held, it moves', await t.events(), [['Lunch', '2027-02-11T13:00', '14:00', null]]);
+  const b = await t.at('2027-02-10', 9 * 60 + 2); await finger(b, [b[0], b[1] + 100], { hold: 480 }); w.check('held on a free place, it draws', await p.js(`!!document.querySelector('.alcal-compose')`)); await p.shot('touch-draw'); await p.type('Drawn'); await p.key('Enter'); await sleep(300); w.same('kept', (await t.events())[0].slice(0, 3), ['Drawn', '2027-02-10T09:00', '11:00']);
+  await tap(await p.pos(t.ev('Lunch'))); w.check('a tap opens it', await p.js(`!!document.querySelector('.alcal-card')`)); await p.shot('touch-card'); await tap([20, 700]); w.check('a tap beside closes it, and makes nothing', await p.js(`!document.querySelector('.alcal-card')&&!document.querySelector('.alcal-compose')`));
+  await tap(await t.at('2027-02-12', 10 * 60 + 5)); w.check('a tap on a free place makes one', await p.js(`!!document.querySelector('.alcal-compose')`)); await p.key('Escape');
+  await t.go('2027-02-10', 'month'); await tap(await p.pos(`(document.querySelector('.alcal-mday[data-day="'+Calendar.readDay('2027-02-11')+'"]'))`)); w.same('the day stands below the month', await p.js(`[...document.querySelectorAll('.alcal-below .alcal-ev')].map((x)=>x.shown.e.title)`), ['Lunch']); await p.shot('touch-month'); await finger([300, 300], [90, 305]); w.same('the month turns too', await p.js(`document.querySelector('.alcal-title').textContent`), 'Mar 2027');
+  // nothing is wider than the phone
+  for (const m of ['day', 'week', 'month', 'list']) { await p.js(`${A}.setMode('${m}')`); await sleep(260); w.same(`${m} fits`, await p.js(`[...document.querySelectorAll('.alcal *')].filter((e)=>{const r=e.getBoundingClientRect();return r.width&&getComputedStyle(e).visibility!=='hidden'&&!e.closest('.alcal-side')&&(r.right>391||r.left<-1)}).map((e)=>e.className).slice(0,5)`), []); }
+  await p.js(`${A}.form(null,{title:'',cal:'home',at:'2027-02-13T10:00',to:'11:00',zone:${A}.zone,repeat:'FREQ=MONTHLY;BYDAY=2SA'})`); await sleep(250); w.same('the form fits', await p.js(`[...document.querySelectorAll('.alcal-form *')].filter((e)=>e.getBoundingClientRect().right>391).map((e)=>e.className)`), []); await p.js(`${A}.closeForm()`);
+  await p.js(`${A}.settings()`); await sleep(250); await p.shot('touch-settings'); w.check('the settings fit', await p.js(`document.querySelector('.alcal-box').getBoundingClientRect().right<=391`)); await p.key('Escape');
+  await p.click('.alcal-search'); await p.type('lun'); await sleep(250); await p.shot('touch-search'); w.same('found', await t.seen(), ['Lunch']);
+});

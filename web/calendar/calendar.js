@@ -182,6 +182,7 @@ class App {
     for (const x of this.view.el.querySelectorAll('.alcal-lifted')) x.classList.remove('alcal-lifted');
     if (this.hold) for (const x of this.view.el.querySelectorAll(`[data-k="${CSS.escape(this.hold)}"]`)) x.classList.add('alcal-lifted');
     this.view.trial({ day: s.day, a: s.a, b: s.b, title: e.title, color: e.color, cal: e.cal }, null);
+    if (this.panelForm) this.view.see?.(s);
   }
   form(at, event) {
     if (this.readonly) return;
@@ -189,7 +190,7 @@ class App {
     const f = (this.panelForm = new Form(this, at, event)); this.panel.replaceChildren(f.el); this.panel.hidden = false; this.root.classList.add('alcal-editing');
     this.view.draw(); f.show();
     if (!still()) this.panel.animate([{ transform: this.narrow ? 'translateY(24px)' : 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: EASE });
-    const t = f.el.querySelector('[data-first]'); t.focus({ preventScroll: true }); if (!at) t.setSelectionRange(t.value.length, t.value.length);
+    const t = f.el.querySelector('[data-first]'); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
   }
   closeForm(quiet) {
     if (!this.panelForm) return;
@@ -277,7 +278,7 @@ class App {
     const next = { day: s.day, a, b }; this.view.trial(next, s); this.dropped(s, next, e.target);
   }
   /** After every change: draws it and writes it down soon. */
-  kept() { this.clockNow(); this.refresh(); this.sideDraw(true); this.save(); }
+  kept() { if (!document.activeElement || document.activeElement === document.body) this.root.focus({ preventScroll: true }); this.clockNow(); this.refresh(); this.sideDraw(true); this.save(); }
 
   // ---- keys
   keys(e) {

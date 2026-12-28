@@ -71,7 +71,8 @@ function fromWords(input, { today, now = 0, zone, long = 60 } = {}) {
   for (const [w, n] of words) if (day === null || (sameDay && !n)) cut(`${w}${END}`, () => { day = today + n; sameDay = false; if (w === 'tonight') part = 'night'; });
   if (day === null) cut(`next (week|month|year)${END}`, (m) => { day = { w: today + 7, m: later(today, 1), y: later(today, 12) }[m[1][0].toLowerCase()]; });
   if (day === null) cut(`(?:on )?the ${'(\\d{1,2})(?:st|nd|rd|th)'}${END}`, (m) => { const d = +m[1]; if (d < 1 || d > 31) return false; day = d >= D && d <= daysIn(Y, M) ? dayOf(Y, M, d) : inMonth(Y, M + 1, d); });
-  cut(`(?:in the |this |at )?(morning|afternoon|evening|night)${END}`, (m) => { if (!/ /.test(m[0]) && day === null && !rule) return false; part = m[1].toLowerCase(); if (/^this /i.test(m[0])) day ??= today; });
+  // "Night" by itself is only a time right after a day, and otherwise somebody's word for what it is.
+  cut(`(?:in the |this |at )(morning|afternoon|evening|night)${END}`, (m) => { part = m[1].toLowerCase(); if (/^this /i.test(m[0])) day ??= today; }) || cut(`(?<=\u0001\\s*)(morning|afternoon|evening|night)${END}`, (m) => { part = m[1].toLowerCase(); });
 
   // ---- which times
   const half = part ? PART[part][1] : /(?<!\w)(?:dinner|supper|party|drinks|cinema|concert)(?!\w)/i.test(s) ? 'pm' : /(?<!\w)breakfast(?!\w)/i.test(s) ? 'am' : null, T = (m, i) => minutes(m[i], m[i + 1], m[i + 2], half), named = '(noon|midday|midnight)', name = (t) => (/^mid?n/i.test(t) ? 0 : 720);

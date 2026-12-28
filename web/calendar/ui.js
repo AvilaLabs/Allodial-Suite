@@ -81,7 +81,7 @@ class Layer {
       x.box.remove();
       if (x.near instanceof Element) x.near.removeAttribute('aria-expanded');
       x.shut?.();
-      if (!quiet && had && x === w) (x.back?.isConnected ? x.back : this.root).focus({ preventScroll: true });
+      if (!quiet && had && x === w) (x.back?.isConnected && x.back !== document.body ? x.back : this.root).focus({ preventScroll: true });
     }
   }
   closeAll(quiet = true) { if (this.open[0]) this.close(this.open[0], quiet); }
