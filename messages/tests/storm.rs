@@ -21,7 +21,7 @@ use suite_messages::phone::{Body, Given, How, Note, Phone, Proof, Standing, Stat
 use suite_messages::pool::DAY;
 use suite_messages::tree::CHAT;
 use suite_messages::turn::{Change, Keep, Turn};
-use suite_messages::what::What;
+use suite_messages::what::{What, TEXT_MOST};
 
 #[derive(Clone)]
 struct Dice(u64);
@@ -585,6 +585,26 @@ fn many_storms() {
     let v = std::env::var("STORMS").expect("STORMS=from-to");
     let (a, b) = v.split_once('-').unwrap();
     (a.parse().unwrap()..b.parse().unwrap()).for_each(|s| storm(s, s % 3 != 0));
+}
+
+/// The longest text arrives whole, also if it isn't English. One letter more is refused, and nothing of it is kept.
+#[test]
+fn the_longest_text() {
+    let mut w = World::new(11, 2);
+    w.meet(0, 1);
+    w.all_turn(10);
+    let (n, m) = (w.people[0].who[&1], w.people[1].who[&0]);
+    let count = |w: &World| w.people[0].phone.lock().unwrap().contact(n).unwrap().log.len();
+    let before = count(&w);
+    let longest = "\u{4e01}".repeat(TEXT_MOST / 3) + &"x".repeat(TEXT_MOST % 3);
+    let more = format!("{longest}y");
+    assert!(w.with(0, |p, now, r| p.write(n, &more, How::default(), now, r)).is_err());
+    assert_eq!(count(&w), before);
+    let id = w.with(0, |p, now, r| p.write(n, &longest, How::default(), now, r).unwrap());
+    w.all_turn(60);
+    let p = w.people[1].phone.lock().unwrap();
+    let there = p.contact(m).unwrap().entry(&id).and_then(|e| e.what());
+    assert!(matches!(there, Some(What::Text { text, .. }) if *text == longest));
 }
 
 /// What a file, a proof, a game and four words look like when nothing goes wrong.
