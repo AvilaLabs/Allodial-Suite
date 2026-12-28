@@ -11,6 +11,7 @@ use suite_core::{Fail, Result};
 use suite_host::disk::DiskHost;
 
 pub mod page;
+pub mod pass;
 pub mod wishes;
 
 pub fn now() -> u64 {

@@ -9,10 +9,15 @@ const PAGE_RULES: &str = "default-src 'none'; script-src 'self'; style-src 'self
      connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 const WORKER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'";
 
+/// What talks to the mail providers, by way of this program, and nothing else.
+const LINE_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'";
+/// What reads the mails of strangers. It can't connect to anything.
+const READER_RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'";
+
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 macro_rules! files {
-    ($($name:literal $kind:expr;)*) => {
+    ($($name:tt $kind:expr;)*) => {
         fn body(name: &str) -> Option<(&'static str, Vec<u8>)> {
             match name {
                 $($name => Some(($kind, read!($name)?)),)*
@@ -24,12 +29,23 @@ macro_rules! files {
 
 #[cfg(feature = "inside")]
 macro_rules! read {
+    ("mail/engine.wasm") => {{
+        #[cfg(feature = "tried")]
+        let b = include_bytes!("../../web/mail/engine-tried.wasm");
+        #[cfg(not(feature = "tried"))]
+        let b = include_bytes!("../../web/mail/engine.wasm");
+        Some(b.to_vec())
+    }};
     ($name:literal) => {
         Some(include_bytes!(concat!("../../web/", $name)).to_vec())
     };
 }
 #[cfg(not(feature = "inside"))]
 macro_rules! read {
+    ("mail/engine.wasm") => {{
+        let name = if cfg!(feature = "tried") { "engine-tried.wasm" } else { "engine.wasm" };
+        std::fs::read(format!("{}/../web/mail/{name}", env!("CARGO_MANIFEST_DIR"))).ok()
+    }};
     ($name:literal) => {
         std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/", $name)).ok()
     };
@@ -88,6 +104,9 @@ files! {
     "sheets/tools.js" SCRIPT;
     "sheets/print.js" SCRIPT;
     "sheets/sample.js" SCRIPT;
+    "mail/engine.wasm" "application/wasm";
+    "mail/line.js" SCRIPT;
+    "mail/reader.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }
@@ -96,7 +115,13 @@ files! {
 pub fn find(path: &str) -> Option<Given> {
     let name = if path == "/" { "index.html" } else { path.strip_prefix('/')? };
     let (kind, body) = body(name)?;
-    Some(Given { kind, rules: if name == "worker.js" { WORKER_RULES } else { PAGE_RULES }, body })
+    let rules = match name {
+        "worker.js" => WORKER_RULES,
+        "mail/line.js" => LINE_RULES,
+        "mail/reader.js" => READER_RULES,
+        _ => PAGE_RULES,
+    };
+    Some(Given { kind, rules, body })
 }
 
 /// Which host this is, which the worker asks for before anything else.

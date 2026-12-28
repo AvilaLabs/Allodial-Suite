@@ -90,19 +90,25 @@ fn host(folder: &Path, port: u16, test: bool) -> Result<(TcpListener, Arc<DiskHo
     Ok((l, Arc::new(host), page))
 }
 
+/// The way to the mail providers, which only the page may use.
+fn mail() -> server::Beside {
+    let pass = allodial_drive::pass::Pass::default();
+    server::Beside { path: "/mail", largest: allodial_drive::pass::LARGEST, answer: Arc::new(move |b| pass.answer(b)) }
+}
+
 fn web(folder: &Path, port: u16) -> Result<()> {
     let (l, host, page) = host(folder, port, false)?;
     println!("Open this in a browser:\n  http://127.0.0.1:{port}/");
     println!("What the host gets to see is in {}", folder.join("host").display());
     println!("Stop with Ctrl-C at any moment. Starting it again goes on where it was.");
-    server::serve(l, host, Some(page));
+    server::serve_beside(l, host, Some(page), Some(mail()));
     Ok(())
 }
 
 fn demo(folder: &Path) -> Result<()> {
     let (l, host, page) = host(folder, PORT, true)?;
     let address = l.local_addr()?.to_string();
-    std::thread::spawn(move || server::serve(l, host, Some(page)));
+    std::thread::spawn(move || server::serve_beside(l, host, Some(page), Some(mail())));
     let (laptop, desktop) = (folder.join("laptop"), folder.join("desktop"));
     println!("Put files in either of these and they appear in the other:");
     println!("  {}\n  {}", laptop.display(), desktop.display());

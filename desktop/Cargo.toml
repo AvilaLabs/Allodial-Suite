@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 # For tests only. Every line that comes in is JavaScript for the page, and what comes of it is printed.
-tried = []
+tried = ["allodial-drive/tried"]
 
 [dependencies]
 allodial-drive = { path = "../drive", features = ["inside"] }
