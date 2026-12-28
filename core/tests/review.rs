@@ -236,7 +236,7 @@ fn full_disk(second: bool) {
 
     let whole = journal();
     drop(da);
-    let mut da = Drive::open(&a, outside(&h, 3)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), outside(&h, 3)).unwrap();
     println!("opening it cuts the journal from {whole} to {}", journal());
     da.aside_kept = 0;
     da.round().unwrap();
@@ -557,7 +557,7 @@ fn what_a_copy_said_first_is_ours_as_well() {
     drop(da);
     assert!(std::process::Command::new("cp").arg("-a").args([&a, &copy]).status().unwrap().success());
     // It goes on with its number, so the copy needs another one.
-    let mut da = Drive::open(&a, outside(&h, 4)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), outside(&h, 4)).unwrap();
     fs::write(a.join("file01"), "later").unwrap();
     sync(&h, &mut [&mut da, &mut db]);
     drop(da);
@@ -566,7 +566,7 @@ fn what_a_copy_said_first_is_ours_as_well() {
         fs::write(d.join("new"), "made it").unwrap();
         fs::create_dir(d.join("empty")).unwrap();
     }
-    let mut dc = Drive::open(&copy, outside(&h, 5)).unwrap();
+    let mut dc = Drive::open(&copy, &keys(8), outside(&h, 5)).unwrap();
     dc.round().unwrap();
     dc.round().unwrap();
     db.next_generation(&keys(2)).unwrap();
@@ -575,7 +575,7 @@ fn what_a_copy_said_first_is_ours_as_well() {
         dc.tick().unwrap();
     }
     drop(dc);
-    let mut da = Drive::open(&a, outside(&h, 6)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), outside(&h, 6)).unwrap();
     sync(&h, &mut [&mut da]);
     da.next_generation(&keys(2)).unwrap();
     sync(&h, &mut [&mut da, &mut db]);
@@ -614,8 +614,8 @@ fn the_key_is_changed_while_the_hosts_clock_is_behind() {
     sync(&h, &mut [&mut dc]);
     drop(dc);
     *h.time.lock().unwrap() = right;
-    let mut da = Drive::open(&a, outside(&h, 4)).unwrap();
-    let mut dc = Drive::open(&c, outside(&h, 5)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), outside(&h, 4)).unwrap();
+    let mut dc = Drive::open(&c, &keys(8), outside(&h, 5)).unwrap();
     da.next_generation(&keys(2)).unwrap();
     sync(&h, &mut [&mut da, &mut dc]);
     assert_eq!(show(&a).get("kept").map(String::as_str), Some("kept"), "it was safe, and the new key lost it");
@@ -636,7 +636,7 @@ fn nothing_goes_out_before_everything_was_read() {
     drop(da);
     assert!(std::process::Command::new("cp").arg("-a").args([&a, &old]).status().unwrap().success());
     pass(&h, DAY);
-    let mut da = Drive::open(&a, outside(&h, 5)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), outside(&h, 5)).unwrap();
     fs::write(a.join("kept"), "kept").unwrap();
     sync(&h, &mut [&mut da]);
     assert!(da.status.safe);
@@ -647,7 +647,7 @@ fn nothing_goes_out_before_everything_was_read() {
     let hook = Hook::new(&h, move |what, _| {
         (what == "get_blocks" && x.load(Ordering::SeqCst)).then(|| Fail::Host("no answer".into()))
     });
-    let mut da = Drive::open(&old, with(&h, hook, 6)).unwrap();
+    let mut da = Drive::open(&old, &keys(8), with(&h, hook, 6)).unwrap();
     da.round().unwrap();
     let v = da.history(b"file00").last().unwrap().clone();
     da.restore(v.0, v.1.id).unwrap();
@@ -679,16 +679,16 @@ fn a_computer_from_an_old_copy_is_the_first_to_move() {
     sync(&h, &mut [&mut da]);
     drop(da);
     assert!(std::process::Command::new("cp").arg("-a").args([&a, &old]).status().unwrap().success());
-    let mut da = Drive::open(&a, outside(&h, 5)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), outside(&h, 5)).unwrap();
     drop(add(&h, &b, 2));
-    let mut db = Drive::open(&b, with(&h, hook, 6)).unwrap();
+    let mut db = Drive::open(&b, &keys(8), with(&h, hook, 6)).unwrap();
     sync(&h, &mut [&mut da, &mut db]);
     fs::write(a.join("kept"), "kept").unwrap();
     sync(&h, &mut [&mut da, &mut db]);
     assert!(da.status.safe && db.status.safe && b.join("kept").exists());
     drop(da);
     assert!(db.next_generation(&keys(2)).is_err());
-    let mut da = Drive::open(&old, outside(&h, 7)).unwrap();
+    let mut da = Drive::open(&old, &keys(8), outside(&h, 7)).unwrap();
     da.next_generation(&keys(2)).unwrap();
     sync(&h, &mut [&mut da]);
     bad.store(false, Ordering::SeqCst);
@@ -714,8 +714,7 @@ fn the_mark_of_the_generation_is_lost() {
     let mut dc = add(&h, &c, 3);
     sync(&h, &mut [&mut da, &mut dc]);
     println!("c: safe {}, notes {:?}", dc.status.safe, dc.status.notes);
-    let key = fs::read(c.join(".allodial-drive/key")).unwrap();
-    assert_eq!(key.len(), 64, "the new computer writes under the key the thief has");
+    assert_eq!(dc.roots(), keys(2), "the new computer writes under the key the thief has");
     assert_eq!(show(&c), show(&a));
 }
 
@@ -733,7 +732,7 @@ fn the_next_generation_stopped_anywhere() {
         da.stop_after = Some(stop);
         let r = da.next_generation(&keys(2));
         drop(da);
-        let mut da = Drive::open(&a, outside(&h, 2)).unwrap();
+        let mut da = Drive::open(&a, &keys(8), outside(&h, 2)).unwrap();
         sync(&h, &mut [&mut da]);
         if da.unsent() > 0 {
             sync(&h, &mut [&mut da]);
@@ -808,8 +807,8 @@ fn a_copy_that_puts_something_back_before_everything_is_told() {
         let mark = th("allodial-suite/v0/mark-name", &[&[1; 32]]);
         (what == "put_piece" && *name != mark && x.load(Ordering::SeqCst)).then(|| Fail::Host("no connection".into()))
     });
-    let mut da = Drive::open(&a, outside(&h, 5)).unwrap();
-    let mut db = Drive::open(&b, with(&h, hook, 6)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), outside(&h, 5)).unwrap();
+    let mut db = Drive::open(&b, &keys(8), with(&h, hook, 6)).unwrap();
     fs::write(b.join("only on b"), "only on b").unwrap();
     db.round().unwrap(); // recorded, not sent
     fs::write(a.join("only on a"), "only on a").unwrap();
@@ -979,7 +978,7 @@ fn a_conflict_at_a_very_long_path() {
     println!("notes {:?}, {} waiting", da.status.notes, da.status.waiting.len());
     let known = da.state.layout().len();
     drop(da);
-    let da = Drive::open(&a, outside(&h, 4)).unwrap();
+    let da = Drive::open(&a, &keys(8), outside(&h, 4)).unwrap();
     println!("known before a restart {known}, after it {}", da.state.layout().len());
     drop((da, db));
     let (mut dc, found) = Drive::create(&c, keys(8), outside(&h, 3)).unwrap();
@@ -1225,7 +1224,7 @@ fn an_answer_without_an_end() {
     sync(&h, &mut [&mut da]);
     drop(da);
     let host = Arc::new(Endless(h.clone(), AtomicUsize::new(0)));
-    let mut da = Drive::open(&a, with(&h, host.clone(), 2)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), with(&h, host.clone(), 2)).unwrap();
     da.round().unwrap();
     assert!(host.1.load(Ordering::SeqCst) < 5000, "a round never ends");
 }
@@ -1264,7 +1263,7 @@ fn a_host_that_says_it_is_the_end_of_time() {
         let mut da = add(&h, &a, 1);
         sync(&h, &mut [&mut da]);
         drop(da);
-        let mut da = Drive::open(&a, with(&h, Arc::new(Clock(h.clone())), 2)).unwrap();
+        let mut da = Drive::open(&a, &keys(8), with(&h, Arc::new(Clock(h.clone())), 2)).unwrap();
         // It asks for petabytes at once, which fails right away and does no harm to this computer.
         da.round().unwrap();
     });

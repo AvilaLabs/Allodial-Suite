@@ -120,7 +120,7 @@ function makeReal() {
       const a = asked.get(m.did || m.undid);
       asked.delete(m.did || m.undid);
       m.did ? a.ok(m.value) : a.no(new Error(m.why));
-    } else if (m.key) onkey(m.key, m.why);
+    } else if (m.key) onkey(m.key, m.why, m.newest);
     else if (m.left) location.replace('/');
     else if (m.moved != null) turning.ok(m.moved);
     else if (m.unmoved) turning.no(new Error(m.unmoved));
@@ -143,6 +143,7 @@ function makeReal() {
     addEventListener('pagehide', () => port.postMessage({ bye: true }));
     addEventListener('pageshow', () => port.postMessage({ hello: true }));
     answered();
+    program?.postMessage('hello');
   }
 
   /** Puts what the engine knows into the page's own files. What is still being changed here is left alone until
@@ -191,11 +192,13 @@ function makeReal() {
   let onkey = () => {};
   const APP = 'http://127.0.0.1:47110/authorize';
   /** Asks the Allodial Key app, which has a page of its own for that. Its answer comes back to a page of ours, sealed
-   *  so that only this browser's worker can open it. It gives the newest key, or all since the one numbered `from`. */
-  async function askApp(heard, from) {
+   *  so that only this browser's worker can open it. It gives the newest key, and those numbered in `earlier`,
+   *  which can take a confirmation each on a signing device. */
+  async function askApp(heard, earlier = []) {
+    if (!program && !['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('Allodial Key can only open a Drive that runs on this computer so far.');
     const to = await tell('askApp');
     onkey = heard;
-    const q = new URLSearchParams({ action: 'key', context: 'allodial-suite', to, return: program ? 'http://127.0.0.1:7391/' : location.origin + '/', ...(from == null ? {} : { from }) });
+    const q = new URLSearchParams({ action: 'key', context: 'program:allodial-suite', to, return: program ? 'http://127.0.0.1:7391/' : location.origin + '/', ...(earlier.length ? { earlier: earlier.join() } : {}) });
     return `${APP}?${q}`;
   }
   /** The page that brings the answer. The window that asked for it goes on by itself, so this one can close. */
@@ -204,7 +207,7 @@ function makeReal() {
     if (!location.hash.startsWith(ANSWER)) return;
     const value = location.hash.slice(ANSWER.length);
     history.replaceState(null, '', '/');
-    tell('answer', value).then(() => window.close(), () => {});
+    tell('answer', value).catch(() => {}).then(() => window.close());
   }
   const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), look: () => tell('try'), begin: () => tell('begin'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
@@ -217,17 +220,16 @@ function makeReal() {
     folder: null, changed: () => {}, saved: () => {},
     choose: async () => said('folder', await tell('roots')),
     stop: () => said('stop'), show: () => said('show'), ask: (url) => said('ask', url), close: () => said('close'),
-    /** The folder goes on under the new key as well. */
+    /** The folder doesn't keep the key either. It gets it once Drive is open, and again when there is a new one. */
     follow: async (generation) => {
-      const f = desktop.folder;
-      if (!f?.at || f.generation == null || f.generation >= generation || f.told === generation) return;
-      f.told = generation;
+      if (generation == null || desktop.told === generation) return;
+      desktop.told = generation;
       said('keys', await tell('roots'));
     },
   };
   if (program) {
     window.fromDesktop = (what, x) => {
-      if (what === 'folder') { desktop.folder = { ...x, told: desktop.folder?.told }; desktop.changed(); }
+      if (what === 'folder') { desktop.folder = x; desktop.changed(); }
       else if (what === 'answer') tell('answer', x).catch(() => {});
       else if (what === 'nokey') onkey('no', 'Allodial Key can’t be reached. Start it on this computer, and then try again.');
       else if (what === 'saved') desktop.saved();

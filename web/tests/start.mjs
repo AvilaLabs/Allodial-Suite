@@ -19,8 +19,10 @@ await live('start', 7414, async (w) => {
   await a.add([['Mine.txt', 'under my own words']]); await a.safe();
   w.check('it says that it is early', (await a.js(`$('.low p').textContent`)).startsWith('An early version'));
   // a second window, and the page again, need nothing
-  const a2 = await A.window(); await w.until('another window is open at once', () => a2.js(`S.ready&&!$('dialog.start')`)); await a2.close();
-  await a.load(); await w.until('and so is the page when it is loaded again', () => a.js(`S.ready&&!$('dialog.start')`));
+  const a2 = await A.window(); await w.until('another window is open at once', () => a2.js(`S.ready&&!$('dialog.start')`)); 
+  await a.load(); await w.until('and so is the page when it is loaded again beside it', () => a.js(`S.ready&&!$('dialog.start')`)); await a2.close();
+  await a.load(); await w.until('alone it takes the words again', async () => await h1() === 'Type your words'); await a.shot('start-locked');
+  await a.type(words.join(' ')); await a.click(a.text('Continue', 'dialog')); await w.until('and has everything', async () => (await a.names()).join() === 'Mine.txt');
   // another browser, with the words typed
   const B = await w.browser(), b = await B.window(); await w.until('the other one asks', () => b.js(`!!$('dialog.start')`));
   await b.click(b.text('I have words', 'dialog')); await b.type(words.slice(0, 11).join(' ') + ' zebr'); await sleep(200);

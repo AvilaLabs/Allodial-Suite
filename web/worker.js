@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -70,8 +70,9 @@ let db = null;
 const done = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.oncomplete = () => ok(); r.onerror = r.onabort = () => no(r.error); });
 
 async function openNotes(name) {
-  const r = indexedDB.open('drive-' + name, 1);
-  r.onupgradeneeded = () => { r.result.createObjectStore('entries'); r.result.createObjectStore('small'); };
+  const r = indexedDB.open('drive-' + name, 2);
+  // The first kind had the key in it, for everybody to read.
+  r.onupgradeneeded = () => { for (const s of ['entries', 'small']) { if (r.result.objectStoreNames.contains(s)) r.result.deleteObjectStore(s); r.result.createObjectStore(s); } };
   db = await done(r);
   db.where = 'drive-' + name;
   const t = db.transaction(['entries', 'small']), all = (s) => done(t.objectStore(s).getAll()), keys = (s) => done(t.objectStore(s).getAllKeys());
@@ -110,7 +111,7 @@ function keep() {
 
 const windows = new Set(); // the port of each
 const all = (m) => windows.forEach((p) => p.postMessage(m));
-let view = null, state = { online: true, safe: true, notes: [] }, how = null; // `how` says where the key came from
+let lock = null, view = null, state = { online: true, safe: true, notes: [] }, how = null; // `how` says where the key came from
 
 /** Tells the windows how things are, at once if that was quiet for a while. With many files it takes longer, and
  *  then it happens less often, so it never takes more than a part of the time. */
@@ -125,7 +126,7 @@ function look() {
   }, Math.max(0, next - performance.now()));
 }
 function say(next) {
-  next = { how, ...next };
+  next = { how, kept: !!lock?.length, ...next };
   if (JSON.stringify(next) === JSON.stringify(state)) return;
   state = next;
   all({ state });
@@ -288,13 +289,13 @@ async function doKey(port, { do: what, id, value }) {
     if (what === 'newWords') got = words(call('newWords'));
     else if (what === 'askApp') got = words(call('askApp'));
     else if (what === 'roots') got = told('roots');
+    else if (what === 'begin') { call('goOn'); given?.(); }
     else if (what === 'keep') { call('keep', new Bytes().num(value)); await keep(); look(); }
     else {
       if (what === 'answer' && !/^([0-9a-f]{2}){1,2000}$/.test(value)) throw new Refused('The answer from Allodial Key can’t be read.');
-      // `begin` goes on with a key that nobody has used for this yet.
-      const ready = what === 'begin' || told('key', what === 'words' ? new Bytes().byte(0).raw(text(value)) : what === 'answer' ? new Bytes().byte(1).raw(unhex(value)) : new Bytes().byte(2));
-      if (ready) given?.();
-      all({ key: ready ? 'ready' : 'new' });
+      const r = told('key', what === 'words' ? new Bytes().byte(0).raw(text(value)) : what === 'answer' ? new Bytes().byte(1).raw(unhex(value)) : new Bytes().byte(2));
+      if (r.key === 'ready') given?.();
+      all(r);
     }
     port.postMessage({ did: id, value: got });
   } catch (e) {
@@ -323,21 +324,30 @@ function browser(computer) {
   return where ? `${what} on ${where}` : what;
 }
 
+/** The desktop app has a key for the notes in the keyring of the system, if there is one. A browser has nothing like it,
+ *  and then the key of Drive isn't kept anywhere. */
+async function ownLock() {
+  if (location.protocol !== 'allodial:') return new Uint8Array();
+  return new Uint8Array(await (await fetch('/lock')).arrayBuffer());
+}
+
 async function main() {
   for (let open = false; !open; ) {
     try {
       engine ??= (await WebAssembly.instantiateStreaming(fetch('/engine.wasm'), { page })).instance.exports;
       const [store, mode, computer] = (await (await fetch('/store')).text()).split('\n');
       const b = await openNotes(store);
-      how = told('open', new Bytes().bytes(text(browser(computer))).raw(new Uint8Array(await new Blob(b.list).arrayBuffer())));
-      if (!how) {
+      lock ??= await ownLock();
+      const r = told('open', new Bytes().bytes(text(browser(computer))).bytes(lock).raw(new Uint8Array(await new Blob(b.list).arrayBuffer())));
+      if (!r.open) {
         db.close();
-        if (mode === 'try') { call('key', new Bytes().byte(2)); continue; }
-        await new Promise((ok) => { given = ok; say({ online: true, safe: true, notes: [], needs: true }); });
+        if (mode === 'try' && !r.locked) { call('key', new Bytes().byte(2)); continue; }
+        await new Promise((ok) => { given = ok; say({ online: true, safe: true, notes: [], needs: r.locked || 'new', number: r.number }); });
         given = null;
         say({ online: true, safe: false, notes: [] });
         continue;
       }
+      how = r.open;
       await keep();
       open = true;
     } catch (e) {
@@ -354,7 +364,7 @@ async function main() {
       const r = told('round');
       await keep();
       if (r.new) look();
-      say({ online: r.online, safe: r.safe, over: r.over, newer: r.newer, generation: r.generation, notes: r.notes });
+      say({ online: r.online, safe: r.safe, over: r.over, newer: r.newer, generation: r.generation, number: r.number, notes: r.notes });
       if (r.online) {
         for (let n = -1; n !== dirty; ) { n = dirty; await keep(); }
         more = told('beat');

@@ -4,6 +4,7 @@
 
 mod folder;
 mod gtk;
+mod keyring;
 
 use allodial_drive::page;
 use folder::{quoted, Folder, Order};
@@ -180,6 +181,9 @@ unsafe extern "C" fn ask(request: Obj, _: Obj) {
     let path = uri.strip_prefix(PAGE.trim_end_matches('/')).unwrap_or_default();
     let path = path.split(['?', '#']).next().unwrap_or_default();
     let nothing = || Given { kind: "text/plain", rules: "default-src 'none'", body: b"there is nothing here".to_vec() };
+    if path == "/lock" {
+        return unsafe { give_lock(request) };
+    }
     if method != "POST" || path != "/" {
         let given = match path {
             "/store" => with(|a| page::store(&a.store)),
@@ -196,6 +200,24 @@ unsafe extern "C" fn ask(request: Obj, _: Obj) {
         let status = status[..3].parse().expect("a number first");
         later(move || unsafe {
             answer(request as Obj, status, Given { kind: "application/octet-stream", body, ..nothing() });
+            g_object_unref(request as Obj);
+        });
+    });
+}
+
+/// What the page seals its notes under. It is empty if there is no keyring, and then the page keeps no key.
+unsafe fn give_lock(request: Obj) {
+    let Some(home) = with(|a| a.home.clone()) else { return };
+    let request = unsafe { g_object_ref(request) } as usize;
+    std::thread::spawn(move || {
+        let fresh = || {
+            let mut b = [0; 32];
+            std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut b)).ok()?;
+            Some(b)
+        };
+        let body = keyring::lock(&home, fresh).map(|k| k.to_vec()).unwrap_or_default();
+        later(move || unsafe {
+            answer(request as Obj, 200, Given { kind: "application/octet-stream", rules: "default-src 'none'", body });
             g_object_unref(request as Obj);
         });
     });
@@ -261,6 +283,7 @@ unsafe extern "C" fn heard(_: Obj, result: Obj, _: Obj) {
             }
         }
         "stop" => order(Order::Stop),
+        "hello" => order(Order::Hello),
         "show" => {
             use std::os::unix::ffi::OsStringExt;
             let at = with(|a| std::fs::read(a.home.join("folder")).ok()).flatten();

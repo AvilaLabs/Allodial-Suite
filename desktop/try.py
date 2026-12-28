@@ -1,4 +1,4 @@
-"""Tries the desktop app on a screen that nobody sees. It needs xvfb-run.
+"""Tries the desktop app on a screen that nobody sees. It needs xvfb-run, and gnome-keyring for a keyring of its own.
 
   cargo build -p allodial-drive-app --features tried && python3 desktop/try.py [PICTURES]
 
@@ -22,15 +22,26 @@ PORT = 47119
 FILE = "[...S.files.values()].find(f=>cur(f)?.name===%s)"
 
 
+# The keyring gets a bus of its own, so it is never the one that belongs to somebody's desktop. Only the app writes to the
+# output that is read here, and not what else runs on that bus.
+RING = ['sh', '-c', 'exec 3>&1 >/dev/null; exec dbus-run-session -- sh -c "$0" "$@"',
+        'printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1; exec "$0" "$@" >&3 3>&-']
+# "abandon" eleven times and "about", and the first key Drive has with them.
+WORDS = 'abandon ' * 11 + 'about'
+ROOT_KEY = bytes.fromhex('10f3a266dbd13f5a965b05cd8695ea13294cf8b82a8364f9af2c0a97aba7344b')
+
+
 class App:
-    def __init__(self, at: pathlib.Path):
+    def __init__(self, at: pathlib.Path, ring=True):
         self.at, home = at, at / 'home'
         (home / '.config').mkdir(parents=True, exist_ok=True)
         (home / 'Downloads').mkdir(exist_ok=True)
+        (at / 'run').mkdir(mode=0o700, exist_ok=True)
         (home / '.config/user-dirs.dirs').write_text('XDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
         env = {k: v for k, v in os.environ.items() if not k.startswith(('XDG_', 'DBUS_', 'WAYLAND_'))}
-        env |= {'HOME': str(home), 'GDK_BACKEND': 'x11', 'NO_AT_BRIDGE': '1', 'CHOOSE': str(at / 'Files'), 'KEY_PORT': str(PORT)}
-        self.p = subprocess.Popen([PROGRAM, at / 'data'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        env |= {'HOME': str(home), 'GDK_BACKEND': 'x11', 'NO_AT_BRIDGE': '1', 'CHOOSE': str(at / 'Files'), 'KEY_PORT': str(PORT),
+                'XDG_RUNTIME_DIR': str(at / 'run'), 'DBUS_SESSION_BUS_ADDRESS': 'disabled:'}
+        self.p = subprocess.Popen([*(RING if ring else []), PROGRAM, at / 'data'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=open(at / 'log', 'a'), text=True)
         self.until('the page is there', "typeof S==='object'&&!!(S.ready||document.querySelector('dialog.start'))")
 
@@ -81,6 +92,56 @@ def wait(what: str, ok, seconds: float = 20):
 
 def read(p: pathlib.Path):
     return p.read_text() if p.exists() else None
+
+
+def own_key(at: pathlib.Path):
+    """With words that aren't kept, as anybody's own would be: first with a keyring and then without."""
+    files = at / 'Files'
+    files.mkdir(parents=True)
+
+    def nowhere(when: str):
+        all_files = [p for p in at.rglob('*') if p.is_file()]
+        check(f'there are notes {when}', any('IndexedDB' in str(p) for p in all_files) and (files / '.allodial-drive/key').exists())
+        found = [str(p) for p in all_files if any(k in p.read_bytes() for k in (ROOT_KEY, ROOT_KEY.hex().encode()))]
+        check('and the key is in none of them', not found, found)
+
+    a = App(at)
+    a.js(f"real.keys.words('{WORDS}')")
+    a.until('it opens with words', "S.ready&&S.how==='words'")
+    a.js("addReal([new File(['mine'],'Mine.txt')])")
+    a.js('real.desktop.choose()')
+    wait('the folder has it', lambda: read(files / 'Mine.txt') == 'mine')
+    a.until('and is safe', 'real.desktop.folder.safe&&S.safe')
+    nowhere('while it runs')
+    a.close()
+    nowhere('afterwards')
+    (files / 'More.txt').write_text('more')
+    a = App(at)
+    a.until('with a keyring it opens again without asking', "S.ready&&!document.querySelector('dialog.start')&&S.how==='words'")
+    check('and says where the key is', a.js("(go('computers'),document.querySelector('#page').innerText)").count('in the keyring') == 1)
+    a.until('and so does the folder', f"!!{FILE % '`More.txt`'}")
+    check('the next key takes the words', 'new key' in a.js('real.nextKey(null).catch(e=>e.message)'))
+    a.close()
+    (files / 'Third.txt').write_text('third')
+    a = App(at, ring=False)
+    a.until('without one it asks', "document.querySelector('dialog.start h1')?.textContent==='Type your words'")
+    a.until('and the folder waits', 'real.desktop.folder?.at&&real.desktop.folder.id==null&&!real.desktop.folder.trouble')
+    a.picture('locked')
+    a.js(f"real.keys.words('{'legal winner thank year wave sausage worth useful legal winner thank yellow'}').catch(e=>{{window.said=e.message}})")
+    a.until('other words don’t do', "/aren't the ones/.test(window.said)")
+    a.js(f"real.keys.words('{WORDS}')")
+    a.until('the right ones do', "S.ready&&!document.querySelector('dialog.start')")
+    a.until('also for the folder', f"!!{FILE % '`Third.txt`'}")
+    a.until('all of it is safe', 'real.desktop.folder.safe&&S.safe')
+    a.close()
+    nowhere('without a keyring')
+    a = App(at, ring=False)
+    a.until('it asks the next time too', "document.querySelector('dialog.start h1')?.textContent==='Type your words'")
+    a.js('real.keys.leave()')
+    a.until('and can forget everything without the key', "document.querySelector('dialog.start h1')?.textContent==='Your files, and only yours'")
+    wait('the folder as well', lambda: not (files / '.allodial-drive').exists())
+    check('whose files stay', sorted(p.name for p in files.iterdir()) == ['Mine.txt', 'More.txt', 'Third.txt'])
+    a.close()
 
 
 def main(at: pathlib.Path):
@@ -154,9 +215,9 @@ def main(at: pathlib.Path):
     a.until('it says when Allodial Key isn’t there', "/can’t be reached/.test(document.querySelector('dialog.start').innerText)")
     a.picture('nokey')
     if 'ALLODIAL_KEY' in os.environ:
-        words = 'abandon ' * 11 + 'about'
-        key = subprocess.Popen([sys.executable, '-m', 'authority.app', '--software-seed', words, '--port', str(PORT)],
-                               cwd=os.environ['ALLODIAL_KEY'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        key = subprocess.Popen([sys.executable, '-m', 'authority.app', '--software-seed', WORDS, '--port', str(PORT)],
+                               cwd=os.environ['ALLODIAL_KEY'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
         try:
             wait('Allodial Key runs', lambda: socket.socket().connect_ex(('127.0.0.1', PORT)) == 0)
             a.js("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Try again').click()")
@@ -173,13 +234,14 @@ def main(at: pathlib.Path):
 
 if __name__ == '__main__':
     if 'INSIDE' not in os.environ:
-        sys.exit(subprocess.call(['xvfb-run', '-a', '-s', '-screen 0 1240x820x24', sys.executable, __file__, *sys.argv[1:]],
-                                 env={**os.environ, 'INSIDE': '1'}))
+        runs = [subprocess.Popen(['xvfb-run', '-a', '-s', '-screen 0 1240x820x24', sys.executable, __file__, *sys.argv[1:]],
+                                 env={**os.environ, 'INSIDE': part}) for part in ('app', 'key')]
+        sys.exit(max([p.wait() for p in runs]))
     folder = pathlib.Path(tempfile.mkdtemp(prefix='allodial-app-'))
     try:
-        main(folder)
+        {'app': main, 'key': own_key}[os.environ['INSIDE']](folder)
     except BaseException:
-        print((folder / 'log').read_text()[-1500:], file=sys.stderr)
+        print(*[p.read_text()[-1500:] for p in folder.rglob('log')], file=sys.stderr)
         raise
     finally:
         shutil.rmtree(folder, ignore_errors=True)

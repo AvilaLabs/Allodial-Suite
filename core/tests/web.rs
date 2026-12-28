@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex};
 use suite_core::crypto::{seal_piece, sha256, Proof, PIECE_ROOM};
 use suite_core::drive::{Drive, Outside};
 use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
-use suite_core::keys::UNKNOWN;
-use suite_core::model::{file_proof, Content, FileData, Id};
+use suite_core::model::{file_proof, which, Content, FileData, Id};
 use suite_core::rows::{in_use, Keep};
 use suite_core::web::{Change, New, Shown, Web};
 use suite_core::{Fail, Result};
@@ -45,10 +44,18 @@ impl Keep for Notes {
 struct Line {
     host: MemoryHost,
     cut: Mutex<bool>,
+    /// After this many more requests it is cut by itself.
+    left: Mutex<Option<u32>>,
 }
 
 impl Line {
     fn up(&self) -> Result<&MemoryHost> {
+        if let Some(n) = self.left.lock().unwrap().as_mut() {
+            if *n == 0 {
+                return Err(Fail::Host("no connection".into()));
+            }
+            *n -= 1;
+        }
         if *self.cut.lock().unwrap() {
             Err(Fail::Host("no connection".into()))
         } else {
@@ -99,7 +106,7 @@ struct World {
 
 impl World {
     fn new() -> World {
-        let line = Line { host: MemoryHost::default(), cut: Mutex::new(false) };
+        let line = Line { host: MemoryHost::default(), cut: Mutex::new(false), left: Mutex::new(None) };
         *line.host.time.lock().unwrap() = START;
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("allodial-web-test-{}-{n}", std::process::id()));
@@ -955,22 +962,116 @@ fn only_the_newest_key() {
     a.change(&[add(id(2), None, "b.txt", two)]).unwrap();
     a.next_key(&all).unwrap();
     w.sync(&mut [&mut a], &mut []);
-    let mut b = start(&[UNKNOWN, UNKNOWN, all[2]], 2);
+    let mut b = start(&all[2..], 0);
     assert_eq!((b.generation(), b.show()), (2, a.show()));
     assert_eq!(b.show().len(), 2);
     for s in b.show() {
         let (seal, f) = b.pieces(s.id, s.life[0].version).unwrap();
-        assert_eq!(f.sealed.0, u32::from(s.id == id(2)));
+        assert_eq!(f.sealed.0, which(&all[usize::from(s.id == id(2))]));
         assert!(w.line.host.get_piece(suite_core::crypto::piece_name(&seal, &f.parts[0])).unwrap().is_some());
     }
-    // It also goes on from there, and checks the next key against what it knows.
-    assert!(b.next_key(&[[9; 32], all[1], all[2], [4; 32]]).is_err());
-    b.next_key(&[UNKNOWN, UNKNOWN, all[2], [4; 32]]).unwrap();
+    // It also goes on from there, if it is given what comes after the key it has.
+    assert!(b.next_key(&[all[1], [4; 32]]).is_err() && b.next_key(&all).is_err());
+    b.next_key(&[all[2], [4; 32]]).unwrap();
     w.sync(&mut [&mut b], &mut []);
-    assert_eq!(start(&[UNKNOWN, UNKNOWN, UNKNOWN, [4; 32]], 3).show(), b.show());
+    assert_eq!(start(&[[4; 32]], 0).show(), b.show());
+    // One that has been off since the first key and hears only of the last gets those in between as well.
+    a.next_key(&[all[2], [4; 32]]).unwrap();
     // A key nobody has used says so, and nothing is looked for under those that aren't known.
-    assert!(in_use(&w.line.host, &all[2]).unwrap() && !in_use(&w.line.host, &[5; 32]).unwrap());
-    assert!(start(&[UNKNOWN, UNKNOWN, [5; 32]], 2).show().is_empty());
+    assert_eq!(in_use(&w.line.host, &[all[2], [5; 32]]).unwrap(), [true, false]);
+    assert!(start(&[[5; 32]], 0).show().is_empty());
+}
+
+/// Somebody adds a seed. The key is another one after that, under the same number, and the app gives both.
+/// A computer that was off meanwhile misses two of them.
+#[test]
+fn keys_that_came_and_went() {
+    let w = World::new();
+    let k = |n: u8| [n; 32];
+    let open = |keep: &Notes, roots: &[[u8; 32]], first| {
+        Web::open(Box::new(keep.clone()), roots.to_vec(), first, w.outside(), "Browser").unwrap()
+    };
+    let (mine, theirs) = (Notes::default(), Notes::default());
+    let (mut a, mut b) = (open(&mine, &[k(1)], 0), open(&theirs, &[k(1)], 0));
+    let one = send(&mut a, &w.line, b"one");
+    a.change(&[add(id(1), None, "a.txt", one)]).unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    let late = send(&mut b, &w.line, b"late");
+    b.change(&[add(id(9), None, "late.txt", late)]).unwrap();
+    for (n, text) in [(2, b"two"), (3, b"six")] {
+        a.next_key(&[k(n - 1), k(n)]).unwrap();
+        let c = send(&mut a, &w.line, text);
+        a.change(&[add(id(n), None, &format!("{n}.txt"), c)]).unwrap();
+        w.sync(&mut [&mut a], &mut []);
+    }
+    // The other one gets the newest and two that nobody used. It goes to the one that is in use.
+    b.next_key(&[k(1), k(7), k(3), k(8)]).unwrap();
+    assert_eq!(b.roots().last(), Some(&k(3)));
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    assert_eq!((a.show().len(), a.show() == b.show()), (4, true));
+    for s in b.show() {
+        let (seal, f) = b.pieces(s.id, s.life[0].version).unwrap();
+        assert!(w.line.host.get_piece(suite_core::crypto::piece_name(&seal, &f.parts[0])).unwrap().is_some());
+    }
+    // The notes don't have a key in them, and need the one in use.
+    let kept = mine.load("key").unwrap();
+    assert!((1..9).all(|n| !kept.windows(32).any(|w| w == k(n))));
+    drop((a, b));
+    let again = |keep: &Notes, roots: &[[u8; 32]]| {
+        Web::open(Box::new(keep.clone()), roots.to_vec(), 0, w.outside(), "Browser").map(|w| w.show())
+    };
+    assert!(again(&mine, &[k(1), k(2)]).is_err() && again(&mine, &[]).is_err());
+    let all = again(&mine, &[k(3)]).unwrap();
+    assert_eq!((all.len(), &again(&theirs, &[k(1), k(3)]).unwrap()), (4, &all));
+}
+
+/// The connection goes after each possible number of requests while the key changes, and the browser is closed right then.
+/// It opens again with either key, or says which one it needs, and gets there in the end with nothing lost.
+#[test]
+fn a_change_of_key_stopped_anywhere() {
+    let (old, new) = ([1; 32], [2; 32]);
+    let mut whole = 0;
+    for stop in 0.. {
+        let w = World::new();
+        let open = |keep: &Notes, roots: &[[u8; 32]]| {
+            Web::open(Box::new(keep.clone()), roots.to_vec(), 0, w.outside(), "Browser")
+        };
+        let (mine, theirs) = (Notes::default(), Notes::default());
+        let (mut a, mut b) = (open(&mine, &[old]).unwrap(), open(&theirs, &[old]).unwrap());
+        let one = send(&mut a, &w.line, b"one");
+        a.change(&[add(id(1), None, "a.txt", one)]).unwrap();
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        // Something nobody has heard of yet, on both.
+        let two = send(&mut a, &w.line, b"two");
+        a.change(&[add(id(2), None, "b.txt", two)]).unwrap();
+        let six = send(&mut b, &w.line, b"six");
+        b.change(&[add(id(3), None, "c.txt", six)]).unwrap();
+        *w.line.left.lock().unwrap() = Some(stop);
+        let done = a.next_key(&[old, new]).is_ok();
+        drop(a);
+        *w.line.left.lock().unwrap() = None;
+        let note = mine.load("key").unwrap();
+        assert!([old, new].iter().all(|k| !note.windows(32).any(|w| w == k)), "{stop}");
+        // One of the two is always enough to open it, and the old one is as long as it didn't work.
+        let with_old = open(&mine, &[old]);
+        assert!(!done || with_old.is_err(), "{stop}");
+        let mut a = with_old.or_else(|_| open(&mine, &[new])).unwrap();
+        if a.roots().last() == Some(&old) {
+            a.next_key(&[old, new]).unwrap();
+        }
+        // The one that was off follows.
+        b.next_key(&[old, new]).unwrap();
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        assert_eq!((a.show().len(), a.show() == b.show()), (3, true), "{stop}");
+        assert_eq!(open(&Notes::default(), &[new]).unwrap().show(), a.show(), "{stop}");
+        drop(a);
+        assert_eq!(open(&mine, &[new]).unwrap().show().len(), 3, "{stop}");
+        whole = stop;
+        if done {
+            break;
+        }
+    }
+    assert!(whole > 5, "{whole}");
 }
 
 /// Somebody replaced their key a few times before they first used it for this. The keys from before may be known to

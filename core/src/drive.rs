@@ -109,12 +109,12 @@ impl Drive {
 
     /// Sets up a folder. Whatever the host has under these keys is brought in, and what is already in the
     /// Sets up a folder. Whatever the host has under these keys is brought in, and what is already in the
-    /// folder is kept. `roots` has one key for each generation that may have been used.
+    /// folder is kept. `roots` has the keys that may have been used, the oldest first.
     pub fn create(dir: &FsPath, roots: Vec<Key>, out: Outside) -> Result<(Drive, Found)> {
         Self::create_from(dir, roots, 0, out)
     }
 
-    /// The same, with the generation to begin with if none was used yet.
+    /// The same, and `first` says which one to begin with if none was used yet.
     pub fn create_from(dir: &FsPath, roots: Vec<Key>, first: u32, out: Outside) -> Result<(Drive, Found)> {
         let meta = dir.join(".allodial-drive");
         if Self::is_set_up(dir) {
@@ -138,7 +138,8 @@ impl Drive {
         Ok((d, found))
     }
 
-    pub fn open(dir: &FsPath, out: Outside) -> Result<Drive> {
+    /// Goes on with a folder. The key isn't in it, so it has to be among these.
+    pub fn open(dir: &FsPath, roots: &[Key], out: Outside) -> Result<Drive> {
         let meta = dir.join(".allodial-drive");
         if !Self::is_set_up(dir) {
             return Err(Fail::Disk("this folder isn't set up".into()));
@@ -148,7 +149,7 @@ impl Drive {
         let keep = OnThisDisk { meta: meta.clone(), journal };
         let (from, mut index) = load_index(&meta)?.map_or((None, BTreeMap::new()), |(from, i)| (Some(from), i));
         let (mut unsure, mut brought) = (BTreeSet::new(), BTreeSet::new());
-        let rows = Rows::open(Box::new(keep), out, |end, event| match event {
+        let rows = Rows::open(Box::new(keep), roots, out, |end, event| match event {
             _ if from.is_none_or(|from| end <= from) => {}
             Event::Own { index: change, .. } => change_index(&mut index, change),
             Event::Changing { paths } => unsure.extend(paths.iter().cloned()),
@@ -437,7 +438,7 @@ impl Drive {
             hash: hash_file(&on_disk)?,
             executable: now.executable,
             modified: now.modified,
-            sealed: (self.generation, [0; 16]),
+            sealed: (which(self.root()), [0; 16]),
             parts: vec![],
         };
         if stat(&on_disk)? != Some(now) {
@@ -756,43 +757,11 @@ impl Drive {
         Ok(true)
     }
 
-    /// Anything that changed after it was moved aside goes back into the folder.
     fn clear_aside(&mut self) -> Result<()> {
-        for f in fs::read_dir(self.meta.join("aside"))? {
-            let p = f?.path();
-            if p.extension().is_some() {
-                if !exists(&p.with_extension(""))? {
-                    fs::remove_file(&p)?;
-                }
-                continue;
-            }
-            // Its name file is as old as the moment it was moved.
-            let Ok(since) = fs::metadata(p.with_extension("name")).and_then(|m| m.modified()) else {
-                write_whole(&p.with_extension("name"), b"found again")?; // stopped in between
-                continue;
-            };
-            let age = std::time::SystemTime::now().duration_since(since).map_or(0, |d| d.as_secs());
-            if age >= self.aside_kept {
-                let path = fs::read(p.with_extension("name"))?;
-                let r = self.clear_one(&p, &path).and_then(|()| Ok(fs::remove_file(p.with_extension("name"))?));
-                self.waits(&path, r)?;
-            }
+        let rows = &mut self.rows;
+        for (path, r) in put_back(&self.dir, self.aside_kept, &mut || rows.point())? {
+            self.waits(&path, r)?;
         }
-        Ok(())
-    }
-
-    fn clear_one(&mut self, aside: &FsPath, path: &[u8]) -> Result<()> {
-        let name = aside.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        if name.get(..64) == Some(&hex(&hash_file(aside)?)) {
-            fs::remove_file(aside)?;
-            return Ok(());
-        }
-        let mark = name.get(65..73).unwrap_or("");
-        let back = with_note(path, &format!(" (written while it was replaced, {mark})"));
-        let to = join(&self.dir, &back);
-        fs::create_dir_all(to.parent().expect("inside the folder"))?;
-        self.point()?;
-        move_new(aside, &to)?;
         Ok(())
     }
 
@@ -872,7 +841,7 @@ impl Drive {
             _ => {}
         }
         let mut data = f;
-        data.sealed = (self.generation, self.id());
+        data.sealed = (which(self.root()), self.id());
         let parts = self.send_file(&at, &data)?;
         self.state.counter = self.state.counter.saturating_add(1);
         let stamp = (self.state.counter, self.computer);
@@ -903,16 +872,58 @@ impl Drive {
     }
 }
 
-/// Leaves the folder as it is, and takes away the notes and the key.
-pub fn stop(mut d: Drive) -> Result<()> {
-    d.aside_kept = 0;
-    d.clear_aside()?; // what was changed there since goes back into the folder
-    if fs::read_dir(d.meta.join("aside"))?.next().is_some() {
+/// Anything that changed after it was moved aside goes back into the folder, and the rest is removed after a while. Says
+/// how it went with each.
+fn put_back(dir: &FsPath, kept: u64, point: &mut dyn FnMut() -> Result<()>) -> Result<Vec<(Vec<u8>, Result<()>)>> {
+    let mut all = Vec::new();
+    for f in fs::read_dir(dir.join(".allodial-drive/aside"))? {
+        let p = f?.path();
+        if p.extension().is_some() {
+            if !exists(&p.with_extension(""))? {
+                fs::remove_file(&p)?;
+            }
+            continue;
+        }
+        // Its name file is as old as the moment it was moved.
+        let Ok(since) = fs::metadata(p.with_extension("name")).and_then(|m| m.modified()) else {
+            write_whole(&p.with_extension("name"), b"found again")?; // stopped in between
+            continue;
+        };
+        let age = std::time::SystemTime::now().duration_since(since).map_or(0, |d| d.as_secs());
+        if age >= kept {
+            let path = fs::read(p.with_extension("name"))?;
+            let r = put_one_back(dir, &p, &path, point);
+            let r = r.and_then(|()| Ok(fs::remove_file(p.with_extension("name"))?));
+            all.push((path, r));
+        }
+    }
+    Ok(all)
+}
+
+fn put_one_back(dir: &FsPath, aside: &FsPath, path: &[u8], point: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+    let name = aside.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    if name.get(..64) == Some(&hex(&hash_file(aside)?)) {
+        return Ok(fs::remove_file(aside)?);
+    }
+    let mark = name.get(65..73).unwrap_or("");
+    let back = with_note(path, &format!(" (written while it was replaced, {mark})"));
+    let to = join(dir, &back);
+    fs::create_dir_all(to.parent().expect("inside the folder"))?;
+    point()?;
+    move_new(aside, &to)?;
+    Ok(())
+}
+
+/// Leaves the folder as it is, and takes away the notes. That takes no key.
+pub fn stop(dir: &FsPath) -> Result<()> {
+    let meta = dir.join(".allodial-drive");
+    let alone = lock(&meta)?;
+    put_back(dir, 0, &mut || Ok(()))?; // what was changed there since goes back into the folder
+    if fs::read_dir(meta.join("aside"))?.next().is_some() {
         return Err(Fail::Disk("a file that was moved out of the way can't be put back yet".into()));
     }
-    let meta = d.meta.clone();
     fs::remove_file(meta.join("ready"))?; // first, so that half of it isn't taken for all
-    drop(d);
+    drop(alone);
     Ok(fs::remove_dir_all(meta)?)
 }
 

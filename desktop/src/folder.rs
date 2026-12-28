@@ -10,7 +10,6 @@ use std::time::Duration;
 use suite_core::crypto::Key;
 use suite_core::drive::{stop, Drive};
 use suite_core::host::Host;
-use suite_core::keys::UNKNOWN;
 use suite_core::model::Content;
 use suite_core::{Fail, Result};
 
@@ -20,10 +19,13 @@ const EVERY: Duration = Duration::from_secs(2);
 pub enum Order {
     /// Begin with a folder, under these keys. The last one is in use.
     Keep(PathBuf, Vec<Key>),
-    /// The page has gone on with a new key.
+    /// The page is open, or has gone on with a new key. The last one is in use. The folder can't do anything before, since
+    /// it doesn't keep the key.
     Keys(Vec<Key>),
     /// Leave the folder as it is, and forget the key.
     Stop,
+    /// The page has just begun, and hasn't heard how it is going.
+    Hello,
 }
 
 pub struct Folder {
@@ -48,17 +50,20 @@ impl Folder {
 
     pub fn run(self, orders: Receiver<Order>) {
         let (mut drive, mut said, mut trouble): (Option<Drive>, _, _) = (None, String::new(), None);
+        let mut roots = Vec::new();
         let mut wait = Duration::ZERO;
         loop {
             match orders.recv_timeout(wait) {
-                Ok(order) => trouble = self.follow(order, &mut drive).err().map(|e| e.to_string()),
+                Ok(Order::Hello) => said.clear(),
+                Ok(order) => trouble = self.follow(order, &mut drive, &mut roots).err().map(|e| e.to_string()),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             wait = EVERY;
             let now = match self.at() {
                 None => self.none(trouble.as_deref()),
-                Some(at) => match self.round(&at, &mut drive) {
+                Some(at) if roots.is_empty() => self.how(&at, None, trouble.as_deref()),
+                Some(at) => match self.round(&at, &mut drive, &roots) {
                     Ok(more) => {
                         if more {
                             wait = Duration::ZERO;
@@ -78,7 +83,7 @@ impl Folder {
         }
     }
 
-    fn follow(&self, order: Order, drive: &mut Option<Drive>) -> Result<()> {
+    fn follow(&self, order: Order, drive: &mut Option<Drive>, known: &mut Vec<Key>) -> Result<()> {
         match order {
             Order::Keep(at, roots) => {
                 if self.at().is_some() {
@@ -87,53 +92,47 @@ impl Folder {
                 let at = suitable(&at, &self.home)?;
                 let mut d = if Drive::is_set_up(&at) {
                     // It was the folder before, or it is that of the program for the terminal.
-                    let d = Drive::open(&at, outside(self.host.clone()))?;
-                    if !same(&roots, d.roots()) {
-                        return Err(Fail::Disk("this folder belongs to another key".into()));
-                    }
-                    d
+                    Drive::open(&at, &roots, outside(self.host.clone()))?
                 } else {
                     let first = roots.len() as u32 - 1;
-                    Drive::create_from(&at, roots, first, outside(self.host.clone()))?.0
+                    Drive::create_from(&at, roots.clone(), first, outside(self.host.clone()))?.0
                 };
                 d.name = Some(self.name.clone());
-                *drive = Some(d);
+                (*drive, *known) = (Some(d), roots);
                 use std::os::unix::ffi::OsStrExt;
                 suite_core::disk::write_whole(&self.note(), at.as_os_str().as_bytes())
             }
             Order::Keys(roots) => {
-                let Some(d) = drive else { return Ok(()) };
-                while let Some(up_to) = roots.get(..d.generation() as usize + 2) {
-                    d.next_generation(up_to)?;
-                }
+                *known = roots;
                 Ok(())
             }
+            Order::Hello => Ok(()),
             Order::Stop => {
                 let Some(at) = self.at() else { return Ok(()) };
-                let d = match drive.take() {
-                    Some(d) => Some(d),
-                    None if Drive::is_set_up(&at) => Some(Drive::open(&at, outside(self.host.clone()))?),
-                    None => None, // somebody deleted the folder
-                };
-                if let Some(d) = d {
-                    stop(d)?;
-                }
+                *drive = None;
+                if Drive::is_set_up(&at) {
+                    stop(&at)?;
+                } // otherwise somebody deleted the folder
                 Ok(fs::remove_file(self.note())?)
             }
         }
     }
 
     /// Whether there is more to send right away.
-    fn round(&self, at: &Path, drive: &mut Option<Drive>) -> Result<bool> {
+    fn round(&self, at: &Path, drive: &mut Option<Drive>, roots: &[Key]) -> Result<bool> {
         if drive.is_none() {
             if !Drive::is_set_up(at) {
                 return Err(Fail::Disk("the folder isn't there".into()));
             }
-            let mut d = Drive::open(at, outside(self.host.clone()))?;
+            let mut d = Drive::open(at, roots, outside(self.host.clone()))?;
             d.name = Some(self.name.clone());
             *drive = Some(d);
         }
         let d = drive.as_mut().expect("just opened");
+        // The page may have gone on while the folder couldn't.
+        if let Some(i) = roots.iter().position(|r| Some(r) == d.roots().last()).filter(|i| i + 1 < roots.len()) {
+            d.next_generation(&roots[i..])?;
+        }
         d.round()?;
         Ok(d.beat().unwrap_or(false))
     }
@@ -166,11 +165,6 @@ impl Folder {
             note.as_deref().map_or("null".into(), quoted),
         )
     }
-}
-
-fn same(a: &[Key], b: &[Key]) -> bool {
-    let mut both = a.iter().zip(b).filter(|(a, b)| **a != UNKNOWN && **b != UNKNOWN).peekable();
-    both.peek().is_some() && both.all(|(a, b)| a == b)
 }
 
 /// Everything in the folder goes into Drive, so it can't be the whole home, nor have in it what Drive itself writes.
@@ -267,21 +261,29 @@ mod tests {
         orders.send(Order::Keep(at.clone(), vec![[1; 32]])).unwrap();
         let s = until(&said, "\"safe\":true");
         assert!(s.contains("\"files\":1,\"bytes\":3") && s.contains("\"generation\":0"), "{s}");
+        orders.send(Order::Hello).unwrap();
+        assert_eq!(until(&said, "\"safe\":true"), s);
         drop(orders);
         t.join().unwrap();
 
         fs::write(at.join("b.txt"), "two").unwrap();
         let (orders, said, t) = begin();
+        // It knows the folder, and can't do anything before it has the key.
+        assert!(said.recv_timeout(Duration::from_secs(20)).unwrap().contains("\"files\":0"));
+        assert!(said.recv_timeout(Duration::from_secs(3)).is_err());
+        orders.send(Order::Keys(vec![[7; 32]])).unwrap();
+        until(&said, "another key");
+        orders.send(Order::Keys(vec![[1; 32]])).unwrap();
         until(&said, "\"files\":2");
         orders.send(Order::Keys(vec![[1; 32], [2; 32], [3; 32]])).unwrap();
-        until(&said, "\"generation\":2");
+        until(&said, "\"generation\":1");
         orders.send(Order::Stop).unwrap();
         until(&said, "{\"trouble\":null}");
         let mut left: Vec<_> = fs::read_dir(&at).unwrap().map(|e| e.unwrap().file_name()).collect();
         left.sort();
         assert_eq!(left, ["a.txt", "b.txt"]);
         // Again, with the wrong key and then with the right one, for a folder that has everything already.
-        orders.send(Order::Keep(at.clone(), vec![UNKNOWN, UNKNOWN, [3; 32]])).unwrap();
+        orders.send(Order::Keep(at.clone(), vec![[3; 32]])).unwrap();
         let s = until(&said, "\"safe\":true");
         assert!(s.contains("\"files\":2"), "{s}");
         drop(orders);
@@ -290,6 +292,10 @@ mod tests {
         let (orders, said, t) = begin();
         orders.send(Order::Keep(at.clone(), vec![[9; 32]])).unwrap();
         until(&said, "another key");
+        for f in fs::read_dir(at.join(".allodial-drive")).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file()) {
+            let there = fs::read(f).unwrap();
+            assert!((1..4).all(|k| !there.windows(32).any(|w| w == [k; 32])));
+        }
         drop(orders);
         t.join().unwrap();
         fs::remove_dir_all(d).unwrap();

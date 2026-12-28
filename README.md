@@ -21,8 +21,8 @@ Allodial Messages is a messenger for Android. For now it is only there to try ou
 everybody knows, so write nothing private in it. [How to try it](messages/README.md) is next to its code.
 
 **Don't keep your only copy of anything in it yet.** It's new and nobody outside the project has
-reviewed it. The server has to be on the same computer. Until the Allodial Key app has the part that
-lets Drive in, you open it with 12 words that Drive makes for you.
+reviewed it. The server has to be on the same computer. The released Allodial Key app can't open Drive
+yet, so until the next one you open it with 12 words that Drive makes for you.
 
 
 ## Trying it
@@ -45,7 +45,7 @@ The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are cal
 
 ## What's missing
 
-- The Allodial Key app's side of opening Drive with it
+- A release of Allodial Key that can open Drive
 - Your own words for the folder program, which only has the test words
 - A server on another computer
 - Searching inside PDFs and pictures

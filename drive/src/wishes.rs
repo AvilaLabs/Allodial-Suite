@@ -105,8 +105,9 @@ fn one(d: &mut Drive, w: &Wish, roots: &[Key]) -> Result<String> {
         Wish::NewKey { to, when } => {
             let to = to.unwrap_or(d.generation() + 1);
             while d.generation() < to {
-                let next = roots.get(..d.generation() as usize + 2);
-                d.next_generation(next.ok_or_else(|| Fail::Disk("there is no key after this one".into()))?)?;
+                // One at a time, as with words nobody knows which of the later ones another computer has taken.
+                let at = roots.iter().position(|r| Some(r) == d.roots().last()).unwrap_or(0);
+                d.next_generation(&roots[at..roots.len().min(at + 2)])?;
             }
             Ok(match when {
                 Some(when) => format!("this folder has the new key, and {}", put_back(d, when)?),

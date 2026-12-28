@@ -301,7 +301,7 @@ impl World {
         let out = self.outside(self.computers[i].clock.clone());
         let dir = self.computers[i].dir.clone();
         let r = if Drive::is_set_up(&dir) {
-            Drive::open(&dir, out)
+            Drive::open(&dir, &self.roots, out)
         } else {
             Drive::create(&dir, self.roots.clone(), out).map(|d| d.0)
         };

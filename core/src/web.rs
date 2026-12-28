@@ -90,13 +90,13 @@ pub struct Known {
 }
 
 impl Web {
-    /// Goes on from the notes if there are any. Otherwise it gets everything from the host. Until something is
+    /// Goes on from the notes if there are any, and `roots` has to have their key. Otherwise it gets everything from the host. Until something is
     /// changed here it takes no number, since there are only so many and browsers forget easily. If the host has nothing
-    /// yet, it begins under the key with the number `first`.
+    /// yet, it begins under the key at `first`.
     pub fn open(keep: Box<dyn Keep>, roots: Vec<Key>, first: u32, out: Outside, name: &str) -> Result<Web> {
         let mut rows = match keep.entries()?.is_empty() {
             true => Rows::start(keep, roots, first, out)?.0,
-            false => Rows::open(keep, out, |_, _| {})?,
+            false => Rows::open(keep, &roots, out, |_, _| {})?,
         };
         rows.name = Some(name.to_string());
         Ok(Web { rows, said: BTreeMap::new() })
@@ -200,8 +200,8 @@ impl Web {
         self.rows.generation()
     }
 
-    /// Goes on under the next generation of the key, which the stolen computer doesn't have. `roots` has the keys
-    /// up to that one. Another computer that has moved already is followed the same way.
+    /// Goes on under a later key, which the stolen computer doesn't have. `roots` has the one in use and what comes after it,
+    /// as `Rows::next_generation` wants them. Another computer that has moved already is followed the same way.
     pub fn next_key(&mut self, roots: &[Key]) -> Result<()> {
         self.rows.receive()?;
         if self.number() == 0 && !self.rows.state.over {
@@ -238,7 +238,7 @@ impl Web {
 
     /// The id and the key for a new version. Its pieces are sealed under it before anybody hears of it.
     pub fn new_seal(&mut self) -> ((u32, Id), Seal) {
-        let sealed = (self.rows.generation, self.rows.id());
+        let sealed = (which(self.rows.root()), self.rows.id());
         (sealed, file_key(&self.rows.roots, sealed).expect("our own generation"))
     }
 

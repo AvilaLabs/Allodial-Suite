@@ -113,7 +113,7 @@ fn a_new_key_and_everything_back() {
         if later.is_some() {
             // It may have been turned off in between too.
             drop(d);
-            d = Drive::open(&f.0, outside(h.clone())).unwrap();
+            d = Drive::open(&f.0, &keys(), outside(h.clone())).unwrap();
             d.round().unwrap();
             let (done, later) = carry_out(&mut d, &f.0, &keys()).unwrap();
             assert!(done.len() == 1 && later.is_none(), "{done:?} {later:?}");

@@ -1,10 +1,12 @@
-//! From the words to the key everything else is made from.
+//! The keys everything else is made from.
 //!
-//! It is Allodial Key's everyday key for the context "allodial-suite" (DESIGN.md section 3 there):
+//! Allodial Key has a key for encryption for each program that asks for one (docs/PROTOCOL.md section 12 there). It is
+//! made from the everyday key for the name of the program, at
 //!
 //!   m / 75698983' / identity' / 1' / generation' / c0' / c1' / c2' / c3'
 //!
-//! Either the words are typed in here, or the Allodial Key app gives the key and the words stay where they are.
+//! and nobody can work out the everyday key from it. Either the app gives it and the words stay where they are, or the
+//! words are typed in here, and both ways lead to the same key. Everything after this only sees a list of `Numbered`.
 
 use crate::crypto::{self, th, Key};
 use hmac::{Hmac, Mac};
@@ -12,7 +14,12 @@ use secp256k1::ecdh::SharedSecret;
 use secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey};
 use sha2::Sha512;
 
-pub const CONTEXT: &str = "allodial-suite";
+/// The name Drive has at Allodial Key. No website can have one like this.
+pub const CONTEXT: &str = "program:allodial-suite";
+
+/// A key and the generation of the everyday key it comes from. There can be several with one number, because somebody who
+/// adds a seed gets a new key without replacing the old one.
+pub type Numbered = (u32, Key);
 const PURPOSE: u32 = 75_698_983;
 const HARD: u32 = 0x8000_0000;
 const WORDS: &str = include_str!("bip39-english.txt");
@@ -71,14 +78,14 @@ pub fn everyday(seed: &[u8; 64], identity: u32, generation: u32, context: &str) 
     key.secret_bytes()
 }
 
-/// What the suite uses, for each generation of the everyday key up to `generation`.
-pub fn roots(words: &str, generation: u32) -> Result<Vec<Key>, String> {
+/// The keys from words, for each generation up to `newest`. The oldest is first.
+pub fn from_words(words: &str, newest: u32) -> Result<Vec<Numbered>, String> {
     let seed = seed(words)?;
-    Ok((0..=generation).map(|g| root(&everyday(&seed, 0, g, CONTEXT))).collect())
+    Ok((0..=newest).map(|g| (g, encryption_key(&everyday(&seed, 0, g, CONTEXT)))).collect())
 }
 
-fn root(everyday: &Key) -> Key {
-    th("allodial-suite/v0/root", &[everyday])
+fn encryption_key(everyday: &Key) -> Key {
+    th("authority/v0/encryption-key", &[everyday])
 }
 
 /// Twelve new words. What is given has to be random.
@@ -98,26 +105,22 @@ pub fn ask(secret: &[u8; 32]) -> Option<[u8; 33]> {
     Some(SecretKey::from_slice(secret).ok()?.public_key(&Secp256k1::signing_only()).serialize())
 }
 
-/// Stands for the key of an earlier generation that isn't known here.
-pub const UNKNOWN: Key = [0; 32];
-
-/// The app's answer has the everyday key of one or more generations, up to the one the app is at. It is a point of
-/// the app's, and then the number of the first one and the keys, sealed for the two points together. This gives the
-/// number, and the keys for all generations with those from before it as `UNKNOWN`.
-pub fn read_answer(secret: &[u8; 32], answer: &[u8]) -> Option<(u32, Vec<Key>)> {
+/// The keys in the app's answer. The oldest is first, as in `from_words`, so the last one is the one to write with.
+///
+/// The answer is a point of the app's, and then a generation and a key as often as there are keys, sealed for the two
+/// points together. There the one to write with comes first.
+pub fn from_app(secret: &[u8; 32], answer: &[u8]) -> Option<Vec<Numbered>> {
     let (theirs, sealed) = answer.split_at_checked(33)?;
     let (ours, mine) = (ask(secret)?, SecretKey::from_slice(secret).ok()?);
     let shared = SharedSecret::new(&PublicKey::from_slice(theirs).ok()?, &mine).secret_bytes();
-    let key = th("authority/v0/program-key", &[&shared, &ours, theirs, CONTEXT.as_bytes()]);
+    let key = th("authority/v0/key-answer", &[&shared, &ours, theirs, CONTEXT.as_bytes()]);
     let plain = crypto::open(&key, sealed)?;
-    let (first, keys) = plain.split_first_chunk::<4>()?;
-    let (first, (keys, rest)) = (u32::from_be_bytes(*first), keys.as_chunks::<32>());
-    if !rest.is_empty() || keys.is_empty() || first > 10_000 {
+    let (pairs, rest) = plain.as_chunks::<36>();
+    if !rest.is_empty() || pairs.is_empty() {
         return None;
     }
-    let mut roots = vec![UNKNOWN; first as usize];
-    roots.extend(keys.iter().map(root));
-    Some((first, roots))
+    let pair = |p: &[u8; 36]| (u32::from_be_bytes(p[..4].try_into().expect("four")), p[4..].try_into().expect("32"));
+    Some(pairs.iter().rev().map(pair).collect())
 }
 
 #[cfg(test)]
@@ -159,25 +162,46 @@ mod tests {
         }
     }
 
-    /// What the app would send, made here, and it is the same as with the words.
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    /// The first of "encryption_keys" in docs/examples.json of Allodial Key.
     #[test]
-    fn an_answer_from_the_app() {
+    fn the_key_for_encryption() {
+        let want = "10f3a266dbd13f5a965b05cd8695ea13294cf8b82a8364f9af2c0a97aba7344b";
+        let words = from_words(ABOUT, 1).unwrap();
+        assert_eq!((words.len(), words[0].0, hex(&words[0].1).as_str()), (2, 0, want));
+        let mut secret = [0; 32];
+        secret[31] = 5;
+        assert_eq!(hex(&ask(&secret).unwrap()), "022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4");
+        let answer = unhex(
+            "025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bce6774ea139e0871dab6a3280debbe31ab0bfa21a10e94f\
+             a3a6ace90bb04e70a7909a0cd139d5041c51f49bc63224b8683e5bec12",
+        );
+        assert_eq!(from_app(&secret, &answer).unwrap(), words[..1]);
+    }
+
+    /// Several keys, two of them with one number.
+    #[test]
+    fn an_answer_with_several_keys() {
         let (secret, app) = ([5; 32], [9; 32]);
         let (ours, theirs) = (ask(&secret).unwrap(), ask(&app).unwrap());
         let shared = SharedSecret::new(&PublicKey::from_slice(&ours).unwrap(), &SecretKey::from_slice(&app).unwrap())
             .secret_bytes();
-        let key = th("authority/v0/program-key", &[&shared, &ours, &theirs, CONTEXT.as_bytes()]);
-        let s = seed(ABOUT).unwrap();
-        let keys: Vec<u8> = (1..3).flat_map(|g| everyday(&s, 0, g, CONTEXT)).collect();
-        let answer = [&theirs[..], &crypto::seal(&key, &[&[0, 0, 0, 1], &keys[..]].concat())].concat();
-        let mut want = roots(ABOUT, 2).unwrap();
-        want[0] = UNKNOWN;
-        assert_eq!(read_answer(&secret, &answer), Some((1, want)));
-        assert_eq!(read_answer(&[6; 32], &answer), None);
-        assert_eq!(read_answer(&secret, &answer[..40]), None);
+        let key = th("authority/v0/key-answer", &[&shared, &ours, &theirs, CONTEXT.as_bytes()]);
+        let all: [Numbered; 3] = [(2, [7; 32]), (2, [8; 32]), (0, [9; 32])];
+        let plain: Vec<u8> = all.iter().flat_map(|(g, k)| [&g.to_be_bytes()[..], k].concat()).collect();
+        let seal = |plain: &[u8]| [&theirs[..], &crypto::seal(&key, plain)].concat();
+        let answer = seal(&plain);
+        assert_eq!(from_app(&secret, &answer).unwrap(), [all[2], all[1], all[0]]);
+        assert_eq!(from_app(&[6; 32], &answer), None);
+        assert_eq!(from_app(&secret, &answer[..40]), None);
+        assert_eq!(from_app(&secret, &seal(&plain[..70])), None);
+        assert_eq!(from_app(&secret, &seal(&[])), None);
         let mut wrong = answer;
         *wrong.last_mut().unwrap() ^= 1;
-        assert_eq!(read_answer(&secret, &wrong), None);
+        assert_eq!(from_app(&secret, &wrong), None);
     }
 
     #[test]

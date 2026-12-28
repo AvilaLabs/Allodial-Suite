@@ -4,7 +4,6 @@
 
 use crate::crypto::{self, sha256, th, Key, Lane, Proof, Seal, BLOCK, PIECE_ROOM};
 use crate::host::{Have, Host, Name, Put, LEAVING};
-use crate::keys::UNKNOWN;
 use crate::model::*;
 use crate::stream::{record, Incoming, Message, Seen, APART, HEAD};
 use crate::wire::{Reader, Writer};
@@ -82,6 +81,25 @@ pub trait Keep: Send {
     /// Something small beside them, which is replaced as a whole.
     fn save(&mut self, name: &str, bytes: &[u8]) -> Result<()>;
     fn load(&self, name: &str) -> Result<Vec<u8>>;
+    /// Notes which key is in use, which is the last one, without the key itself. The ones from before are sealed under it.
+    fn keys(&mut self, roots: &[Key]) -> Result<()> {
+        self.save("key", &note_keys(roots))
+    }
+}
+
+/// What the notes say about the keys. Only somebody who has the last one gets anything out of it.
+pub fn note_keys(roots: &[Key]) -> Vec<u8> {
+    let (last, before) = roots.split_last().expect("there is always one in use");
+    let sealed = crypto::seal_salted(&th("allodial-suite/v0/keys-before", &[last]), &before.concat());
+    [&th("allodial-suite/v0/key-in-use", &[last])[..], &sealed].concat()
+}
+
+/// All the keys that are needed with these notes, if the one in use is among those that somebody has.
+pub fn known_keys(have: &[Key], note: &[u8]) -> Option<Vec<Key>> {
+    let (name, sealed) = note.split_at_checked(32)?;
+    let last = have.iter().find(|k| th("allodial-suite/v0/key-in-use", &[*k]) == *name)?;
+    let before = crypto::open_salted(&th("allodial-suite/v0/keys-before", &[last]), sealed)?;
+    Some([before.as_chunks::<32>().0, &[*last]].concat())
 }
 
 pub struct Rows {
@@ -215,8 +233,8 @@ pub enum Found {
 }
 
 impl Rows {
-    /// Starts from the keys alone, with whatever the host has under them. `roots` has one for each generation
-    /// that may have been used, and `first` is the one to begin with if none was. It has no number yet, and can't
+    /// Starts from the keys alone, with whatever the host has under them. `roots` has those that may have been used,
+    /// the oldest first, and `first` says which one to begin with if none was. It has no number yet, and can't
     /// say anything before `start_fresh`.
     pub(crate) fn start(keep: Box<dyn Keep>, roots: Vec<Key>, first: u32, out: Outside) -> Result<(Rows, Found)> {
         let mut rows = Rows::blank(keep, roots, out);
@@ -228,13 +246,19 @@ impl Rows {
         };
         // A thief who gets this computer must not get the keys that come next.
         rows.roots.truncate(rows.generation as usize + 1);
-        rows.keep.save("key", &rows.roots.concat())?;
+        rows.keep.keys(&rows.roots)?;
         Ok((rows, found))
     }
 
     /// Goes on from the notes. `each` gets to see every event and where it ends in them.
-    pub(crate) fn open(keep: Box<dyn Keep>, out: Outside, mut each: impl FnMut(u64, &Event)) -> Result<Rows> {
-        let roots: Vec<Key> = keep.load("key")?.as_chunks::<32>().0.to_vec();
+    pub(crate) fn open(
+        keep: Box<dyn Keep>,
+        have: &[Key],
+        out: Outside,
+        mut each: impl FnMut(u64, &Event),
+    ) -> Result<Rows> {
+        let other = || Fail::Disk("this belongs to another key".into());
+        let roots = known_keys(have, &keep.load("key")?).ok_or_else(other)?;
         let mut rows = Rows::blank(keep, roots, out);
         let bytes = rows.keep.entries()?;
         let (events, good) = read_journal(&bytes);
@@ -374,7 +398,7 @@ impl Rows {
         self.computer
     }
 
-    /// The keys so far. The last one is in use, and `UNKNOWN` stands for those that aren't here.
+    /// The keys so far. The last one is in use.
     pub fn roots(&self) -> &[Key] {
         &self.roots[..=self.generation as usize]
     }
@@ -1429,15 +1453,16 @@ impl Rows {
 
     /// Finds what the host has for these keys. True if some of it was damaged.
     pub(crate) fn bring_back(&mut self, first: u32) -> Result<bool> {
-        // The newest generation that is in use, by the marks. If a mark is lost, the generation before says
-        // that it is over.
-        let marks: Vec<Name> = self.roots.iter().map(|r| mark(r).0).collect();
-        let known: Vec<bool> = self.roots.iter().map(|r| *r != UNKNOWN).collect();
-        let used = self.have(&marks)?.iter().zip(&known).rposition(|(m, known)| *m && *known);
-        if let Some(g) = used {
-            self.keys_before(g)?;
+        // The newest one that is in use, by the marks. If a mark is lost, the key before says that it is over.
+        let mut generation = first;
+        if let Some(g) = in_use(&*self.out.host, &self.roots)?.iter().rposition(|used| *used) {
+            let before = self.keys_before(&self.roots[g])?;
+            let later = self.roots.split_off(g);
+            self.roots.retain(|r| !before.contains(r));
+            self.roots.extend(before);
+            generation = self.roots.len() as u32;
+            self.roots.extend(later);
         }
-        let mut generation = used.map_or(first, |g| g as u32);
         let mut whole = self.read_generation(generation)?;
         while self.state.over && generation as usize + 1 < self.roots.len() {
             generation += 1;
@@ -1449,7 +1474,7 @@ impl Rows {
             // Somebody began to use this one and didn't get to say everything. The rest is under the last one.
             let lanes = (self.incoming.clone(), self.settled.clone(), self.read.clone());
             let newest = std::mem::take(&mut self.state);
-            for below in (0..generation).rev().filter(|g| self.roots[*g as usize] != UNKNOWN).collect::<Vec<_>>() {
+            for below in (0..generation).rev() {
                 if self.read_generation(below)? {
                     break;
                 }
@@ -1468,15 +1493,11 @@ impl Rows {
 
     /// Whoever has a key can have those from before it, which older files are still sealed under. So they are at the
     /// host, sealed under that one, and only the newest has to be given.
-    fn keys_before(&mut self, generation: usize) -> Result<()> {
-        let (name, key) = mark(&self.roots[generation]);
+    fn keys_before(&self, root: &Key) -> Result<Vec<Key>> {
+        let (name, key) = mark(root);
         let body = self.out.host.get_piece(name)?;
         let plain = body.and_then(|b| crypto::open_salted(&key, &b)).unwrap_or_default();
-        let keys = plain.strip_prefix(IN_USE).unwrap_or_default().as_chunks::<32>().0;
-        for (mine, theirs) in self.roots[..generation].iter_mut().zip(keys).filter(|(mine, _)| **mine == UNKNOWN) {
-            *mine = *theirs;
-        }
-        Ok(())
+        Ok(plain.strip_prefix(IN_USE).unwrap_or_default().as_chunks::<32>().0.to_vec())
     }
 
     /// What was missing under one key says nothing about another.
@@ -1674,22 +1695,24 @@ impl Rows {
         self.out.host.put_piece(name, &crypto::seal_salted(&key, &what)).map(|_| ())
     }
 
-    /// After a laptop was stolen: everything new goes under the next generation of the key, which comes from
-    /// the words and isn't on any computer yet. What the thief could already read stays readable to them.
-    /// `roots` has the keys up to the new one.
+    /// After a laptop was stolen: everything new goes under a later key, which isn't on any computer yet. What the thief
+    /// could already read stays readable to them. `roots` has the key in use and then the later ones. If another
+    /// computer has moved already this follows it, and otherwise it goes to the last of them.
     ///
     /// The first computer to move says so under the old key, and under the new one how much of each old row
     /// counts. Those that follow bring what they said themselves, and of the others only what counts.
     pub fn next_generation(&mut self, roots: &[Key]) -> Result<()> {
-        let next = self.generation as usize + 1;
-        let same = |(a, b): (&Key, &Key)| a == b || *a == UNKNOWN || *b == UNKNOWN;
-        if roots.len() != next + 1 || !roots.iter().zip(&self.roots).all(same) {
+        let Some(at) = roots.iter().position(|r| r == self.root()) else {
             return Err(Fail::Disk("these words aren't the ones this folder was set up with".into()));
-        }
+        };
+        let later = &roots[at + 1..];
+        let last = later.last().ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;
         self.moves_first = true;
         let r = self.say_it_is_over();
         self.moves_first = false;
         r?;
+        // Only now, as somebody else may have moved a moment ago.
+        let new = in_use(&*self.out.host, later)?.iter().rposition(|used| *used).map_or(last, |i| &later[i]);
         let mut read: BTreeMap<u8, u64> = self.incoming.iter().map(|(&c, i)| (c, i.used_to())).collect();
         read.insert(self.computer, self.end());
         read.retain(|_, n| *n > 0);
@@ -1698,9 +1721,8 @@ impl Rows {
         let row = (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number, self.base);
         let lanes = (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone());
         let blocks = (self.read.clone(), self.settled_read.clone());
-        self.roots.truncate(next);
-        self.roots.push(roots[next]);
-        let moved = self.cross_over(&mine.3, read);
+        self.roots.truncate(self.generation as usize + 1);
+        let moved = self.cross_over(new, &mine.3, read);
         match moved {
             Ok((computer, base)) => self.begin(computer, base),
             Err(e) => {
@@ -1739,8 +1761,12 @@ impl Rows {
         Err(Fail::Host("doesn't give back what it was given".into()))
     }
 
-    fn cross_over(&mut self, mine: &State, read: BTreeMap<u8, u64>) -> Result<(u8, u64)> {
-        self.read_generation(self.generation + 1)?;
+    fn cross_over(&mut self, new: &Key, mine: &State, read: BTreeMap<u8, u64>) -> Result<(u8, u64)> {
+        // There may have been others in between, and files that are sealed under them.
+        let between = self.keys_before(new)?;
+        self.roots.extend(between.into_iter().filter(|k| !self.roots.contains(k)).collect::<Vec<_>>());
+        self.roots.push(*new);
+        self.read_generation(self.roots.len() as u32 - 1)?;
         let there = std::mem::take(&mut self.state);
         let (mut all, cut) = if there.cut.is_empty() {
             (mine.clone(), read)
@@ -1754,7 +1780,7 @@ impl Rows {
         let (computer, base) = self.free_number()?.ok_or_else(none)?;
         self.put_mark()?;
         self.point()?;
-        self.keep.save("key", &self.roots.concat())?;
+        self.keep.keys(&self.roots)?;
         let ops = write_ops(&self.state.dump());
         self.write_event(Event::Moved { generation: self.generation, computer, base, ops })?;
         self.over_at = None;
@@ -2144,9 +2170,13 @@ fn backup_piece(root: &Key, computer: u8, month: u64, attempt: u32, part: u32) -
 
 const IN_USE: &[u8] = b"in use";
 
-/// Whether anybody has begun to use the last of these keys.
-pub fn in_use(host: &dyn Host, root: &Key) -> Result<bool> {
-    Ok(host.have(&[mark(root).0])?.first().is_some_and(|h| *h != Have::No))
+/// Which of these keys somebody has begun to use.
+pub fn in_use(host: &dyn Host, roots: &[Key]) -> Result<Vec<bool>> {
+    let have = host.have(&roots.iter().map(|r| mark(r).0).collect::<Vec<_>>())?;
+    if have.len() != roots.len() {
+        return Err(Fail::Host("answered something else".into()));
+    }
+    Ok(have.into_iter().map(|h| h != Have::No).collect())
 }
 
 fn mark(root: &Key) -> (Name, Key) {

@@ -283,7 +283,7 @@ const side = h('aside', {},
   h('div', { class: 'low' },
     h('button', { 'data-go': 'computers', onclick: () => go('computers') }, icon('computers'), h('span', {}, 'Computers')),
     h('button', { class: 'demo', onclick: (e) => menu(e.currentTarget, real ? [['Change dark and light', darkLight]] : [
-      ['Show the first start', firstStart],
+      ['Show the first start', () => firstStart()],
       [S.online ? 'Lose the connection' : 'Connect again', () => { S.online = !S.online; render(); }],
       ['Change a file on the laptop', elsewhere],
       ['Change dark and light', darkLight],
@@ -1040,7 +1040,7 @@ function realComputers() {
     rows,
     ...(real.desktop ? [folderHere()] : []),
     h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')),
-    h('div', { class: 'conn' }, h('strong', {}, HERE), h('p', {}, `It keeps the key to your files, so that you don’t have to open them each time. Somebody else who can use ${real.desktop ? 'your computer' : 'it'} can read them.`), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
+    h('div', { class: 'conn' }, h('strong', {}, HERE), h('p', {}, S.kept ? 'The key to your files is in the keyring of this computer, which opens with your login. Somebody else who can use your computer after that can read them.' : 'It doesn’t keep the key to your files, so Drive asks for it each time it starts. While it’s open, somebody else who can use it can read them.'), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
 }
 
 /** The folder that the desktop app keeps the same. */
@@ -1054,9 +1054,9 @@ function folderHere() {
   return box;
 }
 
-function forgetHere() {
+function forgetHere(unsure) {
   const back = { words: 'You can open them again with your words.', app: 'You can open them again with your Allodial Key.' }[S.how] || '';
-  ask('Forget everything here?', `${S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', real.keys.leave);
+  ask('Forget everything here?', `${unsure ? 'What hasn’t reached the server yet is lost. ' : S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', real.keys.leave);
 }
 
 function stolen(c) {
@@ -1110,7 +1110,7 @@ function stolen(c) {
 
 /** The next key, from where the first one came from. It asks for it in `box`, and `then` goes on. */
 function theNextKey(box, it, then) {
-  if (S.how === 'try' || S.newer) return then();
+  if (S.how === 'try' || S.given) return then();
   const cancel = h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), only = it ? `, and those aren’t on ${it}` : '';
   if (S.how === 'words') {
     const f = wordsField(async (w) => { await real.keys.words(w); then(); });
@@ -1119,14 +1119,24 @@ function theNextKey(box, it, then) {
   }
   const spot = h('div', { class: 'typing' }), show = (...kids) => spot.replaceChildren(...kids);
   show.here = () => spot.isConnected;
-  const next = h('button', { class: 'solid', onclick: () => {
-    next.remove();
-    // With the key in use now too, since that shows that it is the same Allodial Key.
-    fromApp(show, then, no, null, S.generation).catch((e) => no(e.message));
-  } }, it ? 'I replaced it' : 'Continue');
-  const no = (why) => { show(h('p', { class: 'hint', role: 'alert' }, why)); next.textContent = 'Try again'; actions.append(next); };
+  let act = null;
+  const next = h('button', { class: 'solid', onclick: () => act() }, it ? 'I replaced it' : 'Continue');
+  const ask = (earlier) => { next.remove(); fromApp(show, then, no, (is, newest) => but(is, newest, earlier), earlier).catch((e) => no(e.message)); };
+  const wait = (label, go, ...kids) => { show(...kids); next.textContent = label; act = go; actions.append(next); };
+  const no = (why) => wait('Try again', () => ask(), h('p', { class: 'hint', role: 'alert' }, why));
+  function but(is, newest, earlier) {
+    if (is === 'between' && !earlier) {
+      [title.textContent, why.textContent] = ['Your key was replaced more than once', 'Your other computers may have one from in between, and Allodial Key can give those too. If they come from your signing device, you confirm each of them.'];
+      const all = Array.from({ length: newest - S.number - 1 }, (_, i) => newest - 1 - i).slice(0, 8);
+      return wait('Ask for them', () => ask(all));
+    }
+    [title.textContent, why.textContent] = ['Is this your own Allodial Key?', 'It gave a new key, and nothing of yours is under that one yet, so Drive can’t tell whose it is. Your files go on under it, and whoever has it can open them.'];
+    wait('Yes, it’s mine', async () => { await real.keys.begin(); then(); });
+  }
+  act = () => ask();
   const actions = h('div', { class: 'actions end' }, cancel, next);
-  box.replaceChildren(h('h2', {}, it ? 'Replace the key in Allodial Key first' : 'Confirm it in Allodial Key'), h('p', {}, it ? `Do that on its Device page. The new key comes from your signing device or your words${only}. Then come back here.` : 'It has the new key, and it asks if Allodial Suite may have it.'), spot, actions);
+  const title = h('h2', {}, it ? 'Replace the key in Allodial Key first' : 'Confirm it in Allodial Key'), why = h('p', {}, it ? `Do that on its Device page. The new key comes from your signing device or your words${only}. Then come back here.` : 'It has the new key, and it asks if Allodial Suite may have it.');
+  box.replaceChildren(title, why, spot, actions);
   next.focus();
 }
 
@@ -1170,12 +1180,12 @@ const waitingFor = (what) => h('div', { class: 'waiting' }, h('span', { class: '
 const way = (big, small, act, main) => h('button', { class: `way${main ? ' main' : ''}`, onclick: act }, h('strong', {}, big), h('span', {}, small));
 
 /** Asks the Allodial Key app. `show` puts what it is given where it belongs, and `ok` or `no` comes when there is an
- *  answer. `fresh` comes if its key is a later one that was never used here. */
-async function fromApp(show, ok, no, fresh, from) {
+ *  answer. `but` comes if somebody has to decide something first, with what it is and the number of its newest key. */
+async function fromApp(show, ok, no, but, earlier) {
   let over = false;
-  const heard = (is, why) => { if (over || !show.here()) return; over = true; is === 'ready' ? ok() : is === 'new' ? fresh() : no(why); };
-  const url = await real.keys.askApp(heard, from), link = h('a', { href: url, target: '_blank', rel: 'opener' }, 'Ask again');
-  show(waitingFor('Waiting for your key'), h('p', { class: 'note' }, 'Nothing opened, or the page can’t be reached? Start the Allodial Key app on this computer, and then ', link, '.'));
+  const heard = (is, why, newest) => { if (over || !show.here()) return; over = true; is === 'ready' ? ok() : is === 'no' ? no(why) : but(is, newest); };
+  const url = await real.keys.askApp(heard, earlier), link = h('a', { href: url, target: '_blank', rel: 'opener' }, 'Ask again');
+  show(waitingFor('Waiting for your key'), h('p', { class: 'note' }, 'Nothing opened, or the page can’t be reached? Start the Allodial Key app on this computer, and then ', link, '. If it says that it doesn’t know the request, it needs an update. If you said no there, nothing happens here.'));
   if (real.desktop) real.desktop.ask(url);
   else window.open(url, '_blank');
 }
@@ -1195,7 +1205,9 @@ function wordsField(use) {
 }
 
 let starting = null;
-function firstStart() {
+/** At the first start it is about whose files these are. Later on it only takes the key again, which came from `how` and
+ *  has this `number` there. */
+function firstStart(how, number) {
   leaveTime(true);
   const card = h('div', { class: 'card' }), box = h('dialog', { class: 'start' }, h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')), card);
   document.body.append(box);
@@ -1213,26 +1225,44 @@ function firstStart() {
   function welcome() {
     step(h('h1', {}, 'Your files, and only yours'),
       h('p', {}, 'There is no account and no password. A key opens everything, and only you have it.'),
-      h('div', { class: 'ways' }, way('Use Allodial Key', 'Best if you have it. You confirm it there', () => key(), true), way('Make new words', '12 words to write on paper', async () => { if (real) fresh = (await real.keys.newWords()).split(' '); write(); }), way('I have words', 'To open files you already have', typed)),
+      h('div', { class: 'ways' }, way('Use Allodial Key', 'Best if you have it. You confirm it there', key, true), way('Make new words', '12 words to write on paper', async () => { if (real) fresh = (await real.keys.newWords()).split(' '); write(); }), way('I have words', 'To open files you already have', typed)),
       real && h('p', { class: 'note' }, 'This is an early version, so keep another copy of what you put in. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'look around'), ' with test words that everybody knows.'));
   }
-  function key(from) {
-    if (!real) {
-      step(h('h1', {}, 'Confirm it in Allodial Key'), h('p', {}, 'It asks if Allodial Suite may open here. Your words stay where they are.'), waitingFor('Waiting for your key'), h('div', { class: 'actions' }, back(welcome)));
-      const here = card.firstChild;
-      return void setTimeout(() => card.firstChild === here && server(), 2200);
-    }
+  /** `now` says what it is for, and `but` goes on when the answer isn't enough, or gives a reason why nothing can. */
+  function asking(title, now, to, but, earlier) {
     const spot = h('div', { class: 'spot' }), show = (...kids) => spot.replaceChildren(...kids);
     show.here = () => spot.isConnected;
-    step(h('h1', {}, 'Confirm it in Allodial Key'), h('p', {}, 'It asks if Allodial Suite may open here. Your words stay where they are.'), spot, h('div', { class: 'actions' }, back(welcome)));
-    const no = (why) => show(h('p', { class: 'hint', role: 'alert' }, why), h('button', { class: 'quiet edge', onclick: () => key(from) }, 'Try again'));
-    fromApp(show, opening, no, unused, from).catch((e) => no(e.message));
+    step(h('h1', {}, title), h('p', {}, now), spot, h('div', { class: 'actions' }, to));
+    const no = (why) => show(h('p', { class: 'hint', role: 'alert' }, why), h('button', { class: 'quiet edge', onclick: () => asking(title, now, to, but, earlier) }, 'Try again'));
+    fromApp(show, opening, no, (is, newest) => { const why = but(is, newest); if (why) no(why); }, earlier).catch((e) => no(e.message));
   }
-  /** The app has replaced its key at some time, and the one it has now was never used here. */
-  function unused() {
+  const CONFIRM = 'Confirm it in Allodial Key', MAY = 'It asks if Allodial Suite may open here. Your words stay where they are.';
+  function key() {
+    if (real) return asking(CONFIRM, MAY, back(welcome), (_, newest) => unused(newest));
+    step(h('h1', {}, CONFIRM), h('p', {}, MAY), waitingFor('Waiting for your key'), h('div', { class: 'actions' }, back(welcome)));
+    const here = card.firstChild;
+    setTimeout(() => card.firstChild === here && server(), 2200);
+  }
+  /** The app has replaced its key at some time, and those from `low` on were never used here. */
+  function unused(low) {
+    const none = way('No, start with nothing', 'If this is your first time here', () => { opening(); real.keys.begin(); }, true);
+    if (!low) return step(h('h1', {}, 'Nothing was found'), h('p', {}, 'No file here belongs to any key that this Allodial Key has given.'), h('div', { class: 'ways' }, none), h('div', { class: 'actions' }, back(welcome)));
     step(h('h1', {}, 'Have you used Drive before?'), h('p', {}, 'Your Allodial Key has replaced its everyday key at some time, and nothing here belongs to the one it has now. Files from before may be under an earlier one.'),
-      h('div', { class: 'ways' }, way('No, start with nothing', 'If this is your first time here', () => { opening(); real.keys.begin(); }, true), way('Yes, look for my files', 'Your signing device gives the earlier keys, and you confirm each of them', () => key(0))),
+      h('div', { class: 'ways' }, none, way('Yes, look for my files', 'With the key before it. Your signing device may ask you to confirm that', () => asking('Confirm the earlier key', 'Drive looks if your files are under that one.', back(welcome), () => unused(low - 1), [low - 1]))),
       h('div', { class: 'actions' }, back(welcome)));
+  }
+  /** It was open here before, and the key isn't kept. */
+  function again() {
+    const why = `${HERE} doesn’t keep your key, so Drive asks for it each time it starts.`, other = h('button', { class: 'quiet', onclick: () => { S.how = how; forgetHere(true); } }, 'Forget everything here');
+    if (how === 'words') {
+      const f = wordsField(use);
+      return step(h('h1', {}, 'Type your words'), h('p', {}, why), f.area, f.hint, h('div', { class: 'actions' }, other, f.ok));
+    }
+    step(h('h1', {}, 'Open your files'), h('p', {}, why), h('div', { class: 'ways' }, way('Use Allodial Key', 'You confirm it there', () => asking(CONFIRM, MAY, back(again), older), true)), h('div', { class: 'actions' }, other));
+  }
+  function older() {
+    step(h('h1', {}, 'Your key was replaced'), h('p', {}, 'What is here is still under the one before it. Drive needs that one a last time, and then goes on with the new one. Your signing device may ask you to confirm it.'),
+      h('div', { class: 'actions' }, back(again), h('button', { class: 'solid', autofocus: true, onclick: () => asking('Confirm the earlier key', 'Drive opens your files with it.', back(again), () => 'This Allodial Key can’t make the key that your files here are under. That is so if a seed was replaced. If Drive is open on another computer, use the new key there first, and then forget everything here and open it again', [number]) }, 'Continue')));
   }
   function write() {
     step(h('h1', {}, 'Write these down, on paper'), h('p', {}, h('strong', {}, 'They are the only way back in. '), 'Nobody can reset them, and whoever reads them can read your files.'),
@@ -1278,7 +1308,7 @@ function firstStart() {
     [...items.values()].forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(26px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 120 + i * 22, easing: EASE, fill: 'backwards' }));
     box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).onfinish = end;
   }
-  welcome();
+  how ? again() : welcome();
   starting = done; // another window may be the one where it is opened
 }
 
@@ -1529,13 +1559,13 @@ function follow() {
     next = performance.now() + (performance.now() - t) * 4; // so there is always time left for the person
   };
   if (real.desktop) {
-    real.desktop.changed = () => { if (S.view === 'computers') render(); real.desktop.follow(S.generation); };
+    real.desktop.changed = () => { if (S.view === 'computers') render(); };
     real.desktop.saved = () => toast('It is in your folder for downloads');
     addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 'q' || e.key === 'w')) { e.preventDefault(); real.desktop.close(); } });
   }
   real.start({
     view: (v) => { view = v; take(); },
-    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.generation = s.generation; real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(); },
+    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.given = s.newer; S.kept = s.kept; S.generation = s.generation; S.number = s.number; real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(s.needs === 'new' ? null : s.needs, s.number); },
     sync: (which, p) => {
       for (const id of which) {
         const f = id.sync ? id : S.files.get(id);

@@ -5,7 +5,6 @@
 //! agree on everything, in whatever order they learned them.
 
 use crate::crypto::{th, Key, Proof, Seal};
-use crate::keys::UNKNOWN;
 use crate::wire::{Reader, Writer};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,7 +23,7 @@ pub struct FileData {
     pub hash: [u8; 32],
     pub executable: bool,
     pub modified: (i64, u32),
-    /// Whose key the pieces are sealed under: a generation, and the id the key is made from.
+    /// What the pieces are sealed under: which key, as `which` says it, and the id theirs is made from.
     pub sealed: (u32, Id),
     pub parts: Vec<[u8; 32]>,
 }
@@ -766,15 +765,23 @@ pub fn date(seconds: u64) -> (u64, u64, u64) {
     (yoe + era * 400 + u64::from(m <= 2), m, doy - (153 * mp + 2) / 5 + 1)
 }
 
+/// Tells the keys apart in everything that is sealed under one of them. It says nothing about the key.
+pub fn which(root: &Key) -> u32 {
+    u32::from_be_bytes(th("allodial-suite/v0/which", &[root])[..4].try_into().expect("four"))
+}
+
+fn root_of(roots: &[Key], sealed: (u32, Id)) -> Option<&Key> {
+    roots.iter().rev().find(|r| which(r) == sealed.0)
+}
+
 /// The key of one file. Handing it over later shares that file and nothing else.
 pub fn file_key(roots: &[Key], sealed: (u32, Id)) -> Option<Seal> {
-    let root = roots.get(sealed.0 as usize).filter(|r| **r != UNKNOWN)?;
-    Some(Seal::new("file-key", root, &sealed.1))
+    Some(Seal::new("file-key", root_of(roots, sealed)?, &sealed.1))
 }
 
 /// What the host has to see before it lets a piece of a file go.
 pub fn file_proof(roots: &[Key], sealed: (u32, Id), hash: &[u8; 32]) -> Option<Proof> {
-    Some(file_key(roots, sealed)?.proof("file-key", roots.get(sealed.0 as usize)?, &sealed.1, hash))
+    Some(file_key(roots, sealed)?.proof("file-key", root_of(roots, sealed)?, &sealed.1, hash))
 }
 
 /// The versions that nobody gets to see, because something else stands for them. The side of a conflict that

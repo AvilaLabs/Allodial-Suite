@@ -137,12 +137,18 @@ fn a_thief_deletes_everything() {
     fs::write(c.join("new"), "new").unwrap();
     sync(&h, &mut [&mut dc, &mut da]);
     assert_eq!(show(&a), show(&c));
-    assert_eq!(fs::read(a.join(".allodial-drive/key")).unwrap(), keys(2).concat());
-    assert_eq!(fs::read(c.join(".allodial-drive/key")).unwrap(), keys(2).concat());
+    assert_eq!((da.roots(), dc.roots()), (&keys(2)[..], &keys(2)[..]));
+    // Whoever finds the disk of one finds no key on it.
+    for dir in [&a, &c] {
+        for f in fs::read_dir(dir.join(".allodial-drive")).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file()) {
+            let there = fs::read(&f).unwrap();
+            assert!(!there.windows(32).any(|w| keys(8).iter().any(|k| w == k)), "{f:?}");
+        }
+    }
 
     // It also survives a restart.
     drop(da);
-    let mut da = Drive::open(&a, outside(&h, 4)).unwrap();
+    let mut da = Drive::open(&a, &keys(8), outside(&h, 4)).unwrap();
     fs::write(c.join("newer"), "newer").unwrap();
     sync(&h, &mut [&mut dc, &mut da]);
     assert_eq!(show(&a), show(&c));
@@ -292,7 +298,8 @@ fn a_folder_is_let_go_right_after_files_were_replaced() {
     sync(&h, &mut [&mut a, &mut b]);
     names.iter().for_each(|n| fs::write(one.join(n), format!("second {n}")).unwrap());
     sync(&h, &mut [&mut a, &mut b]);
-    suite_core::drive::stop(b).unwrap();
+    drop(b);
+    suite_core::drive::stop(&two).unwrap();
     let left = show(&two);
     assert_eq!(left.len(), 20, "{:?}", left.keys());
     assert!(names.iter().all(|n| left[n] == format!("second {n}").as_bytes()));

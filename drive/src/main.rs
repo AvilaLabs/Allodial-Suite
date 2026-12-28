@@ -114,7 +114,7 @@ fn demo(folder: &Path) -> Result<()> {
 
 fn start(name: &str, dir: &Path, address: &str) -> Result<Drive> {
     if Drive::is_set_up(dir) {
-        return Drive::open(dir, outside(address));
+        return Drive::open(dir, &roots()?, outside(address));
     }
     fs::create_dir_all(dir)?;
     let (d, found) = Drive::create(dir, roots()?, outside(address))?;
@@ -218,7 +218,7 @@ fn one_round(name: &str, dir: &Path, address: &str, drive: &mut Option<Drive>) -
 }
 
 fn roots() -> Result<Vec<Key>> {
-    keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)
+    Ok(keys::from_words(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?.into_iter().map(|k| k.1).collect())
 }
 
 /// Names come from other computers too, so nothing in them may reach the terminal as a command.
