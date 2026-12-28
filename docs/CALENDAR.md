@@ -63,8 +63,8 @@ can be left out. Send it as `text/calendar; method=REPLY; charset=utf-8`.
   does: 'add',          // or 'change', 'cancel', 'answer', 'nothing'
   why: null,            // if nothing, 'same', 'older', 'stranger', 'unknown' or 'broken'
   sure: true,           // false if the sender isn't who the invitation says it is from, or if Mail didn't say who the sender is
-  say: 'This moves “Lunch” to Friday, 13:00 to 14:00.',   // one or two sentences to show before somebody says yes
-  before, after,        // { title, when, place } of the event now and then, or null
+  say: 'This moves “Lunch” to Fri 1 January 2027, 13:00 to 14:00.',   // one or two sentences to show before somebody says yes
+  before, after,        // { title, when, repeats, place } of the event now and then, or null
   bytes,                // the new file, or null if nothing would change
 }
 ```
