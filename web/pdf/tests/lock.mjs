@@ -127,6 +127,15 @@ for (const [n, a, z] of [['no /O', /\/O <[^>]*>/, ''], ['a short /U', /\/U <[^>]
   if (made) for (const j of list.filter((q) => q.packs && q.u === 'pass word')) { const b = read(j.to), raw2 = Pdf.raw(b).replace(/startxref\n\d+/g, 'startxref\n5'); check(`${j.name}: with a wrong table`, says(() => { const p = Pdf.plain(txt(raw2), j.u); if (spread(p.doc) !== want) throw new Error('something else came out'); }) === 'opened'); }
 }
 
+// ---- writing and merging ---------------------------------------------------------------------------------------------------------------
+
+if (made) {
+  const by = (n) => read(list.find((j) => j.name === n).to), put = (b, w, y) => { const k = new Pdf.Book(Pdf.plain(b, w).doc); k.do('', (t) => Pdf.addMark(t, k.doc.pages[0].ref, { kind: 'box', rect: [100, y, 200, y + 50], color: [1, 0, 0], width: 2 })); return k.bytes(); };
+  for (const j of list.filter((q) => ['pass word', ''].includes(q.u))) { const b = read(j.to), had = Pdf.marksOf(new Pdf.Doc(plainFile), 0).length, one = put(b, j.u, 100), two = put(b, j.u, 300); check(`${j.name}: changed, it has no encryption`, !Pdf.plain(one).lock && !Pdf.raw(one).includes('/Encrypt') && Pdf.marksOf(new Pdf.Doc(one), 0).length === had + 1); if (tools.pdftotext) check(`${j.name}: and another program reads it`, /river/.test(tools.words(one))); if (j.u) same(`${j.name}: merging needs the password`, kind(() => Pdf.merge(b, one, two)), 'locked'); else same(`${j.name}: is merged`, Pdf.marksOf(new Pdf.Doc(Pdf.merge(b, one, two)), 0).length, had + 2); same(`${j.name}: if only one changed, that one`, kind(() => { if (Pdf.merge(b, b, one) !== one) throw new Error(); }), 'opened'); }
+  let wrote = 'nothing'; try { const d = new Pdf.Doc(by('no password, but limits, revision 4')); Pdf.append(d, new Map([[1, null]])); wrote = 'something'; } catch (e) { /* that is right */ } same('nothing is written behind an encrypted file', wrote, 'nothing');
+}
+check('the script gives out nothing that could lock a file', ['rc4', 'md5', 'aes', 'sha256', 'sha512', 'hash'].every((k) => !(k in Pdf)));
+
 // ---- random damage: a message or a file, never a crash, and never for long --------------------------------------------------------------
 
 {
