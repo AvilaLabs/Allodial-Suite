@@ -478,7 +478,7 @@ final class Talk extends Page {
         }
 
         void look() {
-            there.go(roll.count() > 0 && roll.below() > 0 && !roll.atEnd() ? 1 : 0);
+            there.go(roll.count() > 0 && !roll.atEnd() ? 1 : 0);
             if (count == missed) return;
             count = missed;
             setContentDescription(count == 0 ? "To the newest" : count + " new. To the newest");

@@ -868,6 +868,8 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 j.num("gone", gone);
                 j.flag("whole", p.whole(file) || opened);
                 j.flag("coming", p.coming(file));
+                // Everybody fetches it once the host has said that it is there.
+                j.flag("soon", file.parts.len() <= suite_messages::phone::COMMON);
                 if let Some((x, y, _)) = &file.picture {
                     j.num("x", x);
                     j.num("y", y);

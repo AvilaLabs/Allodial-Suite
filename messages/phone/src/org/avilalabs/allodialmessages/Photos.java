@@ -120,7 +120,7 @@ final class Photos extends View {
             if (b != null) fill(c, b, r);
             boolean rest = i == MOST - 1 && u.notes.length > MOST;
             String say = rest ? "+" + (u.notes.length - MOST + 1) : u.notes[i].e.optBoolean("whole") ? null
-                : u.notes[i].e.optBoolean("coming") || u.n.mine ? "On its way" : "Tap to fetch it";
+                : u.notes[i].coming() || u.n.mine ? "On its way" : "Tap to fetch it";
             if (rest) {
                 veil.setColor(0x88000000);
                 c.drawRect(r, veil);

@@ -207,6 +207,7 @@ public final class MainActivity extends Activity {
             boolean open = false;
             for (Page x : pages) open |= x instanceof Talk t && t.n == n && x == pages.peek();
             if (open || pages.peek() instanceof People && layers.isEmpty() || device != null) continue;
+            if (banner != null && banner.say(p)) continue;
             if (banner != null) banner.close();
             banner = new Banner(this, p);
         }

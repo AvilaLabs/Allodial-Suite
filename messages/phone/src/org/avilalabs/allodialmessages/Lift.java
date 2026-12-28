@@ -86,7 +86,7 @@ final class Lift extends FrameLayout implements Layer {
         addView(bubble, new LayoutParams(w, h));
 
         bar = Look.row(on);
-        bar.setBackground(Look.round(on.getColor(R.color.main), Look.dp(on, 28)));
+        bar.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, 24)));
         bar.setElevation(Look.dp(on, 8));
         bar.setPadding(Look.dp(on, 4), Look.dp(on, 4), Look.dp(on, 4), Look.dp(on, 4));
         bar.setClipChildren(false);
@@ -119,7 +119,7 @@ final class Lift extends FrameLayout implements Layer {
         addView(bar, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
         menu = Look.column(on);
-        menu.setBackground(Look.round(on.getColor(R.color.main), Look.dp(on, 22)));
+        menu.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, 24)));
         menu.setClipToOutline(true);
         menu.setElevation(Look.dp(on, 8));
         menu.setPadding(0, Look.dp(on, 6), 0, Look.dp(on, 6));

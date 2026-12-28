@@ -22,7 +22,7 @@ const INVITATION_DAYS: u64 = 14;
 /// Tags for a first word, of which one is taken at random each time.
 const SLOTS: u8 = 8;
 /// Files of up to this many parts are announced, so that everybody fetches them.
-const COMMON: usize = 4;
+pub const COMMON: usize = 4;
 /// How much is fetched in a day because somebody announced it.
 const COMMON_DAY: usize = 64 << 20;
 const SPARE: usize = 16;

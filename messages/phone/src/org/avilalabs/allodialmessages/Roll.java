@@ -105,9 +105,6 @@ final class Roll extends ViewGroup {
     /** Whether the end is in sight. */
     boolean atEnd() { return rows.all.length == 0 || anchor == rows.all.length - 1 && low < 60 * ink.d; }
 
-    /** How many rows are below what can be seen. */
-    int below() { return Math.max(0, rows.all.length - 1 - anchor); }
-
     int firstShown() { return lines.isEmpty() ? 0 : lines.get(0).index; }
 
     /** The row that is read, to find the place again. Null at the end. */
@@ -159,19 +156,25 @@ final class Roll extends ViewGroup {
         }
         lines.sort((a, b) -> a.index - b.index);
         fill(0);
+        // When a lot comes at once, for example after a while without a connection, it is simply there.
+        if (first || end && now.all.length - before > 3) {
+            for (Line l : lines) l.from = 0;
+            settle.set(0);
+            return;
+        }
         boolean moved = false;
         for (Line l : lines) {
             Float old = was.get(l.u.key);
             l.from = old == null ? 0 : Look.clamp(old - l.top - pulled(), -getHeight(), getHeight());
             moved |= Math.abs(l.from) > .5f;
-            if (old == null && !first && before > 0 && l.index >= before - 2) {
+            if (old == null && before > 0 && l.index >= before - 2) {
                 // It comes from below, together with those that make room for it.
                 fresh.accept(l);
                 l.from = Math.min(l.getHeight(), dp(60));
                 moved = true;
             }
         }
-        if (moved && !first) {
+        if (moved) {
             settle.set(1);
             settle.go(0);
         } else settle.set(0);

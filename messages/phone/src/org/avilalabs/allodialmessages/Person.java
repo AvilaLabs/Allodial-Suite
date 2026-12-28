@@ -141,7 +141,7 @@ final class Person extends Page {
         Look.add(s.in, rows[0], 14);
         Look.add(s.in, rows[1], 0);
         Look.add(s.in, Look.pill(on, Look.SOFT, "Other faces", more[0]), 12);
-        Look.add(s.in, Look.pill(on, Look.SOFT, "Take a photo from this phone", () -> {
+        Look.add(s.in, Look.pill(on, Look.SOFT, "Choose a photo", () -> {
             s.close();
             Intent i = android.os.Build.VERSION.SDK_INT >= 33 ? new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*")
                 : new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);

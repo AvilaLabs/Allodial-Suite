@@ -689,7 +689,7 @@ final class Line extends ViewGroup {
         name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         Look.add(t, name, 0, LayoutParams.WRAP_CONTENT, 0);
         String size = android.text.format.Formatter.formatShortFileSize(on, u.n.e.optLong("size"));
-        String words = whole ? "Tap to save it" : u.n.e.optBoolean("coming") ? "On its way" : "Tap to fetch it";
+        String words = whole ? "Tap to save it" : u.n.coming() ? "On its way" : "Tap to fetch it";
         Look.add(t, Look.text(on, size + ". " + words, 13, R.color.dim), 1, LayoutParams.WRAP_CONTENT, 0);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         p.leftMargin = dp(12);

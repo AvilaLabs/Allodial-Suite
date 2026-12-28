@@ -2,6 +2,7 @@
 <resources>
     <color name="main">#171717</color>
     <color name="side">#0d0d0d</color>
+    <color name="sheet">#212121</color>
     <color name="on">#262626</color>
     <color name="ink">#ececec</color>
     <color name="mid">#b4b4b4</color>

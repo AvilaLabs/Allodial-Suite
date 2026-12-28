@@ -15,6 +15,8 @@ final class Banner extends FrameLayout {
     private final MainActivity on;
     private final int n;
     private final Spring down = new Spring(0, .003f, this::moved);
+    private final TextView words;
+    private final Runnable late = this::late;
     private boolean closed, pulled;
     private float from, last;
     private long when;
@@ -26,7 +28,7 @@ final class Banner extends FrameLayout {
         LinearLayout r = Look.row(on);
         int in = Look.dp(on, 12);
         r.setPadding(in, in, Look.dp(on, 18), in);
-        GradientDrawable d = Look.round(on.getColor(R.color.main), Look.dp(on, 24));
+        GradientDrawable d = Look.round(on.getColor(R.color.sheet), Look.dp(on, 24));
         d.setStroke(Look.dp(on, 1), on.getColor(R.color.line));
         r.setBackground(d);
         r.setElevation(Look.dp(on, 10));
@@ -34,8 +36,8 @@ final class Banner extends FrameLayout {
         f.set(p);
         r.addView(f, new LinearLayout.LayoutParams(Look.dp(on, 42), Look.dp(on, 42)));
         LinearLayout c = Look.column(on);
-        TextView a = Look.weight(Look.text(on, People.name(p), 15.5f, R.color.ink), 600);
-        TextView b = Look.text(on, p.optString("last").replace('\n', ' '), 15, R.color.mid);
+        TextView a = Look.weight(Look.text(on, People.name(p), 15.5f, R.color.ink), 600), b = Look.text(on, "", 15, R.color.mid);
+        words = b;
         for (TextView t : new TextView[] {a, b}) {
             t.setSingleLine();
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -50,7 +52,6 @@ final class Banner extends FrameLayout {
         addView(r, q);
         setClipChildren(false);
         setClipToPadding(false);
-        setContentDescription(People.name(p) + ": " + p.optString("last"));
         setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         setOnClickListener(v -> {
             close();
@@ -62,11 +63,21 @@ final class Banner extends FrameLayout {
         down.set(0);
         Look.tick(this);
         post(() -> down.go(1));
-        postDelayed(this::late, 4200);
+        say(p);
+    }
+
+    /** One more from the same person changes the words and stays a little longer. False if this is about somebody else. */
+    boolean say(JSONObject p) {
+        if (closed || p.optInt("n") != n) return false;
+        words.setText(p.optString("last").replace('\n', ' '));
+        setContentDescription(People.name(p) + ": " + p.optString("last"));
+        removeCallbacks(late);
+        postDelayed(late, 4200);
+        return true;
     }
 
     private void late() {
-        if (pulled) postDelayed(this::late, 1000);
+        if (pulled) postDelayed(late, 1000);
         else close();
     }
 

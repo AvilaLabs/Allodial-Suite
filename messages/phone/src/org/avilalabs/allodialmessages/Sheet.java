@@ -37,7 +37,7 @@ class Sheet extends FrameLayout implements Layer {
         int side = Look.dp(on, 22);
         in.setPadding(side, side, side, side);
         box = Look.scroll(in);
-        box.setBackground(Look.round(on.getColor(R.color.main), Look.dp(on, 30)));
+        box.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, 30)));
         box.setClipToOutline(true);
         addView(box, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         if (title != null) {

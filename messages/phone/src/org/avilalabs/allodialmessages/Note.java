@@ -60,6 +60,9 @@ final class Note {
 
     boolean picture() { return is("file") && e.has("x"); }
 
+    /** It will be here without anybody asking for it, or it is being fetched. */
+    boolean coming() { return e.optBoolean("coming") || e.optBoolean("soon") && System.currentTimeMillis() / 1000 - at < 900; }
+
     /** Lines that nobody wrote. */
     boolean small() { return is("note") || is("taken"); }
 
