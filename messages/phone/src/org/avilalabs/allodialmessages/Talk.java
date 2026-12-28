@@ -259,12 +259,17 @@ final class Talk extends Page {
         JSONArray e = r.optJSONArray("entries");
         ArrayList<Note> l = new ArrayList<>();
         int most = Math.min(dp(480), Math.round(width() * .76f)) - 2 * Math.round(13.5f * ink.d);
-        for (int i = 0; e != null && i < e.length(); i++) {
-            Note x = new Note(e.optJSONObject(i));
-            // The words are laid out here, so the screen doesn't wait for that while it scrolls.
-            if (x.is("text") && x.emoji == 0) x.lay(ink, most);
-            l.add(x);
+        for (int i = 0; e != null && i < e.length(); i++) l.add(new Note(e.optJSONObject(i)));
+        // The words are laid out here, so the screen doesn't wait for that while it scrolls. Of very many, those in the middle
+        // are done afterwards.
+        ArrayList<Note> later = new ArrayList<>();
+        for (int i = 0; i < l.size(); i++) {
+            Note x = l.get(i);
+            if (!x.is("text") || x.emoji > 0) continue;
+            if (i < 200 || i >= l.size() - 200) x.lay(ink, most);
+            else later.add(x);
         }
+        if (!later.isEmpty()) MainActivity.PICTURES.execute(() -> { for (Note x : later) x.lay(ink, most); });
         return new Got(l, r.optJSONArray("lifted"), r.optBoolean("all"), r.optBoolean("more"), r.optLong("version"), r.optLong("there"),
             r.optLong("host"));
     }
@@ -333,7 +338,7 @@ final class Talk extends Page {
             }
             Note old = byId.put(x.id, x);
             if (old != null) notes.remove(old);
-            else if (!x.mine && !x.is("note")) seen++;
+            else if (!g.all && !x.mine && !x.is("note")) seen++;
             notes.add(g.all ? notes.size() : spot(x), x);
         }
         boolean was = first;
@@ -392,43 +397,77 @@ final class Talk extends Page {
         });
     }
 
-    /** Makes the rows from what is known. */
+    /** What the rows were made from the last time, and the row of each message by its key. */
+    private ArrayList<Note> made = new ArrayList<>();
+    private final HashMap<String, Unit> where = new HashMap<>();
+
+    /** Makes the rows from what is known. Only those around what changed are made anew, since there can be many thousands. */
     private void show() {
         ArrayList<Note> l = new ArrayList<>(notes);
         l.addAll(begun.values());
-        ArrayList<Unit> u = new ArrayList<>();
+        Unit[] was = roll.rows().all;
+        int n = l.size(), o = made.size(), same = 0, tail = 0;
+        while (same < n && same < o && l.get(same) == made.get(same)) same++;
+        while (tail < n - same && tail < o - same && l.get(n - 1 - tail) == made.get(o - 1 - tail)) tail++;
+        // The rows that stay at the top and at the end, but for one next to what changed: it can look different now.
+        int head = 0, from = 0, foot = was.length, to = n;
+        while (head < was.length && from + was[head].notes.length <= same) from += was[head++].notes.length;
+        if (head > 0 && same < Math.max(n, o)) from -= was[--head].notes.length;
+        while (foot > head && n - to + was[foot - 1].notes.length <= tail) to -= was[--foot].notes.length;
+        if (foot < was.length) to += was[foot++].notes.length;
+        for (int i = head; i < foot; i++) for (Note x : was[i].notes) where.remove(x.key);
+        ArrayList<Unit> u = new ArrayList<>(was.length + 8);
+        u.addAll(java.util.Arrays.asList(was).subList(0, head));
         TimeZone zone = TimeZone.getDefault();
-        for (int i = 0; i < l.size();) {
-            int to = i + 1;
-            if (l.get(i).picture()) while (to < l.size() && together(l.get(to - 1), l.get(to))) to++;
-            u.add(new Unit(l.subList(i, to).toArray(new Note[0])));
-            i = to;
+        for (int i = from; i < to;) {
+            int end = i + 1;
+            if (l.get(i).picture()) while (end < to && together(l.get(end - 1), l.get(end))) end++;
+            Unit x = new Unit(l.subList(i, end).toArray(new Note[0]));
+            for (Note k : x.notes) where.put(k.key, x);
+            join(zone, u.isEmpty() ? null : u.get(u.size() - 1), x);
+            u.add(x);
+            i = end;
         }
-        Unit last = null, before = null;
-        for (Unit x : u) {
-            Note a = before == null ? null : before.notes[before.notes.length - 1], b = x.n;
-            boolean gap = a == null || b.at - a.at > 3600 && !b.is("note");
-            boolean other = a == null || dayOf(zone, a.at) != dayOf(zone, b.at);
-            if (gap || other) x.head = head(b.at, other);
-            boolean same = a != null && x.head.isEmpty() && a.mine == b.mine && !a.is("note") && !b.is("note") && !a.is("taken") && !b.is("taken")
-                && b.at - a.at < 600 && b.reply.isEmpty() && b.emoji == 0 && a.emoji == 0 && !a.is("ask") && !b.is("ask") && !a.is("game")
-                && !b.is("game");
-            x.above = same;
-            if (before != null) before.below = same;
-            if (b.mine && !b.small()) last = x;
-            before = x;
+        if (foot < was.length) {
+            if (!u.isEmpty()) u.get(u.size() - 1).below = was[foot].above;
+            u.addAll(java.util.Arrays.asList(was).subList(foot, was.length));
         }
-        if (last != null) {
-            Note x = last.notes[last.notes.length - 1];
-            last.last = !x.opened;
-            last.state = x.no <= there ? Note.THERE : x.no <= host ? Note.HOST : Note.WAY;
+        made = l;
+        // Only the last one of mine says how far it got.
+        boolean found = false;
+        for (int i = u.size() - 1; i >= 0; i--) {
+            Unit x = u.get(i);
+            boolean it = !found && x.n.mine && !x.n.small();
+            found |= it;
+            boolean says = it && !x.notes[x.notes.length - 1].opened;
+            int state = it ? stateOf(x.notes[x.notes.length - 1]) : 0;
+            if (x.last == says && x.state == state) continue;
+            Unit c = x.copy();
+            c.last = says;
+            c.state = state;
+            u.set(i, c);
+            for (Note k : c.notes) where.put(k.key, c);
         }
         boolean quiet = first || !settled;
-        roll.set(new Roll.Rows(u.toArray(new Unit[0])), first, line -> {
+        roll.set(new Roll.Rows(u.toArray(new Unit[0]), where), first, line -> {
             if (flying(line.u.key)) return;
             if (!quiet && (line.u.n.effect == 0 || line.u.n.effect == Sky.HIDDEN || line.u.n.mine)) line.enter();
         });
         write.setVisibility(chosen == null ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    private int stateOf(Note x) { return x.no <= there ? Note.THERE : x.no <= host ? Note.HOST : Note.WAY; }
+
+    /** How a row and the one above it go together. */
+    private void join(TimeZone zone, Unit before, Unit x) {
+        Note a = before == null ? null : before.notes[before.notes.length - 1], b = x.n;
+        boolean gap = a == null || b.at - a.at > 3600 && !b.is("note");
+        boolean other = a == null || dayOf(zone, a.at) != dayOf(zone, b.at);
+        if (gap || other) x.head = head(b.at, other);
+        x.above = a != null && x.head.isEmpty() && a.mine == b.mine && !a.is("note") && !b.is("note") && !a.is("taken") && !b.is("taken")
+            && b.at - a.at < 600 && b.reply.isEmpty() && b.emoji == 0 && a.emoji == 0 && !a.is("ask") && !b.is("ask") && !a.is("game")
+            && !b.is("game");
+        if (before != null) before.below = x.above;
     }
 
     private static boolean together(Note a, Note b) {
@@ -850,8 +889,23 @@ final class Talk extends Page {
                 Line l = roll.line(byId.containsKey(id) ? byId.get(id).key : id);
                 if (l != null) l.flash();
             }, Look.moves() ? 330 : 0);
-        } else if (more && !reading) earlier(() -> jump(id));
-        else if (!more) on.tell("This message isn't here any more.");
+        } else if (more && !reading) {
+            // Everything from there on comes at once.
+            reading = true;
+            on.act(() -> {
+                try {
+                    return read("rows", n, 0, FIRST, id);
+                } catch (Core.Problem e) {
+                    return null;
+                }
+            }, g -> {
+                reading = false;
+                if (g == null) return;
+                take(g);
+                if (byId.containsKey(id)) jump(id);
+                else on.tell("This message isn't here any more.");
+            });
+        } else if (!more) on.tell("This message isn't here any more.");
     }
 
     void picture(Line l, Photos from, int at) {

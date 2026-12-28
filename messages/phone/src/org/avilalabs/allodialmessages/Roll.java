@@ -22,13 +22,14 @@ import java.util.Map;
 final class Roll extends ViewGroup {
     /** What it was given: the rows, and where each of them is. */
     static final class Rows {
-        static final Rows NONE = new Rows(new Unit[0]);
+        static final Rows NONE = new Rows(new Unit[0], Map.of());
         final Unit[] all;
-        final Map<String, Integer> where = new HashMap<>();
+        final Map<String, Unit> where;
 
-        Rows(Unit[] all) {
+        Rows(Unit[] all, Map<String, Unit> where) {
             this.all = all;
-            for (int i = 0; i < all.length; i++) for (Note n : all[i].notes) where.put(n.key, i);
+            this.where = where;
+            for (int i = 0; i < all.length; i++) all[i].index = i;
         }
     }
 
@@ -139,7 +140,7 @@ final class Roll extends ViewGroup {
             anchor = now.all.length - 1;
             if (end) low = Math.min(low, 0);
             low = 0;
-        } else anchor = now.where.get(stay);
+        } else anchor = now.where.get(stay).index;
         if (getHeight() == 0) {
             requestLayout();
             return;
@@ -147,13 +148,13 @@ final class Roll extends ViewGroup {
         // Rows find their number by the key before anything is placed.
         for (int i = lines.size() - 1; i >= 0; i--) {
             Line l = lines.get(i);
-            Integer at = now.where.get(l.u.key);
-            if (at == null || !now.all[at].key.equals(l.u.key)) {
+            Unit u = now.where.get(l.u.key);
+            if (u == null || !u.key.equals(l.u.key)) {
                 drop(l, !first);
                 continue;
             }
-            l.index = at;
-            if (!now.all[at].same(l.u)) bind(l, at);
+            l.index = u.index;
+            if (!u.same(l.u)) bind(l, u.index);
         }
         lines.sort((a, b) -> a.index - b.index);
         fill(0);
@@ -383,8 +384,9 @@ final class Roll extends ViewGroup {
 
     /** To a message, which stands in the middle then. */
     void toKey(String key, boolean moves) {
-        Integer at = rows.where.get(key);
-        if (at == null) return;
+        Unit u = rows.where.get(key);
+        if (u == null) return;
+        int at = u.index;
         stop();
         Line l = line(key);
         float middle = (above + base()) / 2;

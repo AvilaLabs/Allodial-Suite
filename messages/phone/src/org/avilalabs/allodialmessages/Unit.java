@@ -12,11 +12,22 @@ final class Unit {
     /** The last one of mine, which says how far it got. */
     boolean last;
     int state;
+    /** Which row it is, counted from the oldest. */
+    int index;
 
     Unit(Note[] notes) {
         this.notes = notes;
         n = notes[0];
         key = n.key;
+    }
+
+    /** The same, for changing how far it got: what a row shows isn't changed under it. */
+    Unit copy() {
+        Unit u = new Unit(notes);
+        u.above = above;
+        u.below = below;
+        u.head = head;
+        return u;
     }
 
     /** Whether the row for `o` can stay as it is. */

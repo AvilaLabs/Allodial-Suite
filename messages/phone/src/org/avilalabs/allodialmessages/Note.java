@@ -79,7 +79,8 @@ final class Note {
         };
     }
 
-    StaticLayout lay(Ink ink, int most) {
+    /** It can be asked for by the screen, and by a job that does it beforehand. */
+    synchronized StaticLayout lay(Ink ink, int most) {
         if (layout != null && width == most) return layout;
         CharSequence s = text;
         if (emoji == 0) {

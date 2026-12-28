@@ -115,19 +115,25 @@ final class Find extends Page {
         Look.add(t, Look.text(on, Talk.when(on, m.optLong("at")), 13, R.color.dim), 0, LayoutParams.WRAP_CONTENT, 0);
         c.addView(t);
         String s = m.optString("text").replace('\n', ' ');
-        String low = s.toLowerCase(), find = words.toLowerCase();
-        int at = low.length() == s.length() ? low.indexOf(find) : -1;
+        // The words as they were written if they stand together, and each of them otherwise.
+        String find = words.trim().toLowerCase();
+        boolean fits = s.toLowerCase().length() == s.length();
+        String[] each = s.toLowerCase().contains(find) ? new String[] {find} : find.split("\\s+");
+        int at = -1;
+        for (String f : each) {
+            int k = fits ? s.toLowerCase().indexOf(f) : -1;
+            if (k >= 0 && (at < 0 || k < at)) at = k;
+        }
         // What was looked for is in sight, also in a long message.
         if (at > 44) {
             int cut = s.lastIndexOf(' ', at - 24);
-            cut = cut < 0 ? at - 24 : cut + 1;
-            s = "\u2026" + s.substring(cut);
-            at += 1 - cut;
+            s = "\u2026" + s.substring(cut < 0 ? at - 24 : cut + 1);
         }
         SpannableString x = new SpannableString(s);
+        String low = s.toLowerCase();
         int mark = Look.mix(on.getColor(R.color.main), on.getColor(R.color.accent), .28f);
-        if (at >= 0 && at + words.length() <= s.length()) x.setSpan(new BackgroundColorSpan(mark), at, at + words.length(),
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        for (String f : each) for (int k = fits && !f.isEmpty() ? low.indexOf(f) : -1; k >= 0; k = low.indexOf(f, k + f.length()))
+            x.setSpan(new BackgroundColorSpan(mark), k, k + f.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         TextView w = Look.text(on, x, 16, R.color.ink);
         w.setMaxLines(2);
         w.setEllipsize(TextUtils.TruncateAt.END);
