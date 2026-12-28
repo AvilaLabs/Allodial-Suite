@@ -21,11 +21,24 @@ pub struct Turn<'a> {
     pub phone: &'a Mutex<Phone>,
     pub keep: &'a dyn Keep,
     pub host: &'a dyn Host,
+    /// This computer's own clock, if it has one.
+    pub clock: Option<u64>,
 }
+
+/// A host whose clock is further off than this isn't used. Otherwise it could make messages disappear or be sealed early.
+const WRONG: u64 = 86_400;
 
 impl Turn<'_> {
     fn lock(&self) -> MutexGuard<'_, Phone> {
         self.phone.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn now(&self) -> Result<u64> {
+        let now = self.host.now()?;
+        if self.clock.is_some_and(|c| c.abs_diff(now) > WRONG) || now > 1 << 36 {
+            return Err(Fail::Host("the host's clock and the one here are more than a day apart".into()));
+        }
+        Ok(now)
     }
 
     /// Writes down what changed. It is done under the lock, so nothing can overtake it.
@@ -39,7 +52,7 @@ impl Turn<'_> {
 
     /// Reads all there is, and does what the time asks for.
     pub fn read(&self, random: Random) -> Result<u64> {
-        let now = self.host.now()?;
+        let now = self.now()?;
         loop {
             let ask = self.lock().ask(now);
             let got = self.host.get_blocks(&ask)?;
@@ -90,13 +103,13 @@ impl Turn<'_> {
             for name in &names {
                 self.store(name)?;
             }
-            let now = self.host.now()?;
+            let now = self.now()?;
             let mut p = self.lock();
             p.uploaded(n, &id, now, random);
             self.save(&mut p)?;
             return Ok(true);
         }
-        let now = self.host.now()?;
+        let now = self.now()?;
         let next = self.lock().book(now, random);
         if let Some((name, body)) = next {
             // If one is there already, it stays.

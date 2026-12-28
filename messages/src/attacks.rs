@@ -1,0 +1,503 @@
+//! The design as somebody sees it who wants to break it: a hostile contact, somebody in the middle, a thief with the
+//! phone or a copy of its notes, and the host.
+
+use super::*;
+use crate::away;
+use crate::device::SoftDevice;
+use crate::turn::{Change, Keep, Turn};
+use std::sync::{Arc, Mutex};
+use suite_core::host::{Host, MemoryHost};
+
+type Notes = Mutex<BTreeMap<String, Vec<u8>>>;
+
+impl Keep for Notes {
+    fn write(&self, changes: &[Change]) -> suite_core::Result<()> {
+        let mut all = self.lock().unwrap();
+        for (k, v) in changes {
+            match v {
+                Some(v) => all.insert(k.clone(), v.clone()),
+                None => all.remove(k),
+            };
+        }
+        Ok(())
+    }
+    fn get(&self, key: &str) -> suite_core::Result<Option<Vec<u8>>> {
+        Ok(self.lock().unwrap().get(key).cloned())
+    }
+}
+
+struct One {
+    device: SoftDevice,
+    phone: Mutex<Phone>,
+    notes: Notes,
+    host: Arc<MemoryHost>,
+    dice: u64,
+}
+
+fn dice(s: &mut u64) -> impl FnMut(&mut [u8]) + '_ {
+    move |b| {
+        for x in b {
+            *s ^= *s << 13;
+            *s ^= *s >> 7;
+            *s ^= *s << 17;
+            *x = (*s >> 24) as u8;
+        }
+    }
+}
+
+fn given(d: &SoftDevice, generation: u32, seal_generation: u32) -> Given {
+    let mut a = Given::requests(generation, seal_generation).into_iter().map(|q| d.answer(&q, &mut |b| b.fill(1)));
+    let (Some(Ok(Answer::Watch(watch))), Some(Ok(Answer::Everyday(branch))), Some(Ok(Answer::Everyday(seal)))) =
+        (a.next(), a.next(), a.next())
+    else {
+        panic!()
+    };
+    Given { watch, branch, generation, old: None, seal, seal_generation }
+}
+
+impl One {
+    fn new(n: u8, host: &Arc<MemoryHost>) -> One {
+        let device = SoftDevice([n; 64]);
+        let phone = Phone::new(&format!("Person {n}"), given(&device, 0, 0), 1, host.now().unwrap());
+        One { device, phone: Mutex::new(phone), notes: Notes::default(), host: host.clone(), dice: 77 + u64::from(n) }
+    }
+
+    /// Somebody else with all that is written down here.
+    fn stolen(&self, dice: u64) -> One {
+        let notes = self.notes.lock().unwrap().clone();
+        let phone = Phone::open(
+            notes.iter().filter(|(k, _)| !k.starts_with("p/")).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            HashSet::new(),
+        );
+        One {
+            device: SoftDevice([0; 64]),
+            phone: Mutex::new(phone.unwrap()),
+            notes: Mutex::new(notes),
+            host: self.host.clone(),
+            dice,
+        }
+    }
+
+    fn with<T>(&mut self, f: impl FnOnce(&mut Phone, u64, Random) -> T) -> T {
+        let mut p = self.phone.lock().unwrap();
+        let out = f(&mut p, self.host.now().unwrap(), &mut dice(&mut self.dice));
+        self.notes.write(&p.changes()).unwrap();
+        out
+    }
+
+    fn turn(&mut self) {
+        let t = Turn { phone: &self.phone, keep: &self.notes, host: &*self.host, clock: None };
+        let random = &mut dice(&mut self.dice);
+        t.put(random).unwrap();
+        while t.pieces(random).unwrap() {}
+        t.read(random).unwrap();
+    }
+
+    fn texts(&self, n: u32) -> Vec<(bool, String)> {
+        let p = self.phone.lock().unwrap();
+        let text = |e: &Entry| match e.what() {
+            Some(What::Text { text, .. }) => Some((e.mine, text.clone())),
+            _ => None,
+        };
+        p.contact(n).unwrap().log.values().filter_map(text).collect()
+    }
+
+    fn say(&mut self, n: u32, s: &str) {
+        self.with(|p, now, r| p.write(n, s, How::default(), now, r).unwrap());
+    }
+
+    fn standing(&self, n: u32) -> Standing {
+        self.phone.lock().unwrap().contact(n).unwrap().standing()
+    }
+}
+
+fn host() -> Arc<MemoryHost> {
+    let h = Arc::new(MemoryHost::default());
+    *h.time.lock().unwrap() = 20_000 * DAY + 1000;
+    h
+}
+
+fn turns(all: &mut [&mut One], times: usize) {
+    for _ in 0..times {
+        *all[0].host.time.lock().unwrap() += 1;
+        all.iter_mut().for_each(|o| o.turn());
+    }
+}
+
+fn meet(a: &mut One, b: &mut One) -> (u32, u32) {
+    let n = a.with(|p, now, r| p.invite("them", now, r).unwrap());
+    let l = a.phone.lock().unwrap().letters(n).unwrap();
+    (n, b.with(|p, now, r| p.accept(&l, "them", now, r).unwrap()))
+}
+
+#[test]
+fn somebody_in_the_middle_gets_other_words() {
+    let h = host();
+    let (mut a, mut b, mut m) = (One::new(1, &h), One::new(2, &h), One::new(3, &h));
+    // The letters go through Mallory, who answers them, and sends Ben an invitation of their own.
+    let (n, _) = meet(&mut a, &mut m);
+    let (_, k) = meet(&mut m, &mut b);
+    turns(&mut [&mut a, &mut b, &mut m], 20);
+    let words = |o: &One, n| o.phone.lock().unwrap().contact(n).unwrap().words.unwrap();
+    assert_eq!((a.standing(n), b.standing(k)), (Standing::Connected, Standing::Connected));
+    assert_ne!(words(&a, n), words(&b, k));
+    // If they are in one room, Ben's second code shows it.
+    let code = b.phone.lock().unwrap().contact(k).unwrap().confirm_code().unwrap();
+    assert!(a.with(|p, _, _| p.scan_confirm(n, &code)).is_err());
+    assert!(a.phone.lock().unwrap().contact(n).unwrap().second);
+}
+
+#[test]
+fn an_invitation_is_for_one() {
+    let h = host();
+    let (mut a, mut b, mut m) = (One::new(1, &h), One::new(2, &h), One::new(3, &h));
+    let n = a.with(|p, now, r| p.invite("Ben", now, r).unwrap());
+    let l = a.phone.lock().unwrap().letters(n).unwrap();
+    let k = m.with(|p, now, r| p.accept(&l, "Ana", now, r).unwrap());
+    turns(&mut [&mut a, &mut m], 10);
+    let q = b.with(|p, now, r| p.accept(&l, "Ana", now, r).unwrap());
+    turns(&mut [&mut a, &mut b, &mut m], 20);
+    assert_eq!((m.standing(k), b.standing(q)), (Standing::Connected, Standing::Used));
+    assert!(a.phone.lock().unwrap().contact(n).unwrap().second);
+    assert_eq!(a.phone.lock().unwrap().letters(n), None);
+
+    // If Ana scanned Ben's second code before any answer came, only Ben's answer counts.
+    let n = a.with(|p, now, r| p.invite("Ben", now, r).unwrap());
+    let l = a.phone.lock().unwrap().letters(n).unwrap();
+    let k = m.with(|p, now, r| p.accept(&l, "Ana", now, r).unwrap());
+    m.turn();
+    let q = b.with(|p, now, r| p.accept(&l, "Ana", now, r).unwrap());
+    let code = b.phone.lock().unwrap().contact(q).unwrap().confirm_code().unwrap();
+    assert_eq!(a.with(|p, _, _| p.scan_confirm(n, &code)), Ok(false));
+    turns(&mut [&mut a, &mut b, &mut m], 20);
+    assert_eq!((m.standing(k), b.standing(q)), (Standing::Used, Standing::Connected));
+    assert!(a.phone.lock().unwrap().contact(n).unwrap().met);
+}
+
+#[test]
+fn two_contacts_cant_tell_that_they_know_the_same_person() {
+    let h = host();
+    let (mut a, mut b, mut c) = (One::new(1, &h), One::new(2, &h), One::new(3, &h));
+    let (_, k) = meet(&mut a, &mut b);
+    let (_, q) = meet(&mut a, &mut c);
+    turns(&mut [&mut a, &mut b, &mut c], 20);
+    let (b, c) = (b.phone.lock().unwrap(), c.phone.lock().unwrap());
+    let (x, y) = (b.contact(k).unwrap(), c.contact(q).unwrap());
+    assert!(x.theirs != y.theirs && x.owner != y.owner && x.their_context != y.their_context && x.pair != y.pair);
+}
+
+#[test]
+fn a_stolen_phone_is_replaced() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    *h.time.lock().unwrap() += 7 * 3600;
+    turns(&mut [&mut a, &mut b], 5);
+    a.say(n, "before");
+    turns(&mut [&mut a, &mut b], 5);
+
+    // The thief has everything that is on Ana's phone, and both run. Each sees that there is another.
+    let mut thief = a.stolen(5);
+    thief.say(n, "I am Ana");
+    a.say(n, "no, I am");
+    turns(&mut [&mut thief, &mut a, &mut b], 10);
+    assert!(a.standing(n) == Standing::Copied || thief.standing(n) == Standing::Copied);
+
+    // Ana's device names a new phone. The thief was busy at the host as well.
+    let now = h.now().unwrap();
+    let old = Branch::everyday(&a.device.0, CHAT, 0);
+    let found = away::find(&old, &*h, now, None).unwrap().unwrap();
+    assert_eq!((found.contacts(), found.left_out.len()), (1, 0));
+    let mut p = found.phone(given(&a.device, 1, 0), now, &mut dice(&mut 9)).unwrap();
+    let m = p.moves();
+    // A signature from another device isn't taken.
+    let wrong = SoftDevice([9; 64]).answer(&m[0].1, &mut |b| b.fill(1)).unwrap();
+    assert!(p.moved(m[0].0, &wrong, now).is_err());
+    let right = a.device.answer(&m[0].1, &mut |b| b.fill(1)).unwrap();
+    p.moved(m[0].0, &right, now).unwrap();
+    let mut new =
+        One { phone: Mutex::new(p), notes: Notes::default(), device: SoftDevice([1; 64]), host: h.clone(), dice: 1 };
+    let n2 = m[0].0;
+    // The new phone has no old messages. They aren't at the host.
+    assert_eq!(new.texts(n2), []);
+    turns(&mut [&mut new, &mut b], 20);
+    let had = thief.texts(n).len();
+    b.say(k, "is it you?");
+    new.say(n2, "yes, with a new phone");
+    let _ = thief.with(|p, now, r| p.write(n, "I am still Ana", How::default(), now, r));
+    let _ = thief.with(|p, now, _| p.go_on(n, now));
+    turns(&mut [&mut new, &mut b, &mut thief], 100);
+    let got = b.texts(k);
+    assert!(got.contains(&(false, "yes, with a new phone".into())), "{got:?}");
+    assert!(!got.contains(&(false, "I am still Ana".into())));
+    assert!(new.texts(n2).contains(&(false, "is it you?".into())));
+    assert!(thief.texts(n).iter().skip(had).all(|(mine, _)| *mine), "the thief reads on");
+    assert_eq!(new.standing(n2), Standing::Connected);
+    let b = b.phone.lock().unwrap();
+    let notes = b.contact(k).unwrap().log.values().filter(|e| e.body == Body::Note(Note::NewPhone)).count();
+    assert_eq!(notes, 1);
+}
+
+#[test]
+fn a_thief_cant_change_who_somebody_is() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, _) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    for _ in 0..3 {
+        *h.time.lock().unwrap() += 7 * 3600;
+        turns(&mut [&mut a, &mut b], 5);
+    }
+    let lost = h.now().unwrap();
+    let mut thief = a.stolen(5);
+    // In the thief's book Ben has the thief's keys, with the date of the day when Ben was added.
+    thief.with(|p, _, _| {
+        let c = p.contacts.iter_mut().find(|c| c.n == n).unwrap();
+        (c.owner, c.theirs) = (Some([7; 32]), Some([8; 32]));
+        p.dirty.insert(n);
+    });
+    *h.time.lock().unwrap() += 7 * 3600;
+    turns(&mut [&mut thief], 5);
+    let now = h.now().unwrap();
+    let old = Branch::everyday(&a.device.0, CHAT, 0);
+    let found = away::find(&old, &*h, now, None).unwrap().unwrap();
+    assert_eq!((found.contacts(), found.left_out), (0, vec!["them".to_string()]));
+    // With the day of the loss, the good book is found.
+    let found = away::find(&old, &*h, now, Some(lost)).unwrap().unwrap();
+    assert_eq!((found.contacts(), found.left_out.len()), (1, 0));
+}
+
+#[test]
+fn old_messages_need_the_device() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    a.say(n, "a very old secret");
+    b.with(|p, now, r| p.send_file(k, "old.txt", b"what the file says", None, How::default(), now, r).unwrap());
+    turns(&mut [&mut a, &mut b], 10);
+    let find = |o: &One, s: &[u8]| o.notes.lock().unwrap().values().any(|v| v.windows(s.len()).any(|w| w == s));
+    assert!(find(&a, b"a very old secret") && find(&b, b"a very old secret"));
+    for _ in 0..32 {
+        *h.time.lock().unwrap() += DAY;
+        turns(&mut [&mut a, &mut b], 1);
+    }
+    // It is nowhere in the notes, and the keys that are there don't open it.
+    assert!(!find(&a, b"a very old secret") && !find(&b, b"a very old secret"));
+    assert_eq!((a.texts(n), b.texts(k)), (vec![], vec![]));
+    let mut p = a.phone.lock().unwrap();
+    assert!(p.sealed() > 0);
+    let ask = |g| a.device.answer(&Request::Everyday { wallet: SEAL, generation: g }, &mut |b| b.fill(1)).unwrap();
+    let own = Answer::Everyday(p.me.branch.clone());
+    let now = h.now().unwrap();
+    assert!(p.open_old(&own, &ask(1), now, &mut |b| b.fill(3)).is_err());
+    let q = p.open_requests();
+    assert_eq!(q[1], Request::Everyday { wallet: SEAL, generation: 1 });
+    p.open_old(&ask(0), &ask(1), now, &mut |b| b.fill(3)).unwrap();
+    let said = |p: &Phone| {
+        p.shown.iter().any(|(_, e)| matches!(e.what(), Some(What::Text { text, .. }) if text == "a very old secret"))
+    };
+    assert!(said(&p));
+    // Whoever kept the first key can't open what is there now.
+    p.tick(now + 601, &mut |b| b.fill(3));
+    assert!(p.shown.is_empty(), "shown for ten minutes only");
+    assert!(p.open_old(&ask(0), &ask(1), now, &mut |b| b.fill(3)).is_err());
+    p.open_old(&ask(1), &ask(2), now, &mut |b| b.fill(4)).unwrap();
+    assert!(said(&p));
+    let f = p.shown.iter().find_map(|(_, e)| e.file()).unwrap();
+    assert_eq!(Phone::join(f, &mut |k| a.notes.get(k).unwrap()).unwrap(), b"what the file says");
+}
+
+#[test]
+fn disappearing_messages_go_on_both_sides() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    a.with(|p, now, r| p.write(n, "for a minute", How { gone: 60, ..Default::default() }, now, r).unwrap());
+    turns(&mut [&mut a, &mut b], 10);
+    assert_eq!((a.texts(n).len(), b.texts(k).len()), (1, 1));
+    turns(&mut [&mut a, &mut b], 70);
+    assert_eq!((a.texts(n).len(), b.texts(k).len()), (0, 0));
+    assert!(!b.notes.lock().unwrap().keys().any(|k| k.starts_with("e/")));
+}
+
+/// A contact can send whatever bytes they like.
+#[test]
+fn a_hostile_contact_breaks_nothing() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    let good = a.with(|p, now, r| p.write(n, "mine", How::default(), now, r).unwrap());
+    let ask = a.with(|p, now, r| p.ask_proof(n, "x", now, r).unwrap());
+    let game = a.with(|p, now, r| p.start_game(n, now, r).unwrap());
+    turns(&mut [&mut a, &mut b], 10);
+    let samples = [
+        What::Text { text: "a\u{202e}b\0c".into(), reply: Some(good), effect: 255, gone: u32::MAX },
+        What::React { to: good, mark: "\u{202e}\u{1f600}".into() },
+        What::React { to: [9; 16], mark: "x".into() },
+        What::Proof { ask, signature: Some([0; 64]) },
+        What::Proof { ask: good, signature: Some([1; 64]) },
+        What::Move { game, number: 0, column: 200 },
+        What::Move { game, number: 200, column: 0 },
+        What::Move { game: good, number: 0, column: 0 },
+        What::Hi { name: "New".into(), context: "chat/x".into(), owner: [5; 32], number: None },
+        What::Got { no: 0 },
+        What::Used,
+        What::Unknown(200),
+        What::File {
+            file: File { name: "../../etc/x".into(), size: 10, parts: vec![[1; 32]], ..Default::default() },
+            reply: None,
+            gone: 0,
+        },
+    ];
+    let mut s = 4242u64;
+    for i in 0..1500usize {
+        b.with(|p, now, r| {
+            let c = p.contacts.iter_mut().find(|c| c.n == k).unwrap();
+            let mut d = [0; 40];
+            dice(&mut s)(&mut d);
+            let id = if i % 5 == 0 { good } else { d[..16].try_into().unwrap() };
+            let no = match i % 4 {
+                0 => u64::MAX - 5000 + i as u64,
+                1 => 0,
+                _ => c.sent_no + 1,
+            };
+            c.sent_no = c.sent_no.max(no.min(now << 13));
+            // The highest numbers come last, as nothing after them is taken.
+            let no = if i < 1200 { no.min(c.sent_no) } else { no };
+            let clock = if i % 3 == 0 { u64::MAX } else { d[20].into() };
+            let what = samples[i % samples.len()].clone();
+            let mut bytes = Record { id, no, before: no / 2, clock, at: u64::MAX - 1, what }.write();
+            match i % 7 {
+                0 => bytes.truncate(usize::from(d[30]) % (bytes.len() + 1)),
+                1 => {
+                    let at = usize::from(d[31]) % bytes.len();
+                    bytes[at] ^= d[32];
+                }
+                2 if i % 14 == 2 => bytes = vec![0xff; 50],
+                _ => {}
+            }
+            c.queue.push_back(Waiting::new(0, &bytes));
+            p.dirty.insert(k);
+            let _ = r;
+        });
+        if i % 10 == 9 {
+            turns(&mut [&mut a, &mut b], 1);
+        }
+    }
+    turns(&mut [&mut a, &mut b], 100);
+    // The notes can be read again, and what is ours is as it was.
+    let again = a.stolen(1);
+    for o in [&a, &again] {
+        let p = o.phone.lock().unwrap();
+        let c = p.contact(n).unwrap();
+        assert_eq!(
+            c.entry(&good).unwrap().what(),
+            Some(&What::Text { text: "mine".into(), reply: None, effect: 0, gone: 0 })
+        );
+        assert_ne!(c.entry(&ask).unwrap().proof, Proof::Proven);
+        assert!(c.entry(&game).unwrap().bad_move);
+        assert!(c.owner != Some([5; 32]), "the device's key is taken once");
+        assert!(c.clock < (h.now().unwrap() + 2 * DAY) << 10);
+        for e in c.log.values() {
+            if let Some(What::Text { text, .. }) = e.what() {
+                assert!(!text.contains(['\u{202e}', '\0']));
+            }
+            assert!(e.file().is_none_or(|f| !f.name.contains('/')));
+        }
+    }
+    // Everybody else goes on as before.
+    let mut c = One::new(3, &h);
+    let (x, _) = meet(&mut a, &mut c);
+    turns(&mut [&mut a, &mut b, &mut c], 30);
+    assert_eq!(a.standing(x), Standing::Connected);
+}
+
+/// What a session does with any bytes whatever, once they are sealed properly.
+#[test]
+fn hostile_blocks_in_a_session() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    let mut s = 99u64;
+    for i in 0..3000usize {
+        let mut p = b.phone.lock().unwrap();
+        let c = p.contacts.iter_mut().find(|c| c.n == k).unwrap();
+        let mut d = vec![0; 60];
+        dice(&mut s)(&mut d);
+        let mut w = Writer::default();
+        for x in d.chunks(2).take(i % 30) {
+            match x[0] % 5 {
+                0 => w.num(u64::MAX - u64::from(x[1])),
+                1 => w.num(1 << (x[1] % 64)),
+                2 => w.byte(x[1]),
+                3 => w.bytes(&vec![x[1]; usize::from(x[1] % 40)]),
+                _ => w.num(x[1].into()),
+            }
+        }
+        w.0.truncate(900);
+        let Some(session) = &mut c.session else { break };
+        let block = session.ratchet.seal(&w.0, &mut dice(&mut s));
+        drop(p);
+        let mut p = a.phone.lock().unwrap();
+        p.block(20_000 << 30, &block, h.now().unwrap(), &mut dice(&mut s));
+        let c = p.contact(n).unwrap();
+        let mut w = Writer::default();
+        c.session.as_ref().unwrap().write(&mut w);
+        assert!(w.0.len() < 1 << 20);
+    }
+}
+
+#[test]
+fn a_vandal_cant_stop_the_lane_and_announces_nothing_of_use() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    for i in 0..40u32 {
+        let now = h.now().unwrap();
+        let (lane, secret, number) = a.phone.lock().unwrap().pool.end(now);
+        let mut junk = vec![0; if i % 5 == 0 { 7 } else { BLOCK }];
+        dice(&mut (u64::from(i) + 1))(&mut junk);
+        // Every tenth block closes the sheet.
+        h.put_block(lane, secret, if i % 10 == 9 { u32::MAX - i } else { number }, &junk).unwrap();
+        a.say(n, &format!("message {i}"));
+        turns(&mut [&mut a, &mut b], 2);
+    }
+    turns(&mut [&mut a, &mut b], 20);
+    assert_eq!(b.texts(k).len(), 40);
+}
+
+/// Whether there is something to say or not, each one puts one block each time, and nothing repeats.
+#[test]
+fn the_host_sees_the_same_either_way() {
+    let count = |talk: bool| {
+        let h = host();
+        let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+        let (n, k) = meet(&mut a, &mut b);
+        for i in 0..100 {
+            if talk && i > 20 {
+                a.say(n, &"some words ".repeat(20));
+                b.say(k, "yes");
+            }
+            turns(&mut [&mut a, &mut b], 1);
+        }
+        let lanes = h.lanes.lock().unwrap();
+        let blocks: Vec<Vec<u8>> = lanes.values().flat_map(|l| l.blocks.values().cloned()).collect();
+        assert!(blocks.iter().all(|b| b.len() == BLOCK));
+        assert_eq!(blocks.iter().map(|b| &b[..16]).collect::<HashSet<_>>().len(), blocks.len());
+        // Each byte value about as often as any other.
+        let mut often = [0u32; 256];
+        blocks.iter().flatten().for_each(|b| often[usize::from(*b)] += 1);
+        let mean = (blocks.len() * BLOCK / 256) as f64;
+        let chi: f64 = often.iter().map(|o| (f64::from(*o) - mean).powi(2) / mean).sum();
+        assert!(chi < 380.0, "{chi}");
+        let pieces = h.pieces.lock().unwrap().len();
+        (blocks.len(), pieces)
+    };
+    assert_eq!(count(true), count(false));
+}

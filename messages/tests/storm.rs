@@ -278,7 +278,7 @@ impl World {
         let p = &mut self.people[i];
         let d = &mut p.dice;
         let r = {
-            let t = Turn { phone: &p.phone, keep: &p.notes, host: &p.host };
+            let t = Turn { phone: &p.phone, keep: &p.notes, host: &p.host, clock: None };
             t.put(&mut |b| d.fill(b)).and_then(|()| {
                 for _ in 0..3 {
                     t.pieces(&mut |b| d.fill(b))?;
@@ -423,8 +423,26 @@ impl World {
             .collect()
     }
 
+    /// Everything two of them have, for finding out what went wrong.
+    fn tell(&self, a: usize, b: usize) {
+        for (x, y) in [(a, b), (b, a)] {
+            let p = self.people[x].phone.lock().unwrap();
+            let c = p.contact(self.people[x].who[&y]).unwrap();
+            eprintln!("{x} with {y}, broken {}: {}", self.people[x].broken, c.inside());
+            for e in c.log.values() {
+                let mut what = format!("{:?}", e.body);
+                what.truncate(60);
+                eprintln!("  {} no {} before {} at {} {:?} {what}", e.mine, e.no, e.before, e.at, c.state(e));
+            }
+        }
+    }
+
     fn check(&mut self, seed: u64) {
         self.note_arrivals();
+        if let Ok(t) = std::env::var("TELL") {
+            let (a, b) = t.split_once(',').unwrap();
+            self.tell(a.parse().unwrap(), b.parse().unwrap());
+        }
         for a in 0..self.people.len() {
             for (&b, &n) in &self.people[a].who {
                 let p = self.people[b].phone.lock().unwrap();
@@ -467,7 +485,12 @@ impl World {
                 for e in c.log.values().filter(|e| !matches!(c.state(e), State::Arrived | State::Theirs)) {
                     let (from, to) = (self.people[a].broken, self.people[b].broken);
                     let q = self.people[b].phone.lock().unwrap();
-                    eprintln!("{}\n{}\nnow {}", c.inside(), q.contact(self.people[b].who[&a]).unwrap().inside(), self.now());
+                    eprintln!(
+                        "{}\n{}\nnow {}",
+                        c.inside(),
+                        q.contact(self.people[b].who[&a]).unwrap().inside(),
+                        self.now()
+                    );
                     panic!("{seed}: {a} to {b}, {:?} at {}: {:?} (broken {from} {to})", c.state(e), e.at, e.what());
                 }
             }
@@ -517,6 +540,7 @@ fn storm(seed: u64, breaks: bool) {
     *w.trouble.lock().unwrap() = Trouble::default();
     w.people.iter_mut().for_each(|p| p.off_until = 0);
     for _ in 0..8 {
+        // Now and then something is lost still, and then both must find out that they don't understand each other.
         w.all_turn(60);
         w.pass(DAY / 3);
         // Something new from everybody, so that nobody waits for a sign of life.
@@ -528,7 +552,9 @@ fn storm(seed: u64, breaks: bool) {
                 let p = w.people[i].phone.lock().unwrap();
                 p.contacts.iter().filter(|c| c.copied).map(|c| c.n).collect()
             };
-            assert!(copied.is_empty(), "{seed}: a copy was seen that doesn't exist");
+            // A host that hides blocks and shows them later looks like a copy that is at work now.
+            assert!(copied.is_empty() || w.people[i].broken > 0, "{seed}: a copy was seen that doesn't exist");
+            copied.iter().for_each(|n| w.with(i, |p, now, _| p.go_on(*n, now).unwrap()));
         }
     }
     w.all_turn(200);

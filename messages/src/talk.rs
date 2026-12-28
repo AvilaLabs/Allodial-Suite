@@ -6,7 +6,7 @@
 
 use crate::pool::Place;
 use crate::ratchet::{Ratchet, Tag, ROOM, WINDOW};
-use crate::seal::Random;
+use crate::seal::{hash, Random};
 use crate::what::RECORD_MOST;
 use std::collections::{BTreeMap, VecDeque};
 use suite_core::wire::{Reader, Writer};
@@ -17,6 +17,8 @@ const FLYING: usize = WINDOW as usize / 2;
 const HELD_MOST: usize = 256 * 1024;
 /// Send again without evidence after this many times the usual pause between blocks, doubled each time.
 const SLOW: u64 = 360;
+/// After so many of these it may be that the two sides don't understand each other any more, and a new session is due.
+const STALE: u8 = 3;
 
 /// A record that the other one hasn't confirmed. `no` is 0 for one that only concerns the session.
 #[derive(Clone)]
@@ -62,6 +64,15 @@ pub struct Session {
     /// They don't know yet what we have.
     pub owe: bool,
     peer_read: Place,
+    /// A running hash of all records before `first`, and of all of theirs that are complete.
+    sent_sum: Sum,
+    got_sum: Sum,
+}
+
+type Sum = [u8; 8];
+
+fn sum(before: &Sum, record: &[u8]) -> Sum {
+    hash("stream", &[before, record])[..8].try_into().expect("eight")
 }
 
 /// What a block brought.
@@ -70,6 +81,8 @@ pub struct Brought {
     pub records: Vec<Vec<u8>>,
     /// Up to this record they have everything.
     pub confirmed: Option<u64>,
+    /// They have something else than we sent. There was another copy of our notes, and this session is of no use any more.
+    pub split: bool,
 }
 
 impl Session {
@@ -87,6 +100,8 @@ impl Session {
             held: BTreeMap::new(),
             owe: sure,
             peer_read: 0,
+            sent_sum: [0; 8],
+            got_sum: [0; 8],
         }
     }
 
@@ -102,6 +117,8 @@ impl Session {
     pub fn seal(&mut self, queue: &VecDeque<Waiting>, read: Place, now: u64, random: Random) -> (Tag, Vec<u8>) {
         let mut w = Writer::default();
         w.num(self.got);
+        w.num(self.part.len() as u64);
+        w.raw(&self.got_sum);
         w.num(read);
         let held: Vec<(u64, u64)> = self.held.iter().take(4).map(|(o, b)| (*o, b.len() as u64)).collect();
         w.num(held.len() as u64);
@@ -186,12 +203,18 @@ impl Session {
                 Some(p) => read > p || now > f.at.saturating_add((SLOW * pace.max(1)) << f.tries.min(6)),
             };
             if lost {
-                again.push((f.from, f.len, f.tries.saturating_add(1)));
+                let slow = f.seen.is_some_and(|p| read <= p);
+                again.push((f.from, f.len, f.tries.saturating_add(slow.into())));
             }
             !lost
         });
         again.sort_by_key(|a| std::cmp::Reverse(a.0));
         again.len() != before
+    }
+
+    /// Nothing was confirmed for hours, although it was at the host.
+    pub fn stale(&self) -> bool {
+        self.sure && self.again.iter().any(|a| a.2 >= STALE)
     }
 
     pub fn open(&mut self, block: &[u8], now: u64, queue: &mut VecDeque<Waiting>, random: Random) -> Option<Brought> {
@@ -205,9 +228,24 @@ impl Session {
 
     fn take(&mut self, plain: &[u8], queue: &mut VecDeque<Waiting>, out: &mut Brought) -> Option<()> {
         let mut r = Reader(plain);
-        let (have, read) = (r.num()?, r.num()?);
-        if have > self.next {
-            return None;
+        let (have, part, their_sum, read) = (r.num()?, r.num()?, r.array::<8>()?, r.num()?);
+        let whole = have.checked_sub(part)?;
+        // What an older block says is known already.
+        if whole >= self.first {
+            let (mut n, mut at, mut s) = (0, self.first, self.sent_sum);
+            while at < whole && n < queue.len() {
+                s = sum(&s, &queue[n].bytes);
+                at += queue[n].bytes.len() as u64;
+                n += 1;
+            }
+            if at != whole || s != their_sum || have > self.next {
+                out.split = true;
+                return None;
+            }
+            (self.first, self.sent_sum) = (at, s);
+            for w in queue.drain(..n).filter(|w| w.no > 0) {
+                out.confirmed = Some(w.no);
+            }
         }
         self.peer_read = self.peer_read.max(read);
         self.have = self.have.max(have);
@@ -215,13 +253,6 @@ impl Session {
             let (from, len) = (have.checked_add(r.num()?)?, r.num()?);
             let to = from.checked_add(len)?;
             self.flying.retain(|f| f.from < from || f.from + f.len > to);
-        }
-        while queue.front().is_some_and(|w| self.first + w.bytes.len() as u64 <= self.have) {
-            let w = queue.pop_front().expect("just seen");
-            self.first += w.bytes.len() as u64;
-            if w.no > 0 {
-                out.confirmed = Some(w.no);
-            }
         }
         let done = self.have;
         self.flying.retain(|f| f.from + f.len > done);
@@ -278,6 +309,7 @@ impl Session {
             let Some(record) = r.raw(len as usize) else { return Some(()) };
             records.push(record.to_vec());
             let used = self.part.len() - r.0.len();
+            self.got_sum = sum(&self.got_sum, &self.part[..used]);
             self.part.drain(..used);
         }
     }
@@ -298,6 +330,8 @@ impl Session {
         self.ratchet.write(w);
         w.byte(self.sure.into());
         w.byte(self.owe.into());
+        w.raw(&self.sent_sum);
+        w.raw(&self.got_sum);
         for n in [self.first, self.have, self.next, self.got, self.peer_read] {
             w.num(n);
         }
@@ -326,6 +360,7 @@ impl Session {
     pub fn read(r: &mut Reader) -> Option<Session> {
         let mut s = Session::new(Ratchet::read(r)?, r.byte()? == 1);
         s.owe = r.byte()? == 1;
+        (s.sent_sum, s.got_sum) = (r.array()?, r.array()?);
         for n in [&mut s.first, &mut s.have, &mut s.next, &mut s.got, &mut s.peer_read] {
             *n = r.num()?;
         }

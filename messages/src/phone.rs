@@ -491,7 +491,10 @@ impl Contact {
     pub fn inside(&self) -> String {
         let s = self.session.as_ref().map(|s| (s.sure, s.owe, s.wants(&self.queue)));
         let (q, h, m) = (self.queue.len(), self.hello, (self.needs_device, self.moved.is_some()));
-        format!("session {s:?} queue {q} hello {h:?} device {m:?} heard {} said {} first {}", self.heard, self.said, self.first)
+        format!(
+            "session {s:?} queue {q} hello {h:?} device {m:?} heard {} said {} first {}",
+            self.heard, self.said, self.first
+        )
     }
 
     /// The code that the one who scanned shows to the one who invited.
@@ -1277,7 +1280,11 @@ impl Phone {
             let putting = self.pending.as_ref().map(|p| p.tag);
             for i in 0..self.contacts.len() {
                 let pace = self.me.pace;
-                if self.contacts[i].session.as_mut().is_some_and(|s| s.look(putting.as_ref(), now, pace)) {
+                let c = &mut self.contacts[i];
+                if c.session.as_mut().is_some_and(|s| s.look(putting.as_ref(), now, pace)) {
+                    if c.hello.is_none() && c.session.as_ref().is_some_and(Session::stale) {
+                        c.hello = Some((now, pace * 30));
+                    }
                     self.touch(i);
                 }
             }
@@ -1387,6 +1394,9 @@ impl Phone {
         if c.first && c.words.is_none() && c.their_generation == 0 {
             c.words = c.mine.as_ref().map(|m| invite::words(&c.words_key, &m.number));
         }
+        if b.split && c.hello.is_none() {
+            c.hello = Some((now, self.me.pace * 30));
+        }
         if let Some(no) = b.confirmed {
             c.confirmed = c.confirmed.max(no);
             let ids: Vec<Id> = (c.log.values_mut())
@@ -1418,7 +1428,9 @@ impl Phone {
                 return;
             }
             What::Used => {
-                (c.used, c.hello, c.session, c.answering) = (c.owner.is_none(), None, None, None);
+                if c.owner.is_none() && !c.first {
+                    (c.used, c.hello, c.session, c.answering) = (true, None, None, None);
+                }
                 return;
             }
             _ if r.no <= c.got_no => return,
@@ -1568,10 +1580,11 @@ impl Phone {
         };
         let mut r = Reader(&h.more);
         let (counter, got, generation) = (r.num()?, r.num()?, r.num()?.try_into().ok()?);
-        if counter <= c.heard {
+        let new_phone = c.theirs != Some(h.from);
+        // A new phone counts from the start, and its generation can't come twice.
+        if counter <= c.heard && !new_phone {
             return None;
         }
-        let new_phone = c.theirs != Some(h.from);
         if new_phone {
             let signature = r.array::<64>()?;
             let hash = replace_hash(&c.their_context, generation, &h.from);
@@ -1748,6 +1761,9 @@ impl Phone {
                 self.touch(i);
             }
         }
+        if !self.shown.is_empty() && now >= self.shown_until {
+            self.close_old();
+        }
         self.seal_old(now, random);
     }
 
@@ -1832,3 +1848,7 @@ pub(crate) struct Known {
     pub met: bool,
     pub compared: bool,
 }
+
+#[cfg(test)]
+#[path = "attacks.rs"]
+mod attacks;
