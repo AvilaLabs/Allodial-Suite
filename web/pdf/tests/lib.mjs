@@ -38,6 +38,8 @@ export const tools = {
     parts.push(latin(`xref\n0 ${at.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${at.length + 1}/Root ${c + 3} 0 R>>\nstartxref\n${n}\n%%EOF\n`));
     return Pdf.join(parts);
   },
+  convert: has('identify') && ((bytes) => { const f = join(dir(), 'a.jpg'); writeFileSync(f, bytes); try { return execFileSync('identify', ['-regard-warnings', f], { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { return ''; } }),
   gray(bytes, dpi, page = 1) { const f = join(dir(), 'a.pdf'); writeFileSync(f, bytes); const o = execFileSync('pdftoppm', ['-gray', '-r', String(dpi), '-f', String(page), '-l', String(page), '-cropbox', f], { maxBuffer: 1e9, stdio: ['ignore', 'pipe', 'ignore'] }), m = /^P5\s+(\d+)\s+(\d+)\s+255\s/.exec(o.subarray(0, 40).toString('latin1')); return { w: +m[1], h: +m[2], b: o.subarray(m[0].length) }; },
+  color(bytes, dpi, page = 1) { const f = join(dir(), 'a.pdf'); writeFileSync(f, bytes); const o = execFileSync('pdftoppm', ['-r', String(dpi), '-f', String(page), '-l', String(page), '-cropbox', f], { maxBuffer: 1e9, stdio: ['ignore', 'pipe', 'ignore'] }), m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(o.subarray(0, 40).toString('latin1')); return { w: +m[1], h: +m[2], b: o.subarray(m[0].length) }; },
   words(bytes, page) { const f = join(dir(), 'a.pdf'); writeFileSync(f, bytes); return execFileSync('pdftotext', [...(page ? ['-f', String(page), '-l', String(page)] : []), '-layout', f, '-'], { maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore'] }).toString(); },
 };

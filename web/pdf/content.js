@@ -181,7 +181,7 @@ class Run {
   * object(name) {
     const raw = this.res.dict('XObject')?.raw(name), x = this.doc.get(raw);
     if (!(x instanceof Stream) || this.hide) return;
-    if (x.dict.has('OC') && !shown(this.doc, x.dict.raw('OC'))) return;
+    if (!this.sink.all && x.dict.has('OC') && !shown(this.doc, x.dict.raw('OC'))) return;
     const kind = x.dict.name('Subtype');
     if (kind === 'Image') return yield* this.image(x, false);
     if (kind !== 'Form' && !x.dict.has('BBox')) return;
@@ -270,7 +270,7 @@ const OPS = {
   BMC(a) { this.marks.push({ tag: nameOf(a[0]) }); this.sink.mark?.(this.marks[this.marks.length - 1]); },
   BDC(a) {
     const tag = nameOf(a[0]), raw = a[1] instanceof Name ? this.res.dict('Properties')?.raw(a[1].name) : a[1], d = this.doc.get(raw), m = { tag, d: d instanceof Dict ? d : null, id: d instanceof Dict && typeof d.get('MCID') === 'number' ? d.get('MCID') : null };
-    if (tag === 'OC' && !shown(this.doc, raw)) { m.off = true; this.hide++; }
+    if (tag === 'OC' && !this.sink.all && !shown(this.doc, raw)) { m.off = true; this.hide++; }
     this.marks.push(m); this.sink.mark?.(m);
   },
   EMC() { this.unmark(); }, MP() {}, DP() {}, BX() {}, EX() {}, ri() {}, i() {}, EI() {},

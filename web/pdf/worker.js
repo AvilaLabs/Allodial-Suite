@@ -1,7 +1,7 @@
 // The engine of Allodial PDF in a worker of its own. It can't connect to anything, and it only knows the one file it was given.
 'use strict';
 
-importScripts('base.js', 'names.js', 'parse.js', 'write.js', 'filters.js', 'color.js', 'jpeg.js', 'jbig2.js', 'glyphs.js', 'fonts.js', 'content.js', 'pictures.js', 'draw.js', 'text.js', 'looks.js', 'engine.js');
+importScripts('base.js', 'names.js', 'parse.js', 'write.js', 'filters.js', 'color.js', 'jpeg.js', 'jpegwrite.js', 'jbig2.js', 'glyphs.js', 'fonts.js', 'content.js', 'pictures.js', 'draw.js', 'text.js', 'looks.js', 'engine.js');
 
 let own = null, bad = null;
 const jobs = new Map(), queue = [];

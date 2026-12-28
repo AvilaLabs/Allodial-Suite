@@ -9,15 +9,17 @@ const { Run, finish, Dict, Stream, Ref, nameOf, words, MOST } = Pdf;
 class Ear {
   constructor() { this.all = []; this.marks = []; this.flat = true; }
   mark(m) { this.marks.push(m); }
-  unmark() { this.marks.pop(); }
+  unmark() { const m = this.marks.pop(); if (m?.said) spread(m.said, m.t); }
   glyphs(list, font, g, run) {
     let id = -1, says = null;
     for (const m of this.marks) { if (m.id !== null) id = m.id; if (m.d?.has('ActualText')) says = m; }
     const form = run.open?.size ? -1 : id; // numbers inside a form are its own
-    if (says) { if (says.said) { says.said.push(...list.filter((x) => x.c)); for (const x of list) this.all.push({ ...x, c: { ...x.c, text: '' }, id: form, font }); return; } says.said = []; const t = words(says.d.get('ActualText')); list.forEach((x, i) => this.all.push({ ...x, c: { ...x.c, text: i ? '' : t }, id: form, font })); return; }
+    if (says) { says.said ||= []; says.t ??= words(says.d.get('ActualText')); for (const x of list) { const y = { ...x, c: { ...x.c, text: '' }, id: form, font }; this.all.push(y); says.said.push(y); } return; }
     if (this.all.length < 2e6) for (const x of list) { x.id = form; x.font = font; x.quiet = g.mode === 3; this.all.push(x); }
   }
 }
+/** The file says itself how some letters are to be read. They are shared out among their shapes. */
+function spread(list, t) { const l = [...t], n = list.length; l.forEach((c, i) => { list[l.length <= n ? i : Math.floor(i * n / l.length)].c.text += c; }); }
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 
 /** Letters that follow each other closely, as pieces of a line. */
@@ -207,5 +209,5 @@ function reading(doc, n, text) {
   }
   return out;
 }
-Object.assign(Pdf, { textSteps: steps, textOf, plainText: plain, findIn, quads, reading, structure, buildText: build });
+Object.assign(Pdf, { Ear, textSteps: steps, textOf, plainText: plain, findIn, quads, reading, structure, buildText: build });
 })();
