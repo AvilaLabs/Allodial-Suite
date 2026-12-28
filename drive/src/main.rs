@@ -1,4 +1,5 @@
-//! Allodial Drive, for trying out. It only knows the test words, so nobody's own key can end up in it.
+//! Allodial Drive, for trying out. The page in the browser takes your own key. This program only has the test words, for
+//! the demo and for folders, so nobody's own key passes through it.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -33,8 +34,8 @@ allodial-drive new-key FOLDER [TIME]  after a computer was stolen. It goes on wi
                                       doesn't have, and puts everything back if you say to when. Use it for each
                                       of your other folders too, without a time
 
-This is a first version for trying out. It uses public test words as its key, so don't put anything in it
-that matters to you.";
+With `web` you open Drive with your own key. The others use public test words, so whatever you put in those folders
+can be read by anybody who gets hold of the host's folder. This is a first version, so keep another copy.";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -111,8 +112,8 @@ fn page(store: String) -> server::Page {
     })
 }
 
-/// Starts a host with its page, and gives its address.
-fn host(folder: &Path, port: u16) -> Result<(TcpListener, Arc<DiskHost>, server::Page)> {
+/// Starts a host with its page, and gives its address. With `test` the page opens with the test words by itself.
+fn host(folder: &Path, port: u16, test: bool) -> Result<(TcpListener, Arc<DiskHost>, server::Page)> {
     if folder.is_dir() && !folder.join("host/lanes").is_dir() && fs::read_dir(folder)?.next().is_some() {
         return wrong(format!("{} has other things in it, so pick a new folder", folder.display()));
     }
@@ -127,14 +128,14 @@ fn host(folder: &Path, port: u16) -> Result<(TcpListener, Arc<DiskHost>, server:
         fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
         suite_core::disk::write_whole(&name, hex(&b).as_bytes())?;
     }
-    let store = fs::read_to_string(name)?;
+    let store = fs::read_to_string(name)? + if test { "\ntry" } else { "" };
     let l = TcpListener::bind(("127.0.0.1", port))
         .map_err(|e| Fail::Disk(format!("port {port} can't be used, maybe because this runs already: {e}")))?;
     Ok((l, Arc::new(host), page(store)))
 }
 
 fn web(folder: &Path, port: u16) -> Result<()> {
-    let (l, host, page) = host(folder, port)?;
+    let (l, host, page) = host(folder, port, false)?;
     println!("Open this in a browser:\n  http://127.0.0.1:{port}/");
     println!("What the host gets to see is in {}", folder.join("host").display());
     println!("Stop with Ctrl-C at any moment. Starting it again goes on where it was.");
@@ -143,7 +144,7 @@ fn web(folder: &Path, port: u16) -> Result<()> {
 }
 
 fn demo(folder: &Path) -> Result<()> {
-    let (l, host, page) = host(folder, PORT)?;
+    let (l, host, page) = host(folder, PORT, true)?;
     let address = l.local_addr()?.to_string();
     std::thread::spawn(move || server::serve(l, host, Some(page)));
     let (laptop, desktop) = (folder.join("laptop"), folder.join("desktop"));

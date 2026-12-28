@@ -284,7 +284,8 @@ const side = h('aside', {},
       ['Change dark and light', darkLight],
       ['Reset the made-up files', () => { S.files = madeUpFiles(); S.computers = COMPUTERS.map((c) => ({ ...c })); S.online = true; go('files'); }],
     ], true) }, h('span', {}, real ? 'Look' : 'Try things out')),
-    h('p', {}, real ? 'A try-out with test words that everybody knows. Not for your own files yet.' : 'Made-up files. Nothing leaves this page.')));
+    h('p', {}, real ? '' : 'Made-up files. Nothing leaves this page.')));
+const notice = () => { $('.low p', side).textContent = { try: 'A try-out with test words that everybody knows. Not for your own files.', words: 'An early version. Keep another copy of your files.' }[S.how === 'app' ? 'words' : S.how] || ''; };
 function darkLight() { document.documentElement.style.colorScheme = dark() ? 'light' : 'dark'; }
 const dark = () => { const c = document.documentElement.style.colorScheme; return c ? c === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
 $('#app').append(side, h('div', { id: 'top' }, h('label', { class: 'search' }, icon('search'), search, h('kbd', {}, '/'))), main, foot, picker);
@@ -448,7 +449,7 @@ function header(want) {
     const one = picked.length === 1 && picked[0], ids = picked.map((f) => f.id);
     right = S.view === 'deleted'
       ? [button('Bring back', () => bringBack(ids), { class: 'solid' }), button('Remove for good', () => forGood(ids))]
-      : [one && button('Open', () => open(one)), one && !isFolder(one) && button('History', () => view(one, true)), one && button('Rename', () => rename(one)),
+      : [one && button('Open', () => openFile(one)), one && !isFolder(one) && button('History', () => view(one, true)), one && button('Rename', () => rename(one)),
         button('Move', () => chooseFolder(ids)), button('Download', () => downloads(ids)), button('Delete', () => remove(ids))];
     if (!one) right.unshift(h('span', { class: 'many' }, `${picked.length} selected`));
     right.push(h('button', { class: 'round', 'aria-label': 'Clear the selection', onclick: () => { S.picked.clear(); render(); } }, icon('close')));
@@ -558,7 +559,8 @@ function putBack() {
 
 // ---- opening a file ----------------------------------------------------------------------------------------
 
-function open(f) {
+/** Not called `open`, since that would take the place of the browser's own. */
+function openFile(f) {
   if (isFolder(f)) {
     if (S.view === 'deleted') return;
     const r = items.get(f.id)?.firstChild.getBoundingClientRect();
@@ -954,7 +956,13 @@ function realComputers() {
   fill();
   page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening this page or by running Drive. A browser that has forgotten its storage counts as a new one.'),
     rows,
-    h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')));
+    h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')),
+    h('div', { class: 'conn' }, h('strong', {}, 'This browser'), h('p', {}, 'It keeps the key to your files, so that you don’t have to open them each time. Somebody else who can use it can read them.'), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
+}
+
+function forgetHere() {
+  const back = { words: 'You can open them again with your words.', app: 'You can open them again with your Allodial Key.' }[S.how] || '';
+  ask('Forget everything here?', `${S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}This browser forgets the key and what it knows about your files. The files stay where they are. ${back}`, 'Forget it', real.keys.leave);
 }
 
 function stolen(c) {
@@ -965,9 +973,10 @@ function stolen(c) {
     h('div', { class: 'pick' }, said, tape.el), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { t = null; second(); } }, 'Put nothing back'), h('button', { class: 'solid', onclick: second }, 'Continue')));
   box.append(first);
   box.showModal();
+  locking = true;
   tape.to(t);
   function second() {
-    if (real) return lock();
+    if (real) return theNextKey(box, it, lock);
     box.replaceChildren(h('h2', {}, 'Make a new key'), h('p', {}, `The new key comes from your seed words, and those aren’t on ${it}. What was already on it can still be read by whoever has it. Nothing new can.`),
       h('div', { class: 'ways' }, h('button', { class: 'way', onclick: work }, h('strong', {}, 'Use Allodial Key'), h('span', {}, 'You confirm it there')), h('button', { class: 'way', onclick: work }, h('strong', {}, 'Type my words'), h('span', {}, 'They are used once and forgotten'))),
       h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel')));
@@ -999,18 +1008,40 @@ function stolen(c) {
       render();
     }, 700 * (i + 1)));
   }
-  box.addEventListener('close', () => tape.end());
+  box.addEventListener('close', () => { tape.end(); locking = false; });
+}
+
+/** The next key, from where the first one came from. It asks for it in `box`, and `then` goes on. */
+function theNextKey(box, it, then) {
+  if (S.how === 'try' || S.newer) return then();
+  const cancel = h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), only = it ? `, and those aren’t on ${it}` : '';
+  if (S.how === 'words') {
+    const f = wordsField(async (w) => { await real.keys.words(w); then(); });
+    box.replaceChildren(h('h2', {}, 'Type your words'), h('p', {}, `The new key comes from your words${only}. They are used once and then forgotten.`), h('div', { class: 'typing' }, f.area, f.hint), h('div', { class: 'actions end' }, cancel, f.ok));
+    return f.area.focus();
+  }
+  const spot = h('div', { class: 'typing' }), show = (...kids) => spot.replaceChildren(...kids);
+  show.here = () => spot.isConnected;
+  const next = h('button', { class: 'solid', onclick: () => {
+    next.remove();
+    // With the key in use now too, since that shows that it is the same Allodial Key.
+    fromApp(show, then, no, null, S.generation).catch((e) => no(e.message));
+  } }, it ? 'I replaced it' : 'Continue');
+  const no = (why) => { show(h('p', { class: 'hint', role: 'alert' }, why)); next.textContent = 'Try again'; actions.append(next); };
+  const actions = h('div', { class: 'actions end' }, cancel, next);
+  box.replaceChildren(h('h2', {}, it ? 'Replace the key in Allodial Key first' : 'Confirm it in Allodial Key'), h('p', {}, it ? `Do that on its Device page. The new key comes from your signing device or your words${only}. Then come back here.` : 'It has the new key, and it asks if Allodial Suite may have it.'), spot, actions);
+  next.focus();
 }
 
 /** Another computer has gone on with a new key, and this browser hears nothing until it has it too. */
-let newer = null;
+let newer = null, locking = false;
 function newKeyThere(over) {
   if (!over) { newer?.shut(); return void (newer = null); }
-  if (newer) return;
+  if (newer || locking) return; // locking a computer out takes the new key itself
   const box = (newer = dialog());
-  const first = (trouble) => box.replaceChildren(h('h2', {}, 'There is a new key'), h('p', {}, 'One of your computers was reported stolen, and your files go on under a new key. This browser needs it too before it shows anything new. What you change here until then comes along.'),
+  const first = (trouble) => box.replaceChildren(h('h2', {}, 'There is a new key'), h('p', {}, S.newer ? 'You replaced the key in Allodial Key. Your files here are still under the one from before, so whoever has that one can still read them. If a computer was stolen, use “It was stolen” on the Computers page instead. That also puts back what was changed since.' : 'One of your computers was reported stolen, and your files go on under a new key. This browser needs it too before it shows anything new. What you change here until then comes along.'),
     ...(trouble ? [h('p', { class: 'hint', role: 'alert' }, trouble)] : []),
-    h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Later'), h('button', { class: 'solid', autofocus: true, onclick: use }, trouble ? 'Try again' : 'Use the new key')));
+    h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Later'), h('button', { class: 'solid', autofocus: true, onclick: () => theNextKey(box, null, use) }, trouble ? 'Try again' : 'Use the new key')));
   async function use() {
     box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), 'Changing the key')));
     try { await real.nextKey(null); box.shut(); toast('This browser has the new key'); } catch (e) { first(e.message); }
@@ -1037,53 +1068,102 @@ function elsewhere() {
 // ---- the first start ---------------------------------------------------------------------------------------------
 
 const EXAMPLE = 'legal winner thank year wave sausage worth useful legal winner thank yellow'.split(' ');
+const shuffled = (l) => l.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+const waitingFor = (what) => h('div', { class: 'waiting' }, h('span', { class: 'mark moving spin', html: ICON.moving }), what);
+const way = (big, small, act, main) => h('button', { class: `way${main ? ' main' : ''}`, onclick: act }, h('strong', {}, big), h('span', {}, small));
+
+/** Asks the Allodial Key app. `show` puts what it is given where it belongs, and `ok` or `no` comes when there is an
+ *  answer. `fresh` comes if its key is a later one that was never used here. */
+async function fromApp(show, ok, no, fresh, from) {
+  let over = false;
+  const heard = (is, why) => { if (over || !show.here()) return; over = true; is === 'ready' ? ok() : is === 'new' ? fresh() : no(why); };
+  const url = await real.keys.askApp(heard, from), link = h('a', { href: url, target: '_blank', rel: 'opener' }, 'Ask again');
+  show(waitingFor('Waiting for your key'), h('p', { class: 'note' }, 'Nothing opened, or the page can’t be reached? Start the Allodial Key app on this computer, and then ', link, '.'));
+  window.open(url, '_blank');
+}
+
+/** Words that somebody types in. `use` gets them, and what it throws is shown. */
+function wordsField(use) {
+  const area = h('textarea', { rows: 3, placeholder: 'Your words, with spaces between them', 'aria-label': 'Your words', autofocus: true, spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off' });
+  const say = (n) => (real ? `${words.count(n, 'word')}. There should be 12 or 24.` : `${words.count(n, 'word')}. There should be 12 or 24. Don’t type real ones here.`);
+  const hint = h('p', { class: 'hint', 'aria-live': 'polite' }, real ? '\u00a0' : 'This is a try-out. Don’t type real words here.');
+  const ok = h('button', { class: 'solid', disabled: true, onclick: async () => {
+    ok.disabled = true;
+    try { await use(area.value); area.value = ''; } catch (e) { hint.textContent = e.message; ok.disabled = false; }
+  } }, 'Continue');
+  area.addEventListener('input', () => { const n = area.value.trim().split(/\s+/).filter(Boolean).length; ok.disabled = ![12, 24].includes(n); hint.textContent = ok.disabled ? say(n) : 'Complete.'; });
+  area.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!ok.disabled) ok.click(); } });
+  return { area, hint, ok };
+}
+
+let starting = null;
 function firstStart() {
   leaveTime(true);
-  const card = h('div', { class: 'card' }), box = h('dialog', { class: 'start' }, card);
+  const card = h('div', { class: 'card' }), box = h('dialog', { class: 'start' }, h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')), card);
   document.body.append(box);
   box.showModal();
-  box.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
+  box.addEventListener('cancel', (e) => { e.preventDefault(); if (!real) done(); });
   box.addEventListener('close', () => box.remove());
   const step = (...kids) => {
     card.replaceChildren(...kids.flat());
     if (!still()) card.animate([{ opacity: 0, transform: 'translateX(14px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
     (card.querySelector('[autofocus]') || card.querySelector('button'))?.focus({ preventScroll: true });
   };
-  const way = (big, small, act, main) => h('button', { class: `way${main ? ' main' : ''}`, onclick: act }, h('strong', {}, big), h('span', {}, small));
   const back = (to) => h('button', { class: 'quiet', onclick: to }, 'Back');
+  let fresh = EXAMPLE;
 
   function welcome() {
-    step(h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')), h('h1', {}, 'Your files, and only yours'),
+    step(h('h1', {}, 'Your files, and only yours'),
       h('p', {}, 'There is no account and no password. A key opens everything, and only you have it.'),
-      h('div', { class: 'ways' }, way('Use Allodial Key', 'Best if you have it. You confirm it there', key, true), way('Make new words', '12 words to write on paper', write), way('I have words', 'To open files you already have', typed)));
+      h('div', { class: 'ways' }, way('Use Allodial Key', 'Best if you have it. You confirm it there', () => key(), true), way('Make new words', '12 words to write on paper', async () => { if (real) fresh = (await real.keys.newWords()).split(' '); write(); }), way('I have words', 'To open files you already have', typed)),
+      real && h('p', { class: 'note' }, 'This is an early version, so keep another copy of what you put in. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'look around'), ' with test words that everybody knows.'));
   }
-  function key() {
-    step(h('h1', {}, 'Confirm it in Allodial Key'), h('p', {}, 'It shows “Open Drive in this browser”. Your words stay where they are.'), h('div', { class: 'waiting' }, h('span', { class: 'mark moving spin', html: ICON.moving }), 'Waiting for your key'), h('div', { class: 'actions' }, back(welcome)));
-    const here = card.firstChild;
-    setTimeout(() => card.firstChild === here && server(), 2200);
+  function key(from) {
+    if (!real) {
+      step(h('h1', {}, 'Confirm it in Allodial Key'), h('p', {}, 'It asks if Allodial Suite may open here. Your words stay where they are.'), waitingFor('Waiting for your key'), h('div', { class: 'actions' }, back(welcome)));
+      const here = card.firstChild;
+      return void setTimeout(() => card.firstChild === here && server(), 2200);
+    }
+    const spot = h('div', { class: 'spot' }), show = (...kids) => spot.replaceChildren(...kids);
+    show.here = () => spot.isConnected;
+    step(h('h1', {}, 'Confirm it in Allodial Key'), h('p', {}, 'It asks if Allodial Suite may open here. Your words stay where they are.'), spot, h('div', { class: 'actions' }, back(welcome)));
+    const no = (why) => show(h('p', { class: 'hint', role: 'alert' }, why), h('button', { class: 'quiet edge', onclick: () => key(from) }, 'Try again'));
+    fromApp(show, opening, no, unused, from).catch((e) => no(e.message));
+  }
+  /** The app has replaced its key at some time, and the one it has now was never used here. */
+  function unused() {
+    step(h('h1', {}, 'Have you used Drive before?'), h('p', {}, 'Your Allodial Key has replaced its everyday key at some time, and nothing here belongs to the one it has now. Files from before may be under an earlier one.'),
+      h('div', { class: 'ways' }, way('No, start with nothing', 'If this is your first time here', () => { opening(); real.keys.begin(); }, true), way('Yes, look for my files', 'Your signing device gives the earlier keys, and you confirm each of them', () => key(0))),
+      h('div', { class: 'actions' }, back(welcome)));
   }
   function write() {
     step(h('h1', {}, 'Write these down, on paper'), h('p', {}, h('strong', {}, 'They are the only way back in. '), 'Nobody can reset them, and whoever reads them can read your files.'),
-      h('ol', { class: 'words' }, EXAMPLE.map((w) => h('li', {}, w))),
-      h('p', { class: 'note' }, 'These are example words, the same for everybody. A separate device keeps words safer than a browser can, and you can move to one later.'),
-      h('div', { class: 'actions' }, back(welcome), h('button', { class: 'solid', onclick: () => prove([3, 7, 11]) }, 'I wrote them down')));
+      h('ol', { class: 'words' }, fresh.map((w) => h('li', {}, w))),
+      h('p', { class: 'note' }, `${real ? '' : 'These are example words, the same for everybody. '}A separate device keeps words safer than a browser can, and you can move to one later.`),
+      h('div', { class: 'actions' }, back(welcome), h('button', { class: 'solid', onclick: () => prove(real ? shuffled([...Array(12).keys()]).slice(0, 3).map((i) => i + 1).sort((a, b) => a - b) : [3, 7, 11]) }, 'I wrote them down')));
   }
   function prove(which) {
     const [n, ...rest] = which;
-    if (!n) return server();
-    const right = EXAMPLE[n - 1], pool = [...new Set(EXAMPLE)].filter((w) => w !== right).sort(() => Math.random() - 0.5).slice(0, 5);
-    const all = [right, ...pool].sort(() => Math.random() - 0.5), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');
+    if (!n) return real ? use(fresh.join(' ')) : server();
+    const right = fresh[n - 1], all = shuffled([right, ...shuffled([...new Set([...fresh, ...EXAMPLE])].filter((w) => w !== right)).slice(0, 5)]), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');
     step(h('h1', {}, `Which one is word ${n}?`), h('p', {}, 'Look at your paper.'), h('div', { class: 'choices' }, all.map((w) => h('button', { onclick: (e) => {
       if (w === right) return prove(rest);
       hint.textContent = `“${w}” isn’t word ${n}. Check your paper.`;
       if (!still()) e.currentTarget.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 160 });
     } }, w))), hint, h('div', { class: 'actions' }, back(write)));
   }
+  async function use(list) {
+    await real.keys.words(list);
+    fresh = EXAMPLE;
+    opening();
+  }
   function typed() {
-    const area = h('textarea', { rows: 3, placeholder: 'Your words, with spaces between them', 'aria-label': 'Your words', autofocus: true, spellcheck: 'false', autocomplete: 'off' });
-    const ok = h('button', { class: 'solid', disabled: true, onclick: server }, 'Continue'), hint = h('p', { class: 'hint' }, 'This is a try-out. Don’t type real words here.');
-    area.addEventListener('input', () => { const n = area.value.trim().split(/\s+/).filter(Boolean).length; ok.disabled = ![12, 24].includes(n); hint.textContent = ok.disabled ? `${words.count(n, 'word')}. There should be 12 or 24. Don’t type real ones here.` : 'Complete.'; });
-    step(h('h1', {}, 'Type your words'), h('p', {}, 'They are used once to make this browser’s key, and then forgotten.'), area, hint, h('div', { class: 'actions' }, back(welcome), ok));
+    const f = wordsField(real ? use : server);
+    step(h('h1', {}, 'Type your words'), h('p', {}, real ? 'Only words that you made here. They are used once to make this browser’s key, and then forgotten. If yours are on a signing device they never have to leave it, so go back and use Allodial Key.' : 'They are used once to make this browser’s key, and then forgotten.'), f.area, f.hint, h('div', { class: 'actions' }, back(welcome), f.ok));
+  }
+  function opening() {
+    starting = done;
+    step(h('h1', {}, 'Opening your files'), waitingFor('Looking for them at the server'));
   }
   function server() {
     const own = h('input', { type: 'text', placeholder: 'drive.example.org', 'aria-label': 'Address of your server', spellcheck: 'false' });
@@ -1094,12 +1174,14 @@ function firstStart() {
   }
   function done() {
     const end = () => { box.close(); box.remove(); };
+    starting = null;
     go('files');
     if (still()) return end();
     [...items.values()].forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(26px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 120 + i * 22, easing: EASE, fill: 'backwards' }));
     box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).onfinish = end;
   }
   welcome();
+  starting = done; // another window may be the one where it is opened
 }
 
 // ---- small windows, menus and messages ------------------------------------------------------------------------------
@@ -1269,8 +1351,8 @@ list.addEventListener('pointerdown', (e) => {
   addEventListener('keydown', esc, true);
 });
 list.addEventListener('dragstart', (e) => e.preventDefault());
-list.addEventListener('dblclick', (e) => { const el = e.target.closest('.item'); if (el && !e.target.closest('.mark')) open(S.files.get(el.dataset.id)); });
-list.addEventListener('click', (e) => { const el = e.target.closest('.item'); if (el && e.pointerType === 'touch') open(S.files.get(el.dataset.id)); });
+list.addEventListener('dblclick', (e) => { const el = e.target.closest('.item'); if (el && !e.target.closest('.mark')) openFile(S.files.get(el.dataset.id)); });
+list.addEventListener('click', (e) => { const el = e.target.closest('.item'); if (el && e.pointerType === 'touch') openFile(S.files.get(el.dataset.id)); });
 $('#scroll').addEventListener('pointerdown', (e) => { if (!e.target.closest('.item, #page, button') && S.picked.size) { S.picked.clear(); picks(); } });
 list.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -1280,7 +1362,7 @@ list.addEventListener('contextmenu', (e) => {
   if (!S.picked.has(f.id)) pick(f.id, {});
   const ids = [...S.picked], one = ids.length === 1;
   menu({ x: e.clientX, y: e.clientY }, S.view === 'deleted' ? [['Bring back', () => bringBack(ids)], ['Remove for good', () => forGood(ids)]] : [
-    one && ['Open', () => open(f)], one && !isFolder(f) && ['History', () => view(f, true)], one && ['Rename', () => rename(f)], ['Move', () => chooseFolder(ids)],
+    one && ['Open', () => openFile(f)], one && !isFolder(f) && ['History', () => view(f, true)], one && ['Rename', () => rename(f)], ['Move', () => chooseFolder(ids)],
     one && (S.view !== 'files' || S.query) && ['Show where it is', () => show(f)], ['Download', () => downloads(ids)], ['Delete', () => remove(ids)]]);
 });
 
@@ -1304,7 +1386,7 @@ addEventListener('keydown', (e) => {
     const i = all.indexOf(S.last), n = i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + d));
     if (e.shiftKey && i >= 0) { S.picked.add(all[n]); S.last = all[n]; picks(); } else pick(all[n], {});
     items.get(all[n]).scrollIntoView({ block: 'nearest' });
-  } else if ((e.key === 'Enter' || e.key === ' ') && ids.length === 1) { e.preventDefault(); open(f); }
+  } else if ((e.key === 'Enter' || e.key === ' ') && ids.length === 1) { e.preventDefault(); openFile(f); }
   else if (e.key === 'Delete' && ids.length && canDrag()) remove(ids);
   else if (e.key === 'F2' && ids.length === 1 && canDrag()) { e.preventDefault(); rename(f); }
   else if (e.key === 'Backspace' && S.view === 'files' && S.folder) { e.preventDefault(); go('files', cur(S.files.get(S.folder)).parent); }
@@ -1340,6 +1422,7 @@ function follow() {
       .sort((a, b) => b.here - a.here || b.seen - a.seen);
     S.ready = true;
     render({ fresh: first });
+    if (first) starting?.();
     if (S.query) lookInside();
     for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();
     document.querySelector('dialog.viewer')?.fresh?.();
@@ -1347,7 +1430,7 @@ function follow() {
   };
   real.start({
     view: (v) => { view = v; take(); },
-    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over; S.ready || !S.trouble ? status() : render(); newKeyThere(s.over); },
+    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.generation = s.generation; S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(); },
     sync: (which, p) => {
       for (const id of which) {
         const f = id.sync ? id : S.files.get(id);

@@ -80,10 +80,11 @@ pub struct Known {
 
 impl Web {
     /// Goes on from the notes if there are any. Otherwise it gets everything from the host. Until something is
-    /// changed here it takes no number, since there are only so many and browsers forget easily.
-    pub fn open(keep: Box<dyn Keep>, roots: Vec<Key>, out: Outside, name: &str) -> Result<Web> {
+    /// changed here it takes no number, since there are only so many and browsers forget easily. If the host has nothing
+    /// yet, it begins under the key with the number `first`.
+    pub fn open(keep: Box<dyn Keep>, roots: Vec<Key>, first: u32, out: Outside, name: &str) -> Result<Web> {
         let mut rows = match keep.entries()?.is_empty() {
-            true => Rows::start(keep, roots, out)?.0,
+            true => Rows::start(keep, roots, first, out)?.0,
             false => Rows::open(keep, out, |_, _| {})?,
         };
         rows.name = Some(name.to_string());

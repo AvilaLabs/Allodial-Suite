@@ -17,8 +17,8 @@ a real folder that is kept the same on every computer.
 
 ## 2. The key
 
-Allodial Key opens everything on your own machine, and a server has no accounts. If you don't have a signing device, you'll be able to make a seed in the
-browser and start at once. The page will tell you that a device is safer, and there will be a way to move to one. The browser shows the words once and
+Allodial Key opens everything on your own machine, and a server has no accounts. If you don't have a signing device, you can make a seed in the
+browser and start at once. The page tells you that a device is safer, and there will be a way to move to one. The browser shows the words once and
 forgets them. It keeps only the everyday key.
 
 Moving to a device means a new seed on the device, and the files are encrypted again under its keys. Whoever copied the old seed can still open the old

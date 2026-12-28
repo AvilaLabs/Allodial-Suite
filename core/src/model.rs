@@ -5,6 +5,7 @@
 //! agree on everything, in whatever order they learned them.
 
 use crate::crypto::{th, Key, Proof, Seal};
+use crate::keys::UNKNOWN;
 use crate::wire::{Reader, Writer};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -642,7 +643,8 @@ pub fn date(seconds: u64) -> (u64, u64, u64) {
 
 /// The key of one file. Handing it over later shares that file and nothing else.
 pub fn file_key(roots: &[Key], sealed: (u32, Id)) -> Option<Seal> {
-    Some(Seal::new("file-key", roots.get(sealed.0 as usize)?, &sealed.1))
+    let root = roots.get(sealed.0 as usize).filter(|r| **r != UNKNOWN)?;
+    Some(Seal::new("file-key", root, &sealed.1))
 }
 
 /// What the host has to see before it lets a piece of a file go.

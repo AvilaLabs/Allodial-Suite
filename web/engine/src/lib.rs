@@ -6,15 +6,15 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, th, Hash, Key, Seal};
+use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, Hash, Key, Seal};
 use suite_core::model::{FileData, Id};
-use suite_core::rows::{hex, Keep, Outside};
+use suite_core::rows::{hex, in_use, Keep, Outside};
 use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, Fail, Result};
 use suite_host::{read_piece, refusal, Ask, Carry, Far};
 
-/// The words everybody knows. This version takes no others, so nobody's own can end up in it.
+/// The words everybody knows, for looking around.
 const TEST_WORDS: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const GENERATIONS: u32 = 16;
@@ -63,7 +63,8 @@ enum Write {
     Small(String, Vec<u8>),
 }
 
-/// The notes are kept in memory as they are, and leave it sealed.
+/// The notes are kept in memory as they are, and leave it sealed. Only the keys and `seal`, which opens the rest, leave
+/// it as they are.
 struct Notes {
     key: Key,
     roots: Vec<u8>,
@@ -111,13 +112,15 @@ impl Keep for Shared {
     }
 
     fn save(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
-        // The keys come from the words each time, and aren't written anywhere.
-        if name != "key" {
-            let mut n = self.0.lock().expect("one thread");
-            let sealed = n.seal(name.as_bytes(), bytes);
-            n.small.insert(name.into(), bytes.to_vec());
-            n.todo.push(Write::Small(name.into(), sealed));
+        let mut n = self.0.lock().expect("one thread");
+        if name == "key" {
+            n.roots = bytes.to_vec();
+            n.todo.push(Write::Small(name.into(), bytes.to_vec()));
+            return Ok(());
         }
+        let sealed = n.seal(name.as_bytes(), bytes);
+        n.small.insert(name.into(), bytes.to_vec());
+        n.todo.push(Write::Small(name.into(), sealed));
         Ok(())
     }
 
@@ -141,8 +144,25 @@ struct Sending {
     parts: Vec<[u8; 32]>,
 }
 
+/// Where the keys came from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    Words,
+    /// The Allodial Key app gave them. The last one is the one it uses now.
+    App,
+    /// The test words, which everybody knows.
+    Try,
+}
+
+const HOW: [(How, &str); 3] = [(How::Words, "words"), (How::App, "app"), (How::Try, "try")];
+
 #[derive(Default)]
 struct Engine {
+    /// What somebody gave to open it, or to go on after a computer was stolen. It is only kept in memory.
+    given: Option<(How, Vec<Key>)>,
+    /// Opens the answer of the Allodial Key app.
+    asked: Option<[u8; 32]>,
+    how: Option<How>,
     web: Option<Web>,
     notes: Option<Shared>,
     sending: BTreeMap<u64, Sending>,
@@ -166,19 +186,18 @@ impl Engine {
 
     fn call(&mut self, what: u32, r: &mut Reader) -> Result<Vec<u8>> {
         Ok(match what {
-            0 => {
-                self.open(r)?;
-                vec![]
-            }
+            0 => self.open(r)?.map_or("null".into(), |how| format!("\"{how}\"")).into(),
             1 => {
+                let newer = self.how == Some(How::App) && self.next_keys().is_some();
                 let web = self.web()?;
                 web.round()?;
                 let (mark, over, s) = (web.mark(), web.state().over, web.status().clone());
+                let generation = web.generation();
                 let new = self.seen.replace(mark) != Some(mark);
                 let notes: Vec<String> = s.notes.iter().map(|n| text(n)).collect();
                 let notes = notes.join(",");
                 let (online, safe) = (s.online, s.safe);
-                format!("{{\"new\":{new},\"over\":{over},\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
+                format!("{{\"new\":{new},\"over\":{over},\"newer\":{newer},\"generation\":{generation},\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
                     .into()
             }
             2 => self.web()?.beat()?.to_string().into(),
@@ -228,12 +247,21 @@ impl Engine {
                 open_piece(&key, hash, &body).ok_or_else(|| Fail::Lost("gave back a damaged piece".into()))?
             }
             12 => {
-                let web = self.web()?;
                 let back_to = if r.byte() == Some(1) { r.num() } else { None };
-                let roots = keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?;
-                let up_to = web.generation() as usize + 2;
-                let roots = roots.get(..up_to).ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;
-                web.next_key(roots, back_to)?.to_string().into()
+                if self.how == Some(How::Try) {
+                    self.given = Some((How::Try, self.keys_of(TEST_WORDS)?));
+                }
+                while let Some(roots) = self.next_keys() {
+                    // The app may be further ahead. With words it is always one step.
+                    let last =
+                        self.how != Some(How::App) || self.given.as_ref().is_none_or(|g| g.1.len() == roots.len());
+                    let n = self.web()?.next_key(&roots, back_to.filter(|_| last))?;
+                    if last {
+                        self.given = None; // so that a thief doesn't find the keys that come after this one
+                        return Ok(n.to_string().into());
+                    }
+                }
+                return Err(Fail::Disk("the new key isn't here yet".into()));
             }
             13 => {
                 let (gone, mut files) = (r.byte() == Some(1), Vec::new());
@@ -242,24 +270,103 @@ impl Engine {
                 }
                 self.web()?.remove(&files, gone)?.to_string().into()
             }
+            14 => {
+                let ready = self.give(r)?;
+                if ready { "true" } else { "false" }.into()
+            }
+            15 => {
+                let mut b = [0; 16];
+                fill(&mut b);
+                keys::new_words(&b).into()
+            }
+            16 => loop {
+                let mut b = [0; 32];
+                fill(&mut b);
+                if let Some(to) = keys::ask(&b) {
+                    self.asked = Some(b);
+                    break to.iter().map(|x| format!("{x:02x}")).collect::<String>().into();
+                }
+            },
             _ => return Err(odd()),
         })
     }
 
-    fn open(&mut self, r: &mut Reader) -> Result<()> {
+    fn keys_of(&self, words: &str) -> Result<Vec<Key>> {
+        keys::roots(words, GENERATIONS - 1).map_err(Fail::Disk)
+    }
+
+    /// The keys up to the one after the one in use, if they are here.
+    fn next_keys(&self) -> Option<Vec<Key>> {
+        Some(self.given.as_ref()?.1.get(..self.web.as_ref()?.generation() as usize + 2)?.to_vec())
+    }
+
+    /// Takes the keys, from words or from the app. If it is open already they have to be the same ones and go on
+    /// further. It says no if nobody has used the app's key for this yet, but maybe one from before.
+    fn give(&mut self, r: &mut Reader) -> Result<bool> {
+        let (how, roots) = match r.byte().ok_or_else(odd)? {
+            0 => {
+                let words = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
+                (How::Words, self.keys_of(&words)?)
+            }
+            1 => {
+                let secret = self.asked.take().ok_or_else(|| Fail::Disk("this answer was used already".into()))?;
+                let answer = keys::read_answer(&secret, r.0);
+                (How::App, answer.ok_or_else(|| Fail::Disk("the answer from Allodial Key can't be read".into()))?.1)
+            }
+            _ => (How::Try, self.keys_of(TEST_WORDS)?),
+        };
+        if let Some(notes) = &self.notes {
+            let now = notes.0.lock().expect("one thread").roots.as_chunks::<32>().0.to_vec();
+            let mut both = roots.iter().zip(&now).filter(|(a, b)| **a != keys::UNKNOWN && **b != keys::UNKNOWN);
+            if both.any(|(a, b)| a != b) {
+                let what =
+                    if how == How::App { "this Allodial Key isn't the one" } else { "these words aren't the ones" };
+                return Err(Fail::Disk(format!("{what} that Drive was opened with")));
+            }
+            if roots.len() <= now.len() {
+                let m = "Allodial Key still has the key from before. Replace the everyday key there first, on its Device page";
+                return Err(Fail::Disk(m.into()));
+            }
+        }
+        let unsure = self.notes.is_none() && roots[0] == keys::UNKNOWN;
+        let ready = !unsure || in_use(&Far(Page), roots.last().expect("never empty"))?;
+        self.given = Some((how, roots));
+        Ok(ready)
+    }
+
+    /// Goes on from the notes, or starts with the keys that were given. Without either it says nothing.
+    fn open(&mut self, r: &mut Reader) -> Result<Option<&'static str>> {
         let name = String::from_utf8(r.bytes().ok_or_else(odd)?.to_vec()).map_err(|_| odd())?;
-        let roots = keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?;
-        let key = th("allodial-suite/v0/browser-notes", &[&roots[0]]);
-        let mut n = Notes { key, roots: roots.concat(), entries: vec![], small: BTreeMap::new(), todo: vec![] };
-        let damaged = || Fail::Disk("the notes in this browser are damaged".into());
-        for i in 0..r.num().ok_or_else(odd)? as u32 {
-            let sealed = r.bytes().ok_or_else(odd)?;
-            n.entries.push(open_note(&key, &i.to_be_bytes(), sealed).ok_or_else(damaged)?);
+        let (mut entries, mut small) = (Vec::new(), BTreeMap::new());
+        for _ in 0..r.num().ok_or_else(odd)? {
+            entries.push(r.bytes().ok_or_else(odd)?);
         }
         while !r.is_empty() {
             let place = r.bytes().ok_or_else(odd)?;
-            let b = open_note(&key, place, r.bytes().ok_or_else(odd)?).ok_or_else(damaged)?;
-            n.small.insert(String::from_utf8(place.to_vec()).map_err(|_| odd())?, b);
+            small.insert(String::from_utf8(place.to_vec()).map_err(|_| odd())?, r.bytes().ok_or_else(odd)?);
+        }
+        let seal = small.remove("seal").and_then(|k| k.try_into().ok());
+        let kept = small.remove("key").map(|k| k.as_chunks::<32>().0.to_vec()).filter(|k| !k.is_empty());
+        let (how, roots) = match (kept, &self.given) {
+            (Some(roots), _) => (None, roots),
+            (None, Some((how, roots))) => (Some(*how), roots.clone()),
+            (None, None) => return Ok(None),
+        };
+        let first = if how == Some(How::App) { roots.len() as u32 - 1 } else { 0 };
+        let key: Key = seal.unwrap_or_else(|| {
+            let mut b = [0; 32];
+            fill(&mut b);
+            b
+        });
+        let mut n = Notes { key, roots: roots.concat(), entries: vec![], small: BTreeMap::new(), todo: vec![] };
+        n.todo.push(Write::Small("seal".into(), key.to_vec()));
+        let damaged = || Fail::Disk("the notes in this browser are damaged".into());
+        for (i, sealed) in entries.iter().enumerate() {
+            n.entries.push(open_note(&key, &(i as u32).to_be_bytes(), sealed).ok_or_else(damaged)?);
+        }
+        for (place, sealed) in small {
+            let b = open_note(&key, place.as_bytes(), sealed).ok_or_else(damaged)?;
+            n.small.insert(place, b);
         }
         let notes = Shared(Arc::new(Mutex::new(n)));
         let out = Outside {
@@ -268,10 +375,20 @@ impl Engine {
             random: Box::new(fill),
             clock: Box::new(|| unsafe { clock() } as u64),
         };
-        self.web = Some(Web::open(Box::new(notes.clone()), roots, out, &name)?);
-        self.notes = Some(notes);
-        self.seen = None;
-        Ok(())
+        self.web = Some(Web::open(Box::new(notes.clone()), roots, first, out, &name)?);
+        let mut keep: Box<dyn Keep> = Box::new(notes.clone());
+        let how = match how {
+            Some(how) => {
+                keep.save("how", &[how as u8])?;
+                how
+            }
+            None => HOW[usize::from(*keep.load("how")?.first().ok_or_else(damaged)?).min(2)].0,
+        };
+        if how != How::App {
+            self.given = None;
+        }
+        (self.how, self.notes, self.seen) = (Some(how), Some(notes), None);
+        Ok(HOW.iter().find(|h| h.0 == how).map(|h| h.1))
     }
 
     /// What has to be written, and it is the page's from here on.

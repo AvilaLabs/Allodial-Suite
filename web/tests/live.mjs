@@ -44,13 +44,22 @@ async function browser(w, procs, port, old) {
     else if (d.method === 'Runtime.consoleAPICalled' && p.type === 'error') note('console: ' + p.args.map((a) => a.description || a.value).join(' '));
     else if (d.method === 'Page.javascriptDialogOpening') { note('dialog: ' + p.type); raw('Page.handleJavaScriptDialog', { accept: true }, d.sessionId); }
     else if (d.method === 'Log.entryAdded' && p.entry.level === 'error') note('log: ' + p.entry.text + ' ' + (p.entry.url || ''));
-    else if (d.method === 'Target.targetCreated' && p.targetInfo.type === 'shared_worker') raw('Target.attachToTarget', { targetId: p.targetInfo.targetId, flatten: true }).then((r) => { B.worker = r.result.sessionId; for (const x of ['Runtime', 'Log']) raw(x + '.enable', {}, B.worker); });
+    else if (d.method === 'Target.targetCreated' && p.targetInfo.type === 'shared_worker') watch(p.targetInfo.targetId);
+  };
+  const watch = async (targetId) => { const r = await raw('Target.attachToTarget', { targetId, flatten: true }); if (!r.result) return; B.worker = r.result.sessionId; for (const x of ['Runtime', 'Log']) raw(x + '.enable', {}, B.worker); };
+  // A worker that somebody watches doesn't end with its last window, and then there is no new one either.
+  const loaded = async (go) => {
+    if (B.worker) await raw('Target.detachFromTarget', { sessionId: B.worker });
+    B.worker = null;
+    await go();
+    const t = (await raw('Target.getTargets')).result.targetInfos.find((t) => t.type === 'shared_worker');
+    if (t && !B.worker) await watch(t.targetId);
   };
   await raw('Target.setDiscoverTargets', { discover: true });
   await raw('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
   const B = { down, prof, raw, inWorker: async (e) => (await raw('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }, B.worker)).result?.result?.value,
     async quit() { ws.close(); try { process.kill(-b.pid); } catch {} await new Promise((r) => (b.exitCode ?? b.signalCode) != null ? r() : b.once('exit', r)); },
-    async window(o = {}) {
+    async window(at = `http://127.0.0.1:${port}/`) {
       const { result: { targetId } } = await raw('Target.createTarget', { url: 'about:blank', newWindow: true });
       const { result: { sessionId } } = await raw('Target.attachToTarget', { targetId, flatten: true });
       const c = async (m, p) => { const r = await raw(m, p, sessionId); if (r.error) throw new Error(m + ' ' + JSON.stringify(r.error)); return r.result; };
@@ -58,9 +67,10 @@ async function browser(w, procs, port, old) {
       const js = async (e) => { const r = await c('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(e + ' → ' + r.exceptionDetails.exception?.description); return r.result.value; };
       const mouse = (type, x, y, o = {}) => c('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o });
       const t = { c, js, B, mouse,
-        close: () => raw('Target.closeTarget', { targetId }),
-        load: async () => { await c('Page.navigate', { url: `http://127.0.0.1:${port}/` }); await sleep(300); },
-        ready: () => w.until('the page is open', () => js('S.ready')),
+        close: () => raw('Target.closeTarget', { targetId }), unwatched: loaded,
+        load: () => loaded(async () => { await c('Page.navigate', { url: at }); await sleep(300); }),
+        // With the test words, unless a test is about the first page.
+        ready: () => w.until('the page is open', () => js(`S.ready?!document.querySelector('dialog.start'):(document.querySelector('dialog.start .link')?.click(),false)`)),
         names: () => js(`[...document.querySelectorAll('.item .name')].map(e=>e.textContent).sort()`),
         shot: async (f) => SHOTS && writeFileSync(`${SHOTS}/${f}.png`, Buffer.from((await c('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
         pos: (q) => js(`(()=>{const e=${q.startsWith('(') ? q : `document.querySelector(${JSON.stringify(q)})`};if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`),
@@ -73,6 +83,9 @@ async function browser(w, procs, port, old) {
   key: async (key, mod = 0) => { const code = { Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, F2: 113, Backspace: 8 }[key] || key.toUpperCase().charCodeAt(0); await c('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: code, modifiers: mod, ...(key.length === 1 && !mod ? { text: key } : key === 'Enter' ? { text: '\r' } : {}) }); await c('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code, modifiers: mod }); await sleep(40); },
   type: (text) => c('Input.insertText', { text }),
       };
+      // The app on this computer may be somebody's real one. Here its address is only written down, and an
+      // empty tab opens, or the one of a test's own app.
+      await c('Page.addScriptToEvaluateOnNewDocument', { source: `{const o=window.open;window.open=(u,...r)=>{if(!String(u).startsWith('http://127.0.0.1:47110/'))return o(u,...r);window.asked=u;return o(${w.app ? `u.replace(':47110',':${w.app}')` : `'about:blank'`},...r)}}` });
       await t.load(); (w.pages ??= []).push(t);
       return t;
     } };

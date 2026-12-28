@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -73,6 +73,7 @@ async function openNotes(name) {
   const r = indexedDB.open('drive-' + name, 1);
   r.onupgradeneeded = () => { r.result.createObjectStore('entries'); r.result.createObjectStore('small'); };
   db = await done(r);
+  db.where = 'drive-' + name;
   const t = db.transaction(['entries', 'small']), all = (s) => done(t.objectStore(s).getAll()), keys = (s) => done(t.objectStore(s).getAllKeys());
   const [entries, small, names] = await Promise.all([all('entries'), all('small'), keys('small')]);
   const b = new Bytes().num(entries.length);
@@ -109,7 +110,7 @@ function keep() {
 
 const windows = new Set(); // the port of each
 const all = (m) => windows.forEach((p) => p.postMessage(m));
-let view = null, state = { online: true, safe: true, notes: [] };
+let view = null, state = { online: true, safe: true, notes: [] }, how = null; // `how` says where the key came from
 
 /** Tells the windows how things are, at once if that was quiet for a while. With many files it takes longer, and
  *  then it happens less often, so it never takes more than a part of the time. */
@@ -124,6 +125,7 @@ function look() {
   }, Math.max(0, next - performance.now()));
 }
 function say(next) {
+  next = { how, ...next };
   if (JSON.stringify(next) === JSON.stringify(state)) return;
   state = next;
   all({ state });
@@ -140,6 +142,8 @@ onconnect = (e) => {
     else if (m.get) fetchFile(port, m);
     else if (m.next) nextKey(port, m.next);
     else if (m.remove) removeForGood(port, m);
+    else if (m.do) doKey(port, m);
+    else if (m.leave) leave();
   };
   if (view) port.postMessage({ view });
   port.postMessage({ state });
@@ -271,6 +275,38 @@ async function nextKey(port, { to }) {
   }
 }
 
+// ---- the key -----------------------------------------------------------------------------------------------------
+
+let given = null; // called once there is a key to open Drive with
+async function doKey(port, { do: what, id, value }) {
+  try {
+    let got = null;
+    if (what === 'newWords') got = words(call('newWords'));
+    else if (what === 'askApp') got = words(call('askApp'));
+    else {
+      if (what === 'answer' && !/^([0-9a-f]{2}){1,2000}$/.test(value)) throw new Refused('The answer from Allodial Key can’t be read.');
+      // `begin` goes on with a key that nobody has used for this yet.
+      const ready = what === 'begin' || told('key', what === 'words' ? new Bytes().byte(0).raw(text(value)) : what === 'answer' ? new Bytes().byte(1).raw(unhex(value)) : new Bytes().byte(2));
+      if (ready) given?.();
+      all({ key: ready ? 'ready' : 'new' });
+    }
+    port.postMessage({ did: id, value: got });
+  } catch (e) {
+    port.postMessage({ undid: id, why: e.message });
+    if (what === 'answer') all({ key: 'no', why: e.message }); // another window waits for it
+  }
+}
+
+/** This browser forgets the key and everything it knows. */
+async function leave() {
+  broken = 'closed';
+  await writing.catch(() => {});
+  db.close();
+  await done(indexedDB.deleteDatabase(db.where)).catch(() => {});
+  all({ left: true });
+  close();
+}
+
 // ---- the beat ------------------------------------------------------------------------------------------------------
 
 function browser() {
@@ -284,9 +320,17 @@ async function main() {
   for (let open = false; !open; ) {
     try {
       engine ??= (await WebAssembly.instantiateStreaming(fetch('/engine.wasm'), { page })).instance.exports;
-      const store = await (await fetch('/store')).text();
+      const [store, mode] = (await (await fetch('/store')).text()).split('\n');
       const b = await openNotes(store);
-      call('open', new Bytes().bytes(text(browser())).raw(new Uint8Array(await new Blob(b.list).arrayBuffer())));
+      how = told('open', new Bytes().bytes(text(browser())).raw(new Uint8Array(await new Blob(b.list).arrayBuffer())));
+      if (!how) {
+        db.close();
+        if (mode === 'try') { call('key', new Bytes().byte(2)); continue; }
+        await new Promise((ok) => { given = ok; say({ online: true, safe: true, notes: [], needs: true }); });
+        given = null;
+        say({ online: true, safe: false, notes: [] });
+        continue;
+      }
       await keep();
       open = true;
     } catch (e) {
@@ -303,7 +347,7 @@ async function main() {
       const r = told('round');
       await keep();
       if (r.new) look();
-      say({ online: r.online, safe: r.safe, over: r.over, notes: r.notes });
+      say({ online: r.online, safe: r.safe, over: r.over, newer: r.newer, generation: r.generation, notes: r.notes });
       if (r.online) {
         for (let n = -1; n !== dirty; ) { n = dirty; await keep(); }
         more = told('beat');

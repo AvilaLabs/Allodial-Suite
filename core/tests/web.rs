@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 use suite_core::crypto::{seal_piece, sha256, Proof, PIECE_ROOM};
 use suite_core::drive::{Drive, Outside};
 use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
+use suite_core::keys::UNKNOWN;
 use suite_core::model::{file_proof, Content, FileData, Id};
-use suite_core::rows::Keep;
+use suite_core::rows::{in_use, Keep};
 use suite_core::web::{Change, New, Shown, Web};
 use suite_core::{Fail, Result};
 
@@ -121,7 +122,7 @@ impl World {
     }
 
     fn browser(&self, notes: &Notes) -> Web {
-        let mut w = Web::open(Box::new(notes.clone()), vec![[1; 32], [2; 32]], self.outside(), "Browser").unwrap();
+        let mut w = Web::open(Box::new(notes.clone()), vec![[1; 32], [2; 32]], 0, self.outside(), "Browser").unwrap();
         w.round().unwrap();
         w
     }
@@ -500,7 +501,7 @@ fn numbers_of_computers_that_are_gone_are_used_again() {
     assert_eq!(last.show(), first.show());
 
     // What a computer did stays with its name, also when another one has its number.
-    let mut phone = Web::open(Box::new(Notes::default()), vec![[1; 32], [2; 32]], w.outside(), "Phone").unwrap();
+    let mut phone = Web::open(Box::new(Notes::default()), vec![[1; 32], [2; 32]], 0, w.outside(), "Phone").unwrap();
     w.wait(20 * 86_400);
     w.sync(&mut [&mut phone], &mut [&mut d]);
     phone.change(&[put(id(1), None, "from the phone.txt")]).unwrap();
@@ -713,6 +714,65 @@ fn a_thief_removes_everything() {
     }
     pieces_are_right(&w, &a);
     assert_eq!(a.show().len(), 2);
+}
+
+/// Only the newest key is given, as an app that has replaced it a few times doesn't have the others any more. They are
+/// found at the host, and with them the files from before.
+#[test]
+fn only_the_newest_key() {
+    let w = World::new();
+    let all = [[1; 32], [2; 32], [3; 32]];
+    let start = |roots: &[[u8; 32]], first| {
+        Web::open(Box::new(Notes::default()), roots.to_vec(), first, w.outside(), "Browser").unwrap()
+    };
+    let mut a = start(&all, 0);
+    let one = send(&mut a, &w.line, b"one");
+    a.change(&[add(id(1), None, "a.txt", one)]).unwrap();
+    w.sync(&mut [&mut a], &mut []);
+    a.next_key(&all[..2], None).unwrap();
+    let two = send(&mut a, &w.line, b"two");
+    a.change(&[add(id(2), None, "b.txt", two)]).unwrap();
+    a.next_key(&all, None).unwrap();
+    w.sync(&mut [&mut a], &mut []);
+    let mut b = start(&[UNKNOWN, UNKNOWN, all[2]], 2);
+    assert_eq!((b.generation(), b.show()), (2, a.show()));
+    assert_eq!(b.show().len(), 2);
+    for s in b.show() {
+        let (seal, f) = b.pieces(s.id, s.life[0].version).unwrap();
+        assert_eq!(f.sealed.0, u32::from(s.id == id(2)));
+        assert!(w.line.host.get_piece(suite_core::crypto::piece_name(&seal, &f.parts[0])).unwrap().is_some());
+    }
+    // It also goes on from there, and checks the next key against what it knows.
+    assert!(b.next_key(&[[9; 32], all[1], all[2], [4; 32]], None).is_err());
+    b.next_key(&[UNKNOWN, UNKNOWN, all[2], [4; 32]], None).unwrap();
+    w.sync(&mut [&mut b], &mut []);
+    assert_eq!(start(&[UNKNOWN, UNKNOWN, UNKNOWN, [4; 32]], 3).show(), b.show());
+    // A key nobody has used says so, and nothing is looked for under those that aren't known.
+    assert!(in_use(&w.line.host, &all[2]).unwrap() && !in_use(&w.line.host, &[5; 32]).unwrap());
+    assert!(start(&[UNKNOWN, UNKNOWN, [5; 32]], 2).show().is_empty());
+}
+
+/// Somebody replaced their key a few times before they first used it for this. The keys from before may be known to
+/// others, so nothing goes under them.
+#[test]
+fn begins_with_a_later_key() {
+    let w = World::new();
+    let roots = vec![[1; 32], [2; 32], [3; 32]];
+    let open = |keep: &Notes| Web::open(Box::new(keep.clone()), roots.clone(), 2, w.outside(), "Browser").unwrap();
+    let notes = Notes::default();
+    let mut a = open(&notes);
+    assert_eq!(a.generation(), 2);
+    let one = send(&mut a, &w.line, b"one");
+    a.change(&[add(id(1), None, "a.txt", one)]).unwrap();
+    w.sync(&mut [&mut a], &mut []);
+    let b = open(&Notes::default());
+    assert_eq!((b.generation(), b.show()), (2, a.show()));
+    assert_eq!(b.show().len(), 1);
+    // Somebody with the older keys only sees nothing of it.
+    let old = Web::open(Box::new(Notes::default()), roots[..2].to_vec(), 1, w.outside(), "Old").unwrap();
+    assert!(old.show().is_empty());
+    drop(a);
+    assert_eq!(open(&notes).show(), b.show());
 }
 
 /// Many new files don't wait for one block after the other, and the host can't tell from the blocks how many

@@ -26,6 +26,7 @@ await live('basic', 7401, async (w) => {
   await w.until('a new name in the other window', async () => (await a.names()).includes('Shopping.txt'));
   await w.until('a new name in the other browser', async () => (await c.names()).includes('Shopping.txt'), 15000);
   // open a text and read it
+  await w.until('it has come to rest', () => c.js(`!${c.item('Shopping.txt')}.getAnimations({subtree:true}).length`));
   await c.click(c.item('Shopping.txt'), { times: 2, wait: 900 });
   await w.until('the text shows', () => c.js(`$('dialog.viewer textarea')?.value==='milk and bread'`));
   await c.shot('live-text');

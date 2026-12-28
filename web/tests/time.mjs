@@ -2,9 +2,10 @@ import { live, sleep, F, lifeOf, textOf, setText } from './live.mjs';
 await live('time', 7402, async (w) => {
   const A = await w.browser(), a = await A.window(); await a.ready();
   await a.add([['Plan.txt', 'one'], ['Old.txt', 'x']]); await a.safe(); await sleep(1100);
-  await setText(a, 'Plan.txt', 'one two'); await sleep(1100);
-  await a.js(`change([[${F('Plan.txt')},{name:'Better plan.txt'}]],'renamed')`); await sleep(1100);
-  await setText(a, 'Better plan.txt', 'one two three'); await sleep(1100);
+  // Drive tells changes apart by the second, and a busy computer may take two of them at once.
+  await setText(a, 'Plan.txt', 'one two'); await a.safe(); await sleep(1100);
+  await a.js(`change([[${F('Plan.txt')},{name:'Better plan.txt'}]],'renamed')`); await a.safe(); await sleep(1100);
+  await setText(a, 'Better plan.txt', 'one two three'); await a.safe(); await sleep(1100);
   await a.js(`remove([${F('Old.txt')}.id])`); await a.safe(); await sleep(500);
   const l = await lifeOf(a, 'Better plan.txt'); w.check('four steps', l.length === 4, l);
   await a.click(a.text('Go back in time', '#foot')); await a.shot('live-time');

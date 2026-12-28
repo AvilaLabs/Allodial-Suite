@@ -119,7 +119,7 @@ impl Drive {
         fs::create_dir_all(meta.join("aside"))?;
         let journal = fs::File::options().append(true).create_new(true).open(meta.join("journal"))?;
         let keep = OnThisDisk { meta: meta.clone(), journal };
-        let (rows, found) = Rows::start(Box::new(keep), roots, out)?;
+        let (rows, found) = Rows::start(Box::new(keep), roots, 0, out)?;
         let mut d = Drive::on(dir, meta, rows, BTreeMap::new(), alone);
         d.start_fresh()?;
         d.save_index()?;

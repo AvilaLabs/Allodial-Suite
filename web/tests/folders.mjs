@@ -8,6 +8,7 @@ await live('folders', 7391, async (w) => {
   await w.until('the folders are made', () => existsSync(L) && existsSync(D));
   mkdirSync(L + '/Trip'); writeFileSync(L + '/Trip/list.txt', 'tent'); writeFileSync(D + '/top.md', '# hi');
   await w.until('the page shows them', async () => (await a.names()).join() === 'Trip,top.md', 20000);
+  await w.until('what is inside comes a moment later', () => a.js(`!!${F('list.txt')}`));
   w.check('who did it', await a.js(`cur(${F('list.txt')}).by`) === 'Laptop' && await a.js(`cur(${F('top.md')}).by`) === 'Desktop', await a.js(`[...S.files.values()].map(f=>cur(f).by)`));
   await a.add([['From the page.txt', 'hello folder']]);
   await a.js(`(()=>{const f=${F('list.txt')};change([[f,{body:words2body('tent, stove'),size:11,ver:null}]],'edited')})()`);

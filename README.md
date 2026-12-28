@@ -13,9 +13,9 @@ Allodial Drive is the first program. It works in your browser, or as a folder th
 all of your computers. Old versions and deleted files can be brought back. If you change a file on
 two computers at once, it keeps both.
 
-**Don't use it for your own files yet.** It's new and nobody outside the project has reviewed it. It
-isn't connected to the Allodial Key app yet and uses a test key that everybody knows. The server has
-to be on the same computer.
+**Don't keep your only copy of anything in it yet.** It's new and nobody outside the project has
+reviewed it. The server has to be on the same computer. Until the Allodial Key app has the part that
+lets Drive in, you open it with 12 words that Drive makes for you.
 
 
 ## Trying it
@@ -27,12 +27,14 @@ You need Linux, Rust, and clang with llvm-ar.
     cargo run -p allodial-drive -- demo ~/allodial-demo
 
 Then open http://127.0.0.1:7391. The `laptop` and `desktop` folders in `~/allodial-demo` stand for two
-computers, and `host` has everything the server gets to see.
+computers, and `host` has everything the server gets to see. The demo uses test words that everybody
+knows. To begin with words of your own, run `web` instead of `demo`, with another folder.
 
 
 ## What's missing
 
-- Opening it with your own Allodial Key
+- The Allodial Key app's side of opening Drive with it
+- Your own words for the folder program, which only has the test words
 - A server on another computer
 - Searching inside anything but text files
 - Cleaning up what your computers told each other long ago

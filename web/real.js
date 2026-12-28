@@ -111,7 +111,13 @@ function makeReal() {
       const a = asked.get(m.removed || m.unremoved);
       asked.delete(m.removed || m.unremoved);
       m.removed ? a.ok(m.n) : a.no(new Error(m.why));
-    } else if (m.moved != null) turning.ok(m.moved);
+    } else if (m.did || m.undid) {
+      const a = asked.get(m.did || m.undid);
+      asked.delete(m.did || m.undid);
+      m.did ? a.ok(m.value) : a.no(new Error(m.why));
+    } else if (m.key) onkey(m.key, m.why);
+    else if (m.left) location.replace('/');
+    else if (m.moved != null) turning.ok(m.moved);
     else if (m.unmoved) turning.no(new Error(m.unmoved));
     else if (m.getting) asked.get(m.getting)?.progress(m.p);
     else if (m.done || m.failed) {
@@ -130,6 +136,7 @@ function makeReal() {
     port.onmessage = hear;
     addEventListener('pagehide', () => port.postMessage({ bye: true }));
     addEventListener('pageshow', () => port.postMessage({ hello: true }));
+    answered();
   }
 
   /** Puts what the engine knows into the page's own files. What is still being changed here is left alone until
@@ -167,6 +174,29 @@ function makeReal() {
 
   /** Everything in these files that isn't in use, or the last time that was asked for, taken back. */
   const letGo = (files, gone) => new Promise((ok, no) => { asked.set(++next, { ok, no }); port.postMessage({ remove: next, files, gone }); });
+
+  // ---- the key ------------------------------------------------------------------------------------------------
+
+  const tell = (what, value) => new Promise((ok, no) => { asked.set(++next, { ok, no }); port.postMessage({ do: what, id: next, value }); });
+  let onkey = () => {};
+  const APP = 'http://127.0.0.1:47110/authorize';
+  /** Asks the Allodial Key app, which has a page of its own for that. Its answer comes back to a page of ours, sealed
+   *  so that only this browser's worker can open it. It gives the newest key, or all since the one numbered `from`. */
+  async function askApp(heard, from) {
+    const to = await tell('askApp');
+    onkey = heard;
+    const q = new URLSearchParams({ action: 'key', context: 'allodial-suite', to, return: location.origin + '/', ...(from == null ? {} : { from }) });
+    return `${APP}?${q}`;
+  }
+  /** The page that brings the answer. The window that asked for it goes on by itself, so this one can close. */
+  const ANSWER = '#allodial-key=';
+  function answered() {
+    if (!location.hash.startsWith(ANSWER)) return;
+    const value = location.hash.slice(ANSWER.length);
+    history.replaceState(null, '', '/');
+    tell('answer', value).then(() => window.close(), () => {});
+  }
+  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), look: () => tell('try'), begin: () => tell('begin'), leave: () => port.postMessage({ leave: true }) };
 
   // ---- what the person does -----------------------------------------------------------------------------------
 
@@ -215,5 +245,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keys, withText, withFile, typeOf, newId, dropped };
 }
