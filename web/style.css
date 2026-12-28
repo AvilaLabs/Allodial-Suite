@@ -188,6 +188,8 @@ main { display: flex; flex-direction: column; min-height: 0; background: var(--m
 .sheet.sheet span { overflow: hidden; }
 .sheet.sheet > div:first-child { font-weight: 500; }
 .sheet.zip { display: grid; place-items: center; }
+.sheet .lock { display: block; width: 22cqh; margin: 12cqh auto 6cqh; color: #8a8a8a; }
+.sheet .lock + p { text-align: center; color: #737373; }
 .sheet em { font: 500 15cqh Inter; letter-spacing: -.02em; color: #737373; }
 .thumb.folder { perspective: 320px; }
 .thumb.folder i, .thumb.folder b { position: absolute; left: 50%; border-radius: 8cqh; width: 118cqh; margin-left: -59cqh; }
