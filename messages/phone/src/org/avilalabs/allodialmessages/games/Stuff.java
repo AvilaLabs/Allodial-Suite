@@ -213,12 +213,19 @@ final class Stuff {
     }
 
     /** A flat shape, blown up like a cushion. `soft` is how far in its edge is round, in hundredths. */
-    static void carved(int[] px, int w, int h, Path shape, float scale, int color, float gloss, float soft) {
-        Bitmap m = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+    static void carved(int[] px, int all, int most, Path shape, float scale, int color, float gloss, float soft) {
         Path q = new Path(shape);
         Matrix t = new Matrix();
         t.setScale(scale, scale);
         q.transform(t);
+        // Only where the shape is.
+        RectF o = new RectF();
+        q.computeBounds(o, true);
+        int ox = Math.max(0, (int) o.left - 3), oy = Math.max(0, (int) o.top - 3);
+        int w = Math.min(all, (int) o.right + 4) - ox, h = Math.min(most, (int) o.bottom + 4) - oy;
+        if (w < 3 || h < 3) return;
+        q.offset(-ox, -oy);
+        Bitmap m = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         new Canvas(m).drawPath(q, new Paint(Paint.ANTI_ALIAS_FLAG));
         int[] mask = new int[w * h];
         m.getPixels(mask, 0, w, 0, 0, w, h);
@@ -239,7 +246,7 @@ final class Stuff {
                 float a = (mask[i] >>> 24) / 255f;
                 if (a == 0) continue;
                 int c = lit(color, f[i - 1] - f[i + 1], f[i - w] - f[i + w], 1.6f, gloss, 1, 1);
-                put(px, i, c >> 16 & 255, c >> 8 & 255, c & 255, a);
+                put(px, (y + oy) * all + x + ox, c >> 16 & 255, c >> 8 & 255, c & 255, a);
             }
     }
 

@@ -1,11 +1,14 @@
 package org.avilalabs.allodialmessages;
 
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import org.json.JSONObject;
 
@@ -53,6 +56,9 @@ abstract class GameView extends View {
 
     /** The part of it that is also in the card. */
     RectF core() { return new RectF(0, getHeight() - getWidth() * cardHigh(), getWidth(), getHeight()); }
+
+    /** The same, known before anything is worked out. */
+    RectF shape() { return core(); }
 
     /** The game stands like this now. */
     abstract void rest();
@@ -129,19 +135,90 @@ abstract class GameView extends View {
 
     // -- the clock
 
-    @Override protected final void onSizeChanged(int w, int h, int a, int b) { if (w > 0 && h > 0) fit(w, h); }
+    /** Wood, cloth and pieces take a while to work out, so that happens beside everything else. */
+    private static final ExecutorService MAKERS = Executors.newFixedThreadPool(3, r -> {
+        Thread t = new Thread(r, "boards");
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    });
+    private volatile int asked;
+    private boolean ready;
+    private float shown;
+    /** What is seen until then: the picture of the card. */
+    private Bitmap cover;
+
+    /** Takes the look of a smaller one until this one is ready. */
+    final void coverWith(GameView small) {
+        if (!small.ready || small.getWidth() == 0) return;
+        cover = Bitmap.createBitmap(small.getWidth(), small.getHeight(), Bitmap.Config.ARGB_8888);
+        small.paint(new Canvas(cover));
+    }
+
+    @Override protected final void onSizeChanged(int w, int h, int a, int b) {
+        if (w <= 0 || h <= 0) return;
+        ready = false;
+        int n = ++asked;
+        MAKERS.execute(() -> {
+            synchronized (this) {
+                if (n != asked) return;
+                fit(w, h);
+            }
+            on.main.post(() -> {
+                if (n != asked) return;
+                ready = true;
+                shown = Look.moves() ? 0 : 1;
+                wake();
+            });
+        });
+    }
+
+    @Override public final boolean dispatchTouchEvent(android.view.MotionEvent m) { return ready && super.dispatchTouchEvent(m); }
 
     @Override protected final void onDraw(Canvas c) {
         long now = System.nanoTime();
         float dt = last == 0 ? 1 / 120f : Math.min(.04f, (now - last) / 1e9f);
         last = now;
-        boolean more = tick(dt);
-        paint(c);
+        // Without motion everything is at its end at once.
+        if (!ready) {
+            cover(c);
+            last = 0;
+            return;
+        }
+        boolean more = tick(Look.moves() ? dt : 1);
+        if (shown < 1) {
+            shown = Math.min(1, shown + dt / .14f);
+            more = true;
+            if (cover != null) cover(c);
+            c.saveLayerAlpha(null, (int) (255 * shown));
+            paint(c);
+            c.restore();
+            if (shown >= 1) cover = null;
+        } else {
+            paint(c);
+        }
         if (more) postInvalidateOnAnimation();
         else last = 0;
     }
 
     // -- numbers
+
+    private void cover(Canvas c) {
+        if (cover == null) return;
+        RectF o = new RectF(0, getHeight() - getWidth() * cardHigh(), getWidth(), getHeight());
+        c.save();
+        if (lies()) {
+            // Only the shape is needed here, and it stands on its short side.
+            o = shape();
+            c.rotate(90, o.centerX(), o.centerY());
+            o = new RectF(o.centerX() - o.height() / 2, o.centerY() - o.width() / 2, o.centerX() + o.height() / 2, o.centerY() + o.width() / 2);
+        } else if (live) {
+            o = shape();
+        }
+        p.setColor(-1);
+        c.drawBitmap(cover, null, o, p);
+        c.restore();
+    }
 
     static float mix(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -175,6 +252,7 @@ abstract class GameView extends View {
         }
 
         boolean tick(float dt) {
+            if (dt > .5f) set(to);
             for (int i = 0; i < 4; i++) {
                 speed += (stiff * (to - at) - damp * speed) * dt / 4;
                 at += speed * dt / 4;

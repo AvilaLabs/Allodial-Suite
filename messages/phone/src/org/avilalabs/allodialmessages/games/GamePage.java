@@ -124,6 +124,7 @@ final class GamePage extends Page {
 
     @Override boolean enter() {
         if (!Look.moves() || card == null || card.board() == null || !card.isAttachedToWindow()) return false;
+        board.coverWith(card.board());
         root.open(card.board(), board);
         return true;
     }

@@ -180,8 +180,9 @@ final class SeaView extends GameView {
             c.restore();
         }
         int[] px = new int[bw * bh];
+        b.getPixels(px, 0, bw, 0, 0, bw, bh);
         Stuff.carved(px, bw, bh, q, s, color, gloss, soft);
-        c.drawBitmap(Stuff.of(px, bw, bh), 0, 0, null);
+        b.setPixels(px, 0, bw, 0, 0, bw, bh);
     }
 
     // -- the game

@@ -48,7 +48,12 @@ final class PoolView extends GameView {
 
     @Override boolean lies() { return true; }
 
-    @Override RectF core() { return new RectF(ox - EDGE * k, oy - EDGE * k, ox + (WIDE + EDGE) * k, oy + (LONG + EDGE) * k); }
+    @Override RectF core() { return k == 0 ? shape() : new RectF(ox - EDGE * k, oy - EDGE * k, ox + (WIDE + EDGE) * k, oy + (LONG + EDGE) * k); }
+
+    @Override RectF shape() {
+        float w = getWidth(), t = w * .105f, u = w * .865f;
+        return new RectF(0, t, u, t + u / cardHigh());
+    }
 
     @Override void fit(float w, float h) {
         if (live) {

@@ -69,7 +69,7 @@ final class GameSheet extends Sheet {
         if (h == 0) h = Math.round(w * Math.min(high, .9f));
         // So large that nothing stays empty.
         int bw = Math.round(high >= (float) h / w ? w : h / high), bh = Math.round(bw * high);
-        f.addView(g, new FrameLayout.LayoutParams(bw, bh, Gravity.CENTER));
+        f.addView(g, new FrameLayout.LayoutParams(bw, bh, bw > w ? Gravity.START : Gravity.CENTER));
         f.setLayoutParams(new LinearLayout.LayoutParams(w, h));
         demos.add(new Show.Demo(on, g, kind, wait));
         return f;
