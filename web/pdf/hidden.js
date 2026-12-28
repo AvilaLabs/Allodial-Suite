@@ -103,6 +103,8 @@ const WORK = {
     const b = Pdf.clean(k.doc), d = new Pdf.Doc(b), left = []; for (const [n, l] of map) { const s = Pdf.lettersUnder(d, n, l); if (s) left.push([n, s]); }
     return { bytes: b, words: out.words, notes: out.notes, left, found: yield* Pdf.findWords(d, out.words) };
   },
+  /** The words that were blacked out, also where they aren't seen. */
+  * hush(bytes, { words: l }) { const k = new Pdf.Book(bytes); Pdf.hushWords(new Pdf.Step(k), l); k.fresh(); const b = Pdf.clean(k.doc); return { bytes: b, found: yield* Pdf.findWords(new Pdf.Doc(b), l) }; },
   * hidden(bytes) { return yield* hidden(new Pdf.Doc(bytes)); },
   * dropHidden(bytes, { kinds }) { const k = new Pdf.Book(bytes); yield* dropHidden(new Pdf.Step(k), kinds); k.fresh(); const b = Pdf.clean(k.doc); return { bytes: b, left: (yield* hidden(new Pdf.Doc(b))).filter((h) => kinds.includes(h.kind)).map((h) => h.name) }; },
   /** Either as good as asked for, or as good as it can be under a size. */

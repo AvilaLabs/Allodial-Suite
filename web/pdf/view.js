@@ -62,7 +62,8 @@ class View {
     for (const x of had.values()) x.empty();
     const names = Pdf.labels(this.doc), n = this.sheets.length; this.names = names;
     for (const x of this.sheets) x.el.setAttribute('aria-label', `Page ${names?.[x.i] || x.i + 1} of ${n}`);
-    this.stack.replaceChildren(...this.sheets.map((x) => x.el));
+    // Putting an element in anew takes the cursor out of it, so this is only done if something moved.
+    if (this.stack.childElementCount !== this.sheets.length || this.sheets.some((x, i) => this.stack.children[i] !== x.el)) this.stack.replaceChildren(...this.sheets.map((x) => x.el));
     if (this.sel && all) this.sel = null;
     this.layout(was);
   }

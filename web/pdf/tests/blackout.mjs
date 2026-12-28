@@ -39,6 +39,7 @@ for (const [name, b] of files) {
   same('the words that were there', out.words.sort(), ['Secretname']);
   same('not on the page, and told where it still is', look(d, out.words).map((o) => o.where || `page ${o.page}`).sort(), ['details', 'marks']);
   same('only there in the bytes too', raw.filter((s) => /Secretname|etname|Secr\b/.test(s)).length, 2);
+  { const q = new Pdf.Book(out.bytes); q.do('', (t) => Pdf.hushWords(t, out.words)); const b2 = Pdf.clean(q.doc); same('taken out beside the page too', look(new Pdf.Doc(b2), out.words), []); }
   check('the shape is cut', !raw.some((s) => /\b200 6[04]0/.test(s)) && raw.some((s) => /150 600 [lm]/.test(s)));
   check('a plain ground behind stays whole', raw.some((s) => /90 540 300 30 re/.test(s)));
 }

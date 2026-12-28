@@ -279,7 +279,29 @@ function* findWords(doc, list) {
   }
   return out;
 }
+/** The same words in the contents, the details, the notes and the descriptions become three dots. What is seen on a page stays. */
+function hushWords(t, list) {
+  const { doc } = t, KEYS = new Set(['Title', 'Subject', 'Keywords', 'Author', 'Creator', 'Producer', 'Contents', 'TU', 'TM', 'Alt', 'ActualText', 'E', 'Subj', 'Desc', 'T']), low = list.filter((w) => w.trim()).map((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'giu')); let n = 0;
+  if (!low.length) return 0;
+  const go = (x, deep) => {
+    if (deep > 40) return x;
+    if (Array.isArray(x)) { const l = x.map((v) => go(v, deep + 1)); return l.some((v, i) => v !== x[i]) ? l : x; }
+    if (!(x instanceof Dict) || x.has('ByteRange')) return x;
+    let c = null; const seen = x.name('Subtype') === 'FreeText', field = x.has('FT') || x.name('Subtype') === 'Widget' || x.has('Kids');
+    for (const [k, v] of x.map) {
+      if (typeof v === 'string') { if (!KEYS.has(k) || (seen && k === 'Contents') || (field && k === 'T')) continue; const s = words(v); let to = s; for (const r of low) to = to.replace(r, '…'); if (to !== s) { (c ||= x.copy()).map.set(k, string(to)); n++; if (k === 'Contents') c.map.delete('RC'); } } else { const w = go(v, deep + 1); if (w !== v) (c ||= x.copy()).map.set(k, w); }
+    }
+    return c || x;
+  };
+  for (const num of doc.numbers()) {
+    const x = doc.get(new Ref(num));
+    if (x instanceof Stream) { if (x.dict.name('Type') === 'Metadata') { const s = new TextDecoder().decode(x.data(32 << 20)); if (low.some((r) => (r.lastIndex = 0, r.test(s)))) { t.set(num, null); n++; } } continue; }
+    const y = go(x, 0); if (y !== x) t.set(num, y);
+  }
+  const root = doc.root.raw('Metadata'); if (root instanceof Ref && doc.get(root) === null) t.root((d) => d.map.delete('Metadata'));
+  return n;
+}
 /** Which letters of a page lie under these boxes now? There shouldn't be any. */
 function lettersUnder(doc, n, boxes) { const k = new Knife(doc, boxes.map(upright), null); k.hush = () => {}; k.change = () => {}; k.image = function* () {}; k.enter = k.leave = undefined; k.path = k.clip = undefined; const r = new Run(doc, k, { most: 60000 }); k.run = r; Pdf.finish(r.page(doc.pages[n], Pdf.ONE)); return k.gone.map((x) => x.c.text).join('').trim(); }
-Object.assign(Pdf, { dropUnseen, blackout, findWords, lettersUnder });
+Object.assign(Pdf, { dropUnseen, blackout, findWords, hushWords, lettersUnder });
 })();

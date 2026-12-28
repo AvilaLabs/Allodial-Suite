@@ -102,7 +102,7 @@ class Tools {
   }
   linkAt(p) { const d = 2 / this.view.k; return p.on ? p.sheet.linked?.find((k) => p.x >= k.rect[0] - d && p.x <= k.rect[2] + d && p.y >= k.rect[1] - d && p.y <= k.rect[3] + d) : null; }
   down(e) {
-    if (e.target.closest('input, textarea, select, .alp-said')) return;
+    if (e.target.closest('input, textarea, select, .alp-field, .alp-said')) return;
     if (e.button !== 0 || this.pinch) return;
     const p = this.view.place(e.clientX, e.clientY); if (!p) return;
     this.app.fill?.leave(); const touch = e.pointerType === 'touch', { kind } = this;
@@ -207,7 +207,7 @@ class Tools {
   stop() { const { act } = this; if (!act) return; clearTimeout(act.timer); this.act = null; if (act.p) this.draft(act.p.sheet); if (act.o) { if (this.box) { this.box.style.visibility = ''; Object.assign(this.box.style, this.view.spot(act.o.x, act.o.m.rect)); } this.settle(act.o); } }
   draft(x, d, props) { const l = x.layer?.draft; if (!l) return; if (!d) { l.replaceChildren(); return; } const e = l.firstChild; if (e) e.setAttribute('d', d); else l.replaceChildren(this.view.path(d, props)); }
   hover(e) {
-    if (e.target.closest?.('input, textarea, select, .alp-frame i')) return;
+    if (e.target.closest?.('input, textarea, select, .alp-field, .alp-frame i')) return;
     const p = this.view.place(e.clientX, e.clientY), { el } = this.view; let cursor = '', title = '';
     if (p?.on && (this.kind === 'select' || TEXTUAL.has(this.kind))) { const m = this.kind === 'select' && this.hit(p), l = !m && this.kind === 'select' && this.linkAt(p); if (m) { cursor = TEXTUAL.has(m.m.kind) ? 'pointer' : 'move'; title = m.m.text; } else if (l) { cursor = 'pointer'; title = l.to.url || (l.to.page !== undefined ? `Page ${l.to.page + 1}` : ''); } else { const q = p.sheet.words && this.view.letter(p.i, p.x, p.y); cursor = q && q.far < 0.6 ? 'text' : ''; } }
     if (this.cursor !== cursor) el.style.cursor = this.cursor = cursor; if ((el.title || '') !== title) { if (title) el.title = title.slice(0, 500); else el.removeAttribute('title'); }

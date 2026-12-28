@@ -56,7 +56,7 @@ class Bars {
       if (kind === 'text') { const sizes = [6, 8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48]; if (!sizes.includes(now.size)) sizes.push(now.size); l.push(ui.select(sizes.sort((a, b) => a - b).map((v) => [String(v), `${+v.toFixed(1)} pt`]), String(now.size), (v) => set({ size: +v }), { 'aria-label': 'Size of the text' })); }
     }
     if (m && !t.write) { if (m.kind === 'text' && may) l.push(button('Write', () => t.writeText(t.on))); l.push(button(m.text && m.kind !== 'text' ? 'Open the note' : m.replies ? 'Answers' : m.kind === 'text' ? 'Answer' : 'Add a note', () => t.card())); if (may) l.push(tool('drop', 'Delete (Del)', () => t.drop())); }
-    const had = this.props.contains(document.activeElement) && [...this.props.querySelectorAll('button, select')].indexOf(document.activeElement); this.props.replaceChildren(...l.filter(Boolean)); this.props.hidden = !this.props.childElementCount; if (had !== false && had >= 0) this.props.querySelectorAll('button, select')[had]?.focus();
+    const had = this.props.contains(document.activeElement) && [...this.props.querySelectorAll('button, select')].indexOf(document.activeElement); this.props.replaceChildren(...l.filter(Boolean)); this.props.hidden = !this.props.childElementCount; if (had !== false) (this.props.querySelectorAll('button, select')[Math.max(0, had)] || app.view.el).focus({ preventScroll: true });
   }
 }
 
@@ -72,7 +72,9 @@ class App {
     try { this.book = new Pdf.Book(bytes); if (!this.book.doc.pages.length) throw new Trouble('No page in this file can be read. It is damaged, or it isn’t a PDF.'); } catch (e) { if (!(e instanceof Trouble)) console.warn(e); this.book = null; this.cant(e instanceof Trouble ? e : new Trouble('This file is damaged and can’t be shown here.')); return; }
     this.engine = Pdf.engine(bytes); this.book.heard = (x) => this.heard(x); this.view = new Pdf.View(this); this.side = new Pdf.Side(this); this.tools = new Pdf.Tools(this); this.fill = new Pdf.Fill(this); this.search = new Pdf.Search(this); this.bars = new Bars(this);
     this.el.replaceChildren(this.bars.el, this.bars.notes, h('div', { class: 'alp-main' }, this.side.el, h('div', { class: 'alp-stage' }, this.view.el, this.bars.props, this.search.el)), (this.quietly = h('p', { class: 'alp-away', role: 'status' }))); this.dark(!!this.prefs.dark, true);
-    this.el.addEventListener('keydown', (e) => this.key(e)); this.oncopy = (e) => { if (!this.view.sel || !this.el.isConnected || document.activeElement?.closest?.('input, textarea')) return; if (!this.el.contains(document.activeElement) && document.activeElement !== document.body) return; e.preventDefault(); e.clipboardData.setData('text/plain', this.view.copied()); }; document.addEventListener('copy', this.oncopy);
+    this.el.addEventListener('keydown', (e) => this.key(e));
+    // After a button went away the keys belong to nobody, and then they still are for this file.
+    this.onkey = (e) => { if (!this.el.contains(e.target) && e.target.contains?.(this.el)) this.key(e, true); }; document.addEventListener('keydown', this.onkey); this.oncopy = (e) => { if (!this.view.sel || !this.el.isConnected || document.activeElement?.closest?.('input, textarea')) return; if (!this.el.contains(document.activeElement) && document.activeElement !== document.body) return; e.preventDefault(); e.clipboardData.setData('text/plain', this.view.copied()); }; document.addEventListener('copy', this.oncopy);
     this.onpaste = (e) => { if (!this.el.contains(document.activeElement) || document.activeElement.closest('input, textarea') || this.readonly) return; const f = [...e.clipboardData.files].find((q) => q.type.startsWith('image/')), t = e.clipboardData.getData('text/plain'); if (f) { e.preventDefault(); this.placePicture(f); } else if (t.trim() && this.may()) { e.preventDefault(); const r = this.view.el.getBoundingClientRect(), p = this.view.place(r.left + r.width / 2, r.top + r.height / 2); if (p) { this.tools.writeText(null, { x: p.sheet, p, r: [p.x - 120, p.y - 20, p.x + 120, p.y + 20] }); this.tools.write.area.value = t.slice(0, 20000); this.tools.write.set({}); } } }; document.addEventListener('paste', this.onpaste);
     this.mark = this.keyOf(); const seen = this.prefs.seen?.[this.mark];
     // Drive shows the program in a window that still has to open.
@@ -150,10 +152,10 @@ class App {
   rememberNow() { clearTimeout(this.soon); const { view } = this, y = view?.el.scrollTop, x = view?.sheetAt(y); if (!x || !this.ready_ || !view.el.clientHeight) return; const seen = { ...stored().seen }; delete seen[this.mark]; const l = Object.entries(seen).slice(-59); this.keepPrefs({ seen: { ...Object.fromEntries(l), [this.mark]: [x.i, +((y - x.top) / (x.h * view.k)).toFixed(4)] } }); }
   copy() { this.copyText(this.view.copied()); }
   async copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { const had = document.activeElement, a = h('textarea', { class: 'alp-away' }); a.value = t; this.el.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); had?.focus?.({ preventScroll: true }); toast(ok ? 'Copied' : 'The browser doesn’t allow copying here.'); } }
-  key(e) {
-    if (e.defaultPrevented || this.el.querySelector('.alp-browser')) return; const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), typing = e.target.closest?.('input:not([type=checkbox]):not([type=radio]), textarea, select'); let ate = true;
+  key(e, loose = false) {
+    if (e.defaultPrevented || document.querySelector('.alp-popup, .alp-box[open]') || this.el.querySelector('.alp-browser')) return; const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), typing = e.target.closest?.('input, textarea, select, .alp-field'); let ate = true;
     if (ctrl && k === 'f') this.search.show(); else if (ctrl && k === 'p') this.print(); else if (ctrl && (k === '+' || k === '=')) this.view.zoomStep(1); else if (ctrl && k === '-') this.view.zoomStep(-1); else if (ctrl && k === '0') this.view.zoomTo(1);
-    else if (ctrl && k === 'z' && !(typing && typing.dataset?.dirty)) { if (e.shiftKey) this.redo(); else this.undo(); } else if (ctrl && k === 'y') this.redo(); else if (typing) { if (e.key === 'Escape') { e.target.blur(); this.view.el.focus({ preventScroll: true }); } else ate = false; } else if (ctrl && k === 'a') this.view.selectAll(); else if (e.target.closest('.alp-view') || e.target === this.el) {
+    else if (ctrl && k === 'z' && !(typing && typing.dataset?.dirty)) { if (e.shiftKey) this.redo(); else this.undo(); } else if (ctrl && k === 'y') this.redo(); else if (typing) { if (e.key === 'Escape') { e.target.blur(); this.view.el.focus({ preventScroll: true }); } else ate = false; } else if (ctrl && k === 'a') this.view.selectAll(); else if (loose || e.target.closest('.alp-view') || e.target === this.el) {
       if (this.tools.key(e)) { /* it was for a mark or a tool */ } else if (!ctrl && !e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && this.view.stack.offsetWidth <= this.view.el.clientWidth) this.view.go(this.view.at + (e.key === 'ArrowRight' ? 1 : -1)); else ate = false;
     } else ate = false;
     if (ate) { e.preventDefault(); e.stopPropagation(); }
@@ -184,7 +186,7 @@ class App {
   async close() {
     while (this.book && !this.readonly && (this.saving || this.dirty)) { await this.save(); if (this.failed) throw new Error('It couldn’t be saved, so it is still open. It is tried again in a moment.'); }
     this.flush(); if (this.dirty && this.book) return this.close(); if (this.view) this.rememberNow();
-    this.gone = true; clearTimeout(this.timer); clearTimeout(this.soon); closePopup(true); document.removeEventListener('copy', this.oncopy); document.removeEventListener('paste', this.onpaste); this.side?.close(); this.view?.close(); this.engine?.close(); this.el.remove();
+    this.gone = true; clearTimeout(this.timer); clearTimeout(this.soon); closePopup(true); document.removeEventListener('keydown', this.onkey); document.removeEventListener('copy', this.oncopy); document.removeEventListener('paste', this.onpaste); this.side?.close(); this.view?.close(); this.engine?.close(); this.el.remove();
   }
 }
 Object.assign(App.prototype, Pdf.jobs);
