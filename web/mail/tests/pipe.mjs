@@ -35,6 +35,8 @@ export function pipe(ports = {}) {
     throw new Error('odd');
   };
   f.bytes = 0;
+  /** As if the network was gone. */
+  f.cut = () => { for (const s of lines.values()) s.destroy(); };
   f.stop = () => { for (const s of lines.values()) s.destroy(); lines.clear(); for (const x of windows.values()) x.bell?.(); };
   return f;
 }

@@ -203,7 +203,9 @@ Mail.Sync.Account = class {
     for (const id of new Set([...this.gone, ...(all ? this.list : [])])) if (this.up && id !== this.main && this.list.includes(id)) await this.check(id, { most: 60 });
     await this.wishes();
     // Back to the inbox, where the connection waits for news.
-    await this.line('place', { folder: this.raw(this.main), listen: true });
+    const at = await this.line('place', { folder: this.raw(this.main), listen: true }), was = this.seen.get(this.main) || {};
+    // Something may have come since it was looked at. A server whose numbers never rest isn't asked again and again.
+    if (['next', 'exists', 'modseq'].some((k) => at[k] !== was[k]) && (this.twice = (this.twice || 0) + 1) < 4) { this.news = true; this.poke(); } else this.twice = 0;
     this.checked = this.box.now();
     this.tell();
   }
@@ -387,9 +389,9 @@ Mail.Sync.Account = class {
       const to = what.startsWith('f:') ? what.slice(2) : this.folder(what) ?? await this.make(what);
       if (to === id) return;
       const now = new Map(await this.line('move', { folder, uids, to: this.raw(to) })), role = box.folders.get(to)?.role;
-      for (const p of ps) {
+      for (const x of ps) {
+        const p = box.places.get(x.row) ?? x, n = now.get(p.uid);
         box.set(p.row, null);
-        const n = now.get(p.uid);
         if (n) { this.put(a, to.split('/')[1], n, key(p), p.flags, this.gmail ? (role === 'all' ? (p.labels || []).filter((l) => l.toLowerCase() !== '\\inbox') : p.labels || []) : null); this.seen?.get(to)?.uids?.add(n); }
         this.seen?.get(id)?.uids?.delete(p.uid);
       }
@@ -400,11 +402,13 @@ Mail.Sync.Account = class {
     if (how === 'remove') { await this.line('remove', { folder, uids }); for (const p of ps) { box.set(p.row, null); this.seen?.get(id)?.uids?.delete(p.uid); } return; }
     await this.line('store', { folder, uids, how, what: [what], labels });
     const letter = Mail.Sync.Account.FLAGS[what.toLowerCase()];
-    for (const p of ps) {
+    for (const { row, mail, uid } of ps) {
+      // What was known may have changed since, by the question before this one, so this change is added to what is known now.
+      const p = box.places.get(row);
+      if (p?.mail !== mail) continue;
       const flags = labels ? p.flags : how === '+' ? [...new Set([...p.flags, letter])].sort().join('') : p.flags.replace(letter, '');
-      const l = !labels ? p.labels : how === '+' ? [...p.labels || [], what] : (p.labels || []).filter((x) => x.toLowerCase() !== what.toLowerCase());
-      // It may have changed again while the server was asked.
-      if (box.places.get(p.row) === p) { box.place(a, id.split('/')[1], p.uid, key(p), flags, l); const q = box.places.get(p.row); for (const list of [ps]) list[list.indexOf(p)] = q; }
+      const l = !labels ? p.labels : how === '+' ? [...new Set([...p.labels || [], what])] : (p.labels || []).filter((x) => x.toLowerCase() !== what.toLowerCase());
+      box.place(a, id.split('/')[1], uid, key(p), flags, l);
     }
   }
   /** Not every provider has a folder for everything. */

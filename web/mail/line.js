@@ -187,7 +187,8 @@ class Imap {
     if (k === 'OK') q.ok(a); else q.no(Object.assign(new Trouble(`The server refused (${a.text.slice(0, 200) || k}).`, 'no'), { said: a.text, code }));
   }
   learn(l) { this.caps = new Set(l.filter((x) => typeof x === 'string').map((x) => x.toUpperCase())); this.fresh = true; }
-  news() { if (this.idles) { clearTimeout(this.bell); this.bell = setTimeout(() => this.tell({ news: this.on }), 300); } }
+  /** Something changed in the folder. If the connection isn't listening at this moment, it is told as soon as it does. */
+  news() { if (!this.idles) this.missed = true; else { this.missed = false; clearTimeout(this.bell); this.bell = setTimeout(() => this.tell({ news: this.on }), 300); } }
 
   /** One question after the other. In `more` bytes are said as counted, so nothing in them can be taken for a question. */
   ask(what, more = [], bare = false, o = {}) {
@@ -221,7 +222,10 @@ class Imap {
   }
   async idle() {
     if (this.gone || this.idles || !this.listens) return;
-    await this.select(this.listens);
+    // Another folder may have been open in between.
+    const was = this.known, at = await this.select(this.listens);
+    if (was && ['next', 'exists', 'modseq'].some((k) => at[k] !== was[k])) this.missed = true;
+    this.known = at;
     if (!this.caps.has('IDLE')) { this.idles = { end: async () => clearInterval(t) }; const t = setInterval(() => { const { idles } = this; this.idles = null; this.queue = this.queue.then(() => this.ask('NOOP')).catch(() => {}).then(() => { if (!this.gone) this.idles = idles; }); }, 60e3); return; }
     const all = this.ask('IDLE', [], false, { patience: 1e12 });
     let on;
@@ -232,6 +236,7 @@ class Imap {
     // Servers hang up after half an hour, and some networks after a few minutes without a word.
     const again = setTimeout(() => this.run(() => this.ask('NOOP')).catch(() => {}), 9 * 60e3);
     this.idles = { end: async () => { clearTimeout(again); this.line.say('DONE\r\n'); await patient(all, 20e3, 'The server doesn’t answer any more.').catch((e) => { if (e.kind === 'cut') this.line.end(e); }); } };
+    if (this.missed) this.news();
   }
   async wakeUp() { const i = this.idles; this.idles = null; if (i) await i.end(); if (this.gone) throw this.gone; }
 
@@ -247,7 +252,7 @@ class Imap {
       if (c === 'UIDVALIDITY') p.validity = number(v); if (c === 'UIDNEXT') p.next = number(v); if (c === 'HIGHESTMODSEQ') p.modseq = number(v);
       if (c === 'PERMANENTFLAGS') p.keeps = list(v).includes('\\*');
     }
-    this.on = raw; this.exists = p.exists;
+    this.on = raw; this.exists = p.exists; this.missed = false;
     return (this.place = p);
   }
 
@@ -451,7 +456,7 @@ const DO = {
   leave: ({ id }) => { open.get(id)?.close(); open.delete(id); },
   folders: ({ id }) => on(id, (c) => c.folders()),
   /** The place is looked at anew, and news from it are told from now on if `listen`. */
-  place: ({ id, folder, listen }) => on(id, (c) => { if (listen) c.listens = folder; return c.select(folder, true); }),
+  place: ({ id, folder, listen }) => on(id, async (c) => { const at = await c.select(folder, true); if (listen) { c.listens = folder; c.known = at; } return at; }),
   search: ({ id, folder, where }) => within(id, folder, (c) => c.search(where)),
   flags: ({ id, folder, which, since }) => within(id, folder, (c) => c.flags(which, since)),
   about: ({ id, folder, uids }) => within(id, folder, (c) => c.about(uids)),

@@ -105,6 +105,22 @@ await it('away from the network and back', async () => {
   assert.ok(l[1].flags.has('\\Seen') && l[2].flags.has('\\Seen') && !l[1].labels.has('\\Inbox') && l[3].labels.has('\\Inbox'));
 });
 
+for (const kind of ['gmail', 'dovecot', 'yahoo']) await it(`mail that comes at any moment, ${kind}`, async () => {
+  const p = await provider(kind);
+  p.put(mail('first'));
+  const c = await computer(new Shelf());
+  await c.on();
+  for (let i = 0; i < 24; i++) {
+    if (i % 3 === 1) c.box.act([c.m('first')], { star: i % 2 }); // so that the connection is busy with something else
+    if (i % 3 === 2) c.sync.now();
+    await sleep(i * 31 % 97);
+    p.put(mail(`N${i}`));
+    if (i % 4 === 3) await until(`N${i} is there`, () => c.m(`N${i}`), 4000);
+  }
+  const asked = p.log.length;
+  await sleep(1500);
+  assert.ok(p.log.length - asked < 14, 'it comes to rest');
+});
 for (const kind of ['gmail', 'dovecot']) await it(`changing one's mind while it is on its way, ${kind}`, async () => {
   const p = await provider(kind), box = kind === 'gmail' ? p.folder('[Gmail]/All Mail') : p.folder('INBOX');
   p.put(mail('one')); p.put(mail('two'));
@@ -116,7 +132,7 @@ for (const kind of ['gmail', 'dovecot']) await it(`changing one's mind while it 
     back();
     await sleep(i % 4 * 5);
   }
-  await until('it is as at first', () => !c.box.wishes.size && c.subjects('inbox').length === 2 && !c.m('one').star);
+  await until('it is as at first', () => !c.box.wishes.size && c.subjects('inbox').length === 2 && !c.m('one').star).catch((e) => { throw new Error(`${e.message} ${JSON.stringify([[...c.box.wishes], c.subjects('inbox'), c.m('one').at.map((x) => [x.row, x.flags, x.labels]), box.mails.map((m) => [m.uid, [...m.flags], [...m.labels]]), c.acct().state])} ${p.log.slice(-14).join('\n')}`); });
   await sleep(300);
   const there = kind === 'gmail' ? box.mails.filter((m) => m.labels.has('\\Inbox')) : box.mails;
   assert.equal(there.length, 2); assert.ok(there.every((m) => !m.flags.has('\\Flagged'))); assert.equal(c.subjects('inbox').length, 2);
