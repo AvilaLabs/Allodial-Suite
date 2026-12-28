@@ -209,8 +209,7 @@ impl Drive {
         let r = self.upkeep();
         self.keep_going(r, "upkeep")?;
         let me = self.confirmed();
-        self.status.safe =
-            self.status.notes.is_empty() && self.status.waiting.is_empty() && me >= self.own.len() as u64;
+        self.status.safe = self.status.notes.is_empty() && self.status.waiting.is_empty() && me >= self.end();
         Ok(())
     }
 
@@ -222,7 +221,7 @@ impl Drive {
             self.checked_day = self.unseen_from;
         }
         if self.computer == 0 {
-            let why = format!("all {COMPUTERS} computer numbers of this key are used, so this one only receives");
+            let why = format!("all {COMPUTERS} computer numbers of this key are in use, so this one only receives");
             self.status.notes.push(why);
         }
         let r = self.arrange();

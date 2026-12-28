@@ -127,6 +127,8 @@ struct Computer {
 }
 
 struct World {
+    /// How many numbers there are for computers. With few of them, those of the ones that are gone go around.
+    most: u8,
     base: PathBuf,
     dice: Dice,
     host: Arc<MemoryHost>,
@@ -214,6 +216,7 @@ impl World {
         let host = Arc::new(MemoryHost { limit, ..Default::default() });
         *host.time.lock().unwrap() = 1_800_000_000;
         World {
+            most: if seed % 3 == 0 { 7 } else { 64 },
             base,
             dice: Dice(seed),
             host,
@@ -240,6 +243,7 @@ impl World {
         let mut dice = Dice(self.dice.next());
         let time = self.host.clone();
         Outside {
+            numbers: self.most,
             host: Arc::new(BadHost {
                 real: self.host.clone(),
                 trouble: self.trouble.clone(),
@@ -588,6 +592,10 @@ impl World {
                 self.sync(i, false);
                 // What nobody can say again is waited for, for some hours.
                 self.pass(if n < 60 { 10 } else { 120 });
+            }
+            // Without a number a computer can say nothing, and one gets free when another was gone for days.
+            if n % 10 == 9 && self.computers.iter().any(|c| c.drive.as_ref().is_some_and(|d| d.computer() == 0)) {
+                self.pass(86_400);
             }
             let trees: Vec<_> = self.computers.iter().map(|c| walk(&c.dir)).collect();
             let done = self

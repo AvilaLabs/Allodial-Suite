@@ -853,10 +853,15 @@ function computersPage() {
 
 function realComputers() {
   const day = (t) => { const d = Math.round((new Date(now()).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
+  const row = (c) => h('div', { class: 'row' }, icon('computers'),
+    h('div', {}, h('strong', {}, c.name), h('span', {}, c.here ? HERE : `Number ${c.id % 256}`)),
+    h('span', { class: 'seen' }, c.here ? 'You are here' : `Last seen ${day(c.seen)}`), h('span', {}));
+  const old = S.computers.filter((c) => !c.here && c.seen < now() - 30 * DAY), rows = h('div', { class: 'rows' });
+  const fill = () => rows.replaceChildren(...S.computers.filter((c) => S.allComputers || !old.includes(c)).map(row),
+    ...(old.length && !S.allComputers ? [h('button', { class: 'quiet', onclick: () => { S.allComputers = true; fill(); } }, `Show ${words.count(old.length, 'computer')} not seen for a month`)] : []));
+  fill();
   page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening this page or by running Drive. A browser that has forgotten its storage counts as a new one.'),
-    h('div', { class: 'rows' }, S.computers.map((c) => h('div', { class: 'row' }, icon('computers'),
-      h('div', {}, h('strong', {}, c.name), h('span', {}, c.here ? HERE : `Number ${c.id}`)),
-      h('span', { class: 'seen' }, c.here ? 'You are here' : `Last seen ${day(c.seen)}`), h('span', {})))),
+    rows,
     h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called. Putting back what a stolen computer did isn’t on this page yet.')));
 }
 

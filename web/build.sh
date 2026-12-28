@@ -12,5 +12,5 @@ done
 [ -n "$found" ] || { echo "No clang that knows WebAssembly was found." >&2; exit 1; }
 CC_wasm32_unknown_unknown=$found AR_wasm32_unknown_unknown=$(dirname "$(command -v "$found")")/llvm-ar \
     cargo build --release --target wasm32-unknown-unknown -p suite-engine
-cp target/wasm32-unknown-unknown/release/suite_engine.wasm web/engine.wasm
+cp "${CARGO_TARGET_DIR:-target}"/wasm32-unknown-unknown/release/suite_engine.wasm web/engine.wasm
 ls -l web/engine.wasm

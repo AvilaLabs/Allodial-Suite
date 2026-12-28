@@ -45,8 +45,12 @@ Deleting a file is a version too, one that says the file is gone. The old versio
 ## 4. Reading what the others did
 
 Each lane has a new name every day. The name is a hash of the key, the number of the computer and the date, so your computers can work out where to look
-and nobody else can. A key has room for 64 computers. If all the numbers are taken, a new computer still gets everything, and says that
-it can only receive.
+and nobody else can. A key has room for 64 computers at a time.
+
+When all 64 numbers have been used, a new computer takes the one that has been quiet the longest, for three days at least. It has to have read
+everything the last owner said. Then it goes on in the same lane and says everything it knows again. If the last owner comes back it finds
+blocks that it didn't write, and does what section 7 says, so nothing of its work is lost. If all 64 really are in use, a new computer still gets
+everything, and says that it can only receive.
 
 A block says where in the row it belongs. If one is missing there is a hole, and the reader says so in its own next
 block. The writer also reads its own lane back. If the host said it stored a block and didn't, the writer sends it again. If the
@@ -127,8 +131,9 @@ The worker keeps its notes in the storage of the browser. They are sealed, and n
 the browser is closed in the middle, it goes on where it was. A file that was still being sent has to be added again, and the page
 warns you when you close it too early.
 
-A browser may forget its storage. Then the page reads everything from the host again, and the next change you make in it takes a new number. The page only takes
-a number with its first change, so looking at your files uses up none.
+A browser may forget its storage. Then the page reads everything from the host again, and the next change you make in it takes a new number. A private window or
+Tor Browser does that each time. Nobody runs out of numbers that way, as those of browsers that are gone go to others. The page only takes
+one with its first change, so looking at your files uses up none.
 
 You can go back in time on the page, for one file or for everything. If a text is open while somebody changes it on another computer, the new text
 shows. If you were typing, both versions are kept and the page asks you which one you want.
@@ -186,12 +191,17 @@ one can be followed. At the end these have to hold.
 disk isn't there. `core/tests/review.rs` has the faults that a review of the first version found, one test for each, and it has grown since.
 
 `core/tests/web.rs` has two browsers and a folder that change the same files in random ways. All of them have to show the same in the end, and what the page
-says about each file has to agree with the folder. The page itself has no tests in here yet.
+says about each file has to agree with the folder. One computer after the other
+comes and goes in there too, with few numbers for all of them.
+
+`web/tests` runs the real page in a browser without a window, against a real host. It adds, edits, renames, moves and deletes, goes back in time,
+edits one file in two browsers, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
 
 No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
 
     cargo test                                                     # about two minutes
     STORM_FROM=1000 STORM_RUNS=50 cargo test --test storm          # other seeds
+    node web/tests/run.mjs                                         # the page. It needs Brave, Chromium or Chrome
 
 
 ## 13. Trying it

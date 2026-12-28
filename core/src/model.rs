@@ -335,8 +335,8 @@ pub struct State {
     pub over: bool,
     /// How much of each row under the last key counts.
     pub cut: BTreeMap<u8, u64>,
-    /// What the computers are called.
-    pub called: BTreeMap<u8, (Stamp, String)>,
+    /// What the computers are called, and since when. A number can go from one computer to another.
+    pub called: BTreeMap<u8, BTreeMap<Stamp, String>>,
 }
 
 impl State {
@@ -370,9 +370,8 @@ impl State {
             Op::Over => self.over = true,
             Op::Called { computer, stamp, name } => {
                 self.counter = self.counter.max(stamp.0);
-                let new = (*stamp, name.clone());
-                let old = self.called.entry(*computer).or_default();
-                *old = new.max(old.clone());
+                let known = self.called.entry(*computer).or_default().entry(*stamp).or_default();
+                *known = name.clone().max(std::mem::take(known));
             }
             Op::Cut { computer, to } => {
                 let c = self.cut.entry(*computer).or_default();
@@ -382,13 +381,19 @@ impl State {
         }
     }
 
+    /// Who did something: the number of the computer, and how many had it before under another name.
+    pub fn who(&self, stamp: Stamp) -> (u8, u32) {
+        let before = self.called.get(&stamp.1).map_or(0, |all| all.range(..=stamp).count().saturating_sub(1));
+        (stamp.1, before as u32)
+    }
+
     /// Everything, as operations.
     pub fn dump(&self) -> Vec<Op> {
         let mut ops: Vec<Op> = self.cut.iter().map(|(&computer, &to)| Op::Cut { computer, to }).collect();
         if self.over {
             ops.push(Op::Over);
         }
-        for (&computer, (stamp, name)) in &self.called {
+        for (&computer, (stamp, name)) in self.called.iter().flat_map(|(c, all)| all.iter().map(move |n| (c, n))) {
             ops.push(Op::Called { computer, stamp: *stamp, name: name.clone() });
         }
         for (id, f) in &self.files {

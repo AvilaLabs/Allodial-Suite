@@ -246,6 +246,7 @@ impl Engine {
         }
         let notes = Shared(Arc::new(Mutex::new(n)));
         let out = Outside {
+            numbers: suite_core::rows::COMPUTERS,
             host: Arc::new(Far(Page)),
             random: Box::new(fill),
             clock: Box::new(|| unsafe { clock() } as u64),
@@ -303,7 +304,7 @@ impl Engine {
 
     fn view(&mut self) -> Result<String> {
         let web = self.web()?;
-        let mut out = format!("{{\"me\":{},\"files\":[", web.number());
+        let mut out = format!("{{\"me\":{},\"files\":[", who(web.me()));
         for (i, f) in web.show().iter().enumerate() {
             let id = |i: &Option<Id>| i.map_or("null".into(), |i| format!("\"{}\"", hex(&i)));
             let comma = if i > 0 { "," } else { "" };
@@ -313,7 +314,7 @@ impl Engine {
             for (i, m) in f.life.iter().enumerate() {
                 let comma = if i > 0 { "," } else { "" };
                 let (name, folder) = (text(&m.name), id(&m.folder));
-                out += &format!("{comma}[{},{},\"{}\",{name},{folder},", m.at, m.by, m.what);
+                out += &format!("{comma}[{},{},\"{}\",{name},{folder},", m.at, who(m.by), m.what);
                 out += &format!("{},\"{}\",{},\"{}\"]", m.gone, hex(&m.version), m.size, hex(&m.hash));
             }
             out += "]}";
@@ -321,10 +322,15 @@ impl Engine {
         out += "],\"computers\":[";
         for (i, c) in web.computers().iter().enumerate() {
             let comma = if i > 0 { "," } else { "" };
-            out += &format!("{comma}[{},{},{}]", c.number, text(&c.name), c.seen);
+            out += &format!("{comma}[{},{},{}]", who(c.id), text(&c.name), c.seen);
         }
         Ok(out + "]}")
     }
+}
+
+/// One number for the page.
+fn who((computer, before): (u8, u32)) -> u32 {
+    before * 256 + u32::from(computer)
 }
 
 /// As JSON has it.

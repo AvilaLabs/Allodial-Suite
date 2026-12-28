@@ -70,6 +70,7 @@ fn now() -> u64 {
 fn outside(address: &str) -> Result<Outside> {
     let mut random = fs::File::open("/dev/urandom")?;
     Ok(Outside {
+        numbers: suite_core::rows::COMPUTERS,
         host: Arc::new(client::at(address)),
         // Going on without randomness would reuse a key, so it stops here instead.
         random: Box::new(move |b| random.read_exact(b).expect("no randomness from the system")),

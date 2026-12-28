@@ -42,7 +42,8 @@ pub struct Change {
 pub struct Moment {
     /// Milliseconds since 1970, and always later than the one before.
     pub at: u64,
-    pub by: u8,
+    /// Which of the known computers.
+    pub by: (u8, u32),
     pub what: &'static str,
     pub name: String,
     pub folder: Option<Id>,
@@ -68,7 +69,8 @@ pub struct Shown {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Known {
-    pub number: u8,
+    /// Its number, and how many had that before it under another name.
+    pub id: (u8, u32),
     pub name: String,
     /// Seconds since 1970. It is only exact to the day if that is all there is.
     pub seen: u64,
@@ -98,6 +100,11 @@ impl Web {
         self.rows.computer()
     }
 
+    /// Which of the known computers this one is.
+    pub fn me(&self) -> (u8, u32) {
+        self.rows.state.who((u64::MAX, self.number()))
+    }
+
     /// Something that differs whenever there may be something new to show.
     pub fn mark(&self) -> (u64, u64, bool) {
         (self.rows.journal_len, self.rows.confirmed(), self.rows.status.online)
@@ -109,13 +116,14 @@ impl Web {
         let r = self.all();
         if self.number() != before {
             // It had to take a new number, and says everything again under that one.
-            let end = self.rows.own.len() as u64;
+            let end = self.rows.end();
             self.said.values_mut().for_each(|at| *at = end);
         }
         let confirmed = self.rows.confirmed();
         self.said.retain(|_, at| *at > confirmed);
+        let whole = confirmed >= self.rows.end();
         let s = &mut self.rows.status;
-        s.safe = r.is_ok() && s.online && s.notes.is_empty() && confirmed >= self.rows.own.len() as u64;
+        s.safe = r.is_ok() && s.online && s.notes.is_empty() && whole;
         r
     }
 
@@ -183,13 +191,15 @@ impl Web {
         if self.number() == 0 {
             self.rows.start_fresh()?;
             if self.number() == 0 {
-                return Err(Fail::Disk("all the numbers for computers are used, so this one can only look".into()));
+                return Err(Fail::Disk(
+                    "there are as many computers as one key can have, so this one can only look".into(),
+                ));
             }
             self.rows.introduce()?;
         }
         let ops = self.plan(list)?;
         self.rows.tell(&ops)?;
-        let end = self.rows.own.len() as u64;
+        let end = self.rows.end();
         let mut new = Vec::new();
         for op in &ops {
             match op {
@@ -363,13 +373,18 @@ impl Web {
     // ---- showing it --------------------------------------------------------------------------------
 
     pub fn computers(&self) -> Vec<Known> {
-        let mut seen: BTreeMap<u8, u64> = self.rows.last_blocks();
-        for v in self.rows.state.files.values().flat_map(|f| f.versions.values()) {
-            let s = seen.entry(v.stamp.1).or_default();
+        let state = &self.rows.state;
+        let blocks = self.rows.last_blocks().into_iter().map(|(c, seen)| (state.who((u64::MAX, c)), seen));
+        let mut seen: BTreeMap<(u8, u32), u64> = blocks.collect();
+        for v in state.files.values().flat_map(|f| f.versions.values()) {
+            let s = seen.entry(state.who(v.stamp)).or_default();
             *s = v.when.max(*s);
         }
-        let name = |n: u8| self.rows.state.called.get(&n).map_or(format!("Computer {n}"), |c| c.1.clone());
-        seen.into_iter().filter(|s| s.0 > 0).map(|(number, seen)| Known { number, name: name(number), seen }).collect()
+        let name = |id: (u8, u32)| {
+            let name = state.called.get(&id.0).and_then(|all| all.values().nth(id.1 as usize));
+            name.cloned().unwrap_or(format!("Computer {}", id.0))
+        };
+        seen.into_iter().filter(|s| s.0 .0 > 0).map(|(id, seen)| Known { id, name: name(id), seen }).collect()
     }
 
     /// Every file with its whole life, as a person would tell it.
@@ -401,6 +416,11 @@ impl Web {
         }
         events.sort_by_key(|e| (e.0, e.1, e.2, e.3));
         for (stamp, _, _, file, e) in &events {
+            let by = state.who(*stamp);
+            if story.by != by {
+                story.end_of_step();
+                story.by = by;
+            }
             story.next(*stamp, *file, e);
         }
         story.end_of_step();
@@ -462,6 +482,7 @@ struct Story {
     /// What is directly in a folder.
     inside: BTreeMap<Path, BTreeSet<Id>>,
     step: (u64, u8),
+    by: (u8, u32),
     touched: BTreeSet<Id>,
     versions: BTreeSet<Id>,
     /// Where a folder was before this step.
@@ -603,7 +624,7 @@ impl Story {
         };
         let (size, hash) = if let Content::File(f) = &content { (f.size, f.hash) } else { (0, [0; 32]) };
         let at = (self.step.0 * 1000).max(t.life.last().map_or(0, |m| m.at + 1));
-        let m = Moment { at, by: self.step.1, what, name, folder, gone, version, size, hash };
+        let m = Moment { at, by: self.by, what, name, folder, gone, version, size, hash };
         self.told.get_mut(&id).expect("just seen").life.push(m);
     }
 

@@ -83,6 +83,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 thread_local!(static SALT: RefCell<u64> = const { RefCell::new(0) });
 
 struct World {
+    numbers: u8,
     line: Arc<Line>,
     dir: PathBuf,
 }
@@ -94,7 +95,7 @@ impl World {
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("allodial-web-test-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        World { line: Arc::new(line), dir }
+        World { numbers: 64, line: Arc::new(line), dir }
     }
 
     fn outside(&self) -> Outside {
@@ -104,6 +105,7 @@ impl World {
         });
         let (mut n, line) = (salt << 32, self.line.clone());
         Outside {
+            numbers: self.numbers,
             host: self.line.clone(),
             random: Box::new(move |b| {
                 for c in b.chunks_mut(32) {
@@ -213,7 +215,7 @@ fn tell(w: &Web, all: &BTreeMap<Id, Shown>) {
         }
         for m in all.get(id).iter().flat_map(|s| &s.life) {
             let folder = m.folder.as_ref().map(short);
-            println!("     shown {} by {} {} {} in {folder:?} gone {}", m.at % 1_000_000, m.by, m.what, m.name, m.gone);
+            println!("     shown {} by {:?} {} {} in {folder:?} gone {}", m.at % 1_000_000, m.by, m.what, m.name, m.gone);
         }
     }
 }
@@ -294,7 +296,7 @@ fn a_browser_and_a_folder_show_the_same() {
     b.change(&[add(id(1), None, "House", New::Folder), add(id(2), Some(id(1)), "note.txt", note)]).unwrap();
     w.sync(&mut [&mut b], &mut [&mut d]);
     assert_eq!(on_disk(&dir)["House/note.txt"].as_deref(), Some("one"));
-    assert!(b.show().iter().any(|s| s.life[0].name == "from the laptop.txt" && s.life[0].by == d.computer()));
+    assert!(b.show().iter().any(|s| s.life[0].name == "from the laptop.txt" && s.life[0].by.0 == d.computer()));
     let known: Vec<String> = b.computers().into_iter().map(|c| c.name).collect();
     assert!(known.contains(&"Laptop".to_string()) && known.contains(&"Browser".to_string()), "{known:?}");
 
@@ -430,6 +432,77 @@ fn it_goes_on_from_its_notes_and_from_nothing() {
     let (key, f) = c.pieces(id(1), c.show()[0].head).unwrap();
     let body = w.line.get_piece(suite_core::crypto::piece_name(&key, &f.parts[0])).unwrap().unwrap();
     assert_eq!(suite_core::crypto::open_piece(&key, &f.parts[0], &body).unwrap(), b"one");
+}
+
+/// Tor Browser forgets everything each time it is closed. There are always enough numbers, and a computer whose
+/// number went to another one takes a new one when it comes back.
+#[test]
+fn numbers_of_computers_that_are_gone_are_used_again() {
+    let mut w = World::new();
+    w.numbers = 8;
+    let notes = Notes::default();
+    let mut first = w.browser(&notes);
+    let one = send(&mut first, &w.line, b"the first");
+    first.change(&[add(id(200), None, "first.txt", one)]).unwrap();
+    let mut d = w.folder("Laptop");
+    w.sync(&mut [&mut first], &mut [&mut d]);
+    let number = first.number();
+    drop(first);
+    let mut last = None;
+    for i in 0..40u8 {
+        let mut b = w.browser(&Notes::default());
+        let what = send(&mut b, &w.line, &[b'0' + i]);
+        b.change(&[add(id(i + 1), None, &format!("{i}.txt"), what)]).unwrap();
+        w.sync(&mut [&mut b], &mut [&mut d]);
+        assert!(b.status().safe && d.status.safe, "{i}: {:?} {:?}", b.status(), d.status);
+        assert_ne!(b.number(), d.computer());
+        assert_eq!(names(&w.dir.join("Laptop")).len(), i as usize + 2);
+        last = Some(b);
+        w.wait(86_400);
+    }
+    // The first one was away all the time. It was even used without a connection.
+    let mut last = last.unwrap();
+    w.cut(true);
+    let mut first = w.browser(&notes);
+    assert_eq!(first.number(), number);
+    first.change(&[put(id(200), None, "still here.txt")]).unwrap();
+    w.cut(false);
+    w.sync(&mut [&mut first, &mut last], &mut [&mut d]);
+    assert_ne!(first.number(), number);
+    w.sync(&mut [&mut first, &mut last], &mut [&mut d]);
+    assert!(first.status().safe && last.status().safe && d.status.safe, "{:?} {:?}", first.status(), d.status);
+    assert_eq!(names(&w.dir.join("Laptop")).len(), 41);
+    assert!(names(&w.dir.join("Laptop")).contains(&"still here.txt".to_string()));
+    let new = w.browser(&Notes::default());
+    assert_eq!(new.show(), first.show());
+    assert_eq!(last.show(), first.show());
+
+    // What a computer did stays with its name, also when another one has its number.
+    let mut phone = Web::open(Box::new(Notes::default()), vec![[1; 32], [2; 32]], w.outside(), "Phone").unwrap();
+    w.wait(20 * 86_400);
+    w.sync(&mut [&mut phone], &mut [&mut d]);
+    phone.change(&[put(id(1), None, "from the phone.txt")]).unwrap();
+    w.sync(&mut [&mut phone], &mut [&mut d]);
+    let by = |file: Id, n: usize| {
+        let by = phone.show().into_iter().find(|s| s.id == file).unwrap().life[n].by;
+        phone.computers().into_iter().find(|c| c.id == by).unwrap().name
+    };
+    assert_eq!((by(id(1), 0).as_str(), by(id(1), 1).as_str()), ("Browser", "Phone"));
+    assert_eq!(phone.computers().into_iter().find(|c| c.id == phone.me()).unwrap().name, "Phone");
+    drop(phone);
+
+    // If all of them are in use there is no number, and the next one can only look.
+    let mut many: Vec<Web> = Vec::new();
+    loop {
+        let mut b = w.browser(&Notes::default());
+        if b.change(&[put(id(1), None, "x.txt")]).is_err() {
+            break;
+        }
+        many.push(b);
+        w.sync(&mut many.iter_mut().collect::<Vec<_>>(), &mut [&mut d]);
+        assert!(many.len() < 8);
+    }
+    assert!(!many.is_empty());
 }
 
 /// Many new files don't wait for one block after the other, and the host can't tell from the blocks how many

@@ -2,6 +2,10 @@
 //!
 //! Each block says where in the row its bytes belong and where the first record in it starts. A block that
 //! went missing leaves a hole, the records after it can still be read, and the hole is asked for again.
+//!
+//! When a new computer takes over the number of one that is long gone, it goes on far behind the end of that
+//! one's row and says everything again there. Each block says where its writer began, so whoever sees a later
+//! beginning than it knows goes there and leaves the rest.
 
 use crate::crypto::{sha256, BLOCK_ROOM};
 use crate::wire::{Reader, Writer};
@@ -9,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const HEAD: usize = 4 + 8;
 const RECORD_MAX: usize = 1 << 20;
+/// How far behind the end of the last writer's row the next one begins. Nobody ever writes that much.
+pub const APART: u64 = 1 << 40;
 
 pub fn record(payload: &[u8]) -> Vec<u8> {
     assert!(payload.len() <= RECORD_MAX);
@@ -29,6 +35,8 @@ pub struct Seen {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Message {
+    /// Where in the row its writer began.
+    pub base: u64,
     pub at: u64,
     pub start: Option<usize>,
     pub bytes: Vec<u8>,
@@ -36,10 +44,12 @@ pub struct Message {
 }
 
 impl Message {
-    /// The next message from `row`, beginning at `at`. `starts` are where records begin.
-    pub fn next(row: &[u8], starts: &BTreeSet<u64>, at: u64, seen: &[Seen]) -> Vec<u8> {
+    /// The next message from `row`, which begins at `base`. This one begins at `at`, and `starts` are where
+    /// records begin.
+    pub fn next(row: &[u8], base: u64, starts: &BTreeSet<u64>, at: u64, seen: &[Seen]) -> Vec<u8> {
         let mut w = Writer::default();
-        w.num(at);
+        w.num(base);
+        w.num(at - base);
         // A computer that hasn't been heard for long can be left out.
         let seen = &seen[..seen.len().min(12)];
         w.byte(seen.len() as u8);
@@ -49,7 +59,8 @@ impl Message {
             w.num(s.top);
         }
         let room = BLOCK_ROOM - w.0.len() - 2;
-        let bytes = &row[at as usize..row.len().min(at as usize + room)];
+        let from = (at - base) as usize;
+        let bytes = &row[from..row.len().min(from + room)];
         let start = starts.range(at..at + bytes.len() as u64).next().map_or(0, |s| s - at + 1);
         w.raw(&(start as u16).to_be_bytes());
         w.raw(bytes);
@@ -58,13 +69,14 @@ impl Message {
 
     pub fn read(b: &[u8]) -> Option<Message> {
         let mut r = Reader(b);
-        let at = r.num()?;
+        let base = r.num()?;
+        let at = base.checked_add(r.num()?)?;
         let seen = (0..r.byte()?)
             .map(|_| Some(Seen { computer: r.byte()?, have: r.num()?, top: r.num()? }))
             .collect::<Option<_>>()?;
         let start = u16::from_be_bytes(r.array()?);
         at.checked_add(r.0.len() as u64)?;
-        Some(Message { at, start: (start > 0).then(|| start as usize - 1), bytes: r.0.to_vec(), seen })
+        Some(Message { base, at, start: (start > 0).then(|| start as usize - 1), bytes: r.0.to_vec(), seen })
     }
 }
 
@@ -84,6 +96,11 @@ impl Incoming {
     pub fn new(day: u64, base: u64) -> Self {
         let done = if base > 0 { vec![(0, base)] } else { vec![] };
         Incoming { day, done, starts: BTreeSet::from([base]), top: base, ..Default::default() }
+    }
+
+    /// Somebody else writes here now, and says everything again from `base` on.
+    pub fn go_to(&mut self, base: u64) {
+        *self = Incoming::new(self.day, base);
     }
 
     pub fn feed(&mut self, m: &Message) {
@@ -223,12 +240,12 @@ mod tests {
         let mut i = Incoming::new(0, 0);
         let mut at = 0;
         while at < first.len() as u64 {
-            let m = Message::read(&Message::next(&first, &starts, at, &[])).unwrap();
+            let m = Message::read(&Message::next(&first, 0, &starts, at, &[])).unwrap();
             at += m.bytes.len() as u64;
             i.feed(&m);
             for from in [0, 200, 312, 900] {
                 if from < at {
-                    i.feed(&Message::read(&Message::next(&other[..at as usize], &starts, from, &[])).unwrap());
+                    i.feed(&Message::read(&Message::next(&other[..at as usize], 0, &starts, from, &[])).unwrap());
                 }
             }
         }
@@ -247,7 +264,7 @@ mod tests {
         }
         let (mut at, mut messages) = (0, Vec::new());
         while at < row.len() as u64 {
-            let m = Message::read(&Message::next(&row, &starts, at, &[])).unwrap();
+            let m = Message::read(&Message::next(&row, 0, &starts, at, &[])).unwrap();
             at += m.bytes.len() as u64;
             messages.push(m);
         }

@@ -45,6 +45,7 @@ fn host() -> Arc<MemoryHost> {
 fn with(h: &Arc<MemoryHost>, through: Arc<dyn Host>, salt: u64) -> Outside {
     let (time, mut n) = (h.clone(), salt << 32);
     Outside {
+        numbers: 64,
         host: through,
         random: Box::new(move |b| {
             for c in b.chunks_mut(8) {
