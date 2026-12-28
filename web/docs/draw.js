@@ -36,6 +36,7 @@
       const s = document.createElement('sup');
       s.className = 'ref' + (a.comments ? ' said' : '');
       s.dataset.o = 'note'; s.dataset.note = o.note;
+      if (a.comments) s.dataset.c = a.comments.join(' ');
       s.contentEditable = 'false';
       s.dataset.n = c.note(o.note);
       s.setAttribute('role', 'link');
@@ -48,6 +49,7 @@
     if (a.b) k.push('b'); if (a.i) k.push('i'); if (a.code) k.push('code'); if (a.up) k.push(a.up);
     if (a.u || a.added) k.push('u'); if (a.s || a.removed) k.push('s');
     if (a.added) k.push('added'); if (a.removed) k.push('removed');
+    if (a.added || a.removed) e.dataset.s = a.added || a.removed;
     if (a.comments) { k.push('said'); e.dataset.c = a.comments.join(' '); }
     if (k.length) e.className = k.join(' ');
     if (a.color) e.style.color = ink(a.color);

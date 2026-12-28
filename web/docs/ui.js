@@ -1,7 +1,7 @@
 // What is around the text: the bar, menus, finding, comments, headings, printing. `h`, `svg`, `line` and ICON are from ../art.js.
 'use strict';
 (() => {
-  const D = Docs, F = D.format, E = D.edit, { Editor, tools: { el, quiet, MAC } } = D;
+  const D = Docs, F = D.format, E = D.edit, M = D.merging, { Editor, tools: { el, quiet, MAC } } = D;
   const EASE = 'cubic-bezier(.2,.8,.2,1)';
   const p = (d, more = '') => svg(20, `<path ${line} d="${d}"/>${more}`);
   const thick = line.replace('1.6', '2');
@@ -51,9 +51,11 @@
       ed.on('counted', () => this.soon());
       ed.on('says', (t) => this.say(t));
       ed.on('spoken', (t) => { this.spoken.textContent = t; });
+      ed.listen(ed.root, 'focusin', () => ed.showKept());
       ed.listen(ed.edit, 'pointermove', (e) => this.edgeOf(e));
       ed.listen(ed.edit, 'pointerdown', (e) => this.dragEdge(e), { capture: true });
       ed.listen(ed.edit, 'click', (e) => this.onClick(e));
+      ed.listen(ed.edit, 'dblclick', () => { if (ed.pic && !ed.readonly) this.describe(); });
       ed.listen(window, 'beforeprint', () => { if (!this.printing) this.sheets(); });
       ed.listen(window, 'afterprint', () => this.unprint());
       ed.hidePrint = () => this.unprint();
@@ -203,7 +205,7 @@
     tables(e) { const d = (n, ...a) => () => this.ed.do(n, ...a); this.menu(e, [['Row above', d('addRow', -1)], ['Row below', d('addRow', 1)], ['Column on the left', d('addColumn', -1)], ['Column on the right', d('addColumn', 1)], null, ['Delete row', d('dropRow')], ['Delete column', d('dropColumn')], ['Delete table', d('dropTable')]]); }
     more(e) {
       const { ed } = this, open = [...ed.doc.comments.values()].length;
-      this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], open ? [ed.showTalk ? 'Hide comments' : 'Show comments', () => { ed.showTalk = !ed.showTalk; ed.resize(); ed.show(); }] : false, ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null,
+      this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], open ? [ed.showTalk ? 'Hide comments' : 'Show comments', () => { ed.showTalk = !ed.showTalk; ed.resize(); ed.show(); }] : false, ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the picture', () => this.describe(), { stays: true }] : false,
         ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as', () => this.downloads(e), { stays: true }], null,
         ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Mark spelling', () => { ed.edit.spellcheck = !ed.edit.spellcheck; if (ed.edit.spellcheck) this.say('Your browser marks it. Some browsers can be set to send the text to a company for that'); }, { on: ed.edit.spellcheck }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
     }
@@ -263,10 +265,26 @@
     // ---- links -----------------------------------------------------------------------------------------------------------------------------
 
     onClick(e) {
+      const edit = e.target.closest?.('.added, .removed');
+      this.ed.readSel();
+      if (edit && !this.ed.readonly && E.shut(this.ed.sel)) { this.suggestion(edit); return; }
       const a = e.target.closest?.('a');
       if (!a) return;
       if (e.ctrlKey || e.metaKey || this.ed.readonly) { this.visit(a.getAttribute('href')); return; }
       if (E.shut(this.ed.sel)) this.showLink(a);
+    }
+    /** An edit that somebody only suggested, from a Word file for example. */
+    suggestion(near) {
+      const { ed } = this, id = near.dataset.s, s = ed.doc.suggestions.get(id);
+      const act = (yes) => () => { this.shut(); const doc = E.settle(ed.doc, id, yes); ed.apply({ doc, sel: E.inside(doc, { a: M.follows(ed.doc, doc, ed.sel.h), h: M.follows(ed.doc, doc, ed.sel.h) }) }); ed.focus(); };
+      this.pop(near, h('div', { class: 'docs-ask' }, h('span', {}, `${s?.by ? s.by + ' suggested ' : 'Suggested '}${near.classList.contains('added') ? 'this' : 'taking this out'}`), h('button', { type: 'button', class: 'quiet', onclick: act(true) }, 'Accept'), h('button', { type: 'button', class: 'quiet', onclick: act(false) }, 'Reject')), { floats: true, focus: false });
+    }
+    /** What a picture shows, for those who can't see it. */
+    describe() {
+      const { ed } = this, spot = ed.pic;
+      if (!spot) return;
+      const now = F.slice(E.get(ed.doc, spot.id).runs, spot.at, spot.at + 1)[0].o.alt || '', input = h('input', { type: 'text', value: now, maxlength: 1000, placeholder: 'What does the picture show?', 'aria-label': 'What the picture shows' });
+      this.pop(this.box || ed.root, h('form', { class: 'docs-ask', onsubmit: (e) => { e.preventDefault(); this.shut(); ed.apply({ doc: E.setThing(ed.doc, spot, { alt: input.value.trim() }).doc, sel: ed.sel }, 'edit', { follow: false }); ed.focus(); } }, input, h('button', { class: 'solid' }, 'Save')), { floats: true });
     }
     visit(url) { const l = F.link(url); if (l) window.open(l, '_blank', 'noopener,noreferrer'); }
     /** The whole link around the cursor. */
@@ -420,7 +438,7 @@
       this.kept = doc.comments;
       const have = this.have ??= new Map(), want = [], shown = ed.showTalk;
       if (shown) for (const e of ed.edit.querySelectorAll('.said')) for (const c of e.dataset.c.split(' ')) if (doc.comments.has(c) && !doc.comments.get(c).done && !want.includes(c)) want.push(c);
-      for (const e of ed.edit.querySelectorAll('.said')) e.classList.toggle('now', !!this.talking && e.dataset.c.split(' ').includes(this.talking));
+      for (const e of ed.edit.querySelectorAll('.said')) { const ids = e.dataset.c.split(' '); e.classList.toggle('now', !!this.talking && ids.includes(this.talking)); e.classList.toggle('done', !shown || ids.every((c) => !doc.comments.has(c) || doc.comments.get(c).done)); }
       const small = !ed.talkRoom, list = small ? want.filter((c) => c === this.talking) : want;
       for (const [id, e] of have) if (!list.includes(id)) { e.remove(); have.delete(id); }
       let box = small && (list.length || this.draft) ? this.sheetlet ??= h('div', { class: 'docs-sheetlet' }) : null;
@@ -455,9 +473,9 @@
       const { ed } = this, one = (x) => [h('div', { class: 'by' }, x.by && h('strong', {}, x.by), h('span', {}, x.at ? when(x.at) : '')), h('p', {}, x.text)];
       const change = (f) => { ed.apply({ doc: f(ed.doc), sel: ed.sel }, 'edit', { follow: false }); this.stale = true; this.soon(); };
       const area = h('textarea', { rows: 1, placeholder: 'Answer', 'aria-label': 'Answer', onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ed.focus(); } } });
-      const send = () => { const text = area.value.trim(); if (!text) return; area.blur(); change((d) => E.setComment(d, id, { replies: [...d.comments.get(id).replies, { id: F.newId(), by: ed.options.name || '', at: Date.now(), text }] })); this.cards(); };
+      const send = () => { const text = area.value.trim(); if (!text) return; area.blur(); change((d) => E.setComment(d, id, { replies: [...d.comments.get(id).replies, { id: F.newId(), by: ed.options.name || '', at: Date.now(), text }] })); this.cards(); this.have.get(id)?.focus({ preventScroll: true }); };
       const e = h('div', { class: 'docs-card', role: 'article', 'aria-label': 'Comment', tabindex: 0 }, one(c), c.replies.map((r) => h('div', { class: 'answer' }, one(r))),
-        ed.readonly ? null : [area, h('div', { class: 'row' }, h('button', { type: 'button', onclick: send }, 'Answer'), h('button', { type: 'button', onclick: () => { this.talking = null; change((d) => E.setComment(d, id, { done: 1 })); this.say('Settled. It stays in the file'); } }, 'Settle'), h('button', { type: 'button', onclick: () => { this.talking = null; change((d) => E.setComment(d, id, null)); } }, 'Delete'))]);
+        ed.readonly ? null : [area, h('div', { class: 'row' }, h('button', { type: 'button', onclick: send }, 'Answer'), h('button', { type: 'button', onclick: () => { this.talking = null; change((d) => E.setComment(d, id, { done: 1 })); this.say('Settled. It stays in the file'); ed.focus(); } }, 'Settle'), h('button', { type: 'button', onclick: () => { this.talking = null; change((d) => E.setComment(d, id, null)); ed.focus(); } }, 'Delete'))]);
       const open = () => { if (this.talking !== id) { this.talking = id; this.cards(); } };
       e.addEventListener('pointerdown', open);
       e.addEventListener('focus', open);

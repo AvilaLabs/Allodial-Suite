@@ -69,29 +69,29 @@
       this.dirty = true;
       this.timer ||= setTimeout(() => this.save(), 800);
     }
+    /** What was typed since the last time gets a number, so that everybody can tell whether they have it. */
+    number() {
+      if (!this.typed) return;
+      this.typed = false;
+      const seen = { ...this.doc.seen, [this.me]: ++this.count }, names = Object.keys(seen).sort();
+      for (const n of names.slice(0, Math.max(0, names.length - M.NAMES))) if (n !== this.me) delete seen[n]; // the oldest go first, as a name starts with its day
+      this.doc = { ...this.doc, seen };
+      this.keep(this.doc);
+    }
     save() {
       clearTimeout(this.timer); this.timer = 0;
       if (!this.dirty || this.readonly) return this.saving;
       this.dirty = false;
-      const seen = { ...this.doc.seen, [this.me]: ++this.count }, names = Object.keys(seen).sort();
-      for (const n of names.slice(0, Math.max(0, names.length - 200))) if (n !== this.me) delete seen[n]; // the oldest go first, as a name starts with its day
-      this.doc = { ...this.doc, seen };
-      this.keep(this.doc);
+      this.number();
       const bytes = F.write(this.doc), again = () => { this.dirty = true; this.timer ||= setTimeout(() => this.save(), 4000); };
       this.last = bytes;
       return this.saving = (this.saving || Promise.resolve()).then(() => this.file.save(bytes)).then(() => { this.failed = false; this.tell('saved'); }, (e) => { if (!this.failed) this.tell('says', `It couldn’t be saved. ${e?.message || ''}`); this.failed = true; if (!this.shut) again(); });
     }
     /** Old versions are kept because one of them is what the next one from elsewhere was made from. */
     keep(doc) {
-      this.had.push(doc);
+      const name = (d) => JSON.stringify(Object.entries(d.seen).sort()), n = name(doc), i = this.had.findLastIndex((d) => name(d) === n);
+      if (i >= 0) this.had[i] = doc; else this.had.push(doc);
       if (this.had.length > 600) this.had = this.had.filter((_, i) => i === 0 || i > 300 || i % 8 === 0);
-    }
-    /** The newest version that both this one and another one know everything of. */
-    base(seen) {
-      const under = (a, b) => Object.entries(a).every(([k, n]) => (b[k] || 0) >= n), fits = this.had.filter((d) => under(d.seen, seen));
-      const top = fits.filter((d, i) => !fits.some((e, j) => j !== i && under(d.seen, e.seen) && (j > i || !under(e.seen, d.seen))));
-      if (!top.length) return this.had[0];
-      return top.slice(0, 4).reduce((a, b) => M.docs(this.had[0], a, b));
     }
     /** Another computer saved the file. What it says is merged with what is on the screen. */
     changed(bytes) {
@@ -101,16 +101,16 @@
       if (this.last && !M.order(this.last, bytes)) return;
       let other;
       try { other = this.alike(F.read(bytes)); } catch (e) { this.tell('says', `What another computer saved can’t be read. ${e.message}`); return; }
-      const mine = this.doc, first = M.order(F.write(mine), bytes) <= 0;
-      const doc = this.readonly ? other : first ? M.docs(this.base(other.seen), mine, other) : M.docs(this.base(other.seen), other, mine);
+      this.number();
+      const mine = this.doc, doc = this.readonly ? other : M.meet(this.had, mine, other);
+      if (doc === mine) { if (M.order(F.write(mine), bytes)) this.unsaved(); return; }
       this.keep(other);
       const top = this.anchor(), sel = { a: M.follows(mine, doc, this.sel.a), h: M.follows(mine, doc, this.sel.h) };
       this.doc = doc;
       this.sel = E.inside(doc, sel);
       this.changedDoc();
       this.show({ top });
-      const bare = (d) => F.write({ ...d, seen: {} });
-      if (M.order(bare(doc), bare(other))) this.unsaved(); else this.keep(doc);
+      if (doc !== other) { this.keep(doc); this.unsaved(); }
       this.tell('merged');
     }
     /** Paragraphs that are the same as the ones here become the ones here, so nothing has to be measured or drawn again. */
@@ -140,6 +140,7 @@
         this.redos = [];
         this.doc = out.doc;
         this.changedDoc();
+        this.typed = true;
         this.unsaved();
       }
       this.sel = out.sel || this.sel;
@@ -159,6 +160,7 @@
       to.push({ before: now, after: doc, from: sel, to: this.sel, how: 'edit', t: 0, began: 0 });
       this.changedDoc();
       this.pending = null;
+      this.typed = true;
       this.unsaved();
       this.show({ follow: true });
     }

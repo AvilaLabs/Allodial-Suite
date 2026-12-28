@@ -1,8 +1,8 @@
 /* Only for the page that has Docs alone. */
 #alone { height: 100%; display: grid; grid-template-rows: 60px minmax(0, 1fr); background: var(--main); }
 .docs-top { display: flex; align-items: center; gap: 12px; padding: 0 16px 0 18px; }
-.docs-top h1 { font-size: 16px; letter-spacing: -.01em; min-width: 0; }
-.docs-top h1 input { width: 100%; max-width: 420px; border: 0; background: none; outline: 0; padding: 5px 10px; margin-left: -4px; border-radius: 10px; field-sizing: content; min-width: 90px; text-overflow: ellipsis; }
+.docs-top h1 { font-size: 16px; letter-spacing: -.01em; min-width: 0; flex: 0 1 380px; overflow: visible; }
+.docs-top h1 input { width: 100%; text-overflow: ellipsis; border: 0; background: none; outline: 0; padding: 5px 10px; margin-left: -4px; border-radius: 10px; }
 .docs-top h1 input:hover { background: var(--hover); }
 .docs-top h1 input:focus { background: var(--on); }
 .docs-top .kept { color: var(--dim); font-size: 13px; white-space: nowrap; }

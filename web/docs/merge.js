@@ -499,7 +499,47 @@
     return isPara(start.b) ? { id: start.b.id, at: 0 } : top();
   }
 
+  // `seen` says which edits a version has in it: for each opening of the file, how many times it had something new to save.
+  const NAMES = 200;
+  /** If a version has all that another one has. Only the newest names are kept in a file, so one that is older than all of them is known. */
+  function under(a, b) {
+    let first;
+    return Object.keys(a).every((k) => {
+      if ((b[k] || 0) >= a[k]) return true;
+      if (k in b) return false;
+      if (first === undefined) { const all = Object.keys(b).sort(); first = all.length < NAMES ? '' : all[0]; }
+      return k < first;
+    });
+  }
+  /**
+   * What somebody has open and what somebody else saved, as one. Who has everything already doesn't merge again, and of two
+   * that are made from the same edits the same one is taken everywhere. Without this, people who merge at the same time would
+   * go on merging each other's results. `had` are the versions from before.
+   */
+  function meet(had, mine, other) {
+    const old = under(other.seen, mine.seen), ahead = under(mine.seen, other.seen);
+    if (old && ahead) { const bare = (d) => F.write({ ...d, seen: {} }); return order(bare(mine), bare(other)) <= 0 ? mine : other; }
+    return old ? mine : ahead ? other : docs(base(had, mine.seen, other.seen), mine, other);
+  }
+  /**
+   * The newest version that two others both know everything of, among all that were kept. If two people wrote at once and
+   * merged at once, there can be several of them with nothing in between. Then those are merged first, from what they have in
+   * common. `one` and `other` are the `seen` of the two.
+   */
+  function base(had, one, other) {
+    const sum = (d) => Object.values(d.seen).reduce((n, v) => n + v, 0);
+    const fits = had.filter((d) => under(d.seen, one) && under(d.seen, other)).map((d) => [sum(d), d]).sort((a, b) => b[0] - a[0]), top = [];
+    for (const [, d] of fits) if (!top.some((t) => under(d.seen, t.seen))) top.push(d);
+    if (!top.length) return had[0];
+    const name = (d) => JSON.stringify(Object.entries(d.seen).sort());
+    return top.sort((a, b) => (name(a) < name(b) ? -1 : 1)).reduce((a, b) => {
+      const seen = { ...a.seen };
+      for (const [k, n] of Object.entries(b.seen)) seen[k] = Math.max(seen[k] || 0, n);
+      return { ...docs(base(had, a.seen, b.seen), a, b), seen };
+    });
+  }
+
   D.merge = merge;
-  D.merging = { docs, find, follows, letters, weave, align, row, common, order };
+  D.merging = { docs, meet, NAMES, find, follows, letters, weave, align, row, common, order };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

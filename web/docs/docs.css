@@ -16,7 +16,7 @@
 .docs-bar .ink svg path:last-child { stroke: var(--with, currentColor); }
 
 /* The headings on the left */
-.docs-side { grid-row: 2; width: 236px; padding: 22px 8px 22px 14px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.docs-side { display: block; grid-row: 2; width: 236px; padding: 22px 8px 22px 14px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .docs-side h2 { font-size: 13px; letter-spacing: 0; color: var(--dim); padding: 0 12px 8px; }
 .docs-side button { display: block; width: 100%; padding: 5px 12px 5px calc(12px + var(--deep) * 12px); border-radius: 10px; color: var(--mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background .12s, color .12s; }
 .docs-side button:hover { background: var(--on); color: var(--ink); }
@@ -80,6 +80,7 @@
 .docs-text .ref::before { content: attr(data-n); }
 .docs-text .pic { max-width: 100%; height: auto; vertical-align: baseline; border-radius: 2px; cursor: default; }
 .docs-text .said { background: color-mix(in srgb, var(--accent) 13%, transparent); border-radius: 2px; }
+.docs-text .said.done { background: none; }
 .docs-text .said.now { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .docs-text .added { color: var(--accent); }
 .docs-text .removed { color: var(--red); }
@@ -123,6 +124,7 @@
 .docs-card .answer { margin-top: 9px; }
 .docs-card textarea { display: block; width: 100%; margin-top: 8px; padding: 6px 10px; border: 0; border-radius: 10px; background: var(--hover); outline: 0; resize: none; field-sizing: content; min-height: 32px; max-height: 180px; }
 .docs-card textarea:focus { box-shadow: inset 0 0 0 1px var(--dim); }
+.docs-card > textarea:first-child { margin-top: 2px; }
 .docs-card .row { display: flex; gap: 2px; padding: 6px 0 0; margin: 0 -8px -2px; border: 0; }
 .docs-card .row button { justify-self: auto; padding: 3px 9px; border-radius: 99px; color: var(--mid); font-size: 12px; }
 .docs-card .row button:hover { background: var(--on); color: var(--ink); }
@@ -180,6 +182,8 @@
 .docs-setup label { display: grid; gap: 4px; font-size: 13px; color: var(--mid); min-width: 0; }
 .docs-setup input:not([type=checkbox]) { width: 100%; padding: 8px 12px; border: 0; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--line); outline: 0; color: var(--ink); font-size: 14px; }
 .docs-setup input:focus { box-shadow: inset 0 0 0 1px var(--dim); }
+.docs-setup p { font-size: 13px; color: var(--dim); }
+.docs-setup .actions { gap: 10px; flex-wrap: wrap; }
 .docs-setup .tick { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink); }
 .docs-setup .tick input { accent-color: var(--accent); width: 16px; height: 16px; }
 .docs-pick { display: flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--on); width: max-content; }
@@ -196,7 +200,7 @@
   .docs-bar button { min-width: 40px; height: 40px; }
   .docs-scroll { grid-row: 1; grid-column: 1 / -1; }
   .docs-side { position: absolute; inset: 0 auto 0 0; z-index: 4; grid-row: 1; width: min(300px, 84vw); background: var(--main); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
-  .docs-state { bottom: 64px; right: 12px; }
+  .docs-state { display: none; }
   .docs-says { bottom: 70px; }
   .docs-find { top: 10px; right: 12px; }
   .docs-setup .slots { grid-template-columns: 1fr; }
