@@ -190,7 +190,7 @@ Mail.Box = class {
 
   /** Mails that belong together, by what Gmail says or by the mails they answer. */
   thread(m) {
-    const { g, i, r = [] } = m.about, ids = g ? [`${m.acct}/g${g}`] : [i, ...r].filter(Boolean).map((x) => `${m.acct}/${x}`);
+    const { g, i, r = [] } = m.about, ids = this.apart ? [m.id] : g ? [`${m.acct}/g${g}`] : [i, ...r].filter(Boolean).map((x) => `${m.acct}/${x}`);
     if (!ids.length) ids.push(m.id);
     const found = new Set(ids.map((x) => this.threadOf.get(x)).filter(Boolean));
     let th = [...found].sort((a, b) => b.ids.length - a.ids.length)[0];
@@ -200,6 +200,15 @@ Mail.Box = class {
     if (!this.threads.has(th.id)) this.threads.set(th.id, th);
     th.mails.add(m);
     m.th = th;
+  }
+
+  /** Somebody can have every mail on its own instead of conversations. The setting is in a file, so it can change at any moment. */
+  tie() {
+    const apart = !!this.setting('apart', 0);
+    if (apart === !!this.apart) return;
+    this.apart = apart;
+    this.threads.clear(); this.threadOf.clear(); this.cache.clear();
+    for (const m of this.mails.values()) this.thread(m);
   }
 
   /** Where a mail is and if it was read, as far as the provider knows. */
@@ -431,6 +440,7 @@ Mail.Box = class {
 
   /** Conversations that have a mail in a place, the newest first: [{ th, mails, last }]. `acct` can be null for all. */
   list(box, acct = null) {
+    this.tie();
     const name = `${box} ${acct}`, had = this.cache.get(name);
     if (had?.at === this.count) return had.list;
     const fits = box === 'starred' ? (m) => m.star && !m.boxes.includes('trash') && !m.boxes.includes('junk') : box === 'all' ? (m) => m.boxes.length && !m.boxes.includes('trash') && !m.boxes.includes('junk') : (m) => m.boxes.includes(box);
@@ -446,7 +456,7 @@ Mail.Box = class {
   }
   /** The mails of a conversation in order. What is in the bin or junk only shows there, and one that is there twice only once. */
   of(th, box) {
-    const bad = ['trash', 'junk'], seen = new Map(), l = [...th.mails].filter((m) => m.boxes.length && (bad.includes(box) ? m.boxes.includes(box) : !m.boxes.some((b) => bad.includes(b)))).sort((a, b) => a.about.d - b.about.d || (a.id < b.id ? -1 : 1));
+    const bad = ['trash', 'junk'], seen = new Map(), l = [...th.mails].filter((m) => m.boxes.length && (box === 'any' ? true : bad.includes(box) ? m.boxes.includes(box) : !m.boxes.some((b) => bad.includes(b)))).sort((a, b) => a.about.d - b.about.d || (a.id < b.id ? -1 : 1));
     for (const m of l) { const i = m.about.i || m.id, o = seen.get(i); if (!o || (o.boxes.includes('sent') && !m.boxes.includes('sent'))) seen.set(i, m); }
     return l.filter((m) => seen.get(m.about.i || m.id) === m);
   }
@@ -454,7 +464,8 @@ Mail.Box = class {
 
   /** `q` is what somebody typed, as Mail.query reads it. */
   find(q, acct = null) {
-    const { words = [], test } = typeof q === 'string' ? Mail.query(q) : q;
+    this.tie();
+    const { words = [], test, away } = typeof q === 'string' ? Mail.query(q) : q;
     let hits = null;
     if (words.length) {
       hits = new Set();
@@ -467,7 +478,10 @@ Mail.Box = class {
       }
       for (const [id, x] of this.fresh) if (words.every((w) => x.words.some((y) => y.startsWith(w)))) hits.add(id);
     }
-    return this.group((f) => { for (const m of hits ? [...hits].map((id) => this.mails.get(id)).filter(Boolean) : this.mails.values()) if (m.boxes.length && (!acct || m.acct === acct) && test(m)) f(m); });
+    let more = 0;
+    const list = this.group((f) => { for (const m of hits ? [...hits].map((id) => this.mails.get(id)).filter(Boolean) : this.mails.values()) if (m.boxes.length && (!acct || m.acct === acct) && test(m)) { if (away(m)) more++; else f(m); } });
+    list.more = more; // what fits too, but is in the bin or in junk
+    return list;
   }
 };
 
@@ -485,11 +499,11 @@ Mail.query = (s) => {
     const parts = cut(v), k = key.toLowerCase();
     if (k === 'from' || k === 'to') add((m) => { const l = people(m, k === 'from' ? ['f'] : ['t', 'c', 'b']); return l.some((x) => x.includes(v)) || (parts.length && l.some((x) => { const w = flat(x).split(' '); return parts.every((p) => w.some((y) => y.startsWith(p))); })); });
     if (k === 'subject') add((m) => { const w = flat(m.about.s).split(' '); return parts.every((p) => w.some((y) => y.startsWith(p))); });
-    if (k === 'in' || k === 'label') add((m) => m.boxes.some((b) => b === v || (b.includes('/') && flat(Mail.boxName?.(b) ?? b).startsWith(parts.join(' ')))));
+    if (k === 'in' || k === 'label') add((m) => v === 'anywhere' || m.boxes.some((b) => b === v || (b.includes('/') && flat(Mail.boxName?.(b) ?? b).startsWith(parts.join(' ')))));
     if (k === 'is') add((m) => (v === 'unread' ? !m.seen : v === 'read' ? m.seen : v === 'starred' ? m.star : true));
     if (k === 'has') add((m) => (v.startsWith('attach') || v === 'file' ? !!m.about.a : true));
     if (k === 'before' || k === 'after') { const t = day(v); if (t) add((m) => (k === 'before' ? m.about.d < t : m.about.d >= t)); }
   }
   const only = /\bin:|\blabel:/i.test(s);
-  return { words: [...new Set(words)], test: (m) => (only || !m.boxes.some((b) => b === 'trash' || b === 'junk')) && tests.every((f) => f(m)) };
+  return { words: [...new Set(words)], test: (m) => tests.every((f) => f(m)), away: (m) => !only && m.boxes.some((b) => b === 'trash' || b === 'junk') };
 };

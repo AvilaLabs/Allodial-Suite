@@ -271,3 +271,6 @@ button.almail-file:hover { background: var(--hover); }
 .almail.narrow .almail-toasts { left: 14px; bottom: 84px; }
 .almail-away { position: absolute; left: 14px; top: 14px; }
 .almail-viewer[open] { display: block; }
+.almail-paper { position: fixed; left: -10000px; top: 0; width: 800px; height: 1000px; border: 0; }
+.almail-later.on { color: inherit; }
+.almail.narrow :is(.almail-tabs button, .almail-low .almail-state) { min-height: 36px; }

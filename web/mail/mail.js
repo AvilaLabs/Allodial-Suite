@@ -32,7 +32,7 @@ Mail.App = class {
     this.shade = h('div', { class: 'almail-shade', onclick: () => this.root.classList.remove('side') });
     root.prepend(this.shell, this.shade, h('button', { type: 'button', class: 'almail-float', 'aria-label': 'Write a mail', onclick: () => this.write() }, pic('write')));
     this.list.addEventListener('click', (e) => this.clicked(e));
-    this.list.addEventListener('focus', () => { if (this.at < 0 && this.items.length) { this.at = 0; this.drawRows(true); } });
+    this.list.addEventListener('focus', () => { if (this.list.matches(':focus-visible') && this.at < 0 && this.items.length) { this.at = 0; this.drawRows(true); } });
     this.offs.push(this.box.on((w) => this.soon(w)));
     const listen = (t, n, f, o) => { t.addEventListener(n, f, o); this.offs.push(() => t.removeEventListener(n, f, o)); };
     // A button that had the focus can be gone after what it did, and the keys still belong to Mail then.
@@ -165,10 +165,12 @@ Mail.App = class {
   go(view) { this.tab('Mail'); if (this.search.value) this.search.value = ''; Object.assign(this, { view, query: '', at: -1 }); this.picked.clear(); this.root.classList.remove('side'); this.shut(); this.list.scrollTop = 0; this.draw(); }
   searched() { clearTimeout(this.typing); this.typing = setTimeout(() => { this.query = this.search.value.trim(); this.picked.clear(); this.at = -1; this.list.scrollTop = 0; this.draw(); }, this.box.mails.size > 30000 ? 180 : 60); }
   fill() {
-    const { box } = this, had = this.items[this.at]?.id, drafts = (p) => box.all('drafts', p).filter((d) => !this.acct || d.acct === this.acct).sort((a, b) => b.t - a.t).map((d) => ({ id: p + d.id, d, out: p === 'o:', last: d.t }));
+    const { box } = this; box.tie();
+    const had = this.items[this.at]?.id, drafts = (p) => box.all('drafts', p).filter((d) => !this.acct || d.acct === this.acct).sort((a, b) => b.t - a.t).map((d) => ({ id: p + d.id, d, out: p === 'o:', last: d.t }));
     if (!this.query && this.view === 'outbox') this.items = drafts('o:');
     else {
       const l = this.query ? box.find(this.query, this.acct) : box.list(this.view, this.acct);
+      this.elsewhere = (this.query && l.more) || 0;
       this.items = [...(!this.query && this.view === 'drafts' ? drafts('d:') : [])].concat(l.map((x) => ({ id: x.th.id, th: x.th, last: x.last })));
     }
     if (had && this.items[this.at]?.id !== had) { const i = this.items.findIndex((x) => x.id === had); this.at = i >= 0 ? i : Math.min(this.at, this.items.length - 1); }
@@ -193,7 +195,9 @@ Mail.App = class {
     const at = this.items[this.at] && now.get(this.items[this.at].id);
     if (at) this.list.setAttribute('aria-activedescendant', at.id); else this.list.removeAttribute('aria-activedescendant');
   }
-  mailsOf(x) { return x.th ? (x.of ??= this.box.of(x.th, this.query ? undefined : this.view)) : []; }
+  /** Which mails of a conversation count here. A search for a place means that place, and the bin and junk too. */
+  get where() { return !this.query ? this.view : /\b(in|label):/i.test(this.query) ? 'any' : undefined; }
+  mailsOf(x) { return x.th ? (x.of ??= this.box.of(x.th, this.where)) : []; }
   signOf(x, i) { const l = this.mailsOf(x); return `${this.query ? 'q' : this.view} ${this.acct} ${x.last} ${i === this.at} ${this.picked.has(x.id)} ${this.open === x.id} ${x.d ? `${x.d.t} ${x.d.state}` : l.map((m) => `${m.id}${+m.seen}${+m.star}${+!!m.answered}${m.boxes.length}`).join()}`; }
   row(x, i) {
     const { pic, short, nameOf } = Mail.ui, picked = this.picked.has(x.id), id = `almail-r${(this.count = (this.count || 0) + 1)}`;
@@ -211,9 +215,10 @@ Mail.App = class {
   }
   placeName(m) { const b = m.boxes.find((x) => x !== 'archive' && !x.startsWith('l:')) ?? m.boxes[0]; return b ? this.title(b, '') : ''; }
   clicked(e) {
-    const el = e.target.closest('.almail-item');
+    // A row that was drawn again between pressing and letting go is still the one that was meant.
+    const target = e.target.closest('.almail-item') ? e.target : document.elementFromPoint(e.clientX, e.clientY), el = target?.closest('.almail-item');
     if (!el) return;
-    const i = this.items.findIndex((x) => x.id === el.dataset.id), x = this.items[i], what = e.target.closest('[data-do]')?.dataset.do;
+    const i = this.items.findIndex((x) => x.id === el.dataset.id), x = this.items[i], what = target.closest('[data-do]')?.dataset.do;
     if (!x) return;
     if (what === 'star' && x.th) return this.star(x);
     if (e.shiftKey && this.at >= 0) { for (let k = Math.min(i, this.at); k <= Math.max(i, this.at); k++) this.picked.add(this.items[k].id); getSelection()?.removeAllRanges(); this.at = i; return this.redraw(); }
@@ -302,11 +307,11 @@ Mail.App = class {
 
   drawBar() {
     const { round, button, many } = Mail.ui, n = this.picked.size, v = this.query ? '' : this.view, focus = this.bar.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null, own = !this.query && this.folders(null).find((f) => f.id === this.view);
-    const sign = JSON.stringify([n, v, this.query, this.items.length, this.title()]);
+    const sign = JSON.stringify([n, v, this.query, this.items.length, this.title(), this.elsewhere]);
     if (sign === this.barSign) return;
     this.barSign = sign;
     if (n) this.bar.replaceChildren(round('close', 'Pick none', () => { this.picked.clear(); this.redraw(); }, 'Esc'), h('strong', {}, `${n.toLocaleString('en')} picked`), h('span', { class: 'actions' }, ...(n < this.items.length ? [button('All', () => { for (const x of this.items) this.picked.add(x.id); this.redraw(); })] : []), ...(['drafts', 'outbox'].includes(v) ? [round('trash', 'Throw away', () => this.remove())] : this.tools())));
-    else this.bar.replaceChildren(h('h1', {}, this.title()), h('small', {}, this.items.length ? this.query ? many(this.items.length, 'conversation') : this.items.length.toLocaleString('en') : ''), h('span', { class: 'actions' }, own ? round('more', 'This folder', (e) => this.layer.menu(e.currentTarget, [['Rename', () => this.newFolder(own)], ['Delete', () => this.layer.ask(`Delete ${own.name}?`, own.f.label ? 'The label goes away. The mails that have it stay.' : 'Your provider deletes the folder with all mails in it.', 'Delete', () => { this.changeFolder(own.f.a, 'delete', own.f.name); this.go('inbox'); })]])) : null, v === 'trash' && this.items.length ? button('Empty', () => { this.picked = new Set(this.items.map((x) => x.id)); this.remove(this.items.filter((x) => x.th)); this.picked.clear(); }) : null));
+    else this.bar.replaceChildren(h('h1', {}, this.title()), h('small', {}, this.items.length ? this.query ? many(this.items.length, this.box.apart ? 'mail' : 'conversation') : this.items.length.toLocaleString('en') : ''), h('span', { class: 'actions' }, this.query && this.elsewhere ? button(`${this.elsewhere.toLocaleString('en')} more in the bin or junk`, () => { this.search.value = `${this.query} in:anywhere`; this.searched(); }) : null, own ? round('more', 'This folder', (e) => this.layer.menu(e.currentTarget, [['Rename', () => this.newFolder(own)], ['Delete', () => this.layer.ask(`Delete ${own.name}?`, own.f.label ? 'The label goes away. The mails that have it stay.' : 'Your provider deletes the folder with all mails in it.', 'Delete', () => { this.changeFolder(own.f.a, 'delete', own.f.name); this.go('inbox'); })]])) : null, v === 'trash' && this.items.length ? button('Empty', () => { this.picked = new Set(this.items.map((x) => x.id)); this.remove(this.items.filter((x) => x.th)); this.picked.clear(); }) : null));
     if (focus) this.bar.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus();
   }
   tools() {
@@ -316,7 +321,7 @@ Mail.App = class {
 
   // ---- a conversation ------------------------------------------------------------------------------------------------------------------------------------
 
-  shownMails() { const x = this.box.threads.get(this.open) ?? [...this.box.threads.values()].find((t) => t.ids.includes?.(this.open)); return x ? this.box.of(x, this.query ? undefined : this.view) : []; }
+  shownMails() { const x = this.box.threads.get(this.open) ?? [...this.box.threads.values()].find((t) => t.ids.includes?.(this.open)); return x ? this.box.of(x, this.where) : []; }
   nothing() { this.pane.replaceChildren(h('div', { class: 'almail-idle' }, this.box.accounts.length ? 'Choose a conversation to read it here.' : '')); }
   shut() { for (const l of this.letters) l.gone(); this.letters = []; this.open = null; this.kept = null; this.root.classList.remove('reading'); clearTimeout(this.seeing); this.nothing(); this.drawRows(); }
   show(id, again = false) {
@@ -354,6 +359,12 @@ Mail.App = class {
     // A new answer comes below, and what one is reading stays where it is.
     if (this.threadSign(l) !== this.shownSign) { const y = this.scroll.scrollTop; this.show(this.open, true); this.scroll.scrollTop = y; return; }
     for (const x of this.letters) { const s = `${x.m.star}`; if (x.sign !== undefined && x.sign !== s) x.marks(); x.sign = s; }
+  }
+  /** Prints what is picked, or what is open, or one mail. It goes into a page of its own, in which nothing can run or load either. */
+  async print(mails = this.chosen().flatMap((x) => this.mailsOf(x))) {
+    if (!mails.length) return this.layer.toast('Choose what to print first');
+    if (mails.length > 200) return this.layer.toast('That is more than 200 mails. Pick fewer of them.');
+    try { await Mail.print(this, mails); } catch (e) { this.layer.toast(e.message); }
   }
   step(by) { const i = this.items.findIndex((x) => x.id === this.open), x = this.items[i + by]; if (x?.th) { this.at = i + by; this.show(x.id); this.move(0); } }
 
@@ -460,6 +471,7 @@ Mail.App = class {
     if (this.root.classList.contains('none') || typing || !this.cal.hidden) return;
     const mod = e.ctrlKey || e.metaKey, k = e.key;
     if (mod && !e.altKey && k.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
+    if (mod && k.toLowerCase() === 'p' && !e.shiftKey && !e.altKey) { e.preventDefault(); this.print(); return; }
     if (mod && k.toLowerCase() === 'a' && (this.list.contains(t))) { e.preventDefault(); for (const x of this.items) this.picked.add(x.id); this.redraw(); return; }
     if (mod || e.altKey) return;
     const near = this.pane.querySelector('.almail-panebar .almail-i-move')?.parentElement ?? this.bar;

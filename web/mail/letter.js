@@ -66,6 +66,31 @@ Mail.frame = (part, { picture, onmail, title = 'The text of the mail' } = {}) =>
   return f;
 };
 
+/** Each part of a mail keeps its own rules for how it looks, so one can't change another one on the same paper. */
+Mail.print = async (app, mails) => {
+  const text = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), people = (l) => text((l || []).map(([a, n]) => (n ? `${n} <${a}>` : a)).join(', ')), pictures = [], urls = [];
+  let all = '';
+  for (const m of mails) {
+    const c = await Mail.contents(app, m), { about } = m, line = (n, v) => (v ? `<div><b>${n}</b> ${v}</div>` : '');
+    all += `<article><h1>${text(about.s) || 'No subject'}</h1>${line('From', people(about.f))}${line('To', people(about.t))}${line('Cc', people(about.c))}${line('Date', text(long(about.d)))}${line('Files', text(c.attached.map((f) => f.name || 'File').join(', ')))}<hr>`;
+    for (const s of c.shown) {
+      all += `<section><template shadowrootmode="open"><style>:host{display:block}img{max-width:100%;height:auto}img:not([src]){display:none}pre,.plain{white-space:pre-wrap}</style><style>${s.sheet}</style>${s.html}</template></section>`;
+      pictures.push(s.pictures.map((id) => { const f = c.of(id); return f && PICTURE.test(f.kind) ? () => c.bytes(f).then((b) => new Blob([b], { type: f.kind })) : null; }));
+    }
+    all += '</article>';
+  }
+  document.querySelector('.almail-paper')?.gone();
+  const f = h('iframe', { class: 'almail-paper', sandbox: 'allow-same-origin allow-modals', 'aria-hidden': 'true', tabindex: -1 }), title = document.title;
+  f.gone = () => { f.remove(); for (const u of urls) URL.revokeObjectURL(u); };
+  f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${RULES}"><title>${text(mails[0].about.s)}</title><style>html{color-scheme:light}body{margin:0;font:11pt/1.45 system-ui,sans-serif;color:#000;background:#fff;overflow-wrap:anywhere}h1{font-size:15pt;margin:0 0 8pt}b{font-weight:600}hr{border:0;border-top:1px solid #bbb;margin:8pt 0 12pt}article+article{break-before:page}@page{margin:16mm}</style></head><body>${all}</body></html>`;
+  await new Promise((ok) => { f.addEventListener('load', ok, { once: true }); document.body.append(f); });
+  const parts = [...f.contentDocument.querySelectorAll('section')];
+  await Promise.all(parts.flatMap((p, n) => [...p.shadowRoot?.querySelectorAll('img[data-picture]') ?? []].map(async (i) => { try { const b = await pictures[n][+i.dataset.picture]?.(); if (!b) return; const u = URL.createObjectURL(b); urls.push(u); i.src = u; await i.decode(); } catch { /* it prints without it */ } })));
+  if (parts.some((p) => !p.shadowRoot)) { f.gone(); throw Mail.trouble('This browser is too old to print mails.'); }
+  f.contentWindow.addEventListener('afterprint', () => setTimeout(f.gone, 500), { once: true });
+  f.contentWindow.print();
+};
+
 Mail.Letter = class {
   constructor(app, m, open) {
     Object.assign(this, { app, m });
@@ -103,7 +128,7 @@ Mail.Letter = class {
   more(near) {
     const { app, m } = this;
     app.layer.menu(near, [['Reply', () => app.answer(m, 'reply')], ['Reply to all', () => app.answer(m, 'all')], ['Forward', () => app.answer(m, 'forward')], null,
-      ['Unread from here', () => app.unreadFrom(m)], ['Move this mail to the bin', () => app.act([m], { to: 'trash' }, 'Moved to the bin')], null, ['Show how it came', () => this.source()], ['Save it as a file', () => this.saveRaw()]]);
+      ['Unread from here', () => app.unreadFrom(m)], ['Move this mail to the bin', () => app.act([m], { to: 'trash' }, 'Moved to the bin')], null, ['Show how it came', () => this.source()], ['Save it as a file', () => this.saveRaw()], ['Print', () => app.print([m])]]);
   }
   async source() {
     const { app, m } = this;

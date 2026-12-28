@@ -24,7 +24,8 @@ export async function live(name, port, steps) {
   const dir = mkdtempSync(TMP + '/live-'), out = [];
   let bad = 0, b;
   const way = pipe({ 993: port + 1, 465: port + 2, 143: port + 3, 587: port + 4 }), providers = [];
-  const server = createServer(async (q, r) => {
+  const asked = [], server = createServer(async (q, r) => {
+    if (q.method !== 'POST') asked.push(q.url);
     if (q.method === 'POST' && q.url === '/mail') { const l = []; for await (const x of q) l.push(x); try { const b = await way(Buffer.concat(l)); r.writeHead(200, { 'content-type': 'application/octet-stream' }); r.end(b); } catch (e) { r.writeHead(409); r.end(e.message); } return; }
     const path = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)), file = join(WEB, (path.endsWith('/') ? path + 'index.html' : path).replace('mail/engine.wasm', 'mail/engine-tried.wasm')), kind = KINDS[file.split('.').pop()];
     if (!file.startsWith(WEB) || !kind || !existsSync(file)) { r.writeHead(404); return r.end(); }
@@ -32,7 +33,7 @@ export async function live(name, port, steps) {
     r.end(readFileSync(file));
   });
   await new Promise((ok, no) => { server.on('error', no); server.listen(port, '127.0.0.1', ok); });
-  const w = { dir, errors: [], says: [], way,
+  const w = { dir, errors: [], says: [], way, asked,
     /** A provider that is reached at the usual ports. */
     provider: async (kind = 'gmail', o = {}, at = 0) => { const p = await new Provider(kind, o).start(port + 1 + at, port + 2 + at, port + 3 + at, port + 4 + at); providers.push(p); return p; },
     check: (n, ok, extra = '') => { if (!ok) bad++; out.push(`${ok ? 'ok  ' : 'BAD '} ${n}${ok ? '' : ' ' + JSON.stringify(extra)?.slice(0, 900)}`); },
@@ -90,7 +91,7 @@ async function page(w, b, port, { width = 1360, height = 860, dark = false, path
     button: (s, within = 'body') => `([...document.querySelectorAll('${within} button')].findLast(e=>e.getClientRects().length&&(e.textContent.trim()===${JSON.stringify(s)}||e.getAttribute('aria-label')===${JSON.stringify(s)})))`,
     /** Connects an account without the dialog, as another computer would have done it. */
     account: (o = {}) => js(`Mail.now.app.box.keep('accounts','a:${o.id || 'a1'}',${JSON.stringify({ mail: 'ana@example.org', name: 'Ana Prado', user: 'ana@example.org', pass: 'abcd efgh ijkl mnop', imap: { host: 'localhost', port: 993 }, smtp: { host: 'localhost', port: 465 }, added: 1, ...o })})`),
-    list: () => js(`[...document.querySelectorAll('.almail-item')].sort((a,b)=>a.i-b.i).map(e=>e.querySelector('.almail-subject').textContent)`),
+    list: () => js(`[...document.querySelectorAll('.almail-item')].sort((a,b)=>a.i-b.i).map(e=>[...e.querySelector('.almail-subject').childNodes].filter(x=>x.nodeName!=='I').map(x=>x.textContent).join(''))`),
     row: (s) => `([...document.querySelectorAll('.almail-item')].find(e=>e.querySelector('.almail-subject').textContent.includes(${JSON.stringify(s)})))`,
     see: (s, q = 'body') => js(`!!document.querySelector(${JSON.stringify(q)})?.innerText.includes(${JSON.stringify(s)})`),
     /** What is in the frame of a mail. */

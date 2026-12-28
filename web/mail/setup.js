@@ -75,6 +75,7 @@ Mail.Setup = {
         }),
         h('div', { class: 'actions' }, button('Connect another account', () => { win.close(); Mail.Setup.connect(app); }, 'quiet edge')),
         h('section', {}, h('h3', {}, 'Sending'), h('label', { class: 'almail-ask' }, h('span', {}, 'Time to undo it'), h('select', { onchange: (e) => box.keep('accounts', 's:undo', +e.target.value) }, [5, 10, 20, 30].map((n) => h('option', { value: n, selected: n === undo }, `${n} seconds`))))),
+        h('section', {}, h('h3', {}, 'Reading'), h('label', { class: 'almail-later on' }, h('input', { type: 'checkbox', checked: !box.setting('apart', 0), onchange: (e) => { box.keep('accounts', 's:apart', +!e.target.checked); app.shut(); app.redraw(); } }), h('span', {}, 'Keep mails and their answers together as conversations'))),
         h('section', {}, h('h3', {}, 'At your provider'), h('label', { class: 'almail-later' }, h('input', { type: 'checkbox', disabled: true }), h('span', {}, 'Delete from my provider once it’s safe here'), h('em', {}, 'Coming later'))));
     };
     draw();
@@ -82,7 +83,7 @@ Mail.Setup = {
   },
 
   keys(app) {
-    const K = [['c', 'Write a mail'], ['/', 'Search'], ['j  k', 'Next or earlier conversation'], ['Enter', 'Open it'], ['u', 'Back to the list'], ['x', 'Pick it'], ['e', 'Archive'], ['#', 'Move to the bin'], ['!', 'Junk'], ['s', 'Star'], ['r', 'Reply'], ['a', 'Reply to all'], ['f', 'Forward'], ['Shift I', 'Read'], ['Shift U', 'Unread'], ['v', 'Move to a folder'], ['l', 'Labels'], ['z', 'Undo'], ['Shift Z', 'Do it again'], ['g i', 'Inbox'], ['g s', 'Starred'], ['g t', 'Sent'], ['g d', 'Drafts'], ['g a', 'Archive'], ['g c', 'Calendar'], ['Ctrl Enter', 'Send']];
+    const K = [['c', 'Write a mail'], ['/', 'Search'], ['j  k', 'Next or earlier conversation'], ['Enter', 'Open it'], ['u', 'Back to the list'], ['x', 'Pick it'], ['e', 'Archive'], ['#', 'Move to the bin'], ['!', 'Junk'], ['s', 'Star'], ['r', 'Reply'], ['a', 'Reply to all'], ['f', 'Forward'], ['Shift I', 'Read'], ['Shift U', 'Unread'], ['v', 'Move to a folder'], ['l', 'Labels'], ['z', 'Undo'], ['Shift Z', 'Do it again'], ['g i', 'Inbox'], ['g s', 'Starred'], ['g t', 'Sent'], ['g d', 'Drafts'], ['g a', 'Archive'], ['g c', 'Calendar'], ['Ctrl P', 'Print'], ['Ctrl Enter', 'Send']];
     const box = app.layer.dialog('Keys', h('dl', { class: 'almail-keys' }, K.map(([k, n]) => h('div', {}, h('dt', {}, k.split(/ +/).map((x) => h('kbd', {}, x))), h('dd', {}, n)))), [button('Close', () => box.close(), 'solid')], { wide: true });
   },
 };
