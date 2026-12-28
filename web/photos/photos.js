@@ -218,11 +218,11 @@ class App {
 
   open(id) { if (this.viewer) return; const list = this.items; this.viewer = new P.Viewer(this, list, id); this.viewer.open(this.grid.boxOf(id)); }
   /** A slide show of what is shown here, with the settings from last time. In the order of a timeline it begins where that is. */
-  play({ what = P.show.here(this), first = null, blob = null } = {}) {
+  play({ what = P.show.here(this), first = null, blob = null, set = null } = {}) {
     if (this.show || this.viewer?.editor) return;
     if (!P.show.inside(this, what).length) { toast('There is nothing to show here'); return; }
-    if (!first && this.book.doc.show.order && this.view !== 'albums' && this.grid.scroll.scrollTop > 100) first = this.grid.first();
-    this.show = new P.show.Show(this, what, { first, blob }); this.show.open();
+    if (!first && (set || this.book.doc.show).order && (set || this.book.doc.show).order !== 'mixed' && this.view !== 'albums' && this.grid.scroll.scrollTop > 100) first = this.grid.first();
+    this.show = new P.show.Show(this, what, { first, blob, set }); this.show.open();
   }
   showEnded(id) { this.show = null; const it = this.lib.items.get(id); if (this.viewer) this.viewer.goTo(id); else if (it && this.view !== 'albums') { this.grid.cursor = id; this.grid.see(id, true); this.grid.marks(); } this.refocus(); }
   refocus() { (this.viewer?.el || (this.view === 'albums' ? this.body.querySelector('button') : this.grid.scroll))?.focus({ preventScroll: true }); }

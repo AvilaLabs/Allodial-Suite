@@ -83,8 +83,8 @@ function bring(el, set, { lasts = 7000, turn = 0, speed = 1 } = {}) {
 
 class Show {
   /** `first` is the picture to begin with, and `blob` its content if it is there already. `speed` lets a test play a day in a minute. */
-  constructor(app, what, { first = null, blob = null, speed = 1, limit = room(navigator.deviceMemory) } = {}) {
-    Object.assign(this, { app, lib: app.lib, what, speed, limit, mine: mine.read(), set: { ...F.SHOW, ...app.book.doc.show }, files: new Map(), layers: [], due: 0, turn: 0, paused: false, asleep: document.hidden, over: false, begun: false, lock: null, given: new Map(blob ? [[first, blob]] : []) });
+  constructor(app, what, { first = null, blob = null, set = null, speed = 1, limit = room(navigator.deviceMemory) } = {}) {
+    Object.assign(this, { app, lib: app.lib, what, speed, limit, mine: mine.read(), set: set || { ...F.SHOW, ...app.book.doc.show }, files: new Map(), layers: [], due: 0, turn: 0, paused: false, asleep: document.hidden, over: false, begun: false, lock: null, given: new Map(blob ? [[first, blob]] : []) });
     this.stage = h('div', { class: 'alps-stage' }); this.clock = h('div', { class: 'alps-clock', hidden: true }); this.said = h('div', { class: 'alps-said', role: 'status' });
     this.bar = h('div', { class: 'alps-bar', role: 'toolbar', 'aria-label': 'Slide show' });
     this.el = h('div', { class: 'alps', role: 'dialog', 'aria-label': 'Slide show', tabindex: '-1' }, this.stage, this.clock, this.said, this.bar);
@@ -359,7 +359,7 @@ function window_(app, { what = here(app), show = null, done = null } = {}) {
     row('Text', select('Text', [['none', 'None'], ['place', 'Date and place'], ['note', 'Caption'], ['album', 'Album']], set.says, put('says'))),
     row('Ends', ends, clock),
     h('div', { class: 'alps-ticks' }, tick('Upright pictures in pairs', set.pairs, put('pairs')), tick('Go round again', set.again, (v) => { ends.options[0].textContent = v ? 'When you end it' : 'After the last one'; put('again')(v); }), tick('Clock', set.clock, put('clock'))));
-  const start = () => { save(); mine.write({ what: what.kind === 'ids' || what.kind === 'find' ? own.what : what }); box.close(); app.play({ what }); };
+  const start = () => { save(); mine.write({ what: what.kind === 'ids' || what.kind === 'find' ? own.what : what }); box.close(); app.play({ what, set: { ...set } }); };
   const box = dialog('Slide show', h('div', { class: `alps-set ${show ? 'only' : ''}` }, show ? '' : h('div', { class: 'alps-side' }, sample.el, sum, listed), how), show ? [button('Done', () => box.close(), 'solid')] : [button('Cancel', () => box.close()), (ok = button('Start', start, 'solid'))], { wide: !show });
   box.classList.add('alps-box'); box.addEventListener('close', () => { clearInterval(sample?.on); done?.(); });
   fresh(); (ok || range).focus({ preventScroll: true }); listed.querySelector('input:checked')?.scrollIntoView?.({ block: 'nearest' });
