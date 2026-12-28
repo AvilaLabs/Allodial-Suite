@@ -105,6 +105,7 @@ final class GamePage extends Page {
         show.begun = this::words;
         show.set(n, e, e.optInt("seen"));
         words();
+        board.hurry = () -> show.skip();
         board.setOnClickListener(v -> show.skip());
         root.setOnClickListener(v -> show.skip());
         return root;

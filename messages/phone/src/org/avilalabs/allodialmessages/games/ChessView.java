@@ -283,7 +283,7 @@ final class ChessView extends Tiles {
         for (int n = 0; n < 64; n++) {
             int i = flip ? 63 - n : n;
             boolean moves = way.length > 0 && i == way[0] || i == rook && way.length > 0 || i == goneAt && gone_ != '.' || becomes != NONE && i == comes;
-            if (board[i] == '.' || moves || i == from && held()) continue;
+            if (board[i] == '.' || moves || i == from && held() || comes != NONE && i == becomes) continue;
             boolean falls = over && i == check;
             draw(c, board[i], cx(i), cy(i), i == from ? lift.at * .5f : 0, 1, falls ? 78 * Math.min(1.04f, fall.at) : 0);
         }
@@ -325,6 +325,8 @@ final class ChessView extends Tiles {
         int mine = mine() ? 0 : 6, theirs = 6 - mine, lead = 0;
         for (int i = 0; i < 6; i++) lead += (left[mine + i] - left[theirs + i]) * WORTH[i];
         int whose = ours ? theirs : mine;
+        // A pawn that became something else was not taken.
+        for (int i = 1; i < 5; i++) left[whose] += Math.max(0, left[whose + i] - full[i]);
         float s = top * .74f, x = edge * .6f, y = ours ? top + getWidth() + top * .14f : top * .10f;
         p.setColor(-1);
         for (int i = 4; i >= 0; i--) {

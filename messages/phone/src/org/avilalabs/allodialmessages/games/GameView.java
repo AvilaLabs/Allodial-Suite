@@ -60,6 +60,8 @@ abstract class GameView extends View {
     /** The same, known before anything is worked out. */
     RectF shape() { return core(); }
 
+    private String taken = "";
+
     /** The game stands like this now. */
     abstract void rest();
 
@@ -92,12 +94,17 @@ abstract class GameView extends View {
         this.e = e;
         v = view == null ? new JSONObject() : view;
         done = null;
+        // News about something else must not take a piece out of a hand.
+        String now = e.optString("id") + e.optInt("steps") + e.optBoolean("turn") + e.optString("end") + v;
+        if (now.equals(taken)) return;
+        taken = now;
         rest();
         setContentDescription(Games.name(e.optInt("game")) + ". " + say());
         wake();
     }
 
     final void step(Step s, Runnable done) {
+        taken = "";
         this.done = done;
         if (s.move.length == 0 || !Look.moves() || shown(s)) {
             ended();
@@ -173,7 +180,15 @@ abstract class GameView extends View {
         });
     }
 
-    @Override public final boolean dispatchTouchEvent(android.view.MotionEvent m) { return ready && super.dispatchTouchEvent(m); }
+    /** Ends what is being shown. A quick player doesn't wait for a piece to arrive, so the same touch counts already. */
+    Runnable hurry = () -> { };
+
+    boolean quick() { return true; }
+
+    @Override public final boolean dispatchTouchEvent(android.view.MotionEvent m) {
+        if (ready && live && quick() && m.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) hurry.run();
+        return ready && super.dispatchTouchEvent(m);
+    }
 
     @Override protected final void onDraw(Canvas c) {
         long now = System.nanoTime();

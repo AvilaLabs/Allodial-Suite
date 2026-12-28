@@ -59,6 +59,9 @@ final class CupsView extends GameView {
         zoom.set(1);
     }
 
+    /** A shot is worth watching, so only a tap ends it. */
+    @Override boolean quick() { return false; }
+
     @Override float high() { return 1.72f; }
 
     @Override float cardHigh() { return 1; }

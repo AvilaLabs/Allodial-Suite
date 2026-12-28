@@ -40,6 +40,9 @@ final class PoolView extends GameView {
 
     PoolView(MainActivity on) { super(on); }
 
+    /** A shot is worth watching, so only a tap ends it. */
+    @Override boolean quick() { return false; }
+
     @Override float high() { return .105f + .865f * (LONG + 2 * EDGE) / (WIDE + 2 * EDGE); }
 
     @Override float cardHigh() { return (WIDE + 2 * EDGE) / (LONG + 2 * EDGE); }
