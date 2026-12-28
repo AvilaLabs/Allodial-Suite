@@ -154,7 +154,7 @@ final class Scan extends Page implements SurfaceHolder.Callback {
             ByteBuffer b = p.getBuffer();
             byte[] gray = new byte[w * h];
             for (int y = 0; y < h; y++) {
-                b.position(y * step);
+                ((java.nio.Buffer) b).position(y * step);
                 b.get(gray, y * w, w);
             }
             byte[] got = Core.run("read", gray, w, h);

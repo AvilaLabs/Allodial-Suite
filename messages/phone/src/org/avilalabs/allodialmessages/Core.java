@@ -33,8 +33,8 @@ final class Core {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (Object a : args) {
             byte[] b = a instanceof byte[] raw ? raw : String.valueOf(a).getBytes(StandardCharsets.UTF_8);
-            out.writeBytes(ByteBuffer.allocate(4).putInt(b.length).array());
-            out.writeBytes(b);
+            out.write(ByteBuffer.allocate(4).putInt(b.length).array(), 0, 4);
+            out.write(b, 0, b.length);
         }
         byte[] r = call(out.toByteArray());
         if (r == null) throw new Problem("There isn't enough memory for this.");

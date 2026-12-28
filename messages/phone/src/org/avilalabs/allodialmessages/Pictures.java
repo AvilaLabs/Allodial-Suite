@@ -72,7 +72,7 @@ final class Pictures {
                 if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
             }
             try (InputStream in = on.getContentResolver().openInputStream(from)) {
-                byte[] b = in == null ? new byte[0] : in.readNBytes(FILE_MOST + 1);
+                byte[] b = in == null ? new byte[0] : read(in);
                 if (b.length > FILE_MOST) {
                     on.main.post(() -> on.tell("Files can have up to 60 MB in this version."));
                     return;
@@ -83,6 +83,14 @@ final class Pictures {
                 on.main.post(() -> on.tell("This file can't be read."));
             }
         });
+    }
+
+    /** All of it, or one byte more than is allowed. */
+    private static byte[] read(InputStream in) throws IOException {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        byte[] some = new byte[1 << 16];
+        for (int n; o.size() <= FILE_MOST && (n = in.read(some)) > 0;) o.write(some, 0, n);
+        return o.toByteArray();
     }
 
     static void save(MainActivity on, int n, String id, Uri to) {

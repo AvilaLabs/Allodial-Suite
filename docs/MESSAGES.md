@@ -276,4 +276,60 @@ Every record has a kind, and a program that doesn't know one says so in its plac
 - *Conversations only on the device,* where the phone carries records that it can't open.
 
 
-@@13@@
+## 13. What is built
+
+This is a first version for trying out. It takes only four public sets of test words, and a page of the app stands in for the device. So
+everybody who knows the words can read what you write. [How to run it](../messages/README.md) is described next to the code.
+
+| Part | State |
+|---|---|
+| Invitations, scanning both ways, four words | built |
+| Prove it | built, with a device in software |
+| Text, replies, reactions, effects, pictures, files, disappearing messages | built |
+| Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
+| A new phone from the address book | built |
+| Four in a row | built |
+| A real device | not connected. Section 11 says what is missing |
+| Tor, groups, payments, conversations only on the device | not built |
+| Messages while the app is closed | not built. The app works while it is open |
+
+**Which parts follow something known.** The Double Ratchet with sealed headers, the Noise patterns IX and IK, commitments before a short
+comparison, sending at random times as in Loopix, BIP32, BIP39, BIP340 and Bech32m are other people's work. Our choice of curve and hash
+in them is not what most people use, so tests by others don't cover it. These are our own and have been looked at by nobody else.
+
+- The common lane, how a second one is chosen when somebody fills it, and the public notices for pictures.
+- The random bytes and the tag in front of each block.
+- What happens after an old copy of the notes is put back.
+- The address book, and the check of each contact against the day they were added.
+- Sealing old messages, and a new key each time they are opened.
+
+**How it was tested.** A simulator lets four people write, react, delete, send files, play and replace their phones, on a host that
+loses, repeats and holds back blocks, while programs stop in the middle of writing their notes, go offline for days, or get an old copy of them
+back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. The longest runs had 5700
+such worlds. Other tests take the part of the thief, the host, somebody in the middle and a hostile contact. 200 keys and signatures were
+compared with the Python in the Allodial Key repository, and they agree. The app was tried on two emulators with Android 15 that chatted, scanned
+each other's codes with the emulated camera, played a game, and replaced one of the two phones. It hasn't run on a real phone or with a real device.
+
+**What we found by attacking it,** and changed.
+
+- After a phone was replaced, the two sides could have different shared secrets and never find each other again. The secret now stays.
+- A confirmation meant for a lost copy of the notes could make another message look as if it had arrived. It has a hash now.
+- A host that hid our own blocks kept us from noticing that old notes had been put back, and nothing arrived from then on. Hours without a
+  confirmation now start a new session.
+- A phone whose clock had been far ahead was refused after it was replaced. The clock of the host is checked, and a new phone starts
+  its count anew.
+- A contact could end a conversation by claiming that an invitation was used. That only counts before it has begun.
+- A new phone that found an empty address book said nothing about it. Now it does, and each contact's page shows if they aren't in the book yet.
+- The time for disappearing messages was forgotten when Android rebuilt the screen, so somebody could think it was on. It is kept now.
+
+**What is still weak.**
+
+- Anybody who can reach the host can stop it for a day by filling the lanes.
+- On a small host, somebody who watches for weeks when programs come and go can guess who belongs together.
+- The first meeting trusts the phone. If it is already hacked, it can give a wrong key for the device (section 11).
+- A contact can send so many messages that your phone gets full. You can remove the contact.
+- The connection to the host has no protection of its own yet.
+- A conversation that wasn't compared can still be used. The app says so under the name.
+
+Some limits are 200 contacts, 60 MB for a file, and 30 days that the host is read back. Whoever is away for longer misses what was written before that,
+and it is sent again when they are back, as long as the writer still has it.
