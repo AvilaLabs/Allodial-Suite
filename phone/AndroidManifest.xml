@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The internet is only for Mail, which Android can't say here. The page that is shown can't reach it. -->
+<!-- The internet is only for Mail, and only the small process that carries Mail's encrypted bytes has it. The one that shows the page
+     has none, so neither the page nor the browser engine under it can reach anything. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.avilalabs.allodialsuite">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -16,6 +17,13 @@
         android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true">
+        <processes>
+            <deny-permission android:name="android.permission.INTERNET" />
+            <process android:process="org.avilalabs.allodialsuite" />
+            <process android:process=":line">
+                <allow-permission android:name="android.permission.INTERNET" />
+            </process>
+        </processes>
         <!-- The view that shows the page tells nobody anything about it. -->
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
@@ -94,6 +102,7 @@
             android:roundIcon="@mipmap/pdf" android:exported="true" android:enabled="false">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
+        <provider android:name=".Line" android:process=":line" android:authorities="org.avilalabs.allodialsuite.line" android:exported="false" />
         <provider android:name=".Shelf" android:authorities="org.avilalabs.allodialsuite.shelf" android:exported="false" android:grantUriPermissions="true" />
     </application>
     <queries>

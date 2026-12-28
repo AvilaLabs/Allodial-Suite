@@ -81,6 +81,15 @@ final class Files {
         else {
             android.content.ClipData c = i.getClipData();
             for (int n = 0; c != null && n < c.getItemCount(); n++) all.add(c.getItemAt(n).getUri());
+            // Android puts them there from here, but not for everybody who sends something.
+            try {
+                Uri one = Intent.ACTION_SEND.equals(i.getAction()) ? i.getParcelableExtra(Intent.EXTRA_STREAM) : null;
+                List<Uri> more = one == null && Intent.ACTION_SEND_MULTIPLE.equals(i.getAction()) ? i.getParcelableArrayListExtra(Intent.EXTRA_STREAM) : null;
+                if (one != null) all.add(one);
+                if (more != null) all.addAll(more);
+            } catch (ClassCastException e) {
+                // not an address
+            }
         }
         for (Uri u : all) if (fits(u) && !some.contains(u) && some.size() < 1000) some.add(u);
         return some;
@@ -111,7 +120,7 @@ final class Files {
     byte[] taken(String id, String what, byte[] body) {
         int n = number(id);
         Out o = out.get(n);
-        if (o == null) return said(3, "Nobody waits for it any more.");
+        if (o == null) return Core.said(3, "Nobody waits for it any more.");
         try {
             if (what.isEmpty()) {
                 o.bytes.write(body);
@@ -122,14 +131,8 @@ final class Files {
             if (what.equals("off")) DocumentsContract.deleteDocument(from, o.to);
             return new byte[] {0};
         } catch (IOException | RuntimeException e) {
-            return said(4, e.getMessage() != null && e.getMessage().contains("ENOSPC") ? "There is no room left." : "It can't be written there.");
+            return Core.said(4, e.getMessage() != null && e.getMessage().contains("ENOSPC") ? "There is no room left." : "It can't be written there.");
         }
-    }
-
-    static byte[] said(int how, String why) {
-        byte[] b = Core.bytes(" " + why);
-        b[0] = (byte) how;
-        return b;
     }
 
     private static int number(String s) {

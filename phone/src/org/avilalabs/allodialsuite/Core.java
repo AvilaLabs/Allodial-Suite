@@ -21,9 +21,13 @@ final class Core {
         } catch (OutOfMemoryError e) {
             // said below
         }
-        byte[] why = bytes(" There isn't enough memory for this.");
-        why[0] = 4;
-        return why;
+        return said(4, "There isn't enough memory for this.");
+    }
+
+    static byte[] said(int how, String why) {
+        byte[] b = bytes(" " + why);
+        b[0] = (byte) how;
+        return b;
     }
 
     /** Without the first byte, or null if it didn't work. */

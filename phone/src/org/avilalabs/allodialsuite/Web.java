@@ -182,7 +182,7 @@ final class Web extends WebView {
             return bytes(new Later(() -> on.files.taken(p[0], p.length > 1 ? p[1] : "", body)));
         }
         if (!on.opened()) return nothing();
-        if (path.equals("/mail")) return bytes(new Later(() -> Core.run(Core.MAIL, Core.NONE, body)));
+        if (path.equals("/mail")) return bytes(new Later(() -> Line.ask(on, body)));
         if (!path.equals("/")) return nothing();
         if (!waits) return bytes(new Later(() -> Core.run(Core.ASK, Core.NONE, body)));
         byte[] a = Core.run(Core.ASK, Core.NONE, body);

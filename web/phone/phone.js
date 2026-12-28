@@ -80,7 +80,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
 
   window.print = () => { dispatchEvent(new Event('beforeprint')); say('print', { name: document.title }); };
   let holds = 0;
-  const awake = () => say('awake', { on: holds > 0 || !!document.fullscreenElement || !!document.querySelector('.sl-show') });
+  const awake = () => tell('awake', { on: holds > 0 || !!document.fullscreenElement || !!document.querySelector('.sl-show') });
   if (!navigator.wakeLock) Object.defineProperty(navigator, 'wakeLock', { value: { async request() {
     holds++; awake();
     const lock = new EventTarget();
@@ -159,7 +159,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     tell('deep', { on: !!deep() });
     tell('bars', { top: colorAt(1), bottom: colorAt(innerHeight - 2) });
     tell('secret', { on: !!document.querySelector('dialog.start[open] :is(.words, textarea, .choices, .secret)') });
-    awake.was !== undefined && awake.was === (holds > 0 || !!document.fullscreenElement || !!document.querySelector('.sl-show')) || (awake.was = holds > 0 || !!document.fullscreenElement || !!document.querySelector('.sl-show'), awake());
+    awake();
     if (!S.ready) return;
     const file = document.querySelector('dialog.viewer')?.file, mail = !!document.querySelector('.almail-viewer');
     const kind = mail ? 'mail' : file ? S.files.get(file)?.type : S.view === 'app' ? S.kind : null;

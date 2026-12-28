@@ -13,11 +13,12 @@ use suite_host::server;
 
 struct App {
     host: DiskHost,
-    pass: Pass,
     store: String,
 }
 
 static APP: OnceLock<App> = OnceLock::new();
+/// Mail runs in a process of its own, where the files are never opened.
+static PASS: OnceLock<Pass> = OnceLock::new();
 const SALT: usize = 32;
 
 type Answer = Result<Vec<u8>, (u8, String)>;
@@ -45,7 +46,7 @@ fn answer(what: u8, a: &[u8], b: &[u8]) -> Answer {
             (s, body) if s.starts_with("200") => Ok(body),
             (s, body) => Err((if s.starts_with("400") { ODD } else if s.starts_with("409") { REFUSED } else { TROUBLE }, words(&body))),
         },
-        3 => app()?.pass.answer(b).map_err(|e| (REFUSED, e)),
+        3 => PASS.get_or_init(Pass::default).answer(b).map_err(|e| (REFUSED, e)),
         4 => wrap(a, b).ok_or((TROUBLE, "this can't be sealed".into())),
         5 => unwrap(a, b).ok_or((REFUSED, "this isn't sealed with that key".into())),
         _ => Err((ODD, "not something this knows".into())),
@@ -61,7 +62,7 @@ fn begin(home: &Path, phone: &str) -> Result<(), String> {
     }
     let (host, name) = allodial_drive::host(home).map_err(|e| e.to_string())?;
     let phone = phone.replace(['\n', '\r'], " ");
-    let _ = APP.set(App { host, pass: Pass::default(), store: format!("{}\napp\n{}", name.trim(), phone.trim()) });
+    let _ = APP.set(App { host, store: format!("{}\napp\n{}", name.trim(), phone.trim()) });
     Ok(())
 }
 
