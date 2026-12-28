@@ -39,6 +39,13 @@ await live('speed', 7502, async (w) => {
     check(`${name}: 95 of 100 letters cost less than 16 ms`, each[66] < 16, each.slice(60));
   };
   await typing('at the beginning', 0.002); await typing('in the middle', 0.5); await typing('at the end', 1);
+  // The writing mode lays everything out again as one column. With a hundred notes, all but the sentence dim and the line in the middle it does the most it can.
+  const into = await t.js(`(async()=>{const e=Docs.now(),a=performance.now();e.around.write(true);await new Promise(r=>requestAnimationFrame(()=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)}));return Math.round(performance.now()-a)})()`); say(`into the writing mode ${into} ms`); check('into the writing mode in less than half a second', into < 500, into); await sleep(1500);
+  await typing('writing mode, in the middle', 0.5);
+  await t.js(`{const e=Docs.now(),F=Docs.format,cards=new Map(),b=e.doc.blocks;for(let i=0;i<100;i++){const c=F.card({id:'n'+i,at:b[Math.floor(b.length/2)-50+i].id,x:24,edge:'end',y:0,text:'note '+i});cards.set(c.id,c)}e.changed(F.write({...e.doc,cards,seen:{...e.doc.seen,x9:1}}));e.around.writeLook({dim:'sentence',middle:true,count:true})}`); await sleep(1500);
+  check('the notes are there', await t.js(`Docs.now().doc.cards.size`) === 100);
+  await typing('writing mode, with everything on', 0.5);
+  const out = await t.js(`(async()=>{const e=Docs.now(),a=performance.now();e.around.write(false);await new Promise(r=>requestAnimationFrame(()=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)}));return Math.round(performance.now()-a)})()`); say(`out of it ${out} ms`); await sleep(1500);
   const step = async (name, js) => { const ms = await t.js(`(()=>{const e=Docs.now(),a=performance.now();${js};const b=performance.now()-a;document.body.offsetHeight;return Math.round(b*10)/10})()`); say(`${name} ${ms} ms`); return ms; };
   await t.js(`{const e=Docs.now(),a=Docs.edit.places(e.doc).all;e.go({id:a[30].id,at:5})}`);
   await step('Enter near the beginning', `e.enter()`);
