@@ -84,12 +84,7 @@
 
   // ---- objects --------------------------------------------------------------------------------------------------------------
 
-  /** How the text in a cell looks. A cell with a colour gets letters that can be read on it. */
-  function cellStyle(deck, slide, o, r, c) {
-    const s = T.styleOf(deck, slide, { ...o, a: { ...o.a, role: undefined } }), t = o.table, look = t.rows[r].looks?.[t.cols[c].id] || {}, head = t.a.head && r === 0;
-    const back = look.paint;
-    return { ...s, size: 16, line: 1.25, pad: [9, 6, 9, 6], fit: 'none', weight: head ? 600 : 400, ink: back ? T.inkOn(deck, back) : s.ink, across: look.across || 'top' };
-  }
+  const { cellStyle } = Slides;
   const frameOf = (t) => JSON.stringify([t.a, t.cols, t.rows.map((r) => [r.id, r.a, r.looks])]);
   function drawTable(e, deck, slide, o, live, fresh) {
     const now = e.grid?.parentNode === e && !fresh ? e.o?.table : null, look = frameOf(o.table);

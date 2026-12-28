@@ -48,6 +48,7 @@
       desk.on('new', () => this.newSlide());
       desk.on('scrolled', () => { if (this.popped?.floats) this.shut(); });
       desk.on('close', () => { this.shut(); this.observer?.disconnect(); });
+      desk.on('changed', () => this.left());
       desk.keys = (e, k, mod, writing) => this.keyed(e, k, mod, writing);
       desk.listen(document, 'pointerdown', (e) => { if (this.popped && !this.popped.contains(e.target) && !this.popped.from?.contains?.(e.target)) this.shut(); }, { capture: true });
       desk.listen(desk.root, 'keydown', (e) => {
@@ -170,6 +171,15 @@
       box.addEventListener('pointerdown', (e) => { const r = box.getBoundingClientRect(); if (e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) box.close(); });
       box.showModal();
       return box;
+    }
+
+    /** What a PowerPoint file had that isn't here is said above the slide until somebody has read it. */
+    left() {
+      const { missed } = this.desk.deck;
+      if (!missed) { this.strip?.remove(); this.strip = null; return; }
+      if (this.strip) return;
+      const list = () => this.dialog('Not everything came along', h('p', {}, 'The PowerPoint file has some things that Slides doesn’t have, or keeps in a simpler way. They are still in the file you opened.'), h('ul', { class: 'sl-missed' }, missed.map((m) => h('li', {}, m))), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: (e) => e.target.closest('dialog').close() }, 'OK')));
+      this.main.prepend(this.strip = h('div', { class: 'sl-strip', role: 'status' }, h('span', {}, 'Some things in the PowerPoint file couldn’t be brought along as they were.'), h('button', { class: 'quiet', type: 'button', onclick: list }, 'Show them'), h('button', { class: 'quiet', type: 'button', onclick: () => { this.desk.noticed(); this.back(); } }, 'Hide')));
     }
 
     // ---- new things -----------------------------------------------------------------------------------------------------------------

@@ -85,6 +85,6 @@ Somebody has to open the gate for the lorry
   S.outline = outline;
   S.sample = sample;
   S.imports = { ...S.imports, md: async (bytes) => F.write(outline(new TextDecoder().decode(bytes))) };
-  S.exports ??= {};
+  S.exports = { ...S.exports };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

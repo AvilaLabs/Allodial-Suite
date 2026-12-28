@@ -84,7 +84,7 @@
     for (const k of new Set([...o.odd.keys(), ...x.odd.keys()])) { const [p, q, r] = [b, o, x].map((d) => d.odd.get(k)), v = q && r ? fields(p || NOTHING, q, r) : one(p, q, r); if (v) odd.set(k, v); }
     const line = (s) => [F.para('t', F.docs.NORMAL, s ? [F.run(s)] : [])];
     return { size: one(b.size, o.size, x.size), theme: theme(b.theme, o.theme, x.theme), numbers: one(b.numbers, o.numbers, x.numbers), footer: plain(text(line(b.footer), line(o.footer), line(x.footer))).slice(0, 500) || undefined,
-      more: F.rest(fields(b.more, o.more, x.more), F.HEAD), seen, slides: slides.length ? slides : o.slides, layouts, odd, pics };
+      missed: o.missed && x.missed ? o.missed : undefined, more: F.rest(fields(b.more, o.more, x.more), F.HEAD), seen, slides: slides.length ? slides : o.slides, layouts, odd, pics };
   }
 
   // ---- who has seen what ------------------------------------------------------------------------------------------------------

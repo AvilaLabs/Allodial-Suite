@@ -191,6 +191,14 @@
   const SERIF = /times|georgia|garamond|palatino|cambria|antiqua|baskerville|bodoni|didot|caslon|constantia|schoolbook|minion|charter|serif(?<!sans.?serif)|playfair|merriweather|lora|roman/i, MONO = /courier|consol|mono|menlo/i;
   const css = (v) => STACKS[v] || `"${v}", ${LIKE[v] ? LIKE[v] + ', ' : ''}${MONO.test(v) ? 'monospace' : SERIF.test(v) ? 'serif' : 'sans-serif'}`;
 
+  /** How the text in a cell looks. A cell with a colour gets letters that can be read on it. */
+  function cellStyle(deck, slide, o, r, c) {
+    const s = styleOf(deck, slide, { ...o, a: { ...o.a, role: undefined } }), t = o.table, look = t.rows[r].looks?.[t.cols[c].id] || {}, head = t.a.head && r === 0;
+    const back = look.paint;
+    return { ...s, size: 16, line: 1.25, pad: [9, 6, 9, 6], fit: 'none', weight: head ? 600 : 400, ink: back ? inkOn(deck, back) : s.ink, across: look.across || 'top' };
+  }
+
+  S.cellStyle = cellStyle;
   S.themes = { THEMES, LAYOUTS, SLOTS, SLOT_NAMES, FACES, PROMPTS, themeOf, coloursOf, colour, mix, light, contrast, inkOn, layoutOf, layoutsOf, roleOf, boxOf, fillOf, styleOf, sizeAt, css };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

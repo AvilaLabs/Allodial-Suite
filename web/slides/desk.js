@@ -3,7 +3,7 @@
 (() => {
   const F = Slides.format, X = Slides.edit, T = Slides.themes, M = Slides.merging, D = Slides.draw, { el } = D;
   const quiet = matchMedia('(prefers-reduced-motion: reduce)');
-  const SAME = ['size', 'theme', 'numbers', 'footer', 'slides', 'layouts'], sameDeck = (a, b) => SAME.every((k) => a[k] === b[k]);
+  const SAME = ['size', 'theme', 'numbers', 'footer', 'missed', 'slides', 'layouts'], sameDeck = (a, b) => SAME.every((k) => a[k] === b[k]);
 
   class Desk {
     constructor(element, file, options = {}) {
@@ -63,6 +63,8 @@
     }
     /** An action that is still going on, such as dragging. It is shown and nothing else, until `apply` or `calm`. */
     try(deck) { this.trial = deck; this.tell('trial', deck); }
+    /** What an import left out has been read, so it isn't said again. This isn't an edit to take back. */
+    noticed() { if (this.deck.missed) { this.deck = { ...this.deck, missed: undefined }; if (!this.readonly) { this.typed = true; this.unsaved(); } this.tell('changed'); } }
     calm() { if (this.trial) { this.trial = null; this.tell('changed'); } }
     pause() { const l = this.undos[this.undos.length - 1]; if (l) l.open = false; }
     place() { return { now: this.now, picked: this.picked, sel: this.sel }; }

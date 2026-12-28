@@ -53,7 +53,7 @@ var Slides = globalThis.Slides || { ending: 'alslides' };
     pic: known, crop: F.crop, bend: oneOf('elbow', 'curve'), start: oneOf('arrow', 'dot', 'none'), end: oneOf('arrow', 'dot', 'none'), tie0: tie, tie1: tie, lock: yes,
   };
   const SLIDE = { fill, back: known, skip: yes, trans: oneOf('fade', 'push', 'move'), wait: number(0, 3600), bare: yes };
-  const STEP = { on: known, how: oneOf('appear', 'fade', 'move'), from: oneOf('left', 'right', 'up', 'down'), out: yes, by: oneOf('para'), start: oneOf('with', 'after') };
+  const STEP = { on: known, how: oneOf('appear', 'fade', 'move'), from: oneOf('left', 'right', 'top', 'bottom'), out: yes, by: oneOf('para'), start: oneOf('with', 'after') };
   const ROLE = { size: number(1, 2000), sizes: numbers(9, 1, 2000), face, weight: whole(100, 900), i: yes, u: yes, ink: paint, dot: paint, align: PARA.align, across: OBJECT.across, line: PARA.line, track: number(-1, 1), pad: OBJECT.pad, list: PARA.list, above: PARA.above, below: PARA.below, upper: yes };
   const LAYOUT = { kind: oneOf('title', 'section', 'content', 'two', 'picture', 'blank'), name: words(200), fill };
 
@@ -149,9 +149,11 @@ var Slides = globalThis.Slides || { ending: 'alslides' };
     for (const k of ['head', 'body']) if (face(o?.[k])) out[k] = face(o[k]);
     return Object.assign(out, rest(o, { name: 1, colours: 1, head: 1, body: 1 }));
   }
-  const HEAD = { alslides: 1, size: 1, theme: 1, numbers: 1, footer: 1, seen: 1, pics: 1 };
+  const HEAD = { alslides: 1, size: 1, theme: 1, numbers: 1, footer: 1, missed: 1, seen: 1, pics: 1 };
   const size = (v) => (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && n >= 100 && n <= 5000) ? v.map(round) : [960, 540]);
-  const make = (o = {}) => ({ size: [960, 540], theme: PLAIN, numbers: undefined, footer: undefined, seen: {}, more: {}, slides: [], layouts: new Map(), odd: new Map(), pics: new Map(), ...o });
+  /** What an import had to leave out, until somebody has seen it. */
+  const left = (l) => { const out = Array.isArray(l) ? l.filter((t) => typeof t === 'string' && t).slice(0, 40).map((t) => t.slice(0, 200)) : []; return out.length ? out : undefined; };
+  const make = (o = {}) => ({ size: [960, 540], theme: PLAIN, numbers: undefined, footer: undefined, missed: undefined, seen: {}, more: {}, slides: [], layouts: new Map(), odd: new Map(), pics: new Map(), ...o });
 
   /** Something nested very deep would make the program run out of room later, so it is turned away before it is read. */
   function deep(s) {
@@ -176,7 +178,7 @@ var Slides = globalThis.Slides || { ending: 'alslides' };
     const head = lines[0];
     if (!Number.isInteger(head?.alslides)) throw bad(not);
     if (head.alslides > VERSION) throw bad(newer);
-    const deck = make({ size: size(head.size), theme: readTheme(head.theme), numbers: yes(head.numbers), footer: words(500)(head.footer), more: rest(head, HEAD) });
+    const deck = make({ size: size(head.size), theme: readTheme(head.theme), numbers: yes(head.numbers), footer: words(500)(head.footer), missed: left(head.missed), more: rest(head, HEAD) });
     for (const [k, n] of Object.entries(head.seen || {})) if (known(k) && Number.isSafeInteger(n) && n > 0) deck.seen[k] = n;
     let at = end + 2;
     for (const p of Array.isArray(head.pics) ? head.pics : []) {
@@ -222,7 +224,7 @@ var Slides = globalThis.Slides || { ending: 'alslides' };
   function write(deck) {
     const { pics, layouts } = used(deck), seen = {};
     for (const k of sorted(Object.keys(deck.seen))) seen[k] = deck.seen[k];
-    const head = { alslides: VERSION, size: deck.size, theme: deck.theme, ...(deck.numbers ? { numbers: 1 } : {}), ...(deck.footer ? { footer: deck.footer } : {}), ...rest(deck.more, HEAD), seen, pics: pics.map((p) => [p, deck.pics.get(p).type, deck.pics.get(p).bytes.length]) };
+    const head = { alslides: VERSION, size: deck.size, theme: deck.theme, ...(deck.numbers ? { numbers: 1 } : {}), ...(deck.footer ? { footer: deck.footer } : {}), ...(deck.missed ? { missed: deck.missed } : {}), ...rest(deck.more, HEAD), seen, pics: pics.map((p) => [p, deck.pics.get(p).type, deck.pics.get(p).bytes.length]) };
     const lines = [JSON.stringify(head), ...layouts.map((l) => layoutLine(deck.layouts.get(l))), ...deck.slides.map(slideLine), ...sorted(deck.odd.keys()).map((k) => JSON.stringify(deck.odd.get(k)))];
     const start = new TextEncoder().encode(lines.join('\n') + '\n\n');
     if (!pics.length) return start;
