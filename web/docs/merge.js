@@ -519,23 +519,36 @@
   function meet(had, mine, other) {
     const old = under(other.seen, mine.seen), ahead = under(mine.seen, other.seen);
     if (old && ahead) { const bare = (d) => F.write({ ...d, seen: {} }); return order(bare(mine), bare(other)) <= 0 ? mine : other; }
-    return old ? mine : ahead ? other : docs(base(had, mine.seen, other.seen), mine, other);
+    if (old || ahead) return old ? mine : other;
+    const top = newest(had, mine.seen, other.seen), from = base(had, top), out = docs(from, mine, other);
+    if (top.length < 2 || !lacks(out, from, mine, other)) return out;
+    // What they were made from was put together here, and can have a word twice that has moved. If each side then has one of the
+    // two, both seem to be deleted. A version that somebody really had doesn't do that.
+    return top.map((t) => docs(t, mine, other)).find((d) => !lacks(d, from, mine, other)) || out;
+  }
+  /** If a word that both sides have is gone, though there was one more of it before. */
+  function lacks(out, from, ...sides) {
+    const count = (d) => { const n = new Map(); for (const l of F.stories(d)) for (const b of l) for (const [c] of factsOf(b).text.matchAll(/[\u3040-\u30ff\u3400-\u9fff]|[^\s\u3040-\u30ff\u3400-\u9fff]+/g)) n.set(c, (n.get(c) || 0) + 1); return n; };
+    const [o, f, a, b] = [out, from, ...sides].map(count);
+    for (const [c, n] of a) { const m = b.get(c) || 0; if ((o.get(c) || 0) < Math.min(n, m) && (f.get(c) || 0) > Math.max(n, m)) return true; }
+    return false;
   }
   /**
-   * The newest version that two others both know everything of, among all that were kept. If two people wrote at once and
-   * merged at once, there can be several of them with nothing in between. Then those are merged first, from what they have in
-   * common. `one` and `other` are the `seen` of the two.
+   * The newest versions that two others both know everything of, among all that were kept. `one` and `other` are the `seen` of the
+   * two. If two people wrote at once and merged at once, there can be several with nothing in between.
    */
-  function base(had, one, other) {
-    const sum = (d) => Object.values(d.seen).reduce((n, v) => n + v, 0);
-    const fits = had.filter((d) => under(d.seen, one) && under(d.seen, other)).map((d) => [sum(d), d]).sort((a, b) => b[0] - a[0]), top = [];
+  function newest(had, one, other) {
+    const sum = (d) => Object.values(d.seen).reduce((n, v) => n + v, 0), name = (d) => JSON.stringify(Object.entries(d.seen).sort()), top = [];
+    const fits = had.filter((d) => under(d.seen, one) && under(d.seen, other)).map((d) => [sum(d), d]).sort((a, b) => b[0] - a[0]);
     for (const [, d] of fits) if (!top.some((t) => under(d.seen, t.seen))) top.push(d);
-    if (!top.length) return had[0];
-    const name = (d) => JSON.stringify(Object.entries(d.seen).sort());
-    return top.sort((a, b) => (name(a) < name(b) ? -1 : 1)).reduce((a, b) => {
+    return top.length ? top.sort((a, b) => (name(a) < name(b) ? -1 : 1)) : [had[0]];
+  }
+  /** Several versions as one, each two of them merged from what they have in common. */
+  function base(had, top) {
+    return top.reduce((a, b) => {
       const seen = { ...a.seen };
       for (const [k, n] of Object.entries(b.seen)) seen[k] = Math.max(seen[k] || 0, n);
-      return { ...docs(base(had, a.seen, b.seen), a, b), seen };
+      return { ...docs(base(had, newest(had, a.seen, b.seen)), a, b), seen };
     });
   }
 

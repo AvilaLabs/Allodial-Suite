@@ -376,6 +376,7 @@
     lit() {
       if (!window.Highlight) return;
       const { ed } = this;
+      if (!CSS.highlights) return; // an older browser still goes from one to the next
       if (!this.hits?.length) { CSS.highlights.delete('docs-found'); CSS.highlights.delete('docs-here'); return; }
       const all = [], here = [];
       for (const id of new Set([...ed.edit.querySelectorAll('.para')].map((e) => e.dataset.id))) for (const m of this.byId.get(id) || []) (m === this.hit ? here : all).push(...ed.ranges(id, m.from, m.to));

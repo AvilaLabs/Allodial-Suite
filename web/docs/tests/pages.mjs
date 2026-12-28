@@ -63,8 +63,9 @@ await live('pages', 7504, async (w) => {
     check(`printed on ${size}${wide ? ' sideways' : ''}`, Math.abs(pw - w0) < 2 && Math.abs(ph - h0) < 2, [pw, ph]);
     check('as many pages', text.length === want.length, [text.length, want.length]);
     // The order of the words in a PDF is a guess, so only how often each one is there is compared.
+    // It leaves out a space here and there too.
     const count = (s) => (s.match(/[a-zß]{4,}/gi) || []).reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map());
-    const off = want.map((l, i) => { const have = count((text[i] || '').replace(/\u00ad/g, '')); return [i, [...count(l.join(' '))].filter(([x, n]) => x.length < 13 && !/^(address|somewhere|example|break|that|very|long)$/.test(x) && (have.get(x) || 0) < n)]; }).filter(([, l]) => l.length);
+    const off = want.map((l, i) => { const have = (text[i] || '').replace(/[\u00ad\s]/g, ''); return [i, [...count(l.join(' '))].filter(([x, n]) => x.length < 13 && !/^(address|somewhere|example|break|that|very|long)$/.test(x) && have.split(x).length - 1 < n)]; }).filter(([, l]) => l.length);
     check('with the same text on each', off.length === 0, off.slice(0, 2));
     check('and the number, but not on the first', !text[0].includes('Page 1 of') && text[1].includes(`Page 2 of ${want.length}`) && text[1].includes('Report'), text[1].slice(-200));
     check('nothing is left behind', await t.js(`new Promise(r=>setTimeout(()=>r(!document.querySelector('.docs-print')),1200))`));

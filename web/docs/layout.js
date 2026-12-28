@@ -248,20 +248,22 @@
             continue;
           }
           const top = y;
+          let whole = true;
           for (; r < b.rows.length; r++) {
             const more = b.rows[r].cells.flatMap((l) => l.flatMap((p) => this.refs(p)));
             const alone = !items.length && r === r0;
-            if (!room(more, y + m.rows[r], alone) && !(alone && m.rows[r] <= H)) {
+            if (!room(more, y + m.rows[r], alone)) {
               if (!alone) { end = true; break; }
               const cells = tall(b.rows[r].cells, null, widths);
               items.push({ b, i, r0: r, r1: r + 1, cut: cells.map((c) => ({ parts: c.parts, on: false })), h: high(cells) });
               cut = cells.some((c) => c.on) ? cells.map((c) => c.on) : null;
-              end = true;
+              if (!cut) r++;
+              whole = false; end = true;
               break;
             }
             y += m.rows[r]; seen.push(...more);
           }
-          if (r > r0 && !cut) items.push({ b, i, r0, r1: r, h: y - top + AFTER });
+          if (r > r0 && whole) items.push({ b, i, r0, r1: r, h: y - top + AFTER });
           if (r >= b.rows.length) { r = 0; i++; y += AFTER; } else if (y === top && !cut && items.length) break;
           continue;
         }
@@ -278,6 +280,7 @@
         if (e >= n) whole(); else if (e > 0) { const z = to(); seen.push(...refs()); items.push({ b, i, from: k, to: z, first, h: pt + this.top(x, m, e) }); k = z; }
         end = true;
       }
+      const far = i; // the last block that had a say in where this page ends
       // A heading goes to the next page together with what it's for.
       if (i < list.length && !k && !r && !cut) while (items.length > 1) {
         const l = items[items.length - 1];
@@ -296,7 +299,7 @@
       const mine = items.flatMap((p) => (p.b.kind === 'p' ? this.refs(p.b, p.from, p.to) : p.b.kind === 'table' ? (p.cut ? p.cut.flatMap((c) => c.parts.flatMap((q) => this.refs(q.b, q.from, q.to))) : p.b.rows.slice(p.r0, p.r1).flatMap((row) => row.cells.flatMap((l) => l.flatMap((q) => this.refs(q))))) : []));
       for (const id of mine) if (next.length) next.push({ id, at: null }); else put(id, null, free, !notes.length);
       const more = i < list.length || next.length;
-      return { start: at, items, notes, next: more ? { i, k, r, cut, notes: next.length ? next : undefined } : null };
+      return { start: at, far, items, notes, next: more ? { i, k, r, cut, notes: next.length ? next : undefined } : null };
     }
     /** Where the text of a page ends. */
     bottom(items) { return items.reduce((n, p) => n + p.h, 0); }
@@ -317,7 +320,7 @@
         notes = ids.map((id) => ({ id, parts: this.doc.notes.get(id).map((b, n) => ({ b, first: !n })) }));
         if (ids.length) h += RULE + ids.reduce((n, id) => n + this.noteHeight(id), 0);
       }
-      return { start: at, items, notes, h, next: i < list.length ? { i } : null };
+      return { start: at, far: i, items, notes, h, next: i < list.length ? { i } : null };
     }
 
     // ---- all of them ------------------------------------------------------------------------------------------------------------
@@ -339,12 +342,12 @@
       // Pages up to the one before the change stay. The later ones are kept until it's known whether they still begin the same.
       const all = [...this.pages, ...this.rest], shift = list.length - was.length;
       let from = 0;
-      while (from + 1 < all.length && all[from + 1].start.i <= p - 2 && from + 1 < this.pages.length) from++;
+      while (from + 1 < all.length && all[from].far < p && from + 1 < this.pages.length) from++;
       const spot = this.pages.length ? all[from].start : this.spot || { i: 0 };
       const same = was.length - s; // the first old block of the part at the end that is the same
       const late = this.rest.length && this.same !== Infinity ? this.same + shift : 0; // a change before this one that isn't counted yet
       this.rest = all.slice(this.pages.length ? from + 1 : 0).filter((q) => q.start.i >= same);
-      for (const q of this.rest) { q.start = { ...q.start, i: q.start.i + shift }; if (q.next) q.next = { ...q.next, i: q.next.i + shift }; for (const x of q.items) x.i += shift; }
+      for (const q of this.rest) { q.start = { ...q.start, i: q.start.i + shift }; q.far += shift; if (q.next) q.next = { ...q.next, i: q.next.i + shift }; for (const x of q.items) x.i += shift; }
       this.pages = all.slice(0, Math.min(from, this.pages.length));
       this.spot = spot;
       this.same = Math.max(list.length - s, late);
