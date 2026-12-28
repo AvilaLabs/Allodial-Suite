@@ -286,7 +286,7 @@ function card(p, labels = [], { version = 3, few = false } = {}) {
     if (w.sound && !i && !few) out.push(`X-PHONETIC-ORG:${esc(w.sound)}`);
   }
   for (const [i, x] of p.tel.entries()) { const t = TEL[x.label], c = four && t ? t.filter((s) => !['MAIN', 'OTHER', 'CAR'].includes(s)) : t; put(`TEL${star(p.tel, i)}`, first(p.tel, i, c || []), esc(x.value), t && (!four || c.length === t.length) ? '' : x.label); }
-  for (const [i, x] of p.mail.entries()) { const t = four && x.label === 'other' ? null : PLACE[x.label]; put(`EMAIL${star(p.mail, i)}`, four ? t || [] : first(p.mail, i, ['INTERNET', ...(t || [])]), esc(x.value), t ? '' : x.label); }
+  for (const [i, x] of p.mail.entries()) { const t = four && x.label === 'other' ? null : PLACE[x.label]; put(`EMAIL${star(p.mail, i)}`, four ? t || [] : first(p.mail, i, [...(few ? [] : ['INTERNET']), ...(t || [])]), esc(x.value), t ? '' : x.label); }
   for (const x of p.addr) {
     const a = x.value, t = four && x.label === 'other' ? null : PLACE[x.label], value = [a.box, a.more, a.street, a.city, a.region, a.code, a.country].map((s) => esc(s || '')).join(';');
     if (a.cc && !few) { const g = `item${++groups}`; out.push(`${g}.ADR${t?.length ? `;TYPE=${four ? t.join().toLowerCase() : t.join()}` : ''}:${value}`); if (!t) out.push(`${g}.X-ABLabel:${esc(x.label)}`); out.push(`${g}.X-ABADR:${esc(a.cc)}`); } else put('ADR', t || [], value, t ? '' : x.label);

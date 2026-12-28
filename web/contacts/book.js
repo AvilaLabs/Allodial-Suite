@@ -17,7 +17,8 @@ class Book {
   }
   on(what, f) { (this.hears[what] ||= []).push(f); }
   tell(what, ...a) { for (const f of this.hears[what] || []) f(...a); }
-  get(id) { return this.doc.people.get(id); }
+  /** Somebody by their id. In a list where they are more than once a + and a number follow it. */
+  get(id) { return this.doc.people.get(id.split('+')[0]); }
 
   // ---- changing ----------------------------------------------------------------------------------------------------------------
 

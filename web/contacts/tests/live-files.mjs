@@ -1,0 +1,41 @@
+// Files in and out, two people side by side, paper, the QR code, a picture, a phone, and less movement.
+import { readdirSync, readFileSync } from 'node:fs';
+import { live, book, sleep } from './live.mjs';
+await live('files', 7853, async (w) => {
+  const p = await w.window(), b = book(p); await p.js('page.shown'); await b.fresh('Contacts.sample()'); const errors = () => w.errors.length;
+  const vcf = `['BEGIN:VCARD','VERSION:3.0','N:Lamarr;Hedy;;;','FN:Hedy Lamarr','item1.TEL:0','item1.X-ABLabel:Boat','X-ODD:kept','PHOTO:https://pictures.example/x.jpg','CATEGORIES:Film','END:VCARD','BEGIN:VCARD','VERSION:3.0','N:Ruiz;Ana;;;','FN:Ana Ruiz','TEL:+34600123456','END:VCARD',''].join('\\r\\n')`;
+  await b.bring('friends.vcf', vcf); await w.until('the preview is there', () => b.text('dialog.alc-box')); w.check('who comes in is shown first', /2 people to bring in/.test(await b.text('dialog.alc-box')) && /Hedy Lamarr/.test(await b.text('dialog.alc-box')) && !(await b.person('Hedy Lamarr')));
+  await p.shot('import'); await p.click('.alc-tickline input'); await b.button('Bring them in'); await sleep(200); w.check('and what didn’t is told', /2 people came in/.test(await b.text('dialog.alc-box')) && /only a link/.test(await b.text('dialog.alc-box')), await b.text('dialog.alc-box')); await b.button('Good');
+  const hedy = await b.person('Hedy Lamarr'); w.same('it is all there', [hedy.tel[0].slice(1), hedy.vcard.includes('X-ODD:kept'), await p.js(`page.app.book.doc.labels.size`)], [['Boat', '0'], true, 7]);
+  await p.key('z', 2); await sleep(60); w.same('undone in one step', await p.js('page.app.book.doc.people.size'), 31); await p.key('y', 2);
+  await b.bring('list.csv', `'Full name,Handy,When,Birthday\\nIda Holm,070 1,yes,3/4/1980\\nPer Holm,070 2,no,5/6/1981\\n'`); await w.until('the table is shown', () => b.text('.alc-table')); await p.shot('table');
+  w.same('its columns', await p.js(`[...document.querySelectorAll('.alc-table select')].map((s)=>s.value)`), ['name.full', 'tel:mobile', 'own', 'date:birthday']);
+  await p.js(`(()=>{const s=document.querySelectorAll('.alc-table select')[2];s.value='note';s.dispatchEvent(new Event('change',{bubbles:true}));const d=[...document.querySelectorAll('.alc-ticks select')].at(-1);d.value='dmy';d.dispatchEvent(new Event('change',{bubbles:true}))})()`); await b.button('Bring them in'); await sleep(200);
+  const ida = await b.person('Ida Holm'); w.same('with a column that was corrected', [ida.note, ida.date[0][2], ida.tel[0].slice(1)], ['yes', '1980-04-03', ['mobile', '070 1']]);
+  await b.bring('odd.vcf', `new Uint8Array(3000)`); await sleep(150); w.check('a broken file is told', /can’t be read|Nobody to bring in/.test((await b.toast()) + (await b.text('dialog.alc-box'))), await b.toast()); if (await b.text('dialog.alc-box')) await b.button('Close');
+
+  await b.button('More'); await b.menu('Export'); await sleep(60); await b.button('vCard'); await w.until('a file is there', () => readdirSync(w.dir).some((f) => f.endsWith('.vcf'))); const f = readdirSync(w.dir).find((x) => x.endsWith('.vcf')); w.same('with everybody', (readFileSync(`${w.dir}/${f}`, 'utf8').match(/BEGIN:VCARD/g) || []).length, await p.js('page.app.list.ids.length'));
+
+  await b.button('Duplicates'); await sleep(100); w.check('side by side', /Is this the same person/.test(await b.text('.alc-compare'))); const n = await p.js('page.app.list.ids.length'), size = (s) => p.js(`[...page.app.book.doc.people.values()].filter((x)=>!x.gone).length`), was = await size(); await b.button('Join'); await sleep(100);
+  w.same('joined', [await size(), await p.js('page.app.list.ids.length')], [was - 1, n - 1]); await b.button('Undo'); await sleep(100); w.same('and undone', [await size(), await p.js('page.app.list.ids.length')], [was, n]);
+  while (await p.js(`!!document.querySelector('.alc-compare')`)) { await b.button('Not the same'); await sleep(80); } w.check('not the same is remembered', await p.js(`page.app.book.doc.apart.length>0&&Contacts.same.find(page.app.book.doc).length===0`));
+
+  await p.js(`window.print=()=>{window.printed=document.querySelector('.alc-print').innerText.length}`); await b.button('Everybody'); for (const how of ['As a list', 'As cards', 'Addresses only']) { await p.key('p', 2); await sleep(60); await p.click(`([...document.querySelectorAll('.alc-hows label')].find((l)=>l.textContent.startsWith('${how}')))`); await b.button('Print'); await sleep(100); w.check(`paper: ${how}`, await p.js('printed>100')); if (how !== 'Addresses only' && process.env.SHOTS) { const { data } = await p.c('Page.printToPDF', {}); (await import('node:fs')).writeFileSync(`${process.env.SHOTS}/${how.replace(/ /g, '-')}.pdf`, Buffer.from(data, 'base64')); } await p.js(`dispatchEvent(new Event('afterprint'))`); } w.check('and it is gone again', await p.js(`!document.querySelector('.alc-print')`));
+
+  // A picture
+  await b.go('Bo Lindqvist'); await p.key('F2'); await sleep(50); await p.js(`(async()=>{const c=new OffscreenCanvas(900,600),g=c.getContext('2d');g.fillStyle='#246';g.fillRect(0,0,900,600);g.fillStyle='#fc8';g.beginPath();g.arc(450,280,160,0,7);g.fill();Contacts.panels.crop(new File([await c.convertToBlob({type:'image/png'})],'x.png',{type:'image/png'}),(pic)=>page.app.form.write({pics:[pic]}))})()`); await w.until('it can be cut', () => p.js(`!!document.querySelector('.alc-cut')`));
+  const from = await p.pos('.alc-cut'); await p.drag(from, [from[0] + 60, from[1]]); await p.shot('crop'); await b.button('Use it'); await sleep(200); const pic = await p.js(`page.app.form.p.pics.map((x)=>[x.type,x.data.length])`); w.check('and is small', pic.length === 1 && pic[0][0] === 'image/jpeg' && pic[0][1] < 20000, pic); await b.button('Done'); w.check('it is shown', await p.js(`document.querySelector('.alc-top img').naturalWidth`) === 192); await p.shot('picture');
+
+  // In a dialog, as in Drive: small windows have to be above it, and nothing goes on after closing
+  await p.js(`(async()=>{const d=document.createElement('dialog');d.style.cssText='width:100vw;height:100vh;max-width:none;max-height:none';const m=document.createElement('div');m.style.height='100%';d.append(m);document.body.append(d);d.showModal();window.inner=Contacts.open(m,{name:'x',read:async()=>Contacts.sample(),save:async()=>{}},{});await inner.ready})()`); await p.key('ArrowDown'); w.same('keys work in a dialog', await p.js(`inner.app.book.get(inner.app.cur).name.first`), 'Bo');
+  await p.key('Delete'); await sleep(60); w.check('and messages are above it', await p.js(`!!document.querySelector('dialog .toast')`)); await p.js(`inner.close()`); w.check('closed without a trace', await p.js(`!document.querySelector('dialog .alc')`)); await p.js(`document.querySelector('dialog').remove()`);
+
+  // A phone
+  await b.fresh('Contacts.sample()'); await p.size(390, 780, true); await sleep(150); w.check('nothing is wider than a phone', await p.js(`document.documentElement.scrollWidth<=390&&[...document.querySelectorAll('.alc-middle *')].every((e)=>e.getBoundingClientRect().right<=391)`));
+  await b.go('Clara Hoffmann'); await sleep(300); w.same('one after the other', [await p.js(`page.app.root.classList.contains('at-person')&&page.app.middle.inert&&!page.app.right.inert`), (await p.pos('.alc-who h1'))[0] < 390], [true, true]);
+  await b.button('Edit'); await sleep(80); w.check('the form fits too', await p.js(`[...document.querySelectorAll('.alc-form *')].every((e)=>e.getBoundingClientRect().right<=391)`)); await b.button('Back'); await sleep(300); w.check('and back', await p.js(`!page.app.middle.inert&&!page.app.form`));
+  await b.button('Everybody'); await b.menu('Choir'); await sleep(80); w.check('labels are in the title', (await b.text('.alc-title')).startsWith('Choir')); await b.button('Add somebody'); await p.type('Ada'); await p.key('Enter', 2); await sleep(300); w.same('who is added there gets the label', (await b.person('Ada')).labels, ['choir']);
+  await p.key('Escape'); await sleep(300); w.check('Escape goes back', await p.js(`!page.app.middle.inert`));
+  await p.c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); await b.go('Ana Ruiz'); w.same('less movement', await p.js(`document.getAnimations().length`), 0);
+  w.same('nothing was asked for on the net', w.errors, []);
+});

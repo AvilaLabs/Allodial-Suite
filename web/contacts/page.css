@@ -1,0 +1,6 @@
+/* Only for Contacts on a page of its own. In Drive, Drive has the title and the buttons. */
+.alcp { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.alcp > header { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.alcp .alcp-title { flex: 1; max-width: 320px; margin-right: auto; background: none; font-size: 15px; }
+.alcp-holder { min-height: 0; }
+@media print { .alcp { display: none; } }
