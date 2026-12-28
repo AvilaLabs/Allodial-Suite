@@ -1445,6 +1445,11 @@ impl Rows {
     /// left, that of the computer that has been gone the longest.
     fn free_number(&mut self) -> Result<Option<(u8, u64)>> {
         let today = self.time / DAY;
+        // If the host's clock is behind, others may have written in days that aren't here yet. Whoever took one of
+        // their numbers would write over what they said, so this looks as far ahead as either clock says, and much
+        // further if they don't agree.
+        let far = if self.offset == Some(0) { LATER } else { 365 };
+        let last = ((self.out.clock)() / DAY).clamp(today, today + 4000) + far;
         let (mut free, mut used) = (Vec::new(), Vec::new());
         for c in 1..=self.out.numbers.min(COMPUTERS) {
             if c == self.computer {
@@ -1454,13 +1459,16 @@ impl Rows {
                 used.push(c);
                 continue;
             }
-            let lanes: Vec<(Name, u32)> = (FIRST_DAY..=today + LATER).map(|d| (self.lane(c, d).name, 0)).collect();
-            let backups: Vec<Name> = (month(FIRST_DAY)..=month(today))
+            let lanes: Vec<(Name, u32)> = (FIRST_DAY..=last).map(|d| (self.lane(c, d).name, 0)).collect();
+            let backups: Vec<Name> = (month(FIRST_DAY)..=month(last))
                 .flat_map(|m| (0..BACKUP_TRIES).map(move |a| (m, a)))
                 .map(|(m, a)| backup_piece(self.root(), c, m, a, 0).0)
                 .collect();
-            let written = self.out.host.get_blocks(&lanes)?.lanes.iter().any(|l| !l.is_empty());
-            if !written && !self.have(&backups)?.contains(&true) {
+            let mut written = self.have(&backups)?.contains(&true);
+            for some in lanes.chunks(4096) {
+                written = written || self.out.host.get_blocks(some)?.lanes.iter().any(|l| !l.is_empty());
+            }
+            if !written {
                 free.push(c);
                 if free.len() == 8 {
                     break;

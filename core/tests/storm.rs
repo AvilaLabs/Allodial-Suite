@@ -639,7 +639,8 @@ impl World {
                 self.pass(if n < 60 { 10 } else { 120 });
             }
             // Without a number a computer can say nothing, and one gets free when another was gone for days.
-            if n % 10 == 9 && self.computers.iter().any(|c| c.drive.as_ref().is_some_and(|d| d.computer() == 0)) {
+            let none = |d: &Drive| d.computer() == 0 || d.generation() < self.generation;
+            if n % 10 == 9 && self.computers.iter().any(|c| c.drive.as_ref().is_some_and(none)) {
                 self.pass(86_400);
             }
             let trees: Vec<_> = self.computers.iter().map(|c| walk(&c.dir)).collect();

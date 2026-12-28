@@ -1219,3 +1219,33 @@ fn back_to_before_the_key_was_changed() {
     assert_eq!(show(&b), before);
     assert_eq!(show(&a), before);
 }
+
+/// B is gone after its files were called safe. While the host's clock was behind, C came, and the host said nothing about
+/// the days in which B wrote. C must not take the number of B, or what one of them said is never heard.
+#[test]
+fn a_new_computer_while_the_hosts_clock_was_behind() {
+    for behind in [6, 20, 300] {
+        for off in [0, 9, -300] {
+            if behind == -off {
+                continue; // both are wrong in the same way, and nobody can tell
+            }
+            let (p, h) = (Place::new(&format!("behind{behind}{off}")), host());
+            pass(&h, 500 * DAY);
+            let with_few = |salt: u64| Outside { numbers: 3, ..outside(&h, salt) };
+            let mut db = Drive::create(&p.dir("b"), keys(8), with_few(2)).unwrap().0;
+            fs::write(p.dir("b").join("from b"), "b").unwrap();
+            sync(&h, &mut [&mut db]);
+            assert!(db.status.safe);
+            *h.time.lock().unwrap() -= behind * DAY;
+            for salt in 3..9 {
+                let time = h.clone();
+                let clock = Box::new(move || {
+                    (time.time.lock().unwrap().saturating_add_signed(off * DAY as i64)) + behind * DAY
+                });
+                let c = p.dir(&format!("c{salt}"));
+                let dc = Drive::create(&c, keys(8), Outside { clock, ..with_few(salt) }).unwrap().0;
+                assert_ne!(dc.computer(), db.computer(), "{behind} days behind, its own clock off by {off}");
+            }
+        }
+    }
+}
