@@ -10,8 +10,8 @@ its name and its folder before anything is sent. You open it with your
 </picture>
 
 Allodial Drive keeps your files. It works in your browser and as an app for Linux, which can also keep a
-folder on your computer the same. Old versions and deleted files can be brought back. If you change a
-file on two computers at once, it keeps both.
+folder on your computer the same. Old versions and deleted files can be brought back for 30 days,
+or longer if you like. If you change a file on two computers at once, it keeps both.
 
 Allodial Docs and Allodial Sheets open inside Drive. You can write in the same document on two computers
 at once, and both end with the same text. They open and save Word and Excel files too, though not
@@ -49,7 +49,6 @@ The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are cal
 - Your own words for the folder program, which only has the test words
 - A server on another computer
 - Searching inside PDFs and pictures
-- Thinning out old versions. A document is stored whole each time it is saved
 - Cleaning up what your computers told each other long ago
 - The app on macOS and Windows
 

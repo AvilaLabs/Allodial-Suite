@@ -142,6 +142,8 @@ struct Sending {
     whole: Hash,
     size: u64,
     parts: Vec<[u8; 32]>,
+    /// It is probably replaced again soon.
+    soon: bool,
 }
 
 /// Where the keys came from.
@@ -206,7 +208,8 @@ impl Engine {
             5 => {
                 let (sealed, key) = self.web()?.new_seal();
                 self.next += 1;
-                let s = Sending { sealed, key, whole: Hash::default(), size: 0, parts: vec![] };
+                let soon = r.byte() == Some(1);
+                let s = Sending { sealed, key, whole: Hash::default(), size: 0, parts: vec![], soon };
                 self.sending.insert(self.next, s);
                 self.next.to_string().into()
             }
@@ -216,7 +219,7 @@ impl Engine {
                 s.size += r.0.len() as u64;
                 s.parts.push(sha256(r.0));
                 let p = seal_piece(&s.key, r.0);
-                Ask::PutPiece { name: p.name, body: p.body }.write()
+                Ask::PutPiece { name: p.name, body: p.body, soon: s.soon }.write()
             }
             7 => {
                 if let Some(s) = self.sending.remove(&r.num().ok_or_else(odd)?) {
@@ -296,6 +299,11 @@ impl Engine {
                 // Only for the desktop app, whose folder goes on under the same key.
                 let keys = self.web()?.roots().concat();
                 format!("\"{}\"", keys.iter().map(|x| format!("{x:02x}")).collect::<String>()).into()
+            }
+            18 => {
+                let days = r.num().and_then(|n| n.try_into().ok()).ok_or_else(odd)?;
+                self.web()?.keep_for(days)?;
+                vec![]
             }
             _ => return Err(odd()),
         })
@@ -440,7 +448,8 @@ impl Engine {
         let known = r.byte()?;
         let base = if known > 0 { Some(r.array()?) } else { None };
         let with = if known > 1 { Some(r.array()?) } else { None };
-        Some(Change { file, place, content, base, with })
+        let goes_on = r.byte()? == 1;
+        Some(Change { file, place, content, base, with, goes_on })
     }
 
     fn pieces(&mut self, r: &mut Reader) -> Result<(Seal, FileData)> {
@@ -450,7 +459,7 @@ impl Engine {
 
     fn view(&mut self) -> Result<String> {
         let web = self.web()?;
-        let mut out = format!("{{\"me\":{},\"files\":[", who(web.me()));
+        let mut out = format!("{{\"me\":{},\"keep\":{},\"files\":[", who(web.me()), web.state().keeps());
         for (i, f) in web.show().iter().enumerate() {
             let id = |i: &Option<Id>| i.map_or("null".into(), |i| format!("\"{}\"", hex(&i)));
             let comma = if i > 0 { "," } else { "" };

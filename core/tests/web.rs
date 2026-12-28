@@ -70,6 +70,9 @@ impl Host for Line {
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
         self.up()?.put_piece(name, body)
     }
+    fn put_soon(&self, name: Name, body: &[u8]) -> Result<Put> {
+        self.up()?.put_soon(name, body)
+    }
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
         self.up()?.get_piece(name)
     }
@@ -87,6 +90,8 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 thread_local!(static SALT: RefCell<u64> = const { RefCell::new(0) });
 
 struct World {
+    /// How often something was typed.
+    count: std::cell::Cell<usize>,
     numbers: u8,
     line: Arc<Line>,
     dir: PathBuf,
@@ -99,7 +104,7 @@ impl World {
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("allodial-web-test-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        World { numbers: 64, line: Arc::new(line), dir }
+        World { count: Default::default(), numbers: 64, line: Arc::new(line), dir }
     }
 
     fn outside(&self) -> Outside {
@@ -256,11 +261,16 @@ fn id(n: u8) -> Id {
 }
 
 fn send(w: &mut Web, line: &Line, body: &[u8]) -> New {
+    send_for(w, line, body, false)
+}
+
+fn send_for(w: &mut Web, line: &Line, body: &[u8], soon: bool) -> New {
     let (sealed, key) = w.new_seal();
     let mut parts = vec![];
     for part in body.chunks(PIECE_ROOM) {
         let p = seal_piece(&key, part);
-        assert_eq!(line.put_piece(p.name, &p.body).unwrap(), Put::Stored);
+        let put = if soon { line.put_soon(p.name, &p.body) } else { line.put_piece(p.name, &p.body) };
+        assert_eq!(put.unwrap(), Put::Stored);
         parts.push(sha256(part));
     }
     let size = body.len() as u64;
@@ -268,15 +278,15 @@ fn send(w: &mut Web, line: &Line, body: &[u8]) -> New {
 }
 
 fn add(file: Id, folder: Option<Id>, name: &str, content: New) -> Change {
-    Change { file, place: Some((folder, name.into())), content: Some(content), base: None, with: None }
+    Change { file, place: Some((folder, name.into())), content: Some(content), base: None, with: None, goes_on: false }
 }
 
 fn put(file: Id, folder: Option<Id>, name: &str) -> Change {
-    Change { file, place: Some((folder, name.into())), content: None, base: None, with: None }
+    Change { file, place: Some((folder, name.into())), content: None, base: None, with: None, goes_on: false }
 }
 
 fn become_(file: Id, content: New) -> Change {
-    Change { file, place: None, content: Some(content), base: None, with: None }
+    Change { file, place: None, content: Some(content), base: None, with: None, goes_on: false }
 }
 
 fn on_disk(d: &Path) -> BTreeMap<String, Option<String>> {
@@ -724,6 +734,172 @@ fn removed_for_good() {
     assert_eq!(w.browser(&notes).show(), c.show());
 }
 
+/// Somebody types, and the program saves every now and then.
+fn types(w: &World, a: &mut Web, file: Id, saves: usize, every: u64) {
+    for _ in 0..saves {
+        w.wait(every);
+        a.round().unwrap();
+        while a.beat().unwrap() {}
+        let (n, head) = (w.count.get() + 1, a.show().iter().find(|s| s.id == file).unwrap().head);
+        w.count.set(n);
+        let c = send_for(a, &w.line, format!("text {n}").as_bytes(), true);
+        a.change(&[Change { base: Some(head), goes_on: true, ..become_(file, c) }]).unwrap();
+    }
+}
+
+fn versions(a: &Web, file: Id) -> usize {
+    a.show().iter().find(|s| s.id == file).map_or(0, |s| s.life.len())
+}
+
+/// The name of the only piece that a version has.
+fn piece(a: &Web, file: Id, version: Id) -> Name {
+    let Content::File(f) = &a.state().files[&file].versions[&version].content else { panic!("not a file") };
+    file_proof(&[[1; 32], [2; 32]], f.sealed, &f.parts[0]).unwrap().name()
+}
+
+const DAY: u64 = 86_400;
+
+#[test]
+fn writing_leaves_few_versions() {
+    let w = World::new();
+    let mut a = w.browser(&Notes::default());
+    let blank = send_for(&mut a, &w.line, b"blank", true);
+    a.change(&[add(id(1), None, "a.aldoc", blank)]).unwrap();
+    // Fifty minutes, a break, a few more, another break, and then three hours.
+    types(&w, &mut a, id(1), 100, 30);
+    w.wait(700);
+    types(&w, &mut a, id(1), 5, 30);
+    w.wait(700);
+    types(&w, &mut a, id(1), 36, 300);
+    assert_eq!(versions(&a, id(1)), 142);
+    let head = |a: &Web| a.show()[0].head;
+    let last = piece(&a, id(1), head(&a));
+    a.round().unwrap();
+    assert_eq!(w.line.have(&[last]).unwrap(), [Have::Soon]);
+    w.wait(700);
+    w.sync(&mut [&mut a], &mut []);
+    assert_eq!(w.line.have(&[last]).unwrap(), [Have::Yes], "the last one of a stretch stays");
+    assert_eq!(versions(&a, id(1)), 142, "nothing goes on the same day");
+    w.wait(DAY + 3600);
+    w.sync(&mut [&mut a], &mut []);
+    // One for each of the first two times, and one for each hour of the third.
+    assert_eq!(versions(&a, id(1)), 5);
+    let read = |a: &Web| -> Vec<u64> { a.show()[0].life.windows(2).map(|m| (m[1].at - m[0].at) / 60_000).collect() };
+    assert!(read(&a)[2..].iter().all(|m| *m == 60 || *m == 55), "{:?}", read(&a));
+    w.wait(DAY + 3600);
+    w.sync(&mut [&mut a], &mut []);
+    pieces_are_right(&w, &a);
+    // After a month there is only the last one, and that one stays for good.
+    w.wait(30 * DAY);
+    w.sync(&mut [&mut a], &mut []);
+    assert_eq!(versions(&a, id(1)), 1);
+    w.wait(400 * DAY);
+    w.sync(&mut [&mut a], &mut []);
+    pieces_are_right(&w, &a);
+    assert!(w.line.have(&[last]).unwrap() == [Have::Yes] && versions(&a, id(1)) == 1);
+}
+
+#[test]
+fn old_versions_stay_as_long_as_somebody_wants() {
+    for (days, after_a_month, after_a_year) in [(None, 1, 1), (Some(365), 2, 1), (Some(0), 22, 22), (Some(1), 1, 1)] {
+        let w = World::new();
+        let (mut a, mut b) = (w.browser(&Notes::default()), w.browser(&Notes::default()));
+        let blank = send(&mut a, &w.line, b"blank");
+        a.change(&[add(id(1), None, "a.aldoc", blank)]).unwrap();
+        types(&w, &mut a, id(1), 10, 30);
+        w.wait(DAY / 2);
+        types(&w, &mut a, id(1), 11, 30);
+        let other = send(&mut a, &w.line, b"other");
+        a.change(&[add(id(2), None, "b.txt", other)]).unwrap();
+        a.change(&[become_(id(2), New::Deleted)]).unwrap();
+        // The other computer sets it, and both go by it.
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        days.into_iter().for_each(|d| b.keep_for(d).unwrap());
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        assert_eq!(a.state().keeps(), days.map_or(30, |d| if d == 1 { 30 } else { d }));
+        let brief = w.line.host.soon.lock().unwrap().len();
+        assert!(if days == Some(0) { brief == 0 } else { brief > 0 }, "the host was told at once: {brief}");
+        w.wait(29 * DAY);
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        assert_eq!(versions(&a, id(2)), 2, "a deleted file is still there");
+        w.wait(2 * DAY);
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        assert_eq!(versions(&a, id(1)), after_a_month, "{days:?}");
+        assert_eq!(versions(&a, id(2)) == 0, after_a_month == 1);
+        w.wait(400 * DAY);
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        assert_eq!(versions(&a, id(1)), after_a_year, "{days:?}");
+        assert_eq!(a.show(), b.show());
+        w.wait(31 * DAY);
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        pieces_are_right(&w, &a);
+    }
+}
+
+/// Its edits can only be put together with the others if the version it knew is still there.
+#[test]
+fn what_a_computer_saw_last_waits_for_it() {
+    for (days, there) in [(3, true), (12, false)] {
+        let w = World::new();
+        let (mut a, mut b) = (w.browser(&Notes::default()), w.browser(&Notes::default()));
+        let blank = send(&mut a, &w.line, b"blank");
+        a.change(&[add(id(1), None, "a.aldoc", blank)]).unwrap();
+        types(&w, &mut a, id(1), 10, 30);
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        types(&w, &mut b, id(1), 1, 30);
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        let knew = b.show()[0].head;
+        assert_eq!(a.show()[0].head, knew);
+        // It goes on without a connection, and is off then.
+        w.cut(true);
+        let _ = b.round();
+        w.cut(false);
+        let c = send(&mut b, &w.line, b"mine");
+        b.change(&[Change { base: Some(knew), goes_on: true, ..become_(id(1), c) }]).unwrap();
+        types(&w, &mut a, id(1), 10, 30);
+        for _ in 0..days {
+            w.wait(DAY);
+            w.sync(&mut [&mut a], &mut []);
+        }
+        w.sync(&mut [&mut a, &mut b], &mut []);
+        let shown = a.show().into_iter().find(|s| s.clash.is_some()).expect("both are there");
+        assert_eq!(shown.base, Some(knew));
+        assert_eq!(w.line.get_piece(piece(&a, id(1), knew)).unwrap().is_some(), there, "after {days} days");
+    }
+}
+
+/// A version from the middle of writing can be put back while it is there, and then it stays.
+#[test]
+fn one_from_the_middle_is_put_back() {
+    let w = World::new();
+    let (mut a, mut t) = (w.browser(&Notes::default()), w.browser(&Notes::default()));
+    let blank = send(&mut a, &w.line, b"blank");
+    a.change(&[add(id(1), None, "a.aldoc", blank)]).unwrap();
+    types(&w, &mut a, id(1), 20, 30);
+    w.sync(&mut [&mut a, &mut t], &mut []);
+    let life: Vec<Id> = a.show()[0].life.iter().map(|m| m.version).collect();
+    let (one, two) = (life[5], life[9]);
+    let name = piece(&a, id(1), one);
+    a.change(&[become_(id(1), New::Like(id(1), one))]).unwrap();
+    assert_eq!(w.line.have(&[name]).unwrap(), [Have::Yes], "at once, as this computer may be off a moment later");
+    w.sync(&mut [&mut a, &mut t], &mut []);
+    // Whoever stole a computer can ask for it to go, and that takes as long as for everything else.
+    let Content::File(f) = &t.state().files[&id(1)].versions[&one].content else { panic!() };
+    let proof = file_proof(&[[1; 32]], f.sealed, &f.parts[0]).unwrap();
+    w.line.leave(&[proof], true).unwrap();
+    w.wait(20 * DAY);
+    w.line.now().unwrap();
+    assert_eq!(w.line.have(&[name]).unwrap(), [Have::Leaving]);
+    w.sync(&mut [&mut a], &mut []);
+    assert_eq!(w.line.have(&[name]).unwrap(), [Have::Yes]);
+    // The other one is gone by now, and nobody gets an empty file for it.
+    w.wait(2 * DAY);
+    w.sync(&mut [&mut a], &mut []);
+    let before = a.show();
+    assert!(a.change(&[become_(id(1), New::Like(id(1), two))]).is_err());
+    assert_eq!(a.show(), before);
+}
+
 /// A thief can ask the host to delete everything. All of it is taken back in time, again and again.
 #[test]
 fn a_thief_removes_everything() {
@@ -917,8 +1093,9 @@ fn many_things_at_once() {
                 }
                 3 => {
                     if let Some(s) = one(&live, roll(99)).filter(|s| !s.is_folder) {
-                        let c = send(b, &w.line, text.as_bytes());
-                        b.change(&[Change { base: Some(s.head), ..become_(s.id, c) }]).unwrap();
+                        let goes_on = roll(2) == 0;
+                        let c = send_for(b, &w.line, text.as_bytes(), goes_on);
+                        b.change(&[Change { base: Some(s.head), goes_on, ..become_(s.id, c) }]).unwrap();
                     }
                 }
                 4 | 5 => {
@@ -965,7 +1142,10 @@ fn many_things_at_once() {
         assert_eq!(names(&dir), want);
         assert_eq!(a.show(), b.show());
         if seed % 4 == 0 {
-            month(&w, &mut [a, b], &mut [&mut d]);
+            // The old versions go after 30 days, and the host waits 30 more.
+            for _ in 0..3 {
+                month(&w, &mut [a, b], &mut [&mut d]);
+            }
             pieces_are_right(&w, a);
         }
     }

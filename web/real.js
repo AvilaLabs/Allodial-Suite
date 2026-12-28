@@ -180,6 +180,8 @@ function makeReal() {
   /** Gives how many files went back, or -1 if that didn't work. The key is changed then all the same, and `only` tries the rest. */
   const nextKey = (to, only) => new Promise((ok, no) => { turning = { ok, no }; port.postMessage({ next: { to, only } }); });
 
+  /** How many days old versions stay, on all computers. 0 is for ever. */
+  const keepFor = (days) => tell('keep', days);
   /** Everything in these files that isn't in use, or the last time that was asked for, taken back. */
   const letGo = (files, gone) => new Promise((ok, no) => { asked.set(++next, { ok, no }); port.postMessage({ remove: next, files, gone }); });
 
@@ -257,6 +259,7 @@ function makeReal() {
       else if (!was || back || patch.body && patch.body !== was.body) {
         c.content = ['blob', is.body.blob, is.body.blob.lastModified || Date.now()];
         c.side = patch.with;
+        c.goesOn = !!patch.goesOn;
         c.base = !was ? null : patch.on || (f.waiting ? 'mine' : f.head);
         is.ver = null;
       }
@@ -282,5 +285,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keys, desktop, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keepFor, keys, desktop, withText, withFile, typeOf, newId, dropped };
 }

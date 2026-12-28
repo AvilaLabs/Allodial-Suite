@@ -2,7 +2,8 @@
 //!
 //! A lane is one file: the hash of its writer's secret, then its blocks in order, all of the same size. A
 //! piece is one file too. Neither is ever changed. A piece that somebody lets go has a second file with the time of
-//! that, and both are deleted when it was long enough ago.
+//! that, and both are deleted when it was long enough ago. One that was stored for a short time has an empty file in
+//! `soon` until somebody says that it stays.
 
 use std::collections::HashMap;
 use std::fs;
@@ -14,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use suite_core::crypto::{sha256, Proof, BLOCK};
 use suite_core::disk::move_new;
 use suite_core::drive::hex;
-use suite_core::host::{Blocks, Have, Host, Name, Put, LEAVING};
+use suite_core::host::{Blocks, Have, Host, Name, Put, LEAVING, LEAVING_SOON};
 use suite_core::{Fail, Result};
 
 const ENTRY: u64 = 4 + BLOCK as u64;
@@ -33,7 +34,7 @@ pub struct DiskHost {
 
 impl DiskHost {
     pub fn open(root: &Path) -> Result<DiskHost> {
-        for d in ["lanes", "pieces", "leaving", "tmp"] {
+        for d in ["lanes", "pieces", "leaving", "soon", "tmp"] {
             fs::create_dir_all(root.join(d))?;
         }
         let alone = fs::File::create(root.join("lock"))?;
@@ -75,12 +76,14 @@ impl DiskHost {
             self.in_turn(&name, || {
                 // It may have been taken back a moment ago.
                 let Some(since) = since(&mark.path())? else { return Ok(()) };
-                if now < since.saturating_add(LEAVING) {
+                let soon = self.soon(&name).is_file();
+                if now < since.saturating_add(if soon { LEAVING_SOON } else { LEAVING }) {
                     return Ok(());
                 }
                 let p = self.path("pieces", &name);
                 gone(fs::remove_file(&p))?;
                 suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
+                gone(fs::remove_file(self.soon(&name)))?;
                 gone(fs::remove_file(mark.path()))
             })?;
         }
@@ -89,6 +92,49 @@ impl DiskHost {
 
     fn mark(&self, name: &Name) -> PathBuf {
         self.root.join("leaving").join(hex(name))
+    }
+
+    fn soon(&self, name: &Name) -> PathBuf {
+        self.root.join("soon").join(hex(name))
+    }
+
+    /// It is a piece like all others from here on.
+    fn stays(&self, name: &Name) -> Result<()> {
+        gone(fs::remove_file(self.mark(name)))?;
+        gone(fs::remove_file(self.soon(name)))
+    }
+
+    fn put(&self, name: Name, body: &[u8], soon: bool) -> Result<Put> {
+        self.in_turn(&name, || {
+            let p = self.path("pieces", &name);
+            if let Some(mut f) = open_if_there(&p)? {
+                let mut there = Vec::new();
+                f.read_to_end(&mut there)?;
+                if there != body {
+                    return Ok(Put::Taken);
+                }
+                if soon {
+                    gone(fs::remove_file(self.mark(&name)))?;
+                } else {
+                    self.stays(&name)?;
+                }
+                return Ok(Put::Stored);
+            }
+            // Marks from before must not take the new one with them.
+            self.stays(&name)?;
+            if soon {
+                fs::write(self.soon(&name), [])?;
+            }
+            Self::new_folder(&p)?;
+            let n = self.next.fetch_add(1, Relaxed);
+            let tmp = self.root.join("tmp").join(n.to_string());
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(body)?;
+            f.sync_all()?;
+            move_new(&tmp, &p)?;
+            suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
+            Ok(Put::Stored)
+        })
     }
 
     fn new_folder(p: &Path) -> Result<()> {
@@ -229,29 +275,11 @@ impl Host for DiskHost {
     }
 
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
-        self.in_turn(&name, || {
-            let p = self.path("pieces", &name);
-            if let Some(mut f) = open_if_there(&p)? {
-                let mut there = Vec::new();
-                f.read_to_end(&mut there)?;
-                if there != body {
-                    return Ok(Put::Taken);
-                }
-                gone(fs::remove_file(self.mark(&name)))?;
-                return Ok(Put::Stored);
-            }
-            // A mark from before must not take the new one with it.
-            gone(fs::remove_file(self.mark(&name)))?;
-            Self::new_folder(&p)?;
-            let n = self.next.fetch_add(1, Relaxed);
-            let tmp = self.root.join("tmp").join(n.to_string());
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(body)?;
-            f.sync_all()?;
-            move_new(&tmp, &p)?;
-            suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
-            Ok(Put::Stored)
-        })
+        self.put(name, body, false)
+    }
+
+    fn put_soon(&self, name: Name, body: &[u8]) -> Result<Put> {
+        self.put(name, body, true)
     }
 
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
@@ -264,6 +292,7 @@ impl Host for DiskHost {
     fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         let how = |n| match self.path("pieces", n).is_file() {
             true if self.mark(n).is_file() => Have::Leaving,
+            true if self.soon(n).is_file() => Have::Soon,
             true => Have::Yes,
             false => Have::No,
         };
@@ -276,7 +305,7 @@ impl Host for DiskHost {
             self.in_turn(&name, || {
                 let mark = self.mark(&name);
                 if !go {
-                    return gone(fs::remove_file(mark));
+                    return self.stays(&name);
                 }
                 if self.path("pieces", &name).is_file() && since(&mark)?.is_none() {
                     fs::write(mark, now.to_be_bytes())?;
@@ -284,6 +313,7 @@ impl Host for DiskHost {
                 Ok(())
             })?;
         }
+        suite_core::disk::sync_folder(&self.root.join("soon"))?;
         suite_core::disk::sync_folder(&self.root.join("leaving"))
     }
 }

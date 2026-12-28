@@ -17,9 +17,19 @@ pub const LARGEST: usize = suite_core::crypto::PIECE_LARGE + 64 * 1024;
 
 pub enum Ask {
     Now,
-    PutBlock { lane: Name, secret: [u8; 32], number: u32, block: Vec<u8> },
+    PutBlock {
+        lane: Name,
+        secret: [u8; 32],
+        number: u32,
+        block: Vec<u8>,
+    },
     GetBlocks(Vec<(Name, u32)>),
-    PutPiece { name: Name, body: Vec<u8> },
+    /// `soon` says that it probably isn't needed for long.
+    PutPiece {
+        name: Name,
+        body: Vec<u8>,
+        soon: bool,
+    },
     GetPiece(Name),
     Have(Vec<Name>),
     Leave(Vec<Proof>, bool),
@@ -44,8 +54,8 @@ impl Ask {
                     w.raw(&from.to_be_bytes());
                 }
             }
-            Ask::PutPiece { name, body } => {
-                w.byte(3);
+            Ask::PutPiece { name, body, soon } => {
+                w.byte(if *soon { 7 } else { 3 });
                 w.raw(name);
                 w.raw(body);
             }
@@ -83,9 +93,10 @@ impl Ask {
                 }
                 Ask::GetBlocks(lanes)
             }
-            3 => Ask::PutPiece {
+            n @ (3 | 7) => Ask::PutPiece {
                 name: r.array()?,
                 body: Some(r.0.to_vec()).filter(|b| b.len() <= suite_core::crypto::PIECE_LARGE)?,
+                soon: n == 7,
             },
             4 => Ask::GetPiece(r.0.try_into().ok()?),
             5 => {
@@ -199,7 +210,11 @@ impl<C: Carry> Host for Far<C> {
     }
 
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
-        sense(read_put(&self.ask(&Ask::PutPiece { name, body: body.to_vec() })?))
+        sense(read_put(&self.ask(&Ask::PutPiece { name, body: body.to_vec(), soon: false })?))
+    }
+
+    fn put_soon(&self, name: Name, body: &[u8]) -> Result<Put> {
+        sense(read_put(&self.ask(&Ask::PutPiece { name, body: body.to_vec(), soon: true })?))
     }
 
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
@@ -212,6 +227,7 @@ impl<C: Carry> Host for Far<C> {
             0 => Some(Have::No),
             1 => Some(Have::Yes),
             2 => Some(Have::Leaving),
+            3 => Some(Have::Soon),
             _ => None,
         };
         sense(b.iter().map(how).collect::<Option<Vec<_>>>().filter(|h| h.len() == names.len()))

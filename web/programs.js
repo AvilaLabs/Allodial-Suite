@@ -54,7 +54,7 @@ function runProgram(f, v, live) {
     async save(bytes) {
       const body = holding(P, bytes), before = last;
       last = body;
-      const done = change([[f, { ...(cur(f).gone ? home(f) : {}), body, size: bytes.length, ver: null, on }]], 'edited'), mine = cur(f);
+      const done = change([[f, { ...(cur(f).gone ? home(f) : {}), body, size: bytes.length, ver: null, on, goesOn: true }]], 'edited'), mine = cur(f);
       live();
       let made;
       try { made = await done; } catch (e) {

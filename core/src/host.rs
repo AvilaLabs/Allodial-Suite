@@ -4,7 +4,7 @@
 
 use crate::crypto::{sha256, Proof};
 use crate::{Fail, Result};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 
 pub type Name = [u8; 32];
@@ -18,6 +18,8 @@ pub enum Put {
 
 /// How long a piece stays after somebody asked for it to go.
 pub const LEAVING: u64 = 30 * 86_400;
+/// The same for one that was stored for a short time.
+pub const LEAVING_SOON: u64 = 86_400;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Have {
@@ -25,6 +27,8 @@ pub enum Have {
     Yes,
     /// It is there, and somebody has asked for it to go.
     Leaving,
+    /// It is there, and nobody has said yet that it should stay.
+    Soon,
 }
 
 /// The blocks of the first lanes that were asked for, in the same order.
@@ -42,9 +46,15 @@ pub trait Host: Send + Sync {
     /// For each lane, its blocks from a number on, in order. A long answer comes in parts.
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks>;
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put>;
+    /// The same for a piece that probably isn't needed for long, as when a document is saved every few seconds. It goes
+    /// sooner after somebody asked for that, but only as long as nobody has taken that back or stored it as usual. After
+    /// that it is a piece like all others, and there is no way back. So a thief can't do this to one that is kept.
+    fn put_soon(&self, name: Name, body: &[u8]) -> Result<Put> {
+        self.put_piece(name, body)
+    }
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>>;
     fn have(&self, names: &[Name]) -> Result<Vec<Have>>;
-    /// Lets pieces go, or takes that back. Whoever stores one again takes it back as well.
+    /// Lets pieces go, or says that they stay. Whoever stores one again says that as well.
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()>;
 }
 
@@ -63,6 +73,8 @@ pub struct MemoryHost {
     pub pieces: Mutex<HashMap<Name, Vec<u8>>>,
     /// The ones that go, and since when.
     pub leaving: Mutex<HashMap<Name, u64>>,
+    /// The ones that nobody has said should stay.
+    pub soon: Mutex<HashSet<Name>>,
 }
 
 impl Default for MemoryHost {
@@ -73,6 +85,7 @@ impl Default for MemoryHost {
             lanes: Mutex::default(),
             pieces: Mutex::default(),
             leaving: Mutex::default(),
+            soon: Mutex::default(),
         }
     }
 }
@@ -81,9 +94,11 @@ impl Host for MemoryHost {
     fn now(&self) -> Result<u64> {
         let now = *self.time.lock().unwrap();
         self.leaving.lock().unwrap().retain(|name, since| {
-            let stays = now < *since + LEAVING;
+            let mut soon = self.soon.lock().unwrap();
+            let stays = now < *since + if soon.contains(name) { LEAVING_SOON } else { LEAVING };
             if !stays {
                 self.pieces.lock().unwrap().remove(name);
+                soon.remove(name);
             }
             stays
         });
@@ -133,6 +148,7 @@ impl Host for MemoryHost {
         match p.get(&name) {
             Some(b) if b == body => {
                 self.leaving.lock().unwrap().remove(&name);
+                self.soon.lock().unwrap().remove(&name);
                 Ok(Put::Stored)
             }
             Some(_) => Ok(Put::Taken),
@@ -143,16 +159,28 @@ impl Host for MemoryHost {
         }
     }
 
+    fn put_soon(&self, name: Name, body: &[u8]) -> Result<Put> {
+        // Storing it again because no answer came doesn't make it one that stays.
+        let brief = !self.pieces.lock().unwrap().contains_key(&name) || self.soon.lock().unwrap().contains(&name);
+        let put = self.put_piece(name, body)?;
+        if brief {
+            self.soon.lock().unwrap().insert(name);
+        }
+        Ok(put)
+    }
+
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
         Ok(self.pieces.lock().unwrap().get(&name).cloned())
     }
 
     fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         let (leaving, p) = (self.leaving.lock().unwrap(), self.pieces.lock().unwrap());
+        let soon = self.soon.lock().unwrap();
         let how = |n| match (p.contains_key(n), leaving.contains_key(n)) {
             (false, _) => Have::No,
-            (true, false) => Have::Yes,
             (true, true) => Have::Leaving,
+            (true, false) if soon.contains(n) => Have::Soon,
+            (true, false) => Have::Yes,
         };
         Ok(names.iter().map(how).collect())
     }
@@ -165,6 +193,7 @@ impl Host for MemoryHost {
                 leaving.entry(name).or_insert(now);
             } else {
                 leaving.remove(&name);
+                self.soon.lock().unwrap().remove(&name);
             }
         }
         Ok(())

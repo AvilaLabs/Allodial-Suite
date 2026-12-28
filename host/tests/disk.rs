@@ -47,7 +47,11 @@ fn the_same_as_in_memory() {
             }
             3 => {
                 let body = vec![dice(2) as u8; 70_000];
-                assert_eq!(memory.put_piece(name, &body), client.put_piece(name, &body));
+                if dice(2) == 0 {
+                    assert_eq!(memory.put_soon(name, &body), client.put_soon(name, &body));
+                } else {
+                    assert_eq!(memory.put_piece(name, &body), client.put_piece(name, &body));
+                }
             }
             _ => {
                 let all: Vec<_> = (0..6).map(|i| [i; 32]).collect();
@@ -87,6 +91,34 @@ fn a_piece_that_goes() {
     h.sweep(now + LEAVING + 100).unwrap();
     assert_eq!(h.have(&names).unwrap(), [Have::No, Have::Yes, Have::Yes]);
     assert_eq!(h.get_piece(a.name()).unwrap(), None);
+    // One that isn't needed for long goes after a day, unless somebody said that it stays.
+    let (soon, held, again) = (of(4), of(5), of(6));
+    let three = [soon.name(), held.name(), again.name()];
+    for name in three.into_iter().chain([b.name()]) {
+        assert_eq!(h.put_soon(name, &body).unwrap(), Put::Stored);
+    }
+    assert_eq!(h.have(&three).unwrap(), [Have::Soon; 3]);
+    assert_eq!(h.have(&[b.name()]).unwrap(), [Have::Yes], "it was one that stays");
+    h.sweep(now + 3 * LEAVING).unwrap();
+    assert_eq!(h.have(&three).unwrap(), [Have::Soon; 3], "nobody asked for it");
+    h.leave(&[held], false).unwrap();
+    h.put_piece(again.name(), &body).unwrap();
+    h.put_soon(again.name(), &body).unwrap();
+    assert_eq!(h.have(&three).unwrap(), [Have::Soon, Have::Yes, Have::Yes]);
+    h.leave(&[soon, held, again], true).unwrap();
+    h.sweep(now + 86_400 - 100).unwrap();
+    assert_eq!(h.have(&three).unwrap(), [Have::Leaving; 3]);
+    drop(h);
+    let h = DiskHost::open(&dir).unwrap();
+    h.sweep(now + 86_400 + 100).unwrap();
+    assert_eq!(h.have(&three).unwrap(), [Have::No, Have::Leaving, Have::Leaving]);
+    // What it was once doesn't matter when it comes back.
+    h.put_piece(soon.name(), &body).unwrap();
+    h.leave(&[soon], true).unwrap();
+    h.sweep(now + LEAVING - 100).unwrap();
+    assert_eq!(h.have(&three).unwrap(), [Have::Leaving; 3]);
+    h.sweep(now + LEAVING + 100).unwrap();
+    assert_eq!(h.have(&three).unwrap(), [Have::No; 3]);
     // It can come back, and stays then.
     h.put_piece(a.name(), &body).unwrap();
     h.sweep(now + 3 * LEAVING).unwrap();

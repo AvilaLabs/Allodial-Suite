@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -177,8 +177,9 @@ async function patiently(f) {
   }
 }
 
-async function send(blob, progress) {
-  const n = +words(call('begin'));
+/** `soon` says that this is probably replaced again in a moment. */
+async function send(blob, progress, soon) {
+  const n = +words(call('begin', new Bytes().byte(soon ? 1 : 0)));
   try {
     for (let at = 0; at < blob.size; at += PIECE) {
       const part = new Uint8Array(await blob.slice(at, at + PIECE).arrayBuffer().catch(() => { throw new Refused('The file on your computer was moved or changed while it was on its way. Add it again.'); }));
@@ -205,10 +206,10 @@ async function doIt(port, job, changes) {
   const sent = [];
   try {
     for (const c of changes) if (c.content?.[0] === 'blob')
-      sent.push(c.sent = await uploads(() => send(c.content[1], (p) => port.postMessage({ moving: c.file, p }))));
+      sent.push(c.sent = await uploads(() => send(c.content[1], (p) => port.postMessage({ moving: c.file, p }), c.goesOn)));
     const made = await patiently(() => {
       const b = new Bytes();
-      for (const { file, place, content, base, side, sent } of changes) {
+      for (const { file, place, content, base, side, sent, goesOn } of changes) {
         b.raw(unhex(file));
         if (!place) b.byte(0); else if (!place[0]) b.byte(1).bytes(text(place[1])); else b.byte(2).raw(unhex(place[0])).bytes(text(place[1]));
         if (!content) b.byte(0);
@@ -219,6 +220,7 @@ async function doIt(port, job, changes) {
         // A window that writes again before it heard back goes on from what it wrote before.
         const from = base === 'mine' ? port.made.get(file) : base;
         if (from && side) b.byte(2).raw(unhex(from)).raw(unhex(side)); else if (from) b.byte(1).raw(unhex(from)); else b.byte(0);
+        b.byte(goesOn ? 1 : 0);
       }
       dirty++;
       return told('change', b);
@@ -286,6 +288,7 @@ async function doKey(port, { do: what, id, value }) {
     if (what === 'newWords') got = words(call('newWords'));
     else if (what === 'askApp') got = words(call('askApp'));
     else if (what === 'roots') got = told('roots');
+    else if (what === 'keep') { call('keep', new Bytes().num(value)); await keep(); look(); }
     else {
       if (what === 'answer' && !/^([0-9a-f]{2}){1,2000}$/.test(value)) throw new Refused('The answer from Allodial Key can’t be read.');
       // `begin` goes on with a key that nobody has used for this yet.

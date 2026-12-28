@@ -38,6 +38,8 @@ pub(crate) fn only_receives() -> String {
 /// The number of a computer that left no block for this many days can go to another one. If it comes back it
 /// takes a new number itself, so nothing depends on this. It only shouldn't happen every weekend.
 const QUIET: u64 = 3;
+/// What a computer that is off may still need is kept for it this many days.
+const AWAY: u64 = 7;
 /// Longer than this, a list of operations goes up as a piece and only its name goes in the stream.
 const INLINE_MAX: usize = 2500;
 
@@ -139,6 +141,10 @@ pub struct Rows {
     pub(crate) lists_checked: bool,
     /// The host was told which pieces can go and which can't.
     sorted_out: bool,
+    /// From this moment on the last version that was saved while somebody wrote is one that stays.
+    pub(crate) stays_from: Option<u64>,
+    /// The hour in which it last looked for old versions that can go.
+    tidied: u64,
     /// Records whose pieces couldn't be had, and when to try again.
     lost: BTreeMap<(u8, u64), u64>,
     /// Those that weren't reported yet, and those that others reported and that are known here, since when.
@@ -322,6 +328,8 @@ impl Rows {
             spoiled: BTreeMap::new(),
             lists_checked: false,
             sorted_out: false,
+            stays_from: None,
+            tidied: 0,
             lost: BTreeMap::new(),
             unread: BTreeSet::new(),
             reported: BTreeMap::new(),
@@ -455,7 +463,7 @@ impl Rows {
     pub(crate) fn learn(&mut self, ops: &[u8]) -> Vec<Op> {
         let ops = read_ops(ops).unwrap_or_default();
         ops.iter().for_each(|o| self.state.apply(o));
-        self.sorted_out &= !ops.iter().any(|o| matches!(o, Op::Removed { .. }));
+        self.sorted_out &= !ops.iter().any(|o| matches!(o, Op::Removed { .. } | Op::Keep { .. }));
         ops
     }
 
@@ -1044,7 +1052,7 @@ impl Rows {
         self.state.counter = self.state.counter.saturating_add(1);
         let stamp = (self.state.counter, self.computer);
         let id = self.id();
-        Op::Version { file, version: Version { id, parents, stamp, when: self.time, content } }
+        Op::Version { file, version: Version { id, parents, stamp, when: self.time, content, goes_on: false } }
     }
 
     pub(crate) fn place(&mut self, file: Id, path: &Path) -> Op {
@@ -1144,6 +1152,13 @@ impl Rows {
             self.check_lists()?;
             self.lists_checked = true;
         }
+        if self.tidied != self.time / 3600 && !self.state.over && self.offset == Some(0) && !self.incomplete() {
+            self.tidy()?;
+            self.tidied = self.time / 3600;
+        }
+        if self.stays_from.is_some_and(|t| self.time >= t) {
+            (self.stays_from, self.sorted_out) = (None, false);
+        }
         if !self.sorted_out && !self.state.over {
             self.sorted_out = self.sort_out()?;
         }
@@ -1159,29 +1174,65 @@ impl Rows {
         Ok(())
     }
 
+    /// Removes the old versions that nobody needs any more. All computers would remove the same ones, so the one with the
+    /// lowest number that was on yesterday or today does it, and the others only if it hasn't after an hour or more.
+    fn tidy(&mut self) -> Result<()> {
+        let (today, last) = (self.time / DAY, self.last_blocks());
+        let others = last.iter().filter(|(c, _)| **c != self.computer).map(|(c, start)| (*c, start / DAY));
+        let turn = others.clone().filter(|(c, day)| *c < self.computer && day + 1 >= today).count() as u64;
+        let left = others.map(|o| o.1).filter(|day| *day < today && day + AWAY >= today).collect();
+        let list = self.state.not_needed(self.time.saturating_sub(turn * 3600), &left);
+        let stamp = (self.state.counter.saturating_add(1), self.computer);
+        let op = |(file, version)| Op::Removed { file, version, stamp, when: self.time, gone: true };
+        let ops: Vec<Op> = list.into_iter().map(op).collect();
+        self.sorted_out &= ops.is_empty();
+        self.tell(&ops)
+    }
+
+    /// Somebody is writing. Once that is over, the host is told to keep what was saved last like everything else.
+    pub(crate) fn stays_soon(&mut self) {
+        self.stays_from = Some(self.time + PAUSE);
+    }
+
+    /// How many days old versions stay, or `FOREVER`.
+    pub fn keep_for(&mut self, days: u32) -> Result<()> {
+        let stamp = (self.state.counter.saturating_add(1), self.computer);
+        self.tell(&[Op::Keep { stamp, days }])?;
+        self.sorted_out = false;
+        Ok(())
+    }
+
     /// Lets the pieces go that only removed versions have, and holds on to all others that somebody wants to go. That
     /// is what a thief would do, or a computer that removes something while another one brings it back.
     fn sort_out(&mut self) -> Result<bool> {
         // Some of what the others said may still be on its way here, and it could need one of them.
         let sure = !self.incomplete() && self.confirmed() >= self.end();
-        let mut pieces: BTreeMap<Name, (Proof, bool)> = BTreeMap::new();
+        let mut pieces: BTreeMap<Name, (Proof, bool, bool)> = BTreeMap::new();
+        let forever = self.state.keeps() == FOREVER;
         for f in self.state.files.values() {
+            let next = f.next();
             for v in f.versions.values() {
                 let Content::File(data) = &v.content else { continue };
                 let wanted = f.removed(v.id).is_none();
+                // Not one that may be replaced a moment later, or that is only there for a day.
+                let quiet = self.time.saturating_sub(v.when) >= PAUSE && f.goes_on_to(&next, v.id).is_none();
+                let stays = wanted && (forever || quiet);
                 for proof in data.parts.iter().filter_map(|h| file_proof(&self.roots, data.sealed, h)) {
-                    pieces.entry(proof.name()).or_insert((proof, false)).1 |= wanted;
+                    let p = pieces.entry(proof.name()).or_insert((proof, false, false));
+                    (p.1, p.2) = (p.1 | wanted, p.2 | stays);
                 }
             }
         }
-        let all: Vec<(Name, (Proof, bool))> = pieces.into_iter().collect();
+        let all: Vec<(Name, (Proof, bool, bool))> = pieces.into_iter().collect();
         for some in all.chunks(1000) {
             let have = self.how_it_has(&some.iter().map(|p| p.0).collect::<Vec<_>>())?;
-            let those = |how, wanted| -> Vec<Proof> {
-                let fits = some.iter().zip(&have).filter(|((_, p), h)| **h == how && p.1 == wanted);
-                fits.map(|((_, p), _)| p.0).collect()
+            let those = |fits: &dyn Fn(Have, bool, bool) -> bool| -> Vec<Proof> {
+                let all = some.iter().zip(&have).filter(|((_, p), h)| fits(**h, p.1, p.2));
+                all.map(|((_, p), _)| p.0).collect()
             };
-            for (pieces, go) in [(those(Have::Leaving, true), false), (those(Have::Yes, false), true)] {
+            let hold = those(&|h, wanted, stays| h == Have::Leaving && wanted || h == Have::Soon && stays);
+            let drop = those(&|h, wanted, _| matches!(h, Have::Yes | Have::Soon) && !wanted);
+            for (pieces, go) in [(hold, false), (drop, true)] {
                 if !pieces.is_empty() && (sure || !go) {
                     self.point()?;
                     self.out.host.leave(&pieces, go)?;
@@ -1743,20 +1794,33 @@ impl Rows {
         history(&self.state, path)
     }
 
+    /// Somebody may have removed an old version for good without this computer knowing yet, so the host is asked. One that
+    /// was only saved in the middle of writing isn't there for long, so without an answer it can't be had.
+    pub(crate) fn still_there(&self, file: Id, version: Id, content: &Content) -> Result<()> {
+        let Content::File(data) = content else { return Ok(()) };
+        let f = &self.state.files[&file];
+        let brief = f.goes_on_to(&f.next(), version).is_some();
+        let proofs: Vec<Proof> = data.parts.iter().filter_map(|h| file_proof(&self.roots, data.sealed, h)).collect();
+        for some in proofs.chunks(1000) {
+            // It is held first, so another computer that lets it go right now comes too late.
+            let held = self.out.host.leave(some, false);
+            match held.and_then(|()| self.how_it_has(&some.iter().map(Proof::name).collect::<Vec<_>>())) {
+                Ok(h) if h.contains(&Have::No) => {
+                    return Err(Fail::Lost("doesn't have that version any more".into()));
+                }
+                Err(e) if brief => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// Puts an old version back as the newest one. The one it replaces stays in the history.
     pub fn restore(&mut self, file: Id, version: Id) -> Result<()> {
         let there = self.state.files.get(&file).is_some_and(|f| f.removed(version).is_none());
         let content = self.content_of(file, version).filter(|_| there);
         let content = content.ok_or_else(|| Fail::Disk("there is no such version".into()))?;
-        if let Content::File(data) = &content {
-            // Somebody may have removed it for good without this computer knowing yet, so the host is asked.
-            let proofs = data.parts.iter().filter_map(|h| file_proof(&self.roots, data.sealed, h));
-            for some in proofs.map(|p| p.name()).collect::<Vec<_>>().chunks(1000) {
-                if self.how_it_has(some).is_ok_and(|h| h.contains(&Have::No)) {
-                    return Err(Fail::Lost("doesn't have that version any more".into()));
-                }
-            }
-        }
+        self.still_there(file, version, &content)?;
         let heads = self.state.files[&file].heads().map(|v| v.id).collect();
         let op = self.version_of(file, heads, content);
         self.tell(&[op])?;
@@ -1786,7 +1850,7 @@ impl Rows {
             }
             ops.iter().for_each(|o| then.apply(o));
         }
-        let missing = self.lost().unwrap_or_default();
+        let missing = self.lost()?;
         let (mut back, mut kept) = (Vec::new(), Vec::new());
         // Something that was here then may not have counted any more after the key was changed.
         let nothing = Default::default();
@@ -1801,10 +1865,16 @@ impl Rows {
             }
             // Without a name nobody saw it, even if what is in it had arrived already.
             let was = was.filter(|w| w.place.is_some());
-            let content = was.and_then(|w| w.living().first().map(|v| (v.id, v.content.clone())));
+            let mut content = was.and_then(|w| w.living().first().map(|v| (v.id, v.content.clone())));
             let lost = |c: &(Id, Content)| {
                 missing.contains(&(*id, c.0)) || f.removed(c.0).is_some() && !kept.contains(&(*id, c.0))
             };
+            // If it was only saved in the middle of writing it may be gone by now. Then it is the last one before it.
+            while let Some((version, _)) = content.as_ref().filter(|c| matches!(c.1, Content::File(_)) && lost(c)) {
+                let before = f.versions.get(version).filter(|v| v.goes_on && v.parents.len() == 1);
+                let Some(v) = before.and_then(|v| f.versions.get(&v.parents[0])) else { break };
+                content = Some((v.id, v.content.clone()));
+            }
             if content.as_ref().is_some_and(|c| c.1 != Content::Folder && lost(c)) {
                 continue; // it was removed for good, and there is nothing left of it
             }
@@ -1822,6 +1892,12 @@ impl Rows {
             }
         }
         let (n, mut ops) = (back.len(), Vec::new());
+        // A thief could have chosen a shorter time.
+        let long = |days| if days == FOREVER { u32::MAX } else { days };
+        if long(then.keeps()) > long(self.state.keeps()) {
+            let stamp = (self.state.counter.saturating_add(1), self.computer);
+            ops.push(Op::Keep { stamp, days: then.keeps() });
+        }
         for (file, version, place) in back {
             ops.extend(version.map(|(heads, c)| self.version_of(file, heads, c)));
             ops.extend(place.map(|p| self.place(file, &p)));

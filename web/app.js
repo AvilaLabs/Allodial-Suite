@@ -12,7 +12,7 @@ const S = {
   computers: real ? [] : COMPUTERS.map((c) => ({ ...c })),
   view: 'files', folder: null, layout: 'pictures', sort: 'name', down: false, query: '',
   picked: new Set(), last: null,
-  time: Infinity, tape: null,
+  time: Infinity, tape: null, keep: 30,
   online: true, ready: !real, safe: true, trouble: null,
 };
 
@@ -433,7 +433,7 @@ const pathOf = (parent) => ['Files', ...(pathAt(S.files, parent, S.time) || []).
 function emptiness() {
   if (!S.ready) return h('div', {}, h('p', {}, S.trouble || 'Opening your files'));
   const [big, small] = S.query && looks.left ? ['Looking inside your files', `${words.count(looks.left, 'file')} left`] : S.query && looks.missed ? [`Nothing has “${S.query}” in it so far`, `${words.count(looks.missed, 'file')} couldn’t be looked into without a connection.`] : S.query ? [`Nothing has “${S.query}” in it`, 'Search looks at the names of all your files, and inside the ones made of text.']
-    : S.view === 'deleted' ? ['Nothing is deleted', 'What you delete waits here until you remove it for good.']
+    : S.view === 'deleted' ? ['Nothing is deleted', S.keep ? `What you delete waits here for ${kept()}.` : 'What you delete waits here until you remove it for good.']
     : S.time !== Infinity ? ['Nothing was here yet', 'Pull the tape to a later day.']
     : S.view === 'recent' ? ['Nothing yet', 'Files you add or change show up here.']
     : ['This folder is empty', 'Drop files here, or use Add.'];
@@ -956,9 +956,25 @@ function storagePage() {
     Object.assign(el.style, { left: p.x + 'px', top: p.y + 'px', width: p.w + 'px', height: p.h + 'px' });
   }
   $('.free', page).replaceChildren(
-    dead.length ? h('div', {}, h('p', {}, h('strong', {}, `Deleted files, ${words.size(sum(dead))}`), 'They can be brought back until you remove them for good.'),
+    dead.length ? h('div', {}, h('p', {}, h('strong', {}, `Deleted files, ${words.size(sum(dead))}`), S.keep ? `They can be brought back for ${kept()}.` : 'They can be brought back until you remove them for good.'),
       h('button', { class: 'quiet edge', onclick: () => forGood([...S.files.values()].filter((f) => cur(f).gone).map((f) => f.id)) }, 'Remove for good')) : '',
-    old > 0 ? h('div', {}, h('p', {}, h('strong', {}, `Old versions, ${words.size(old)}`), 'They are what lets you go back in time.'), h('button', { class: 'quiet edge', onclick: () => noOld(old) }, 'Remove old versions')) : '');
+    old > 0 ? h('div', {}, h('p', {}, h('strong', {}, `Old versions, ${words.size(old)}`), 'They are what lets you go back in time.'), h('button', { class: 'quiet edge', onclick: () => noOld(old) }, 'Remove old versions')) : '',
+    h('div', {}, h('p', {}, h('strong', {}, S.keep ? `Kept for ${kept()}` : 'Kept forever'), S.keep ? 'Old versions and deleted files go after that. What is saved while you write goes after a day, except the last of it.' : 'Every old version and every deleted file stays, and so does each save while you write. That takes much more room.'),
+      h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [...KEEPS].map(([days, name]) => [name[0].toUpperCase() + name.slice(1), () => keepFor(days), days === S.keep]), true) }, 'Change')));
+}
+
+const KEEPS = new Map([[30, '30 days'], [365, 'a year'], [0, 'forever']]);
+const kept = () => KEEPS.get(S.keep) || `${S.keep} days`;
+function keepFor(days) {
+  const go = async () => {
+    try { await real?.keepFor(days); } catch (e) { return toast(e.message); }
+    S.keep = days;
+    render();
+    toast(days ? `Old versions stay for ${KEEPS.get(days)}` : 'Old versions stay forever');
+  };
+  if (days === S.keep) return;
+  if (!days || (S.keep && days > S.keep)) return go();
+  ask(`Keep old versions for ${KEEPS.get(days)}?`, `Older ones are removed, and so are files that you deleted longer ago.${real ? ` ${LATER}` : ''}`, 'Remove what is older', go);
 }
 
 /** Something deleted, with what was in it when it was. What was deleted before that is there by itself. */
@@ -1503,7 +1519,7 @@ function follow() {
     real.merge(S.files, view);
     S.computers = view.computers.map(([id, name, seen, behind]) => ({ id, name, behind, seen: seen * 1000, here: id === view.me }))
       .sort((a, b) => b.here - a.here || b.seen - a.seen);
-    S.ready = true;
+    [S.ready, S.keep] = [true, view.keep];
     render({ fresh: first });
     if (first) starting?.();
     if (S.query) lookInside();

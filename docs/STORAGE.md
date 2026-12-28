@@ -59,6 +59,18 @@ the file beside it goes away. Several computers can do this at the same moment, 
 
 Deleting a file is a version too, one that says the file is gone. The old versions are still at the host, so all of it can be taken back.
 
+Old versions don't stay forever unless you want that. One that was replaced or deleted more than 30 days ago is removed the way section 4 says. You can make
+that a year on the page, or tell Drive to keep everything. Your computers tell each other what you chose. The version in use always stays, however
+old it is.
+
+Docs and Sheets save every few seconds while you write, and each save is a version. Nobody wants hundreds of those, so one that was saved less than ten minutes after
+the version it was made from says that it goes on from that one. A day later the one before is removed, and what is left is the last save of each stretch of writing. If you
+write for longer than an hour, one stays for each hour.
+
+The in-between saves are needed for one more thing. If you wrote on a laptop without a connection, your edits can only be put together with the others by way of the
+version that laptop saw last. With an older one, everything written in between would be in the document twice. So the versions from the day on which one of your
+computers was last on are kept for a week. If it comes back later than that and the version is gone, you get both documents and choose.
+
 
 ## 4. Removing something for good
 
@@ -71,7 +83,12 @@ so once a day for every piece that is still needed. That is why a thief with one
 notice, lock the computer out and go back to how things were before.
 
 If you change your mind, you can undo it right away, or go back in time to before you removed it. After 30 days it is gone, and the words don't
-bring it back either. A computer that is still set to put back something the host has already deleted marks it as gone again.
+bring it back either. The same goes for old versions that Drive removes by itself, so going back in time can reach a little further than the history does. A computer that is still set to put back something the host has already deleted marks it as gone again.
+
+What a document saves while you write would take a lot of room if all of it stayed a month longer. So the program can tell the host, when it stores a piece, that
+it probably isn't needed for long. The host deletes such a piece one day after it was let go and not 30. As soon as one of your computers says
+that it stays, which happens ten minutes after you stop writing, it is a piece like all others, and nothing can turn it back. A thief could destroy the last few minutes of your
+writing this way, and nothing before that.
 
 What is in the folders of your computers isn't touched by any of this.
 
@@ -202,6 +219,7 @@ It does learn these things today.
 
 - How much you store, to the nearest piece. One large file is a row of large pieces that arrive together, so its size can be guessed.
 - When you save the contents of a file. A new name or a deletion hides in the steady blocks. Pieces don't.
+- That you are writing in a document or a spreadsheet, since those pieces come every few seconds and are marked as not needed for long.
 - Which pieces you remove, and that they go together. That tells it roughly how large the removed file was.
 - When a page opens a file, and roughly how large the file is. A folder on your computer has everything already and asks for nothing.
 - When each computer is on.
@@ -237,11 +255,11 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 `core/tests/storm.rs` is a simulator. It has up to five computers and one host, and somebody who writes, edits, renames and deletes files on
 them. Programs are stopped in the middle of what they do, the network fails before or after the host did its part, the host throws away blocks it said it
 had stored, computers are stolen, folders are copied and put back from old images, and months pass. The key is changed, folders are put back to how they
-were, old versions are removed for good and brought back, clocks are wrong by days or by months, and the host loses or damages part of what it has. Every content is unique, so each
+were, old versions are removed for good and brought back, others go by themselves after 30 days, clocks are wrong by days or by months, and the host loses or damages part of what it has. Every content is unique, so each
 one can be followed. At the end these have to hold.
 
 - What nobody replaced or deleted is in the folder, on every computer.
-- What was once called safe can be brought back with the words and the host alone.
+- What was once called safe can be brought back with the words and the host alone, unless nobody has wanted it for 30 days.
 - All computers show the same folder, and so does a new one.
 - A folder that is put back shows what it did then.
 

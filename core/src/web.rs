@@ -37,6 +37,8 @@ pub struct Change {
     pub base: Option<Id>,
     /// The file with the other version, if this puts the two sides of a conflict together.
     pub with: Option<Id>,
+    /// It was saved by itself while somebody went on writing after the last time.
+    pub goes_on: bool,
 }
 
 /// One moment in the life of a file.
@@ -248,6 +250,9 @@ impl Web {
         }
         let ops = self.plan(list)?;
         self.rows.tell(&ops)?;
+        if list.iter().any(|c| matches!(c.content, Some(New::File(_)))) {
+            self.rows.stays_soon();
+        }
         if list.iter().any(|c| matches!(c.content, Some(New::Like(..)))) {
             self.rows.hold_on()?;
         }
@@ -277,6 +282,15 @@ impl Web {
         self.rows.remove(files, gone)
     }
 
+    /// How many days old versions and deleted files stay on all computers, or 0 for ever.
+    pub fn keep_for(&mut self, days: u32) -> Result<()> {
+        self.rows.guess_time();
+        if self.number() == 0 {
+            self.take_number()?;
+        }
+        self.rows.keep_for(days)
+    }
+
     fn plan(&mut self, list: &[Change]) -> Result<Vec<Op>> {
         let layout = self.rows.state.layout();
         let mut all: BTreeMap<Id, Change> = list.iter().map(|c| (c.file, c.clone())).collect();
@@ -290,7 +304,14 @@ impl Web {
                     _ => Some(New::Deleted),
                 };
                 let place = c.place.clone().filter(|_| content.is_none());
-                all.entry(twin).or_insert(Change { file: twin, place, content, base: None, with: None });
+                all.entry(twin).or_insert(Change {
+                    file: twin,
+                    place,
+                    content,
+                    base: None,
+                    with: None,
+                    goes_on: false,
+                });
             }
         }
         // Two computers may have put the same side aside, each for itself, and then all of those are settled.
@@ -300,7 +321,14 @@ impl Web {
                 let living = |f: &File| !f.living().is_empty() && f.versions.len() == 1;
                 if self.rows.state.files.get(&file).is_some_and(living) {
                     let content = Some(New::Deleted);
-                    all.entry(file).or_insert(Change { file, place: None, content, base: None, with: None });
+                    all.entry(file).or_insert(Change {
+                        file,
+                        place: None,
+                        content,
+                        base: None,
+                        with: None,
+                        goes_on: false,
+                    });
                 }
             }
         }
@@ -328,16 +356,18 @@ impl Web {
                 }
                 ops.push(self.rows.place(id, &path));
             }
-            let Some(Change { content: Some(new), base, with, .. }) = all.get(&id) else { continue };
+            let Some(Change { content: Some(new), base, with, goes_on, .. }) = all.get(&id) else { continue };
             let heads: Vec<Id> = self.rows.state.files.get(&id).iter().flat_map(|f| f.heads()).map(|v| v.id).collect();
             let content = match new {
                 New::Folder => Content::Folder,
                 New::Deleted => Content::Deleted,
                 New::File(f) => Content::File(f.clone()),
-                New::Like(file, version) => self
-                    .rows
-                    .content_of(*file, *version)
-                    .ok_or_else(|| Fail::Disk("there is no such version".into()))?,
+                New::Like(file, version) => {
+                    let content = self.rows.content_of(*file, *version);
+                    let content = content.ok_or_else(|| Fail::Disk("there is no such version".into()))?;
+                    self.rows.still_there(*file, *version, &content)?;
+                    content
+                }
             };
             let known = |b: &Id| self.rows.state.files.get(&id).is_some_and(|f| f.versions.contains_key(b));
             let mut parents = base.filter(known).map_or(heads, |b| vec![b]);
@@ -348,7 +378,12 @@ impl Web {
             if let (Some(side), Some(f)) = (with, self.rows.state.files.get(&id)) {
                 parents.extend(sides(f, *side).map(|v| made("split-gone", v)));
             }
+            let same = |f: &File| matches!(parents[..], [p] if f.same_stretch(p, self.rows.time));
+            let goes_on = *goes_on && self.rows.state.files.get(&id).is_some_and(same);
             let mut op = self.rows.version_of(id, parents, content);
+            if let Op::Version { version, .. } = &mut op {
+                version.goes_on = goes_on;
+            }
             if *new == New::Deleted {
                 // By the topmost folder, as that is the one somebody deleted.
                 let top = self.folders_after(id, &all, &folders).into_iter().rev().find_map(|f| gone.get(&f));
@@ -436,8 +471,9 @@ impl Web {
             }
         }
         for (id, content) in more {
-            all.entry(id).or_insert(Change { file: id, place: None, content: None, base: None, with: None }).content =
-                Some(content);
+            all.entry(id)
+                .or_insert(Change { file: id, place: None, content: None, base: None, with: None, goes_on: false })
+                .content = Some(content);
         }
     }
 
@@ -557,7 +593,8 @@ fn sides(f: &File, side: Id) -> impl Iterator<Item = &Version> {
     f.versions.values().filter(aside).filter(move |v| one.is_some_and(|o| o.content.same(&v.content)))
 }
 
-/// The newest version that two others were made from. Two computers may have put the same two sides together, each for
+/// The newest version that two others were made from, even if it was removed. With an older one, what both have since then
+/// would be there twice, so if the host doesn't have it any more, somebody has to choose. Two computers may have put the same two sides together, each for
 /// itself, so versions with the same content count as one.
 fn both_from(f: &File, one: Id, other: Id) -> Option<Id> {
     let hash = |v: &Version| if let Content::File(d) = &v.content { Some(d.hash) } else { None };
@@ -576,7 +613,7 @@ fn both_from(f: &File, one: Id, other: Id) -> Option<Id> {
     };
     let (one, other) = (before(one), before(other));
     let both = one.intersection(&other).filter_map(|id| f.versions.get(id));
-    both.filter(|v| hash(v).is_some() && f.removed(v.id).is_none()).max_by_key(|v| (v.stamp, v.id)).map(|v| v.id)
+    both.filter(|v| hash(v).is_some()).max_by_key(|v| (v.stamp, v.id)).map(|v| v.id)
 }
 
 enum Event<'a> {

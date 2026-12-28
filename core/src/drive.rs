@@ -941,7 +941,8 @@ fn write_entry(w: &mut Writer, path: &[u8], e: &Entry) {
         w.raw(f);
         w.raw(v);
     }
-    let v = Version { id: [0; 16], parents: vec![], stamp: (0, 0), when: 0, content: e.content.clone() };
+    let v =
+        Version { id: [0; 16], parents: vec![], stamp: (0, 0), when: 0, content: e.content.clone(), goes_on: false };
     w.bytes(&write_ops(&[Op::Version { file: [0; 16], version: v }]));
     w.num(e.stat.inode);
     w.num(e.stat.size);

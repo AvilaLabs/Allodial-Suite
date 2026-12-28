@@ -56,6 +56,9 @@ pub struct Version {
     /// Seconds since 1970 by the host's clock, when it was recorded. Only for showing.
     pub when: u64,
     pub content: Content,
+    /// Saved by itself while somebody went on writing, a moment after the version it was made from. So nobody will want
+    /// that one back.
+    pub goes_on: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,7 +135,22 @@ pub enum Op {
         when: u64,
         gone: bool,
     },
+    /// How many days old versions stay.
+    Keep {
+        stamp: Stamp,
+        days: u32,
+    },
 }
+
+/// Old versions and deleted files stay this many days, unless somebody chooses another number.
+pub const KEEP: u32 = 30;
+/// No number of days, so they stay.
+pub const FOREVER: u32 = 0;
+const DAY: u64 = 86_400;
+/// Whoever hasn't saved anything for this long has stopped writing.
+pub const PAUSE: u64 = 600;
+/// Somebody who writes for longer than this gets a version for each hour.
+const STRETCH: u64 = 3600;
 
 pub fn valid_path(p: &[u8]) -> bool {
     !p.is_empty()
@@ -159,7 +177,7 @@ pub fn write_ops(ops: &[Op]) -> Vec<u8> {
                     Content::Deleted => w.byte(0),
                     Content::Folder => w.byte(1),
                     Content::File(f) => {
-                        w.byte(2 + u8::from(f.executable));
+                        w.byte(2 + u8::from(f.executable) + 2 * u8::from(v.goes_on));
                         w.num(f.size);
                         w.raw(&f.hash);
                         w.raw(&f.modified.0.to_be_bytes());
@@ -245,6 +263,12 @@ pub fn write_ops(ops: &[Op]) -> Vec<u8> {
                 w.num(*when);
                 w.byte((*gone).into());
             }
+            Op::Keep { stamp, days } => {
+                w.byte(14);
+                w.num(stamp.0);
+                w.byte(stamp.1);
+                w.num((*days).into());
+            }
         }
     }
     w.0
@@ -261,20 +285,21 @@ pub fn read_ops(bytes: &[u8]) -> Option<Vec<Op>> {
                 let parents = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
                 let stamp = (r.num()?, r.byte()?);
                 let when = r.num()?;
-                let content = match r.byte()? {
+                let kind = r.byte()?;
+                let content = match kind {
                     0 => Content::Deleted,
                     1 => Content::Folder,
-                    k @ (2 | 3) => Content::File(FileData {
+                    2..=5 => Content::File(FileData {
                         size: r.num()?,
                         hash: r.array()?,
-                        executable: k == 3,
+                        executable: kind & 1 == 1,
                         modified: (i64::from_be_bytes(r.array()?), r.num()?.try_into().ok()?),
                         sealed: (r.num()?.try_into().ok()?, r.array()?),
                         parts: (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?,
                     }),
                     _ => return None,
                 };
-                Op::Version { file, version: Version { id, parents, stamp, when, content } }
+                Op::Version { file, version: Version { id, parents, stamp, when, content, goes_on: kind > 3 } }
             }
             2 => {
                 let (file, stamp) = (r.array()?, (r.num()?, r.byte()?));
@@ -310,6 +335,7 @@ pub fn read_ops(bytes: &[u8]) -> Option<Vec<Op>> {
                 when: r.num()?,
                 gone: r.byte()? == 1,
             },
+            14 => Op::Keep { stamp: (r.num()?, r.byte()?), days: r.num()?.try_into().ok()? },
             12 => Op::Was { stamp: (r.num()?, r.byte()?), before: (r.num()?, r.byte()?) },
             _ => return None,
         });
@@ -335,6 +361,39 @@ type Resealed = (Stamp, (u32, Id), Vec<[u8; 32]>);
 impl File {
     pub fn heads(&self) -> impl Iterator<Item = &Version> {
         self.versions.values().filter(|v| !self.replaced.contains(&v.id))
+    }
+
+    /// For each version, those that were made from it.
+    pub fn next(&self) -> BTreeMap<Id, Vec<&Version>> {
+        let mut next: BTreeMap<Id, Vec<&Version>> = BTreeMap::new();
+        for v in self.versions.values() {
+            v.parents.iter().for_each(|p| next.entry(*p).or_default().push(v));
+        }
+        next
+    }
+
+    /// If a version was only saved in the middle of writing, the one that was saved after it.
+    pub fn goes_on_to<'a>(&self, next: &BTreeMap<Id, Vec<&'a Version>>, version: Id) -> Option<&'a Version> {
+        match next.get(&version)?[..] {
+            [one] if one.goes_on => Some(one),
+            _ => None,
+        }
+    }
+
+    /// Whether what is saved now, after `version`, belongs to the same stretch of writing: nobody paused for long, and it
+    /// didn't begin more than an hour ago.
+    pub fn same_stretch(&self, version: Id, now: u64) -> bool {
+        let Some(mut v) = self.versions.get(&version) else { return false };
+        if now.saturating_sub(v.when) >= PAUSE {
+            return false;
+        }
+        while let Some(before) = v.parents.first().and_then(|p| self.versions.get(p)).filter(|_| v.goes_on) {
+            v = before;
+            if now.saturating_sub(v.when) >= STRETCH {
+                return false;
+            }
+        }
+        true
     }
 
     fn reseal(&mut self, version: Id) {
@@ -398,6 +457,8 @@ pub struct State {
     pub called: BTreeMap<u8, BTreeMap<Stamp, String>>,
     /// Who the computer was that took a number then.
     pub was: BTreeMap<Stamp, Stamp>,
+    /// How long old versions stay, if somebody has chosen that.
+    pub keep: Option<(Stamp, u32)>,
 }
 
 impl State {
@@ -434,6 +495,10 @@ impl State {
                 self.counter = self.counter.max(stamp.0);
                 let known = self.files.entry(*file).or_default().removed.entry(*version).or_default();
                 *known = (*known).max((*stamp, *when, *gone));
+            }
+            Op::Keep { stamp, days } => {
+                self.counter = self.counter.max(stamp.0);
+                self.keep = self.keep.max(Some((*stamp, *days)));
             }
             Op::Over => self.over = true,
             Op::Called { computer, stamp, name } => {
@@ -481,6 +546,7 @@ impl State {
             ops.push(Op::Called { computer, stamp: *stamp, name: name.clone() });
         }
         ops.extend(self.was.iter().map(|(&stamp, &before)| Op::Was { stamp, before }));
+        ops.extend(self.keep.map(|(stamp, days)| Op::Keep { stamp, days }));
         for (id, f) in &self.files {
             for ((stamp, path), when) in &f.places {
                 ops.push(Op::Place { file: *id, stamp: *stamp, when: *when, path: path.clone() });
@@ -497,6 +563,37 @@ impl State {
         ops
     }
 
+    /// How many days old versions stay. Anything shorter than usual would only help somebody who wants to destroy them.
+    pub fn keeps(&self) -> u32 {
+        self.keep.map_or(KEEP, |k| if k.1 == FOREVER { FOREVER } else { k.1.max(KEEP) })
+    }
+
+    /// The old versions that can go: those that were replaced or deleted long enough ago, and those that were only saved
+    /// in the middle of writing a day ago. On the days in `left` some computer was on for the last time. It may have
+    /// seen any of those, and when it comes back its changes are put together with the others by way of what it saw.
+    ///
+    /// Without that version, whatever both sides have since then would be in the result twice.
+    pub fn not_needed(&self, now: u64, left: &BTreeSet<u64>) -> Vec<(Id, Id)> {
+        let (days, mut out) = (u64::from(self.keeps()), Vec::new());
+        if days == 0 {
+            return out;
+        }
+        for (id, f) in &self.files {
+            let next = f.next();
+            for v in f.versions.values().filter(|v| matches!(v.content, Content::File(_)) && f.removed(v.id).is_none())
+            {
+                let Some(since) = next.get(&v.id).and_then(|n| n.iter().map(|c| c.when).max()) else { continue };
+                let passed = now.saturating_sub(since);
+                let seen = |c: &Version| left.range(v.when.min(c.when) / DAY..=c.when / DAY).next().is_some();
+                let between = f.goes_on_to(&next, v.id).is_some_and(|c| passed >= DAY && !seen(c));
+                if passed >= days * DAY || between {
+                    out.push((*id, v.id));
+                }
+            }
+        }
+        out
+    }
+
     /// What has to be recorded so that every path has one file. Both sides of a conflict stay: the newest
     /// keeps the name, and the other becomes a file of its own beside it.
     ///
@@ -506,7 +603,14 @@ impl State {
         let mut ops = Vec::new();
         let gone = |file: Id, id: Id, v: &Version| Op::Version {
             file,
-            version: Version { id, parents: vec![v.id], stamp: v.stamp, when: v.when, content: Content::Deleted },
+            version: Version {
+                id,
+                parents: vec![v.id],
+                stamp: v.stamp,
+                when: v.when,
+                content: Content::Deleted,
+                goes_on: false,
+            },
         };
 
         // Two versions of one file.
@@ -522,7 +626,8 @@ impl State {
                     kept.push(&v.content);
                     let file = made("split-file", v);
                     ops.push(Op::Place { file, stamp: v.stamp, when: v.when, path: beside(path, v, 0) });
-                    let version = Version { id: made("split-version", v), parents: vec![], ..(*v).clone() };
+                    let version =
+                        Version { id: made("split-version", v), parents: vec![], goes_on: false, ..(*v).clone() };
                     ops.push(Op::Version { file, version });
                 }
                 ops.push(gone(*id, made("split-gone", v), v));

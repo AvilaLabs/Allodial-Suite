@@ -157,6 +157,10 @@ struct World {
     names: HashMap<[u8; 32], String>,
     /// The host lost things for good, so old versions may be gone.
     damaged: bool,
+    /// Since when nobody wants a content, by the right time. The days count again from when somebody puts it back.
+    unwanted: HashMap<String, u64>,
+    /// The host's clock was wrong at times, so nobody can count days.
+    clocks: bool,
     /// Somebody removed these for good.
     removed: BTreeSet<[u8; 32]>,
 }
@@ -245,7 +249,15 @@ impl World {
             names: HashMap::new(),
             damaged: false,
             removed: BTreeSet::new(),
+            unwanted: HashMap::new(),
+            clocks: false,
         }
+    }
+
+    /// Whether nobody wanted it for this many days.
+    fn old(&self, name: &str, days: u64) -> bool {
+        let now = *self.host.time.lock().unwrap();
+        self.unwanted.get(name).is_some_and(|t| self.clocks || now + 100 >= t + days * 86_400)
     }
 
     fn note(&mut self, s: String) {
@@ -383,6 +395,8 @@ impl World {
 
     fn unwant(&mut self, c: &str) {
         self.written.get_mut(c).unwrap().wanted = false;
+        // A computer that was off for long may do it again to something that has been gone for a while.
+        self.unwanted.entry(c.into()).or_insert(*self.host.time.lock().unwrap());
     }
 
     /// Everything new goes under the next key. A computer that has moved doesn't hear the others any more.
@@ -413,6 +427,7 @@ impl World {
         }
         self.sync(i, false); // what is new in the folder isn't what this is about
         let (rewind, pick) = (self.dice.chance(50), self.dice.next() as usize);
+        let gone: BTreeSet<String> = self.unwanted.keys().filter(|n| self.old(n, 60)).cloned().collect();
         let c = &mut self.computers[i];
         let Some(d) = c.drive.as_mut().filter(|d| d.time() > 0) else { return };
         c.then.retain(|t| t.0 < d.time()); // what follows is recorded in the same second
@@ -437,8 +452,10 @@ impl World {
                 Err(Fail::Host(_)) => return assert_eq!(shown(d), as_it_was),
                 r => r.unwrap(),
             };
-            if was.values().flatten().all(|h| !self.removed.contains(h)) {
-                assert_eq!(shown(d), was, "computer {} doesn't show what it did at {when}", c.number);
+            // Old versions stay for 30 days, and the host has them for 30 more.
+            let (now, number) = (shown(d), c.number);
+            if was.values().flatten().all(|h| !self.removed.contains(h) && !gone.contains(&self.names[h])) {
+                assert_eq!(now, was, "computer {number} doesn't show what it did at {when}");
             }
             format!("goes back to {when}")
         } else {
@@ -469,6 +486,10 @@ impl World {
         let gone: Vec<String> =
             before.into_values().flatten().filter(|h| !now.contains(h)).map(|h| self.names[&h].clone()).collect();
         let number = c.number;
+        let time = *self.host.time.lock().unwrap();
+        for h in &now {
+            self.unwanted.entry(self.names[h].clone()).and_modify(|t| *t = time);
+        }
         gone.iter().for_each(|c| self.unwant(c));
         self.note(format!("computer {number} {what}, without {gone:?}"));
     }
@@ -620,6 +641,7 @@ impl World {
     /// Going back to a moment can't be judged across a jump of the clock.
     fn set_clock(&mut self, wrong: i64) {
         self.trouble.lock().unwrap().wrong = wrong;
+        self.clocks |= wrong != 0;
         self.computers.iter_mut().for_each(|c| c.then.clear());
     }
 
@@ -764,6 +786,7 @@ impl World {
                     match d.fetch(data, &tmp) {
                         // Somebody took it back while they had no connection, and that lasted too long.
                         Err(Fail::Lost(_)) if self.damaged || self.removed.contains(&data.hash) => continue,
+                        Err(Fail::Lost(_)) if self.old(&self.names[&data.hash], 60) => continue,
                         r => r.unwrap(),
                     }
                     kept.insert(label(&fs::read(&tmp).unwrap()));
@@ -774,10 +797,11 @@ impl World {
             assert!(!w.wanted || there.contains(name), "{name} didn't come back: {w:?}");
             // If a computer that is behind removes something, and nobody else is there for a month, it is gone.
             let removed = self.removed.contains(&suite_core::crypto::sha256(&content(name)));
-            assert!(
-                !w.safe || removed || kept.contains(name),
-                "{name} was called safe and can't be brought back: {w:?}"
-            );
+            let fine = !w.safe || removed || kept.contains(name) || !w.wanted && self.old(name, 30);
+            if !fine {
+                self.explain(self.computers.last().unwrap(), suite_core::crypto::sha256(&content(name)));
+                panic!("{name} was called safe and can't be brought back: {w:?}");
+            }
         }
     }
 }

@@ -87,7 +87,8 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
         Ask::Now => host.now()?.to_be_bytes().to_vec(),
         Ask::PutBlock { lane, secret, number, block } => write_put(host.put_block(lane, secret, number, &block)?),
         Ask::GetBlocks(lanes) => write_blocks(&host.get_blocks(&lanes)?),
-        Ask::PutPiece { name, body } => write_put(host.put_piece(name, &body)?),
+        Ask::PutPiece { name, body, soon: false } => write_put(host.put_piece(name, &body)?),
+        Ask::PutPiece { name, body, soon: true } => write_put(host.put_soon(name, &body)?),
         Ask::GetPiece(name) => match host.get_piece(name)? {
             Some(b) => [&[1], &b[..]].concat(),
             None => vec![0],
