@@ -375,6 +375,7 @@
     }
     const all = text + c;
     if (/\s--\s$/.test(all)) return { cut: 3, put: '–' + c };
+    if (/\d--\d$/.test(all)) return { cut: 3, put: '–' + c };
     if (/[\p{L}\p{N}]--[\p{L}\p{N}]$/u.test(all)) return { cut: 3, put: '—' + c };
     if (/(^|[^.])\.\.\.$/.test(all)) return { cut: 3, put: '…' };
     const arrow = /(^|\s)(->|<-|=>)\s$/.exec(all);

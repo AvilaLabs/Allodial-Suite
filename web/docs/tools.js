@@ -31,7 +31,7 @@
       if (this.mini?.kind !== kind) {
         const was = this.mini;
         was?.remove();
-        this.mini = h('div', { class: 'docs-mini', role: 'toolbar', 'aria-label': { text: 'Selected text', pic: 'Picture', cells: 'Cells' }[kind] }, this[`${kind}Bar`]());
+        this.mini = h('div', { class: 'docs-mini', 'data-kind': kind, role: 'toolbar', 'aria-label': { text: 'Selected text', pic: 'Picture', cells: 'Cells' }[kind] }, this[`${kind}Bar`]());
         this.mini.kind = kind;
         this.mini.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
         ed.root.append(this.mini);
@@ -228,7 +228,7 @@
       const see = h('div', { class: 'see', 'aria-live': 'polite' }), area = h('textarea', { rows: 1, spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Equation', placeholder: 'For example a^2 + b^2 = c^2' });
       area.value = old;
       const draw = () => { if (area.value.trim()) see.innerHTML = D.math.draw(area.value, true).svg; else see.replaceChildren(h('span', {}, 'It is shown here while you write')); };
-      const parts = [['a/b', '(|)/()'], ['x^2', '^(|)'], ['x_1', '_(|)'], ['sqrt(x)', 'sqrt(|)'], ['sum_(i=1)^n', 'sum_(|)^()'], ['int_a^b', 'int_(|)^()'], ['lim_(x->0)', 'lim_(|)'], ['[a, b; c, d]', '[|, ; , ]'], ['pi', 'pi '], ['alpha', 'alpha '], ['theta', 'theta '], ['Delta', 'Delta '], ['oo', 'oo '], ['+-', ' +- '], ['<=', ' <= '], ['!=', ' != '], ['~~', ' ~~ '], ['->', ' -> ']];
+      const parts = [['a/b', '(|)/()'], ['x^2', '^(|)'], ['x_1', '_(|)'], ['sqrt(x)', 'sqrt(|)'], ['sum_(i=1)^n', 'sum_(|)^()'], ['int_a^b', 'int_(|)^()'], ['lim_x', 'lim_(|)'], ['[a, b; c, d]', '[|, ; , ]'], ['pi', 'pi '], ['alpha', 'alpha '], ['theta', 'theta '], ['Delta', 'Delta '], ['oo', 'oo '], ['+-', ' +- '], ['<=', ' <= '], ['!=', ' != '], ['~~', ' ~~ '], ['->', ' -> ']];
       const keys = h('div', { class: 'keys' }, parts.map(([show, put]) => h('button', { type: 'button', title: show, 'aria-label': show, html: D.math.draw(show).svg, onclick: () => {
         const a = area.selectionStart, z = area.selectionEnd, inner = area.value.slice(a, z), text = put.replace('|', inner), i = put.indexOf('|');
         area.setRangeText(text, a, z, 'end');
@@ -349,7 +349,8 @@
       };
       draw();
       const d = this.dialog('Styles', h('p', {}, 'A change counts for the whole document.'), h('div', { class: 'docs-looks' }, list, side), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => d.close() }, 'Done')));
-      list.querySelector('[aria-selected=true]')?.focus();
+      const mine = list.querySelector('[aria-selected=true]');
+      if (mine) { list.scrollLeft = mine.offsetLeft - list.offsetLeft - 40; mine.focus({ preventScroll: true }); }
     },
 
     // ---- the lines at the top and bottom of a page ----------------------------------------------------------------------------------------------------

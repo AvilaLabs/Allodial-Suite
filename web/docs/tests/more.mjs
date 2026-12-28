@@ -16,6 +16,7 @@ await live('more', 7508, async (w) => {
   check('quotes and dashes', (await line()) === 'x “It’s,” she said – ‘yes’…', await line());
   await t.key('z', CTRL); check('taking one back leaves what was typed', (await line()) === 'x “It’s,” she said – ‘yes’...', await line());
   await t.type(' ok'); check('and it stays that way', (await line()).endsWith('’... ok'), await line());
+  await t.open('x'); await t.at(0, 1); await t.type(' 1990--95 and so--well'); check('a short dash between numbers, a long one between words', (await line()) === 'x 1990–95 and so—well', await line());
   await t.open('a'); await t.at(0, 1); await t.type(' **bold** and *it* `c` ~~s~~ done');
   check('signs around words', await n(`Docs.now().doc.blocks[0].runs.map(r=>r.t+Object.keys(r.a).join('')).join('|')`) === 'a |boldb| and |iti| |ccode| |ss| done', await n(`Docs.now().doc.blocks[0].runs.map(r=>r.t+Object.keys(r.a).join('')).join('|')`));
   await t.open('a'); await t.at(0, 1); await t.type(' $$x^2$$!');
@@ -108,4 +109,13 @@ await live('more', 7508, async (w) => {
   check('two columns', await n(`(()=>{const [a,b]=document.querySelectorAll('.docs-edit .docs-leaf');const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return x.top===y.top&&y.left>x.right-1})()`));
   const c2 = await n(`(()=>{const r=document.querySelectorAll('.docs-edit .docs-leaf')[1].getBoundingClientRect();return [r.left+40,r.top+200]})()`); await t.click(c2); check('a click in the second', await n(`(()=>{const e=Docs.now(),b=e.caretBox();return Math.abs(b.top-${c2[1]})<24&&Math.abs(b.left-${c2[0]})<24})()`));
   await honest('columns');
+
+  // A phone.
+  await t.c('Emulation.setDeviceMetricsOverride', { width: 390, height: 780, deviceScaleFactor: 2, mobile: true }); await t.c('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const tap = async (q) => { const [x, y] = await mid(q); await t.c('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await t.c('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(400); };
+  await t.open('Some words $$x^2$$ and more\n\nAnother line'); await sleep(200);
+  await n(`{const e=Docs.now(),b=e.doc.blocks[0];e.go({id:b.id,at:11},{id:b.id,at:12})}`); await sleep(150);
+  check('a phone: the equation is selected', await n(`!!Docs.now().pic&&document.querySelector('.docs-edit').getBoundingClientRect().width<=390`));
+  await tap('.docs-edit .para:nth-child(2)'); check('a phone: a tap somewhere else lets go of it', await n(`(()=>{const e=Docs.now();return !e.pic&&e.sel.h.id===e.doc.blocks[1].id&&!e.root.hasAttribute('data-thing')})()`));
+  await tap('.docs-bar [data-do=more]'); check('a phone: everything else is one tap away and on the screen', await n(`(()=>{const m=[...document.querySelectorAll('.docs-menu, .docs-sheetlet')].map(e=>e.getBoundingClientRect()).find(r=>r.width);return !!m&&m.left>=0&&m.right<=390&&m.top>=0&&m.bottom<=780&&document.documentElement.scrollWidth<=390})()`));
 });

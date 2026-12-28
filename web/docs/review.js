@@ -114,6 +114,11 @@
     if (O.length !== 1 || N.length !== 1 || O[0].id !== N[0].id || !isPara(O[0]) || !isPara(N[0])) return M.align(b, a);
     const to = new Int32Array(a.length).fill(-1), key = (i, j) => b[i].k === a[j].k;
     let i0 = 0, j0 = 0, i1 = b.length, j1 = a.length;
+    // What is typed over some selected words replaces all of them, also if a letter happens to be the same.
+    if (ctx.over?.id === O[0].id) {
+      const past = (row, n) => { let j = 1; while (j < row.length && n > 0) n -= row[j++].t.length; return j; }, from = past(b, ctx.over.from), end = past(b, ctx.over.to), end2 = a.length - (b.length - end);
+      if (end2 > from && b.slice(0, from).every((_, i) => key(i, i)) && b.slice(end).every((_, i) => key(end + i, end2 + i))) { for (let i = 0; i < from; i++) to[i] = i; for (let i = end; i < b.length; i++) to[end2 + i - end] = i; return to; }
+    }
     if (ctx.spot?.id === N[0].id) {
       let n = ctx.spot.at, j = 1;
       while (j < a.length && n > 0) n -= a[j++].t.length;
@@ -170,7 +175,7 @@
       }
       return made = newId();
     };
-    const ctx = { id: near, look: () => (looked ??= newId()), own, calm: () => {}, spot: out.sel?.h }, doc = both(old, out.doc, ctx), suggestions = new Map(out.doc.suggestions);
+    const ctx = { id: near, look: () => (looked ??= newId()), own, calm: () => {}, spot: out.sel?.h, over: sel && sel.a.id === sel.h.id && sel.a.at !== sel.h.at ? { id: sel.h.id, from: Math.min(sel.a.at, sel.h.at), to: Math.max(sel.a.at, sel.h.at) } : null }, doc = both(old, out.doc, ctx), suggestions = new Map(out.doc.suggestions);
     for (const id of [made, looked]) if (id) suggestions.set(id, { by, at: suggestions.get(id)?.at || at });
     const next = { ...doc, suggestions }, h = ctx.found || out.sel?.h;
     return { doc: next, sel: D.edit.inside(next, D.edit.shut(out.sel) ? { a: h, h } : out.sel) };

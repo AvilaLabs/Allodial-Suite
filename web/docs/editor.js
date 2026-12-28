@@ -398,6 +398,8 @@
       }
       this.tell('selection');
     }
+    /** Takes over where the browser has the cursor. With a finger the click comes before the browser says that it moved, so both end here. */
+    moved() { if (!this.readSel()) return; if (!this.composing) { this.pending = null; this.closeGroup(); } this.tell('selection'); }
     readSel() {
       const s = getSelection();
       if (!s.anchorNode || !this.edit.contains(s.anchorNode) || !this.edit.contains(s.focusNode)) return false;
@@ -459,7 +461,7 @@
       this.listen(this.scroller, 'scroll', () => { if (!this.drawing) this.drawing = requestAnimationFrame(() => { this.drawing = 0; if (this.shut || this.composing) return; this.draw(this.range()); this.showKept(); }); }, { passive: true });
       this.watch = new ResizeObserver(() => { if (this.scroller.clientWidth !== this.wide && this.scroller.clientWidth) { const top = this.anchor(); this.resize(); this.show({ top }); } });
       this.watch.observe(this.scroller);
-      this.listen(document, 'selectionchange', () => { if (this.shut || !this.readSel()) return; if (!this.composing) { this.pending = null; this.closeGroup(); } this.tell('selection'); });
+      this.listen(document, 'selectionchange', () => { if (!this.shut) this.moved(); });
       this.listen(edit, 'copy cut', (e) => this.onCopy(e));
       this.listen(edit, 'keydown', (e) => this.onKey(e));
       this.listen(edit, 'pointerdown', (e) => this.onPointer(e));

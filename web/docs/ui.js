@@ -288,7 +288,7 @@
     // ---- links -----------------------------------------------------------------------------------------------------------------------------
 
     onClick(e) {
-      this.ed.readSel();
+      this.ed.moved();
       const eq = e.target.closest?.('[data-o=eq]');
       if (eq && !this.ed.readonly && this.ed.pic) { this.equation(this.ed.pic); return; }
       const edit = e.target.closest?.('[data-s]');

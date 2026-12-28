@@ -60,6 +60,7 @@ const me = { by: 'me' }, seeEdits = (d) => d.blocks.filter(F.isPara).map((b) => 
   s = step(s, (d, x) => E.erase(d, x, -1)); check('one’s own goes at once', seeEdits(s.doc) === 'one{+xy} two|three');
   s = step({ doc: d, sel: { a: { id: 'a', at: 0 }, h: { id: 'a', at: 3 } } }, (d, x) => E.type(d, x, '1')); check('replaced', seeEdits(s.doc) === '{-one}{+1} two|three' || seeEdits(s.doc) === '{+1}{-one} two|three', seeEdits(s.doc));
   check('taken over', said(E.settleAll(s.doc, () => true, true)).trim() === '1 two\nthree'); check('dropped', said(E.settleAll(s.doc, () => true, false)).trim() === 'one two\nthree');
+  s = step({ doc: d, sel: { a: { id: 'a', at: 0 }, h: { id: 'a', at: 3 } } }, (d, x) => E.type(d, x, 'no')); check('all of the word goes', /^(\{-one\}\{\+no\}|\{\+no\}\{-one\}) two/.test(seeEdits(s.doc)), seeEdits(s.doc));
   s = step({ doc: d, sel: E.caret('b', 0) }, (d, x) => E.erase(d, x, -1)); check('two lines as one', seeEdits(s.doc) === 'one two|-three' && said(E.settleAll(s.doc, () => true, true)).trim() === 'one twothree', seeEdits(s.doc));
 }
 

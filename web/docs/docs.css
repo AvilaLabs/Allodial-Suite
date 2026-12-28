@@ -247,7 +247,7 @@
 /* Equations */
 .docs-eq { width: 420px; max-width: calc(100vw - 16px); padding: 10px; display: grid; gap: 8px; }
 .docs-eq .see { min-height: 76px; display: grid; place-items: center; padding: 12px; overflow: auto; font-size: 20px; border-radius: 10px; background: var(--hover); } .docs-eq .see span { color: var(--dim); font-size: 13px; } .docs-eq .see svg { overflow: visible; }
-.docs-eq .keys { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; } .docs-eq .keys button { height: 36px; display: grid; place-items: center; border-radius: 8px; font-size: 12px; color: var(--ink); overflow: hidden; } .docs-eq .keys button:hover, .docs-eq .keys button:focus-visible { background: var(--on); outline: 0; }
+.docs-eq .keys { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; } .docs-eq .keys button { min-width: 0; height: 36px; display: grid; place-items: center; border-radius: 8px; font-size: 12px; color: var(--ink); overflow: hidden; } .docs-eq .keys button:hover, .docs-eq .keys button:focus-visible { background: var(--on); outline: 0; }
 .docs-eq .line { display: flex; gap: 8px; align-items: end; } .docs-eq textarea { flex: 1; min-width: 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; max-height: 120px; padding: 8px 8px; font: 13px/1.5 var(--mono); color: var(--ink); }
 
 /* All commands */
@@ -342,6 +342,8 @@ dialog.box:has(.docs-looks) { width: 640px; max-width: calc(100vw - 24px); }
   .docs { grid-template-rows: minmax(0, 1fr) auto; }
   .docs-bar { grid-row: 2; border-bottom: 0; border-top: 1px solid var(--line); padding: 5px 8px; }
   .docs-bar button { min-width: 40px; height: 40px; }
+  .docs-bar { padding-right: 0; } .docs-bar .wide { width: 112px; } .docs-bar i { margin: 0 4px; }
+  .docs-bar [data-do=more] { position: sticky; right: 0; z-index: 1; width: 48px; border-radius: 0; background: var(--main); box-shadow: -14px 0 12px -4px var(--main); } .docs-bar [data-do=more][aria-expanded=true] { background: var(--main); color: var(--accent); }
   .docs-scroll { grid-row: 1; grid-column: 1 / -1; }
   .docs-side { position: absolute; inset: 0 auto 0 0; z-index: 4; grid-row: 1; width: min(300px, 84vw); background: var(--main); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
   .docs-state { display: none; }
@@ -349,8 +351,9 @@ dialog.box:has(.docs-looks) { width: 640px; max-width: calc(100vw - 24px); }
   .docs-says { bottom: 70px; }
   .docs-find { top: 10px; right: 12px; }
   .docs-setup .slots { grid-template-columns: 1fr; }
-  .docs-looks { grid-template-columns: 1fr; } .docs-looks .names { display: flex; overflow-x: auto; } .docs-looks .names button { white-space: nowrap; flex: none; } .docs-looks .four { grid-template-columns: 1fr 1fr; }
-  .docs-mini { overflow-x: auto; scrollbar-width: none; } .docs-mini button { min-width: 40px; height: 40px; }
+  .docs-looks { grid-template-columns: 1fr; } .docs-looks .names { display: flex; overflow-x: auto; scrollbar-width: none; } .docs-looks .names button { white-space: nowrap; flex: none; } .docs-looks .four { grid-template-columns: 1fr 1fr; }
+  .docs-mini { overflow-x: auto; scrollbar-width: none; } .docs-mini button { min-width: 36px; height: 40px; padding: 0 5px; } .docs-mini i { margin: 0 2px; } .docs-mini .wide, .docs-mini .wide + i, .docs-bar .small, .docs-palette small { display: none; }
+  .docs-mini[data-kind=pic] button { min-width: 31px; padding: 0 2px; } .docs-mini[data-kind=pic] i { margin: 0 1px; }
   .docs-palette { inset: 10px 0 auto; max-height: 72dvh; } .docs-eq .keys { grid-template-columns: repeat(6, 1fr); }
 }
 
