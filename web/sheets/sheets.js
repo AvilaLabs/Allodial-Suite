@@ -154,7 +154,7 @@ class Sheet {
     const v = this.view, s = v.sheet;
     let n = 0, all = 0, sum = 0, lo = Infinity, hi = -Infinity, form = null, err = false;
     const seen = v.ranges.length > 1 ? new Set() : null;
-    for (const a of v.ranges) for (let r = a.r1; r <= Math.min(a.r2, s.rows.length - 1); r++) {
+    for (const a of v.ranges) for (let r = s.next(a.r1); r <= a.r2; r = s.next(r + 1)) {
       const l = s.rows[r]?.cells;
       if (!l || (s.R.filtered.size && s.hidden(r) === 2)) continue;
       for (let c = a.c1; c <= Math.min(a.c2, l.length - 1); c++) { const x = l[c]; if (!x || x.val === null) continue; if (seen) { if (seen.has(x)) continue; seen.add(x); } all++; if (typeof x.val === 'number') { n++; sum += x.val; if (x.val < lo) lo = x.val; if (x.val > hi) hi = x.val; form ??= styleOf(x.s).format || ''; } else if (isErr(x.val)) err = true; }
@@ -422,7 +422,7 @@ class Sheet {
   on_filter({ x, y, c }) {
     const v = this.view, s = v.sheet, f = s.filter, id = String(s.C.id(c)), now = f.columns.get(s.C.id(c)), { range } = f, seen = new Map(), o = v.grid.el.getBoundingClientRect();
     const others = [...f.columns].filter(([k]) => String(k) !== id).map(([k, q]) => [s.C.pos(k), Sheets.filterTest(q)]).filter(([p]) => p >= 0);
-    for (let i = range.r1 + 1; i <= Math.min(range.r2, s.rows.length - 1); i++) { if (!others.every(([p, ok]) => ok(v.book.read(s, i, p), s, i, p))) continue; const t = Sheets.shownText(s, i, c), k = t.toLowerCase(), z = seen.get(k); if (z) z.n++; else seen.set(k, { t, n: 1, v: v.book.read(s, i, c) }); }
+    for (let i = s.next(range.r1 + 1); i <= range.r2; i = s.next(i + 1)) { if (!others.every(([p, ok]) => ok(v.book.read(s, i, p), s, i, p))) continue; const t = Sheets.shownText(s, i, c), k = t.toLowerCase(), z = seen.get(k); if (z) z.n++; else seen.set(k, { t, n: 1, v: v.book.read(s, i, c) }); }
     const kind = (q) => (q === null ? 3 : typeof q === 'number' ? 0 : 1), list = [...seen].sort(([, p], [, q]) => kind(p.v) - kind(q.v) || (typeof p.v === 'number' ? p.v - q.v : p.t.localeCompare(q.t))), hidden = new Set((now?.hide || []).map((t) => t.toLowerCase()));
     const set = (x2) => { const cols = Object.fromEntries([...f.columns].map(([k, q]) => [String(k), q])); if (x2) cols[id] = x2; else delete cols[id]; closePopup(); v.run([{ t: 'prop', s: s.id, what: 'filter', v: { range: v.book.rangeOut(s, range), columns: cols } }]); v.cell.focus(); };
     const box = h('div', { class: 'als-values' }), find = h('input', { type: 'search', placeholder: 'Look for a value', 'aria-label': 'Look for a value' });

@@ -61,7 +61,7 @@ function toArr(X, v) {
   if (v instanceof Ref) {
     const { h, w, sheet, r1, c1 } = v, d = new Array(h * w).fill(null);
     room(X, h, w);
-    for (let r = r1, end = Math.min(v.r2, sheet.rows.length - 1); r <= end; r++) {
+    for (let r = sheet.next(r1); r <= v.r2; r = sheet.next(r + 1)) {
       const cells = sheet.rows[r]?.cells;
       if (!cells) continue;
       for (let c = c1, e = Math.min(v.c2, cells.length - 1), at = (r - r1) * w; c <= e; c++, at++) if (cells[c]) d[at] = X.book.read(sheet, r, c);
@@ -75,7 +75,7 @@ function toArr(X, v) {
 function each(X, v, f) {
   if (v instanceof Ref) {
     const { sheet, r1, c1 } = v;
-    for (let r = r1, end = Math.min(v.r2, sheet.rows.length - 1); r <= end; r++) {
+    for (let r = sheet.next(r1); r <= v.r2; r = sheet.next(r + 1)) {
       const cells = sheet.rows[r]?.cells;
       if (!cells) continue;
       for (let c = c1, e = Math.min(v.c2, cells.length - 1); c <= e; c++) {

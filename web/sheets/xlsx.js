@@ -268,6 +268,7 @@ function readSheet(book, sheet, x, { strings, look, days, tables, lost }) {
       if (cell.f || v !== null || cell.is !== null || s?.id || (sheet.R.style.size && sheet.R.style.has(r)) || sheet.C.style.has(c)) {
         if (++n > 5e6) throw new Error('This file is too large to open.');
         const y = sheet.make(r, c);
+        if (book.room < 0) throw new Error(Sheets.SPREAD);
         y.s = s?.id || '';
         if (cell.f) { y.f = cell.f; if (y.f.wrong) y.src = '=!' + y.f.raw; } else if (t === 's') y.v = strings[v] ?? ''; else if (t === 'inlineStr') y.v = unescText(cell.is || ''); else if (t === 'str') y.v = unescText(v || ''); else if (t === 'b') y.v = v === '1'; else if (t === 'e') y.v = Sheets.ERRORS.get(v) || E.VALUE; else if (t === 'd' && v) y.v = Sheets.readNumber(v.replace('T', ' ').replace(/Z$/, ''))?.v ?? v; else if (v !== null) { const k = +v; if (v.trim() !== '' && isFinite(k)) y.v = days && s?.date ? k + days : k === 0 ? 0 : k; }
         if (typeof y.v === 'string' && y.v.length > Sheets.LONG) y.v = y.v.slice(0, Sheets.LONG);
@@ -278,11 +279,11 @@ function readSheet(book, sheet, x, { strings, look, days, tables, lost }) {
     }
   });
   // What an array formula had put into other cells is not theirs.
-  for (const a of arrays) if ((a.r2 - a.r1 + 1) * (a.c2 - a.c1 + 1) < 4e6) for (let i = a.r1; i <= Math.min(a.r2, sheet.rows.length - 1); i++) for (let k = a.c1; k <= a.c2; k++) { const y = sheet.cell(i, k); if (y && (i !== a.r1 || k !== a.c1) && !y.f) { y.v = null; y.val = null; } }
+  for (const a of arrays) if ((a.r2 - a.r1 + 1) * (a.c2 - a.c1 + 1) < 4e6) for (let i = sheet.next(a.r1); i <= a.r2; i = sheet.next(i + 1)) for (let k = a.c1; k <= a.c2; k++) { const y = sheet.cell(i, k); if (y && (i !== a.r1 || k !== a.c1) && !y.f) { y.v = null; y.val = null; } }
   // Merged cells only show their first one. Excel empties the others, but files from elsewhere may still have something there.
-  const seen = new Map();
-  sheet.merged = sheet.merged.filter((m) => { if (m.r2 - m.r1 > 5000) return false; for (let i = m.r1; i <= m.r2; i++) if ((seen.get(i) || []).some((o) => o.c1 <= m.c2 && o.c2 >= m.c1)) return false; for (let i = m.r1; i <= m.r2; i++) { if (seen.has(i)) seen.get(i).push(m); else seen.set(i, [m]); } return true; });
-  for (const [i, l] of seen) for (const y of sheet.rows[i]?.cells || []) if (y && l.some((m) => y.c >= m.c1 && y.c <= m.c2 && !(i === m.r1 && y.c === m.c1))) { y.v = null; y.f = null; y.src = null; y.val = null; }
+  const all = new Sheets.Apart();
+  sheet.merged = sheet.merged.filter((m) => m.r2 - m.r1 <= 5000 && all.add(m));
+  if (sheet.merged.length) for (let r = sheet.next(0); r < Infinity && all.left > 0; r = sheet.next(r + 1)) { const at = sheet.rows[r] && all.row(r); if (at) for (const y of sheet.rows[r].cells) { const m = y && at(y.c); if (m && !(r === m.r1 && y.c === m.c1)) { y.v = null; y.f = null; y.src = null; y.val = null; } } }
 }
 function readNotes(sheet, x) {
   let ref = null, s = '', take = false, n = 0;
@@ -322,7 +323,7 @@ async function writeXlsx(bytes, name, { values = true } = {}) {
   let charts = 0;
   book.sheets.forEach((s, i) => {
     const out = [], notes = [], xf = (id) => look.id(id);
-    for (let r = 0; r < s.rows.length || r <= lastSized(s.R); r++) {
+    for (const r of lines(s)) {
       const id = s.R.id(r), row = s.rows[r], h = s.R.size.get(id), st = s.R.style.get(id), hid = s.hidden(r); let t = '';
       if (row) for (const y of row.cells) {
         if (!y) continue;
@@ -380,7 +381,8 @@ async function writeXlsx(bytes, name, { values = true } = {}) {
 }
 const relations = (l) => `<Relationships xmlns="${PKG}/relationships">${l.map(([t, p], i) => `<Relationship Id="rId${i + 1}" Type="${t === 'sheetMetadata' ? REL : REL}/${t}" Target="${p}"/>`).join('')}</Relationships>`;
 const rangeName = (a, d = '') => `${d}${colName(a.c1)}${d}${a.r1 + 1}:${d}${colName(a.c2)}${d}${a.r2 + 1}`;
-const lastSized = (A) => { let m = -1; for (const id of [...A.size.keys(), ...A.hidden, ...A.style.keys()]) m = Math.max(m, A.pos(id)); return m; };
+/** The rows there is something to say about. */
+const lines = (s) => { const A = s.R, l = new Set([...A.size.keys(), ...A.hidden, ...A.style.keys()].map((id) => A.pos(id)).filter((r) => r >= 0)); for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) l.add(r); return [...l].sort((a, b) => a - b); };
 /** Columns next to each other that look the same, as [first, last, …]. */
 function spread(cols) { const out = []; for (const [c, w, h, s] of cols) { const l = out.at(-1); if (l && l[1] === c - 1 && l[2] === w && l[3] === h && l[4] === s) l[1] = c; else out.push([c, c, w, h, s]); } return out; }
 /** Whether a formula would give one value less in an older Excel, which has to be told that this one works with arrays. */

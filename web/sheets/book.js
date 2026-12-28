@@ -58,25 +58,45 @@ class Ranges {
 const WIDE = [0, 5, 14];
 
 class Sheet {
-  constructor(book, id) { this.book = book; this.id = id; this.name = ''; this.order = ''; this.rows = []; this.R = new Axis(ROWS, 24); this.C = new Axis(COLS, 100); this.frozen = [0, 0]; this.merged = []; this.filter = null; this.charts = new Map(); this.more = {}; this.ranges = new Ranges(); this.blocked = new Set(); this.wide = 0; }
+  constructor(book, id) { this.book = book; this.id = id; this.name = ''; this.order = ''; this.rows = []; this.R = new Axis(ROWS, 24); this.C = new Axis(COLS, 100); this.frozen = [0, 0]; this.merged = []; this.filter = null; this.charts = new Map(); this.more = {}; this.ranges = new Ranges(); this.blocked = new Set(); this.wide = 0; this.far = false; this.spots = null; this.count = 0; }
   get slots() { return { rows: this.R, cols: this.C }; }
   cell(r, c) { return this.rows[r]?.cells[c] || null; }
   make(r, c) {
-    while (this.rows.length <= r) this.rows.push(null);
-    const row = this.rows[r] ??= new Row(), cells = row.cells;
-    while (cells.length < c) cells.push(null);
+    const l = this.rows.length;
+    if (r >= l) { if (r - this.count > 1000 + 4 * this.count) this.far = true; if (!this.far) while (this.rows.length < r) this.rows.push(null); }
+    let row = this.rows[r];
+    if (!row) { row = this.rows[r] = new Row(); this.spots = null; this.count++; }
+    const cells = row.cells;
+    if (cells.length < c) { this.book.room -= c - cells.length; while (cells.length < c) cells.push(null); }
     if (c >= this.wide) this.wide = c + 1;
     return cells[c] ??= new Cell(this, r, c);
+  }
+  /** The first row from `r` on that may have cells, or Infinity. Where there are few rows with much room between them, `far` is set and
+   *  the room isn't walked through. */
+  next(r) {
+    if (!this.far) return r < this.rows.length ? r : Infinity;
+    const l = this.spots ??= Object.keys(this.rows).filter((k) => this.rows[k]).map(Number);
+    let a = 0, b = l.length;
+    while (a < b) { const m = (a + b) >> 1; if (l[m] < r) a = m + 1; else b = m; }
+    return a < l.length ? l[a] : Infinity;
+  }
+  /** Makes room for `n` rows, or takes some away if `n` is less than nothing. */
+  slide(at, n) {
+    const { rows } = this;
+    if (at >= rows.length) return;
+    if (!this.far) { if (n < 0) rows.splice(at, -n); else this.rows = rows.slice(0, at).concat(Array(n).fill(null), rows.slice(at)); } else { const l = []; for (let r = this.next(0); r < Infinity; r = this.next(r + 1)) if (r < at) l[r] = rows[r]; else if (r >= at - n) l[r + n] = rows[r]; this.rows = l; this.spots = null; }
+    if (this.rows.length > ROWS) { this.rows.length = ROWS; this.spots = null; }
   }
   /** 0 if a row is seen, 1 if somebody hid it and 2 if a filter did. */
   hidden(r) { const { hidden, filtered } = this.R; if (!hidden.size && !filtered.size) return 0; const id = this.R.id(r); return filtered.has(id) ? 2 : hidden.has(id) ? 1 : 0; }
   /** The style a cell shows, which may come from its row or column. */
   styleId(r, c) { const x = this.rows[r]?.cells[c]; if (x && (x.s || x.v !== null || x.f)) return x.s; return (this.R.style.size && this.R.style.get(this.R.id(r))) || (this.C.style.size && this.C.style.get(this.C.id(c))) || (x ? x.s : ''); }
-  each(f) { for (const row of this.rows) if (row) for (const x of row.cells) if (x) f(x); }
+  each(f) { for (let r = this.next(0); r < Infinity; r = this.next(r + 1)) { const row = this.rows[r]; if (row) for (const x of row.cells) if (x) f(x); } }
   /** The last row and column with something in them, as [rows, columns]. */
   used(shown = false) {
     let h = 0, w = 0;
-    for (let r = this.rows.length - 1; r >= 0; r--) { const l = this.rows[r]?.cells; if (!l) continue; for (let c = l.length - 1; c >= (h ? w : 0); c--) { const x = l[c]; if (x && (x.val !== null || x.v !== null || x.f || (!shown && (x.s || x.n)))) { h ||= r + 1; w = Math.max(w, c + 1); break; } } }
+    if (this.far) this.next(0);
+    for (let i = (this.far ? this.spots : this.rows).length - 1; i >= 0; i--) { const r = this.far ? this.spots[i] : i, l = this.rows[r]?.cells; if (!l) continue; for (let c = l.length - 1; c >= (h ? w : 0); c--) { const x = l[c]; if (x && (x.val !== null || x.v !== null || x.f || (!shown && (x.s || x.n)))) { h ||= r + 1; w = Math.max(w, c + 1); break; } } }
     return [h, w];
   }
   mergedAt(r, c) { for (const m of this.merged) if (r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2) return m; return null; }
@@ -85,11 +105,13 @@ class Sheet {
 class Later { constructor() { this.cell = null; } }
 const later = new Later();
 
+const SPREAD = 'The cells of this file are too far apart to be opened here.';
 class Book {
   constructor(doc) {
     this.sheets = []; this.byId = new Map(); this.names = new Map(); this.kept = []; this.formulas = new Map();
     this.queue = []; this.moving = new Set(); this.epoch = 0; this.deep = 0; this.cost = 0; this.frames = []; this.wait = []; this.running = false;
     this.cache = new Map(); this.changed = new Set();
+    this.room = 1e8; // how many empty places before cells far to the right there may be
     if (doc) this.load(doc);
   }
 
@@ -119,7 +141,7 @@ class Book {
     for (const [k, v] of s.merged) { const [c1, r1] = k.split(','), [c2, r2] = v.split(','), a = Sheets.areaOf(sheet.R, sheet.C, c1, r1, c2, r2); if (a) sheet.merged.push(a); }
     sheet.filter = s.filter && this.readFilter(sheet, s.filter);
     for (const [k, v] of s.charts) sheet.charts.set(k, this.readChart(sheet, v));
-    const cols = new Map(), irregular = sheet.R.ids.length > 0 || sheet.R.off !== 0;
+    const cols = new Map(), irregular = !sheet.R.plain;
     for (const r in s.cells) {
       const rid = Sheets.readName(r, ROWS), p = irregular ? sheet.R.pos(rid) : rid, row = s.cells[r];
       if (p < 0) continue;
@@ -128,6 +150,7 @@ class Book {
         if (q === undefined) cols.set(c, (q = sheet.C.pos(Sheets.readName(c, COLS))));
         if (q >= 0) this.put(sheet.make(p, q), row[c]);
       }
+      if (this.room < 0) throw new Error(SPREAD);
     }
   }
   places = (id) => this.byId.get(id)?.slots;
@@ -157,8 +180,8 @@ class Book {
   save() {
     const sheets = new Map();
     for (const s of this.sheets) {
-      const ready = [], ids = [], n = s.rows.length;
-      for (let p = 0; p < n; p++) {
+      const ready = [];
+      for (let p = s.next(0); p < Infinity; p = s.next(p + 1)) {
         const row = s.rows[p];
         if (!row) continue;
         if (row.text === null) {
@@ -341,7 +364,7 @@ class Book {
     const losers = new Set(); // of two results that want the same cells, the one further up or left gets them, on every computer
     if (a) {
       let free = r + a.h <= ROWS && c + a.w <= COLS && !sheet.merged.some((m) => m.r1 < r + a.h && m.r2 >= r && m.c1 < c + a.w && m.c2 >= c);
-      for (let i = r; free && i < Math.min(r + a.h, sheet.rows.length); i++) { const l = sheet.rows[i]?.cells; if (l) for (let k = c; k < Math.min(c + a.w, l.length); k++) { const y = l[k]; if (!y || y === x) continue; if (y.v !== null || y.f || (y.from && y.from !== x && (y.from.r < r || (y.from.r === r && y.from.c < c)))) { free = false; break; } if (y.from && y.from !== x) losers.add(y.from); } }
+      for (let i = sheet.next(r); free && i < r + a.h; i = sheet.next(i + 1)) { const l = sheet.rows[i]?.cells; if (l) for (let k = c; k < Math.min(c + a.w, l.length); k++) { const y = l[k]; if (!y || y === x) continue; if (y.v !== null || y.f || (y.from && y.from !== x && (y.from.r < r || (y.from.r === r && y.from.c < c)))) { free = false; break; } if (y.from && y.from !== x) losers.add(y.from); } }
       if (!free) { a = null; v = E.SPILL; losers.clear(); }
     }
     for (const o of losers) { this.ghosts(o, (y) => { y.from = null; y.val = null; y.dirty = false; touched.push(y); }); o.arr = null; if (!o.dirty) { o.dirty = true; this.queue.push(o); touched.push(o); } }
@@ -369,7 +392,7 @@ class Book {
     let s = 0, n = 0, least = Infinity, most = -Infinity, err = null;
     if (t) ({ s, n, least, most, err } = t);
     const end = Math.min(ref.r2, sheet.rows.length - 1);
-    if (!err) out: for (let r = from; r <= end; r++) {
+    if (!err) out: for (let r = sheet.next(from); r <= end; r = sheet.next(r + 1)) {
       const l = sheet.rows[r]?.cells;
       if (!l) continue;
       for (let c = c1, e = Math.min(c2, l.length - 1); c <= e; c++) {
@@ -479,7 +502,7 @@ class Book {
   }
   /** Cells whose results fill others. They need the room, and merged cells take it. */
   spilled(s) { const l = []; if (s.merged.length) s.each((x) => { if (x.arr) l.push(x); }); return l; }
-  sees() { for (const s of this.sheets) for (const row of s.rows) if (row) for (const x of row.cells) if (x?.f && /SUBTOTAL|AGGREGATE/.test(x.f.key)) return true; return false; }
+  sees() { let any = false; for (const s of this.sheets) s.each((x) => { any ||= !!x.f && /SUBTOTAL|AGGREGATE/.test(x.f.key); }); return any; }
   /** Sets one cell and keeps the links right. */
   set(s, r, c, e, f, seeds) {
     if (e === null && !s.cell(r, c)) return;
@@ -506,7 +529,7 @@ class Book {
   settle() { for (const s of this.sheets) s.each((x) => { if (x.f) { this.value(x); x.arr = null; } else if (x.from) { x.from = null; x.val = null; x.dirty = false; } }); }
   /** Reads every formula anew. */
   again() { this.readNames(); for (const s of this.sheets) s.each((x) => { if (x.f) { const { f, lost } = Sheets.decode(x.src ?? this.value(x), s.id, x.r, x.c, this.places, this.formulas); x.f = f; x.lost = lost; } }); }
-  number(s) { let w = 0; s.rows.forEach((row, r) => { if (row) { row.cells.forEach((x, c) => { if (x) { x.r = r; x.c = c; } }); w = Math.max(w, row.cells.length); } }); s.wide = w; }
+  number(s) { let w = 0; for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const row = s.rows[r]; if (row) { row.cells.forEach((x, c) => { if (x) { x.r = r; x.c = c; } }); w = Math.max(w, row.cells.length); } } s.wide = w; }
 
   /** The merged areas, the filter and the charts that a change of rows may have to bring back. */
   areas(s) { return { merged: s.merged.map((m) => this.rangeOut(s, m)), filter: s.filter && this.writeFilter(s, s.filter), charts: this.sheets.flatMap((o) => [...o.charts].filter(([, v]) => v.range ? v.range.sheet === s : v.src === '=#REF!').map(([k, v]) => [o.id, k, this.writeChart(o, v).range])) }; }
@@ -519,6 +542,8 @@ class Book {
     for (const [i, [o, k, src]] of was.charts.entries()) { const own = this.byId.get(o), v = own?.charts.get(k), l = now.charts.find((c) => c[0] === o && c[1] === k); if (v && l && l[2] === then.charts[i]?.[2]) own.charts.set(k, this.readChart(own, { ...this.writeChart(own, v), range: src })); }
   }
 
+  /** Counts anew how much room is left, and gives back what isn't needed. */
+  measure() { this.room = 1e8; for (const s of this.sheets) for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const l = s.rows[r]?.cells; if (!l) continue; while (l.length && (!l[l.length - 1] || (l[l.length - 1].empty && !l[l.length - 1].from && !l[l.length - 1].deps && l[l.length - 1].val === null))) l.pop(); for (const x of l) if (!x) this.room--; } }
   /** Rows or columns go in. */
   bring(s, x) {
     const rows = x.axis === 'rows', A = rows ? s.R : s.C, most = rows ? ROWS : COLS;
@@ -536,7 +561,7 @@ class Book {
       const n = g.ids.length, before = g.i ? A.slot(g.i - 1) : null, next = A.slot(g.i);
       if (!x.restore && Math.floor(parseInt(before ?? -1, 10)) + 1 < Math.ceil(parseFloat(next))) this.stray(ends); // rows are gone here, and formulas may still end at them
       A.insert(g.i, g.ids);
-      if (rows) { if (g.i < s.rows.length) s.rows = [...s.rows.slice(0, g.i), ...Array(n).fill(null), ...s.rows.slice(g.i)]; if (s.rows.length > ROWS) s.rows.length = ROWS; } else for (const row of s.rows) if (row && row.cells.length > g.i) { row.cells = [...row.cells.slice(0, g.i), ...Array(n).fill(null), ...row.cells.slice(g.i)]; if (row.cells.length > COLS) row.cells.length = COLS; }
+      if (rows) s.slide(g.i, n); else for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const row = s.rows[r]; if (!row || row.cells.length <= g.i) continue; row.cells = [...row.cells.slice(0, g.i), ...Array(n).fill(null), ...row.cells.slice(g.i)]; if (row.cells.length > COLS) row.cells.length = COLS; }
       this.slideAll(s, x.axis, g.i, n);
     }
     for (const k of ['size', 'style']) if (x[k]) for (const [id, v] of x[k]) A[k].set(id, v);
@@ -577,14 +602,14 @@ class Book {
     this.settle();
     const ids = list.map((l) => l[1]), cells = [], gone = new Set(ids), has = (m) => [...m].filter(([k]) => gone.has(k));
     const grab = (y) => { if (y && !y.empty) cells.push([s.R.id(y.r), s.C.id(y.c), this.pack(y)]); if (y?.from) { y.from = null; y.val = null; } };
-    for (const [p] of list) if (rows) s.rows[p]?.cells.forEach(grab); else for (const row of s.rows) grab(row?.cells[p]);
+    for (const [p] of list) if (rows) s.rows[p]?.cells.forEach(grab); else for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) grab(s.rows[r]?.cells[p]);
     const back = { t: 'insert', s: s.id, axis: x.axis, ids, cells, restore: true, at: has(A.at), size: has(A.size), style: has(A.style), hidden: ids.filter((id) => A.hidden.has(id)), areas: this.areas(s), ...(x.ends && { ends: x.ends.map(([o, r, c, was, now]) => [o, r, c, now, was]) }) };
     for (let i = list.length - 1; i >= 0;) { // from the end, in runs
       let k = i;
       while (k && list[k - 1][0] === list[k][0] - 1) k--;
       const p = list[k][0], n = i - k + 1;
       A.remove(p, n);
-      if (rows) s.rows.splice(p, n); else for (const row of s.rows) if (row && row.cells.length > p) { row.cells.splice(p, n); row.text = null; }
+      if (rows) s.slide(p, -n); else for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const row = s.rows[r]; if (row && row.cells.length > p) { row.cells.splice(p, n); row.text = null; } }
       this.slideAll(s, x.axis, p, -n);
       i = k - 1;
     }
@@ -624,20 +649,21 @@ class Book {
     if (new Set(list.map((l) => l[1])).size !== list.length || !list.every((l) => has.has(l[1]))) return { t: 'order', s: s.id, at: [] };
     this.settle();
     const ends = [], from = (x.ends || []).map(([id, r, c, , now]) => { const p = A.pos(r), q = s.C.pos(c), y = p >= 0 && q >= 0 ? s.cell(p, q) : null; return !!y?.f && this.value(y) === now; });
-    const top = list.reduce((m, l) => Math.max(m, l[2]), -1) + 1, rows = [];
-    A.open(top);
+    const rows = [];
     const where = new Map(list.map(([id, , p]) => [A.place(id), p]));
     for (const [id, to, p] of list) rows.push([where.get(to), id, s.rows[p] || null, to]);
-    while (s.rows.length < top) s.rows.push(null);
-    for (const [p, id, row, to] of rows) { A.ids[p] = id; s.rows[p] = row; if (to === id) A.at.delete(id); else A.at.set(id, to); }
-    A.close();
+    const top = rows.reduce((m, l) => (l[2] ? Math.max(m, l[0]) : m), -1);
+    if (!s.far) while (s.rows.length <= top) s.rows.push(null);
+    for (const [p, id, row, to] of rows) { if (row || p < s.rows.length) s.rows[p] = row; if (to === id) A.at.delete(id); else A.at.set(id, to); }
+    s.spots = null;
+    A.put(rows);
     for (const [p, , row] of rows) if (row) for (const y of row.cells) if (y) {
       if (y.f && y.r !== p) { const f = Sheets.fit(y.f, p, y.c, this.formulas); y.f = f; y.r = p; if (/,[^.\]][^\]]*\]/.test(y.src.replace(/"[^"]*"/g, ''))) { ends.push([s.id, A.id(p), s.C.id(y.c), y.src, null, y]); y.src = null; row.text = null; } } else y.r = p;
     }
     this.asBefore(x.ends, from);
     for (const e of ends) e[4] = this.value(e.pop());
     if (ends.length) back.ends = ends;
-    while (s.rows.length && !s.rows[s.rows.length - 1]) s.rows.pop();
+    if (s.far) { s.next(0); s.rows.length = (s.spots[s.spots.length - 1] ?? -1) + 1; } else while (s.rows.length && !s.rows[s.rows.length - 1]) s.rows.pop();
     this.changed.add(s);
     return back;
   }
@@ -689,6 +715,6 @@ function wordsOf(f) {
   return [...out];
 }
 
-Object.assign(Sheets, { Book, shownText: shown, filterTest, sameCell });
+Object.assign(Sheets, { Book, SPREAD, shownText: shown, filterTest, sameCell });
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();

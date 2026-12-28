@@ -47,11 +47,13 @@ class View {
   /** Does something that can be undone. */
   run(steps, { after } = {}) {
     if (this.file.readonly || !steps.length) return false;
-    const was = this.where(), back = this.book.apply(steps);
+    const was = this.where(), before = this.book.room, back = this.book.apply(steps);
+    if (this.book.room < 6e7 && this.book.room < before - 1e6) { this.book.apply(back); this.book.measure(); this.clamp(); this.work(); ui.toast('These cells would be too far apart'); return false; } // a file like that wouldn't open again
     if (this.clip && steps.some((x) => x.t === 'insert' || x.t === 'remove' || x.t === 'order' || x.t === 'sheet')) this.clip = null; // it was somewhere else
     if (!back.length) return false;
     if (!this.book.byId.has(this.sheet.id)) this.go(this.book.sheets[0]);
-    after?.();
+    const more = after?.(); // it may have had to do more, and that is undone too
+    if (Array.isArray(more)) back.unshift(...more);
     this.undos.push({ steps: back, was, is: this.where() });
     if (this.undos.length > 300) this.undos.shift();
     this.redos = [];
@@ -336,7 +338,8 @@ class View {
   }
   /** Rows with lines that wrap, or large letters, get as high as they need to be. */
   taller(s, rows) {
-    if (s !== this.sheet) return;
+    const steps = [];
+    if (s !== this.sheet) return steps;
     this.book.run(performance.now() + 50);
     for (const r of new Set(rows.slice(0, 2000))) {
       const id = s.R.id(r), now = s.R.sizeAt(r);
@@ -344,8 +347,9 @@ class View {
       const row = s.rows[r];
       if (!row?.cells.some((x) => x && x.val !== null && ((typeof x.val === 'string' && (styleOf(s.styleId(r, x.c)).wrap || x.val.includes('\n'))) || styleOf(x.s).size))) continue;
       const h2 = this.grid.fits(r);
-      if (h2 > now) { this.book.prop(s, 'size', id, h2); }
+      if (h2 > now) steps.push({ t: 'prop', s: s.id, what: 'size', id, v: h2 });
     }
+    return steps.length ? this.book.apply(steps) : steps;
   }
   /** Every cell of what is selected. */
   cells(most = MANY) { const out = []; for (const a of this.ranges) { const b = this.trimmed(a); if (out.length + (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1) > most) { ui.toast('That is too much at once. Select fewer cells.'); return []; } for (let r = b.r1; r <= b.r2; r++) for (let c = b.c1; c <= b.c2; c++) out.push([r, c]); } return out; }
@@ -568,7 +572,7 @@ class View {
   put(v, format) { const { r, c } = this.at; this.run([this.value(this.sheet, r, c, v, format)]); }
   clear() {
     const s = this.sheet, steps = [];
-    for (const a of this.ranges) { const b = this.trimmed(a); for (let r = b.r1; r <= Math.min(b.r2, s.rows.length - 1); r++) { const l = s.rows[r]?.cells; if (l) for (let c = b.c1; c <= Math.min(b.c2, l.length - 1); c++) { const x = l[c]; if (x && (x.v !== null || x.f || x.x)) steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(null, x.s, x.n) }); } } }
+    for (const a of this.ranges) { const b = this.trimmed(a); for (let r = s.next(b.r1); r <= b.r2; r = s.next(r + 1)) { const l = s.rows[r]?.cells; if (l) for (let c = b.c1; c <= Math.min(b.c2, l.length - 1); c++) { const x = l[c]; if (x && (x.v !== null || x.f || x.x)) steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(null, x.s, x.n) }); } } }
     if (!steps.length && this.sheet.cell(this.at.r, this.at.c)?.from) ui.toast(`This comes from the formula in ${cellName(this.sheet.cell(this.at.r, this.at.c).from.r, this.sheet.cell(this.at.r, this.at.c).from.c)}. Clear that one.`);
     this.run(steps);
   }
@@ -577,7 +581,7 @@ class View {
     const s = this.sheet, steps = [], done = new Set(), [, uw] = s.used(), of = typeof change === 'function' ? change : () => change;
     const cell = (r, c) => { const k = r * COLS + c; if (done.has(k)) return; done.add(k); const x = s.cell(r, c), was = s.styleId(r, c), now = restyle(was, of(r, c)); if (now === was && x) return; steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: x && !x.empty ? (() => { const e = this.book.pack(x); return Array.isArray(e) ? Sheets.pack(e[0], now, e[2], e[3]) : Sheets.pack(e, now); })() : Sheets.pack(null, now), ...(x?.f && { f: x.f }) }); };
     for (const a of ranges) {
-      if (wholeCols(a) && typeof change !== 'function') { const last = wholeRows(a) ? Math.max(uw + 26, 100) : a.c2; for (let c = a.c1; c <= last; c++) steps.push({ t: 'prop', s: s.id, what: 'cstyle', id: s.C.id(c), v: restyle(s.C.style.get(s.C.id(c)) || '', change) }); if (wholeRows(a)) for (const [id, v] of s.R.style) steps.push({ t: 'prop', s: s.id, what: 'style', id, v: restyle(v, change) }); for (let r = 0; r < s.rows.length; r++) { const l = s.rows[r]?.cells; if (l) for (let c = a.c1; c <= Math.min(last, l.length - 1); c++) if (l[c] && !l[c].empty) cell(r, c); } continue; }
+      if (wholeCols(a) && typeof change !== 'function') { const last = wholeRows(a) ? Math.max(uw + 26, 100) : a.c2; for (let c = a.c1; c <= last; c++) steps.push({ t: 'prop', s: s.id, what: 'cstyle', id: s.C.id(c), v: restyle(s.C.style.get(s.C.id(c)) || '', change) }); if (wholeRows(a)) for (const [id, v] of s.R.style) steps.push({ t: 'prop', s: s.id, what: 'style', id, v: restyle(v, change) }); for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const l = s.rows[r]?.cells; if (l) for (let c = a.c1; c <= Math.min(last, l.length - 1); c++) if (l[c] && !l[c].empty) cell(r, c); } continue; }
       if (wholeRows(a) && typeof change !== 'function') { for (let r = a.r1; r <= a.r2; r++) { steps.push({ t: 'prop', s: s.id, what: 'style', id: s.R.id(r), v: restyle(s.R.style.get(s.R.id(r)) || '', change) }); const l = s.rows[r]?.cells; if (l) for (let c = 0; c < l.length; c++) if (l[c] && !l[c].empty) cell(r, c); } continue; }
       const b = this.trimmed(a);
       if ((b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1) > MANY) { ui.toast('That is too much at once. Select fewer cells, or whole columns.'); return; }
@@ -617,7 +621,7 @@ class View {
   /** Steps that change the merged areas. */
   mergeStep(s, list) { return { t: 'prop', s: s.id, what: 'merged', v: list.map((m) => this.book.rangeOut(s, m)) }; }
   join() {
-    const s = this.sheet, a = this.trimmed(this.range), inside = s.merged.filter((m) => m.r1 >= a.r1 && m.r2 <= a.r2 && m.c1 >= a.c1 && m.c2 <= a.c2);
+    const s = this.sheet, a = this.grown(this.trimmed(this.range)), inside = s.merged.filter((m) => m.r1 >= a.r1 && m.r2 <= a.r2 && m.c1 >= a.c1 && m.c2 <= a.c2);
     if (inside.length) { this.run([this.mergeStep(s, s.merged.filter((m) => !inside.includes(m)))]); return; }
     if (a.r1 === a.r2 && a.c1 === a.c2) { ui.toast('Select more than one cell to merge them'); return; }
     if (a.r2 - a.r1 > 5000) { ui.toast('That is too large to be merged'); return; }
@@ -637,10 +641,10 @@ class View {
     n ??= p2 - p1 + 1;
     if (n > (rows ? 20000 : 500)) { ui.toast(`That is too many ${rows ? 'rows' : 'columns'} at once`); return; }
     const [uh, uw] = s.used(true);
-    if ((rows ? uh : uw) + n > A.most) { ui.toast(`There is no room for more ${rows ? 'rows' : 'columns'}`); return; }
+    if ((rows ? uh : uw) + n > A.most || (after ? p2 + 1 : p1) + n > A.most) { ui.toast(`There is no room for more ${rows ? 'rows' : 'columns'}`); return; }
     const at = after ? p2 + 1 : p1, ids = Sheets.between(at ? A.slot(at - 1) : null, A.slot(at), n), like = after ? p2 : Math.max(0, p1 - 1), cells = [], look = p1 || after;
     // New ones look like those next to them.
-    if (look) { if (rows) s.rows[like]?.cells.forEach((x, c) => { if (x?.s) for (const id of ids) cells.push([id, s.C.id(c), [null, x.s]]); }); else s.rows.forEach((l, r) => { const x = l?.cells[like]; if (x?.s) for (const id of ids) cells.push([s.R.id(r), id, [null, x.s]]); }); }
+    if (look) { if (rows) s.rows[like]?.cells.forEach((x, c) => { if (x?.s) for (const id of ids) cells.push([id, s.C.id(c), [null, x.s]]); }); else for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const x = s.rows[r]?.cells[like]; if (x?.s) for (const id of ids) cells.push([s.R.id(r), id, [null, x.s]]); } }
     const id = A.id(like), st = look && A.style.get(id), z = look && !rows && A.size.get(id);
     this.run([{ t: 'insert', s: s.id, axis, ids, cells, style: st ? ids.map((i) => [i, st]) : null, size: z ? ids.map((i) => [i, z]) : null }], { after: () => this.choose(rows ? { r1: at, r2: at + n - 1, c1: 0, c2: COLS - 1 } : { c1: at, c2: at + n - 1, r1: 0, r2: ROWS - 1 }) });
   }

@@ -201,7 +201,7 @@ Object.assign(View.prototype, {
     }
     const list = merged.filter((m) => m.r2 < h0 && m.c2 < w0);
     if (cut.length || list.length) { const all = s.merged.filter((m) => !cut.includes(m)); if (th * tw < 200) for (let i = 0; i < th; i++) for (let k = 0; k < tw; k++) for (const m of list) all.push({ r1: to.r1 + i * h0 + m.r1, r2: to.r1 + i * h0 + m.r2, c1: to.c1 + k * w0 + m.c1, c2: to.c1 + k * w0 + m.c2 }); if (cut.length) steps.unshift(this.mergeStep(s, [])); steps.push(this.mergeStep(s, all)); }
-    return this.run(steps, { after: () => { this.choose(to); this.taller(s, wrap); } });
+    return this.run(steps, { after: () => { this.choose(to); return this.taller(s, wrap); } });
   },
   /** How many times something fits into what is selected. */
   times(a, h0, w0) { const H = a.r2 - a.r1 + 1, W = a.c2 - a.c1 + 1; return H % h0 === 0 && W % w0 === 0 ? [H / h0, W / w0] : H % h0 === 0 && W === 1 ? [H / h0, 1] : W % w0 === 0 && H === 1 ? [1, W / w0] : [1, 1]; },

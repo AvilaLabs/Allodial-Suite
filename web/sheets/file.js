@@ -53,33 +53,98 @@ const same = (a, b) => a === b || (typeof a === 'object' && typeof b === 'object
 
 // ---- rows and columns -----------------------------------------------------------------------------------------------------------
 
-/** Which row is where. The rows are `ids`, and after those everything goes on as numbers. A row that was sorted is at the place `at`
- *  gives for it, and otherwise at the one it is named after. */
+/** A set of numbers as runs, so that a million rows taken away cost no more than one. `l` is [first, after the last, first, …]. */
+class Runs {
+  constructor(l = []) { this.l = l; let n = 0; for (let i = 0; i < l.length; i += 2) n += l[i + 1] - l[i]; this.size = n; }
+  static of(pairs) { const l = []; for (const [a, b] of pairs.sort((p, q) => p[0] - q[0])) if (l.length && a <= l[l.length - 1]) l[l.length - 1] = Math.max(l[l.length - 1], b); else l.push(a, b); return new Runs(l); }
+  has(n) { const l = this.l; let a = 0, b = l.length; while (a < b) { const m = (a + b) >> 1; if (l[m] <= n) a = m + 1; else b = m; } return (a & 1) === 1; }
+  /** What is in this one and the other, as `want(here, there)` says. */
+  with(o, want) {
+    const p = this.l, q = o.l, out = []; let i = 0, j = 0, on = false;
+    while (i < p.length || j < q.length) { const x = Math.min(p[i] ?? Infinity, q[j] ?? Infinity); if (p[i] === x) i++; if (q[j] === x) j++; const now = want((i & 1) === 1, (j & 1) === 1); if (now !== on) { out.push(x); on = now; } }
+    return new Runs(out);
+  }
+}
+
+/** Which row is where. The first ones are in `parts`, and after those everything goes on as numbers. A part is either a stretch of
+ *  numbers, { p, n, first }, or a list of names, { p, n, list }. A row that was sorted is at the place `at` gives for it, and otherwise
+ *  at the one it is named after. Only rows in a list are ever in `at`. */
 class Axis {
-  constructor(most, usual) { this.most = most; this.usual = usual; this.ids = []; this.off = 0; this.at = new Map(); this.size = new Map(); this.hidden = new Set(); this.filtered = new Set(); this.style = new Map(); this.sums = null; }
-  id(p) { return p < this.ids.length ? this.ids[p] : p + this.off; }
+  constructor(most, usual) { this.most = most; this.usual = usual; this.parts = []; this.end = 0; this.off = 0; this.at = new Map(); this.size = new Map(); this.hidden = new Set(); this.filtered = new Set(); this.style = new Map(); this.sums = null; }
+  get plain() { return !this.parts.length && !this.off; }
+  id(p) { if (p >= this.end) return p + this.off; const x = this.parts[this.part(p)]; return x.list ? x.list[p - x.p] : x.first + p - x.p; }
+  /** The part a position is in. */
+  part(p) { const l = this.parts; let a = 0, b = l.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (l[m].p <= p) a = m; else b = m - 1; } return a; }
   place(id) { return this.at.size ? this.at.get(id) ?? id : id; }
   slot(p) { return this.place(this.id(p)); }
   /** Where a place is: { i, live }. If nothing is there any more, `i` is where the next one is. */
   find(slot) {
-    const n = this.ids.length;
+    const n = this.end, l = this.parts;
     if (typeof slot === 'number' && slot - this.off >= n) return { i: slot - this.off, live: slot - this.off < this.most };
-    if (!n) return { i: Math.max(0, parseInt(slot, 10) + 1 - this.off), live: false };
-    let a = 0, b = n;
-    while (a < b) { const m = (a + b) >> 1; if (order(this.slot(m), slot) < 0) a = m + 1; else b = m; }
-    if (a === n) return { i: Math.max(n, parseInt(slot, 10) + 1 - this.off), live: false };
-    return { i: a, live: order(this.slot(a), slot) === 0 };
+    let a = -1, b = l.length - 1; // the last part that begins there or before
+    while (a < b) { const m = (a + b + 1) >> 1; if (order(l[m].list ? this.place(l[m].list[0]) : l[m].first, slot) <= 0) a = m; else b = m - 1; }
+    let i = 0;
+    if (a >= 0) {
+      const x = l[a];
+      if (x.list) {
+        let c = 0, d = x.n;
+        while (c < d) { const m = (c + d) >> 1; if (order(this.place(x.list[m]), slot) < 0) c = m + 1; else d = m; }
+        i = x.p + c;
+        if (c < x.n && order(this.place(x.list[c]), slot) === 0) return { i, live: true };
+      } else {
+        const d = parseInt(slot, 10) - x.first;
+        if (typeof slot === 'number' && d < x.n) return { i: x.p + d, live: true };
+        i = x.p + Math.min(x.n, d + 1);
+      }
+    }
+    return { i: i < n ? i : Math.max(n, parseInt(slot, 10) + 1 - this.off), live: false };
   }
   /** Where a row is, or −1 if it is gone. */
   pos(id) { const f = this.find(this.place(id)); return f.live && this.id(f.i) === id ? f.i : -1; }
-  /** Makes the first `n` places a list, so they can be changed. */
-  open(n) { n = Math.min(n, this.most); while (this.ids.length < n) this.ids.push(this.ids.length + this.off); }
-  close() { // what is in order again at the end of the list needs no list
-    while (this.ids.length && this.ids[this.ids.length - 1] === this.ids.length - 1 + this.off && !this.at.has(this.ids[this.ids.length - 1])) this.ids.pop();
-    this.sums = null;
+  /** Makes a part begin at `p`, and says which one. */
+  split(p) {
+    if (p > this.end) { this.parts.push({ p: this.end, n: p - this.end, first: this.end + this.off }); this.end = p; }
+    if (p === this.end) return this.parts.length;
+    const i = this.part(p), x = this.parts[i], d = p - x.p;
+    if (d) this.parts.splice(i, 1, ...(x.list ? [{ p: x.p, n: d, list: x.list.slice(0, d) }, { p, n: x.n - d, list: x.list.slice(d) }] : [{ p: x.p, n: d, first: x.first }, { p, n: x.n - d, first: x.first + d }]));
+    return d ? i + 1 : i;
   }
-  insert(p, ids) { this.open(p); this.ids.splice(p, 0, ...ids.length > 5e4 ? [] : ids); if (ids.length > 5e4) this.ids = [...this.ids.slice(0, p), ...ids, ...this.ids.slice(p)]; this.off -= ids.length; this.close(); }
-  remove(p, n) { this.open(p + n); this.ids.splice(p, n); this.off += n; this.close(); }
+  /** Puts as few parts as possible in place of those there are. */
+  close() {
+    const next = (id) => typeof id === 'number' && !this.at.has(id), out = [];
+    for (const x of [...this.parts, { n: Infinity, first: this.end + this.off }]) {
+      let y = out[out.length - 1];
+      if (x.list) { // numbers at its start that go on from the stretch before belong to that one
+        let k = 0;
+        if (y && !y.list) while (k < x.n && x.list[k] === y.first + y.n && next(x.list[k])) { y.n++; k++; }
+        if (k === x.n) continue;
+        const list = k ? x.list.slice(k) : x.list;
+        if (y?.list) out[out.length - 1] = { n: y.n + list.length, list: y.list.concat(list) }; else out.push({ n: list.length, list });
+        continue;
+      }
+      if (!x.n) continue;
+      const z = { n: x.n, first: x.first };
+      if (y?.list) { // and those at its end that lead up to the next one belong there
+        let k = y.n;
+        while (k && y.list[k - 1] === z.first - 1 && next(y.list[k - 1])) { k--; z.first--; z.n++; }
+        if (k < y.n) { out.pop(); if (k) out.push({ n: k, list: y.list.slice(0, k) }); y = out[out.length - 1]; }
+      }
+      if (y && !y.list && y.first + y.n === z.first) y.n += z.n; else out.push(z);
+    }
+    out.pop(); // the last one goes on for ever
+    let p = 0;
+    for (const x of out) { x.p = p; p += x.n; }
+    this.parts = out; this.end = p; this.sums = null;
+  }
+  move(i, n) { for (; i < this.parts.length; i++) this.parts[i].p += n; this.end += n; }
+  insert(p, ids) { const i = this.split(p); this.move(i, ids.length); this.parts.splice(i, 0, { p, n: ids.length, list: [...ids] }); this.off -= ids.length; this.close(); }
+  remove(p, n) { const i = this.split(p), k = this.split(p + n); this.parts.splice(i, k - i); this.move(i, -n); this.off += n; this.close(); }
+  /** Other rows for some positions, as [position, row]. */
+  put(rows) {
+    const l = [...rows].sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < l.length;) { let j = i; while (l[j + 1]?.[0] === l[j][0] + 1) j++; const a = this.split(l[i][0]), b = this.split(l[j][0] + 1); this.parts.splice(a, b - a, { p: l[i][0], n: j - i + 1, list: l.slice(i, j + 1).map((x) => x[1]) }); i = j + 1; }
+    this.close();
+  }
 
   // Sizes. `sums` has the places that aren't the usual size, and how much they have added up to.
   sizeAt(p) { const id = this.id(p); return this.hidden.has(id) || this.filtered.has(id) ? 0 : this.size.get(id) ?? this.usual; }
@@ -96,24 +161,40 @@ class Axis {
   /** Which row is that far down. */
   under(y) { let a = 0, b = this.most - 1; while (a < b) { const m = (a + b + 1) >> 1; if (this.start(m) <= y) a = m; else b = m - 1; } while (a < this.most - 1 && this.sizeAt(a) === 0) a++; return a; }
 }
+/** Puts the rows of a file in their order. False if two would be in one place. */
+function lay(a, x) {
+  const { most } = a, own = [...x.fresh, ...[...a.at.keys()].filter((k) => typeof k === 'number')].map((id) => [a.at.get(id) ?? id, id]).sort((p, q) => order(p[0], q[0]));
+  let top = x.gone.l.length ? x.gone.l[x.gone.l.length - 1] : 0;
+  for (const [p, id] of own) top = Math.max(top, parseInt(p, 10) + 1, parseInt(id, 10) + 1);
+  top = Math.min(top, most);
+  // The numbers that are still at their own places, in stretches, and the others between them.
+  const away = Runs.of([...x.gone.l.flatMap((v, i, l) => (i & 1 ? [] : [[v, l[i + 1]]])), ...[...a.at.keys()].filter((k) => typeof k === 'number').map((k) => [k, k + 1])]);
+  const here = new Runs([0, top]).with(away, (p, q) => p && !q).l, parts = [];
+  let list = null, n = 0, before = null;
+  const stretch = (p, q) => { if (q > p) { parts.push({ n: q - p, first: p }); n += q - p; list = null; } };
+  let i = 0, from = here.length ? here[0] : 0;
+  for (const [p, id] of own) {
+    if (before !== null && order(before, p) === 0) return false;
+    before = p;
+    const w = parseInt(p, 10), cut = typeof p === 'number' ? w : w + 1;
+    while (i < here.length && here[i + 1] <= cut) { stretch(from, here[i + 1]); i += 2; from = here[i]; }
+    if (i < here.length && from < cut) { stretch(from, cut); from = cut; }
+    if (typeof p === 'number' && i < here.length && from === p) return false;
+    if (!list) parts.push({ n: 0, list: (list = []) });
+    list.push(id); parts[parts.length - 1].n++; n++;
+  }
+  for (; i < here.length; i += 2, from = here[i]) stretch(from, here[i + 1]);
+  a.parts = parts; a.end = n; a.off = top - n;
+  a.close();
+  return true;
+}
 /** An axis from what a file says about it. */
 function axisFrom(x, most, usual) {
   const a = new Axis(most, usual);
   for (const [k, v] of x.at) a.at.set(readName(k, most), readName(v, most));
   if (x.fresh.size || x.gone.size || a.at.size) {
-    let top = -1;
-    for (const id of x.gone) top = Math.max(top, id);
-    for (const id of x.fresh) top = Math.max(top, parseInt(id, 10));
-    for (const [k, v] of a.at) top = Math.max(top, parseInt(k, 10), parseInt(v, 10));
-    top = Math.min(top + 1, most);
-    const ids = [...x.fresh];
-    for (let i = 0; i < top; i++) if (!x.gone.has(i)) ids.push(i);
-    const live = new Set(ids);
-    for (const k of [...a.at.keys()]) if (!live.has(k)) a.at.delete(k);
-    if (new Set(ids.map((i) => a.at.get(i) ?? i)).size !== ids.length) a.at.clear(); // two rows can't be in one place
-    ids.sort((p, q) => order(a.at.get(p) ?? p, a.at.get(q) ?? q));
-    a.ids = ids; a.off = top - ids.length;
-    a.close();
+    for (const k of [...a.at.keys()]) if (typeof k === 'number' ? x.gone.has(k) : !x.fresh.has(k)) a.at.delete(k);
+    if (!lay(a, x)) { a.at.clear(); lay(a, x); } // two rows can't be in one place
   }
   for (const [k, v] of x.size) a.size.set(readName(k, most), v);
   for (const k of x.hidden) a.hidden.add(readName(k, most));
@@ -122,32 +203,28 @@ function axisFrom(x, most, usual) {
 }
 /** The other way round. */
 function axisInto(a) {
-  const x = emptyAxis(), seen = new Set(), n = a.ids.length + a.off;
-  for (const id of a.ids) if (typeof id === 'string') x.fresh.add(id); else seen.add(id);
-  for (let i = 0; i < n; i++) if (!seen.has(i)) x.gone.add(i);
+  const x = emptyAxis(), seen = [];
+  for (const p of a.parts) if (p.list) { for (const id of p.list) if (typeof id === 'string') x.fresh.add(id); else seen.push([id, id + 1]); } else seen.push([p.first, p.first + p.n]);
+  x.gone = new Runs(a.end + a.off > 0 ? [0, a.end + a.off] : []).with(Runs.of(seen), (p, q) => p && !q);
   for (const [k, v] of a.at) if (k !== v) x.at.set(String(k), String(v));
   for (const [k, v] of a.size) if (a.pos(k) >= 0 && v !== a.usual) x.size.set(String(k), v);
   for (const k of a.hidden) if (a.pos(k) >= 0) x.hidden.add(String(k));
   for (const [k, v] of a.style) if (v && a.pos(k) >= 0) x.style.set(String(k), v);
   return x;
 }
-const emptyAxis = () => ({ fresh: new Set(), gone: new Set(), at: new Map(), size: new Map(), hidden: new Set(), style: new Map() });
+const emptyAxis = () => ({ fresh: new Set(), gone: new Runs(), at: new Map(), size: new Map(), hidden: new Set(), style: new Map() });
 
 // ---- reading ------------------------------------------------------------------------------------------------------------------------
 
 /** 1 3-7 12 */
 function readRuns(s, most) {
-  const out = new Set();
-  if (s === undefined) return out;
+  if (s === undefined) return new Runs();
+  const out = [];
   if (typeof s !== 'string') bad();
-  for (const p of s.split(' ')) { const m = /^(\d{1,7})(?:-(\d{1,7}))?$/.exec(p); if (!m) bad(); const a = +m[1], b = m[2] === undefined ? a : +m[2]; if (b < a || b >= most) bad(); for (let i = a; i <= b; i++) out.add(i); }
-  return out;
+  for (const p of s.split(' ')) { const m = /^(\d{1,7})(?:-(\d{1,7}))?$/.exec(p); if (!m) bad(); const a = +m[1], b = m[2] === undefined ? a : +m[2]; if (b < a || b >= most) bad(); out.push([a, b + 1]); }
+  return Runs.of(out);
 }
-function writeRuns(set) {
-  const l = [...set].sort((a, b) => a - b), out = [];
-  for (let i = 0; i < l.length;) { let j = i; while (l[j + 1] === l[j] + 1) j++; out.push(i === j ? l[i] : `${l[i]}-${l[j]}`); i = j + 1; }
-  return out.join(' ');
-}
+const writeRuns = ({ l }) => l.flatMap((a, i) => (i & 1 ? [] : [l[i + 1] === a + 1 ? a : `${a}-${l[i + 1] - 1}`])).join(' ');
 const ID = /^[0-9A-Za-z]{1,20}$/;
 const nameOf = (k, most) => (readName(k, most) === null ? bad() : k);
 function readAxis(x, most, fix) {
@@ -296,14 +373,12 @@ function mergeCell(b, o, t) {
 /** Whether somebody typed something in there since `b`. */
 const typed = (b, e) => { if (same(b, e)) return false; const [bv, , bn, bx] = open(b), [v, , n, x] = open(e); return (v != null && !same(bv, v)) || (!!n && n !== bn) || (!!x && !same(bx, x)); };
 
-/** Which rows are gone and new. A row that one side took away stays if the other side typed in it since. */
-function mergeAxis(b, o, t, touched) {
-  const gone = new Set(), fresh = new Set();
-  for (const id of new Set([...o.gone, ...t.gone])) {
-    if (o.gone.has(id) && t.gone.has(id)) { gone.add(id); continue; }
-    if (b.gone.has(id)) continue; // one side brought it back
-    if (!touched(String(id), o.gone.has(id) ? 't' : 'o')) gone.add(id);
-  }
+/** Which rows are gone and new. `names` has the rows of a side that something may be typed in. A row that one side took away stays if the other side typed in it since. */
+function mergeAxis(b, o, t, touched, names) {
+  const fresh = new Set(), both = o.gone.with(t.gone, (x, y) => x && y), one = o.gone.with(t.gone, (x, y) => x !== y).with(b.gone, (x, y) => x && !y); // if it was gone before, one side brought it back
+  const stay = [];
+  if (one.size) for (const side of ['o', 't']) for (const k of names(side)) if (!k.includes('+') && one.has(+k) && (side === 'o' ? t : o).gone.has(+k) && touched(k, side)) stay.push([+k, +k + 1]);
+  const gone = both.with(one.with(Runs.of(stay), (x, y) => x && !y), (x, y) => x || y);
   for (const id of new Set([...o.fresh, ...t.fresh])) if ((o.fresh.has(id) && t.fresh.has(id)) || !b.fresh.has(id) || touched(id, o.fresh.has(id) ? 'o' : 't')) fresh.add(id);
   const live = (k) => (k.includes('+') ? fresh.has(k) : !gone.has(+k)), keep = (m) => { for (const k of [...m.keys()]) if (!live(k)) m.delete(k); return m; };
   const A = (x) => mapText(x.at), at = A(o) === A(t) || A(t) === A(b) ? o.at : A(o) === A(b) ? t.at : A(o) > A(t) ? o.at : t.at; // of two sorts, one
@@ -323,12 +398,12 @@ function mergeSheet(b, o, t, kept) {
   const cell = (x, r, c) => x.cells[r]?.[c];
   const rowTouched = (r, side) => { const x = S[side].cells[r]; if (!x) return false; for (const c in x) if (typed(cell(b, r, c), x[c])) return true; return false; };
   let columns = null;
-  const colTouched = (c, side) => {
+  const typedCols = (side) => {
     columns ??= { o: null, t: null };
     if (!columns[side]) { const got = (columns[side] = new Set()), x = S[side].cells; for (const r in x) if (!same(x[r], b.cells[r])) for (const k in x[r]) if (!got.has(k) && typed(cell(b, r, k), x[r][k])) got.add(k); }
-    return columns[side].has(c);
+    return columns[side];
   };
-  const rows = mergeAxis(b.rows, o.rows, t.rows, rowTouched), cols = mergeAxis(b.cols, o.cols, t.cols, colTouched);
+  const rows = mergeAxis(b.rows, o.rows, t.rows, rowTouched, (side) => Object.keys(S[side].cells)), cols = mergeAxis(b.cols, o.cols, t.cols, (c, side) => typedCols(side).has(c), typedCols);
   const cells = {}, simple = !cols.gone.size && !o.cols.gone.size && !t.cols.gone.size && !b.cols.fresh.size;
   for (const r of new Set([...Object.keys(o.cells), ...Object.keys(t.cells)])) {
     if (!rows.live(r)) continue;
@@ -361,23 +436,41 @@ function mergeSheet(b, o, t, kept) {
   separate(out);
   return out;
 }
+/** Areas that don't touch each other, in strips of 64 rows so that only those nearby are compared. Someone could make a file where that
+ *  is still very many, so there is an end to it, and then nothing more fits in. */
+class Apart {
+  constructor() { this.strips = new Map(); this.left = 5e7; }
+  add(a) {
+    const from = a.r1 >> 6, to = a.r2 >> 6;
+    for (let i = from; i <= to; i++) { const l = this.strips.get(i); if (l && ((this.left -= l.length) < 0 || l.some((z) => z.r1 <= a.r2 && z.r2 >= a.r1 && z.c1 <= a.c2 && z.c2 >= a.c1))) return false; }
+    if ((this.left -= to - from) < 0) return false;
+    for (let i = from; i <= to; i++) { const l = this.strips.get(i); if (l) l.push(a); else this.strips.set(i, [a]); }
+    return true;
+  }
+  /** The areas in a row, from left to right, as a function that finds the one at a column. */
+  row(r) {
+    const near = this.strips.get(r >> 6);
+    if (!near) return null;
+    this.left -= near.length;
+    const l = near.filter((a) => a.r1 <= r && a.r2 >= r).sort((a, b) => a.c1 - b.c1);
+    return l.length ? (c) => { let a = 0, b = l.length; while (a < b) { const m = (a + b) >> 1; if (l[m].c1 <= c) a = m + 1; else b = m; } return a && l[a - 1].c2 >= c ? l[a - 1] : null; } : null;
+  }
+}
 /** Merged cells may not overlap, and may not hide what somebody typed. Those that would are taken apart. */
 function separate(s) {
   if (!s.merged.size) return;
-  const R = axisFrom(s.rows, ROWS, 1), C = axisFrom(s.cols, COLS, 1), areas = [], at = new Map();
+  const R = axisFrom(s.rows, ROWS, 1), C = axisFrom(s.cols, COLS, 1), all = new Apart();
   for (const k of [...s.merged.keys()].sort()) {
     const [c1, r1] = k.split(','), [c2, r2] = s.merged.get(k).split(','), a = area(R, C, c1, r1, c2, r2);
     if (!a || (a.r1 === a.r2 && a.c1 === a.c2) || a.r2 - a.r1 > 5000) { s.merged.delete(k); continue; }
-    let clash = false;
-    for (let r = a.r1; r <= a.r2 && !clash; r++) clash = (at.get(r) || []).some((z) => z.c1 <= a.c2 && z.c2 >= a.c1);
-    if (clash) { s.merged.delete(k); continue; }
-    a.k = k; areas.push(a);
-    for (let r = a.r1; r <= a.r2; r++) if (at.has(r)) at.get(r).push(a); else at.set(r, [a]);
+    a.k = k;
+    if (!all.add(a)) s.merged.delete(k);
   }
-  const rowAt = new Map(Object.keys(s.cells).map((r) => [R.pos(readName(r, ROWS)), r])), first = new Set(areas.map((a) => `${a.r1},${a.c1}`));
-  for (const [r, list] of at) {
-    const row = s.cells[rowAt.get(r)];
-    if (row) for (const c in row) { const p = C.pos(readName(c, COLS)), a = list.find((z) => z.c1 <= p && z.c2 >= p); if (a && open(row[c])[0] !== null && !(r === a.r1 && p === a.c1)) s.merged.delete(a.k); }
+  const cols = new Map(), col = (c) => { let p = cols.get(c); if (p === undefined) cols.set(c, (p = C.pos(readName(c, COLS)))); return p; };
+  for (const k in s.cells) {
+    const r = R.pos(readName(k, ROWS)), at = r < 0 ? null : all.row(r);
+    if (all.left < 0) { s.merged.clear(); return; }
+    if (at) for (const c in s.cells[k]) { const p = col(c), a = p < 0 ? null : at(p); if (a && open(s.cells[k][c])[0] !== null && !(r === a.r1 && p === a.c1)) s.merged.delete(a.k); }
   }
 }
 /** Rows and columns of an area whose corners are places. If a corner is gone the area gets smaller. */
@@ -425,6 +518,6 @@ function merge(base, one, other) {
   return encoder.encode(write({ sheets, names: defined, kept: [...kept.values()] }));
 }
 
-Object.assign(Sheets, { ending: 'alsheet', readFile: read, writeFile: write, blank, merge, Axis, axisFrom, axisInto, emptyAxis, emptySheet, styleId, styleOf, restyle, pack, openCell: open, steady, areaOf: area, cellsText });
+Object.assign(Sheets, { ending: 'alsheet', readFile: read, writeFile: write, blank, merge, Axis, Apart, axisFrom, axisInto, emptyAxis, emptySheet, styleId, styleOf, restyle, pack, openCell: open, steady, areaOf: area, cellsText });
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();
