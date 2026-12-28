@@ -84,6 +84,8 @@ final class GamePage extends Page {
         status = Look.weight(Look.text(on, "", 24, R.color.ink), 380);
         status.setLetterSpacing(-.02f);
         more = Look.text(on, "", 14, R.color.mid);
+        // Its place stays, or the board would jump when it says something.
+        more.setMinLines(1);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         for (TextView t : new TextView[] {status, more}) {
             t.setGravity(Gravity.CENTER);
@@ -320,6 +322,11 @@ final class GamePage extends Page {
 
     private void words() {
         int[] s = Games.score(e);
+        // The score must not tell how it ends before the last move was seen.
+        if (show != null && show.busy() && Games.over(e) && e.optInt("seen") < e.optInt("steps")) {
+            int i = Games.won(e) ? 1 : e.optString("end").equals("lost") ? 0 : 2;
+            s[i] = Math.max(0, s[i] - 1);
+        }
         score.setText("You " + s[1] + "  :  " + s[0] + " " + who);
         if (show != null && show.busy()) {
             tools.removeAllViews();
@@ -336,7 +343,7 @@ final class GamePage extends Page {
         }
         status.setTextColor(on.getColor(e.optBoolean("turn") || Games.won(e) ? R.color.accent : R.color.ink));
         more.setText(e.optBoolean("bad") ? "Their phone sent a move that the rules don't allow. It doesn't count." : why);
-        more.setVisibility(more.length() == 0 ? View.GONE : View.VISIBLE);
+        more.setVisibility(more.length() == 0 ? View.INVISIBLE : View.VISIBLE);
         tools();
     }
 

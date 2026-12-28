@@ -144,9 +144,14 @@ final class Stuff {
         });
     }
 
+    /** Flat, with a soft edge and a shallow hollow. */
+    static Bitmap disc(int size, int color, float gloss) {
+        return round("flat", size, color, gloss, r -> r > .74f ? -(float) Math.pow((r - .74f) / .26f, 1.6f) * 1.9f : r < .60f ? r * .16f : (.74f - r) * .6f);
+    }
+
     /** A smooth pebble. */
     static Bitmap stone(int size, int color, float gloss) {
-        return round("stone", size, color, gloss, r -> -r * .62f / (float) Math.sqrt(1.03f - r * r * .93f));
+        return round("stone", size, color, gloss, r -> -r * .40f / (float) Math.sqrt(1.03f - r * r * .95f));
     }
 
     /**

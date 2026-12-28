@@ -213,8 +213,8 @@ final class DraughtsView extends Tiles {
         int[] n = new int[2];
         for (int s : stones) if (s > 0) n[(s - 1) % 2]++;
         int me = mine() ? 0 : 1;
-        name(c, true, looks[me], n[me] + (n[me] == 1 ? " stone" : " stones"));
-        name(c, false, looks[1 - me], n[1 - me] + (n[1 - me] == 1 ? " stone" : " stones"));
+        name(c, true, looks[me], n[me] + (n[me] == 1 ? " piece" : " pieces"));
+        name(c, false, looks[1 - me], n[1 - me] + (n[1 - me] == 1 ? " piece" : " pieces"));
     }
 
     @Override String say() {

@@ -42,7 +42,7 @@ final class ReversiView extends Tiles {
 
     @Override void cut(int size) {
         int s = Math.round(size * .84f);
-        looks = new Bitmap[] {Stuff.stone(s, 0xff33373a, .7f), Stuff.stone(s, 0xfff1ece1, .5f)};
+        looks = new Bitmap[] {Stuff.disc(s, 0xff33373a, .7f), Stuff.disc(s, 0xfff1ece1, .5f)};
     }
 
     private void read(JSONObject v) {
