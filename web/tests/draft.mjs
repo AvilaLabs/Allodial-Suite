@@ -17,7 +17,7 @@ await live('draft', 7431, async (w) => {
   w.check('what is stored can’t be read', await A.inWorker(`(async()=>{const s=db.transaction('drafts').objectStore('drafts'),all=await done(s.getAll());return !all.some((b)=>/hedge|Large|Apricot/.test(words(b)))})()`));
   // Another window of the same browser leaves it alone.
   const a2 = await A.window(); await a2.ready(); await sleep(1500); w.check('a second window doesn’t take the draft of one that is open', !(await words(a2, 'Large')).includes('Apricot') && !(await a2.js(`document.querySelector('#toasts').textContent.includes('back')`)));
-  w.quiet = /./; await A.quit(); await sleep(300);
+  w.quiet = /./; await A.quit(true); await sleep(300);
   // Meanwhile somebody else writes in it.
   const B = await w.browser(), b = await B.window(); await b.ready(); await w.until('the other computer has it without that', async () => (await words(b, 'Large')).includes('hedge') && !(await words(b, 'Large')).includes('Apricot'));
   await open(b, 'Large'); await b.key('End', 2); await b.type(' Walnut'); await b.js(`document.querySelector('dialog.viewer').leave(true)`); await b.safe();

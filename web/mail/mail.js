@@ -396,7 +396,7 @@ Mail.App = class {
     if (x.protocol !== 'mailto:') return;
     const q = x.searchParams, list = (s) => Mail.peopleIn(s || '').good;
     let path = ''; try { path = decodeURIComponent(x.pathname); } catch {}
-    this.write(null, { to: list(path), cc: list(q.get('cc')), subject: (q.get('subject') || '').replace(/[\r\n]+/g, ' ').slice(0, 500), html: q.get('body') ? Mail.rich.plain(q.get('body').slice(0, 20000)) : '' });
+    this.write(null, { to: list(path), cc: list(q.get('cc')), bcc: list(q.get('bcc')), subject: (q.get('subject') || '').replace(/[\r\n]+/g, ' ').slice(0, 500), html: q.get('body') ? Mail.rich.plain(q.get('body').slice(0, 20000)) : '' });
   }
   async answer(m, how) {
     const { box } = this, a = m.about, R = Mail.rich, own = this.mine(a.f[0]?.[0]);

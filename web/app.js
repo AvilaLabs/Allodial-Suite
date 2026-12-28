@@ -665,7 +665,7 @@ function paper(f, v, edit) {
     const says = h('p', {}, `A copy that you can edit here goes beside it. This one stays as it is.`);
     const make = h('button', { class: 'solid', onclick: async () => {
       make.disabled = true;
-      try { const made = await openAsOurs(f, v); if (!made) { make.disabled = false; return; } make.closest('dialog.viewer').leave(true); view(made); } catch (e) { make.disabled = false; says.textContent = `It can’t be read. ${e.message}`; }
+      try { const show = await openAsOurs(f, v); if (!show) { make.disabled = false; return; } await make.closest('dialog.viewer').leave(true); show(); } catch (e) { make.disabled = false; says.textContent = `It can’t be read. ${e.message}`; }
     } }, `Open in ${p.name}`);
     return h('div', { class: 'paper none' }, thumb(f, v), h('h2', {}, v.name), says, h('div', { class: 'actions' }, h('button', { class: 'quiet edge', onclick: () => download(f, v) }, 'Download'), make));
   }
@@ -703,7 +703,7 @@ function view(f, history = false) {
   const versions = h('button', { class: 'quiet', onclick: async () => { document.activeElement?.blur(); if (!await put()) return; history = !history; low.className = 'viewlow'; t = Infinity; draw(); } });
   const ours = h('button', { class: 'quiet', onclick: async () => {
     document.activeElement?.blur();
-    try { const made = await openAsOurs(f, at(f, t)); if (!made) return; await close(true); view(made); } catch (e) { toast(`It can’t be read. ${e.message}`); }
+    try { const show = await openAsOurs(f, at(f, t)); if (!show) return; await close(true); show(); } catch (e) { toast(`It can’t be read. ${e.message}`); }
   } });
   const save = h('button', { class: 'quiet', onclick: () => download(f, shown()) }, 'Download');
   bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), signOf(f.type) ?? '', h('div', { class: 'title' }, name, h('div', {}, about, state)), actions);
@@ -729,7 +729,7 @@ function view(f, history = false) {
     const title = h('strong', {}), what = h('span', {});
     const ok = h('button', { class: 'solid', onclick: async () => {
       const v = at(f, t);
-      await close(true);
+      if (!await close(true)) return;
       undoable([[f, { body: v.body, size: v.size, name: v.name, ver: v.ver }]], 'put back', `${v.name} is back to ${words.moment(v.t)}`);
     } }, 'Bring this version back');
     const move = (time) => {

@@ -13,14 +13,17 @@ Each program is a folder in `web/` with plain scripts and one global object.
 const Docs = {
   ending: 'aldoc',               // how its files end
   blank(),                       // the bytes of a new, empty file
-  open(element, file, options),  // shows it, and gives { changed(bytes), save(), unsaved, close() }
+  open(element, file, options),  // shows it, and gives { changed(bytes), save(), unsaved, bytes(), close() }
   merge(base, one, other),       // bytes with the edits of both
   preview(bytes),                // { title, paras } or { rows } for the small picture in Drive
   text(bytes),                   // all of its words, for searching
-  imports: { docx: async (bytes, name) => bytes },
+  imports: { docx: async (bytes, name, { left }) => bytes },
   exports: { docx: async (bytes, name) => Blob },
 };
 ```
+
+An import adds to the array `left` what the file had that isn't in the result or looks different, in a few words each, such as "2 films". Drive then shows
+that list. At most 12, the most important first, and nothing if everything came along.
 
 `blank`, `merge`, `preview`, `text` and the imports and exports don't touch the page, so they can be tested without a browser.
 
@@ -43,10 +46,15 @@ keeps the cursor where it was, and saves the result.
 
 `save()` writes down at once what isn't yet, and `unsaved` says if there is something. Drive asks for both when the window goes away. `close()`
 saves too, and fails if that isn't possible, so the file stays on the screen. `options.name` is what comments are signed with.
-`options.add(bytes, name)` puts a new file beside this one, and the ending of the name says which program it belongs to. It isn't there for an old version.
+`options.add(bytes, name)` puts a new file beside this one and returns once it is stored, and the ending of the name says which program it belongs to. It isn't there for an old version.
 
 Photos shows files of Drive that aren't its own. A program that needs this has a function `drive(file, { readonly })`, and what it gives is
 `options.drive`. If `open` gives a `look()`, Drive calls it when any file has changed.
+
+
+`bytes()` gives the file as it is on the screen without saving it, or null. While something isn't saved yet, Drive asks for it every few seconds and keeps it as a
+draft on this computer, encrypted. After a crash Drive makes a version out of the draft, as if the program had saved it. So the bytes have to be as good
+as saved ones, and if `merge` goes by numbers of what everybody has seen, by a number that a save didn't have.
 
 
 ## Merging

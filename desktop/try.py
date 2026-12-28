@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -78,6 +79,16 @@ class App:
         self.p.stdin.write("real.desktop.close()\n")
         self.p.stdin.flush()
         check('it closes when it is asked to', self.p.wait(10) == 0)
+
+
+def stop_hard(at: pathlib.Path):
+    """Kills the app as if it had crashed. Only the one with this folder."""
+    for p in pathlib.Path('/proc').glob('[0-9]*'):
+        try:
+            if (p / 'cmdline').read_bytes().split(b'\0')[:2] == [str(PROGRAM).encode(), str(at / 'data').encode()]:
+                os.kill(int(p.name), signal.SIGKILL)
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            pass
 
 
 def check(what: str, ok, more=''):
@@ -239,10 +250,36 @@ def main(at: pathlib.Path):
     a.picture('app-sheet')
     a.js("document.querySelector('dialog.viewer').leave()")
     a.until('it closes too', "!document.querySelector('dialog.viewer')")
+    # your notes for a presentation are in a window of their own
+    a.js("(newFile('deck'),1)")
+    a.until('a presentation opens', "!!document.querySelector('dialog.viewer [data-do=show]')")
+    a.js("((show)=>{Slides.show=(...o)=>window.theShow=show(...o)})(Slides.show),document.querySelector('dialog.viewer [data-do=show]').click(),1")
+    a.until('it is shown', "!!window.theShow")
+    a.js("(theShow.speak(),1)")
+    a.until('the notes get a window', "!!theShow.other&&!theShow.other.closed&&Slides.apart===false")
+    a.until('which asks first, as everybody sees this screen', "/screen that only you see/.test(theShow.other.document.body.innerText)")
+    a.picture('notes')
+    a.js("(theShow.speak(),1)")
+    a.until('and it closes again', "!theShow.other")
+    a.js("(theShow.close(),document.querySelector('dialog.viewer').leave(true),1)")
+    a.until('the presentation closes', "!document.querySelector('dialog.viewer')")
+    a.js(f"(change([[{FILE % '`Untitled.alslides`'},{{gone:true}}]],'deleted'),1)")
     a.js("real.nextKey(null)")
     a.until('the folder follows a new key', "S.generation===1&&real.desktop.folder.generation===1")
     a.js("go('files')")
     a.picture('files')
+    # the app stops while something isn't saved yet
+    a.js(f"(view({FILE % '`Untitled.aldoc`'}),Object.defineProperty(cur({FILE % '`Untitled.aldoc`'}),'size',{{value:6e6,configurable:true}}),1)")
+    a.until('the document is open again', "!!document.querySelector('.viewer .docs-edit')")
+    a.js("(document.querySelector('.docs-edit').focus(),document.querySelector('.docs-edit').dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:'Just before the crash. ',bubbles:true,cancelable:true})),1)")
+    a.until('a draft is kept', "document.querySelector('.saves').textContent==='Draft kept on this computer'")
+    time.sleep(1)
+    check('it isn’t saved', 'before the crash' not in read(files / 'Untitled.aldoc'))
+    stop_hard(at)
+    a.p.wait(10)
+    a = App(at)
+    a.until('it opens after a crash', "S.ready&&!document.querySelector('dialog.start')")
+    wait('and what was written is back', lambda: 'Just before the crash.' in (read(files / 'Untitled.aldoc') or ''))
     a.close()
 
     (files / 'Later.txt').write_text('while it was closed')

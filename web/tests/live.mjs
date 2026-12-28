@@ -62,7 +62,7 @@ async function browser(w, procs, port, old) {
   await raw('Target.setDiscoverTargets', { discover: true });
   await raw('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
   const B = { down, prof, raw, inWorker: async (e) => (await raw('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }, B.worker)).result?.result?.value,
-    async quit() { ws.close(); try { process.kill(-b.pid); } catch {} await new Promise((r) => (b.exitCode ?? b.signalCode) != null ? r() : b.once('exit', r)); },
+    async quit(crash) { ws.close(); try { process.kill(-b.pid, crash ? 'SIGKILL' : 'SIGTERM'); } catch {} await new Promise((r) => (b.exitCode ?? b.signalCode) != null ? r() : b.once('exit', r)); },
     async window(at = `http://127.0.0.1:${port}/`) {
       const { result: { targetId } } = await raw('Target.createTarget', { url: 'about:blank', newWindow: true });
       const { result: { sessionId } } = await raw('Target.attachToTarget', { targetId, flatten: true });

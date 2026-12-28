@@ -132,7 +132,7 @@ function noteDraft(store, key) {
 
 /** Everything from the first look at how things are until it is on its way to the disk happens in one go, so nothing can come in between. */
 async function writeDraft(port, { key, about, bytes }, when) {
-  const landed = port.landed.get(about.file);
+  const landed = port.saves.get(about.file);
   if (landed?.began > when || !windows.has(port)) return;
   // The window may not have heard yet that a save went through.
   if (landed && (about.on === 'mine' || about.on === landed.from)) about.on = landed.ver;
@@ -165,7 +165,7 @@ function landed(port, began, changes, made) {
   for (const { file, from, content, draft } of changes) {
     if (draft) { drafts.delete(draft); changed.add(draft); }
     if (content?.[0] !== 'blob' || !made[file]) continue;
-    port.landed.set(file, { began, from, ver: made[file] });
+    port.saves.set(file, { began, from, ver: made[file] });
     for (const [key, d] of drafts) if (d.port === port && d.about?.file === file) {
       if (d.when < began) d.about = null; else d.about.on = made[file];
       changed.add(key);
@@ -234,8 +234,9 @@ function say(next) {
 
 function connect(port) {
   windows.add(port);
+  // In the desktop app the port is the worker itself, so these can't have the name of a function in here.
   port.made = new Map();
-  port.landed = new Map();
+  port.saves = new Map();
   port.onmessage = ({ data: m }) => {
     if (m.hello) { windows.add(port); port.win = m.hello; }
     else if (m.bye) { windows.delete(port); endDrafts((k, d) => d.port === port); }

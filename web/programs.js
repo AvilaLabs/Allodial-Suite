@@ -63,15 +63,24 @@ async function openAsOurs(f, v) {
   const p = importer(f, v), kind = Object.keys(PROGRAMS).find((k) => PROGRAMS[k] === p), parent = cur(f).gone ? null : cur(f).parent;
   const old = await bytesOf(f, v), asks = p.of === Sheets && ['csv', 'tsv'].includes(extension(v.name)), how = asks && await Sheets.askCsv(old, v.name);
   if (asks && !how) return null; // somebody looked at the preview and left it
-  const bytes = asks ? await Sheets.readCsv(old, withoutEnding(v.name), how) : await p.of.imports[extension(v.name)](old, withoutEnding(v.name));
-  return putBeside(kind, `${withoutEnding(v.name)}.${p.of.ending}`, bytes, parent);
+  const left = [], bytes = asks ? await Sheets.readCsv(old, withoutEnding(v.name), how) : await p.of.imports[extension(v.name)](old, withoutEnding(v.name), { left });
+  const made = putBeside(kind, `${withoutEnding(v.name)}.${p.of.ending}`, bytes, parent);
+  return () => { view(made); if (left.length) tellLeft(v.name, left); };
 }
-function putBeside(kind, name, bytes, parent) {
+/** What the file had that the copy doesn't, or shows in another way. */
+function tellLeft(name, left) {
+  const box = dialog();
+  box.append(h('h2', {}, 'Not everything came along'), h('p', {}, `In this copy these are missing or look different. ${name} is still in Drive as it was.`),
+    h('ul', { class: 'left' }, left.map((s) => h('li', {}, s[0].toUpperCase() + s.slice(1)))), h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.shut() }, 'OK')));
+  box.showModal();
+}
+/** Puts a new file into a folder. With `said`, the promise that it is stored comes too. */
+function putBeside(kind, name, bytes, parent, said) {
   const P = PROGRAMS[kind].of, id = real ? real.newId() : `n${Math.random().toString(36).slice(2)}`, made = { id, type: kind, v: [], sync: { state: 'safe' } };
   S.files.set(id, made);
-  change([[made, { name: freeName(name, parent), parent, gone: false, body: holding(P, bytes), size: bytes.length }]], 'added');
+  const stored = change([[made, { name: freeName(name, parent), parent, gone: false, body: holding(P, bytes), size: bytes.length }]], 'added');
   render();
-  return made;
+  return said ? stored : made;
 }
 
 /** Shows a file in its program, in an element of its own. With `live` it can be edited, and `live` is called after each save. */
@@ -79,7 +88,7 @@ function runProgram(f, v, live, more = {}) {
   const P = programOf(f), el = h('div', { class: 'program' });
   // What is on the screen was made from the version `on`, and `last` is what the program and Drive both know.
   let on = v.ver || 'mine', last = v.body, open = null, over = false;
-  const draft = live && keepDrafts(f, { owes: () => !!open?.unsaved || !!f.waiting, bytes: () => open?.bytes?.(), on: () => on, says: live.says });
+  const draft = live ? keepDrafts(f, { owes: () => !!open?.unsaved || !!f.waiting, bytes: () => open?.bytes?.(), on: () => on, says: live.says }) : null;
   const file = {
     get name() { return withoutEnding(cur(f).name); },
     readonly: !live,
@@ -106,7 +115,7 @@ function runProgram(f, v, live, more = {}) {
     async rename(name) { change([[f, { name: freeName(`${name}.${P.ending}`, cur(f).parent, f) }]], 'renamed'); render(); live(); },
   };
   /** A program can put a new file beside this one, as Notes does with a document. The ending says which program it is for. */
-  const add = async (bytes, name) => { const kind = programFor(name); if (kind) putBeside(kind, name, bytes, cur(f).gone ? null : cur(f).parent); };
+  const add = async (bytes, name) => { const kind = programFor(name); if (kind) await putBeside(kind, name, bytes, cur(f).gone ? null : cur(f).parent, true); };
   const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name, add: live && add, drive: P.drive?.(f, { readonly: !live }), ...more }); };
   const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
   if (wait) el.append(wait); else start();

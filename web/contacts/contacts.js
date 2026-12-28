@@ -273,7 +273,7 @@ class App {
     this.drawPane(true); if (this.size === 'thin') this.side('list'); this.said('You aren’t asked about them again');
   }
   beside(group) { this.group = group; this.picked.clear(); this.pickDrawn(); this.drawPane(true); this.side('person'); }
-  write(l) { const all = l.map((id) => this.book.get(id)).filter((p) => p.mail.length), to = all.map((p) => p.mail[0].value).filter((m) => C.person.LINK.mail(m)); if (!to.length) { toast('None of them has an email address'); return; } if (to.length < l.length) toast(`${count(l.length - to.length, 'person has', 'people have')} no email address`); h('a', { href: `mailto:${to.map(encodeURI).join(',')}` }).click(); }
+  write(l) { const all = l.map((id) => this.book.get(id)).filter((p) => p.mail.length), to = all.map((p) => p.mail[0].value).filter((m) => C.person.LINK.mail(m)); if (!to.length) { toast('None of them has an email address'); return; } if (to.length < l.length) toast(`${count(l.length - to.length, 'person has', 'people have')} no email address`); h('a', { href: to.length > 1 ? `mailto:?bcc=${to.map(encodeURI).join(',')}` : `mailto:${encodeURI(to[0])}` }).click(); }
   qr(id) { P.qr(this.book.get(id)); }
 
   // ---- labels ---------------------------------------------------------------------------------------------------------------------------------

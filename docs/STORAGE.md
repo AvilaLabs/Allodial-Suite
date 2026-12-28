@@ -228,6 +228,12 @@ The worker keeps its notes in the storage of the browser. They are sealed, and n
 the browser is closed in the middle, it goes on where it was. A file that was still being sent has to be added again, and the page
 warns you when you close it too early.
 
+What you write in a program or a text is saved after a few seconds. A file with many pictures is saved less often, after two minutes at most, since each save stores
+all of it. The bar above it says whether everything is saved. If something isn't after 5 seconds, a draft of it is kept in the storage of the browser every 3 seconds, sealed like
+the notes. It is cut into pieces and only new pieces are written, so a letter more in a large file writes little. The draft goes when the file is saved. If
+the browser or the computer stops before that, Drive makes a version out of the draft the next time you open it in that browser, and what other computers wrote in between is
+merged with it as always. After a power cut some more seconds can be missing, since the page doesn't wait until the disk has written a draft.
+
 A browser may forget its storage. Then the page reads everything from the host again, and the next change you make in it takes a new number. A private window or
 Tor Browser does that each time. Nobody runs out of numbers that way, as those of browsers that are gone go to others. The page only takes
 one with its first change, so looking at your files uses up none.
