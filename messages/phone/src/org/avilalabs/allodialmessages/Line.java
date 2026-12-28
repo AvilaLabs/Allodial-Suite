@@ -64,7 +64,7 @@ final class Line extends LinearLayout {
             Look.add(this, t, 0);
         }
         if (e.has("late")) {
-            TextView t = Look.text(on, "This one only came " + Talk.full(on, e.optLong("late")), 12.5f, R.color.dim);
+            TextView t = Look.text(on, "Came late: " + Talk.full(on, e.optLong("late")), 12.5f, R.color.dim);
             t.setPadding(dp(14), dp(4), dp(14), dp(4));
             Look.add(this, t, 0);
         }

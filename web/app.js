@@ -469,6 +469,11 @@ function header(want) {
   head.replaceChildren(left, h('div', { class: 'actions' }, right));
 }
 
+// A button that is replaced between pressing and letting go does nothing.
+let pressed = 0;
+addEventListener('pointerdown', () => { clearTimeout(pressed); pressed = setTimeout(() => { pressed = 0; }, 2000); }, true);
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { clearTimeout(pressed); setTimeout(() => { pressed = 0; }); }, true);
+
 function status() {
   if (S.tape) return;
   const all = [...S.files.values()], n = uploading().length;
@@ -484,6 +489,7 @@ function status() {
     : ['safe', wrong.length || two.length ? 'The rest is safe' : 'Everything is safe'];
   const sig = JSON.stringify([S.over, line, wrong.length, two.length]);
   if (foot.dataset.sig === sig) return;
+  if (pressed) return void setTimeout(status, 50);
   foot.dataset.sig = sig;
   foot.className = '';
   foot.replaceChildren(
@@ -663,20 +669,26 @@ function view(f, history = false) {
     box.program = null;
     stage.replaceChildren(paper(f, v, t === Infinity && S.view !== 'deleted' && !history && topbar));
   };
+  // The bar keeps its buttons, and only what they say changes. One that is replaced while somebody presses it does nothing.
+  const step = async (d) => { const o = around[(around.indexOf(f) + d + around.length) % around.length]; if (await close(true)) view(o); };
+  const shown = () => at(f, t) || f.v[0], name = h('h1', {}), about = h('span', {}), actions = h('div', { class: 'actions' });
+  const steps = [h('button', { class: 'round', 'aria-label': 'Previous file', onclick: () => step(-1) }, icon('back')), h('button', { class: 'round', 'aria-label': 'Next file', onclick: () => step(1) }, icon('next'))];
+  const versions = h('button', { class: 'quiet', onclick: async () => { document.activeElement?.blur(); if (!await put()) return; history = !history; low.className = 'viewlow'; t = Infinity; draw(); } });
+  const ours = h('button', { class: 'quiet', onclick: async () => {
+    document.activeElement?.blur();
+    try { const made = await openAsOurs(f, at(f, t)); await close(true); view(made); } catch (e) { toast(`It can’t be read. ${e.message}`); }
+  } });
+  const save = h('button', { class: 'quiet', onclick: () => download(f, shown()) }, 'Download');
+  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), h('div', { class: 'title' }, name, about), actions);
   function topbar() {
-    const v = at(f, t) || f.v[0], i = around.indexOf(f);
-    const step = async (d) => { const o = around[(i + d + around.length) % around.length]; if (await close(true)) view(o); };
-    bar.replaceChildren(
-      h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')),
-      h('div', { class: 'title' }, h('h1', {}, v.name), h('span', {}, `${words.size(v.size)}, ${v.act} on ${where(v.by)}, ${when(v.t)}`)),
-      h('div', { class: 'actions' },
-        around.length > 1 && !history && [h('button', { class: 'round', 'aria-label': 'Previous file', onclick: () => step(-1) }, icon('back')), h('button', { class: 'round', 'aria-label': 'Next file', onclick: () => step(1) }, icon('next'))],
-        past === Infinity && h('button', { class: 'quiet', 'aria-pressed': String(history), onclick: async () => { document.activeElement?.blur(); if (!await put()) return; history = !history; low.className = 'viewlow'; t = Infinity; draw(); } }, history ? 'Close history' : `History (${f.v.length})`),
-        real && f.type === 'text' && !history && importer(f, v) && h('button', { class: 'quiet', onclick: async () => {
-          document.activeElement?.blur();
-          try { const made = await openAsOurs(f, at(f, t)); await close(true); view(made); } catch (e) { toast(`It can’t be read. ${e.message}`); }
-        } }, `Open in ${importer(f, v).name}`),
-        (real || !history) && h('button', { class: 'quiet', onclick: () => download(f, v) }, 'Download')));
+    const v = shown(), other = real && f.type === 'text' && !history && importer(f, v);
+    name.textContent = v.name;
+    about.textContent = `${words.size(v.size)}, ${v.act} on ${where(v.by)}, ${when(v.t)}`;
+    versions.textContent = history ? 'Close history' : `History (${f.v.length})`;
+    versions.setAttribute('aria-pressed', String(history));
+    if (other) ours.textContent = `Open in ${other.name}`;
+    const all = [...(around.length > 1 && !history ? steps : []), past === Infinity && versions, other && ours, (real || !history) && save].filter(Boolean);
+    if (all.length !== actions.children.length || all.some((e, i) => e !== actions.children[i])) actions.replaceChildren(...all);
   }
   function draw() {
     tape?.end();
@@ -1464,7 +1476,8 @@ function follow() {
   let view = null, wait = 0, next = 0, frame = 0;
   const take = () => {
     clearTimeout(wait);
-    // Nothing moves away under somebody who is naming or dragging something.
+    // Nothing moves away under somebody who is naming, pressing or dragging something.
+    if (pressed) return void (wait = setTimeout(take, 50));
     if (list.querySelector('input') || document.body.classList.contains('dragging')) return void (wait = setTimeout(take, 300));
     const t = performance.now();
     if (t < next) return void (wait = setTimeout(take, next - t));

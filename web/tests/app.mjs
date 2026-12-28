@@ -29,10 +29,14 @@ function parity(point, k) {
 await live('app', 7416, async (w) => {
   // The page opens the app in a new tab. In these tests that only writes down the address, and the answer is brought by hand.
   const asked = async (p) => { await w.until('the app is asked', () => p.js('!!window.asked')); const u = await p.js('window.asked'); await p.js('window.asked=null'); return u; };
-  const bring = async (B, url) => {
+  const bring = async (B, url, seen = async () => false) => {
     const pages = async () => (await B.raw('Target.getTargets')).result.targetInfos.filter((t) => t.type === 'page');
     for (const t of await pages()) if (t.url === 'about:blank' && t.attached === false) await B.raw('Target.closeTarget', { targetId: t.targetId });
-    const t = await B.window(url); await sleep(700); await t.close().catch(() => {}); await sleep(200);
+    const t = await B.window(url), end = Date.now() + 20000;
+    // The page closes itself when it has passed the answer on. A spoiled one is only seen in the window that asked.
+    const done = async () => !(await pages()).some((p) => p.targetId === t.id) || await Promise.race([t.js('!!window.passed').catch(() => true), sleep(500).then(() => false)]);
+    while (!(await done()) && !(await seen()) && Date.now() < end) await sleep(100);
+    await t.close().catch(() => {}); await sleep(200);
   };
   const me = 'me', A = await w.browser(), a = await A.window();
   await w.until('it starts with a question', () => a.js(`!!$('dialog.start')`));
@@ -41,7 +45,8 @@ await live('app', 7416, async (w) => {
   let url = await asked(a), u = new URL(url);
   w.check('it asks the app on this computer', u.origin === 'http://127.0.0.1:47110' && u.searchParams.get('return') === 'http://127.0.0.1:7416/' && !u.searchParams.has('from'), url);
   const good = answer(me, url, 0), bad = good.slice(0, -2) + (good.endsWith('00') ? '01' : '00');
-  await bring(A, bad); await w.until('a spoiled answer is refused', async () => /can’t be read|can't be read/.test(await a.js(`$('dialog.start').innerText`))); await a.shot('app-refused');
+  const refused = async () => /can’t be read|can't be read/.test(await a.js(`$('dialog.start').innerText`));
+  await bring(A, bad, refused); await w.until('a spoiled answer is refused', refused); await a.shot('app-refused');
   await a.click(a.text('Try again', 'dialog')); url = await asked(a);
   await bring(A, answer(me, url, 0));
   await w.until('the window that asked goes on by itself', () => a.js(`S.ready&&!$('dialog.start')`));

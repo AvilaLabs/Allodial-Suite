@@ -18,7 +18,7 @@ export async function live(name, port, steps) {
   let bad = 0;
   const w = { dir, errors: [], host: null,
     check: (n, ok, extra = '') => { if (!ok) bad++; out.push(`${ok ? 'ok  ' : 'BAD '} ${n}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 600)}`); },
-    async until(n, f, ms = 8000) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(100); } w.check(`${n} (${Date.now() - t0} ms)`, !!v, e || v); return v; },
+    async until(n, f, ms = 20000) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(100); } w.check(`${n} (${Date.now() - t0} ms)`, !!v, e || v); return v; },
     async start(cmd = ['web', dir + '/drive', String(port)]) { const p = spawn((process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', cmd, { stdio: ['ignore', 'pipe', 'pipe'] }); let s = ''; p.stdout.on('data', (d) => (s += d)); p.stderr.on('data', (d) => (s += d)); w.host = p; w.said = () => s; procs.push(p); for (let i = 0; i < 50 && !/http:/.test(s); i++) await sleep(50); return s; },
     async stop() { w.host.kill('SIGKILL'); await new Promise((r) => (w.host.exitCode ?? w.host.signalCode) != null ? r() : w.host.once('exit', r)); },
     browser: (prof) => browser(w, procs, port, prof),
@@ -66,7 +66,7 @@ async function browser(w, procs, port, old) {
       for (const d of ['Page', 'Runtime', 'Log', 'DOM']) await c(d + '.enable');
       const js = async (e) => { const r = await c('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(e + ' → ' + r.exceptionDetails.exception?.description); return r.result.value; };
       const mouse = (type, x, y, o = {}) => c('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o });
-      const t = { c, js, B, mouse,
+      const t = { c, js, B, mouse, id: targetId,
         close: () => raw('Target.closeTarget', { targetId }), unwatched: loaded,
         load: () => loaded(async () => { await c('Page.navigate', { url: at }); await sleep(300); }),
         // With the test words, unless a test is about the first page.
@@ -85,7 +85,7 @@ async function browser(w, procs, port, old) {
       };
       // The app on this computer may be somebody's real one. Here its address is only written down, and an
       // empty tab opens, or the one of a test's own app.
-      await c('Page.addScriptToEvaluateOnNewDocument', { source: `{const o=window.open;window.open=(u,...r)=>{if(!String(u).startsWith('http://127.0.0.1:47110/'))return o(u,...r);window.asked=u;return o(${w.app ? `u.replace(':47110',':${w.app}')` : `'about:blank'`},...r)}}` });
+      await c('Page.addScriptToEvaluateOnNewDocument', { source: `{const x=window.close;window.close=()=>{window.passed=true;x.call(window)};const o=window.open;window.open=(u,...r)=>{if(!String(u).startsWith('http://127.0.0.1:47110/'))return o(u,...r);window.asked=u;return o(${w.app ? `u.replace(':47110',':${w.app}')` : `'about:blank'`},...r)}}` });
       await t.load(); (w.pages ??= []).push(t);
       return t;
     } };

@@ -412,8 +412,21 @@ impl Rows {
             self.offset.get_or_insert(offset);
             self.note(format!("the host {why}"));
         }
+        if host < self.time {
+            self.not_later_than(host);
+        }
         self.time = host;
         Ok(host)
+    }
+
+    /// The host's clock was ahead, and with it what this computer remembers the time of. Nothing waits for that time
+    /// to come again.
+    fn not_later_than(&mut self, now: u64) {
+        let pairs = self.claimed.values_mut().chain(self.stuck.values_mut()).chain(self.gaps.values_mut());
+        pairs.for_each(|p| p.1 = p.1.min(now));
+        self.spoiled.values_mut().chain(self.reported.values_mut()).for_each(|t| *t = (*t).min(now));
+        self.lost.values_mut().for_each(|t| *t = (*t).min(now + 300));
+        self.retry.values_mut().for_each(|r| r.0 = r.0.min(now + r.1));
     }
 
     pub(crate) fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
@@ -1608,6 +1621,9 @@ impl Rows {
     fn say_it_is_over(&mut self) -> Result<()> {
         for _ in 0..50 {
             self.receive()?;
+            if self.last_read.is_none() {
+                continue; // it has just taken a new number, and has yet to read what was said under the old one
+            }
             if !self.state.over && self.computer == 0 {
                 // The others wouldn't hear of it, and what they say from now on would be lost.
                 let why = "computer numbers of this key are in use, so another computer has to change the key first";

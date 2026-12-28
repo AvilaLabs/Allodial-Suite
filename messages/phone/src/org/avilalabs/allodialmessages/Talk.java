@@ -115,9 +115,9 @@ final class Talk extends Page {
         plus.setContentDescription("Pictures, files, games and more");
         f.addView(plus, new LinearLayout.LayoutParams(Look.dp(on, 46), Look.dp(on, 48)));
         write = Look.field(on, "Message", false);
-        write.setMaxLines(6);
         write.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         write.setInputType(write.getInputType() | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        write.setMaxLines(6); // the line above forgets it
         LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
         w.setMargins(Look.dp(on, 8), 0, Look.dp(on, 8), 0);
         f.addView(write, w);

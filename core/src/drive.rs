@@ -635,7 +635,7 @@ impl Drive {
         if let Err(Fail::Lost(_)) = &r {
             let wait = before.map_or(20, |r| (r.1 * 2).min(3600));
             self.rows.retry.insert(which, (self.rows.time + wait, wait, f.sealed));
-            if self.asked.get(&which).is_none_or(|t| self.time >= t + DAY) {
+            if self.asked.get(&which).is_none_or(|t| self.time < *t || self.time >= t + DAY) {
                 self.tell(&[Op::Need { file: which.0, version: which.1 }])?;
                 self.asked.insert(which, self.time);
             }

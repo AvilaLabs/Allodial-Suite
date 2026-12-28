@@ -48,7 +48,12 @@ await live('programs', 7417, async (w) => {
   await w.until('the old version is back on the other screen', async () => (await screen(b)) === old && !old.includes('a7'), 15000);
   await sleep(1500); await b.click('.docs-edit'); await b.type(' after');
   await w.until('and writing goes on from it', async () => { const t = await words(a, 'Untitled.aldoc'); return t.includes('after') && !t.includes('a7'); }, 15000);
-  await shut(w, b);
+  // news comes between pressing and letting go
+  await b.safe(20000);
+  const x = await b.pos('.viewbar [aria-label=Close]');
+  await b.mouse('mouseMoved', ...x, { button: 'none' }); await b.mouse('mousePressed', ...x); await put(a, 'late'); await sleep(1500); await b.mouse('mouseReleased', ...x);
+  await w.until('a press isn’t lost when news comes', () => b.js(`!$('dialog.viewer')`), 5000);
+  await w.until('and the news comes too', async () => (await words(b, 'Untitled.aldoc')).includes('late'));
   // search
   await a.click('.search input'); await a.type('hedge');
   await w.until('found by what is inside', () => a.js(`[...document.querySelectorAll('.item')].some(e=>e.textContent.includes('hedge'))`));

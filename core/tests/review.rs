@@ -352,6 +352,30 @@ fn the_hosts_clock_is_wrong_for_a_moment() {
     assert_eq!(show(&a), show(&b));
 }
 
+/// Two computers hear from each other while the host's clock is far ahead. One of them is gone after that, and what it
+/// had heard can't be found any more. Nobody waits for that until the wrong time has come.
+#[test]
+fn nobody_waits_for_a_time_that_was_wrong() {
+    let (p, h) = (Place::new("clock3"), host());
+    let (a, b, c) = (p.dir("a"), p.dir("b"), p.dir("c"));
+    pass(&h, 400 * DAY);
+    files(&a, 2);
+    let (mut da, mut db, mut dc) = (add(&h, &a, 1), add(&h, &b, 2), add(&h, &c, 3));
+    sync(&h, &mut [&mut da, &mut db, &mut dc]);
+    fs::write(c.join("more"), "more").unwrap();
+    sync(&h, &mut [&mut da, &mut db, &mut dc]);
+    drop(dc);
+    *h.time.lock().unwrap() -= 400 * DAY;
+    for _ in 0..12 {
+        sync(&h, &mut [&mut da, &mut db]);
+        pass(&h, 3600);
+    }
+    sync(&h, &mut [&mut da, &mut db]);
+    println!("a safe {} {:?}, b safe {} {:?}", da.status.safe, da.status.notes, db.status.safe, db.status.notes);
+    assert!(da.status.safe && db.status.safe);
+    assert_eq!(show(&a), show(&b));
+}
+
 #[test]
 fn safe_while_the_hosts_clock_was_wrong() {
     let (p, h) = (Place::new("clock2"), host());
@@ -487,6 +511,42 @@ fn a_thief_comes_along_with_the_second_computer() {
     db.next_generation(&keys(2)).unwrap();
     sync(&h, &mut [&mut db, &mut da]);
     assert_eq!(show(&a), before);
+}
+
+/// One computer says that the key is over and gets no further. Another one was put back from an old copy, and is the
+/// first to move. What it said before that, and has forgotten, still counts.
+#[test]
+fn a_computer_from_an_old_copy_is_the_first_to_move() {
+    let (p, h) = (Place::new("oldfirst"), host());
+    let (a, b, old) = (p.dir("a"), p.dir("b"), p.0.join("old"));
+    files(&a, 2);
+    let (bad, mark) = (Arc::new(AtomicBool::new(true)), th("allodial-suite/v0/mark-name", &[&[2; 32]]));
+    let x = bad.clone();
+    let hook = Hook::new(&h, move |what, name| {
+        let now = what == "put_piece" && *name == mark && x.load(Ordering::SeqCst);
+        now.then(|| Fail::Host("no connection".into()))
+    });
+    let mut da = add(&h, &a, 1);
+    sync(&h, &mut [&mut da]);
+    drop(da);
+    assert!(std::process::Command::new("cp").arg("-a").args([&a, &old]).status().unwrap().success());
+    let mut da = Drive::open(&a, outside(&h, 5)).unwrap();
+    drop(add(&h, &b, 2));
+    let mut db = Drive::open(&b, with(&h, hook, 6)).unwrap();
+    sync(&h, &mut [&mut da, &mut db]);
+    fs::write(a.join("kept"), "kept").unwrap();
+    sync(&h, &mut [&mut da, &mut db]);
+    assert!(da.status.safe && db.status.safe && b.join("kept").exists());
+    drop(da);
+    assert!(db.next_generation(&keys(2)).is_err());
+    let mut da = Drive::open(&old, outside(&h, 7)).unwrap();
+    da.next_generation(&keys(2)).unwrap();
+    sync(&h, &mut [&mut da]);
+    bad.store(false, Ordering::SeqCst);
+    db.next_generation(&keys(2)).unwrap();
+    sync(&h, &mut [&mut da, &mut db]);
+    assert!(b.join("kept").exists(), "it was safe, and the new key lost it");
+    assert_eq!(show(&old), show(&b));
 }
 
 /// The host has lost one piece, the mark that generation 1 is in use.
