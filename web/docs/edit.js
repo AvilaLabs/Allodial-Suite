@@ -10,6 +10,36 @@
 
   // ---- finding things ----------------------------------------------------------------------------------------------
 
+  const regions = new WeakMap(), hollow = (l) => l.every((p) => isPara(p) && !p.runs.length);
+  /**
+   * Which cells of a table are one. A cell that is part of another names it, so rows and columns that somebody else puts in or
+   * moves can't shift it. If the parts don't make a full box any more, or somebody wrote in one that is covered, all of them are
+   * shown by themselves and nothing is hidden. Gives null, or { at: [r][c] → { down, across } or 0 if it's covered, tied: [r] }.
+   */
+  function regionsOf(t) {
+    if (regions.has(t)) return regions.get(t);
+    let out = null;
+    const parts = new Map(), R = new Map(t.rows.map((r, i) => [r.id, i])), C = new Map(t.cols.map((c, i) => [c.id, i]));
+    t.rows.forEach((row, r) => { if (row.looks) t.cols.forEach((c, k) => { const of = row.looks[c.id]?.of; if (!of || !R.has(of[0]) || !C.has(of[1])) return; const key = R.get(of[0]) * 1000 + C.get(of[1]); if (!parts.has(key)) parts.set(key, []); parts.get(key).push([r, k]); }); });
+    if (parts.size) {
+      const at = t.rows.map((r) => t.cols.map(() => null)), tied = t.rows.map(() => false);
+      for (const [key, list] of [...parts].sort((a, b) => a[0] - b[0])) {
+        const r0 = Math.floor(key / 1000), c0 = key % 1000, r1 = Math.max(r0, ...list.map((p) => p[0])), c1 = Math.max(c0, ...list.map((p) => p[1]));
+        let good = t.rows[r0].looks?.[t.cols[c0].id]?.of === undefined && list.every(([r, c]) => r >= r0 && c >= c0) && (r1 > r0 || c1 > c0);
+        for (let r = r0; r <= r1 && good; r++) for (let c = c0; c <= c1 && good; c++) if (r !== r0 || c !== c0) { const of = t.rows[r].looks?.[t.cols[c].id]?.of; good = at[r][c] === null && !parts.has(r * 1000 + c) && hollow(t.rows[r].cells[c]) && (!of || (of[0] === t.rows[r0].id && of[1] === t.cols[c0].id)); }
+        if (!good || at[r0][c0] !== null) continue;
+        for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) at[r][c] = 0;
+        at[r0][c0] = { down: r1 - r0 + 1, across: c1 - c0 + 1 };
+        for (let r = r0 + 1; r <= r1; r++) tied[r] = true;
+        out = { at, tied };
+      }
+    }
+    regions.set(t, out);
+    return out;
+  }
+  /** Whether a cell is hidden under a larger one. */
+  const covered = (t, r, c) => regionsOf(t)?.at[r][c] === 0;
+
   const maps = new WeakMap();
   /** Every paragraph in reading order, and where it is: { story: '' or a footnote, i: block, r, c, j: in a table, n: number }. */
   function places(doc) {
@@ -19,7 +49,7 @@
     const add = (p) => { p.n = m.all.length; m.all.push(p); m.by.set(p.id, p); };
     const story = (list, story) => list.forEach((b, i) => {
       if (b.kind === 'p') add({ id: b.id, story, i });
-      else if (b.kind === 'table') b.rows.forEach((row, r) => row.cells.forEach((l, c) => l.forEach((p, j) => add({ id: p.id, story, i, r, c, j }))));
+      else if (b.kind === 'table') b.rows.forEach((row, r) => row.cells.forEach((l, c) => !covered(b, r, c) && l.forEach((p, j) => add({ id: p.id, story, i, r, c, j }))));
     });
     story(doc.blocks, '');
     for (const n of noteOrder(doc)) if (doc.notes.has(n)) story(doc.notes.get(n), n);
@@ -79,7 +109,15 @@
     }
     const same = p.i === q.i && p.r === q.r && p.c === q.c;
     if (p.r === undefined && q.r === undefined ? true : same) return { p, q, from, to, i0: own(p), at0: from.at, i1: own(q), at1: to.at };
-    if (p.i === q.i) return { p, q, from, to, table: storyOf(doc, p)[p.i], r0: Math.min(p.r, q.r), r1: Math.max(p.r, q.r), c0: Math.min(p.c, q.c), c1: Math.max(p.c, q.c) };
+    if (p.i === q.i) {
+      const t = storyOf(doc, p)[p.i], all = regionsOf(t);
+      let r0 = Math.min(p.r, q.r), r1 = Math.max(p.r, q.r), c0 = Math.min(p.c, q.c), c1 = Math.max(p.c, q.c);
+      if (all) for (let grown = true; grown;) { // a cell that is only partly in it comes in whole
+        grown = false;
+        all.at.forEach((row, r) => row.forEach((s, c) => { if (!s || r > r1 || c > c1 || r + s.down <= r0 || c + s.across <= c0) return; const was = [r0, r1, c0, c1].join(); r0 = Math.min(r0, r); c0 = Math.min(c0, c); r1 = Math.max(r1, r + s.down - 1); c1 = Math.max(c1, c + s.across - 1); if (was !== [r0, r1, c0, c1].join()) grown = true; }));
+      }
+      return { p, q, from, to, table: t, r0, r1, c0, c1 };
+    }
     const top = (x) => (x.r === undefined ? x : { ...x, r: undefined, c: undefined, j: undefined });
     return { p: top(p), q: top(q), from, to, i0: p.i, at0: p.r === undefined ? from.at : undefined, i1: q.i, at1: q.r === undefined ? to.at : undefined };
   }
@@ -104,9 +142,9 @@
   function lookAt(doc, p) {
     const { runs } = get(doc, p.id), l = slice(runs, p.at - 1, p.at)[0], r = slice(runs, p.at, p.at + 1)[0], a = (l && p.at > 0 ? l : r)?.a || PLAIN;
     const one = p.at > 0 && r ? r.a : PLAIN;
-    if (!a.link && !a.comments && !a.added && !a.removed) return a;
+    if (!a.link && !a.comments && !a.added && !a.removed && !a.changed) return a;
     const both = (a.comments || []).filter((c) => one.comments?.includes(c));
-    return look({ ...a, link: one.link === a.link ? a.link : undefined, comments: both, added: undefined, removed: undefined });
+    return look({ ...a, link: one.link === a.link ? a.link : undefined, comments: both, added: undefined, removed: undefined, changed: undefined, was: undefined });
   }
   function remove(doc, sel) {
     if (shut(sel)) return { doc, sel };
@@ -141,15 +179,16 @@
     return put(doc, sel, text ? [run(text, a || lookAt(doc, sel.h))] : []);
   }
 
+  const FRESH = { added: undefined, removed: undefined, changed: undefined, was: undefined };
   /** Enter. */
   function split(doc, sel) {
     if (!shut(sel)) ({ doc, sel } = remove(doc, sel));
     const p = placeOf(doc, sel.h.id), b = blockAt(doc, p), n = sel.h.at, long = length(b.runs), list = listOf(doc, p), { a } = b;
     if (!long && (a.list || a.level)) return { doc: setPara(doc, p, para(b.id, a.level ? shape({ ...a, level: a.level - 1 || undefined, done: undefined }) : shape({ align: a.align, line: a.line }), [])), sel };
     if (!long && (a.style === 'quote' || a.style === 'code')) return { doc: setPara(doc, p, para(b.id, shape({ align: a.align, line: a.line }), [])), sel };
-    const heading = a.style && a.style !== 'quote' && a.style !== 'code', next = shape({ ...a, done: undefined, start: undefined, ...(heading && n === long ? { style: undefined } : {}) });
+    const heading = a.style && a.style !== 'quote' && a.style !== 'code', next = shape({ ...a, ...FRESH, done: undefined, start: undefined, ...(heading && n === long ? { style: undefined } : {}) });
     // At the very start the empty paragraph is the new one, so the text stays the same paragraph.
-    if (n === 0 && long) return { doc: setList(doc, p, swap(list, own(p), 0, para(newId(), heading ? shape({ ...a, style: undefined }) : a, []))), sel };
+    if (n === 0 && long) return { doc: setList(doc, p, swap(list, own(p), 0, para(newId(), shape({ ...a, ...FRESH, ...(heading ? { style: undefined } : {}) }), []))), sel };
     const late = para(newId(), next, slice(b.runs, n));
     return { doc: setList(doc, p, swap(list, own(p), 1, para(b.id, a, slice(b.runs, 0, n)), late)), sel: caret(late.id) };
   }
@@ -164,6 +203,7 @@
     const s = F.plain(b.runs);
     return d > 0 ? n + /^(\s*([\p{L}\p{N}\p{M}_'’]+|[^\s\p{L}\p{N}]+)?|[^])/u.exec(s.slice(n))[0].length : n - /(([\p{L}\p{N}\p{M}_'’]+|[^\s\p{L}\p{N}]+)?\s*|[^])$/u.exec(s.slice(0, n))[0].length;
   }
+  const lastCell = (t) => { for (let r = t.rows.length - 1; r >= 0; r--) for (let c = t.cols.length - 1; c >= 0; c--) if (!covered(t, r, c)) return t.rows[r].cells[c]; return t.rows[0].cells[0]; };
   /** Backspace and Delete. `far` takes a whole word. */
   function erase(doc, sel, d, far) {
     if (!shut(sel)) return remove(doc, sel);
@@ -174,14 +214,14 @@
       if (b.a.level) return { doc: setPara(doc, p, para(b.id, shape({ ...b.a, level: b.a.level - 1 || undefined }), b.runs)), sel };
       const l = list[i - 1];
       if (!l) return b.a.style ? { doc: setPara(doc, p, para(b.id, shape({ ...b.a, style: undefined }), b.runs)), sel } : { doc, sel };
-      if (l.kind === 'break') return { doc: setList(doc, p, swap(list, i - 1, 1)), sel };
-      if (l.kind === 'table') { const c = l.rows[l.rows.length - 1].cells[l.cols.length - 1], e = c[c.length - 1], next = !length(b.runs) && list[i + 1] ? setList(doc, p, swap(list, i, 1)) : doc; return { doc: next, sel: caret(e.id, length(e.runs)) }; }
+      if (l.kind !== 'p' && l.kind !== 'table') return { doc: setList(doc, p, swap(list, i - 1, 1)), sel };
+      if (l.kind === 'table') { const c = lastCell(l), e = c[c.length - 1], next = !length(b.runs) && list[i + 1] ? setList(doc, p, swap(list, i, 1)) : doc; return { doc: next, sel: caret(e.id, length(e.runs)) }; }
       if (!length(l.runs) && length(b.runs)) return { doc: setList(doc, p, swap(list, i - 1, 1)), sel };
       return { doc: setList(doc, p, swap(list, i - 1, 2, para(l.id, l.a, join(l.runs, b.runs)))), sel: caret(l.id, length(l.runs)) };
     }
     const r = list[i + 1];
     if (!r || r.kind === 'table') return { doc, sel };
-    if (r.kind === 'break') return { doc: setList(doc, p, swap(list, i + 1, 1)), sel };
+    if (r.kind !== 'p') return { doc: setList(doc, p, swap(list, i + 1, 1)), sel };
     if (!n && !length(b.runs)) return { doc: setList(doc, p, swap(list, i, 1)), sel: caret(r.id) };
     return { doc: setList(doc, p, swap(list, i, 2, para(b.id, b.a, join(b.runs, r.runs)))), sel };
   }
@@ -209,6 +249,9 @@
     const name = (id) => { const mine = id && !has.has(id) ? id : newId(); has.add(mine); return mine; };
     const flat = (l) => l.flatMap((x) => (isPara(x) ? [x] : x.kind === 'table' ? x.rows.map((r) => para(newId(), NORMAL, join(...r.cells.flatMap((c, k) => [k ? [run('\t')] : [], ...c.map((y) => y.runs)])))) : []));
     if (p.r !== undefined || p.story) blocks = flat(blocks);
+    // What was suggested in another document is only text here.
+    const theirs = (a) => ({ added: doc.suggestions.has(a.added) ? a.added : undefined, removed: doc.suggestions.has(a.removed) ? a.removed : undefined, ...(doc.suggestions.has(a.changed) ? {} : { changed: undefined, was: undefined }) });
+    const plainer = (a, make) => (a && (a.added || a.removed || a.changed) ? make({ ...a, ...theirs(a) }) : a);
     const notes = new Map(doc.notes), pics = new Map(doc.pics), renamed = new Map();
     for (const [k, v] of more.pics || []) if (!pics.has(k)) pics.set(k, v);
     const letters = (runs) => join(runs.flatMap((r) => {
@@ -220,10 +263,10 @@
         if (!renamed.has(o.note)) { const id = noteOrder(doc).includes(o.note) ? newId() : o.note; renamed.set(o.note, id); notes.set(id, flat(text).map((x) => para(name(x.id), x.a, x.runs))); }
         o = F.thing({ note: renamed.get(o.note) });
       }
-      if (a.comments || a.added || a.removed) a = look({ ...a, comments: a.comments?.filter((c) => doc.comments.has(c)), added: doc.suggestions.has(a.added) ? a.added : undefined, removed: doc.suggestions.has(a.removed) ? a.removed : undefined });
+      if (a.comments || a.added || a.removed || a.changed) a = look({ ...a, ...theirs(a), comments: a.comments?.filter((c) => doc.comments.has(c)) });
       return [o ? run(OBJECT, a, o) : run(r.t, a)];
     }));
-    const fresh = (x) => (isPara(x) ? para(name(x.id), x.a, letters(x.runs)) : x.kind === 'table' ? { ...x, id: name(x.id), rows: x.rows.map((r) => ({ ...r, cells: r.cells.map((c) => c.map(fresh)) })) } : { ...x, id: name(x.id) });
+    const fresh = (x) => (isPara(x) ? para(name(x.id), plainer(x.a, shape), letters(x.runs)) : x.kind === 'table' ? { ...x, id: name(x.id), a: plainer(x.a, F.table), rows: x.rows.map((r) => ({ ...r, a: plainer(r.a, F.row), cells: r.cells.map((c) => c.map(fresh)) })) } : { ...x, id: name(x.id) });
     const list = blocks.map(fresh), base = () => ({ ...doc, notes, pics });
     if (!list.length) return { doc, sel };
     const last = list[list.length - 1], long = length(b.runs);
@@ -311,7 +354,7 @@
     if (s[0] === '#') return { ...a, style: 'h' + s.length, list: undefined, level: undefined };
     if (s === '>') return { ...a, style: 'quote' };
     if (s === '```') return { style: 'code' };
-    if (a.style && a.style !== 'quote') return null;
+    if (a.style && a.style !== 'quote' && a.style !== 'caption') return null;
     if (s[0] === '[') return { ...a, list: 'check', done: /x/i.test(s) ? 1 : undefined };
     if (/\d/.test(s)) { const n = parseInt(s); return a.list ? null : { ...a, list: 'number', start: n > 1 ? n : undefined }; }
     return a.list ? null : { ...a, list: 'bullet' };
@@ -319,6 +362,8 @@
 
   // ---- things in the text --------------------------------------------------------------------------------------------------------------
 
+  /** What stands at a place, if it is a thing and not a letter. */
+  const thingAt = (doc, p) => slice(get(doc, p.id)?.runs || [], p.at, p.at + 1)[0]?.o || null;
   const object = (doc, sel, o) => put(doc, sel, [run(OBJECT, PLAIN, F.thing(o))]);
   function addPic(doc, sel, { bytes, type, w, h, alt }) {
     const id = newId();
@@ -346,7 +391,60 @@
     const late = para(newId(), n === long ? NORMAL : now.a, slice(now.runs, n));
     return { doc: setList(doc, p, swap(list, p.i, 1, ...(long || list[p.i - 1]?.kind !== 'p' ? [para(now.id, now.a, slice(now.runs, 0, n))] : []), b, late)), sel: caret(late.id) };
   }
-  const addBreak = (doc, sel) => block(doc, sel, { id: newId(), kind: 'break' });
+  const addBreak = (doc, sel) => block(doc, sel, F.mark('break'));
+  const addRule = (doc, sel) => block(doc, sel, F.mark('rule'));
+  const addToc = (doc, sel, levels = 3) => block(doc, sel, F.mark('toc', { levels }));
+  const addEquation = (doc, sel, eq) => object(doc, sel, { eq });
+  /** Lines under a picture that say what it shows. If there are some, the cursor goes there. */
+  function addCaption(doc, p) {
+    const place = placeOf(doc, p.id), b = blockAt(doc, place), list = listOf(doc, place), i = own(place), next = list[i + 1];
+    if (next?.kind === 'p' && next.a.style === 'caption') return { doc, sel: caret(next.id, length(next.runs)) };
+    const c = para(newId(), shape({ style: 'caption', align: b.a.align }), []);
+    return { doc: setList(doc, place, swap(list, i + 1, 0, c)), sel: caret(c.id) };
+  }
+
+  /** The blocks from a heading up to the next one that isn't below it, as [from, to). */
+  function sectionOf(doc, id) {
+    const i = doc.blocks.findIndex((b) => b.id === id), deep = (b) => (b.kind === 'p' && /^h\d$/.test(b.a.style || '') ? +b.a.style[1] : 9);
+    if (i < 0) return null;
+    let e = i + 1;
+    while (e < doc.blocks.length && deep(doc.blocks[e]) > deep(doc.blocks[i])) e++;
+    return [i, e];
+  }
+  /** Moves a heading with all that belongs to it in front of block number `to`. */
+  function moveSection(doc, sel, id, to) {
+    const s = sectionOf(doc, id);
+    if (!s || (to >= s[0] && to <= s[1])) return { doc, sel };
+    const part = doc.blocks.slice(...s), rest = swap(doc.blocks, s[0], s[1] - s[0]), at = to > s[0] ? to - part.length : to;
+    return { doc: { ...doc, blocks: F.whole(swap(rest, at, 0, ...part), 'text') }, sel };
+  }
+  /** Moves the selected paragraphs, or the row of a table, one up or down. */
+  function shift(doc, sel, d) {
+    const s = span(doc, sel);
+    if (s.p.r !== undefined) {
+      const t = storyOf(doc, s.p)[s.p.i], r0 = s.table ? s.r0 : s.p.r, r1 = s.table ? s.r1 : s.p.r, to = d < 0 ? r0 - 1 : r1 + 1;
+      if (to < 0 || to >= t.rows.length) return { doc, sel };
+      const part = t.rows.slice(r0, r1 + 1), rows = swap(swap(t.rows, r0, part.length), d < 0 ? r0 - 1 : r0 + 1, 0, ...part);
+      return { doc: setList(doc, { ...s.p, r: undefined }, swap(storyOf(doc, s.p), s.p.i, 1, { ...t, rows })), sel };
+    }
+    const list = listOf(doc, s.p), n = s.i1 - s.i0 + 1, to = s.i0 + d;
+    if (to < 0 || to + n > list.length) return { doc, sel };
+    return { doc: setList(doc, s.p, swap(swap(list, s.i0, n), to, 0, ...list.slice(s.i0, s.i1 + 1))), sel };
+  }
+  /** Capital letters: `upper`, `lower`, or `title` for the first letter of each word. */
+  function changeCase(doc, sel, how) {
+    for (const { p, b, from, to } of pieces(doc, sel)) {
+      let open = true;
+      const mid = slice(b.runs, from, to).map((r) => (r.o ? r : run(how === 'upper' ? r.t.toLocaleUpperCase() : how === 'lower' ? r.t.toLocaleLowerCase() : [...r.t].map((c) => { const out = open ? c.toLocaleUpperCase() : c.toLocaleLowerCase(); open = !/[\p{L}\p{N}\p{M}'’]/u.test(c); return out; }).join(''), r.a)));
+      if (from < to) doc = setPara(doc, p, para(b.id, b.a, join(slice(b.runs, 0, from), mid, slice(b.runs, to))));
+    }
+    return { doc, sel: inside(doc, sel) };
+  }
+  /** Changes a style for the whole document. */
+  function setStyles(doc, name, change) {
+    const now = change ? { ...doc.styles[name], ...change } : {};
+    return { ...doc, styles: F.readStyles({ ...doc.styles, [name]: now }) };
+  }
 
   // ---- tables ----------------------------------------------------------------------------------------------------------------------------
 
@@ -371,27 +469,102 @@
     const { down, right, ...plain } = t, next = setList(doc, top, swap(list, at.p.i, 1, plain));
     return { doc: next, sel: down || right || !placeOf(next, sel.h.id) ? caret(c.id) : caret(sel.h.id, sel.h.at) };
   }
-  const addRow = (doc, sel, d) => changeTable(doc, sel, (t, { r }) => ({ ...t, rows: swap(t.rows, r + (d > 0 ? 1 : 0), 0, { id: newId(), cells: t.cols.map(cell) }), down: d > 0 ? 1 : 0 }));
-  const addColumn = (doc, sel, d) => changeTable(doc, sel, (t, { c }) => {
-    const k = c + (d > 0 ? 1 : 0);
-    return { ...t, cols: swap(t.cols, k, 0, { id: newId(), w: t.cols[c].w }), rows: t.rows.map((r) => ({ ...r, cells: swap(r.cells, k, 0, cell()) })), right: d > 0 ? 1 : 0 };
-  });
+  /** What a new cell looks like, from the one beside it: the same colour, and part of a larger cell if it lies in the middle of one. */
+  function between(t, a, b) {
+    const [p, q] = [a, b].map((x) => (x && t.rows[x[0]] && t.cols[x[1]] ? { ...t.rows[x[0]].looks?.[t.cols[x[1]].id], of: t.rows[x[0]].looks?.[t.cols[x[1]].id]?.of || (regionsOf(t)?.at[x[0]][x[1]] ? [t.rows[x[0]].id, t.cols[x[1]].id] : undefined) } : null)), near = p || q;
+    return F.cell({ ...near, of: p?.of && q?.of && F.equal(p.of, q.of) ? p.of : undefined });
+  }
+  const lookAll = (cols, f) => { const out = {}; cols.forEach((c, i) => { const a = f(i); if (a !== F.BARE) out[c.id] = a; }); return out; };
+  function insertRow(t, r, near = r) {
+    const head = t.a?.head && near === 0;
+    const row = { id: newId(), cells: t.cols.map(cell), looks: lookAll(t.cols, (c) => { const a = between(t, [r - 1, c], [r, c]); return head ? F.cell({ of: a.of }) : near === r ? F.cell({ ...t.rows[r]?.looks?.[t.cols[c].id], of: a.of }) : a; }) };
+    return { ...t, rows: swap(t.rows, r, 0, row) };
+  }
+  function insertColumn(t, c, near = Math.max(0, c - 1)) {
+    const col = { id: newId(), w: Math.round(t.cols.reduce((n, k) => n + k.w, 0) / t.cols.length) || t.cols[near].w };
+    return { ...t, cols: swap(t.cols, c, 0, col), rows: t.rows.map((r, i) => { const a = between(t, [i, c - 1], [i, c]); return { ...r, looks: a === F.BARE ? r.looks : { ...r.looks, [col.id]: a }, cells: swap(r.cells, c, 0, cell()) }; }) };
+  }
+  const addRow = (doc, sel, d) => changeTable(doc, sel, (t, { r, c }) => { const n = regionsOf(t)?.at[r][c]?.down || 1; return { ...insertRow(t, d > 0 ? r + n : r, r), down: d > 0 ? n : 0 }; });
+  const addColumn = (doc, sel, d) => changeTable(doc, sel, (t, { r, c }) => { const n = regionsOf(t)?.at[r][c]?.across || 1; return { ...insertColumn(t, d > 0 ? c + n : c, c), right: d > 0 ? n : 0 }; });
+  /** After a row or a column is gone, what is left of a larger cell is one again, with what was written in it. */
+  function mend(was, t) {
+    const all = regionsOf(was);
+    if (!all) return t;
+    let { rows } = t;
+    all.at.forEach((line, r) => line.forEach((s, c) => {
+      if (!s) return;
+      const ids = []; // the parts that are still there
+      for (let i = r; i < r + s.down; i++) for (let k = c; k < c + s.across; k++) { const x = rows.findIndex((q) => q.id === was.rows[i].id), y = t.cols.findIndex((q) => q.id === was.cols[k].id); if (x >= 0 && y >= 0) ids.push([x, y]); }
+      if (!ids.length || (ids[0][0] === rows.findIndex((q) => q.id === was.rows[r].id) && ids[0][1] === t.cols.findIndex((q) => q.id === was.cols[c].id))) return;
+      const [x0, y0] = ids[0], first = was.rows[r].cells[c], look0 = was.rows[r].looks?.[was.cols[c].id];
+      rows = rows.map((q, x) => { const mine = ids.filter((p) => p[0] === x); if (!mine.length) return q; const looks = { ...q.looks }; for (const [, y] of mine) looks[t.cols[y].id] = F.cell({ ...look0, of: x === x0 && y === y0 ? undefined : [rows[x0].id, t.cols[y0].id] }); return { ...q, looks, cells: x === x0 ? q.cells.map((l, y) => (y === y0 && !hollow(first) ? first : l)) : q.cells }; });
+    }));
+    return { ...t, rows };
+  }
   const area = (doc, sel) => { const s = span(doc, sel), t = tableAt(doc, sel.h.id); return s.table ? s : { r0: t.r, r1: t.r, c0: t.c, c1: t.c }; };
-  const dropRow = (doc, sel) => changeTable(doc, sel, (t) => { const s = area(doc, sel), rows = t.rows.filter((_, i) => i < s.r0 || i > s.r1); return rows.length ? { ...t, rows } : null; });
+  const dropRow = (doc, sel) => changeTable(doc, sel, (t) => { const s = area(doc, sel), rows = t.rows.filter((_, i) => i < s.r0 || i > s.r1); return rows.length ? mend(t, { ...t, rows }) : null; });
   const dropColumn = (doc, sel) => changeTable(doc, sel, (t) => {
     const s = area(doc, sel), keep = (_, i) => i < s.c0 || i > s.c1, cols = t.cols.filter(keep);
-    return cols.length ? { ...t, cols, rows: t.rows.map((r) => ({ ...r, cells: r.cells.filter(keep) })) } : null;
+    return cols.length ? mend(t, { ...t, cols, rows: t.rows.map((r) => ({ ...r, cells: r.cells.filter(keep) })) }) : null;
   });
   const dropTable = (doc, sel) => changeTable(doc, sel, () => null);
+  const areaCells = (s, f) => { for (let r = s.r0; r <= s.r1; r++) for (let c = s.c0; c <= s.c1; c++) f(r, c); };
+  /** Several cells as one. All that was written in them is in it. */
+  function joinCells(doc, sel) {
+    const s = span(doc, sel);
+    if (!s.table || (s.r0 === s.r1 && s.c0 === s.c1)) return { doc, sel };
+    const t = s.table, of = [t.rows[s.r0].id, t.cols[s.c0].id], text = [];
+    areaCells(s, (r, c) => { for (const p of t.rows[r].cells[c]) if (p.runs.length) text.push(p); });
+    const rows = t.rows.map((row, r) => (r < s.r0 || r > s.r1 ? row : { ...row, looks: { ...row.looks, ...Object.fromEntries(t.cols.slice(s.c0, s.c1 + 1).map((k, i) => [k.id, F.cell({ ...t.rows[s.r0].looks?.[of[1]], of: r === s.r0 && !i ? undefined : of })])) },
+      cells: row.cells.map((l, c) => (c < s.c0 || c > s.c1 ? l : r === s.r0 && c === s.c0 ? (text.length ? text : l) : cell())) }));
+    const out = setList(doc, { ...s.p, r: undefined }, swap(storyOf(doc, s.p), s.p.i, 1, { ...t, rows })), first = (text[0] || t.rows[s.r0].cells[s.c0][0]).id;
+    return { doc: out, sel: caret(first) };
+  }
+  /** Large cells back into the ones they were made of. */
+  const splitCells = (doc, sel) => changeTable(doc, sel, (t) => {
+    const s = area(doc, sel), gone = new Set();
+    areaCells(s, (r, c) => { if (regionsOf(t)?.at[r][c]) gone.add(t.rows[r].id + ' ' + t.cols[c].id); });
+    return { ...t, rows: t.rows.map((r) => ({ ...r, looks: r.looks && Object.fromEntries(Object.entries(r.looks).map(([k, a]) => [k, a.of && gone.has(a.of.join(' ')) ? F.cell({ ...a, of: undefined }) : a])) })) };
+  });
+  const canSplit = (doc, sel) => { const t = tableAt(doc, sel.h.id), s = t && area(doc, sel); let yes = false; if (s) areaCells(s, (r, c) => { if (regionsOf(t.t)?.at[r][c]) yes = true; }); return yes; };
+  const lookCells = (doc, sel, change) => changeTable(doc, sel, (t) => { const s = area(doc, sel); return { ...t, rows: t.rows.map((row, r) => (r < s.r0 || r > s.r1 ? row : { ...row, looks: { ...row.looks, ...Object.fromEntries(t.cols.slice(s.c0, s.c1 + 1).map((k) => [k.id, F.cell({ ...row.looks?.[k.id], ...change })])) } })) }; });
+  const cellLook = (doc, sel) => { const t = tableAt(doc, sel.h.id); return (t && t.t.rows[t.r].looks?.[t.t.cols[t.c].id]) || F.BARE; };
+  const setTable = (doc, sel, change) => changeTable(doc, sel, (t) => ({ ...t, a: F.table({ ...t.a, ...change }) }));
+  /** What a cell says, as something to put in order: a number if it is one, also with a currency or in the way of the country. */
+  function sortKey(l) {
+    const s = l.map((p) => F.factsOf(p).text).join(' ').trim(), bare = s.replace(/^[^\d.,\-−(]+|[^\d)]+$/g, '').replace(/[\s\u00a0\u202f'’]/g, '').replace('−', '-');
+    if (/^\(?-?[\d.,]+\)?$/.test(bare) && s.replace(/[\d.,\s\u00a0\u202f'’()−-]/g, '').length <= 4) {
+      const last = Math.max(bare.lastIndexOf(','), bare.lastIndexOf('.')), tail = bare.length - last - 1, cut = last >= 0 && (tail !== 3 || (bare.match(/[.,]/g).length > 1 && new Set(bare.match(/[.,]/g)).size > 1) || /^-?0[.,]/.test(bare));
+      const n = parseFloat((cut ? bare.slice(0, last).replace(/[.,]/g, '') + '.' + bare.slice(last + 1) : bare.replace(/[.,]/g, '')).replace(/[()]/g, ''));
+      if (Number.isFinite(n)) return bare[0] === '(' ? -n : n;
+    }
+    return s.toLowerCase();
+  }
+  const canSort = (t) => t.rows.length > (t.a?.head ? 2 : 1) && !regionsOf(t)?.tied.some(Boolean);
+  /** Rows in the order of what one column says. The header stays where it is, and so do empty cells at the end. */
+  const sortRows = (doc, sel, d) => changeTable(doc, sel, (t, { c }) => {
+    if (!canSort(t)) return t;
+    const head = t.a?.head ? 1 : 0, keys = new Map(t.rows.map((r) => [r, sortKey(r.cells[c])]));
+    const less = (a, b) => { const [p, q] = [keys.get(a), keys.get(b)]; if (p === '' || q === '') return p === q ? 0 : p === '' ? 1 : -1; if (typeof p !== typeof q) return typeof p === 'number' ? -1 : 1; return d * (typeof p === 'number' ? p - q : p.localeCompare(q)); };
+    return { ...t, rows: [...t.rows.slice(0, head), ...t.rows.slice(head).sort(less)] };
+  });
+  const evenColumns = (doc, sel) => changeTable(doc, sel, (t) => ({ ...t, cols: t.cols.map((c) => ({ ...c, w: 100 })) }));
+  /** Moves the column of the cursor to the left or right. */
+  const shiftColumn = (doc, sel, d) => changeTable(doc, sel, (t, { c }) => {
+    const to = c + d, move = (l) => { const out = [...l], [x] = out.splice(c, 1); out.splice(to, 0, x); return out; };
+    return to < 0 || to >= t.cols.length ? t : { ...t, cols: move(t.cols), rows: t.rows.map((r) => ({ ...r, cells: move(r.cells) })) };
+  });
   function widths(doc, id, w) {
     const i = doc.blocks.findIndex((b) => b.id === id), t = doc.blocks[i];
     return t ? { ...doc, blocks: swap(doc.blocks, i, 1, { ...t, cols: t.cols.map((c, k) => ({ ...c, w: Math.max(10, Math.round(w[k])) })) }) } : doc;
   }
   /** Tab in a table: the next cell, and a new row after the last. */
   function nextCell(doc, sel, d) {
-    const at = tableAt(doc, sel.h.id), n = at.r * at.t.cols.length + at.c + d;
+    const at = tableAt(doc, sel.h.id), wide = at.t.cols.length;
+    let n = at.r * wide + at.c + d;
+    while (n >= 0 && n < at.t.rows.length * wide && covered(at.t, Math.floor(n / wide), n % wide)) n += d;
     if (n < 0) return { doc, sel };
-    if (n >= at.t.rows.length * at.t.cols.length) { const out = addRow(doc, sel, 1); return { doc: out.doc, sel: caret(tableAt(out.doc, out.sel.h.id).t.rows[at.r + 1].cells[0][0].id) }; }
+    if (n >= at.t.rows.length * at.t.cols.length) { const last = at.t.rows.length, out = changeTable(doc, sel, (t) => insertRow(t, last, last - 1)); return { doc: out.doc, sel: caret(storyOf(out.doc, at.p)[at.p.i].rows[last].cells[0][0].id) }; }
     const list = at.t.rows[Math.floor(n / at.t.cols.length)].cells[n % at.t.cols.length], e = list[list.length - 1];
     return { doc, sel: { a: caret(list[0].id).a, h: { id: e.id, at: length(e.runs) } } };
   }
@@ -414,30 +587,72 @@
     }
     return { ...doc, comments };
   }
-  /** Takes over a suggested edit, or drops it. */
-  function settle(doc, id, yes) {
-    for (const p of [...places(doc).all]) {
-      const place = placeOf(doc, p.id), b = blockAt(doc, place);
-      if (!b.runs.some((r) => r.a.added === id || r.a.removed === id)) continue;
-      const runs = b.runs.flatMap((r) => ((yes ? r.a.removed : r.a.added) === id ? [] : [r.a.added === id || r.a.removed === id ? run(r.t, look({ ...r.a, added: undefined, removed: undefined }), r.o) : r]));
-      doc = setPara(doc, place, para(b.id, b.a, join(runs)));
-    }
+  /**
+   * Takes over suggested edits, or drops them. `which` says for the id of one whether it's meant. If the sign of a paragraph goes,
+   * its text goes on in the one before it.
+   */
+  function settleAll(doc, which, yes) {
+    const gone = (a) => !!a && which((yes ? a.removed : a.added)) && !!(yes ? a.removed : a.added);
+    const calm = (a, make) => {
+      if (!a || !((a.added && which(a.added)) || (a.removed && which(a.removed)) || (a.changed && which(a.changed)))) return a;
+      const o = { ...a };
+      if (o.added && which(o.added)) delete o.added;
+      if (o.removed && which(o.removed)) delete o.removed;
+      if (o.changed && which(o.changed)) { const { was } = o; delete o.changed; delete o.was; if (!yes) { for (const k of Object.keys(o)) if (!['added', 'removed', 'comments'].includes(k)) delete o[k]; Object.assign(o, was); } }
+      return make(o);
+    };
+    const list = (l, seed) => {
+      if (!l.some((b) => F.factsOf(b).edits.some(which))) return l;
+      const out = [];
+      for (const b of l) {
+        if (!isPara(b)) {
+          if (gone(b.a)) continue;
+          if (b.kind !== 'table') { out.push(b.a ? { ...b, a: calm(b.a, F.kinds[b.kind]) } : b); continue; }
+          const rows = b.rows.filter((r) => !gone(r.a)).map((r) => ({ ...r, a: calm(r.a, F.row), cells: r.cells.map((c) => list(c, b.id + r.id)) }));
+          if (rows.length) out.push(mend(b, { ...b, a: calm(b.a, F.table), rows }));
+          continue;
+        }
+        const runs = join(b.runs.flatMap((r) => (gone(r.a) ? [] : [run(r.t, calm(r.a, look), r.o)]))), last = out[out.length - 1];
+        if (gone(b.a)) { if (last && isPara(last)) out[out.length - 1] = para(last.id, last.a, join(last.runs, runs)); else if (runs.length) out.push(para(b.id, calm(b.a, shape), runs)); continue; }
+        out.push(para(b.id, calm(b.a, shape), runs));
+      }
+      return F.whole(out, seed);
+    };
+    const notes = new Map(doc.notes), blocks = list(doc.blocks, 'text');
+    for (const [n, l] of notes) notes.set(n, list(l, n));
     const suggestions = new Map(doc.suggestions);
-    suggestions.delete(id);
-    return { ...doc, suggestions };
+    for (const id of suggestions.keys()) if (which(id)) suggestions.delete(id);
+    return { ...doc, blocks, notes, suggestions };
+  }
+  const settle = (doc, id, yes) => settleAll(doc, (x) => x === id, yes);
+  /** All suggested edits in the order of the text, as [{ id, by, at, p: a place, added, removed, look }]. */
+  function edits(doc) {
+    const out = new Map(), add = (id, p, kind, text) => { if (!id) return; if (!out.has(id)) out.set(id, { id, by: '', at: 0, ...doc.suggestions.get(id), p, added: '', removed: '', look: false }); const e = out.get(id); if (kind === 'look') e.look = true; else if (e[kind].length < 200) e[kind] += text; };
+    const some = (a, p, text) => { if (!a) return; add(a.added, p, 'added', text); add(a.removed, p, 'removed', text); add(a.changed, p, 'look', ''); };
+    const walk = (list) => { for (const b of list) {
+      if (!F.factsOf(b).edits.length) continue;
+      if (b.kind === 'table') { const p = at(b.rows[0].cells[0][0].id); some(b.a, p, 'table'); for (const r of b.rows) { some(r.a, at(r.cells[0][0].id), 'row'); r.cells.forEach(walk); } continue; }
+      if (b.kind !== 'p') { const i = list.indexOf(b), q = list.slice(i).find(isPara) || list.find(isPara); some(b.a, at(q.id), b.kind === 'break' ? 'page break' : 'line'); continue; }
+      let n = 0;
+      some(b.a, at(b.id), '¶');
+      for (const r of b.runs) { some(r.a, at(b.id, n), r.o ? (r.o.pic ? 'picture' : r.o.eq !== undefined ? r.o.eq : 'footnote') : r.t); n += r.t.length; }
+    } };
+    for (const l of [doc.blocks, ...noteOrder(doc).map((n) => doc.notes.get(n) || [])]) walk(l);
+    return [...out.values()];
   }
 
   // ---- finding ---------------------------------------------------------------------------------------------------------------------------------------
 
   /** Where some words are, as [{ id, from, to }]. Capital letters don't matter unless `exact` is set. */
-  function search(doc, words, { exact = false } = {}) {
+  function search(doc, words, { exact = false, whole = false } = {}) {
     if (!words) return [];
     const bare = (s) => (exact ? s : s.toLowerCase()), want = bare(words), out = [];
     for (const p of places(doc).all) {
       const s = F.plain(blockAt(doc, p).runs);
       let low = bare(s);
       if (low.length !== s.length) low = [...s].map((c) => { const l = c.toLowerCase(); return l.length === c.length ? l : c; }).join('');
-      for (let i = low.indexOf(want); i >= 0; i = low.indexOf(want, i + want.length)) out.push({ id: p.id, from: i, to: i + want.length });
+      const letter = (c) => c !== undefined && c !== '' && /[\p{L}\p{N}\p{M}_]/u.test(c);
+      for (let i = low.indexOf(want); i >= 0; i = low.indexOf(want, i + want.length)) if (!whole || !((letter(s[i - 1]) && letter(s[i])) || (letter(s[i + want.length]) && letter(s[i + want.length - 1])))) out.push({ id: p.id, from: i, to: i + want.length });
     }
     return out;
   }
@@ -451,7 +666,10 @@
   const words = (doc) => { let n = 0; for (const l of F.stories(doc)) for (const b of l) n += F.factsOf(b).words; return n; };
   const headings = (doc) => doc.blocks.filter((b) => b.kind === 'p' && /^(title|h\d)$/.test(b.a.style || '') && F.factsOf(b).text.trim()).map((b) => ({ id: b.id, level: b.a.style === 'title' ? 0 : +b.a.style[1], text: F.factsOf(b).text }));
 
-  D.edit = { places, placeOf, listOf, own, get, blockAt, setPara, noteOrder, caret, shut, start, inside, ordered, before, span, pieces, lookAt, remove, put, type, split, step, word, erase, copy, paste, letters, common, paras, setStyle, toggleList, indent,
+  /** What a table of contents lists. */
+  const tocOf = (doc, b) => headings(doc).filter((x) => x.level >= 1 && x.level <= (b.a?.levels || 3));
+
+  D.edit = { regionsOf, covered, thingAt, addRule, addToc, addEquation, addCaption, sectionOf, moveSection, shift, changeCase, setStyles, joinCells, splitCells, canSplit, lookCells, cellLook, setTable, sortRows, canSort, evenColumns, shiftColumn, insertRow, insertColumn, changeTable, settleAll, edits, tocOf, setList, swap, area, places, placeOf, listOf, own, get, blockAt, setPara, noteOrder, caret, shut, start, inside, ordered, before, span, pieces, lookAt, remove, put, type, split, step, word, erase, copy, paste, letters, common, paras, setStyle, toggleList, indent,
     numbers, shorthand, object, addPic, setThing, addNote, addBreak, addTable, tableAt, addRow, addColumn, dropRow, dropColumn, dropTable, widths, nextCell, textIn, addComment, setComment, settle, search, replace, words, headings };
 })();
 if (typeof module !== 'undefined') module.exports = require('./format.js');

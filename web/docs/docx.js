@@ -139,7 +139,7 @@
         if (fields.some((f) => !f.shown) || !t) return;
         const l = { ...a, comments: open.size ? [...open] : undefined };
         if (l.gone) return;
-        delete l.gone;
+        delete l.gone; delete l.fixed;
         if (!l.added && !l.removed) last = null;
         const url = fields.findLast?.((f) => f.link)?.link;
         if (url) l.link = url;
