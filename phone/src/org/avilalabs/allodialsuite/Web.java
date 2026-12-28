@@ -203,7 +203,13 @@ final class Web extends WebView {
 
         @Override public void onHideCustomView() { on.whole(null, null); }
 
-        @Override public void onPermissionRequest(PermissionRequest r) { r.deny(); }
+        /** Only the picture of the camera, and only for our own page. Whoever wants the sound as well gets nothing. */
+        @Override public void onPermissionRequest(PermissionRequest r) {
+            String[] what = r.getResources();
+            if (ORIGIN.equals(r.getOrigin().toString().replaceFirst("/$", "")) && what.length == 1 && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(what[0]))
+                on.film(yes -> { if (yes) r.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else r.deny(); });
+            else r.deny();
+        }
 
         /** A link for a new window. The view for it only finds out where it goes. */
         @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message result) {

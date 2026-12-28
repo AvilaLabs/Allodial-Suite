@@ -170,6 +170,26 @@ try {
   await back();
   check('and then the file', await js(`!document.querySelector('dialog.viewer[open]')`));
 
+  console.log('\nThe camera');
+  const film = `globalThis.said = ''; Phone.film().then((s) => { globalThis.film = s; said = s.getTracks().map((t) => t.kind + ' ' + t.readyState).join(); }, (e) => { said = e.message + e.settings; }); 0`;
+  const using = () => !/Active Camera Clients:\s*\[\s*\]/.test(sh('dumpsys media.camera'));
+  const allowed = () => /permission\.CAMERA: granted=true/.test(sh(`dumpsys package ${APP}`));
+  check('it isn\'t allowed at first', !allowed());
+  await js(film);
+  await press('Android asks, and somebody says no', /don.t allow/i);
+  await until('the page hears about it', () => js(`said === 'Drive may not use the camera.true'`));
+  await js(film);
+  await press('it asks once more, and now it is allowed', /while using/i);
+  await until('the page gets the picture, and no sound', () => js(`said === 'video live'`));
+  check('the camera is on', using());
+  for (const what of ['{ audio: true }', '{ audio: true, video: true }']) check(`nothing for ${what}`, await js(`navigator.mediaDevices.getUserMedia(${what}).then(() => 'got it', (e) => e.name)`) === 'NotAllowedError');
+  sh('input keyevent HOME');
+  await sleep(2500);
+  check('it is off when the app is left', !using());
+  start();
+  await sleep(1500);
+  check('and the page knows', await js(`film.getTracks()[0].readyState === 'ended'`));
+
   console.log('\nTurning the phone');
   await js(`view(${file('Untitled.aldoc')})`);
   await sleep(800);

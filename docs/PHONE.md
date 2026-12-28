@@ -70,7 +70,15 @@ Everything Drive stores is encrypted. These are the exceptions.
 - What you save to the phone, share or print leaves the app, and is as readable there as any other file.
 
 
-## 5. Icons
+## 5. The camera
+
+Android asks you about the camera when it is needed for the first time, to take a photo or to read a code from another screen. Only Drive's own
+page gets the picture, and the picture stays inside the app. Nothing in the app can use the microphone, since it never asks Android for it. The
+camera goes off when you leave the app. If you said no and changed your mind, you can allow it in Android's settings, and Drive shows a button that
+opens them.
+
+
+## 6. Icons
 
 The app starts with one icon, for Drive. Ten more on the first day would fill a screen with programs you may never open. On the Phone page you can
 turn on an icon for each program, and it opens straight there. These are real icons among your apps. A shortcut that an app pins to the home
@@ -79,7 +87,7 @@ screen would have carried a small Drive sign in its corner. Your first four favo
 All of them open the same window. Two windows on the same notes at once wouldn't be safe.
 
 
-## 6. Building and installing it
+## 7. Building and installing it
 
 You need the Android SDK with build tools 36 and platform 36, NDK 26, a JDK, Node, and Rust with the target `aarch64-linux-android`. There is no
 Gradle and nothing is downloaded. `web/build.sh` has to run first, since it makes the engines.
@@ -100,7 +108,7 @@ button, rotation, dark and light, coming back after Android ended the app, the i
 nothing readable is in the storage, and that a backup gets nothing.
 
 
-## 7. What it can't do yet
+## 8. What it can't do yet
 
 - Reach the Drive on your computer
 - Use the Allodial Key app or a signing device

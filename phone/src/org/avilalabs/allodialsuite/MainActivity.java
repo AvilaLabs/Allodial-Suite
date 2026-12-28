@@ -1,5 +1,6 @@
 package org.avilalabs.allodialsuite;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
@@ -48,6 +49,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -55,7 +57,7 @@ import org.json.JSONObject;
 /** The window. It holds the view with the page, and does for the page what only an app can do. */
 public final class MainActivity extends Activity {
     static final List<String> KINDS = List.of("docs", "sheets", "slides", "photos", "mail", "calendar", "notes", "contacts", "forms", "pdf");
-    private static final int CHOOSE = 1, SAVE = 2, CAMERA = 3;
+    private static final int CHOOSE = 1, SAVE = 2, CAMERA = 3, FILM = 4;
     /** After this long away it asks again, if it asks at all. */
     private static final long AWAY = 60_000;
 
@@ -77,6 +79,8 @@ public final class MainActivity extends Activity {
     private final List<JSONObject> given = new ArrayList<>();
     private ValueCallback<Uri[]> chosen;
     private int saving = -1, camera = -1;
+    /** Who waits for an answer about the camera. */
+    private final List<Consumer<Boolean>> filming = new ArrayList<>();
     private OnBackInvokedCallback back;
     private boolean armed;
 
@@ -201,7 +205,7 @@ public final class MainActivity extends Activity {
     }
 
     /** Something of the system is in front that the page asked for. */
-    private boolean waits() { return chosen != null || saving >= 0 || camera >= 0; }
+    private boolean waits() { return chosen != null || saving >= 0 || camera >= 0 || !filming.isEmpty(); }
 
     // -- asking who it is
 
@@ -372,7 +376,11 @@ public final class MainActivity extends Activity {
                 case "leave" -> moveTaskToBack(true);
                 case "print" -> print(Files.clean(m.getString("name")), m.optDouble("w", 210), m.optDouble("h", 297));
                 case "save" -> save(n, Files.clean(m.getString("name")));
-                case "camera" -> camera(n);
+                case "camera" -> film(yes -> {
+                    if (yes) camera(n);
+                    else reply(n, o -> o.put("why", "Drive may not use the camera").put("settings", true));
+                });
+                case "settings" -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
                 case "lock" -> lock.change(this, on, why -> reply(n, o -> {
                     if (why != null) o.put("why", why);
                     else o.put("on", lock.asks());
@@ -560,6 +568,25 @@ public final class MainActivity extends Activity {
             saving = -1;
             reply(n, o -> o.put("why", "This phone has nothing to save files with"));
         }
+    }
+
+    /** Android asks somebody about the camera when it is needed for the first time, and not before. */
+    void film(Consumer<Boolean> then) {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            then.accept(true);
+            return;
+        }
+        filming.add(then);
+        if (filming.size() == 1) requestPermissions(new String[] {Manifest.permission.CAMERA}, FILM);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] what, int[] how) {
+        super.onRequestPermissionsResult(request, what, how);
+        if (request != FILM) return;
+        boolean yes = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+        List<Consumer<Boolean>> all = new ArrayList<>(filming);
+        filming.clear();
+        for (Consumer<Boolean> f : all) f.accept(yes);
     }
 
     private void camera(int n) {

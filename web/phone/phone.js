@@ -74,7 +74,27 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   HTMLAnchorElement.prototype.click = function () { if (isSave(this)) save(blobs.get(this.href), this.download || 'File'); else press.call(this); };
   addEventListener('click', (e) => { const a = e.target.closest?.('a[download]'); if (isSave(a)) { e.preventDefault(); save(blobs.get(a.href), a.download || 'File'); } }, true);
 
-  async function camera() { const r = await ask('camera'); if (r.why) toast(r.why); }
+  async function camera() { const r = await ask('camera'); if (r.why) toast(r.why, r.settings && 'Settings', r.settings && settings); }
+  /** The settings that Android has for this app. After two refusals it doesn't ask about the camera any more, and it can only be allowed there. */
+  const settings = () => say('settings');
+  /** The picture of the camera as a stream, for reading a code. Android asks the first time. The error has words for people, and `settings` is true
+   *  in it if that is where it can be allowed. The camera goes off when the app is left, and the track then says `ended`. */
+  async function film() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      const off = () => {
+        if (!document.hidden) return;
+        document.removeEventListener('visibilitychange', off);
+        for (const t of stream.getTracks()) if (t.readyState === 'live') { t.stop(); t.dispatchEvent(new Event('ended')); }
+      };
+      document.addEventListener('visibilitychange', off);
+      off();
+      return stream;
+    } catch (e) {
+      const no = e.name === 'NotAllowedError';
+      throw Object.assign(new Error(no ? 'Drive may not use the camera.' : 'This phone has no camera that works right now.'), { settings: no });
+    }
+  }
 
   // ---- printing, the screen, and what a page can't do here ---------------------------------------------------------
 
@@ -277,5 +297,5 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
         h('div', { class: 'signs' }, OWN.map(([k, p]) => { const b = switch_(p.name, '', !!hello.signs?.[p.app], async (on) => { const r = await ask('sign', { kind: p.app, on }); if (r.on !== undefined) (hello.signs ??= {})[p.app] = r.on; return r; }); b.prepend(signOf(k)); return b; })))];
   }
 
-  return { ready, panel, camera, save, look: watch, get lock() { return hello.lock; } };
+  return { ready, panel, camera, film, settings, save, look: watch, get lock() { return hello.lock; } };
 })();
