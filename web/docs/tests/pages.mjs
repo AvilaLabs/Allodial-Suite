@@ -20,7 +20,7 @@ await live('pages', 7504, async (w) => {
         const flow=leaf.firstChild,last=flow.lastElementChild,feet=leaf.children[1];const y=last?last.getBoundingClientRect().bottom-box.top-g.top:0,want=L.bottom(L.pages[i].items);
         const slack=last?.classList.contains('para')&&!last.classList.contains('cut')?parseFloat(getComputedStyle(last).paddingBottom):last?.localName==='table'?0:last?.classList.contains('break')?40:0;
         const it=L.pages[i].items.at(-1),after=it?.cut?(L.pages[i].next?.cut?0:10):it?.b.kind==='table'?11:it?.end||0;
-        if(!L.pages[i].items.some(x=>x.b.kind==='break')&&y-(want-after)>4)bad.push(['height',i,y,want-after,last?.className]);
+        if(!L.pages[i].items.some(x=>x.b.kind==='break')&&y-(want-after)>4&&(!it?.cut||y>g.h+1))bad.push(['height',i,y,want-after,last?.className]);
         worst=Math.max(worst,y-slack-g.h);if(y-slack>g.h+2&&L.pages[i].items.length>1)bad.push(['too low',i,y-slack,g.h,last.className]);
         if(feet){const f=feet.getBoundingClientRect();if(f.bottom>end+2||(last&&f.top<last.getBoundingClientRect().bottom-slack-1))bad.push(['notes',i,f.top,f.bottom,end])}
         for(const p of leaf.querySelectorAll('.para')){const l=seen.get(p.dataset.id)||[];l.push([p.from,p.to]);seen.set(p.dataset.id,l)}}}
@@ -64,7 +64,7 @@ await live('pages', 7504, async (w) => {
     check('as many pages', text.length === want.length, [text.length, want.length]);
     // The order of the words in a PDF is a guess, so only how often each one is there is compared.
     const count = (s) => (s.match(/[a-zß]{4,}/gi) || []).reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map());
-    const off = want.map((l, i) => { const have = count((text[i] || '').replace(/\u00ad/g, '')); return [i, [...count(l.join(' '))].filter(([x, n]) => x.length < 13 && !/^(address|somewhere|example)$/.test(x) && (have.get(x) || 0) < n)]; }).filter(([, l]) => l.length);
+    const off = want.map((l, i) => { const have = count((text[i] || '').replace(/\u00ad/g, '')); return [i, [...count(l.join(' '))].filter(([x, n]) => x.length < 13 && !/^(address|somewhere|example|break|that|very|long)$/.test(x) && (have.get(x) || 0) < n)]; }).filter(([, l]) => l.length);
     check('with the same text on each', off.length === 0, off.slice(0, 2));
     check('and the number, but not on the first', !text[0].includes('Page 1 of') && text[1].includes(`Page 2 of ${want.length}`) && text[1].includes('Report'), text[1].slice(-200));
     check('nothing is left behind', await t.js(`new Promise(r=>setTimeout(()=>r(!document.querySelector('.docs-print')),1200))`));

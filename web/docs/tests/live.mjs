@@ -84,7 +84,7 @@ async function page(w, b, port, { width = 1360, height = 860, dark = false, path
     open: async (md) => { await js(`Docs.page.show(Docs.format.write(Docs.read.markdown(${JSON.stringify(md)})),'Test')`); await w.until('it opened', () => js(`Docs.now()?.doc&&document.querySelector('.docs-leaf')!==null`)); await sleep(80); },
     /** The document as Markdown, from the memory, and the text that is on the screen. */
     md: () => js(`Docs.write.markdown(Docs.now().doc)`), lines: () => js(`Docs.now().doc.blocks.map(b=>b.kind==='p'?Docs.format.plain(b.runs):b.kind)`), screen: () => js(`[...document.querySelectorAll('.docs-edit .flow .para')].map(e=>e.textContent)`),
-    sel: () => js(`(()=>{const e=Docs.now(),n=(p)=>[Docs.edit.placeOf(e.doc,p.id).n,p.at];return [...n(e.sel.a),...n(e.sel.h)]})()`),
+    sel: () => js(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,20)));const e=Docs.now(),n=(p)=>[Docs.edit.placeOf(e.doc,p.id).n,p.at];return [...n(e.sel.a),...n(e.sel.h)]})()`),
     at: (n, i, m = n, j = i) => js(`(()=>{const e=Docs.now(),a=Docs.edit.places(e.doc).all;e.go({id:a[${n}].id,at:${i}},{id:a[${m}].id,at:${j}})})()`),
   };
   await t.size(width, height, phone);

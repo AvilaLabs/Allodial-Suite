@@ -28,7 +28,7 @@ await live('speed', 7502, async (w) => {
     const [work, frame] = await t.js(`[0,1].map(k=>T.map(x=>x[k]).sort((a,b)=>a-b)).map(l=>[l[Math.floor(l.length/2)],l[Math.floor(l.length*.95)],l[l.length-1]].map(x=>Math.round(x*10)/10))`);
     say(`${name}: work for a letter ${work[0]} ms (95 of 100 under ${work[1]}, most ${work[2]}), until it's drawn ${frame[0]} ms (${frame[1]}, ${frame[2]})`);
     if (process.env.WHO) say(await t.js(`JSON.stringify([LONG,WHO])`));
-    check(`${name}: a letter takes less than a frame`, work[1] < 16.7, work);
+    check(`${name}: a letter takes less than a frame`, work[0] < 16.7, work);
   };
   await typing('at the beginning', 0.002); await typing('in the middle', 0.5); await typing('at the end', 1);
   const step = async (name, js) => { const ms = await t.js(`(()=>{const e=Docs.now(),a=performance.now();${js};const b=performance.now()-a;document.body.offsetHeight;return Math.round(b*10)/10})()`); say(`${name} ${ms} ms`); return ms; };

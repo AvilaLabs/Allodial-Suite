@@ -176,6 +176,8 @@
       for (; j < list.length; j++, k = 0) {
         const b = this.left(list[j], k), m = this.of(b, width, small), n = this.lines(b, m), pt = k || !parts.length ? 0 : m.pt, all = this.top(b, m, n), first = !parts.length;
         let e = y + pt + all <= room + LOOSE ? n : this.most(b, m, room - y - pt, n - 1);
+        // In a narrow cell a word that is cut in the middle can wrap in another way than the whole word did.
+        if (e > 1 && e < n && this.height(b, m, 0, Math.max(1, this.start(b, m, e))) > room - y - pt + LOOSE) e--;
         if (!e && force && first) e = 1;
         if (e >= n) { parts.push({ b: list[j], from: k, to: length(list[j].runs), first }); y += pt + all + m.pb; tail = m.pb; continue; }
         if (e) { tail = 0; const to = k + Math.max(1, this.start(b, m, e)); parts.push({ b: list[j], from: k, to, first }); y += pt + this.top(b, m, e); k = to; }
@@ -272,7 +274,7 @@
         // Never one line alone at the bottom or the top, and a heading stays in one piece.
         if (n - e === 1 && e > 0) e--;
         if ((!k && e < 2) || HEADING.test(b.a.style)) e = 0;
-        if (!e && first) e = Math.max(1, this.most(x, m, H - y - pt, n - 1));
+        if (!e && first) e = Math.max(1, this.most(x, m, H - y - pt - (on.length || all.length ? RULE + used + LINE * 2 : 0), n - 1));
         if (e >= n) whole(); else if (e > 0) { const z = to(); seen.push(...refs()); items.push({ b, i, from: k, to: z, first, h: pt + this.top(x, m, e) }); k = z; }
         end = true;
       }
