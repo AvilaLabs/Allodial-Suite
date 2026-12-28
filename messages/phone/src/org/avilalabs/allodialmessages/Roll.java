@@ -294,8 +294,9 @@ final class Roll extends ViewGroup {
         for (Line l : lines) have.put(l.index, l);
         HashSet<Line> keep = new HashSet<>();
         float y = base() + low;
-        // Upwards from the one that carries the place.
-        for (int i = anchor; i >= 0 && y > -more; i--) {
+        // Upwards from the one that carries the place. That one is always there, also when there is no room for any: while the screen
+        // is turned, the keyboard can be higher than the page for a moment.
+        for (int i = anchor; i >= 0 && (i == anchor || y > -more); i--) {
             Line l = have.get(i);
             if (l == null) {
                 l = take(i, i == anchor ? spot(i) : 0);
