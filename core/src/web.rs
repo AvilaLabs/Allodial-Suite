@@ -74,6 +74,8 @@ pub struct Known {
     pub name: String,
     /// Seconds since 1970. It is only exact to the day if that is all there is.
     pub seen: u64,
+    /// It has written nothing under the key that is used now, so it was locked out or has to be given that key.
+    pub behind: bool,
 }
 
 impl Web {
@@ -177,6 +179,37 @@ impl Web {
         self.rows.tell(&ops)
     }
 
+    // ---- after a computer was stolen ---------------------------------------------------------------
+
+    pub fn generation(&self) -> u32 {
+        self.rows.generation()
+    }
+
+    /// Goes on under the next generation of the key, which the stolen computer doesn't have. `roots` has the keys
+    /// up to that one. With a moment, everything also goes back to how it was then, and it says how much that was.
+    /// Another computer that has moved already is followed the same way.
+    pub fn next_key(&mut self, roots: &[Key], back_to: Option<u64>) -> Result<usize> {
+        self.rows.receive()?;
+        if self.number() == 0 && !self.rows.state.over {
+            self.take_number()?;
+        }
+        self.rows.next_generation(roots)?;
+        let n = back_to.map_or(Ok(0), |when| self.rows.rewind(when))?;
+        let end = self.rows.end();
+        self.said.values_mut().for_each(|at| *at = end);
+        Ok(n)
+    }
+
+    fn take_number(&mut self) -> Result<()> {
+        self.rows.start_fresh()?;
+        if self.number() == 0 {
+            return Err(Fail::Disk(
+                "there are as many computers as one key can have, so this one can only look".into(),
+            ));
+        }
+        self.rows.introduce()
+    }
+
     // ---- changing something ------------------------------------------------------------------------
 
     /// The id and the key for a new version. Its pieces are sealed under it before anybody hears of it.
@@ -189,13 +222,7 @@ impl Web {
     pub fn change(&mut self, list: &[Change]) -> Result<Vec<(Id, Id)>> {
         self.rows.guess_time();
         if self.number() == 0 {
-            self.rows.start_fresh()?;
-            if self.number() == 0 {
-                return Err(Fail::Disk(
-                    "there are as many computers as one key can have, so this one can only look".into(),
-                ));
-            }
-            self.rows.introduce()?;
+            self.take_number()?;
         }
         let ops = self.plan(list)?;
         self.rows.tell(&ops)?;
@@ -384,14 +411,18 @@ impl Web {
             let name = state.called.get(&id.0).and_then(|all| all.values().nth(id.1 as usize));
             name.cloned().unwrap_or(format!("Computer {}", id.0))
         };
-        seen.into_iter().filter(|s| s.0 .0 > 0).map(|(id, seen)| Known { id, name: name(id), seen }).collect()
+        let heard = self.rows.incoming.iter().filter(|(_, i)| i.top() > 0).map(|(&c, _)| c);
+        let there: BTreeSet<(u8, u32)> = heard.chain([self.number()]).map(|c| state.who((u64::MAX, c))).collect();
+        let behind = |id: &(u8, u32)| self.generation() > 0 && !there.contains(id);
+        let known = seen.into_iter().filter(|s| s.0 .0 > 0);
+        known.map(|(id, seen)| Known { id, name: name(id), seen, behind: behind(&id) }).collect()
     }
 
     /// Every file with its whole life, as a person would tell it.
     pub fn show(&self) -> Vec<Shown> {
         let state = &self.rows.state;
         let mut story = Story::default();
-        let mut events: Vec<(Stamp, u8, Id, Id, Event)> = Vec::new();
+        let mut events: Vec<(Stamp, u8, u32, Id, Id, Event)> = Vec::new();
         for (&id, f) in &state.files {
             // One of two equal files at one path. The other one stands for both.
             let twin = |h: &Version| f.versions.values().any(|v| h.id == made("twin-gone", v));
@@ -399,7 +430,7 @@ impl Web {
                 continue;
             }
             for ((stamp, path), &when) in &f.places {
-                events.push((*stamp, 0, id, id, Event::Place(path, when)));
+                events.push((*stamp, 0, 0, id, id, Event::Place(path, when)));
             }
             for v in f.versions.values() {
                 // The side of a conflict that became a file of its own is told there.
@@ -408,14 +439,15 @@ impl Web {
                 events.push((
                     v.stamp,
                     kind,
+                    after(f, v),
                     v.id,
                     id,
                     if aside || kind == 2 { Event::Aside(v) } else { Event::Version(v) },
                 ));
             }
         }
-        events.sort_by_key(|e| (e.0, e.1, e.2, e.3));
-        for (stamp, _, _, file, e) in &events {
+        events.sort_by_key(|e| (e.0, e.1, e.2, e.3, e.4));
+        for (stamp, _, _, _, file, e) in &events {
             let by = state.who(*stamp);
             if story.by != by {
                 story.end_of_step();
@@ -487,6 +519,19 @@ struct Story {
     versions: BTreeSet<Id>,
     /// Where a folder was before this step.
     left: BTreeSet<Path>,
+}
+
+/// How many versions with the same stamp this one comes after. A version made to settle something has the stamp
+/// of the one it was made from.
+fn after(f: &File, v: &Version) -> u32 {
+    let (mut n, mut v) = (0, v);
+    while let Some(p) = v.parents.iter().filter_map(|p| f.versions.get(p)).find(|p| p.stamp == v.stamp) {
+        (n, v) = (n + 1, p);
+        if n as usize > f.versions.len() {
+            break; // only somebody who cheats has versions that come after themselves
+        }
+    }
+    n
 }
 
 fn split(path: &[u8]) -> (&[u8], &[u8]) {

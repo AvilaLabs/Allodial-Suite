@@ -216,7 +216,7 @@ impl World {
         let host = Arc::new(MemoryHost { limit, ..Default::default() });
         *host.time.lock().unwrap() = 1_800_000_000;
         World {
-            most: if seed % 3 == 0 { 7 } else { 64 },
+            most: if seed.is_multiple_of(3) { 7 } else { 64 },
             base,
             dice: Dice(seed),
             host,

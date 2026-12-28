@@ -133,6 +133,12 @@ pub struct Rows {
     pub(crate) retry: BTreeMap<(Id, Id), Retry>,
     /// Another copy of this folder was seen writing under our number.
     forked: bool,
+    /// It really is a copy, and not a computer that took over our number while we were away.
+    copied: bool,
+    /// When we said our name under this number, and the same for the one we had before, as long as the others
+    /// haven't heard of the new one.
+    named: Stamp,
+    newly: Option<Stamp>,
     keep: Box<dyn Keep>,
     pub(crate) journal_len: u64,
     pub(crate) needs: BTreeSet<(Id, Id)>,
@@ -220,10 +226,17 @@ impl Rows {
             rows.journal_time = e.at;
             each(e.end, &e.event);
             match e.event {
-                Event::Own { record, ops, .. } => {
+                Event::Own { again, record, ops, .. } => {
                     rows.own_starts.insert(rows.end());
                     rows.own.extend(record);
-                    rows.learn(&ops);
+                    for op in rows.learn(&ops) {
+                        match op {
+                            Op::Called { stamp, .. } if stamp.1 == rows.computer && !again => {
+                                (rows.named, rows.newly) = (stamp, None);
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 Event::Got { ops, .. } => {
                     rows.learn(&ops);
@@ -231,11 +244,13 @@ impl Rows {
                 Event::Changing { .. } | Event::SetBack => {}
                 Event::Fresh { computer, base } => {
                     (rows.computer, rows.base) = (computer, base);
+                    rows.newly = Some(std::mem::take(&mut rows.named));
                     rows.own.clear();
                     rows.own_starts.clear();
                 }
                 Event::Moved { generation, computer, base, ops } => {
                     (rows.generation, rows.computer, rows.base) = (generation, computer, base);
+                    rows.newly = Some(std::mem::take(&mut rows.named));
                     rows.own.clear();
                     rows.own_starts.clear();
                     rows.state = State::default();
@@ -286,6 +301,9 @@ impl Rows {
             reported: BTreeMap::new(),
             retry: BTreeMap::new(),
             forked: false,
+            copied: false,
+            named: (0, 0),
+            newly: None,
             journal_len: 0,
             needs: BTreeSet::new(),
             backup: None,
@@ -489,7 +507,7 @@ impl Rows {
             self.read_from(self.computer, place);
             let twice = self.computer;
             self.start_fresh()?;
-            (self.forked, self.astray) = (false, false);
+            (self.forked, self.astray, self.copied) = (false, false, false);
             if self.was_astray && self.computer > 0 && twice > 0 {
                 // The other one can't have noticed, and what the rest have read is a mix of both.
                 self.tell(&[Op::Twice { computer: twice }])?;
@@ -558,7 +576,11 @@ impl Rows {
         // Whoever had this number before is done with it, or finds out by itself.
         if m.base >= self.base {
             let a = (m.at - self.base) as usize;
-            self.forked |= m.base > self.base || self.own.get(a..a + m.bytes.len()) != Some(&m.bytes[..]);
+            if m.base > self.base {
+                self.forked = true;
+            } else if self.own.get(a..a + m.bytes.len()) != Some(&m.bytes[..]) {
+                (self.forked, self.copied) = (true, true);
+            }
         }
         if day == self.day && number >= self.number {
             self.number = number + 1;
@@ -967,11 +989,15 @@ impl Rows {
     /// Tells the others what this computer is called, if they don't know.
     pub(crate) fn introduce(&mut self) -> Result<()> {
         let Some(name) = self.name.clone() else { return Ok(()) };
-        if self.computer == 0 || self.called_now().is_some_and(|n| *n == name) {
+        if self.computer == 0 || (self.newly.is_none() && self.called_now().is_some_and(|n| *n == name)) {
             return Ok(());
         }
-        self.state.counter = self.state.counter.saturating_add(1);
-        self.tell(&[Op::Called { computer: self.computer, stamp: (self.state.counter, self.computer), name }])
+        self.say_everything()?;
+        let (computer, stamp) = (self.computer, (self.state.counter.saturating_add(1), self.computer));
+        let was = self.newly.filter(|b| b.1 > 0).map(|before| Op::Was { stamp, before });
+        self.tell(&was.into_iter().chain([Op::Called { computer, stamp, name }]).collect::<Vec<_>>())?;
+        (self.named, self.newly) = (stamp, None);
+        Ok(())
     }
 
     /// When somebody changes something, the last round may be a while ago or the host may be away. The time is
@@ -1314,6 +1340,7 @@ impl Rows {
     }
 
     fn begin(&mut self, computer: u8, base: u64) -> Result<()> {
+        self.newly = Some(if self.copied { (0, 0) } else { std::mem::take(&mut self.named) });
         (self.computer, self.base) = (computer, base);
         self.own.clear();
         self.own_starts.clear();
@@ -1326,7 +1353,8 @@ impl Rows {
         }
         self.save_places()?;
         if computer > 0 {
-            let r = self.say_everything(); // if this doesn't get through, the next round starts with it
+            // If this doesn't get through, the next round starts with it.
+            let r = self.say_everything().and_then(|()| self.introduce());
             self.keep_going(r, "telling everything again")?;
         }
         self.save_places()

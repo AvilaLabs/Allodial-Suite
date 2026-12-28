@@ -118,6 +118,11 @@ pub enum Op {
         stamp: Stamp,
         name: String,
     },
+    /// The computer that has this number since then had another one before, where it said its name at `before`.
+    Was {
+        stamp: Stamp,
+        before: Stamp,
+    },
 }
 
 pub fn valid_path(p: &[u8]) -> bool {
@@ -215,6 +220,13 @@ pub fn write_ops(ops: &[Op]) -> Vec<u8> {
                 w.byte(stamp.1);
                 w.bytes(name.as_bytes());
             }
+            Op::Was { stamp, before } => {
+                w.byte(12);
+                w.num(stamp.0);
+                w.byte(stamp.1);
+                w.num(before.0);
+                w.byte(before.1);
+            }
         }
     }
     w.0
@@ -273,6 +285,7 @@ pub fn read_ops(bytes: &[u8]) -> Option<Vec<Op>> {
                 stamp: (r.num()?, r.byte()?),
                 name: String::from_utf8(r.bytes()?.to_vec()).ok()?,
             },
+            12 => Op::Was { stamp: (r.num()?, r.byte()?), before: (r.num()?, r.byte()?) },
             _ => return None,
         });
     }
@@ -337,6 +350,8 @@ pub struct State {
     pub cut: BTreeMap<u8, u64>,
     /// What the computers are called, and since when. A number can go from one computer to another.
     pub called: BTreeMap<u8, BTreeMap<Stamp, String>>,
+    /// Who the computer was that took a number then.
+    pub was: BTreeMap<Stamp, Stamp>,
 }
 
 impl State {
@@ -356,7 +371,9 @@ impl State {
                 if f.place.as_ref().is_none_or(|old| *old < new) {
                     f.place = Some(new.clone());
                 }
-                f.places.insert(new, *when);
+                // Two computers that took one number at the same time can say the same thing under one stamp.
+                let since = f.places.entry(new).or_insert(*when);
+                *since = (*since).min(*when);
             }
             Op::Sealed { file, version, stamp, sealed, parts } => {
                 self.counter = self.counter.max(stamp.0);
@@ -373,6 +390,11 @@ impl State {
                 let known = self.called.entry(*computer).or_default().entry(*stamp).or_default();
                 *known = name.clone().max(std::mem::take(known));
             }
+            Op::Was { stamp, before } => {
+                self.counter = self.counter.max(stamp.0);
+                let known = self.was.entry(*stamp).or_insert(*before);
+                *known = (*known).min(*before);
+            }
             Op::Cut { computer, to } => {
                 let c = self.cut.entry(*computer).or_default();
                 *c = (*c).max(*to);
@@ -381,10 +403,21 @@ impl State {
         }
     }
 
-    /// Who did something: the number of the computer, and how many had it before under another name.
+    /// Who did something: the first number that computer had, and how many had it before.
     pub fn who(&self, stamp: Stamp) -> (u8, u32) {
-        let before = self.called.get(&stamp.1).map_or(0, |all| all.range(..=stamp).count().saturating_sub(1));
-        (stamp.1, before as u32)
+        let mut stamp = stamp;
+        loop {
+            let names = self.called.get(&stamp.1);
+            let since = names.and_then(|all| all.range(..=stamp).next_back()).map_or((0, stamp.1), |n| *n.0);
+            // It says both at once.
+            match self.was.get(&since) {
+                Some(before) if *before < since => stamp = *before,
+                _ => {
+                    let before = names.map_or(0, |all| all.range(..=stamp).count().saturating_sub(1));
+                    return (stamp.1, before as u32);
+                }
+            }
+        }
     }
 
     /// Everything, as operations.
@@ -396,6 +429,7 @@ impl State {
         for (&computer, (stamp, name)) in self.called.iter().flat_map(|(c, all)| all.iter().map(move |n| (c, n))) {
             ops.push(Op::Called { computer, stamp: *stamp, name: name.clone() });
         }
+        ops.extend(self.was.iter().map(|(&stamp, &before)| Op::Was { stamp, before }));
         for (id, f) in &self.files {
             for ((stamp, path), when) in &f.places {
                 ops.push(Op::Place { file: *id, stamp: *stamp, when: *when, path: path.clone() });

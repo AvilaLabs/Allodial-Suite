@@ -139,7 +139,8 @@ impl World {
         *self.line.cut.lock().unwrap() = cut;
     }
 
-    fn sync(&self, webs: &mut [&mut Web], drives: &mut [&mut Drive]) {
+    /// They all go on for a while.
+    fn run(&self, webs: &mut [&mut Web], drives: &mut [&mut Drive]) {
         for _ in 0..12 {
             self.wait(1);
             for w in webs.iter_mut() {
@@ -151,6 +152,11 @@ impl World {
                 while d.beat().unwrap() {}
             }
         }
+    }
+
+    /// The same, and in the end they all know the same and all of it is safe.
+    fn sync(&self, webs: &mut [&mut Web], drives: &mut [&mut Drive]) {
+        self.run(webs, drives);
         for w in webs.iter() {
             assert!(w.status().safe, "{:?}", w.status());
             assert!(w.show().iter().all(|f| !f.moving));
@@ -160,6 +166,11 @@ impl World {
         }
         let states: Vec<_> =
             webs.iter().map(|w| w.state().dump()).chain(drives.iter().map(|d| d.state.dump())).collect();
+        for (i, s) in states.iter().enumerate() {
+            for op in s.iter().filter(|op| !states.iter().all(|t| t.contains(op))) {
+                println!("only some know, and {i} does: {op:?}");
+            }
+        }
         assert!(states.windows(2).all(|s| s[0] == s[1]), "they don't know the same");
         for s in webs.iter() {
             check(s, webs[0].state().layout().into_iter().map(|(p, w)| (p, w.content)).collect());
@@ -215,7 +226,14 @@ fn tell(w: &Web, all: &BTreeMap<Id, Shown>) {
         }
         for m in all.get(id).iter().flat_map(|s| &s.life) {
             let folder = m.folder.as_ref().map(short);
-            println!("     shown {} by {:?} {} {} in {folder:?} gone {}", m.at % 1_000_000, m.by, m.what, m.name, m.gone);
+            println!(
+                "     shown {} by {:?} {} {} in {folder:?} gone {}",
+                m.at % 1_000_000,
+                m.by,
+                m.what,
+                m.name,
+                m.gone
+            );
         }
     }
 }
@@ -469,6 +487,7 @@ fn numbers_of_computers_that_are_gone_are_used_again() {
     w.cut(false);
     w.sync(&mut [&mut first, &mut last], &mut [&mut d]);
     assert_ne!(first.number(), number);
+    assert!(first.show().iter().find(|s| s.id == id(200)).unwrap().life.iter().all(|m| m.by == first.me()));
     w.sync(&mut [&mut first, &mut last], &mut [&mut d]);
     assert!(first.status().safe && last.status().safe && d.status.safe, "{:?} {:?}", first.status(), d.status);
     assert_eq!(names(&w.dir.join("Laptop")).len(), 41);
@@ -503,6 +522,72 @@ fn numbers_of_computers_that_are_gone_are_used_again() {
         assert!(many.len() < 8);
     }
     assert!(!many.is_empty());
+}
+
+/// The laptop is stolen, and whoever has it deletes and changes things. A browser locks it out and puts everything
+/// back to how it was before.
+#[test]
+fn a_stolen_computer_is_locked_out() {
+    let w = World::new();
+    let roots = [[1; 32], [2; 32]];
+    let (mine, other) = (Notes::default(), Notes::default());
+    let (mut a, mut b, mut d) = (w.browser(&mine), w.browser(&other), w.folder("Laptop"));
+    let dir = w.dir.join("Laptop");
+    let one = send(&mut a, &w.line, b"one");
+    a.change(&[add(id(1), None, "House", New::Folder), add(id(2), Some(id(1)), "plan.txt", one)]).unwrap();
+    std::fs::write(dir.join("from the laptop.txt"), "hello").unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut [&mut d]);
+    let two = send(&mut b, &w.line, b"two");
+    b.change(&[add(id(3), None, "b.txt", two)]).unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut [&mut d]);
+    let before = a.state().layout();
+    w.wait(100);
+    let when = *w.line.host.time.lock().unwrap();
+    w.wait(100);
+
+    std::fs::remove_dir_all(dir.join("House")).unwrap();
+    std::fs::write(dir.join("from the laptop.txt"), "ha ha").unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut [&mut d]);
+    assert_ne!(a.state().layout(), before);
+    // A browser that was only looking until now can do it as well.
+    let mut c = w.browser(&Notes::default());
+    for (i, wrong) in [vec![[1; 32]], vec![[3; 32], [2; 32]]].iter().enumerate() {
+        assert!(c.next_key(wrong, None).is_err(), "{i}");
+    }
+    let n = a.next_key(&roots, Some(when)).unwrap();
+    assert_eq!((n, a.generation()), (3, 1));
+    let same = |x: &Web, y: &BTreeMap<Vec<u8>, suite_core::model::Want>| {
+        let all = x.state().layout();
+        all.len() == y.len() && all.iter().all(|(p, w)| y.get(p).is_some_and(|v| v.content.same(&w.content)))
+    };
+    assert!(same(&a, &before));
+
+    // The thief goes on, and nobody who has moved hears of it. The others are told that they have to move.
+    std::fs::write(dir.join("more.txt"), "more").unwrap();
+    w.run(&mut [&mut a, &mut b, &mut c], &mut [&mut d]);
+    assert!(a.status().safe && !b.status().safe && b.state().over && c.state().over);
+    assert!(same(&a, &before));
+    b.next_key(&roots, None).unwrap();
+    c.next_key(&roots, None).unwrap();
+    w.run(&mut [], &mut [&mut d]);
+    w.sync(&mut [&mut a, &mut b, &mut c], &mut []);
+    assert!(a.status().safe && b.status().safe, "{:?} {:?}", a.status(), b.status());
+    for x in [&a, &b, &c] {
+        assert!(same(x, &before) && !x.state().over);
+    }
+    let behind: Vec<String> = a.computers().into_iter().filter(|c| c.behind).map(|c| c.name).collect();
+    assert_eq!(behind, ["Laptop"]);
+    let by = a.show().into_iter().find(|s| s.id == id(2)).unwrap().life[0].by;
+    assert_eq!(by, a.me(), "it is still the one that made this");
+
+    // It goes on from its notes, and from nothing.
+    drop((a, b));
+    let (mut a, mut b) = (w.browser(&mine), w.browser(&Notes::default()));
+    assert_eq!((a.generation(), b.generation()), (1, 1));
+    assert!(same(&a, &before) && same(&b, &before));
+    b.change(&[put(id(2), None, "plan.txt")]).unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    assert_eq!(a.show(), b.show());
 }
 
 /// Many new files don't wait for one block after the other, and the host can't tell from the blocks how many
@@ -560,6 +645,7 @@ fn many_things_at_once() {
     let (from, runs) = (var("WEB_FROM", 1), var("WEB_RUNS", 12));
     for seed in from..from + runs {
         println!("seed {seed}");
+        SALT.with(|s| *s.borrow_mut() = seed << 8); // so that a seed does the same again when it runs alone
         let w = World::new();
         let mut n = seed << 32;
         let mut roll = move |m: usize| {
