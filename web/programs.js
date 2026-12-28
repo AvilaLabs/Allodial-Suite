@@ -9,10 +9,10 @@ const PROGRAMS = {
   // One of these is usually enough, so the side bar opens it at once.
   contacts: { of: Contacts, name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
   // It shows the pictures that are in Drive, so there is only one, and nobody makes another from the menu.
-  photos: { of: Photos, name: 'Photos', blank: 'Photos', from: [], side: true, one: true },
+  photos: { of: Photos, app: 'photos', name: 'Photos', blank: 'Photos', from: [], side: true, one: true },
   // What Photos has learned from the pictures. It can make both again.
-  facts: { of: Photos.facts, name: 'Photos', from: [] },
-  previews: { of: Photos.small, name: 'Photos', from: [] },
+  facts: { of: Photos.facts, app: 'photos', name: 'Photos', from: [] },
+  previews: { of: Photos.small, app: 'photos', name: 'Photos', from: [] },
 };
 const programOf = (f) => PROGRAMS[f.type]?.of;
 const programFor = (name) => Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of.ending === extension(name));
