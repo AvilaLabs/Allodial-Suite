@@ -1,6 +1,7 @@
 //! Everything one phone knows, and what it does with what it reads. There is no network and no disk in here. The
 //! program around it asks what to read and what to put, and writes `changes` down before anything goes out.
 
+use crate::change::{aside_key, Aside};
 use crate::device::{Answer, Request};
 use crate::hello::{self, hear, say, To};
 use crate::invite::{self, commit, Invitation, Mine};
@@ -21,7 +22,7 @@ const INVITATION_DAYS: u64 = 14;
 /// Tags for a first word, of which one is taken at random each time.
 const SLOTS: u8 = 8;
 /// Files of up to this many parts are announced, so that everybody fetches them.
-const COMMON: usize = 4;
+pub const COMMON: usize = 4;
 /// How much is fetched in a day because somebody announced it.
 const COMMON_DAY: usize = 64 << 20;
 const SPARE: usize = 16;
@@ -104,6 +105,10 @@ pub struct Entry {
     pub draft: bool,
     /// You asked for this file although it is a large one.
     pub wanted: bool,
+    /// What it was changed to, and when. The first text stays in `body`.
+    pub edits: Vec<(u64, String)>,
+    /// Its effect has been seen here.
+    pub played: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,6 +198,10 @@ pub struct Contact {
     served: u64,
     /// When their owner key came, for the address book.
     pub(crate) added: u64,
+    /// Since the program started: which messages changed at which version, and which went away. The last number is up to
+    /// where that isn't known any more.
+    pub(crate) touched: HashMap<Id, u64>,
+    pub(crate) lifted: (VecDeque<(u64, Id)>, u64),
 }
 
 struct Pending {
@@ -227,9 +236,12 @@ pub struct Phone {
     /// Goes up whenever something changes that can be seen.
     pub version: u64,
     pub(crate) old: BTreeMap<String, Vec<u8>>,
+    pub(crate) asides: BTreeMap<u32, Aside>,
     /// Old messages that the device has opened, and until when they are shown.
     pub shown: Vec<(u32, Entry)>,
     pub(crate) shown_until: u64,
+    /// The version at which they were opened or closed.
+    pub(crate) shown_since: u64,
     pub(crate) sealed_day: u64,
     /// The hours of the last book that is there, and of the last one that somebody else had written.
     pub(crate) book_slot: u64,
@@ -295,7 +307,7 @@ fn context_for(name: &str, random: Random) -> String {
 }
 
 impl Entry {
-    fn new(r: &Record, mine: bool, now: u64) -> Entry {
+    pub(crate) fn new(r: &Record, mine: bool, now: u64) -> Entry {
         Entry {
             id: r.id,
             no: r.no,
@@ -314,6 +326,8 @@ impl Entry {
             bad_move: false,
             draft: false,
             wanted: false,
+            edits: vec![],
+            played: false,
         }
     }
 
@@ -366,6 +380,13 @@ impl Entry {
         w.bytes(self.signature.as_ref().map_or(&[], |s| &s[..]));
         w.bytes(&self.game.moves);
         w.byte(u8::from(self.bad_move) | u8::from(self.draft) << 1 | u8::from(self.wanted) << 2);
+        if self.played || !self.edits.is_empty() {
+            w.byte(self.played.into());
+            for (at, text) in &self.edits {
+                w.num(*at);
+                w.bytes(text.as_bytes());
+            }
+        }
         w.0
     }
 
@@ -391,6 +412,11 @@ impl Entry {
         e.game.moves = r.bytes()?.to_vec();
         let flags = r.byte()?;
         (e.bad_move, e.draft, e.wanted) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+        // Notes of the first version end here.
+        e.played = r.byte().unwrap_or_default() == 1;
+        while !r.is_empty() {
+            e.edits.push((r.num()?, String::from_utf8(r.bytes()?.to_vec()).ok()?));
+        }
         Some(e)
     }
 }
@@ -440,6 +466,8 @@ impl Contact {
             unread: 0,
             served: 0,
             added: 0,
+            touched: HashMap::new(),
+            lifted: (VecDeque::new(), 0),
         }
     }
 
@@ -467,11 +495,11 @@ impl Contact {
         self.log.get(&(*self.find.get(id)?, *id))
     }
 
-    fn entry_mut(&mut self, id: &Id) -> Option<&mut Entry> {
+    pub(crate) fn entry_mut(&mut self, id: &Id) -> Option<&mut Entry> {
         self.log.get_mut(&(*self.find.get(id)?, *id))
     }
 
-    fn tick(&self, now: u64) -> u64 {
+    pub(crate) fn tick(&self, now: u64) -> u64 {
         (self.clock + 1).max(now << CLOCK_SECOND)
     }
 
@@ -483,6 +511,12 @@ impl Contact {
 
     pub(crate) fn settled(&self, e: &Entry) -> bool {
         !e.draft && (!e.mine || e.no <= self.confirmed)
+    }
+
+    /// Up to which of our records the other phone has everything, and up to which the host does.
+    pub fn reached(&self) -> (u64, u64) {
+        let s = self.session.as_ref().filter(|s| s.sure);
+        (self.confirmed, s.and_then(|s| s.host_has(&self.queue)).unwrap_or(0).max(self.confirmed))
     }
 
     pub fn state(&self, e: &Entry) -> State {
@@ -751,6 +785,8 @@ impl Phone {
             old: BTreeMap::new(),
             shown: vec![],
             shown_until: 0,
+            shown_since: 0,
+            asides: BTreeMap::new(),
             sealed_day: 0,
             book_slot: 0,
             book_tried: 0,
@@ -785,6 +821,8 @@ impl Phone {
                 c.log.insert((e.clock, e.id), e);
             } else if k.starts_with("old/") {
                 p.old.insert(k, v);
+            } else if let Some(n) = k.strip_prefix("a/") {
+                p.asides.insert(u32::from_str_radix(n, 16).ok()?, Aside::read(&v)?);
             }
         }
         let files = p.contacts.iter().flat_map(|c| c.log.values()).filter_map(Entry::file);
@@ -857,7 +895,7 @@ impl Phone {
         self.me.seal_days
     }
 
-    fn at(&self, n: u32) -> Result<usize, Problem> {
+    pub(crate) fn at(&self, n: u32) -> Result<usize, Problem> {
         self.contacts.iter().position(|c| c.n == n).ok_or("There is no such contact.")
     }
 
@@ -865,20 +903,21 @@ impl Phone {
         self.contacts.iter().find(|c| c.n == n)
     }
 
-    fn touch(&mut self, i: usize) {
+    pub(crate) fn touch(&mut self, i: usize) {
         self.dirty.insert(self.contacts[i].n);
         self.version += 1;
     }
 
-    fn keep(&mut self, i: usize, id: &Id) {
-        let c = &self.contacts[i];
+    pub(crate) fn keep(&mut self, i: usize, id: &Id) {
+        self.version += 1;
+        let c = &mut self.contacts[i];
+        c.touched.insert(*id, self.version);
         if let Some(e) = c.entry(id) {
             self.changed.insert(c.entry_key(id), Some(e.write()));
         }
-        self.version += 1;
     }
 
-    fn insert(&mut self, i: usize, e: Entry) {
+    pub(crate) fn insert(&mut self, i: usize, e: Entry) {
         let (c, id) = (&mut self.contacts[i], e.id);
         c.find.insert(id, e.clock);
         c.log.insert((e.clock, id), e);
@@ -1003,6 +1042,9 @@ impl Phone {
             self.changed.insert(k, None);
         }
         self.contacts.remove(i);
+        if self.asides.remove(&n).is_some() {
+            self.changed.insert(aside_key(n), None);
+        }
         self.dirty.remove(&n);
         self.announce.retain(|a| a.0 != n);
         self.changed.insert(contact_key(n), None);
@@ -1031,7 +1073,7 @@ impl Phone {
 
     /// Makes the record and puts it into the queue. The number goes up with the time, so a phone whose
     /// notes were set back doesn't use one twice.
-    fn push(&mut self, i: usize, what: What, now: u64, random: Random) -> Record {
+    pub(crate) fn push(&mut self, i: usize, what: What, now: u64, random: Random) -> Record {
         let mut id = [0; 16];
         random(&mut id);
         let c = &mut self.contacts[i];
@@ -1060,7 +1102,8 @@ impl Phone {
     pub fn react(&mut self, n: u32, to: Id, mark: &str, now: u64, random: Random) -> Result<(), Problem> {
         let i = self.at(n)?;
         let mark: String = clean(mark, false).chars().take(8).collect();
-        self.contacts[i].entry_mut(&to).ok_or("This message isn't here any more.")?.marks[0] = mark.clone();
+        let e = self.contacts[i].entry_mut(&to).filter(|e| e.what() != Some(&What::Taken));
+        e.ok_or("This message isn't here any more.")?.marks[0] = mark.clone();
         self.keep(i, &to);
         self.push(i, What::React { to, mark }, now, random);
         Ok(())
@@ -1078,11 +1121,25 @@ impl Phone {
         now: u64,
         random: Random,
     ) -> Result<Id, Problem> {
+        self.send_as(n, File { name: name.into(), picture, ..Default::default() }, bytes, how, now, random)
+    }
+
+    /// The same for something that was spoken, or for a file that goes on to somebody else. It gets a new key, so nobody sees that
+    /// it is the same one.
+    pub fn send_as(
+        &mut self,
+        n: u32,
+        like: File,
+        bytes: &[u8],
+        how: How,
+        now: u64,
+        random: Random,
+    ) -> Result<Id, Problem> {
         let i = self.at(n)?;
         if bytes.is_empty() || bytes.len() > PARTS_MOST * PIECE_ROOM {
             return Err("A file has to have between 1 byte and 64 MB.");
         }
-        let mut file = File { name: clean(name, false), size: bytes.len() as u64, picture, ..Default::default() };
+        let mut file = File { name: clean(&like.name, false), size: bytes.len() as u64, parts: vec![], ..like };
         while file.name.len() > 200 {
             file.name.pop();
         }
@@ -1118,9 +1175,7 @@ impl Phone {
     pub fn uploaded(&mut self, n: u32, id: &Id, now: u64, random: Random) {
         let Ok(i) = self.at(n) else { return };
         let Some(e) = self.contacts[i].entry(id).filter(|e| e.draft).cloned() else { return };
-        self.contacts[i].log.remove(&(e.clock, *id));
-        self.contacts[i].find.remove(id);
-        self.changed.insert(self.contacts[i].entry_key(id), None);
+        self.lift(i, id);
         let (Some(file), Some(what)) = (e.file(), e.what().cloned()) else { return };
         let names: Vec<Name> = file.parts.iter().map(|h| piece_name(&file.seal(), h)).collect();
         let r = self.push(i, what, now, random);
@@ -1207,11 +1262,23 @@ impl Phone {
         let e = c.find.remove(id).and_then(|clock| c.log.remove(&(clock, *id)))?;
         self.changed.insert(c.entry_key(id), None);
         self.version += 1;
+        c.touched.remove(id);
+        c.lifted.0.push_back((self.version, *id));
+        if c.lifted.0.len() > 4000 {
+            c.lifted.1 = c.lifted.0.pop_front().map_or(0, |l| l.0);
+        }
         Some(e)
     }
 
     pub(crate) fn erase(&mut self, i: usize, id: &Id) {
         let Some(e) = self.lift(i, id) else { return };
+        if !e.edits.is_empty() {
+            self.drop_edits(i, id);
+        }
+        self.drop_file(&e);
+    }
+
+    pub(crate) fn drop_file(&mut self, e: &Entry) {
         if let Some(f) = e.file() {
             for name in f.parts.iter().map(|h| piece_name(&f.seal(), h)) {
                 if self.pieces.remove(&name) {
@@ -1518,7 +1585,7 @@ impl Phone {
             }
             What::React { to, mark } => {
                 let to = *to;
-                if let Some(e) = c.entry_mut(&to) {
+                if let Some(e) = c.entry_mut(&to).filter(|e| e.what() != Some(&What::Taken)) {
                     e.marks[1] = mark.chars().take(8).collect();
                     self.keep(i, &to);
                 }
@@ -1553,7 +1620,15 @@ impl Phone {
                 self.insert(i, Entry { gone_at, ..Entry::new(&r, false, now) });
                 self.use_spare(file);
             }
-            What::Ask { .. } | What::Game | What::Unknown(_) => {
+            What::Edit { to, text } => {
+                let (to, text) = (*to, text.clone());
+                self.edited(i, &to, text, r.clock, r.at);
+            }
+            What::TakeBack { to } => {
+                let to = *to;
+                self.took_back(i, &to, r.clock);
+            }
+            What::Ask { .. } | What::Game | What::Taken | What::Unknown(_) => {
                 c.unread += 1;
                 self.insert(i, Entry::new(&r, false, now));
             }

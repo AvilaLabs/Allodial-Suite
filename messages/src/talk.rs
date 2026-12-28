@@ -320,6 +320,16 @@ impl Session {
         upto <= self.at_host()
     }
 
+    /// The last record of the queue for which `reached` holds.
+    pub fn host_has(&self, queue: &VecDeque<Waiting>) -> Option<u64> {
+        let (mut upto, there) = (0, self.at_host());
+        let with = |w: &&Waiting| {
+            upto += w.bytes.len() as u64;
+            upto <= there
+        };
+        queue.iter().take_while(with).last().map(|w| w.no)
+    }
+
     /// Up to which byte of the queue the host has everything.
     fn at_host(&self) -> u64 {
         let open = self.flying.iter().filter(|f| f.seen.is_none()).map(|f| f.from).min();

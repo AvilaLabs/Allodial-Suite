@@ -3,15 +3,18 @@ package org.avilalabs.allodialmessages;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.view.animation.PathInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -110,6 +113,50 @@ final class Look {
         t.setAccessibilityDelegate(BUTTON);
         return t;
     }
+
+    static android.graphics.drawable.Drawable icon(Context c, int id, int color) {
+        android.graphics.drawable.Drawable d = c.getDrawable(id).mutate();
+        d.setTint(color);
+        return d;
+    }
+
+    /** A small drawing to press. It is 48 dp to the finger, however small it looks. */
+    static ImageView button(Context c, int id, int color, CharSequence says, Runnable tap) {
+        ImageView i = new ImageView(c);
+        i.setImageDrawable(icon(c, id, color));
+        i.setScaleType(ImageView.ScaleType.CENTER);
+        i.setContentDescription(says);
+        i.setTooltipText(says);
+        i.setMinimumWidth(dp(c, 48));
+        i.setMinimumHeight(dp(c, 48));
+        press(i, round(0, dp(c, 24)), dp(c, 24), tap);
+        i.setAccessibilityDelegate(BUTTON);
+        return i;
+    }
+
+    /** One short tick in the hand. */
+    static void tick(View v) {
+        v.performHapticFeedback(android.os.Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+            : HapticFeedbackConstants.CLOCK_TICK);
+    }
+
+    static void thump(View v) { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); }
+
+    static int mix(int a, int b, float f) {
+        return Color.argb(Math.round(Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * f), Math.round(Color.red(a)
+            + (Color.red(b) - Color.red(a)) * f), Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * f),
+            Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f));
+    }
+
+    static float clamp(float v, float a, float b) { return Math.max(a, Math.min(b, v)); }
+
+    /** How far something gives way that is pulled past its end: less and less, and never more than about half of `most`. */
+    static float rubber(float pull, float most) {
+        float x = Math.abs(pull);
+        return Math.signum(pull) * (1 - 1 / (x * .55f / most + 1)) * most;
+    }
+
+    static boolean light(Context c) { return c.getResources().getBoolean(R.bool.light); }
 
     static final View.AccessibilityDelegate BUTTON = new View.AccessibilityDelegate() {
         @Override public void onInitializeAccessibilityNodeInfo(View v,

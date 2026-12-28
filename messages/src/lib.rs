@@ -1,6 +1,7 @@
 //! The messenger of the suite, without network, files or screen. docs/MESSAGES.md has the design.
 
 pub mod away;
+pub mod change;
 pub mod device;
 pub mod game;
 pub mod hello;

@@ -88,6 +88,25 @@ fn two_people_on_one_computer() {
     b.until(&["talk", "1"], "hello, Ben");
     let there = t.elapsed();
     a.until(&["talk", "1"], "\"state\":\"there\"");
+    // Another text, and one that is taken back.
+    let id = a.id("text");
+    a.call(&["edit", "1", &id, "hello, Benjamin"]).unwrap();
+    b.until(&["rows", "1", "0", "50", ""], "\"text\":\"hello, Benjamin\",\"before\":[{\"at\":");
+    a.call(&["write", "1", "wrong person", "", "0", "0"]).unwrap();
+    let id = a.id("text");
+    b.until(&["rows", "1", "0", "50", ""], "wrong person");
+    a.call(&["take-back", "1", &id]).unwrap();
+    let s = b.until(&["rows", "1", "0", "50", ""], "They took back a message");
+    assert!(!s.contains("wrong person"));
+    assert!(b.call(&["find", "BENJAMIN hello", "0"]).unwrap().contains("hello, Benjamin"));
+    let version = field(&s, "version")[0].to_string();
+    a.call(&["voice", "1", "sound", "1200", "abc", "", "0", "0"]).unwrap();
+    let s = b.until(&["rows", "1", &version, "50", ""], "\"kind\":\"voice\"");
+    assert!(!s.contains("Benjamin") && s.contains("\"wave\":\"616263\""), "{s}");
+    b.until(&["rows", "1", "0", "50", ""], "\"whole\":true");
+    b.call(&["forward", "1", &b.id("voice"), "1"]).unwrap();
+    a.until(&["rows", "1", "0", "50", ""], "\"mine\":false,\"at\"");
+    b.call(&["draft", "1", "I was going to", ""]).unwrap();
     println!("arrived after {there:?}, known after {:?}, with a block each second on average", t.elapsed());
 
     // Ana's program stops, Ben writes and sends a file, and Ana comes back.
@@ -102,9 +121,15 @@ fn two_people_on_one_computer() {
     b.until(&["talk", "1"], "\"state\":\"host\"");
     a.app = Some(App::open(&folder, [7; 32]).unwrap());
     a.until(&["talk", "1"], "are you there?");
-    a.until(&["talk", "1"], "\"whole\":true");
+    a.until(&["talk", "1"], "\"text\":\"a.bin\",\"size\":3000000,\"gone\":0,\"whole\":true");
     let got = a.app.as_ref().unwrap().call(&["whole", "1", &a.id("file")].map(|s| s.as_bytes().to_vec())).unwrap();
     assert!(got == body);
+
+    let (draft, folder) = ("\"draft\":\"I was going to\"", b.folder.clone());
+    let mut b = b;
+    b.app.take().unwrap().stop();
+    b.app = Some(App::open(&folder, [7; 32]).unwrap());
+    assert!(b.call(&["state"]).unwrap().contains(draft));
 
     // Prove it.
     a.call(&["ask", "1", "the new number"]).unwrap();

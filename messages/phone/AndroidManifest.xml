@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The internet is for the host, and the camera for the codes of people you meet. Nothing else is asked for. -->
+<!-- The internet is for the host, the camera for the codes of people you meet, and the microphone for voice messages, asked for when the first one is spoken. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.avilalabs.allodialmessages">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application
         android:label="@string/app"
         android:icon="@mipmap/icon"
@@ -13,7 +15,7 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/nothing"
         android:extractNativeLibs="false"
-        android:enableOnBackInvokedCallback="false"
+        android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true">
         <activity
             android:name=".MainActivity"

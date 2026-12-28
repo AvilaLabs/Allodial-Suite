@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 use suite_core::crypto::Key;
 use suite_core::wire::{Reader, Writer};
 use suite_messages::away::{self, Found};
+use suite_messages::change::{place, Rows};
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::phone::{Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State};
 use suite_messages::tree::{Branch, CHAT, GENERATIONS};
 use suite_messages::turn::Keep;
-use suite_messages::what::{Id, What};
+use suite_messages::what::{File, Id, What};
 use suite_messages::{old, prove};
 
 /// Seeds that everybody knows, from the test vectors of BIP39. This version takes no others, since a seed doesn't belong
@@ -293,6 +294,104 @@ impl App {
                 let p = lock(&s.phone);
                 let c = p.contact(n).ok_or("There is no such contact.")?;
                 Ok(talk(&p, c).into_bytes())
+            }
+            "rows" => {
+                let (n, since, most) = (a.num()?, a.num()?, a.num()?);
+                let from = Some(a.text()?).filter(|t| !t.is_empty()).map(id).transpose()?;
+                let p = lock(&s.phone);
+                let r = p.rows(n, since, most, from).ok_or("There is no such contact.")?;
+                Ok(rows(&p, p.contact(n).expect("just seen"), &r).into_bytes())
+            }
+            "earlier" => {
+                let (n, before, most) = (a.num()?, a.id()?, a.num()?);
+                let p = lock(&s.phone);
+                let r = p.earlier(n, &before, most).ok_or("This message isn't here any more.")?;
+                Ok(rows(&p, p.contact(n).expect("just seen"), &r).into_bytes())
+            }
+            "find" => {
+                let (words, n) = (a.text()?, a.num::<u32>()?);
+                let p = lock(&s.phone);
+                let found = p.find(words, (n > 0).then_some(n), 200);
+                let list = |j: &mut Json| {
+                    for (n, e) in found {
+                        j.object(|j| {
+                            j.num("n", n);
+                            j.put("id", &hexed(&e.id));
+                            j.num("at", e.at);
+                            j.flag("mine", e.mine);
+                            j.put("text", e.text().unwrap_or(&short(e)));
+                        });
+                    }
+                };
+                Ok(object(|j| j.list("found", list)).into_bytes())
+            }
+            "edit" => {
+                let (n, id, text) = (a.num()?, a.id()?, a.text()?);
+                change(&s, |p, now| p.edit(n, &id, text, now, r)).map(ok)
+            }
+            "take-back" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, now| p.take_back(n, &id, now, r)).map(ok)
+            }
+            "played" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, _| p.played(n, &id)).map(ok)
+            }
+            "unread" => {
+                let n = a.num()?;
+                change(&s, |p, _| p.unread(n)).map(ok)
+            }
+            "pin" => {
+                let (n, on) = (a.num()?, a.num::<u8>()? == 1);
+                change(&s, |p, _| p.pin(n, on)).map(ok)
+            }
+            "mute" => {
+                let (n, on) = (a.num()?, a.num::<u8>()? == 1);
+                change(&s, |p, _| p.set_aside(n, |a| a.muted = on)).map(ok)
+            }
+            "gone" => {
+                let (n, seconds) = (a.num()?, a.num()?);
+                change(&s, |p, _| p.set_aside(n, |a| a.gone = seconds)).map(ok)
+            }
+            "draft" => {
+                let (n, draft, reply) = (a.num()?, a.text()?.to_string(), a.text()?);
+                let reply = if reply.is_empty() { None } else { Some(id(reply)?) };
+                change(&s, |p, _| p.set_aside(n, |a| (a.draft, a.reply) = (draft, reply))).map(ok)
+            }
+            "face" => Ok(lock(&s.phone).aside(a.num()?).face),
+            "set-face" => {
+                let (n, drawn, face) = (a.num()?, a.num()?, a.bytes()?.to_vec());
+                change(&s, |p, _| p.set_aside(n, |a| (a.drawn, a.face) = (drawn, face))).map(ok)
+            }
+            "voice" => {
+                let (n, bytes, long, wave, how) = (a.num()?, a.bytes()?, a.num()?, a.bytes()?.to_vec(), a.how()?);
+                let like = File { name: "voice.aac".into(), voice: Some((long, wave)), ..Default::default() };
+                let id = change(&s, |p, now| p.send_as(n, like, bytes, how, now, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            "forward" => {
+                // It says nothing about where it is from, and a file is sealed anew, so the host can't tell that it is the same one.
+                let (n, id, to) = (a.num()?, a.id()?, a.num()?);
+                let (text, file) = {
+                    let p = lock(&s.phone);
+                    let shown = p.shown.iter().find(|(k, e)| *k == n && e.id == id).map(|(_, e)| e);
+                    let e =
+                        p.contact(n).and_then(|c| c.entry(&id)).or(shown).ok_or("This message isn't here any more.")?;
+                    (e.text().map(str::to_string), e.file().cloned())
+                };
+                let whole = match &file {
+                    Some(f) => Phone::join(f, &mut |k| s.keep.get(k).ok()?).ok_or("The file isn't all here yet.")?,
+                    None => vec![],
+                };
+                let id = change(&s, |p, now| {
+                    let how = How { gone: p.aside(to).gone, ..Default::default() };
+                    match (&text, file) {
+                        (_, Some(f)) => p.send_as(to, f, &whole, how, now, r),
+                        (Some(t), _) => p.write(to, t, how, now, r),
+                        _ => Err("This can't be sent on."),
+                    }
+                })?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
             "looked" => {
                 let n = a.num()?;
@@ -603,6 +702,16 @@ fn state(i: &Inner) -> String {
                     j.put("context", &c.context);
                     j.put("standing", standing(c));
                     j.num("unread", c.unread);
+                    let a = p.aside(c.n);
+                    j.num("pin", a.pin);
+                    j.flag("muted", a.muted);
+                    j.num("gone", a.gone);
+                    j.put("draft", &a.draft);
+                    j.put("draft_reply", &a.reply.map(|r| hexed(&r)).unwrap_or_default());
+                    j.num("drawn", a.drawn);
+                    if !a.face.is_empty() {
+                        j.put("face", &hexed(&suite_core::crypto::sha256(&a.face)[..8]));
+                    }
                     j.flag("met", c.met);
                     j.flag("compared", c.compared);
                     j.flag("second", c.second);
@@ -616,11 +725,12 @@ fn state(i: &Inner) -> String {
                     if let Some(l) = c.confirm_code() {
                         j.put("confirm", &l);
                     }
-                    let said = c.log.values().rev().find(|e| matches!(e.body, Body::Said(_)));
+                    let said = c.log.values().rev().find(|e| matches!(e.body, Body::Said(_)) && !e.hidden());
                     if let Some(e) = said.or(c.log.values().last()) {
                         j.num("at", e.at);
                         j.flag("mine", e.mine);
                         j.put("last", &short(e));
+                        j.put("last_id", &hexed(&e.id));
                     }
                 });
             }
@@ -631,14 +741,16 @@ fn state(i: &Inner) -> String {
 fn short(e: &Entry) -> String {
     match &e.body {
         Body::Note(n) => note(*n).into(),
-        Body::Said(What::Text { text, effect, .. }) => {
+        Body::Said(What::Text { effect, .. }) => {
             // Something hidden stays hidden in the list too.
             if *effect == 4 {
                 "Hidden message".into()
             } else {
-                text.chars().take(120).collect()
+                e.text().unwrap_or_default().chars().take(120).collect()
             }
         }
+        Body::Said(What::Taken) => if e.mine { "You took back a message" } else { "They took back a message" }.into(),
+        Body::Said(What::File { file, .. }) if file.voice.is_some() => "Voice message".into(),
         Body::Said(What::File { file, .. }) if file.picture.is_some() => "Picture".into(),
         Body::Said(What::File { file, .. }) => file.name.clone(),
         Body::Said(What::Ask { .. }) => "Prove it".into(),
@@ -662,7 +774,26 @@ fn talk(p: &Phone, c: &Contact) -> String {
         j.list("entries", |j| {
             let old = p.shown.iter().filter(|(n, _)| *n == c.n);
             old.for_each(|(_, e)| entry(j, p, c, e, true));
-            c.log.values().for_each(|e| entry(j, p, c, e, false));
+            c.log.values().filter(|e| !e.hidden()).for_each(|e| entry(j, p, c, e, false));
+        });
+    })
+}
+
+/// What a window of the conversation needs. How far a message got follows from its number, so nothing is sent again for that.
+fn rows(p: &Phone, c: &Contact, r: &Rows) -> String {
+    object(|j| {
+        let (there, host) = c.reached();
+        j.num("version", p.version);
+        j.flag("all", r.all);
+        j.flag("more", r.more);
+        j.num("there", there);
+        j.num("host", host);
+        j.list("lifted", |j| r.lifted.iter().for_each(|id| j.text(&hexed(id))));
+        j.list("entries", |j| {
+            if r.all && !r.more {
+                p.shown.iter().filter(|(n, e)| *n == c.n && !e.hidden()).for_each(|(_, e)| entry(j, p, c, e, true));
+            }
+            r.entries.iter().for_each(|e| entry(j, p, c, e, false));
         });
     })
 }
@@ -672,6 +803,9 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
         j.put("id", &hexed(&e.id));
         j.flag("mine", e.mine);
         j.num("at", e.at);
+        j.num("clock", place(e).0);
+        j.num("no", if e.draft { u64::MAX >> 12 } else { e.no });
+        j.flag("played", e.played);
         if let Some(at) = c.late(e) {
             j.num("late", at);
         }
@@ -704,18 +838,38 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
             }
             Body::Said(What::Text { text, reply: r, effect, gone }) => {
                 j.put("kind", "text");
-                j.put("text", text);
+                j.put("text", e.text().unwrap_or(text));
+                if !e.edits.is_empty() {
+                    // All that it said before, the first one first.
+                    j.list("before", |j| {
+                        let was = std::iter::once((e.at, text)).chain(e.edits.iter().map(|(at, t)| (*at, t)));
+                        was.take(e.edits.len()).for_each(|(at, t)| {
+                            j.object(|j| {
+                                j.num("at", at);
+                                j.put("text", t);
+                            });
+                        });
+                    });
+                }
+                j.num("until", if e.mine { e.open_until() } else { 0 });
                 j.num("effect", effect);
                 j.num("gone", gone);
                 reply(j, r);
             }
             Body::Said(What::File { file, reply: r, gone }) => {
-                j.put("kind", "file");
+                j.put("kind", if file.voice.is_some() { "voice" } else { "file" });
+                j.num("until", if e.mine { e.open_until() } else { 0 });
+                if let Some((long, wave)) = &file.voice {
+                    j.num("long", long);
+                    j.put("wave", &hexed(wave));
+                }
                 j.put("text", &file.name);
                 j.num("size", file.size);
                 j.num("gone", gone);
                 j.flag("whole", p.whole(file) || opened);
                 j.flag("coming", p.coming(file));
+                // Everybody fetches it once the host has said that it is there.
+                j.flag("soon", file.parts.len() <= suite_messages::phone::COMMON);
                 if let Some((x, y, _)) = &file.picture {
                     j.num("x", x);
                     j.num("y", y);
@@ -751,6 +905,10 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                     j.flag("won", (e.game.moves.len() % 2 == 1) == first);
                     j.list("line", |j| w.iter().for_each(|(r, c)| j.text(&(r * 7 + c).to_string())));
                 }
+            }
+            Body::Said(What::Taken) => {
+                j.put("kind", "taken");
+                j.put("text", if e.mine { "You took back a message" } else { "They took back a message" });
             }
             Body::Said(_) => {
                 j.put("kind", "unknown");

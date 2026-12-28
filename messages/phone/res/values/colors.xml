@@ -3,6 +3,7 @@
 <resources>
     <color name="main">#ffffff</color>
     <color name="side">#f9f9f9</color>
+    <color name="sheet">#ffffff</color>
     <color name="on">#ececec</color>
     <color name="ink">#0d0d0d</color>
     <color name="mid">#5d5d5d</color>

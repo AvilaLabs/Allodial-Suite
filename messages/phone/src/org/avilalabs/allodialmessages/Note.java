@@ -1,0 +1,137 @@
+package org.avilalabs.allodialmessages;
+
+import android.graphics.Color;
+import android.icu.lang.UCharacter;
+import android.icu.lang.UProperty;
+import android.icu.text.BreakIterator;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.StaticLayout;
+import android.text.style.UnderlineSpan;
+import java.util.ArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** One message as the screen needs it. It is made away from the screen and doesn't change, except for how far it got. */
+final class Note {
+    static final int NOTHING = 0, WAY = 1, HOST = 2, THERE = 3;
+    /** With http in front or without it. What looks like the end of a sentence isn't part of it. */
+    private static final Pattern LINK = Pattern.compile("(?i)\\b(?:https?://[^\\s<>\"\\u201c\\u201d]+|www\\.[^\\s<>\"\\u201c\\u201d]+"
+        + "|(?:[a-z0-9-]+\\.)+(?:com|org|net|dev|io|app|info|edu|gov|me|co|uk|de|fr|nl|ch|at|eu|ca|au)(?:/[^\\s<>\"\\u201c\\u201d]*)?)"
+        + "|[\\w.+-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)+");
+
+    final JSONObject e;
+    final String id, kind, text, reply;
+    /** Under this one its row is found. It stays the same when a message that was written here gets its real number. */
+    String key;
+    final String[] marks = {"", ""};
+    final boolean mine, opened, played;
+    final long at, clock, no;
+    final int effect;
+    /** One to three emoji and nothing else. */
+    final int emoji;
+    StaticLayout layout;
+    int width;
+    /** From, to, from, to. */
+    int[] links = {};
+
+    Note(JSONObject e) {
+        this.e = e;
+        id = e.optString("id");
+        opened = e.optBoolean("opened");
+        key = e.optString("key", opened ? id + "o" : id);
+        kind = e.optString("kind");
+        text = e.optString("text");
+        reply = e.optString("reply");
+        mine = e.optBoolean("mine");
+        played = e.optBoolean("played");
+        at = e.optLong("at");
+        clock = e.optLong("clock");
+        no = e.optLong("no");
+        effect = e.optInt("effect");
+        JSONArray m = e.optJSONArray("marks");
+        for (int i = 0; m != null && i < 2; i++) marks[i] = m.optString(i);
+        emoji = is("text") ? emoji(text) : 0;
+    }
+
+    boolean is(String k) { return kind.equals(k); }
+
+    boolean picture() { return is("file") && e.has("x"); }
+
+    /** It will be here without anybody asking for it, or it is being fetched. */
+    boolean coming() { return e.optBoolean("coming") || e.optBoolean("soon") && System.currentTimeMillis() / 1000 - at < 900; }
+
+    /** Lines that nobody wrote. */
+    boolean small() { return is("note") || is("taken"); }
+
+    boolean marked() { return !marks[0].isEmpty() || !marks[1].isEmpty(); }
+
+    boolean hidden() { return effect == Sky.HIDDEN && !played && (!mine || e.optBoolean("show")); }
+
+    String said() {
+        return switch (kind) {
+            case "file" -> picture() ? "Picture" : text;
+            case "voice" -> "Voice message";
+            case "ask" -> "Prove it: " + text;
+            default -> hidden() ? "Hidden message" : text;
+        };
+    }
+
+    /** It can be asked for by the screen, and by a job that does it beforehand. */
+    synchronized StaticLayout lay(Ink ink, int most) {
+        if (layout != null && width == most) return layout;
+        CharSequence s = text;
+        if (emoji == 0) {
+            ArrayList<Integer> at = new ArrayList<>();
+            Matcher m = LINK.matcher(text);
+            while (m.find()) {
+                int end = m.end();
+                while (end > m.start() && ".,;:!?)'\u2019".indexOf(text.charAt(end - 1)) >= 0
+                    && !(text.charAt(end - 1) == ')' && text.substring(m.start(), end).contains("("))) end--;
+                at.add(m.start());
+                at.add(end);
+            }
+            if (!at.isEmpty()) {
+                SpannableString x = new SpannableString(text);
+                for (int i = 0; i < at.size(); i += 2) x.setSpan(new UnderlineSpan(), at.get(i), at.get(i + 1), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                s = x;
+            }
+            int[] l = new int[at.size()];
+            for (int i = 0; i < l.length; i++) l[i] = at.get(i);
+            links = l;
+        }
+        StaticLayout l = Ink.lay(s, emoji > 0 ? ink.large : mine ? ink.mine : ink.theirs, most, 0);
+        // Once more at its own width, since a shorter line would otherwise stand at the wrong side in a text from right to left.
+        int w = Ink.wide(l);
+        if (w < most) l = Ink.lay(s, l.getPaint(), w + 1, 0);
+        width = most;
+        return layout = l;
+    }
+
+    String link(int i) { return text.substring(links[i], links[i + 1]); }
+
+    /** What the browser gets. */
+    static String address(String link) {
+        return link.contains("@") && !link.contains("/") ? "mailto:" + link : link.toLowerCase().startsWith("http") ? link : "https://" + link;
+    }
+
+    /** How many there are, up to three, or 0 if there is anything else. */
+    static int emoji(String s) {
+        if (s.isEmpty() || s.length() > 60) return 0;
+        BreakIterator b = BreakIterator.getCharacterInstance();
+        b.setText(s);
+        int n = 0;
+        for (int from = b.first(), to = b.next(); to != BreakIterator.DONE; from = to, to = b.next()) {
+            if (s.substring(from, to).isBlank()) continue;
+            int c = s.codePointAt(from);
+            boolean shown = UCharacter.hasBinaryProperty(c, UProperty.EMOJI_PRESENTATION)
+                || UCharacter.hasBinaryProperty(c, UProperty.EMOJI) && s.substring(from, to).indexOf(0xfe0f) >= 0;
+            if (!shown || ++n > 3) return 0;
+        }
+        return n;
+    }
+
+    static int over(int color) { return Color.luminance(color) > .4f ? 0x22000000 : 0x33ffffff; }
+}

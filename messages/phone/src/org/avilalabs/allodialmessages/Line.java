@@ -1,271 +1,683 @@
 package org.avilalabs.allodialmessages;
 
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
-import android.text.SpannableString;
-import android.text.Spanned;
+import android.os.Bundle;
+import android.text.Layout;
+import android.text.StaticLayout;
 import android.text.TextPaint;
-import android.text.method.LinkMovementMethod;
-import android.text.style.ClickableSpan;
+import android.view.GestureDetector;
 import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup.LayoutParams;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import org.json.JSONArray;
-import org.json.JSONObject;
 
-/** One message with what belongs to it. */
-final class Line extends LinearLayout {
+/** One row of a conversation, with what belongs to it. Rows are used again for other messages while the list scrolls. */
+final class Line extends ViewGroup {
     static final String[] MARKS = {"\u2764\ufe0f", "\ud83d\udc4d", "\ud83d\udc4e", "\ud83d\ude02", "\u203c\ufe0f", "\u2753"};
-    private static final Pattern LINK = Pattern.compile("https?://[^\\s<>\"]+");
 
-    private final Talk talk;
-    private final MainActivity on;
-    private JSONObject e = new JSONObject();
-    private String shown = "";
-    private View bubble;
-    private boolean uncovered, held;
+    final Talk talk;
+    final MainActivity on;
+    private final Ink ink;
+    /** What the list needs to know about where it stands. */
+    int index, top;
+    float from;
+    Unit u;
+    /** Only shown as an example. */
+    boolean preview;
+    /** The message itself. */
+    View body;
+    private Words words;
+    private Photos photos;
+    private Voice.Wave wave;
     private Board board;
+    private Note card;
 
-    Line(Talk talk) {
+    private StaticLayout head, note, late, quote;
+    private boolean quoteMine;
+    private String said = "", was = "";
+    private float quoteY, bodyY, saidY, noteY, lateY;
+    private final RectF r = new RectF();
+    private final Spring grow = new Spring(1, .002f, this::grown);
+    private final Spring press = new Spring(1, .001f, v -> grown(0));
+    private final Spring badge = new Spring(1, .003f, v -> invalidate());
+    private final Spring change = new Spring(1, .01f, v -> invalidate());
+    private final Spring back = new Spring(0, .3f, this::pulled);
+    private final Spring flash = new Spring(0, .004f, v -> invalidate());
+    private String marks = "";
+    private float reveal, select;
+    private boolean ticked;
+    private Drawable reply, check;
+
+    private final GestureDetector gestures;
+    private boolean swallow, taken;
+    private float fromX, fromY;
+
+    Line(Talk talk, Ink ink) {
         super(talk.on);
         this.talk = talk;
+        this.ink = ink;
         on = talk.on;
-        setOrientation(VERTICAL);
         setClipChildren(false);
+        setClipToPadding(false);
+        setWillNotDraw(false);
+        grow.like(.34f, .72f);
+        press.like(.24f, 1);
+        badge.like(.38f, .52f);
+        change.like(.3f, 1);
+        back.like(.3f, .8f);
+        flash.like(.9f, 1);
+        gestures = new GestureDetector(on, new GestureDetector.SimpleOnGestureListener() {
+            @Override public void onShowPress(MotionEvent m) {
+                if (touches(m) && !talk.selecting()) press.go(.965f);
+            }
+
+            @Override public void onLongPress(MotionEvent m) {
+                if (!touches(m) || u.n.is("note") || talk.selecting()) return;
+                swallow = true;
+                press.go(1);
+                getParent().requestDisallowInterceptTouchEvent(true);
+                talk.hold(Line.this, noteAt(m));
+            }
+
+            @Override public boolean onDoubleTap(MotionEvent m) {
+                if (taken || !touches(m) || !u.plain() || talk.selecting() || u.n.opened) return false;
+                talk.quick(u.n);
+                return true;
+            }
+
+            @Override public boolean onSingleTapUp(MotionEvent m) {
+                if (!taken) tap(m.getX(), m.getY());
+                return true;
+            }
+        });
     }
 
-    boolean mine() { return e.optBoolean("mine"); }
+    private int dp(float n) { return Math.round(n * ink.d); }
 
-    int effect() { return e.optInt("effect"); }
+    boolean mine() { return u.n.mine; }
 
-    private int dp(float n) { return Look.dp(on, n); }
+    private int side() { return dp(16); }
 
-    void show(JSONObject e, JSONObject before, boolean last) {
-        boolean gap = before == null || e.optLong("at") - before.optLong("at") > 3600;
-        boolean same = !gap && before.optBoolean("mine") == e.optBoolean("mine") && !before.optString("kind").equals("note");
-        String key = e + "|" + last + gap + same;
-        if (key.equals(shown)) return;
-        shown = key;
-        this.e = e;
-        removeAllViews();
-        setPadding(0, dp(same ? 3 : 12), 0, 0);
-        if (gap) {
-            TextView t = Look.text(on, Talk.full(on, e.optLong("at")), 12.5f, R.color.dim);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(0, dp(6), 0, dp(8));
-            Look.add(this, t, 0);
+    private int most() { return Math.min(dp(480), Math.round((getWidth() > 0 ? getWidth() : talk.width()) * .76f)); }
+
+    // -- what it shows
+
+    void show(Unit now) {
+        Unit old = u;
+        boolean same = old != null && old.key.equals(now.key);
+        u = now;
+        if (!same) {
+            for (Spring s : new Spring[] {grow, press, badge, change}) s.set(1);
+            back.set(0);
+            flash.set(0);
+            setAlpha(1);
+            marks = "";
+            card = null;
         }
-        if (e.has("late")) {
-            TextView t = Look.text(on, "Came late: " + Talk.full(on, e.optLong("late")), 12.5f, R.color.dim);
-            t.setPadding(dp(14), dp(4), dp(14), dp(4));
-            Look.add(this, t, 0);
+        Note n = now.n;
+        int w = talk.width(), wide = w - dp(48);
+        head = now.head.isEmpty() ? null : centre(now.head, ink.smallMid, wide);
+        late = n.e.has("late") ? centre("Came late: " + Talk.full(on, n.e.optLong("late")), ink.small, wide) : null;
+        note = n.is("note") ? centre(n.text, ink.small, wide) : null;
+        Note to = n.reply.isEmpty() ? null : talk.find(n.reply);
+        quote = null;
+        if (!n.reply.isEmpty()) {
+            String s = to != null ? to.said() : n.e.optString("reply_text");
+            quote = Ink.lay((s.isEmpty() ? "A message that isn't here any more" : s).replace('\n', ' '), ink.quote, most() - dp(40), 2);
+            quoteMine = to != null ? to.mine : n.e.optBoolean("reply_mine");
         }
-        if (e.optString("kind").equals("note")) {
-            TextView t = Look.text(on, e.optString("text"), 13.5f, R.color.dim);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(dp(24), dp(4), dp(24), dp(4));
-            Look.add(this, t, 0);
-            bubble = t;
+        View b = null;
+        if (note == null) b = switch (n.kind) {
+            case "file" -> n.picture() ? photos() : file();
+            case "voice" -> voice();
+            case "ask" -> n == card ? body : ask();
+            case "game" -> n == card ? body : game();
+            default -> words();
+        };
+        card = n;
+        if (b != body) {
+            if (body != null) removeViewInLayout(body);
+            body = b;
+            if (b != null) {
+                b.setScaleX(1);
+                b.setScaleY(1);
+                b.setTranslationX(0);
+                b.setAlpha(1);
+                addViewInLayout(b, -1, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT), true);
+            }
+        }
+        if (b == words && b != null) words.set(now, most());
+        else if (b == photos && b != null) photos.set(now, most());
+        else if (b == wave && b != null) wave.set(now);
+        String label = label();
+        if (!label.equals(said)) {
+            was = same ? said : "";
+            said = label;
+            if (same) {
+                change.set(0);
+                change.go(1);
+            }
+        }
+        String m = String.join("|", mark(now).marks);
+        if (!m.equals(marks)) {
+            boolean more = m.length() > marks.length();
+            marks = m;
+            if (same && more) {
+                badge.set(.2f);
+                badge.go(1, 6, null);
+            }
+        }
+        requestLayout();
+        invalidate();
+    }
+
+    /** The one of several pictures that has a reaction. */
+    private static Note mark(Unit u) {
+        for (Note n : u.notes) if (n.marked()) return n;
+        return u.n;
+    }
+
+    private String label() {
+        String s = "";
+        if (u.n.e.has("before")) s = "Edited";
+        if (!u.last) return s;
+        String state = switch (u.state) {
+            case Note.WAY -> "On its way";
+            case Note.HOST -> "At the host";
+            default -> "Arrived";
+        };
+        return s.isEmpty() ? state : s + ", " + state.toLowerCase();
+    }
+
+    private StaticLayout centre(String s, TextPaint p, int wide) {
+        return StaticLayout.Builder.obtain(s, 0, s.length(), p, Math.max(1, wide)).setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(0, 1.15f).setIncludePad(false).build();
+    }
+
+    private View words() {
+        if (words == null) words = new Words(this, ink);
+        return words;
+    }
+
+    private View photos() {
+        if (photos == null) photos = new Photos(this, ink, talk.n);
+        return photos;
+    }
+
+    private View voice() {
+        if (wave == null) wave = new Voice.Wave(this, ink, talk.n);
+        return wave;
+    }
+
+    @Override protected void onMeasure(int a, int b) {
+        int w = MeasureSpec.getSize(a);
+        float y = dp(u.above || u.n.small() ? 2 : 9);
+        if (head != null) {
+            y += dp(13) + head.getHeight() + dp(11);
+        }
+        if (late != null) {
+            lateY = y + dp(2);
+            y = lateY + late.getHeight() + dp(4);
+        }
+        if (note != null) {
+            noteY = y + dp(7);
+            setMeasuredDimension(w, Math.round(noteY + note.getHeight() + dp(7)));
             return;
         }
-        int side = mine() ? Gravity.END : Gravity.START;
-        if (e.has("reply")) {
-            String words = e.optString("reply_text");
-            TextView q = Look.text(on, words.isEmpty() ? "A message that isn't here any more" : words, 13.5f, R.color.dim);
-            q.setMaxLines(2);
-            q.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            q.setPadding(dp(14), dp(7), dp(14), dp(7));
-            GradientDrawable d = Look.round(0, dp(16));
-            d.setStroke(dp(1), on.getColor(R.color.line));
-            q.setBackground(d);
-            put(q, side, 0, 0);
+        if (quote != null) {
+            quoteY = y + dp(4);
+            y = quoteY + quote.getHeight() + dp(14) + dp(5);
         }
-        FrameLayout f = new FrameLayout(on);
-        f.setClipChildren(false);
-        f.setClipToPadding(false);
-        String mark = marks();
-        View b = body();
-        bubble = b;
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        if (!mark.isEmpty()) p.topMargin = dp(15);
-        f.addView(b, p);
-        if (e.optInt("effect") == Talk.HIDDEN && !uncovered) {
-            Sky.Dust d = new Sky.Dust(on, mine());
-            f.addView(d, new FrameLayout.LayoutParams(p));
-            b.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            d.setOnClickListener(v -> {
-                uncovered = true;
-                b.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-                v.animate().alpha(0).setDuration(Look.moves() ? 180 : 0).withEndAction(() -> f.removeView(v));
+        if (mark(u).marked()) y += dp(quote != null ? 14 : 17);
+        bodyY = y;
+        if (body != null) {
+            body.measure(MeasureSpec.makeMeasureSpec(most(), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            y += body.getMeasuredHeight();
+        }
+        if (!said.isEmpty()) {
+            saidY = y + dp(3);
+            y = saidY + ink.small.getFontSpacing() + dp(1);
+        }
+        setMeasuredDimension(w, Math.round(y));
+    }
+
+    @Override protected void onLayout(boolean c, int l, int t, int r, int b) {
+        if (body == null) return;
+        int w = body.getMeasuredWidth(), x = mine() ? getWidth() - side() - w : side(), y = Math.round(bodyY);
+        body.layout(x, y, x + w, y + body.getMeasuredHeight());
+        body.setPivotX(mine() ? w : 0);
+        body.setPivotY(body.getMeasuredHeight());
+        place();
+    }
+
+    // -- how it moves
+
+    private float shift() { return back.now() + (mine() ? -reveal : 0) + (mine() ? 0 : select * dp(38)); }
+
+    private void place() {
+        if (body != null) body.setTranslationX(shift());
+        invalidate();
+    }
+
+    private void pulled(float v) { place(); }
+
+    private void grown(float v) {
+        if (body == null) return;
+        float s = Math.max(.01f, grow.now()) * press.now();
+        body.setScaleX(s);
+        body.setScaleY(s);
+        invalidate();
+    }
+
+    /** How far the times at the side are pulled in, for all rows alike. */
+    void reveal(float px) {
+        if (reveal == px) return;
+        reveal = px;
+        place();
+    }
+
+    void select(float v) {
+        if (select == v) return;
+        select = v;
+        place();
+    }
+
+    /** A finger pulls it to the side to answer it. */
+    void swipe(float px) {
+        float far = dp(58), v = px <= 0 ? 0 : px < far ? px : far + Look.rubber(px - far, dp(40));
+        back.set(v);
+        boolean now = v >= far * .96f;
+        if (now && !ticked) Look.tick(this);
+        ticked = now;
+    }
+
+    /** True if it was pulled far enough. */
+    boolean release() {
+        boolean yes = ticked;
+        ticked = false;
+        back.go(0);
+        return yes;
+    }
+
+    boolean canSwipe() { return !u.n.is("note") && !u.n.small() && !u.n.opened && !talk.selecting(); }
+
+    /** Something inside follows the finger to the side, so the list keeps out of it. */
+    boolean drags(float x, float y) {
+        if (body == null || talk.selecting() || !inside(x, y, 0)) return false;
+        return body == words && words.covered() || body == wave && wave.drags(x - body.getX());
+    }
+
+    void enter() {
+        if (body == null || !Look.moves()) return;
+        grow.like(.34f, .72f);
+        grow.set(.45f);
+        grow.go(1, 2, null);
+        setAlpha(0);
+        animate().alpha(1).setDuration(110);
+    }
+
+    /** It lands with weight. Those above are pushed away by the list. */
+    void slam(float turn) {
+        if (body == null || !Look.moves()) return;
+        body.setTranslationZ(1);
+        body.animate().cancel();
+        body.setScaleX(3.4f);
+        body.setScaleY(3.4f);
+        body.setRotation(turn);
+        body.setAlpha(0);
+        body.animate().scaleX(1).scaleY(1).rotation(0).alpha(1).setDuration(230)
+            .setInterpolator(new android.view.animation.AccelerateInterpolator(1.8f)).withEndAction(() -> {
+                body.setTranslationZ(0);
+                Look.thump(this);
+                talk.wave(this);
+                press.set(.9f);
+                press.like(.26f, .45f).go(1, 0, () -> press.like(.24f, 1));
             });
-        }
-        if (!mark.isEmpty()) {
-            TextView m = Look.text(on, mark, 14, R.color.ink);
-            m.setPadding(dp(8), dp(3), dp(8), dp(3));
-            GradientDrawable d = Look.round(on.getColor(R.color.main), dp(14));
-            d.setStroke(dp(1), on.getColor(R.color.line));
-            m.setBackground(d);
-            f.addView(m, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | (mine() ? Gravity.START : Gravity.END)));
-        }
-        put(f, side, e.has("reply") ? 3 : 0, 0);
-        if (last) {
-            String words = switch (e.optString("state")) {
-                case "way" -> "On its way";
-                case "host" -> "At the host";
-                default -> "Arrived";
-            };
-            TextView t = Look.text(on, words, 12, R.color.dim);
-            t.setPadding(dp(6), dp(3), dp(6), 0);
-            put(t, side, 0, 0);
-        }
     }
 
-    private void put(View v, int side, int above, int under) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        p.gravity = side;
-        p.topMargin = dp(above);
-        p.bottomMargin = dp(under);
-        if (side == Gravity.END) p.leftMargin = getResources().getDisplayMetrics().widthPixels / 6;
-        else p.rightMargin = getResources().getDisplayMetrics().widthPixels / 6;
-        addView(v, p);
-    }
-
-    private String marks() {
-        JSONArray m = e.optJSONArray("marks");
-        if (m == null) return "";
-        String a = m.optString(0), b = m.optString(1);
-        return a.equals(b) || b.isEmpty() ? a : a.isEmpty() ? b : a + " " + b;
-    }
-
-    /** The bubble, with one corner that points to who wrote it. */
-    static GradientDrawable shape(MainActivity on, boolean mine) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(on.getColor(mine ? R.color.accent : R.color.on));
-        float r = Look.dp(on, 20), s = Look.dp(on, 6);
-        float br = mine ? s : r, bl = mine ? r : s;
-        d.setCornerRadii(new float[] {r, r, r, r, br, br, bl, bl});
-        return d;
-    }
-
-    private int ink() { return on.getColor(mine() ? R.color.on_accent : R.color.ink); }
-
-    @android.annotation.SuppressLint("ClickableViewAccessibility") private View body() {
-        View v = switch (e.optString("kind")) {
-            case "file" -> e.has("x") ? picture() : file();
-            case "ask" -> ask();
-            case "game" -> game();
-            default -> text(e.optString("text"));
-        };
-        v.setOnLongClickListener(x -> {
-            held = true;
-            menu();
-            return true;
+    void loud() {
+        if (body == null || !Look.moves()) return;
+        float most = Math.min(1.75f, (getWidth() - side() * 2f) / Math.max(1, body.getWidth()));
+        body.setTranslationZ(1);
+        grow.like(.42f, .6f).set(.7f);
+        grow.go(Math.max(1.12f, most), 0, null);
+        android.animation.ValueAnimator shake = android.animation.ValueAnimator.ofFloat(0, 1);
+        shake.setDuration(850);
+        shake.setInterpolator(null);
+        View b = body;
+        shake.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            b.setRotation((float) Math.sin(t * 46) * 2.6f * (1 - t));
         });
-        v.setOnTouchListener((x, m) -> {
-            if (m.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) held = false;
-            return false;
+        shake.start();
+        postDelayed(() -> {
+            b.setTranslationZ(0);
+            b.setRotation(0);
+            grow.like(.5f, .75f).go(1);
+        }, 860);
+    }
+
+    void gentle() {
+        if (body == null || !Look.moves()) return;
+        grow.like(.3f, 1).set(.52f);
+        body.setAlpha(0);
+        body.animate().alpha(1).setDuration(700);
+        postDelayed(() -> grow.like(1.7f, 1).go(1, 0, () -> grow.like(.34f, .72f)), 650);
+    }
+
+    /** Somebody looked for it, and here it is. */
+    void flash() {
+        flash.set(1);
+        flash.go(0);
+        press.set(1.05f);
+        press.like(.4f, .5f).go(1, 0, () -> press.like(.24f, 1));
+    }
+
+    void uncovered() { if (!preview) talk.played(u.n); }
+
+    /** A heart grows out of it. */
+    void beat() {
+        press.set(.94f);
+        press.like(.3f, .4f).go(1, 0, () -> press.like(.24f, 1));
+    }
+
+    /** Shows how dust is rubbed off, as if a finger went over it. */
+    void rubbed() {
+        View b = body;
+        if (b != words || !Look.moves()) return;
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0, 1);
+        a.setDuration(1700);
+        a.setStartDelay(900);
+        a.addUpdateListener(v -> {
+            float t = (float) v.getAnimatedValue();
+            if (words.covered()) words.rub(b.getWidth() * (.5f - .46f * (float) Math.cos(t * 3 * Math.PI)), b.getHeight() * (.2f + .6f * t));
         });
-        return v;
+        a.start();
     }
 
-    private TextView text(String s) {
-        TextView t = Look.text(on, s, 16.5f, R.color.ink);
-        t.setTextColor(ink());
-        t.setPadding(dp(15), dp(9), dp(15), dp(10));
-        t.setBackground(shape(on, mine()));
-        int count = s.codePointCount(0, s.length());
-        if (count <= 3 && s.codePoints().allMatch(c -> c >= 0x1f000 || c >= 0x2600 && c < 0x27c0 || c == 0x200d || c == 0xfe0f)) {
-            t.setTextSize(44);
-            t.setBackground(null);
-            t.setPadding(dp(4), 0, dp(4), 0);
-        }
-        Matcher m = LINK.matcher(s);
-        SpannableString out = null;
-        while (m.find()) {
-            if (out == null) out = new SpannableString(s);
-            String where = m.group();
-            out.setSpan(new ClickableSpan() {
-                @Override public void onClick(View v) { if (!held) link(where); }
-                @Override public void updateDrawState(TextPaint p) { p.setUnderlineText(true); }
-            }, m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        if (out != null) {
-            t.setText(out);
-            t.setMovementMethod(LinkMovementMethod.getInstance());
-        }
-        return t;
-    }
+    // -- drawing
 
-    /** Nothing is opened before all of the address was shown. */
-    private void link(String where) {
-        Sheet s = new Sheet(on, "Open this address?");
-        TextView t = Look.add(s.in, Look.text(on, where, 16, R.color.mid), 10);
-        t.setTextIsSelectable(true);
-        Look.add(s.in, Look.text(on, "The other side sees your address on the internet when you open it.", 14, R.color.dim), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Open in the browser", () -> {
-            s.close();
-            try {
-                on.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(where)).addCategory(Intent.CATEGORY_BROWSABLE));
-            } catch (android.content.ActivityNotFoundException x) {
-                on.tell("This phone has no browser.");
+    @Override protected void onDraw(Canvas c) {
+        float f = flash.now();
+        if (f > .01f && body != null) {
+            ink.fill.setColor(Look.mix(ink.accent & 0xffffff, ink.accent, .16f * f));
+            c.drawRect(0, bodyY - dp(6), getWidth(), bodyY + body.getHeight() + dp(6), ink.fill);
+        }
+        float x = dp(24);
+        if (head != null) lay(c, head, x, dp(u.above || u.n.small() ? 2 : 9) + dp(13));
+        if (late != null) lay(c, late, x, lateY);
+        if (note != null) lay(c, note, x, noteY);
+        if (quote != null) {
+            float w = Ink.wide(quote) + dp(26), h = quote.getHeight() + dp(14), s = shift();
+            float qx = mine() ? getWidth() - side() - w + s : side() + s;
+            r.set(qx, quoteY, qx + w, quoteY + h);
+            ink.stroke.setStrokeWidth(ink.d);
+            ink.stroke.setColor(ink.line);
+            c.drawRoundRect(r, dp(15), dp(15), ink.stroke);
+            // Whose it was shows in the small bar.
+            ink.fill.setColor(quoteMine ? ink.accent : ink.dim);
+            c.drawRoundRect(qx + dp(9), quoteY + dp(9), qx + dp(11.5f), quoteY + h - dp(9), dp(2), dp(2), ink.fill);
+            lay(c, quote, qx + dp(18), quoteY + dp(7));
+        }
+        float b = back.now();
+        if (b > dp(4) && body != null) {
+            if (reply == null) reply = Look.icon(on, R.drawable.i_reply, ink.ink);
+            float p = Look.clamp(b / dp(58), 0, 1), s = ticked ? 1 : .55f + .35f * p, cx = mine() ? dp(26) : dp(26) - dp(38) * (1 - p);
+            float cy = bodyY + body.getHeight() / 2f, h = dp(17) * s;
+            ink.fill.setColor(Look.mix(ink.on & 0xffffff, ticked ? ink.accent : ink.on, p));
+            c.drawCircle(cx, cy, h, ink.fill);
+            reply.setTint(ticked ? ink.onAccent : ink.mid);
+            reply.setAlpha((int) (255 * p));
+            int k = Math.round(dp(10) * s);
+            reply.setBounds(Math.round(cx) - k, Math.round(cy) - k, Math.round(cx) + k, Math.round(cy) + k);
+            reply.draw(c);
+        }
+        if (select > 0 && body != null && !u.n.is("note")) {
+            boolean yes = talk.chosen(u);
+            float cx = side() + dp(10) - dp(40) * (1 - select), cy = bodyY + body.getHeight() / 2f;
+            if (yes) {
+                ink.fill.setColor(ink.accent);
+                c.drawCircle(cx, cy, dp(11), ink.fill);
+                if (check == null) check = Look.icon(on, R.drawable.i_check, ink.onAccent);
+                check.setBounds(Math.round(cx) - dp(8), Math.round(cy) - dp(8), Math.round(cx) + dp(8), Math.round(cy) + dp(8));
+                check.draw(c);
+            } else {
+                ink.stroke.setStrokeWidth(1.6f * ink.d);
+                ink.stroke.setColor(ink.dim);
+                c.drawCircle(cx, cy, dp(10.5f), ink.stroke);
             }
-        }), 16);
-        Look.add(s.in, Look.pill(on, Look.PLAIN, "Don't open it", s::close), 6);
-    }
-
-    private View picture() {
-        ImageView i = new ImageView(on);
-        float x = e.optInt("x"), y = e.optInt("y");
-        float w = dp(230), h = Math.max(dp(80), Math.min(dp(320), w * y / x));
-        i.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        i.setMinimumWidth((int) w);
-        i.setMinimumHeight((int) h);
-        i.setMaxWidth((int) w);
-        i.setMaxHeight((int) h);
-        i.setBackground(Look.round(on.getColor(R.color.on), dp(20)));
-        i.setClipToOutline(true);
-        i.setContentDescription("Picture");
-        i.setLayoutParams(new FrameLayout.LayoutParams((int) w, (int) h));
-        boolean whole = e.optBoolean("whole");
-        Pictures.show(on, talk.n, e.optString("id"), whole, i, 900);
-        i.setOnClickListener(v -> {
-            if (whole) on.push(new Pictures.Large(on, talk.n, e.optString("id")));
-            else fetch();
-        });
-        FrameLayout f = new FrameLayout(on);
-        f.addView(i);
-        if (!whole) {
-            TextView t = Look.text(on, e.optBoolean("coming") ? "On its way" : "Tap to fetch it", 13, R.color.ink);
-            t.setBackground(Look.round(on.getColor(R.color.main), dp(14)));
-            t.setPadding(dp(12), dp(5), dp(12), dp(5));
-            f.addView(t, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         }
-        i.setOnLongClickListener(v -> {
-            menu();
-            return true;
-        });
-        return f;
     }
 
-    private void fetch() {
-        if (mine()) return;
-        Sheet s = new Sheet(on, "Fetch this now?");
-        Look.add(s.in, Look.text(on, "Smaller files are fetched by everybody on the host, so that nobody can tell whose they are. If you fetch this "
-            + "one now, the host sees that you want what the other one stored.", 15, R.color.mid), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Fetch it", () -> {
-            s.close();
-            on.command("want", talk.n, e.optString("id"));
-        }), 16);
+    private static void lay(Canvas c, StaticLayout l, float x, float y) {
+        c.save();
+        c.translate(x, y);
+        l.draw(c);
+        c.restore();
     }
+
+    @Override protected void dispatchDraw(Canvas c) {
+        super.dispatchDraw(c);
+        if (body == null) return;
+        if (!said.isEmpty()) {
+            float p = change.now(), y = saidY - ink.small.ascent(), s = shift();
+            if (p < 1 && !was.isEmpty()) label(c, was, y - dp(5) * p, s, 1 - p);
+            label(c, said, y + dp(6) * (1 - p), s, p);
+        }
+        if (reveal > 0) {
+            ink.tiny.setAlpha((int) (255 * Look.clamp(reveal / dp(50), 0, 1)));
+            c.drawText(Talk.clock(on, u.n.at), getWidth() + dp(10) - reveal, bodyY + body.getHeight() / 2f + dp(4), ink.tiny);
+            ink.tiny.setAlpha(255);
+        }
+        badges(c);
+    }
+
+    private void label(Canvas c, String s, float y, float shift, float a) {
+        TextPaint p = ink.small;
+        p.setAlpha((int) (255 * Look.clamp(a, 0, 1)));
+        c.drawText(s, mine() ? getWidth() - side() - dp(4) - p.measureText(s) + shift : side() + dp(4) + shift, y, p);
+        p.setAlpha(255);
+    }
+
+    private void badges(Canvas c) {
+        Note n = mark(u);
+        if (!n.marked()) return;
+        float s = Math.max(0, badge.now()), h = dp(14.5f), y = bodyY - dp(3), k = grow.now() * press.now();
+        float edge = mine() ? body.getLeft() + body.getWidth() * (1 - k) : body.getLeft() + body.getWidth() * k;
+        // A narrow message has them beside each other further out.
+        float x = edge + shift() + (mine() ? dp(3) : -dp(3)), step = (mine() ? -1 : 1) * dp(21);
+        y += body.getHeight() * (1 - k);
+        int count = 0;
+        for (int i = 1; i >= 0; i--) {
+            if (n.marks[i].isEmpty()) continue;
+            boolean both = n.marks[0].equals(n.marks[1]);
+            if (both && i == 0) continue;
+            badge(c, n.marks[i], x + step * count, y, h * s, i == 0 || both);
+            count++;
+        }
+    }
+
+    /** One reaction: a small bubble with two smaller ones that lead to the message. */
+    private void badge(Canvas c, String mark, float x, float y, float h, boolean mine) {
+        int color = mine ? ink.accent : Look.mix(ink.on, ink.dim, .12f);
+        float way = mine() ? 1 : -1;
+        for (int k = 0; k < 2; k++) {
+            ink.fill.setColor(k == 0 ? ink.main : color);
+            float more = k == 0 ? 1.8f * ink.d : 0;
+            c.drawCircle(x, y, h + more, ink.fill);
+            c.drawCircle(x + way * h * .72f, y + h * .74f, h * .27f + more, ink.fill);
+        }
+        TextPaint p = ink.large;
+        float size = p.getTextSize();
+        p.setTextSize(h * 1.08f);
+        c.drawText(mark, x - p.measureText(mark) / 2, y - (p.ascent() + p.descent()) / 2, p);
+        p.setTextSize(size);
+    }
+
+    // -- fingers
+
+    private boolean inside(float x, float y, int more) {
+        if (body == null) return false;
+        float l = body.getLeft() + body.getTranslationX();
+        return x >= l - more && x <= l + body.getWidth() + more && y >= body.getTop() - more && y <= body.getBottom() + more;
+    }
+
+    private boolean touches(MotionEvent m) { return inside(m.getX(), m.getY(), dp(6)); }
+
+    private Note noteAt(MotionEvent m) {
+        return body == photos && photos != null ? u.notes[photos.at(m.getX() - body.getX(), m.getY() - body.getY())] : u.n;
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent m) {
+        if (m.getActionMasked() == MotionEvent.ACTION_DOWN) swallow = taken = false;
+        if (preview) {
+            if (body == words && words.covered()) words.rub(m.getX() - body.getX(), m.getY() - body.getY());
+            return true;
+        }
+        if (talk.selecting()) {
+            gestures.onTouchEvent(m);
+            return true;
+        }
+        if (m.getActionMasked() == MotionEvent.ACTION_DOWN) taken = super.dispatchTouchEvent(m) && over(this, m);
+        if (m.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            fromX = m.getX();
+            fromY = m.getY();
+        }
+        // A very quick swipe can end without having moved in between, and it isn't a tap.
+        boolean far = m.getActionMasked() == MotionEvent.ACTION_UP && Math.hypot(m.getX() - fromX, m.getY() - fromY) > dp(24);
+        if (far) {
+            MotionEvent end = MotionEvent.obtain(m);
+            end.setAction(MotionEvent.ACTION_CANCEL);
+            gestures.onTouchEvent(end);
+            end.recycle();
+        } else gestures.onTouchEvent(m);
+        if (m.getActionMasked() == MotionEvent.ACTION_UP || m.getActionMasked() == MotionEvent.ACTION_CANCEL) press.go(1);
+        if (swallow) {
+            talk.trail(m.getRawX(), m.getRawY(), m.getActionMasked() == MotionEvent.ACTION_UP);
+            MotionEvent end = MotionEvent.obtain(m);
+            end.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(end);
+            end.recycle();
+            return true;
+        }
+        if (m.getActionMasked() != MotionEvent.ACTION_DOWN) super.dispatchTouchEvent(m);
+        return true;
+    }
+
+    /** Whether the finger is on something that does its own thing, such as a button or a board. */
+    private static boolean over(ViewGroup g, MotionEvent m) {
+        int[] at = new int[2];
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View v = g.getChildAt(i);
+            v.getLocationOnScreen(at);
+            if (m.getRawX() < at[0] || m.getRawY() < at[1] || m.getRawX() > at[0] + v.getWidth() || m.getRawY() > at[1] + v.getHeight()) continue;
+            if (v.isClickable() || v instanceof Board || v instanceof ViewGroup h && over(h, m)) return true;
+        }
+        return false;
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility") @Override public boolean onTouchEvent(MotionEvent m) {
+        // Rubbing dust away, or moving along something that was spoken. The list has let go of it by then.
+        if (m.getActionMasked() == MotionEvent.ACTION_MOVE && body != null) {
+            float x = m.getX() - body.getX(), y = m.getY() - body.getY();
+            if (body == words && words.covered()) words.rub(x, y);
+            else if (body == wave && wave != null && wave.drags(x)) wave.drag(x);
+        }
+        return true;
+    }
+
+    private void tap(float x, float y) {
+        if (talk.selecting()) {
+            if (!u.n.is("note")) talk.choose(u);
+            return;
+        }
+        if (quote != null && r(x, y)) {
+            talk.jump(u.n.reply);
+            return;
+        }
+        if (u.n.e.has("before") && y > bodyY + (body == null ? 0 : body.getHeight()) && !said.isEmpty()) {
+            talk.history(u.n);
+            return;
+        }
+        if (!inside(x, y, 0)) {
+            on.hideKeys();
+            return;
+        }
+        float bx = x - body.getX(), by = y - body.getY();
+        if (body == words) {
+            String link = words.link(bx, by);
+            if (words.covered()) words.rub(bx, by);
+            else if (link != null) talk.link(link);
+        } else if (body == wave) wave.tap(bx);
+        else if (body == photos) talk.picture(this, photos, photos.at(bx, by));
+        else if (u.n.is("file")) talk.file(u.n);
+    }
+
+    private boolean r(float x, float y) { return y >= quoteY && y <= quoteY + quote.getHeight() + dp(14) && r.contains(x, r.centerY()); }
+
+    // -- being read aloud
+
+    @Override public CharSequence getContentDescription() {
+        if (u == null) return "";
+        StringBuilder s = new StringBuilder();
+        if (!u.head.isEmpty()) s.append(u.head).append(". ");
+        Note n = u.n;
+        if (n.is("note")) return s.append(n.text);
+        s.append(mine() ? "You" : talk.name()).append(": ");
+        if (u.notes.length > 1) s.append(u.notes.length).append(" pictures");
+        else if (n.is("voice")) s.append("Voice message, ").append(Voice.time(n.e.optLong("long")));
+        else s.append(n.said());
+        if (!n.reply.isEmpty() && quote != null) s.append(". Reply to ").append(quote.getText());
+        Note m = mark(u);
+        if (!m.marks[0].isEmpty()) s.append(". You reacted with ").append(m.marks[0]);
+        if (!m.marks[1].isEmpty()) s.append(". ").append(talk.name()).append(" reacted with ").append(m.marks[1]);
+        s.append(". ").append(Talk.clock(on, n.at));
+        if (!said.isEmpty()) s.append(". ").append(said);
+        if (talk.selecting() && talk.chosen(u)) s.append(". Chosen");
+        return s;
+    }
+
+    /** How far down in the row the bubble begins. */
+    int head() { return body == null ? 0 : body.getTop(); }
+
+    @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo i) {
+        super.onInitializeAccessibilityNodeInfo(i);
+        i.setContentDescription(getContentDescription());
+        if (u == null || u.n.is("note")) return;
+        i.setClickable(true);
+        i.setLongClickable(true);
+        i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
+        i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Reactions and more"));
+        if (u.n.links.length > 0) i.addAction(new AccessibilityAction(R.id.link, "Open the link"));
+        if (words != null && body == words && words.covered()) i.addAction(new AccessibilityAction(R.id.show, "Show it"));
+        if (canSwipe()) i.addAction(new AccessibilityAction(R.id.reply, "Reply"));
+        if (!u.n.reply.isEmpty()) i.addAction(new AccessibilityAction(R.id.jump, "Go to what it answers"));
+        if (u.n.e.has("before")) i.addAction(new AccessibilityAction(R.id.before, "What it said before"));
+    }
+
+    @Override public boolean performAccessibilityAction(int a, Bundle b) {
+        if (u == null) return false;
+        if (a == AccessibilityNodeInfo.ACTION_CLICK) {
+            if (body != null) tap(body.getX() + body.getWidth() / 2f, body.getY() + body.getHeight() / 2f);
+        } else if (a == AccessibilityNodeInfo.ACTION_LONG_CLICK) talk.hold(this, u.n);
+        else if (a == R.id.link) talk.link(u.n.link(0));
+        else if (a == R.id.show) words.uncover();
+        else if (a == R.id.reply) talk.answer(u.n);
+        else if (a == R.id.jump) talk.jump(u.n.reply);
+        else if (a == R.id.before) talk.history(u.n);
+        else return super.performAccessibilityAction(a, b);
+        return true;
+    }
+
+    // -- cards
 
     private LinearLayout card() {
         LinearLayout c = Look.column(on);
@@ -277,28 +689,39 @@ final class Line extends LinearLayout {
     }
 
     private View file() {
-        LinearLayout c = card();
-        Look.add(c, Look.weight(Look.text(on, e.optString("text"), 16, R.color.ink), 500), 0, LayoutParams.WRAP_CONTENT, 0);
-        boolean whole = e.optBoolean("whole");
-        String size = android.text.format.Formatter.formatShortFileSize(on, e.optLong("size"));
-        String words = whole ? "Tap to save it somewhere" : e.optBoolean("coming") ? "On its way" : "Tap to fetch it";
-        Look.add(c, Look.text(on, size + ". " + words, 14, R.color.dim), 2, LayoutParams.WRAP_CONTENT, 0);
-        c.setOnClickListener(v -> {
-            if (!whole) fetch();
-            else on.pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
-                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, e.optString("text")), u ->
-                Pictures.save(on, talk.n, e.optString("id"), u));
-        });
+        LinearLayout c = Look.row(on);
+        GradientDrawable d = Look.round(on.getColor(R.color.side), dp(20));
+        d.setStroke(dp(1), on.getColor(R.color.line));
+        c.setBackground(d);
+        c.setPadding(dp(12), dp(11), dp(18), dp(11));
+        android.widget.ImageView i = new android.widget.ImageView(on);
+        boolean whole = u.n.e.optBoolean("whole");
+        i.setImageDrawable(Look.icon(on, whole ? R.drawable.i_file : R.drawable.i_save, ink.ink));
+        i.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        i.setBackground(Look.round(ink.on, dp(13)));
+        c.addView(i, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout t = Look.column(on);
+        TextView name = Look.weight(Look.text(on, u.n.text, 15.5f, R.color.ink), 500);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        Look.add(t, name, 0, LayoutParams.WRAP_CONTENT, 0);
+        String size = android.text.format.Formatter.formatShortFileSize(on, u.n.e.optLong("size"));
+        String words = whole ? "Tap to save it" : u.n.coming() ? "On its way" : "Tap to fetch it";
+        Look.add(t, Look.text(on, size + ". " + words, 13, R.color.dim), 1, LayoutParams.WRAP_CONTENT, 0);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        p.leftMargin = dp(12);
+        c.addView(t, p);
         return c;
     }
 
     private View ask() {
         LinearLayout c = card();
-        String proof = e.optString("proof"), at = Talk.full(on, e.optLong("proof_at"));
+        c.setMinimumWidth(Math.min(most(), dp(262)));
+        String proof = u.n.e.optString("proof"), at = Talk.full(on, u.n.e.optLong("proof_at")), id = u.n.id;
         Look.add(c, Look.weight(Look.text(on, mine() ? "You asked them to prove it" : "Prove that it is you", 16, R.color.ink), 550), 0,
             LayoutParams.WRAP_CONTENT, 0);
-        Look.add(c, Look.text(on, "\u201c" + e.optString("text") + "\u201d", 16, R.color.ink), 6, LayoutParams.WRAP_CONTENT, 0);
-        Look.add(c, Look.text(on, "Code " + e.optString("code"), 13.5f, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
+        Look.add(c, Look.text(on, "\u201c" + u.n.text + "\u201d", 16, R.color.ink), 6, LayoutParams.WRAP_CONTENT, 0);
+        Look.add(c, Look.text(on, "Code " + u.n.e.optString("code"), 13.5f, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
         String words = switch (proof) {
             case "proven" -> mine() ? "\u2713  Proven. Their device signed this question. " + at : "\u2713  You proved it. " + at;
             case "no" -> mine() ? "Their phone says no. Nobody has signed that, so it may be only the phone." : "You said no.";
@@ -312,8 +735,8 @@ final class Line extends LinearLayout {
         }
         if (!mine() && proof.equals("open")) {
             Look.add(c, Look.pill(on, Look.FULL, "Prove it with the device", () -> on.act(() ->
-                Core.json("prove", talk.n, e.optString("id"), 1), on::fresh)), 14);
-            Look.add(c, Look.pill(on, Look.SOFT, "Say no", () -> on.command("prove", talk.n, e.optString("id"), 0)), 8);
+                Core.json("prove", talk.n, id, 1), on::fresh)), 14);
+            Look.add(c, Look.pill(on, Look.SOFT, "Say no", () -> on.command("prove", talk.n, id, 0)), 8);
         }
         return c;
     }
@@ -321,9 +744,11 @@ final class Line extends LinearLayout {
     private View game() {
         LinearLayout c = card();
         c.setPadding(dp(12), dp(12), dp(12), dp(12));
+        var e = u.n.e;
+        String id = u.n.id;
         if (board == null) board = new Board(on);
-        else ((LinearLayout) board.getParent()).removeView(board);
-        board.set(e, k -> on.command("play", talk.n, e.optString("id"), k));
+        else if (board.getParent() != null) ((LinearLayout) board.getParent()).removeView(board);
+        board.set(e, k -> on.command("play", talk.n, id, k));
         c.addView(board, new LinearLayout.LayoutParams(dp(252), dp(216)));
         String words = e.optBoolean("over") ? e.has("won") ? e.optBoolean("won") ? "You won" : "They won" : "Nobody won"
             : e.optBoolean("turn") ? "Your turn" : "Their turn";
@@ -335,72 +760,11 @@ final class Line extends LinearLayout {
         return c;
     }
 
-    // -- what can be done with it
-
-    private void menu() {
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-        String id = e.optString("id"), kind = e.optString("kind");
-        Sheet s = new Sheet(on, null);
-        if (!e.optBoolean("opened")) {
-            LinearLayout r = Look.row(on);
-            JSONArray now = e.optJSONArray("marks");
-            String mine = now == null ? "" : now.optString(0);
-            for (String m : MARKS) {
-                TextView t = Look.text(on, m, 25, R.color.ink);
-                t.setGravity(Gravity.CENTER);
-                t.setMinHeight(dp(50));
-                boolean is = m.equals(mine);
-                Look.press(t, Look.round(is ? on.getColor(R.color.on) : 0, dp(25)), dp(25), () -> {
-                    s.close();
-                    on.command("react", talk.n, id, is ? "" : m);
-                });
-                Look.add(r, t, 0, 0, 1);
-            }
-            Look.add(s.in, r, 0);
-            s.line("Reply", () -> talk.answer(id, kind.equals("text") ? e.optString("text").replace('\n', ' ')
-                : e.has("x") ? "Picture" : e.optString("text")));
+    static void open(MainActivity on, String where) {
+        try {
+            on.startActivity(new Intent(where.startsWith("mailto:") ? Intent.ACTION_SENDTO : Intent.ACTION_VIEW, android.net.Uri.parse(where)));
+        } catch (android.content.ActivityNotFoundException x) {
+            on.tell("This phone has nothing to open it with.");
         }
-        if (kind.equals("text")) s.line("Copy", () -> People.copy(on, e.optString("text")));
-        if (!e.optBoolean("opened")) s.line("Delete on this phone", () -> on.command("delete", talk.n, id));
-    }
-
-    // -- how it comes in
-
-    void enter() {
-        View b = bubble;
-        if (b == null || !Look.moves()) return;
-        int effect = e.optInt("effect");
-        b.post(() -> {
-            b.setPivotX(mine() ? b.getWidth() : 0);
-            b.setPivotY(b.getHeight());
-            switch (effect) {
-                case Talk.SLAM -> {
-                    b.setScaleX(3.2f);
-                    b.setScaleY(3.2f);
-                    b.setAlpha(0);
-                    b.animate().scaleX(1).scaleY(1).alpha(1).setDuration(190)
-                        .setInterpolator(new android.view.animation.AccelerateInterpolator(1.6f));
-                    talk.shake(this);
-                }
-                case Talk.LOUD -> {
-                    b.animate().scaleX(1.35f).scaleY(1.35f).setDuration(220).setInterpolator(Look.EASE).withEndAction(() ->
-                        b.animate().scaleX(1).scaleY(1).setDuration(320).setInterpolator(new android.view.animation.OvershootInterpolator(2)));
-                }
-                case Talk.GENTLE -> {
-                    b.setScaleX(.6f);
-                    b.setScaleY(.6f);
-                    b.setAlpha(.2f);
-                    b.animate().scaleX(1).scaleY(1).alpha(1).setDuration(1400).setInterpolator(Look.EASE);
-                }
-                default -> {
-                    b.setScaleX(.9f);
-                    b.setScaleY(.9f);
-                    b.setTranslationY(dp(14));
-                    b.setAlpha(0);
-                    b.animate().scaleX(1).scaleY(1).alpha(1).translationY(0).setDuration(180).setInterpolator(Look.EASE);
-                    if (effect == Talk.BALLOONS || effect == Talk.CONFETTI) talk.sky().go(effect);
-                }
-            }
-        });
     }
 }

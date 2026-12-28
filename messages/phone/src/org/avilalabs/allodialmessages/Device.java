@@ -1,5 +1,6 @@
 package org.avilalabs.allodialmessages;
 
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
@@ -11,7 +12,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Stands in for the Allodial Key device. It shows what the device would show, word for word, and has its two buttons. */
-final class Device {
+final class Device implements Layer {
     private final MainActivity on;
     private final FrameLayout all;
     private final LinearLayout screen;
@@ -47,6 +48,7 @@ final class Device {
         Look.add(c, r, 18);
         all.addView(Look.scroll(c));
         on.over().addView(all, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        fit(on.bars(), 0);
         on.hideKeys();
         Look.rise(all, 14);
     }
@@ -76,6 +78,16 @@ final class Device {
         int of = d.optInt("of");
         step.setText(of > 1 ? d.optInt("step") + " of " + of : "");
         Look.rise(screen, 6);
+    }
+
+    @Override public void back() { on.refuse(); }
+
+    @Override public void backAt(float p) { all.setTranslationY(Look.dp(on, 48) * p); }
+
+    @Override public void backOff() { all.animate().translationY(0).setDuration(Look.SHORT); }
+
+    @Override public void fit(Insets bars, int keys) {
+        all.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keys));
     }
 
     void close() {

@@ -38,12 +38,14 @@ final class Person extends Page {
         JSONObject p = find(s, n);
         if (p == null) return;
         String key = p.optString("standing") + p.optString("words") + p.optBoolean("met") + p.optBoolean("compared")
-            + p.optLong("kept_at") + p.optBoolean("second") + p.optString("name") + p.optString("letters") + p.optString("their_name");
+            + p.optLong("kept_at") + p.optBoolean("second") + p.optString("name") + p.optString("letters") + p.optString("their_name")
+            + p.optInt("drawn") + p.optString("face") + p.optBoolean("muted") + p.optInt("pin");
         if (key.equals(shown)) return;
         shown = key;
         c.removeAllViews();
         LinearLayout in = plain(People.name(p));
         c.addView(in);
+        head(in, p);
         String st = p.optString("standing"), theirs = p.optString("their_name");
         if (!theirs.isEmpty() && !theirs.equals(p.optString("name"))) say(in, "They call themselves " + theirs + ".", 6);
         switch (st) {
@@ -67,7 +69,88 @@ final class Person extends Page {
             default -> known(in, p);
         }
         Look.add(in, Look.pill(on, Look.SOFT, "Change the name", () -> rename(p)), 34);
-        Look.add(in, Look.pill(on, Look.PLAIN, "Remove, with all messages", () -> remove(p)), 6);
+        Look.add(in, Look.pill(on, Look.PLAIN, "Remove, with all messages", () -> remove(on, p)), 6);
+    }
+
+    /** The picture, and what is wanted most. */
+    private void head(LinearLayout in, JSONObject p) {
+        LinearLayout r = Look.row(on);
+        Face f = new Face(on);
+        f.set(p);
+        f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        f.setContentDescription("Change the picture");
+        f.setAccessibilityDelegate(Look.BUTTON);
+        f.setOnClickListener(v -> picture(p));
+        r.addView(f, new LinearLayout.LayoutParams(Look.dp(on, 92), Look.dp(on, 92)));
+        r.addView(new View(on), new LinearLayout.LayoutParams(0, 1, 1));
+        boolean muted = p.optBoolean("muted"), pin = p.optInt("pin") > 0;
+        int ink = on.getColor(R.color.ink), soft = on.getColor(R.color.on), full = on.getColor(R.color.accent), white = on.getColor(R.color.on_accent);
+        View[] all = {Look.button(on, R.drawable.i_search, ink, "Search in this conversation", () -> { }),
+            Look.button(on, R.drawable.i_pin, pin ? white : ink, pin ? "Take it down from the top" : "Keep it at the top", () -> { }),
+            Look.button(on, R.drawable.i_mute, muted ? white : ink, muted ? "Say when something comes" : "Don't say when something comes", () -> { })};
+        for (int i = 0; i < all.length; i++) {
+            Look.press(all[i], Look.round(i == 1 && pin || i == 2 && muted ? full : soft, Look.dp(on, 25)), Look.dp(on, 25), tap(i, pin, muted));
+            LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(Look.dp(on, 50), Look.dp(on, 50));
+            q.leftMargin = Look.dp(on, 10);
+            r.addView(all[i], q);
+        }
+        Look.add(in, r, 16);
+    }
+
+    private Runnable tap(int i, boolean pin, boolean muted) {
+        return switch (i) {
+            case 0 -> () -> on.push(new Find(on, n));
+            case 1 -> () -> on.command("pin", n, pin ? 0 : 1);
+            default -> () -> on.command("mute", n, muted ? 0 : 1);
+        };
+    }
+
+    /** A photo, a drawn face, or the letter. */
+    private void picture(JSONObject p) {
+        Sheet s = new Sheet(on, "Picture of " + People.name(p));
+        Look.add(s.in, Look.text(on, "Only you see it. It stays on this phone, sealed like the messages.", 14, R.color.dim), 6);
+        LinearLayout[] rows = {Look.row(on), Look.row(on)};
+        Runnable[] more = {null};
+        more[0] = () -> {
+            for (LinearLayout r : rows) {
+                r.removeAllViews();
+                for (int i = 0; i < 4; i++) {
+                    int k = 1 + new java.util.Random().nextInt(Face.ALL);
+                    Face f = new Face(on);
+                    f.draw(k);
+                    f.setPadding(0, 0, 0, 0);
+                    f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+                    f.setContentDescription("A drawn face");
+                    f.setAccessibilityDelegate(Look.BUTTON);
+                    f.setOnClickListener(v -> {
+                        s.close();
+                        on.command("set-face", n, k, new byte[0]);
+                    });
+                    LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, Look.dp(on, 68), 1);
+                    q.setMargins(Look.dp(on, 4), Look.dp(on, 5), Look.dp(on, 4), Look.dp(on, 5));
+                    r.addView(f, q);
+                    if (!Look.moves()) continue;
+                    f.setScaleX(.6f);
+                    f.setScaleY(.6f);
+                    f.animate().scaleX(1).scaleY(1).setStartDelay(i * 25L).setDuration(260)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.8f));
+                }
+            }
+        };
+        more[0].run();
+        Look.add(s.in, rows[0], 14);
+        Look.add(s.in, rows[1], 0);
+        Look.add(s.in, Look.pill(on, Look.SOFT, "Other faces", more[0]), 12);
+        Look.add(s.in, Look.pill(on, Look.SOFT, "Choose a photo", () -> {
+            s.close();
+            Intent i = android.os.Build.VERSION.SDK_INT >= 33 ? new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+                : new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+            on.pick(i, u -> Pictures.setFace(on, n, u));
+        }), 8);
+        if (p.optInt("drawn") > 0 || p.has("face")) Look.add(s.in, Look.pill(on, Look.PLAIN, "Only the letter", () -> {
+            s.close();
+            on.command("set-face", n, 0, new byte[0]);
+        }), 4);
     }
 
     private void invited(LinearLayout in, JSONObject p) {
@@ -114,14 +197,18 @@ final class Person extends Page {
                 Sheet s = new Sheet(on, "Somebody is in between");
                 Look.add(s.in, Look.text(on, "Then somebody reads along and can change what you write. Remove this contact and invite "
                     + "each other again, best in one room.", 16, R.color.mid), 10);
-                Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> gone(s)), 18);
+                Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> gone(on, s, n)), 18);
             }), 4);
             if (p.has("confirm")) {
                 say(in, "Or let them scan this, if you are in one room.", 24);
                 code(in, p.optString("confirm"));
             } else Look.add(in, Look.pill(on, Look.SOFT, "Scan their code instead", this::scan), 10);
         }
-        Look.add(in, Look.pill(on, Look.SOFT, "Write", () -> on.push(new Talk(on, n))), 24);
+        Look.add(in, Look.pill(on, Look.SOFT, "Write", () -> {
+            // Often it was opened from there.
+            on.pop();
+            if (!(on.front() instanceof Talk)) on.push(new Talk(on, n));
+        }), 24);
         if (p.has("kept_at")) say(in, "They aren't in your address book at the host yet. If you lose this phone before "
             + Talk.clock(on, p.optLong("kept_at")) + ", you have to invite each other again.", 24);
         TextView t = say(in, "Your device calls them " + p.optString("context") + ". They see this name too.", 24);
@@ -146,17 +233,15 @@ final class Person extends Page {
         }), 16);
     }
 
-    private void remove(JSONObject p) {
+    static void remove(MainActivity on, JSONObject p) {
         Sheet s = new Sheet(on, "Remove " + People.name(p));
         Look.add(s.in, Look.text(on, "All messages with them go from this phone. Theirs stay on their phone.", 16, R.color.mid), 10);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> gone(s)), 18);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> gone(on, s, p.optInt("n"))), 18);
     }
 
-    private void gone(Sheet s) {
+    private static void gone(MainActivity on, Sheet s, int n) {
         s.close();
-        Talk.keepTime(on, n, 0);
-        Talk.UNSENT.remove(n);
-        on.act(() -> Core.run("remove", n), r -> on.only(new People(on)));
+        on.act(() -> Core.run("remove", n), r -> { if (!(on.front() instanceof People)) on.only(new People(on)); });
     }
 
     private void code(LinearLayout in, String letters) {

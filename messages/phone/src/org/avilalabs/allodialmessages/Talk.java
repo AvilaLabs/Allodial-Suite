@@ -1,155 +1,220 @@
 package org.avilalabs.allodialmessages;
 
 import android.content.Intent;
+import android.graphics.Insets;
+import android.graphics.RectF;
+import android.os.CancellationSignal;
+import android.provider.MediaStore;
 import android.text.Editable;
+import android.text.StaticLayout;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup.LayoutParams;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimationControlListener;
+import android.view.WindowInsetsAnimationController;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
+import java.util.TimeZone;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** A conversation. */
 final class Talk extends Page {
-    static final int SLAM = 1, LOUD = 2, GENTLE = 3, HIDDEN = 4, BALLOONS = 5, CONFETTI = 6;
-    private static final String[] EFFECTS = {"Slam", "Loud", "Gentle", "Hidden until tapped", "Balloons", "Confetti"};
     private static final int[] TIMES = {0, 60, 3600, 86400, 604800};
     private static final String[] TIME_NAMES = {"Off", "1 minute", "1 hour", "1 day", "1 week"};
-    /** How many are shown at first. */
-    private static final int MANY = 80;
-
-    /** What was written and not sent, as long as the app runs. */
-    static final Map<Integer, String> UNSENT = new HashMap<>();
+    /** How many are fetched at first, and then each time the top comes near. */
+    private static final int FIRST = 60, MORE = 300;
 
     final int n;
-    private final Map<String, Line> lines = new HashMap<>();
-    private LinearLayout rows, quote;
-    private ScrollView scroll;
-    private EditText write;
-    private TextView name, under, send, bar;
+    private final Ink ink;
+    private FrameLayout all;
+    private LinearLayout top;
+    private Face face;
+    private TextView name, under, bar, day;
+    private Roll roll;
+    private Write write;
     private Sky sky;
+    private Jump jump;
+    private LinearLayout tools;
     private JSONObject person = new JSONObject();
-    private String reply = "", last = "";
-    private int gone, most = MANY;
-    private boolean first = true, asking, again;
+    private Insets bars = Insets.NONE;
+    private int keys, gone;
+    /** How high the foot is drawn, on its way to how high it is. */
+    private final Spring foot = new Spring(0, .5f, v -> room());
 
-    Talk(MainActivity on, int n) {
+    // what is known of the conversation
+    private final ArrayList<Note> notes = new ArrayList<>();
+    private final Map<String, Note> byId = new HashMap<>();
+    /** Written here and not yet given back by the program, and under which key those are shown that were. */
+    private final Map<String, Note> begun = new LinkedHashMap<>();
+    private final Map<String, String> alias = new HashMap<>();
+    private long version, there, host;
+    private boolean more, first = true, asking, again, reading, settled;
+    private String goal;
+    private int counter, missed;
+
+    private Map<String, Note> chosen;
+    private final Spring select = new Spring(0, .003f, this::selected);
+    private final ArrayList<Flight> flights = new ArrayList<>();
+
+    Talk(MainActivity on, int n) { this(on, n, ""); }
+
+    /** With a message that is looked for. */
+    Talk(MainActivity on, int n, String goal) {
         super(on);
         this.n = n;
-        gone = on.getPreferences(0).getInt("gone" + n, 0);
+        this.goal = goal;
+        ink = new Ink(on);
+        foot.like(.24f, 1);
+        select.like(.3f, .86f);
     }
 
-    /** Kept, since somebody who turned it on doesn't look every time whether it still is. */
-    static void keepTime(MainActivity on, int n, int seconds) {
-        on.getPreferences(0).edit().putInt("gone" + n, seconds).apply();
+    @Override String tag() {
+        String at = roll == null ? null : roll.place();
+        return "talk:" + n + (at == null ? "" : ":" + at);
     }
+
+    String name() { return People.name(person); }
+
+    int width() { return roll != null && roll.getWidth() > 0 ? roll.getWidth() : on.getResources().getDisplayMetrics().widthPixels; }
+
+    private int dp(float v) { return Look.dp(on, v); }
+
+    // -- how it is put together
 
     @Override View make() {
-        FrameLayout all = new FrameLayout(on);
-        LinearLayout c = Look.column(on);
-        LinearLayout top = Look.row(on);
-        top.setPadding(Look.dp(on, 8), Look.dp(on, 6), Look.dp(on, 8), Look.dp(on, 6));
-        Look.add(top, Look.pill(on, Look.PLAIN, "Back", on::pop), 0, LayoutParams.WRAP_CONTENT, 0);
-        LinearLayout who = Look.column(on);
+        JSONObject p = Person.find(on.state(), n);
+        if (p != null) person = p;
+        all = new FrameLayout(on);
+        roll = new Roll(this, ink);
+        all.addView(roll);
+        top = Look.column(on);
+        LinearLayout r = Look.row(on);
+        r.setPadding(dp(2), dp(4), dp(6), dp(6));
+        r.addView(Look.button(on, R.drawable.i_back, ink.ink, "Back", on::back), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout who = Look.row(on);
+        face = new Face(on);
+        who.addView(face, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout t = Look.column(on);
         name = Look.weight(Look.text(on, "", 17, R.color.ink), 550);
         under = Look.text(on, "", 12.5f, R.color.dim);
-        for (TextView t : new TextView[] {name, under}) {
-            t.setGravity(Gravity.CENTER);
-            t.setSingleLine();
-            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            Look.add(who, t, 0);
+        for (TextView x : new TextView[] {name, under}) {
+            x.setSingleLine();
+            x.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            // As wide as its words, so that the bell stands next to them.
+            Look.add(t, x, 0, LayoutParams.WRAP_CONTENT, 0);
         }
-        Look.press(who, Look.round(0, Look.dp(on, 16)), Look.dp(on, 16), () -> on.push(new Person(on, n)));
-        Look.add(top, who, 0, 0, 1);
-        Look.add(top, Look.pill(on, Look.PLAIN, "Prove it", this::ask), 0, LayoutParams.WRAP_CONTENT, 0);
-        c.addView(top);
-        View l = new View(on);
-        l.setBackgroundColor(on.getColor(R.color.line));
-        c.addView(l, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, Look.dp(on, 1)));
+        LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
+        w.leftMargin = dp(11);
+        who.addView(t, w);
+        who.setMinimumHeight(dp(48));
+        who.setPadding(0, 0, dp(8), 0);
+        Look.press(who, Look.round(0, dp(24)), dp(24), () -> on.push(new Person(on, n)));
+        r.addView(who, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))),
+            new LinearLayout.LayoutParams(dp(48), dp(48)));
+        r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Prove it", this::ask), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        top.addView(r);
         bar = Look.text(on, "", 14, R.color.red);
         bar.setGravity(Gravity.CENTER);
-        bar.setPadding(Look.dp(on, 16), Look.dp(on, 8), Look.dp(on, 16), Look.dp(on, 8));
+        bar.setPadding(dp(16), dp(2), dp(16), dp(10));
         bar.setVisibility(View.GONE);
-        c.addView(bar);
-        rows = Look.column(on);
-        rows.setGravity(Gravity.BOTTOM);
-        rows.setClipChildren(false);
-        rows.setClipToPadding(false);
-        rows.setPadding(Look.dp(on, 12), Look.dp(on, 14), Look.dp(on, 12), Look.dp(on, 10));
-        scroll = Look.scroll(rows);
-        // When the keyboard comes up, the end stays in sight.
-        scroll.addOnLayoutChangeListener((v, a, t, r, b, oa, ot, or, ob) -> {
-            if (b - t < ob - ot && rows.getHeight() - scroll.getScrollY() - (ob - ot) < Look.dp(on, 80)) scroll.post(this::end);
+        top.addView(bar);
+        top.setBackground(new Edge(ink.main, true));
+        all.addView(top, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        day = Look.weight(Look.text(on, "", 12, R.color.mid), 550);
+        android.graphics.drawable.GradientDrawable shape = Look.round(on.getColor(R.color.sheet), dp(14));
+        shape.setStroke(dp(1), ink.line);
+        day.setBackground(shape);
+        day.setElevation(dp(3));
+        day.setPadding(dp(12), dp(5), dp(12), dp(5));
+        day.setAlpha(0);
+        day.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        all.addView(day, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        jump = new Jump();
+        all.addView(jump, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END));
+        write = new Write(this, ink, this::drafted);
+        write.setBackground(new Edge(ink.main, false));
+        write.put(person.optString("draft"));
+        all.addView(write, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        top.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> room());
+        write.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> {
+            if (d - b == h - f && foot.now() > 0) return;
+            if (foot.now() == 0) foot.set(d - b);
+            else foot.go(d - b);
         });
-        c.addView(scroll, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
-        quote = Look.row(on);
-        quote.setPadding(Look.dp(on, 20), Look.dp(on, 6), Look.dp(on, 8), 0);
-        quote.setVisibility(View.GONE);
-        c.addView(quote);
-        c.addView(foot());
-        all.addView(c);
         sky = new Sky(on);
         all.addView(sky);
         return all;
     }
 
-    private View foot() {
-        LinearLayout f = Look.row(on);
-        f.setGravity(Gravity.BOTTOM);
-        f.setPadding(Look.dp(on, 10), Look.dp(on, 6), Look.dp(on, 10), Look.dp(on, 10));
-        TextView plus = Look.pill(on, Look.SOFT, "+", this::more);
-        plus.setTextSize(22);
-        plus.setPadding(0, 0, 0, Look.dp(on, 2));
-        plus.setContentDescription("Pictures, files, games and more");
-        f.addView(plus, new LinearLayout.LayoutParams(Look.dp(on, 46), Look.dp(on, 48)));
-        write = Look.field(on, "Message", false);
-        write.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        write.setInputType(write.getInputType() | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        write.setMaxLines(6); // the line above forgets it
-        LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
-        w.setMargins(Look.dp(on, 8), 0, Look.dp(on, 8), 0);
-        f.addView(write, w);
-        send = Look.pill(on, Look.FULL, "\u2191", () -> send(0));
-        send.setTextSize(20);
-        send.setTextColor(on.getColor(R.color.on_accent));
-        Look.press(send, Look.round(on.getColor(R.color.accent), Look.dp(on, 24)), Look.dp(on, 24), () -> send(0));
-        send.setPadding(0, 0, 0, 0);
-        send.setContentDescription("Send. Hold for effects");
-        send.setOnLongClickListener(v -> {
-            effects();
-            return true;
-        });
-        f.addView(send, new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
-        write.setText(UNSENT.getOrDefault(n, ""));
-        write.setSelection(write.length());
-        ready(write.length() > 0);
-        write.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable e) {
-                ready(e.toString().trim().length() > 0);
-                UNSENT.put(n, e.toString());
-            }
-        });
-        return f;
+    @Override void fit(Insets bars, int keys) {
+        this.keys = Math.max(0, keys - bars.bottom);
+        if (!bars.equals(this.bars)) {
+            this.bars = bars;
+            top.setPadding(bars.left, bars.top, bars.right, 0);
+            write.setPadding(bars.left, dp(6), bars.right, bars.bottom);
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) roll.getLayoutParams();
+            p.setMargins(bars.left, 0, bars.right, 0);
+            roll.setLayoutParams(p);
+            p = (FrameLayout.LayoutParams) jump.getLayoutParams();
+            p.rightMargin = bars.right;
+            jump.setLayoutParams(p);
+        }
+        room();
     }
 
-    private void ready(boolean yes) {
-        if (send.isEnabled() == yes && send.getAlpha() == (yes ? 1 : .35f)) return;
-        send.setEnabled(yes);
-        send.animate().alpha(yes ? 1 : .35f).setDuration(Look.moves() ? 120 : 0);
+    /** The list reaches under the head and the foot, so that nothing is laid out anew while the keyboard moves. */
+    private void room() {
+        if (roll == null || write == null) return;
+        write.setTranslationY(-keys);
+        if (tools != null) tools.setTranslationY(-keys);
+        jump.setTranslationY(-keys - foot.now() - dp(2));
+        day.setTranslationY(top.getHeight() + dp(8));
+        roll.room(top.getHeight(), Math.round(foot.now()) + keys + dp(6));
+    }
+
+    /** What rows run under. It fades out at the edge and is solid behind the words. */
+    private static final class Edge extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint p = new android.graphics.Paint(), s = new android.graphics.Paint();
+        private final int color;
+        private final boolean top;
+
+        Edge(int color, boolean top) {
+            this.color = color;
+            this.top = top;
+            s.setColor(color);
+        }
+
+        @Override protected void onBoundsChange(android.graphics.Rect b) {
+            float h = 14 * android.content.res.Resources.getSystem().getDisplayMetrics().density;
+            float y = top ? b.bottom : b.top;
+            p.setShader(new android.graphics.LinearGradient(0, y, 0, top ? y + h : y - h, color, color & 0xffffff,
+                android.graphics.Shader.TileMode.CLAMP));
+        }
+
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float h = 14 * android.content.res.Resources.getSystem().getDisplayMetrics().density;
+            c.drawRect(b.left, b.top, b.right, b.bottom + (top ? 0 : h * 40), s);
+            c.drawRect(b.left, top ? b.bottom : b.top - h, b.right, top ? b.bottom + h : b.top, p);
+        }
+
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     // -- what came
@@ -158,175 +223,883 @@ final class Talk extends Page {
         JSONObject p = Person.find(s, n);
         if (p == null) return;
         person = p;
+        gone = p.optInt("gone");
+        face.set(p);
         name.setText(People.name(p));
-        under.setText(gone > 0 ? People.standing(p) + ". New messages disappear" : People.standing(p));
+        name.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, p.optBoolean("muted") ? small(R.drawable.i_mute) : null, null);
+        name.setCompoundDrawablePadding(dp(5));
+        under.setText(gone > 0 ? "New messages disappear after " + timeName(gone) : People.standing(p));
         String st = p.optString("standing");
         String trouble = !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection to the host. Nothing goes out."
             : st.equals("copied") ? "Somebody else writes with your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : "";
-        bar.setText(trouble);
+        if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
+        pull();
+    }
+
+    private android.graphics.drawable.Drawable small(int icon) {
+        android.graphics.drawable.Drawable d = Look.icon(on, icon, ink.dim);
+        return new android.graphics.drawable.InsetDrawable(d, 0) {
+            @Override public int getIntrinsicWidth() { return dp(16); }
+            @Override public int getIntrinsicHeight() { return dp(16); }
+        };
+    }
+
+    private static String timeName(int s) {
+        for (int i = 0; i < TIMES.length; i++) if (TIMES[i] == s) return TIME_NAMES[i];
+        return s + " seconds";
+    }
+
+    /** What a job brings back: new and changed messages, those that went, and how far mine got. */
+    private record Got(ArrayList<Note> notes, JSONArray lifted, boolean all, boolean more, long version, long there, long host) { }
+
+    private Got read(Object... command) throws Core.Problem {
+        JSONObject r = Core.json(command);
+        JSONArray e = r.optJSONArray("entries");
+        ArrayList<Note> l = new ArrayList<>();
+        int most = Math.min(dp(480), Math.round(width() * .76f)) - 2 * Math.round(13.5f * ink.d);
+        for (int i = 0; e != null && i < e.length(); i++) l.add(new Note(e.optJSONObject(i)));
+        // The words are laid out here, so the screen doesn't wait for that while it scrolls. Of very many, those in the middle
+        // are done afterwards.
+        ArrayList<Note> later = new ArrayList<>();
+        for (int i = 0; i < l.size(); i++) {
+            Note x = l.get(i);
+            if (!x.is("text") || x.emoji > 0) continue;
+            if (i < 200 || i >= l.size() - 200) x.lay(ink, most);
+            else later.add(x);
+        }
+        if (!later.isEmpty()) MainActivity.PICTURES.execute(() -> { for (Note x : later) x.lay(ink, most); });
+        return new Got(l, r.optJSONArray("lifted"), r.optBoolean("all"), r.optBoolean("more"), r.optLong("version"), r.optLong("there"),
+            r.optLong("host"));
+    }
+
+    private void pull() {
         if (asking) {
             again = true;
             return;
         }
         asking = true;
+        long since = version;
+        String from = first ? goal : "";
         on.act(() -> {
             try {
-                return Core.json("talk", n);
+                return read("rows", n, since, FIRST, from);
             } catch (Core.Problem e) {
-                return new JSONObject();
+                return null;
             }
-        }, t -> {
+        }, g -> {
             asking = false;
-            if (t.has("entries")) lay(t.optJSONArray("entries"));
-            if (person.optInt("unread") > 0) on.command("looked", n);
+            if (g != null) take(g);
+            if (person.optInt("unread") > 0 && on.front() == this) on.command("looked", n);
             if (again) {
                 again = false;
-                update(on.state());
+                pull();
             }
         });
     }
 
-    private void lay(JSONArray all) {
-        boolean low = first || rows.getHeight() - scroll.getScrollY() - scroll.getHeight() < Look.dp(on, 120);
-        int from = Math.max(0, all.length() - most);
-        Set<String> now = new HashSet<>();
-        String lastMine = "";
-        for (int i = from; i < all.length(); i++) {
-            JSONObject e = all.optJSONObject(i);
-            now.add(e.optString("id") + e.optBoolean("opened"));
-            if (e.optBoolean("mine") && !e.optString("kind").equals("note")) lastMine = e.optString("id");
+    private static int order(Note a, Note b) {
+        if (a.opened != b.opened) return a.opened ? -1 : 1;
+        return a.clock != b.clock ? Long.compare(a.clock, b.clock) : a.id.compareTo(b.id);
+    }
+
+    private int spot(Note x) {
+        int a = 0, b = notes.size();
+        while (a < b) {
+            int m = (a + b) / 2;
+            if (order(notes.get(m), x) < 0) a = m + 1;
+            else b = m;
         }
-        for (var it = lines.entrySet().iterator(); it.hasNext();) {
-            var x = it.next();
-            if (now.contains(x.getKey())) continue;
-            rows.removeView(x.getValue());
-            it.remove();
+        return a;
+    }
+
+    private void take(Got g) {
+        version = g.version;
+        there = g.there;
+        host = g.host;
+        int seen = 0;
+        if (g.all) {
+            notes.clear();
+            byId.clear();
+            more = g.more;
         }
-        View earlier = rows.findViewWithTag("earlier");
-        if (from > 0 && earlier == null) {
-            TextView t = Look.pill(on, Look.PLAIN, "Show earlier ones", () -> {
-                most += 200;
-                update(on.state());
-            });
-            t.setTag("earlier");
-            rows.addView(t, 0);
-        } else if (from == 0 && earlier != null) rows.removeView(earlier);
-        int at = from > 0 ? 1 : 0;
-        JSONObject before = null;
-        Line newest = null;
-        for (int i = from; i < all.length(); i++) {
-            JSONObject e = all.optJSONObject(i);
-            String key = e.optString("id") + e.optBoolean("opened");
-            Line l = lines.get(key);
-            boolean fresh = l == null;
-            if (fresh) {
-                l = new Line(this);
-                lines.put(key, l);
-                rows.addView(l, at);
-                if (i == all.length() - 1) newest = l;
-            } else if (rows.getChildAt(at) != l) {
-                rows.removeView(l);
-                rows.addView(l, at);
+        for (int i = 0; g.lifted != null && i < g.lifted.length(); i++) {
+            Note old = byId.remove(g.lifted.optString(i));
+            if (old != null) notes.remove(old);
+        }
+        for (Note x : g.notes) {
+            // Those before the first one that is here come when somebody scrolls there.
+            if (!g.all && more && !notes.isEmpty() && order(x, notes.get(0)) < 0) continue;
+            String key = alias.get(x.id);
+            if (key != null) {
+                x.key = key;
+                begun.remove(key);
             }
-            l.show(e, before, e.optString("id").equals(lastMine));
-            before = e;
-            at++;
+            Note old = byId.put(x.id, x);
+            if (old != null) notes.remove(old);
+            else if (!g.all && !x.mine && !x.is("note")) seen++;
+            notes.add(g.all ? notes.size() : spot(x), x);
         }
-        String end = all.length() == 0 ? "" : all.optJSONObject(all.length() - 1).optString("id");
-        if (!end.equals(last)) {
-            last = end;
-            if (low || (newest != null && newest.mine())) scroll.post(this::end);
-            // One that came while nobody looked plays now.
-            if (newest != null && (!first || !newest.mine() && newest.effect() > 0 && person.optInt("unread") > 0)) newest.enter();
+        boolean was = first;
+        // Nothing new counts while the end is in sight.
+        if (!first && !roll.atEnd()) missed += seen;
+        show();
+        if (was) {
+            first = false;
+            Note r = byId.get(person.optString("draft_reply"));
+            if (r != null) write.answer(r);
+            if (!goal.isEmpty() && byId.containsKey(goal)) {
+                roll.toKey(goal, false);
+                all.post(() -> {
+                    Line l = roll.line(goal);
+                    if (l != null) l.flash();
+                });
+            }
         }
-        first = false;
+        effectsNow();
     }
 
-    private void end() {
-        int to = Math.max(0, rows.getHeight() - scroll.getHeight());
-        if (Look.moves() && to - scroll.getScrollY() < scroll.getHeight()) scroll.smoothScrollTo(0, to);
-        else scroll.scrollTo(0, to);
+    /** The top comes near. */
+    void scrolled() {
+        if (more && !reading && roll.firstShown() < 40 && !notes.isEmpty()) earlier(null);
+        if (roll.atEnd()) missed = 0;
+        jump.look();
+        if (roll.moving() && !roll.atEnd() && !first) showDay();
     }
 
-    Sky sky() { return sky; }
-
-    void shake(View from) {
-        // Those above give way for a moment.
-        for (int i = rows.getChildCount() - 1, k = 0; i >= 0 && k < 8; i--) {
-            View v = rows.getChildAt(i);
-            if (v == from) continue;
-            k++;
-            float by = Look.dp(on, 7) / (float) k;
-            v.animate().translationY(-by).setDuration(60).setStartDelay(150).withEndAction(() ->
-                v.animate().translationY(0).setStartDelay(0).setDuration(160).setInterpolator(Look.EASE));
+    private void earlier(Runnable then) {
+        Note from = null;
+        for (Note x : notes) if (!x.opened) {
+            from = x;
+            break;
         }
+        if (from == null) return;
+        String id = from.id;
+        reading = true;
+        on.act(() -> {
+            try {
+                return read("earlier", n, id, MORE);
+            } catch (Core.Problem e) {
+                return null;
+            }
+        }, g -> {
+            reading = false;
+            if (g == null) return;
+            more = g.more;
+            int at = 0;
+            for (Note x : g.notes) if (!byId.containsKey(x.id)) {
+                byId.put(x.id, x);
+                notes.add(at++, x);
+            }
+            show();
+            if (then != null) then.run();
+        });
+    }
+
+    /** What the rows were made from the last time, and the row of each message by its key. */
+    private ArrayList<Note> made = new ArrayList<>();
+    private final HashMap<String, Unit> where = new HashMap<>();
+
+    /** Makes the rows from what is known. Only those around what changed are made anew, since there can be many thousands. */
+    private void show() {
+        ArrayList<Note> l = new ArrayList<>(notes);
+        l.addAll(begun.values());
+        Unit[] was = roll.rows().all;
+        int n = l.size(), o = made.size(), same = 0, tail = 0;
+        while (same < n && same < o && l.get(same) == made.get(same)) same++;
+        while (tail < n - same && tail < o - same && l.get(n - 1 - tail) == made.get(o - 1 - tail)) tail++;
+        // The rows that stay at the top and at the end, but for one next to what changed: it can look different now.
+        int head = 0, from = 0, foot = was.length, to = n;
+        while (head < was.length && from + was[head].notes.length <= same) from += was[head++].notes.length;
+        if (head > 0 && same < Math.max(n, o)) from -= was[--head].notes.length;
+        while (foot > head && n - to + was[foot - 1].notes.length <= tail) to -= was[--foot].notes.length;
+        if (foot < was.length) to += was[foot++].notes.length;
+        for (int i = head; i < foot; i++) for (Note x : was[i].notes) where.remove(x.key);
+        ArrayList<Unit> u = new ArrayList<>(was.length + 8);
+        u.addAll(java.util.Arrays.asList(was).subList(0, head));
+        TimeZone zone = TimeZone.getDefault();
+        for (int i = from; i < to;) {
+            int end = i + 1;
+            if (l.get(i).picture()) while (end < to && together(l.get(end - 1), l.get(end))) end++;
+            Unit x = new Unit(l.subList(i, end).toArray(new Note[0]));
+            for (Note k : x.notes) where.put(k.key, x);
+            join(zone, u.isEmpty() ? null : u.get(u.size() - 1), x);
+            u.add(x);
+            i = end;
+        }
+        if (foot < was.length) {
+            if (!u.isEmpty()) u.get(u.size() - 1).below = was[foot].above;
+            u.addAll(java.util.Arrays.asList(was).subList(foot, was.length));
+        }
+        made = l;
+        // Only the last one of mine says how far it got.
+        boolean found = false;
+        for (int i = u.size() - 1; i >= 0; i--) {
+            Unit x = u.get(i);
+            boolean it = !found && x.n.mine && !x.n.small();
+            found |= it;
+            boolean says = it && !x.notes[x.notes.length - 1].opened;
+            int state = it ? stateOf(x.notes[x.notes.length - 1]) : 0;
+            if (x.last == says && x.state == state) continue;
+            Unit c = x.copy();
+            c.last = says;
+            c.state = state;
+            u.set(i, c);
+            for (Note k : c.notes) where.put(k.key, c);
+        }
+        boolean quiet = first || !settled;
+        roll.set(new Roll.Rows(u.toArray(new Unit[0]), where), first, line -> {
+            if (flying(line.u.key)) return;
+            if (!quiet && (line.u.n.effect == 0 || line.u.n.effect == Sky.HIDDEN || line.u.n.mine)) line.enter();
+        });
+        write.setVisibility(chosen == null ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    private int stateOf(Note x) { return x.no <= there ? Note.THERE : x.no <= host ? Note.HOST : Note.WAY; }
+
+    /** How a row and the one above it go together. */
+    private void join(TimeZone zone, Unit before, Unit x) {
+        Note a = before == null ? null : before.notes[before.notes.length - 1], b = x.n;
+        boolean gap = a == null || b.at - a.at > 3600 && !b.is("note");
+        boolean other = a == null || dayOf(zone, a.at) != dayOf(zone, b.at);
+        if (gap || other) x.head = head(b.at, other);
+        x.above = a != null && x.head.isEmpty() && a.mine == b.mine && !a.is("note") && !b.is("note") && !a.is("taken") && !b.is("taken")
+            && b.at - a.at < 600 && b.reply.isEmpty() && b.emoji == 0 && a.emoji == 0 && !a.is("ask") && !b.is("ask") && !a.is("game")
+            && !b.is("game");
+        if (before != null) before.below = x.above;
+    }
+
+    private static boolean together(Note a, Note b) {
+        return b.picture() && a.mine == b.mine && a.opened == b.opened && Math.abs(b.at - a.at) < 60 && b.reply.isEmpty();
+    }
+
+    private static long dayOf(TimeZone z, long at) { return Math.floorDiv(at * 1000 + z.getOffset(at * 1000), 86_400_000L); }
+
+    private final Map<Long, String> heads = new HashMap<>();
+
+    private String head(long at, boolean day) {
+        return heads.computeIfAbsent(day ? at : -at, k -> day ? full(on, at) : clock(on, at));
+    }
+
+    Note find(String id) { return byId.get(id); }
+
+    void laid() { }
+
+    void placed() { for (Flight f : flights) f.invalidate(); }
+
+    void rested() { }
+
+    // -- the day while it scrolls
+
+    private final Runnable hideDay = () -> day.animate().alpha(0).setDuration(220);
+
+    private void showDay() {
+        for (Line l : roll.lines()) {
+            if (l.getY() + l.getHeight() < top.getHeight() + dp(40)) continue;
+            String s = DateUtils.isToday(l.u.n.at * 1000) ? "Today" : DateUtils.formatDateTime(on, l.u.n.at * 1000,
+                DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_WEEKDAY | DateUtils.FORMAT_ABBREV_ALL);
+            if (!s.contentEquals(day.getText())) day.setText(s);
+            break;
+        }
+        if (day.getAlpha() == 0) day.animate().alpha(1).setDuration(120);
+        day.removeCallbacks(hideDay);
+        day.postDelayed(hideDay, 900);
+    }
+
+    /** The way back to the newest, with how many came meanwhile. */
+    private final class Jump extends View {
+        private final Spring there = new Spring(0, .004f, v -> {
+            setScaleX(Math.max(0, v));
+            setScaleY(Math.max(0, v));
+            setVisibility(v < .02f ? INVISIBLE : VISIBLE);
+        });
+        private final android.graphics.drawable.Drawable down = Look.icon(on, R.drawable.i_down, ink.ink);
+        private final android.text.TextPaint words = Ink.pen(on, 11.5f, ink.onAccent, 650);
+        private int count = -1;
+
+        Jump() {
+            super(on);
+            there.like(.32f, .7f).set(0);
+            setOnClickListener(v -> roll.toEnd(true));
+            setAccessibilityDelegate(Look.BUTTON);
+        }
+
+        void look() {
+            there.go(roll.count() > 0 && !roll.atEnd() ? 1 : 0);
+            if (count == missed) return;
+            count = missed;
+            setContentDescription(count == 0 ? "To the newest" : count + " new. To the newest");
+            invalidate();
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float x = getWidth() / 2f - dp(2), y = getHeight() / 2f + dp(2), h = dp(20);
+            ink.fill.setColor(ink.main);
+            ink.fill.setShadowLayer(dp(5), 0, dp(1.5f), 0x30000000);
+            c.drawCircle(x, y, h, ink.fill);
+            ink.fill.clearShadowLayer();
+            ink.stroke.setColor(ink.line);
+            ink.stroke.setStrokeWidth(ink.d);
+            c.drawCircle(x, y, h, ink.stroke);
+            int k = dp(11);
+            down.setBounds((int) x - k, (int) y - k, (int) x + k, (int) y + k);
+            down.draw(c);
+            if (missed == 0) return;
+            String s = missed > 99 ? "99+" : "" + missed;
+            float w = Math.max(dp(10), words.measureText(s) / 2 + dp(6));
+            ink.fill.setColor(ink.accent);
+            c.drawRoundRect(x - w, y - h - dp(9), x + w, y - h + dp(11), dp(10), dp(10), ink.fill);
+            c.drawText(s, x - words.measureText(s) / 2, y - h + dp(1) - (words.ascent() + words.descent()) / 2, words);
+        }
+    }
+
+    // -- the keyboard under the finger
+
+    private WindowInsetsAnimationController control;
+    private CancellationSignal asked;
+    private float grip;
+    private int full, held;
+
+    /** Pulled down over the keyboard, the finger takes it along. Gives back how far, since the rows go with it by themselves. */
+    float dragged(float y, boolean vertical) {
+        if (control != null) {
+            int h = Math.round(Look.clamp(full - (y - grip), 0, full)), before = held;
+            held = h;
+            control.setInsetsAndAlpha(Insets.of(0, 0, 0, h), 1, 1 - h / (float) full);
+            return before - h;
+        }
+        if (!vertical || keys == 0 || asked != null || !Look.moves()) return 0;
+        int[] at = new int[2];
+        write.getLocationOnScreen(at);
+        if (y < at[1]) return 0;
+        grip = y;
+        asked = new CancellationSignal();
+        view.getWindowInsetsController().controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1, null, asked,
+            new WindowInsetsAnimationControlListener() {
+                @Override public void onReady(WindowInsetsAnimationController c, int types) {
+                    control = c;
+                    held = full = Math.max(1, c.getShownStateInsets().bottom);
+                }
+                @Override public void onFinished(WindowInsetsAnimationController c) { free(); }
+                @Override public void onCancelled(WindowInsetsAnimationController c) { free(); }
+            });
+        return 0;
+    }
+
+    private void free() {
+        control = null;
+        asked = null;
+    }
+
+    boolean holds() { return control != null; }
+
+    /** The finger let go. */
+    void let(float speed) {
+        WindowInsetsAnimationController c = control;
+        if (c == null) {
+            if (asked != null) asked.cancel();
+            asked = null;
+            return;
+        }
+        int now = c.getCurrentInsets().bottom;
+        boolean away = speed > dp(500) || now < full * .55f && speed > -dp(300);
+        Spring s = new Spring(now, .5f, v -> {
+            if (control == c) c.setInsetsAndAlpha(Insets.of(0, 0, 0, Math.round(Look.clamp(v, 0, full))), 1, 1 - Look.clamp(v / full, 0, 1));
+        });
+        s.like(.28f, 1).go(away ? 0 : full, -speed, () -> {
+            if (control != c) return;
+            c.finish(!away);
+            if (away && write.field.hasFocus()) write.field.clearFocus();
+        });
     }
 
     // -- writing
 
-    private void send(int effect) {
-        String text = write.getText().toString().trim();
+    private final Runnable keepDraft = this::keepDraft;
+
+    private void drafted() {
+        write.removeCallbacks(keepDraft);
+        write.postDelayed(keepDraft, 500);
+    }
+
+    /** What was begun is written down, sealed like everything else, so it is there again whatever happens to the app. */
+    void keepDraft() {
+        if (write == null || write.edit != null) return;
+        write.removeCallbacks(keepDraft);
+        String t = write.text(), r = write.reply == null ? "" : write.reply.id;
+        JSONObject now = Person.find(on.state(), n);
+        if (now == null || t.equals(now.optString("draft")) && r.equals(now.optString("draft_reply"))) return;
+        on.command("draft", n, t, r);
+    }
+
+    void send(int effect) {
+        String text = write.text().trim();
+        if (write.edit != null) {
+            Note e = write.edit;
+            if (text.isEmpty()) return;
+            write.leave();
+            on.act(() -> Core.run("edit", n, e.id, text), r -> { });
+            return;
+        }
         if (text.isEmpty()) return;
-        String to = reply;
-        write.setText("");
-        answer("", "");
+        String to = write.reply == null ? "" : write.reply.id, key = "new" + counter++ + System.nanoTime();
+        RectF from = write.where();
+        StaticLayout words = Ink.lay(text, ink.theirs, write.field.getWidth() - write.field.getPaddingLeft() - write.field.getPaddingRight(), 0);
+        write.put("");
+        write.leave();
+        // It stands there at once. The program gives it back a moment later, and then only its number changes.
+        Note x;
+        try {
+            x = new Note(new JSONObject().put("id", key).put("key", key).put("kind", "text").put("text", text).put("mine", true)
+                .put("at", System.currentTimeMillis() / 1000).put("clock", Long.MAX_VALUE).put("no", Long.MAX_VALUE).put("effect", effect)
+                .put("reply", to).put("played", true));
+        } catch (JSONException e) {
+            return;
+        }
+        begun.put(key, x);
+        fly(key, from, words, effect);
+        roll.stop();
+        show();
+        if (!roll.atEnd()) roll.toEnd(true);
         on.act(() -> {
             try {
-                return Core.run("write", n, text, to, effect, gone);
+                return Core.json("write", n, text, to, effect, gone).optString("id");
             } catch (Core.Problem e) {
                 // It isn't lost. If something else was begun by now, that stays in front.
                 on.main.post(() -> {
-                    String now = write.getText().toString();
-                    write.setText(now.isEmpty() ? text : now + "\n" + text);
-                    write.setSelection(write.length());
+                    begun.remove(key);
+                    show();
+                    String now = write.text();
+                    write.put(now.isEmpty() ? text : now + "\n" + text);
                 });
                 throw e;
             }
-        }, r -> { });
-    }
-
-    void answer(String id, String words) {
-        reply = id;
-        quote.removeAllViews();
-        quote.setVisibility(id.isEmpty() ? View.GONE : View.VISIBLE);
-        if (id.isEmpty()) return;
-        TextView t = Look.text(on, words, 14, R.color.mid);
-        t.setSingleLine();
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        Look.add(quote, t, 0, 0, 1);
-        Look.add(quote, Look.pill(on, Look.PLAIN, "Don't reply", () -> answer("", "")), 0, LayoutParams.WRAP_CONTENT, 0);
-        Look.rise(quote, 8);
-        write.requestFocus();
-        on.getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(write, 0);
-    }
-
-    private void effects() {
-        if (write.getText().toString().trim().isEmpty()) return;
-        Sheet s = new Sheet(on, "Send with an effect");
-        for (int i = 0; i < EFFECTS.length; i++) {
-            int k = i + 1;
-            s.line(EFFECTS[i], () -> send(k));
-        }
-    }
-
-    private void more() {
-        Sheet s = new Sheet(on, null);
-        s.line("Picture", () -> on.pick(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
-            .addCategory(Intent.CATEGORY_OPENABLE), u -> Pictures.send(on, n, u, how())));
-        s.line("File", () -> on.pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),
-            u -> Pictures.sendFile(on, n, u, how())));
-        s.line("Four in a row", () -> on.command("game", n));
-        s.line("Ask them to prove it", this::ask);
-        s.line("Let new messages disappear", this::times);
+        }, id -> {
+            alias.put(id, key);
+            pull();
+        });
     }
 
     /** What goes with a file: the message it answers and when it disappears. */
     private Object[] how() {
-        String to = reply;
-        answer("", "");
+        String to = write.reply == null ? "" : write.reply.id;
+        if (write.reply != null) write.leave();
         return new Object[] {to, 0, gone};
+    }
+
+    void speak() {
+        on.allow(android.Manifest.permission.RECORD_AUDIO, write::speak, "Without the microphone there are no spoken messages.");
+    }
+
+    void spoken(byte[] sound, long ms, byte[] waves) {
+        Object[] h = how();
+        on.act(() -> Core.run("voice", n, sound, ms, waves, h[0], h[1], h[2]), r -> { });
+        roll.toEnd(true);
+    }
+
+    // -- the way from the field into the conversation
+
+    private boolean flying(String key) {
+        for (Flight f : flights) if (f.key.equals(key)) return true;
+        return false;
+    }
+
+    private void fly(String key, RectF from, StaticLayout words, int effect) {
+        if (!Look.moves()) {
+            if (effect > 0) all.post(() -> play(key, effect, true));
+            return;
+        }
+        Flight f = new Flight(key, from, words, effect);
+        flights.add(f);
+        all.addView(f, all.indexOfChild(sky));
+    }
+
+    /** A bubble that lifts out of the field. It is drawn over everything until it has landed. */
+    private final class Flight extends View {
+        final String key;
+        private final RectF from, r = new RectF();
+        private final StaticLayout words;
+        private final int effect;
+        private final Spring way = new Spring(0, .0015f, v -> invalidate()), up = new Spring(0, .0015f, v -> invalidate());
+        private boolean landed;
+
+        Flight(String key, RectF from, StaticLayout words, int effect) {
+            super(on);
+            this.key = key;
+            this.from = from;
+            this.words = words;
+            this.effect = effect;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            boolean bubble = effect > 0 && effect <= Sky.HIDDEN;
+            way.like(bubble ? .3f : .4f, 1);
+            up.like(bubble ? .32f : .46f, .78f);
+            post(() -> {
+                way.go(1);
+                up.go(1, 0, this::land);
+                if (effect > Sky.HIDDEN) postDelayed(() -> play(key, effect, true), 220);
+            });
+            postDelayed(this::land, 1200);
+        }
+
+        private void land() {
+            if (landed) return;
+            landed = true;
+            Line l = roll.line(key);
+            if (l != null && l.body != null) l.body.setAlpha(1);
+            flights.remove(this);
+            // Taking it out while the frame is still made isn't allowed.
+            all.post(() -> all.removeView(this));
+            if (effect > 0 && effect < Sky.HIDDEN) play(key, effect, true);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            Line l = roll.line(key);
+            if (landed || l == null || !(l.body instanceof Words w)) return;
+            w.setAlpha(0);
+            float p = Look.clamp(way.now(), 0, 1), q = up.now();
+            // Where it belongs is asked again for each frame, since the list moves as well.
+            float x = l.getX() + w.getLeft(), y = l.getY() + w.getTop();
+            int[] a = new int[2];
+            getLocationInWindow(a);
+            float top = from.top - a[1], left = from.left - a[0];
+            r.left = left + (x - left) * p;
+            r.right = from.right - a[0] + (x + w.getWidth() - from.right + a[0]) * p;
+            r.top = top + (y - top) * q;
+            r.bottom = r.top + from.height() + (w.getHeight() - from.height()) * p;
+            w.draw(c, r, p, ink.main, words, 17 * ink.d, (from.height() - words.getHeight()) / 2);
+        }
+    }
+
+    // -- effects
+
+    /** The newest one that nobody has seen plays once it is in sight. */
+    private void effectsNow() {
+        if (!settled || on.front() != this) return;
+        Note newest = null;
+        for (int i = notes.size() - 1, k = 0; i >= 0 && k < 60; i--, k++) {
+            Note x = notes.get(i);
+            if (x.mine || x.played || x.effect == 0 || x.effect == Sky.HIDDEN) continue;
+            if (newest == null && roll.line(x.key) != null) newest = x;
+            on.command("played", n, x.id);
+        }
+        if (newest == null) return;
+        Note x = newest;
+        all.post(() -> play(x.key, x.effect, false));
+    }
+
+    /** Again, or for the first time. */
+    void play(String key, int effect, boolean mine) {
+        Line l = roll.line(key);
+        if (l == null || l.body == null) return;
+        l.body.setAlpha(1);
+        switch (effect) {
+            case Sky.SLAM -> l.slam(l.mine() ? 9 : -9);
+            case Sky.LOUD -> l.loud();
+            case Sky.GENTLE -> l.gentle();
+            case Sky.HIDDEN -> { }
+            default -> sky.go(effect, l);
+        }
+    }
+
+    void wave(Line from) { roll.wave(from); }
+
+    void played(Note x) { on.command("played", n, x.id); }
+
+    void effects() {
+        String t = write.text().trim();
+        if (t.isEmpty()) return;
+        on.hideKeys();
+        new Effects(on, this, ink, t, this::send);
+    }
+
+    // -- what can be done with a message
+
+    void quick(Note x) {
+        Look.tick(view);
+        boolean is = x.marks[0].equals(Line.MARKS[0]);
+        react(x, is ? "" : Line.MARKS[0]);
+    }
+
+    void react(Note x, String mark) { on.command("react", n, x.id, mark); }
+
+    void answer(Note x) { write.answer(x); }
+
+    private Lift lift;
+
+    void hold(Line l, Note x) {
+        if (l.body == null || lift != null) return;
+        Look.thump(l);
+        on.hideKeys();
+        lift = new Lift(this, ink, l, x, () -> lift = null);
+    }
+
+    /** The finger that lifted a message is still down and moves on to what it wants. */
+    boolean trail(float x, float y, boolean up) {
+        if (lift == null) return false;
+        lift.trail(x, y, up);
+        return true;
+    }
+
+    void change(Note x) { write.change(x); }
+
+    void takeBack(Note x) {
+        Sheet s = new Sheet(on, "Take it back?");
+        Look.add(s.in, Look.text(on, "It goes from both phones, and both of you see that a message was taken back. If they have read it, they have "
+            + "read it.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Take it back", () -> {
+            s.close();
+            on.command("take-back", n, x.id);
+        }), 18);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Leave it", s::close), 4);
+    }
+
+    void history(Note x) {
+        Sheet s = new Sheet(on, "What it said before");
+        JSONArray b = x.e.optJSONArray("before");
+        for (int i = 0; b != null && i < b.length(); i++) {
+            JSONObject o = b.optJSONObject(i);
+            Look.add(s.in, Look.text(on, full(on, o.optLong("at")), 12.5f, R.color.dim), i == 0 ? 12 : 14);
+            TextView t = Look.add(s.in, Look.text(on, o.optString("text"), 16.5f, R.color.ink), 2);
+            t.setTextIsSelectable(true);
+        }
+    }
+
+    void link(String where) {
+        // Nothing is opened before all of the address was shown.
+        Sheet s = new Sheet(on, "Open this address?");
+        TextView t = Look.add(s.in, Look.text(on, where, 16, R.color.mid), 10);
+        t.setTextIsSelectable(true);
+        if (!where.contains("@")) Look.add(s.in, Look.text(on,
+            "This app hasn't looked at it. The other side sees your address on the internet when you open it.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, where.contains("@") ? "Write to it" : "Open in the browser", () -> {
+            s.close();
+            Line.open(on, Note.address(where));
+        }), 16);
+        Look.add(s.in, Look.pill(on, Look.SOFT, "Copy", () -> {
+            s.close();
+            People.copy(on, where);
+        }), 8);
+    }
+
+    void jump(String id) {
+        if (byId.containsKey(id)) {
+            roll.toKey(byId.get(id).key, true);
+            all.postDelayed(() -> {
+                Line l = roll.line(byId.containsKey(id) ? byId.get(id).key : id);
+                if (l != null) l.flash();
+            }, Look.moves() ? 330 : 0);
+        } else if (more && !reading) {
+            // Everything from there on comes at once.
+            reading = true;
+            on.act(() -> {
+                try {
+                    return read("rows", n, 0, FIRST, id);
+                } catch (Core.Problem e) {
+                    return null;
+                }
+            }, g -> {
+                reading = false;
+                if (g == null) return;
+                take(g);
+                if (byId.containsKey(id)) jump(id);
+                else on.tell("This message isn't here any more.");
+            });
+        } else if (!more) on.tell("This message isn't here any more.");
+    }
+
+    void picture(Line l, Photos from, int at) {
+        Note x = l.u.notes[Math.min(at, l.u.notes.length - 1)];
+        if (!x.e.optBoolean("whole")) {
+            fetch(x);
+            return;
+        }
+        ArrayList<Note> all = new ArrayList<>();
+        for (Note p : notes) if (p.picture() && p.e.optBoolean("whole")) all.add(p);
+        new Viewer(on, this, all, all.indexOf(x), id -> {
+            // Back to where it is now, if it is in sight.
+            for (Line k : roll.lines()) for (int i = 0; i < k.u.notes.length; i++)
+                if (k.u.notes[i].id.equals(id) && k.body instanceof Photos p) return new Viewer.Place(p.place(i), p, Math.min(i, 3), p.bitmap(Math.min(i, 3)));
+            return null;
+        });
+    }
+
+    void file(Note x) {
+        if (!x.e.optBoolean("whole")) fetch(x);
+        else save(x);
+    }
+
+    void save(Note x) {
+        on.pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(x.picture() ? "image/jpeg" : x.is("voice") ? "audio/aac" : "application/octet-stream")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, x.is("voice") ? "voice.aac" : x.text), u ->
+            Pictures.save(on, n, x.id, u));
+    }
+
+    private void fetch(Note x) {
+        if (x.mine || x.e.optBoolean("coming")) return;
+        Sheet s = new Sheet(on, "Fetch this now?");
+        Look.add(s.in, Look.text(on, "Smaller files are fetched by everybody on the host, so that nobody can tell whose they are. If you fetch this "
+            + "one now, the host sees that you want what the other one stored.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Fetch it", () -> {
+            s.close();
+            on.command("want", n, x.id);
+        }), 16);
+    }
+
+    void delete(java.util.Collection<Note> all) {
+        Sheet s = new Sheet(on, all.size() == 1 ? "Delete it here?" : "Delete " + all.size() + " messages here?");
+        Look.add(s.in, Look.text(on, "They go from this phone only. " + name() + " keeps theirs.", 15, R.color.mid), 8);
+        ArrayList<Note> l = new ArrayList<>(all);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
+            s.close();
+            choosing(null);
+            for (Note x : l) on.command("delete", n, x.id);
+        }), 18);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Keep", s::close), 4);
+    }
+
+    void forward(java.util.Collection<Note> all) {
+        ArrayList<Note> l = new ArrayList<>(all);
+        l.sort(Talk::order);
+        for (Note x : l) if (!x.is("text") && !x.e.optBoolean("whole")) {
+            on.tell("Not all of it is here yet.");
+            return;
+        }
+        People.choose(on, l.size() == 1 ? "Send it on to" : "Send " + l.size() + " messages on to", p -> {
+            choosing(null);
+            int to = p.optInt("n");
+            on.act(() -> {
+                for (Note x : l) Core.run("forward", n, x.id, to);
+                return 0;
+            }, r -> { if (to != n) on.tell("Sent to " + People.name(p) + "."); });
+        });
+    }
+
+    // -- several at once
+
+    boolean selecting() { return chosen != null; }
+
+    boolean chosen(Unit u) { return chosen != null && chosen.containsKey(u.n.id); }
+
+    float selectShift() { return select.now(); }
+
+    private void selected(float v) {
+        roll.select(Look.clamp(v, 0, 1.1f));
+        if (tools != null) {
+            tools.setAlpha(Look.clamp(v, 0, 1));
+            if (v == 0 && chosen == null) {
+                all.removeView(tools);
+                tools = null;
+            }
+        }
+        write.setAlpha(Look.clamp(1 - v, 0, 1));
+    }
+
+    void choose(Unit u) {
+        Look.tick(view);
+        boolean is = chosen.containsKey(u.n.id);
+        for (Note x : u.notes) if (is) chosen.remove(x.id);
+        else chosen.put(x.id, x);
+        roll.redraw();
+        tooled();
+    }
+
+    /** Begins with one, or ends with null. */
+    void choosing(Unit u) {
+        if (u == null) {
+            if (chosen == null) return;
+            chosen = null;
+            select.go(0);
+            show();
+            on.arm();
+            return;
+        }
+        on.hideKeys();
+        chosen = new LinkedHashMap<>();
+        for (Note x : u.notes) chosen.put(x.id, x);
+        if (tools != null) all.removeView(tools);
+        tools = Look.row(on);
+        tools.setClickable(true);
+        tools.setBackground(new Edge(ink.main, false));
+        tools.setPadding(bars.left + dp(6), dp(6), bars.right + dp(6), bars.bottom + dp(5));
+        tools.setAlpha(0);
+        all.addView(tools, all.indexOfChild(sky), new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        tooled();
+        write.setVisibility(View.INVISIBLE);
+        select.go(1);
+        roll.redraw();
+        on.arm();
+    }
+
+    private void tooled() {
+        tools.removeAllViews();
+        int k = chosen.size();
+        tools.addView(Look.button(on, R.drawable.i_close, ink.ink, "End choosing", () -> choosing(null)), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView t = Look.weight(Look.text(on, k == 0 ? "Choose messages" : k + " chosen", 16, R.color.ink), 500);
+        t.setPadding(dp(6), 0, 0, 0);
+        t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        tools.addView(t, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        boolean words = k > 0;
+        for (Note x : chosen.values()) words &= x.is("text");
+        if (words) tools.addView(Look.button(on, R.drawable.i_copy, ink.ink, "Copy", () -> {
+            StringBuilder s = new StringBuilder();
+            ArrayList<Note> l = new ArrayList<>(chosen.values());
+            l.sort(Talk::order);
+            for (Note x : l) s.append(s.length() == 0 ? "" : "\n").append(x.text);
+            People.copy(on, s.toString());
+            choosing(null);
+            on.tell("Copied.");
+        }), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        boolean goes = k > 0;
+        for (Note x : chosen.values()) goes &= x.is("text") || x.is("file") || x.is("voice");
+        if (goes) tools.addView(Look.button(on, R.drawable.i_forward, ink.ink, "Send on", () -> forward(chosen.values())),
+            new LinearLayout.LayoutParams(dp(48), dp(48)));
+        if (k > 0) tools.addView(Look.button(on, R.drawable.i_trash, ink.ink, "Delete here", () -> delete(chosen.values())),
+            new LinearLayout.LayoutParams(dp(48), dp(48)));
+    }
+
+    @Override Layer layer() {
+        if (chosen != null) return () -> choosing(null);
+        if (write != null && write.speaking()) return write::quiet;
+        if (write != null && write.busy()) return write::leave;
+        return null;
+    }
+
+    @Override void settled() {
+        if (settled) return;
+        settled = true;
+        if (on.front() == this) effectsNow();
+    }
+
+    @Override void gone() {
+        keepDraft();
+        write.quiet();
+        Voice.quiet();
+        roll.stop();
+    }
+
+    // -- what else can be sent
+
+    void more() {
+        Sheet s = new Sheet(on, null);
+        s.line(R.drawable.i_picture, "Pictures", this::pictures);
+        s.line(R.drawable.i_file, "File", () -> on.pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+            .addCategory(Intent.CATEGORY_OPENABLE), u -> Pictures.sendFile(on, n, u, how())));
+        s.line(R.drawable.i_game, "Four in a row", () -> on.command("game", n));
+        s.line(R.drawable.i_shield, "Ask them to prove it", this::ask);
+        s.line(R.drawable.i_clock, "Let new messages disappear", this::times);
+    }
+
+    private void pictures() {
+        // Android shows the pictures itself, and the app gets those that were chosen and no others.
+        Intent i = android.os.Build.VERSION.SDK_INT >= 33 ? new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+            .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 20) : new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        on.pickAll(i, l -> {
+            Object[] h = how();
+            for (int k = 0; k < Math.min(20, l.size()); k++) Pictures.send(on, n, l.get(k), k == 0 ? h : new Object[] {"", 0, h[2]});
+            roll.toEnd(true);
+        });
     }
 
     private void times() {
@@ -335,11 +1108,9 @@ final class Talk extends Page {
             + "with a picture of the screen or another program.", 14, R.color.dim), 8);
         for (int i = 0; i < TIMES.length; i++) {
             int t = TIMES[i];
-            s.line(TIME_NAMES[i] + (t == gone ? "  \u2713" : ""), () -> {
-                gone = t;
-                keepTime(on, n, t);
-                update(on.state());
-            });
+            TextView l = s.line(TIME_NAMES[i], () -> on.command("gone", n, t));
+            if (t == gone) l.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, Look.icon(on, R.drawable.i_check, ink.accent), null);
+            l.setSelected(t == gone);
         }
     }
 
