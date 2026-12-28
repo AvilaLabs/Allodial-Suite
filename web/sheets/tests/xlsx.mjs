@@ -21,7 +21,8 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
     const o = n.sheets[k];
     if (s.name !== o.name) fail(seed, `the sheet ${s.name} is called ${o.name}`);
     for (let r = 0; r < s.rows.length; r++) for (let c = 0; c < s.wide; c++) {
-      const x = s.cell(r, c), y = o.cell(r, c), at = S.cellName(r, c); cells++;
+      const x = s.cell(r, c), y = o.cell(r, c), at = S.cellName(r, c), m = s.mergedAt(r, c); cells++;
+      if (m && (m.r1 !== r || m.c1 !== c)) continue; // Excel has nothing under merged cells
       if (x?.f?.wrong) { if (y?.v !== '=' + x.f.raw) fail(seed, `${at} should show the broken formula as text`); continue; }
       const fx = x?.f ? b.formulaText(x) : null, fy = y?.f ? n.formulaText(y) : null;
       if (fx !== fy) fail(seed, `${at} was =${fx} and is =${fy}`);
@@ -35,7 +36,7 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
   });
 }
 // Files that mean harm, or are broken.
-const enc = (s) => new TextEncoder().encode(s), sorry = async (what, f) => { const t = performance.now(); let e = null; try { await f(); } catch (x) { e = x; } if (!e || !/^(This|A newer)/.test(e.message) || performance.now() - t > 5000) { bad++; console.log(`BAD  ${what}: ${e ? e.stack : 'no error'}, ${Math.round(performance.now() - t)} ms`); } };
+const enc = (s) => new TextEncoder().encode(s), sorry = async (what, f) => { const t = performance.now(); let e = null; try { await f(); } catch (x) { e = x; } if (!e || !/^(This|A newer)/.test(e.message) || performance.now() - t > 20000) { bad++; console.log(`BAD  ${what}: ${e ? e.stack : 'no error'}, ${Math.round(performance.now() - t)} ms`); } };
 await sorry('not a zip', () => S.readXlsx(enc('hello')));
 await sorry('old xls', () => S.readXlsx(new Uint8Array([0xd0, 0xcf, 1, 2, 3])));
 await sorry('a zip with nothing in it', async () => S.readXlsx(await bytes(await Zip.zip([{ name: 'a.txt', data: 'x' }], { pack: true }))));

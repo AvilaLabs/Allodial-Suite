@@ -28,7 +28,7 @@ const cell = (R1, r1, C1, c1, s, r, c) => ({ k: 'cell', s, r1: R1 ? r1 : r1 - r,
 const inside = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
 
 /** Cuts the text after the = into pieces. `sheetId(name)` gives a sheet's id. */
-function pieces(text, r, c, sheetId) {
+function pieces(text, r, c, sheetId, spots) {
   const out = [];
   let at = 0, m;
   FIND.lastIndex = 0;
@@ -59,6 +59,7 @@ function pieces(text, r, c, sheetId) {
     if (m.index > at) out.push(text.slice(at, m.index));
     out.push(ref);
     at = FIND.lastIndex;
+    spots?.push({ from: m.index, to: at, ref });
   }
   if (at < text.length) out.push(text.slice(at));
   return out;
@@ -233,6 +234,9 @@ function parse(text, r, c, sheetId, known) {
   return f.wrong ? broken(text, f.wrong) : f;
 }
 
+/** Where the references in a text are, also while it is still being typed, as [{ from, to, ref }]. */
+function spots(text, r, c, sheetId) { const l = []; if (text.length <= 8192) pieces(text, r, c, sheetId, l); return l; }
+
 /** What can't be read is kept as it was typed. */
 function broken(text, say) {
   const f = new Formula([], text);
@@ -404,6 +408,6 @@ function fromR1C1(text, r, c, sheetId, known) {
   return make(parts, known);
 }
 
-Object.assign(Sheets, { parse, textOf, refText, resolve, mapRefs, fit, shift, slide, moved, encode, decode, makeFormula: make, rangeRef: range, quoted, fromR1C1, inside, broken });
+Object.assign(Sheets, { parse, spots, textOf, refText, resolve, mapRefs, fit, shift, slide, moved, encode, decode, makeFormula: make, rangeRef: range, quoted, fromR1C1, inside, broken });
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();

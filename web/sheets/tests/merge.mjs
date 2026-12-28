@@ -23,7 +23,11 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
   if (text(S.merge(base, one, base)) !== text(one) || text(S.merge(base, base, one)) !== text(one) || text(S.merge(base, one, one)) !== text(one)) fail(seed, 'nothing changed on one side, but the result isn’t the other');
   let again;
   try { const b = S.Book.open(m); b.run(); again = b.bytes(); } catch (e) { fail(seed, `the result can’t be opened: ${e.stack}`); continue; }
-  if (text(again) !== text(m)) fail(seed, 'the result is written differently once it was open');
+  // An area may end at a row that one side took away. Once it is open it is written with an end that exists, and it is the same area.
+  const plain = (t) => text(t).replace(/"range":"[^"]*"/g, '').replace(/"merged":\{[^}]*\},?/g, ''), areas = (t) => JSON.stringify(S.Book.open(t).sheets.map((s) => [s.merged.map((a) => [a.r1, a.c1, a.r2, a.c2].join()).sort(), [...s.charts].map(([k, v]) => [k, v.range && [v.range.sheet.id, v.range.r1, v.range.c1, v.range.r2, v.range.c2]])]));
+  if (plain(again) !== plain(m)) fail(seed, 'the result is written differently once it was open');
+  if (areas(again) !== areas(m)) fail(seed, `the areas are others once it was open: ${areas(m)} ${areas(again)}`);
+  if (text(S.Book.open(again).bytes()) !== text(again)) fail(seed, 'it is written differently the second time');
   const B = all(base), M = all(m), sides = [all(one), all(two)];
   sides.forEach((A, i) => {
     const O = sides[1 - i];

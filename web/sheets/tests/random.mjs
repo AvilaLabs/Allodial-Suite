@@ -28,7 +28,7 @@ export function step(R, book, word) {
   if (k === 35) { const m = [...s.merged, { r1: r, c1: c, r2: r + 1, c2: c + 1 }]; if (s.merged.some((a) => a.r1 <= r + 1 && a.r2 >= r && a.c1 <= c + 1 && a.c2 >= c)) return []; return [...[[0, 1], [1, 0], [1, 1]].map(([i, j]) => ({ t: 'cell', s: id, r: s.R.id(r + i), c: s.C.id(c + j), e: null })), { t: 'prop', s: id, what: 'merged', v: m.map((a) => book.rangeOut(s, a)) }]; }
   if (k === 36) { const n = Math.max(...book.sheets.map((x) => +x.id || 0)) + 1 + R.int(100); if (book.sheets.length > 3) return [{ t: 'sheet', id, doc: null }]; return [{ t: 'sheet', id: String(n), doc: { ...S.emptySheet(), name: `T ${n}`, order: 'W' + n } }]; }
   if (k === 37) return [{ t: 'prop', s: id, what: 'name', v: R.of(['It’s', "O'x", 'A b', 'Sum']) + R.int(1000) }];
-  if (k === 38) return [{ t: 'prop', s: id, what: 'chart', id: 'c' + R.int(5), v: { type: 'line', range: book.rangeOut(s, { r1: r, c1: c, r2: r + 4, c2: c + 1 }), title: word(), at: { x: 1, y: 2, w: 300, h: 200 } } }];
+  if (k === 38) return [{ t: 'prop', s: id, what: 'chart', id: 'c' + R.int(5), v: { type: 'line', range: book.rangeOut(s, { sheet: R.of(book.sheets), r1: r, c1: c, r2: r + 4, c2: c + 1 }), title: word(), at: { x: 1, y: 2, w: 300, h: 200 } } }];
   return [{ t: 'name', id: 'rate', v: ['Rate', S.encode(book.parse(`$${S.colName(c)}$${r + 1}`, s, 0, 0), book.sheets[0].id, 0, 0, book.places)] }, { t: 'prop', s: id, what: 'style', id: rid, v: S.styleId({ bold: true }) }];
 }
 export const text = (b) => new TextDecoder().decode(b);
