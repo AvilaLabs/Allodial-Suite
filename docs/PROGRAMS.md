@@ -32,7 +32,7 @@ const Docs = {
 file.name                  // without the ending
 file.readonly              // true for an old version
 await file.read()          // the newest bytes
-await file.save(bytes)     // returns once they are written down on this computer
+await file.save(bytes)     // returns once they are written down on this computer. One at a time, and made when it is their turn
 await file.rename(name)
 file.pause                 // milliseconds to wait before saving, as each save is stored whole
 ```
@@ -51,6 +51,9 @@ Two computers can change one file without hearing of each other. Drive then has 
 
 - `merge(base, one, other)` and `merge(base, other, one)` give the same bytes, on every computer.
 - `merge(base, one, base)` and `merge(base, one, one)` give `one`.
+- If both people have the file open, each has taken in part of what the other wrote, and the version Drive takes for the common one may be older than
+  that. A program that has this problem can add `merge.wants(base, one, other)`. If that is true, `merge` gets a fourth argument, a list of versions
+  from before, the oldest first. Docs counts the edits of each window in the file, and looks for the newest version that both sides contain.
 - What only one side did is in the result. If both changed the same thing, nothing that somebody typed is lost.
 
 

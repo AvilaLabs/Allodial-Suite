@@ -109,6 +109,8 @@ struct Written {
     /// Which folders it has been in.
     seen_in: BTreeSet<usize>,
     made_by: usize,
+    /// Its maker didn't know yet that the key had been changed, so it only counts once they follow.
+    late: bool,
 }
 
 /// What a folder shows, by path. Nothing for a folder.
@@ -368,7 +370,8 @@ impl World {
         self.contents += 1;
         let name = format!("content{} {size}", self.contents);
         self.names.insert(suite_core::crypto::sha256(&content(&name)), name.clone());
-        let new = Written { wanted: true, safe: false, seen_in: BTreeSet::from([number]), made_by: number };
+        let late = self.late(number);
+        let new = Written { wanted: true, safe: false, seen_in: BTreeSet::from([number]), made_by: number, late };
         self.written.insert(name.clone(), new);
         name
     }
@@ -606,7 +609,7 @@ impl World {
         // What it said after another computer had moved to the next key isn't heard, unless it moves too.
         let late = self.late(number);
         for w in self.written.values_mut() {
-            w.wanted &= w.safe || !late || w.made_by != number;
+            w.wanted &= w.safe || !(late || w.late) || w.made_by != number;
             w.seen_in.remove(&number);
             w.wanted &= w.safe || !w.seen_in.is_empty(); // it may still turn up, if it was already sent
         }
@@ -893,8 +896,13 @@ fn storm(seed: u64, steps: usize, mix: &Mix) {
                             fs::remove_dir_all(&dir).unwrap();
                             copy_all(&image, &dir);
                             for c in walk(&dir).into_values().flatten() {
-                                let known =
-                                    Written { wanted: false, safe: false, seen_in: BTreeSet::new(), made_by: number };
+                                let known = Written {
+                                    wanted: false,
+                                    safe: false,
+                                    seen_in: BTreeSet::new(),
+                                    made_by: number,
+                                    late: false,
+                                };
                                 w.written.entry(c).or_insert(known).seen_in.insert(number);
                             }
                             w.note(format!("computer {number} is put back from an old copy"));

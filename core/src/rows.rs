@@ -26,6 +26,8 @@ const WAIT: u64 = 6 * 3600;
 const OFF: u64 = 2;
 const EARLIER: u64 = 2 * OFF + 1;
 const LATER: u64 = 2 * OFF;
+/// How far to look ahead if the clocks don't agree and it can't be put right later.
+const FAR: u64 = 365;
 const BACKUP_TRIES: u32 = 8;
 
 /// Why a computer without a number can't say anything.
@@ -123,6 +125,8 @@ pub struct Rows {
     looking: bool,
     /// Everything was read once since this was opened, or the number is a new one.
     caught_up: bool,
+    /// The key is being changed here, and what is known decides what counts under the next one.
+    moves_first: bool,
     /// How much of a row others have, if they say so.
     claimed: BTreeMap<u8, (u64, u64)>,
     /// Who is missing something of which row, up to where they have it, and since when.
@@ -183,6 +187,9 @@ pub(crate) enum Event {
     Moved { generation: u32, computer: u8, base: u64, ops: Vec<u8> },
     /// The host's clock was set back. What comes before this happened before, whatever time it has.
     SetBack,
+    /// Somebody else had said this first, and the person had made the same here. So it counts as said here too when the key is
+    /// changed.
+    Also { ops: Vec<u8> },
 }
 
 /// An event, the host's time when it was written, and where it ends in the journal.
@@ -253,7 +260,7 @@ impl Rows {
                         }
                     }
                 }
-                Event::Got { ops, .. } => {
+                Event::Got { ops, .. } | Event::Also { ops } => {
                     rows.learn(&ops);
                 }
                 Event::Changing { .. } | Event::SetBack => {}
@@ -308,6 +315,7 @@ impl Rows {
             gaps: BTreeMap::new(),
             looking: false,
             caught_up: false,
+            moves_first: false,
             claimed: BTreeMap::new(),
             stuck: BTreeMap::new(),
             say_again: BTreeSet::new(),
@@ -491,7 +499,14 @@ impl Rows {
             let (a, b) = (now as i64 - host_then as i64, here as i64 - here_then as i64);
             (0..=60).contains(&a) && (a - b).abs() <= 60
         });
-        let (earlier, later) = if steady { (0, 0) } else { (EARLIER, LATER) };
+        let (earlier, later) = match steady {
+            // What isn't read now won't count under the next key, and the clocks don't agree on which day it is.
+            _ if self.moves_first && self.offset != Some(0) => {
+                (EARLIER, (here / DAY).saturating_sub(today).min(4000) + FAR)
+            }
+            true => (0, 0),
+            false => (EARLIER, LATER),
+        };
         let mut ask: Vec<(u8, u64, u32)> = Vec::new();
         for c in 1..=COMPUTERS {
             let day = self.incoming.get(&c).map_or(self.unseen_from, |i| i.day);
@@ -847,6 +862,24 @@ impl Rows {
     /// Records operations here first and sends them after that.
     pub(crate) fn tell(&mut self, ops: &[Op]) -> Result<()> {
         self.tell_with(ops, vec![])
+    }
+
+    /// What is in the folder here was said by another computer already. Only this one needs to know that.
+    #[cfg(unix)] // only folders have an owner who can make the same
+    pub(crate) fn ours_as_well(&mut self, covers: &[(Id, Id)]) -> Result<()> {
+        let mut ops = Vec::new();
+        for (file, version) in covers {
+            let Some(f) = self.state.files.get(file) else { continue };
+            let Some(v) = f.versions.get(version) else { continue };
+            if let Some(((stamp, path), when)) = f.places.last_key_value() {
+                ops.push(Op::Place { file: *file, stamp: *stamp, when: *when, path: path.clone() });
+            }
+            ops.push(Op::Version { file: *file, version: v.clone() });
+        }
+        if ops.is_empty() {
+            return Ok(());
+        }
+        self.write_event(Event::Also { ops: write_ops(&ops) })
     }
 
     /// The same, together with what it means for the index of a folder.
@@ -1476,7 +1509,7 @@ impl Rows {
         // If the host's clock is behind, others may have written in days that aren't here yet. Whoever took one of
         // their numbers would write over what they said, so this looks as far ahead as either clock says, and much
         // further if they don't agree.
-        let far = if self.offset == Some(0) { LATER } else { 365 };
+        let far = if self.offset == Some(0) { LATER } else { FAR };
         let last = ((self.out.clock)() / DAY).clamp(today, today + 4000) + far;
         let (mut free, mut used) = (Vec::new(), Vec::new());
         for c in 1..=self.out.numbers.min(COMPUTERS) {
@@ -1602,7 +1635,10 @@ impl Rows {
         if roots.len() != next + 1 || !roots.iter().zip(&self.roots).all(same) {
             return Err(Fail::Disk("these words aren't the ones this folder was set up with".into()));
         }
-        self.say_it_is_over()?;
+        self.moves_first = true;
+        let r = self.say_it_is_over();
+        self.moves_first = false;
+        r?;
         let mut read: BTreeMap<u8, u64> = self.incoming.iter().map(|(&c, i)| (c, i.used_to())).collect();
         read.insert(self.computer, self.end());
         read.retain(|_, n| *n > 0);
@@ -1683,7 +1719,7 @@ impl Rows {
                     state = State::default();
                     ops
                 }
-                Event::Own { again: false, ops, .. } => ops,
+                Event::Own { again: false, ops, .. } | Event::Also { ops } => ops,
                 Event::Got { computer, to, ops } if to <= cut.get(&computer).copied().unwrap_or(0) => ops,
                 _ => continue,
             };
@@ -1763,6 +1799,8 @@ impl Rows {
             for version in old.filter(|v| f.removed(**v).is_some_and(|at| self.time < at + LEAVING)) {
                 kept.push((*id, *version));
             }
+            // Without a name nobody saw it, even if what is in it had arrived already.
+            let was = was.filter(|w| w.place.is_some());
             let content = was.and_then(|w| w.living().first().map(|v| (v.id, v.content.clone())));
             let lost = |c: &(Id, Content)| {
                 missing.contains(&(*id, c.0)) || f.removed(c.0).is_some() && !kept.contains(&(*id, c.0))
@@ -1834,6 +1872,10 @@ impl Rows {
                 w.bytes(ops);
             }
             Event::SetBack => w.byte(6),
+            Event::Also { ops } => {
+                w.byte(7);
+                w.bytes(ops);
+            }
         }
         let mut frame = (w.0.len() as u32).to_be_bytes().to_vec();
         frame.extend_from_slice(&entry_sum(&w.0));
@@ -1922,7 +1964,7 @@ pub(crate) fn replay(events: Vec<Noted>) -> State {
                 state = State::default();
                 ops
             }
-            Event::Own { ops, .. } | Event::Got { ops, .. } => ops,
+            Event::Own { ops, .. } | Event::Got { ops, .. } | Event::Also { ops } => ops,
             _ => continue,
         };
         read_ops(&ops).unwrap_or_default().iter().for_each(|o| state.apply(o));
@@ -2098,6 +2140,7 @@ fn read_event(body: &[u8]) -> Option<(u64, Event)> {
             ops: b.bytes()?.to_vec(),
         },
         6 => Event::SetBack,
+        7 => Event::Also { ops: b.bytes()?.to_vec() },
         _ => return None,
     };
     Some((at, event))

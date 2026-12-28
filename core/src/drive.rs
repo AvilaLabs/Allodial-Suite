@@ -37,6 +37,10 @@ pub struct Drive {
     asked: BTreeMap<(Id, Id), u64>,
     /// The index has something that can't be found again from the journal.
     index_ahead: bool,
+    /// Paths that were being changed when the program was stopped, so what is there may not be the person's.
+    brought: BTreeSet<Path>,
+    /// What another computer had said already when it was found in the folder here.
+    ours: Vec<(Id, Id)>,
     /// What is about to be changed. It is written down before the first change, if there is one.
     changing: Vec<Path>,
     /// Folders that something was moved in or out of, which the disk may not have written yet.
@@ -143,7 +147,7 @@ impl Drive {
         let journal = fs::File::options().append(true).open(meta.join("journal"))?;
         let keep = OnThisDisk { meta: meta.clone(), journal };
         let (from, mut index) = load_index(&meta)?.map_or((None, BTreeMap::new()), |(from, i)| (Some(from), i));
-        let mut unsure = BTreeSet::new();
+        let (mut unsure, mut brought) = (BTreeSet::new(), BTreeSet::new());
         let rows = Rows::open(Box::new(keep), out, |end, event| match event {
             _ if from.is_none_or(|from| end <= from) => {}
             Event::Own { index: change, .. } => change_index(&mut index, change),
@@ -160,12 +164,15 @@ impl Drive {
             if !still {
                 // Neither an edit nor a deletion. If it turns out to be something else, it is a new file.
                 index.remove(&path);
+                brought.insert(path);
             }
         }
         for f in fs::read_dir(meta.join("tmp"))? {
             fs::remove_file(f?.path())?; // half downloaded
         }
-        Ok(Drive::on(dir, meta, rows, index, alone))
+        let mut d = Drive::on(dir, meta, rows, index, alone);
+        d.brought = brought;
+        Ok(d)
     }
 
     fn on(dir: &FsPath, meta: PathBuf, rows: Rows, index: BTreeMap<Path, Entry>, alone: fs::File) -> Drive {
@@ -177,6 +184,8 @@ impl Drive {
             _alone: alone,
             asked: BTreeMap::new(),
             index_ahead: true,
+            brought: BTreeSet::new(),
+            ours: vec![],
             changing: vec![],
             touched: BTreeSet::new(),
             aside_kept: 600,
@@ -295,6 +304,7 @@ impl Drive {
             }
         }
 
+        self.ours.clear();
         let mut found: Vec<(Path, Entry, Vec<Op>)> = Vec::new();
         let mut gone: Vec<Path> = Vec::new();
         for (path, s) in &scan.seen {
@@ -325,9 +335,11 @@ impl Drive {
                 }
             }
             if found.len() >= 500 {
+                self.ours_as_well()?;
                 self.record_found(&mut found, &mut gone)?;
             }
         }
+        self.ours_as_well()?;
         self.record_found(&mut found, &mut gone)?;
 
         // What is left really was deleted.
@@ -364,6 +376,11 @@ impl Drive {
         self.save_index()
     }
 
+    fn ours_as_well(&mut self) -> Result<()> {
+        let ours = std::mem::take(&mut self.ours);
+        self.rows.ours_as_well(&ours)
+    }
+
     fn record_found(&mut self, found: &mut Vec<(Path, Entry, Vec<Op>)>, gone: &mut Vec<Path>) -> Result<()> {
         let mut ops = Vec::new();
         let mut new = Vec::new();
@@ -391,6 +408,9 @@ impl Drive {
         }
         let stat = Stat::default();
         if let Some(w) = want.get(path).filter(|w| w.content == Content::Folder) {
+            if !self.brought.contains(path) {
+                self.ours.extend(&w.covers);
+            }
             return Some((Entry { covers: w.covers.clone(), content: Content::Folder, stat }, vec![]));
         }
         let file = self.id();
@@ -428,6 +448,9 @@ impl Drive {
             return Ok(Some((Entry { stat: now, ..e.clone() }, vec![])));
         }
         if let Some(w) = want.get(path).filter(|w| same(&w.content)) {
+            if !self.brought.contains(path) {
+                self.ours.extend(&w.covers);
+            }
             return Ok(Some((Entry { covers: w.covers.clone(), content: w.content.clone(), stat: now }, vec![])));
         }
         if known.is_none() && now.size > 0 {

@@ -97,7 +97,7 @@ tells you that one of the clocks is wrong. If they never agreed since the folder
 anything safe until they do. Then it says everything again.
 
 A new computer looks which numbers are free. It looks as far ahead as either clock says, or it could take one whose owner wrote in days that
-aren't here yet for the host.
+aren't here yet for the host. The first computer that changes the key does the same, since what it hasn't read won't count any more.
 
 The program calls a file safe when its pieces are stored and it has read its own lane back and found everything there. Until then it
 says what is still waiting, and why.
@@ -150,7 +150,8 @@ everyday key and puts everything back to how it was then. The new key comes from
 `allodial-drive new-key FOLDER TIME`. Your other computers need the words once to follow, and Drive asks for it when you open it there.
 
 The first computer that moves says so under the old key, and writes down under the new one how far it had read each of the others. A computer that
-follows later brings along what was done on it. What it heard from others after that point doesn't count, since it could be the thief. A computer that
+follows later brings along what was done on it. What it heard from others after that point doesn't count, since it could be the thief. The exception is a
+file that you had in the folder there already when it heard of it, as in two copies of one folder. A computer that
 hasn't followed yet says so, and calls nothing safe. As soon as it knows, it keeps what you change on it to itself, since the thief could read it under
 the old key. It is sent under the new one.
 

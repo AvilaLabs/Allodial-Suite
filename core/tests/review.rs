@@ -544,6 +544,84 @@ fn a_twin_that_does_not_count() {
     assert_eq!(show(&a), show(&b));
 }
 
+/// A folder and a copy of it both have the same work in them that nobody has heard of yet. The copy says it first, but
+/// too late, as the key is changed at that moment. When the first one follows, the work still counts, as it was there too.
+#[test]
+fn what_a_copy_said_first_is_ours_as_well() {
+    let (p, h) = (Place::new("saidfirst"), host());
+    let (a, copy, b) = (p.dir("a"), p.0.join("copy"), p.dir("b"));
+    files(&a, 2);
+    let mut da = add(&h, &a, 1);
+    let mut db = add(&h, &b, 2);
+    sync(&h, &mut [&mut da, &mut db]);
+    drop(da);
+    assert!(std::process::Command::new("cp").arg("-a").args([&a, &copy]).status().unwrap().success());
+    // It goes on with its number, so the copy needs another one.
+    let mut da = Drive::open(&a, outside(&h, 4)).unwrap();
+    fs::write(a.join("file01"), "later").unwrap();
+    sync(&h, &mut [&mut da, &mut db]);
+    drop(da);
+    for d in [&a, &copy] {
+        fs::write(d.join("file00"), "worked on it").unwrap();
+        fs::write(d.join("new"), "made it").unwrap();
+        fs::create_dir(d.join("empty")).unwrap();
+    }
+    let mut dc = Drive::open(&copy, outside(&h, 5)).unwrap();
+    dc.round().unwrap();
+    dc.round().unwrap();
+    db.next_generation(&keys(2)).unwrap();
+    sync(&h, &mut [&mut db]);
+    while dc.unsent() > 0 {
+        dc.tick().unwrap();
+    }
+    drop(dc);
+    let mut da = Drive::open(&a, outside(&h, 6)).unwrap();
+    sync(&h, &mut [&mut da]);
+    da.next_generation(&keys(2)).unwrap();
+    sync(&h, &mut [&mut da, &mut db]);
+    let now = show(&b);
+    assert_eq!(now, show(&a));
+    assert_eq!(now.get("file00").map(String::as_str), Some("worked on it"));
+    assert_eq!(now.get("new").map(String::as_str), Some("made it"));
+    assert!(b.join("empty").is_dir());
+    assert_eq!(now.len(), 3);
+}
+
+/// The host's clock went back by 20 days. A new computer has never seen it right, so it goes along with that, and then it
+/// is the first to change the key. What was said in the days that aren't there yet still counts, also if whoever said it
+/// is gone.
+#[test]
+fn the_key_is_changed_while_the_hosts_clock_is_behind() {
+    let (p, h) = (Place::new("behind"), host());
+    let (a, b, c) = (p.dir("a"), p.dir("b"), p.dir("c"));
+    let from = *h.time.lock().unwrap();
+    files(&a, 2);
+    let mut da = add(&h, &a, 1);
+    let mut db = add(&h, &b, 2);
+    sync(&h, &mut [&mut da, &mut db]);
+    pass(&h, 20 * DAY);
+    fs::write(b.join("kept"), "kept").unwrap();
+    sync(&h, &mut [&mut da, &mut db]);
+    assert!(da.status.safe && db.status.safe && a.join("kept").exists());
+    drop((da, db));
+    let right = *h.time.lock().unwrap();
+    let mut out = outside(&h, 3);
+    out.clock = Box::new(move || right);
+    *h.time.lock().unwrap() = from + 1000;
+    let mut dc = Drive::create(&c, keys(1), out).unwrap().0;
+    dc.round().unwrap();
+    dc.next_generation(&keys(2)).unwrap();
+    sync(&h, &mut [&mut dc]);
+    drop(dc);
+    *h.time.lock().unwrap() = right;
+    let mut da = Drive::open(&a, outside(&h, 4)).unwrap();
+    let mut dc = Drive::open(&c, outside(&h, 5)).unwrap();
+    da.next_generation(&keys(2)).unwrap();
+    sync(&h, &mut [&mut da, &mut dc]);
+    assert_eq!(show(&a).get("kept").map(String::as_str), Some("kept"), "it was safe, and the new key lost it");
+    assert_eq!(show(&a), show(&c));
+}
+
 /// The host's clock was a day ahead for a while. A computer that was put back from an old copy doesn't get to read
 /// at first. What it sends then would come before what it had said on that day.
 #[test]
