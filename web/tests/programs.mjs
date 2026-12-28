@@ -91,12 +91,14 @@ await live('programs', 7417, async (w) => {
   w.check('beside the one from Word', (await a.names()).includes('Plan.docx') && (await a.names()).includes('Plan.aldoc'), await a.names());
   await a.safe(20000); await a.shot('live-programs');
   // a table of another program, which opens as text
-  await a.add([['Costs.csv', 'What,Cost\nTimber,120\nNails,8\n']]); await w.until('a table is there', async () => (await a.names()).includes('Costs.csv')); await sleep(700);
+  await a.add([['Costs.csv', 'What,Cost,Part\nTimber,120,007\nNails,8,012\n']]); await w.until('a table is there', async () => (await a.names()).includes('Costs.csv')); await sleep(700);
   await open(a, 'Costs.csv'); await w.until('it opens as text', () => a.js(`$('dialog.viewer textarea')?.value.includes('Timber')`));
-  await a.click(a.text('Open in Sheets', '.viewbar'));
+  await a.click(a.text('Open in Sheets', '.viewbar')); await w.until('it shows first how it is read', () => a.js(`/Zeros in front/.test($('dialog.als-dialog[open], dialog[open].wide')?.innerText)`)); await a.shot('live-csv-first');
+  await a.click(a.text('Cancel', 'dialog.wide')); await sleep(300); w.check('and leaves it if somebody says so', (await a.js(`!!$('dialog.viewer textarea')&&![...S.files.values()].some(f=>cur(f)?.name==='Costs.alsheet')`)));
+  await a.click(a.text('Open in Sheets', '.viewbar')); await sleep(300); await a.click(a.text('Open', 'dialog.wide'));
   await w.until('and then as a spreadsheet', () => a.js(`!!$('dialog.viewer .als canvas')`)); await sleep(500); await a.shot('live-csv');
   await shut(w, a);
-  w.check('with everything in it', /Timber[^]*120/.test(await words(a, 'Costs.alsheet')), await words(a, 'Costs.alsheet'));
+  w.check('with everything in it, and the zeros in front', /Timber[^]*120[^]*007/.test(await words(a, 'Costs.alsheet')), await words(a, 'Costs.alsheet'));
   // the window goes away in the middle of a word
   await open(a, 'Plan.aldoc'); await w.until('open', async () => (await screen(a))?.includes('Four')); await sleep(300); await a.click('.docs-edit');
   await a.type('Last words. '); await a.load(); await a.ready();

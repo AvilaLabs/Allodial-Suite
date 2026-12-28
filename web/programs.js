@@ -29,10 +29,12 @@ function newFile(kind) {
   view(f);
 }
 
-/** A Word or Excel file stays as it is, and beside it comes one that can be edited here. */
+/** A Word or Excel file stays as it is, and beside it comes one that can be edited here. A text file shows first how it will be read. */
 async function openAsOurs(f, v) {
   const p = importer(f, v), kind = Object.keys(PROGRAMS).find((k) => PROGRAMS[k] === p), parent = cur(f).gone ? null : cur(f).parent;
-  const bytes = await p.of.imports[extension(v.name)](await bytesOf(f, v), withoutEnding(v.name));
+  const old = await bytesOf(f, v), asks = p.of === Sheets && ['csv', 'tsv'].includes(extension(v.name)), how = asks && await Sheets.askCsv(old, v.name);
+  if (asks && !how) return null; // somebody looked at the preview and left it
+  const bytes = asks ? await Sheets.readCsv(old, withoutEnding(v.name), how) : await p.of.imports[extension(v.name)](old, withoutEnding(v.name));
   const id = real ? real.newId() : `n${Math.random().toString(36).slice(2)}`, made = { id, type: kind, v: [], sync: { state: 'safe' } };
   S.files.set(id, made);
   change([[made, { name: freeName(`${withoutEnding(v.name)}.${p.of.ending}`, parent), parent, gone: false, body: holding(p.of, bytes), size: bytes.length }]], 'added');

@@ -12,12 +12,12 @@ Where Excel and other programs give different results, this one follows Excel.
 | --- | --- |
 | `base.js` `numbers.js` | Errors, names of rows, dates, and how numbers are read and shown |
 | `parse.js` `calc.js` | Formulas are read, and turned into functions that work them out. There is no eval |
-| `functions.js` `science.js` `money.js` | The functions |
+| `functions.js` `science.js` `money.js` `regex.js` `pivot.js` | The functions |
 | `file.js` | The file, and how two versions of it are merged |
-| `book.js` | An open file, what depends on what, and edits that can be undone |
-| `xlsx.js` `csv.js` | Files of other programs, and what Drive asks for without opening a file |
-| `ui.js` `chart.js` `grid.js` `field.js` `view.js` `clip.js` `sheets.js` | What you see |
-| `sample.js` `page.js` | Only for the page of its own |
+| `book.js` `things.js` | An open file, what depends on what, edits that can be undone, and what lies over the cells |
+| `excel.js` `xlsx.js` `csv.js` | Files of other programs, and what Drive asks for without opening a file |
+| `ui.js` `chart.js` `grid.js` `field.js` `view.js` `clip.js` `sheets.js` `panels.js` `tools.js` `print.js` | What you see |
+| `sample.js` `page.js` | The templates, and the page of its own |
 
 Everything down to `csv.js` also loads in Node. A page loads `art.js`, `zip.js` and then these in the order of the table, and
 `style.css` before `sheets.css`.
@@ -66,6 +66,19 @@ formula itself. A formula that can't be read is kept as `=!` and what was typed.
 **A sheet** also has `order` (sheets are sorted by it), `frozen` rows and columns, `plain` if the grid is hidden, `tab` for its colour,
 `merged`, `filter` and `charts`.
 
+**What lies over the cells** has a group for each kind, and each thing in it has a name that never changes.
+
+- `rules`, the colours, bars and icons that follow the values
+- `checks`, what may be typed, lists to choose from and boxes to tick
+- `tables`, with a header, stripes, totals and filters
+- `views`, filters that only show for whoever opens them
+- `guards`, areas that ask before they are changed
+- `talks`, comments with replies
+- `page`, how the sheet is printed
+
+`level` in `rows` and `cols` says how deep in a group a row is, and the style `rotate` turns a text. A file that uses any of these has
+`"version":2`. Every other file still says 1, so older copies of Sheets open it. They refuse a newer one with a message and leave it as it is.
+
 
 ## Merging
 
@@ -79,6 +92,11 @@ formula itself. A formula that can't be read is kept as `=!` and what was typed.
 - Of two notes for one cell, both are kept in one note.
 - Of two names for a sheet, or two titles for a chart, one shows and the other is under "Left over from merging" in the menu.
 - If both sorted, one of the orders is used. Merged cells that would hide something that was typed are taken apart.
+- Tables, rules, comments and the like are merged part by part, so one can change the colour of a rule while the other one gives it more cells.
+  One that a side took away stays if the other side changed it.
+
+When three people's edits are merged two at a time, every order gives the same file as long as nobody sorts or takes rows, columns or
+sheets away. If somebody does, a size or a look can depend on the order. Nothing that was typed is lost, and once the results meet they are the same again.
 
 Nobody is told whose value it was, as the file doesn't say who typed something.
 
@@ -89,45 +107,47 @@ Numbers have 15 digits as in Excel, dates count from 1900 with the leap day that
 cells next to them. A formula that needs itself gives `#CIRC!`, which Excel shows as a warning and a 0. Only what depends on an edit is
 worked out again. A single cell has a limit to what it may cost, and gives an error if it needs more.
 
-These 476 functions are there. Some are only older names of others. What isn't there gives `#NAME?`.
+These 484 functions are there. Some are only older names of others, and `PIVOT` is our own, which Excel doesn't know. What isn't there gives `#NAME?`.
 
 ```
 ABS ACCRINT ACCRINTM ACOS ACOSH ACOT ACOTH ADDRESS AGGREGATE AMORDEGRC AMORLINC AND ARABIC AREAS ARRAYTOTEXT ASC ASIN ASINH ATAN
 ATAN2 ATANH AVEDEV AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS BASE BESSELI BESSELJ BESSELK BESSELY BETA.DIST BETA.INV BETADIST BETAINV
-BIN2DEC BIN2HEX BIN2OCT BINOM.DIST BINOM.DIST.RANGE BINOM.INV BINOMDIST BITAND BITLSHIFT BITOR BITRSHIFT BITXOR BYCOL BYROW CEILING
-CEILING.MATH CEILING.PRECISE CELL CHAR CHIDIST CHIINV CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHITEST CHOOSE
-CHOOSECOLS CHOOSEROWS CLEAN CODE COLUMN COLUMNS COMBIN COMBINA COMPLEX CONCAT CONCATENATE CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T
-CONVERT CORREL COS COSH COT COTH COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD
-COVAR COVARIANCE.P COVARIANCE.S CRITBINOM CSC CSCH CUMIPMT CUMPRINC DATE DATEDIF DATEVALUE DAVERAGE DAY DAYS DAYS360 DB DCOUNT
-DCOUNTA DDB DEC2BIN DEC2HEX DEC2OCT DECIMAL DEGREES DELTA DEVSQ DGET DISC DMAX DMIN DOLLAR DOLLARDE DOLLARFR DPRODUCT DROP DSTDEV
-DSTDEVP DSUM DURATION DVAR DVARP EDATE EFFECT EOMONTH ERF ERF.PRECISE ERFC ERFC.PRECISE ERROR.TYPE EVEN EXACT EXP EXPAND EXPON.DIST
-EXPONDIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST FACT FACTDOUBLE FALSE FDIST FILTER FIND FINV FISHER FISHERINV FIXED FLOOR
-FLOOR.MATH FLOOR.PRECISE FORECAST FORECAST.LINEAR FORMULATEXT FREQUENCY FTEST FV FVSCHEDULE GAMMA GAMMA.DIST GAMMA.INV GAMMADIST
-GAMMAINV GAMMALN GAMMALN.PRECISE GAUSS GCD GEOMEAN GESTEP GROWTH HARMEAN HEX2BIN HEX2DEC HEX2OCT HLOOKUP HOUR HSTACK HYPERLINK
-HYPGEOM.DIST HYPGEOMDIST IF IFERROR IFNA IFS IMABS IMAGINARY IMARGUMENT IMCONJUGATE IMCOS IMCOSH IMCOT IMCSC IMCSCH IMDIV IMEXP IMLN
-IMLOG10 IMLOG2 IMPOWER IMPRODUCT IMREAL IMSEC IMSECH IMSIN IMSINH IMSQRT IMSUB IMSUM IMTAN INDEX INDIRECT INT INTERCEPT INTRATE IPMT
-IRR ISBLANK ISERR ISERROR ISEVEN ISFORMULA ISLOGICAL ISNA ISNONTEXT ISNUMBER ISO.CEILING ISODD ISOMITTED ISOWEEKNUM ISPMT ISREF
-ISTEXT KURT LAMBDA LARGE LCM LEFT LEN LET LINEST LN LOG LOG10 LOGEST LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST LOOKUP LOWER
-MAKEARRAY MAP MATCH MAX MAXA MAXIFS MDETERM MDURATION MEDIAN MID MIN MINA MINIFS MINUTE MINVERSE MIRR MMULT MOD MODE MODE.MULT
-MODE.SNGL MONTH MROUND MULTINOMIAL MUNIT N NA NEGBINOM.DIST NEGBINOMDIST NETWORKDAYS NETWORKDAYS.INTL NOMINAL NORM.DIST NORM.INV
-NORM.S.DIST NORM.S.INV NORMDIST NORMINV NORMSDIST NORMSINV NOT NOW NPER NPV NUMBERVALUE OCT2BIN OCT2DEC OCT2HEX ODD OFFSET OR
-PDURATION PEARSON PERCENTILE PERCENTILE.EXC PERCENTILE.INC PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC PERMUT PERMUTATIONA PHI PI
-PMT POISSON POISSON.DIST POWER PPMT PRICE PRICEDISC PRICEMAT PROB PRODUCT PROPER PV QUARTILE QUARTILE.EXC QUARTILE.INC QUOTIENT
-RADIANS RAND RANDARRAY RANDBETWEEN RANK RANK.AVG RANK.EQ RATE RECEIVED REDUCE REPLACE REPT RIGHT ROMAN ROUND ROUNDDOWN ROUNDUP ROW
-ROWS RRI RSQ SCAN SEARCH SEC SECH SECOND SEQUENCE SERIESSUM SHEET SHEETS SIGN SIN SINH SKEW SKEW.P SLN SLOPE SMALL SORT SORTBY SQRT
-SQRTPI STANDARDIZE STDEV STDEV.P STDEV.S STDEVA STDEVP STDEVPA STEYX SUBSTITUTE SUBTOTAL SUM SUMIF SUMIFS SUMPRODUCT SUMSQ SUMX2MY2
-SUMX2PY2 SUMXMY2 SWITCH SYD T T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TAN TANH TBILLEQ TBILLPRICE TBILLYIELD TDIST
-TEXT TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TIME TIMEVALUE TINV TOCOL TODAY TOROW TRANSPOSE TREND TRIM TRIMMEAN TRIMRANGE TRUE
-TRUNC TTEST TYPE UNICHAR UNICODE UNIQUE UPPER VALUE VALUETOTEXT VAR VAR.P VAR.S VARA VARP VARPA VDB VLOOKUP VSTACK WEEKDAY WEEKNUM
-WEIBULL WEIBULL.DIST WORKDAY WORKDAY.INTL WRAPCOLS WRAPROWS XIRR XLOOKUP XMATCH XNPV XOR YEAR YEARFRAC YIELD YIELDDISC YIELDMAT
-Z.TEST ZTEST
+BIN2DEC BIN2HEX BIN2OCT BINOM.DIST BINOM.DIST.RANGE BINOM.INV BINOMDIST BITAND BITLSHIFT BITOR BITRSHIFT BITXOR BYCOL BYROW
+CEILING CEILING.MATH CEILING.PRECISE CELL CHAR CHIDIST CHIINV CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHITEST
+CHOOSE CHOOSECOLS CHOOSEROWS CLEAN CODE COLUMN COLUMNS COMBIN COMBINA COMPLEX CONCAT CONCATENATE CONFIDENCE CONFIDENCE.NORM
+CONFIDENCE.T CONVERT CORREL COS COSH COT COTH COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD
+COUPNUM COUPPCD COVAR COVARIANCE.P COVARIANCE.S CRITBINOM CSC CSCH CUMIPMT CUMPRINC DATE DATEDIF DATEVALUE DAVERAGE DAY DAYS
+DAYS360 DB DCOUNT DCOUNTA DDB DEC2BIN DEC2HEX DEC2OCT DECIMAL DEGREES DELTA DEVSQ DGET DISC DMAX DMIN DOLLAR DOLLARDE DOLLARFR
+DPRODUCT DROP DSTDEV DSTDEVP DSUM DURATION DVAR DVARP EDATE EFFECT EOMONTH ERF ERF.PRECISE ERFC ERFC.PRECISE ERROR.TYPE EVEN EXACT
+EXP EXPAND EXPON.DIST EXPONDIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST FACT FACTDOUBLE FALSE FDIST FILTER FIND FINV FISHER
+FISHERINV FIXED FLOOR FLOOR.MATH FLOOR.PRECISE FORECAST FORECAST.LINEAR FORMULATEXT FREQUENCY FTEST FV FVSCHEDULE GAMMA GAMMA.DIST
+GAMMA.INV GAMMADIST GAMMAINV GAMMALN GAMMALN.PRECISE GAUSS GCD GEOMEAN GESTEP GROUPBY GROWTH HARMEAN HEX2BIN HEX2DEC HEX2OCT
+HLOOKUP HOUR HSTACK HYPERLINK HYPGEOM.DIST HYPGEOMDIST IF IFERROR IFNA IFS IMABS IMAGINARY IMARGUMENT IMCONJUGATE IMCOS IMCOSH
+IMCOT IMCSC IMCSCH IMDIV IMEXP IMLN IMLOG10 IMLOG2 IMPOWER IMPRODUCT IMREAL IMSEC IMSECH IMSIN IMSINH IMSQRT IMSUB IMSUM IMTAN
+INDEX INDIRECT INT INTERCEPT INTRATE IPMT IRR ISBLANK ISERR ISERROR ISEVEN ISFORMULA ISLOGICAL ISNA ISNONTEXT ISNUMBER ISO.CEILING
+ISODD ISOMITTED ISOWEEKNUM ISPMT ISREF ISTEXT KURT LAMBDA LARGE LCM LEFT LEN LET LINEST LN LOG LOG10 LOGEST LOGINV LOGNORM.DIST
+LOGNORM.INV LOGNORMDIST LOOKUP LOWER MAKEARRAY MAP MATCH MAX MAXA MAXIFS MDETERM MDURATION MEDIAN MID MIN MINA MINIFS MINUTE
+MINVERSE MIRR MMULT MOD MODE MODE.MULT MODE.SNGL MONTH MROUND MULTINOMIAL MUNIT N NA NEGBINOM.DIST NEGBINOMDIST NETWORKDAYS
+NETWORKDAYS.INTL NOMINAL NORM.DIST NORM.INV NORM.S.DIST NORM.S.INV NORMDIST NORMINV NORMSDIST NORMSINV NOT NOW NPER NPV
+NUMBERVALUE OCT2BIN OCT2DEC OCT2HEX ODD OFFSET OR PDURATION PEARSON PERCENTILE PERCENTILE.EXC PERCENTILE.INC PERCENTOF PERCENTRANK
+PERCENTRANK.EXC PERCENTRANK.INC PERMUT PERMUTATIONA PHI PI PIVOT PIVOTBY PMT POISSON POISSON.DIST POWER PPMT PRICE PRICEDISC
+PRICEMAT PROB PRODUCT PROPER PV QUARTILE QUARTILE.EXC QUARTILE.INC QUOTIENT RADIANS RAND RANDARRAY RANDBETWEEN RANK RANK.AVG
+RANK.EQ RATE RECEIVED REDUCE REGEXEXTRACT REGEXREPLACE REGEXTEST REPLACE REPT RIGHT ROMAN ROUND ROUNDDOWN ROUNDUP ROW ROWS RRI RSQ
+SCAN SEARCH SEC SECH SECOND SEQUENCE SERIESSUM SHEET SHEETS SIGN SIN SINH SKEW SKEW.P SLN SLOPE SMALL SORT SORTBY SPARKLINE SQRT
+SQRTPI STANDARDIZE STDEV STDEV.P STDEV.S STDEVA STDEVP STDEVPA STEYX SUBSTITUTE SUBTOTAL SUM SUMIF SUMIFS SUMPRODUCT SUMSQ
+SUMX2MY2 SUMX2PY2 SUMXMY2 SWITCH SYD T T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TAN TANH TBILLEQ TBILLPRICE
+TBILLYIELD TDIST TEXT TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TIME TIMEVALUE TINV TOCOL TODAY TOROW TRANSPOSE TREND TRIM TRIMMEAN
+TRIMRANGE TRUE TRUNC TTEST TYPE UNICHAR UNICODE UNIQUE UPPER VALUE VALUETOTEXT VAR VAR.P VAR.S VARA VARP VARPA VDB VLOOKUP VSTACK
+WEEKDAY WEEKNUM WEIBULL WEIBULL.DIST WORKDAY WORKDAY.INTL WRAPCOLS WRAPROWS XIRR XLOOKUP XMATCH XNPV XOR YEAR YEARFRAC YIELD
+YIELDDISC YIELDMAT Z.TEST ZTEST
 ```
 
 Not there
 
-- `REGEXTEST`, `REGEXEXTRACT` and `REGEXREPLACE`. A pattern can be made to run for years, and a browser can't stop it.
+- In `REGEXTEST`, `REGEXEXTRACT` and `REGEXREPLACE`, looking ahead or behind and referring back to a group. The browser's own patterns can be
+  made to run for years, so these are read by code of our own whose time only grows with the text.
 - `WEBSERVICE`, `IMAGE`, `STOCKHISTORY` and others that need a network. A formula can't reach one.
-- `GROUPBY`, `PIVOTBY`, the `CUBE` functions, `GETPIVOTDATA`, `INFO`, `PHONETIC` and the bond functions with odd periods.
+- The `CUBE` functions, `GETPIVOTDATA`, `INFO`, `PHONETIC` and the bond functions with odd periods.
 
 `tests/office.mjs` has LibreOffice work out 700 formulas with 453 functions and compares. Excel itself was never run. In 38 of them the
 two are known to differ, and what Excel should give was written down by hand. These are the kinds, with LibreOffice 26.2.
@@ -153,17 +173,19 @@ two are known to differ, and what Excel should give was written down by hand. Th
 `BESSELK` is the exception. It gives the exact value, and LibreOffice, and probably Excel too, is a little off from the ninth digit on.
 
 Not compared with LibreOffice are those that change each time (`RAND`, `NOW`, `TODAY` and their kin), those that take a `LAMBDA`, and
-`CELL`, `ASC`, `FORMULATEXT`, `HYPERLINK`, `VALUETOTEXT`, `ARRAYTOTEXT`, `TRIMRANGE`, `MODE.MULT` and `PERCENTRANK`.
+`PIVOT`, `CELL`, `ASC`, `FORMULATEXT`, `HYPERLINK`, `VALUETOTEXT`, `ARRAYTOTEXT`, `TRIMRANGE`, `MODE.MULT` and `PERCENTRANK`.
 
 
 ## Files of other programs
 
-**.xlsx** keeps values, formulas, number formats, looks, sizes, merged cells, frozen rows, names, notes, filters, tables (as plain
-cells) and column, bar, line and pie charts. It leaves out pictures, macros, pivot tables, rules that colour cells, lists to choose from,
-other kinds of charts, comments with replies, and links to other files. The fonts become plain, serif or typewriter.
+**.xlsx** keeps values, formulas, number formats, looks, sizes, merged cells, frozen and grouped rows, names, notes, comments with replies,
+filters, tables, colours by rule, lists and checks, small charts in cells, page settings and charts. A pivot table goes out as its values, a histogram
+as plain bars, and some icons as others that Excel has. Guards stay behind. From a file of Excel it leaves out pictures, macros, Excel's own pivot
+tables, kinds of charts that aren't here, and links to other files. The fonts become plain, serif or typewriter.
 
-**.csv** is read with commas, semicolons or tabs. When it is written, a text that another program would run as a formula gets a `'` in
-front. Only the first sheet is written from Drive, and the open one from the page of its own.
+**.csv** shows you first how it will be read, and you can change what is between the cells, the letters and the kind of each column. Zeros in
+front and long numbers stay as they are. If a date can be read two ways, it says so. When it is written, a text that another program would run
+as a formula gets a `'` in front. Only the first sheet is written from Drive, and the open one from the page of its own.
 
 
 ## What a file can't do
@@ -175,13 +197,13 @@ is unpacked. Such a file gives a message.
 
 ## What is missing
 
-- Moving rows and columns by dragging, and putting in single cells that push others aside
-- Colours that follow a rule, lists to choose from, pivot tables, pictures, links, printing and different looks inside of one cell
+- Pictures, links, and different looks inside of one cell
 - Seeing where others are at the moment
-- Charts with two axes, scatter charts, and settings beyond the kind, title and cells
 - A formula whose result feeds its own input can show `#SPILL!` where opening the file again shows a value
-- Columns can't be sorted from left to right, and there is one filter for each sheet
-- Numbers are typed and shown the American way, with a point and commas
+- Columns can't be sorted from left to right
+- Numbers are shown the American way, with a point and commas
+- With a million filled cells, scrolling isn't always smooth. Most pictures come in time, and about one in four is late
+- It was never opened in the real Excel, on a real phone, with a screen reader, or on a printer
 
 
 ## Tests
@@ -192,6 +214,8 @@ needs LibreOffice and uses a profile of its own.
 | | |
 | --- | --- |
 | `engine.mjs` `speed.mjs` `office.mjs` | Results, how long they take, and LibreOffice |
+| `regex.mjs` `pivot.mjs` `over.mjs` | Patterns, pivot tables, and what lies over the cells |
+| `three.mjs` `newer.mjs` | Three people at once, and files of a later version |
 | `book.mjs` `merge.mjs` `axis.mjs` | Random edits, undone, saved and merged, and small files made to cost a lot |
 | `xlsx.mjs` | Excel files and CSV there and back, and bad ones |
-| `grid.mjs` `open.mjs` `parts.mjs` `touch.mjs` `hands.mjs` | The page in a browser, by key, mouse and finger, and random commands |
+| `grid.mjs` `open.mjs` `parts.mjs` `tools.mjs` `touch.mjs` `hands.mjs` | The page in a browser, by key, mouse and finger, and random commands |

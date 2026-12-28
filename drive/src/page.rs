@@ -65,8 +65,12 @@ files! {
     "sheets/functions.js" SCRIPT;
     "sheets/science.js" SCRIPT;
     "sheets/money.js" SCRIPT;
+    "sheets/regex.js" SCRIPT;
+    "sheets/pivot.js" SCRIPT;
     "sheets/file.js" SCRIPT;
     "sheets/book.js" SCRIPT;
+    "sheets/things.js" SCRIPT;
+    "sheets/excel.js" SCRIPT;
     "sheets/xlsx.js" SCRIPT;
     "sheets/csv.js" SCRIPT;
     "sheets/ui.js" SCRIPT;
@@ -76,6 +80,10 @@ files! {
     "sheets/view.js" SCRIPT;
     "sheets/clip.js" SCRIPT;
     "sheets/sheets.js" SCRIPT;
+    "sheets/panels.js" SCRIPT;
+    "sheets/tools.js" SCRIPT;
+    "sheets/print.js" SCRIPT;
+    "sheets/sample.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }
