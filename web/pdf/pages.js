@@ -169,5 +169,5 @@ function picturePage(t, p, paper) {
   const im = Pdf.putPicture(t, p);
   return t.add(t.dict([['Type', N('Page')], ['Parent', t.part(t.rootRef, 'Pages')], ['MediaBox', [0, 0, +W.toFixed(2), +H.toFixed(2)]], ['Resources', t.dict([['XObject', t.dict([['P', im]])]])], ['Contents', t.add(Pdf.stream(t.doc, [], `q ${Pdf.P(w, 0, 0, h, x, y)} cm /P Do Q`, false))]]));
 }
-Object.assign(Pdf, { flatPages: flat, arrange, labels, turnPages, cropPages, blankPage, ownResources, drawOver, numberPages, bring, pickPages: pick, picturePage });
+Object.assign(Pdf, { orderPages: order, flatPages: flat, arrange, labels, turnPages, cropPages, blankPage, ownResources, drawOver, numberPages, bring, pickPages: pick, picturePage });
 })();

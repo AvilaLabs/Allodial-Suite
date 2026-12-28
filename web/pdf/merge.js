@@ -24,7 +24,7 @@ function merge(base, one, other) {
   if (equal(one, other)) return one; if (equal(base, one)) return other; if (equal(base, other)) return one;
   const [a, z] = order(one, other) <= 0 ? [one, other] : [other, one]; // the same on every computer
   const B = new Doc(base), X = new Doc(a), Y = new Doc(z);
-  if ([B, X, Y].some((d) => d.repaired || d.shift)) throw new Trouble('A damaged PDF can’t be merged, so both versions are kept.', 'clash');
+  if ([B, X, Y].some((d) => d.repaired || d.shift || (d.pages && d.loose))) throw new Trouble('A damaged PDF can’t be merged, so both versions are kept.', 'clash');
   const root = (d) => d.trailer.raw('Root'); if (!(root(B) instanceof Ref) || root(X)?.num !== root(B).num || root(Y)?.num !== root(B).num) throw no();
   // Only what is still in use counts. Tables and packs are different in every file.
   const packs = (d) => Pdf.reached(d), bs = packs(B), xs = packs(X), ys = packs(Y);

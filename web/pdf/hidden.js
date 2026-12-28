@@ -95,20 +95,21 @@ function* smaller(t, s, dw, dh, res, quality) {
 
 // ---- done in the worker, as it takes a while ---------------------------------------------------------------------------------------------
 
+/** The file written anew. If pages would get lost on the way, it says no. */
+function anew(k) { k.fresh(); const n = k.doc.pages.length, b = Pdf.clean(k.doc); if (!n || new Pdf.Doc(b).pages.length !== n) throw new Pdf.Trouble('This file is too damaged to be written anew.'); return b; }
 const LEVELS = [[220, 85], [150, 75], [110, 65], [85, 50], [60, 38]];
 const WORK = {
   /** The boxes, and then the new file is searched for the words that were there. */
   * blackout(bytes, { map }) {
-    const k = new Pdf.Book(bytes), step = new Pdf.Step(k), out = yield* Pdf.blackout(step, new Map(map)); k.fresh();
-    const b = Pdf.clean(k.doc), d = new Pdf.Doc(b), left = []; for (const [n, l] of map) { const s = Pdf.lettersUnder(d, n, l); if (s) left.push([n, s]); }
+    const k = new Pdf.Book(bytes), step = new Pdf.Step(k), out = yield* Pdf.blackout(step, new Map(map)); const b = anew(k), d = new Pdf.Doc(b), left = []; for (const [n, l] of map) { const s = Pdf.lettersUnder(d, n, l); if (s) left.push([n, s]); }
     return { bytes: b, words: out.words, notes: out.notes, left, found: yield* Pdf.findWords(d, out.words) };
   },
   /** The words that were blacked out, also where they aren't seen. */
-  * hush(bytes, { words: l }) { const k = new Pdf.Book(bytes); Pdf.hushWords(new Pdf.Step(k), l); k.fresh(); const b = Pdf.clean(k.doc); return { bytes: b, found: yield* Pdf.findWords(new Pdf.Doc(b), l) }; },
+  * hush(bytes, { words: l }) { const k = new Pdf.Book(bytes); Pdf.hushWords(new Pdf.Step(k), l); const b = anew(k); return { bytes: b, found: yield* Pdf.findWords(new Pdf.Doc(b), l) }; },
   * hidden(bytes) { return yield* hidden(new Pdf.Doc(bytes)); },
-  * dropHidden(bytes, { kinds }) { const k = new Pdf.Book(bytes); yield* dropHidden(new Pdf.Step(k), kinds); k.fresh(); const b = Pdf.clean(k.doc); return { bytes: b, left: (yield* hidden(new Pdf.Doc(b))).filter((h) => kinds.includes(h.kind)).map((h) => h.name) }; },
+  * dropHidden(bytes, { kinds }) { const k = new Pdf.Book(bytes); yield* dropHidden(new Pdf.Step(k), kinds); const b = anew(k); return { bytes: b, left: (yield* hidden(new Pdf.Doc(b))).filter((h) => kinds.includes(h.kind)).map((h) => h.name) }; },
   /** Either as good as asked for, or as good as it can be under a size. */
-  * shrink(bytes, { level = 1, under = 0 }) { let best = null; for (let i = under ? 0 : level; i < LEVELS.length; i++) { const k = new Pdf.Book(bytes); yield* shrink(new Pdf.Step(k), { dpi: LEVELS[i][0], quality: LEVELS[i][1] }); k.fresh(); const b = Pdf.clean(k.doc); if (!best || b.length < best.length) best = b; if (!under || best.length <= under) break; } return { bytes: best.length < bytes.length ? best : bytes }; },
+  * shrink(bytes, { level = 1, under = 0 }) { let best = null; for (let i = under ? 0 : level; i < LEVELS.length; i++) { const k = new Pdf.Book(bytes); yield* shrink(new Pdf.Step(k), { dpi: LEVELS[i][0], quality: LEVELS[i][1] }); const b = anew(k); if (!best || b.length < best.length) best = b; if (!under || best.length <= under) break; } return { bytes: best.length < bytes.length ? best : bytes }; },
   * find(bytes, { words: l }) { return yield* Pdf.findWords(new Pdf.Doc(bytes), l); },
 };
 Object.assign(Pdf, { hidden, dropHidden, shrink, WORK });

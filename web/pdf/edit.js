@@ -34,7 +34,7 @@ class Step {
 }
 
 class Book {
-  constructor(bytes) { this.doc = new Doc(bytes); this.past = []; this.next = []; this.count = 0; this.heard = () => {}; }
+  constructor(bytes) { this.doc = new Doc(bytes); this.past = []; this.next = []; this.count = 0; this.heard = () => {}; if (this.doc.pages.length && this.doc.loose && this.doc.pages.every((p) => p.ref)) { Pdf.orderPages(new Step(this), this.doc.pages.map((p) => p.ref)); this.fresh(); } this.mended = new Map(this.doc.changed); }
   /** Makes one step. `ink` says if the page itself will look different or only what lies on it, and steps with the same `join`
    *  that follow each other quickly, like letters that are typed, are taken back together. */
   do(label, f, { ink = false, join = null } = {}) {
@@ -72,11 +72,11 @@ class Book {
     if (s.docs) { this.doc = s.docs[i]; this.fresh(); this.count++; this.heard({ all: true }); } else { this.put(s[which], s.trailers?.[i]); this.tell([...s[which].keys()], !!s.trailers, s.ink); }
     return s;
   }
-  get changed() { return this.doc.changed.size > 0; }
+  get changed() { const { changed } = this.doc; return changed.size !== this.mended.size || [...changed].some(([n, x]) => this.mended.get(n) !== x); }
   /** The file as it is now. It is written behind the old one, unless that was damaged. */
   bytes() {
     const { doc } = this;
-    if (!doc.changed.size) return doc.whole;
+    if (!this.changed) return doc.whole;
     return doc.repaired || doc.shift ? Pdf.clean(doc) : Pdf.append(doc, doc.changed);
   }
 }

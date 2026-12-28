@@ -254,8 +254,9 @@ class Doc {
   /** Goes through the whole file and notes every object it finds. The last one with a number counts. */
   repair() {
     if (this.repaired) return;
-    const { b } = this, was = this.trailer;
-    this.repaired = true; this.table = new Map(); this.kept.clear(); this.packs.clear();
+    // Damage can show late. What was read until then stays, if it can't be found any more.
+    const { b } = this, was = this.trailer, had = this.table;
+    this.repaired = true; this.table = new Map(); this.before = new Map([...this.kept].filter(([, x]) => x !== null)); this.kept.clear(); this.packs.clear();
     const packs = [], tails = [];
     for (let i = find(b, 'obj'); i >= 0; i = find(b, 'obj', i)) {
       let k = i - 1;
@@ -280,6 +281,7 @@ class Doc {
       if (type === 'XRef') tails.push(x);
     }
     for (const num of packs) { const p = this.pack(num); if (p) p.nums.forEach((n, i) => { const e = this.table.get(n); if (!e || e[2]) this.table.set(n, [num, i, true]); }); }
+    if (had) for (const [n, e] of had) if (e && !this.table.has(n)) this.table.set(n, e);
     for (let i = find(b, 'trailer'); i >= 0; i = find(b, 'trailer', i + 7)) { try { const t = new Reader(b, i + 7, this).next(); if (t instanceof Dict) tails.push(t); } catch {} }
     this.trailer = new Dict(this);
     for (const t of tails) for (const k of ['Root', 'Info', 'ID', 'Encrypt']) if (t.has(k)) this.trailer.set(k, t.raw(k));
@@ -311,6 +313,7 @@ class Doc {
     this.busy.add(num);
     let x = null;
     try { x = e[2] ? this.inPack(num, e) : this.read(num, e[0]); } catch (err) { if (err === this) { this.busy.delete(num); return this.object(num, gen); } x = null; } finally { this.busy.delete(num); }
+    x ??= this.before?.get(num) ?? null;
     this.kept.set(num, x);
     return x;
   }
@@ -395,10 +398,13 @@ class Doc {
       const kids = d.get('Kids');
       if (Array.isArray(kids) && !isName(d.get('Type'), 'Page')) { const above = [...up, d]; for (const k of kids) walk(k, above, deep + 1); return; }
       if (isName(d.get('Type'), 'Pages') || isName(d.get('Type'), 'Catalog')) return;
+      if (!isName(d.get('Type'), 'Page') && !d.has('Contents') && !d.has('Parent')) return; // something else that was put there by damage
       out.push({ ref: x instanceof Ref ? x : null, dict: d, up });
     };
-    walk(this.root.raw('Pages'), [], 0);
+    walk(this.root.raw('Pages'), [], 0); const walked = out.length;
+    // Without a list of pages the ones that are found count, in the order of their numbers. `loose` says that no other program finds them.
     if (!out.length) for (const n of this.numbers()) { const d = this.get(new Ref(n)); if (d instanceof Dict && isName(d.get('Type'), 'Page')) out.push({ ref: new Ref(n), dict: d, up: [] }); }
+    this.loose = !walked && out.length > 0;
     return (this.list = out);
   }
   inherited(page, key) { let v = page.dict.get(key); for (let i = page.up.length - 1; v == null && i >= 0; i--) v = page.up[i].get(key); return v; }

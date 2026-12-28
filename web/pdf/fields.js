@@ -41,7 +41,7 @@ const hasScript = (g) => { for (const d of [g.d, ...g.spots.map((s) => s.d)]) if
 /** Writes a value into a field and into everything that shows it. */
 function setField(t, f, value) {
   const { doc } = t;
-  const form = t.part(t.rootRef, 'AcroForm');
+  const form = t.part(t.rootRef, 'AcroForm'); if (!(t.get(form) instanceof Dict)) throw new Pdf.Trouble('The form of this file is damaged.');
   // The same form can be in the file a second time as XFA, which would go on showing the old values.
   if (t.get(form).has('XFA')) t.edit(form, (d) => d.set('XFA', null));
   const same = (spot) => spot.ref.num === f.ref.num, add = (x) => t.add(x);

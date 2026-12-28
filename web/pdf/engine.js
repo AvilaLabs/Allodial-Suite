@@ -53,6 +53,7 @@ class Engine {
       for (let i = 0; i < 300; i++) ctx.restore();
       // The page is put together by itself, and then laid on white paper.
       if (!bare) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, rw, rh); }
+      if ((page.dict.list('Annots') || []).some((d) => d instanceof Dict && ['3D', 'Movie', 'Sound', 'Screen', 'RichMedia'].includes(d.name('Subtype')))) notes.add('There is sound, video or a model in 3D on this page, which this program doesn’t play.');
       if (run.notes.has('letters')) notes.add('A font for some of the letters isn’t in the file, so they can’t be shown.');
       had = { key, c, notes: [...notes], ctx, bad: notes.size };
       if (version === this.version) this.drawn.push(had); // otherwise the page became another one in the meantime

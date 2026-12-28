@@ -50,4 +50,10 @@ console.log(`${N} cases, ${joined} put together, ${refused} kept apart, the long
   put(A, 'from A'); const a1 = A.bytes(), B = new Pdf.Book(a1); put(B, 'from B'); put(A, 'A again');
   const d = new Pdf.Doc(Pdf.merge(base, A.bytes(), B.bytes())); same('nothing is there twice', all(d).filter((x) => /A|B/.test(x.text)).map((x) => x.text).sort(), ['A again', 'from A', 'from B']);
 }
+{ // What one side took out for good doesn't come back with what the other side did.
+  const run = (g) => { for (;;) { const q = g.next(); if (q.done) return q.value; } }, k = new Pdf.Book(Pdf.sample()); k.do('', (t) => Pdf.addMark(t, k.doc.pages[0].ref, { kind: 'note', rect: [10, 10, 30, 30], text: 'Hushhush', color: [1, 1, 0] })); const base = k.bytes();
+  const all = (b) => { const d = new Pdf.Doc(b); let s = Pdf.raw(b); for (const n of d.numbers()) { const x = d.get(new Pdf.Ref(n)); s += x instanceof Pdf.Stream ? Pdf.raw(x.data()) : Pdf.write(x); } return s; }, make = (f) => { const q = new Pdf.Book(base); q.do('', (t) => f(t, q)); return q.bytes(); };
+  const hid = run(Pdf.WORK.dropHidden(base, { kinds: ['marks'] })).bytes, black = run(Pdf.WORK.blackout(base, { map: [[0, [[80, 560, 500, 760]]]] })).bytes; check('it was there before', /Hushhush/.test(all(base)) && /covers the/.test(all(base)));
+  for (const [n, y] of [['a mark', make((t, q) => Pdf.addMark(t, q.doc.pages[0].ref, { kind: 'text', rect: [10, 10, 90, 30], text: 'Mine', color: [0] }))], ['a turned page', make((t) => Pdf.turnPages(t, [1], 90))]]) for (const [w, x, r] of [['a note', hid, /Hushhush/], ['blacked out words', black, /covers the/]]) for (const o of [Pdf.merge(base, x, y), Pdf.merge(base, y, x)]) check(`${w} stay away beside ${n}`, !r.test(all(o)));
+}
 done();
