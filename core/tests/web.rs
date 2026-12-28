@@ -567,9 +567,21 @@ fn a_stolen_computer_is_locked_out() {
     w.run(&mut [&mut a, &mut b, &mut c], &mut [&mut d]);
     assert!(a.status().safe && !b.status().safe && b.state().over && c.state().over);
     assert!(same(&a, &before));
+    // What is written now stays here until there is a key that the thief doesn't have.
+    let secret = send(&mut b, &w.line, b"secret");
+    b.change(&[add(id(4), None, "secret.txt", secret)]).unwrap();
+    w.run(&mut [&mut b], &mut [&mut d]);
+    b = {
+        drop(b);
+        w.browser(&other)
+    };
+    w.run(&mut [&mut b], &mut [&mut d]);
     b.next_key(&roots, None).unwrap();
     c.next_key(&roots, None).unwrap();
     w.run(&mut [], &mut [&mut d]);
+    w.sync(&mut [&mut a, &mut b, &mut c], &mut []);
+    assert!(a.state().files.contains_key(&id(4)) && !d.state.files.contains_key(&id(4)));
+    a.change(&[become_(id(4), New::Deleted)]).unwrap();
     w.sync(&mut [&mut a, &mut b, &mut c], &mut []);
     assert!(a.status().safe && b.status().safe, "{:?} {:?}", a.status(), b.status());
     for x in [&a, &b, &c] {

@@ -403,19 +403,22 @@ function status() {
   if (S.tape) return;
   const all = [...S.files.values()], n = uploading().length;
   const wrong = all.filter((f) => cur(f) && !cur(f).gone && f.sync.state === 'stuck'), two = all.filter((f) => f.clash && !cur(f).gone);
+  const key = S.over && h('button', { class: 'alert stuck', onclick: () => { newer = null; newKeyThere(true); } }, 'Use it');
   const one = (list, text, act, kind) => list.length && h('button', { class: `alert ${kind}`, onclick: act }, text);
   const line = !S.online ? ['stuck', n ? `No connection. ${words.count(n, 'change')} ${n === 1 ? 'is' : 'are'} waiting here` : 'No connection. You can go on working']
     : n ? ['moving', `${words.count(n, 'file')} on ${n === 1 ? 'its' : 'their'} way`]
+    : S.over ? ['stuck', 'This browser needs the new key']
     : S.trouble ? ['stuck', S.trouble]
     : !S.ready ? ['moving', 'Opening']
     : !S.safe && !wrong.length ? ['moving', 'Making sure that everything is stored']
     : ['safe', wrong.length || two.length ? 'The rest is safe' : 'Everything is safe'];
-  const sig = JSON.stringify([line, wrong.length, two.length]);
+  const sig = JSON.stringify([S.over, line, wrong.length, two.length]);
   if (foot.dataset.sig === sig) return;
   foot.dataset.sig = sig;
   foot.className = '';
   foot.replaceChildren(
     h('div', { class: 'state', role: 'status' }, h('span', { class: `mark ${line[0]}${line[0] === 'moving' ? ' spin' : ''}`, html: ICON[line[0]] }), h('span', {}, line[1])),
+    key || '',
     one(wrong, `${wrong.length} stuck`, () => { const f = wrong[0]; show(f); why(f, items.get(f.id)?.querySelector('.mark') || foot); }, 'stuck') || '',
     one(two, `${two.length} with two versions`, () => openClash(two[0]), 'two') || '',
     h('button', { class: 'back-in-time', 'aria-label': 'Go back in time', onclick: enterTime }, icon('time'), h('span', {}, 'Go back in time')));
@@ -855,45 +858,77 @@ function realComputers() {
   const day = (t) => { const d = Math.round((new Date(now()).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
   const row = (c) => h('div', { class: 'row' }, icon('computers'),
     h('div', {}, h('strong', {}, c.name), h('span', {}, c.here ? HERE : `Number ${c.id % 256}`)),
-    h('span', { class: 'seen' }, c.here ? 'You are here' : `Last seen ${day(c.seen)}`), h('span', {}));
+    h('span', { class: 'seen' }, c.here ? 'You are here' : `Last seen ${day(c.seen)}`),
+    c.here ? h('span', {}) : c.behind ? h('span', { class: 'seen' }, 'No new key yet') : h('button', { class: 'quiet edge', onclick: () => stolen(c) }, 'It was stolen'));
   const old = S.computers.filter((c) => !c.here && c.seen < now() - 30 * DAY), rows = h('div', { class: 'rows' });
   const fill = () => rows.replaceChildren(...S.computers.filter((c) => S.allComputers || !old.includes(c)).map(row),
     ...(old.length && !S.allComputers ? [h('button', { class: 'quiet', onclick: () => { S.allComputers = true; fill(); } }, `Show ${words.count(old.length, 'computer')} not seen for a month`)] : []));
   fill();
   page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening this page or by running Drive. A browser that has forgotten its storage counts as a new one.'),
     rows,
-    h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called. Putting back what a stolen computer did isn’t on this page yet.')));
+    h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')));
 }
 
 function stolen(c) {
-  const box = dialog(), all = [...S.files.values()].flatMap((f) => f.v.map((v) => v.t));
+  const box = dialog(), all = [...S.files.values()].flatMap((f) => f.v.map((v) => v.t)), it = real ? c.name + (S.computers.some((o) => o !== c && o.name === c.name) ? ` (number ${c.id % 256})` : '') : `the ${c.name.toLowerCase()}`, It = it[0].toUpperCase() + it.slice(1);
   let t = Math.max(0, now() - 3 * HOUR);
   const said = h('strong', {}), tape = makeTape({ events: all, from: now() - 30 * DAY, label: 'When you last had it', onmove: (x) => { t = x === Infinity ? now() : x; said.textContent = x === Infinity ? 'Just now' : words.moment(x); } });
-  const first = h('div', {}, h('h2', {}, `When did you last have the ${c.name.toLowerCase()}?`), h('p', {}, 'Everything that was changed after that moment is put back. If you aren’t sure, choose a little earlier.'),
-    h('div', { class: 'pick' }, said, tape.el), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'solid', onclick: second }, 'Continue')));
+  const first = h('div', {}, h('h2', {}, `When did you last have ${it}?`), h('p', {}, 'Everything that was changed after that moment is put back, by you as well. If you aren’t sure, choose a little earlier. Nothing is lost by it, since every version stays.'),
+    h('div', { class: 'pick' }, said, tape.el), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { t = null; second(); } }, 'Put nothing back'), h('button', { class: 'solid', onclick: second }, 'Continue')));
   box.append(first);
   box.showModal();
   tape.to(t);
   function second() {
-    box.replaceChildren(h('h2', {}, 'Make a new key'), h('p', {}, `The new key comes from your seed words, and those aren’t on the ${c.name.toLowerCase()}. What was already on it can still be read by whoever has it. Nothing new can.`),
+    if (real) return lock();
+    box.replaceChildren(h('h2', {}, 'Make a new key'), h('p', {}, `The new key comes from your seed words, and those aren’t on ${it}. What was already on it can still be read by whoever has it. Nothing new can.`),
       h('div', { class: 'ways' }, h('button', { class: 'way', onclick: work }, h('strong', {}, 'Use Allodial Key'), h('span', {}, 'You confirm it there')), h('button', { class: 'way', onclick: work }, h('strong', {}, 'Type my words'), h('span', {}, 'They are used once and forgotten'))),
       h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel')));
   }
+  function lock(trouble) {
+    box.replaceChildren(h('h2', {}, `Lock out ${it}?`), h('p', {}, `Drive goes on with a new key, and ${it} doesn’t have it. Whoever has that computer sees nothing new and can’t change anything here. What was already on it can still be read.`),
+      h('p', {}, t == null ? 'No file is put back.' : `All files go back to ${words.moment(t)}.`), h('p', {}, 'Your other computers need the new key as well. Drive asks for it when you open it there.'),
+      ...(trouble ? [h('p', { class: 'hint', role: 'alert' }, trouble)] : []),
+      h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'solid danger', onclick: go }, trouble ? 'Try again' : 'Lock it out')));
+    async function go() {
+      box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), t == null ? 'Changing the key' : 'Changing the key and putting files back')));
+      let n;
+      try { n = await real.nextKey(t); } catch (e) { return lock(e.message); }
+      box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${n ? `${words.count(n, 'file')} and folders went back to how they were.`.replace('1 file and folders', '1 file') : 'No file had to be put back.'} Open Drive on your other computers and use the new key there too.`),
+        h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.shut() }, 'Done')));
+    }
+  }
   function work() {
-    const steps = ['Making the new key', `Locking out the ${c.name.toLowerCase()}`, `Putting files back to ${words.moment(t)}`].map((s) => h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), s));
+    const steps = ['Making the new key', `Locking out ${it}`, ...(t == null ? [] : [`Putting files back to ${words.moment(t)}`])].map((s) => h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), s));
     box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, steps));
-    const list = backTo(t);
+    const list = t == null ? [] : backTo(t);
     steps.forEach((li, i) => setTimeout(() => {
       li.classList.add('done'); li.firstChild.className = 'mark safe'; li.firstChild.innerHTML = ICON.safe;
-      if (i < 2) return;
+      if (i < steps.length - 1) return;
       S.computers = S.computers.filter((o) => o !== c);
       if (list.length) change(list, 'put back');
-      box.replaceChildren(h('h2', {}, `The ${c.name.toLowerCase()} is locked out`), h('p', {}, `${list.length ? words.count(list.length, 'file') + ' went back to how they were.' : 'No file had to be put back.'} Your other computers ask for your key or your words once, and then go on as before.`),
+      box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${list.length ? words.count(list.length, 'file') + ' went back to how they were.' : 'No file had to be put back.'} Your other computers ask for your key or your words once, and then go on as before.`),
         h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => { box.shut(); render(); } }, 'Done')));
       render();
     }, 700 * (i + 1)));
   }
   box.addEventListener('close', () => tape.end());
+}
+
+/** Another computer has gone on with a new key, and this browser hears nothing until it has it too. */
+let newer = null;
+function newKeyThere(over) {
+  if (!over) { newer?.shut(); return void (newer = null); }
+  if (newer) return;
+  const box = (newer = dialog());
+  const first = (trouble) => box.replaceChildren(h('h2', {}, 'There is a new key'), h('p', {}, 'One of your computers was reported stolen, and your files go on under a new key. This browser needs it too before it shows anything new. What you change here until then comes along.'),
+    ...(trouble ? [h('p', { class: 'hint', role: 'alert' }, trouble)] : []),
+    h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Later'), h('button', { class: 'solid', autofocus: true, onclick: use }, trouble ? 'Try again' : 'Use the new key')));
+  async function use() {
+    box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), 'Changing the key')));
+    try { await real.nextKey(null); box.shut(); toast('This browser has the new key'); } catch (e) { first(e.message); }
+  }
+  first();
+  box.showModal();
 }
 
 /** A change that comes in from another computer while you watch. */
@@ -1211,7 +1246,7 @@ function follow() {
     if (t < next) return void (wait = setTimeout(take, next - t));
     const first = !S.ready;
     real.merge(S.files, view);
-    S.computers = view.computers.map(([id, name, seen]) => ({ id, name, seen: seen * 1000, here: id === view.me }))
+    S.computers = view.computers.map(([id, name, seen, behind]) => ({ id, name, behind, seen: seen * 1000, here: id === view.me }))
       .sort((a, b) => b.here - a.here || b.seen - a.seen);
     S.ready = true;
     render({ fresh: first });
@@ -1221,7 +1256,7 @@ function follow() {
   };
   real.start({
     view: (v) => { view = v; take(); },
-    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.ready || !S.trouble ? status() : render(); },
+    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over; S.ready || !S.trouble ? status() : render(); newKeyThere(s.over); },
     sync: (which, p) => {
       for (const id of which) {
         const f = id.sync ? id : S.files.get(id);

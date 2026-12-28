@@ -107,16 +107,19 @@ the old lane as somebody else's.
 Whoever has your computer unlocked has the everyday key. They can read everything there is and add to it. They can't delete
 anything at the host, because the host can't either.
 
-You move to the next everyday key and put everything back to how it was before the theft. The new key comes from the words, so it isn't on
-the stolen computer. Your other computers need the words once to follow.
+On the page, open Computers and press "It was stolen" beside the one that is gone. You say when you last had it, and Drive moves to the next
+everyday key and puts everything back to how it was then. The new key comes from the words, so it isn't on the stolen computer. For a folder there is
+`allodial-drive new-key FOLDER TIME`. Your other computers need the words once to follow, and Drive asks for it when you open it there.
 
 The first computer that moves says so under the old key, and writes down under the new one how far it had read each of the others. A computer that
 follows later brings along what was done on it. What it heard from others after that point doesn't count, since it could be the thief. A computer that
-hasn't followed yet says so, and calls nothing safe.
+hasn't followed yet says so, and calls nothing safe. As soon as it knows, it keeps what you change on it to itself, since the thief could read it under
+the old key. It is sent under the new one.
 
-After that the thief hears nothing new and nobody listens to them. What they could read before, they can still read.
+After that the thief hears nothing new and nobody listens to them. What they could read before, they can still read. So can they read what another of
+your computers sends in the seconds before it hears of the new key.
 
-The program you can try doesn't have a command for this yet. It is in the base and tested there.
+The program you can try only has the public test words, so there it makes the new key by itself, without asking you for anything.
 
 
 ## 9. In a browser
@@ -166,7 +169,7 @@ A host that is dishonest can refuse to give things back, or act as if the newest
   other computer had heard it. If the host loses that, nobody can bring it back, and only some of it can be noticed.
 - **The page comes from the host.** That is fine while the host is your own computer. A dishonest one could send a page that steals your files, so later it has to come
   from somewhere else.
-- The page can't remove anything for good, move to a new key after a theft, download a whole folder or search inside files.
+- The page can't remove anything for good, download a whole folder or search inside files.
 - A browser may put a large file that you opened on your disk for a while, without sealing it.
 - What you can try now sends a block every second and not every ten, so that you don't have to wait.
 - If the host's clock and yours are wrong together, by more than a few days, the program can't tell.
@@ -195,7 +198,7 @@ says about each file has to agree with the folder. One computer after the other
 comes and goes in there too, with few numbers for all of them.
 
 `web/tests` runs the real page in a browser without a window, against a real host. It adds, edits, renames, moves and deletes, goes back in time,
-edits one file in two browsers, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
+locks out a stolen computer, edits one file in two browsers, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
 
 No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
 

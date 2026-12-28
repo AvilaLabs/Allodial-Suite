@@ -173,11 +173,13 @@ impl Engine {
             1 => {
                 let web = self.web()?;
                 web.round()?;
-                let (mark, s) = (web.mark(), web.status().clone());
+                let (mark, over, s) = (web.mark(), web.state().over, web.status().clone());
                 let new = self.seen.replace(mark) != Some(mark);
                 let notes: Vec<String> = s.notes.iter().map(|n| text(n)).collect();
                 let notes = notes.join(",");
-                format!("{{\"new\":{new},\"online\":{},\"safe\":{},\"notes\":[{notes}]}}", s.online, s.safe).into()
+                let (online, safe) = (s.online, s.safe);
+                format!("{{\"new\":{new},\"over\":{over},\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
+                    .into()
             }
             2 => self.web()?.beat()?.to_string().into(),
             3 => self.writes(),
@@ -224,6 +226,14 @@ impl Engine {
                 let body = read_piece(r.0.to_vec()).flatten();
                 let body = body.ok_or_else(|| Fail::Lost("doesn't have all of this file any more".into()))?;
                 open_piece(&key, hash, &body).ok_or_else(|| Fail::Lost("gave back a damaged piece".into()))?
+            }
+            12 => {
+                let web = self.web()?;
+                let back_to = if r.byte() == Some(1) { r.num() } else { None };
+                let roots = keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?;
+                let up_to = web.generation() as usize + 2;
+                let roots = roots.get(..up_to).ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;
+                web.next_key(roots, back_to)?.to_string().into()
             }
             _ => return Err(odd()),
         })
@@ -322,7 +332,7 @@ impl Engine {
         out += "],\"computers\":[";
         for (i, c) in web.computers().iter().enumerate() {
             let comma = if i > 0 { "," } else { "" };
-            out += &format!("{comma}[{},{},{}]", who(c.id), text(&c.name), c.seen);
+            out += &format!("{comma}[{},{},{},{}]", who(c.id), text(&c.name), c.seen, c.behind);
         }
         Ok(out + "]}")
     }

@@ -135,6 +135,8 @@ pub struct Rows {
     forked: bool,
     /// It really is a copy, and not a computer that took over our number while we were away.
     copied: bool,
+    /// We said that this generation of the key is over, and this is where in the row that ends.
+    over_at: Option<u64>,
     /// When we said our name under this number, and the same for the one we had before, as long as the others
     /// haven't heard of the new one.
     named: Stamp,
@@ -231,6 +233,7 @@ impl Rows {
                     rows.own.extend(record);
                     for op in rows.learn(&ops) {
                         match op {
+                            Op::Over if !again || rows.over_at.is_some() => rows.over_at = Some(rows.end()),
                             Op::Called { stamp, .. } if stamp.1 == rows.computer && !again => {
                                 (rows.named, rows.newly) = (stamp, None);
                             }
@@ -254,6 +257,7 @@ impl Rows {
                     rows.own.clear();
                     rows.own_starts.clear();
                     rows.state = State::default();
+                    rows.over_at = None;
                     rows.learn(&ops);
                 }
             }
@@ -302,6 +306,7 @@ impl Rows {
             retry: BTreeMap::new(),
             forked: false,
             copied: false,
+            over_at: None,
             named: (0, 0),
             newly: None,
             journal_len: 0,
@@ -840,6 +845,9 @@ impl Rows {
         self.write_event(Event::Own { again, record: record.clone(), ops: bytes, index })?;
         self.own_starts.insert(self.end());
         self.own.extend(record);
+        if ops.contains(&Op::Over) && (!again || self.over_at.is_some()) {
+            self.over_at = Some(self.end());
+        }
         ops.iter().for_each(|o| self.state.apply(o));
         Ok(())
     }
@@ -896,7 +904,8 @@ impl Rows {
             .collect();
         seen.sort_by_key(|(hole, s)| (std::cmp::Reverse(*hole), s.computer));
         let seen: Vec<Seen> = seen.into_iter().map(|s| s.1).collect();
-        let message = Message::next(&self.own, self.base, &self.own_starts, self.sent, &seen);
+        let row = &self.own[..(self.may_say() - self.base) as usize];
+        let message = Message::next(row, self.base, &self.own_starts, self.sent, &seen);
         let sent = Message::read(&message).expect("just made").bytes.len() as u64;
         let mut salt = [0; 24];
         (self.out.random)(&mut salt);
@@ -924,7 +933,16 @@ impl Rows {
 
     /// Blocks still to go before everything is said.
     pub fn unsent(&self) -> u64 {
-        self.end() - self.sent
+        self.may_say() - self.sent
+    }
+
+    /// How far the row can go out. Once the key is over, whoever stole a computer could read what is said under it.
+    /// So it stays here, and is said again under the next one.
+    fn may_say(&self) -> u64 {
+        match self.over_at {
+            _ if !self.state.over => self.end(),
+            at => at.unwrap_or(0).clamp(self.sent, self.end().max(self.sent)),
+        }
     }
 
     pub(crate) fn version_of(&mut self, file: Id, parents: Vec<Id>, content: Content) -> Op {
@@ -1409,8 +1427,8 @@ impl Rows {
                 self.tell(&[Op::Over])?;
             }
             let me = self.incoming.get(&self.computer).map_or(0, Incoming::used_to);
-            if me >= self.end() {
-                return Ok(());
+            if me >= self.may_say() || self.over_at.is_none() {
+                return Ok(()); // or another computer has said it
             }
             while self.unsent() > 0 {
                 self.tick()?;
@@ -1437,6 +1455,7 @@ impl Rows {
         self.keep.save("key", &self.roots.concat())?;
         let ops = write_ops(&self.state.dump());
         self.write_event(Event::Moved { generation: self.generation, computer, base, ops })?;
+        self.over_at = None;
         Ok((computer, base))
     }
 

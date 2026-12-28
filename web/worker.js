@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -138,6 +138,7 @@ onconnect = (e) => {
     else if (m.bye) windows.delete(port);
     else if (m.job) work(port, m);
     else if (m.get) fetchFile(port, m);
+    else if (m.next) nextKey(port, m.next);
   };
   if (view) port.postMessage({ view });
   port.postMessage({ state });
@@ -238,6 +239,21 @@ async function fetchFile(port, { get, file, version }) {
   } catch (e) { port.postMessage({ got: get, why: e.message, later: !!e.later }); }
 }
 
+/** After a computer was stolen, or after another one said so. */
+async function nextKey(port, { to }) {
+  try {
+    const n = told('next', to == null ? new Bytes().byte(0) : new Bytes().byte(1).num(Math.floor(to / 1000)));
+    dirty++;
+    await keep();
+    say({ ...state, over: false, safe: false, notes: [] });
+    port.postMessage({ moved: n });
+    look();
+  } catch (e) {
+    await keep().catch(() => {});
+    port.postMessage({ unmoved: e.message });
+  }
+}
+
 // ---- the beat ------------------------------------------------------------------------------------------------------
 
 function browser() {
@@ -270,7 +286,7 @@ async function main() {
       const r = told('round');
       await keep();
       if (r.new) look();
-      say({ online: r.online, safe: r.safe, notes: r.notes });
+      say({ online: r.online, safe: r.safe, over: r.over, notes: r.notes });
       if (r.online) {
         for (let n = -1; n !== dirty; ) { n = dirty; await keep(); }
         more = told('beat');

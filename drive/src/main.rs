@@ -29,6 +29,9 @@ allodial-drive run FOLDER [ADDRESS]   one computer, with a host at an address (1
 allodial-drive history FILE           every version of a file
 allodial-drive restore FILE NUMBER    puts one of them back
 allodial-drive rewind FOLDER TIME     puts everything back to how it was, for example 10m or 2h or 3d ago
+allodial-drive new-key FOLDER [TIME]  after a computer was stolen. It goes on with a new key, which the stolen one
+                                      doesn't have, and puts everything back if you say to when. Use it for each
+                                      of your other folders too, without a time
 
 This is a first version for trying out. It uses public test words as its key, so don't put anything in it
 that matters to you.";
@@ -47,7 +50,9 @@ fn main() {
         ["run", folder, address] => run(&[("This computer", Path::new(folder))], address, 10),
         ["history", file] => show_history(Path::new(file)),
         ["restore", file, number] => restore(Path::new(file), number),
-        ["rewind", folder, time] => rewind(Path::new(folder), time),
+        ["rewind", folder, time] => rewind(Path::new(folder), "rewind", time),
+        ["new-key", folder] => new_key(Path::new(folder)),
+        ["new-key", folder, time] => rewind(Path::new(folder), "new-key", time),
         _ => {
             println!("{HELP}");
             return;
@@ -222,10 +227,11 @@ fn one_round(name: &str, dir: &Path, address: &str, drive: &mut Option<Drive>) -
     for what in &wishes {
         let r = match *what {
             Wish::Restore(file, version) => d.restore(file, version).map(|()| "an old version is put back".into()),
-            Wish::Rewind(when) => {
-                let then = d.time().saturating_sub(now().saturating_sub(when));
-                d.rewind(then).map(|n| format!("{n} files and folders are put back to how they were"))
-            }
+            Wish::Rewind(when) => put_back(d, when),
+            Wish::NewKey(when) => new_generation(d).and_then(|()| match when {
+                Some(when) => put_back(d, when).map(|line| format!("this folder has the new key, and {line}")),
+                None => Ok("this folder has the new key".into()),
+            }),
         };
         say(name, &r.unwrap_or_else(|e| e.to_string()));
     }
@@ -262,6 +268,19 @@ fn one_round(name: &str, dir: &Path, address: &str, drive: &mut Option<Drive>) -
     Ok((line, sent.unwrap_or(false)))
 }
 
+fn put_back(d: &mut Drive, when: u64) -> Result<String> {
+    let then = d.time().saturating_sub(now().saturating_sub(when));
+    d.rewind(then).map(|n| format!("{n} files and folders are put back to how they were"))
+}
+
+fn new_generation(d: &mut Drive) -> Result<()> {
+    let roots = keys::roots(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?;
+    match roots.get(..d.generation() as usize + 2) {
+        Some(roots) => d.next_generation(roots),
+        None => wrong("there is no key after this one"),
+    }
+}
+
 /// Names come from other computers too, so nothing in them may reach the terminal as a command.
 fn readable(path: &[u8]) -> String {
     String::from_utf8_lossy(path).chars().map(|c| if c.is_control() { '?' } else { c }).collect()
@@ -291,6 +310,7 @@ fn ago(t: u64) -> String {
 enum Wish {
     Restore(Id, Id),
     Rewind(u64),
+    NewKey(Option<u64>),
 }
 
 /// The program that looks after the folder does these, as only one may.
@@ -319,6 +339,8 @@ fn take_wishes(dir: &Path) -> Result<Vec<Wish>> {
         wishes.extend(match words[..] {
             ["restore", file, version] => id(file).zip(id(version)).map(|(f, v)| Wish::Restore(f, v)),
             ["rewind", when] => when.parse().ok().map(Wish::Rewind),
+            ["new-key"] => Some(Wish::NewKey(None)),
+            ["new-key", when] => when.parse().ok().map(|when| Wish::NewKey(Some(when))),
             _ => None,
         });
     }
@@ -373,7 +395,14 @@ fn restore(file: &Path, number: &str) -> Result<()> {
     }
 }
 
-fn rewind(dir: &Path, time: &str) -> Result<()> {
+fn new_key(dir: &Path) -> Result<()> {
+    if !Drive::is_set_up(dir) {
+        return wrong(format!("{} isn't a synced folder", dir.display()));
+    }
+    wish(dir, "new-key")
+}
+
+fn rewind(dir: &Path, what: &str, time: &str) -> Result<()> {
     if !Drive::is_set_up(dir) {
         return wrong(format!("{} isn't a synced folder", dir.display()));
     }
@@ -386,7 +415,7 @@ fn rewind(dir: &Path, time: &str) -> Result<()> {
     };
     let n: Option<u64> = time.get(..time.len().saturating_sub(1)).and_then(|n| n.parse().ok());
     match n.and_then(|n| n.checked_mul(unit)).filter(|_| unit > 0) {
-        Some(seconds) => wish(dir, &format!("rewind {}", now().saturating_sub(seconds))),
+        Some(seconds) => wish(dir, &format!("{what} {}", now().saturating_sub(seconds))),
         None => wrong("say how long ago, for example 10m or 2h or 3d"),
     }
 }
