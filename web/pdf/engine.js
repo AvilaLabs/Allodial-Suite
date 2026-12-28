@@ -12,7 +12,7 @@ if (line?.port1.unref) { line.port1.unref(); line.port2.unref(); }
 /** Lets everything else go first. */
 const rest = () => new Promise((ok) => { if (!line) { setTimeout(ok); return; } waiting.push(ok); line.port2.postMessage(0); });
 class Stopped extends Error {}
-async function drive(steps, stop) {
+async function through(steps, stop) {
   for (;;) {
     const r = steps.next();
     if (r.done) return r.value;
@@ -48,7 +48,7 @@ class Engine {
       ctx.save();
       const p = new Painter(ctx, x, y), run = new Run(doc, p);
       p.notes = notes;
-      try { await drive(run.page(page, m), stop); } catch (e) { if (e instanceof Stopped) throw e; notes.add(e instanceof Trouble ? e.message : 'A part of this page is damaged and can’t be shown.'); if (!(e instanceof Trouble)) console.warn?.(e); }
+      try { await through(run.page(page, m), stop); } catch (e) { if (e instanceof Stopped) throw e; notes.add(e instanceof Trouble ? e.message : 'A part of this page is damaged and can’t be shown.'); if (!(e instanceof Trouble)) console.warn?.(e); }
       // Whatever went wrong in between, the canvas has to be as it was.
       for (let i = 0; i < 300; i++) ctx.restore();
       // The page is put together by itself, and then laid on white paper.
@@ -84,7 +84,7 @@ class Engine {
       if (!s) continue;
       ctx.save();
       const p = new Painter(ctx, x, y), run = new Run(this.doc, p, { most: 5000 });
-      try { await drive(run.mark(d, m, s), stop); } catch (e) { if (e instanceof Stopped) throw e; }
+      try { await through(run.mark(d, m, s), stop); } catch (e) { if (e instanceof Stopped) throw e; }
       for (let i = 0; i < 40; i++) ctx.restore();
     }
   }
@@ -93,14 +93,14 @@ class Engine {
   async text({ page: n }, stop) {
     const page = this.doc.pages[n], id = page && this.id(page);
     if (this.texts.has(id)) return this.texts.get(id);
-    const { version } = this; let t; try { t = page ? await drive(Pdf.textSteps(this.doc, page), stop) : null; } catch (e) { if (e instanceof Stopped) throw e; t = null; }
+    const { version } = this; let t; try { t = page ? await through(Pdf.textSteps(this.doc, page), stop) : null; } catch (e) { if (e instanceof Stopped) throw e; t = null; }
     if (id !== undefined && version !== this.version) return t || { s: '', q: new Float32Array(), ids: new Int32Array(), lines: [] };
     t ||= { s: '', q: new Float32Array(), ids: new Int32Array(), lines: [] };
     this.texts.set(id, t);
     return t;
   }
   /** Something that takes longer and gives a new file, such as blacking out. */
-  async work({ what, bytes, args }, stop) { return drive(Pdf.WORK[what](bytes, args || {}), stop); }
+  async work({ what, bytes, args }, stop) { return through(Pdf.WORK[what](bytes, args || {}), stop); }
   async reading({ page }, stop) { return Pdf.reading(this.doc, page, await this.text({ page }, stop)); }
 }
 
@@ -137,5 +137,5 @@ function engine(bytes) {
     get worker() { return !!port; },
   };
 }
-Object.assign(Pdf, { Engine, engine, Stopped, drive, rest });
+Object.assign(Pdf, { Engine, engine, Stopped, through, rest });
 })();

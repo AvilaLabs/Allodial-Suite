@@ -56,7 +56,7 @@ async function readPicture(bytes, most = 4000) {
   for (let i = 0, a = 0, o = 0; i < d.length; i += 4) { rgb[o++] = d[i]; rgb[o++] = d[i + 1]; rgb[o++] = d[i + 2]; alpha[a++] = d[i + 3]; if (d[i + 3] < 255) clear = true; }
   if (clear) return { rgb, alpha, w, h, n: 3 };
   if (!j && w * h <= 3e6) return { rgb, w, h, n: 3 };
-  return { jpeg: await Pdf.drive(Pdf.jpegWrite(rgb, w, h, 3, 88)), w, h, n: 3 };
+  return { jpeg: await Pdf.through(Pdf.jpegWrite(rgb, w, h, 3, 88)), w, h, n: 3 };
 }
 /** A PDF of pictures, one on each page. */
 async function fromPictures(list) {
@@ -84,7 +84,7 @@ async function toPictures(bytes, { list = null, dpi = 150, type = 'image/png', n
 async function text(bytes, breaks = '\n\n') {
   let doc; try { doc = new Doc(bytes); } catch (e) { if (e instanceof Trouble) return ''; throw e; }
   const out = [];
-  for (const p of doc.pages.slice(0, 20000)) { try { out.push(copyOf(await Pdf.drive(Pdf.textSteps(doc, p, 2000)))); } catch (e) { if (!(e instanceof Trouble)) throw e; } }
+  for (const p of doc.pages.slice(0, 20000)) { try { out.push(copyOf(await Pdf.through(Pdf.textSteps(doc, p, 2000)))); } catch (e) { if (!(e instanceof Trouble)) throw e; } }
   // What was written into the fields and next to the text counts too.
   for (const f of Pdf.fields(doc)) if ((f.kind === 'text' && !f.secret) || f.kind === 'choice' || f.kind === 'list') { const v = [].concat(f.value).join(', '); if (v) out.push(v); }
   doc.pages.forEach((_, i) => { for (const m of Pdf.marksOf(doc, i)) for (const x of [m, ...(m.replies || [])]) if (x.text) out.push(x.text); });
