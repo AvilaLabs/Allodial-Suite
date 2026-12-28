@@ -40,6 +40,7 @@ impl Phone {
         self.sealed_day = now / DAY;
         let before = now.saturating_sub(u64::from(self.me.seal_days) * DAY);
         for i in 0..self.contacts.len() {
+            self.drop_changes(i, before);
             loop {
                 let c = &self.contacts[i];
                 let (mut ids, mut w) = (vec![], Writer::default());
@@ -96,7 +97,7 @@ impl Phone {
             self.changed.insert(name.clone(), Some(body.clone()));
         }
         shown.sort_by_key(|(n, e)| (*n, e.clock, e.id));
-        (self.shown, self.shown_until) = (shown, now + SHOWN);
+        (self.shown, self.shown_until, self.shown_since) = (shown, now + SHOWN, self.version + 1);
         self.me.seal = next;
         self.me.seal_generation = (self.me.seal_generation + 1).min(GENERATIONS);
         self.me_dirty = true;
@@ -107,5 +108,6 @@ impl Phone {
     pub fn close_old(&mut self) {
         self.shown.clear();
         self.version += 1;
+        self.shown_since = self.version;
     }
 }

@@ -14,6 +14,10 @@ pub const RECORD_MOST: usize = 40 * 1024;
 pub const SMALL_MOST: usize = 12 * 1024;
 /// 64 parts of nearly 1 MB.
 pub const PARTS_MOST: usize = 64;
+/// How many heights the drawing of a voice has.
+pub const WAVE_MOST: usize = 64;
+/// How long a message can be changed or taken back, in seconds. Both sides count it by the clock of the messages.
+pub const CHANGE_TIME: u64 = 3600;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct File {
@@ -23,6 +27,8 @@ pub struct File {
     pub parts: Vec<[u8; 32]>,
     /// For a picture: width, height, and a small one.
     pub picture: Option<(u32, u32, Vec<u8>)>,
+    /// For something spoken: how long it is in milliseconds, and how loud it is along the way.
+    pub voice: Option<(u32, Vec<u8>)>,
 }
 
 impl File {
@@ -81,6 +87,17 @@ pub enum What {
     },
     /// "Somebody has answered this invitation before you."
     Used,
+    /// The same message with another text. Only the one who wrote it can do that, and what it said before stays to be seen.
+    Edit {
+        to: Id,
+        text: String,
+    },
+    /// The one who wrote it takes it back.
+    TakeBack {
+        to: Id,
+    },
+    /// What is left of a message that was taken back.
+    Taken,
     /// Something a later version sends.
     Unknown(u8),
 }
@@ -134,11 +151,17 @@ impl File {
         w.raw(&self.key);
         w.num(self.parts.len() as u64);
         self.parts.iter().for_each(|p| w.raw(p));
-        w.byte(self.picture.is_some().into());
         if let Some((x, y, small)) = &self.picture {
+            w.byte(1);
             w.num((*x).into());
             w.num((*y).into());
             w.bytes(small);
+        } else if let Some((long, wave)) = &self.voice {
+            w.byte(2);
+            w.num((*long).into());
+            w.bytes(wave);
+        } else {
+            w.byte(0);
         }
     }
 
@@ -149,19 +172,24 @@ impl File {
             return None;
         }
         let parts = (0..n).map(|_| r.array()).collect::<Option<_>>()?;
-        let picture = match r.byte()? {
-            0 => None,
+        let (mut picture, mut voice) = (None, None);
+        match r.byte()? {
+            0 => {}
             1 => {
                 let (x, y) = (r.num()?.try_into().ok()?, r.num()?.try_into().ok()?);
                 let small = r.bytes()?;
                 if x == 0 || y == 0 || x > 20_000 || y > 20_000 || small.len() > SMALL_MOST {
                     return None;
                 }
-                Some((x, y, small.to_vec()))
+                picture = Some((x, y, small.to_vec()));
+            }
+            2 => {
+                let long = r.num()?.try_into().ok().filter(|l| *l <= 24 * 3_600_000)?;
+                voice = Some((long, r.bytes().filter(|w| w.len() <= WAVE_MOST)?.to_vec()));
             }
             _ => return None,
-        };
-        Some(File { name, size, key, parts, picture })
+        }
+        Some(File { name, size, key, parts, picture, voice })
     }
 }
 
@@ -215,6 +243,16 @@ impl What {
                 w.num(*no);
             }
             What::Used => w.byte(10),
+            What::Edit { to, text } => {
+                w.byte(40);
+                w.raw(to);
+                w.bytes(text.as_bytes());
+            }
+            What::TakeBack { to } => {
+                w.byte(41);
+                w.raw(to);
+            }
+            What::Taken => w.byte(42),
             What::Unknown(k) => w.byte(*k),
         }
     }
@@ -241,6 +279,10 @@ impl What {
             8 => What::Move { game: r.array()?, number: r.byte()?, column: r.byte()? },
             9 => What::Got { no: r.num()? },
             10 => What::Used,
+            // 11 to 39 are left for games.
+            40 => What::Edit { to: r.array()?, text: text(r, TEXT_MOST, true)? },
+            41 => What::TakeBack { to: r.array()? },
+            42 => What::Taken,
             k => {
                 r.0 = &[];
                 What::Unknown(k)

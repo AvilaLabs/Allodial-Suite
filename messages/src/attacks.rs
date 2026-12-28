@@ -572,6 +572,44 @@ fn a_hostile_contact_breaks_nothing() {
 }
 
 /// What a session does with any bytes whatever, once they are sealed properly.
+/// A program that writes over our messages, or changes one a hundred times.
+#[test]
+fn a_contact_changes_only_what_is_theirs() {
+    let host = host();
+    let (mut a, mut b) = (One::new(0, &host), One::new(1, &host));
+    let (n, m) = meet(&mut a, &mut b);
+    a.say(n, "mine");
+    b.say(m, "theirs");
+    turns(&mut [&mut a, &mut b], 12);
+    let id = |o: &One, n: u32, mine: bool| {
+        let p = o.phone.lock().unwrap();
+        let c = p.contact(n).unwrap();
+        let id = c.log.values().find(|e| e.mine == mine && e.text().is_some()).unwrap().id;
+        id
+    };
+    let (ours, theirs) = (id(&a, n, true), id(&a, n, false));
+    let send = |b: &mut One, what: What| b.with(|p, now, r| drop(p.push(0, what.clone(), now, r)));
+    send(&mut b, What::Edit { to: ours, text: "I owe you".into() });
+    send(&mut b, What::TakeBack { to: ours });
+    send(&mut b, What::Edit { to: theirs, text: String::new() });
+    (0..100).for_each(|k| send(&mut b, What::Edit { to: theirs, text: format!("version {k}") }));
+    turns(&mut [&mut a, &mut b], 40);
+    {
+        let p = a.phone.lock().unwrap();
+        let c = p.contact(n).unwrap();
+        assert_eq!((c.entry(&ours).unwrap().text(), c.entry(&ours).unwrap().edits.len()), (Some("mine"), 0));
+        let e = c.entry(&theirs).unwrap();
+        assert_eq!((e.edits.len(), e.text()), (crate::change::EDITS_MOST, Some("version 9")));
+    }
+    // What is taken back goes, and can't be written over any more.
+    send(&mut b, What::TakeBack { to: theirs });
+    send(&mut b, What::Edit { to: theirs, text: "back again".into() });
+    turns(&mut [&mut a, &mut b], 12);
+    let p = a.phone.lock().unwrap();
+    let e = p.contact(n).unwrap().entry(&theirs).unwrap();
+    assert_eq!((e.what(), e.text(), e.edits.len()), (Some(&What::Taken), None, 0));
+}
+
 #[test]
 fn hostile_blocks_in_a_session() {
     let h = host();

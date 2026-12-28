@@ -21,7 +21,7 @@ use suite_messages::phone::{Body, Given, How, Note, Phone, Proof, Standing, Stat
 use suite_messages::pool::DAY;
 use suite_messages::tree::CHAT;
 use suite_messages::turn::{Change, Keep, Turn};
-use suite_messages::what::{What, TEXT_MOST};
+use suite_messages::what::{File, What, TEXT_MOST};
 
 #[derive(Clone)]
 struct Dice(u64);
@@ -189,6 +189,7 @@ struct Sent {
     to: usize,
     text: String,
     at: u64,
+    taken: bool,
 }
 
 struct World {
@@ -317,7 +318,7 @@ impl World {
         let n = self.people[a].who[&b];
         let how = How { effect: 1, ..Default::default() };
         self.with(a, |p, now, r| p.write(n, &text, how, now, r).unwrap());
-        self.sent.push(Sent { from: a, to: b, text, at: self.now() });
+        self.sent.push(Sent { from: a, to: b, text, at: self.now(), taken: false });
     }
 
     fn something(&mut self) {
@@ -325,7 +326,34 @@ impl World {
         let (a, b) = (d.below(self.people.len()), d.below(self.people.len()));
         let Some(&n) = self.people[a].who.get(&b) else { return };
         let last = self.people[a].phone.lock().unwrap().contact(n).unwrap().log.values().last().map(|e| e.id);
-        match d.below(12) {
+        match d.below(16) {
+            12 | 13 => {
+                // One of the last of our own gets another text, or is taken back.
+                let mine: Vec<(suite_messages::what::Id, String)> = {
+                    let p = self.people[a].phone.lock().unwrap();
+                    let c = p.contact(n).unwrap();
+                    let it = c.log.values().rev().filter(|e| e.mine);
+                    it.filter_map(|e| {
+                        if let Some(What::Text { text, .. }) = e.what() {
+                            Some((e.id, text.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                    .take(4)
+                    .collect()
+                };
+                if mine.is_empty() {
+                    return;
+                }
+                let (id, text) = &mine[d.below(mine.len())];
+                if d.chance(60) {
+                    let new = format!("{text} changed {}", d.below(1000));
+                    let _ = self.with(a, |p, now, r| p.edit(n, id, &new, now, r));
+                } else if self.with(a, |p, now, r| p.take_back(n, id, now, r)).is_ok() {
+                    self.sent.iter_mut().filter(|s| s.text == *text).for_each(|s| s.taken = true);
+                }
+            }
             0 => {
                 if let Some(id) = last {
                     let _ = self.with(a, |p, now, r| p.react(n, id, "\u{2764}", now, r));
@@ -467,7 +495,11 @@ impl World {
                 assert_eq!(order.iter().collect::<HashSet<_>>().len(), order.len(), "{seed}: twice");
                 assert!(order.windows(2).all(|w| w[0] < w[1]), "{seed}: {a} to {b} in the wrong order {order:?}");
                 let got: HashSet<&str> = got.into_iter().collect();
-                for s in all.iter().filter(|s| !got.contains(&s.text[..])) {
+                for s in all.iter().filter(|s| s.taken) {
+                    let there = got.contains(&s.text[..]);
+                    assert!(!there || s.at <= self.people[a].broken, "{seed}: {a} took back {} and {b} has it", s.text);
+                }
+                for s in all.iter().filter(|s| !s.taken && !got.contains(&s.text[..])) {
                     let (from, to) = (self.people[a].broken, self.people[b].broken);
                     // Somebody who was off may read the confirmation of the old phone after there is a new one.
                     if let Some(at) = self.arrived.get(&s.text) {
@@ -482,9 +514,18 @@ impl World {
                     );
                 }
                 let here = got.len();
+                if self.people[a].broken == 0 {
+                    let q = self.people[a].phone.lock().unwrap();
+                    let from = q.contact(n).unwrap();
+                    for e in c.log.values().filter(|e| !e.mine && e.text().is_some()) {
+                        let said = from.entry(&e.id).expect("the writer has it");
+                        assert_eq!(e.text(), said.text(), "{seed}: {a} to {b}, changed differently");
+                        assert_eq!(e.edits.len(), said.edits.len(), "{seed}: {a} to {b}");
+                    }
+                }
                 drop(p);
                 if self.people[a].broken == 0 && self.people[b].broken == 0 {
-                    assert_eq!(here, all.len(), "{seed}: {a} to {b}");
+                    assert_eq!(here, all.iter().filter(|s| !s.taken).count(), "{seed}: {a} to {b}");
                     assert_eq!(self.texts(a, b), self.texts(b, a), "{seed}: not the same order");
                 }
                 let p = self.people[a].phone.lock().unwrap();
@@ -659,4 +700,92 @@ fn a_quiet_day() {
     let notes = &w.people[1].notes;
     assert_eq!(Phone::join(f, &mut |k| notes.get(k).unwrap()).unwrap(), [7; 5000]);
     assert!(!c.log.values().any(|e| matches!(e.body, Body::Note(Note::Gap))));
+}
+
+/// Another text, taking back, and what this phone alone notes. The windows of the app see each change once.
+#[test]
+fn changing_and_taking_back() {
+    let mut w = World::new(5, 2);
+    w.meet(0, 1);
+    w.all_turn(20);
+    let (n, m) = (w.people[0].who[&1], w.people[1].who[&0]);
+    let how = How::default();
+    let id = w.with(0, |p, now, r| p.write(n, "at sevn", how, now, r).unwrap());
+    let gone = w.with(0, |p, now, r| p.write(n, "not for you", how, now, r).unwrap());
+    let file = w.with(0, |p, now, r| {
+        let like = File { name: "v".into(), voice: Some((2500, vec![1, 200, 9])), ..Default::default() };
+        p.send_as(n, like, &[5; 9000], how, now, r).unwrap()
+    });
+    w.all_turn(20);
+    let seen = |w: &World, i: usize, n: u32, since: u64| {
+        let p = w.people[i].phone.lock().unwrap();
+        let r = p.rows(n, since, 50, None).unwrap();
+        let of = |e: &&suite_messages::phone::Entry| (e.id, e.text().map(str::to_string));
+        (r.all, r.entries.iter().map(of).collect::<Vec<_>>(), r.lifted, p.version)
+    };
+    let (all, rows, _, version) = seen(&w, 1, m, 0);
+    assert!(all && rows.len() == 3);
+    let voice = {
+        let p = w.people[1].phone.lock().unwrap();
+        let e = p.contact(m).unwrap().log.values().find(|e| e.file().is_some()).cloned().unwrap();
+        assert_eq!(e.file().unwrap().voice, Some((2500, vec![1, 200, 9])));
+        assert!(p.whole(e.file().unwrap()));
+        e
+    };
+    // The other one can't change it, and nobody can change what isn't a text.
+    assert!(w.with(1, |p, now, r| p.edit(m, &id, "at nine", now, r)).is_err());
+    assert!(w.with(1, |p, now, r| p.take_back(m, &id, now, r)).is_err());
+    assert!(w.with(0, |p, now, r| p.edit(n, &file, "x", now, r)).is_err());
+    assert!(w.with(0, |p, now, r| p.edit(n, &id, "  ", now, r)).is_err());
+    w.with(0, |p, now, r| p.edit(n, &id, "at seven", now, r).unwrap());
+    w.with(0, |p, now, r| p.edit(n, &id, "at eight", now, r).unwrap());
+    w.with(0, |p, now, r| p.take_back(n, &gone, now, r).unwrap());
+    w.with(0, |p, now, r| p.take_back(n, &voice.id, now, r).unwrap());
+    w.all_turn(20);
+    let (all, rows, _, version) = seen(&w, 1, m, version);
+    assert!(!all && rows.len() == 3, "{rows:?}");
+    assert!(rows.contains(&(id, Some("at eight".into()))) && rows.contains(&(gone, None)));
+    assert_eq!(seen(&w, 1, m, version).1, vec![]);
+    for (i, n) in [(0, n), (1, m)] {
+        let p = w.people[i].phone.lock().unwrap();
+        let c = p.contact(n).unwrap();
+        let e = c.entry(&id).unwrap();
+        assert_eq!(e.edits.iter().map(|e| &e.1[..]).collect::<Vec<_>>(), ["at seven", "at eight"]);
+        assert!(matches!(e.what(), Some(What::Text { text, .. }) if text == "at sevn"));
+        assert_eq!(c.entry(&gone).unwrap().what(), Some(&What::Taken));
+        // Its parts are gone from both phones, and nothing here has the words any more.
+        let notes = w.people[i].notes.all.lock().unwrap();
+        assert!(!notes.keys().any(|k| k.starts_with("p/")));
+        let has = |s: &str| notes.values().any(|v| v.windows(s.len()).any(|w| w == s.as_bytes()));
+        assert!(has("at sevn") && !has("not for you"));
+        assert_eq!(p.find("EIGHT at", None, 9).len(), 1);
+        assert_eq!(p.find("seven", Some(n), 9).len(), 0);
+        drop(notes);
+        let again = open(&w.people[i].notes);
+        assert_eq!(again.contact(n).unwrap().entry(&id), Some(e));
+        assert_eq!(p.rows(n, 0, 2, None).unwrap().entries.len(), 2);
+        assert_eq!(p.earlier(n, &gone, 9).unwrap().entries.len(), 1);
+        assert_eq!(p.rows(n, 0, 1, Some(id)).unwrap().entries.len(), 3);
+    }
+    // A reaction can't come back to what was taken away, and an hour later nothing can be changed.
+    assert!(w.with(1, |p, now, r| p.react(m, gone, "x", now, r)).is_err());
+    w.pass(4000);
+    w.all_turn(5);
+    assert!(w.with(0, |p, now, r| p.edit(n, &id, "at ten", now, r)).is_err());
+    assert!(w.with(0, |p, now, r| p.take_back(n, &id, now, r)).is_err());
+    // Deleting it takes the records that changed it along.
+    w.with(0, |p, _, _| p.delete(n, &id).unwrap());
+    let has = |w: &World, s: &str| {
+        w.people[0].notes.all.lock().unwrap().values().any(|v| v.windows(s.len()).any(|w| w == s.as_bytes()))
+    };
+    assert!(!has(&w, "at eight") && !has(&w, "at seven"));
+
+    w.with(0, |p, _, _| {
+        p.pin(n, true).unwrap();
+        p.set_aside(n, |a| (a.draft, a.muted) = ("begun".into(), true)).unwrap();
+    });
+    let again = open(&w.people[0].notes);
+    assert_eq!((again.aside(n).pin, &again.aside(n).draft[..], again.aside(n).muted), (1, "begun", true));
+    w.with(0, |p, _, _| p.remove(n).unwrap());
+    assert!(!has(&w, "begun"));
 }
