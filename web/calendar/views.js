@@ -6,6 +6,8 @@
 const { DAY, dayOf, dateOf, daysIn, weekday, weekStart, weekNumber, dayWords, clock, clocks, NAMES, columns, rows, mod, toWall, toUtc } = Calendar;
 const { ink, mark, still, EASE } = Calendar.ui;
 const div = Math.floor, SNAP = 15, pc = (n) => `${(n * 100).toFixed(4)}%`;
+/** Appends what is there, and leaves out what isn't. */
+const put = (el, ...kids) => el.append(...kids.filter((k) => k !== null && k !== undefined && k !== false && k !== ''));
 const keyOfShown = (s) => `${s.id}|${s.key ?? ''}`;
 /** Whether something lies above the hours, because it is for whole days or longer than one. */
 const above = (s) => s.day || s.b - s.a >= DAY;
@@ -20,7 +22,7 @@ function eventButton(app, s, kind, more = {}) {
   if (untitled) cls.push('alcal-untitled');
   if (app.lit === keyOfShown(s)) cls.push('alcal-open');
   if (more.before) cls.push('alcal-before'); if (more.after) cls.push('alcal-after');
-  const from = div(s.a / DAY), to = lastDay(s), say = [name, s.day ? 'all day' : clocks(mod(s.a, DAY), mod(s.b, DAY), how), from === to ? dayWords(from, Calendar.LONG) : `${dayWords(from, Calendar.LONG)} to ${dayWords(to, Calendar.LONG)}`, e.place, cal?.name, e.repeat && 'repeats', e.state === 'cancelled' && 'cancelled', e.mine === 'open' && 'not answered yet'].filter(Boolean).join(', ');
+  const from = div(s.a / DAY), to = lastDay(s), say = [name, s.day ? 'all day' : clocks(mod(s.a, DAY), mod(s.b, DAY), how), from === to ? dayWords(from, Calendar.LONG) : `${dayWords(from, Calendar.LONG)} to ${dayWords(to, Calendar.LONG)}`, e.place, cal?.name, app.book.events.get(s.id)?.repeat && 'repeats', e.state === 'cancelled' && 'cancelled', e.mine === 'open' && 'not answered yet'].filter(Boolean).join(', ');
   const b = h('button', { type: 'button', class: cls.join(' '), 'data-k': keyOfShown(s), 'aria-label': say, title: kind === 'row' ? null : name + (s.day ? '' : `\n${clocks(mod(s.a, DAY), mod(s.b, DAY), how)}`) });
   b.style.setProperty('--c', ink(e.color || cal?.color)); b.shown = s;
   return b;
@@ -29,12 +31,12 @@ function eventButton(app, s, kind, more = {}) {
 /** Follows a pointer. With a mouse it is a drag after a few pixels, with a finger after holding still for a moment. */
 function track(app, el, e, o) {
   const touch = e.pointerType === 'touch', x0 = e.clientX, y0 = e.clientY;
-  let on = false, swipe = false, x = x0, y = y0, frame = 0, hold = 0;
+  let on = false, swipe = false, inside = false, x = x0, y = y0, frame = 0, hold = 0;
   const begin = () => { if (!o.start || o.start() === false) { end(false); return; } on = true; app.root.classList.add('alcal-dragging'); try { el.setPointerCapture(e.pointerId); } catch { /* it is gone already */ } if (touch) navigator.vibrate?.(12); o.move(x, y); frame = requestAnimationFrame(roll); };
-  /** Near the edge of what scrolls, it scrolls along. */
+  /** Near the edge of what scrolls, it scrolls along, but not when it has only just come in over that edge. */
   const roll = () => {
     const s = o.scroll;
-    if (s) { const r = s.getBoundingClientRect(), by = y < r.top + 30 ? y - r.top - 30 : y > r.bottom - 30 ? y - r.bottom + 30 : 0; if (by && o.rolls?.(x, y) !== false) { const was = s.scrollTop; s.scrollTop += Math.max(-14, Math.min(14, by / 3)); if (s.scrollTop !== was) o.move(x, y); } }
+    if (s) { const r = s.getBoundingClientRect(), by = y < r.top + 30 ? y - r.top - 30 : y > r.bottom - 30 ? y - r.bottom + 30 : 0; inside ||= !by; if (by && inside && o.rolls?.(x, y) !== false) { const was = s.scrollTop; s.scrollTop += Math.max(-14, Math.min(14, by / 3)); if (s.scrollTop !== was) o.move(x, y); } }
     frame = requestAnimationFrame(roll);
   };
   const move = (m) => {
@@ -91,19 +93,17 @@ class View {
     } else if (!e.target.closest('button, a, input') && !app.readonly && this.makes) {
       const at = this.hit(e.clientX, e.clientY);
       if (!at) { return; }
-      const ate = app.layer.ate === e;
       let next = null;
       track(app, this.el, e, { swipe, scroll: this.scroll, rolls: (x, y) => this.rolls(x, y),
         start: () => { app.layer.closeAll(); app.clearSlot(); },
         move: (x, y) => { const to = this.hit(x, y, true); if (!to) return; next = at.min === null || to.min === null ? { day: true, a: Math.min(at.day, to.day) * DAY, b: (Math.max(at.day, to.day) + 1) * DAY } : drawn(at, to); this.trial(next); },
         drop: () => { if (next) app.compose(next); }, cancel: () => this.trial(null) });
-      if (ate) this.pressed = e;
     } else if (e.pointerType === 'touch') track(app, this.el, e, { swipe });
   }
   rolls() { return true; }
 }
 /** A time that is drawn with the pointer, within one day. */
-function drawn(at, to) { const a = at.day * DAY + at.min; let b = at.day * DAY + (to.day > at.day ? DAY : to.day < at.day ? 0 : to.min); if (b >= a) b = Math.max(b, a + SNAP); return b > a ? { a, b } : { a: b, b: a + SNAP }; }
+function drawn(at, to) { const t = at.day * DAY, raw = to.day > at.day ? DAY : to.day < at.day ? 0 : to.raw; return raw >= at.min ? { a: t + at.min, b: t + Math.max(at.min + SNAP, Math.ceil(raw / SNAP) * SNAP) } : { a: t + div(raw / SNAP) * SNAP, b: t + at.min + SNAP }; }
 function moved(app, s, at, to) {
   const days = to.day - at.day;
   if (to.min === null || at.min === null) {
@@ -133,8 +133,7 @@ class Days extends View {
   start(top) {
     if (top !== undefined) { this.scroll.scrollTop = top; return; }
     const { app } = this, l = this.list?.filter((s) => !above(s)).map((s) => mod(s.a, DAY)) || [], work = app.book.head.work?.[0] ?? 480, now = mod(app.nowWall, DAY), today = app.today >= this.from && app.today < this.to;
-    const at = today ? now - 150 : Math.min(work, ...l) - 40;
-    this.scroll.scrollTop = Math.max(0, at) / 60 * this.hour;
+    this.scroll.scrollTop = today ? now / 60 * this.hour - this.scroll.clientHeight * 0.45 : Math.max(0, Math.min(work, ...l) - 40) / 60 * this.hour;
   }
   draw() {
     const { app, from, to, count } = this, head = app.book.head, how = app.clock, list = (this.list = app.list(from, to)), work = head.work, busyDays = head.days || [1, 2, 3, 4, 5], beside = head.beside && head.beside !== app.zone ? head.beside : null;
@@ -172,7 +171,7 @@ class Days extends View {
     const el = eventButton(this.app, s, 'block', more), px = Math.max(18, (b - a) / 60 * this.hour - 2), { e } = s, how = this.app.clock;
     el.style.top = `${a / 60 * this.hour}px`; el.style.height = `${px}px`;
     const time = px < 38 ? clock(mod(s.a, DAY), how, true) : clocks(mod(s.a, DAY), mod(s.b, DAY), how);
-    el.append(h('span', { class: 'alcal-t' }, e.title || 'No title', px < 38 && h('small', {}, `, ${time}`)), px >= 38 && h('small', {}, time), px >= 62 && e.place && h('small', {}, e.place));
+    put(el, h('span', { class: 'alcal-t' }, e.title || 'No title', px < 38 && h('small', {}, `, ${time}`)), px >= 38 && h('small', {}, time), px >= 62 && e.place && h('small', {}, e.place));
     if (px < 24) el.classList.add('alcal-tiny');
     if (px >= 38) el.style.setProperty('--lines', String(Math.max(1, div((px - 8 - 16 * (1 + !!(px >= 62 && e.place))) / 17))));
     if (!this.app.readonly) { if (!more?.before) el.append(h('i', { class: 'alcal-top', 'data-edge': 'a' })); if (!more?.after) el.append(h('i', { class: 'alcal-bottom', 'data-edge': 'b' })); }
@@ -202,7 +201,7 @@ class Days extends View {
     const { app } = this, name = w.title ?? s?.e.title, fake = { ...(s || {}), id: '', key: null, day: !!w.day, a: w.a, b: w.b, from: 0, to: Infinity, e: { ...(s?.e || {}), title: name || (s ? 'No title' : 'New event'), color: w.color || s?.e.color, cal: w.cal || s?.e.cal || app.book.home, mine: undefined, state: undefined } };
     let first = null;
     const put = (b, into) => { b.classList.add('alcal-trial'); b.tabIndex = -1; delete b.shown; b.removeAttribute('data-k'); into.append(b); first ??= b; };
-    if (above(fake)) { for (const x of rows([fake], this.from, this.to)) { const b = this.bar({ ...x, row: 0 }); put(b, this.area); if (this.area.offsetHeight < 30) this.area.style.height = '30px'; } } else for (const col of this.cols) { const a = +col.dataset.day * DAY; if (w.a < a + DAY && w.b > a) put(this.block(fake, Math.max(w.a, a) - a, Math.min(w.b, a + DAY) - a, {}), col); }
+    if (above(fake)) { for (const x of rows([fake], this.from, this.to)) { const b = this.bar({ ...x, row: 0 }); put(b, this.area); if (this.area.offsetHeight < 30) this.area.style.height = '30px'; } } else for (const col of this.cols) { const a = +col.dataset.day * DAY; if (w.a < a + DAY && w.b > a) { const b = this.block(fake, Math.max(w.a, a) - a, Math.min(w.b, a + DAY) - a, {}); b.style.left = '0'; b.style.width = 'calc(100% - 2px)'; put(b, col); } }
     return first;
   }
   /** The place that the arrow keys have moved to. */
@@ -336,7 +335,7 @@ class Found extends View {
   constructor(app) { super(app, 'list'); this.from = this.to = app.day; this.scroll = h('div', { class: 'alcal-scroll alcal-agenda alcal-found' }); this.el.append(this.scroll); }
   draw() {
     const { app } = this, l = app.book.search(app.query, app.now), next = l.filter((s) => s.to >= app.now), past = l.filter((s) => s.to < app.now);
-    const part = (name, list) => (list.length ? [h('h3', {}, name), ...list.map((s) => { const b = row(app, s); b.querySelector('.alcal-rtime').replaceChildren(dayWords(div(s.a / DAY), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), h('small', {}, s.day ? 'All day' : clocks(mod(s.a, DAY), mod(s.b, DAY), app.clock))); if (s.e.repeat) b.append(mark('repeat')); return b; })] : []);
+    const part = (name, list) => (list.length ? [h('h3', {}, name), ...list.map((s) => { const b = row(app, s); b.querySelector('.alcal-rtime').replaceChildren(dayWords(div(s.a / DAY), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), h('small', {}, s.day ? 'All day' : clocks(mod(s.a, DAY), mod(s.b, DAY), app.clock))); if (app.book.events.get(s.id)?.repeat) b.append(mark('repeat')); return b; })] : []);
     this.scroll.replaceChildren(...(l.length ? [...part('Coming up', next), ...part('Before', past)] : [h('p', { class: 'alcal-end' }, `Nothing has “${app.query}” in its title, place, notes or guests.`)]));
     app.say(l.length ? `${l.length} found` : 'Nothing found');
   }

@@ -268,7 +268,7 @@ class App {
   redo() { this.step(this.book.redo(), 'Done again'); }
   step(r, word) {
     if (!r) { this.layer.toast(word === 'Undone' ? 'There is nothing to undo' : 'There is nothing to do again'); return; }
-    this.panelForm?.renew(); this.kept(); const id = r.ids.find((x) => this.book.events.has(x)); if (id) this.see({ id, key: null, soft: true });
+    this.panelForm?.renew(); this.kept(); const id = r.ids.find((x) => this.book.events.has(x)), v = this.view; if (id && !this.query && !this.list(v.from, v.to).some((s) => r.ids.includes(s.id))) this.see({ id, key: null });
     this.layer.toast(r.left ? 'Somebody else has changed this since, so some of it was left as it is' : `${word}: ${r.say[0].toLowerCase()}${r.say.slice(1)}`);
   }
   nudge(s, e) {

@@ -74,7 +74,7 @@ function fromWords(input, { today, now = 0, zone, long = 60 } = {}) {
   cut(`(?:in the |this |at )?(morning|afternoon|evening|night)${END}`, (m) => { if (!/ /.test(m[0]) && day === null && !rule) return false; part = m[1].toLowerCase(); if (/^this /i.test(m[0])) day ??= today; });
 
   // ---- which times
-  const half = part && PART[part][1], T = (m, i) => minutes(m[i], m[i + 1], m[i + 2], half), named = '(noon|midday|midnight)', name = (t) => (/^mid?n/i.test(t) ? 0 : 720);
+  const half = part ? PART[part][1] : /(?<!\w)(?:dinner|supper|party|drinks|cinema|concert)(?!\w)/i.test(s) ? 'pm' : /(?<!\w)breakfast(?!\w)/i.test(s) ? 'am' : null, T = (m, i) => minutes(m[i], m[i + 1], m[i + 2], half), named = '(noon|midday|midnight)', name = (t) => (/^mid?n/i.test(t) ? 0 : 720);
   const span = (a, b, m) => { if (a === null || b === null) return false; if (m && !m[3] && m[6]) { const x = minutes(m[1], m[2], m[6]); a = x !== null && x < b ? x : minutes(m[1], m[2], m[6][0].toLowerCase() === 'p' ? 'am' : m[6]) ?? a; } if (b <= a && m && !m[6] && +m[4] <= 12 && b + 720 > a && b < 720) b += 720; start = a; end = b <= a ? b + DAY : b; return true; };
   if (start === null) cut(`(?:from |between |at |@ ?)?${CLOCK}(?:${TO}| and )${CLOCK}${END}`, (m) => { const clear = /^(from|between|at|@)/i.test(m[0]) || m[2] || m[3] || m[5] || m[6] || /[-–—]/.test(m[0]) || / to /i.test(m[0]); if (!clear || / and /i.test(m[0]) && !/^between/i.test(m[0]) || +m[1] > 24 || +m[4] > 24) return false; return span(T(m, 1), +m[1] > 12 && !m[6] ? minutes(m[4], m[5], null, 'am') : T(m, 4), m); })
   || cut(`(?:from |at )?${CLOCK}${TO}${named}${END}`, (m) => span(T(m, 1), name(m[4]) || DAY))

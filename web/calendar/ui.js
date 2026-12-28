@@ -36,7 +36,7 @@ class Layer {
         if (w.box.contains(e.target) || w.modal) return;
         const again = w.near instanceof Element && w.near.contains(e.target);
         if (w.stays?.(e)) return;
-        this.close(w, true);
+        this.close(w, true); this.ate = e;
         // A click on the button that opened it only closes it.
         if (again) { e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true }); return; }
       }
@@ -50,6 +50,7 @@ class Layer {
     const box = h('div', { class: `popup alcal-popup ${kind}`, role: 'dialog', 'aria-label': label }, content), me = { box, near, back: near instanceof HTMLElement && near.matches('button, input') ? near : back, shut, stays };
     this.el.append(box); this.open.push(me);
     me.put = (at = near) => {
+      if (at instanceof Element && !at.isConnected) return; // what it stood beside was drawn again, and jumping would only be in the way
       const R = this.root.getBoundingClientRect(), r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, right: at.x + (at.w || 0), top: at.y, bottom: at.y + (at.h || 0) }, w = box.offsetWidth, t = box.offsetHeight, W = R.width, H = R.height;
       let x, y, from = '16px 0';
       if (beside && W > 640) {

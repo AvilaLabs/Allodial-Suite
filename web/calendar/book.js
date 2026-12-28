@@ -131,7 +131,7 @@ class Book {
     return at;
   }
   /** Guests are told by a number which version of an event is the newer one. */
-  counted(old, e) { return old && e.guests && !e.part && [...WHEN, 'repeat', 'place', 'title', 'state', 'skip'].some((k) => !same(old[k], e[k])) && old.seq === e.seq ? cleanEvent({ ...e, seq: (old.seq || 0) + 1 }) : e; }
+  counted(old, e) { return old?.guests && e.guests && !e.part && [...WHEN, 'repeat', 'place', 'title', 'state', 'skip'].some((k) => !same(old[k], e[k])) && old.seq === e.seq ? cleanEvent({ ...e, seq: (old.seq || 0) + 1 }) : e; }
   remove(id, key, scope, say = 'Delete') {
     const e = this.events.get(id);
     if (!e) return;

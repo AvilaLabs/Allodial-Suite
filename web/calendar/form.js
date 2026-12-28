@@ -21,9 +21,9 @@ const ANSWER = { yes: ['Coming', 'check'], maybe: ['Maybe', 'time'], no: ['Not c
 const nameOf = (g, mail) => g?.name || mail;
 
 /** A field for a time zone. Cities can be typed, and the time that it is there now stands beside each. */
-function zoneField(app, zone, label, changed, none) {
+function zoneField(app, zone, label, changed, none, when = app.now) {
   let now = zone, pop = null, box = null;
-  const say = (z) => (z ? `${zoneCity(z)} (${zoneShort(z, app.now)})` : none), field = h('input', { class: 'alcal-field', role: 'combobox', 'aria-expanded': 'false', 'aria-label': label, autocomplete: 'off', spellcheck: 'false', value: say(zone) || '' });
+  const say = (z) => (z ? `${zoneCity(z)} (${zoneShort(z, when)})` : none), field = h('input', { class: 'alcal-field', role: 'combobox', 'aria-expanded': 'false', 'aria-label': label, autocomplete: 'off', spellcheck: 'false', value: say(zone) || '' });
   let all = null;
   const zones = () => (all ??= ['UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])].map((z) => [z, Calendar.foldText(z.replace(/[_/]/g, ' '))]));
   const set = (z) => { now = z; field.value = say(z) || ''; pop?.close(true); changed(z); };
@@ -46,11 +46,11 @@ function usualRules(day, first) {
   return l.map((r) => [r, ruleWords(r, day * DAY, first)]);
 }
 /** The part of the form where a rule can be put together. `changed(rule)` hears of every change. */
-function ruleMaker(app, rule, day, changed) {
+function ruleMaker(app, rule, day, changed, old) {
   const r = { every: 1, freq: 'WEEKLY', ...(readRule(rule || '') || {}) }, el = h('div', { class: 'alcal-rule' }), [y, m, d] = dateOf(day), n = div((d - 1) / 7) + 1, last = d + 7 > daysIn(y, m);
   let ends = r.until !== undefined ? 'until' : r.times ? 'times' : 'never', until = r.until ?? Calendar.laterMonth(day, 3), times = r.times || 10, days = new Set(r.freq === 'WEEKLY' && r.days ? r.days.map(([, w]) => w) : [weekday(day)]), by = r.freq === 'MONTHLY' && r.days?.[0]?.[0] ? (r.days[0][0] < 0 ? 'last' : 'nth') : r.freq === 'MONTHLY' && r.dates?.[0] === -1 ? 'end' : 'date';
   let every = r.every, freq = r.freq;
-  const tell = () => { const x = { freq, every }; if (freq === 'WEEKLY') x.days = [...days].map((w) => [0, w]); if (freq === 'MONTHLY') { if (by === 'date') x.dates = [d]; else if (by === 'end') x.dates = [-1]; else x.days = [[by === 'last' ? -1 : n, weekday(day)]]; } if (ends === 'until') x.until = until; if (ends === 'times') x.times = times; changed(writeRule(x)); };
+  const tell = () => { const x = { freq, every, wkst: old ? r.wkst ?? 1 : app.first }; if (freq === 'WEEKLY') x.days = [...days].sort((a, b) => mod(a - app.first, 7) - mod(b - app.first, 7)).map((w) => [0, w]); if (freq === 'MONTHLY') { if (by === 'date') x.dates = [d]; else if (by === 'end') x.dates = [-1]; else x.days = [[by === 'last' ? -1 : n, weekday(day)]]; } if (ends === 'until') x.until = until; if (ends === 'times') x.times = times; changed(writeRule(x)); };
   const draw = () => {
     const num = h('input', { class: 'alcal-field alcal-number', type: 'text', inputmode: 'numeric', 'aria-label': 'Every how many', value: String(every) });
     num.addEventListener('input', () => { const v = parseInt(num.value, 10); if (v > 0 && v < 1000) { every = v; tell(); } }); num.addEventListener('blur', () => { num.value = String(every); });
@@ -136,22 +136,22 @@ class Form {
   }
   whenPart() {
     const { app, now } = this, f = this.facts(), a = div(f.start / DAY), b = f.day ? f.end / DAY - 1 : div(f.end / DAY), all = tick('All day', f.day, (v) => this.setDay(v)), from = dayField(app, a, 'First day', (d) => this.setStart(d * DAY + mod(f.start, DAY))), out = [];
-    if (f.day) out.push(h('div', { class: 'alcal-inline' }, from.el, 'to', dayField(app, b, 'Last day', (d) => this.setEnd(d * DAY)).el));
+    out.push(h('div', { class: 'alcal-inline alcal-first' }, from.el, all));
+    if (f.day) out.push(h('div', { class: 'alcal-inline' }, h('span', { class: 'alcal-to' }, 'to'), dayField(app, b, 'Last day', (d) => this.setEnd(d * DAY)).el));
     else {
       const t1 = timeField(app, mod(f.start, DAY), 'Begins at', (m) => this.setStart(a * DAY + m)), t2 = timeField(app, mod(f.end, DAY), 'Ends at', (m) => this.setEnd((a === b || m > mod(f.start, DAY) ? a : a + 1) * DAY + m), () => mod(f.start, DAY)), away = b !== a;
-      out.push(h('div', { class: 'alcal-inline' }, from.el, t1.el, 'to', t2.el, away && dayField(app, b, 'Last day', (d) => this.setEnd(d * DAY + mod(f.end, DAY))).el));
+      out.push(h('div', { class: 'alcal-inline' }, t1.el, 'to', t2.el, away && dayField(app, b, 'Last day', (d) => this.setEnd(d * DAY + mod(f.end, DAY))).el));
       const u = toUtc(f.zone, f.start, f.late), other = this.zones || (now.zone && now.zone !== app.zone) || now.toZone;
       if (other) {
-        out.push(h('div', { class: 'alcal-inline alcal-zone' }, zoneField(app, now.zone, 'Time zone', (z) => { this.now.zone = z; const g = this.facts(); this.set(this.times(g.start, g.end, { ...g, zone: z }), 'when'); }, 'The time wherever you are'), now.toZone || this.ends2 ? ['to', zoneField(app, now.toZone || now.zone, 'Time zone of the end', (z) => { this.now.toZone = z; this.set({ to: undefined, ...forTimes(f.start, f.end, this.now.zone, z) }, 'when'); })] : button('Ends elsewhere', () => { this.ends2 = true; this.draw('when'); }, 'quiet alcal-small-button')));
+        out.push(h('div', { class: 'alcal-inline alcal-zone' }, zoneField(app, now.zone, 'Time zone', (z) => { this.now.zone = z; const g = this.facts(); this.set(this.times(g.start, g.end, { ...g, zone: z }), 'when'); }, 'The time wherever you are', u), now.toZone || this.ends2 ? ['to', zoneField(app, now.toZone || now.zone, 'Time zone of the end', (z) => { this.now.toZone = z; this.set({ to: undefined, ...forTimes(f.start, f.end, this.now.zone, z) }, 'when'); }, undefined, u)] : button('Ends elsewhere', () => { this.ends2 = true; this.draw('when'); }, 'quiet alcal-small-button')));
         const e = toUtc(f.toZone, f.end, f.toLate); if (e < u) out.push(h('p', { class: 'alcal-hint alcal-wrong' }, 'It ends before it begins. Have a look at the zones.'));
         else if (now.zone && now.zone !== app.zone) out.push(h('p', { class: 'alcal-hint' }, `That is ${whenWords(app.shownOf(now), { clock: app.clock, today: app.today })} here.`));
       }
       // A time that the clocks leave out or have twice
       if (toWall(f.zone, u) !== f.start) out.push(h('p', { class: 'alcal-hint' }, `The clocks go forward then, and ${clock(f.start, app.clock)} is left out. It begins at ${clock(toWall(f.zone, u), app.clock)}.`));
       else if (isLate(f.zone, toUtc(f.zone, f.start, true))) out.push(h('p', { class: 'alcal-hint' }, `The clocks go back then, and ${clock(f.start, app.clock)} comes twice. It begins the ${f.late ? 'second' : 'first'} time. `, button(`Take the ${f.late ? 'first' : 'second'}`, () => this.set({ to: undefined, ...forTimes(f.start, f.end, now.zone, now.toZone, !f.late, f.toLate) }, 'when'), 'link')));
-      if (!other) all.after?.();
     }
-    out.push(h('div', { class: 'alcal-inline' }, all, !f.day && !this.zones && (!now.zone || now.zone === app.zone) && !now.toZone && button('Time zone', () => { this.zones = true; this.draw('when'); this.parts.when.querySelector('.alcal-zone input')?.focus(); }, 'quiet alcal-small-button')));
+    if (!f.day && !this.zones && (!now.zone || now.zone === app.zone) && !now.toZone) out.push(button('Time zone', () => { this.zones = true; this.draw('when'); this.parts.when.querySelector('.alcal-zone input')?.focus(); }, 'quiet alcal-small-button'));
     return out;
   }
   repeatPart() {
@@ -160,7 +160,7 @@ class Form {
     // If only the day has changed, the rule moves with it once this is kept, and is shown that way.
     const rule = now.repeat && now.repeat === this.orig?.repeat ? movedRule(now.repeat, div(facts(cleanEvent({ id: 'x', ...pickWhen(this.orig) })).start / DAY), day) : now.repeat, l = usualRules(day, app.first), words = rule && ruleWords(rule, day * DAY, app.first), here = !rule || l.some(([r]) => r === rule);
     const el = [choice([['', 'Doesn’t repeat'], ...l, ...(here || this.custom ? [] : [[rule, words]]), ['+', this.custom ? 'As set here' : 'In another way …']], this.custom ? '+' : rule || '', 'Repeats', (v) => { this.custom = v === '+'; if (v === '+') { this.now.repeat ||= l[1][0]; this.set({}, 'repeat'); this.parts.repeat.querySelector('.alcal-number')?.focus(); } else this.set({ repeat: v || undefined }, 'repeat'); })];
-    if (this.custom) { const say = h('p', { class: 'alcal-hint' }, words || ''), make = ruleMaker(app, rule, day, (r) => { this.set({ repeat: r }); say.textContent = ruleWords(r, day * DAY, app.first); }); el.push(make.el, say); }
+    if (this.custom) { const say = h('p', { class: 'alcal-hint' }, words || ''), make = ruleMaker(app, rule, day, (r) => { this.set({ repeat: r }); say.textContent = ruleWords(r, day * DAY, app.first); }, !!now.repeat && now.repeat === this.orig?.repeat); el.push(make.el, say); }
     return el;
   }
   placePart() {
@@ -242,7 +242,8 @@ class Form {
   }
 }
 const clean = (v) => (v === '' || v === null || v === false || (Array.isArray(v) && !v.length) ? undefined : v);
-const cleanNew = (e) => { const x = cleanEvent({ id: 'x', ...e }); return x.repeat ? { ...x, to: undefined, zone: undefined, toZone: undefined, ...Calendar.firstDate(whenOf(x), x.repeat), id: undefined } : { ...x, id: undefined }; };
+/** A new event as it goes into the file, which gives it a name of its own. The first date is one that its rule has. */
+const cleanNew = (e) => { const { id, ...x } = cleanEvent({ id: 'x', ...e }); return x.repeat ? { ...x, to: undefined, zone: undefined, toZone: undefined, ...Calendar.firstDate(whenOf(x), x.repeat) } : x; };
 const pickWhen = (e) => Object.fromEntries(WHENS.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]));
 /** What two people have written into the same place at the same time. The other one is kept until somebody chooses. */
 function othersOf(app, e, pick) {

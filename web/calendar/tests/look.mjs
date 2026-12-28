@@ -9,8 +9,8 @@ await live('look', 7901, async (w) => {
     for (const m of ['week', 'month', 'day', 'list']) { await p.js(`${t.A}.setMode('${m}')`); await sleep(350); await p.shot(`${m}${d}`); }
   }
   await p.dark(false); await p.js(`${t.A}.setMode('week')`); await sleep(300);
-  await p.click(t.ev('Talk with the bank')); await sleep(250); await p.shot('card'); await p.key('e'); await sleep(300); await p.shot('form'); await p.key('Escape'); await sleep(250);
-  await t.button('New'); await p.type('Lunch with Ana every friday 12:30 to 14:00 at Café Nord'); await sleep(200); await p.shot('quick'); await p.key('Escape');
+  await t.scroll(600); await p.click(t.ev('Talk with the bank')); await sleep(250); await p.shot('card'); await p.key('e'); await sleep(300); await p.shot('form'); await p.key('Escape'); await sleep(250);
+  await p.click('.alcal-new'); await p.type('Lunch with Ana every friday 12:30 to 14:00 at Café Nord'); await sleep(200); await p.shot('quick'); await p.key('Escape');
   await p.key('/'); await p.type('bak'); await sleep(300); await p.shot('search'); await p.key('Escape'); await sleep(250);
   await p.js(`${t.A}.settings()`); await sleep(300); await p.shot('settings'); await p.key('Escape');
   await p.size(390, 780, true); await sleep(400);
