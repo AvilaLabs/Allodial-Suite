@@ -163,7 +163,7 @@ If you only turn a JPEG, just the note in it that says how it stands is changed,
 compressed again with a quality of 92 of 100. Colours outside of sRGB become the nearest ones in it.
 
 `Save a copy without details` takes out everything but the picture itself, without compressing it again, and reads the copy to check. It works
-for JPEG, PNG, WebP and GIF.
+for JPEG, PNG, WebP, GIF, HEIC, AVIF and most videos, and says so if it can't. A film that a phone put behind a picture goes too.
 
 
 ## Bringing pictures in
@@ -185,7 +185,8 @@ archive and the albums, and the date and the place if the picture doesn't have i
 - Videos over 200 MB aren't fetched only to make a small picture. They have their name and the date of the file.
 - Files over 1 GB aren't compared when they come in, so such a file can come twice.
 - Copies are found if they have exactly the same content. A smaller or an edited copy isn't found.
-- A picture in motion shows as a picture and a video.
+- A picture in motion from an iPhone shows as a picture and a video. From other phones the film is inside of the picture and isn't shown. If you
+  edit such a picture, other than to turn it, only the original still has the film.
 - There is no editing of videos, and nothing finds people or things in pictures.
 - Seasons in a search are those of the north.
 - The words in the window are English.

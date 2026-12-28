@@ -32,7 +32,7 @@ class Editor {
     this.undoing = round('undo', 'Undo (Ctrl+Z)', () => this.step(this.past, this.next)); this.redoing = round('redo', 'Redo (Ctrl+Shift+Z)', () => this.step(this.next, this.past));
     this.saving = button('Save', () => this.save(), 'solid'); this.bar = h('div', { class: 'alp-viewbar alp-editbar' }, round('close', 'Leave without saving', () => this.leave()), h('div', { class: 'alp-title' }, h('strong', {}, 'Edit')), h('div', { class: 'actions' }, this.compare(), this.undoing, this.redoing, this.saving, round('more', 'More ways to save', (e) => menu(e.currentTarget, [['Save as a copy', () => this.save(true), { off: E.isPlain(this.e) }]], { right: true }))));
     viewer.bar.hidden = true; viewer.el.insertBefore(this.bar, viewer.middle);
-    this.tools = h('div', { class: 'alp-tools' }); viewer.panel.hidden = false; viewer.el.classList.add('informed'); viewer.panel.replaceChildren(this.tools);
+    this.tools = h('div', { class: 'alp-tools' }); viewer.panel.hidden = false; viewer.el.classList.add('informed'); viewer.panel.replaceChildren(this.tools); viewer.panel.scrollTop = 0;
     this.sees = new ResizeObserver(() => this.draw()); this.sees.observe(viewer.stage);
     this.build(); this.draw(); this.tools.querySelector('[role=tab][aria-selected=true]').focus({ preventScroll: true });
   }
