@@ -51,10 +51,10 @@ The slide `b` is one line in a real file.
   `thick`, `dash`, `shade`, `see` (how solid it is), `across`, `pad`, and `fit` (`grow`, `shrink` or `none`).
 - **A shape** has a `form` and `adj`, its own numbers, both named as in PowerPoint, or a `path` in a box of 1000 by 1000. **A line** has `start` and `end`,
   can `bend`, and is tied to objects with `tie0` and `tie1`. **A picture** has `pic` and `crop`.
-- **Text** is a list of paragraphs, and **tables** are written, as in [Docs](DOCS.md). A look has some more settings here, `pt` for the size, `ink` for the colour,
+- **Text** is a list of paragraphs, and **tables** are written, as in [Docs](DOCS.md). A look has some more settings here, `pt` for the size, `ink` for the color,
   `face` for the typeface, and `bold` and `slant`, which can be 0 where the layout has them.
-- **A colour** is `#rrggbb` or a name from the theme: `bg`, `ink`, `soft`, `dim`, and `a1` to `a6`. `a1~40` is a part of it mixed into the background. A `fill`
-  can also be an angle with two or three colours.
+- **A color** is `#rrggbb` or a name from the theme: `bg`, `ink`, `soft`, `dim`, and `a1` to `a6`. `a1~40` is a part of it mixed into the background. A `fill`
+  can also be an angle with two or three colors.
 - **A step** says which object (`on`) appears `how` (`appear`, `fade`, `move`), `from` which side, `by` paragraph or as a whole, whether it goes `out`
   instead, and if it starts `with` or `after` the one before and not on a click.
 - **seen** says which edits this version has in it, as in Docs.
@@ -69,7 +69,7 @@ file is a deck with one empty title slide.
 
 `merge(base, one, other)` goes slide by slide, object by object and setting by setting, and gives the same bytes whichever side comes first.
 
-- One can move a box while another one colours it and a third one writes in it.
+- One can move a box while another one colors it and a third one writes in it.
 - Letters that both typed in one text all stay, also in the same place. This is the merging of Docs.
 - A slide or an object that one side deleted stays if the other side changed it.
 - Slides that were moved, put in or duplicated keep their order as far as both agree.
@@ -83,7 +83,7 @@ your own edits.
 ## Themes
 
 There are six, Plain, Margin, Poster, Night, Land and Cards. Each draws a title, a section, a title with text, two columns, a picture with text and an empty slide by itself, with a few sets of
-colours to choose from. Objects with a role and colours from the theme change with it, and what you placed or coloured yourself stays.
+colors to choose from. Objects with a role and colors from the theme change with it, and what you placed or colored yourself stays.
 
 
 ## Presenting
@@ -126,7 +126,7 @@ Printing puts one slide on each page, in the size of the slides, or a slide with
 
 ## PowerPoint
 
-These come along in both directions: text with its look and lists, shapes, freely drawn outlines, lines that are tied to shapes, groups, pictures with their crop, tables, the colours and typefaces of the theme,
+These come along in both directions: text with its look and lists, shapes, freely drawn outlines, lines that are tied to shapes, groups, pictures with their crop, tables, the colors and typefaces of the theme,
 layouts, notes, links, slide numbers and footers, skipped slides, transitions, and steps that appear, fade or move.
 
 When a file is opened, the layouts of its template become layouts of the deck.
@@ -149,9 +149,9 @@ you hide them. What is told:
 - links to files and to other programs
 - transitions and effects of other kinds, which fade, and effects that move or change something
 - text in columns, running upwards or bent into a shape
-- glow, reflections and depth, patterns, round colour gradients, and shapes that have no counterpart
+- glow, reflections and depth, patterns, round color gradients, and shapes that have no counterpart
 
-Not everything is noticed. Small differences in spacing, in the lines of tables and in gradients with many colours aren't told.
+Not everything is noticed. Small differences in spacing, in the lines of tables and in gradients with many colors aren't told.
 
 A PowerPoint file that you download has its own list, with what PowerPoint doesn't have.
 

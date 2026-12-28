@@ -289,6 +289,7 @@ dialog { color: var(--ink); border: 0; padding: 0; }
 .viewbar .title div { display: flex; gap: 12px; }
 .viewbar .title .menus { display: none; gap: 2px; grid-column: 1 / -1; margin-left: -9px; }
 .viewbar.menued .title .menus { display: flex; }
+.viewbar .dots { display: none; }
 .viewbar .title .saves { flex: none; transition: color .2s; }
 .viewbar .title .saves[data-is=owed], .viewbar .title .saves[data-is=kept] { color: var(--ink); }
 .viewbar .title span { display: block; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -460,7 +461,8 @@ video.photo { height: auto; }
   .viewbar { padding: 0 8px; gap: 8px; }
   .viewbar .actions .quiet { padding: 7px 9px; }
   .viewbar.menued .title { display: block; }
-  .viewbar.menued .title .menus, .viewbar .apps { display: none; }
+  .viewbar.menued .title .menus, .viewbar .apps, .viewbar.menued .actions > * { display: none; }
+  .viewbar.menued .actions > .dots { display: grid; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { transition: none !important; animation: none !important; } }
 .left { margin: 4px 0 18px; padding-left: 20px; max-height: 45vh; overflow: auto; }

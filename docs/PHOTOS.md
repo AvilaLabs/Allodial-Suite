@@ -12,7 +12,7 @@ would tell a server where you were.
 
 | File | What is in it |
 | --- | --- |
-| `format.js` `merge.js` `book.js` | The file with albums, favourites and captions, how two versions become one, and an open one with undo and saving |
+| `format.js` `merge.js` `book.js` | The file with albums, favorites and captions, how two versions become one, and an open one with undo and saving |
 | `read.js` `write.js` | What a picture or a video says about itself, and how that is changed or taken out |
 | `dates.js` `towns.js` `find.js` | Dates in names and in plain words, the towns, and searching |
 | `learnt.js` | The files with what was learned from the pictures |
@@ -33,7 +33,7 @@ What you did and what Photos learned are apart, because the first can't be made 
 
 | File | What is in it | If it is lost |
 | --- | --- | --- |
-| `Photos.alphotos` | Albums, favourites, captions, corrected dates, what is archived | Drive has its older versions |
+| `Photos.alphotos` | Albums, favorites, captions, corrected dates, what is archived | Drive has its older versions |
 | `Pictures.alfacts` | Date, size, camera and place of every picture | Photos reads the pictures again |
 | `Pictures ….alpreview` | A very small picture of each, up to 600 in one file | Photos makes them again |
 
@@ -65,7 +65,7 @@ only its own text changes.
 
 **A picture** has the id of its file in Drive, and
 
-- `star` for a favourite and `hide` for one that is archived
+- `star` for a favorite and `hide` for one that is archived
 - `note`, the caption, which can have several lines
 - `when`, a date you gave it, as the clock at the place had it. A date without a time is `2018-06-26`
 - `also`, dates that somebody else gave it at the same time
@@ -101,7 +101,7 @@ one picture. What is empty at its end is left out.
 ```
 
 In this order they are the id, the beginning of the SHA-256 of the content, the date in seconds, where the date is from, width, height, the
-kind (`screen` for a screenshot), two colours to show until the picture is there, the number of the file with its small picture, the
+kind (`screen` for a screenshot), two colors to show until the picture is there, the number of the file with its small picture, the
 number of the camera, latitude, longitude, the length of a video, the time zone in minutes, 1 if the zone is known, why there is no small
 picture, and what a newer version added.
 
@@ -160,7 +160,7 @@ Going back to the original is one click, as long as Drive has that version. **Dr
 Storage, and after that the original is gone.** Save a copy if you want to keep both.
 
 If you only turn a JPEG, just the note in it that says how it stands is changed, and the picture isn't compressed again. Everything else is
-compressed again with a quality of 92 of 100. Colours outside of sRGB become the nearest ones in it.
+compressed again with a quality of 92 of 100. Colors outside of sRGB become the nearest ones in it.
 
 `Save a copy without details` takes out everything but the picture itself, without compressing it again, and reads the copy to check. It works
 for JPEG, PNG, WebP, GIF, HEIC, AVIF and most videos, and says so if it can't. A film that a phone put behind a picture goes too.
@@ -173,7 +173,7 @@ keeps its folders. A picture that is in Drive already doesn't come a second time
 come and why. One click undoes all of it.
 
 From Google you get zip files at takeout.google.com. Choose all parts together, as the description of a picture can be in another part. Photos
-finds the description of a picture by its name in the ways that Google cuts off and numbers names. It takes the caption, the favourite, the
+finds the description of a picture by its name in the ways that Google cuts off and numbers names. It takes the caption, the favorite, the
 archive and the albums, and the date and the place if the picture doesn't have its own. If you corrected a date at Google, that one counts.
 
 
@@ -195,7 +195,7 @@ archive and the albums, and the date and the place if the picture doesn't have i
 ## Keys
 
 The arrows go through the pictures, `Enter` opens one, `Space` chooses it and `Shift` with the arrows chooses several. `+` and `-` change the
-size. `/` searches, `F` is for favourites, `L` for albums, `A` archives, `I` shows the details, `E` edits, `R` turns, `Delete` deletes and
+size. `/` searches, `F` is for favorites, `L` for albums, `A` archives, `I` shows the details, `E` edits, `R` turns, `Delete` deletes and
 `Ctrl+Z` undoes. `?` shows all of them.
 
 

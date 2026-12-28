@@ -188,7 +188,7 @@ class Form {
   }
   lastPart() {
     const { app, now } = this, cals = app.book.calsInOrder();
-    return [cals.length > 1 && choice(cals.map((c) => [c.cal, c.name || 'No name']), app.book.calOf(now)?.cal, 'Calendar', (v) => this.set({ cal: v })), colours(now.color, (c) => this.set({ color: c }), 'The colour of the calendar'), h('div', { class: 'alcal-inline' }, choice([['', 'You are busy then'], ['1', 'You are free then']], now.free ? '1' : '', 'Busy or free', (v) => this.set({ free: v ? true : undefined })), tick('Private', now.secret, (v) => this.set({ secret: v || undefined })))];
+    return [cals.length > 1 && choice(cals.map((c) => [c.cal, c.name || 'No name']), app.book.calOf(now)?.cal, 'Calendar', (v) => this.set({ cal: v })), colours(now.color, (c) => this.set({ color: c }), 'The color of the calendar'), h('div', { class: 'alcal-inline' }, choice([['', 'You are busy then'], ['1', 'You are free then']], now.free ? '1' : '', 'Busy or free', (v) => this.set({ free: v ? true : undefined })), tick('Private', now.secret, (v) => this.set({ secret: v || undefined })))];
   }
   othersPart() { return othersOf(this.app, this.now, (field, value, use) => { const others = this.now.others.filter(([k, v]) => !(k === field && same(v, value))), change = { others: others.length ? others : undefined }; if (use) Object.assign(change, field === 'when' ? { to: undefined, zone: undefined, toZone: undefined, ...value } : { [field]: value }); this.set(change); this.draw(); this.show(); }); }
 
@@ -259,7 +259,7 @@ function card(app, s) {
   dot.style.setProperty('--c', ink(e.color || cal?.color));
   const asked = !app.readonly && !mine && (e.mine || e.guests) && e.state !== 'cancelled', out = [];
   if (e.others) out.push(...othersOf(app, e, (k, v, use) => app.settle(s, k, v, use)));
-  if (e.state === 'cancelled') out.push(h('p', { class: 'alcal-hint alcal-wrong' }, 'This has been cancelled.'));
+  if (e.state === 'cancelled') out.push(h('p', { class: 'alcal-hint alcal-wrong' }, 'This has been canceled.'));
   if (e.place) out.push(line('place', h('p', {}, linked(e.place))));
   if (e.link) out.push(line('link', /^https?:/i.test(e.link) ? link(e.link, 'Join the call') : h('p', {}, e.link)));
   if (e.notes) out.push(line('notes', h('p', { class: 'alcal-notes' }, linked(plainNotes(e.notes)))));

@@ -35,7 +35,7 @@ live('save', 7704, async (w) => {
   // Dragging
   const q = await p.on(660, 340); await p.mouse('mouseMoved', ...q); await p.mouse('mousePressed', ...q); await p.mouse('mouseMoved', q[0] - 40, q[1], { buttons: 1, button: 'left' }); await p.mouse('mouseMoved', q[0] - 80, q[1], { buttons: 1, button: 'left' });
   await p.js(`T.far(d=>({...d,slides:d.slides.map(s=>({...s,objects:s.objects.map(o=>o.id==='r'?{...o,a:{...o.a,fill:'a2'}}:o)}))}))`); check('what comes while dragging waits', await p.js(`Slides.now().slide.objects.find(o=>o.id==='r').a.fill`) === 'a1');
-  await p.mouse('mouseReleased', q[0] - 80, q[1]); await sleep(80); const r = JSON.parse(await p.js(`JSON.stringify(Slides.now().slide.objects.find(o=>o.id==='r'))`)); check('moved here and coloured there', r.box[0] < 560 && r.a.fill === 'a2', r);
+  await p.mouse('mouseReleased', q[0] - 80, q[1]); await sleep(80); const r = JSON.parse(await p.js(`JSON.stringify(Slides.now().slide.objects.find(o=>o.id==='r'))`)); check('moved here and colored there', r.box[0] < 560 && r.a.fill === 'a2', r);
   // The slide that is shown is removed elsewhere
   await p.key('m', CTRL); await sleep(80); await until('two slides are saved', () => p.js('T.deck().slides.length===2'));
   await p.js(`T.far(d=>({...d,slides:d.slides.slice(0,1)}))`); await sleep(60); check('the shown slide went away', await p.js('Slides.now().deck.slides.length') === 1 && !!await p.js(`document.querySelector('.sl-page .sl-o')&&1`));

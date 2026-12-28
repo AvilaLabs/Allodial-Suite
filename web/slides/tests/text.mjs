@@ -18,7 +18,7 @@ live('text', 7702, async (w) => {
   await p.click(p.button('Slides') || '.sl-area').catch(() => {}); await p.click(await p.on(300, 70)); await p.key('Escape'); await p.key('b', CTRL);
   check('Ctrl+B for the whole box', await p.get(`s.objects[0].text[0].runs[0].a.bold`) === 1 || await p.get(`s.objects[0].text[0].runs[0].a.bold`) === 0, await p.get('s.objects[0].text'));
   await btn('size'); await p.shot('text-sizes'); await p.c('Input.insertText', { text: '50' }); await p.key('Enter'); check('a size that is typed', await p.get(`s.objects[0].text[0].runs[0].a.pt`) === 50, await p.get('s.objects[0].text[0].runs'));
-  await btn('ink'); await p.shot('text-colours'); await p.click(`(document.querySelectorAll('.sl-colours .grid button')[4])`); check('a colour of the theme', await p.get(`s.objects[0].text[0].runs[0].a.ink`) === 'a1', await p.get('s.objects[0].text[0].runs'));
+  await btn('ink'); await p.shot('text-colours'); await p.click(`(document.querySelectorAll('.sl-colours .grid button')[4])`); check('a color of the theme', await p.get(`s.objects[0].text[0].runs[0].a.ink`) === 'a1', await p.get('s.objects[0].text[0].runs'));
   await btn('face'); await item('Serif'); check('a typeface', await p.get(`s.objects[0].text[0].runs[0].a.face`) === 'serif', await p.get('s.objects[0].text[0].runs'));
   await btn('left'); await item('CentreCtrl+Shift+E'); check('in the middle', await p.get(`s.objects[0].text[0].a.align`) === 'center', await p.get('s.objects[0].text[0].a'));
   for (let i = 0; i < 5; i++) await p.key('z', CTRL);
@@ -36,7 +36,7 @@ live('text', 7702, async (w) => {
   await p.click(await p.on(140, 316), { times: 2 }); check('a click in a cell writes', await p.get(`!!d.writer?.table`));
   await p.type('A'); await p.key('Tab'); await p.type('B'); await p.key('Tab'); await p.type('C'); await p.key('Tab'); await p.type('1'); await p.key('ArrowDown'); await p.type('x');
   check('Tab and arrows go from cell to cell', same(await p.get(`o('t').table.rows.map(r=>r.cells.map(c=>F.plain?.(c)))`), [['A', 'B', 'C'], ['1', '', ''], ['x', '', '']]), await p.get(`o('t').table.rows.map(r=>r.cells.map(c=>F.plain(c)))`));
-  await btn('fill'); await p.click(`(document.querySelectorAll('.sl-colours .grid button')[14])`); check('a cell with a colour', await p.get(`Object.values(o('t').table.rows[2].looks)[0]?.paint`) === 'a1~30', await p.get(`o('t').table.rows[2]`));
+  await btn('fill'); await p.click(`(document.querySelectorAll('.sl-colours .grid button')[14])`); check('a cell with a color', await p.get(`Object.values(o('t').table.rows[2].looks)[0]?.paint`) === 'a1~30', await p.get(`o('t').table.rows[2]`));
   await btn('cells'); await p.shot('text-cells'); await item('Column after'); await btn('cells'); await item('Row below'); check('rows and columns', await p.get(`[o('t').table.rows.length,o('t').table.cols.length].join()`) === '4,4', await p.get(`o('t').table`));
   const cell = async (r, c) => p.pos(`(document.querySelector('.sl-area .sl-table').rows[${r}].cells[${c}])`);
   await p.drag(await cell(0, 1), await cell(1, 2)); await btn('cells'); await item('Join cells'); check('cells are joined', await p.get(`o('t').table.rows.flatMap(r=>Object.values(r.looks||{})).filter(l=>l.of).length`) === 3, await p.get(`o('t').table.rows.map(r=>r.looks)`));

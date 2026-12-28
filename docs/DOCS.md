@@ -51,7 +51,7 @@ line is about the whole document. Every line after it is one paragraph, table, p
 - **A look** has `b`, `i`, `u`, `s`, `code`, `up` (`super` or `sub`), `size` in points, `color` and `mark` as `#rrggbb`, `link` (http, https and
   mailto, or `#` and the id of a paragraph), `font` (`serif` or `mono`), `comments` (the ids of those about it), and `added` or `removed` (the id of a suggested edit).
 - **A table** has columns with an id and a width, where only the proportions of the widths matter, and rows with an id. A cell is a list of paragraphs.
-  It can have a colour, `fill`, and a place in its height, `across`. If it belongs to a larger cell, `of` names the row and the column where that one begins.
+  It can have a color, `fill`, and a place in its height, `across`. If it belongs to a larger cell, `of` names the row and the column where that one begins.
 - **Suggested edits** are marked where they are, with `added`, `removed` or `changed` and the id of the suggestion. What changed only in its look has the old one in `was`.
 - **Other blocks** are a page break, a line across and a table of contents, with `kind` set to `break`, `rule` or `toc`.
 - **A note beside the text** is a line `{"card":"<id>","at":"<id of a paragraph>","x":24,"y":0,"text":"Check the tide"}`. `x` counts from the left edge of the text, or from the
@@ -73,9 +73,9 @@ against the one they were made from. Then these hold.
 - Letters are never lost. If one side deletes a paragraph and the other types in it, what was typed stays.
 - If both type at the same place, both texts are there, one after the other, and neither is cut into by the other.
 - A paragraph that one side splits, joins or moves keeps the edits of the other side.
-- Bold, colours and links are merged for each letter, styles for each paragraph, and tables by row, column and cell.
+- Bold, colors and links are merged for each letter, styles for each paragraph, and tables by row, column and cell.
 - A note beside the text keeps what both wrote and drew on it. If its paragraph is gone, it moves to the one before. If one side deletes a note while the other writes in it, it stays.
-- If both change the same setting, for example the colour of the same word, the one with the lower bytes wins, so every computer decides alike.
+- If both change the same setting, for example the color of the same word, the one with the lower bytes wins, so every computer decides alike.
 
 Two things can surprise you. Letters that are the same can't be told apart, so an edit next to a deleted copy of the same letter can end up
 beside it. And of words that were on both sides of a big rearrangement, a few can be there twice. The tests count both.
@@ -100,7 +100,7 @@ for the full screen. If the browser refuses, it fills the window. The keys for f
 
 - The text is laid out a second time, as one column with a layout of its own. The pages stay as they were, so going back takes no counting, and printing gives the same pages from both.
 - Move the mouse, and three buttons appear for a new note, for how it looks, and to leave. They go when you type.
-- Size, length of lines, typeface, colours, what is dimmed, the line in the middle and the number of words are kept on this computer, never in the document. All but the first
+- Size, length of lines, typeface, colors, what is dimmed, the line in the middle and the number of words are kept on this computer, never in the document. All but the first
   four are off until you turn them on. The line stays in the middle only while you type, so a click never moves the text.
 - `editor.marks` says whether anything may be marked in the text. It is false in the writing mode. The browser's spelling asks it, and so should everything else that ever marks words, such as grammar.
 

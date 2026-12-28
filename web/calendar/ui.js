@@ -226,8 +226,8 @@ function long(m) {
 }
 /** Small round colours to choose from. `none` is what the first one is called that takes the colour away. */
 function colours(now, pick, none) {
-  const box = h('div', { class: 'alcal-colours', role: 'radiogroup', 'aria-label': 'Colour' }), list = [...(none ? [null] : []), ...COLOURS, ...(now && now[0] === '#' ? [now] : [])];
-  for (const c of list) { const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String((now || null) === c), 'aria-label': c === null ? none : c[0] === '#' ? 'The colour it has' : c, title: c === null ? none : c[0] === '#' ? 'The colour it has' : c[0].toUpperCase() + c.slice(1), class: c === null ? 'alcal-no-colour' : null, onclick: () => { for (const x of box.children) x.setAttribute('aria-checked', String(x === b)); pick(c || undefined); } }); if (c) b.style.setProperty('--c', ink(c)); box.append(b); }
+  const box = h('div', { class: 'alcal-colours', role: 'radiogroup', 'aria-label': 'Color' }), list = [...(none ? [null] : []), ...COLOURS, ...(now && now[0] === '#' ? [now] : [])];
+  for (const c of list) { const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String((now || null) === c), 'aria-label': c === null ? none : c[0] === '#' ? 'The color it has' : c, title: c === null ? none : c[0] === '#' ? 'The color it has' : c[0].toUpperCase() + c.slice(1), class: c === null ? 'alcal-no-colour' : null, onclick: () => { for (const x of box.children) x.setAttribute('aria-checked', String(x === b)); pick(c || undefined); } }); if (c) b.style.setProperty('--c', ink(c)); box.append(b); }
   box.addEventListener('keydown', (e) => { const l = [...box.children], i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1 }[e.key]; if (to !== undefined) { e.preventDefault(); e.stopPropagation(); l[(to + l.length) % l.length].focus(); } });
   return box;
 }

@@ -36,13 +36,13 @@ function programs(near, leave) {
   };
   const tile = (k) => { if (!made.has(k)) made.set(k, tiles([[PROGRAMS[k].name, () => press(k), signOf(k), { 'data-own': k }]]).firstChild); return made.get(k); };
   const pencil = h('button', { class: 'round', onclick: () => { edit = !edit; draw(); } }), first = h('div', { class: 'tiles' }), others = h('div', { class: 'tiles' }), hint = h('p', {}, 'Press one to add it or take it out. Drag to put them in order.');
-  box.append(h('section', {}, h('div', { class: 'top' }, h('h2', {}, 'Favourites'), pencil), first, hint), others);
+  box.append(h('section', {}, h('div', { class: 'top' }, h('h2', {}, 'Favorites'), pencil), first, hint), others);
   function draw() {
     const was = new Map([...made].filter(([, b]) => b.isConnected).map(([k, b]) => [k, b.getBoundingClientRect()]));
     box.classList.toggle('edit', edit);
     hint.hidden = !edit;
     pencil.replaceChildren(icon(edit ? 'done' : 'pencil'));
-    pencil.setAttribute('aria-label', edit ? 'Done' : 'Change the favourites'); pencil.title = pencil.getAttribute('aria-label');
+    pencil.setAttribute('aria-label', edit ? 'Done' : 'Change the favorites'); pencil.title = pencil.getAttribute('aria-label');
     first.replaceChildren(...Me.apps().map(tile)); others.replaceChildren(...rest().map(tile));
     for (const [k, b] of made) {
       const here = S.view === 'app' && S.kind === k && !edit, a = was.get(k), r = b.getBoundingClientRect();
@@ -97,6 +97,7 @@ function menuRow(lists) {
     popped.ending = () => { open = null; left = [name, performance.now()]; b.setAttribute('aria-expanded', 'false'); };
     popped.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const all = [...row.children]; show(all[(all.indexOf(b) + d + all.length) % all.length].dataset.name); });
   };
+  row.lines = (name) => lists().find(([n]) => n === name)[1];
   row.draw = () => {
     const names = lists().map(([n]) => n);
     if (names.join() === [...row.children].map((b) => b.dataset.name).join()) return;

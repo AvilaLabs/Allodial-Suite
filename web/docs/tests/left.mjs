@@ -69,7 +69,7 @@ await says('a letterhead', ['the picture at the top of the pages', 'the other he
 await says('left pages and other parts', ['the other headers or footers of left pages', 'the other headers or footers of some parts'], LOT + end(one(ref('h1') + ref('h3', 'even'))) + p('x'), { parts: [head('h1', p('Right')), head('h2', p('Other')), head('h3', p('Left'))], sect: one(ref('h2')), settings: '<w:evenAndOddHeaders/>' });
 
 // Looks.
-await says('looks of paragraphs', ['1 line with tab stops', 'indents of first lines', 'capitals and small capitals, now ordinary letters', 'lines or colour around paragraphs'], p('x', '<w:ind w:firstLine="400"/>') + p('caps', '', '<w:caps/>') + p('framed', '<w:pBdr><w:top w:val="single"/></w:pBdr>') + '<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs></w:pPr><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t></w:r></w:p>');
+await says('looks of paragraphs', ['1 line with tab stops', 'indents of first lines', 'capitals and small capitals, now ordinary letters', 'lines or color around paragraphs'], p('x', '<w:ind w:firstLine="400"/>') + p('caps', '', '<w:caps/>') + p('framed', '<w:pBdr><w:top w:val="single"/></w:pBdr>') + '<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="9000"/></w:tabs></w:pPr><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t></w:r></w:p>');
 const f = (t, n) => p(t, '', `<w:rFonts w:ascii="${n}" w:hAnsi="${n}"/>`);
 await says('a typeface', ['the typeface Garamond, shown as another with serifs'], f('text', 'Garamond'));
 await says('a plain typeface', ['the typeface Futura, shown as Inter'], f('text', 'Futura'));

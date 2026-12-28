@@ -25,10 +25,10 @@ live('deck', 7703, async (w) => {
   // Themes
   await btn('theme'); await sleep(200); await p.shot('deck-theme'); const cards = await p.js(`document.querySelectorAll('.sl-side .motif').length`); check('six themes', cards === 6, cards);
   await p.click(`(document.querySelectorAll('.sl-side .motif')[3])`); await sleep(250); check('another theme changes the deck', await p.get('d.deck.theme.name') === 'night'); await p.shot('deck-night');
-  await p.click(`(document.querySelectorAll('.sl-side .palette')[1])`); check('and other colours', !!await p.get('d.deck.theme.colours'), await p.get('d.deck.theme')); await choose('Typeface of titles', 2); check('and typefaces', await p.get('d.deck.theme.head') === 'serif', await p.get('d.deck.theme'));
+  await p.click(`(document.querySelectorAll('.sl-side .palette')[1])`); check('and other colors', !!await p.get('d.deck.theme.colours'), await p.get('d.deck.theme')); await choose('Typeface of titles', 2); check('and typefaces', await p.get('d.deck.theme.head') === 'serif', await p.get('d.deck.theme'));
   await p.click('.sl-side header button'); check('the panel closes', !await p.js(`!!document.querySelector('.sl-side')`));
   // Background
-  await p.key('Escape'); await btn('ground'); await line('Two colours'); await p.shot('deck-ground'); check('a background of two colours', Array.isArray(await p.get('s.a.fill')), await p.get('s.a')); await p.key('Escape'); await p.key('z', CTRL); await p.key('z', CTRL);
+  await p.key('Escape'); await btn('ground'); await line('Two colors'); await p.shot('deck-ground'); check('a background of two colors', Array.isArray(await p.get('s.a.fill')), await p.get('s.a')); await p.key('Escape'); await p.key('z', CTRL); await p.key('z', CTRL);
   // Motion
   await p.click(await item(3)); await btn('motion'); await line('Glide', '.sl-side'); check('how a slide comes in', await p.get('s.a.trans') === 'move');
   await p.click(await p.on(300, 70)); await p.key('Escape'); await sleep(60); await line('Add the selected', '.sl-side'); check('a step', await p.get('s.steps[0]?.a.how') === 'fade', await p.get('s.steps')); await choose('How', 2); await choose('From', 0); check('that moves from the left', await p.get(`s.steps[0].a.how+s.steps[0].a.from`) === 'moveleft', await p.get('s.steps')); await p.shot('deck-motion');

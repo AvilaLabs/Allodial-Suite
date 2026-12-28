@@ -4,7 +4,7 @@
 'use strict';
 (() => {
   const D = Docs, F = D.format, E = D.edit, { Around, ui: { p, pic, key, still, EASE, DRAW }, tools: { prefs, prefer, MAC } } = D;
-  const TINTS = { yellow: 'Yellow', green: 'Green', blue: 'Blue', pink: 'Pink', grey: 'Grey' }, INKS = { ink: 'Black', red: 'Red', green: 'Green', blue: 'Blue' }, WIDTHS = [['Thin', 7], ['Thick', 18]], UNIT = 4, POINTS = 3000, SVG = 'http://www.w3.org/2000/svg';
+  const TINTS = { yellow: 'Yellow', green: 'Green', blue: 'Blue', pink: 'Pink', grey: 'Gray' }, INKS = { ink: 'Black', red: 'Red', green: 'Green', blue: 'Blue' }, WIDTHS = [['Thin', 7], ['Thick', 18]], UNIT = 4, POINTS = 3000, SVG = 'http://www.w3.org/2000/svg';
   Object.assign(DRAW, {
     pin: p('M4 4h12v8.500L12.500 16H4zM16 12.500h-3.500V16M7 7.500h6M7 10.500h3'), pen: p('m4 16 .8-3.500 8.400-8.400a1.600 1.600 0 0 1 2.300 0l.4.4a1.600 1.600 0 0 1 0 2.300L7.500 15.200z'), rub: p('m8 16-4.300-4.300a1.200 1.200 0 0 1 0-1.700l6-6a1.200 1.200 0 0 1 1.700 0l4.600 4.600a1.200 1.200 0 0 1 0 1.700L10.500 16zM7 6.800l6.300 6.300M8 16h8.500'), fold: p('M5 10h10'), grip: p('M4 8h12M4 12h12'),
   });
@@ -155,7 +155,7 @@
       const fold = b('fold', 'Fold', () => { if (!e.only) { set({ fold: card().fold ? undefined : 1 }); return; } this.unfolded.delete(id); ed.focus(); this.pins(); });
       const pens = h('div', { class: 'pens', role: 'toolbar', 'aria-label': 'Pens', hidden: true }), body = h('div', { class: 'body' }, area);
       body.append(ink);
-      const e = h('div', { class: 'docs-note', role: 'group' }, h('div', { class: 'top' }, grip, h('span', { class: 'first' }), ro ? null : [b('pen', 'Draw', () => draw(!e.draws), { 'aria-pressed': 'false' }), b('more', 'Colour and more', (near) => this.cardMenu(near, id))], fold), pens, body, ro ? null : size);
+      const e = h('div', { class: 'docs-note', role: 'group' }, h('div', { class: 'top' }, grip, h('span', { class: 'first' }), ro ? null : [b('pen', 'Draw', () => draw(!e.draws), { 'aria-pressed': 'false' }), b('more', 'Color and more', (near) => this.cardMenu(near, id))], fold), pens, body, ro ? null : size);
       e.area = area;
 
       const pen = { ink: INKS[prefs.ink] ? prefs.ink : 'ink', width: WIDTHS.some(([, w]) => w === prefs.inkWidth) ? prefs.inkWidth : 7, rub: false };

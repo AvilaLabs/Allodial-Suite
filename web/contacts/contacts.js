@@ -70,10 +70,10 @@ class App {
     if (kind === 'gone') return { rows: [...this.book.doc.people.values()].filter((p) => p.gone).sort((a, b) => b.gone - a.gone || F.order(a.id, b.id)).map((p) => ({ id: p.id, p, name: F.nameOf(p), sub: p.into && this.book.get(p.into) ? `Joined with ${F.nameOf(this.book.get(p.into))}` : `Kept for ${this.left(p)}` })), title: 'Deleted', empty: `Nobody is deleted. Who you delete stays here for ${C.KEPT} days.` };
     let all = this.everybody();
     if (kind === 'star') all = all.filter((x) => x.p.star); else if (kind === 'label') all = all.filter((x) => x.p.labels.includes(label));
-    const title = kind === 'star' ? 'Favourites' : kind === 'label' ? this.book.doc.labels.get(label)?.name || 'Label' : 'Everybody';
+    const title = kind === 'star' ? 'Favorites' : kind === 'label' ? this.book.doc.labels.get(label)?.name || 'Label' : 'Everybody';
     const out = []; let head;
     for (const x of all) { if (x.letter !== head && all.length > 12) out.push({ head: x.letter }); head = x.letter; out.push({ id: x.p.id, p: x.p, name: F.nameOf(x.p), sub: this.sub(x.p), right: star(x.p) }); }
-    return { rows: out, title, letters: true, empty: kind === 'star' ? 'No favourites yet. Click the star of somebody you often need.' : kind === 'label' ? 'Nobody has this label yet.' : null };
+    return { rows: out, title, letters: true, empty: kind === 'star' ? 'No favorites yet. Click the star of somebody you often need.' : kind === 'label' ? 'Nobody has this label yet.' : null };
   }
   found() {
     const q = S.query(this.q), hits = S.search(this.everybody().map((x) => x.p), this.q);
@@ -98,7 +98,7 @@ class App {
     const { kind, label } = this.view, d = this.book.doc, n = (f) => { let k = 0; for (const p of d.people.values()) if (f(p)) k++; return k ? k.toLocaleString('en') : ''; }, at = (k, icon, text, num) => ({ kind: k, icon, text, n: num, on: !this.q && kind === k, act: () => this.go({ kind: k }) });
     const per = new Map(); for (const p of d.people.values()) if (!p.gone) for (const l of p.labels) per.set(l, (per.get(l) || 0) + 1);
     const labels = [...d.labels.values()].sort((a, b) => S.usual().compare(a.name, b.name) || F.order(a.id, b.id));
-    return [at('all', 'people', 'Everybody', n((p) => !p.gone)), at('star', 'star', 'Favourites', n((p) => p.star && !p.gone)), at('birthdays', 'cake', 'Birthdays', ''), at('same', 'same', 'Duplicates', this.groups?.length ? String(this.groups.length) : ''), at('gone', 'bin', 'Deleted', n((p) => p.gone)), null,
+    return [at('all', 'people', 'Everybody', n((p) => !p.gone)), at('star', 'star', 'Favorites', n((p) => p.star && !p.gone)), at('birthdays', 'cake', 'Birthdays', ''), at('same', 'same', 'Duplicates', this.groups?.length ? String(this.groups.length) : ''), at('gone', 'bin', 'Deleted', n((p) => p.gone)), null,
       ...labels.map((l) => ({ icon: 'label', text: l.name, n: per.get(l.id) ? per.get(l.id).toLocaleString('en') : '', on: !this.q && kind === 'label' && label === l.id, act: () => this.go({ kind: 'label', label: l.id }), label: l }))];
   }
   drawNav() {
@@ -114,7 +114,7 @@ class App {
     this.title.disabled = !!n || this.size === 'wide';
     const l = [...this.picked];
     if (n && this.view.kind === 'gone' && !this.q) this.tools.replaceChildren(button('Restore', () => this.restore(l)), round('close', 'Choose nobody', () => this.pickNone(), { keys: 'Esc' }));
-    else if (n) this.tools.replaceChildren(...[!ro && round('star', 'Favourite', () => this.star(l)), !ro && round('label', 'Labels', (e) => menu(e.currentTarget, this.labelEntries(l.map((id) => this.book.get(id)), null)), { menu: true }), round('mail', 'Write to all of them', () => this.write(l)), round('more', 'More', (e) => menu(e.currentTarget, this.manyMenu(l), { right: true }), { menu: true }), round('close', 'Choose nobody', () => this.pickNone(), { keys: 'Esc' })].filter(Boolean));
+    else if (n) this.tools.replaceChildren(...[!ro && round('star', 'Favorite', () => this.star(l)), !ro && round('label', 'Labels', (e) => menu(e.currentTarget, this.labelEntries(l.map((id) => this.book.get(id)), null)), { menu: true }), round('mail', 'Write to all of them', () => this.write(l)), round('more', 'More', (e) => menu(e.currentTarget, this.manyMenu(l), { right: true }), { menu: true }), round('close', 'Choose nobody', () => this.pickNone(), { keys: 'Esc' })].filter(Boolean));
     else this.tools.replaceChildren(round('more', 'More', (e) => menu(e.currentTarget, this.mainMenu(), { right: true }), { menu: true }));
     this.clear.hidden = !this.q; this.search.closest('label').classList.toggle('full', !!this.q);
   }
@@ -123,7 +123,7 @@ class App {
     return [!ro && ['Import a file', () => this.choose(), { icon: 'into' }], some && ['Export', () => this.export(shown(), this.titled), { icon: 'out' }], some && ['Print', () => this.print(), { icon: 'print', keys: `${CTRL}P` }], some && ['Choose all of them', () => this.pickAll(), { icon: 'check', keys: `${CTRL}A` }], !ro && this.view.kind === 'gone' && some && ['Delete all of them for good', () => this.erase([...this.list.ids]), { icon: 'bin', danger: true }], null, ...(!ro && !this.q && this.view.kind === 'label' && this.size !== 'wide' ? this.labelLines(b.doc.labels.get(this.view.label)) : []), null, 'In order of', ['First name', () => this.change({ sort: undefined }, { what: 'the order' }), { on: this.sort === 'first' }], ['Last name', () => this.change({ sort: 'last' }, { what: 'the order' }), { on: this.sort === 'last' }], null, !ro && ['Undo', () => this.undo(), { icon: 'undo', keys: `${CTRL}Z`, off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: MAC ? '⇧⌘Z' : 'Ctrl+Y', off: !b.redos.length }], ['Keyboard', () => this.help(), { icon: 'own' }]].filter((x) => x !== false);
   }
   manyMenu(l) { const ro = this.book.readonly, all = l.map((id) => this.book.get(id)); return [!ro && l.length > 1 && l.length < 9 && ['Join them', () => this.beside({ people: all }), { icon: 'join' }], ['Export', () => this.export(all, 'Chosen people'), { icon: 'out' }], ['Print', () => P.print(this, all, 'Chosen people'), { icon: 'print' }], null, !ro && ['Delete', () => this.remove(l), { icon: 'bin', danger: true }]]; }
-  rowMenu(id, at) { const p = this.book.get(id), ro = this.book.readonly; if (this.view.kind === 'same') return; if (p.gone) { menu(at, [!ro && ['Restore', () => this.restore([id])], !ro && ['Delete for good', () => this.erase([id]), { danger: true }]]); return; } menu(at, [['Open', () => this.open(id, true)], !ro && ['Edit', () => { this.open(id, true); this.edit(); }, { icon: 'edit' }], !ro && [p.star ? 'No favourite any more' : 'Favourite', () => this.star([id]), { icon: p.star ? 'starred' : 'star' }], ['QR code', () => P.qr(p), { icon: 'qr' }], ['Choose', () => this.click(id, { toggle: true }), { icon: 'check' }], null, !ro && ['Delete', () => this.remove([id]), { icon: 'bin', danger: true }]]); }
+  rowMenu(id, at) { const p = this.book.get(id), ro = this.book.readonly; if (this.view.kind === 'same') return; if (p.gone) { menu(at, [!ro && ['Restore', () => this.restore([id])], !ro && ['Delete for good', () => this.erase([id]), { danger: true }]]); return; } menu(at, [['Open', () => this.open(id, true)], !ro && ['Edit', () => { this.open(id, true); this.edit(); }, { icon: 'edit' }], !ro && [p.star ? 'No favorite any more' : 'Favorite', () => this.star([id]), { icon: p.star ? 'starred' : 'star' }], ['QR code', () => P.qr(p), { icon: 'qr' }], ['Choose', () => this.click(id, { toggle: true }), { icon: 'check' }], null, !ro && ['Delete', () => this.remove([id]), { icon: 'bin', danger: true }]]); }
 
   // ---- the person ------------------------------------------------------------------------------------------------------------------
 
@@ -132,7 +132,7 @@ class App {
     if (this.form) this.bar.replaceChildren(...[back, h('span', { class: 'alc-grow' }), button('Cancel', () => this.cancel()), h('button', { type: 'button', class: 'solid', title: `Done (${CTRL}Enter)`, onclick: () => this.done() }, 'Done')].filter(Boolean));
     else if (this.group) this.bar.replaceChildren(...[back].filter(Boolean));
     else if (!p) this.bar.replaceChildren(...[back].filter(Boolean));
-    else this.bar.replaceChildren(...[back, h('span', { class: 'alc-grow' }), !ro && !p.gone && round(p.star ? 'starred' : 'star', 'Favourite', () => this.star([p.id]), { on: !!p.star }), !ro && !p.gone && round('edit', 'Edit', () => this.edit(), { keys: 'F2' }), !p.gone && round('more', 'More', (e) => menu(e.currentTarget, [['QR code for a phone', () => P.qr(p), { icon: 'qr' }], ['Save as a vCard', () => this.export([p], F.nameOf(p), 'vcf'), { icon: 'out' }], ['Print', () => P.paper(this, [p], F.nameOf(p), 'cards'), { icon: 'print' }], null, ...(ro ? [] : ['Labels', ...this.labelEntries([p]), null, ['Delete', () => this.remove([p.id]), { icon: 'bin', danger: true, keys: 'Del' }]])], { right: true }), { menu: true })].filter(Boolean));
+    else this.bar.replaceChildren(...[back, h('span', { class: 'alc-grow' }), !ro && !p.gone && round(p.star ? 'starred' : 'star', 'Favorite', () => this.star([p.id]), { on: !!p.star }), !ro && !p.gone && round('edit', 'Edit', () => this.edit(), { keys: 'F2' }), !p.gone && round('more', 'More', (e) => menu(e.currentTarget, [['QR code for a phone', () => P.qr(p), { icon: 'qr' }], ['Save as a vCard', () => this.export([p], F.nameOf(p), 'vcf'), { icon: 'out' }], ['Print', () => P.paper(this, [p], F.nameOf(p), 'cards'), { icon: 'print' }], null, ...(ro ? [] : ['Labels', ...this.labelEntries([p]), null, ['Delete', () => this.remove([p.id]), { icon: 'bin', danger: true, keys: 'Del' }]])], { right: true }), { menu: true })].filter(Boolean));
   }
   drawPane(fade) {
     const p = this.cur && this.book.get(this.cur), top = fade ? 0 : this.pane.scrollTop;
@@ -249,7 +249,7 @@ class App {
     if (there) { this.cur = f.id; this.list.mark(f.id, this.picked); this.list.see(f.id, true); this.drawPane(); } else { this.cur = this.before && this.book.get(this.before) ? this.before : null; this.list.mark(this.cur, this.picked); this.drawPane(); if (this.size === 'thin') this.side('list'); }
     if (this.size === 'thin' && there) this.pane.querySelector('h1')?.focus({ preventScroll: true }); else this.list.box.focus({ preventScroll: true });
   }
-  star(l) { const all = l.map((id) => this.book.get(id)), on = !all.every((p) => p.star); this.change({ people: all.map((p) => F.with(p, { star: on })) }, { what: 'the favourites' }); }
+  star(l) { const all = l.map((id) => this.book.get(id)), on = !all.every((p) => p.star); this.change({ people: all.map((p) => F.with(p, { star: on })) }, { what: 'the favorites' }); }
   next(l) { const { ids } = this.list, gone = new Set(l), i = ids.indexOf(this.cur); if (!gone.has(this.cur)) return this.cur; return ids.slice(i + 1).find((x) => !gone.has(x)) || ids.slice(0, Math.max(0, i)).findLast((x) => !gone.has(x)) || null; }
   remove(l) {
     if (this.book.readonly || !l.length) return;

@@ -116,9 +116,9 @@ const PALETTE = [
 ];
 /** A small box with colours to choose from. `pick(null)` means none. */
 function colours(now, none, pick) {
-  const own = h('input', { type: 'color', value: now || '#11604f', 'aria-label': 'Another colour' });
+  const own = h('input', { type: 'color', value: now || '#11604f', 'aria-label': 'Another color' });
   own.addEventListener('change', () => { closePopup(); pick(own.value.toLowerCase()); });
-  const box = h('div', { class: 'als-colours' }, h('button', { class: 'quiet als-none', onclick: () => { closePopup(); pick(null); } }, none), PALETTE.map((l) => h('div', {}, l.map((c) => { const b = h('button', { class: 'als-colour', 'aria-label': c, title: c, 'aria-pressed': String(c === now), onclick: () => { closePopup(); pick(c); } }); b.style.background = document.documentElement.classList.contains('als-dark') ? dark(c) : c; return b; }))), h('label', { class: 'quiet' }, own, 'Another colour'));
+  const box = h('div', { class: 'als-colours' }, h('button', { class: 'quiet als-none', onclick: () => { closePopup(); pick(null); } }, none), PALETTE.map((l) => h('div', {}, l.map((c) => { const b = h('button', { class: 'als-colour', 'aria-label': c, title: c, 'aria-pressed': String(c === now), onclick: () => { closePopup(); pick(c); } }); b.style.background = document.documentElement.classList.contains('als-dark') ? dark(c) : c; return b; }))), h('label', { class: 'quiet' }, own, 'Another color'));
   box.addEventListener('keydown', (e) => { const all = [...box.querySelectorAll('.als-colour')], i = all.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 8, ArrowUp: i - 8 }[e.key]; if (i >= 0 && to !== undefined) { e.preventDefault(); all[to]?.focus(); } });
   return box;
 }

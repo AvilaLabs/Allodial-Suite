@@ -9,8 +9,8 @@ await live('parts', 7555, async (w) => {
   // Buttons
   await s.go('B6');
   for (const [b, k] of [['Bold', 'bold'], ['Italic', 'italic'], ['Strike', 'strike'], ['Wrap', 'wrap']]) { await s.button(b); await sleep(20); w.same(b, (await s.look('B6'))[k], true); await s.button(b); await sleep(20); w.same(`${b} again`, (await s.look('B6'))[k], undefined); }
-  await s.button('Text colour'); await sleep(60); await p.click('.als-popup .als-colours button:nth-of-type(9)').catch(async () => { await p.click('.als-popup button[style]'); }); await sleep(40); w.check('a colour', /^#[0-9a-f]{6}$/.test((await s.look('B6')).color), await s.look('B6'));
-  await p.key('Escape'); await s.button('Alignment'); await s.menu('Centre'); await sleep(30); w.same('in the middle', (await s.look('B6')).align, 'center');
+  await s.button('Text color'); await sleep(60); await p.click('.als-popup .als-colours button:nth-of-type(9)').catch(async () => { await p.click('.als-popup button[style]'); }); await sleep(40); w.check('a color', /^#[0-9a-f]{6}$/.test((await s.look('B6')).color), await s.look('B6'));
+  await p.key('Escape'); await s.button('Alignment'); await s.menu('Center'); await sleep(30); w.same('in the middle', (await s.look('B6')).align, 'center');
   await s.button('Borders'); await sleep(60); await p.click('.als-popup button'); await sleep(40); w.check('borders', !!(await s.look('B6')).top && !!(await s.look('B6')).left, await s.look('B6')); await p.key('Escape');
   await s.button('Number format'); await s.menu('Percent'); await sleep(30); w.same('percent', (await s.look('B6')).format, '0.00%');
   await s.button('Number format'); await s.menu('Another'); await sleep(80); await answer('dialog[open] input[aria-label="Format in letters"]', '0.000 "kg"'); await p.key('Enter'); await sleep(150); w.same('a format of my own', await p.js(`Sheets.shownText(${V}.sheet,5,1)`), '4385.000 kg');

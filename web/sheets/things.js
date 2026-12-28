@@ -22,7 +22,7 @@ function every(book, s, x, f) { for (const a of x.on) for (let r = s.next(a.r1);
 // ---- rules for how cells look -------------------------------------------------------------------------------------------------------
 
 const RULES = {
-  cell: 'Value', text: 'Text', date: 'Date', formula: 'Formula', top: 'Largest or smallest', average: 'Above or below average', twice: 'Duplicates', blank: 'Empty cells', error: 'Errors', scale: 'Colour scale', bar: 'Bars', icons: 'Icons',
+  cell: 'Value', text: 'Text', date: 'Date', formula: 'Formula', top: 'Largest or smallest', average: 'Above or below average', twice: 'Duplicates', blank: 'Empty cells', error: 'Errors', scale: 'Color scale', bar: 'Bars', icons: 'Icons',
 };
 const OPS = { '>': 'is more than', '>=': 'is at least', '<': 'is less than', '<=': 'is at most', '=': 'is', '<>': 'isn’t', between: 'is between', outside: 'isn’t between' };
 const TEXTS = { has: 'contains', not: 'doesn’t contain', begins: 'begins with', ends: 'ends with', is: 'is exactly' };

@@ -127,7 +127,7 @@
       const says = h('b', { 'aria-live': 'polite' }), step = (d) => { const i = SIZES.indexOf(this.writeAs.size) + d; if (SIZES[i]) this.writeLook({ size: SIZES[i] }); show(); }, less = h('button', { type: 'button', 'aria-label': 'Smaller text', onclick: () => step(-1) }, 'A'), larger = h('button', { type: 'button', class: 'large', 'aria-label': 'Larger text', onclick: () => step(1) }, 'A');
       const show = () => { const i = SIZES.indexOf(this.writeAs.size); says.textContent = `${Math.round(this.writeAs.size * 100)}%`; less.disabled = !i; larger.disabled = i === SIZES.length - 1; };
       show();
-      this.pop(near, h('div', { class: 'docs-writes' }, row('Text size', h('div', { class: 'docs-steps' }, less, says, larger)), row('Length of lines', pick('column')), row('Typeface', pick('face')), row('Colours', pick('tone')), row('Show clearly', pick('dim')), turn('Keep the line in the middle', 'middle'), turn('Show the number of words', 'count')), { end: true });
+      this.pop(near, h('div', { class: 'docs-writes' }, row('Text size', h('div', { class: 'docs-steps' }, less, says, larger)), row('Length of lines', pick('column')), row('Typeface', pick('face')), row('Colors', pick('tone')), row('Show clearly', pick('dim')), turn('Keep the line in the middle', 'middle'), turn('Show the number of words', 'count')), { end: true });
     },
 
     // ---- dimming ----------------------------------------------------------------------------------------------------------------------

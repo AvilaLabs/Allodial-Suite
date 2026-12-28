@@ -33,7 +33,7 @@ is('thrown away on both', both(milk(L('a', 'one')), board(note({ gone: 5 }, L('a
 is('a note moved and another edited', both(board(...['a', 'b', 'c'].map((id) => F.note({ id }))), board(...['c', 'a', 'b'].map((id) => F.note({ id }))), board(F.note({ id: 'a', title: 'A' }), ...['b', 'c'].map((id) => F.note({ id })))), 'c:|a(A):|b:');
 {
   const labels = (...l) => new Map(l), m = both({ ...milk(L('a', 'x')), labels: labels(['l1', 'Home'], ['l2', 'Work']) }, { ...board(note({ labels: ['l1'], color: 'sand' }, L('a', 'x'))), labels: labels(['l1', 'Home'], ['l2', 'Work'], ['l3', 'New']) }, { ...board(note({ labels: ['l2'], pin: 1 }, L('a', 'x'))), labels: labels(['l1', 'House'], ['l2', 'Work']) }), n = m.notes[0];
-  check('labels, a colour and a pin', JSON.stringify([n.labels, n.color, n.pin, [...m.labels]]) === '[["l1","l2"],"sand",1,[["l1","House"],["l2","Work"],["l3","New"]]]', [n, [...m.labels]]);
+  check('labels, a color and a pin', JSON.stringify([n.labels, n.color, n.pin, [...m.labels]]) === '[["l1","l2"],"sand",1,[["l1","House"],["l2","Work"],["l3","New"]]]', [n, [...m.labels]]);
   const k = both({ ...board(note({ labels: ['l1'] })), labels: labels(['l1', 'Home']) }, { ...board(note({})), labels: labels() }, { ...board(note({ labels: ['l1'] }), F.note({ id: 'm', labels: ['l1'] })), labels: labels(['l1', 'Home']) });
   check('a deleted label that got a new note', k.labels.get('l1') === 'Home' && !k.notes[0].labels.length && k.notes[1].labels[0] === 'l1', k.notes);
   const d = (...strokes) => board(note({ media: [{ draw: 'd', w: 100, h: 100, strokes }] })), z = both(d('ink 4 1 1 2 2', 'red 4 1 1 2 2'), d('red 4 1 1 2 2', 'blue 4 5 5 1 1'), d('ink 4 1 1 2 2', 'red 4 1 1 2 2', 'green 4 9 9 1 1')).notes[0].media[0].strokes;

@@ -90,7 +90,7 @@ await live('editor', 7501, async (w) => {
   await t.type('a'); await lines('and on after it', ['日本日本a', 'rest!']);
   for (const s of ['n', 'ni']) await t.c('Input.imeSetComposition', { text: s, selectionStart: s.length, selectionEnd: s.length });
   await t.c('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 }); await sleep(60);
-  await lines('a cancelled one leaves nothing', ['日本日本a', 'rest!']);
+  await lines('a canceled one leaves nothing', ['日本日本a', 'rest!']);
   check('the page shows the same', (await both()) === true, await both());
   await t.key('z', CTRL); await t.key('z', CTRL);
   check('undo of the composition', (await t.lines())[0] === '日本', await t.lines());

@@ -16,7 +16,7 @@ already, you are told before the first change that the signature no longer holds
 | --- | --- |
 | `base.js` `names.js` | Limits, bytes, unpacking, and the names and widths of letters |
 | `parse.js` `write.js` | The objects of a file, repair of damaged ones, and writing |
-| `filters.js` `jpeg.js` `jpegwrite.js` `jbig2.js` `color.js` | Packed streams, pictures and colours |
+| `filters.js` `jpeg.js` `jpegwrite.js` `jbig2.js` `color.js` | Packed streams, pictures and colors |
 | `glyphs.js` `fonts.js` | The shapes of letters out of TrueType, CFF and Type 1 fonts |
 | `content.js` `pictures.js` `draw.js` `looks.js` | Going through a page, and drawing it |
 | `text.js` | The text of a page, its order, and what a screen reader reads |
@@ -41,7 +41,7 @@ that every reader is expected to have, and for fonts that aren't in the file, th
 gives.
 
 It reads tables of objects of both kinds, objects in packs, files with several versions in them, Flate, LZW, RunLength, ASCII85, ASCIIHex,
-fax, JBIG2 and JPEG, the usual colour spaces with ICC taken for the nearest simple one, patterns, shadings, transparency, masks and layers.
+fax, JBIG2 and JPEG, the usual color spaces with ICC taken for the nearest simple one, patterns, shadings, transparency, masks and layers.
 
 It doesn't show JPEG 2000 pictures and forms that only exist as XFA, and it doesn't play sound, video and 3D. The page says so, and a button
 opens the browser's own viewer with the same file. That button is always in the menu too. A file that is encrypted isn't opened at all, also

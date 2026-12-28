@@ -136,8 +136,8 @@ look.get(id);
 ```
 
 A person is `{ id, name, company, emails: [{ label, address }], phones: [{ label, number }], addresses: [{ label, lines }], favourite }`.
-Deleted people are never in it. Who starts with the letters comes before who only has them somewhere, and among equals favourites come
-first. `find('')` gives everybody in order, favourites first. Keep `look` while somebody types, as making it reads the whole book.
+Deleted people are never in it. Who starts with the letters comes before who only has them somewhere, and among equals favorites come
+first. `find('')` gives everybody in order, favorites first. Keep `look` while somebody types, as making it reads the whole book.
 
 `Contacts.open(element, file, { person: id })` opens a book at a person. `Contacts.askCsv(bytes, name)` shows the preview of a table and
 gives what was chosen or null, and `Contacts.readCsv(bytes, name, chosen)` makes a book out of it. `Contacts.given.upcoming(people, today)`

@@ -39,7 +39,7 @@ is('Chinese', both(doc(P('a', '今天天气很好')), doc(P('a', '今天的天�
 {
   const m = both(doc(P('a', 'the cat sat')), doc(P('a', [['the ', {}], ['cat', { b: 1 }], [' sat', {}]])), doc(P('a', [['the ', {}], ['cat', { i: 1 }], [' sat', {}]], { style: 'h1' })));
   check('two looks on one word', JSON.stringify(m.blocks[0].runs[1].a) === '{"b":1,"i":1}' && m.blocks[0].a.style === 'h1', m.blocks);
-  const n = both(doc(P('a', 'the old cat sat')), doc(P('a', [['the old cat sat', { b: 1 }]])), doc(P('a', 'the old grey cat sat')));
+  const n = both(doc(P('a', 'the old cat sat')), doc(P('a', [['the old cat sat', { b: 1 }]])), doc(P('a', 'the old gray cat sat')));
   check('typed into what got bold', n.blocks[0].runs.length === 1 && n.blocks[0].runs[0].a.b === 1, n.blocks);
 }
 {

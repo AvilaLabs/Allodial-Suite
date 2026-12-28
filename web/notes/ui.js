@@ -336,7 +336,7 @@
       if (!n) return;
       const ids = () => [...this.picked], menu = { 'aria-haspopup': 'true' }, gone = this.look.view === 'gone', b = (name, label, act, more) => knob(name, label, act, { more: { 'data-do': name, ...more } });
       this.picks.replaceChildren(b('close', 'Pick nothing', () => this.unpick()), h('strong', {}, `${n} picked`), h('span', { class: 'gap' }), ...(gone ? [h('button', { type: 'button', class: 'quiet edge', onclick: () => this.back(ids()) }, 'Put back'), h('button', { type: 'button', class: 'quiet', onclick: () => this.forGood(ids()) }, 'Delete for good')] : [
-        b('pin', 'Pin', () => this.pin(ids())), b('remind', 'Remind me', (e) => this.remindMenu(ids(), e.currentTarget), menu), b('colour', 'Colour', (e) => this.colourMenu(ids(), e.currentTarget), menu), b('label', 'Labels', (e) => this.labelMenu(ids(), e.currentTarget), menu), b('away', this.look.view === 'away' ? 'Take out of the archive' : 'Archive', () => this.away(ids(), 'away')), b('gone', 'Move to the trash', () => this.away(ids(), 'gone'))]));
+        b('pin', 'Pin', () => this.pin(ids())), b('remind', 'Remind me', (e) => this.remindMenu(ids(), e.currentTarget), menu), b('colour', 'Color', (e) => this.colourMenu(ids(), e.currentTarget), menu), b('label', 'Labels', (e) => this.labelMenu(ids(), e.currentTarget), menu), b('away', this.look.view === 'away' ? 'Take out of the archive' : 'Archive', () => this.away(ids(), 'away')), b('gone', 'Move to the trash', () => this.away(ids(), 'gone'))]));
       if (was && !this.still()) this.picks.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 140, easing: EASE });
     }
 
@@ -401,7 +401,7 @@
       const f = one && F.factsOf(one), here = one && !F.bare(one);
       this.menu(at, [
         [all.every((n) => n.pin) ? 'Unpin' : 'Pin', () => this.pin(ids), 'pin'],
-        ...(w ? [] : [['Remind me', more((e) => this.remindMenu(ids, e)), 'remind'], ['Colour', more((e) => this.colourMenu(ids, e)), 'colour'], ['Labels', more((e) => this.labelMenu(ids, e)), 'label']]), null,
+        ...(w ? [] : [['Remind me', more((e) => this.remindMenu(ids, e)), 'remind'], ['Color', more((e) => this.colourMenu(ids, e)), 'colour'], ['Labels', more((e) => this.labelMenu(ids, e)), 'label']]), null,
         !!w && ['Find in this note', () => w.find(), 'search'],
         !!f?.done && ['Untick all', () => this.change(ids, (n) => ({ body: n.body.map((l) => (l.a.done ? F.row(l.id, F.shape({ ...l.a, done: undefined }), l.runs) : l)) })), 'check'],
         !!f?.done && ['Delete ticked items', () => this.change(ids, (n) => ({ body: n.body.filter((l) => !l.a.done) })), 'close'],
@@ -414,8 +414,8 @@
       this.menu(at, [!this.readonly && ['Bring notes in', () => this.askFiles(), 'below'], has && ['Save as Markdown', () => this.give('md'), 'doc'], has && ['Save as a zip with pictures', () => this.give('zip'), 'files'], !this.readonly && null, !this.readonly && this.look.view === 'gone' && this.board.notes.some((n) => n.gone) && ['Empty the trash', () => this.forGood(this.board.notes.filter((n) => n.gone).map((n) => n.id)), 'gone'], !this.readonly && ['Edit labels', () => this.editLabels(), 'label'], ['Keys', () => this.keys(), 'text']]);
     }
     colourMenu(ids, at) {
-      const now = new Set(ids.map((id) => this.noteOf(id).color)), one = now.size === 1 ? [...now][0] : null, dot = (c) => h('button', { type: 'button', class: 'nt-dot', 'data-color': c || 'none', 'aria-label': NAMES[c] || 'No colour', title: NAMES[c] || 'No colour', role: 'menuitemradio', 'aria-checked': String(one === c), autofocus: one === c, onclick: () => { const { back } = this.popped; this.closeMenus(); back(); this.change(ids, { color: c }); } });
-      this.pop(at, h('div', { class: 'nt-colours', role: 'menu', 'aria-label': 'Colour' }, [undefined, ...F.COLOURS].map(dot)));
+      const now = new Set(ids.map((id) => this.noteOf(id).color)), one = now.size === 1 ? [...now][0] : null, dot = (c) => h('button', { type: 'button', class: 'nt-dot', 'data-color': c || 'none', 'aria-label': NAMES[c] || 'No color', title: NAMES[c] || 'No color', role: 'menuitemradio', 'aria-checked': String(one === c), autofocus: one === c, onclick: () => { const { back } = this.popped; this.closeMenus(); back(); this.change(ids, { color: c }); } });
+      this.pop(at, h('div', { class: 'nt-colours', role: 'menu', 'aria-label': 'Color' }, [undefined, ...F.COLOURS].map(dot)));
     }
     labelMenu(ids, at) {
       const list = h('div', { class: 'nt-ticks' }), input = h('input', { type: 'text', placeholder: 'Label', 'aria-label': 'Find or make a label', maxlength: 100 });

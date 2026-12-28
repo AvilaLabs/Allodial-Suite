@@ -61,7 +61,7 @@ whole board, and every line after it is one note, in the order of the board.
 - **id** is given once and never changes. Ids are up to 64 letters, digits, dots, dashes and tildes.
 - **body** is a list of lines. Each has an id, its text, and what it is if it isn't plain text: `is` (`h1`, `h2`, `bullet`, `number`, `check`), `in` from 1 to 5, and `done`.
 - **Text** is a string, or a row of parts, each a string or a string with its look. A look has `b`, `i`, `u`, `s` and `link` (http, https and mailto).
-- **media** are pictures and drawings. A stroke is its colour, its width, where it starts, and how far each point is from the one before.
+- **media** are pictures and drawings. A stroke is its color, its width, where it starts, and how far each point is from the one before.
 - **color** is a name (`rose`, `clay`, `sand`, `moss`, `sea`, `sky`, `iris`, `stone`), so it can look right in light and in dark.
 - **pin** and **away** say that a note is pinned or in the archive. **gone** is when it was put in the trash. 30 days later it is deleted, when the board is opened.
 - **remind** has `at`, `every` (`day`, `week`, `month`, `year`) and `done`.
@@ -69,7 +69,7 @@ whole board, and every line after it is one note, in the order of the board.
 - **pics** in the first line gives the id, the type and the length of each picture. PNG, JPEG, GIF and WebP are taken. A picture that no note shows isn't written.
 - **seen** says which edits this version has in it. See below.
 
-The same board always gives the same bytes. What isn't allowed is left out when a file is read. Fields, kinds of lines, colours and whole lines that this
+The same board always gives the same bytes. What isn't allowed is left out when a file is read. Fields, kinds of lines, colors and whole lines that this
 version doesn't know stay in the file and aren't shown. A file with a higher number in `alnotes` isn't opened. A file that is cut off isn't opened either and says why.
 An empty file is an empty board.
 
@@ -90,7 +90,7 @@ Not read are files with more than 50,000 notes, or with a note of more than 20,0
 - Checklist items are merged one by one. One side can tick an item while the other one changes its words or moves it.
 - If both write in the same line, both texts are there.
 - A note that one side deleted and the other one went on with stays, with the edit. The same is true for one in the trash.
-- Title, labels, pictures and the strokes of a drawing are merged by themselves, and so are colour, pin, archive and reminder.
+- Title, labels, pictures and the strokes of a drawing are merged by themselves, and so are color, pin, archive and reminder.
 - If both change the same setting, the one with the lower bytes wins, so every computer decides alike.
 - A label with the same name gets the same id on every computer, so it isn't there twice.
 
@@ -100,7 +100,7 @@ the number of times that it saved something new, as in Docs. The name starts wit
 
 ## In and out
 
-Notes come from a Google Keep takeout as a zip file, or from its JSON and HTML files, with colours, labels, pins, archive, trash, times and pictures.
+Notes come from a Google Keep takeout as a zip file, or from its JSON and HTML files, with colors, labels, pins, archive, trash, times and pictures.
 Reminders aren't in a takeout. Markdown, text and HTML files become one note each. The same takeout can be brought in again, and only what isn't on
 this board yet is added.
 
@@ -111,7 +111,7 @@ boards are put beside this one, and Undo takes back only what came onto this boa
 smaller. Pictures over that, those that aren't in the takeout and those of more than 80 MB are left out and counted. A zip that wasn't downloaded to the end
 and a `.tgz` file aren't read, and Notes says what to do instead.
 
-A board can be saved as one Markdown file without pictures, or as a zip with a Markdown file for each note and the pictures beside them. In the zip, colour,
+A board can be saved as one Markdown file without pictures, or as a zip with a Markdown file for each note and the pictures beside them. In the zip, color,
 labels, times and the reminder stand at the top of each file, and Notes reads them again. Drawings go out as SVG and don't come back in. What is in the trash is left out.
 
 If Docs is there, a note can be copied into a new document. The drawings in it are left out.

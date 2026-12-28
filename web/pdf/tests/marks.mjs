@@ -8,7 +8,7 @@ live('marks', 8102, async (w) => {
   let a = await p.word(0, 'rent'), z = await p.word(0, 'month'); await p.drag(a.a, z.z); await p.click('[data-tool=highlight]'); same('marked text gets highlighted at once', await kinds(), ['highlight']);
   await p.tool('highlight'); a = await p.word(0, 'person'); await p.click(a.m, { times: 2 }); same('with the tool each marking does', await kinds(), ['highlight', 'highlight']);
   await p.key('z', 2); same('undo', await kinds(), ['highlight']); await p.key('y', 2); same('redo', (await kinds()).length, 2); await p.key('Escape');
-  a = await p.word(0, 'rent'); await p.click(a.m); same('a click chooses the mark', await p.js('page.app.tools.on?.m.kind'), 'highlight'); await p.click('.alpdf-colors [aria-label=Green]'); same('another colour', await p.js("page.app.tools.on.m.color.map((v) => +v.toFixed(2))"), [0.45, 0.85, 0.45]); await p.calm(); await p.shot('mark');
+  a = await p.word(0, 'rent'); await p.click(a.m); same('a click chooses the mark', await p.js('page.app.tools.on?.m.kind'), 'highlight'); await p.click('.alpdf-colors [aria-label=Green]'); same('another color', await p.js("page.app.tools.on.m.color.map((v) => +v.toFixed(2))"), [0.45, 0.85, 0.45]); await p.calm(); await p.shot('mark');
   await p.key('Delete'); same('Delete takes it away', (await kinds()).length, 1);
   // a note
   await p.tool('note'); await p.click(await p.spot(0, 520, 700)); await p.wait(150); await p.type('Is this right?'); await p.wait(650); await p.shot('note'); await p.key('Escape'); let m = (await p.marks()).find((q) => q.kind === 'note'); same('a note with words', m?.text, 'Is this right?');

@@ -93,7 +93,7 @@ that this version doesn't know. Calendars and events are sorted by name. The sam
 | `skip`, `also` | dates taken away from a repeating event, and dates added |
 | `changed` | single dates that are different, each with only what is different. `null` means that it has none, though the others do |
 | `part` | `true` if only single dates of a repeating event are known, as when you are invited to one of them |
-| `color`, `free`, `secret`, `remind` | a colour of its own, `true` if it doesn't make you busy, `private` or `confidential`, and minutes before |
+| `color`, `free`, `secret`, `remind` | a color of its own, `true` if it doesn't make you busy, `private` or `confidential`, and minutes before |
 | `by`, `guests`, `mine` | who made it, who is invited with their answers, and your own answer |
 | `state`, `seq`, `stamp` | `cancelled` or `maybe`, how often it was changed, and when for the last time |
 | `more` | lines of iCalendar that the calendar doesn't know, kept for writing them out again |

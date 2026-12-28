@@ -63,12 +63,12 @@ formula itself. A formula that can't be read is kept as `=!` and what was typed.
 **Styles** are named by their content. They have `bold`, `italic`, `underline`, `strike`, `wrap`, `size`, `font` (`serif` or `mono`),
 `color`, `fill`, `align`, `valign`, `indent`, `format` (as in Excel), and `top`, `right`, `bottom` and `left` for borders.
 
-**A sheet** also has `order` (sheets are sorted by it), `frozen` rows and columns, `plain` if the grid is hidden, `tab` for its colour,
+**A sheet** also has `order` (sheets are sorted by it), `frozen` rows and columns, `plain` if the grid is hidden, `tab` for its color,
 `merged`, `filter` and `charts`.
 
 **What lies over the cells** has a group for each kind, and each thing in it has a name that never changes.
 
-- `rules`, the colours, bars and icons that follow the values
+- `rules`, the colors, bars and icons that follow the values
 - `checks`, what may be typed, lists to choose from and boxes to tick
 - `tables`, with a header, stripes, totals and filters
 - `views`, filters that only show for whoever opens them
@@ -87,12 +87,12 @@ formula itself. A formula that can't be read is kept as `=!` and what was typed.
 - Edits to different cells, rows, columns and sheets all stay.
 - If both changed the value of one cell, the one whose text sorts last is shown and the other one goes into `others`. The cell gets a
   red corner, and you can pick the other value there. If one of them emptied the cell, what the other one typed stays.
-- Looks are merged by property, so one can make a cell bold while the other one gives it a colour.
+- Looks are merged by property, so one can make a cell bold while the other one gives it a color.
 - A row, column or sheet that one side deleted stays if the other side typed something in it.
 - Of two notes for one cell, both are kept in one note.
 - Of two names for a sheet, or two titles for a chart, one shows and the other is under "Left over from merging" in the menu.
 - If both sorted, one of the orders is used. Merged cells that would hide something that was typed are taken apart.
-- Tables, rules, comments and the like are merged part by part, so one can change the colour of a rule while the other one gives it more cells.
+- Tables, rules, comments and the like are merged part by part, so one can change the color of a rule while the other one gives it more cells.
   One that a side took away stays if the other side changed it.
 
 When three people's edits are merged two at a time, every order gives the same file as long as nobody sorts or takes rows, columns or
@@ -207,7 +207,7 @@ exactly what you typed, as a text, and the second one takes it away. A date with
 ## Files of other programs
 
 **.xlsx** keeps values, formulas, number formats, looks, sizes, merged cells, frozen and grouped rows, names, notes, comments with replies,
-filters, tables, colours by rule, lists and checks, small charts in cells, page settings and charts. A pivot table goes out as its values, a histogram
+filters, tables, colors by rule, lists and checks, small charts in cells, page settings and charts. A pivot table goes out as its values, a histogram
 as plain bars, and some icons as others that Excel has. Guards stay behind. The fonts become plain, serif or typewriter.
 
 `Sheets.imports.xlsx(bytes, name, { left })` puts into the list `left`, in a few words each, what an Excel file has that isn't in the sheet
@@ -228,7 +228,7 @@ It doesn't tell about fonts, about parts of a chart that are left out, about sma
 A formula that can't be worked out here keeps the value it had last, if the file has one. It is a plain value then, and writing the file for
 Excel again doesn't bring the formula back. A locked sheet comes in with a guard on its locked cells, which asks before you change them and knows
 no password. If whole rows or columns of it are unlocked, it is open. A sheet with only a chart becomes a sheet with that chart, tick
-boxes stay tick boxes, and a gradient becomes its first colour.
+boxes stay tick boxes, and a gradient becomes its first color.
 
 **.csv** shows you first how it will be read, and you can change what is between the cells, the letters and the kind of each column. Zeros in
 front and long numbers stay as they are. If a date can be read two ways, it says so. When it is written, a text that another program would run

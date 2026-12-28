@@ -19,7 +19,7 @@ await live('list', 7851, async (w) => {
   await b.go('Émile Laurent', { modifiers: 8 }); w.same('and up to another one', await b.text('.alc-title'), '4 chosen');
   await b.button('Labels'); await b.menu('Neighbours'); w.same('all of them get a label', await p.js(`[...page.app.picked].every((id)=>page.app.book.get(id).labels.includes('neighbours'))`), true);
   await p.key('z', 2); await sleep(50); w.same('undone in one step', await p.js(`[...page.app.picked].filter((id)=>page.app.book.get(id).labels.includes('neighbours')).length`), 2);
-  await b.button('Favourite'); w.same('favourites', await p.js(`[...page.app.picked].every((id)=>page.app.book.get(id).star)`), true); await p.key('z', 2);
+  await b.button('Favorite'); w.same('favourites', await p.js(`[...page.app.picked].every((id)=>page.app.book.get(id).star)`), true); await p.key('z', 2);
   await p.key('Escape'); w.same('Escape chooses nobody', await b.text('.alc-title'), 'Everybody\n31');
   await b.go('Bo Lindqvist'); await p.key(' '); await p.key('ArrowDown', 8); await p.key('ArrowDown', 8); w.same('with keys', await b.text('.alc-title'), '3 chosen'); await p.key('a', 2); w.same('everybody', await b.text('.alc-title'), '31 chosen'); await p.key('Escape');
 

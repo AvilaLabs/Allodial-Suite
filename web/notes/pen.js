@@ -2,7 +2,7 @@
 'use strict';
 (() => {
   const N = Notes, F = N.format, D = N.draw, { EASE } = N;
-  const NAMES = { ink: 'Black', grey: 'Grey', red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' }, WIDTHS = [['Thin', 4], ['Middle', 9], ['Thick', 22]], WIDE = 1000, POINTS = 3000;
+  const NAMES = { ink: 'Black', grey: 'Gray', red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' }, WIDTHS = [['Thin', 4], ['Middle', 9], ['Thick', 22]], WIDE = 1000, POINTS = 3000;
 
   /** The points of a stroke that matter, by Douglas and Peucker, without calling itself. */
   function simple(p, off) {

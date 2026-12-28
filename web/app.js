@@ -740,6 +740,8 @@ function view(f, history = false) {
     const more = program.menus?.() || [];
     return [['File', fileLines(f, { leave: () => close(true), history: () => versions.click(), retitle, more: more.find(([n]) => n === 'File')?.[1] })], ...more.filter(([n]) => n !== 'File')];
   });
+  // On a phone there is only room for the first menu.
+  const dots = h('button', { class: 'round dots', 'aria-label': 'What to do with this file', 'aria-haspopup': 'menu', onclick: () => menu(dots, row.lines('File')) }, icon('more'));
   /** The name is changed where it stands. */
   function retitle() {
     const v = cur(f), end = extension(v.name), field = h('input', { type: 'text', value: withoutEnding(v.name), 'aria-label': 'New name', spellcheck: 'false' });
@@ -768,7 +770,7 @@ function view(f, history = false) {
     if (other) ours.textContent = `Open in ${other.name}`;
     row.draw();
     bar.classList.toggle('menued', !!row.children.length);
-    const all = [...(around.length > 1 && !history ? steps : []), past === Infinity && versions, other && ours, (real || !history) && save].filter(Boolean);
+    const all = [...(around.length > 1 && !history ? steps : []), past === Infinity && versions, other && ours, (real || !history) && save, row.children.length && dots].filter(Boolean);
     if (all.length !== actions.children.length || all.some((e, i) => e !== actions.children[i])) actions.replaceChildren(...all);
   }
   function draw() {

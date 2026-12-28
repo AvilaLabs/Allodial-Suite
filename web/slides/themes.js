@@ -5,7 +5,7 @@
 'use strict';
 (() => {
   const S = typeof module !== 'undefined' ? require('./format.js') : Slides, F = S.format;
-  const SLOTS = ['bg', 'ink', 'soft', 'dim', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6'], SLOT_NAMES = { bg: 'Background', ink: 'Text', soft: 'Quiet area', dim: 'Quiet text', a1: 'Colour 1', a2: 'Colour 2', a3: 'Colour 3', a4: 'Colour 4', a5: 'Colour 5', a6: 'Colour 6' };
+  const SLOTS = ['bg', 'ink', 'soft', 'dim', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6'], SLOT_NAMES = { bg: 'Background', ink: 'Text', soft: 'Quiet area', dim: 'Quiet text', a1: 'Color 1', a2: 'Color 2', a3: 'Color 3', a4: 'Color 4', a5: 'Color 5', a6: 'Color 6' };
   const colours = (...l) => Object.fromEntries(SLOTS.map((k, i) => [k, l[i]]));
   let n = 0;
   const art = (kind, box, a) => F.object({ id: 'art' + ++n, kind, box, a });

@@ -25,7 +25,7 @@ const ink = (b, page = 1, dpi = 50) => { const p = tools.gray(b, dpi, page); let
   if (tools.pdftoppm) check('pdftoppm draws them', ink(k.bytes()) > ink(files.get('letter')) + 200);
   k.do('move', (t) => Pdf.moveMark(t, refs[9], [100, 300, 160, 340])); d = again(k);
   const g = d.get(refs[9]).list('InkList')[0]; check('a drawing is moved with its points', g[0] > 100 && g[6] < 160 && g[1] > 299 && g[3] < 341, g);
-  k.do('colour', (t) => Pdf.changeMark(t, refs[5], { color: [0, 0.5, 0], width: 4 })); d = again(k); same('another colour and width', [d.get(refs[5]).list('C'), d.get(refs[5]).dict('BS').num('W')], [[0, 0.5, 0], 4]);
+  k.do('colour', (t) => Pdf.changeMark(t, refs[5], { color: [0, 0.5, 0], width: 4 })); d = again(k); same('another color and width', [d.get(refs[5]).list('C'), d.get(refs[5]).dict('BS').num('W')], [[0, 0.5, 0], 4]);
   k.do('answer', (t) => Pdf.reply(t, page, refs[3], { text: 'Yes', by: 'Bo' })); k.do('done', (t) => Pdf.reply(t, page, refs[3], { by: 'Bo', done: true }));
   l = Pdf.marksOf(again(k), 0); same('answers hang on their mark', [l.length, l[3].replies.map((r) => r.text), l[3].done], [all.length, ['Yes'], true]);
   k.do('drop', (t) => Pdf.dropMarks(t, page, [refs[3].num])); l = Pdf.marksOf(again(k), 0); same('answers go with it', [l.length, again(k).pages[0].dict.list('Annots').length], [all.length - 1, all.length - 1]);

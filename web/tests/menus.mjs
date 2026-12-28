@@ -6,7 +6,7 @@ await live('menus', 7438, async (w) => {
   const size = (width, height = 900) => a.c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const own = () => a.js(`[...document.querySelectorAll('.own button')].map(b=>b.textContent).join()`);
   await size(1440);
-  w.check('only the favourites are at the side', (await own()) === 'Docs,Sheets,Slides,Photos,Mail,Calendar', await own());
+  w.check('only the favorites are at the side', (await own()) === 'Docs,Sheets,Slides,Photos,Mail,Calendar', await own());
   await a.click('#top .apps'); await sleep(250); await a.shot('menu-apps');
   w.check('all programs are in the grid', (await a.js(`document.querySelectorAll('.programs [data-own]').length===OWN.length`)));
   await a.click('.programs .round'); await sleep(250); await a.shot('menu-edit');
@@ -18,7 +18,7 @@ await live('menus', 7438, async (w) => {
   await a.key('Escape'); await sleep(150);
   w.check('Escape closes the grid', await a.js(`!document.querySelector('.popup')`));
   await a.safe(); await a.load(); await a.ready();
-  await w.until('the favourites are still there', async () => (await own()).startsWith('Notes,Docs'));
+  await w.until('the favorites are still there', async () => (await own()).startsWith('Notes,Docs'));
 
   await a.click('aside .add'); await sleep(250); await a.shot('menu-add');
   await a.click('[data-new=doc]'); await w.until('the document has the cursor', () => a.js(`!!document.activeElement?.closest?.('.docs-edit')`));
@@ -53,6 +53,7 @@ await live('menus', 7438, async (w) => {
   // The name is changed where it stands.
   await a.click('.viewbar h1'); await a.c('Input.insertText', { text: 'Plans' }); await a.key('Enter'); await sleep(200);
   w.check('the file has its new name', (await a.js(`document.querySelector('.viewbar h1').textContent`)).startsWith('Plans'), await a.js(`document.querySelector('.viewbar h1').textContent`));
-  await size(1000); await sleep(200); await a.shot('menu-1000'); await size(390, 800); await sleep(250); await a.shot('menu-phone');
+  await size(1000); await sleep(200); await a.shot('menu-1000'); await size(390, 800); await sleep(250); await a.click('.viewbar .dots'); await sleep(200); await a.shot('menu-phone');
+  w.check('and one button has what can be done with the file', await a.js(`[...document.querySelectorAll('.popup button')].some(b=>b.textContent==='Rename')`)); await a.key('Escape');
   w.check('on a phone the bar fits', await a.js(`document.documentElement.scrollWidth<=390&&document.querySelector('.viewbar').scrollWidth<=390`));
 });
