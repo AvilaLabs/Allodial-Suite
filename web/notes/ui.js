@@ -220,10 +220,11 @@
       this.unpick(true);
       const from = this.view.rect(id);
       this.closeMenus();
-      this.writer = new N.Writer(this, { id, from });
+      this.writer = new N.Writer(this, { id, from, seek: this.look.q.trim() });
       this.view.cards.get(id)?.el.classList.add('out');
       const w = this.writer, n = w.note;
       if (!w.readonly && !this.view.touched) { const all = E.lines(w.body, w.folded), last = all.findLast((l) => !l.a.done) || all[0]; w.sel = E.caret(last.id, F.length(last.runs)); w.focus(); if (n.body.length) w.scroll.scrollTop = 0; } else { w.root.tabIndex = -1; w.root.focus({ preventScroll: true }); }
+      w.seek?.land(!this.view.touched);
       return w;
     }
     /** A new note, open and with the cursor in it before the key that asked for it writes its letter. */
@@ -401,6 +402,7 @@
       this.menu(at, [
         [all.every((n) => n.pin) ? 'Unpin' : 'Pin', () => this.pin(ids), 'pin'],
         ...(w ? [] : [['Remind me', more((e) => this.remindMenu(ids, e)), 'remind'], ['Colour', more((e) => this.colourMenu(ids, e)), 'colour'], ['Labels', more((e) => this.labelMenu(ids, e)), 'label']]), null,
+        !!w && ['Find in this note', () => w.find(), 'search'],
         !!f?.done && ['Untick all', () => this.change(ids, (n) => ({ body: n.body.map((l) => (l.a.done ? F.row(l.id, F.shape({ ...l.a, done: undefined }), l.runs) : l)) })), 'check'],
         !!f?.done && ['Delete ticked items', () => this.change(ids, (n) => ({ body: n.body.filter((l) => !l.a.done) })), 'close'],
         !!here && ['Make a copy', () => this.twin(one.id), 'copy'],
@@ -471,8 +473,8 @@
     }
     keys() {
       const row = (k, what) => h('div', {}, h('kbd', {}, key(k)), h('span', {}, what)), part = (name, ...l) => h('section', {}, h('h3', {}, name), l.map(([k, w]) => row(k, w)));
-      const box = this.dialog('Keys', h('h2', {}, 'Keys'), h('div', { class: 'nt-keys' }, part('On the board', ['Any letter', 'Begin a new note'], ['Arrows', 'Go from note to note'], ['Enter', 'Open the note'], ['Space', 'Pick the note'], ['Alt+Shift+Arrows', 'Move the note'], ['Delete', 'Move it to the trash'], ['Shift+F10', 'Menu of the note'], ['/', 'Find'], ['Ctrl+A', 'Pick all'], ['Ctrl+Z', 'Undo']),
-        part('In a note', ['Escape', 'Keep it and close'], ['Ctrl+Enter', 'Tick the item'], ['Tab', 'Indent the item'], ['Alt+Shift+Arrows', 'Move the item'], ['Ctrl+Shift+9', 'Checklist'], ['Ctrl+Shift+8', 'Bulleted list'], ['Ctrl+Shift+7', 'Numbered list'], ['Ctrl+Alt+1', 'Heading'], ['Ctrl+B', 'Bold'], ['Ctrl+I', 'Italic'], ['Ctrl+K', 'Link'], ['F6', 'From the text to the buttons'])),
+      const box = this.dialog('Keys', h('h2', {}, 'Keys'), h('div', { class: 'nt-keys' }, part('On the board', ['Any letter', 'Begin a new note'], ['Arrows', 'Go from note to note'], ['Enter', 'Open the note'], ['Space', 'Pick the note'], ['Alt+Shift+Arrows', 'Move the note'], ['Delete', 'Move it to the trash'], ['Shift+F10', 'Menu of the note'], ['/', 'Find a note'], ['Ctrl+A', 'Pick all'], ['Ctrl+Z', 'Undo']),
+        part('In a note', ['Escape', 'Keep it and close'], ['Ctrl+Enter', 'Tick the item'], ['Tab', 'Indent the item'], ['Alt+Shift+Arrows', 'Move the item'], ['Ctrl+Shift+9', 'Checklist'], ['Ctrl+Shift+8', 'Bulleted list'], ['Ctrl+Shift+7', 'Numbered list'], ['Ctrl+Alt+1', 'Heading'], ['Ctrl+B', 'Bold'], ['Ctrl+I', 'Italic'], ['Ctrl+K', 'Link'], ['Ctrl+F', 'Find in the note'], ['F3', 'The next place'], ['F6', 'From the text to the buttons'])),
         h('p', { class: 'nt-hint' }, 'At the start of a line, [] and a space make a checklist, - a list, 1. a numbered one and # a heading. **Bold** and *italic* work while you type.'), h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'solid', onclick: () => box.shut() }, 'Done')));
     }
     seePic(w, m) {
