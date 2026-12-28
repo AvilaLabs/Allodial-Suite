@@ -11,7 +11,7 @@
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('docs') || '{}')); } catch {}
   const prefer = (k, v) => { prefs[k] = v; try { localStorage.setItem('docs', JSON.stringify(prefs)); } catch {} };
   const el = (tag, name, ...kids) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...kids); return e; };
-  const sameText = (a, b) => ['blocks', 'notes', 'comments', 'suggestions', 'page', 'header', 'footer', 'first', 'styles', 'goal'].every((k) => a[k] === b[k]);
+  const sameText = (a, b) => ['blocks', 'notes', 'comments', 'suggestions', 'cards', 'page', 'header', 'footer', 'first', 'styles', 'goal'].every((k) => a[k] === b[k]);
 
   class Editor {
     constructor(element, file, options = {}) {
@@ -166,6 +166,7 @@
       if (!out || this.readonly) return;
       if (this.suggesting && !o.direct && out.doc !== this.doc) out = D.review.suggest(this.doc, out, { by: this.options.name || '', at: Date.now(), sel: this.sel });
       if (out.doc !== this.doc) {
+        if (out.doc.cards.size && E.places(out.doc) !== E.places(this.doc)) out = { ...out, doc: M.rehome(out.doc, this.doc) };
         const t = performance.now(), last = this.undos[this.undos.length - 1];
         if (how !== 'edit' && last && last.how === how && last.open && sameText(last.after, this.doc) && t - last.t < 1500 && t - last.began < 8000) Object.assign(last, { after: out.doc, to: out.sel, t });
         else this.undos.push({ before: this.doc, after: out.doc, from: this.sel, to: out.sel, how, t, began: t, open: true });
@@ -195,7 +196,7 @@
       this.pending = null;
       this.typed = true;
       this.unsaved();
-      this.show({ follow: true });
+      this.show({ follow: doc.blocks !== now.blocks || doc.notes !== now.notes }); // a note or a comment that comes back doesn't move the text
     }
     undo() { this.back(this.undos, this.redos); }
     redo() { this.back(this.redos, this.undos); }
@@ -742,7 +743,7 @@
 
     toClipboard(to) {
       if (E.shut(this.sel)) return false;
-      const blocks = E.copy(this.doc, this.sel), part = { ...this.doc, blocks, seen: {}, comments: new Map(), suggestions: new Map(), header: ['', '', ''], footer: ['', '', ''] };
+      const blocks = E.copy(this.doc, this.sel), part = { ...this.doc, blocks, seen: {}, comments: new Map(), suggestions: new Map(), cards: new Map(), header: ['', '', ''], footer: ['', '', ''] };
       to.setData('text/plain', D.write.text(part).replace(/\n$/, ''));
       to.setData('text/html', D.write.html(part, '', true));
       const bytes = F.write(part);
