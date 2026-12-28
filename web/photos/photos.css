@@ -254,6 +254,7 @@
 /* The slide show. Its sizes come from its own size, so it is the same on a telephone, on a television, and small in its settings. */
 .alps { --least: 13px; position: absolute; inset: 0; z-index: 7; overflow: hidden; container-type: size; background: #000; color: #fff; color-scheme: dark; outline: 0; cursor: none; user-select: none; -webkit-user-select: none; }
 .alps:not(.alps-sample) { width: 100%; height: 100%; }
+.alps[popover] { position: fixed; margin: 0; border: 0; padding: 0; max-width: none; max-height: none; }
 .alps-stage, .alps-layer, .alps-pane, .alps-behind { position: absolute; inset: 0; }
 .alps-stage { touch-action: none; }
 .alps-layer { overflow: hidden; background: #000; }
@@ -266,6 +267,7 @@
 .fill .alps-it { max-width: none !important; max-height: none !important; object-fit: cover; }
 .alps-it.soft { filter: blur(1.2cqmin); }
 .alps-says { position: absolute; left: max(16px, 2.6cqw); bottom: max(16px, 3.4cqh); max-width: 70%; display: flex; flex-direction: column; font-size: max(var(--least), 1.5cqw); line-height: 1.35; text-shadow: 0 0 .12em rgb(0 0 0 / .8), 0 .05em .7em rgb(0 0 0 / .7); translate: calc(var(--dx, 0) * 1cqw) calc(var(--dy, 0) * 1cqh); overflow-wrap: anywhere; }
+.alps-right .alps-says { left: auto; right: max(16px, 2.6cqw); text-align: right; }
 .alps-says span + span { opacity: .85; font-size: .82em; }
 .alps-clock { position: absolute; right: max(16px, 2.6cqw); top: max(14px, 2.8cqh); font-size: max(calc(var(--least) * 1.4), 2.8cqw); line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; text-shadow: 0 0 .08em rgb(0 0 0 / .8), 0 .05em .6em rgb(0 0 0 / .6); translate: calc(var(--dx, 0) * 1cqw) calc(var(--dy, 0) * 1cqh); pointer-events: none; }
 .alps-bar { position: absolute; left: 50%; bottom: max(18px, 3.4cqh); display: flex; gap: max(4px, .5cqw); padding: max(5px, .5cqw); border-radius: 99px; background: rgb(24 24 24 / .82); translate: -50% 0; opacity: 0; pointer-events: none; transition: opacity .2s, translate .2s var(--ease); }

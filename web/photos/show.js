@@ -104,7 +104,8 @@ class Show {
     if (!still()) this.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
     this.awake(); this.stay(); this.tick(); this.ticking = setInterval(() => this.tick(), Math.max(10, 250 / this.speed));
     setTimeout(() => this.soon(), 160);
-    try { await this.el.requestFullscreen?.(); if (this.over && document.fullscreenElement === this.el) await document.exitFullscreen(); this.full = !this.over && document.fullscreenElement === this.el; } catch { /* the window is large enough */ }
+    try { await this.el.requestFullscreen?.(); if (this.over && document.fullscreenElement === this.el) await document.exitFullscreen(); this.full = !this.over && document.fullscreenElement === this.el; } catch { /* then the window */ }
+    this.lift();
   }
   /** Until the first picture is there, its small one is. */
   async soon() {
@@ -263,7 +264,9 @@ class Show {
   /** Shows the buttons and the pointer for a moment. */
   awake(ms = this.paused ? 9000 : 3200) { this.el.classList.add('awake'); clearTimeout(this.dozing); this.dozing = setTimeout(() => this.doze(), ms); }
   doze() { clearTimeout(this.dozing); this.el.classList.remove('awake'); if (this.bar.contains(document.activeElement)) this.el.focus({ preventScroll: true }); }
-  settings() { this.pause(true); this.dialog = window_(this.app, { show: this, done: () => { this.dialog = null; if (this.full && !document.fullscreenElement) this.el.requestFullscreen?.().catch(() => { this.full = false; }); this.pause(false); this.el.focus({ preventScroll: true }); this.doze(); } }); }
+  // Where a page can't have the whole screen, the show lies above all else in the window. As a popover it could never have the screen, so it only becomes one then.
+  lift() { if (this.full || this.over || !this.el.showPopover || this.el.popover) return; this.el.popover = 'manual'; try { this.el.showPopover(); } catch { this.el.popover = null; } }
+  settings() { this.pause(true); this.dialog = window_(this.app, { show: this, done: () => { this.dialog = null; if (this.full && !document.fullscreenElement) this.el.requestFullscreen?.().catch(() => { this.full = false; this.lift(); }); this.pause(false); this.el.focus({ preventScroll: true }); this.doze(); } }); }
   hands() {
     let at = null;
     this.el.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && (Math.abs(e.movementX) + Math.abs(e.movementY) > 1)) this.awake(); });
