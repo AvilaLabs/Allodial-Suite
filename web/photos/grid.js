@@ -3,7 +3,7 @@
 
 (() => {
 const P = globalThis.Photos, { mark, still, EASE } = P.ui, { said } = P.dates;
-const NEAR = 500, FLY = 150;
+const AROUND = 500, FLY = 150;
 let count = 0;
 
 class Grid {
@@ -56,6 +56,8 @@ class Grid {
   draw(whole = false) {
     const L = this.layout; if (!L) return;
     const top = this.scroll.scrollTop, H = this.scroll.clientHeight, want = new Set(), see = [];
+    // Somebody who flies past doesn't see what is above and below the screen, so that comes when it gets slower.
+    const fast = !whole && Math.abs(top - (this.was ?? top)) > H / 2, NEAR = fast ? 40 : AROUND; this.was = top; clearTimeout(this.slow); if (fast) this.slow = setTimeout(() => this.draw(), 90);
     for (let r = L.rowAt(top - NEAR); r < L.rows.length && L.rows[r].y < top + H + NEAR; r++) { const row = L.rows[r], in_ = row.y + row.h > top && row.y < top + H; for (let i = row.from; i < row.to; i++) { want.add(this.items[i].id); if (in_) see.push(this.items[i]); } }
     for (const [id, t] of this.tiles) if (!want.has(id)) { t.remove(); this.tiles.delete(id); this.bare.delete(id); }
     const add = [];
@@ -266,7 +268,7 @@ class Grid {
     for (const what of ['pointerup', 'pointercancel']) this.strip.addEventListener(what, () => { this.scrubbing = false; });
     this.strip.addEventListener('pointerleave', () => { if (!this.scrubbing) this.bubble.classList.remove('on'); });
   }
-  over() { this.end.abort(); this.sees.disconnect(); clearTimeout(this.rest); clearTimeout(this.quiet); cancelAnimationFrame(this.frame); this.turn = -1; }
+  over() { this.end.abort(); this.sees.disconnect(); clearTimeout(this.rest); clearTimeout(this.quiet); clearTimeout(this.slow); cancelAnimationFrame(this.frame); cancelAnimationFrame(this.painting); this.turn = -1; }
 }
 P.Grid = Grid;
 })();
