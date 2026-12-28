@@ -41,7 +41,7 @@ await live('build', 7751, async (w) => {
   const a = await p.pos(grip(1)), b = await p.pos('.alf-card:nth-child(3)'); await p.drag(a, [a[0], b[1] + 60]); w.same('a dragged question', (await titles()).slice(0, 3), [ids[1], ids[2], ids[0]]); await sleep(250); w.same('the page agrees', await shown(), await titles());
   await p.key('z', 2); w.same('undone in one step', await titles(), ids); await sleep(250);
   await p.drag(await p.pos(grip(1)), [a[0], b[1] + 60], { mid: () => p.key('Escape') }); w.same('Escape while dragging leaves it', await titles(), ids);
-  await p.drag(await p.pos(grip(1)), [a[0], 850], { mid: () => sleep(1500) }); w.check('holding it at the edge scrolls on', (await titles()).indexOf(ids[0]) > 6, await titles()); await p.key('z', 2); await p.js('page.app.stage.scrollTop=0'); await sleep(250);
+  await sleep(400); await p.drag(await p.pos(grip(1)), [a[0], 850], { mid: () => sleep(1500) }); w.check('holding it at the edge scrolls on', (await titles()).indexOf(ids[0]) > 6, await titles()); await p.key('z', 2); await p.js('page.app.stage.scrollTop=0'); await sleep(250);
   await p.click('.alf-card:nth-child(3) .alf-edit'); await sleep(250); const o = () => doc('Forms.listed(L[2][1].options).map(([,x])=>x.text||"")'), type = async (l) => { for (const [i, t] of l.entries()) { if (i) await p.key('Enter'); await p.type(t); } };
   await p.click('.alf-card.on .alf-one input'); await type(['One', 'Two', 'Three']); await sleep(50);
   const g = await p.pos('.alf-card.on .alf-one .alf-grip'), t = await p.pos('.alf-card.on .alf-one:nth-child(3)'); await p.drag(g, [g[0], t[1] + 8]); w.same('a dragged option', (await o()).slice(0, 3), ['Two', 'Three', 'One']);
