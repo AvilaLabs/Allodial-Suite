@@ -5,7 +5,7 @@ This is what the programs are meant to do and why. Much of it isn't built. [Stor
 
 ## 1. The parts
 
-The programs are separate and share one base. The base has the key, the encryption, the syncing and the way back from the words.
+The programs are separate and share one base. The base has the key, the encryption, the syncing and the way back from the key.
 Allodial Drive uses it for files, and Allodial Docs and Allodial Sheets open inside Drive. Each program can also be used alone, so Docs can save to
 an ordinary folder. [Programs](PROGRAMS.md) says how one fits in.
 
@@ -17,14 +17,11 @@ a real folder that is kept the same on every computer.
 
 ## 2. The key
 
-Allodial Key opens everything on your own machine, and a server has no accounts. It works with a signing device, or without one as a seed on your
-computer under a password. With a device all your computers have the same key. Without one, the computer that has the seed lets the others in with a
-code. Until the released Allodial Key can open Drive, it can also make 12 words of its own.
+Allodial Key opens everything, and nothing else does. There are no accounts, and the suite makes no words or passwords of its own. Allodial Key works
+with a signing device, or without one as a seed on your computer under a password. With a device all your computers have the same key. Somebody new makes
+their key in Allodial Key on the way in.
 
-Moving to a device means a new seed on the device, and Drive goes on under its key. Whoever copied the old seed can still open what was stored before that.
-
-The page comes from a program on your own computer, so nobody else decides what it does with your key. [Storage](STORAGE.md) says what a website
-would have to be like.
+The page comes from a program on your own computer, so nobody else decides what it does with your key.
 
 
 ## 3. Allodial Drive
@@ -39,7 +36,7 @@ The first thing it has to do is not lose a file.
 5. You can move to another server. A server can stop storing your files, but it can't take the key or the copies you have.
 6. Files stay ordinary files, and all of them can be taken out at once.
 7. You see what takes the space, and deleting frees it when the app says it will.
-8. The words are the only way back. The app says so at the start, and offers a set of seeds such as 2 of 3.
+8. Your Allodial Key is the only way back. If you lose its seed, nobody can reset it.
 
 
 ## 4. Allodial Docs
@@ -117,7 +114,7 @@ times. On a server with only a few people there is no crowd to hide in.
 
 The steady blocks stop when the app does, so the server can see when it is running.
 
-If you lose the words and all of your computers, the files are gone. A server can't search your files for you either.
+If you lose your seed and all of your computers, the files are gone. A server can't search your files for you either.
 
 
 ## 9. Open questions

@@ -26,16 +26,16 @@ The suite uses your Allodial Key. Your seed gives a separate key for encryption 
 other key in here is a hash of that one, with a different label for each use. Nobody can get from it to the everyday key that you sign in with, or to
 your words.
 
-You can open Drive in one of these ways.
+Allodial Key is the only way to open Drive. Drive makes no words and takes none. If you don't have a key yet, you make one in the Allodial Key app. You
+don't need a signing device for that, and can move to one later.
 
-- **With the Allodial Key app.** Drive makes a key pair that it uses once, and opens a page of the app with the public half in the link. The app asks you,
-  and seals the encryption key for that public half. The browser carries the answer back behind a `#`, and that part of an address isn't sent to any server.
-  Drive takes it out of the address bar at once, and only the program that asked can open it. The app has to be on the same computer. How it answers is in
-  section 12 of its protocol. If you say no there, Drive hears of it and stops waiting. The released app doesn't have that part yet.
-- **With another computer of yours.** The new one shows a code, and you type it where Drive is open. This is for a computer that has a different Allodial Key,
-  or none.
-- **With 12 words.** Drive makes them, you write them down, and it asks you for three of them. They are there because the released app can't open Drive
-  yet, and will be removed once it can.
+Drive makes a key pair that it uses once, and opens a page of the Allodial Key app with the public half in the link. The app asks you, and seals the
+encryption key for that public half. The browser carries the answer back behind a `#`, and that part of an address isn't sent to any server. Drive takes
+it out of the address bar at once, and only the program that asked can open it. The app has to be on the same computer. How it answers is in section 12
+of its protocol. If you say no there, Drive hears of it and stops waiting.
+
+A second computer opens Drive with the same Allodial Key. If you have a signing device, it gives each of your computers the same everyday key. Without
+one your seed stays on one computer, and Drive opens there.
 
 **The key is never written down where somebody could read it.** The notes of Drive are encrypted, and take the key to open. A browser has no safe place for
 a key, so it asks you each time Drive starts, and forgets it when you close the last window. The desktop app has the keyring of your system, which opens
@@ -62,28 +62,6 @@ check depends on you. If somebody answers the very first time, and you say yes, 
 
 If nobody has used any of the keys in the answer, and there are numbers without a key, Drive asks whether you have used it before. Then it asks the app for
 the earlier ones, one at a time.
-
-### Letting another computer in
-
-If you have a signing device, all your computers get the same everyday key from it. Drive opens on each of them with the same files, and you need none of
-this. Without a signing device your seed stays on one computer, so a second one can't have the same key. Then the first one lets it in.
-
-1. The new computer makes a code of 16 letters and digits, which are 80 random bits, and a key pair that it uses once. It leaves the public half at the host,
-   sealed under a key made from the code. The name of that piece is made from the code too.
-2. You type the code on a computer where Drive is open. It gets the public half, makes a key pair of its own, and seals Drive's key under what the two pairs
-   have in common together with the code. It leaves that at the host.
-3. The new computer opens it, shows you which files it found, and asks if they are yours. Before you say yes it writes nothing down.
-
-The host never gets the code. It can't read what the two leave there, and it can't put a public half of its own in place of the real one unless it guesses the code
-within ten minutes. Somebody who sees the code later gets nothing out of what the host kept, since that takes the secret half as well. A code works once and
-for ten minutes. Both pieces are removed after it.
-
-Whoever shows you a code gets everything if you type it. Drive says so there, and no program can check for you whose computer it is.
-
-The desktop app then keeps the key in the keyring like any other. A browser has no place for it. If that computer has an Allodial Key of its own, Drive
-offers to use it from then on. It leaves a copy of Drive's key at the host, sealed under the key that this Allodial Key gives, and each start takes one yes in the app.
-Since anybody could have answered in place of the app, Drive asks you first whether you said yes in its window. It refuses an Allodial Key that already opens
-other files. If you have several keys, the newest one decides, because a stolen computer still has the older ones and could leave a copy of something else under them. If there is no Allodial Key on that computer, you let it in again at each start.
 
 
 ## 3. Saving a file
@@ -124,7 +102,7 @@ it. The host marks the piece and deletes it 30 days later. Until then any of you
 so once a day for every piece that is still needed. That is why a thief with one of your computers can't destroy your files. You have 30 days to
 notice, lock the computer out and go back to how things were before.
 
-If you change your mind, you can undo it right away, or go back in time to before you removed it. After 30 days it is gone, and the words don't
+If you change your mind, you can undo it right away, or go back in time to before you removed it. After 30 days it is gone, and your seed doesn't
 bring it back either. The same goes for old versions that Drive removes by itself, so going back in time can reach a little further than the history does. A computer that is still set to put back something the host has already deleted marks it as gone again.
 
 What a document saves while you write would take a lot of room if all of it stayed a month longer. So the program can tell the host, when it stores a piece, that
@@ -176,12 +154,12 @@ The program can be stopped at any moment. It writes down which files it is about
 ones it can't be sure about, and it treats those as new files, so the worst that happens is a second copy.
 
 
-## 7. Coming back from the words
+## 7. Coming back from the seed
 
 Once a month each computer leaves a backup at the host, with the list of all files and versions and how far it had read each lane. It only does
 this once everything in the list has also been said in its lane.
 
-A new computer needs the words and the address of the host. It works out the names under which the backups would be, takes the newest from each
+A new computer needs your Allodial Key and the address of the host. It works out the names under which the backups would be, takes the newest from each
 computer, reads the lanes from there on, and downloads the files. Adding a second computer and recovering after a fire are
 the same thing.
 
@@ -206,7 +184,7 @@ host to delete pieces, but it waits 30 days with that, and your other computers 
 
 On the page, open Computers and press "It was stolen" beside the one that is gone. You say when you last had it, and Drive moves to the next
 key and puts everything back to how it was then. The new key comes from the seed, so it isn't on the stolen computer. For a folder there is
-`allodial-drive new-key FOLDER TIME`. Your other computers need the words once to follow, and Drive asks for it when you open it there.
+`allodial-drive new-key FOLDER TIME`. Your other computers need the new key too, and Drive asks for it when you open it there.
 
 The first computer that moves says so under the old key, and writes down under the new one how far it had read each of the others. A computer that
 follows later brings along what was done on it. What it heard from others after that point doesn't count, since it could be the thief. The exception is a
@@ -217,13 +195,9 @@ the old key. It is sent under the new one.
 After that the thief hears nothing new and nobody listens to them. What they could read before, they can still read. So can they read what another of
 your computers sends in the seconds before it hears of the new key.
 
-Drive takes the new key from where the first one came from. It asks for your words, or for the key that Allodial Key has after you replaced the
-everyday key there. Either way the key in use has to come along, or Drive refuses the new one. The app gives the keys it gave before each time, so that
+Drive asks for the key that Allodial Key has after you replaced the everyday key there. Either way the key in use has to come along, or Drive refuses the new one. The app gives the keys it gave before each time, so that
 is nearly always so. If your other computers went on with a key from in between, Drive asks the app for those too. It can also be that another computer
 isn't done yet, or that it has another key with the same number as one of yours. Drive says so, lets you look again, and only then asks for more keys.
-
-A computer that was let in with a code doesn't get the new key by itself, or the stolen one would get it too. You let the others in again. If one of them opens Drive
-with an Allodial Key of its own, that works again from then on.
 
 It can stop at any point, because the connection goes or the computer does. Until everything is written down the old key opens Drive, and after that the new
 one does. The tests stop it after each single step.
@@ -256,12 +230,6 @@ Search goes by the names of your files, and by what is in texts, documents, spre
 once. A folder is downloaded as one zip file, which the browser puts together.
 
 
-**Where the page comes from matters more than anything else here.** Whoever sends the page decides what it does with your key. So the program that
-serves it runs on your own computer, and you open Drive there in the browser or in the desktop app. There is no website for it.
-
-There may be one later, for a computer where you can't install anything. It would be able to do less. Its pages would come from another server than the one that has
-your files, so that nobody runs both. It would be off until you allow it from a computer of yours, and there would be folders it can't open.
-
 **The desktop app** shows the same page in the web view that comes with the system. The page is inside the program and has an address that only exists there, so
 it doesn't come from a server and there is no port that another program could take. Drive's page can't go anywhere else in that window. A link opens in your
 browser.
@@ -283,7 +251,6 @@ It does learn these things today.
 - Which pieces you remove, and that they go together. That tells it roughly how large the removed file was.
 - When a page opens a file, and roughly how large the file is. A folder on your computer has everything already and asks for nothing.
 - When each computer is on.
-- That a computer was let in, from two pieces that are left and removed within a few minutes.
 - Which lanes and pieces belong to one person, since they are asked for over one connection. Your computers are also connected with each other this way.
 - Where you are, by your internet address, once this runs over the internet. Tor isn't in it yet.
 
@@ -293,16 +260,15 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 ## 12. What is missing
 
 - **It only runs on one computer.** The program refuses a host that isn't on the same machine, because the connection has no protection of its own yet.
-  So a second computer can't reach it either. Letting one in works, and for now you can only try it with two browsers.
-- **The released Allodial Key app can't open it yet.** Until it can, Drive takes words. The program for the terminal only has the public test words.
+- **Allodial Key has no release yet.** Until it has one, you build the app from its code. The program for the terminal only has the public test words.
 - **Drive notices a replaced key only when it asks the app.** In a browser that is at the next start. The desktop app with a keyring doesn't ask by itself.
 - **An Allodial Key app that is too old** shows its own error, and Drive goes on waiting.
 - **The lanes are never cleaned up.** That is mostly filler, about 9 MB a day for a computer that is always on. The program's own notes grow too.
 - **There is no limit** on how much somebody stores, and no way to pay.
 - **If the only copy is damaged, it is gone.** An old version is only at the host. So is what a computer said shortly before it was stolen, if no
   other computer had heard it. If the host loses that, nobody can bring it back, and only some of it can be noticed.
-- **In a browser, the page comes from the program that is also the host.** That is fine while both are on your own computer. Once the host is somewhere else, the two have
-  to be separate programs. The desktop app has its page inside of it.
+- **In a browser, the page comes from the host.** That is fine while the host is your own computer. A dishonest one could send a page that steals your files. The desktop
+  app has its page inside of it.
 - If none of your computers is on for 30 days after a thief asked the host to delete something, it is deleted. What is in a folder on one of them is still there
   and is sent again.
 - Only the page can remove something for good. There is no command for a folder yet.
@@ -323,7 +289,7 @@ were, old versions are removed for good and brought back, others go by themselve
 one can be followed. At the end these have to hold.
 
 - What nobody replaced or deleted is in the folder, on every computer.
-- What was once called safe can be brought back with the words and the host alone, unless nobody has wanted it for 30 days.
+- What was once called safe can be brought back with the key and the host alone, unless nobody has wanted it for 30 days.
 - All computers show the same folder, and so does a new one.
 - A folder that is put back shows what it did then.
 
@@ -335,7 +301,7 @@ says about each file has to agree with the folder. One computer after the other
 comes and goes in there too, with few numbers for all of them.
 
 `web/tests` runs the real page in a browser without a window, against a real host. It adds, edits, renames, moves and deletes, goes back in time,
-locks out a stolen computer, opens Drive with words and with an answer as Allodial Key gives it, goes on with later, earlier and missing keys, gets forged answers and one with 300 keys, lets computers in with a code, looks for the key in the files of the browser, searches, downloads a folder, edits one file in two browsers, writes in a document and a spreadsheet in both at once, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
+locks out a stolen computer, opens Drive with an answer as Allodial Key gives it, goes on with later, earlier and missing keys, gets forged answers and one with 300 keys, looks for the key in the files of the browser, searches, downloads a folder, edits one file in two browsers, writes in a document and a spreadsheet in both at once, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
 
 `desktop/try.py` uses the desktop app on a screen that nobody sees, with a folder beside it and a keyring of its own, and without one. With the folder of
 Allodial Key's repository in `ALLODIAL_KEY`, it and `web/tests` also open Drive with the real app.

@@ -5,8 +5,9 @@
 //!
 //!   m / 75698983' / identity' / 1' / generation' / c0' / c1' / c2' / c3'
 //!
-//! and nobody can work out the everyday key from it. Either the app gives it and the words stay where they are, or the
-//! words are typed in here, and both ways lead to the same key. Everything after this only sees a list of `Numbered`.
+//! and nobody can work out the everyday key from it. The app gives it, and the seed stays where it is. Everything after
+//! this only sees a list of `Numbered`. For trying things out there are test words that everybody knows. Nothing here takes
+//! words from anybody.
 
 use crate::crypto::{self, th, Key};
 use hmac::{Hmac, Mac};
@@ -22,7 +23,9 @@ pub const CONTEXT: &str = "program:allodial-suite";
 pub type Numbered = (u32, Key);
 const PURPOSE: u32 = 75_698_983;
 const HARD: u32 = 0x8000_0000;
-const WORDS: &str = include_str!("bip39-english.txt");
+/// Everybody knows these. They are for the demo, for looking around and for the tests.
+pub const TEST_WORDS: &str =
+    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
 fn hmac512(key: &[u8], parts: &[&[u8]]) -> [u8; 64] {
     let mut m = <Hmac<Sha512> as Mac>::new_from_slice(key).expect("any length");
@@ -32,34 +35,15 @@ fn hmac512(key: &[u8], parts: &[&[u8]]) -> [u8; 64] {
     m.finalize().into_bytes().into()
 }
 
-/// The BIP39 seed. Says what is wrong with the words if something is.
-pub fn seed(words: &str) -> Result<[u8; 64], String> {
-    let list: Vec<&str> = WORDS.split_whitespace().collect();
-    let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
-    if !matches!(words.len(), 12 | 15 | 18 | 21 | 24) {
-        return Err(format!("there are {} words, and it has to be 12, 15, 18, 21 or 24", words.len()));
-    }
-    let mut bits = Vec::new();
-    for (i, w) in words.iter().enumerate() {
-        let n = list.binary_search(&w.as_str()).map_err(|_| format!("word {} isn't in the list", i + 1))?;
-        bits.extend((0..11).rev().map(|b| n >> b & 1 == 1));
-    }
-    let check = words.len() / 3;
-    let entropy: Vec<u8> =
-        bits[..bits.len() - check].chunks(8).map(|c| c.iter().fold(0, |a, &b| a << 1 | u8::from(b))).collect();
-    let sum = crate::crypto::sha256(&entropy)[0];
-    if (0..check).any(|i| bits[bits.len() - check + i] != (sum >> (7 - i) & 1 == 1)) {
-        return Err("the words don't fit together, so one of them is wrong or in the wrong place".into());
-    }
-    // PBKDF2-HMAC-SHA512, 2048 rounds, one block.
-    let phrase = words.join(" ");
+/// The seed of words that are part of a program, for trying things out. It doesn't check them.
+pub fn test_seed(phrase: &str) -> [u8; 64] {
     let mut u = hmac512(phrase.as_bytes(), &[b"mnemonic", &1u32.to_be_bytes()]);
     let mut out = u;
     for _ in 1..2048 {
         u = hmac512(phrase.as_bytes(), &[&u]);
         out.iter_mut().zip(u).for_each(|(o, x)| *o ^= x);
     }
-    Ok(out)
+    out
 }
 
 /// The everyday key for a context. Every step is hardened, so it only takes private keys.
@@ -78,24 +62,14 @@ pub fn everyday(seed: &[u8; 64], identity: u32, generation: u32, context: &str) 
     key.secret_bytes()
 }
 
-/// The keys from words, for each generation up to `newest`. The oldest is first.
-pub fn from_words(words: &str, newest: u32) -> Result<Vec<Numbered>, String> {
-    let seed = seed(words)?;
-    Ok((0..=newest).map(|g| (g, encryption_key(&everyday(&seed, 0, g, CONTEXT)))).collect())
+/// The keys from the test words, for each generation up to `newest`. The oldest is first.
+pub fn test_keys(newest: u32) -> Vec<Numbered> {
+    let seed = test_seed(TEST_WORDS);
+    (0..=newest).map(|g| (g, encryption_key(&everyday(&seed, 0, g, CONTEXT)))).collect()
 }
 
 fn encryption_key(everyday: &Key) -> Key {
     th("authority/v0/encryption-key", &[everyday])
-}
-
-/// Twelve new words. What is given has to be random.
-pub fn new_words(random: &[u8; 16]) -> String {
-    let all = u128::from_be_bytes(*random);
-    let sum = u128::from(crypto::sha256(random)[0] >> 4);
-    let list: Vec<&str> = WORDS.split_whitespace().collect();
-    // 128 bits and 4 more to check them, 11 for each word.
-    let word = |i: u32| if i < 11 { (all >> (117 - 11 * i)) & 2047 } else { (all & 127) << 4 | sum };
-    (0..12).map(|i| list[word(i) as usize]).collect::<Vec<_>>().join(" ")
 }
 
 // ---- from the Allodial Key app ------------------------------------------------------------------------
@@ -105,7 +79,7 @@ pub fn ask(secret: &[u8; 32]) -> Option<[u8; 33]> {
     Some(SecretKey::from_slice(secret).ok()?.public_key(&Secp256k1::signing_only()).serialize())
 }
 
-/// The keys in the app's answer. The oldest is first, as in `from_words`, so the last one is the one to write with.
+/// The keys in the app's answer. The oldest is first, as in `test_keys`, so the last one is the one to write with.
 ///
 /// The answer is a point of the app's, and then a generation and a key as often as there are keys, sealed for the two
 /// points together. There the one to write with comes first.
@@ -127,8 +101,6 @@ pub fn from_app(secret: &[u8; 32], answer: &[u8]) -> Option<Vec<Numbered>> {
 mod tests {
     use super::*;
 
-    const ABOUT: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-
     fn hex(b: &[u8]) -> String {
         b.iter().map(|x| format!("{x:02x}")).collect()
     }
@@ -136,7 +108,7 @@ mod tests {
     /// Against docs/examples.json in the Allodial Key repository.
     #[test]
     fn same_keys_as_allodial_key() {
-        let s = seed(ABOUT).unwrap();
+        let s = test_seed(TEST_WORDS);
         assert!(hex(&s).starts_with("5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc1"));
         let secp = secp256k1::Secp256k1::signing_only();
         for (identity, want) in [
@@ -148,20 +120,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn new_words_are_right() {
-        assert_eq!(new_words(&[0; 16]), ABOUT);
-        // From the test vectors of BIP39.
-        assert_eq!(
-            new_words(&[0x7f; 16]),
-            "legal winner thank year wave sausage worth useful legal winner thank yellow"
-        );
-        for i in 0..200u8 {
-            let random: [u8; 16] = crypto::sha256(&[i])[..16].try_into().unwrap();
-            assert!(seed(&new_words(&random)).is_ok());
-        }
-    }
-
     fn unhex(s: &str) -> Vec<u8> {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
@@ -170,7 +128,7 @@ mod tests {
     #[test]
     fn the_key_for_encryption() {
         let want = "10f3a266dbd13f5a965b05cd8695ea13294cf8b82a8364f9af2c0a97aba7344b";
-        let words = from_words(ABOUT, 1).unwrap();
+        let words = test_keys(1);
         assert_eq!((words.len(), words[0].0, hex(&words[0].1).as_str()), (2, 0, want));
         let mut secret = [0; 32];
         secret[31] = 5;
@@ -202,12 +160,5 @@ mod tests {
         let mut wrong = answer;
         *wrong.last_mut().unwrap() ^= 1;
         assert_eq!(from_app(&secret, &wrong), None);
-    }
-
-    #[test]
-    fn mistyped_words_are_noticed() {
-        assert!(seed(&ABOUT.replace("about", "abandon")).unwrap_err().contains("fit together"));
-        assert!(seed(&ABOUT.replace("about", "abuot")).unwrap_err().contains("word 12"));
-        assert!(seed("abandon about").unwrap_err().contains("2 words"));
     }
 }

@@ -223,7 +223,7 @@ pub(crate) struct Noted {
     event: Event,
 }
 
-/// What was found at the host for a set of words.
+/// What was found at the host for a key.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Found {
     Nothing,
@@ -1703,7 +1703,7 @@ impl Rows {
     /// counts. Those that follow bring what they said themselves, and of the others only what counts.
     pub fn next_generation(&mut self, roots: &[Key]) -> Result<()> {
         let Some(at) = roots.iter().position(|r| r == self.root()) else {
-            return Err(Fail::Disk("these words aren't the ones this folder was set up with".into()));
+            return Err(Fail::Disk("this isn't the key this folder was set up with".into()));
         };
         let later = &roots[at + 1..];
         let last = later.last().ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;
@@ -2179,7 +2179,7 @@ pub fn in_use(host: &dyn Host, roots: &[Key]) -> Result<Vec<bool>> {
     Ok(have.into_iter().map(|h| h != Have::No).collect())
 }
 
-pub(crate) fn mark(root: &Key) -> (Name, Key) {
+fn mark(root: &Key) -> (Name, Key) {
     (th("allodial-suite/v0/mark-name", &[root]), th("allodial-suite/v0/mark-key", &[root]))
 }
 

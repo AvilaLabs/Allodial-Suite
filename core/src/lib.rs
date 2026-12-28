@@ -7,7 +7,6 @@ pub mod disk;
 #[cfg(unix)]
 pub mod drive;
 pub mod host;
-pub mod join;
 pub mod keys;
 pub mod model;
 pub mod rows;

@@ -5,6 +5,7 @@
 With ALLODIAL_KEY=folder, the `host` folder of Allodial Key's repository, it also opens Drive with that app, which then has
 the test words. It never asks the app that may be running on this computer."""
 
+import hmac
 import json
 import os
 import pathlib
@@ -18,7 +19,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROGRAM = pathlib.Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')) / 'debug/allodial-drive-app'
 PICTURES = sys.argv[1:] and pathlib.Path(sys.argv[1]).resolve()
-PORT = 47119
+PORT = 47118 if os.environ.get('INSIDE') == 'key' else 47119  # both run at once
 FILE = "[...S.files.values()].find(f=>cur(f)?.name===%s)"
 
 
@@ -103,21 +104,41 @@ def read(p: pathlib.Path):
     return p.read_text() if p.exists() else None
 
 
+class Key:
+    """Somebody's Allodial Key app, or what answers in its place."""
+    def __init__(self, who: str):
+        self.p = subprocess.Popen(['node', pathlib.Path(__file__).parent.parent / 'web/tests/standin.mjs', str(PORT), who])
+        wait(f'Allodial Key of {who} runs', lambda: socket.socket().connect_ex(('127.0.0.1', PORT)) == 0)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.p.kill()
+        self.p.wait()
+
+
 def own_key(at: pathlib.Path):
-    """With words that aren't kept, as anybody's own would be: first with a keyring and then without."""
+    """With a key that isn't kept, as anybody's own would be: first with a keyring and then without."""
     files = at / 'Files'
     files.mkdir(parents=True)
+    mine = hmac.new(b'me', b'0', 'sha256').digest()  # what the stand-in gives
+    h1, says = "document.querySelector('dialog.start h1')?.textContent", "document.querySelector('dialog.start')?.innerText"
+    use = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('Use Allodial Key')).click(),1)"
 
     def nowhere(when: str):
         all_files = [p for p in at.rglob('*') if p.is_file()]
         check(f'there are notes {when}', any('IndexedDB' in str(p) for p in all_files) and (files / '.allodial-drive/key').exists())
         # The database removes files of its own at any time.
-        found = [str(p) for p in all_files if any(k in still_there(p) for k in (ROOT_KEY, ROOT_KEY.hex().encode()))]
+        found = [str(p) for p in all_files if any(k in still_there(p) for k in (mine, mine.hex().encode()))]
         check('and the key is in none of them', not found, found)
 
     a = App(at)
-    a.js(f"real.keys.words('{WORDS}')")
-    a.until('it opens with words', "S.ready&&S.how==='words'")
+    with Key('me'):
+        a.js(use)
+        a.until('it asks whose key that is', f"/Did your own Allodial Key answer/.test({says})")
+        a.js(BUTTON % 'Yes, it’s mine')
+        a.until('it opens with Allodial Key', "S.ready&&S.how==='app'")
     a.js("addReal([new File(['mine'],'Mine.txt')])")
     a.js('real.desktop.choose()')
     wait('the folder has it', lambda: read(files / 'Mine.txt') == 'mine')
@@ -127,28 +148,32 @@ def own_key(at: pathlib.Path):
     nowhere('afterwards')
     (files / 'More.txt').write_text('more')
     a = App(at)
-    a.until('with a keyring it opens again without asking', "S.ready&&!document.querySelector('dialog.start')&&S.how==='words'")
+    a.until('with a keyring it opens again without asking', "S.ready&&!document.querySelector('dialog.start')&&S.how==='app'")
     check('and says where the key is', a.js("(go('computers'),document.querySelector('#page').innerText)").count('in the keyring') == 1)
     a.until('and so does the folder', f"!!{FILE % '`More.txt`'}")
-    check('the next key takes the words', 'new key' in a.js('real.nextKey(null).catch(e=>e.message)'))
+    check('the next key has to come from there too', 'new key' in a.js('real.nextKey(null).catch(e=>e.message)'))
     a.close()
     (files / 'Third.txt').write_text('third')
     a = App(at, ring=False)
-    a.until('without one it asks', "document.querySelector('dialog.start h1')?.textContent==='Type your words'")
+    a.until('without one it asks', f"{h1}==='Open your files'")
     a.until('and the folder waits', 'real.desktop.folder?.at&&real.desktop.folder.id==null&&!real.desktop.folder.trouble')
     a.picture('locked')
-    a.js(f"real.keys.words('{'legal winner thank year wave sausage worth useful legal winner thank yellow'}').catch(e=>{{window.said=e.message}})")
-    a.until('other words don’t do', "/aren't the ones/.test(window.said)")
-    a.js(f"real.keys.words('{WORDS}')")
-    a.until('the right ones do', "S.ready&&!document.querySelector('dialog.start')")
+    with Key('somebody else'):
+        a.js(use)
+        a.until('another Allodial Key doesn’t do', f"/That key doesn’t open your files/.test({says})")
+        check('and opens nothing', a.js('!S.ready'))
+        a.js(BUTTON % 'Back')
+    with Key('me'):
+        a.js(use)
+        a.until('the right one does', "S.ready&&!document.querySelector('dialog.start')")
     a.until('also for the folder', f"!!{FILE % '`Third.txt`'}")
     a.until('all of it is safe', 'real.desktop.folder.safe&&S.safe')
     a.close()
     nowhere('without a keyring')
     a = App(at, ring=False)
-    a.until('it asks the next time too', "document.querySelector('dialog.start h1')?.textContent==='Type your words'")
+    a.until('it asks the next time too', f"{h1}==='Open your files'")
     a.js('real.keys.leave()')
-    a.until('and can forget everything without the key', "document.querySelector('dialog.start h1')?.textContent==='Your files, and only yours'")
+    a.until('and can forget everything without the key', f"{h1}==='Your files, and only yours'")
     wait('the folder as well', lambda: not (files / '.allodial-drive').exists())
     check('whose files stay', sorted(p.name for p in files.iterdir()) == ['Mine.txt', 'More.txt', 'Third.txt'])
     a.close()

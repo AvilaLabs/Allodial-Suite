@@ -21,8 +21,8 @@ Allodial Messages is a messenger for Android. For now it is only there to try ou
 everybody knows, so write nothing private in it. [How to try it](messages/README.md) is next to its code.
 
 **Don't keep your only copy of anything in it yet.** It's new and nobody outside the project has
-reviewed it. The server has to be on the same computer. The released Allodial Key app can't open Drive
-yet, so until the next one you open it with 12 words that Drive makes for you.
+reviewed it. The server has to be on the same computer. Allodial Key has no release yet, and Drive opens
+with nothing else. Until then you can look around with test words that everybody knows.
 
 
 ## Trying it
@@ -35,7 +35,7 @@ You need Linux, Rust, and clang with llvm-ar.
 
 Then open http://127.0.0.1:7391. The `laptop` and `desktop` folders in `~/allodial-demo` stand for two
 computers, and `host` has everything the server gets to see. The demo uses test words that everybody
-knows. To begin with words of your own, run `web` instead of `demo`, with another folder.
+knows. To open it with your own Allodial Key, run `web` instead of `demo`, with another folder.
 
 The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are called `libgtk-3-dev` and
 `libwebkit2gtk-4.1-dev` on Debian and Ubuntu. This builds it and puts it with your other apps:
@@ -45,8 +45,8 @@ The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are cal
 
 ## What's missing
 
-- A release of Allodial Key that can open Drive
-- Your own words for the folder program, which only has the test words
+- A release of Allodial Key
+- Your own key for the folder program in the terminal, which only has the test words
 - A server on another computer
 - Searching inside PDFs and pictures
 - Cleaning up what your computers told each other long ago

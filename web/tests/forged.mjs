@@ -13,7 +13,7 @@ await live('forged', 7421, async (w) => {
   const [A, a] = await start(forger, 0);
   await w.until('it asks whose key that is', async () => /Did your own Allodial Key answer/.test(await says(a))); await a.shot('forged-first'); await sleep(1500);
   w.check('nothing is written down before', [await notes(a), stored() - before, await a.js('S.ready||false')].join() === '0,0,false', [await notes(a), stored() - before]);
-  for (const x of [`real.keys.words('${'abandon '.repeat(11)}about')`, 'real.nextKey(null)', 'real.keys.again()']) w.check(`${x.slice(0, 15)} doesn’t get around it`, /whose key/.test(await fails(a, x)), await fails(a, x));
+  for (const x of ['real.nextKey(null)', 'real.keys.again()']) w.check(`${x.slice(0, 15)} doesn’t get around it`, /whose key/.test(await fails(a, x)), await fails(a, x));
   await a.load(); await w.until('it starts over if the window is closed', async () => /only yours/.test(await says(a)));
   await give(A, a, 'Use Allodial Key', forger, 0); await w.until('and asks again', async () => /Did your own/.test(await says(a))); await a.unwatched(() => a.click(a.text('No, or', 'dialog'), { wait: 900 }));
   await w.until('a no forgets it', async () => /only yours/.test(await says(a))); w.check('altogether', await notes(a) === 0 && stored() === before);

@@ -1,5 +1,5 @@
-//! Allodial Drive, for trying out. The page in the browser takes your own key. This program only has the test words, for
-//! the demo and for folders, so nobody's own key passes through it.
+//! Allodial Drive, for trying out. The page in the browser opens with your Allodial Key. This program only has the test
+//! words, for the demo and for folders, so nobody's own key passes through it.
 
 use allodial_drive::wishes::{self, Wish};
 use allodial_drive::{now, page};
@@ -15,9 +15,6 @@ use suite_core::{keys, Fail, Result};
 use suite_host::client;
 use suite_host::disk::DiskHost;
 use suite_host::server;
-
-const TEST_WORDS: &str =
-    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 /// How many generations of the key are looked for.
 const GENERATIONS: u32 = 16;
 
@@ -35,7 +32,7 @@ allodial-drive new-key FOLDER [TIME]  after a computer was stolen. It goes on wi
                                       doesn't have, and puts everything back if you say to when. Use it for each
                                       of your other folders too, without a time
 
-With `web` you open Drive with your own key. The others use public test words, so whatever you put in those folders
+With `web` you open Drive with your Allodial Key. The others use public test words, so whatever you put in those folders
 can be read by anybody who gets hold of the host's folder. This is a first version, so keep another copy.";
 
 fn main() {
@@ -121,7 +118,7 @@ fn start(name: &str, dir: &Path, address: &str) -> Result<Drive> {
     match found {
         Found::Nothing => say(name, "set up. The host has nothing for this key yet"),
         Found::Damaged => say(name, "set up. The host has something for this key, and it can't be read"),
-        Found::Files(_) => say(name, "set up from the words. Bringing back what the host has"),
+        Found::Files(_) => say(name, "set up. Bringing back what the host has"),
     }
     Ok(d)
 }
@@ -218,7 +215,7 @@ fn one_round(name: &str, dir: &Path, address: &str, drive: &mut Option<Drive>) -
 }
 
 fn roots() -> Result<Vec<Key>> {
-    Ok(keys::from_words(TEST_WORDS, GENERATIONS - 1).map_err(Fail::Disk)?.into_iter().map(|k| k.1).collect())
+    Ok(keys::test_keys(GENERATIONS - 1).into_iter().map(|k| k.1).collect())
 }
 
 /// Names come from other computers too, so nothing in them may reach the terminal as a command.

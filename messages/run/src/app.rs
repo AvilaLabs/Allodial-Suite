@@ -152,7 +152,7 @@ impl Inner {
 
     fn device(&self) -> Result<SoftDevice, String> {
         let words = PEOPLE.get(usize::from(self.settings.person)).ok_or("There are four sets of test words.")?;
-        Ok(SoftDevice(suite_core::keys::seed(words)?))
+        Ok(SoftDevice(suite_core::keys::test_seed(words)))
     }
 }
 
