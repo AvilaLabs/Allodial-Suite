@@ -39,8 +39,33 @@ pub fn answer(what: u32, input: &[u8]) -> Result<Vec<u8>, String> {
         24 => write::write(&draft(p).ok_or_else(odd)?),
         25 => Ok(utf7(input, b'&').into_bytes()),
         26 => Ok(folder7(&loose(input)).into_bytes()),
+        27 => Ok(digest(input)),
+        28 => Ok(trim(input)),
         _ => Err(odd()),
     }
+}
+
+/// SHA-256 as rustls has it. It gives a mail a name that is the same on every computer.
+pub fn digest(b: &[u8]) -> Vec<u8> {
+    use rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256;
+    let suite = TLS13_AES_128_GCM_SHA256.tls13().expect("a suite of TLS 1.3");
+    suite.common.hash_provider.hash(b).as_ref().to_vec()
+}
+
+/// The beginning of a large mail, without what there is of its files. They are fetched when somebody opens them.
+pub fn trim(raw: &[u8]) -> Vec<u8> {
+    let m = Mail::read(raw);
+    let mut all = m.shown().1;
+    all.sort_by_key(|p| p.body.start);
+    let (mut out, mut at) = (Vec::with_capacity(raw.len()), 0);
+    for p in all {
+        if p.body.len() > 1000 && p.body.start >= at {
+            out.extend_from_slice(&raw[at..p.body.start]);
+            at = p.body.end;
+        }
+    }
+    out.extend_from_slice(&raw[at..]);
+    out
 }
 
 fn list_people(j: &mut Json, key: &str, m: &Mail) {
@@ -173,4 +198,16 @@ fn draft(mut p: Pieces) -> Option<Draft> {
         }
     }
     Some(d)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_name_and_a_short_form() {
+        assert_eq!(super::digest(b"abc")[..4], [0xba, 0x78, 0x16, 0xbf]);
+        let raw = format!("Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\nHello\r\n--x\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--x\r\nContent-Type: text/plain\r\n\r\nBye\r\n--x--\r\n", "QUJD".repeat(1000));
+        let short = String::from_utf8(super::trim(raw.as_bytes())).unwrap();
+        assert!(short.len() < 300 && short.contains("Hello") && short.contains("Bye") && short.contains("a.pdf"), "{short}");
+        assert_eq!(super::trim(&raw.as_bytes()[..2000]).len(), raw.find("QUJD").unwrap());
+    }
 }

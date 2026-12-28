@@ -314,6 +314,7 @@ fn mails_of_all_kinds() {
         let l = read::look(s).s;
         assert!(!l.contains(['\r', '\n']));
         read::show(s);
+        read::look(&read::trim(s));
         let m = mime::Mail::read(s);
         let mut all = vec![];
         m.body.leaves(&mut all);
