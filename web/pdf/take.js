@@ -95,7 +95,7 @@ function preview(bytes) {
     const doc = new Doc(bytes), g = Pdf.textSteps(doc, doc.pages[0], 250); let r; do r = g.next(); while (!r.done);
     const l = copyOf(r.value).split(/\n+/).map((s) => s.trim()).filter(Boolean);
     return { title: (l[0] || '').slice(0, 80), paras: l.slice(1, 8).map((s) => s.slice(0, 240)) };
-  } catch (e) { return { title: '', paras: [e?.kind === 'locked' ? 'This file has a password.' : ''].filter(Boolean) }; }
+  } catch (e) { return e?.kind === 'locked' || e?.kind === 'sealed' ? { title: '', paras: ['This file has a password.'], locked: true } : { title: '', paras: [] }; }
 }
 const image = (b) => fromPictures([b]);
 Object.assign(Pdf, {

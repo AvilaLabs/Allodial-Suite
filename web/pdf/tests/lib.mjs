@@ -19,7 +19,7 @@ export function done() { if (tmp) rmSync(tmp, { recursive: true, force: true });
 export const seed = (s) => () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9 >>> 0) / 2 ** 32);
 
 let tmp = null;
-const dir = () => { if (!tmp) { const base = existsSync('/dev/shm') ? '/dev/shm/allodial-pdf' : join(tmpdir(), 'allodial-pdf'); mkdirSync(base, { recursive: true }); tmp = mkdtempSync(base + '/t-'); } return tmp; };
+const dir = () => { if (!tmp) { const base = !process.env.TMPDIR && existsSync('/dev/shm') ? '/dev/shm/allodial-pdf' : join(tmpdir(), 'allodial-pdf'); mkdirSync(base, { recursive: true }); tmp = mkdtempSync(base + '/t-'); } return tmp; };
 const has = (c) => { try { execFileSync('which', [c], { stdio: 'ignore' }); return true; } catch { return false; } };
 const latin = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 export const tools = {

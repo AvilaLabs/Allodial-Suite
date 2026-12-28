@@ -50,6 +50,7 @@ const be = (v, n) => { const o = []; for (let i = n - 1; i >= 0; i--) o.push(Mat
 
 /** Puts what changed behind the file as it is, so that everything before stays as it was, byte for byte. */
 function append(doc, changed, trailer = doc.trailer) {
+  if (doc.lock) throw new Trouble('Nothing can be written behind an encrypted file.');
   const list = [...changed].filter(([, x]) => x !== undefined).sort((a, b) => a[0] - b[0]);
   if (!list.length) return doc.whole;
   const parts = [doc.whole], at = [], start = doc.b.length;
