@@ -110,6 +110,12 @@ await live('ui', 7506, async (w) => {
   check('arrows in a menu', (await n(`document.activeElement.textContent`)).startsWith('Footnote'));
   await t.key('Escape'); await sleep(50); check('and back to the text', await n(`document.activeElement===Docs.now().edit&&!document.querySelector('.docs-pop')`));
 
+  // From right to left.
+  await t.open('שלום עולם\n\nLeft');
+  check('Hebrew starts at the right', await n(`(()=>{const p=document.querySelector('.docs-edit .para'),r=document.createRange();r.selectNodeContents(p);return p.getBoundingClientRect().right-r.getClientRects()[0].right<2})()`));
+  await t.at(0, 0); const before = await n(`Docs.now().caretBox().left`); await t.key('ArrowLeft'); await sleep(50);
+  check('and the arrows go the way they point', (await n(`Docs.now().caretBox().left`)) < before && (await t.sel())[1] === 1, await t.sel());
+
   // Narrow.
   await t.open('# Title\n\nSome words that are long enough to fill more than one line on a phone.\n\n| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |');
   await t.size(390, 780, true); await sleep(300);
