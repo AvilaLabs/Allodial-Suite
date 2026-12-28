@@ -3,13 +3,15 @@
 'use strict';
 
 const PROGRAMS = {
-  doc: { of: Docs, name: 'Docs', blank: 'Untitled', new: 'New document', from: ['docx', 'md', 'markdown'], office: 'docx' },
-  sheet: { of: Sheets, name: 'Sheets', blank: 'Untitled', new: 'New spreadsheet', from: ['xlsx', 'csv', 'tsv'], office: 'xlsx' },
-  form: { of: Forms, name: 'Forms', blank: 'Untitled', new: 'New form', from: [], office: 'csv' },
+  doc: { of: Docs, app: 'docs', name: 'Docs', blank: 'Untitled', new: 'New document', from: ['docx', 'md', 'markdown'], office: 'docx' },
+  sheet: { of: Sheets, app: 'sheets', name: 'Sheets', blank: 'Untitled', new: 'New spreadsheet', from: ['xlsx', 'csv', 'tsv'], office: 'xlsx' },
+  form: { of: Forms, app: 'forms', name: 'Forms', blank: 'Untitled', new: 'New form', from: [], office: 'csv' },
   // One of these is usually enough, so the side bar opens it at once.
-  note: { of: Notes, name: 'Notes', blank: 'Notes', new: 'New board of notes', from: [], office: 'zip', side: true },
-  contacts: { of: Contacts, name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
+  note: { of: Notes, app: 'notes', name: 'Notes', blank: 'Notes', new: 'New board of notes', from: [], office: 'zip', side: true },
+  contacts: { of: Contacts, app: 'contacts', name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
 };
+/** The sign of its app, in front of the name of a file. */
+const signOf = (kind) => PROGRAMS[kind] && icon(`app-${PROGRAMS[kind].app}`);
 const programOf = (f) => PROGRAMS[f.type]?.of;
 const programFor = (name) => Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of.ending === extension(name));
 /** Which program can make a file of its own out of this one. */
@@ -22,7 +24,7 @@ async function bytesOf(f, v) {
   const b = v.body, out = new TextEncoder();
   return b.bytes ??= !b.title && !b.rows ? programOf(f).blank()
     : f.type === 'form' ? Forms.write(Forms.sample())
-    : f.type === 'contacts' ? Contacts.write(Contacts.sample())
+    : f.type === 'contacts' ? Contacts.sample()
     : f.type === 'note' ? await Notes.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')), b.title)
     : f.type === 'doc' ? await Docs.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')))
     : await Sheets.imports.csv(out.encode(b.rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')));

@@ -7,7 +7,7 @@ let now = null, dirty = false;
 
 const name = h('input', { class: 'alf-title', 'aria-label': 'Name of the file', maxlength: '120', spellcheck: 'false' }), holder = h('div', { class: 'alf-holder' });
 const pick = h('input', { type: 'file', accept: '.alform', hidden: true });
-document.getElementById('app').replaceWith(h('div', { class: 'alf-alone' }, h('header', {}, icon('logo'), name, h('div', { class: 'actions' },
+document.getElementById('app').replaceWith(h('div', { class: 'alf-alone' }, h('header', {}, icon('app-forms'), name, h('div', { class: 'actions' },
   button('New', (e) => menu(e.currentTarget, [['Empty form', () => leave(() => show(Forms.blank(), 'Untitled'))], null, ...Forms.TEMPLATES.map((t) => [t.name, () => leave(() => show(Forms.write(t.make()), t.name))])], { right: true })), button('Open', () => pick.click()), button('Save', () => save()))), pick, holder));
 
 name.addEventListener('change', () => { now.file.name = name.value = name.value.trim() || 'Untitled'; document.title = `${name.value}, Allodial Forms`; });

@@ -6,7 +6,7 @@
   let shown = null, name = '', bytes = null, handle = null, kept = true;
   const title = h('input', { 'aria-label': 'Name', spellcheck: 'false', oninput: () => { name = title.value.trim(); document.title = `${name || 'Board'}, Allodial Notes`; if (shown) shown.file.name = name; } });
   const says = h('span', { class: 'kept', 'aria-live': 'polite' }), stage = h('div', { style: 'min-height:0;overflow:hidden' });
-  document.getElementById('alone').append(h('header', { class: 'nt-top' }, h('span', { class: 'icon icon-logo', html: ICON.logo }), h('h1', {}, title), says,
+  document.getElementById('alone').append(h('header', { class: 'nt-top' }, icon('app-notes'), h('h1', {}, title), says,
     h('div', { class: 'actions' }, h('button', { class: 'quiet', type: 'button', onclick: () => leave(() => show(N.blank(), 'New board')) }, 'New'), h('button', { class: 'quiet', type: 'button', onclick: () => leave(pick) }, 'Open'), h('button', { class: 'solid', type: 'button', onclick: save }, 'Save'))), stage);
   const state = () => { says.textContent = kept ? (handle ? 'Saved' : '') : 'Not saved to your computer yet'; };
 

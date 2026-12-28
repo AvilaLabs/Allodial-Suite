@@ -6,7 +6,7 @@ const { ui } = Contacts;
 let now = null, dirty = false;
 const name = h('input', { class: 'alc-in alcp-title', 'aria-label': 'Name of the file', maxlength: '120', spellcheck: 'false' }), pick = h('input', { type: 'file', accept: '.alcontacts,.vcf,.vcard,.csv,.tsv', hidden: true }), holder = h('div', { class: 'alcp-holder' });
 document.getElementById('app').replaceWith(h('div', { class: 'alcp' },
-  h('header', {}, h('span', { class: 'brand' }, icon('logo')), name, h('div', { class: 'actions' }, ui.button('New', () => leave(() => show(Contacts.blank(), 'Contacts'))), ui.button('Open', () => pick.click()), ui.button('Save', () => save(), 'solid')), pick), holder));
+  h('header', {}, h('span', { class: 'brand' }, icon('app-contacts')), name, h('div', { class: 'actions' }, ui.button('New', () => leave(() => show(Contacts.blank(), 'Contacts'))), ui.button('Open', () => pick.click()), ui.button('Save', () => save(), 'solid')), pick), holder));
 name.addEventListener('change', () => { now.file.name = name.value = name.value.trim() || 'Contacts'; document.title = now.file.name; });
 name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
 pick.addEventListener('change', () => { const f = pick.files[0]; pick.value = ''; if (f) leave(() => read(f)); });

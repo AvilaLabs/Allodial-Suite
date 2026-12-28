@@ -272,15 +272,15 @@ search.addEventListener('input', () => {
 const PLACES = [['files', 'Files'], ['recent', 'Recent'], ['deleted', 'Deleted'], ['storage', 'Storage']];
 const nav = h('nav', { 'aria-label': 'Places' }, PLACES.map(([id, name]) => h('button', { 'data-go': id, onclick: () => go(id) }, icon(id), h('span', {}, name))));
 const OWN = Object.entries(PROGRAMS).filter(([, p]) => p.side);
-const own = h('nav', { class: 'own', 'aria-label': 'Programs' }, OWN.map(([k, p]) => h('button', { 'data-own': k, onclick: () => openOwn(k) }, icon(k), h('span', {}, p.name))));
+const own = h('nav', { class: 'own', 'aria-label': 'Programs' }, OWN.map(([k, p]) => h('button', { 'data-own': k, onclick: () => openOwn(k) }, signOf(k), h('span', {}, p.name))));
 const narrow = matchMedia('(max-width: 760px)');
 const side = h('aside', {},
   h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')),
   h('button', { class: 'add', onclick: (e) => menu(e.currentTarget, [
-    ...(narrow.matches ? OWN.map(([k, p]) => [p.name, () => openOwn(k)]) : []), // the bar of a phone has no room for them
+    ...(narrow.matches ? OWN.map(([k, p]) => [p.name, () => openOwn(k), null, k]) : []), // the bar of a phone has no room for them
     ['Upload files', () => picker.click()],
     ['New folder', () => { if (S.view !== 'files') go('files'); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }],
-    ...Object.entries(PROGRAMS).map(([k, p]) => [p.new, () => newFile(k)]),
+    ...Object.entries(PROGRAMS).map(([k, p]) => [p.new, () => newFile(k), null, k]),
     ['New text file', () => { if (S.view !== 'files') go('files'); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }],
   ]) }, icon('add'), h('span', {}, 'Add')),
   nav, own,
@@ -421,7 +421,7 @@ function fill(el, { f, v }) {
   const says = S.query && found(v), where = says || (S.query || S.view !== 'files' ? pathOf(v.parent) : '');
   el.classList.toggle('inside', !!says);
   el.replaceChildren(thumb(f, v, isFolder(f) ? newest(f) : []),
-    h('div', { class: 'name' }, markOf(f), h('span', { title: v.name }, ...lit(v.name))),
+    h('div', { class: 'name' }, markOf(f), signOf(f.type), h('span', { title: v.name }, ...lit(v.name))),
     h('div', { class: 'where' }, where),
     h('div', { class: 'when' }, S.view === 'deleted' ? `Deleted ${when(v.t)}` : words.when(whenOf(f, v))),
     h('div', { class: 'size' }, isFolder(f) ? words.size(sizeOf(f)).replace('0 bytes', 'Empty') : words.size(v.size)));
@@ -698,7 +698,7 @@ function view(f, history = false) {
     try { const made = await openAsOurs(f, at(f, t)); if (!made) return; await close(true); view(made); } catch (e) { toast(`It can’t be read. ${e.message}`); }
   } });
   const save = h('button', { class: 'quiet', onclick: () => download(f, shown()) }, 'Download');
-  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), h('div', { class: 'title' }, name, about), actions);
+  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), signOf(f.type) ?? '', h('div', { class: 'title' }, name, about), actions);
   function topbar() {
     const v = shown(), other = real && f.type === 'text' && !history && importer(f, v);
     name.textContent = v.name;
@@ -1417,7 +1417,7 @@ function popup(near, content, up) {
 addEventListener('pointerdown', (e) => { if (popped && !popped.contains(e.target)) closePopup(); }, true);
 
 function menu(near, entries, up) {
-  const box = h('div', { class: 'menu', role: 'menu' }, entries.filter(Boolean).map(([text, act, on]) => h('button', { role: 'menuitem', class: on ? 'on' : null, onclick: () => { closePopup(); act(); } }, text)));
+  const box = h('div', { class: 'menu', role: 'menu' }, entries.filter(Boolean).map(([text, act, on, kind]) => h('button', { role: 'menuitem', class: on ? 'on' : null, onclick: () => { closePopup(); act(); } }, kind && signOf(kind), text)));
   box.addEventListener('keydown', (e) => {
     const all = [...box.children], i = all.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }

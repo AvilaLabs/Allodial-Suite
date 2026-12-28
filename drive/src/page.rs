@@ -41,6 +41,7 @@ files! {
     "font/inter.woff2" "font/woff2";
     "engine.wasm" "application/wasm";
     "worker.js" SCRIPT;
+    "icons.js" SCRIPT;
     "art.js" SCRIPT;
     "data.js" SCRIPT;
     "tape.js" SCRIPT;

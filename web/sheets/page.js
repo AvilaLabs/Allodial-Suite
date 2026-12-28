@@ -10,7 +10,7 @@ const pick = h('input', { type: 'file', accept: '.alsheet,.xlsx,.csv,.tsv,.txt',
 const holder = h('div', { class: 'als-holder' });
 const button = (text, act, kind = 'quiet') => h('button', { class: kind, onclick: act }, text);
 document.getElementById('app').replaceWith(h('div', { class: 'als-page' },
-  h('header', {}, h('span', { class: 'brand' }, icon('logo')), name, h('div', { class: 'actions' }, button('New', (e) => ui.menu(e.currentTarget, [['Empty sheet', () => leave(() => show(Sheets.blank(), 'New sheet'))], null, ...Sheets.TEMPLATES.map((t) => [t.name, () => leave(() => show(t.make(), t.name))])], { right: true })), button('Open', () => pick.click()), button('Save', (e) => saving(e.currentTarget), 'solid')), pick), holder));
+  h('header', {}, h('span', { class: 'brand' }, icon('app-sheets')), name, h('div', { class: 'actions' }, button('New', (e) => ui.menu(e.currentTarget, [['Empty sheet', () => leave(() => show(Sheets.blank(), 'New sheet'))], null, ...Sheets.TEMPLATES.map((t) => [t.name, () => leave(() => show(t.make(), t.name))])], { right: true })), button('Open', () => pick.click()), button('Save', (e) => saving(e.currentTarget), 'solid')), pick), holder));
 
 name.addEventListener('change', () => { now.file.name = name.value = name.value.trim() || 'New sheet'; document.title = now.file.name; });
 name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });

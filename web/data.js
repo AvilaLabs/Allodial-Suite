@@ -69,7 +69,7 @@ function madeUpFiles() {
   put('doc', 'Proposal, river plot.aldoc', work, 61e3, [[26, L], [14, L, { size: 66e3 }], [5.4, D, { size: 71e3 }]], { body: { title: 'River plot', paras: ['We would measure the plot in two days and set four stones.', 'The river has moved since 1954, so the eastern line needs a second look.'] } });
   put('form', 'Garden day in spring.alform', null, 9e3, [[4, D], [1.2, L, { size: 11e3 }]], { body: Forms.preview(Forms.write(Forms.sample())) });
   put('note', 'Notes.alnotes', null, 5e3, [[21, L], [0.4, D, { size: 6e3 }]], { body: { title: 'Before the trip', paras: ['Water the tomatoes. Ask next door for the ladder.', 'The spare key is with Ruth.'] } });
-  put('contacts', 'Contacts.alcontacts', null, 24e3, [[33, D], [3, L, { size: 26e3 }]], { body: Contacts.preview(Contacts.write(Contacts.sample())) });
+  put('contacts', 'Contacts.alcontacts', null, 24e3, [[33, D], [3, L, { size: 26e3 }]], { body: Contacts.preview(Contacts.sample()) });
   put('zip', 'Site photos.zip', work, 1.24e9, [[19, D]]);
   put('text', 'Calls.txt', work, 240, [[17, L, { body: { text: 'Ask about the old map.\nThe gate code is on the back of the letter.' } }], [2.6, L, { body: { text: 'Ask about the old map. Done.\nThe gate code is on the back of the letter.\nRing the river people on Tuesday.' } }]]);
   put('zip', 'Drone, raw.zip', work, 5.9e9, [[21, D]]);
