@@ -155,7 +155,7 @@ gives the birthdays and other dates that come next.
 - There is no connection to a phone or to an address book on a server. A phone gets people through a file or a QR code.
 - People can't be shared one by one with somebody else. A whole book can.
 - A list of labels has no order of its own. It is sorted by name.
-- Older books of a person can't be compared field by field. Drive's history has the older versions of the file.
+- You can't look at an older version of one person alone. Drive's history has the older versions of the whole file.
 - An import through Drive's own menu shows no preview of the columns. The one inside a book does.
 - The words in the window are English. Dates and sorting follow your browser.
 
