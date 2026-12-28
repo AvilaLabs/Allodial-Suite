@@ -229,7 +229,7 @@
     unspeak() { clearInterval(this.tick); this.view?.remove(); this.view = null; this.other = null; this.box.classList.remove('beside'); this.size(); if (!this.gone) this.box.focus(); }
     build2() {
       const b = (icon, label, act) => h('button', { type: 'button', class: 'round', 'aria-label': label, title: label, onclick: (e) => { e.stopPropagation(); act(); } }, pic(icon));
-      this.v = { now: h('div', { class: 'thumb' }), then: h('div', { class: 'thumb' }), notes: h('div', { class: 'said' }), time: h('b', { class: 'time', role: 'timer' }), clock: h('span'), of: h('span'), stop: h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); if (this.paused) { this.began += Date.now() - this.paused; this.paused = 0; } else this.paused = Date.now(); this.time(); } }, 'Pause') };
+      this.v = { now: h('div', { class: 'mini' }), then: h('div', { class: 'mini' }), notes: h('div', { class: 'said' }), time: h('b', { class: 'time', role: 'timer' }), clock: h('span'), of: h('span'), stop: h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); if (this.paused) { this.began += Date.now() - this.paused; this.paused = 0; } else this.paused = Date.now(); this.time(); } }, 'Pause') };
       const { v } = this, frame = h('div', { class: 'now' }, v.now);
       frame.addEventListener('pointermove', (e) => { if (!this.points) return; const r = v.now.getBoundingClientRect(), p = this.wall.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (x < 0 || y < 0 || x > 1 || y > 1) this.lase(null); else this.lase(p.left + x * p.width, p.top + y * p.height); });
       frame.addEventListener('pointerleave', () => { if (this.points) this.lase(null); });
@@ -305,7 +305,8 @@
         await Promise.all([...paper.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
         document.title = desk.file.name; // the name of the PDF
         try { window.print(); } finally { document.title = name; }
-        setTimeout(() => this.unprint(), 1000);
+        // Where printing goes on in the background it's still needed, and is taken away when somebody goes on working.
+        if (this.paper) for (const n of ['pointerdown', 'keydown']) document.addEventListener(n, () => { if (this.paper === paper) this.unprint(); }, { once: true, signal: desk.end.signal });
       } }, h('p', {}, 'For a PDF, choose “Save as PDF” as the printer.'), kind('slides', 'One slide on each page', true), kind('notes', 'Slides with your notes below'), skips && h('label', { class: 'check' }, all, h('span', {}, 'Skipped slides too')), h('div', { class: 'actions end' }, h('button', { class: 'quiet', type: 'button', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'solid' }, 'Print'))));
     };
     desk.listen(window, 'beforeprint', () => { if (!this.printing && !this.showing && desk.root.offsetParent) sheets(); });

@@ -169,7 +169,7 @@
       for (const r of had.keys()) if (free.has(r)) { to.set(had.get(r).id, r); free.delete(r); }
       for (const [r, o] of had) if (!to.has(o.id)) { const kin = r.startsWith('picture') ? ['picture', 'picture2'] : r === 'title' ? [] : [...TEXTS, 'subtitle', 'caption'], next = kin.find((k) => free.has(k)); if (next) { to.set(o.id, next); free.delete(next); } }
       const stay = s.objects.filter((o) => !isEmpty(o)).map((o) => (!o.a.role ? o : to.has(o.id) ? { ...o, box: null, a: sided(o.a, { role: to.get(o.id) }) } : loosen(deck, s, o)));
-      const more = holders(deck, layout, new Set(stay.map((o) => o.id))).filter((o) => free.has(o.a.role)), next = { ...s, layout, objects: [...more, ...stay] };
+      const more = holders(deck, layout, new Set(stay.map((o) => o.id))).filter((o) => free.has(o.a.role)), last = stay.findLastIndex((o) => o.a.role) + 1, next = { ...s, layout, objects: [...stay.slice(0, last), ...more, ...stay.slice(last)] };
       return follow(deck, { ...next, steps: s.steps.filter((t) => next.objects.some((o) => o.id === t.a.on)) });
     }) };
   }

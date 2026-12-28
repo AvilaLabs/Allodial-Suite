@@ -13,7 +13,7 @@
     let wait = 0, anchor = null;
     const soon = () => { wait ||= requestAnimationFrame(() => { wait = 0; if (!desk.shut) paint(); }); }, width = () => (tall.matches ? 104 : THUMB);
     const paint = () => { const { deck } = desk; for (const e of seen) { const i = deck.slides.findIndex((s) => s.id === e.dataset.id); if (i >= 0) D.small(e.thumb, deck, deck.slides[i], i, width(), { url: desk.url, edit: false }); } };
-    const make = (s) => { const thumb = h('div', { class: 'thumb' }), e = h('div', { class: 'item', role: 'option', 'data-id': s.id, id: `sl-item-${s.id}` }, h('span', { class: 'n' }), thumb, h('span', { class: 'marks' })); e.thumb = thumb; look.observe(e); return e; };
+    const make = (s) => { const thumb = h('div', { class: 'mini' }), e = h('div', { class: 'leaf', role: 'option', 'data-id': s.id, id: `sl-item-${s.id}` }, h('span', { class: 'n' }), thumb, h('span', { class: 'marks' })); e.thumb = thumb; look.observe(e); return e; };
     const fill = () => {
       const { deck, picked, now } = desk, want = new Set(deck.slides.map((s) => s.id));
       for (const [id, e] of items) if (!want.has(id)) { look.unobserve(e); seen.delete(e); e.remove(); items.delete(id); }
@@ -50,7 +50,7 @@
     /** Moves slides and shows how they glide there. */
     const move = (ids, to) => { this.glide = true; desk.apply(X.moveSlides(desk.deck, ids, to), { now: desk.now, picked: desk.picked }); };
     desk.listen(list, 'pointerdown', (e) => {
-      const item = e.target.closest('.item');
+      const item = e.target.closest('.leaf');
       if (!item || e.button) return;
       const { id } = item.dataset, many = e.shiftKey || e.ctrlKey || e.metaKey, had = desk.picked.includes(id);
       if (e.pointerType === 'touch') { list.focus({ preventScroll: true }); this.touched = id; return; } // it may become scrolling
@@ -84,10 +84,10 @@
       list.addEventListener('pointercancel', () => finish(false), o);
       window.addEventListener('keydown', (k) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); finish(false); } }, { ...o, capture: true });
     });
-    desk.listen(list, 'click', (e) => { const id = e.target.closest('.item')?.dataset.id; if (id && this.touched === id) { this.touched = null; pick(id, e); } });
+    desk.listen(list, 'click', (e) => { const id = e.target.closest('.leaf')?.dataset.id; if (id && this.touched === id) { this.touched = null; pick(id, e); } });
     const skip = () => { const on = desk.picked.every((id) => X.slideAt(desk.deck, id).a.skip); desk.apply(X.slideProps(desk.deck, desk.picked, { skip: on ? undefined : 1 })); };
     desk.listen(list, 'contextmenu', (e) => {
-      const id = e.target.closest('.item')?.dataset.id;
+      const id = e.target.closest('.leaf')?.dataset.id;
       e.preventDefault();
       if (!id) return;
       if (!desk.picked.includes(id)) pick(id, {});
@@ -187,7 +187,7 @@
       const at = document.activeElement, i = side.contains(at) ? [...side.querySelectorAll('button, input, select')].indexOf(at) : -1, { scrollTop } = side.body;
       if (!force && i >= 0 && at.localName === 'input' && at.type !== 'checkbox' && at.matches(':focus')) { side.late = true; return; } // while somebody writes in it, it stays
       side.body.replaceChildren(...[this[side.name]()].flat().filter(Boolean));
-      for (const e of side.body.querySelectorAll('.thumb')) e.draws?.();
+      for (const e of side.body.querySelectorAll('.mini')) e.draws?.();
       side.body.scrollTop = scrollTop;
       if (i >= 0) [...side.querySelectorAll('button, input, select')][i]?.focus({ preventScroll: true });
     };
@@ -204,9 +204,9 @@
     this.theme = () => {
       const { deck } = desk, i = desk.index, now = T.themeOf(deck).name, own = deck.theme.colours || {}, set = (t) => desk.apply(X.setTheme(desk.deck, t)), kept = deck.layouts.size > 0;
       const cards = Object.values(T.THEMES).map((t) => {
-        const thumb = h('div', { class: 'thumb' });
+        const thumb = h('div', { class: 'mini' });
         thumb.draws = () => { const d = X.setTheme(deck, t.name === now && !kept ? deck.theme : { name: t.name }); D.small(thumb, d, d.slides[i], i, 238, { url: desk.url, edit: false }); };
-        return h('button', { type: 'button', class: 'card', 'aria-pressed': String(t.name === now && !kept), onclick: () => set({ name: t.name }) }, thumb, h('b', {}, t.title), h('span', {}, t.about));
+        return h('button', { type: 'button', class: 'motif', 'aria-label': `${t.title}. ${t.about}`, 'aria-pressed': String(t.name === now && !kept), onclick: () => set({ name: t.name }) }, thumb, h('b', {}, t.title), h('span', {}, t.about));
       });
       const palettes = T.themeOf(deck).palettes.map(([n, c]) => { const all = { ...T.themeOf(deck).colours, ...c }, on = JSON.stringify(Object.entries(c).sort()) === JSON.stringify(Object.entries(own).sort()); return h('button', { type: 'button', class: 'palette', 'aria-pressed': String(on), 'aria-label': n, title: n, onclick: () => set({ ...desk.deck.theme, colours: Object.keys(c).length ? c : undefined }) }, ['bg', 'ink', 'a1', 'a2', 'a3', 'soft'].map((k) => h('i', { style: `background:${all[k]}` }))); });
       const wells = T.SLOTS.map((k) => { const w = h('input', { type: 'color', value: T.colour(deck, k), 'aria-label': T.SLOT_NAMES[k], title: T.SLOT_NAMES[k], onchange: () => set({ ...desk.deck.theme, colours: { ...desk.deck.theme.colours, [k]: w.value } }) }); return w; });
@@ -221,7 +221,7 @@
       const line = (st, i) => {
         const o = s.objects.find((x) => x.id === st.a.on), on = desk.sel.includes(st.a.on);
         if (!o) return null;
-        return h('li', { class: on ? 'on' : null }, h('div', { class: 'head' }, h('button', { type: 'button', class: 'name', onclick: () => { desk.select([o.id]); } }, nameOf(o)), button('forward', 'Earlier', () => move(i, -1), { disabled: i === 0 }), button('backward', 'Later', () => move(i, 1), { disabled: i === s.steps.length - 1 }), button('close', 'Remove', () => steps((l) => l.filter((x) => x.id !== st.id)))),
+        return h('li', { class: on ? 'on' : null }, h('div', { class: 'head' }, h('button', { type: 'button', class: 'which', onclick: () => { desk.select([o.id]); } }, nameOf(o)), button('forward', 'Earlier', () => move(i, -1), { disabled: i === 0 }), button('backward', 'Later', () => move(i, 1), { disabled: i === s.steps.length - 1 }), button('close', 'Remove', () => steps((l) => l.filter((x) => x.id !== st.id)))),
           h('div', { class: 'pairs' }, h('span', {}, 'How'), select('How', [['appear', 'At once'], ['fade', 'Fade'], ['move', 'Move']], st.a.how || 'appear', (v) => change(st, { how: v })), h('span', {}, 'What'), select('What', [[undefined, 'Comes'], [1, 'Goes away']], st.a.out, (v) => change(st, { out: v })), (st.a.how === 'move') && h('span', {}, 'From'), (st.a.how === 'move') && select('From', [['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']], st.a.from || 'bottom', (v) => change(st, { from: v })), h('span', {}, 'When'), select('When', [[undefined, 'On a click'], ['with', 'With the one before'], ['after', 'After the one before']], st.a.start, (v) => change(st, { start: v }))),
           o.text && o.text.length > 1 && check('One paragraph at a time', st.a.by === 'para', (v) => change(st, { by: v ? 'para' : undefined })));
       };
@@ -229,7 +229,7 @@
       const wait = field('Goes on by itself after', a.wait || '', (n) => set({ wait: n > 0 ? n : undefined }), { name: 'Seconds until the next slide' });
       wait.append(h('span', {}, 's'));
       return [h('h3', {}, desk.picked.length > 1 ? 'How these slides come in' : 'How this slide comes in'), choice('How this slide comes in', [[undefined, 'At once'], ['fade', 'Fade'], ['push', 'Push'], ['move', 'Glide']], a.trans, (v) => set({ trans: v })), a.trans === 'move' && h('p', { class: 'hint' }, 'What is on both slides glides from its old place to the new one. Duplicate a slide and move things on the copy.'), wait, desk.deck.slides.length > 1 && h('button', { type: 'button', class: 'plainly', onclick: () => { desk.apply(X.slideProps(desk.deck, desk.deck.slides.map((x) => x.id), { trans: a.trans, wait: a.wait })); this.say('Every slide comes in like this now'); } }, 'Use it for every slide'),
-        h('h3', {}, 'On the slide'), s.steps.length ? h('ol', { class: 'steps' }, s.steps.map(line)) : h('p', { class: 'hint' }, 'Everything is there at once. Select something and let it come in on a click.'), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'quiet', disabled: !sel.length, onclick: add }, 'Add the selected'), h('button', { type: 'button', class: 'quiet', onclick: () => this.present() }, 'Try it'))];
+        h('h3', {}, 'On the slide'), s.steps.length ? h('ol', { class: 'builds' }, s.steps.map(line)) : h('p', { class: 'hint' }, 'Everything is there at once. Select something and let it come in on a click.'), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'quiet', disabled: !sel.length, onclick: add }, 'Add the selected'), h('button', { type: 'button', class: 'quiet', onclick: () => this.present() }, 'Try it'))];
     };
 
     /** Numbers for place and size, and how things lie to each other. */

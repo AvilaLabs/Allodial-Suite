@@ -224,13 +224,13 @@
       if (this.twice(near)) return;
       const { desk } = this, { deck } = desk, box = this.grid(h('div', { class: 'sl-layouts' }), 3);
       for (const [id, name] of T.layoutsOf(deck)) {
-        const thumb = h('div', { class: 'thumb' }), s = X.newSlide(deck, id);
-        box.append(h('button', { type: 'button', 'aria-pressed': String(id === now), onclick: () => { this.shut(); this.back(); act(id); } }, thumb, h('span', {}, name)));
-        s.objects = s.objects.map((o) => (o.text ? { ...o, text: F.text(o.a.role === 'title' ? 'Title' : 'Text') } : o));
+        const thumb = h('div', { class: 'mini' }), s = X.newSlide(deck, id);
+        box.append(h('button', { type: 'button', 'aria-label': name, 'aria-pressed': String(id === now), onclick: () => { this.shut(); this.back(); act(id); } }, thumb, h('span', {}, name)));
+        s.objects = s.objects.map((o) => (o.text ? { ...o, text: o.a.role === 'title' ? F.text('Title') : /^body/.test(o.a.role) ? F.text('What there is to say', 'What follows from it', 'And what comes next') : F.text('A line below it') } : o));
         thumb.draws = () => D.small(thumb, deck, s, 0, 116, { url: desk.url, edit: false });
       }
       this.pop(near, box);
-      for (const e of box.querySelectorAll('.thumb')) e.draws();
+      for (const e of box.querySelectorAll('.mini')) e.draws();
     }
 
     // ---- colours ---------------------------------------------------------------------------------------------------------------------------
@@ -247,7 +247,7 @@
         const g = Array.isArray(now) ? [...now] : [90, flat && flat !== 'none' ? flat : 'a1', flat && flat !== 'none' && !flat.includes('~') && flat[0] !== '#' ? flat + '~60' : 'a2'];
         let which = 1;
         const draw = () => {
-          const ends = h('div', { class: 'ends' }, [1, 2].map((i) => h('button', { type: 'button', 'aria-label': i === 1 ? 'First colour' : 'Second colour', 'aria-pressed': String(which === i), style: `background:${T.colour(deck, g[i])}`, onclick: () => { which = i; draw(); } })), [[90, 'Left to right', '→'], [180, 'Top to bottom', '↓'], [135, 'To the lower corner', '↘'], [45, 'To the upper corner', '↗']].map(([a, n, t]) => h('button', { type: 'button', class: 'way', 'aria-label': n, title: n, 'aria-pressed': String(g[0] === a), onclick: () => { g[0] = a; set([...g]); draw(); } }, t)));
+          const ends = h('div', { class: 'ends' }, [1, 2].map((i) => h('button', { type: 'button', 'aria-label': i === 1 ? 'First colour' : 'Second colour', 'aria-pressed': String(which === i), style: `background:${T.colour(deck, g[i])}`, onclick: () => { which = i; draw(); } })), [[90, 'Left to right', '→'], [180, 'Top to bottom', '↓'], [135, 'To the lower corner', '↘'], [45, 'To the upper corner', '↗']].map(([a, n, t]) => h('button', { type: 'button', class: 'dir', 'aria-label': n, title: n, 'aria-pressed': String(g[0] === a), onclick: () => { g[0] = a; set([...g]); draw(); } }, t)));
           const f = (v) => { g[which] = v; set([...g]); draw(); };
           box.replaceChildren(ends, swatches(g[which], f), other(g[which], f), h('button', { type: 'button', class: 'plainly', onclick: () => { pick(g[1]); } }, 'One colour'));
         };
@@ -268,7 +268,7 @@
     strokes(near) { const o = this.desk.objects[0], line = o?.kind === 'line'; this.colours(near, o?.a.stroke, (v) => this.props((x) => ({ stroke: v || undefined, ...(v && !x.a.thick ? { thick: 2 } : {}) })), line ? {} : { none: ['No line', undefined] }); }
     weights(near) {
       if (this.twice(near)) return;
-      const { desk } = this, a = desk.objects[0].a, isLine = desk.objects.every((o) => o.kind === 'line'), put = (c) => () => this.props((o) => ({ ...c, ...(o.a.stroke ? {} : { stroke: 'ink' }) })), row = (label, all) => h('div', { class: 'row', role: 'group', 'aria-label': label }, h('span', {}, label), h('div', { class: 'set' }, all.map(([n, c, html, on]) => h('button', { type: 'button', 'aria-label': n, title: n, 'aria-pressed': String(!!on), onclick: () => { put(c)(); this.shut(); this.weights(near); } }, html.startsWith('<') ? h('span', { class: 'icon', html }) : html))));
+      const { desk } = this, a = desk.objects[0].a, isLine = desk.objects.every((o) => o.kind === 'line'), put = (c) => () => this.props((o) => ({ ...c, ...(o.a.stroke ? {} : { stroke: 'ink' }) })), row = (label, all) => h('div', { class: 'lane', role: 'group', 'aria-label': label }, h('span', {}, label), h('div', { class: 'set' }, all.map(([n, c, html, on]) => h('button', { type: 'button', 'aria-label': n, title: n, 'aria-pressed': String(!!on), onclick: () => { put(c)(); this.shut(); this.weights(near); } }, html.startsWith('<') ? h('span', { class: 'icon', html }) : html))));
       const t = a.thick ?? 1.5, ends = (k) => [['None', { [k]: undefined }, '–', !a[k] || a[k] === 'none'], ['Arrow', { [k]: 'arrow' }, lineIcon({ [k]: 'arrow' }), a[k] === 'arrow'], ['Dot', { [k]: 'dot' }, lineIcon({ [k]: 'dot' }), a[k] === 'dot']];
       const box = this.grid(h('div', { class: 'sl-weights' }, row('Thickness', [1, 2, 3, 4.5, 6, 10].map((v) => [`${v} points`, { thick: v }, String(v), v === t])), row('Kind', [['Even', { dash: undefined }, lineIcon({}), !a.dash], ['Dashes', { dash: 'dash' }, lineIcon({ dash: '4 3' }), a.dash === 'dash'], ['Dots', { dash: 'dot' }, lineIcon({ dash: '.1 3.6' }), a.dash === 'dot']]), isLine && row('Start', ends('start')), isLine && row('End', ends('end')), isLine && row('Way', [['Straight', { bend: undefined, adj: undefined }, lineIcon({}), !a.bend], ['Elbow', { bend: 'elbow' }, lineIcon({ bend: 'elbow' }), a.bend === 'elbow'], ['Curve', { bend: 'curve' }, lineIcon({ bend: 'curve' }), a.bend === 'curve']])), 6);
       this.pop(near, box);
@@ -351,10 +351,10 @@
     // ---- more --------------------------------------------------------------------------------------------------------------------------------------------
 
     more(near) {
-      const { desk, stage } = this, ro = desk.readonly;
+      const { desk } = this, ro = desk.readonly;
       this.menu(near, [ro ? false : ['Theme', () => this.panel('theme'), { stays: true }], ro ? false : ['Slide size', () => this.setup(), { stays: true }], ro ? false : ['Slide numbers and footer', () => this.footer(), { stays: true }], ['Notes', () => this.notesOn(), { on: tools.prefs.notes, stays: true }], ro ? false : null,
         ro ? false : ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true }], ['Zoom', () => this.zooms(near), { stays: true }], ['Keyboard shortcuts', () => this.shortcuts(), { stays: true }], null,
-        ['Present from the start', () => this.present(true), { stays: true }], ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as PowerPoint', () => this.download('pptx'), { stays: true }], stage.crop && false], { end: true });
+        ['Present from the start', () => this.present(true), { stays: true }], ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as PowerPoint', () => this.download('pptx'), { stays: true }]], { end: true });
     }
     zooms(near) { const { stage } = this; this.menu(near, [['Fit to window', 0], ...[0.5, 0.75, 1, 1.5, 2, 3].map((z) => [`${z * 100} %`, z])].map(([n, z]) => [n, () => { stage.zoom = z; stage.size(); }, { on: stage.zoom === z }]), { end: true }); }
     setup() {
