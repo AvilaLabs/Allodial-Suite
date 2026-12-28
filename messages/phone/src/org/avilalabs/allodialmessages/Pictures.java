@@ -7,19 +7,17 @@ import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.util.LruCache;
-import android.view.View;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.util.function.Consumer;
 
 /** Pictures and files, on their way in and out. */
 final class Pictures {
-    private static final int LARGEST = 2048, FILE_MOST = 60 << 20;
+    static final int LARGEST = 2048;
+    private static final int FILE_MOST = 60 << 20;
     private static final LruCache<String, Bitmap> SEEN = new LruCache<>(48 << 20) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
@@ -110,53 +108,72 @@ final class Pictures {
     }
 
     /** First the small one that came with the message, and then the whole one if it is here. */
-    static void show(MainActivity on, int n, String id, boolean whole, ImageView to, int most) {
+    static void load(MainActivity on, int n, String id, boolean whole, int most, Consumer<Bitmap> to) {
         String key = id + (whole ? "w" : "s") + most;
         Bitmap b = SEEN.get(key);
-        to.setTag(key);
         if (b != null) {
-            to.setImageBitmap(b);
+            to.accept(b);
             return;
         }
-        if (whole) {
-            Bitmap small = SEEN.get(id + "s" + most);
-            if (small != null) to.setImageBitmap(small);
-        }
+        Bitmap other = null;
+        for (int size : new int[] {900, 600, LARGEST}) if (other == null) other = SEEN.get(id + "w" + size);
+        if (other == null) other = SEEN.get(id + "s");
+        if (other != null) to.accept(other);
+        boolean small = other == null;
         MainActivity.PICTURES.execute(() -> {
             try {
-                byte[] raw = Core.run(whole ? "whole" : "small", n, id);
-                if (raw.length == 0) return;
-                Bitmap got = decode(ImageDecoder.createSource(ByteBuffer.wrap(raw)), most);
+                if (small) {
+                    byte[] little = Core.run("small", n, id);
+                    if (little.length > 0) {
+                        Bitmap got = decode(ImageDecoder.createSource(ByteBuffer.wrap(little)), 240);
+                        SEEN.put(id + "s", got);
+                        on.main.post(() -> to.accept(got));
+                    }
+                }
+                if (!whole) return;
+                Bitmap got = SEEN.get(key);
+                if (got == null) got = decode(ImageDecoder.createSource(ByteBuffer.wrap(Core.run("whole", n, id))), most);
                 SEEN.put(key, got);
-                on.main.post(() -> { if (key.equals(to.getTag())) to.setImageBitmap(got); });
+                Bitmap g = got;
+                on.main.post(() -> to.accept(g));
             } catch (IOException | RuntimeException | Core.Problem e) {
-                on.main.post(() -> { if (key.equals(to.getTag())) to.setContentDescription("A picture that can't be shown"); });
+                // The other side can send anything as a picture. What can't be read stays as an empty place.
             }
         });
     }
 
-    /** One picture alone. */
-    static final class Large extends Page {
-        private final int n;
-        private final String id;
-
-        Large(MainActivity on, int n, String id) {
-            super(on);
-            this.n = n;
-            this.id = id;
+    /** The photo of a person. */
+    static void face(MainActivity on, int n, String hash, Consumer<Bitmap> to) {
+        Bitmap b = SEEN.get("f" + hash);
+        if (b != null) {
+            to.accept(b);
+            return;
         }
+        MainActivity.PICTURES.execute(() -> {
+            try {
+                Bitmap got = decode(ImageDecoder.createSource(ByteBuffer.wrap(Core.run("face", n))), 480);
+                SEEN.put("f" + hash, got);
+                on.main.post(() -> to.accept(got));
+            } catch (IOException | RuntimeException | Core.Problem e) {
+                // Then the letter stays.
+            }
+        });
+    }
 
-        @Override View make() {
-            LinearLayout c = Look.column(on);
-            LinearLayout top = Look.row(on);
-            Look.add(top, Look.pill(on, Look.PLAIN, "Back", on::pop), 0, LinearLayout.LayoutParams.WRAP_CONTENT, 0);
-            c.addView(top);
-            ImageView i = new ImageView(on);
-            i.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            i.setContentDescription("Picture");
-            c.addView(i, new LinearLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0, 1));
-            show(on, n, id, true, i, LARGEST);
-            return c;
-        }
+    /** Cuts a square out of the middle and keeps it with the notes on this phone. */
+    static void setFace(MainActivity on, int n, Uri from) {
+        MainActivity.PICTURES.execute(() -> {
+            try {
+                Bitmap raw = decode(ImageDecoder.createSource(on.getContentResolver(), from), 1024);
+                int s = Math.min(raw.getWidth(), raw.getHeight());
+                Bitmap b = Bitmap.createScaledBitmap(Bitmap.createBitmap(raw, (raw.getWidth() - s) / 2, (raw.getHeight() - s) / 2, s, s), 360, 360, true);
+                byte[] j = jpeg(b, 85);
+                for (int q = 70; j.length > 60 * 1024 && q > 0; q -= 15) j = jpeg(b, q);
+                byte[] all = j;
+                on.command("set-face", n, 0, all);
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                on.main.post(() -> on.tell("This picture can't be read."));
+            }
+        });
     }
 }

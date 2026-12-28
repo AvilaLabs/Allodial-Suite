@@ -3,7 +3,6 @@
 use crate::phone::{Contact, Entry, Phone, Problem};
 use crate::seal::Random;
 use crate::what::{clean, Id, What, CHANGE_TIME, TEXT_MOST};
-use std::ops::Bound;
 use suite_core::wire::{Reader, Writer};
 
 /// A text can be changed this many times.
@@ -274,46 +273,44 @@ pub struct Rows<'a> {
     pub more: bool,
 }
 
+/// Where it stands in the conversation. Everything that orders messages for the screen goes by this.
+pub fn place(e: &Entry) -> (u64, Id) {
+    (e.clock, e.id)
+}
+
+impl Contact {
+    /// All that can be seen, in order.
+    pub fn in_order(&self) -> Vec<&Entry> {
+        let mut all: Vec<&Entry> = self.log.values().filter(|e| !e.hidden()).collect();
+        all.sort_by_key(|e| place(e));
+        all
+    }
+}
+
 impl Phone {
     /// What changed since a version, or the last `most` messages, and at least from `from` on.
     pub fn rows(&self, n: u32, since: u64, most: usize, from: Option<Id>) -> Option<Rows<'_>> {
         let c = self.contact(n)?;
         if since > 0 && since >= c.lifted.1 && since >= self.shown_since {
-            let mut entries: Vec<&Entry> = (c.touched.iter())
-                .filter(|(_, v)| **v > since)
-                .filter_map(|(id, _)| c.entry(id).filter(|e| !e.hidden()))
-                .collect();
-            entries.sort_by_key(|e| (e.clock, e.id));
+            let changed = c.touched.iter().filter(|(_, v)| **v > since);
+            let entries = changed.filter_map(|(id, _)| c.entry(id).filter(|e| !e.hidden())).collect();
             let lifted = c.lifted.0.iter().filter(|(v, _)| *v > since).map(|(_, id)| *id).collect();
             return Some(Rows { all: false, entries, lifted, more: false });
         }
-        let from = from.and_then(|f| c.entry(&f)).map(|e| (e.clock, e.id));
-        let mut entries = vec![];
+        let mut all = c.in_order();
         // Some more above the one that is asked for, so that it doesn't stand at the edge.
-        let mut above = 0;
-        for (k, e) in c.log.iter().rev().filter(|(_, e)| !e.hidden()) {
-            let past = from.is_none_or(|f| *k < f);
-            if entries.len() >= most && past && (from.is_none() || above >= 40) {
-                return Some(Rows { all: true, entries: turned(entries), lifted: vec![], more: true });
-            }
-            above += usize::from(past && from.is_some());
-            entries.push(e);
-        }
-        Some(Rows { all: true, entries: turned(entries), lifted: vec![], more: false })
+        let from = from.and_then(|f| all.iter().position(|e| e.id == f)).map_or(all.len(), |i| i.saturating_sub(40));
+        let entries = all.split_off(from.min(all.len().saturating_sub(most)));
+        Some(Rows { all: true, entries, lifted: vec![], more: !all.is_empty() })
     }
 
     /// Those before one that is there.
     pub fn earlier(&self, n: u32, before: &Id, most: usize) -> Option<Rows<'_>> {
         let c = self.contact(n)?;
-        let e = c.entry(before)?;
-        let range = (Bound::Unbounded, Bound::Excluded((e.clock, e.id)));
-        let mut all = c.log.range(range).rev().map(|(_, e)| e).filter(|e| !e.hidden());
-        let entries: Vec<&Entry> = all.by_ref().take(most).collect();
-        Some(Rows { all: false, entries: turned(entries), lifted: vec![], more: all.next().is_some() })
+        let e = place(c.entry(before)?);
+        let mut all = c.in_order();
+        all.truncate(all.partition_point(|x| place(x) < e));
+        let entries = all.split_off(all.len().saturating_sub(most));
+        Some(Rows { all: false, entries, lifted: vec![], more: !all.is_empty() })
     }
-}
-
-fn turned(mut v: Vec<&Entry>) -> Vec<&Entry> {
-    v.reverse();
-    v
 }

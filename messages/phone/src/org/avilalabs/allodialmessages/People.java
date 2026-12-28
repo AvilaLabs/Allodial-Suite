@@ -2,47 +2,84 @@ package org.avilalabs.allodialmessages;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.text.SpannableString;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
+import android.view.ViewTreeObserver;
+import android.view.animation.OvershootInterpolator;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Everybody you write with. */
 final class People extends Page {
-    private LinearLayout list;
+    private LinearLayout list, empty;
+    private Pins pins;
     private TextView line, moves;
     private String shown = "";
+    private final Map<Integer, Row> rows = new HashMap<>();
+    /** The one whose buttons are open at the side. */
+    private Row pulled;
 
     People(MainActivity on) { super(on); }
 
     @Override View make() {
-        LinearLayout all = Look.column(on);
         LinearLayout c = Look.column(on);
-        int side = Look.dp(on, 22);
-        c.setPadding(side, Look.dp(on, 20), side, side);
+        int side = Look.dp(on, 22), less = Look.dp(on, 10);
+        c.setPadding(0, Look.dp(on, 10), 0, side);
+        c.setClipChildren(false);
         LinearLayout top = Look.row(on);
+        top.setPadding(side, 0, less, 0);
         Look.add(top, Look.title(on, "Messages"), 0, 0, 1);
-        Look.add(top, Look.pill(on, Look.PLAIN, "More", this::more), 0, LayoutParams.WRAP_CONTENT, 0);
+        int ink = on.getColor(R.color.ink);
+        LinearLayout.LayoutParams[] p = new LinearLayout.LayoutParams[3];
+        for (int i = 0; i < 3; i++) p[i] = new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 48));
+        top.addView(Look.button(on, R.drawable.i_search, ink, "Search all messages", () -> on.push(new Find(on, 0))), p[0]);
+        top.addView(Look.button(on, R.drawable.i_plus, ink, "Somebody new", this::add), p[1]);
+        top.addView(Look.button(on, R.drawable.i_more, ink, "More", this::more), p[2]);
         Look.add(c, top, 0);
-        Look.add(c, Look.text(on, "A try-out with words that everybody knows. Write nothing private.", 14, R.color.dim), 6);
-        line = Look.add(c, Look.text(on, "", 14, R.color.red), 6);
+        LinearLayout says = Look.column(on);
+        says.setPadding(side, 0, side, 0);
+        Look.add(says, Look.text(on, "A try-out with words that everybody knows. Write nothing private.", 14, R.color.dim), 2);
+        line = Look.add(says, Look.text(on, "", 14, R.color.red), 6);
         moves = Look.pill(on, Look.FULL, "", () -> on.act(() -> Core.json("move"), on::fresh));
-        Look.add(c, moves, 14);
-        list = Look.add(c, Look.column(on), 14);
-        all.addView(Look.scroll(c), new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
-        LinearLayout foot = Look.row(on);
-        foot.setPadding(side, Look.dp(on, 8), side, Look.dp(on, 14));
-        Look.add(foot, Look.pill(on, Look.FULL, "Invite", this::invite), 0, 0, 1);
-        TextView b = Look.add(foot, Look.pill(on, Look.SOFT, "Answer one", this::answer), 0, 0, 1);
-        ((LinearLayout.LayoutParams) b.getLayoutParams()).leftMargin = Look.dp(on, 10);
-        all.addView(foot);
-        return all;
+        Look.add(says, moves, 14);
+        Look.add(c, says, 0);
+        pins = Look.add(c, new Pins(), 10);
+        list = Look.add(c, Look.column(on), 8);
+        list.setPadding(less, 0, less, 0);
+        empty = Look.column(on);
+        empty.setPadding(side, 0, side, 0);
+        say(empty, "There is nobody here yet. Invite somebody, or answer an invitation. If you meet, one phone scans the other, and then "
+            + "the other way round.", 10);
+        Look.add(empty, Look.pill(on, Look.FULL, "Invite", this::invite), 22);
+        Look.add(empty, Look.pill(on, Look.SOFT, "Answer an invitation", this::answer), 10);
+        empty.setVisibility(View.GONE);
+        Look.add(c, empty, 0);
+        return Look.scroll(c);
+    }
+
+    private void add() {
+        Sheet s = new Sheet(on, null);
+        s.line(R.drawable.i_add, "Invite somebody", this::invite);
+        s.line(R.drawable.i_check, "Answer an invitation", this::answer);
     }
 
     @Override void update(JSONObject s) {
@@ -57,14 +94,394 @@ final class People extends Page {
         JSONArray all = s.optJSONArray("contacts");
         String now = String.valueOf(all);
         if (all == null || now.equals(shown)) return;
+        boolean first = shown.isEmpty();
         shown = now;
-        list.removeAllViews();
-        if (all.length() == 0) say(list, "There is nobody here yet. Invite somebody, or answer an invitation. If you meet, one phone scans "
-            + "the other, and then the other way round.", 10);
-        java.util.ArrayList<JSONObject> sorted = new java.util.ArrayList<>();
-        for (int i = 0; i < all.length(); i++) sorted.add(all.optJSONObject(i));
-        sorted.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
-        for (JSONObject p : sorted) list.addView(one(p));
+        empty.setVisibility(all.length() == 0 ? View.VISIBLE : View.GONE);
+        ArrayList<JSONObject> up = new ArrayList<>(), rest = new ArrayList<>();
+        for (int i = 0; i < all.length(); i++) (all.optJSONObject(i).optInt("pin") > 0 ? up : rest).add(all.optJSONObject(i));
+        up.sort((a, b) -> a.optInt("pin") - b.optInt("pin"));
+        rest.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
+        pins.set(up, first);
+        // Those that stay glide to their new place.
+        Map<View, Integer> was = new HashMap<>();
+        for (int i = 0; i < list.getChildCount(); i++) was.put(list.getChildAt(i), list.getChildAt(i).getTop());
+        HashSet<Integer> here = new HashSet<>();
+        for (int i = 0; i < rest.size(); i++) {
+            JSONObject p = rest.get(i);
+            int n = p.optInt("n");
+            here.add(n);
+            Row r = rows.computeIfAbsent(n, k -> new Row());
+            r.set(p);
+            if (list.getChildAt(i) != r) {
+                list.removeView(r);
+                list.addView(r, i);
+            }
+        }
+        for (Integer n : new ArrayList<>(rows.keySet())) if (!here.contains(n)) list.removeView(rows.remove(n));
+        if (first || !Look.moves()) return;
+        list.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                list.getViewTreeObserver().removeOnPreDrawListener(this);
+                for (int i = 0; i < list.getChildCount(); i++) {
+                    View v = list.getChildAt(i);
+                    Integer old = was.get(v);
+                    if (old == null) Look.rise(v, 10);
+                    else if (old != v.getTop()) {
+                        v.setTranslationY(old - v.getTop() + v.getTranslationY());
+                        v.animate().translationY(0).alpha(1).setDuration(280).setInterpolator(Look.EASE);
+                    }
+                }
+                return true;
+            }
+        });
+    }
+
+    @Override Layer layer() { return pulled == null ? null : () -> pulled.shut(); }
+
+    /** What a row says under the name. */
+    private CharSequence under(JSONObject p) {
+        String draft = p.optString("draft").trim();
+        if (!draft.isEmpty()) {
+            SpannableString s = new SpannableString("Draft: " + draft.replace('\n', ' '));
+            s.setSpan(new ForegroundColorSpan(on.getColor(R.color.accent)), 0, 6, 0);
+            return s;
+        }
+        boolean fine = p.optString("standing").equals("connected") && !p.optString("last").isEmpty();
+        return fine ? p.optString("last").replace('\n', ' ') : standing(p);
+    }
+
+    private void menu(JSONObject p) {
+        int n = p.optInt("n");
+        Sheet s = new Sheet(on, name(p));
+        boolean pin = p.optInt("pin") > 0, muted = p.optBoolean("muted"), unread = p.optInt("unread") > 0;
+        s.line(R.drawable.i_pin, pin ? "Take it down from the top" : "Keep it at the top", () -> on.command("pin", n, pin ? 0 : 1));
+        s.line(muted ? R.drawable.i_bell : R.drawable.i_mute, muted ? "Say when something comes" : "Don't say when something comes",
+            () -> on.command("mute", n, muted ? 0 : 1));
+        if (p.optString("standing").equals("connected")) s.line(R.drawable.i_check, unread ? "Mark as read" : "Mark as unread",
+            () -> on.command(unread ? "looked" : "unread", n));
+        s.line(R.drawable.i_smile, "Picture, words to compare, and more", () -> on.push(new Person(on, n)));
+        s.line(R.drawable.i_trash, "Remove, with all messages", () -> Person.remove(on, p)).setTextColor(on.getColor(R.color.red));
+    }
+
+    /** Those at the top, with large faces. */
+    private final class Pins extends ViewGroup {
+        private final Map<Integer, LinearLayout> have = new HashMap<>();
+
+        Pins() {
+            super(on);
+            setClipChildren(false);
+            setPadding(Look.dp(on, 10), 0, Look.dp(on, 10), 0);
+        }
+
+        void set(ArrayList<JSONObject> all, boolean first) {
+            HashSet<Integer> here = new HashSet<>();
+            Map<View, int[]> was = new HashMap<>();
+            for (int i = 0; i < getChildCount(); i++) was.put(getChildAt(i), new int[] {getChildAt(i).getLeft(), getChildAt(i).getTop()});
+            for (int i = 0; i < all.size(); i++) {
+                JSONObject p = all.get(i);
+                int n = p.optInt("n");
+                here.add(n);
+                LinearLayout v = have.computeIfAbsent(n, k -> cell());
+                fill(v, p);
+                if (getChildAt(i) != v) {
+                    removeView(v);
+                    addView(v, i);
+                }
+            }
+            for (Integer n : new ArrayList<>(have.keySet())) if (!here.contains(n)) removeView(have.remove(n));
+            setVisibility(all.isEmpty() ? GONE : VISIBLE);
+            if (first || !Look.moves()) return;
+            getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    getViewTreeObserver().removeOnPreDrawListener(this);
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View v = getChildAt(i);
+                        int[] old = was.get(v);
+                        if (old == null) {
+                            v.setScaleX(.5f);
+                            v.setScaleY(.5f);
+                            v.setAlpha(0);
+                            v.animate().scaleX(1).scaleY(1).alpha(1).setDuration(320).setInterpolator(new OvershootInterpolator(1.4f));
+                        } else if (old[0] != v.getLeft() || old[1] != v.getTop()) {
+                            v.setTranslationX(old[0] - v.getLeft());
+                            v.setTranslationY(old[1] - v.getTop());
+                            v.animate().translationX(0).translationY(0).setDuration(280).setInterpolator(Look.EASE);
+                        }
+                    }
+                    return true;
+                }
+            });
+        }
+
+        private LinearLayout cell() {
+            LinearLayout c = Look.column(on);
+            c.setGravity(Gravity.CENTER_HORIZONTAL);
+            c.setPadding(Look.dp(on, 6), Look.dp(on, 10), Look.dp(on, 6), Look.dp(on, 8));
+            FrameLayout f = new FrameLayout(on);
+            f.setClipChildren(false);
+            f.addView(new Face(on), new FrameLayout.LayoutParams(Look.dp(on, 78), Look.dp(on, 78)));
+            TextView dot = dot();
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, Look.dp(on, 24), Gravity.TOP | Gravity.END);
+            f.addView(dot, p);
+            c.addView(f, new LinearLayout.LayoutParams(Look.dp(on, 78), Look.dp(on, 78)));
+            TextView name = Look.weight(Look.text(on, "", 14.5f, R.color.ink), 480), last = Look.text(on, "", 12.5f, R.color.dim);
+            for (TextView t : new TextView[] {name, last}) {
+                t.setGravity(Gravity.CENTER);
+                t.setSingleLine();
+                t.setEllipsize(TextUtils.TruncateAt.END);
+            }
+            Look.add(c, name, 7);
+            Look.add(c, last, 0);
+            return c;
+        }
+
+        private void fill(LinearLayout c, JSONObject p) {
+            FrameLayout f = (FrameLayout) c.getChildAt(0);
+            ((Face) f.getChildAt(0)).set(p);
+            count((TextView) f.getChildAt(1), p);
+            ((TextView) c.getChildAt(1)).setText(name(p));
+            ((TextView) c.getChildAt(2)).setText(under(p));
+            c.setContentDescription(aloud(p) + ", at the top");
+            Look.press(c, Look.round(0, Look.dp(on, 24)), Look.dp(on, 24), () -> open(on, p));
+            c.setOnLongClickListener(v -> {
+                menu(p);
+                return true;
+            });
+        }
+
+        private int wide() { return (getWidth() > 0 ? getWidth() : getMeasuredWidth()) - getPaddingLeft() - getPaddingRight(); }
+
+        private int columns() { return Math.max(3, wide() / Look.dp(on, 150)); }
+
+        @Override protected void onMeasure(int a, int b) {
+            int w = MeasureSpec.getSize(a) - getPaddingLeft() - getPaddingRight(), k = Math.max(3, w / Look.dp(on, 150)), h = 0, n = getChildCount();
+            for (int i = 0; i < n; i++) {
+                getChildAt(i).measure(MeasureSpec.makeMeasureSpec(w / k, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                if (i % k == 0) h += getChildAt(i).getMeasuredHeight();
+            }
+            setMeasuredDimension(MeasureSpec.getSize(a), h);
+        }
+
+        @Override protected void onLayout(boolean x, int l, int t, int r, int b) {
+            int k = columns(), w = wide() / k, y = 0, n = getChildCount();
+            for (int i = 0; i < n; i++) {
+                View v = getChildAt(i);
+                // A row that isn't full stands in the middle.
+                int in = Math.min(k, n - i / k * k), at = getPaddingLeft() + (wide() - in * w) / 2 + i % k * w;
+                v.layout(at, y, at + w, y + v.getMeasuredHeight());
+                if (i % k == k - 1) y += v.getMeasuredHeight();
+            }
+        }
+    }
+
+    private TextView dot() {
+        TextView dot = Look.weight(Look.text(on, "", 12, R.color.on_accent), 600);
+        dot.setGravity(Gravity.CENTER);
+        dot.setMinWidth(Look.dp(on, 24));
+        dot.setPadding(Look.dp(on, 7), 0, Look.dp(on, 7), 0);
+        return dot;
+    }
+
+    private void count(TextView dot, JSONObject p) {
+        int k = p.optInt("unread");
+        boolean was = dot.getVisibility() == View.VISIBLE && dot.length() > 0;
+        String s = k > 99 ? "99+" : "" + k;
+        if (k > 0 && was && !s.contentEquals(dot.getText()) && Look.moves()) {
+            dot.setScaleX(1.35f);
+            dot.setScaleY(1.35f);
+            dot.animate().scaleX(1).scaleY(1).setDuration(260).setInterpolator(new OvershootInterpolator(2));
+        }
+        dot.setText(s);
+        dot.setVisibility(k > 0 ? View.VISIBLE : View.GONE);
+        boolean muted = p.optBoolean("muted");
+        dot.setBackground(Look.round(on.getColor(muted ? R.color.dim : R.color.accent), Look.dp(on, 12)));
+        if (muted) dot.setTextColor(on.getColor(R.color.main));
+        else dot.setTextColor(on.getColor(R.color.on_accent));
+    }
+
+    private String aloud(JSONObject p) {
+        int k = p.optInt("unread");
+        return name(p) + (k > 0 ? ", " + k + " unread" : "") + (p.optBoolean("muted") ? ", muted" : "") + ", " + under(p)
+            + (p.has("at") ? ", " + Talk.when(on, p.optLong("at")) : "");
+    }
+
+    /** One of them in the list. Pulled to the side it shows what can be done with it. */
+    private final class Row extends FrameLayout {
+        private final LinearLayout front = Look.row(on), back = Look.row(on);
+        private final Face face = new Face(on);
+        private final TextView name, last, time, dot = dot();
+        private final ImageView mute = new ImageView(on), pin, bell;
+        private final Spring pull = new Spring(0, .4f, this::pulledTo);
+        private final int slop = ViewConfiguration.get(on).getScaledTouchSlop(), room = Look.dp(on, 168);
+        private JSONObject p = new JSONObject();
+        private float downX, downY, from;
+        private boolean side;
+        private VelocityTracker pace;
+
+        Row() {
+            super(on);
+            back.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            pin = tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Keep it at the top", () -> on.command("pin", p.optInt("n"), 1));
+            bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Don't say when something comes",
+                () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
+            tool(R.drawable.i_trash, R.color.on, R.color.red, "Remove, with all messages", () -> Person.remove(on, p));
+            back.setVisibility(INVISIBLE);
+            addView(back, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            int in = Look.dp(on, 12);
+            front.setPadding(in, Look.dp(on, 10), in, Look.dp(on, 10));
+            front.addView(face, new LinearLayout.LayoutParams(Look.dp(on, 52), Look.dp(on, 52)));
+            LinearLayout c = Look.column(on), t = Look.row(on), b = Look.row(on);
+            name = Look.text(on, "", 17, R.color.ink);
+            name.setSingleLine();
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            t.addView(name);
+            mute.setImageDrawable(Look.icon(on, R.drawable.i_mute, on.getColor(R.color.dim)));
+            LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(Look.dp(on, 15), Look.dp(on, 15));
+            q.leftMargin = Look.dp(on, 5);
+            t.addView(mute, q);
+            t.addView(new View(on), new LinearLayout.LayoutParams(0, 1, 1));
+            time = Look.text(on, "", 13, R.color.dim);
+            q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            q.leftMargin = in;
+            t.addView(time, q);
+            c.addView(t);
+            last = Look.text(on, "", 15, R.color.dim);
+            last.setMaxLines(2);
+            last.setEllipsize(TextUtils.TruncateAt.END);
+            b.setGravity(Gravity.TOP);
+            Look.add(b, last, 1, 0, 1);
+            q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, Look.dp(on, 24));
+            q.leftMargin = in;
+            q.topMargin = Look.dp(on, 3);
+            b.addView(dot, q);
+            c.addView(b);
+            LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
+            w.leftMargin = Look.dp(on, 14);
+            front.addView(c, w);
+            addView(front, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            pull.like(.32f, .82f);
+        }
+
+        private ImageView tool(int icon, int color, int ink, String says, Runnable tap) {
+            ImageView i = Look.button(on, icon, on.getColor(ink), says, () -> {
+                shut();
+                tap.run();
+            });
+            i.setBackground(new android.graphics.drawable.InsetDrawable(Look.round(on.getColor(color), Look.dp(on, 24)), Look.dp(on, 3)));
+            LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(Look.dp(on, 52), Look.dp(on, 52));
+            back.addView(i, q);
+            return i;
+        }
+
+        void set(JSONObject p) {
+            this.p = p;
+            face.set(p);
+            boolean unread = p.optInt("unread") > 0, muted = p.optBoolean("muted");
+            name.setText(name(p));
+            Look.weight(name, unread ? 620 : 480);
+            mute.setVisibility(muted ? VISIBLE : GONE);
+            bell.setImageDrawable(Look.icon(on, muted ? R.drawable.i_bell : R.drawable.i_mute, on.getColor(R.color.ink)));
+            bell.setContentDescription(muted ? "Say when something comes" : "Don't say when something comes");
+            last.setText(under(p));
+            last.setTextColor(on.getColor(unread ? R.color.mid : R.color.dim));
+            time.setText(p.has("at") ? Talk.when(on, p.optLong("at")) : "");
+            time.setTextColor(on.getColor(unread && !muted ? R.color.accent : R.color.dim));
+            count(dot, p);
+            front.setContentDescription(aloud(p));
+            Look.press(front, Look.round(on.getColor(R.color.main), Look.dp(on, 20)), Look.dp(on, 20), () -> {
+                if (pull.now() < -1) shut();
+                else {
+                    if (pulled != null) pulled.shut();
+                    open(on, p);
+                }
+            });
+            front.setOnLongClickListener(v -> {
+                menu(p);
+                return true;
+            });
+        }
+
+        void shut() {
+            pull.go(0);
+            if (pulled == this) pulled = null;
+            on.arm();
+        }
+
+        private void pulledTo(float v) {
+            front.setTranslationX(v);
+            back.setVisibility(v < -1 ? VISIBLE : INVISIBLE);
+            for (int i = 0; i < back.getChildCount(); i++) {
+                float s = Look.clamp((-v - (back.getChildCount() - 1 - i) * room / 3f * .7f) / (room / 3f), 0, 1);
+                back.getChildAt(i).setScaleX(.5f + .5f * s);
+                back.getChildAt(i).setScaleY(.5f + .5f * s);
+                back.getChildAt(i).setAlpha(s);
+            }
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent m) {
+            if (m.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downX = m.getX();
+                downY = m.getY();
+                from = pull.now();
+                side = false;
+                if (pulled != null && pulled != this) pulled.shut();
+            }
+            float dx = m.getX() - downX;
+            if (m.getActionMasked() != MotionEvent.ACTION_MOVE || Math.abs(dx) < slop || Math.abs(dx) < 1.5f * Math.abs(m.getY() - downY)
+                || dx > 0 && from == 0) return false;
+            side = true;
+            downX = m.getX();
+            pace = VelocityTracker.obtain();
+            getParent().requestDisallowInterceptTouchEvent(true);
+            return true;
+        }
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility") @Override public boolean onTouchEvent(MotionEvent m) {
+            if (!side) return false;
+            pace.addMovement(m);
+            float v = from + m.getX() - downX;
+            switch (m.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE -> pull.set(v > 0 ? Look.rubber(v, room / 4f) : v < -room ? -room + Look.rubber(v + room, room) : v);
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    pace.computeCurrentVelocity(1000);
+                    float s = pace.getXVelocity();
+                    pace.recycle();
+                    side = false;
+                    boolean open = s < -400 || s < 400 && pull.now() < -room / 2f;
+                    pull.go(open ? -room : 0, s, null);
+                    pulled = open ? this : pulled == this ? null : pulled;
+                    on.arm();
+                }
+                default -> { }
+            }
+            return true;
+        }
+    }
+
+    /** Asks for one of them. */
+    static void choose(MainActivity on, String title, Consumer<JSONObject> then) {
+        Sheet s = new Sheet(on, title);
+        JSONArray all = on.state().optJSONArray("contacts");
+        ArrayList<JSONObject> l = new ArrayList<>();
+        for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i).optString("standing").equals("connected")) l.add(all.optJSONObject(i));
+        l.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
+        for (JSONObject p : l) {
+            LinearLayout r = Look.row(on);
+            r.setPadding(Look.dp(on, 6), Look.dp(on, 7), Look.dp(on, 6), Look.dp(on, 7));
+            Face f = new Face(on);
+            f.set(p);
+            r.addView(f, new LinearLayout.LayoutParams(Look.dp(on, 42), Look.dp(on, 42)));
+            TextView t = Look.text(on, name(p), 17, R.color.ink);
+            t.setPadding(Look.dp(on, 14), 0, 0, 0);
+            r.addView(t);
+            r.setContentDescription(name(p));
+            r.setAccessibilityDelegate(Look.BUTTON);
+            Look.press(r, Look.round(0, Look.dp(on, 18)), Look.dp(on, 18), () -> {
+                s.close();
+                then.accept(p);
+            });
+            Look.add(s.in, r, l.get(0) == p ? 8 : 0);
+        }
     }
 
     static String standing(JSONObject p) {
@@ -83,40 +500,6 @@ final class People extends Page {
     static String name(JSONObject p) {
         String n = p.optString("name");
         return n.isEmpty() ? "Somebody" : n;
-    }
-
-    private View one(JSONObject p) {
-        LinearLayout r = Look.row(on);
-        r.setPadding(Look.dp(on, 10), Look.dp(on, 11), Look.dp(on, 10), Look.dp(on, 11));
-        TextView face = Look.weight(Look.text(on, name(p).substring(0, name(p).offsetByCodePoints(0, 1)), 19, R.color.mid), 400);
-        face.setGravity(Gravity.CENTER);
-        face.setBackground(Look.round(on.getColor(R.color.on), Look.dp(on, 24)));
-        face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        r.addView(face, new LinearLayout.LayoutParams(Look.dp(on, 46), Look.dp(on, 46)));
-        LinearLayout c = Look.column(on);
-        boolean unread = p.optInt("unread") > 0;
-        TextView n = Look.weight(Look.text(on, name(p), 17, R.color.ink), unread ? 600 : 450);
-        n.setSingleLine();
-        n.setEllipsize(TextUtils.TruncateAt.END);
-        Look.add(c, n, 0);
-        boolean fine = p.optString("standing").equals("connected") && !p.optString("last").isEmpty();
-        TextView last = Look.text(on, fine ? p.optString("last").replace('\n', ' ') : standing(p), 15,
-            unread && fine ? R.color.ink : R.color.dim);
-        last.setSingleLine();
-        last.setEllipsize(TextUtils.TruncateAt.END);
-        Look.add(c, last, 1);
-        LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
-        w.setMargins(Look.dp(on, 14), 0, Look.dp(on, 10), 0);
-        r.addView(c, w);
-        if (unread) {
-            TextView dot = Look.weight(Look.text(on, "" + p.optInt("unread"), 12, R.color.on_accent), 600);
-            dot.setGravity(Gravity.CENTER);
-            dot.setMinWidth(Look.dp(on, 22));
-            dot.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 11)));
-            r.addView(dot, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, Look.dp(on, 22)));
-        } else if (p.has("at")) r.addView(Look.text(on, Talk.when(on, p.optLong("at")), 13, R.color.dim));
-        Look.press(r, Look.round(0, Look.dp(on, 20)), Look.dp(on, 20), () -> open(on, p));
-        return r;
     }
 
     static void open(MainActivity on, JSONObject p) {

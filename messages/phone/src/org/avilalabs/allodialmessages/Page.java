@@ -1,5 +1,6 @@
 package org.avilalabs.allodialmessages;
 
+import android.graphics.Insets;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -17,22 +18,32 @@ abstract class Page {
     /** Something changed. */
     void update(JSONObject state) { }
 
+    /** It is in front now, and nothing moves any more. */
+    void settled() { }
+
     void gone() { }
 
-    /** True if the page did something of its own with it. */
-    boolean back() { return false; }
+    /** What is open inside the page and closes first. Null if there is nothing. */
+    Layer layer() { return null; }
+
+    /** How it is found again after Android has ended the app, or null. */
+    String tag() { return null; }
+
+    /** Where the system draws, and how high the keyboard stands. It is called for each step while the keyboard moves. */
+    void fit(Insets bars, int keys) { view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keys)); }
 
     /** A column with room at the sides, a way back and a title. */
     LinearLayout plain(String title) {
         LinearLayout c = Look.column(on);
         int side = Look.dp(on, 22);
-        c.setPadding(side, Look.dp(on, 8), side, Look.dp(on, 28));
+        c.setPadding(side, Look.dp(on, 4), side, Look.dp(on, 28));
         if (on.deep()) {
-            TextView b = Look.pill(on, Look.PLAIN, "Back", on::pop);
-            b.setPadding(0, b.getPaddingTop(), Look.dp(on, 22), b.getPaddingBottom());
-            Look.add(c, b, 0, LinearLayout.LayoutParams.WRAP_CONTENT, 0);
+            View b = Look.button(on, R.drawable.i_back, on.getColor(R.color.ink), "Back", on::back);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 48));
+            p.leftMargin = -Look.dp(on, 14);
+            c.addView(b, p);
         }
-        Look.add(c, Look.title(on, title), on.deep() ? 6 : 28);
+        Look.add(c, Look.title(on, title), on.deep() ? 4 : 28);
         return c;
     }
 

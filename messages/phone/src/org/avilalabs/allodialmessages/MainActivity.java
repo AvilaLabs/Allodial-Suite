@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,13 +14,23 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.window.BackEvent;
+import android.window.OnBackAnimationCallback;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Holds the pages, and asks the program again and again what is new. */
@@ -32,14 +44,26 @@ public final class MainActivity extends Activity {
 
     final Handler main = new Handler(Looper.getMainLooper());
     private final ArrayDeque<Page> pages = new ArrayDeque<>();
+    private final ArrayDeque<Layer> layers = new ArrayDeque<>();
     private FrameLayout root, over;
+    private View shade;
     private TextView said;
-    private Sheet sheet;
     private Device device;
+    private Banner banner;
     private JSONObject state = new JSONObject();
     private volatile Thread watch;
-    private Consumer<Uri> picked;
+    private Consumer<List<Uri>> picked;
     private Runnable allowed;
+    private String without = "";
+    private Insets bars = Insets.NONE;
+    private int keys;
+    private boolean keysMove, armed;
+    /** The page that is going away. */
+    private Page leaving;
+    /** 0 when the page in front covers all, and 1 when it is out of sight at the side. */
+    private final Spring slide = new Spring(0, .0006f, this::slid);
+    private final Map<Integer, Integer> unread = new HashMap<>();
+    private Object backs;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -47,34 +71,81 @@ public final class MainActivity extends Activity {
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0)
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setDecorFitsSystemWindows(false);
+        slide.like(.36f, 1);
         root = new FrameLayout(this);
         over = new FrameLayout(this);
+        shade = new View(this);
+        shade.setBackgroundColor(0xff000000);
+        shade.setVisibility(View.GONE);
         root.setBackgroundColor(getColor(R.color.main));
         root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         root.setOnApplyWindowInsetsListener((v, in) -> {
-            android.graphics.Insets i = in.getInsets(
-                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            v.setPadding(i.left, i.top, i.right, i.bottom);
+            bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            if (!keysMove) keys = in.getInsets(WindowInsets.Type.ime()).bottom;
+            fit(true);
             return WindowInsets.CONSUMED;
         });
+        root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+            WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+            @Override public void onPrepare(WindowInsetsAnimation a) {
+                if ((a.getTypeMask() & WindowInsets.Type.ime()) != 0) keysMove = true;
+            }
+
+            @Override public WindowInsets onProgress(WindowInsets in, List<WindowInsetsAnimation> all) {
+                keys = in.getInsets(WindowInsets.Type.ime()).bottom;
+                fit(false);
+                return in;
+            }
+
+            @Override public void onEnd(WindowInsetsAnimation a) {
+                if ((a.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
+                keysMove = false;
+                WindowInsets in = root.getRootWindowInsets();
+                if (in != null) keys = in.getInsets(WindowInsets.Type.ime()).bottom;
+                fit(false);
+            }
+        });
+        root.addView(shade);
         root.addView(over);
         setContentView(root);
+        String[] was = b == null ? null : b.getStringArray("pages");
         act(() -> {
             Core.open(this);
             return Core.json("state");
         }, s -> {
             state = s;
             push(s.optBoolean("ready") ? new People(this) : new Start(this));
-            // Android builds everything anew when the theme changes. Whoever was writing goes on there.
-            int n = b == null ? 0 : b.getInt("talk");
-            if (Person.find(s, n) != null) push(new Talk(this, n));
+            // Android builds everything anew when the theme changes, and ends the app when it needs the room. It goes on
+            // where it was.
+            if (was != null && s.optBoolean("ready")) for (String t : was) {
+                Page p = again(t, s);
+                if (p != null) push(p);
+            }
+            finish(true);
             fresh(s);
         });
     }
 
+    private Page again(String tag, JSONObject s) {
+        String[] t = tag.split(":");
+        int n = t.length > 1 ? Integer.parseInt(t[1]) : 0;
+        if (n > 0 && Person.find(s, n) == null) return null;
+        return switch (t[0]) {
+            case "talk" -> new Talk(this, n, t.length > 2 ? t[2] : "");
+            case "person" -> new Person(this, n);
+            case "find" -> new Find(this, n);
+            default -> null;
+        };
+    }
+
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
-        if (pages.peek() instanceof Talk t) b.putInt("talk", t.n);
+        ArrayList<String> all = new ArrayList<>();
+        for (var i = pages.descendingIterator(); i.hasNext();) {
+            String t = i.next().tag();
+            if (t != null) all.add(t);
+        }
+        b.putStringArray("pages", all.toArray(new String[0]));
     }
 
     @Override protected void onResume() {
@@ -104,12 +175,14 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         watch = null;
+        for (Page p : pages) if (p instanceof Talk t) t.keepDraft();
+        Voice.quiet();
     }
 
     void fresh(JSONObject s) {
         state = s;
         if (s.optBoolean("ready") && pages.peek() instanceof Start) only(new People(this));
-        else if (!pages.isEmpty()) pages.peek().update(s);
+        else for (Page p : pages) p.update(s);
         JSONObject d = s.optJSONObject("device");
         if (d == null && device != null) {
             device.close();
@@ -118,7 +191,26 @@ public final class MainActivity extends Activity {
             if (device == null) device = new Device(this);
             device.show(d);
         }
+        tellNew(s);
         cover();
+    }
+
+    /** Something came from somebody whose conversation isn't open. */
+    private void tellNew(JSONObject s) {
+        JSONArray all = s.optJSONArray("contacts");
+        boolean first = unread.isEmpty();
+        for (int i = 0; all != null && i < all.length(); i++) {
+            JSONObject p = all.optJSONObject(i);
+            int n = p.optInt("n"), now = p.optInt("unread");
+            Integer was = unread.put(n, now);
+            if (first || was == null || now <= was || p.optBoolean("muted") || p.optBoolean("mine")) continue;
+            boolean open = false;
+            for (Page x : pages) open |= x instanceof Talk t && t.n == n && x == pages.peek();
+            if (open || pages.peek() instanceof People && layers.isEmpty() || device != null) continue;
+            if (banner != null) banner.close();
+            banner = new Banner(this, p);
+        }
+        if (first) unread.put(-1, 0);
     }
 
     JSONObject state() { return state; }
@@ -127,41 +219,98 @@ public final class MainActivity extends Activity {
 
     boolean deep() { return !pages.isEmpty(); }
 
+    Page front() { return pages.peek(); }
+
     void push(Page p) {
+        finish(true);
         hideKeys();
         Page before = pages.peek();
         p.view = p.make();
+        p.view.setBackgroundColor(getColor(R.color.main));
         root.addView(p.view, root.indexOfChild(over),
             new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        p.view.setBackgroundColor(getColor(R.color.main));
         pages.push(p);
+        p.fit(bars, 0);
         p.update(state);
-        Look.rise(p.view, 14);
-        if (before != null) {
-            View v = before.view;
-            main.postDelayed(() -> { if (pages.peek() != before) v.setVisibility(View.GONE); }, Look.SHORT);
+        cover();
+        if (before == null) {
+            slide.set(0);
+            Look.rise(p.view, 0);
+            p.settled();
+            return;
         }
+        under();
+        slide.set(1);
+        slide.go(0, 0, () -> finish(false));
+    }
+
+    /** What lies under the page in front comes to light, with a shade on it. */
+    private void under() {
+        if (pages.size() < 2 && leaving == null) return;
+        Page top = leaving != null ? leaving : pages.peek();
+        View v = below().view;
+        v.setVisibility(View.VISIBLE);
+        root.removeView(shade);
+        root.addView(shade, root.indexOfChild(top.view));
+        shade.setVisibility(View.VISIBLE);
+    }
+
+    private Page below() {
+        if (leaving != null) return pages.peek();
+        var i = pages.iterator();
+        i.next();
+        return i.next();
+    }
+
+    private void slid(float at) {
+        if (pages.isEmpty() || (leaving == null && pages.size() < 2)) return;
+        float w = root.getWidth() == 0 ? getResources().getDisplayMetrics().widthPixels : root.getWidth();
+        int way = root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
+        (leaving != null ? leaving : pages.peek()).view.setTranslationX(way * at * w);
+        below().view.setTranslationX(-way * (1 - at) * w * .27f);
+        shade.setAlpha((1 - at) * (Look.light(this) ? .1f : .45f));
+    }
+
+    /** The end of a change between two pages, now. */
+    private void finish(boolean now) {
+        if (now) slide.halt();
+        Page old = leaving;
+        if (old != null) {
+            leaving = null;
+            root.removeView(old.view);
+        }
+        shade.setVisibility(View.GONE);
+        Page top = pages.peek();
+        if (top == null) return;
+        top.view.setTranslationX(0);
+        for (Page p : pages) if (p != top) p.view.setVisibility(View.GONE);
+        top.settled();
     }
 
     void pop() {
         if (pages.size() < 2) return;
         hideKeys();
+        float at = slide.now();
+        if (leaving != null) {
+            finish(true);
+            at = 0;
+        }
+        slide.halt();
         Page p = pages.pop();
+        leaving = p;
         p.gone();
         Page now = pages.peek();
-        now.view.setVisibility(View.VISIBLE);
+        under();
+        now.fit(bars, keys);
         now.update(state);
-        View v = p.view;
-        if (!Look.moves()) {
-            root.removeView(v);
-            return;
-        }
-        v.animate().alpha(0).translationY(Look.dp(this, 14)).setDuration(Look.SHORT).setInterpolator(Look.EASE)
-            .withEndAction(() -> root.removeView(v));
+        cover();
+        slide.set(Math.min(at, .9f));
+        slide.go(1, Math.max(0, slide.speed()), () -> finish(false));
     }
 
     /** Leaves everything and begins with this one. */
     void only(Page p) {
+        finish(true);
         while (!pages.isEmpty()) {
             Page old = pages.pop();
             old.gone();
@@ -170,41 +319,114 @@ public final class MainActivity extends Activity {
         push(p);
     }
 
-    @Override public void onBackPressed() {
-        if (device != null) refuse();
-        else if (sheet != null) sheet.close();
-        else if (!pages.isEmpty() && pages.peek().back()) return;
+    // -- back
+
+    /** What would go away first. */
+    private Layer first() {
+        if (device != null) return device;
+        if (!layers.isEmpty()) return layers.peek();
+        return pages.isEmpty() ? null : pages.peek().layer();
+    }
+
+    void back() {
+        Layer l = first();
+        if (l != null) l.back();
         else if (pages.size() > 1) pop();
         else moveTaskToBack(true);
+        arm();
+    }
+
+    @Override public void onBackPressed() { back(); }
+
+    /** The system asks for the gesture only while there is something here to go back to. Otherwise it shows the home screen behind. */
+    void arm() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        boolean want = first() != null || pages.size() > 1;
+        if (want == armed) return;
+        armed = want;
+        if (backs == null) backs = Build.VERSION.SDK_INT >= 34 ? Backs.follow(this) : (OnBackInvokedCallback) this::back;
+        OnBackInvokedDispatcher d = getOnBackInvokedDispatcher();
+        if (want) d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, (OnBackInvokedCallback) backs);
+        else d.unregisterOnBackInvokedCallback((OnBackInvokedCallback) backs);
+    }
+
+    /** Only loaded where the system has it. */
+    @android.annotation.TargetApi(34) private static final class Backs {
+        static OnBackInvokedCallback follow(MainActivity on) {
+            return new OnBackAnimationCallback() {
+                @Override public void onBackStarted(BackEvent e) { on.backAt(e.getProgress()); }
+                @Override public void onBackProgressed(BackEvent e) { on.backAt(e.getProgress()); }
+                @Override public void onBackCancelled() { on.backOff(); }
+                @Override public void onBackInvoked() { on.back(); }
+            };
+        }
+    }
+
+    private void backAt(float p) {
+        if (!Look.moves()) return;
+        Layer l = first();
+        if (l != null) l.backAt(p);
+        else if (pages.size() > 1 && leaving == null) {
+            under();
+            // The page gives way less and less, so it is clear that letting go decides.
+            slide.set(.42f * (1 - (1 - p) * (1 - p)));
+        }
+    }
+
+    private void backOff() {
+        Layer l = first();
+        if (l != null) l.backOff();
+        else if (pages.size() > 1 && leaving == null) slide.go(0, 0, () -> finish(false));
+    }
+
+    // -- what lies over the pages
+
+    void open(Layer l, View v) {
+        layers.push(l);
+        over.addView(v, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        l.fit(bars, keys);
+        cover();
+    }
+
+    void closed(Layer l) {
+        layers.remove(l);
+        cover();
     }
 
     void refuse() { act(() -> Core.json("refuse"), this::fresh); }
 
-    void open(Sheet s) {
-        if (sheet != null) sheet.close();
-        sheet = s;
-        cover();
-        over.addView(s, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-    }
-
-    void closed(Sheet s) {
-        if (sheet == s) sheet = null;
-        cover();
-    }
-
     /** What lies under something else is left out when the screen is read aloud. */
-    private void cover() {
-        for (Page p : pages) p.view.setImportantForAccessibility(sheet == null && device == null
+    void cover() {
+        boolean free = layers.isEmpty() && device == null;
+        for (Page p : pages) p.view.setImportantForAccessibility(free && p == pages.peek()
             ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        arm();
     }
 
     FrameLayout over() { return over; }
+
+    FrameLayout root() { return root; }
+
+    Insets bars() { return bars; }
+
+    int keys() { return keys; }
+
+    private void fit(boolean all) {
+        for (Page p : pages) if (all || p == pages.peek()) p.fit(bars, p == pages.peek() ? keys : 0);
+        for (Layer l : layers) l.fit(bars, keys);
+        if (device != null) device.fit(bars, keys);
+    }
 
     void hideKeys() {
         View f = getCurrentFocus();
         if (f == null) return;
         f.clearFocus();
         getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(f.getWindowToken(), 0);
+    }
+
+    void showKeys(View to) {
+        to.requestFocus();
+        getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(to, 0);
     }
 
     // -- work
@@ -232,17 +454,21 @@ public final class MainActivity extends Activity {
         t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        p.setMargins(side, up, side, Look.dp(this, 76));
+        p.setMargins(side, up, side, Look.dp(this, 76) + Math.max(bars.bottom, keys));
         over.addView(t, p);
         said = t;
         Look.rise(t, 10);
-        t.setOnClickListener(v -> over.removeView(t));
-        main.postDelayed(() -> over.removeView(t), 2500 + 60L * words.length());
+        Runnable away = () -> t.animate().alpha(0).translationY(Look.dp(this, 8)).setDuration(Look.moves() ? Look.SHORT : 0)
+            .withEndAction(() -> over.removeView(t));
+        t.setOnClickListener(v -> away.run());
+        main.postDelayed(away, 2500 + 60L * words.length());
     }
 
     // -- other parts of the phone
 
-    void pick(Intent i, Consumer<Uri> then) {
+    void pick(Intent i, Consumer<Uri> then) { pickAll(i, l -> then.accept(l.get(0))); }
+
+    void pickAll(Intent i, Consumer<List<Uri>> then) {
         picked = then;
         try {
             startActivityForResult(i, PICK);
@@ -253,20 +479,30 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        Consumer<Uri> then = picked;
+        Consumer<List<Uri>> then = picked;
         picked = null;
-        if (request != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
-        if (then != null) then.accept(data.getData());
+        if (request != PICK || result != RESULT_OK || data == null) return;
+        ArrayList<Uri> all = new ArrayList<>();
+        android.content.ClipData c = data.getClipData();
+        for (int i = 0; c != null && i < c.getItemCount(); i++) if (c.getItemAt(i).getUri() != null) all.add(c.getItemAt(i).getUri());
+        if (all.isEmpty() && data.getData() != null) all.add(data.getData());
+        if (all.isEmpty()) return;
+        if (then != null) then.accept(all);
         else tell("Android closed this page in between. Choose the file again.");
     }
 
     void camera(Runnable then) {
-        if (checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        allow(android.Manifest.permission.CAMERA, then, "Without the camera, use the letters of the invitation.");
+    }
+
+    void allow(String what, Runnable then, String without) {
+        if (checkSelfPermission(what) == PackageManager.PERMISSION_GRANTED) {
             then.run();
             return;
         }
         allowed = then;
-        requestPermissions(new String[] {android.Manifest.permission.CAMERA}, PICK);
+        this.without = without;
+        requestPermissions(new String[] {what}, PICK);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
@@ -274,6 +510,6 @@ public final class MainActivity extends Activity {
         Runnable then = allowed;
         allowed = null;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && then != null) then.run();
-        else tell("Without the camera, use the letters of the invitation.");
+        else tell(without);
     }
 }

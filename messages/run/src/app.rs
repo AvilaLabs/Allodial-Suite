@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use suite_core::crypto::Key;
 use suite_core::wire::{Reader, Writer};
 use suite_messages::away::{self, Found};
-use suite_messages::change::Rows;
+use suite_messages::change::{place, Rows};
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::phone::{Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State};
 use suite_messages::tree::{Branch, CHAT, GENERATIONS};
@@ -803,7 +803,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
         j.put("id", &hexed(&e.id));
         j.flag("mine", e.mine);
         j.num("at", e.at);
-        j.num("clock", e.clock);
+        j.num("clock", place(e).0);
         j.num("no", if e.draft { u64::MAX >> 12 } else { e.no });
         j.flag("played", e.played);
         if let Some(at) = c.late(e) {
