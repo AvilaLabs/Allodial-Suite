@@ -92,6 +92,13 @@ def wait(what: str, ok, seconds: float = 20):
     print('ok  ', what)
 
 
+def still_there(p: pathlib.Path) -> bytes:
+    try:
+        return p.read_bytes()
+    except FileNotFoundError:
+        return b''
+
+
 def read(p: pathlib.Path):
     return p.read_text() if p.exists() else None
 
@@ -104,7 +111,8 @@ def own_key(at: pathlib.Path):
     def nowhere(when: str):
         all_files = [p for p in at.rglob('*') if p.is_file()]
         check(f'there are notes {when}', any('IndexedDB' in str(p) for p in all_files) and (files / '.allodial-drive/key').exists())
-        found = [str(p) for p in all_files if any(k in p.read_bytes() for k in (ROOT_KEY, ROOT_KEY.hex().encode()))]
+        # The database removes files of its own at any time.
+        found = [str(p) for p in all_files if any(k in still_there(p) for k in (ROOT_KEY, ROOT_KEY.hex().encode()))]
         check('and the key is in none of them', not found, found)
 
     a = App(at)

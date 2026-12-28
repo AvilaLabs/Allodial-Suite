@@ -83,7 +83,7 @@ Whoever shows you a code gets everything if you type it. Drive says so there, an
 The desktop app then keeps the key in the keyring like any other. A browser has no place for it. If that computer has an Allodial Key of its own, Drive
 offers to use it from then on. It leaves a copy of Drive's key at the host, sealed under the key that this Allodial Key gives, and each start takes one yes in the app.
 Since anybody could have answered in place of the app, Drive asks you first whether you said yes in its window. It refuses an Allodial Key that already opens
-other files. If there is no Allodial Key on that computer, you let it in again at each start.
+other files. If you have several keys, the newest one decides, because a stolen computer still has the older ones and could leave a copy of something else under them. If there is no Allodial Key on that computer, you let it in again at each start.
 
 
 ## 3. Saving a file

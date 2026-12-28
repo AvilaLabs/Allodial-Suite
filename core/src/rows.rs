@@ -2179,7 +2179,7 @@ pub fn in_use(host: &dyn Host, roots: &[Key]) -> Result<Vec<bool>> {
     Ok(have.into_iter().map(|h| h != Have::No).collect())
 }
 
-fn mark(root: &Key) -> (Name, Key) {
+pub(crate) fn mark(root: &Key) -> (Name, Key) {
     (th("allodial-suite/v0/mark-name", &[root]), th("allodial-suite/v0/mark-key", &[root]))
 }
 

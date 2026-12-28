@@ -14,6 +14,7 @@
 use crate::crypto::{self, th, Key, Proof};
 use crate::host::{Have, Host, Put};
 use crate::keys;
+use crate::rows::in_use;
 use crate::wire::{Reader, Writer};
 use crate::{Fail, Result};
 use secp256k1::ecdh::SharedSecret;
@@ -204,9 +205,14 @@ fn doors_of(host: &dyn Host, keys: &[Key]) -> Result<Vec<(usize, u64, Vec<Key>)>
 }
 
 /// The keys of Drive, if one of these keys has a door to them, and which one that is. The keys are the oldest first.
+///
+/// The newest key decides, and not the newest door. An older key can be on a computer that was stolen, and whoever has it can
+/// leave a door that leads to files of their own. For the same reason a door doesn't count if its key or a later one is
+/// in use itself.
 pub fn through(host: &dyn Host, keys: &[Key]) -> Result<Option<(usize, Vec<Key>)>> {
-    let last = doors_of(host, keys)?.into_iter().max_by_key(|d| (d.1, d.0));
-    Ok(last.map(|(i, _, roots)| (i, roots)))
+    let Some((i, _, roots)) = doors_of(host, keys)?.pop() else { return Ok(None) };
+    let used = in_use(host, &keys[i..])?.contains(&true);
+    Ok((!used).then_some((i, roots)))
 }
 
 /// Leaves the keys of Drive for whoever has this one, and lets go of what was there for it.
@@ -330,6 +336,25 @@ mod tests {
         // An answer to another code doesn't fit either.
         let second = Joining::ask(&h, &mut r).unwrap();
         assert_eq!(second.open(&right), None);
+    }
+
+    /// Somebody who stole a computer has the key from before it was locked out, and can leave a door for that one.
+    #[test]
+    fn a_door_for_an_old_key_doesnt_lead_away() {
+        let h = MemoryHost::default();
+        let (old, new, theirs) = ([1; 32], [2; 32], [9; 32]);
+        let uses = |k: &Key| h.put_piece(crate::rows::mark(k).0, b"in use").unwrap();
+        make_door(&h, &old, &[theirs]).unwrap();
+        uses(&old);
+        assert_eq!(through(&h, &[old]), Ok(None)); // the key itself opens something
+        uses(&new);
+        assert_eq!(through(&h, &[old, new]), Ok(None));
+        // The same if the new one has a door, whatever the time on the other says.
+        let h = MemoryHost::default();
+        make_door(&h, &new, &[[7; 32]]).unwrap();
+        later(&h, 1000);
+        make_door(&h, &old, &[theirs]).unwrap();
+        assert_eq!(through(&h, &[old, new]), Ok(Some((1, vec![[7; 32]]))));
     }
 
     #[test]
