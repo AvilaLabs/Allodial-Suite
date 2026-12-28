@@ -290,7 +290,7 @@ const side = h('aside', {},
       ['Reset the made-up files', () => { S.files = madeUpFiles(); S.computers = COMPUTERS.map((c) => ({ ...c })); S.online = true; go('files'); }],
     ], true) }, h('span', {}, real ? 'Look' : 'Try things out')),
     h('p', {}, real ? '' : 'Made-up files. Nothing leaves this page.')));
-const notice = () => { $('.low p', side).textContent = { try: 'A try-out with test words that everybody knows. Not for your own files.', words: 'An early version. Keep another copy of your files.' }[S.how === 'app' ? 'words' : S.how] || ''; };
+const notice = () => { $('.low p', side).textContent = { try: 'A try-out with test words that everybody knows. Not for your own files.', words: 'An early version. Keep another copy of your files.' }[S.how === 'try' ? 'try' : S.how && 'words'] || ''; };
 function darkLight() { document.documentElement.style.colorScheme = dark() ? 'light' : 'dark'; }
 const dark = () => { const c = document.documentElement.style.colorScheme; return c ? c === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
 $('#app').append(side, h('div', { id: 'top' }, h('label', { class: 'search' }, icon('search'), search, h('kbd', {}, '/'))), main, foot, picker);
@@ -1036,11 +1036,51 @@ function realComputers() {
   const fill = () => rows.replaceChildren(...S.computers.filter((c) => S.allComputers || !old.includes(c)).map(row),
     ...(old.length && !S.allComputers ? [h('button', { class: 'quiet', onclick: () => { S.allComputers = true; fill(); } }, `Show ${words.count(old.length, 'computer')} not seen for a month`)] : []));
   fill();
-  page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening this page or by running Drive. A browser that has forgotten its storage counts as a new one.'),
+  page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. A browser that has forgotten its storage counts as a new one.'),
     rows,
+    h('div', { class: 'conn' }, h('strong', {}, 'Another computer'), h('p', {}, 'If it has the same Allodial Key, open Drive there and it’s ready. If it has another one, or none, let it in from here.'), h('button', { class: 'quiet edge', onclick: letIn }, 'Let a computer in')),
     ...(real.desktop ? [folderHere()] : []),
     h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')),
-    h('div', { class: 'conn' }, h('strong', {}, HERE), h('p', {}, S.kept ? 'The key to your files is in the keyring of this computer, which opens with your login. Somebody else who can use your computer after that can read them.' : 'It doesn’t keep the key to your files, so Drive asks for it each time it starts. While it’s open, somebody else who can use it can read them.'), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
+    h('div', { class: 'conn' }, h('strong', {}, HERE), h('p', {}, S.kept ? 'The key to your files is in the keyring of this computer, which opens with your login. Somebody else who can use your computer after that can read them.' : 'It doesn’t keep the key to your files, so Drive asks for it each time it starts. While it’s open, somebody else who can use it can read them.'),
+      h('div', { class: 'both' }, S.how === 'other' && !S.kept ? h('button', { class: 'quiet edge', onclick: nextTime }, 'Open it with Allodial Key here') : '', h('button', { class: 'quiet edge', onclick: () => forgetHere() }, 'Forget everything here'))));
+}
+
+/** Another computer shows a code. Whoever types it here gives that one the key to everything. */
+function letIn() {
+  const box = dialog(), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');
+  const field = h('input', { type: 'text', class: 'code', placeholder: 'XXXX-XXXX-XXXX-XXXX', 'aria-label': 'The code', autofocus: true, spellcheck: 'false', autocomplete: 'off', autocapitalize: 'characters', maxlength: 40 });
+  const ok = h('button', { class: 'solid', disabled: true, onclick: async () => {
+    ok.disabled = true;
+    try { await real.keys.letIn(field.value); } catch (e) { hint.textContent = e.message; ok.disabled = false; field.focus(); return field.select(); }
+    box.replaceChildren(h('h2', {}, 'It has your key now'), h('p', {}, 'Go on at the other computer. It shows what it found and asks if that’s yours.'), h('div', { class: 'actions end' }, h('button', { class: 'solid', autofocus: true, onclick: () => box.shut() }, 'Done')));
+    box.querySelector('.solid').focus();
+  } }, 'Let it in');
+  field.addEventListener('input', () => { hint.textContent = '\u00a0'; ok.disabled = field.value.replace(/[\s-]/g, '').length !== 16; });
+  field.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!ok.disabled) ok.click(); } });
+  box.append(h('h2', {}, 'Let a computer in'), h('p', {}, 'Open Drive on the other computer and choose “Use my other computer”. Type the code that it shows.'),
+    h('div', { class: 'typing' }, field, hint), h('p', {}, h('strong', {}, 'It can then open and change everything you have here. '), 'Only type a code that you see on a computer of your own, and never one that somebody sent you.'),
+    h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), ok));
+  box.showModal();
+}
+
+/** This computer was let in by another one. Its own Allodial Key can open Drive from now on. */
+function nextTime() {
+  const box = dialog(), later = h('button', { class: 'quiet', onclick: () => box.shut() }, 'Not now');
+  const spot = h('div', { class: 'typing' }), show = (...kids) => spot.replaceChildren(...kids);
+  show.here = () => spot.isConnected;
+  const done = () => { box.shut(); toast('Drive opens with Allodial Key here from now on'); };
+  const no = (why) => { show(h('p', { class: 'hint', role: 'alert' }, why)); go.textContent = 'Try again'; actions.append(go); };
+  const go = h('button', { class: 'solid', autofocus: true, onclick: () => { go.remove(); fromApp(show, () => {}, no, answer, [], true).catch((e) => no(e.message)); } }, 'Use Allodial Key');
+  const actions = h('div', { class: 'actions end' }, later, go);
+  /** Whoever made that key can read everything after this, and nothing in the answer shows who it was. */
+  function answer(is) {
+    if (is === 'mine') return done();
+    box.replaceChildren(h('h2', {}, 'Did you say yes in the window of Allodial Key?'), h('p', {}, 'It will be able to open everything you have here, so it has to be the app that you started yourself. If only a page in the browser asked you, or if you aren’t sure, say no.'),
+      h('div', { class: 'actions end' }, h('button', { class: 'quiet', autofocus: true, onclick: () => box.shut() }, 'No'), h('button', { class: 'solid', onclick: () => real.keys.door().then(done, (e) => { box.shut(); toast(e.message); }) }, 'Yes, in its window')));
+    box.querySelector('button').focus();
+  }
+  box.append(h('h2', {}, 'How should Drive open here next time?'), h('p', {}, `${HERE} doesn’t keep your key. If you have Allodial Key on this computer, it can open Drive from now on. If not, you let this computer in again each time.`), spot, actions);
+  box.showModal();
 }
 
 /** The folder that the desktop app keeps the same. */
@@ -1055,7 +1095,7 @@ function folderHere() {
 }
 
 function forgetHere(unsure) {
-  const back = { words: 'You can open them again with your words.', app: 'You can open them again with your Allodial Key.' }[S.how] || '';
+  const back = { words: 'You can open them again with your words.', app: 'You can open them again with your Allodial Key.', other: 'To open them again, let this computer in from another one.', door: 'You can open them again with the Allodial Key on this computer.' }[S.how] || '';
   ask('Forget everything here?', `${unsure ? 'What hasn’t reached the server yet is lost. ' : S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', real.keys.leave);
 }
 
@@ -1117,6 +1157,13 @@ function theNextKey(box, it, then) {
     box.replaceChildren(h('h2', {}, 'Type your words'), h('p', {}, `The new key comes from your words${only}. They are used once and then forgotten.`), h('div', { class: 'typing' }, f.area, f.hint), h('div', { class: 'actions end' }, cancel, f.ok));
     return f.area.focus();
   }
+  const other = S.how === 'other' || S.how === 'door';
+  if (other && !it) {
+    const spot = h('div', { class: 'typing' }), say = (why) => spot.replaceChildren(h('p', { class: 'hint', role: 'alert' }, why), h('button', { class: 'quiet edge', onclick: ask }, 'New code'));
+    const ask = () => codeFor(spot, then, say);
+    box.replaceChildren(h('h2', {}, 'Let this computer in again'), h('p', {}, 'On the computer that has the new key, open Drive, go to Computers and choose “Let a computer in”. Type this there.'), spot, h('div', { class: 'actions end' }, cancel));
+    return void ask();
+  }
   const spot = h('div', { class: 'typing' }), show = (...kids) => spot.replaceChildren(...kids);
   show.here = () => spot.isConnected;
   let act = null;
@@ -1146,7 +1193,7 @@ function theNextKey(box, it, then) {
   }
   act = () => ask();
   const actions = h('div', { class: 'actions end' }, cancel, next);
-  const title = h('h2', {}, it ? 'Replace the key in Allodial Key first' : 'Confirm it in Allodial Key'), why = h('p', {}, it ? `Do that on its Device page. The new key comes from your signing device or your words${only}. Then come back here.` : 'It has the new key, and it asks if Allodial Suite may have it.');
+  const title = h('h2', {}, it && other ? 'Your own Allodial Key makes the new key' : it ? 'Replace the key in Allodial Key first' : 'Confirm it in Allodial Key'), why = h('p', {}, it && other ? `If Drive opens with it on another computer that you still have, press “It was stolen” there. If that is the one that’s gone, enter your seed words in the Allodial Key app on this computer, replace the everyday key on its Device page, and then come back here.` : it ? `Do that on its Device page. The new key comes from your signing device or your words${only}. Then come back here.` : 'It has the new key, and it asks if Allodial Suite may have it.');
   box.replaceChildren(title, why, spot, actions);
   next.focus();
 }
@@ -1192,13 +1239,24 @@ const way = (big, small, act, main) => h('button', { class: `way${main ? ' main'
 
 /** Asks the Allodial Key app. `show` puts what it is given where it belongs, and `ok` or `no` comes when there is an
  *  answer. `but` comes if the keys aren't enough, with what is wrong and which numbers are there or missing. */
-async function fromApp(show, ok, no, but, earlier) {
+async function fromApp(show, ok, no, but, earlier, door) {
   let over = false;
   const heard = (is, why, m) => { if (over || !show.here()) return; over = true; is === 'ready' ? ok() : is === 'no' ? no(why) : but(is, m); };
-  const url = await real.keys.askApp(heard, earlier), link = h('a', { href: url, target: '_blank', rel: 'opener' }, 'Ask again');
+  const url = await real.keys.askApp(heard, earlier, door), link = h('a', { href: url, target: '_blank', rel: 'opener' }, 'Ask again');
   show(waitingFor('Waiting for your key'), h('p', { class: 'note' }, 'Nothing opened, or the page can’t be reached? Start the Allodial Key app on this computer, and then ', link, '. If it says that it doesn’t know the request, it needs an update.'));
   if (real.desktop) real.desktop.ask(url);
   else window.open(url, '_blank');
+}
+
+/** Shows a code in `spot` and waits until it was typed on another computer. */
+async function codeFor(spot, ok, no) {
+  let over = false;
+  const heard = (is, why) => { if (over || !spot.isConnected) return; over = true; is === 'ready' ? ok() : no(why || 'That didn’t work. Take a new code.'); };
+  try {
+    const code = real ? await real.keys.join(heard) : 'K7QM-3RXP-9TFA-2WHC';
+    if (!real) setTimeout(() => heard('ready'), 4000);
+    spot.replaceChildren(h('div', { class: 'code', 'aria-label': 'The code' }, code.split('-').map((x) => h('span', {}, x))), waitingFor('Waiting for your other computer'), h('p', { class: 'note' }, 'It works once, and for ten minutes.'));
+  } catch (e) { heard('no', e.message); }
 }
 
 /** Words that somebody types in. `use` gets them, and what it throws is shown. */
@@ -1236,8 +1294,19 @@ function firstStart(how, number) {
   function welcome() {
     step(h('h1', {}, 'Your files, and only yours'),
       h('p', {}, 'There is no account and no password. A key opens everything, and only you have it.'),
-      h('div', { class: 'ways' }, way('Use Allodial Key', 'Best if you have it. You confirm it there', key, true), way('Make new words', '12 words to write on paper', async () => { if (real) fresh = (await real.keys.newWords()).split(' '); write(); }), way('I have words', 'To open files you already have', typed)),
+      h('div', { class: 'ways' }, way('Use Allodial Key', 'You confirm it there', key, true), way('Use my other computer', 'If you have files, and this computer has another Allodial Key or none', () => other(welcome)), way('Use 12 words', 'For now, if you don’t have Allodial Key', paper)),
       real && h('p', { class: 'note' }, 'This is an early version, so keep another copy of what you put in. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'look around'), ' with test words that everybody knows.'));
+  }
+  /** The released Allodial Key can't open Drive yet. This goes away once it can. */
+  function paper() {
+    step(h('h1', {}, 'Use 12 words'), h('p', {}, 'Drive makes them, and they are only for Drive. Don’t type the words of your Allodial Key here.'),
+      h('div', { class: 'ways' }, way('Make new words', '12 words to write on paper', async () => { if (real) fresh = (await real.keys.newWords()).split(' '); write(); }, true), way('I have words', 'To open files you already have', typed)), h('div', { class: 'actions' }, back(welcome)));
+  }
+  /** Another computer lets this one in. */
+  function other(to) {
+    const spot = h('div', { class: 'spot' }), leave = () => { real?.keys.stopJoining().catch(() => {}); to(); };
+    step(h('h1', {}, 'Let this computer in'), h('p', {}, 'On your other computer, open Drive, go to Computers and choose “Let a computer in”. Type this there.'), spot, h('div', { class: 'actions' }, back(leave)));
+    codeFor(spot, real ? opening : server, (why) => spot.replaceChildren(h('p', { class: 'hint', role: 'alert' }, why), h('button', { class: 'quiet edge', onclick: () => other(to) }, 'New code')));
   }
   /** `now` says what it is for, and `but` goes on when the answer isn't enough, or gives a reason why nothing can. */
   function asking(title, now, to, but, earlier, instead) {
@@ -1256,9 +1325,12 @@ function firstStart(how, number) {
   }
   /** Drive is open with a new key and has written nothing yet. An answer doesn't say who made it, so only the person can. */
   function whose({ files, names }) {
+    const let_in = S.how === 'other';
     const no = h('button', { class: 'quiet', onclick: real.keys.leave }, files ? 'No, they aren’t' : 'No, or I’m not sure'), yes = (label) => h('button', { class: 'solid', onclick: () => { opening(); real.keys.begin(); } }, label);
     if (files) return step(h('h1', {}, 'Are these your files?'), h('p', {}, files > names.length ? `The key that came opens ${words.count(files, 'file')}. These were changed last.` : `The key that came opens ${files > 1 ? 'these files' : 'this file'}.`), h('ul', { class: 'found' }, names.map((n) => h('li', {}, n))),
-      h('p', { class: 'note' }, 'If you don’t know them, the key isn’t yours. Somebody else who uses this computer may have answered instead of Allodial Key.'), h('div', { class: 'actions' }, no, yes('Yes, open them')));
+      h('p', { class: 'note' }, let_in ? 'If you don’t know them, say no and take a new code. Somebody else has typed this one.' : 'If you don’t know them, the key isn’t yours. Somebody else who uses this computer may have answered instead of Allodial Key.'), h('div', { class: 'actions' }, no, yes('Yes, open them')));
+    if (let_in) return step(h('h1', {}, 'Did you type the code yourself?'), h('p', {}, 'There are no files on your other computer. That’s right if you haven’t added any.'),
+      h('p', { class: 'note' }, 'If you do have files, or if you haven’t typed the code yet, say no. Whoever did can read everything you put in.'), h('div', { class: 'actions' }, no, yes('Yes, I did')));
     step(h('h1', {}, 'Did your own Allodial Key answer?'), h('p', {}, 'There are no files under the key that came. That’s right if you’re new here.'),
       h('p', { class: 'note' }, 'If you do have files in Drive, or if somebody else uses this computer and you didn’t start Allodial Key yourself, say no. Whoever made this key can read everything you put in.'), h('div', { class: 'actions' }, no, yes('Yes, it’s mine')));
   }
@@ -1275,12 +1347,13 @@ function firstStart(how, number) {
   }
   /** It was open here before, and the key isn't kept. */
   function again() {
-    const why = `${HERE} doesn’t keep your key, so Drive asks for it each time it starts.`, other = h('button', { class: 'quiet', onclick: () => { S.how = how; forgetHere(true); } }, 'Forget everything here');
+    const why = `${HERE} doesn’t keep your key, so Drive asks for it each time it starts.`, forget = h('button', { class: 'quiet', onclick: () => { S.how = how; forgetHere(true); } }, 'Forget everything here');
     if (how === 'words') {
       const f = wordsField(use);
-      return step(h('h1', {}, 'Type your words'), h('p', {}, why), f.area, f.hint, h('div', { class: 'actions' }, other, f.ok));
+      return step(h('h1', {}, 'Type your words'), h('p', {}, why), f.area, f.hint, h('div', { class: 'actions' }, forget, f.ok));
     }
-    step(h('h1', {}, 'Open your files'), h('p', {}, why), h('div', { class: 'ways' }, way('Use Allodial Key', 'You confirm it there', () => asking(CONFIRM, MAY, back(again), (_, m) => older(m)), true)), h('div', { class: 'actions' }, other));
+    const app = (main) => way('Use Allodial Key', 'You confirm it there', () => asking(CONFIRM, MAY, back(again), (_, m) => older(m)), main), code = (main) => way('Use my other computer', 'It lets this one in with a code', () => other(again), main);
+    step(h('h1', {}, 'Open your files'), h('p', {}, why), h('div', { class: 'ways' }, how === 'other' ? [code(true), app()] : how === 'door' ? [app(true), code()] : app(true)), h('div', { class: 'actions' }, forget));
   }
   function older(m) {
     const [big, small] = m.newest > number ? ['Your key was replaced', 'What is here is still under an earlier one. Drive needs that one a last time, and then goes on with the new one.'] : ['That key doesn’t open your files', 'If this is the Allodial Key that you use for Drive, it may have another key with the same number, and Drive can ask for that.'];
@@ -1324,7 +1397,8 @@ function firstStart(how, number) {
     step(h('h1', {}, 'Where should the sealed files be kept?'), h('p', {}, 'The server stores them and can’t read them. You can move to another one whenever you like.'), h('div', { class: 'ways', role: 'radiogroup' }, ours, mine), h('div', { class: 'actions' }, h('span', {}), h('button', { class: 'solid', onclick: done }, 'Open Drive')));
   }
   function done() {
-    const end = () => { box.close(); box.remove(); };
+    // It is asked once, right after this computer was let in.
+    const end = () => { box.close(); box.remove(); if (real && !how && S.how === 'other' && !S.kept) nextTime(); };
     starting = null;
     go('files');
     if (still()) return end();

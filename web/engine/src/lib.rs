@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, th, Hash, Key, Seal};
+use suite_core::join::{self, Joining};
 use suite_core::keys::Numbered;
 use suite_core::model::{FileData, Id};
 use suite_core::rows::{hex, in_use, known_keys, note_keys, Keep, Outside};
@@ -188,9 +189,21 @@ enum How {
     App,
     /// The test words, which everybody knows.
     Try,
+    /// Another computer of the same person let this one in.
+    Other,
+    /// The same, and since then the Allodial Key on this computer has a door. Drive's key doesn't come from it.
+    Door,
 }
 
-const HOW: [(How, &str); 3] = [(How::Words, "words"), (How::App, "app"), (How::Try, "try")];
+const HOW: [(How, &str); 5] =
+    [(How::Words, "words"), (How::App, "app"), (How::Try, "try"), (How::Other, "other"), (How::Door, "door")];
+
+impl How {
+    /// The key came from another computer in the end.
+    fn let_in(self) -> bool {
+        matches!(self, How::Other | How::Door)
+    }
+}
 
 #[derive(Default)]
 struct Engine {
@@ -214,6 +227,15 @@ struct Engine {
     seen: Option<(u64, u64, bool)>,
     /// Whether another computer went on with one of the keys that were given.
     fits: Option<bool>,
+    /// This computer waits to be let in by another one.
+    joining: Option<Joining>,
+    /// The app is asked for a key only to make a door for it.
+    for_door: bool,
+    /// The key it gave for that, while somebody still has to say that it is theirs.
+    new_door: Option<Key>,
+    /// The key of this computer's Allodial Key that has a door, and whether that still leads to an earlier key of Drive or
+    /// is for an earlier one of the app.
+    door: Option<(Key, bool)>,
 }
 
 thread_local! {
@@ -238,6 +260,7 @@ impl Engine {
             0 => self.open(r)?.into(),
             1 => {
                 self.web()?.round()?;
+                self.mend_door();
                 let (newer, number) = (self.ready_to_go_on()?, self.number());
                 let web = self.web()?;
                 let (mark, over, s) = (web.mark(), web.state().over, web.status().clone());
@@ -246,7 +269,8 @@ impl Engine {
                 let notes: Vec<String> = s.notes.iter().map(|n| text(n)).collect();
                 let notes = notes.join(",");
                 let (online, safe) = (s.online, s.safe);
-                format!("{{\"new\":{new},\"over\":{over},\"newer\":{newer},\"generation\":{generation},\"number\":{number},\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
+                let how = self.how.map_or("", |h| HOW[h as usize].1);
+                format!("{{\"new\":{new},\"how\":\"{how}\",\"over\":{over},\"newer\":{newer},\"generation\":{generation},\"number\":{number},\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
                     .into()
             }
             2 => self.web()?.beat()?.to_string().into(),
@@ -306,7 +330,7 @@ impl Engine {
                 let mut more = what != 2;
                 while more {
                     let mut roots = self.later().ok_or_else(|| Fail::Disk("the new key isn't here yet".into()))?;
-                    let app = self.how == Some(How::App);
+                    let app = self.given.as_ref().is_some_and(|g| g.0 == How::App);
                     if !app {
                         roots.truncate(2); // words lead to every key there will ever be, so it is one at a time
                     }
@@ -318,8 +342,11 @@ impl Engine {
                     // Another computer may have gone on more than once.
                     more = if app { self.later().is_some() } else { web.state().over };
                 }
-                self.given = None; // so that a thief doesn't find the keys that come after this one
-                                   // The key is changed by now, whatever comes of the files.
+                // So that a thief doesn't find the keys that come after this one.
+                if let Some((how, _)) = self.given.take() {
+                    self.came_from(how);
+                }
+                // The key is changed by now, whatever comes of the files.
                 match back_to.map_or(Ok(0), |when| self.web()?.go_back(when)) {
                     Ok(n) => n.to_string().into(),
                     Err(Fail::Crash) => return Err(Fail::Crash),
@@ -343,7 +370,7 @@ impl Engine {
                 let mut b = [0; 32];
                 fill(&mut b);
                 if let Some(to) = keys::ask(&b) {
-                    self.asked = Some(b);
+                    (self.asked, self.for_door, self.new_door) = (Some(b), r.byte() == Some(1), None);
                     break to.iter().map(|x| format!("{x:02x}")).collect::<String>().into();
                 }
             },
@@ -364,8 +391,94 @@ impl Engine {
                 }
                 vec![]
             }
+            20 => {
+                self.stop_joining();
+                let new = Joining::ask(&Far(Page), &mut fill)?;
+                let code = new.code();
+                self.joining = Some(new);
+                code.into()
+            }
+            21 => {
+                let look = self.joining.as_ref().ok_or_else(odd)?.look(&Far(Page));
+                if !matches!(look, Ok(None) | Err(Fail::Host(_))) {
+                    self.joining = None;
+                }
+                match look? {
+                    Some(roots) => self.take(How::Other, in_a_row(roots))?.into(),
+                    None => "null".to_string().into(),
+                }
+            }
+            22 => {
+                let code = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
+                let (mine, web) = (self.how, self.web()?);
+                if mine == Some(How::Try) {
+                    let m = "Everybody knows the test words, so there is nobody to let in. The other computer can use them too.";
+                    return Err(Fail::Disk(m.into()));
+                }
+                if web.state().over {
+                    let m = "Your other computers have a newer key than this one. This one needs it first.";
+                    return Err(Fail::Disk(m.into()));
+                }
+                join::let_in(&Far(Page), &code, web.roots(), &mut fill)?;
+                vec![]
+            }
+            23 => {
+                let key = self.new_door.ok_or_else(odd)?;
+                join::make_door(&Far(Page), &key, self.web()?.roots())?;
+                (self.new_door, self.door) = (None, Some((key, false)));
+                self.now_from(How::Door);
+                vec![]
+            }
+            24 => {
+                self.stop_joining();
+                vec![]
+            }
             _ => return Err(odd()),
         })
+    }
+
+    fn stop_joining(&mut self) {
+        if let Some(j) = self.joining.take() {
+            j.drop(&Far(Page));
+        }
+    }
+
+    /// From now on the key of Drive comes from somewhere else.
+    fn now_from(&mut self, how: How) {
+        self.how = Some(how);
+        if let Some(n) = &self.notes {
+            let mut n = n.0.lock().expect("one thread");
+            n.how = how;
+            n.way_in();
+        }
+    }
+
+    /// Drive has gone on with a key that came this way. A door leads to the one before until it is made anew.
+    fn came_from(&mut self, how: How) {
+        let how = match (how.let_in(), &mut self.door) {
+            (true, Some(door)) => {
+                door.1 = true;
+                How::Door
+            }
+            (true, None) => How::Other,
+            (false, _) => {
+                self.door = None;
+                how
+            }
+        };
+        if self.how != Some(how) {
+            self.now_from(how);
+        }
+    }
+
+    /// If it doesn't work now, the next round tries again.
+    fn mend_door(&mut self) {
+        let Some((key, true)) = self.door else { return };
+        if let Some(web) = self.web.as_ref().filter(|w| w.status().online && !w.state().over) {
+            if join::make_door(&Far(Page), &key, web.roots()).is_ok() {
+                self.door = Some((key, false));
+            }
+        }
     }
 
     fn from_words(words: &str) -> Result<Vec<Numbered>> {
@@ -421,11 +534,65 @@ impl Engine {
                 let keys = keys::from_app(&secret, r.0);
                 let keys = keys.ok_or_else(|| Fail::Disk("the answer from Allodial Key can't be read".into()))?;
                 self.asked = None; // a spoiled one doesn't use it up
-                (How::App, keys)
+                if std::mem::take(&mut self.for_door) {
+                    return self.offer_door(keys);
+                }
+                self.behind_door(keys)?
             }
             2 => (How::Try, Self::from_words(TEST_WORDS)?),
             _ => self.offered.take().ok_or_else(odd)?, // the same ones again, as something may have changed at the host
         };
+        self.take(how, keys)
+    }
+
+    /// Whether this is one of the keys that open what is here.
+    fn opens(&self, all: &[Key]) -> bool {
+        match (&self.web, &self.locked) {
+            (Some(web), _) => web.roots().last().is_some_and(|r| all.contains(r)),
+            (None, Some((_, _, note))) => known_keys(all, note).is_some(),
+            (None, None) => false,
+        }
+    }
+
+    /// The Allodial Key on this computer may not be the one that Drive's key comes from. Then the host has a door for it, if
+    /// somebody made one.
+    fn behind_door(&mut self, keys: Vec<Numbered>) -> Result<(How, Vec<Numbered>)> {
+        let all: Vec<Key> = keys.iter().map(|k| k.1).collect();
+        if !self.opens(&all) {
+            if let Some((i, roots)) = join::through(&Far(Page), &all)? {
+                let new_here = self.web.is_none() && self.locked.is_none();
+                if new_here || self.opens(&roots) {
+                    self.door = Some((*all.last().ok_or_else(odd)?, i + 1 < all.len()));
+                    return Ok((How::Door, in_a_row(roots)));
+                }
+            }
+        }
+        Ok((How::App, keys))
+    }
+
+    /// The app gave a key that is to have a door. That would hand all files to whoever made the key, and nothing in it shows
+    /// who that was, so somebody has to say it.
+    fn offer_door(&mut self, keys: Vec<Numbered>) -> Result<String> {
+        let all: Vec<Key> = keys.iter().map(|k| k.1).collect();
+        if self.web.is_none() {
+            return Err(odd());
+        }
+        if self.opens(&all) {
+            (self.given, self.door) = (Some((How::App, keys)), None);
+            self.now_from(How::App);
+            return Ok("{\"key\":\"mine\"}".into());
+        }
+        let theirs = join::through(&Far(Page), &all)?.map(|d| d.1);
+        let mine = self.web()?.roots();
+        if theirs.is_some_and(|t| !t.iter().any(|r| mine.contains(r))) || in_use(&Far(Page), &all)?.contains(&true) {
+            let m = "This Allodial Key opens other files in Drive already, and it would lose them.";
+            return Err(Fail::Disk(m.into()));
+        }
+        self.new_door = all.last().copied();
+        Ok("{\"key\":\"door\"}".into())
+    }
+
+    fn take(&mut self, how: How, keys: Vec<Numbered>) -> Result<String> {
         self.offered = None;
         let says = self.judge(how, &keys)?;
         let newest = keys.last().ok_or_else(odd)?.0;
@@ -451,13 +618,21 @@ impl Engine {
     fn judge(&self, how: How, keys: &[Numbered]) -> Result<&'static str> {
         let app = how == How::App;
         let wrong = || {
-            let what = if app { "this Allodial Key isn't the one" } else { "these words aren't the ones" };
-            Err(Fail::Disk(format!("{what} that Drive was opened with")))
+            let what = match how {
+                How::App => "this Allodial Key isn't the one that Drive was opened with",
+                How::Other => "that computer has other files in Drive than this one",
+                How::Door => "this Allodial Key only leads to an earlier key. Use your other computer",
+                _ => "these words aren't the ones that Drive was opened with",
+            };
+            Err(Fail::Disk(what.into()))
         };
         let (newest, all) = (keys.last().ok_or_else(odd)?.0, keys.iter().map(|k| k.1).collect::<Vec<_>>());
         let Some(web) = &self.web else {
             return match &self.locked {
                 Some((_, _, note)) if known_keys(&all, note).is_some() => Ok("ready"),
+                Some((was, _, _)) if app && was.let_in() => {
+                    Err(Fail::Disk("This Allodial Key doesn't open your files here. Use your other computer.".into()))
+                }
                 // The number says nothing, as there can be another key with the same one.
                 Some((_, number, _)) if app && newest >= *number => Ok("older"),
                 Some(_) => wrong(),
@@ -469,6 +644,10 @@ impl Engine {
         };
         if !web.roots().last().is_some_and(|r| all.contains(r)) {
             return if app && newest >= self.number() { Ok("older") } else { wrong() };
+        }
+        if how.let_in() && self.after(keys).is_none() {
+            let who = if how == How::Door { "This Allodial Key" } else { "That computer" };
+            return Err(Fail::Disk(format!("{who} doesn't have the new key either. Use the computer that does.")));
         }
         if !app {
             return Ok("ready");
@@ -533,7 +712,10 @@ impl Engine {
             let Some((how, given)) = &self.given else { return Ok("{\"locked\":null}".into()) };
             n.how = *how;
             fill(&mut n.key);
-            (given.iter().map(|g| g.1).collect(), if *how == How::App { given.len() as u32 - 1 } else { 0 })
+            (
+                given.iter().map(|g| g.1).collect(),
+                if matches!(how, How::Words | How::Try) { 0 } else { given.len() as u32 - 1 },
+            )
         };
         for (i, sealed) in entries.iter().enumerate() {
             n.entries.push(open_note(&n.key, &(i as u32).to_be_bytes(), sealed).ok_or_else(damaged)?);
@@ -558,7 +740,7 @@ impl Engine {
             self.given = None;
         }
         (self.how, self.notes, self.seen, self.locked) = (Some(how), Some(notes), None, None);
-        self.unsure = fresh && how == How::App;
+        self.unsure = fresh && !matches!(how, How::Words | How::Try);
         let found = if self.unsure { self.found()? } else { "null".into() };
         Ok(format!("{{\"open\":\"{}\",\"found\":{found}}}", HOW[how as usize].1))
     }
@@ -646,6 +828,11 @@ impl Engine {
         }
         Ok(out + "]}")
     }
+}
+
+/// The keys that another computer gave, which don't come with numbers. The oldest is first.
+fn in_a_row(roots: Vec<Key>) -> Vec<Numbered> {
+    (0..).zip(roots).collect()
 }
 
 /// One number for the page.

@@ -194,9 +194,9 @@ function makeReal() {
   /** Asks the Allodial Key app, which has a page of its own for that. Its answer comes back to a page of ours, sealed
    *  so that only this browser's worker can open it. It gives the newest key and all it gave before.
    *  Those numbered in `earlier` can take a confirmation each on a signing device, so only ask for one that is missing. */
-  async function askApp(heard, earlier = []) {
+  async function askApp(heard, earlier = [], door) {
     if (!program && !['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('Allodial Key can only open a Drive that runs on this computer so far.');
-    const to = await tell('askApp');
+    const to = await tell('askApp', door && 'door');
     onkey = heard;
     const q = new URLSearchParams({ action: 'key', context: 'program:allodial-suite', to, return: program ? 'http://127.0.0.1:7391/' : location.origin + '/', ...(earlier.length ? { earlier: earlier.join() } : {}) });
     return `${APP}?${q}`;
@@ -209,7 +209,13 @@ function makeReal() {
     history.replaceState(null, '', '/');
     tell('answer', value).catch(() => {}).then(() => window.close());
   }
-  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
+  /** Gives a code to type on another computer, and `heard` comes when that one has answered. */
+  async function join(heard) {
+    const code = await tell('join');
+    onkey = heard;
+    return code;
+  }
+  const keys = { askApp, join, stopJoining: () => tell('stopJoining'), letIn: (code) => tell('letIn', code), door: () => tell('door'), words: (w) => tell('words', w), newWords: () => tell('newWords'), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
   // ---- the desktop app ------------------------------------------------------------------------------------------
 

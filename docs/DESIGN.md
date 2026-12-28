@@ -17,12 +17,14 @@ a real folder that is kept the same on every computer.
 
 ## 2. The key
 
-Allodial Key opens everything on your own machine, and a server has no accounts. If you don't have a signing device, you can make a seed in the
-browser and start at once. The page tells you that a device is safer, and there will be a way to move to one. The browser shows the words once and
-forgets them. It keeps only the everyday key.
+Allodial Key opens everything on your own machine, and a server has no accounts. It works with a signing device, or without one as a seed on your
+computer under a password. With a device all your computers have the same key. Without one, the computer that has the seed lets the others in with a
+code. Until the released Allodial Key can open Drive, it can also make 12 words of its own.
 
-Moving to a device means a new seed on the device, and the files are encrypted again under its keys. Whoever copied the old seed can still open the old
-copies until they are deleted.
+Moving to a device means a new seed on the device, and Drive goes on under its key. Whoever copied the old seed can still open what was stored before that.
+
+The page comes from a program on your own computer, so nobody else decides what it does with your key. [Storage](STORAGE.md) says what a website
+would have to be like.
 
 
 ## 3. Allodial Drive

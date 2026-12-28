@@ -5,7 +5,7 @@ await live('start', 7414, async (w) => {
   const h1 = () => a.js(`$('dialog.start h1')?.textContent`);
   await w.until('it starts with a question', async () => await h1() === 'Your files, and only yours'); await a.shot('start-welcome');
   // new words
-  await a.click(a.text('Make new words', 'dialog'));
+  await a.click(a.text('Use 12 words', 'dialog')); await a.click(a.text('Make new words', 'dialog'));
   await w.until('there are words', async () => (await h1()).startsWith('Write these')); await a.shot('start-words');
   const words = await a.js(`[...document.querySelectorAll('.words li')].map(l=>l.textContent)`);
   w.check('twelve, and not the example', words.length === 12 && words.join(' ') !== 'legal winner thank year wave sausage worth useful legal winner thank yellow', words);
@@ -25,7 +25,7 @@ await live('start', 7414, async (w) => {
   await a.type(words.join(' ')); await a.click(a.text('Continue', 'dialog')); await w.until('and has everything', async () => (await a.names()).join() === 'Mine.txt');
   // another browser, with the words typed
   const B = await w.browser(), b = await B.window(); await w.until('the other one asks', () => b.js(`!!$('dialog.start')`));
-  await b.click(b.text('I have words', 'dialog')); await b.type(words.slice(0, 11).join(' ') + ' zebr'); await sleep(200);
+  await b.click(b.text('Use 12 words', 'dialog')); await b.click(b.text('I have words', 'dialog')); await b.type(words.slice(0, 11).join(' ') + ' zebr'); await sleep(200);
   await b.click(b.text('Continue', 'dialog')); await w.until('a word that isn’t one is noticed', async () => /word 12/i.test(await b.js(`$('dialog .hint').textContent`))); await b.shot('start-typed');
   await b.js(`(()=>{const t=$('dialog textarea');t.value=${JSON.stringify(' ' + words.join('  ').toUpperCase() + ' ')};t.dispatchEvent(new Event('input'))})()`);
   await b.click(b.text('Continue', 'dialog')); await w.until('the file is there', async () => (await b.names()).join() === 'Mine.txt' && await textOf(b, 'Mine.txt') === 'under my own words');
@@ -48,6 +48,6 @@ await live('start', 7414, async (w) => {
   await w.until('it asks again', () => b.js(`$('dialog.start h1')?.textContent==='Your files, and only yours'`));
   const left = await b.js(`(async()=>{let n=0;for(const {name} of await indexedDB.databases()){const d=await new Promise(r=>{const q=indexedDB.open(name);q.onsuccess=()=>r(q.result)});for(const s of d.objectStoreNames)n+=await new Promise(r=>{const q=d.transaction(s).objectStore(s).count();q.onsuccess=()=>r(q.result)});d.close()}return n})()`);
   w.check('nothing is left in the browser', left === 0, left);
-  await b.click(b.text('I have words', 'dialog')); await b.type(words.join(' ')); await b.click(b.text('Continue', 'dialog'));
+  await b.click(b.text('Use 12 words', 'dialog')); await b.click(b.text('I have words', 'dialog')); await b.type(words.join(' ')); await b.click(b.text('Continue', 'dialog'));
   await w.until('and opens again', async () => (await b.names()).length === 3, 15000);
 });

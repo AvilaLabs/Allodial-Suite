@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, join: 20, joined: 21, letIn: 22, door: 23, stopJoining: 24 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -284,11 +284,31 @@ async function nextKey(port, { to, only }) {
 
 let given = null; // called once there is a key to open Drive with
 let sure = null; // called once somebody has said that a new key is theirs
+let turn = 0, waits = false; // the codes are counted, since only the last one is waited for
+/** This computer shows a code, and another one leaves the key for it once somebody has typed it there. */
+async function waitToBeLetIn() {
+  waits = true;
+  for (const mine = ++turn; ; ) {
+    await sleep(EVERY);
+    if (mine !== turn) return;
+    try {
+      const r = told('joined');
+      if (!r) continue;
+      waits = false;
+      if (r.key === 'ready') given?.();
+      return all(r);
+    } catch (e) { if (!e.later) { waits = false; return all({ key: 'no', why: e.message }); } }
+  }
+}
 async function doKey(port, { do: what, id, value }) {
   try {
     let got = null;
     if (what === 'newWords') got = words(call('newWords'));
-    else if (what === 'askApp') got = words(call('askApp'));
+    else if (what === 'askApp') got = words(call('askApp', new Bytes().byte(value === 'door' ? 1 : 0)));
+    else if (what === 'join') { got = words(call('join')); if (waits) all({ key: 'no', why: 'Another window of Drive shows a newer code.' }); waitToBeLetIn(); }
+    else if (what === 'stopJoining') { turn++; waits = false; call('stopJoining'); }
+    else if (what === 'letIn') call('letIn', new Bytes().raw(text(value)));
+    else if (what === 'door') { call('door'); await keep(); how = 'door'; say({ ...state, how }); }
     else if (what === 'roots') got = told('roots');
     else if (what === 'begin') { call('goOn'); (sure ?? given)?.(); }
     else if (what === 'again') got = told('key', new Bytes().byte(3)); // the same keys, as another computer may have gone on by now
@@ -352,13 +372,13 @@ async function main() {
         say({ online: true, safe: false, notes: [] });
         continue;
       }
+      how = r.open;
       // Nothing is written before somebody has said that the key is theirs. If they close the window now, it's as if nothing was.
       if (r.found) {
         await new Promise((ok) => { sure = ok; say({ online: true, safe: true, notes: [], needs: 'sure', found: r.found }); });
         sure = null;
         say({ online: true, safe: false, notes: [] });
       }
-      how = r.open;
       await keep();
       open = true;
     } catch (e) {
@@ -375,6 +395,7 @@ async function main() {
       const r = told('round');
       await keep();
       if (r.new) look();
+      how = r.how;
       say({ online: r.online, safe: r.safe, over: r.over, newer: r.newer, generation: r.generation, number: r.number, notes: r.notes });
       if (r.online) {
         for (let n = -1; n !== dirty; ) { n = dirty; await keep(); }
