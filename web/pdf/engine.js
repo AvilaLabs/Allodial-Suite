@@ -31,6 +31,7 @@ class Engine {
     for (const [n, b] of list) { if (b === undefined) doc.changed.delete(n); else doc.changed.set(n, b === null ? null : Pdf.parseObject(b, doc)); }
     if (trailer) doc.trailer = Pdf.parseObject(trailer, doc);
     doc.list = null; doc.parts = undefined; doc.layersOff = null;
+    this.version++;
     if (ink) { this.drawn = []; this.texts.clear(); doc.pictures = null; doc.fonts = null; }
   }
   /** Pages change their places, so what is kept goes by the number of the object. */
@@ -41,7 +42,7 @@ class Engine {
     const { doc } = this, page = doc.pages[n];
     if (!page) throw new Trouble('There is no such page.');
     const f = doc.frame(page), { w, h, m } = place(f, k, turn), [x, y, rw, rh] = rect || [0, 0, Math.max(1, Math.ceil(w - 1e-3)), Math.max(1, Math.ceil(h - 1e-3))], key = [this.id(page), k, m, x, y, rw, rh].join(' ');
-    let had = this.drawn.find((d) => d.key === key);
+    let had = this.drawn.find((d) => d.key === key); const { version } = this;
     if (!had) {
       const c = canvas(rw, rh), ctx = context(c), notes = new Set();
       ctx.save();
@@ -54,8 +55,8 @@ class Engine {
       if (!bare) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, rw, rh); }
       if (run.notes.has('letters')) notes.add('A font for some of the letters isn’t in the file, so they can’t be shown.');
       had = { key, c, notes: [...notes], ctx, bad: notes.size };
-      this.drawn.push(had);
-      let room = 40e6;
+      if (version === this.version) this.drawn.push(had); // otherwise the page became another one in the meantime
+      let room = 30e6;
       this.drawn = this.drawn.reverse().filter((d) => (room -= d.c.width * d.c.height) > 0 || d === had).reverse();
     }
     const out = canvas(rw, rh), ctx = context(out);
@@ -64,12 +65,18 @@ class Engine {
     const picture = out.transferToImageBitmap ? out.transferToImageBitmap() : await createImageBitmap(out);
     return { picture, notes: had.notes };
   }
-  async marks(ctx, page, m, x, y, without, stop) {
+  /** One mark by itself, on nothing, for moving it around. `rect` is in dots. */
+  async one({ page: n, num, k, turn = 0, rect: [x, y, w, h] }, stop) {
+    const page = this.doc.pages[n], c = canvas(w, h), ctx = context(c);
+    if (page) await this.marks(ctx, page, place(this.doc.frame(page), k, turn).m, x, y, [], stop, num);
+    return { picture: c.transferToImageBitmap ? c.transferToImageBitmap() : await createImageBitmap(c) };
+  }
+  async marks(ctx, page, m, x, y, without, stop, only = null) {
     const l = page.dict.get('Annots');
     if (!Array.isArray(l)) return;
     for (const r of l.slice(0, 20000)) {
       const d = this.doc.get(r);
-      if (!(d instanceof Dict) || (r instanceof Ref && without.includes(r.num))) continue;
+      if (!(d instanceof Dict) || (r instanceof Ref && without.includes(r.num)) || (only !== null && r.num !== only)) continue;
       const kind = d.name('Subtype'), flags = d.num('F');
       if (kind === 'Popup' || flags & 2 || flags & 32 || !Pdf.shown(this.doc, d.raw('OC'))) continue;
       const s = Pdf.appearance(d) || (Pdf.makeUp ? Pdf.makeUp(d, this.doc) : null);
@@ -85,7 +92,8 @@ class Engine {
   async text({ page: n }, stop) {
     const page = this.doc.pages[n], id = page && this.id(page);
     if (this.texts.has(id)) return this.texts.get(id);
-    let t; try { t = page ? await drive(Pdf.textSteps(this.doc, page), stop) : null; } catch (e) { if (e instanceof Stopped) throw e; t = null; }
+    const { version } = this; let t; try { t = page ? await drive(Pdf.textSteps(this.doc, page), stop) : null; } catch (e) { if (e instanceof Stopped) throw e; t = null; }
+    if (id !== undefined && version !== this.version) return t || { s: '', q: new Float32Array(), ids: new Int32Array(), lines: [] };
     t ||= { s: '', q: new Float32Array(), ids: new Int32Array(), lines: [] };
     this.texts.set(id, t);
     return t;
@@ -122,7 +130,7 @@ function engine(bytes) {
     port.postMessage({ open: bytes });
   } catch { local(); }
   return {
-    render: (a) => ask('render', a), small: (a) => ask('small', a), text: (page) => ask('text', { page }), reading: (page) => ask('reading', { page }), work: (what, bytes, args) => ask('work', { what, bytes, args }),
+    render: (a) => ask('render', a), one: (a) => ask('one', a), small: (a) => ask('small', a), text: (page) => ask('text', { page }), reading: (page) => ask('reading', { page }), work: (what, bytes, args) => ask('work', { what, bytes, args }),
     update(list, trailer, ink) { updates.push([list, trailer, ink]); if (own) own.update(list, trailer, ink); else port.postMessage({ update: list, trailer, ink }); },
     close() { dead = true; port?.terminate(); jobs.clear(); own = null; port = null; },
     get worker() { return !!port; },

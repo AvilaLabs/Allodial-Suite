@@ -6,7 +6,7 @@ importScripts('base.js', 'names.js', 'parse.js', 'write.js', 'filters.js', 'colo
 let own = null, bad = null;
 const jobs = new Map(), queue = [];
 let busy = false;
-const FIRST = { render: 0, small: 2, text: 1, reading: 3, work: 0 };
+const FIRST = { render: 0, one: 0, small: 2, text: 1, reading: 3, work: 0 };
 /** One at a time. What can be seen comes first, and the newest wish before older ones. */
 async function next() {
   if (busy) return;
