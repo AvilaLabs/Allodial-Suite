@@ -110,6 +110,12 @@ await live('more', 7508, async (w) => {
   const c2 = await n(`(()=>{const r=document.querySelectorAll('.docs-edit .docs-leaf')[1].getBoundingClientRect();return [r.left+40,r.top+200]})()`); await t.click(c2); check('a click in the second', await n(`(()=>{const e=Docs.now(),b=e.caretBox();return Math.abs(b.top-${c2[1]})<24&&Math.abs(b.left-${c2[0]})<24})()`));
   await honest('columns');
 
+  // A header with the title follows it while somebody types, and the pages beside the one with the cursor stay in place.
+  await t.open('# Plan\n\n' + 'Words that go on. '.repeat(900)); await n(`{const e=Docs.now();e.apply({doc:{...e.doc,header:['{title}','',''],footer:['','{page} of {pages}','']},sel:e.sel})}`); await sleep(150);
+  await t.at(0, 4); await n(`window.kept=[...document.querySelectorAll('.docs-leaf')]`); await t.type(' B'); await sleep(80);
+  check('the title in the header follows', await n(`[...document.querySelectorAll('.docs-slots')].filter(e=>e.textContent==='Plan B').length>=2`), await n(`[...document.querySelectorAll('.docs-slots')].map(e=>e.textContent)`));
+  check('no page is made again for a letter', await n(`kept.length>1&&kept.every(e=>e.isConnected)`));
+
   // A phone.
   await t.c('Emulation.setDeviceMetricsOverride', { width: 390, height: 780, deviceScaleFactor: 2, mobile: true }); await t.c('Emulation.setTouchEmulationEnabled', { enabled: true });
   const tap = async (q) => { const [x, y] = await mid(q); await t.c('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await t.c('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(400); };

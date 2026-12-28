@@ -251,8 +251,13 @@
       }
       const [from, to] = this.seen();
       layout.run(to + 1);
-      if (follow) { const n = h; this.draw([n], a, h); this.reveal(); }
-      this.draw(this.range(), a, h);
+      // If the cursor is on a page that is there anyway, all of them are drawn at once. Drawing only its own would throw the others away, to be made again right after.
+      let did = null;
+      if (follow) { const near = this.range(); this.draw(did = near.includes(h) ? near : [h], a, h); this.reveal(); }
+      const list = this.range();
+      if (!did || did.join() !== list.join()) this.draw(list, a, h);
+      const { header, footer, first } = this.doc, lines = [...header, ...footer].join('\n'), said = `${first ? 1 : 0}${lines}\n${lines.includes('{title}') ? this.titleOf() : ''}`;
+      if (this.said !== said) { this.said = said; for (const [n, s] of this.sheets) this.slots(s, n); }
       if (!still) this.showSel();
       this.countOn();
       this.tell('changed');
@@ -339,7 +344,8 @@
     /** The lines at the top and the bottom of every page. */
     slots(s, n) {
       const { g } = this.layout, { header, footer, first } = this.doc, out = [];
-      const k = n / g.cols, say = (t) => t.replace(/\{pages\}/g, this.sheetCount).replace(/\{page\}/g, k + 1).replace(/\{title\}/g, this.titleOf()).replace(/\{date\}/g, new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }));
+      // The title and the date take a while, so they are only looked up where they are used.
+      const what = { pages: () => this.sheetCount, page: () => n / g.cols + 1, title: () => this.titleOf(), date: () => new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }) }, say = (t) => t.replace(/\{(pages|page|title|date)\}/g, (_, k) => what[k]());
       if (!(first && n === 0)) for (const [l, top] of [[header, true], [footer, false]]) if (l.some(Boolean)) {
         const e = el('div', 'docs-slots', ...l.map((t) => el('span', '', say(t))));
         e.style.cssText = `left:${g.left}px;right:${g.right}px;` + (top ? `top:${Math.max(8, g.top / 2 - 8)}px` : `bottom:${Math.max(8, g.bottom / 2 - 8)}px`);
