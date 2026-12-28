@@ -90,7 +90,7 @@
 @media (max-width: 760px) {
   .alp-bar { flex-wrap: wrap; padding: 4px 8px; gap: 0 4px; } .alp-toolset { order: 5; flex: 1 1 100%; justify-content: space-between; overflow-x: auto; scrollbar-width: none; } .alp-zoom { display: none; } .alp-tool { width: 38px; height: 38px; } .alp-more { height: 38px; }
   .alp-side { position: absolute; inset: 0 auto 0 0; z-index: 7; width: min(300px, 84vw); box-shadow: var(--shadow); }
-  .alp-search { left: 8px; right: 8px; border-radius: 20px; } .alp-search .alp-line { flex: 1; width: 60px; font-size: 16px; } .alp-search { flex-wrap: wrap; } .alp-props { flex-wrap: wrap; justify-content: center; border-radius: 20px; width: max-content; } .alp-alone > header { gap: 4px; padding: 0 8px 0 12px; } .alp-alone > header .quiet { padding: 7px 9px; }
+  .alp-search { left: 8px; right: 8px; border-radius: 20px; } .alp-search .alp-line { flex: 1 0 calc(100% - 60px); font-size: 16px; } .alp-search > :not(.alp-line) { order: 2; } .alp-search > :last-child { order: 1; } .alp-search { flex-wrap: wrap; } .alp-props { flex-wrap: wrap; justify-content: center; border-radius: 20px; width: max-content; } .alp-alone > header { gap: 4px; padding: 0 8px 0 12px; } .alp-alone > header .quiet { padding: 7px 9px; }
 }
 @media (pointer: coarse) { .alp-menu button { padding-block: 11px; } .alp-colors button { width: 32px; height: 32px; } }
 @media (prefers-reduced-motion: reduce) { .alp *, .alp-box * { animation: none !important; transition: none !important; } .alp-runs i { width: 100%; opacity: .5; } }

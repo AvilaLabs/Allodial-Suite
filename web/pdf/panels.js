@@ -85,7 +85,7 @@ class Side {
       const s = this.body.getBoundingClientRect(); if (q.clientY < s.top + 40) this.body.scrollTop -= 12; else if (q.clientY > s.bottom - 40) this.body.scrollTop += 12;
     };
     const end = () => { clearTimeout(timer); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', end); removeEventListener('touchmove', still); line?.remove(); this.list.classList.remove('moving'); };
-    const still = (q) => { if (hold && touch) q.preventDefault(); };
+    const still = (q) => { if (hold && touch && q.cancelable) q.preventDefault(); };
     const up = (q) => {
       end(); if (moving) { if (at !== null) this.moveTo(this.picks(), at); return; }
       if (q.ctrlKey || q.metaKey) { const s = new Set(this.chosen); if (s.has(id)) s.delete(id); else s.add(id); this.mark(s, c); } else if (q.shiftKey) { const [a, b] = [view.at, +c.dataset.i].sort((x, y) => x - y); this.mark(all.slice(a, b + 1).map((n) => n.dataset.id), c); } else { this.mark([id], c); this.app.jump(+c.dataset.i); }

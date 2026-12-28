@@ -3,7 +3,7 @@
 'use strict';
 
 (() => {
-const { Dict, Stream, Ref, Name, N, Run, mul, put, back, around, meet, upright, words, F, P } = Pdf;
+const { Dict, Stream, Ref, Name, N, Run, mul, put, back, around, meet, upright, words, string, F, P } = Pdf;
 
 /** Cuts a shape along one line. `side` tells how far inside a point is. */
 function half(poly, side) {
@@ -279,7 +279,7 @@ function* findWords(doc, list) {
   }
   return out;
 }
-/** The same words in the contents, the details, the notes and the descriptions become three dots. What is seen on a page stays. */
+/** The same words in the contents, the details, the notes, the descriptions and the names of fields become three dots. What is seen on a page stays. */
 function hushWords(t, list) {
   const { doc } = t, KEYS = new Set(['Title', 'Subject', 'Keywords', 'Author', 'Creator', 'Producer', 'Contents', 'TU', 'TM', 'Alt', 'ActualText', 'E', 'Subj', 'Desc', 'T']), low = list.filter((w) => w.trim()).map((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'giu')); let n = 0;
   if (!low.length) return 0;
@@ -289,7 +289,7 @@ function hushWords(t, list) {
     if (!(x instanceof Dict) || x.has('ByteRange')) return x;
     let c = null; const seen = x.name('Subtype') === 'FreeText', field = x.has('FT') || x.name('Subtype') === 'Widget' || x.has('Kids');
     for (const [k, v] of x.map) {
-      if (typeof v === 'string') { if (!KEYS.has(k) || (seen && k === 'Contents') || (field && k === 'T')) continue; const s = words(v); let to = s; for (const r of low) to = to.replace(r, '…'); if (to !== s) { (c ||= x.copy()).map.set(k, string(to)); n++; if (k === 'Contents') c.map.delete('RC'); } } else { const w = go(v, deep + 1); if (w !== v) (c ||= x.copy()).map.set(k, w); }
+      if (typeof v === 'string') { if (!KEYS.has(k) || (seen && k === 'Contents') ) continue; const s = words(v); let to = s; for (const r of low) to = to.replace(r, '…'); if (to !== s) { if (field && k === 'T') to += n + 1; (c ||= x.copy()).map.set(k, string(to)); n++; if (k === 'Contents') c.map.delete('RC'); } } else { const w = go(v, deep + 1); if (w !== v) (c ||= x.copy()).map.set(k, w); }
     }
     return c || x;
   };

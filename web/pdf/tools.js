@@ -20,7 +20,7 @@ class Tools {
     el.addEventListener('contextmenu', (e) => this.context(e)); el.addEventListener('dblclick', (e) => e.preventDefault()); el.addEventListener('dragstart', (e) => e.preventDefault());
     el.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { this.stop(); const [a, b] = e.touches; this.pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, z: app.view.scale, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; } }, { passive: true });
     el.addEventListener('touchmove', (e) => {
-      if (this.pinch && e.touches.length === 2) { e.preventDefault(); const [a, b] = e.touches, p = this.pinch, x = (a.clientX + b.clientX) / 2, y = (a.clientY + b.clientY) / 2, z = p.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / p.d; cancelAnimationFrame(p.wait); p.wait = requestAnimationFrame(() => { if (Math.abs(z / app.view.scale - 1) > 0.01) app.view.zoomTo(z, [x, y]); el.scrollLeft -= x - p.x; el.scrollTop -= y - p.y; p.x = x; p.y = y; }); } else if (this.act) e.preventDefault();
+      if (this.pinch && e.touches.length === 2) { if (e.cancelable) e.preventDefault(); const [a, b] = e.touches, p = this.pinch, x = (a.clientX + b.clientX) / 2, y = (a.clientY + b.clientY) / 2, z = p.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / p.d; cancelAnimationFrame(p.wait); p.wait = requestAnimationFrame(() => { if (Math.abs(z / app.view.scale - 1) > 0.01) app.view.zoomTo(z, [x, y]); el.scrollLeft -= x - p.x; el.scrollTop -= y - p.y; p.x = x; p.y = y; }); } else if (this.act) e.preventDefault();
     }, { passive: false });
     el.addEventListener('touchend', (e) => { if (e.touches.length < 2) this.pinch = null; });
   }
