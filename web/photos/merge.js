@@ -95,6 +95,13 @@ function album(b, x, y) {
 /** If somebody put something into an album, other than to take pictures out or to put them in order. */
 const touched = (b, a) => a.name !== b.name || a.note !== b.note || !same(a.more, b.more) || [...a.pics.keys()].some((id) => !b.pics.has(id));
 
+/** The slide show, each setting on its own. What nobody changed is as it always is. */
+function show(b, x, y) {
+  const [B, X, Y] = [b, x, y].map((s) => ({ ...F.SHOW, ...s })), out = {};
+  for (const k of new Set([...Object.keys(X), ...Object.keys(Y)])) out[k] = one(B[k], X[k], Y[k]);
+  return F.show(out);
+}
+
 /** Two whole files. Nothing in `b`, `x` and `y` is changed, and what stays the same is the same object. */
 function docs(b, x, y) {
   const pics = new Map(), albums = new Map();
@@ -106,7 +113,7 @@ function docs(b, x, y) {
   const seen = { ...x.seen };
   for (const [k, n] of Object.entries(y.seen)) seen[k] = Math.max(n, seen[k] || 0);
   for (const k of Object.keys(seen).sort().slice(0, -NAMES)) delete seen[k];
-  return F.make({ pics, albums, seen, out: union(b.out, x.out, y.out), more: unknown(b.more, x.more, y.more) });
+  return F.make({ pics, albums, seen, out: union(b.out, x.out, y.out), show: show(b.show, x.show, y.show), more: unknown(b.more, x.more, y.more) });
 }
 
 // ---- who has seen what ---------------------------------------------------------------------------------------------------
