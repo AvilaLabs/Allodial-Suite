@@ -35,7 +35,7 @@ class View {
   /** Works things out in short turns, so that the page never stands still. */
   work() {
     clearTimeout(this.turn);
-    const done = this.book.run(performance.now() + (this.busy ? 30 : 90));
+    const done = this.book.run(performance.now() + (this.busy ? 14 : 45));
     this.size = null;
     if (!done) this.turn = setTimeout(() => this.work(), 0);
     if (this.busy !== !done) { this.busy = !done; this.told?.('busy'); }
@@ -43,7 +43,8 @@ class View {
     this.fresh();
   }
   /** Shows everything anew after a change. */
-  fresh() { this.size = null; this.grid.extent(); this.grid.ask(); this.told?.('cells'); this.say(); }
+  fresh() { if (!this.unsaved && !this.file.readonly && !this.warmed) { this.warmed = true; clearTimeout(this.wait); this.wait = setTimeout(() => this.ahead(), 400); }
+    this.size = null; this.grid.extent(); this.grid.ask(); this.told?.('cells'); this.say(); }
   /** Does something that can be undone. */
   run(steps, { after } = {}) {
     if (this.file.readonly || !steps.length) return false;
@@ -95,7 +96,12 @@ class View {
     clearTimeout(this.wait);
     this.since ??= performance.now();
     const been = performance.now() - this.since, pause = this.file.pause || 0;
-    this.wait = setTimeout(() => this.flush(), been > Math.max(2500, pause) ? 0 : Math.max(500, pause - been));
+    this.wait = setTimeout(() => this.ahead(() => this.flush()), been > Math.max(2500, pause) ? 0 : Math.max(500, pause - been));
+  }
+  /** Writes a large file a little at a time, so that nobody waits for it, and then does what is asked. */
+  ahead(then) {
+    clearTimeout(this.wait);
+    if (this.book.warm(performance.now() + 6)) then?.(); else this.wait = setTimeout(() => this.ahead(then), 4);
   }
   async flush() {
     clearTimeout(this.wait);

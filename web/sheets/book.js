@@ -186,6 +186,22 @@ class Book {
     return typeof v === 'string' ? (v[0] === '=' || v[0] === "'" ? "'" + v : v) : isErr(v) ? '=' + v.code : v;
   }
   pack(cell) { return cell ? pack(this.value(cell), cell.s, cell.n, cell.x) : null; }
+  /** Writes a row for the file, and keeps it until the row changes. */
+  rowText(s, row) {
+    const o = [], st = new Set();
+    let sorted = true, before = -1;
+    for (let c = 0; c < row.cells.length; c++) { const x = row.cells[c], e = x && !x.empty ? this.pack(x) : null; if (e === null) continue; const id = s.C.id(c); if (typeof id !== 'number' || id < before) sorted = false; else before = id; o.push([id, e]); if (x.s) st.add(x.s); }
+    if (!sorted) o.sort((a, b) => order(a[0], b[0]));
+    let t = '';
+    for (const [id, e] of o) t += `${t && ','}"${id}":${JSON.stringify(e)}`;
+    row.text = t; row.styles = st;
+  }
+  /** Writes rows ahead of the next save, until some time has come. True if there is nothing left to write. */
+  warm(until) {
+    let n = 0;
+    for (const s of this.sheets) for (let p = s.next(0); p < Infinity; p = s.next(p + 1)) { const row = s.rows[p]; if (row && row.text === null) { this.rowText(s, row); if ((++n & 15) === 0 && performance.now() > until) return false; } }
+    return true;
+  }
   /** The file as text. Rows that haven't changed are kept as they were written the last time. */
   save() {
     const sheets = new Map();
@@ -194,15 +210,7 @@ class Book {
       for (let p = s.next(0); p < Infinity; p = s.next(p + 1)) {
         const row = s.rows[p];
         if (!row) continue;
-        if (row.text === null) {
-          const o = [], st = new Set();
-          let sorted = true, before = -1;
-          for (let c = 0; c < row.cells.length; c++) { const x = row.cells[c], e = x && !x.empty ? this.pack(x) : null; if (e === null) continue; const id = s.C.id(c); if (typeof id !== 'number' || id < before) sorted = false; else before = id; o.push([id, e]); if (x.s) st.add(x.s); }
-          if (!sorted) o.sort((a, b) => order(a[0], b[0]));
-          let t = '';
-          for (const [id, e] of o) t += `${t && ','}"${id}":${JSON.stringify(e)}`;
-          row.text = t; row.styles = st;
-        }
+        if (row.text === null) this.rowText(s, row);
         if (row.text) ready.push([s.R.id(p), row.text, row.styles]);
       }
       if (s.R.at.size) ready.sort((a, b) => order(a[0], b[0]));
