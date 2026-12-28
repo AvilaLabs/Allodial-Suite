@@ -58,6 +58,10 @@ await sorry('a bomb', async () => S.readXlsx(await pack('<worksheet>' + ' '.repe
   is('commas', grid(await b('a,b\n1,"x, ""y""\nz"\n')), [['a', 'b'], [1, 'x, "y"\nz']]);
   is('semicolons', grid(await b('a;b,c\r\n1;2,5\r\n')), [['a', 'b,c'], [1, 2.5]]);
   is('tabs', grid(await b('a\tb\n3\tTRUE')), [['a', 'b'], [3, true]]);
+  is('days in both orders', grid(await b('when,n\n25/12/2026,1\n01/02/2026,2\n')).slice(1).map((r) => r[0]), [46381, 46054]);
+  is('months first', grid(await b('when\n12/25/2026\n01/02/2026\n')).slice(1).map((r) => r[0]), [46381, 46024]);
+  is('a code stays a code', grid(await b('a,b\n007,1\n12,2\n')).map((r) => r[0]), ['a', '007', '12']);
+  is('fractions and names of genes stay', grid(await b('3/4\n1-2\nMARCH1\n')).map((r) => r[0]), ['3/4', '1-2', 'MARCH1']);
   is('nothing is lost', grid(await b('007,+49123,12345678901234567890,1e5,=1+1,-5,(3)')), [['007', '+49123', '12345678901234567890', '1e5', '=1+1', -5, -3]]);
   is('an older encoding', grid(await b(new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x2c, 0x31]))), [['café', 1]]);
   const out = await b('x'); const s = out.sheets[0];

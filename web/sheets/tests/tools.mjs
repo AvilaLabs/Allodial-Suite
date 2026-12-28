@@ -37,6 +37,13 @@ await live('tools', 7611, async (w) => {
   w.check('a copied cell takes its rules along', (await things('rules')).every((r) => r.on.join().includes('E2:E3')), await things('rules'));
   w.same('undone', JSON.parse(await undone()), []);
 
+  // Things go where their cells go
+  await s.fresh(); await s.go('A1'); await s.paste(null, rows); await sleep(450); await s.go('A2'); await p.key('t', 2); await sleep(100); const sum = `=SUM(${(await things('tables'))[0].name}[Cost])`; await s.go('F9'); await p.type(sum); await p.key('Enter');
+  await p.js(`(()=>{const v=${V};v.move(v.sheet,{r1:0,c1:0,r2:4,c2:2},v.sheet,9,1)})()`); await sleep(60); w.same('a table that is moved', [(await things('tables'))[0].on, await s.val('F9'), await s.val('D11')], [['B10:D14'], 17, 3]); await p.key('z', 2); await sleep(40); w.same('and back', [(await things('tables'))[0].on, await s.val('F9')], [['A1:C5'], 17]);
+  await s.fresh(); await s.put('A1', ['1', '2', '3']); await p.js(`(()=>{const v=${V};v.setThing('rules','r1',{type:'cell',op:'>',a:'=B1',look:{bold:true},on:[v.book.rangeOut(v.sheet,{r1:0,c1:0,r2:2,c2:0})]});v.fill({r1:0,c1:0,r2:2,c2:0},{r1:0,c1:0,r2:7,c2:0})})()`); await sleep(60);
+  w.same('a rule grows with a fill', [(await things('rules')).map((r) => r.on), await s.vals('A7 A8')], [[['A1:A8']], [7, 8]]);
+  await p.click(await s.head('2'), { button: 'right' }); await s.menu('Insert row above'); await sleep(60); w.same('and with a new row', (await things('rules')).map((r) => r.on), [['A1:A9']]);
+
   // What may be typed
   await s.fresh(); await s.go('B2'); await p.js(`${S}.newCheck({type:'list',items:['Yes','No','Maybe']})`); await sleep(60); await p.js(`${V}.cell.focus()`); await p.key('ArrowDown', 1); await sleep(80); w.check('a list opens', await p.js(`!!document.querySelector('.als-choose')`)); await p.key('ArrowDown'); await p.key('Enter'); await sleep(60); w.check('and gives its value', ['Yes', 'No'].includes(await s.val('B2')), await s.val('B2'));
   await s.go('B2'); await p.type('Perhaps'); await p.key('Enter'); await sleep(60); w.check('something else is not taken', await p.js(`!!${V}.editing||${V}.book.read(${V}.sheet,1,1)!=='Perhaps'`)); await p.shot('refused'); await p.key('Escape'); await p.key('Escape');

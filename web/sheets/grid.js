@@ -129,7 +129,7 @@ class Grid {
     const get = (v) => { probe.style.color = v; return getComputedStyle(probe).color; };
     this.col = { main: get('var(--main)'), side: get('var(--side)'), on: get('var(--on)'), ink: get('var(--ink)'), mid: get('var(--mid)'), dim: get('var(--dim)'), line: get('var(--line)'), red: get('var(--red)'), accent: get('var(--accent)'), soft: get('var(--als-soft)'), refs: Array.from({ length: REFS }, (_, i) => get(`var(--als-r${i})`)), grid: get('var(--als-line)'), wash: get('var(--als-wash)') };
     probe.remove();
-    const [r, g, b] = this.col.main.match(/[\d.]+/g).map(Number);
+    const [r, g, b] = (this.col.main.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
     this.dark = r + g + b < 380;
     document.documentElement.classList.toggle('als-dark', this.dark);
     this.looks.clear();
