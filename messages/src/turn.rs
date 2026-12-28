@@ -47,7 +47,8 @@ impl Turn<'_> {
         if c.is_empty() {
             return Ok(());
         }
-        self.keep.write(&c)
+        // If the disk is full, nothing goes out, and all of it is written with the next change.
+        self.keep.write(&c).inspect_err(|_| phone.not_written(c))
     }
 
     /// Reads all there is, and does what the time asks for.

@@ -157,14 +157,10 @@ impl Keep for Notes {
     }
 }
 
-fn unhex(s: &str) -> Name {
-    std::array::from_fn(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
-}
-
 fn open(notes: &Notes) -> Phone {
-    let (pieces, rest): (Vec<_>, Vec<_>) =
-        notes.all.lock().unwrap().clone().into_iter().partition(|(k, _)| k.starts_with("p/"));
-    Phone::open(rest.into_iter().collect(), pieces.iter().map(|(k, _)| unhex(&k[2..])).collect()).expect("the notes")
+    let all = notes.all.lock().unwrap();
+    let front = all.iter().filter(|(k, _)| !k.starts_with("p/")).map(|(k, v)| (k.clone(), v.clone()));
+    Phone::open(front.collect(), &|k| all.contains_key(k)).expect("the notes")
 }
 
 struct Person {
@@ -363,7 +359,7 @@ impl World {
         else {
             panic!()
         };
-        let Some(found) = away::find(&old, &*self.real, now, None).unwrap() else { return };
+        let Some(found) = away::find(&old, PACE, &*self.real, now, None).unwrap() else { return };
         assert_eq!(found.left_out, Vec::<String>::new());
         let a = given(&p.device, &found.requests(g + 1), &mut random);
         let s = found.book.seal_generation;
@@ -482,7 +478,8 @@ impl World {
                 }
                 let p = self.people[a].phone.lock().unwrap();
                 let c = p.contact(n).unwrap();
-                for e in c.log.values().filter(|e| !matches!(c.state(e), State::Arrived | State::Theirs)) {
+                let open = |e: &&suite_messages::phone::Entry| !matches!(c.state(e), State::Arrived | State::Theirs);
+                if let Some(e) = c.log.values().find(open) {
                     let (from, to) = (self.people[a].broken, self.people[b].broken);
                     let q = self.people[b].phone.lock().unwrap();
                     eprintln!(

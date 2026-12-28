@@ -1,0 +1,96 @@
+//! The loop. It puts a block at random times and reads in between, whether or not anybody writes anything.
+
+use crate::keep::Folder;
+use crate::random;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use suite_core::host::Host;
+use suite_core::Fail;
+use suite_messages::phone::Phone;
+use suite_messages::turn::Turn;
+
+#[derive(Default, Clone)]
+pub struct Line {
+    /// The last turn went well.
+    pub good: bool,
+    pub trouble: String,
+    /// For how many turns.
+    pub turns: u64,
+}
+
+pub struct Shared {
+    pub phone: Mutex<Phone>,
+    pub keep: Folder,
+    pub line: Mutex<Line>,
+    pub stop: Mutex<bool>,
+    pub wake: Condvar,
+}
+
+/// Seconds since 1970, by this computer's clock.
+pub fn clock() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// The time to the next block. It is drawn so that nobody can tell from the last ones when the next one comes, and it
+/// is `mean` on average.
+fn pause(mean: f64) -> Duration {
+    let mut b = [0; 8];
+    random(&mut b);
+    let u = (u64::from_be_bytes(b) >> 11) as f64 / (1u64 << 53) as f64;
+    Duration::from_secs_f64((-(1.0 - u).ln() * mean).min(mean * 10.0))
+}
+
+impl Shared {
+    fn sleep(&self, d: Duration) -> bool {
+        let g = self.stop.lock().unwrap_or_else(|e| e.into_inner());
+        let (g, _) = self.wake.wait_timeout_while(g, d, |s| !*s).unwrap_or_else(|e| e.into_inner());
+        *g
+    }
+
+    /// Until `stop` is set.
+    pub fn run(self: &Arc<Shared>, host: &dyn Host) {
+        let mean = self.phone.lock().unwrap_or_else(|e| e.into_inner()).pace().max(1) as f64;
+        // Reading more often than writing gives nothing away, since everybody reads all of it at this rhythm.
+        let rest = Duration::from_secs_f64((mean / 2.0).min(5.0));
+        let (mut put, mut wait) = (Instant::now() + pause(mean), Duration::from_secs(1));
+        loop {
+            let turn = Turn { phone: &self.phone, keep: &self.keep, host, clock: Some(clock()) };
+            let r = (|| {
+                if Instant::now() >= put {
+                    put = Instant::now() + pause(mean);
+                    turn.put(&mut random)?;
+                }
+                for _ in 0..8 {
+                    if !turn.pieces(&mut random)? {
+                        break;
+                    }
+                }
+                turn.read(&mut random)
+            })();
+            let mut l = self.line.lock().unwrap_or_else(|e| e.into_inner());
+            let was = l.good;
+            l.good = r.is_ok();
+            l.turns += 1;
+            let mut next = rest.min(put.saturating_duration_since(Instant::now()));
+            match r {
+                Ok(_) => wait = Duration::from_secs(1),
+                Err(e) => {
+                    l.trouble = match &e {
+                        Fail::Host(s) => s.clone(),
+                        e => e.to_string(),
+                    };
+                    next = wait;
+                    wait = (wait * 2).min(Duration::from_secs(30));
+                }
+            }
+            let changed = was != l.good;
+            drop(l);
+            if changed {
+                self.phone.lock().unwrap_or_else(|e| e.into_inner()).version += 1;
+            }
+            if self.sleep(next) {
+                return;
+            }
+        }
+    }
+}

@@ -245,6 +245,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "suite-messages-run"
+version = "0.0.1"
+dependencies = [
+ "suite-core",
+ "suite-host",
+ "suite-messages",
+]
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

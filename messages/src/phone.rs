@@ -743,8 +743,8 @@ impl Phone {
         }
     }
 
-    /// From what was written down. The pieces are given by name only.
-    pub fn open(all: BTreeMap<String, Vec<u8>>, pieces: HashSet<Name>) -> Option<Phone> {
+    /// From what was written down. `there` says whether a piece is here too.
+    pub fn open(all: BTreeMap<String, Vec<u8>>, there: &dyn Fn(&str) -> bool) -> Option<Phone> {
         let mut r = Reader(all.get("me")?);
         let me = Me::read(&mut r)?;
         let mut announce = vec![];
@@ -753,7 +753,7 @@ impl Phone {
             announce.push((n, no, (0..k).map(|_| r.array()).collect::<Option<_>>()?));
         }
         let mut p = Phone::with(me, Pool::read(&mut Reader(all.get("pool")?))?);
-        (p.pieces, p.announce) = (pieces, announce);
+        p.announce = announce;
         for (k, v) in &all {
             if k.starts_with("c/") {
                 p.contacts.push(Contact::read(v)?);
@@ -771,6 +771,9 @@ impl Phone {
                 p.old.insert(k, v);
             }
         }
+        let files = p.contacts.iter().flat_map(|c| c.log.values()).filter_map(Entry::file);
+        let names = files.flat_map(|f| f.parts.iter().map(|h| piece_name(&f.key, h)));
+        p.pieces = names.filter(|n| there(&piece_key(n))).collect();
         Some(p)
     }
 
@@ -801,6 +804,13 @@ impl Phone {
             self.pool_kept = at;
         }
         std::mem::take(&mut self.changed).into_iter().collect()
+    }
+
+    /// These couldn't be written down. What changed since then counts more.
+    pub fn not_written(&mut self, changes: Vec<(String, Option<Vec<u8>>)>) {
+        for (k, v) in changes {
+            self.changed.entry(k).or_insert(v);
+        }
     }
 
     pub fn name(&self) -> &str {

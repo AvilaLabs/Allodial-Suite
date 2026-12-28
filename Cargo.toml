@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "host", "drive", "web/engine", "messages"]
+members = ["core", "host", "drive", "web/engine", "messages", "messages/run"]
 resolver = "2"
 
 [workspace.package]

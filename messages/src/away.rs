@@ -1,6 +1,6 @@
 //! The address book at the host, and how a new phone comes back with it.
 //!
-//! The book is written every six hours, whether or not something changed, as one piece of 64 KB. Its name and key come from the
+//! The book is written every hour, whether or not something changed, as one piece of 64 KB. Its name and key come from the
 //! everyday branch, so the device can give a new phone what it needs to find it. A piece at the host can't be replaced,
 //! so somebody with a stolen phone can add books and can't change those that are there.
 
@@ -13,9 +13,10 @@ use suite_core::host::Name;
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
 
-const SLOT: u64 = 6 * 3600;
-/// How far back a book is looked for, in slots.
-const BACK: u64 = 4 * 90;
+/// The time between two books, for each second between two blocks. That is an hour at the usual pace.
+const SLOT: u64 = 360;
+/// How far back a book is looked for, in slots. 90 days at the usual pace.
+const BACK: u64 = 24 * 90;
 const ROOM: usize = PIECE_SMALL - 24 - 16;
 
 fn name_of(b: &Branch, slot: u64) -> Name {
@@ -72,9 +73,13 @@ fn read_known(r: &mut Reader) -> Option<Known> {
 }
 
 impl Phone {
-    /// The book to store now, or None if the one for these six hours is there already.
+    fn slot(&self, now: u64) -> u64 {
+        now / (SLOT * self.me.pace.max(1))
+    }
+
+    /// The book to store now, or None if the one for this hour is there already.
     pub fn book(&self, now: u64, random: Random) -> Option<(Name, Vec<u8>)> {
-        let slot = now / SLOT;
+        let slot = self.slot(now);
         if slot == self.book_slot || !self.caught_up() {
             return None;
         }
@@ -99,7 +104,7 @@ impl Phone {
     }
 
     pub fn book_done(&mut self, now: u64) {
-        self.book_slot = now / SLOT;
+        self.book_slot = self.slot(now);
     }
 }
 
@@ -133,7 +138,11 @@ impl<H: suite_core::host::Host + ?Sized> Pieces for H {
 fn books<P: Pieces + ?Sized>(b: &Branch, h: &P, slots: &[u64], most: usize) -> Result<Vec<(u64, Book)>> {
     let names: Vec<Name> = slots.iter().map(|s| name_of(b, *s)).collect();
     let mut out = vec![];
-    for (slot, _) in slots.iter().zip(h.have(&names)?).filter(|(_, there)| *there) {
+    let mut there = vec![];
+    for some in names.chunks(500) {
+        there.extend(h.have(some)?);
+    }
+    for (slot, _) in slots.iter().zip(there).filter(|(_, there)| *there) {
         if let Some(book) = h.get(name_of(b, *slot))?.and_then(|body| read_book(b, *slot, &body)) {
             out.push((*slot, book));
             if out.len() == most {
@@ -151,14 +160,15 @@ pub struct Found {
     pub left_out: Vec<String>,
 }
 
-/// The newest book, or the newest one from before the phone was lost.
-pub fn find<P: Pieces + ?Sized>(old: &Branch, h: &P, now: u64, lost: Option<u64>) -> Result<Option<Found>> {
-    let end = lost.map_or(now, |l| l.min(now)) / SLOT;
+/// The newest book, or the newest one from before the phone was lost. The pace has to be the one of the old phone.
+pub fn find<P: Pieces + ?Sized>(old: &Branch, pace: u64, h: &P, now: u64, lost: Option<u64>) -> Result<Option<Found>> {
+    let length = SLOT * pace.max(1);
+    let end = lost.map_or(now, |l| l.min(now)) / length;
     let slots: Vec<u64> = (end.saturating_sub(BACK)..=end).rev().collect();
     let Some((newest, mut book)) = books(old, h, &slots, 1)?.pop() else { return Ok(None) };
     let (mut left_out, mut good) = (vec![], vec![]);
     for k in std::mem::take(&mut book.known) {
-        let added = k.added / SLOT;
+        let added = k.added / length;
         let first = books(old, h, &(added..=newest.min(added + BACK)).collect::<Vec<_>>(), 2)?;
         // The first book may have been written a little before the contact was added.
         let was = first.iter().find_map(|(_, b)| b.known.iter().find(|o| o.context == k.context));

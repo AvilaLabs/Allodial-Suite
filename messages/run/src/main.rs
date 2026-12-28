@@ -1,0 +1,105 @@
+//! allodial-messages person FOLDER HOST NUMBER NAME [PACE]
+//! allodial-messages host FOLDER PORT [near]
+//!
+//! The first is the messenger in a terminal, as one of four made-up people whose seeds everybody knows. It is there to try things out
+//! and to be the other one while the app is tested. Each line is a command, with | between its parts.
+
+use std::io::{BufRead, Read, Write};
+use std::net::TcpListener;
+use std::path::Path;
+use std::sync::Arc;
+use suite_messages_run::app::{App, PEOPLE};
+
+const HELP: &str = "\
+state | talk|N | invite|NAME | accept|LETTERS|NAME | confirm|N|CODE | compared|N|1
+write|N|TEXT||EFFECT|SECONDS | react|N|ID|MARK | delete|N|ID | send|N|PATH | save|N|ID|PATH
+ask|N|ABOUT | prove|N|ID|1 | approve | refuse | game|N | play|N|ID|COLUMN
+open-old | close-old | remove|N | go-on|N | wait|VERSION|MS | quit";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let r = match args[..] {
+        ["host", folder, port] => host(folder, port, false),
+        ["host", folder, port, "near"] => host(folder, port, true),
+        ["person", folder, host, n, name] => person(folder, host, n, name, "1"),
+        ["person", folder, host, n, name, pace] => person(folder, host, n, name, pace),
+        _ => Err("allodial-messages person FOLDER HOST NUMBER NAME [PACE]\n\
+                  allodial-messages host FOLDER PORT [near]"
+            .into()),
+    };
+    if let Err(e) = r {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
+/// The host of the suite. With `near` it also listens to your own network.
+fn host(folder: &str, port: &str, near: bool) -> Result<(), String> {
+    let port: u16 = port.parse().map_err(|_| "This isn't a port.")?;
+    let h = suite_host::disk::DiskHost::open(folder.as_ref()).map_err(|e| e.to_string())?;
+    let l = TcpListener::bind((if near { "0.0.0.0" } else { "127.0.0.1" }, port)).map_err(|e| e.to_string())?;
+    println!("Keeping everything in {folder}, on port {port}. Stop it with Ctrl-C.");
+    if near {
+        println!("Every device in this network can reach it and write to it, and the connection has no protection.");
+    }
+    suite_host::server::serve(l, Arc::new(h), None);
+    Ok(())
+}
+
+fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let app = App::open(Path::new(folder), key(Path::new(folder))?)?;
+    let run = |a: &[&str]| app.call(&a.iter().map(|s| s.as_bytes().to_vec()).collect::<Vec<_>>());
+    if !String::from_utf8_lossy(&run(&["state"])?).contains("\"ready\":true") {
+        let n: usize = n.parse().ok().filter(|n| (1..=4).contains(n)).ok_or("The number is from 1 to 4.")?;
+        println!("This is for trying out. Everybody knows these words: {}", PEOPLE[n - 1]);
+        run(&["setup", &(n - 1).to_string(), host, "1", pace, name])?;
+        for _ in 0..3 {
+            run(&["approve"])?;
+        }
+    }
+    println!("{HELP}");
+    for line in std::io::stdin().lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let parts: Vec<&str> = line.split('|').map(str::trim).collect();
+        let out = match parts[..] {
+            [""] => continue,
+            ["quit"] => break,
+            ["send", n, path] => std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| {
+                let name = path.rsplit('/').next().unwrap_or(path);
+                let mut a: Vec<Vec<u8>> = ["file", n, name].iter().map(|s| s.as_bytes().to_vec()).collect();
+                a.push(b);
+                a.extend(["0", "0", "", "", "0", "0"].iter().map(|s| s.as_bytes().to_vec()));
+                app.call(&a)
+            }),
+            ["save", n, id, path] => run(&["whole", n, id])
+                .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
+                .map(|()| b"{}".to_vec()),
+            _ => run(&parts),
+        };
+        match out {
+            Ok(b) => println!("{}", String::from_utf8_lossy(&b)),
+            Err(e) => println!("! {e}"),
+        }
+        let _ = std::io::stdout().flush();
+    }
+    app.stop();
+    Ok(())
+}
+
+/// The key for the notes lies beside them here, so whoever has the folder can read it. The phone keeps it in Android's key store.
+fn key(folder: &Path) -> Result<[u8; 32], String> {
+    let path = folder.join("key");
+    if let Ok(mut f) = std::fs::File::open(&path) {
+        let mut k = [0; 32];
+        f.read_exact(&mut k).map_err(|e| e.to_string())?;
+        return Ok(k);
+    }
+    let mut k = [0; 32];
+    suite_messages_run::random(&mut k);
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path);
+    f.and_then(|mut f| f.write_all(&k)).map_err(|e| e.to_string())?;
+    Ok(k)
+}

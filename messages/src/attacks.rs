@@ -65,10 +65,8 @@ impl One {
     /// Somebody else with all that is written down here.
     fn stolen(&self, dice: u64) -> One {
         let notes = self.notes.lock().unwrap().clone();
-        let phone = Phone::open(
-            notes.iter().filter(|(k, _)| !k.starts_with("p/")).map(|(k, v)| (k.clone(), v.clone())).collect(),
-            HashSet::new(),
-        );
+        let front = notes.iter().filter(|(k, _)| !k.starts_with("p/"));
+        let phone = Phone::open(front.map(|(k, v)| (k.clone(), v.clone())).collect(), &|k| notes.contains_key(k));
         One {
             device: SoftDevice([0; 64]),
             phone: Mutex::new(phone.unwrap()),
@@ -207,7 +205,7 @@ fn a_stolen_phone_is_replaced() {
     // Ana's device names a new phone. The thief was busy at the host as well.
     let now = h.now().unwrap();
     let old = Branch::everyday(&a.device.0, CHAT, 0);
-    let found = away::find(&old, &*h, now, None).unwrap().unwrap();
+    let found = away::find(&old, 1, &*h, now, None).unwrap().unwrap();
     assert_eq!((found.contacts(), found.left_out.len()), (1, 0));
     let mut p = found.phone(given(&a.device, 1, 0), now, &mut dice(&mut 9)).unwrap();
     let m = p.moves();
@@ -261,10 +259,10 @@ fn a_thief_cant_change_who_somebody_is() {
     turns(&mut [&mut thief], 5);
     let now = h.now().unwrap();
     let old = Branch::everyday(&a.device.0, CHAT, 0);
-    let found = away::find(&old, &*h, now, None).unwrap().unwrap();
+    let found = away::find(&old, 1, &*h, now, None).unwrap().unwrap();
     assert_eq!((found.contacts(), found.left_out), (0, vec!["them".to_string()]));
     // With the day of the loss, the good book is found.
-    let found = away::find(&old, &*h, now, Some(lost)).unwrap().unwrap();
+    let found = away::find(&old, 1, &*h, now, Some(lost)).unwrap().unwrap();
     assert_eq!((found.contacts(), found.left_out.len()), (1, 0));
 }
 
