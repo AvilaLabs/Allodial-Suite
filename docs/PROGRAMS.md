@@ -23,6 +23,9 @@ const Docs = {
 };
 ```
 
+`starts` is optional too. It is a list of `{ name, what, make }`, where `make()` gives the bytes of a file that isn't empty, such as a letter or a budget. Drive shows them
+as "Start something new" on the page of the program, which you reach by the sign at the left of an open file.
+
 An import adds to the array `left` what the file had that isn't in the result or looks different, in a few words each, such as "2 films". Drive then shows
 that list. At most 12, the most important first, and nothing if everything came along.
 
@@ -61,6 +64,12 @@ draft on this computer, encrypted. After a crash Drive makes a version out of th
 as saved ones, and if `merge` goes by numbers of what everybody has seen, by a number that a save didn't have.
 
 
+If `open` gives `menus()`, Drive draws a row such as File, Edit and View above the file. It returns `[name, lines]` for each menu, and a line is
+`[text, what happens, if it is on, null, { keys, off }]` or `'-'` for a line across. Drive asks for them each time one is opened, so they always fit what is selected.
+Drive begins the menu File itself, with a new file, renaming, copying, moving, the history and deleting, and what the program has for File goes in the middle.
+`ready` is a promise that is done when the file is on the screen.
+
+
 ## Merging
 
 Two computers can change one file without hearing of each other. Drive then has both versions and the one they were made from, and calls
@@ -79,4 +88,6 @@ Two computers can change one file without hearing of each other. Drive then has 
 - A program can't connect to anything. The page forbids it, and everything it needs is in this repository.
 - What is in a file is never trusted. It can't become script or markup in the page, and a damaged file gives a message and not a crash.
 - The format is documented, and a newer version of a program can read what an older one wrote.
+- All programs are in one page, so a style, an animation or a function at the top of a script has a name that no other program uses. Docs has `docs-`, Sheets `als-`,
+  PDF `alpdf-`, and so on. `node web/tests/names.mjs` fails if a name is there twice.
 - It looks like the rest and uses the same style sheet, in light and in dark.

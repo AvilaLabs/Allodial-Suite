@@ -34,7 +34,7 @@ live('look', 8061, async (w) => {
   // What is known.
   await p.key('i'); await sleep(300); const known = await t.text('.alp-known'); w.check('details', /From the picture/.test(known) && /1[05]\d\d × \d+/.test(known), known); await p.shot('look-known');
   await p.click('.alp-note'); await p.type('A boat far out'); await p.key('Escape'); await sleep(200); w.same('a caption', await t.app('a.book.pic(a.items[9].id).note'), 'A boat far out'); w.check('still in the viewer', await t.app('!!a.viewer'));
-  await p.key('f'); w.same('a favourite', await t.app('!!a.book.pic(a.items[9].id).star'), true); await p.key('z', 2); await sleep(150); w.same('and back', await t.app('!!a.book.pic(a.items[9].id).star'), false);
+  await p.key('f'); w.same('a favorite', await t.app('!!a.book.pic(a.items[9].id).star'), true); await p.key('z', 2); await sleep(150); w.same('and back', await t.app('!!a.book.pic(a.items[9].id).star'), false);
   await p.key('i'); await sleep(200); await p.key('Escape'); await sleep(500); w.same('closed', await t.app('!!a.viewer'), false);
   w.check('the grid shows where that was', await t.app('(()=>{const b=a.grid.boxOf(a.items[9].id);return b&&b.top<innerHeight&&b.bottom>0})()'));
   // Fingers.
@@ -42,8 +42,8 @@ live('look', 8061, async (w) => {
   await t.touch('touchStart', [[900, 450]]); for (let x = 880; x >= 400; x -= 60) { await t.touch('touchMove', [[x, 452]]); await sleep(12); } await t.touch('touchEnd', []); await sleep(500); w.same('a swipe goes on', await t.app('a.viewer.at'), 1);
   const w2 = await wide(); await t.touch('touchStart', [[560, 450], [640, 450]]); for (let d = 10; d <= 150; d += 20) { await t.touch('touchMove', [[560 - d, 450], [640 + d, 450]]); await sleep(12); } await t.touch('touchEnd', []); await sleep(400); w.check('two fingers zoom', await wide() > w2 * 1.5, [w2, await wide()]);
   await p.key('Escape'); await sleep(300); if (await t.app('!!a.viewer')) await p.key('Escape'); await sleep(500); await p.c('Emulation.setTouchEmulationEnabled', { enabled: false });
-  // A slide show.
-  await t.app('a.play()'); await sleep(900); w.check('it plays', await p.js('!!document.querySelector(".alp-view.playing")')); await p.shot('look-play'); const a = await t.app('a.viewer.it.id'); await p.key('ArrowRight'); await sleep(500); w.check('and can go on by hand', await t.app('a.viewer.it.id') !== a); await p.key('Escape'); await sleep(400); w.same('Escape ends the show', await p.js('!!document.querySelector(".alp-view.playing")'), false); while (await t.app('!!a.viewer')) { await p.key('Escape'); await sleep(400); }
+  // A slide show, which show.mjs looks at more closely.
+  await t.button('Slide show'); await w.until('a slide show', () => t.app('a.show?.begun')); await p.key('Escape'); await sleep(500); w.same('Escape ends it', await t.app('[!!a.show,!!document.querySelector(".alps")]'), [false, false]);
   // Finding.
   await p.key('/'); await p.type('october 2026'); await sleep(500); w.check('by month', await t.app('a.items.length>0&&a.items.every((x)=>new Date(x.t*1000).getUTCMonth()===9)'), await t.app('a.items.length')); w.same('it says how it was read', await t.text('.alp-chips'), 'October 2026'); await p.shot('look-find');
   await p.key('a', 2); await p.type('Lisbon'); await sleep(500); const n = await t.app('a.items.length'); await p.key('a', 2); await p.type('the coast'); await sleep(500); w.same('by album', await t.app('a.items.length'), 14); w.say(`near Lisbon: ${n}`);

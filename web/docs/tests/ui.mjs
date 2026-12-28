@@ -106,9 +106,10 @@ await live('ui', 7506, async (w) => {
   check('Tab leaves the text after Escape', await n(`document.activeElement!==Docs.now().edit`));
   check('the text says what it is', await n(`(()=>{const e=Docs.now().edit;return e.getAttribute('role')==='textbox'&&e.getAttribute('aria-multiline')==='true'&&!!e.getAttribute('aria-label')})()`));
   check('every button has a name', await n(`[...document.querySelectorAll('button')].every(b=>b.textContent.trim()||b.getAttribute('aria-label'))`));
+  await t.c('Emulation.setDeviceMetricsOverride', { width: 900, height: 800, deviceScaleFactor: 1, mobile: false }); await sleep(200); // where not everything has room in the bar
   await t.click('.docs-leaf .para'); await click('Insert'); await t.key('ArrowDown'); await t.key('ArrowDown');
   check('arrows in a menu', (await n(`document.activeElement.textContent`)).startsWith('Footnote'));
-  await t.key('Escape'); await sleep(50); check('and back to the text', await n(`document.activeElement===Docs.now().edit&&!document.querySelector('.docs-pop')`));
+  await t.key('Escape'); await sleep(50); check('and back to the text', await n(`document.activeElement===Docs.now().edit&&!document.querySelector('.docs-pop')`)); await t.c('Emulation.clearDeviceMetricsOverride'); await sleep(200);
 
   // From right to left.
   await t.open('שלום עולם\n\nLeft');

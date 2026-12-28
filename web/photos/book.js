@@ -22,7 +22,7 @@ class Book {
 
   /**
    * Changes something. `to` can have pics and albums (new or changed ones), away (ids of albums that are deleted) and out (folders
-   * that are left out). Several changes with the same `key`, one after the other, are undone in one step. `act` is something in
+   * that are left out), and show (how a slide show looks). Several changes with the same `key`, one after the other, are undone in one step. `act` is something in
    * Drive that belongs to the step, as { undo, redo }.
    */
   change(to, { what = 'the change', key, undo = true, act } = {}) {
@@ -33,6 +33,8 @@ class Book {
     for (const a of to.albums || []) put('albums', a.id, a);
     for (const id of to.away || []) put('albums', id, undefined);
     if (to.out && JSON.stringify(to.out) !== JSON.stringify(old.out)) { doc.out = [...to.out].sort(); step.out = [old.out, doc.out]; }
+    const shows = to.show && JSON.stringify(F.show(to.show)) !== JSON.stringify(old.show); if (shows) doc.show = F.show(to.show); // it isn't undone, as it changes nothing about the pictures
+    if (shows && !step.pics.size && !step.albums.size && !step.out && !act) { this.set(doc); return true; }
     const real = step.pics.size || step.albums.size || step.out;
     if (!real && !act) return false;
     if (undo) this.remember(step);

@@ -30,7 +30,8 @@ Allodial Photos shows the pictures in your Drive by date, with albums, search an
 gives you, with their dates and captions. It has no backup from a phone yet.
 
 Allodial PDF opens PDF files. You can fill in forms, write on pages, put pages in another order, and black out words so that they are
-really gone from the file. It doesn't sign files, and files with a password don't open in it.
+really gone from the file. Files with a password open too, but if you change one, the new version is saved without the
+password. It doesn't sign files.
 
 Allodial Mail reads and writes the email you already have, from Gmail, iCloud, Yahoo or another provider with IMAP. Your computer
 talks to the provider itself. The provider still sees your mail, but what Drive keeps of it is encrypted. So far it has only been

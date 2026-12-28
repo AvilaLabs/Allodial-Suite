@@ -174,8 +174,11 @@ class Reader {
 const find = (b, s, from = 0, to = b.length) => { const c = s.charCodeAt(0), n = s.length; outer: for (let i = from; i <= to - n; i++) { if (b[i] !== c) continue; for (let k = 1; k < n; k++) if (b[i + k] !== s.charCodeAt(k)) continue outer; return i; } return -1; };
 const findLast = (b, s, from = b.length, to = 0) => { outer: for (let i = Math.min(from, b.length - s.length); i >= to; i--) { for (let k = 0; k < s.length; k++) if (b[i + k] !== s.charCodeAt(k)) continue outer; return i; } return -1; };
 
+/** What isn't damage, but a password that is missing or wrong, or a kind of encryption that can't be opened. */
+const shut = (e) => e instanceof Trouble && (e.kind === 'locked' || e.kind === 'sealed');
+
 class Doc {
-  constructor(bytes) {
+  constructor(bytes, password = '') {
     const start = find(bytes, '%PDF-', 0, Math.min(bytes.length, 4096));
     this.whole = bytes;
     this.shift = Math.max(0, start); // some have a few lines of something else in front
@@ -183,14 +186,24 @@ class Doc {
     this.table = new Map(); // number → [where, generation] or [the stream it is in, which one, true]. null has been deleted
     this.kept = new Map(); this.packs = new Map(); this.changed = new Map(); this.busy = new Set();
     this.trailer = null; this.repaired = false; this.old = 0; this.starts = [];
+    this.lock = null; this.password = password; // `lock` opens what is read, if the file is encrypted. See filters.js
     if (start < 0 && find(this.b, ' obj', 0, Math.min(this.b.length, 1 << 20)) < 0) throw new Trouble('This isn’t a PDF.', 'other');
-    try { this.follow(); } catch (e) { this.trailer = null; }
+    try { this.follow(); } catch (e) { if (shut(e)) throw e; if (!this.repaired) this.trailer = null; }
+    if (this.trailer) this.unlock();
     if (!this.trailer || !this.good()) this.repair();
-    if (this.trailer.has('Encrypt')) throw new Trouble('This file is locked with a password. The cryptography for that isn’t used in this program.', 'locked');
+    this.password = null;
     if (!this.root) throw new Trouble('Nothing in this file can be read any more.', 'broken');
   }
   get root() { const r = this.trailer?.get('Root'); return r instanceof Dict ? r : null; }
-  good() { try { const p = this.root?.get('Pages'); return p instanceof Dict && (p.has('Kids') || p.has('Type')) || this.trailer.has('Encrypt'); } catch { return false; } }
+  good() { try { const p = this.root?.get('Pages'); return p instanceof Dict && (p.has('Kids') || p.has('Type')); } catch { return false; } }
+  /** Finds the key of an encrypted file. What was read before that is read again. */
+  unlock() {
+    if (this.lock || (this.trailer.raw('Encrypt') ?? null) === null) return;
+    let d = this.trailer.get('Encrypt'); if (this.lock) return;
+    if (!(d instanceof Dict) && !this.repaired) { this.repair(); if (this.lock) return; d = this.trailer.get('Encrypt'); }
+    const lock = Pdf.unlock(this, d instanceof Dict ? d : new Dict(this), this.password || '');
+    this.kept.clear(); this.packs.clear(); this.before = null; this.lock = lock;
+  }
 
   // ---- where the objects are ------------------------------------------------------------------------------------------------
 
@@ -255,8 +268,8 @@ class Doc {
   repair() {
     if (this.repaired) return;
     // Damage can show late. What was read until then stays, if it can't be found any more.
-    const { b } = this, was = this.trailer, had = this.table;
-    this.repaired = true; this.table = new Map(); this.before = new Map([...this.kept].filter(([, x]) => x !== null)); this.kept.clear(); this.packs.clear();
+    const { b, busy } = this, was = this.trailer, had = this.table;
+    this.repaired = true; this.busy = new Set(); this.table = new Map(); this.before = new Map([...this.kept].filter(([, x]) => x !== null)); this.kept.clear(); this.packs.clear();
     const packs = [], tails = [];
     for (let i = find(b, 'obj'); i >= 0; i = find(b, 'obj', i)) {
       let k = i - 1;
@@ -280,13 +293,16 @@ class Doc {
       if (type === 'ObjStm') packs.push(num);
       if (type === 'XRef') tails.push(x);
     }
-    for (const num of packs) { const p = this.pack(num); if (p) p.nums.forEach((n, i) => { const e = this.table.get(n); if (!e || e[2]) this.table.set(n, [num, i, true]); }); }
-    if (had) for (const [n, e] of had) if (e && !this.table.has(n)) this.table.set(n, e);
+    // The key has to be known before the packs are read.
     for (let i = find(b, 'trailer'); i >= 0; i = find(b, 'trailer', i + 7)) { try { const t = new Reader(b, i + 7, this).next(); if (t instanceof Dict) tails.push(t); } catch {} }
     this.trailer = new Dict(this);
     for (const t of tails) for (const k of ['Root', 'Info', 'ID', 'Encrypt']) if (t.has(k)) this.trailer.set(k, t.raw(k));
     if (was) for (const k of ['Root', 'Info', 'ID', 'Encrypt']) if (!this.trailer.has(k)) this.trailer.set(k, was.raw(k));
-    if (this.good() || this.trailer.has('Encrypt')) return;
+    if (had) { const r = this.trailer.raw('Encrypt'); if (r instanceof Ref && !this.table.has(r.num) && had.get(r.num)) this.table.set(r.num, had.get(r.num)); }
+    this.unlock(); this.busy = busy;
+    for (const num of packs) { const p = this.pack(num); if (p) p.nums.forEach((n, i) => { const e = this.table.get(n); if (!e || e[2]) this.table.set(n, [num, i, true]); }); }
+    if (had) for (const [n, e] of had) if (e && !this.table.has(n)) this.table.set(n, e);
+    if (this.good()) return;
     let pages = null, root = null;
     for (const [num, e] of this.table) {
       const x = e && this.get(new Ref(num, 0));
@@ -312,7 +328,7 @@ class Doc {
     if (!e || this.busy.has(num)) return null;
     this.busy.add(num);
     let x = null;
-    try { x = e[2] ? this.inPack(num, e) : this.read(num, e[0]); } catch (err) { if (err === this) { this.busy.delete(num); return this.object(num, gen); } x = null; } finally { this.busy.delete(num); }
+    try { x = e[2] ? this.inPack(num, e) : this.read(num, e[0]); } catch (err) { if (shut(err)) throw err; if (err === this) { this.busy.delete(num); return this.object(num, gen); } x = null; } finally { this.busy.delete(num); }
     x ??= this.before?.get(num) ?? null;
     this.kept.set(num, x);
     return x;
@@ -327,7 +343,8 @@ class Doc {
       throw this;
     }
     if (o.cmd.length > 3) r.at -= o.cmd.length - 3;
-    return this.streamAt(r, r.next());
+    const x = this.streamAt(r, r.next());
+    return this.lock ? this.lock.open(x, num, g) : x;
   }
   /** Behind a dictionary there can be a stream. */
   streamAt(r, x) {

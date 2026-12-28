@@ -87,7 +87,7 @@ Photos.drive = (self, { readonly = false } = {}) => {
     bringBack: (ids) => act(ids.filter((id) => S.files.has(id)).map((id) => [file(id), home(file(id))]), 'brought back'),
     versions(id) { const f = file(id); return f.v.filter((v) => !v.gone && v.body).map((v) => ({ t: v.t, is: small(f, v), size: v.size, act: v.act, name: v.name })); },
     /** Goes back to the newest version with this content. */
-    back(id, is) { const f = file(id), v = f.v.findLast((x) => !x.gone && x.body && small(f, x) === is); if (!v) throw new Error('The version from before isn’t there any more.'); return act([[f, { body: v.body, size: v.size, ver: v.ver, name: v.name === cur(f).name ? v.name : freeName(v.name, cur(f).parent, f) }]], 'put back'); },
+    back(id, is) { const f = file(id), v = f.v.findLast((x) => !x.gone && x.body && small(f, x) === is); if (!v) throw new Error('The version from before isn’t there any more.'); return act([[f, { ...(cur(f).gone ? home(f) : {}), body: v.body, size: v.size, ver: v.ver, name: v.name === cur(f).name ? v.name : freeName(v.name, cur(f).parent, f) }]], 'put back'); },
     own: {
       list(ending) { const up = folders(), out = []; for (const f of S.files.values()) { const v = cur(f); if (v && !v.gone && !f.side && f.id !== self.id && v.name.endsWith(`.${ending}`) && up(v.parent)) out.push({ id: f.id, name: v.name, size: v.size, n: v.body?.n ?? v.t }); } return out; },
       read: (id) => { const f = file(id); return get(f, cur(f)); },

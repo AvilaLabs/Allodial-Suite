@@ -302,5 +302,18 @@ async function read(blob) {
   if (!(out.w > 0 && out.h > 0 && out.w < 1e6 && out.h < 1e6)) out.w = out.h = undefined;
   return out;
 }
-Object.assign(P, { reader: { Source, read, sniff, tiff, directory, segments, boxes, inside, top, items, letters, view, wall, dated, spot, camera, EXIF, XMP, SIZES } });
+/** How long a picture that moves goes on until it begins again, in seconds. 0 if it doesn't move, or if that can't be told. */
+async function loops(blob) {
+  const b = new Uint8Array(await blob.arrayBuffer()), v = view(b), kind = sniff(b.subarray(0, 64)), gaps = [], put = (ms) => gaps.push(ms <= 10 ? 100 : ms); // browsers take very short ones for a tenth of a second
+  try {
+    if (kind === 'gif') {
+      const table = (x) => (x & 0x80 ? 3 * 2 ** ((x & 7) + 1) : 0); let at = 13 + table(b[10]), gap = 0;
+      const past = () => { while (b[at]) at += b[at] + 1; at++; };
+      while (at < b.length && b[at] !== 0x3b) if (b[at] === 0x21) { if (b[at + 1] === 0xf9) gap = v.getUint16(at + 4, true) * 10; at += 2; past(); } else if (b[at] === 0x2c) { put(gap); gap = 0; at += 10 + table(b[at + 9]) + 1; past(); } else break;
+    } else if (kind === 'webp') for (let at = 12; at + 8 <= b.length;) { const n = v.getUint32(at + 4, true); if (letters(b, at, 4) === 'ANMF') put(v.getUint32(at + 19, true) >>> 8); at += 8 + n + (n & 1); }
+    else if (kind === 'png') for (let at = 8; at + 8 <= b.length;) { const n = v.getUint32(at); if (letters(b, at + 4, 4) === 'fcTL') put(1000 * v.getUint16(at + 28) / (v.getUint16(at + 30) || 100)); at += 12 + n; }
+  } catch (e) { if (!(e instanceof RangeError)) throw e; }
+  return gaps.length > 1 ? gaps.reduce((x, y) => x + y, 0) / 1000 : 0;
+}
+Object.assign(P, { reader: { Source, read, loops, sniff, tiff, directory, segments, boxes, inside, top, items, letters, view, wall, dated, spot, camera, EXIF, XMP, SIZES } });
 })();

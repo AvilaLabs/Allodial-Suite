@@ -20,7 +20,7 @@ live('text', 7702, async (w) => {
   await btn('size'); await p.shot('text-sizes'); await p.c('Input.insertText', { text: '50' }); await p.key('Enter'); check('a size that is typed', await p.get(`s.objects[0].text[0].runs[0].a.pt`) === 50, await p.get('s.objects[0].text[0].runs'));
   await btn('ink'); await p.shot('text-colours'); await p.click(`(document.querySelectorAll('.sl-colours .grid button')[4])`); check('a color of the theme', await p.get(`s.objects[0].text[0].runs[0].a.ink`) === 'a1', await p.get('s.objects[0].text[0].runs'));
   await btn('face'); await item('Serif'); check('a typeface', await p.get(`s.objects[0].text[0].runs[0].a.face`) === 'serif', await p.get('s.objects[0].text[0].runs'));
-  await btn('left'); await item('CentreCtrl+Shift+E'); check('in the middle', await p.get(`s.objects[0].text[0].a.align`) === 'center', await p.get('s.objects[0].text[0].a'));
+  await btn('left'); await item('CenterCtrl+Shift+E'); check('in the middle', await p.get(`s.objects[0].text[0].a.align`) === 'center', await p.get('s.objects[0].text[0].a'));
   for (let i = 0; i < 5; i++) await p.key('z', CTRL);
   check('all of it taken back', same(await p.get(`[s.objects[0].text[0].a,s.objects[0].text[0].runs[0].a]`), [{}, {}]), await p.get('s.objects[0].text'));
   // A shape

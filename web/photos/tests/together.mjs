@@ -4,7 +4,7 @@ import { P, F, J, text, random, tests } from './load.mjs';
 const t = tests('together'), N = +process.argv[2] || 400, FIRST = +process.argv[3] || 1, tick = () => new Promise((r) => setImmediate(r));
 let merges = 0;
 for (let seed = FIRST; seed < FIRST + N; seed++) {
-  const R = random(seed), n = 2 + R.int(3), ids = Array.from({ length: 8 }, (_, i) => `f${i}`), start = F.write(F.make({ albums: new Map([['a', F.joined(F.album({ id: 'a', name: 'A' }), ids.slice(0, 3))]]) })), all = [];
+  const R = random(seed), Q = random(seed + 5e5), n = 2 + R.int(3), ids = Array.from({ length: 8 }, (_, i) => `f${i}`), start = F.write(F.make({ albums: new Map([['a', F.joined(F.album({ id: 'a', name: 'A' }), ids.slice(0, 3))]]) })), all = [];
   for (let i = 0; i < n; i++) { const w = { post: [], notes: [], put: new Set(), i: 0 }; w.book = new P.Book({ save: async (b) => { for (const o of all) if (o !== w) o.post.push(b); } }, start); w.book.later = () => {}; w.book.me = `2026${i}w${i}`; all.push(w); }
   const act = async (w, k) => {
     const b = w.book, me = all.indexOf(w), a = b.album('a'), id = R.of(ids);
@@ -14,6 +14,7 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
     else if (k === 5) { const now = F.sorted(a); b.change({ albums: [F.moved(a, now, [R.of(now)], R.of(now))] }); }
     else if (k === 6) { const x = F.album({ id: `z${me}${w.i++}`, name: 'x' }); b.change({ albums: [x] }); await b.undo(); t.check(`${seed}: undone`, !b.album(x.id)); }
     else if (k === 7) { const mine = [...w.put]; if (mine.length) { w.put.delete(mine[0]); b.change({ albums: [F.without(a, [mine[0]])] }); } }
+    if (Q.yes(0.1)) b.change({ show: { ...b.doc.show, secs: 2 + Q.int(20), clock: Q.int(2) } });
   };
   for (let k = 0; k < 40; k++) { const w = R.of(all), what = R.int(15); if (what < 8) await act(w, what); else if (what < 11) { w.book.save(); await tick(); } else if (w.post.length) { merges++; w.book.changed(w.post.shift()); } }
   let r = 0;

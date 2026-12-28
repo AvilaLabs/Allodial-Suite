@@ -101,7 +101,7 @@ function merge(base, one, other) {
   for (const [n, v] of changed) if (v !== null) B.changed.set(n, own(v, B)); B.list = null;
   if (!B.pages.length) throw no();
   // If both only wrote behind the version before, so does this, and a signature on it stays good for what it was on.
-  if (starts(one, base) && starts(other, base)) return Pdf.append(B, B.changed, tail);
+  if (![B, X, Y].some((d) => d.lock) && starts(one, base) && starts(other, base)) return Pdf.append(B, B.changed, tail);
   return Pdf.clean(B);
 }
 function own(x, doc) { if (Array.isArray(x)) return x.map((v) => own(v, doc)); if (x instanceof Dict) { const d = new Dict(doc); for (const [k, v] of x.map) d.map.set(k, own(v, doc)); return d; } if (x instanceof Stream) return new Stream(own(x.dict, doc), x.body); return x; }

@@ -230,6 +230,7 @@ files! {
     "photos/edit.js" SCRIPT;
     "photos/layout.js" SCRIPT;
     "photos/given.js" SCRIPT;
+    "photos/plan.js" SCRIPT;
     "photos/unzip.js" SCRIPT;
     "photos/takeout.js" SCRIPT;
     "photos/ui.js" SCRIPT;
@@ -239,6 +240,7 @@ files! {
     "photos/editor.js" SCRIPT;
     "photos/viewer.js" SCRIPT;
     "photos/albums.js" SCRIPT;
+    "photos/show.js" SCRIPT;
     "photos/bring.js" SCRIPT;
     "photos/photos.js" SCRIPT;
     "photos/drive.js" SCRIPT;

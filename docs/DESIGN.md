@@ -39,6 +39,11 @@ The first thing it has to do is not lose a file.
 8. Your Allodial Key is the only way back. If you lose its seed, nobody can reset it.
 
 
+You are at the top on the right, with a drawing and a string of 32 letters made from your key. If you like, you give yourself a name and a picture instead. They are in a file in Drive,
+`Profile.alprofile`, encrypted like everything else, together with the programs you have put first. The string is made from the hash of a key of this Drive, so it
+says nothing about the key itself, and it isn't an address yet. Nobody can reach you with it.
+
+
 ## 4. Allodial Docs
 
 These are the targets, and [Docs](DOCS.md) says what is built. The parts about other people wait for sharing, but the format has room for them from the
@@ -70,8 +75,9 @@ readers.
 A document is one file, and it is stored whole each time. Storing only the paragraphs that changed would take less space and is left for later. Office files
 are read and written by our own code. The original is always kept, because formatting can be lost.
 
-The cryptography is only what Bitcoin uses, with two exceptions. One is Tor, and what depends on it is in section 7. The other is the
-connection of Mail to a mail provider, since providers only speak TLS.
+The cryptography is only what Bitcoin uses, with three exceptions. One is Tor, and what depends on it is in section 7. Another is the
+connection of Mail to a mail provider, since providers only speak TLS. The third is old PDF files with a password, which PDF can open. It never locks
+anything with that.
 
 
 ## 6. Privacy

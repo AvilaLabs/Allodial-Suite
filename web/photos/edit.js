@@ -5,9 +5,9 @@
 (() => {
 const P = globalThis.Photos;
 const PLAIN = Object.freeze({ turn: 0, flip: 0, angle: 0, crop: null, light: 0, contrast: 0, shadows: 0, colour: 0, warmth: 0, fade: 0, look: '' });
-const SLIDERS = [['light', 'Light'], ['contrast', 'Contrast'], ['shadows', 'Shadows'], ['colour', 'Colour'], ['warmth', 'Warmth']];
+const SLIDERS = [['light', 'Light'], ['contrast', 'Contrast'], ['shadows', 'Shadows'], ['colour', 'Color'], ['warmth', 'Warmth']];
 /** Each look is a setting of the sliders, which can still be moved. */
-const LOOKS = [['', 'None', {}], ['clear', 'Clear', { light: 8, contrast: 22, shadows: 14, colour: 14 }], ['warm', 'Warm', { light: 6, contrast: 8, colour: 8, warmth: 34 }], ['cool', 'Cool', { contrast: 12, colour: -8, warmth: -30 }], ['soft', 'Soft', { light: 12, contrast: -22, shadows: 24, colour: -10, fade: 18 }], ['faded', 'Faded', { contrast: -10, colour: -34, warmth: 14, fade: 42 }], ['grey', 'Grey', { colour: -100, contrast: 6 }], ['ink', 'Ink', { colour: -100, contrast: 46, light: -4 }]];
+const LOOKS = [['', 'None', {}], ['clear', 'Clear', { light: 8, contrast: 22, shadows: 14, colour: 14 }], ['warm', 'Warm', { light: 6, contrast: 8, colour: 8, warmth: 34 }], ['cool', 'Cool', { contrast: 12, colour: -8, warmth: -30 }], ['soft', 'Soft', { light: 12, contrast: -22, shadows: 24, colour: -10, fade: 18 }], ['faded', 'Faded', { contrast: -10, colour: -34, warmth: 14, fade: 42 }], ['grey', 'Gray', { colour: -100, contrast: 6 }], ['ink', 'Ink', { colour: -100, contrast: 46, light: -4 }]];
 const RATIOS = [['', 'Free'], ['own', 'As it was'], ['1', 'Square'], ['4:3', '4 : 3'], ['3:2', '3 : 2'], ['16:9', '16 : 9'], ['5:4', '5 : 4']];
 const COLOURS = ['light', 'contrast', 'shadows', 'colour', 'warmth', 'fade'];
 

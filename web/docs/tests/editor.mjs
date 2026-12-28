@@ -71,9 +71,9 @@ await live('editor', 7501, async (w) => {
   check('tab after the last cell makes a row', (await t.js(`Docs.now().doc.blocks[1].rows.length`)) === 3);
   await t.type('new cell');
   check('writing in it', (await t.md()).includes('| new cell |'), await t.md());
-  await t.click(t.button('Table')); await t.shot('table-menu'); await t.click(t.button('Column on the right'));
+  await t.click('.docs-bar [data-do=table]'); await t.shot('table-menu'); await t.click(t.button('Column on the right'));
   check('a column more', (await t.js(`Docs.now().doc.blocks[1].cols.length`)) === 3);
-  await t.click(t.button('Table')); await t.click(t.button('Delete row'));
+  await t.click('.docs-bar [data-do=table]'); await t.click(t.button('Delete row'));
   check('a row less', (await t.js(`Docs.now().doc.blocks[1].rows.length`)) === 2);
   await t.at(1, 0, 2, 1); await t.key('Backspace');
   check('deleting over cells keeps the table', (await t.js(`Docs.now().doc.blocks[1].rows.length`)) === 2, await t.md());

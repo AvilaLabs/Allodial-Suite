@@ -26,12 +26,14 @@ await live('photos', 7432, async (w) => {
   const asked = await b.js(`(window.opened=[],window.blob0=real.blob,real.blob=(v,p)=>{opened.push(v.name);return blob0(v,p)},1)`); w.check('watching', asked === 1);
   await b.program('photos'); await w.until('it shows them', async () => (await shown(b)) === 6, 30000); await b.shot('photos-other');
   w.check('it didn’t make a second one', (await count(b, '.alphotos')) === 1); w.check('and it didn’t have to fetch every picture for that', (await b.js(`opened.filter((n)=>n.endsWith('.jpg')).length`)) <= 1, await b.js(`opened`));
-  w.check('the favourite is one here too', await b.js(`(async()=>{const f=${of('.alphotos')}[0];return new TextDecoder().decode(await bytesOf(f,cur(f))).includes('${first}')})()`));
+  w.check('the favorite is one here too', await b.js(`(async()=>{const f=${of('.alphotos')}[0];return new TextDecoder().decode(await bytesOf(f,cur(f))).includes('${first}')})()`));
   // Both open. One deletes, the other brings another one in.
   await a.program('photos'); await w.until('open on both', async () => (await shown(a)) === 6);
-  const gone = await a.js(`document.querySelectorAll('.alp-tile')[1].dataset.id`); await b.click(`(document.querySelector('.alp-tile[data-id="${gone}"]'))`); await sleep(1000); await b.key('Delete'); await sleep(500); await b.key('Escape');
+  const gone = await a.js(`[...document.querySelectorAll('.alp-tile')].find(e=>e.dataset.id!=='${first}').dataset.id`); await b.click(`(document.querySelector('.alp-tile[data-id="${gone}"]'))`); await sleep(1000); await b.key('Delete'); await sleep(500); await b.key('Escape');
   await w.until('deleted on the other as well', async () => (await tiles(a)) === 5 && (await tiles(b)) === 5); w.check('it is in Deleted', await a.js(`cur(S.files.get('${gone}')).gone`));
   // Back to the picture from before.
   await a.js(`(()=>{const d=Photos.drive(${of('.alphotos')}[0]);return d.back('${first}','${was}'.slice(0,16)).then(()=>1)})()`); await w.until('the original is back on both', async () => (await b.js(`cur(S.files.get('${first}')).body.hash`)) === was && (await a.js(`cur(S.files.get('${first}')).body.hash`)) === was);
+  // The same for one that was deleted in the meantime. It comes back.
+  await a.js(`(()=>{const d=Photos.drive(${of('.alphotos')}[0]);return d.back('${gone}',d.versions('${gone}')[0].is).then(()=>1)})()`); await w.until('a deleted one comes back too', async () => !(await b.js(`cur(S.files.get('${gone}')).gone`)) && !(await a.js(`cur(S.files.get('${gone}')).gone`)));
   await shut(a); await shut(b); await a.safe(); await b.safe(); w.check('no copies because of two computers', (await count(a, '.alphotos')) === 1 && (await count(b, '.alfacts')) === 1, [await a.names(), await b.names()]);
 });

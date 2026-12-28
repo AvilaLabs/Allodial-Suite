@@ -1,9 +1,8 @@
-// One picture in the whole window: the ones beside it, zooming, videos, a slide show, and what is known about it.
+// One picture in the whole window: the ones beside it, zooming, videos, and what is known about it.
 'use strict';
 
 (() => {
 const P = globalThis.Photos, D = P.dates, { mark, round, button, fly, still, EASE } = P.ui, { KINDS, ending } = P.given;
-const SHOW = 5000;
 
 class Viewer {
   /** `items` are all that can be gone through, `id` is the one to begin with. */
@@ -32,7 +31,7 @@ class Viewer {
   close(fast) {
     if (this.over) return;
     if (this.editor) { this.editor.leave(() => this.close(fast)); return; }
-    this.endShow(); const it = this.it, a = this.app;
+    const it = this.it, a = this.app;
     this.stage.querySelector('video')?.pause();
     this.over = true; this.sees.disconnect(); a.viewer = null;
     if (it) { a.grid.cursor = it.id; a.grid.see(it.id, true); }
@@ -88,7 +87,6 @@ class Viewer {
     const v = h('video', { controls: true, playsinline: true, autoplay: true, src: b.url, 'aria-label': this.app.grid.label(it) });
     v.addEventListener('error', () => { if (this.shot === box) this.cannot(box, it); });
     v.addEventListener('loadedmetadata', () => { if (this.shot !== box) return; this.w = v.videoWidth || 16; this.h = v.videoHeight || 9; box.dataset.ready = '1'; this.fit(); });
-    v.addEventListener('ended', () => { if (this.playing) this.turnPage(); });
     v.addEventListener('keydown', (e) => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault(); });
     box.replaceChildren(v); box.style.background = '#000';
     if (it.fact?.none === P.NONE.large) P.looking.study(b.blob, it.name).then((s) => this.lib.met(it, s)).catch(() => {});
@@ -146,7 +144,7 @@ class Viewer {
     // Two fingers on a trackpad that move apart come as a wheel with this key. The wheel itself only moves what is larger than the window.
     s.addEventListener('wheel', (e) => { if (this.editor) return; if (e.ctrlKey) { e.preventDefault(); this.zoom(this.k * Math.exp(-e.deltaY / 120), e.clientX, e.clientY, false); } else if (this.k > 1) { e.preventDefault(); this.x -= e.deltaX; this.y -= e.deltaY; this.move(); } }, { passive: false });
   }
-  step(d) { if (this.editor) return; const to = this.at + d; if (to < 0 || to >= this.items.length) return; this.stage.querySelector('video')?.pause(); this.at = to; this.app.grid.cursor = this.it.id; this.show(this.playing ? 0 : d); if (!this.el.contains(document.activeElement)) this.el.focus({ preventScroll: true }); }
+  step(d) { if (this.editor) return; const to = this.at + d; if (to < 0 || to >= this.items.length) return; this.stage.querySelector('video')?.pause(); this.at = to; this.app.grid.cursor = this.it.id; this.show(d); if (!this.el.contains(document.activeElement)) this.el.focus({ preventScroll: true }); }
 
   // ---- around it ----------------------------------------------------------------------------------------------------------------------
 
@@ -154,8 +152,9 @@ class Viewer {
     const it = this.it, { app } = this, near = P.finding.near(it.lat, it.lon), ro = app.readonly;
     this.title.replaceChildren(h('strong', {}, it.how === P.HOW.file ? `Added ${D.said.date(it.t)}` : D.said.date(it.t) + (it.day ? '' : `, ${D.said.time(it.t)}`)), h('span', {}, [P.finding.placeName(near), it.note.split('\n')[0]].filter(Boolean).join(' · ') || it.name));
     this.acts.replaceChildren(...[
-      !ro && round(it.star ? 'starred' : 'star', it.star ? 'Not a favourite any more' : 'Favourite', () => app.star([it.id]), { 'aria-pressed': String(!!it.star) }),
+      !ro && round(it.star ? 'starred' : 'star', it.star ? 'Not a favorite any more' : 'Favorite', () => app.star([it.id]), { 'aria-pressed': String(!!it.star) }),
       !ro && !it.video && round('edit', 'Edit', () => this.edit()),
+      round('play', 'Slide show', () => this.play()),
       round('info', 'Details', () => this.toggleInfo(), { 'aria-pressed': String(this.info) }),
       !ro && round('bin', 'Delete', () => app.remove([it.id])),
       round('more', 'More', (e) => app.menuFor(it.id, e.currentTarget, true)),
@@ -176,7 +175,7 @@ class Viewer {
   }
   async edit() {
     if (this.editor || this.it.video || this.app.readonly) return;
-    const it = this.it; this.endShow();
+    const it = this.it;
     if (!/^(?:jpe?g|jpe|jfif|png|webp|avif|bmp)$/.test(ending(it.name))) { P.ui.toast(ending(it.name) === 'gif' ? 'GIF pictures can’t be edited here, as they can move' : 'This kind of picture can’t be edited here'); return; }
     let b; try { b = await this.load(it); } catch (e) { P.ui.toast(e.message); return; }
     if (this.it !== it || this.editor) return;
@@ -186,31 +185,16 @@ class Viewer {
     try { await this.editor.start(); } catch { this.editor?.stop(); P.ui.toast('This browser can’t open this picture for editing'); }
   }
 
-  // ---- slide show -------------------------------------------------------------------------------------------------------------------------
-
-  async play() {
-    if (this.playing) { this.endShow(); return; }
-    this.playing = true; this.el.classList.add('playing'); this.endAt = h('button', { type: 'button', class: 'alp-end quiet', onclick: () => this.endShow() }, 'End'); this.el.append(this.endAt);
-    try { await this.app.root.requestFullscreen?.(); } catch { /* the window is large enough */ }
-    this.app.root.addEventListener('fullscreenchange', () => { if (this.playing && !document.fullscreenElement) this.endShow(); }, { once: false });
-    this.el.focus({ preventScroll: true }); this.ticking();
-  }
-  ticking() { clearTimeout(this.tick); if (this.playing && !this.it.video) this.tick = setTimeout(() => this.turnPage(), SHOW); }
-  async turnPage() {
-    if (!this.playing) return;
-    const to = this.at + 1 < this.items.length ? this.at + 1 : 0, it = this.items[to]; if (to === this.at) return;
-    await this.load(it).catch(() => {}); if (!this.playing) return;
-    const old = this.shot.cloneNode(true); this.at = to; this.show();
-    if (!still() && old.querySelector('img')) { old.classList.add('old'); this.stage.append(old); old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700 }).onfinish = () => old.remove(); }
-    this.ticking();
-  }
-  endShow() { if (!this.playing) return; this.playing = false; clearTimeout(this.tick); this.el.classList.remove('playing'); this.endAt?.remove(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  /** A slide show from here on. */
+  play() { if (this.editor) return; this.stage.querySelector('video')?.pause(); this.app.play({ first: this.it.id, blob: this.blobs.get(this.it.id)?.blob }); }
+  /** Goes to another picture without a way there. */
+  goTo(id) { const i = this.items.findIndex((x) => x.id === id); if (i >= 0 && i !== this.at) { this.at = i; this.app.grid.cursor = id; this.show(); } }
   key(e) {
     if (this.editor) { this.editor.key(e); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || /^(?:TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
     const v = this.stage.querySelector('video'), { app } = this, id = this.it.id, ro = app.readonly;
     const act = { ArrowLeft: () => (this.k > 1 ? (this.x += 80, this.move(true)) : this.step(-1)), ArrowRight: () => (this.k > 1 ? (this.x -= 80, this.move(true)) : this.step(1)), ArrowUp: () => this.k > 1 && (this.y += 80, this.move(true)), ArrowDown: () => this.k > 1 && (this.y -= 80, this.move(true)), Home: () => this.step(-this.at), End: () => this.step(this.items.length - 1 - this.at),
-      Escape: () => (this.playing ? this.endShow() : this.k > 1 ? this.zoom(1) : this.close()), ' ': () => (v ? (v.paused ? v.play().catch(() => {}) : v.pause()) : this.play()), '+': () => this.zoom(this.k * 1.5), '=': () => this.zoom(this.k * 1.5), '-': () => this.zoom(this.k / 1.5), 0: () => this.zoom(1),
+      Escape: () => (this.k > 1 ? this.zoom(1) : this.close()), ' ': () => (v ? (v.paused ? v.play().catch(() => {}) : v.pause()) : this.play()), '+': () => this.zoom(this.k * 1.5), '=': () => this.zoom(this.k * 1.5), '-': () => this.zoom(this.k / 1.5), 0: () => this.zoom(1),
       i: () => this.toggleInfo(), f: () => ro || app.star([id]), a: () => ro || app.archive([id]), e: () => this.edit(), r: () => ro || app.turn([id], 1), R: () => ro || app.turn([id], 3), Delete: () => ro || app.remove([id]), l: () => ro || app.albumMenu(this.acts.lastElementChild, [id]) }[e.key];
     if (!act || (e.target.closest('button') && (e.key === ' ' || e.key === 'Enter'))) return;
     e.preventDefault(); e.stopPropagation(); act();

@@ -6,6 +6,7 @@ const DAYS = ['2020-01-02', '2021-03-04T05:06:07', '2022-02-03T10:00:00', '2023-
 function edits(R, doc, n, who) {
   const b = F.read(F.write(doc)); let i = 0;
   const word = () => `${who}${i++}`, ids = Array.from({ length: 9 }, (_, k) => `f${k}`), put = (p) => (F.isPlain(p) ? b.pics.delete(p.id) : b.pics.set(p.id, p)), get = (id) => b.pics.get(id) || F.EMPTY(id);
+  if (R.yes(0.3)) b.show = F.show({ ...b.show, ...R.of([{ secs: 2 + R.int(9) }, { order: R.of(['old', 'new', 'mixed']) }, { fill: R.int(2) }, { films: R.int(4) - 1 }, { later: word() }]) });
   for (let k = 0; k < n; k++) {
     const id = R.of(R.yes(0.6) ? ids.slice(0, 3) : ids), p = get(id), a = b.albums.get(R.of([...b.albums.keys()])), act = R.int(a ? 15 : 8);
     if (act === 0) put(F.pic({ ...p, star: !p.star })); else if (act === 1) put(F.pic({ ...p, hide: !p.hide }));

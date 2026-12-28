@@ -3,7 +3,7 @@ import { live, sleep } from './live.mjs';
 await live('forms', 7424, async (w) => {
   const F = `[...S.files.values()].find((f)=>cur(f).name==='Lunch.alform')`, doc = (p) => p.js(`(async()=>{const f=${F};return JSON.stringify(Forms.read(await bytesOf(f,cur(f))))})()`).then((s) => s && JSON.parse(s));
   const A = await w.browser(), a = await A.window(); await a.ready();
-  await a.click(a.text('Add', 'aside')); await a.click(a.text('New form')); await w.until('a new form opens', () => a.js(`!!document.querySelector('dialog.viewer .alf')`)); await sleep(400);
+  await a.click('aside .add'); await a.click('[data-new=form]'); await w.until('a new form opens', () => a.js(`!!document.querySelector('dialog.viewer .alf')`)); await sleep(400);
   await a.type('Lunch'); await a.key('Enter'); await sleep(200); await a.click('[data-k=add]'); await sleep(200); await a.shot('forms-add'); await a.click('.alf-menu button'); await sleep(200); await a.type('Who is coming?');
   await w.until('it is kept under its name', async () => Object.values((await doc(a))?.items || {}).some((i) => i.title === 'Who is coming?'), 15000);
   await a.js(`document.querySelector('dialog.viewer').leave?.(true)??document.querySelector('dialog.viewer').close()`); await a.safe();

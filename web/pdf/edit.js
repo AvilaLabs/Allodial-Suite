@@ -34,7 +34,8 @@ class Step {
 }
 
 class Book {
-  constructor(bytes) { this.doc = new Doc(bytes); this.past = []; this.next = []; this.count = 0; this.heard = () => {}; if (this.doc.pages.length && this.doc.loose && this.doc.pages.every((p) => p.ref)) { Pdf.orderPages(new Step(this), this.doc.pages.map((p) => p.ref)); this.fresh(); } this.mended = new Map(this.doc.changed); }
+  /** Takes bytes, or a file that was read already. */
+  constructor(from) { this.doc = from instanceof Doc ? from : Pdf.plain(from).doc; this.past = []; this.next = []; this.count = 0; this.heard = () => {}; Pdf.mend(this.doc); this.mended = new Map(this.doc.changed); }
   /** Makes one step. `ink` says if the page itself will look different or only what lies on it, and steps with the same `join`
    *  that follow each other quickly, like letters that are typed, are taken back together. */
   do(label, f, { ink = false, join = null } = {}) {
@@ -80,6 +81,9 @@ class Book {
     return doc.repaired || doc.shift ? Pdf.clean(doc) : Pdf.append(doc, doc.changed);
   }
 }
+
+/** Pages that no other program finds get a list. */
+Pdf.mend = (doc) => { if (!doc.pages.length || !doc.loose || !doc.pages.every((p) => p.ref)) return; Pdf.orderPages(new Step({ doc }), doc.pages.map((p) => p.ref)); doc.list = null; doc.parts = undefined; doc.layersOff = null; };
 
 /** Written anew with only what is still used. Pages that were taken out can still be named in lists, and don't come along. */
 Pdf.clean = (doc, more = {}) => {

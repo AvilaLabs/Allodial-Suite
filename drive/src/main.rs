@@ -26,7 +26,7 @@ const PORT: u16 = 7391;
 
 const HELP: &str = "\
 allodial-drive web FOLDER [PORT]      Drive in your browser, with a host in this folder
-allodial-drive demo FOLDER            the same, and two computers with folders beside it, until Ctrl-C
+allodial-drive demo FOLDER [PORT]     the same, and two computers with folders beside it, until Ctrl-C
 allodial-drive run FOLDER [ADDRESS]   one computer, with a host at an address (127.0.0.1:7390)
 allodial-drive history FILE           every version of a file
 allodial-drive restore FILE NUMBER    puts one of them back
@@ -47,7 +47,11 @@ fn main() {
             Ok(port) => web(Path::new(folder), port),
             Err(_) => wrong(format!("{port} isn't a port")),
         },
-        ["demo", folder] => demo(Path::new(folder)),
+        ["demo", folder] => demo(Path::new(folder), PORT),
+        ["demo", folder, port] => match port.parse() {
+            Ok(port) => demo(Path::new(folder), port),
+            Err(_) => wrong(format!("{port} isn't a port")),
+        },
         ["run", folder] => run(&[("This computer", Path::new(folder))], "127.0.0.1:7390", 10),
         ["run", folder, address] => run(&[("This computer", Path::new(folder))], address, 10),
         ["history", file] => show_history(Path::new(file)),
@@ -105,8 +109,8 @@ fn web(folder: &Path, port: u16) -> Result<()> {
     Ok(())
 }
 
-fn demo(folder: &Path) -> Result<()> {
-    let (l, host, page) = host(folder, PORT, true)?;
+fn demo(folder: &Path, port: u16) -> Result<()> {
+    let (l, host, page) = host(folder, port, true)?;
     let address = l.local_addr()?.to_string();
     std::thread::spawn(move || server::serve_beside(l, host, Some(page), Some(mail())));
     let (laptop, desktop) = (folder.join("laptop"), folder.join("desktop"));

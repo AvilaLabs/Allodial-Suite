@@ -105,6 +105,15 @@ for the full screen. If the browser refuses, it fills the window. The keys for f
 - `editor.marks` says whether anything may be marked in the text. It is false in the writing mode. The browser's spelling asks it, and so should everything else that ever marks words, such as grammar.
 
 
+## The bar and the sign of bitcoin
+
+The bar has what you need most, then what can be put in. On a wide screen all of that is one click away, with its name if there is a lot of room. On a narrow one
+what doesn't fit is behind the plus. Everything is also in the menus above the bar and behind Ctrl+/.
+
+If you type `$$`, it becomes ₿. Press Backspace right after and you have the two dollars back, and they stay. That is also how you begin an equation in the text, or you use
+Ctrl+Alt+E. It works the same in the other programs and in ordinary fields. You can turn it off under Edit, or in your profile, for the browser you are in.
+
+
 ## Notes beside the text
 
 Ctrl+Alt+N pins a note at the paragraph with the cursor. You can write in it, draw on it, drag it anywhere, and hide all of them with Ctrl+Alt+H. In the writing mode you see the

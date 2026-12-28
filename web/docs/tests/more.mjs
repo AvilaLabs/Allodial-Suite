@@ -19,7 +19,7 @@ await live('more', 7508, async (w) => {
   await t.open('x'); await t.at(0, 1); await t.type(' 1990--95 and so--well'); check('a short dash between numbers, a long one between words', (await line()) === 'x 1990–95 and so—well', await line());
   await t.open('a'); await t.at(0, 1); await t.type(' **bold** and *it* `c` ~~s~~ done');
   check('signs around words', await n(`Docs.now().doc.blocks[0].runs.map(r=>r.t+Object.keys(r.a).join('')).join('|')`) === 'a |boldb| and |iti| |ccode| |ss| done', await n(`Docs.now().doc.blocks[0].runs.map(r=>r.t+Object.keys(r.a).join('')).join('|')`));
-  await t.open('a'); await t.at(0, 1); await t.type(' $$x^2$$!');
+  await t.open('a'); await t.at(0, 1); await t.type(' $$'); check('two dollars are the sign of bitcoin', (await line()) === 'a ₿', await line()); await t.key('Backspace'); await t.type('x^2$$!');
   check('an equation while typing', await n(`Docs.now().doc.blocks[0].runs[1].o?.eq==='x^2'&&!!document.querySelector('.docs-edit .eq svg')`));
   await t.open('```\ncode\n```'); await t.at(0, 4); await t.type(' "a" -- **b**'); check('nothing of that in code', (await line()) === 'code "a" -- **b**', await line());
   await t.open('One\n\nTwo'); await t.at(0, 3); await t.key('Enter'); await t.type('---'); await t.key('Enter'); await t.type('After');

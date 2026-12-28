@@ -46,7 +46,7 @@ const KINDS = [
   [/^(?:videos?|films?|movies?|clips?)$/, 'Videos', (x) => x.video],
   [/^(?:photos?|pictures?|images?)$/, 'Pictures', (x) => !x.video],
   [/^(?:screenshots?|screen shots?)$/, 'Screenshots', (x) => x.fact?.kind === 'screen'],
-  [/^(?:favou?rites?|starred)$/, 'Favourites', (x) => x.star],
+  [/^(?:favou?rites?|starred)$/, 'Favorites', (x) => x.star],
   [/^(?:archived?)$/, 'Archived', (x) => x.hide],
   [/^(?:edited)$/, 'Edited', (x) => x.edited],
   [/^(?:panoramas?)$/, 'Panoramas', (x) => x.fact?.w > 2.2 * x.fact?.h],
