@@ -42,6 +42,7 @@ keeps the cursor where it was, and saves the result.
 
 `save()` writes down at once what isn't yet, and `unsaved` says if there is something. Drive asks for both when the window goes away. `close()`
 saves too, and fails if that isn't possible, so the file stays on the screen. `options.name` is what comments are signed with.
+`options.add(bytes, name)` puts a new file beside this one, and the ending of the name says which program it belongs to. It isn't there for an old version.
 
 
 ## Merging
