@@ -147,7 +147,7 @@ final class Talk extends Page {
         name.setText(People.name(p));
         under.setText(gone > 0 ? People.standing(p) + ". New messages disappear" : People.standing(p));
         String st = p.optString("standing");
-        String trouble = !s.optBoolean("online") ? "No connection to the host. Nothing goes out."
+        String trouble = !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection to the host. Nothing goes out."
             : st.equals("copied") ? "Somebody else writes with your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : "";
         bar.setText(trouble);

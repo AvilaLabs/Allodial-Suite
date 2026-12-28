@@ -31,7 +31,7 @@ final class Line extends LinearLayout {
     private JSONObject e = new JSONObject();
     private String shown = "";
     private View bubble;
-    private boolean uncovered;
+    private boolean uncovered, held;
     private Board board;
 
     Line(Talk talk) {
@@ -151,7 +151,7 @@ final class Line extends LinearLayout {
 
     private int ink() { return on.getColor(mine() ? R.color.on_accent : R.color.ink); }
 
-    private View body() {
+    @android.annotation.SuppressLint("ClickableViewAccessibility") private View body() {
         View v = switch (e.optString("kind")) {
             case "file" -> e.has("x") ? picture() : file();
             case "ask" -> ask();
@@ -159,8 +159,13 @@ final class Line extends LinearLayout {
             default -> text(e.optString("text"));
         };
         v.setOnLongClickListener(x -> {
+            held = true;
             menu();
             return true;
+        });
+        v.setOnTouchListener((x, m) -> {
+            if (m.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) held = false;
+            return false;
         });
         return v;
     }
@@ -182,7 +187,7 @@ final class Line extends LinearLayout {
             if (out == null) out = new SpannableString(s);
             String where = m.group();
             out.setSpan(new ClickableSpan() {
-                @Override public void onClick(View v) { link(where); }
+                @Override public void onClick(View v) { if (!held) link(where); }
                 @Override public void updateDrawState(TextPaint p) { p.setUnderlineText(true); }
             }, m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }

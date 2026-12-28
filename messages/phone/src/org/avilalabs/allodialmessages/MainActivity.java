@@ -72,7 +72,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Thread t = new Thread(() -> {
-            long version = -1;
+            long version = Long.MAX_VALUE;
             boolean asked = false;
             while (watch == Thread.currentThread()) {
                 try {
@@ -109,6 +109,7 @@ public final class MainActivity extends Activity {
             if (device == null) device = new Device(this);
             device.show(d);
         }
+        cover();
     }
 
     JSONObject state() { return state; }
@@ -173,10 +174,20 @@ public final class MainActivity extends Activity {
     void open(Sheet s) {
         if (sheet != null) sheet.close();
         sheet = s;
+        cover();
         over.addView(s, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
-    void closed(Sheet s) { if (sheet == s) sheet = null; }
+    void closed(Sheet s) {
+        if (sheet == s) sheet = null;
+        cover();
+    }
+
+    /** What lies under something else is left out when the screen is read aloud. */
+    private void cover() {
+        for (Page p : pages) p.view.setImportantForAccessibility(sheet == null && device == null
+            ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    }
 
     FrameLayout over() { return over; }
 

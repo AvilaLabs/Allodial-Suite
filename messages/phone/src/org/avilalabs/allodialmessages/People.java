@@ -48,7 +48,9 @@ final class People extends Page {
     @Override void update(JSONObject s) {
         String trouble = s.optString("trouble");
         line.setVisibility(s.optBoolean("online") ? View.GONE : View.VISIBLE);
-        line.setText("No connection to the host. " + trouble);
+        boolean soon = trouble.equals("not connected yet");
+        line.setTextColor(on.getColor(soon ? R.color.dim : R.color.red));
+        line.setText(soon ? "Connecting to the host" : "No connection to the host. " + trouble);
         int m = s.optInt("moves");
         moves.setVisibility(m > 0 ? View.VISIBLE : View.GONE);
         moves.setText(m == 1 ? "Tell one contact about this phone" : "Tell " + m + " contacts about this phone");
