@@ -28,7 +28,7 @@ async function page(doc, name = '') {
 <style>${style}</style>
 </head>
 <body>
-<div id="page"><div class="alf-wait"><h1>${title}</h1><p>If the questions don’t show, this file is open in a preview. Save it, and open it in a browser such as Firefox, Chrome or Safari.</p></div></div>
+<div id="page"><div class="alf-wait"><h1>${title}</h1><p>If the questions don’t show, this file is open in a preview. Save it on a computer, and open it there in a browser such as Firefox, Chrome or Safari. iPhones usually show only a preview.</p></div></div>
 <script type="application/json" id="form">${form}</script>
 <script>${script}</script>
 </body>

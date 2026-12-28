@@ -13,7 +13,7 @@ const TMP = existsSync('/dev/shm') ? '/dev/shm/allodial-sheets' : join(tmpdir(),
 const BROWSER = process.env.BROWSER || ['/usr/bin/brave-browser', '/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync);
 // The same as PAGE_RULES in drive/src/main.rs.
 const RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; font-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
-const KINDS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
+const KINDS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function live(name, port, steps, { size = '1360,860' } = {}) {
@@ -74,7 +74,7 @@ async function start(dir, port, size, errors) {
       const KEYS = { Enter: 13, Escape: 27, Tab: 9, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, F2: 113, F4: 115, Backspace: 8, Home: 36, End: 35, PageUp: 33, PageDown: 34, ' ': 32, ';': 186, '=': 187, '-': 189, ':': 186 };
       const t = { c, js, mouse, sessionId,
         on: (method, f) => seen.set(method, [...(seen.get(method) || []), (p, s) => s === sessionId && f(p)]),
-        load: async (p = path) => { await c('Page.navigate', { url: p.includes('://') ? p : `http://127.0.0.1:${port}/${p}` }); await sleep(300); },
+        load: async (p = path) => { await c('Page.navigate', { url: p.includes('://') ? p : `http://127.0.0.1:${port}/${p}` }); for (let i = 0; i < 200; i++) { await sleep(50); if (await js(`document.readyState==='complete'`).catch(() => false)) break; } await sleep(250); },
         // Pictures are drawn over and not kept unless somebody asked for them.
         shot: async (f) => { const p = (await c('Page.captureScreenshot', { format: 'png' })).data; if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); writeFileSync(`${SHOTS}/${f}.png`, Buffer.from(p, 'base64')); } return p; },
         dark: (on) => c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: on ? 'dark' : 'light' }] }),

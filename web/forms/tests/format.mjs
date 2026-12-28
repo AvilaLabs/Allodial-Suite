@@ -80,4 +80,15 @@ const nasty = E.setForm(doc, { title: '</script><script>alert(1)</script>"\'<!--
 check('a text can’t end the script it is in', html.split('</script>').length === 3 && !html.includes('<script>alert') && !/<title>[^<]*<[^/]/.test(html));
 check('its rules allow no connection and only its own script', /default-src 'none'; script-src 'sha256-[^']+'; style-src 'sha256-[^']+'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"/.test(html));
 check('nothing in it is loaded from anywhere', !/\bsrc="|href="|url\(|@import/.test(html.replace(/<script[^]*?<\/script>/g, '')));
+
+// ---- what is saved always opens again
+{
+  const many = (n, p) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${p}${i}`, { at: 1, in: { q1: 'x' } }])), q = F.read(bytes(FILE)), full = { ...q, answers: many(100000, 'a') };
+  const more = E.addAnswer(full, { q1: 'x' }, 2, 'late');
+  check('a full form refuses one more answer and says so', /100,000 answers/.test(F.tooMany(full, more) || ''));
+  check('it can still be changed, and answers can be deleted', !F.tooMany(full, E.setForm(full, { title: 'x' })) && !F.tooMany(more, E.removeAnswers(more, ['a1'])) && !F.tooMany({ ...q, answers: many(99999, 'a') }, full));
+  same('two halves from two computers open after they meet', Object.keys(F.read(F.merge(F.write(q), F.write({ ...q, answers: many(100000, 'c') }), F.write({ ...q, answers: many(100000, 'b') }))).answers).length, 200000);
+  const list = { ...q, items: { ...q.items, q2: { ...q.items.q2, options: Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`o${i}`, { order: 'V', text: `${i}` }])) } } };
+  check('the same goes for the options of a question', /2,000 options/.test(F.tooMany(q, list) || '') && Object.keys(F.read(F.write(list)).items.q2.options).length === 2001);
+}
 t.end();

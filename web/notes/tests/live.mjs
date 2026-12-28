@@ -12,7 +12,7 @@ const SHOTS = process.env.SHOTS; // a folder for pictures of the page, if somebo
 const TMP = existsSync('/dev/shm') ? '/dev/shm/allodial-notes' : join(tmpdir(), 'allodial-notes');
 const BROWSER = process.env.BROWSER || ['/usr/bin/brave-browser', '/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync);
 const RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; font-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
-const KINDS = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', png: 'image/png', jpg: 'image/jpeg' };
+const KINDS = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2', png: 'image/png', jpg: 'image/jpeg' };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** `change` can give other bytes for a file, by its path. */

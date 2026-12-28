@@ -39,7 +39,7 @@ class Results {
   none() {
     const { app } = this;
     if (app.readonly) return h('p', { class: 'alf-hint' }, 'This version of the form had none.');
-    return h('div', { class: 'alf-ways' }, [['screen', 'Fill it in on this computer', 'One person after another, on the whole screen.', () => app.fillHere()], ['page', 'Save it as a page to send', 'Somebody opens it in any browser, and it gives them a small file with their answers.', () => app.givePage()], ['take', 'Take in files that came back', 'You can also drop them anywhere on this form.', () => app.askAnswers()]].map(([i, t, s, act]) => h('button', { type: 'button', onclick: act }, mark(i), h('span', {}, h('strong', {}, t), h('span', {}, s)))));
+    return h('div', { class: 'alf-ways' }, [['screen', 'Fill it in on this computer', 'One person after another, on the whole screen.', () => app.fillHere()], ['page', 'Save it as a page to send', 'Somebody opens it in a browser on a computer, and it gives them a small file with their answers.', () => app.givePage()], ['take', 'Take in files that came back', 'You can also drop them anywhere on this form.', () => app.askAnswers()]].map(([i, t, s, act]) => h('button', { type: 'button', onclick: act }, mark(i), h('span', {}, h('strong', {}, t), h('span', {}, s)))));
   }
 
   // ---- together ---------------------------------------------------------------------------------------------------------------------------
