@@ -472,7 +472,7 @@ function emptiness() {
     : S.time !== Infinity ? ['Nothing was here yet', 'Pull the tape to a later day.']
     : S.view === 'recent' ? ['Nothing yet', 'Files you add or change show up here.']
     : S.view === 'app' ? ['Nothing here yet', `Everything you make with ${PROGRAMS[S.kind].name} shows up here, whichever folder it is in.`]
-    : ['This folder is empty', 'Drop files here, or use Add.'];
+    : ['This folder is empty', Phone ? 'The button with the plus adds something.' : 'Drop files here, or use Add.'];
   return h('div', {}, h('h2', {}, big), h('p', {}, small));
 }
 
@@ -1368,7 +1368,7 @@ function firstStart(how, number) {
   function write() {
     step(h('h1', {}, 'Write these down, on paper'), h('p', {}, h('strong', {}, 'These words are your Allodial Key. '), 'If you lose them nobody can give them back, and whoever reads them can open everything.'),
       h('ol', { class: 'words' }, fresh.map((w) => h('li', {}, w))),
-      h('p', { class: 'note' }, `${real ? '' : 'These are example words, the same for everybody. '}They work in the Allodial Key app too. A signing device keeps a key safer than a computer can, and you can move to one later.`),
+      h('p', { class: 'note' }, `${real ? '' : 'These are example words, the same for everybody. '}They work in the Allodial Key app too. A signing device keeps a key safer than a ${Phone ? 'phone' : 'computer'} can, and you can move to one later.`),
       h('div', { class: 'actions' }, back(welcome), h('button', { class: 'solid', onclick: () => prove(real ? shuffled([...Array(12).keys()]).slice(0, 3).map((i) => i + 1).sort((a, b) => a - b) : [3, 7, 11]) }, 'I wrote them down')));
   }
   function prove(which) {

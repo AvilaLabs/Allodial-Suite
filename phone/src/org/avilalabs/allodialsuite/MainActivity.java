@@ -71,7 +71,7 @@ public final class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback unwhole;
     private Insets bars = Insets.NONE;
     private int keys;
-    private boolean ready, deep, asking;
+    private boolean ready, deep, asking, alone;
     private long left;
     private String place, go;
     private final List<JSONObject> given = new ArrayList<>();
@@ -142,7 +142,7 @@ public final class MainActivity extends Activity {
 
     /** The part of the system that draws the page has ended, most likely for lack of memory. */
     void again() {
-        ready = false;
+        ready = alone = false;
         whole(null, null);
         root.removeView(web);
         web.destroy();
@@ -268,15 +268,23 @@ public final class MainActivity extends Activity {
             unwhole = null;
             if (u != null) u.onCustomViewHidden();
         }
-        WindowInsetsController c = root.getWindowInsetsController();
         if (v != null) {
             whole = v;
             unwhole = then;
             v.setBackgroundColor(Color.BLACK);
             root.addView(v, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        }
+        edges();
+    }
+
+    /** Without the bars of the system while something has the whole screen. They come with a stroke from the edge. */
+    private void edges() {
+        WindowInsetsController c = root.getWindowInsetsController();
+        if (c != null) {
             c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            c.hide(WindowInsets.Type.systemBars());
-        } else if (c != null) c.show(WindowInsets.Type.systemBars());
+            if (whole != null || alone) c.hide(WindowInsets.Type.systemBars());
+            else c.show(WindowInsets.Type.systemBars());
+        }
         fit();
     }
 
@@ -349,8 +357,12 @@ public final class MainActivity extends Activity {
                     web.secret(on);
                     flag(WindowManager.LayoutParams.FLAG_SECURE, on && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0);
                 }
+                case "whole" -> {
+                    alone = on;
+                    edges();
+                }
                 case "leave" -> moveTaskToBack(true);
-                case "print" -> print(Files.clean(m.getString("name")));
+                case "print" -> print(Files.clean(m.getString("name")), m.optDouble("w", 210), m.optDouble("h", 297));
                 case "save" -> save(n, Files.clean(m.getString("name")));
                 case "camera" -> camera(n);
                 case "lock" -> lock.change(this, on, why -> reply(n, o -> {
@@ -604,7 +616,22 @@ public final class MainActivity extends Activity {
 
     // -- paper
 
-    private void print(String name) {
+    /** The paper nearest to that size in mm, among those that printers know. Slides have a size that no paper has. */
+    private static PrintAttributes.MediaSize paper(double w, double h) {
+        PrintAttributes.MediaSize of = PrintAttributes.MediaSize.ISO_A4;
+        double off = Double.MAX_VALUE;
+        for (PrintAttributes.MediaSize m : List.of(of, PrintAttributes.MediaSize.NA_LETTER, PrintAttributes.MediaSize.NA_LEGAL,
+            PrintAttributes.MediaSize.ISO_A3, PrintAttributes.MediaSize.ISO_A5)) {
+            double d = Math.abs(m.getWidthMils() * .0254 - Math.min(w, h)) + Math.abs(m.getHeightMils() * .0254 - Math.max(w, h));
+            if (d < off) {
+                of = m;
+                off = d;
+            }
+        }
+        return w > h ? of.asLandscape() : of;
+    }
+
+    private void print(String name, double w, double h) {
         PrintDocumentAdapter page = web.createPrintDocumentAdapter(name);
         Web of = web;
         getSystemService(PrintManager.class).print(name, new PrintDocumentAdapter() {
@@ -623,6 +650,6 @@ public final class MainActivity extends Activity {
                 page.onFinish();
                 if (of == web) say("printed", null);
             }
-        }, null);
+        }, new PrintAttributes.Builder().setMediaSize(paper(w, h)).setMinMargins(PrintAttributes.Margins.NO_MARGINS).setColorMode(PrintAttributes.COLOR_MODE_COLOR).build());
     }
 }

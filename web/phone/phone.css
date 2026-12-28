@@ -1,6 +1,16 @@
 /* What is different in the app on a phone. Everything in here only applies there. */
 .phone { -webkit-tap-highlight-color: transparent; }
 .phone body { overscroll-behavior: none; -webkit-touch-callout: none; }
+/* Rings are for keyboards. A finger knows what it touched. */
+.phone:not(.keys) :focus-visible { outline: 0; }
+/* What Drive has around the files and the programs, for fingers. */
+.phone :is(#top, #head, .viewbar) .round, .phone #head .switch button, .phone .back-in-time { width: 42px; height: 42px; }
+.phone .viewbar .sign { width: 40px; height: 42px; display: grid; place-items: center; }
+.phone .viewbar { gap: 4px; }
+.phone :is(dialog, #head, .toast) button:is(.quiet, .solid) { min-height: 42px; }
+.phone #head .actions { gap: 0; margin-left: -8px; }
+.phone #head .actions .quiet { padding: 0 8px; }
+.phone .menu button { min-height: 46px; }
 
 .switchrow { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 6px 0; }
 .switchrow > span:not(.icon) { flex: 1; min-width: 0; display: grid; gap: 1px; }

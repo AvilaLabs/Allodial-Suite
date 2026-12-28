@@ -134,10 +134,14 @@ final class Lock {
     void ask(android.app.Activity a, Consumer<String> then) {
         Mac m;
         try {
+            KeyStore s = KeyStore.getInstance(STORE);
+            s.load(null);
+            SecretKey k = (SecretKey) s.getKey(ASKS, null);
+            // The screen lock was taken away, and the key went with it. The page asks for the words then.
+            if (k == null) throw new KeyPermanentlyInvalidatedException();
             m = Mac.getInstance("HmacSHA256");
-            m.init(inStore(ASKS, true));
+            m.init(k);
         } catch (KeyPermanentlyInvalidatedException e) {
-            // The screen lock was taken away, and the key went with it.
             drop(ASKS);
             again(then);
             return;

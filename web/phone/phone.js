@@ -78,7 +78,20 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
 
   // ---- printing, the screen, and what a page can't do here ---------------------------------------------------------
 
-  window.print = () => { dispatchEvent(new Event('beforeprint')); say('print', { name: document.title }); };
+  // Android draws the page several times while somebody looks at how it will be, and WebView says each time that it is over. The app
+  // says when it really is.
+  for (const what of ['beforeprint', 'afterprint']) addEventListener(what, (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
+  const PAPER = { a3: [297, 420], a4: [210, 297], a5: [148, 210], letter: [215.9, 279.4], legal: [215.9, 355.6] };
+  /** The size of the paper that a program wants, in mm, from its own rule for it. */
+  function paper() {
+    const all = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } }).filter((r) => r instanceof CSSPageRule).map((r) => r.style.getPropertyValue('size')).filter(Boolean);
+    const s = (all.at(-1) || '').toLowerCase(), IN = { mm: 1, cm: 10, in: 25.4, px: 25.4 / 96, pt: 25.4 / 72 };
+    let [w, h] = [...s.matchAll(/([\d.]+)(mm|cm|in|px|pt)/g)].map(([, n, u]) => n * IN[u]);
+    if (!w) [w, h] = PAPER[Object.keys(PAPER).find((k) => s.split(' ').includes(k))] || (/-(US|CA|MX|PH)$/.test(navigator.language) ? PAPER.letter : PAPER.a4);
+    h ||= w;
+    return /landscape/.test(s) && h > w ? [h, w] : [w, h];
+  }
+  window.print = () => { dispatchEvent(new Event('beforeprint')); const [w, h] = paper(); say('print', { name: document.title, w, h }); };
   let holds = 0;
   const awake = () => tell('awake', { on: holds > 0 || !!document.fullscreenElement || !!document.querySelector('.sl-show') });
   if (!navigator.wakeLock) Object.defineProperty(navigator, 'wakeLock', { value: { async request() {
@@ -139,15 +152,13 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   const on = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3]));
   /** The bars of the system lie on the colors that the page has there, and get lighter or darker with a box over it. */
   function colorAt(y) {
-    const layers = [], x = innerWidth / 2;
-    let hidden = [];
-    for (const e of document.elementsFromPoint(x, y)) {
-      const d = e.closest('dialog'), r = d?.getBoundingClientRect(), style = getComputedStyle(e, d === e && (y < r.top || y > r.bottom) ? '::backdrop' : null);
-      if (hidden.includes(e)) continue;
-      const c = rgb(style.backgroundColor);
-      if (c[3] > 0) layers.push(c);
-      if (c[3] >= 1) break;
-      hidden.push(e);
+    const layers = [];
+    // A box lies on a layer of its own that covers everything, and which isn't an element.
+    for (const e of document.elementsFromPoint(innerWidth / 2, y)) {
+      const r = e.tagName === 'DIALOG' && e.getBoundingClientRect();
+      if (!r || y >= r.top && y <= r.bottom) layers.push(rgb(getComputedStyle(e).backgroundColor));
+      if (r) layers.push(rgb(getComputedStyle(e, '::backdrop').backgroundColor));
+      if (layers.some((c) => c[3] >= 1)) break;
     }
     let c = [...rgb(getComputedStyle(document.body).backgroundColor).slice(0, 3)];
     for (const l of layers.reverse()) c = on(l, c);
@@ -160,6 +171,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     tell('bars', { top: colorAt(1), bottom: colorAt(innerHeight - 2) });
     tell('secret', { on: !!document.querySelector('dialog.start[open] :is(.words, textarea, .choices, .secret)') });
     awake();
+    tell('whole', { on: !!document.querySelector('dialog.sl-show[open]') }); // a box can't ask for the whole screen itself
     if (!S.ready) return;
     const file = document.querySelector('dialog.viewer')?.file, mail = !!document.querySelector('.almail-viewer');
     const kind = mail ? 'mail' : file ? S.files.get(file)?.type : S.view === 'app' ? S.kind : null;
@@ -201,11 +213,25 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     say('ready');
     watch();
   }
+  /** What a finger touched last counts as under the mouse, and would stay marked. What only shows under the mouse stays reachable. */
+  function unhover(rules) {
+    for (let i = rules.cssRules.length - 1; i >= 0; i--) {
+      const r = rules.cssRules[i];
+      if (r.selectorText?.includes(':hover')) {
+        if (![...r.style].every((p) => /^(background|color$|transform$|box-shadow$|text-decoration|filter$)/.test(p))) continue;
+        const keep = r.selectorText.replaceAll(':not(:hover)', '').split(/,(?![^(]*\))/).filter((s) => !s.includes(':hover'));
+        if (keep.length) r.selectorText = keep.join(','); else rules.deleteRule(i);
+      } else if (r.cssRules?.length) unhover(r);
+    }
+  }
   function start() {
     document.documentElement.classList.add('phone');
     new MutationObserver(watch).observe(document.body, { childList: true });
     for (const e of ['click', 'pointerup', 'keyup', 'input', 'resize', 'close', 'cancel', 'fullscreenchange', 'focusin']) addEventListener(e, watch, true);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', watch);
+    addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentElement.classList.add('keys'); }, true);
+    addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'), true);
+    if (!matchMedia('(any-hover: hover)').matches) for (const sheet of document.styleSheets) unhover(sheet);
     watch();
   }
   addEventListener('DOMContentLoaded', start);

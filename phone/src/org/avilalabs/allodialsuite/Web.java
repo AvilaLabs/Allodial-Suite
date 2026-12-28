@@ -56,6 +56,7 @@ final class Web extends WebView {
         s.setTextZoom(100);
         setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         setOverScrollMode(OVER_SCROLL_NEVER);
+        setDefaultFocusHighlightEnabled(false);
         setBackgroundColor(on.getColor(R.color.main));
         ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) { return answer(r); }
