@@ -182,6 +182,20 @@ await it('two computers, and nothing stays twice', async () => {
   for (const m of [...c.box.mails.values()].slice(0, 30)) assert.ok((await c.box.letter(m)).raw.length > 100);
 });
 
+await it('what was deleted for good goes out of the packs after a while', async () => {
+  const p = await provider('dovecot'), shelf = new Shelf();
+  for (let i = 0; i < 12; i++) p.put(mail(`M${i}`, { text: `secret${i}`, date: Date.now() - (60 - i) * 60e3 }));
+  const c = await computer(shelf); await c.on(); await c.box.save(true);
+  const all = [...c.box.fresh]; for (const part of all.length ? [] : [await c.box.takeOut([...c.box.packs.values()][0])]) { const old = [...c.box.packs.values()]; await c.box.writePack(part); for (const o of old) { c.box.unpack(o); await shelf.computer('x').remove(o.file); } }
+  c.box.act([c.m('M3')], { to: 'gone' }); await until('gone there', () => !has(p, 'INBOX', 'M3') && !c.box.wishes.size); await c.box.save(true);
+  const inside = async () => { let n = 0; for (const x of c.box.packs.values()) if (x.kind === 'list' && x.keys.length) n += x.keys.length; return n; };
+  assert.equal(await inside(), 12); await c.box.tidy(); assert.equal(await inside(), 12, 'not at once');
+  const now = c.box.now; c.box.now = () => now.call(c.box) + 31 * 864e5;
+  await c.box.tidy(); assert.equal(await inside(), 11); c.box.now = now;
+  assert.equal([...shelf.files.values()].filter((f) => / letters/.test(f.name)).length, 1);
+  const raw = await c.box.letter(c.m('M4')); assert.ok(new TextDecoder().decode(raw.raw).includes('Subject: M4'));
+});
+
 await it('sending, and the copy of it is there once', async () => {
   for (const kind of ['gmail', 'icloud']) {
     const p = await provider(kind), shelf = new Shelf(), c = await computer(shelf);

@@ -198,7 +198,7 @@ Mail.App = class {
   /** Which mails of a conversation count here. A search for a place means that place, and the bin and junk too. */
   get where() { return !this.query ? this.view : /\b(in|label):/i.test(this.query) ? 'any' : undefined; }
   mailsOf(x) { return x.th ? (x.of ??= this.box.of(x.th, this.where)) : []; }
-  signOf(x, i) { const l = this.mailsOf(x); return `${this.query ? 'q' : this.view} ${this.acct} ${x.last} ${i === this.at} ${this.picked.has(x.id)} ${this.open === x.id} ${x.d ? `${x.d.t} ${x.d.state}` : l.map((m) => `${m.id}${+m.seen}${+m.star}${+!!m.answered}${m.boxes.length}`).join()}`; }
+  signOf(x, i) { const l = this.mailsOf(x); return `${this.box.accounts.length} ${this.query ? 'q' : this.view} ${this.acct} ${x.last} ${i === this.at} ${this.picked.has(x.id)} ${this.open === x.id} ${x.d ? `${x.d.t} ${x.d.state}` : l.map((m) => `${m.id}${+m.seen}${+m.star}${+!!m.answered}${m.boxes.length}`).join()}`; }
   row(x, i) {
     const { pic, short, nameOf } = Mail.ui, picked = this.picked.has(x.id), id = `almail-r${(this.count = (this.count || 0) + 1)}`;
     const make = (cls, from, date, subject, snip, extra = []) => h('div', { class: `almail-item ${cls}${picked ? ' picked' : ''}${i === this.at ? ' at' : ''}${this.open === x.id ? ' shown' : ''}`, role: 'option', id, 'aria-selected': String(picked || this.open === x.id), 'data-id': x.id },

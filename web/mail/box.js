@@ -419,6 +419,15 @@ Mail.Box = class {
       for (const p of some) await this.drop(p);
       did = true;
     }
+    // What was deleted for good has to go out of the large packs too. One at a time, and only once something in it is gone for a month.
+    const past = this.now() - 30 * 864e5, gone = (k) => { const m = this.mails.get(k); return !m || !m.at.length; };
+    const worn = did || this.mails.size === 0 ? null : lists().find((p) => p.made < past && (p.by === this.me || p.made < past - 30 * 864e5) && this.letters.has(p.id) && p.keys.some(gone));
+    if (worn) {
+      const rest = (await this.takeOut(worn)).filter(([k]) => !gone(k));
+      for (const part of this.portions(rest)) await this.writePack(part);
+      await this.drop(worn);
+      did = true;
+    }
     // Letters whose list never came were left by a computer that was stopped in between.
     const have = new Set(lists().map((p) => p.id));
     for (const [id, l] of this.letters) if (!have.has(id) && parseInt(id.slice(0, 8), 36) < this.now() - 2 * 864e5) { this.letters.delete(id); await this.store.remove(l.id); }

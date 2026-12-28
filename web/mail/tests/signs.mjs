@@ -1,0 +1,35 @@
+// The warnings about senders, addresses as people type them, and which provider an address belongs to.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const ctx = vm.createContext({ console, TextEncoder, URL, crypto, Mail: {}, h: () => ({}), ICON: {}, icon: () => ({}), navigator: { platform: '' }, matchMedia: () => ({ matches: false }) }), load = (f) => vm.runInContext(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), ctx, { filename: f });
+for (const f of ['ui.js', 'signs.js', 'providers.js']) load(f);
+const { Mail } = ctx, kinds = (about, o) => Mail.signs(about, o).map((s) => s.kind).join(), from = (a, n = '') => ({ f: [[a, n]] });
+assert.equal(kinds(from('bo@example.com', 'Bo Lindgren')), '');
+assert.equal(kinds({ f: [] }), 'nobody');
+assert.equal(kinds(from('x@evil.example', 'help@bank.example')), 'name');
+assert.equal(kinds(from('help@mail.bank.com', 'bank.com')), '', 'a server of the same owner is fine');
+assert.equal(kinds(from('x@evil.example', 'bank.com')), 'name');
+assert.equal(kinds(from('x@evil.example', 'Ana Prado'), { myName: 'Ana Prado', mine: ['ana@example.org'] }), 'you');
+assert.equal(kinds(from('ANA@example.org', 'Ana Prado'), { myName: 'Ana Prado', mine: ['ana@example.org'] }), '', 'one’s own mail');
+const known = () => ['iris@example.net'];
+assert.equal(kinds(from('iris@evil.example', 'Iris Kwan'), { known }), 'known');
+assert.equal(kinds(from('iris.kwan@example.net', 'Iris Kwan'), { known }), '', 'another address at the same place');
+assert.equal(kinds(from('a@xn--pple-43d.com', 'Apple')), 'letters');
+assert.equal(kinds({ ...from('bo@example.com', 'Bo'), y: [['x@evil.example', '']] }), 'reply');
+assert.equal(kinds({ ...from('list@example.com', 'List'), y: [['x@other.example', '']], l: 1 }), '', 'a mailing list may do that');
+assert.equal(kinds({ ...from('bo@example.com', 'Bo'), x: 1 }), 'failed');
+assert.equal(Mail.signs.owner('mail.shop.co.uk'), 'shop.co.uk');
+for (const [a, k] of [['a@gmail.com', 'gmail'], ['a@me.com', 'icloud'], ['a@yahoo.co.uk', 'yahoo'], ['a@hotmail.fr', 'outlook'], ['a@gmail.com.evil.example', 'other'], ['a@notgmail.com', 'other']]) assert.equal(Mail.providerOf(a), k, a);
+// Connecting: the spaces of an app password go, usual names are tried, and a wrong password isn't tried at other servers.
+const tries = [], workers = (f) => ({ line: async (what, m) => { if (what === 'leave') return; tries.push([what, m.server.host, m.server.port, m.server.user, m.server.pass]); const e = f(what, m.server); if (e) throw Object.assign(new Error(e), { kind: e }); } });
+let got = await Mail.connect(workers(() => null), { mail: 'a@gmail.com', pass: 'abcd efgh ijkl mnop ' });
+assert.equal(got.pass, 'abcdefghijklmnop'); assert.equal(got.imap.host, 'imap.gmail.com');
+got = await Mail.connect(workers((w, s) => (w === 'connect' && s.user.includes('@') ? 'login' : null)), { mail: 'ana@icloud.com', pass: 'x' });
+assert.equal(got.user, 'ana'); assert.equal(got.smtpUser, 'ana@icloud.com'); assert.equal(got.smtp.port, 587);
+got = await Mail.connect(workers((w, s) => (s.host.startsWith('mail.') ? null : 'gone')), { mail: 'a@example.org', pass: 'x' });
+assert.equal(got.imap.host, 'mail.example.org'); assert.equal(got.smtp.host, 'mail.example.org');
+tries.length = 0;
+await assert.rejects(Mail.connect(workers(() => 'login'), { mail: 'a@example.org', pass: 'x' }), /login/);
+assert.equal(tries.length, 1, 'or the provider would lock the account');
+console.log('ok, signs, addresses and connecting');
