@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 
 export const WEB = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const SHOTS = process.env.SHOTS; // a folder for pictures of the page, if somebody wants to look
-const TMP = existsSync('/dev/shm') ? '/dev/shm/allodial-photos' : join(tmpdir(), 'allodial-photos');
+const TMP = join(process.env.TMPDIR || !existsSync('/dev/shm') ? tmpdir() : '/dev/shm', 'allodial-photos');
 const BROWSER = process.env.BROWSER || ['/usr/bin/brave-browser', '/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync);
 // The same as PAGE_RULES in drive/src/main.rs.
 const RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; font-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
