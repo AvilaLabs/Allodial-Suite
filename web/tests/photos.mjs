@@ -18,7 +18,7 @@ await live('photos', 7432, async (w) => {
   const again = await pick(a, paths); w.check('the same ones don’t come in twice', /already/i.test(again) && (await pics(a)) === 6, again);
   // A favourite, and a picture that is turned.
   const first = await a.js(`document.querySelector('.alp-tile').dataset.id`), was = await a.js(`cur(S.files.get('${first}')).body.hash`);
-  await a.click(`(document.querySelector('.alp-tile[data-id="${first}"]'))`); await sleep(1000); await a.key('f'); await sleep(300); await a.key('r'); await sleep(1500); await a.shot('photos-one'); await a.key('Escape'); await sleep(400);
+  await a.click(`(document.querySelector('.alp-tile[data-id="${first}"]'))`); await sleep(1000); w.check('the picture fills the window', await a.js(`(()=>{const r=document.querySelector('.alp-shot img').getBoundingClientRect(),s=document.querySelector('.alp-stage').getBoundingClientRect();return s.height>400&&r.height>300})()`)); await a.key('f'); await sleep(300); await a.key('r'); await sleep(1500); await a.shot('photos-one'); await a.key('Escape'); await sleep(400);
   await w.until('turning it is a new version of the same file', () => a.js(`(()=>{const f=S.files.get('${first}');return f.v.length===2&&!!cur(f).ver&&cur(f).body.hash!=='${was}'})()`)); await w.until('what was learned is kept', async () => (await count(a, '.alfacts')) === 1 && (await count(a, '.alpreview')) >= 1, 60000);
   await sleep(1500); await shut(a); await a.safe();
 

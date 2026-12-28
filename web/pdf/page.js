@@ -5,9 +5,9 @@
 const { ui } = Pdf, { button, dialog, toast, give } = ui;
 let now = null, dirty = false;
 
-const name = h('input', { class: 'alp-title', 'aria-label': 'Name of the file', maxlength: '120', spellcheck: 'false' }), holder = h('div', { class: 'alp-holder' });
+const name = h('input', { class: 'alpdf-title', 'aria-label': 'Name of the file', maxlength: '120', spellcheck: 'false' }), holder = h('div', { class: 'alpdf-holder' });
 const pick = h('input', { type: 'file', accept: '.pdf,application/pdf,image/*', hidden: true });
-document.getElementById('app').replaceWith(h('div', { class: 'alp-alone' }, h('header', {}, h('span', { class: 'icon icon-logo', html: Pdf.icon }), name, h('div', { class: 'actions' },
+document.getElementById('app').replaceWith(h('div', { class: 'alpdf-alone' }, h('header', {}, h('span', { class: 'icon icon-logo', html: Pdf.icon }), name, h('div', { class: 'actions' },
   button('New', () => leave(() => show(Pdf.blank(), 'Untitled'))), button('Open', () => pick.click()), button('Save', () => save()))), pick, holder));
 
 name.addEventListener('change', () => { now.file.name = name.value = name.value.trim() || 'Untitled'; document.title = `${name.value}, Allodial PDF`; });

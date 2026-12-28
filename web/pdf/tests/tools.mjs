@@ -4,7 +4,7 @@ export async function start(w, path = 'pdf/') {
   const p = await w.window(path);
   await w.until('the page is there', () => p.js('globalThis.page && page.shown.then(() => page.app.ready_)'));
   p.open = async (bytes, name = 'Test', more = '{}') => { await p.js(`page.show(Uint8Array.from(atob(${JSON.stringify(Buffer.from(bytes).toString('base64'))}), (c) => c.charCodeAt(0)), ${JSON.stringify(name)}, ${more}).then(() => true)`); };
-  p.calm = () => w.until('drawn', () => p.js("page.app.view.quiet && !page.app.view.job && !!document.querySelector('.alp-sheet.drawn')"));
+  p.calm = () => w.until('drawn', () => p.js("page.app.view.quiet && !page.app.view.job && !!document.querySelector('.alpdf-sheet.drawn')"));
   /** Where a place of a page is on the screen. */
   p.spot = (i, x, y) => p.js(`(() => { const v = page.app.view, s = v.sheets[${i}], r = s.el.getBoundingClientRect(), q = Pdf.put(s.m, ${x}, ${y}); return [r.left + q[0] * v.k, r.top + q[1] * v.k]; })()`);
   p.word = async (i, t, n = 0) => { const b = await p.js(`(() => { const v = page.app.view, t = v.text(${i}), l = Pdf.findIn(t, ${JSON.stringify(t)})[${n}], q = Pdf.quads(t, l[0], l[1])[0]; return [q[0], q[1], q[6], q[7]]; })()`); return { a: await p.spot(i, b[0] + 0.5, (b[1] + b[3]) / 2), z: await p.spot(i, b[2] - 0.2, (b[1] + b[3]) / 2), m: await p.spot(i, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2) }; };

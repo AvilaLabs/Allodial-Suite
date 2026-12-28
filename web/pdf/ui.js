@@ -18,7 +18,7 @@ const DRAWN = {
   pages: p('M3 3h5.600v6H3zM11.400 3H17v6h-5.600zM3 11.400h5.600v5.600H3zM11.400 11.400H17V17h-5.600z'), list: p('M7 5h10M7 10h10M7 15h7', dots([3.600, 5, 1.1], [3.600, 10, 1.1], [3.600, 15, 1.1])), moon: p('M16 11.800A6.500 6.500 0 0 1 8.200 4a6.500 6.500 0 1 0 7.800 7.800z'), eye: p('M2.500 10S5.200 5 10 5s7.500 5 7.500 5-2.700 5-7.500 5-7.500-5-7.500-5zM10 12.200a2.200 2.200 0 1 0 0-4.400 2.200 2.200 0 0 0 0 4.400z'), small: p('M4 8h4V4M16 8h-4V4M4 12h4v4M16 12h-4v4'), page: p('M5 2.800h6.500L15 6.300v10.900H5zM11.500 2.800v3.500H15'), clip: p('m14.500 9-5 5a2.800 2.800 0 0 1-4-4l6-6a1.900 1.900 0 0 1 2.700 2.700l-5.700 5.700'), number: p('M5 2.800h10v14.400H5zM9 13.800l1.200-.8v2.600'), send: p('M4 10h11M10.500 5.500 15 10l-4.500 4.500'),
 };
 /** Only ever our own drawings. */
-const mark = (name) => h('span', { class: `icon alp-i-${name}`, html: `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">${DRAWN[name]}</svg>` });
+const mark = (name) => h('span', { class: `icon alpdf-i-${name}`, html: `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">${DRAWN[name]}</svg>` });
 
 let open = null;
 /** Where small windows go. What isn't in the topmost dialog would lie under it. */
@@ -26,7 +26,7 @@ const home = () => [...document.querySelectorAll('dialog[open]')].at(-1) || docu
 /** Something small next to a button. It goes away when you click somewhere else, and the button gets the focus back. */
 function popup(near, content, { right = false, back = near, kind = '' } = {}) {
   closePopup(true);
-  const r = near.getBoundingClientRect(), box = h('div', { class: `popup alp-popup ${kind}` }, content);
+  const r = near.getBoundingClientRect(), box = h('div', { class: `popup alpdf-popup ${kind}` }, content);
   home().append(box);
   const w = box.offsetWidth, t = box.offsetHeight, over = r.bottom + 6 + t > innerHeight - 8 && r.top - t - 6 > 8;
   Object.assign(box.style, { left: `${Math.max(8, Math.min(right ? r.right - w : r.left, innerWidth - w - 8))}px`, top: `${Math.max(8, Math.min(over ? r.top - t - 6 : r.bottom + 6, innerHeight - t - 8))}px`, transformOrigin: `${right ? 'calc(100% - 16px)' : '16px'} ${over ? '100%' : '0'}` });
@@ -47,7 +47,7 @@ addEventListener('pointerdown', (e) => { if (!open || open.box.contains(e.target
 
 /** `entries` are [text, act, { on, keys, icon, off, about }], a text for a small heading, or null for a gap. */
 function menu(near, entries, more = {}) {
-  const box = h('div', { class: 'menu alp-menu', role: 'menu' });
+  const box = h('div', { class: 'menu alpdf-menu', role: 'menu' });
   for (const e of entries) {
     if (e === undefined || e === false) continue;
     if (e === null) { if (box.lastElementChild && box.lastElementChild.tagName !== 'HR') box.append(h('hr')); continue; }
@@ -64,7 +64,7 @@ function menu(near, entries, more = {}) {
 }
 /** A window with a question. `buttons` stand at its end. */
 function dialog(title, content, buttons, { kind = '', back = document.activeElement } = {}) {
-  const box = h('dialog', { class: `box alp-box ${kind}`, 'aria-label': title }, h('h2', {}, title), content, buttons && h('div', { class: 'actions end' }, buttons));
+  const box = h('dialog', { class: `box alpdf-box ${kind}`, 'aria-label': title }, h('h2', {}, title), content, buttons && h('div', { class: 'actions end' }, buttons));
   document.body.append(box);
   box.addEventListener('close', () => { box.remove(); if (back?.isConnected) back.focus({ preventScroll: true }); });
   box.addEventListener('keydown', (e) => e.stopPropagation());
@@ -73,7 +73,7 @@ function dialog(title, content, buttons, { kind = '', back = document.activeElem
   return box;
 }
 function toast(text, button, act) {
-  const at = home(), all = at.querySelector(':scope > .alp-toasts') || at.appendChild(h('div', { class: 'alp-toasts', role: 'status' }));
+  const at = home(), all = at.querySelector(':scope > .alpdf-toasts') || at.appendChild(h('div', { class: 'alpdf-toasts', role: 'status' }));
   let gone = false;
   const end = () => { if (gone) return; gone = true; if (still()) t.remove(); else t.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(6px)' }], { duration: 140 }).onfinish = () => t.remove(); };
   const t = h('div', { class: 'toast' }, h('span', {}, text), button && h('button', { type: 'button', onclick: () => { end(); act(); } }, button));
@@ -85,10 +85,10 @@ function toast(text, button, act) {
 // ---- small parts that come up again and again ---------------------------------------------------------------------------------------
 
 const button = (text, act, cls = 'quiet', more = {}) => h('button', { type: 'button', class: cls, onclick: act, ...more }, text);
-const tool = (icon, label, act, more = {}) => h('button', { type: 'button', class: 'alp-tool', 'aria-label': label, title: label, onclick: act, ...more }, mark(icon));
+const tool = (icon, label, act, more = {}) => h('button', { type: 'button', class: 'alpdf-tool', 'aria-label': label, title: label, onclick: act, ...more }, mark(icon));
 /** A text box that is as high as its text. With `single` there are no lines in it. */
 function area(value, oninput, { single = false, cls = '', ...props } = {}) {
-  const t = h('textarea', { rows: '1', class: `alp-area ${cls}`, spellcheck: 'true', autocomplete: 'off', ...props });
+  const t = h('textarea', { rows: '1', class: `alpdf-area ${cls}`, spellcheck: 'true', autocomplete: 'off', ...props });
   t.value = value || '';
   const tall = () => { t.style.height = '0'; t.style.height = `${t.scrollHeight}px`; };
   t.tall = tall;
@@ -96,8 +96,8 @@ function area(value, oninput, { single = false, cls = '', ...props } = {}) {
   if (single) t.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) e.preventDefault(); });
   return t;
 }
-function toggle(text, on, act, more = {}) { const i = h('input', { type: 'checkbox', role: 'switch', ...more }); i.checked = !!on; i.addEventListener('change', () => act(i.checked)); return h('label', { class: 'alp-switch' }, i, h('i'), h('span', {}, text)); }
-function select(options, value, act, more = {}) { const s = h('select', { class: 'alp-select', ...more }, options.map(([v, t]) => h('option', { value: v }, t))); s.value = value ?? ''; s.addEventListener('change', () => act(s.value)); return s; }
+function toggle(text, on, act, more = {}) { const i = h('input', { type: 'checkbox', role: 'switch', ...more }); i.checked = !!on; i.addEventListener('change', () => act(i.checked)); return h('label', { class: 'alpdf-switch' }, i, h('i'), h('span', {}, text)); }
+function select(options, value, act, more = {}) { const s = h('select', { class: 'alpdf-select', ...more }, options.map(([v, t]) => h('option', { value: v }, t))); s.value = value ?? ''; s.addEventListener('change', () => act(s.value)); return s; }
 /** Lets something be saved as a file. */
 function give(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name.replace(/[\\/:*?"<>|]/g, ' ') }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 

@@ -2,7 +2,7 @@
 import { live, sleep } from './live.mjs';
 await live('pdf', 7437, async (w) => {
   const F = `[...S.files.values()].find((f)=>cur(f)?.name==='Lease.pdf')`, words = (p) => p.js(`(async()=>{const f=${F};return f&&cur(f).ver?Pdf.text(await bytesOf(f,cur(f))):''})()`), shut = (p) => p.js(`document.querySelector('dialog.viewer').leave(true)`);
-  const page = 'dialog.viewer .alp canvas', there = `document.querySelector('${page}')`, open = async (p) => { await p.js(`view(${F}),1`); await w.until('it opens', () => p.js(`!!${there}`)); await sleep(500); };
+  const page = 'dialog.viewer .alpdf canvas', there = `document.querySelector('${page}')`, open = async (p) => { await p.js(`view(${F}),1`); await w.until('it opens', () => p.js(`!!${there}`)); await sleep(500); };
   // Writes on the first page as the program does, without the program.
   const put = (p, text, y) => p.js(`(async()=>{const f=${F},k=new Pdf.Book(await bytesOf(f,cur(f)));k.do('',(t)=>Pdf.addMark(t,k.doc.pages[0].ref,{kind:'text',rect:[90,${y},260,${y}+20],text:'${text}',color:[0]}));const n=k.bytes();change([[f,{body:holding(Pdf,n),size:n.length}]],'edited');return true})()`);
   const A = await w.browser(), a = await A.window(); await a.ready();

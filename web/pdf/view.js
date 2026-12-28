@@ -10,17 +10,17 @@ const GAP = 14, STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.7
 class Sheet {
   constructor(view, id) {
     this.view = view; this.id = id; this.v = 0; this.have = null; this.notes = []; this.near = false;
-    this.el = h('section', { class: 'alp-sheet', role: 'group' });
+    this.el = h('section', { class: 'alpdf-sheet', role: 'group' });
   }
   get page() { return this.view.doc.pages[this.i]; }
   measure() { const f = this.view.doc.frame(this.page), p = Pdf.place(f, 1, 0); this.w = p.w; this.h = p.h; this.m = p.m; this.inv = Pdf.back(p.m); this.box = f.box; }
   fill() {
     if (this.near) return;
     this.near = true;
-    const svg = s('svg', { class: 'alp-lines', 'aria-hidden': 'true', viewBox: `0 0 ${this.w} ${this.h}`, preserveAspectRatio: 'none' });
-    this.layer = {}; for (const k of ['hits', 'sel', 'black', 'draft']) svg.append((this.layer[k] = s('g', { class: `alp-${k}` })));
-    this.canvas = h('canvas', { class: 'alp-paper', 'aria-hidden': 'true' }); this.detail = h('canvas', { class: 'alp-detail', 'aria-hidden': 'true', hidden: true });
-    this.read = h('div', { class: 'alp-read' }); this.fields = h('div', { class: 'alp-fields' }); this.links = h('div', { class: 'alp-links' }); this.over = h('div', { class: 'alp-over' }); this.said = h('div', { class: 'alp-said' });
+    const svg = s('svg', { class: 'alpdf-lines', 'aria-hidden': 'true', viewBox: `0 0 ${this.w} ${this.h}`, preserveAspectRatio: 'none' });
+    this.layer = {}; for (const k of ['hits', 'sel', 'black', 'draft']) svg.append((this.layer[k] = s('g', { class: `alpdf-${k}` })));
+    this.canvas = h('canvas', { class: 'alpdf-paper', 'aria-hidden': 'true' }); this.detail = h('canvas', { class: 'alpdf-detail', 'aria-hidden': 'true', hidden: true });
+    this.read = h('div', { class: 'alpdf-read' }); this.fields = h('div', { class: 'alpdf-fields' }); this.links = h('div', { class: 'alpdf-links' }); this.over = h('div', { class: 'alpdf-over' }); this.said = h('div', { class: 'alpdf-said' });
     this.el.replaceChildren(this.canvas, this.detail, this.read, svg, this.links, this.fields, this.over, this.said);
     this.have = this.sharp = null; this.words = undefined;
     this.view.app.dress(this); this.view.drawSel(this);
@@ -40,14 +40,14 @@ class Sheet {
   tell(notes) {
     if (!this.said || this.notes.join() === notes.join() && this.said.firstChild) return;
     this.notes = notes;
-    this.said.replaceChildren(...(notes.length ? [h('p', {}, notes.join(' '), ' ', ui.button('Open it with the browser’s own viewer', () => this.view.app.browserView(), 'alp-text'))] : []));
+    this.said.replaceChildren(...(notes.length ? [h('p', {}, notes.join(' '), ' ', ui.button('Open it with the browser’s own viewer', () => this.view.app.browserView(), 'alpdf-text'))] : []));
   }
 }
 
 class View {
   constructor(app) {
     this.app = app; this.sheets = []; this.zoom = app.prefs.zoom || 'width'; this.k = 96 / 72; this.at = 0; this.sel = null;
-    this.stack = h('div', { class: 'alp-stack' }); this.el = h('div', { class: 'alp-view', tabindex: '0', role: 'document', 'aria-label': 'The pages' }, this.stack);
+    this.stack = h('div', { class: 'alpdf-stack' }); this.el = h('div', { class: 'alpdf-view', tabindex: '0', role: 'document', 'aria-label': 'The pages' }, this.stack);
     let wait = 0; this.el.addEventListener('scroll', () => { wait ||= requestAnimationFrame(() => { wait = 0; this.look(); }); }, { passive: true });
     this.sizes = new ResizeObserver(() => { const w = this.el.clientWidth, t = this.el.clientHeight; if (!w || (w === this.wide && t === this.tall)) return; if (this.sheets.length) this.layout(this.keep()); }); this.sizes.observe(this.el);
     this.el.addEventListener('wheel', (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); this.turn = (this.turn || 0) - e.deltaY * (e.deltaMode ? 20 : 1); this.zoomTo(this.scale * Math.exp(Math.max(-0.4, Math.min(0.4, -e.deltaY * (e.deltaMode ? 0.05 : 0.0025)))), [e.clientX, e.clientY]); }, { passive: false });

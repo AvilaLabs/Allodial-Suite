@@ -45,11 +45,11 @@ class Tools {
   marks(x) { if (x.marked?.doc !== this.doc || x.marked.v !== x.v) x.marked = { doc: this.doc, v: x.v, l: Pdf.marksOf(this.doc, x.i).filter((m) => !m.hidden).reverse() }; return x.marked.l; }
   dressLinks(x) {
     const l = (x.linked = Pdf.linksOf(this.doc, x.i));
-    x.links.replaceChildren(...l.map((k) => { const b = h('button', { type: 'button', class: 'alp-link', role: 'link', 'aria-label': k.to.url ? `Link to ${k.to.url}` : k.to.refused ? 'A link that isn’t followed' : k.text || `Go to page ${(k.to.page ?? 0) + 1}`, onclick: () => this.follow(k, b) }); Object.assign(b.style, this.view.spot(x, k.rect)); k.el = b; return b; }));
+    x.links.replaceChildren(...l.map((k) => { const b = h('button', { type: 'button', class: 'alpdf-link', role: 'link', 'aria-label': k.to.url ? `Link to ${k.to.url}` : k.to.refused ? 'A link that isn’t followed' : k.text || `Go to page ${(k.to.page ?? 0) + 1}`, onclick: () => this.follow(k, b) }); Object.assign(b.style, this.view.spot(x, k.rect)); k.el = b; return b; }));
   }
   dressMarks(x) {
-    const had = document.activeElement?.closest?.('.alp-mark')?.dataset.num, at = x.over.querySelector('.alp-marks') || x.over.appendChild(h('div', { class: 'alp-marks' }));
-    at.replaceChildren(...[...this.marks(x)].reverse().map((m) => { const b = h('button', { type: 'button', class: 'alp-mark', 'data-num': m.num, 'aria-label': [Pdf.MARK_TITLES[m.kind], m.by && `by ${m.by}`, m.text && `. ${m.text}`, m.replies?.length && `. ${m.replies.length} ${m.replies.length === 1 ? 'answer' : 'answers'}`].filter(Boolean).join(' '), onfocus: () => { if (this.on?.num !== m.num) this.pick(this.find(m.num), true); }, onclick: () => this.card() }); Object.assign(b.style, this.view.spot(x, m.rect)); return b; }));
+    const had = document.activeElement?.closest?.('.alpdf-mark')?.dataset.num, at = x.over.querySelector('.alpdf-marks') || x.over.appendChild(h('div', { class: 'alpdf-marks' }));
+    at.replaceChildren(...[...this.marks(x)].reverse().map((m) => { const b = h('button', { type: 'button', class: 'alpdf-mark', 'data-num': m.num, 'aria-label': [Pdf.MARK_TITLES[m.kind], m.by && `by ${m.by}`, m.text && `. ${m.text}`, m.replies?.length && `. ${m.replies.length} ${m.replies.length === 1 ? 'answer' : 'answers'}`].filter(Boolean).join(' '), onfocus: () => { if (this.on?.num !== m.num) this.pick(this.find(m.num), true); }, onclick: () => this.card() }); Object.assign(b.style, this.view.spot(x, m.rect)); return b; }));
     if (had) at.querySelector(`[data-num="${had}"]`)?.focus({ preventScroll: true });
     if (this.on && this.on.x === x) { const m = this.marks(x).find((q) => q.num === this.on.num); if (m) { this.on.m = m; this.frame(); } else this.pick(null); }
   }
@@ -66,7 +66,7 @@ class Tools {
   may(m) { return !this.app.readonly && !m.fixed; }
   frame() {
     const { x, m } = this.on; if (!x.over) return;
-    this.box?.remove(); this.box = h('div', { class: `alp-frame ${TEXTUAL.has(m.kind) ? 'flat' : ''}` });
+    this.box?.remove(); this.box = h('div', { class: `alpdf-frame ${TEXTUAL.has(m.kind) ? 'flat' : ''}` });
     const ends = m.sub === 'Line' && m.d.list('L')?.every((v) => typeof v === 'number') ? m.d.list('L') : null;
     if (this.may(m) && !TEXTUAL.has(m.kind)) {
       if (ends) { this.box.classList.add('line'); } else if (m.kind !== 'note' && m.kind !== 'file') for (const g of ['nw', 'ne', 'sw', 'se', ...(m.kind === 'picture' || SIGNS.has(m.kind) ? [] : ['n', 's', 'w', 'e'])]) this.box.append(h('i', { 'data-grip': g }));
@@ -83,7 +83,7 @@ class Tools {
   /** The mark by itself, to be moved around. */
   async lift(o) {
     const { x, m } = o, dpr = Math.min(2, globalThis.devicePixelRatio || 1), k = Math.min(this.view.k * dpr, 2000 / Math.max(m.rect[2] - m.rect[0], m.rect[3] - m.rect[1], 1)), r = Pdf.around(x.m, m.rect).map((v) => v * k), rect = [Math.floor(r[0]), Math.floor(r[1]), Math.max(1, Math.ceil(r[2] - Math.floor(r[0]))), Math.max(1, Math.ceil(r[3] - Math.floor(r[1])))];
-    const c = h('canvas', { class: `alp-ghost ${m.kind === 'highlight' ? 'mix' : ''}` }); o.el = c; o.up = false; this.held.set(m.num, o);
+    const c = h('canvas', { class: `alpdf-ghost ${m.kind === 'highlight' ? 'mix' : ''}` }); o.el = c; o.up = false; this.held.set(m.num, o);
     try { const { picture } = await this.app.engine.one({ page: x.i, num: m.num, k, rect }); if (this.held.get(m.num) !== o || o.end !== undefined || !x.over) { picture.close?.(); return; } this.view.put(c, picture); this.place(o, o.rect || m.rect); x.over.prepend(c); o.up = true; x.have = null; this.view.pump(); } catch { /* it is only drawn where it ends */ }
   }
   place(o, rect) { o.rect = rect; if (o.el) Object.assign(o.el.style, this.view.spot(o.x, rect)); if (this.box && this.on?.num === o.num) Object.assign(this.box.style, this.view.spot(o.x, rect)); }
@@ -102,16 +102,16 @@ class Tools {
   }
   linkAt(p) { const d = 2 / this.view.k; return p.on ? p.sheet.linked?.find((k) => p.x >= k.rect[0] - d && p.x <= k.rect[2] + d && p.y >= k.rect[1] - d && p.y <= k.rect[3] + d) : null; }
   down(e) {
-    if (e.target.closest('input, textarea, select, .alp-field, .alp-said')) return;
+    if (e.target.closest('input, textarea, select, .alpdf-field, .alpdf-said')) return;
     if (e.button !== 0 || this.pinch) return;
     const p = this.view.place(e.clientX, e.clientY); if (!p) return;
     this.app.fill?.leave(); const touch = e.pointerType === 'touch', { kind } = this;
     const start = (act) => { this.act = { id: e.pointerId, x: e.clientX, y: e.clientY, p, last: p, ...act }; try { this.view.el.setPointerCapture(e.pointerId); } catch { /* it is already gone */ } };
-    if (!e.target.closest('.alp-write')) this.write?.done(); else return;
+    if (!e.target.closest('.alpdf-write')) this.write?.done(); else return;
     this.view.el.focus({ preventScroll: true });
     const grip = e.target.dataset?.grip;
     if (grip && this.on) { e.preventDefault(); if (!this.app.may()) return; start({ kind: 'size', grip, o: { ...this.on } }); return; }
-    if (e.target.classList?.contains('alp-end')) { e.preventDefault(); const r = this.view.range, end = e.target.dataset.end; this.view.select(r[end === 'a' ? 1 : 0], r[end === 'a' ? 0 : 1]); start({ kind: 'sel' }); return; }
+    if (e.target.classList?.contains('alpdf-end')) { e.preventDefault(); const r = this.view.range, end = e.target.dataset.end; this.view.select(r[end === 'a' ? 1 : 0], r[end === 'a' ? 0 : 1]); start({ kind: 'sel' }); return; }
     if (kind === 'select' || TEXTUAL.has(kind)) {
       const had = kind === 'select' && this.hit(p, touch ? 12 : 4);
       if (had && !TEXTUAL.has(had.m.kind) && (this.on?.num === had.num || !touch)) { e.preventDefault(); this.pick(had); start({ kind: 'mark', o: had }); return; }
@@ -150,7 +150,7 @@ class Tools {
       if (e.shiftKey) { if (act.what === 'line' || act.what === 'arrow') { const w = Math.atan2(d - p.y, c - p.x), n = Math.round(w / (Math.PI / 4)) * Math.PI / 4, long = Math.hypot(c - p.x, d - p.y); c = p.x + Math.cos(n) * long; d = p.y + Math.sin(n) * long; } else if (act.what === 'box' || act.what === 'oval') { const n = Math.max(Math.abs(c - p.x), Math.abs(d - p.y)); c = p.x + Math.sign(c - p.x) * n; d = p.y + Math.sign(d - p.y) * n; } }
       act.to = [c, d]; const r = Pdf.around(x.m, upright([p.x, p.y, c, d])), [x0, y0] = Pdf.put(x.m, p.x, p.y), [x1, y1] = Pdf.put(x.m, c, d);
       const line = { stroke: css(st.color), 'stroke-width': st.width, fill: 'none' };
-      if (act.what === 'line' || act.what === 'arrow') this.draft(x, `M${x0} ${y0}L${x1} ${y1}`, line); else if (act.what === 'oval') { const [rx, ry] = [(r[2] - r[0]) / 2, (r[3] - r[1]) / 2]; this.draft(x, `M${r[0]} ${r[1] + ry}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0`, line); } else this.draft(x, `M${r[0]} ${r[1]}H${r[2]}V${r[3]}H${r[0]}Z`, act.what === 'box' ? line : { class: `alp-area ${act.what}` });
+      if (act.what === 'line' || act.what === 'arrow') this.draft(x, `M${x0} ${y0}L${x1} ${y1}`, line); else if (act.what === 'oval') { const [rx, ry] = [(r[2] - r[0]) / 2, (r[3] - r[1]) / 2]; this.draft(x, `M${r[0]} ${r[1] + ry}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0`, line); } else this.draft(x, `M${r[0]} ${r[1]}H${r[2]}V${r[3]}H${r[0]}Z`, act.what === 'box' ? line : { class: `alpdf-area ${act.what}` });
       return;
     }
     const { o } = act; if (!this.may(o.m) || (!act.may && !(act.may = this.app.may()))) { this.stop(); return; }
@@ -207,7 +207,7 @@ class Tools {
   stop() { const { act } = this; if (!act) return; clearTimeout(act.timer); this.act = null; if (act.p) this.draft(act.p.sheet); if (act.o) { if (this.box) { this.box.style.visibility = ''; Object.assign(this.box.style, this.view.spot(act.o.x, act.o.m.rect)); } this.settle(act.o); } }
   draft(x, d, props) { const l = x.layer?.draft; if (!l) return; if (!d) { l.replaceChildren(); return; } const e = l.firstChild; if (e) e.setAttribute('d', d); else l.replaceChildren(this.view.path(d, props)); }
   hover(e) {
-    if (e.target.closest?.('input, textarea, select, .alp-field, .alp-frame i')) return;
+    if (e.target.closest?.('input, textarea, select, .alpdf-field, .alpdf-frame i')) return;
     const p = this.view.place(e.clientX, e.clientY), { el } = this.view; let cursor = '', title = '';
     if (p?.on && (this.kind === 'select' || TEXTUAL.has(this.kind))) { const m = this.kind === 'select' && this.hit(p), l = !m && this.kind === 'select' && this.linkAt(p); if (m) { cursor = TEXTUAL.has(m.m.kind) ? 'pointer' : 'move'; title = m.m.text; } else if (l) { cursor = 'pointer'; title = l.to.url || (l.to.page !== undefined ? `Page ${l.to.page + 1}` : ''); } else { const q = p.sheet.words && this.view.letter(p.i, p.x, p.y); cursor = q && q.far < 0.6 ? 'text' : ''; } }
     if (this.cursor !== cursor) el.style.cursor = this.cursor = cursor; if ((el.title || '') !== title) { if (title) el.title = title.slice(0, 500); else el.removeAttribute('title'); }
@@ -216,8 +216,8 @@ class Tools {
   grips(on = null) {
     if (on !== null) this.fingers = on;
     this.ends?.forEach((e) => e.remove()); this.ends = null; const r = this.fingers && this.view.range; if (!r) { this.offer?.remove(); this.offer = null; return; }
-    this.ends = r.map((q, k) => { const t = this.view.text(q.i), x = this.view.sheets[q.i], b = Pdf.quads(t, k ? Math.max(0, q.at - 1) : q.at, k ? q.at : q.at + 1)[0]; if (!b || !x.over) return null; const [px, py] = Pdf.put(x.m, k ? b[6] : b[4], k ? b[7] : b[5]), e = h('i', { class: 'alp-end', 'data-end': k ? 'z' : 'a' }); e.style.left = `${px / x.w * 100}%`; e.style.top = `${py / x.h * 100}%`; x.over.append(e); return e; }).filter(Boolean);
-    if (!this.offer) { this.offer = h('div', { class: 'alp-offer', role: 'toolbar', 'aria-label': 'Marked text' }, button('Copy', () => this.app.copy()), !this.app.readonly && [button('Highlight', () => this.choose('highlight')), button('Underline', () => this.choose('underline'))]); this.app.el.querySelector('.alp-main').append(this.offer); }
+    this.ends = r.map((q, k) => { const t = this.view.text(q.i), x = this.view.sheets[q.i], b = Pdf.quads(t, k ? Math.max(0, q.at - 1) : q.at, k ? q.at : q.at + 1)[0]; if (!b || !x.over) return null; const [px, py] = Pdf.put(x.m, k ? b[6] : b[4], k ? b[7] : b[5]), e = h('i', { class: 'alpdf-end', 'data-end': k ? 'z' : 'a' }); e.style.left = `${px / x.w * 100}%`; e.style.top = `${py / x.h * 100}%`; x.over.append(e); return e; }).filter(Boolean);
+    if (!this.offer) { this.offer = h('div', { class: 'alpdf-offer', role: 'toolbar', 'aria-label': 'Marked text' }, button('Copy', () => this.app.copy()), !this.app.readonly && [button('Highlight', () => this.choose('highlight')), button('Underline', () => this.choose('underline'))]); this.app.el.querySelector('.alpdf-main').append(this.offer); }
   }
 
   // ---- new marks ---------------------------------------------------------------------------------------------------------------------------
@@ -244,7 +244,7 @@ class Tools {
     if (!this.app.may()) return;
     this.write?.done(); const x = o ? o.x : fresh.x, turned = (this.doc.frame(x.page).turn % 360) !== 0, d = o?.m.d, own = o ? Pdf.textStyle(d.get('DA')) : null, st = o ? { size: own.size || 12, color: own.color } : this.style('text'), was = o ? o.m.text : '';
     let rect = o ? o.m.rect : fresh.r || [fresh.p.x - 2, fresh.p.y - st.size * 0.75 - 2, fresh.p.x + 60, fresh.p.y + st.size * 0.75], fixed = o ? was.includes('\n') || Pdf.freeText(d, this.doc).lines.length > 1 : !!fresh.r, ref = o?.m.ref || null;
-    const area = h('textarea', { class: 'alp-write', 'aria-label': 'Text on the page', spellcheck: 'true' }), pen = document.createElement('canvas').getContext('2d'); area.value = was;
+    const area = h('textarea', { class: 'alpdf-write', 'aria-label': 'Text on the page', spellcheck: 'true' }), pen = document.createElement('canvas').getContext('2d'); area.value = was;
     const fit = () => {
       const { size } = this.write; if (!fixed) { pen.font = `${size}px Arial, Helvetica, sans-serif`; const w = Math.max(size * 1.5, ...area.value.split('\n').map((l) => pen.measureText(l).width * 1.02)) + 5; rect = [rect[0], rect[1], Math.min(rect[0] + w, Math.max(rect[0] + 40, x.box[2])), rect[3]]; if (rect[0] + w > x.box[2]) { fixed = true; } }
       area.style.whiteSpace = fixed ? 'pre-wrap' : 'pre'; Object.assign(area.style, this.view.spot(x, rect)); area.style.height = '0'; const tall = area.scrollHeight / this.view.k; rect = [rect[0], rect[3] - Math.max(tall, size * 1.2 + 4), rect[2], rect[3]]; Object.assign(area.style, this.view.spot(x, rect));
@@ -265,7 +265,7 @@ class Tools {
     } };
     area.addEventListener('input', () => { fit(); clearTimeout(timer); timer = setTimeout(keep, 500); });
     area.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); this.write.done(); this.choose('select'); this.view.el.focus({ preventScroll: true }); } else if ((e.ctrlKey || e.metaKey) && 'zyfps'.includes(e.key.toLowerCase())) { if (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y') return; this.write.done(); this.app.key(e); } });
-    area.addEventListener('blur', () => setTimeout(() => { if (this.write?.area === area && !this.app.el.contains(document.activeElement?.closest?.('.alp-props'))) this.write.done(); }, 0));
+    area.addEventListener('blur', () => setTimeout(() => { if (this.write?.area === area && !this.app.el.contains(document.activeElement?.closest?.('.alpdf-props'))) this.write.done(); }, 0));
     if (o) this.hold(o.num, x); this.pick(null); x.over.append(area); look(); area.focus({ preventScroll: true }); this.app.bars.tool();
   }
   /** The page is drawn without this mark while it is written. */
@@ -278,7 +278,7 @@ class Tools {
     if (to.step) { this.app.jump(this.view.at + to.step); return; }
     if (!to.url) { toast(to.script ? 'This link would run a script. Nothing in a file is run here.' : 'This link leads to something on another computer or starts a program. It isn’t followed.'); return; }
     let at = to.url; try { at = new URL(to.url).href; } catch { /* it is shown as it is */ }
-    const box = h('div', { class: 'alp-card alp-goes' }, h('p', { class: 'alp-hint' }, 'This link leads to'), h('p', { class: 'alp-address' }, at), h('div', { class: 'actions end' }, button('Copy it', () => { this.app.copyText(at); closePopup(); }), h('a', { class: 'solid', href: at, target: '_blank', rel: 'noopener noreferrer', onclick: () => closePopup() }, 'Open it')));
+    const box = h('div', { class: 'alpdf-card alpdf-goes' }, h('p', { class: 'alpdf-hint' }, 'This link leads to'), h('p', { class: 'alpdf-address' }, at), h('div', { class: 'actions end' }, button('Copy it', () => { this.app.copyText(at); closePopup(); }), h('a', { class: 'solid', href: at, target: '_blank', rel: 'noopener noreferrer', onclick: () => closePopup() }, 'Open it')));
     popup(el, box, { back: this.view.el }); box.querySelector('a').focus();
   }
   /** The note that belongs to a mark, with the answers to it. */
@@ -288,14 +288,14 @@ class Tools {
     const keep = () => { clearTimeout(timer); if (text.value !== (this.doc.get(m.ref) ? Pdf.words(this.doc.get(m.ref).get('Contents')) : text.value)) this.app.do('Change a note', (t) => { Pdf.changeMark(t, m.ref, { text: text.value }); return true; }, { join }); };
     const answer = ui.area('', () => {}, { placeholder: 'Answer', 'aria-label': 'Answer', maxlength: 20000 }), send = () => { if (!answer.value.trim()) return; keep(); this.app.do('Answer', (t) => { Pdf.reply(t, x.page.ref, m.ref, { text: answer.value.trim(), by: this.app.name }); return true; }); this.card(); };
     answer.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-    const who = (q) => h('p', { class: 'alp-who' }, h('strong', {}, q.by || 'Somebody'), ' ', when(q.when));
-    const box = h('div', { class: 'alp-card' }, who(m), m.kind === 'text' ? h('p', {}, m.text) : text, (m.replies || []).map((r) => h('div', { class: 'alp-answer' }, who(r), h('p', {}, r.text))), !this.app.readonly && h('div', { class: 'alp-sendrow' }, answer, tool('send', 'Send the answer', send)), !this.app.readonly && h('div', { class: 'actions' }, button(m.done ? 'Open again' : 'Done', () => { keep(); closePopup(); this.app.do(m.done ? 'Open again' : 'Done', (t) => { Pdf.reply(t, x.page.ref, m.ref, { done: !m.done, by: this.app.name }); return true; }); }), may && button('Delete', () => { closePopup(); this.drop(on); })));
+    const who = (q) => h('p', { class: 'alpdf-who' }, h('strong', {}, q.by || 'Somebody'), ' ', when(q.when));
+    const box = h('div', { class: 'alpdf-card' }, who(m), m.kind === 'text' ? h('p', {}, m.text) : text, (m.replies || []).map((r) => h('div', { class: 'alpdf-answer' }, who(r), h('p', {}, r.text))), !this.app.readonly && h('div', { class: 'alpdf-sendrow' }, answer, tool('send', 'Send the answer', send)), !this.app.readonly && h('div', { class: 'actions' }, button(m.done ? 'Open again' : 'Done', () => { keep(); closePopup(); this.app.do(m.done ? 'Open again' : 'Done', (t) => { Pdf.reply(t, x.page.ref, m.ref, { done: !m.done, by: this.app.name }); return true; }); }), may && button('Delete', () => { closePopup(); this.drop(on); })));
     const p = popup(near, box, { back: this.view.el }); this.flushCard = keep; new MutationObserver((_, o) => { if (!p.isConnected) { o.disconnect(); keep(); if (this.flushCard === keep) this.flushCard = null; } }).observe(p.parentNode, { childList: true });
     requestAnimationFrame(() => { text.tall(); answer.tall(); if (write || (may && !m.text)) text.focus(); });
   }
   context(e) {
     if (e.target.closest('input, textarea, select')) return; e.preventDefault(); if (e.pointerType === 'touch') return;
-    const p = this.view.place(e.clientX, e.clientY); if (!p) return; const at = h('i', { class: 'alp-here' }); at.style.left = `${e.clientX}px`; at.style.top = `${e.clientY}px`; document.body.append(at); setTimeout(() => at.remove());
+    const p = this.view.place(e.clientX, e.clientY); if (!p) return; const at = h('i', { class: 'alpdf-here' }); at.style.left = `${e.clientX}px`; at.style.top = `${e.clientY}px`; document.body.append(at); setTimeout(() => at.remove());
     const m = this.hit(p), l = this.linkAt(p), edit = !this.app.readonly, near = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }), setAttribute() {}, removeAttribute() {}, contains: () => false }; at.remove();
     if (m) this.pick(m); const sel = this.view.sel;
     menu(near, [
@@ -313,7 +313,7 @@ class Tools {
   /** The boxes around letters, line by line. */
   boxes(i, a, z) { return Pdf.quads(this.view.text(i), a, z).map((q) => ({ id: this.view.sheets[i].id, r: [Math.min(q[0], q[2], q[4], q[6]), Math.min(q[1], q[3], q[5], q[7]), Math.max(q[0], q[2], q[4], q[6]), Math.max(q[1], q[3], q[5], q[7])] })); }
   drawBlack(x) { if (!x.layer) return; const l = this.black.filter((b) => b.id === x.id); x.layer.black.replaceChildren(...(l.length ? [this.view.path(l.map((b) => { const [a, c, d, e] = Pdf.around(x.m, b.r); return `M${a} ${c}H${d}V${e}H${a}Z`; }).join(''))] : [])); }
-  drawCrop() { const { x, r } = this.crop, [a, b, c, d] = Pdf.around(x.m, r); this.draft(x, `M${a} ${b}H${c}V${d}H${a}Z`, { class: 'alp-area crop' }); }
+  drawCrop() { const { x, r } = this.crop, [a, b, c, d] = Pdf.around(x.m, r); this.draft(x, `M${a} ${b}H${c}V${d}H${a}Z`, { class: 'alpdf-area crop' }); }
 
   // ---- the keyboard -------------------------------------------------------------------------------------------------------------------------------------
 
@@ -359,11 +359,11 @@ class Fill {
   now(f) { return Pdf.fields(this.doc).find((q) => q.ref.num === f.ref.num) || f; }
   label(f) { return `${f.tip || f.name || 'Field'}${f.must ? ', needed' : ''}${f.fixed ? ', can’t be changed' : ''}`; }
   make(x, f, s) {
-    const off = f.fixed || this.app.readonly, size = Pdf.textStyle(Pdf.above(s.d, 'DA') ?? this.doc.root.dict('AcroForm')?.get('DA')).size, r = Pdf.upright(s.d.numbers('Rect', 4) || [0, 0, 1, 1]), tall = r[3] - r[1], props = { class: `alp-field ${f.kind}${f.must ? ' must' : ''}`, 'aria-label': this.label(f), title: f.tip || null, 'aria-required': f.must ? 'true' : null };
+    const off = f.fixed || this.app.readonly, size = Pdf.textStyle(Pdf.above(s.d, 'DA') ?? this.doc.root.dict('AcroForm')?.get('DA')).size, r = Pdf.upright(s.d.numbers('Rect', 4) || [0, 0, 1, 1]), tall = r[3] - r[1], props = { class: `alpdf-field ${f.kind}${f.must ? ' must' : ''}`, 'aria-label': this.label(f), title: f.tip || null, 'aria-required': f.must ? 'true' : null };
     if (f.kind === 'sign') return h('button', { type: 'button', ...props, 'aria-label': `${this.label(f)}, a place for a signature`, onclick: () => toast(f.signed ? 'There is a digital signature here. This program doesn’t check it.' : 'This is a place for a signature. This program doesn’t sign.') });
     if (f.kind === 'push') return h('button', { type: 'button', ...props, onclick: () => toast('This button starts something in other programs. Here it does nothing.') });
     if (f.kind === 'tick' || f.kind === 'radio') {
-      const e = h('input', { type: f.kind === 'tick' ? 'checkbox' : 'radio', name: f.kind === 'radio' ? `alp-${this.uid}-${f.ref.num}` : null, disabled: off, ...props });
+      const e = h('input', { type: f.kind === 'tick' ? 'checkbox' : 'radio', name: f.kind === 'radio' ? `alpdf-${this.uid}-${f.ref.num}` : null, disabled: off, ...props });
       e.addEventListener('click', (q) => { if (!this.app.may()) q.preventDefault(); });
       e.addEventListener('change', () => { if (!this.app.may()) { this.show(x, f, s); return; } this.set(f, e.checked ? s.on : 'Off'); });
       // A choice of several can be taken back, unless the form says that one has to stay.
@@ -373,7 +373,7 @@ class Fill {
     let e;
     if (f.kind === 'list' || (f.kind === 'choice' && !f.free)) { e = h('select', { multiple: f.kind === 'list' && f.several, size: f.kind === 'list' ? Math.max(2, Math.floor(tall / ((size || 10) * 1.2))) : null, disabled: off, ...props }, f.kind === 'choice' && !f.options.some((o) => o[0] === '') && h('option', { value: '' }, ''), f.options.map(([v, t]) => h('option', { value: v }, t || v))); e.addEventListener('change', () => this.set(f, [...e.selectedOptions].map((o) => o.value).filter((v) => v !== '' || f.options.some((o) => o[0] === '')))); } else {
       e = h(f.many ? 'textarea' : 'input', { ...props, ...(f.many ? {} : { type: f.secret ? 'password' : 'text' }), autocomplete: 'off', spellcheck: f.flags & 1 << 22 ? 'false' : 'true', readonly: off, maxlength: f.most || null });
-      if (f.kind === 'choice') { const id = `alp-${this.uid}-${s.ref.num}`; e.setAttribute('list', id); const l = h('datalist', { id }, f.options.map(([, t]) => h('option', { value: t }))); x.over.append(l); }
+      if (f.kind === 'choice') { const id = `alpdf-${this.uid}-${s.ref.num}`; e.setAttribute('list', id); const l = h('datalist', { id }, f.options.map(([, t]) => h('option', { value: t }))); x.over.append(l); }
       let timer = 0; const keep = () => { clearTimeout(timer); this.wait.delete(keep); if (e.dataset.dirty) { delete e.dataset.dirty; const o = f.options?.find((q) => q[1] === e.value); this.set(f, f.kind === 'choice' ? (e.value ? [o ? o[0] : e.value] : []) : e.value); } };
       e.addEventListener('input', () => { e.dataset.dirty = '1'; this.wait.add(keep); clearTimeout(timer); timer = setTimeout(keep, 500); }); e.addEventListener('blur', keep);
     }
@@ -389,7 +389,7 @@ class Fill {
   set(f, v) { this.app.do('Fill in', (t) => { Pdf.setField(t, this.now(f), v); return true; }, { join: `field:${f.ref.num}` }); }
   /** What is being typed goes into the file at once. */
   flush() { for (const k of [...this.wait]) k(); }
-  leave() { const e = document.activeElement; if (e?.classList?.contains('alp-field')) e.blur(); }
+  leave() { const e = document.activeElement; if (e?.classList?.contains('alpdf-field')) e.blur(); }
   drawn(x, v) { for (const e of x.fields?.querySelectorAll('.open') || []) if (e !== document.activeElement && v >= +(e.dataset.v ?? 0)) e.classList.remove('open'); }
 }
 Object.assign(Pdf, { Tools, Fill, TOOL_NAMES: NAMES, TOOL_KEYS: KEYS, COLORS, cssOf: css, whenOf: when, kinds: { TEXTUAL, SHAPES, SIGNS } });
