@@ -92,11 +92,11 @@
 
   function markdown(doc) {
     const notes = numberOf(doc), pics = new Map(), nums = edit().numbers(doc.blocks), titled = doc.blocks.some((b) => b.a?.style === 'title') ? 1 : 0;
-    const safe = (s) => s.replace(/[\\`*_[\]<]/g, '\\$&').replace(/~~/g, '\\~~').replace(/&(?=#?\w+;)/g, '\\&');
+    const safe = (s) => s.replace(/[\\`*_[\]<]/g, '\\$&').replace(/~~+/g, (m) => '\\~'.repeat(m.length)).replace(/!$/, '\\!').replace(/&(?=#?\w+;)/g, '\\&');
     const words = (runs, cell) => {
       let out = '';
-      const br = cell ? '<br>' : '\\\n';
-      for (const r of runs) {
+      const br = cell ? '<br>' : '\\\n', punct = /[!-/:-@[-`{-~\u2010-\u2027]/, plainEnd = (c) => !c || /\s/.test(c) || punct.test(c);
+      for (const [n, r] of runs.entries()) {
         const { a, o } = r;
         if (o?.note) { out += doc.notes.has(o.note) ? `[^${notes.get(o.note)}]` : ''; continue; }
         if (o?.pic) { if (!doc.pics.has(o.pic)) continue; if (!pics.has(o.pic)) pics.set(o.pic, `picture${pics.size + 1}`); out += `![${safe(o.alt || '')}][${pics.get(o.pic)}]`; continue; }
@@ -108,16 +108,19 @@
         if (a.up) s = a.up === 'sub' ? `<sub>${s}</sub>` : `<sup>${s}</sup>`;
         if (a.mark) s = `<mark>${s}</mark>`;
         if (a.u) s = `<u>${s}</u>`;
-        if (a.s) s = `~~${s}~~`;
-        if (a.i) s = `*${s}*`;
-        if (a.b) s = `**${s}**`;
+        // Marks next to a letter only count if they don't touch a comma or the like on the inside. Then tags say the same.
+        const next = runs[n + 1], after = back || (next && (next.o || next.a !== PLAIN ? '<' : next.t[0])), stars = a.link || ((!punct.test(s[0]) || plainEnd(front || out[out.length - 1])) && (!punct.test(s[s.length - 1]) || plainEnd(after)));
+        const wrap = (m, tag) => (stars ? m + s + m : `<${tag}>${s}</${tag}>`);
+        if (a.s) s = wrap('~~', 's');
+        if (a.i) s = wrap('*', 'em');
+        if (a.b) s = wrap('**', 'strong');
         if (a.link) s = `[${s}](${a.link.replace(/[()\\<>]/g, (c) => '%' + c.charCodeAt(0).toString(16))})`;
         // Two marks that touch would be read as one, so an empty comment goes between.
         out += gap(front) + (/[*~]$/.test(out) && !front && /^[*~]/.test(s) ? '<!---->' : '') + s + gap(back);
       }
       return out;
     };
-    const first = (s) => s.replace(/^(\s*)([#>+-]|\d+[.)])(?=\s|$|#|-)/, (m, sp, c) => sp + (/\d/.test(c) ? c.slice(0, -1) + '\\' + c.slice(-1) : '\\' + c)).replace(/^\s+/, (m) => '&nbsp;'.repeat(m.replace(/\n/g, '').length)).replace(/^(=|-{2,}|\|)/, '\\$1');
+    const first = (s) => s.replace(/^(\s*)(>|[#+-](?=\s|$|#|-)|\d+[.)](?=\s|$))/, (m, sp, c) => sp + (/\d/.test(c) ? c.slice(0, -1) + '\\' + c.slice(-1) : '\\' + c)).replace(/^\s+/, (m) => '&nbsp;'.repeat(m.replace(/\n/g, '').length)).replace(/^(=|-{2,}|\|)/, '\\$1');
     const out = [];
     const { blocks } = doc;
     for (let i = 0; i < blocks.length; i++) {
@@ -219,7 +222,7 @@
         parts.push({ c, n: m[0].length, open: left && (c !== '_' || !right || pu.test(l)), shut: right && (c !== '_' || !left || pu.test(r)), a: {} });
         i += m[0].length; continue;
       }
-      if (c === 'h' && !/\w/.test(s[i - 1] || '') && (m = /^https?:\/\/[^\s<>]*[^\s<>.,;:!?"')\]*_~]/i.exec(rest())) && F.link(m[0])) { flush(); say(m[0], { link: m[0] }); i += m[0].length; continue; }
+      if (c === 'h' && !/\w/.test(s[i - 1] || '') && (m = /^https?:\/\/(?:(?!~~)[^\s<>\\*`[\]]|\\[!-/:-@[-`{-~])*/i.exec(rest()))) { m[0] = m[0].replace(/(?:\\?[.,;:!?"')*_~])+$/, ''); const l = F.link(m[0].replace(/\\(.)/g, '$1')); flush(); say(m[0].replace(/\\(.)/g, '$1'), l ? { link: l } : {}); i += m[0].length; continue; }
       buf += c; i++;
     }
     flush();
