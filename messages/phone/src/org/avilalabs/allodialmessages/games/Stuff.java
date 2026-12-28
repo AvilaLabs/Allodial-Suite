@@ -112,7 +112,7 @@ final class Stuff {
     // -- round and carved things
 
     /** What light does to a place that faces this way. */
-    private static int lit(int color, float nx, float ny, float nz, float gloss, float dim, float a) {
+    static int lit(int color, float nx, float ny, float nz, float gloss, float dim, float a) {
         float l = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
         nx /= l;
         ny /= l;
@@ -203,7 +203,7 @@ final class Stuff {
         }
     }
 
-    private static void put(int[] px, int i, float r, float g, float b, float a) {
+    static void put(int[] px, int i, float r, float g, float b, float a) {
         int under = px[i];
         float ua = (under >>> 24) / 255f, oa = a + ua * (1 - a);
         if (oa <= 0) return;
