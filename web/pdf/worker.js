@@ -25,5 +25,5 @@ async function next() {
   busy = false;
 }
 onmessage = ({ data: d }) => {
-  if (d.open) { try { own = new Pdf.Engine(d.open); } catch (e) { bad = e; } } else if (d.stop) { const s = jobs.get(d.stop); if (s) s.now = true; } else if (d.update) { try { own?.update(d.update, d.trailer); } catch (e) { bad = e; } } else { jobs.set(d.n, { now: false }); queue.push(d); next(); }
+  if (d.open) { try { own = new Pdf.Engine(d.open); } catch (e) { bad = e; } } else if (d.stop) { const s = jobs.get(d.stop); if (s) s.now = true; } else if (d.update) { try { own?.update(d.update, d.trailer, d.ink); } catch (e) { bad = e; } } else { jobs.set(d.n, { now: false }); queue.push(d); next(); }
 };

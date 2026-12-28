@@ -82,18 +82,18 @@ function append(doc, changed, trailer = doc.trailer) {
 }
 
 /** Everything that can be reached from the trailer, by its number. */
-function reached(doc, trailer = doc.trailer) {
+function reached(doc, trailer = doc.trailer, skip = null) {
   const seen = new Set(), todo = [];
   for (const k of ['Root', 'Info']) todo.push(trailer.raw(k));
   while (todo.length) {
     const x = todo.pop();
-    if (x instanceof Ref) { if (seen.has(x.num)) continue; const v = doc.object(x.num); if (v === null || v === undefined) continue; seen.add(x.num); todo.push(v); } else if (Array.isArray(x)) { for (const v of x) if (v !== null && typeof v === 'object') todo.push(v); } else if (x instanceof Dict) { for (const v of x.map.values()) if (v !== null && typeof v === 'object') todo.push(v); } else if (x instanceof Stream) todo.push(x.dict);
+    if (x instanceof Ref) { if (seen.has(x.num) || skip?.has(x.num)) continue; const v = doc.object(x.num); if (v === null || v === undefined) continue; seen.add(x.num); todo.push(v); } else if (Array.isArray(x)) { for (const v of x) if (v !== null && typeof v === 'object') todo.push(v); } else if (x instanceof Dict) { for (const v of x.map.values()) if (v !== null && typeof v === 'object') todo.push(v); } else if (x instanceof Stream) todo.push(x.dict);
   }
   return seen;
 }
 /** A new file with only what is still used, so nothing from before is left in it. The numbers of the objects stay. */
-function whole(doc, { trailer = doc.trailer, pack = true, change = (x) => x } = {}) {
-  const nums = [...reached(doc, trailer)].sort((a, b) => a - b), parts = [], at = new Map();
+function whole(doc, { trailer = doc.trailer, pack = true, change = (x) => x, skip = null } = {}) {
+  const nums = [...reached(doc, trailer, skip)].sort((a, b) => a - b), parts = [], at = new Map();
   let n = 0;
   const put = (b) => { if (typeof b === 'string') b = bytes(b); parts.push(b); n += b.length; };
   put('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n');
@@ -109,7 +109,7 @@ function whole(doc, { trailer = doc.trailer, pack = true, change = (x) => x } = 
     at.set(num, [1, n, 0]); put(`${num} 0 obj\n`); put(toBytes(s)); put('\nendobj\n');
     small = [];
   };
-  const later = [];
+  const later = [], fresh = (x) => renew(x, skip);
   for (const k of nums) {
     let x = change(doc.object(k), k);
     if (x instanceof Stream) {
@@ -133,10 +133,10 @@ function whole(doc, { trailer = doc.trailer, pack = true, change = (x) => x } = 
   return join(parts);
 }
 /** In a file that is written anew every object begins at its first generation. */
-function fresh(x) {
-  if (x instanceof Ref) return x.gen ? new Ref(x.num, 0) : x;
-  if (Array.isArray(x)) return x.map(fresh);
-  if (x instanceof Dict) { const d = new Dict(x.doc); for (const [k, v] of x.map) d.map.set(k, fresh(v)); return d; }
+function renew(x, skip) {
+  if (x instanceof Ref) return skip?.has(x.num) ? null : x.gen ? new Ref(x.num, 0) : x;
+  if (Array.isArray(x)) return x.map((v) => renew(v, skip));
+  if (x instanceof Dict) { const d = new Dict(x.doc); for (const [k, v] of x.map) d.set(k, renew(v, skip)); return d; }
   return x;
 }
 Object.assign(Pdf, { write, toBytes, parseObject, stream, append, whole, reached, fileMark: mark });
