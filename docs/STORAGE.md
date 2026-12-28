@@ -54,6 +54,9 @@ A version names the version it was made from. If you edit a file on two computer
 two versions made from the same one, and the program can see that neither replaces the other. It keeps both. The newer one
 has the name and the other is put beside it, as "notes (other version, 2026-12-27, 1a2b3c4d).txt".
 
+If it is a document or a spreadsheet, the next page that is open puts both together. The new version names both as the ones it was made from, and
+the file beside it goes away. Several computers can do this at the same moment, because they all get the same bytes.
+
 Deleting a file is a version too, one that says the file is gone. The old versions are still at the host, so all of it can be taken back.
 
 
@@ -171,9 +174,9 @@ Tor Browser does that each time. Nobody runs out of numbers that way, as those o
 one with its first change, so looking at your files uses up none.
 
 You can go back in time on the page, for one file or for everything. If a text is open while somebody changes it on another computer, the new text
-shows. If you were typing, both versions are kept and the page asks you which one you want.
+shows. If you were typing, both versions are kept and the page asks you which one you want. In documents and spreadsheets, both edits just show up.
 
-Search goes by the names of your files, and by what is in the ones made of text. All of it happens in the browser. The host only sees that the page gets many files at
+Search goes by the names of your files, and by what is in texts, documents, spreadsheets, and Word and Excel files. All of it happens in the browser. The host only sees that the page gets many files at
 once. A folder is downloaded as one zip file, which the browser puts together.
 
 
@@ -245,7 +248,7 @@ says about each file has to agree with the folder. One computer after the other
 comes and goes in there too, with few numbers for all of them.
 
 `web/tests` runs the real page in a browser without a window, against a real host. It adds, edits, renames, moves and deletes, goes back in time,
-locks out a stolen computer, opens Drive with words and with an answer as Allodial Key gives it, searches, downloads a folder, edits one file in two browsers, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
+locks out a stolen computer, opens Drive with words and with an answer as Allodial Key gives it, searches, downloads a folder, edits one file in two browsers, writes in a document and a spreadsheet in both at once, takes the host away in the middle, kills the browser while it writes, and sends 1,500 files and one of 200 MB.
 
 `desktop/try.py` uses the desktop app on a screen that nobody sees, with a folder beside it.
 

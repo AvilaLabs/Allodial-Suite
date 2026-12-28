@@ -99,12 +99,13 @@ function thumb(f, v, kids = []) {
   const page = h('div', { class: `sheet ${f.type}` });
   if (f.type === 'text' && !(real && b.text == null)) page.textContent = (b.text || '').slice(0, 420);
   else if (f.type === 'text') return real.later(h('div', { class: 'thumb page' }, page), f, v);
-  else if (f.type === 'sheet') {
+  else if (real && programOf(f) && !b.paras && !b.rows && !b.broken) return real.later(h('div', { class: 'thumb page' }, page), f, v);
+  else if (f.type === 'sheet' && b.rows) {
     for (const row of b.rows.slice(0, 9)) page.append(h('div', {}, row.slice(0, 3).map((c) => h('span', {}, c))));
-  } else if (b.title) {
-    page.append(h('strong', {}, b.title), ...(b.paras || []).map((p) => h('p', {}, p)));
+  } else if (b.title || b.paras) {
+    page.append(b.title ? h('strong', {}, b.title) : '', ...(b.paras || []).map((p) => h('p', {}, p)));
   } else page.append(h('em', {}, extension(v.name) || 'file'));
   return h('div', { class: 'thumb page' }, page);
 }
 
-const extension = (name) => (/\.([a-z0-9]{1,5})$/i.exec(name) || [])[1]?.toLowerCase() || '';
+const extension = (name) => (/\.([a-z0-9]{1,7})$/i.exec(name) || [])[1]?.toLowerCase() || '';

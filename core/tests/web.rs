@@ -268,15 +268,15 @@ fn send(w: &mut Web, line: &Line, body: &[u8]) -> New {
 }
 
 fn add(file: Id, folder: Option<Id>, name: &str, content: New) -> Change {
-    Change { file, place: Some((folder, name.into())), content: Some(content), base: None }
+    Change { file, place: Some((folder, name.into())), content: Some(content), base: None, with: None }
 }
 
 fn put(file: Id, folder: Option<Id>, name: &str) -> Change {
-    Change { file, place: Some((folder, name.into())), content: None, base: None }
+    Change { file, place: Some((folder, name.into())), content: None, base: None, with: None }
 }
 
 fn become_(file: Id, content: New) -> Change {
-    Change { file, place: None, content: Some(content), base: None }
+    Change { file, place: None, content: Some(content), base: None, with: None }
 }
 
 fn on_disk(d: &Path) -> BTreeMap<String, Option<String>> {
@@ -410,6 +410,7 @@ fn both_edits_are_kept_and_one_is_chosen() {
     let all = a.show();
     let clash: Vec<&Shown> = all.iter().filter(|s| s.clash.is_some()).collect();
     assert_eq!((all.len(), clash.len(), clash[0].id), (2, 1, id(1)));
+    assert_eq!((clash[0].base, clash[0].apart), (Some(first), false));
     let other = clash[0].clash.unwrap();
     // The other one is chosen: it goes on top, and its own file goes away.
     let theirs = all.iter().find(|s| s.id == other).unwrap().life[0].version;
@@ -417,6 +418,42 @@ fn both_edits_are_kept_and_one_is_chosen() {
     w.sync(&mut [&mut a, &mut b], &mut []);
     assert!(b.show().iter().all(|s| s.clash.is_none()));
     assert_eq!(b.state().layout().len(), 1);
+}
+
+#[test]
+fn both_sides_are_put_together_while_both_go_on() {
+    let w = World::new();
+    let (mut a, mut b) = (w.browser(&Notes::default()), w.browser(&Notes::default()));
+    let new = |b: &mut Web, base, with, text: &[u8]| {
+        let c = send(b, &w.line, text);
+        let mut list = vec![Change { base: Some(base), with, ..become_(id(1), c) }];
+        list.extend(with.map(|side| become_(side, New::Deleted)));
+        b.change(&list).unwrap()[0].1
+    };
+    let one = send(&mut a, &w.line, b"-");
+    let first = a.change(&[add(id(1), None, "plan.aldoc", one)]).unwrap()[0].1;
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    let (a1, b1) = (new(&mut a, first, None, b"a-"), new(&mut b, first, None, b"-b"));
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    // Each of them puts both together for itself, and one goes on from its own edit before it hears of that.
+    let clash = |b: &Web| b.show().into_iter().find(|s| s.clash.is_some()).unwrap();
+    let (x, y) = (clash(&a), clash(&b));
+    assert_eq!((x.base, y.base, x.clash), (Some(first), Some(first), y.clash));
+    new(&mut a, x.head, x.clash, b"a-b");
+    new(&mut b, y.head, y.clash, b"a-b");
+    let a2 = new(&mut a, a1, None, b"aa-");
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    // What is in both by now is not only the first version, or the edits since then would be there twice.
+    let x = clash(&a);
+    assert_eq!((x.base, x.clash.is_some()), (Some(a1), true), "{a2:?} {b1:?}");
+    new(&mut a, x.head, x.clash, b"aa-b");
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    for s in [a.show(), b.show()] {
+        assert_eq!((s.len(), s[0].clash, s[0].apart), (1, None, false));
+        assert!(!s[0].life.iter().any(|m| m.gone), "{:?}", s[0].life);
+        assert!(s[0].life.len() >= 5, "all edits are in its history");
+    }
+    assert_eq!(a.state().layout().len(), 1);
 }
 
 #[test]

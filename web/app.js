@@ -39,7 +39,7 @@ function change(list, act, by = HERE) {
     done.push([f, was, patch, cur(f)]);
     if (!real && f.sync.state !== 'stuck') send(f, patch.body || act === 'added' ? cur(f).size : 0);
   }
-  if (real && done.length) real.change(done);
+  if (real && done.length) return real.change(done);
 }
 
 function undoable(list, act, said) {
@@ -164,15 +164,19 @@ async function downloads(ids) {
 // ---- looking inside files -----------------------------------------------------------------------------
 
 /** What can be read in a file, or null if there is nothing or it is too large to look at. */
-const readable = (f, v) => f.type === 'text' && v.size < 4e6;
-async function textIn(f, v) { return v.body.text ?? (await real.blob(v)).text(); }
+const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (programOf(f) && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
+async function textIn(f, v) {
+  if (f.type === 'text') return v.body.text ?? (await real.blob(v)).text();
+  const bytes = await bytesOf(f, v), P = programOf(f) || importer(f, v).of;
+  return P.text(programOf(f) ? bytes : await P.imports[extension(v.name)](bytes, v.name));
+}
 
 const looks = { busy: 0, left: 0, wait: 0, soon: 0, missed: 0 };
 /** Goes through the files while somebody searches, the newest first. What was read once stays in this window's memory. */
 async function lookInside() {
   if (looks.busy) return;
   const todo = () => (S.query.length < 2 ? [] : [...S.files.values()].filter((f) => !f.side && !isFolder(f)).map((f) => ({ f, v: at(f, S.time) }))
-    .filter(({ f, v }) => v?.body && v.body.inside === undefined && (!v.gone || S.view === 'deleted') && (real || v.body.text != null) && readable(f, v))).sort((a, b) => b.v.t - a.v.t);
+    .filter(({ f, v }) => v?.body && v.body.inside === undefined && (!v.gone || S.view === 'deleted') && (real || v.body.text != null || programOf(f)) && readable(f, v))).sort((a, b) => b.v.t - a.v.t);
   const list = todo();
   looks.missed = 0;
   looks.left = list.length;
@@ -272,6 +276,7 @@ const side = h('aside', {},
   h('button', { class: 'add', onclick: (e) => menu(e.currentTarget, [
     ['Upload files', () => picker.click()],
     ['New folder', () => { if (S.view !== 'files') go('files'); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }],
+    ...Object.entries(PROGRAMS).map(([k, p]) => [p.new, () => newFile(k)]),
     ['New text file', () => { if (S.view !== 'files') go('files'); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }],
   ]) }, icon('add'), h('span', {}, 'Add')),
   nav,
@@ -571,11 +576,13 @@ function openFile(f) {
 }
 
 /** Stands where the file will be until it has arrived. */
-function opening(f, v, edit) {
+function opening(f, v, edit, then) {
+  if (then && (!real || real.isOpen(f, v.body))) return null;
   const ring = h('span', { class: 'mark moving spin', html: ICON.moving }), says = h('p', {}, 'Opening');
   const box = h('div', { class: 'paper none wait' }, ring, says);
   real.open(f, v, (p) => { ring.classList.remove('spin'); ring.style.setProperty('--p', p * 100); }).then(() => {
     if (!box.isConnected) return;
+    if (then) return then();
     const now = paper(f, v, edit);
     box.replaceWith(now);
     if (!still()) now.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
@@ -621,9 +628,17 @@ function paper(f, v, edit) {
     area.addEventListener('blur', save);
     return area;
   }
-  if (f.type === 'sheet') return h('div', { class: 'paper table' }, h('table', {}, b.rows.map((r, i) => h('tr', {}, r.map((c) => h(i ? 'td' : 'th', {}, c))))));
   if (f.type === 'pdf') return h('div', { class: 'paper pdf' }, h('h2', {}, b.title), b.paras.map((p) => h('p', {}, p)));
-  const says = f.type === 'doc' ? 'Documents will open right here once Allodial Docs exists. Until then, download it.' : f.type === 'video' ? 'It isn’t completely stored yet, so it can’t play here.' : 'This kind of file opens in a program on your computer.';
+  const p = importer(f, v);
+  if (p) {
+    const says = h('p', {}, `A copy that you can edit here goes beside it. This one stays as it is.`);
+    const make = h('button', { class: 'solid', onclick: async () => {
+      make.disabled = true;
+      try { const made = await openAsOurs(f, v); make.closest('dialog.viewer').leave(true); view(made); } catch (e) { make.disabled = false; says.textContent = `It can’t be read. ${e.message}`; }
+    } }, `Open in ${p.name}`);
+    return h('div', { class: 'paper none' }, thumb(f, v), h('h2', {}, v.name), says, h('div', { class: 'actions' }, h('button', { class: 'quiet edge', onclick: () => download(f, v) }, 'Download'), make));
+  }
+  const says = f.type === 'video' ? 'It isn’t completely stored yet, so it can’t play here.' : 'This kind of file opens in a program on your computer.';
   return h('div', { class: 'paper none' }, thumb(f, v), h('h2', {}, v.name), h('p', {}, says), h('button', { class: 'solid', onclick: () => download(f, v) }, 'Download'));
 }
 
@@ -635,19 +650,32 @@ function view(f, history = false) {
   const box = h('dialog', { class: 'viewer', 'aria-label': cur(f).name }, bar, stage, low);
   const around = [...items.keys()].map((id) => S.files.get(id)).filter((o) => !isFolder(o));
 
+  let program = null;
   const sheet = () => {
     const v = at(f, t) || f.v[0];
+    program?.close().catch(() => {});
+    program = null;
+    box.classList.toggle('full', !!programOf(f));
+    if (programOf(f)) {
+      box.program = program = runProgram(f, v, t === Infinity && S.view !== 'deleted' && !history && topbar);
+      return stage.replaceChildren(program.el);
+    }
+    box.program = null;
     stage.replaceChildren(paper(f, v, t === Infinity && S.view !== 'deleted' && !history && topbar));
   };
   function topbar() {
     const v = at(f, t) || f.v[0], i = around.indexOf(f);
-    const step = (d) => { const o = around[(i + d + around.length) % around.length]; close(true); view(o); };
+    const step = async (d) => { const o = around[(i + d + around.length) % around.length]; if (await close(true)) view(o); };
     bar.replaceChildren(
       h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')),
       h('div', { class: 'title' }, h('h1', {}, v.name), h('span', {}, `${words.size(v.size)}, ${v.act} on ${where(v.by)}, ${when(v.t)}`)),
       h('div', { class: 'actions' },
         around.length > 1 && !history && [h('button', { class: 'round', 'aria-label': 'Previous file', onclick: () => step(-1) }, icon('back')), h('button', { class: 'round', 'aria-label': 'Next file', onclick: () => step(1) }, icon('next'))],
-        past === Infinity && h('button', { class: 'quiet', 'aria-pressed': String(history), onclick: () => { document.activeElement?.blur(); history = !history; low.className = 'viewlow'; t = Infinity; draw(); } }, history ? 'Close history' : `History (${f.v.length})`),
+        past === Infinity && h('button', { class: 'quiet', 'aria-pressed': String(history), onclick: async () => { document.activeElement?.blur(); if (!await put()) return; history = !history; low.className = 'viewlow'; t = Infinity; draw(); } }, history ? 'Close history' : `History (${f.v.length})`),
+        real && f.type === 'text' && !history && importer(f, v) && h('button', { class: 'quiet', onclick: async () => {
+          document.activeElement?.blur();
+          try { const made = await openAsOurs(f, at(f, t)); await close(true); view(made); } catch (e) { toast(`It can’t be read. ${e.message}`); }
+        } }, `Open in ${importer(f, v).name}`),
         (real || !history) && h('button', { class: 'quiet', onclick: () => download(f, v) }, 'Download')));
   }
   function draw() {
@@ -658,9 +686,9 @@ function view(f, history = false) {
     low.replaceChildren();
     if (!history) return;
     const title = h('strong', {}), what = h('span', {});
-    const ok = h('button', { class: 'solid', onclick: () => {
+    const ok = h('button', { class: 'solid', onclick: async () => {
       const v = at(f, t);
-      close(true);
+      await close(true);
       undoable([[f, { body: v.body, size: v.size, name: v.name, ver: v.ver }]], 'put back', `${v.name} is back to ${words.moment(v.t)}`);
     } }, 'Bring this version back');
     const move = (time) => {
@@ -684,26 +712,36 @@ function view(f, history = false) {
     tape.el.focus({ preventScroll: true });
     if (!still()) low.animate([{ transform: 'translateY(60%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: EASE });
   }
+  /** What was typed is written down before the program goes. If that fails it stays, as nothing else has it. */
+  async function put() {
+    try { await program?.close(); } catch (e) { toast(e.message); return false; }
+    program = box.program = null;
+    return true;
+  }
   let closing = false;
-  function close(fast) {
-    if (closing) return;
+  async function close(fast) {
+    if (closing) return false;
     closing = true;
     document.activeElement?.blur();
+    if (program && !await put()) return closing = false;
     tape?.end();
     const end = () => { box.close(); box.remove(); };
     const to = items.get(f.id)?.firstChild.getBoundingClientRect(), el = stage.firstChild;
     render();
-    if (fast || still() || !to || !el) return end();
+    if (fast || still() || !to || !el) { end(); return true; }
     const a = el.getBoundingClientRect();
     box.classList.add('leaving');
     el.animate([{ transform: 'none' }, { transform: fit(a, to), opacity: 0.2 }], { duration: 190, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' }).onfinish = end;
+    return true;
   }
+  box.leave = close;
   const fit = (a, b) => `translate(${b.left + b.width / 2 - a.left - a.width / 2}px,${b.top + b.height / 2 - a.top - a.height / 2}px) scale(${Math.max(0.05, b.width / a.width)})`;
-  box.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  box.addEventListener('cancel', (e) => { if (e.target !== box) return; e.preventDefault(); if (!program || history) close(); });
   // A browser may also close it by itself, when Escape is pressed twice without a click in between.
-  box.addEventListener('close', () => { if (closing) return; closing = true; tape?.end(); render(); box.remove(); });
+  box.addEventListener('close', async () => { if (closing) return; closing = true; tape?.end(); await put(); render(); box.remove(); });
   box.addEventListener('click', (e) => { if (e.target === stage) close(); });
   box.addEventListener('keydown', (e) => {
+    if (program && !history) { if (e.key === 'Escape') e.preventDefault(); return; }
     if (e.target.tagName === 'TEXTAREA' || history || around.length < 2) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') bar.querySelector(e.key === 'ArrowLeft' ? '[aria-label^=Prev]' : '[aria-label^=Next]')?.click();
   });
@@ -711,6 +749,7 @@ function view(f, history = false) {
   let drawn = cur(f);
   box.fresh = () => {
     const v = cur(f);
+    if (program) { topbar(); return program.fresh(); }
     if (history || t !== Infinity || v.gone || (v.body === drawn.body && v.name === drawn.name)) return;
     const other = v.body !== drawn.body;
     drawn = v;
@@ -1437,6 +1476,7 @@ function follow() {
     render({ fresh: first });
     if (first) starting?.();
     if (S.query) lookInside();
+    joinVersions();
     for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();
     document.querySelector('dialog.viewer')?.fresh?.();
     next = performance.now() + (performance.now() - t) * 4; // so there is always time left for the person

@@ -638,6 +638,8 @@
     return {
       changed: (bytes) => { if (ready) ed.changed(bytes); else early.push(bytes); },
       close: () => (ready ? ed.close() : (ed.shut = true, ed.root.remove(), Promise.resolve())),
+      save: () => (ready ? ed.save() : undefined),
+      get unsaved() { return ready && !ed.readonly && ed.dirty; },
       editor: ed,
     };
   };

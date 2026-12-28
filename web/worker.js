@@ -208,7 +208,7 @@ async function doIt(port, job, changes) {
       sent.push(c.sent = await uploads(() => send(c.content[1], (p) => port.postMessage({ moving: c.file, p }))));
     const made = await patiently(() => {
       const b = new Bytes();
-      for (const { file, place, content, base, sent } of changes) {
+      for (const { file, place, content, base, side, sent } of changes) {
         b.raw(unhex(file));
         if (!place) b.byte(0); else if (!place[0]) b.byte(1).bytes(text(place[1])); else b.byte(2).raw(unhex(place[0])).bytes(text(place[1]));
         if (!content) b.byte(0);
@@ -218,7 +218,7 @@ async function doIt(port, job, changes) {
         else b.byte(4).raw(unhex(content[1])).raw(unhex(content[2]));
         // A window that writes again before it heard back goes on from what it wrote before.
         const from = base === 'mine' ? port.made.get(file) : base;
-        if (from) b.byte(1).raw(unhex(from)); else b.byte(0);
+        if (from && side) b.byte(2).raw(unhex(from)).raw(unhex(side)); else if (from) b.byte(1).raw(unhex(from)); else b.byte(0);
       }
       dirty++;
       return told('change', b);

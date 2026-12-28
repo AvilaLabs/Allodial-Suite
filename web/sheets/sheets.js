@@ -572,6 +572,8 @@ Sheets.open = function open(element, file, options) {
     ready,
     async changed(bytes) { await ready; if (!s.dead && !s.gone) await s.view.changed(bytes); },
     async close() { await ready; if (s.gone) return; if (!s.dead) { if (s.view.editing) { if (!s.view.commit()) s.view.commit(); } await s.view.flush(); if (s.view.unsaved && !s.readonly) throw new Error('This couldn’t be saved, so it is still open.'); } s.end(); },
+    save: () => (s.dead || s.gone ? undefined : s.view.flush()),
+    get unsaved() { return !s.dead && !s.gone && !s.readonly && !!s.view.unsaved; },
     sheet: s, // for the tests
   };
 };

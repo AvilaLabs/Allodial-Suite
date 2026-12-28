@@ -11,7 +11,7 @@ function makeReal() {
     pdf: { pdf: 'application/pdf' },
   };
   const WORDS = /^(txt|md|csv|tsv|json|xml|log|ini|toml|ya?ml|js|ts|css|html?|rs|py|sh|c|h|cpp|java|go|tex|srt|conf)$/;
-  const typeOf = (name) => { const e = extension(name); return WORDS.test(e) ? 'text' : Object.keys(KINDS).find((k) => KINDS[k][e]) || 'zip'; };
+  const typeOf = (name) => { const e = extension(name); return programFor(name) || (WORDS.test(e) ? 'text' : Object.keys(KINDS).find((k) => KINDS[k][e]) || 'zip'); };
   const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
   // ---- what is inside a file ------------------------------------------------------------------------------
@@ -48,10 +48,11 @@ function makeReal() {
   async function open(f, v, progress) {
     const b = v.body, blob = (b.blob = await blobOf(b, progress));
     if (f.type === 'text') b.text ??= await blob.text();
+    else if (programOf(f)) return b;
     else b.url ??= URL.createObjectURL(new Blob([blob], { type: KINDS[f.type]?.[extension(v.name)] || 'application/octet-stream' }));
     return b;
   }
-  const isOpen = (f, b) => (f.type === 'text' ? b.text != null : !KINDS[f.type] || b.url);
+  const isOpen = (f, b) => (f.type === 'text' ? b.text != null : programOf(f) ? !!b.blob : !KINDS[f.type] || b.url);
 
   function give(blob, name) {
     const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
@@ -65,7 +66,7 @@ function makeReal() {
     for (const { target, isIntersecting } of list) if (isIntersecting) { sight.unobserve(target); small(target); }
   }, { rootMargin: '200px' });
   const waiting = new WeakMap();
-  const canBeSmall = (f, b) => (f.type === 'image' && b.size < 40e6) || (f.type === 'text' && b.size < 1e6);
+  const canBeSmall = (f, b) => (f.type === 'image' && b.size < 40e6) || (f.type === 'text' && b.size < 1e6) || (programOf(f) && b.size < 2e7);
   function later(el, f, v) {
     if (!canBeSmall(f, v.body)) return el;
     waiting.set(el, [f, v]);
@@ -75,7 +76,7 @@ function makeReal() {
   async function small(el) {
     const [f, v] = waiting.get(el), b = v.body;
     try {
-      b.making ??= f.type === 'text' ? open(f, v) : picture(f, v);
+      b.making ??= f.type === 'text' ? open(f, v) : programOf(f) ? glance(f, v) : picture(f, v);
       await b.making;
       const now = thumb(f, v);
       el.replaceWith(now);
@@ -84,6 +85,10 @@ function makeReal() {
       b.making = null;
       if (e.later) setTimeout(() => el.isConnected && sight.observe(el), 5000);
     }
+  }
+  async function glance(f, v) {
+    const bytes = await bytesOf(f, v);
+    try { Object.assign(v.body, programOf(f).preview(bytes)); } catch { v.body.title = ''; v.body.broken = true; }
   }
   async function picture(f, v) {
     const b = v.body, blob = await blobOf(b);
@@ -122,6 +127,7 @@ function makeReal() {
     else if (m.getting) asked.get(m.getting)?.progress(m.p);
     else if (m.done || m.failed) {
       const job = jobs.get(m.done || m.failed);
+      m.failed ? job.no(new Error(m.why)) : job.ok();
       jobs.delete(m.done || m.failed);
       for (const f of job.files) {
         f.waiting--;
@@ -155,6 +161,7 @@ function makeReal() {
       f.v = e.life.map(([t, by, act, name, parent, gone, ver, size, hash]) => ({ t, by: who(by), act, name, parent, gone, ver, size, body: e.folder ? undefined : known(e.id, ver, size, hash) }));
       f.type = e.folder ? 'folder' : typeOf(theirs[3]);
       f.head = e.head;
+      f.apart = e.apart;
       f.side = false;
       f.clash = null;
       f.sync = e.moving ? { state: 'moving', p: Math.max(0.9, f.sync.p || 0) } : { state: 'safe' };
@@ -164,7 +171,7 @@ function makeReal() {
       const f = files.get(e.id), other = e.clash && files.get(e.clash);
       if (!other || f.waiting || other.waiting) continue;
       other.side = true;
-      f.clash = { ...other.v[0], file: other };
+      f.clash = { ...other.v[0], file: other, base: e.base && (f.v.find((v) => v.ver === e.base) || { ver: e.base, body: body({ from: [f.id, e.base] }) }) };
     }
   }
 
@@ -229,9 +236,11 @@ function makeReal() {
   const jobs = new Map();
   let job = 0;
   function commit(changes, files) {
-    jobs.set(++job, { changes, files });
+    const said = new Promise((ok, no) => jobs.set(++job, { changes, files, ok, no }));
+    said.catch(() => {}); // most only look at the marks
     for (const f of files) f.waiting = (f.waiting || 0) + 1;
     port.postMessage({ job, changes });
+    return said;
   }
 
   /** `list` has each file with how it was before, what changed, and how it is now. */
@@ -246,13 +255,14 @@ function makeReal() {
       else if (back && is.ver) c.content = ['like', f.id, is.ver];
       else if (!was || back || patch.body && patch.body !== was.body) {
         c.content = ['blob', is.body.blob, is.body.blob.lastModified || Date.now()];
+        c.side = patch.with;
         c.base = !was ? null : patch.on || (f.waiting ? 'mine' : f.head);
         is.ver = null;
       }
       return c;
     });
     for (const [f] of list) f.sync = { state: 'moving', p: 0 };
-    commit(changes, list.map(([f]) => f));
+    return commit(changes, list.map(([f]) => f));
   }
 
   /** What was dropped, with the folders and what is in them, as [path, file or null for a folder]. */

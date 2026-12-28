@@ -67,7 +67,7 @@
 
     unsaved() {
       this.dirty = true;
-      this.timer ||= setTimeout(() => this.save(), 800);
+      this.timer ||= setTimeout(() => this.save(), Math.max(800, this.file.pause || 0));
     }
     /** What was typed since the last time gets a number, so that everybody can tell whether they have it. */
     number() {

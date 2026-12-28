@@ -37,7 +37,7 @@ function madeUpFiles() {
   ];
   put('text', 'Letter to Ana.txt', null, 1200, [[9.2, L, { body: { text: letter[0] }, size: 131 }], [6.1, D, { body: { text: letter[1] }, size: 222 }], [1.3, L, { body: { text: letter[2] }, size: 460 }]]);
   put('text', 'Packing list.txt', null, 190, [[4, L, { body: { text: 'Passport\nCharger\nRain jacket\nTwo books\nCoffee filters' } }], [0.12, W, { body: { text: 'Passport\nCharger\nRain jacket\nTwo books\nCoffee filters\nThe small torch\nAna\'s jar' }, size: 80 }]]);
-  put('sheet', 'Budget 2027.xlsx', null, 48e3, [[30, D], [12, D, { size: 51e3 }], [2.2, L, { size: 52400 }]], {
+  put('sheet', 'Budget 2027.alsheet', null, 48e3, [[30, D], [12, D, { size: 51e3 }], [2.2, L, { size: 52400 }]], {
     body: { rows: [['Month', 'In', 'Out'], ['January', '4,200', '3,110'], ['February', '4,200', '2,940'], ['March', '4,350', '3,480'], ['April', '4,350', '3,020'], ['May', '4,350', '2,870'], ['June', '4,350', '4,900'], ['July', '4,500', '3,300'], ['August', '4,500', '3,150']] },
   });
   put('pdf', 'Train tickets.pdf', null, 184e3, [[3.1, W]], { body: { title: 'Two seats, window', paras: ['Coach 7, seats 41 and 42. Leaves at 08:12 from platform 3.', 'Change at the junction, 14 minutes. The second train has no dining car.', 'Show this page on your phone or on paper.'] } });
@@ -53,7 +53,7 @@ function madeUpFiles() {
   put('image', 'Floor plan.png', house, 1.1e6, [[85, D]], { body: { seed: 4 } });
   put('text', 'Meter readings.txt', house, 300, [[60, L, { body: { text: 'October\nWater 1182\nPower 40211' } }], [30, L, { body: { text: 'October\nWater 1182\nPower 40211\n\nNovember\nWater 1190\nPower 40498' } }], [1, L, { body: { text: 'October\nWater 1182\nPower 40211\n\nNovember\nWater 1190\nPower 40498\n\nDecember\nWater 1199\nPower 40860' } }]]);
   put('pdf', 'Boiler manual.pdf', house, 8.2e6, [[80, D]], { body: { title: 'Boiler manual', paras: ['Read this before you light it.', 'If the pilot goes out, wait five minutes, then hold the knob down and press the red button until it catches.', 'Have it looked at once a year.'] } });
-  put('doc', 'Letter to the council.docx', house, 23e3, [[41, L], [39, L, { size: 24e3 }]], { body: { title: 'About the hedge', paras: ['Dear council, the hedge along the lane belongs to us and we would like to keep it.'] } });
+  put('doc', 'Letter to the council.aldoc', house, 23e3, [[41, L], [39, L, { size: 24e3 }]], { body: { title: 'About the hedge', paras: ['Dear council, the hedge along the lane belongs to us and we would like to keep it.'] } });
   put('pdf', 'Old insurance.pdf', house, 640e3, [[84, D], [20, L, { gone: true }, 'deleted']], { body: { title: 'Insurance 2024', paras: ['This one has run out.'] } });
 
   const names = ['First light', 'Cliff path', 'Low tide', 'After the rain', 'Lighthouse hill', 'Evening', 'Two bays', 'Fog', 'Last day'];
@@ -65,8 +65,8 @@ function madeUpFiles() {
     sync: { state: 'stuck', p: 0.62, why: 'The tab was closed while this was on its way. Pick the file again and it carries on from 62%.', fix: 'Pick the file' },
   });
 
-  put('sheet', 'Invoices.xlsx', work, 88e3, [[82, L], [51, L, { size: 91e3 }], [22, D, { size: 97e3 }], [5, L, { size: 99e3 }]], { body: { rows: [['No.', 'For', 'Sum'], ['101', 'Orchard survey', '1,400'], ['102', 'Boundary stones', '380'], ['103', 'Two site plans', '960'], ['104', 'Drone day', '720']] } });
-  put('doc', 'Proposal, river plot.docx', work, 61e3, [[26, L], [14, L, { size: 66e3 }], [5.4, D, { size: 71e3 }]], { body: { title: 'River plot', paras: ['We would measure the plot in two days and set four stones.', 'The river has moved since 1954, so the eastern line needs a second look.'] } });
+  put('sheet', 'Invoices.alsheet', work, 88e3, [[82, L], [51, L, { size: 91e3 }], [22, D, { size: 97e3 }], [5, L, { size: 99e3 }]], { body: { rows: [['No.', 'For', 'Sum'], ['101', 'Orchard survey', '1,400'], ['102', 'Boundary stones', '380'], ['103', 'Two site plans', '960'], ['104', 'Drone day', '720']] } });
+  put('doc', 'Proposal, river plot.aldoc', work, 61e3, [[26, L], [14, L, { size: 66e3 }], [5.4, D, { size: 71e3 }]], { body: { title: 'River plot', paras: ['We would measure the plot in two days and set four stones.', 'The river has moved since 1954, so the eastern line needs a second look.'] } });
   put('zip', 'Site photos.zip', work, 1.24e9, [[19, D]]);
   put('text', 'Calls.txt', work, 240, [[17, L, { body: { text: 'Ask about the old map.\nThe gate code is on the back of the letter.' } }], [2.6, L, { body: { text: 'Ask about the old map. Done.\nThe gate code is on the back of the letter.\nRing the river people on Tuesday.' } }]]);
   put('zip', 'Drone, raw.zip', work, 5.9e9, [[21, D]]);
@@ -80,7 +80,7 @@ function madeUpFiles() {
 
   put('pdf', 'Statement, spring.pdf', tax, 220e3, [[33, D]], { body: { title: 'Spring', paras: ['Nothing on this page is real, and neither are the taxes.'] } });
   put('pdf', 'Statement, autumn.pdf', tax, 231e3, [[32, D]], { body: { title: 'Autumn', paras: ['Nothing on this page is real either.'] } });
-  put('sheet', 'Receipts.xlsx', tax, 34e3, [[31, D], [10, L, { size: 37e3 }]], { body: { rows: [['Date', 'What', 'Sum'], ['3 Mar', 'Lamp', '42'], ['9 Mar', 'Boots', '110'], ['1 Apr', 'Paper', '8'], ['20 Apr', 'Tripod', '190']] } });
+  put('sheet', 'Receipts.alsheet', tax, 34e3, [[31, D], [10, L, { size: 37e3 }]], { body: { rows: [['Date', 'What', 'Sum'], ['3 Mar', 'Lamp', '42'], ['9 Mar', 'Boots', '110'], ['1 Apr', 'Paper', '8'], ['20 Apr', 'Tripod', '190']] } });
   return files;
 }
 

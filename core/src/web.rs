@@ -35,6 +35,8 @@ pub struct Change {
     pub content: Option<New>,
     /// The version somebody was looking at when they changed it. If there is a newer one by now, both are kept.
     pub base: Option<Id>,
+    /// The file with the other version, if this puts the two sides of a conflict together.
+    pub with: Option<Id>,
 }
 
 /// One moment in the life of a file.
@@ -63,6 +65,10 @@ pub struct Shown {
     pub head: Id,
     /// It was changed in two places, and this file has the other version.
     pub clash: Option<Id>,
+    /// The newest version that both sides of that were made from.
+    pub base: Option<Id>,
+    /// Two versions count, and that isn't sorted out yet.
+    pub apart: bool,
     /// The host hasn't given back the last change yet.
     pub moving: bool,
 }
@@ -274,7 +280,18 @@ impl Web {
                     _ => Some(New::Deleted),
                 };
                 let place = c.place.clone().filter(|_| content.is_none());
-                all.entry(twin).or_insert(Change { file: twin, place, content, base: None });
+                all.entry(twin).or_insert(Change { file: twin, place, content, base: None, with: None });
+            }
+        }
+        // Two computers may have put the same side aside, each for itself, and then all of those are settled.
+        for c in list {
+            let (Some(side), Some(f)) = (c.with, self.rows.state.files.get(&c.file)) else { continue };
+            for file in sides(f, side).map(|v| made("split-file", v)) {
+                let living = |f: &File| !f.living().is_empty() && f.versions.len() == 1;
+                if self.rows.state.files.get(&file).is_some_and(living) {
+                    let content = Some(New::Deleted);
+                    all.entry(file).or_insert(Change { file, place: None, content, base: None, with: None });
+                }
             }
         }
         let folders: BTreeMap<Path, Id> = layout
@@ -301,7 +318,7 @@ impl Web {
                 }
                 ops.push(self.rows.place(id, &path));
             }
-            let Some(Change { content: Some(new), base, .. }) = all.get(&id) else { continue };
+            let Some(Change { content: Some(new), base, with, .. }) = all.get(&id) else { continue };
             let heads: Vec<Id> = self.rows.state.files.get(&id).iter().flat_map(|f| f.heads()).map(|v| v.id).collect();
             let content = match new {
                 New::Folder => Content::Folder,
@@ -313,7 +330,14 @@ impl Web {
                     .ok_or_else(|| Fail::Disk("there is no such version".into()))?,
             };
             let known = |b: &Id| self.rows.state.files.get(&id).is_some_and(|f| f.versions.contains_key(b));
-            let parents = base.filter(known).map_or(heads, |b| vec![b]);
+            let mut parents = base.filter(known).map_or(heads, |b| vec![b]);
+            if let Some((f, was)) = self.rows.state.files.get(&id).and_then(|f| Some((f, f.versions.get(&(*base)?)?))) {
+                // Another computer may have written the very same, and this goes on from that too.
+                parents.extend(f.heads().filter(|h| h.id != was.id && h.content.same(&was.content)).map(|h| h.id));
+            }
+            if let (Some(side), Some(f)) = (with, self.rows.state.files.get(&id)) {
+                parents.extend(sides(f, *side).map(|v| made("split-gone", v)));
+            }
             let mut op = self.rows.version_of(id, parents, content);
             if *new == New::Deleted {
                 // By the topmost folder, as that is the one somebody deleted.
@@ -402,7 +426,7 @@ impl Web {
             }
         }
         for (id, content) in more {
-            all.entry(id).or_insert(Change { file: id, place: None, content: None, base: None }).content =
+            all.entry(id).or_insert(Change { file: id, place: None, content: None, base: None, with: None }).content =
                 Some(content);
         }
     }
@@ -441,6 +465,7 @@ impl Web {
         let state = &self.rows.state;
         let mut story = Story::default();
         let mut events: Vec<(Stamp, u8, u32, Id, Id, Event)> = Vec::new();
+        let mut together = BTreeSet::new();
         for (&id, f) in &state.files {
             // One of two equal files at one path. The other one stands for both.
             let twin = |h: &Version| f.versions.values().any(|v| h.id == made("twin-gone", v));
@@ -450,9 +475,14 @@ impl Web {
             for ((stamp, path), &when) in &f.places {
                 events.push((*stamp, 0, 0, id, id, Event::Place(path, when)));
             }
+            let joined = |gone: Id| f.versions.values().any(|v| v.parents.contains(&gone));
             for v in f.versions.values() {
-                // The side of a conflict that became a file of its own is told there.
-                let aside = f.versions.contains_key(&made("split-gone", v));
+                // The side of a conflict that became a file of its own is told there, unless both were put together.
+                let aside = Some(made("split-gone", v)).is_some_and(|g| f.versions.contains_key(&g) && !joined(g));
+                if !aside && f.versions.contains_key(&made("split-gone", v)) {
+                    together.insert(made("split-file", v));
+                    story.stands.insert(made("split-gone", v), v.id);
+                }
                 let kind = if self.is_split_gone(f, v) { 2 } else { 1 };
                 events.push((
                     v.stamp,
@@ -465,6 +495,7 @@ impl Web {
             }
         }
         events.sort_by_key(|e| (e.0, e.1, e.2, e.3, e.4));
+        events.retain(|e| !story.stands.contains_key(&e.3));
         for (stamp, _, _, _, file, e) in &events {
             let by = state.who(*stamp);
             if story.by != by {
@@ -479,23 +510,26 @@ impl Web {
         let twins = story.twins();
         let mut out = Vec::new();
         for (id, t) in story.told {
-            if t.life.is_empty() || twins.contains(&id) {
+            let f = &state.files[&id];
+            if t.life.is_empty() || twins.contains(&id) || (together.contains(&id) && f.living().is_empty()) {
                 continue;
             }
-            let f = &state.files[&id];
             let life = without_removed(f, t.life);
             if life.is_empty() {
                 continue;
             }
             let living = f.living();
             let head = living.first().copied().or_else(|| f.heads().next()).map_or(id, |v| v.id);
-            let clash = f.versions.values().map(|v| made("split-file", v)).find(|other| {
+            let clash = f.versions.values().map(|v| (made("split-file", v), v)).find(|(other, _)| {
                 let other = state.files.get(other);
                 !living.is_empty()
                     && other.is_some_and(|o| !o.living().is_empty() && o.versions.len() == 1 && o.places.len() == 1)
             });
+            let base = clash.and_then(|(_, side)| both_from(f, head, side.id));
+            let apart = living.iter().any(|v| !v.content.same(&living[0].content));
+            let clash = clash.map(|c| c.0);
             let moving = self.said.contains_key(&id);
-            out.push(Shown { id, is_folder: t.is_folder, life, head, clash, moving });
+            out.push(Shown { id, is_folder: t.is_folder, life, head, clash, base, apart, moving });
         }
         out
     }
@@ -504,6 +538,35 @@ impl Web {
         v.content == Content::Deleted
             && v.parents.iter().filter_map(|p| f.versions.get(p)).any(|p| made("split-gone", p) == v.id)
     }
+}
+
+/// The versions of this file with the same content as the one that became the file `side`, and that were put aside too.
+fn sides(f: &File, side: Id) -> impl Iterator<Item = &Version> {
+    let one = f.versions.values().find(|v| made("split-file", v) == side);
+    let aside = |v: &&Version| f.versions.contains_key(&made("split-gone", v));
+    f.versions.values().filter(aside).filter(move |v| one.is_some_and(|o| o.content.same(&v.content)))
+}
+
+/// The newest version that two others were made from. Two computers may have put the same two sides together, each for
+/// itself, so versions with the same content count as one.
+fn both_from(f: &File, one: Id, other: Id) -> Option<Id> {
+    let hash = |v: &Version| if let Content::File(d) = &v.content { Some(d.hash) } else { None };
+    let mut same: BTreeMap<[u8; 32], Vec<Id>> = BTreeMap::new();
+    for v in f.versions.values() {
+        hash(v).into_iter().for_each(|h| same.entry(h).or_default().push(v.id));
+    }
+    let before = |id: Id| {
+        let (mut all, mut look) = (BTreeSet::from([id]), vec![id]);
+        while let Some(v) = look.pop() {
+            let Some(v) = f.versions.get(&v) else { continue };
+            let twins = hash(v).and_then(|h| same.get(&h)).into_iter().flatten();
+            look.extend(v.parents.iter().chain(twins).filter(|p| all.insert(**p)));
+        }
+        all
+    };
+    let (one, other) = (before(one), before(other));
+    let both = one.intersection(&other).filter_map(|id| f.versions.get(id));
+    both.filter(|v| hash(v).is_some() && f.removed(v.id).is_none()).max_by_key(|v| (v.stamp, v.id)).map(|v| v.id)
 }
 
 enum Event<'a> {
@@ -539,6 +602,8 @@ struct Story {
     by: (u8, u32),
     touched: BTreeSet<Id>,
     versions: BTreeSet<Id>,
+    /// The end of a side that was put aside, and that side, if both were put together later.
+    stands: BTreeMap<Id, Id>,
     /// Where a folder was before this step.
     left: BTreeSet<Path>,
 }
@@ -633,7 +698,8 @@ impl Story {
                 }
                 let t = self.told.entry(file).or_default();
                 t.with = with;
-                t.heads.retain(|h| !v.parents.contains(&h.0));
+                let stands = &self.stands;
+                t.heads.retain(|h| !v.parents.iter().any(|p| *p == h.0 || stands.get(p) == Some(&h.0)));
                 t.heads.push((v.id, v.content.clone()));
                 // If it was deleted on one computer and edited on another, the edit is there.
                 if let Some(living) = t.heads.iter().rfind(|h| h.1 != Content::Deleted) {

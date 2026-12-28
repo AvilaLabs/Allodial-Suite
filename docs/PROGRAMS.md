@@ -12,7 +12,7 @@ Each program is a folder in `web/` with plain scripts and one global object.
 const Docs = {
   ending: 'aldoc',               // how its files end
   blank(),                       // the bytes of a new, empty file
-  open(element, file, options),  // shows it, and gives { changed(bytes), close() }
+  open(element, file, options),  // shows it, and gives { changed(bytes), save(), unsaved, close() }
   merge(base, one, other),       // bytes with the edits of both
   preview(bytes),                // { title, paras } or { rows } for the small picture in Drive
   text(bytes),                   // all of its words, for searching
@@ -34,10 +34,14 @@ file.readonly              // true for an old version
 await file.read()          // the newest bytes
 await file.save(bytes)     // returns once they are written down on this computer
 await file.rename(name)
+file.pause                 // milliseconds to wait before saving, as each save is stored whole
 ```
 
 If another computer saves the same file while it is open, the program is told with `changed(bytes)`. It merges those with what is on the screen,
 keeps the cursor where it was, and saves the result.
+
+`save()` writes down at once what isn't yet, and `unsaved` says if there is something. Drive asks for both when the window goes away. `close()`
+saves too, and fails if that isn't possible, so the file stays on the screen. `options.name` is what comments are signed with.
 
 
 ## Merging

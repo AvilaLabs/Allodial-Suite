@@ -6,8 +6,8 @@ This is what the programs are meant to do and why. Much of it isn't built. [Stor
 ## 1. The parts
 
 The programs are separate and share one base. The base has the key, the encryption, the syncing and the way back from the words.
-Allodial Drive uses it for files, and Allodial Docs will open inside Drive. Each program can also be used alone, so Docs can save to an
-ordinary folder.
+Allodial Drive uses it for files, and Allodial Docs and Allodial Sheets open inside Drive. Each program can also be used alone, so Docs can save to
+an ordinary folder. [Programs](PROGRAMS.md) says how one fits in.
 
 The first version is for one person with several computers. Sharing with others comes later, and [Sharing](SHARING.md) has the plan for it.
 
@@ -42,11 +42,11 @@ The first thing it has to do is not lose a file.
 
 ## 4. Allodial Docs
 
-The numbers are targets and none has been measured. The parts about other people wait for sharing, but the format has room for them from the start,
-because edits made on two computers have to merge anyway.
+These are the targets, and [Docs](DOCS.md) says what is built. The parts about other people wait for sharing, but the format has room for them from the
+start, because edits made on two computers have to merge anyway.
 
 1. Your own typing shows within one refresh of the screen. Other people's edits take at most 100 ms on top of the connection.
-2. A crash costs at most one second of typing. Two people can work offline for a week and merge their edits.
+2. A crash costs at most one second of typing. Inside Drive it is three seconds now, and more for a document of several hundred kilobytes. Two people can work offline for a week and merge their edits.
 3. A document of 300 pages opens in under a second.
 4. It has headings, text styles, lists, links, images, simple tables, find and replace, comments, suggested edits, version history, and real pages with page
    breaks, page numbers and footnotes. Undo only undoes your own changes.
@@ -57,19 +57,19 @@ because edits made on two computers have to merge anyway.
 Your own typing is never animated or delayed. Other people's typing is played out evenly, and the text you are reading stays where it is when somebody adds a
 paragraph above it. Menus take about 150 ms, an animation can always be interrupted, and the system's setting for reduced motion is followed.
 
-Matching Word's page layout exactly is left for later. So are sheets, which need some hundreds of functions that agree with Excel.
+Matching Word's page layout exactly is left for later.
 
 
 ## 5. How it is built
 
-The engine is written in Rust and does the encryption, the syncing and later the merging of edits. Everybody's computer has to reach the same result from the
-same edits, so there is one engine and not one for each system. WebAssembly also brings libsecp256k1 to the browser, which has no secp256k1 of its own.
+The engine is written in Rust and does the encryption and the syncing. Everybody's computer has to reach the same result from the same changes, so there is
+one engine and not one for each system. Docs and Sheets merge edits themselves, in plain scripts that give the same bytes everywhere. WebAssembly also brings libsecp256k1 to the browser, which has no secp256k1 of its own.
 
 What you see and type into is ordinary HTML, because the browser already does phone keyboards, Chinese and Japanese input, copy and paste, and screen
 readers.
 
-A document is a row of paragraphs that are encrypted separately, so a long one opens quickly. Office files would be opened and exported with existing AGPL
-software, and the original is always kept because formatting can be lost.
+A document is one file, and it is stored whole each time. Storing only the paragraphs that changed would take less space and is left for later. Office files
+are read and written by our own code. The original is always kept, because formatting can be lost.
 
 The cryptography is only what Bitcoin uses. Tor is the one exception, and what depends on it is in section 7.
 

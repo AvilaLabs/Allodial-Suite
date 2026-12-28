@@ -1,0 +1,128 @@
+// What Drive knows about Docs and Sheets. Each is an editor for one kind of file, as docs/PROGRAMS.md describes. It gets
+// bytes and gives bytes back, and everything about versions, conflicts and other computers stays here.
+'use strict';
+
+const PROGRAMS = {
+  doc: { of: Docs, name: 'Docs', blank: 'Untitled', new: 'New document', from: ['docx', 'md', 'markdown'], office: 'docx' },
+  sheet: { of: Sheets, name: 'Sheets', blank: 'Untitled', new: 'New spreadsheet', from: ['xlsx', 'csv', 'tsv'], office: 'xlsx' },
+};
+const programOf = (f) => PROGRAMS[f.type]?.of;
+const programFor = (name) => Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of.ending === extension(name));
+/** Which program can make a file of its own out of this one. */
+const importer = (f, v) => Object.values(PROGRAMS).find((p) => !programOf(f) && p.from.includes(extension(v.name)));
+const withoutEnding = (name) => name.replace(/\.[^.]*$/, '') || name;
+
+async function bytesOf(f, v) {
+  if (real) return new Uint8Array(await (await real.blob(v)).arrayBuffer());
+  // The made-up files only have what their small picture shows.
+  const b = v.body, out = new TextEncoder();
+  return b.bytes ??= !b.title && !b.rows ? programOf(f).blank()
+    : f.type === 'doc' ? await Docs.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')))
+    : await Sheets.imports.csv(out.encode(b.rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')));
+}
+const holding = (P, bytes) => (real ? real.withFile(new Blob([bytes])) : { ...P.preview(bytes), bytes });
+
+function newFile(kind) {
+  if (S.view !== 'files') go('files');
+  const p = PROGRAMS[kind], bytes = p.of.blank(), f = add(kind, `${p.blank}.${p.of.ending}`, holding(p.of, bytes), bytes.length);
+  render();
+  view(f);
+}
+
+/** A Word or Excel file stays as it is, and beside it comes one that can be edited here. */
+async function openAsOurs(f, v) {
+  const p = importer(f, v), kind = Object.keys(PROGRAMS).find((k) => PROGRAMS[k] === p), parent = cur(f).gone ? null : cur(f).parent;
+  const bytes = await p.of.imports[extension(v.name)](await bytesOf(f, v), withoutEnding(v.name));
+  const id = real ? real.newId() : `n${Math.random().toString(36).slice(2)}`, made = { id, type: kind, v: [], sync: { state: 'safe' } };
+  S.files.set(id, made);
+  change([[made, { name: freeName(`${withoutEnding(v.name)}.${p.of.ending}`, parent), parent, gone: false, body: holding(p.of, bytes), size: bytes.length }]], 'added');
+  render();
+  return made;
+}
+
+/** Shows a file in its program, in an element of its own. With `live` it can be edited, and `live` is called after each save. */
+function runProgram(f, v, live) {
+  const P = programOf(f), el = h('div', { class: 'program' });
+  // What is on the screen was made from the version `on`, and `last` is what the program and Drive both know.
+  let on = v.ver || 'mine', last = v.body, open = null, over = false;
+  const file = {
+    get name() { return withoutEnding(cur(f).name); },
+    readonly: !live,
+    // Every save is a version that is stored whole, so a large file is saved less often.
+    get pause() { return Math.max(real ? 3000 : 800, Math.min(120e3, cur(f).size / 50)); },
+    read: () => bytesOf(f, v),
+    async save(bytes) {
+      const body = holding(P, bytes), before = last;
+      last = body;
+      const done = change([[f, { ...(cur(f).gone ? home(f) : {}), body, size: bytes.length, ver: null, on }]], 'edited'), mine = cur(f);
+      live();
+      try { await done; } catch (e) {
+        // The program tries again with everything, so this one never was.
+        if (last === body) last = before;
+        f.v = f.v.filter((x) => x !== mine);
+        f.sync = { state: 'safe' };
+        throw e;
+      }
+      on = 'mine';
+    },
+    async rename(name) { change([[f, { name: freeName(`${name}.${P.ending}`, cur(f).parent, f) }]], 'renamed'); render(); live(); },
+  };
+  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name }); };
+  const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
+  if (wait) el.append(wait); else start();
+
+  let busy = null;
+  /** Another computer saved it. One side of a conflict isn't shown until both are put together. */
+  async function fresh() {
+    const now = cur(f);
+    if (!live || !open || over || busy || f.waiting || f.clash || f.apart || now.gone || !now.ver || now.body === last) return;
+    const back = f.v.slice(0, -1).some((x) => x.body === now.body);
+    busy = (async () => {
+      const bytes = await bytesOf(f, now);
+      if (over || f.waiting || cur(f).ver !== now.ver) return;
+      if (back) { // an old version came back, so there is nothing to put together
+        await open.close();
+        if (f.waiting || cur(f).ver !== now.ver) return void (v = cur(f), last = v.body, on = v.ver || 'mine', start());
+        [v, last, on] = [now, now.body, now.ver];
+        return start();
+      }
+      await open.changed(bytes);
+      // While a word is being put together it waits, and until then an edit still goes on from the version before.
+      if (!open.editor?.composing) [last, on] = [now.body, now.ver];
+    })().catch(() => {}).finally(() => { busy = null; });
+    await busy;
+  }
+  return {
+    el, fresh,
+    save: () => open?.save?.(),
+    get unsaved() { return !!open?.unsaved; },
+    async close() { await busy; await open?.close(); over = true; },
+  };
+}
+
+// ---- two versions become one ----------------------------------------------------------------------------------
+
+const joining = new Set();
+/** Two computers changed one document without hearing of each other. Any window that has the files open puts both together,
+ *  and as the result is the same everywhere, it doesn't matter if several do. */
+async function joinVersions() {
+  for (const f of S.files.values()) {
+    const P = programOf(f), side = f.clash?.file, base = f.clash?.base;
+    if (!P || !base || f.waiting || side.waiting || cur(f).gone || f.apart) continue;
+    const mine = cur(f), other = cur(side), what = `${f.head} ${side.head}`;
+    if (joining.has(what)) continue;
+    joining.add(what);
+    try {
+      const [b, one, two] = await Promise.all([bytesOf(f, base), bytesOf(f, mine), bytesOf(side, other)]);
+      const bytes = P.merge(b, one, two);
+      if (f.clash?.file !== side || f.waiting || side.waiting || cur(f).ver !== mine.ver) { joining.delete(what); continue; }
+      change([[f, { body: holding(P, bytes), size: bytes.length, ver: null, on: f.head, with: side.id }], [side, { gone: true }]], 'put together');
+      f.clash = null;
+      render();
+    } catch (e) { if (e.later) joining.delete(what); } // both stay, and somebody can choose
+  }
+}
+
+// Whatever happens to the window, what was typed is written down.
+addEventListener('visibilitychange', () => { if (document.hidden) document.querySelector('dialog.viewer')?.program?.save(); });
+addEventListener('beforeunload', (e) => { const p = document.querySelector('dialog.viewer')?.program; if (p?.unsaved) { p.save(); e.preventDefault(); } });

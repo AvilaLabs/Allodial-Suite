@@ -80,7 +80,8 @@ class View {
     this.told?.('unsaved');
     clearTimeout(this.wait);
     this.since ??= performance.now();
-    this.wait = setTimeout(() => this.flush(), performance.now() - this.since > 2500 ? 0 : 500);
+    const been = performance.now() - this.since, pause = this.file.pause || 0;
+    this.wait = setTimeout(() => this.flush(), been > Math.max(2500, pause) ? 0 : Math.max(500, pause - been));
   }
   async flush() {
     clearTimeout(this.wait);

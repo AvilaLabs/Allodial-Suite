@@ -216,6 +216,9 @@ dialog { color: var(--ink); border: 0; padding: 0; }
 .viewbar h1 { font-size: 16px; letter-spacing: -.01em; }
 .viewbar .title span { display: block; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stage { display: grid; place-items: center; padding: 6px 24px 24px; overflow: auto; min-height: 0; }
+.full .stage { display: block; place-items: normal; padding: 0; overflow: hidden; border-top: 1px solid var(--line); }
+.program { height: 100%; background: var(--main); overflow: hidden; }
+.program > .paper.wait { margin: 20vh auto 0; }
 .photo { max-width: 100%; max-height: 100%; border-radius: 16px; min-height: 0; height: 100%; object-fit: cover; aspect-ratio: 3 / 2; }
 .photo.real { object-fit: contain; aspect-ratio: auto; border-radius: 0; }
 .paper { width: min(720px, 100%); min-height: min(100%, 860px); padding: clamp(24px, 6vw, 64px); background: var(--main); border-radius: 16px; box-shadow: 0 0 0 1px var(--line); font-size: 16px; line-height: 1.75; }

@@ -9,9 +9,13 @@ its name and its folder before anything is sent. You open it with your
   <img src="docs/drive-light.png" alt="Allodial Drive with folders, pictures and documents">
 </picture>
 
-Allodial Drive is the first program. It works in your browser and as an app for Linux, which can also
-keep a folder on your computer the same. Old versions and deleted files can be brought back. If you change a file on
-two computers at once, it keeps both.
+Allodial Drive keeps your files. It works in your browser and as an app for Linux, which can also keep a
+folder on your computer the same. Old versions and deleted files can be brought back. If you change a
+file on two computers at once, it keeps both.
+
+Allodial Docs and Allodial Sheets open inside Drive. You can write in the same document on two computers
+at once, and both end with the same text. They open and save Word and Excel files too, though not
+everything in those comes along.
 
 **Don't keep your only copy of anything in it yet.** It's new and nobody outside the project has
 reviewed it. The server has to be on the same computer. Until the Allodial Key app has the part that
@@ -41,16 +45,18 @@ The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are cal
 - The Allodial Key app's side of opening Drive with it
 - Your own words for the folder program, which only has the test words
 - A server on another computer
-- Searching inside anything but text files
+- Searching inside PDFs and pictures
+- Thinning out old versions. A document is stored whole each time it is saved
 - Cleaning up what your computers told each other long ago
 - The app on macOS and Windows
 
-Allodial Docs is next, then sharing with other people.
+Sharing with other people comes after that.
 
 
 ## More to read
 
 - [Storage](docs/STORAGE.md), how it works and what the server still learns
+- [Docs](docs/DOCS.md) and [Sheets](docs/SHEETS.md), their files and what they can't do yet
 - [Design](docs/DESIGN.md), what each program should do
 - [Sharing](docs/SHARING.md), the plan for more than one person
 - [Security](SECURITY.md), how to report a weakness

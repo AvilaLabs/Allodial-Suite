@@ -432,8 +432,10 @@ impl Engine {
             }
             _ => Some(New::Like(r.array()?, r.array()?)),
         };
-        let base = if r.byte()? == 1 { Some(r.array()?) } else { None };
-        Some(Change { file, place, content, base })
+        let known = r.byte()?;
+        let base = if known > 0 { Some(r.array()?) } else { None };
+        let with = if known > 1 { Some(r.array()?) } else { None };
+        Some(Change { file, place, content, base, with })
     }
 
     fn pieces(&mut self, r: &mut Reader) -> Result<(Seal, FileData)> {
@@ -449,6 +451,7 @@ impl Engine {
             let comma = if i > 0 { "," } else { "" };
             let (folder, moving, clash) = (f.is_folder, f.moving, id(&f.clash));
             out += &format!("{comma}{{\"id\":\"{}\",\"folder\":{folder},\"moving\":{moving},", hex(&f.id));
+            out += &format!("\"apart\":{},\"base\":{},", f.apart, id(&f.base));
             out += &format!("\"clash\":{clash},\"head\":\"{}\",\"life\":[", hex(&f.head));
             for (i, m) in f.life.iter().enumerate() {
                 let comma = if i > 0 { "," } else { "" };
