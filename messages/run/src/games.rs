@@ -1,7 +1,7 @@
 //! What the screen is told about a game.
 
 use crate::json::Json;
-use suite_messages::games::{name, View};
+use suite_messages::games::{name, Play, View};
 use suite_messages::phone::{Contact, Entry, Phone};
 
 fn put(j: &mut Json, v: &View) {
@@ -31,8 +31,6 @@ pub fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry) {
     j.put("kind", "game");
     j.num("game", if known { play.start.kind } else { 0 });
     j.put("text", name(play.start.kind).filter(|_| known).unwrap_or("A new game"));
-    // Written a second time, this one counts.
-    j.num("played_at", play.at.max(e.at));
     if !known {
         return;
     }
@@ -68,4 +66,26 @@ pub fn at(j: &mut Json, p: &Phone, n: u32, e: &Entry, k: usize) {
         j.flag("first", f == e.side());
     }
     put(j, &p.view(n, e, Some(k)));
+}
+
+/// All of a game that nobody plays, as it is told for the real ones.
+pub fn demo(j: &mut Json, play: &Play, from: usize) {
+    let own = [1; 32];
+    let first = play.first() == Some(0);
+    j.num("game", play.start.kind);
+    j.num("steps", play.order.len());
+    j.num("from", from);
+    j.flag("first", first);
+    j.list("all", |j| {
+        for k in from..play.order.len() {
+            j.object(|j| {
+                let Some((side, m)) = play.step(k) else { return };
+                j.flag("mine", side == 0);
+                j.flag("first", first);
+                j.put("move", &m.iter().map(|b| format!("{b:02x}")).collect::<String>());
+                put(j, &play.view(0, &own, Some(k)));
+            });
+        }
+    });
+    put(j, &play.view(0, &own, None));
 }

@@ -11,6 +11,7 @@
 mod board;
 mod chess;
 mod cups;
+mod demo;
 mod dots;
 mod draughts;
 mod eight;
@@ -21,6 +22,7 @@ mod sea;
 
 use crate::seal::{hash, Key};
 use crate::what::Id;
+pub use demo::demo;
 pub use eight::Track;
 pub use sea::hidden;
 use suite_core::wire::{Reader, Writer};

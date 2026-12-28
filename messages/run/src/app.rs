@@ -292,6 +292,13 @@ impl App {
             }
             _ => {}
         }
+        if what == "demo" || what == "demo-track" {
+            let (play, from) = suite_messages::games::demo(a.num()?).ok_or("There is nothing to show.")?;
+            if what == "demo" {
+                return Ok(object(|j| games::demo(j, &play, from)).into_bytes());
+            }
+            return Ok(play.track(a.num()?).map(|t| t.bytes()).unwrap_or_default());
+        }
         let s = i.shared()?;
         let r = &mut random;
         match what {
@@ -447,6 +454,13 @@ impl App {
             "watched" => {
                 let (n, id) = (a.num()?, a.id()?);
                 change(&s, |p, _| p.watched(n, &id)).map(ok)
+            }
+            "one" => {
+                let (n, id) = (a.num()?, a.id()?);
+                let p = lock(&s.phone);
+                let c = p.contact(n).ok_or("There is no such contact.")?;
+                let e = c.entry(&id).ok_or("This game isn't here any more.")?;
+                Ok(object(|j| j.list("entries", |j| entry(j, &p, c, e, false))).into_bytes())
             }
             // The game before its move number K with that move, and what rolled and flew in it.
             "game-at" | "track" => {
@@ -707,7 +721,8 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
     j.object(|j| {
         j.put("id", &hexed(&e.id));
         j.flag("mine", e.mine);
-        j.num("at", e.at);
+        // A game stands where its last move is.
+        j.num("at", e.play.as_ref().map_or(e.at, |p| p.at.max(e.at)));
         if let Some(at) = c.late(e) {
             j.num("late", at);
         }

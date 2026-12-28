@@ -1,0 +1,173 @@
+package org.avilalabs.allodialmessages;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** What the app knows about the games by itself: their order, their words and their drawings. The rules are in Rust. */
+final class Games {
+    static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9;
+    static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE};
+
+    private Games() { }
+
+    static String name(int kind) {
+        return switch (kind) {
+            case FOUR -> "Four in a row";
+            case EIGHT -> "Eight ball";
+            case SEA -> "Sea battle";
+            case CHESS -> "Chess";
+            case CUPS -> "Cups";
+            case DRAUGHTS -> "Draughts";
+            case REVERSI -> "Reversi";
+            case DOTS -> "Dots and boxes";
+            case FIVE -> "Five in a row";
+            default -> "A new game";
+        };
+    }
+
+    static String[] how(int kind) {
+        return switch (kind) {
+            case FOUR -> new String[] {"Drop a disc into a column.", "Four next to each other win, also slanted.",
+                "Watch what your disc makes room for."};
+            case EIGHT -> new String[] {"Drag to aim, then pull the cue down and let go.",
+                "Pocket all full or all striped balls, and then the eight.",
+                "After a foul the other one puts the white ball where they like."};
+            case SEA -> new String[] {"Hide five ships. Nobody sees them, and both phones check it at the end.",
+                "Choose three squares each turn and fire.", "Whoever sinks all five first has won."};
+            case CHESS -> new String[] {"Tap a piece to see where it can go.",
+                "All rules count: castling, taking in passing, and a pawn that arrives becomes what you choose.",
+                "The same position three times, or fifty quiet moves, is a draw."};
+            case CUPS -> new String[] {"Swipe up to throw. How fast you swipe is how far it goes.",
+                "You have two throws. If both go in, you get them again.", "Clear all ten cups to win."};
+            case DRAUGHTS -> new String[] {"Go forward on the dark squares, one step at a time.",
+                "Jump over a piece to take it. If you can, you have to.", "At the far side a man becomes a king and can go back."};
+            case REVERSI -> new String[] {"Put a stone so that others lie between it and one of yours.",
+                "All of those turn over and are yours.", "Whoever has more at the end has won. Corners never turn."};
+            case DOTS -> new String[] {"Draw a line between two dots.", "Whoever closes a box gets it, and draws again.",
+                "Most boxes win."};
+            case FIVE -> new String[] {"Put a stone where two lines cross.", "Five next to each other win, also slanted.",
+                "An open row of three has to be stopped."};
+            default -> new String[0];
+        };
+    }
+
+    static GameView view(MainActivity on, int kind) {
+        return switch (kind) {
+            case FOUR -> new FourView(on);
+            case EIGHT -> new PoolView(on);
+            case SEA -> new SeaView(on);
+            case CHESS -> new ChessView(on);
+            case CUPS -> new CupsView(on);
+            case DRAUGHTS -> new DraughtsView(on);
+            case REVERSI -> new ReversiView(on);
+            case DOTS -> new DotsView(on);
+            default -> new FiveView(on);
+        };
+    }
+
+    static boolean over(JSONObject e) { return e.has("end"); }
+
+    static boolean won(JSONObject e) { return e.optString("end").equals("won"); }
+
+    /** One line about how it stands. `name` is the other one. */
+    static String status(JSONObject e, String name) {
+        if (e.optInt("game") == 0) return "This game needs a newer version of the app.";
+        if (over(e)) return switch (e.optString("end")) {
+            case "won" -> "You won";
+            case "lost" -> name + " won";
+            default -> "Nobody won";
+        };
+        JSONObject v = e.optJSONObject("view");
+        if (e.optBoolean("tossing")) return e.optInt("begins") == 2 ? "Tossing a coin" : "Getting ready";
+        if (e.optBoolean("turn")) return v != null && v.optString("phase").equals("place") ? "Hide your ships" : "Your turn";
+        if (v != null && v.optString("phase").equals("wait")) return name + " hides the ships";
+        if (v != null && !v.optString("flying").isEmpty()) return "Waiting for the answer";
+        return name + "'s turn";
+    }
+
+    /** Why it ended, or what is special right now. */
+    static String more(JSONObject e, String name) {
+        JSONObject v = e.optJSONObject("view");
+        if (v == null) v = new JSONObject();
+        boolean won = won(e);
+        if (over(e)) return switch (e.optString("why")) {
+            case "gave-up" -> won ? name + " gave up." : "You gave up.";
+            case "mate" -> "Checkmate.";
+            case "stalemate" -> "Stalemate. There is no move left, and no check.";
+            case "again" -> "The same position came three times.";
+            case "quiet" -> "A long time passed without anything taken.";
+            case "bare" -> "Nobody has enough left to win.";
+            case "agreed" -> "You agreed on a draw.";
+            case "no-move" -> won ? name + " has no move left." : "You have no move left.";
+            case "full" -> "The board is full.";
+            case "eight" -> "The eight is in.";
+            case "eight-early" -> won ? name + " sank the eight too early." : "The eight went in too early.";
+            case "sunk" -> won ? v.optString("checked").equals("1") ? "All five are sunk, and the answers were checked."
+                : "All five are sunk." : "Your ships are gone.";
+            case "lied" -> won ? name + "'s phone gave wrong answers." : "The answers from this phone were wrong.";
+            case "both-clear" -> "Both tables are clear.";
+            case "stones", "boxes" -> count(e, v);
+            default -> "";
+        };
+        if (e.optBoolean("tossing")) return "It goes on when " + name + "'s phone has answered.";
+        if (e.optInt("game") == CHESS && v.optString("offered").equals("1"))
+            return e.optBoolean("turn") ? name + " offers a draw." : "You offered a draw.";
+        if (!v.optString("check").isEmpty()) return "Check.";
+        if (v.optString("passed").equals("1")) return e.optBoolean("turn") ? name + " had no move." : "You had no move.";
+        if (e.optInt("game") == EIGHT) return pool(e, v, name);
+        if (v.optString("last").equals("1") && e.optInt("game") == CUPS) return "The last two throws.";
+        return "";
+    }
+
+    private static String pool(JSONObject e, JSONObject v, String name) {
+        boolean turn = e.optBoolean("turn");
+        // A foul was made by whoever doesn't have the turn now.
+        String did = switch (v.optString("foul")) {
+            case "white" -> turn ? name + " sank the white ball. " : "You sank the white ball. ";
+            case "nothing" -> turn ? name + " hit nothing. " : "You hit nothing. ";
+            case "wrong" -> turn ? name + " hit a wrong ball first. " : "You hit a wrong ball first. ";
+            case "cushion" -> "No ball reached a cushion after that. ";
+            default -> "";
+        };
+        if (!did.isEmpty()) return did + (turn ? "Put the white ball where you like." : name + " puts it anywhere.");
+        if (!v.optString("broken").equals("1")) return turn ? "Open the game with a strong shot." : "";
+        return switch (v.optString("group")) {
+            case "1" -> "You have the full balls.";
+            case "2" -> "You have the striped balls.";
+            default -> "The first ball that goes in decides who has which.";
+        };
+    }
+
+    static int[] numbers(String s) {
+        if (s.isEmpty()) return new int[0];
+        String[] parts = s.split("[ ,-]");
+        int[] n = new int[parts.length];
+        for (int i = 0; i < n.length; i++) n[i] = Integer.parseInt(parts[i]);
+        return n;
+    }
+
+    /** Who has how many, in the games where that decides. */
+    private static String count(JSONObject e, JSONObject v) {
+        int[] b = numbers(v.optString(e.optInt("game") == DOTS ? "boxes" : "board"));
+        int me = e.optBoolean("first") ? 1 : 2, mine = 0, theirs = 0;
+        for (int x : b) {
+            if (x == me) mine++;
+            else if (x != 0) theirs++;
+        }
+        return mine + " to " + theirs + ".";
+    }
+
+    /** They won, we won, nobody. */
+    static int[] score(JSONObject e) {
+        JSONArray s = e.optJSONArray("score");
+        int[] n = new int[3];
+        for (int i = 0; s != null && i < 3; i++) n[i] = Integer.parseInt(s.optString(i, "0"));
+        return n;
+    }
+
+    static String hex(int... bytes) {
+        StringBuilder s = new StringBuilder();
+        for (int b : bytes) s.append(String.format("%02x", b & 255));
+        return s.toString();
+    }
+}

@@ -19,6 +19,11 @@ abstract class Page {
 
     void gone() { }
 
+    /** True if the page comes in and goes out in a way of its own. */
+    boolean enter() { return false; }
+
+    boolean leave(Runnable then) { return false; }
+
     /** True if the page did something of its own with it. */
     boolean back() { return false; }
 

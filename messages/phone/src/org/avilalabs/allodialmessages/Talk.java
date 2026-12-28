@@ -252,6 +252,9 @@ final class Talk extends Page {
 
     Sky sky() { return sky; }
 
+    /** What we call the other one. */
+    String who() { return People.name(person); }
+
     void shake(View from) {
         // Those above give way for a moment.
         for (int i = rows.getChildCount() - 1, k = 0; i >= 0 && k < 8; i--) {
@@ -317,7 +320,7 @@ final class Talk extends Page {
             .addCategory(Intent.CATEGORY_OPENABLE), u -> Pictures.send(on, n, u, how())));
         s.line("File", () -> on.pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),
             u -> Pictures.sendFile(on, n, u, how())));
-        s.line("Four in a row", () -> on.command("game", n));
+        s.line("Game", () -> new GameSheet(this));
         s.line("Ask them to prove it", this::ask);
         s.line("Let new messages disappear", this::times);
     }

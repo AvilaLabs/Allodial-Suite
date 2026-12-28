@@ -1,0 +1,110 @@
+//! A few moves of each game, for the little drawings that show what it is.
+
+use super::*;
+
+const A: Key = [1; 32];
+const B: Key = [2; 32];
+
+/// Each move, and from which one on it is worth watching.
+fn script(kind: u8) -> (Vec<Vec<u8>>, usize) {
+    let ones = |m: &[u8]| m.iter().map(|c| vec![*c]).collect::<Vec<_>>();
+    match kind {
+        FOUR => (ones(&[3, 2, 2, 3, 3, 2, 1, 4, 4, 2, 2, 4, 4]), 6),
+        FIVE => {
+            (ones(&[112, 97, 96, 128, 80, 64, 111, 126, 110, 113, 109, 108, 125, 95, 81, 66, 82, 83, 68, 54, 124]), 14)
+        }
+        // An old trap: the queen is given away, and it is mate.
+        CHESS => {
+            let m = [
+                "e2e4", "e7e5", "g1f3", "d7d6", "f1c4", "c8g4", "b1c3", "g7g6", "f3e5", "g4d1", "c4f7", "e8e7", "c3d5",
+            ];
+            let at = |s: &[u8]| s[0] - b'a' + 8 * (b'8' - s[1]);
+            (m.iter().map(|m| vec![at(&m.as_bytes()[..2]), at(&m.as_bytes()[2..]), 0]).collect(), 8)
+        }
+        EIGHT => {
+            let shot = |angle: u32, power: u16, up: i8| {
+                [&angle.to_be_bytes()[..], &power.to_be_bytes(), &[0, up as u8]].concat()
+            };
+            (vec![shot(0xbff5_09f4, 62_000, 0), shot(0x962f_c420, 24_000, 0)], 0)
+        }
+        SEA => {
+            let shots = [[12, 47, 71], [55, 22, 8], [13, 14, 88], [35, 60, 91], [15, 16, 40], [36, 37, 3]];
+            (shots.iter().map(|s| s.to_vec()).collect(), 6)
+        }
+        CUPS => {
+            let throw = |side: i16, far: u16| [side.to_be_bytes(), far.to_be_bytes()].concat();
+            (vec![throw(0, 1850 * 16), throw(1580, 1950 * 16), throw(60, 2012 * 16)], 0)
+        }
+        _ => (vec![], 0),
+    }
+}
+
+/// A game to look at, and the first move of it that is worth it.
+pub fn demo(kind: u8) -> Option<(Play, usize)> {
+    let start = Start { kind, version: VERSION, begins: Begins::Sender, dice: [6; 32] };
+    let start = if kind == EIGHT { Start { begins: Begins::Other, ..start } } else { start };
+    let mut p = Play::new(start, 0, 0);
+    let owns = [&A, &B];
+    let first = p.first()?;
+    if kind == SEA {
+        for (s, f) in [[1, 20, 34, 156, 81], [12, 135, 160, 6, 97]].iter().enumerate() {
+            p.make(s, hidden(owns[s], f)?, owns[s])?;
+        }
+    }
+    let (moves, from) = script(kind);
+    let from = match kind {
+        DRAUGHTS => 8,
+        REVERSI => 9,
+        DOTS => 34,
+        _ => from,
+    };
+    let put = |p: &mut Play, m: Vec<u8>| -> Option<()> {
+        let s = (0..2).find(|s| p.turn(*s, owns[*s]))?;
+        p.make(s, m, owns[s])?;
+        while let Some((s, m)) = (0..2).find_map(|s| Some((s, p.answer(s, owns[s])?))) {
+            p.make(s, m, owns[s])?;
+        }
+        Some(())
+    };
+    for m in moves {
+        put(&mut p, m)?;
+    }
+    // The others make some moves that are allowed.
+    for k in 0..if from > 0 { from + 5 } else { 0 } {
+        let mut all: Vec<Vec<u8>> = match kind {
+            DOTS => (0..60u32).map(|l| vec![((l * 37 + 11) % 60) as u8]).collect(),
+            DRAUGHTS | REVERSI => {
+                let v = p.view(first, owns[first], None);
+                let can = &v.iter().find(|(n, _)| *n == "can")?.1;
+                can.split(' ').map(|m| m.split('-').filter_map(|s| s.parse().ok()).collect()).collect()
+            }
+            _ => break,
+        };
+        if kind != DOTS {
+            let n = (k * 5 + 3) % all.len();
+            all.rotate_left(n);
+        }
+        all.into_iter().find_map(|m| put(&mut p, m))?;
+    }
+    p.seen = p.order.len();
+    Some((p, from))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_are_there() {
+        for kind in FOUR..=FIVE {
+            let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
+            assert!(from < p.order.len(), "{kind}");
+            println!("{kind}: {} moves, {:?}", p.order.len(), p.end());
+        }
+        assert_eq!(demo(CHESS).unwrap().0.end().unwrap().why, "mate");
+        assert_eq!(demo(FOUR).unwrap().0.end().unwrap().why, "row");
+        assert_eq!(demo(FIVE).unwrap().0.end().unwrap().why, "row");
+        let last = demo(EIGHT).unwrap().0.view(1, &A, None);
+        assert!(last.contains(&("foul", String::new())), "{last:?}");
+    }
+}

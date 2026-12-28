@@ -136,10 +136,11 @@ public final class MainActivity extends Activity {
         p.view.setBackgroundColor(getColor(R.color.main));
         pages.push(p);
         p.update(state);
-        Look.rise(p.view, 14);
+        boolean own = p.enter();
+        if (!own) Look.rise(p.view, 14);
         if (before != null) {
             View v = before.view;
-            main.postDelayed(() -> { if (pages.peek() != before) v.setVisibility(View.GONE); }, Look.SHORT);
+            main.postDelayed(() -> { if (pages.peek() != before) v.setVisibility(View.GONE); }, own ? 700 : Look.SHORT);
         }
     }
 
@@ -152,6 +153,7 @@ public final class MainActivity extends Activity {
         now.view.setVisibility(View.VISIBLE);
         now.update(state);
         View v = p.view;
+        if (p.leave(() -> root.removeView(v))) return;
         if (!Look.moves()) {
             root.removeView(v);
             return;

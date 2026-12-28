@@ -65,7 +65,7 @@ impl Phone {
         let v = self.play.view(self.side, &self.own, None);
         let hiding = v.iter().any(|(k, v)| *k == "phase" && v == "place");
         let m = if hiding {
-            let mut f = || std::array::from_fn(|_| d.below(200) as u8);
+            let f = || std::array::from_fn(|_| d.below(200) as u8);
             std::iter::repeat_with(f).find_map(|f| hidden(&self.own, &f)).unwrap()
         } else {
             any_move(self.play.start.kind, &v, &mut |n| d.below(n)).unwrap()
@@ -85,6 +85,7 @@ const KINDS: std::ops::RangeInclusive<u8> = FOUR..=FIVE;
 #[test]
 fn every_game_comes_to_an_end() {
     let mut ends = std::collections::BTreeMap::<(u8, &str), usize>::new();
+    let mut most = 0;
     for kind in KINDS {
         for seed in 0..if kind == EIGHT { 5 } else { 24u8 } {
             let begins = [Begins::Other, Begins::Sender, Begins::Coin][usize::from(seed) % 3];
@@ -95,6 +96,12 @@ fn every_game_comes_to_an_end() {
                 for i in 0..2 {
                     p[i].act(&mut d);
                     for s in std::mem::take(&mut p[i].out) {
+                        if let Said::Move(m) = &s {
+                            // It is sent like a short text, in one block of the same size as every other.
+                            let mut w = Writer::default();
+                            crate::what::What::Move { game: [9; 16], sent: m.clone() }.write(&mut w);
+                            most = most.max(w.0.len());
+                        }
                         p[1 - i].hear(s, 0);
                     }
                 }
@@ -121,7 +128,8 @@ fn every_game_comes_to_an_end() {
             }
         }
     }
-    println!("{ends:?}");
+    println!("{ends:?}, a move takes {most} bytes at most");
+    assert!(most < 512, "{most}");
 }
 
 /// Records come twice or not at all, and notes are set back. At the end both show the same.

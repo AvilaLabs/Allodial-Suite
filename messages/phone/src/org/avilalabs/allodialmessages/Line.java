@@ -32,7 +32,7 @@ final class Line extends LinearLayout {
     private String shown = "";
     private View bubble;
     private boolean uncovered, held;
-    private Board board;
+    private GameCard game;
 
     Line(Talk talk) {
         super(talk.on);
@@ -319,20 +319,10 @@ final class Line extends LinearLayout {
     }
 
     private View game() {
-        LinearLayout c = card();
-        c.setPadding(dp(12), dp(12), dp(12), dp(12));
-        if (board == null) board = new Board(on);
-        else ((LinearLayout) board.getParent()).removeView(board);
-        board.set(e, k -> on.command("play", talk.n, e.optString("id"), k));
-        c.addView(board, new LinearLayout.LayoutParams(dp(252), dp(216)));
-        String words = e.optBoolean("over") ? e.has("won") ? e.optBoolean("won") ? "You won" : "They won" : "Nobody won"
-            : e.optBoolean("turn") ? "Your turn" : "Their turn";
-        TextView t = Look.weight(Look.text(on, words, 15, e.optBoolean("turn") ? R.color.accent : R.color.mid), 500);
-        t.setGravity(Gravity.CENTER);
-        Look.add(c, t, 8, dp(252), 0);
-        if (e.optBoolean("bad")) Look.add(c, Look.text(on, "Their phone sent a move that the rules don't allow. It doesn't count.", 13,
-            R.color.red), 4, dp(252), 0);
-        return c;
+        if (game == null) game = new GameCard(talk);
+        else if (game.getParent() != null) ((android.view.ViewGroup) game.getParent()).removeView(game);
+        game.set(e);
+        return game;
     }
 
     // -- what can be done with it
