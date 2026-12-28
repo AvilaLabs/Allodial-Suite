@@ -57,7 +57,7 @@ function madeUpFiles() {
   put('pdf', 'Old insurance.pdf', house, 640e3, [[84, D], [20, L, { gone: true }, 'deleted']], { body: { title: 'Insurance 2024', paras: ['This one has run out.'] } });
 
   const names = ['First light', 'Cliff path', 'Low tide', 'After the rain', 'Lighthouse hill', 'Evening', 'Two bays', 'Fog', 'Last day'];
-  names.forEach((name, i) => put('image', `${name}.jpg`, coast, 2.6e6 + (i * 737e3) % 3e6, [[70 - i * 0.2, D]], { body: { seed: i + 20 } }));
+  const sea = names.map((name, i) => put('image', `${name}.jpg`, coast, 2.6e6 + (i * 737e3) % 3e6, [[70 - i * 0.2, D]], { body: { seed: i + 20 } }));
   ['Snow on the ridge', 'The lake in May', 'Night drive', 'Garden wall', 'Harvest', 'Long shadow', 'Pass road'].forEach((name, i) =>
     put('image', `${name}.jpg`, i === 3 ? null : pics, 3.1e6 + (i * 911e3) % 2.4e6, i === 3 ? [[50, D], [24, L, { parent: pics }, 'moved']] : [[60 - i * 7, i % 2 ? L : D]], { body: { seed: i + 40 } }));
   put('video', 'Harbour film.mov', pics, 2.31e9, [[0.2, W]], {
@@ -69,6 +69,8 @@ function madeUpFiles() {
   put('doc', 'Proposal, river plot.aldoc', work, 61e3, [[26, L], [14, L, { size: 66e3 }], [5.4, D, { size: 71e3 }]], { body: { title: 'River plot', paras: ['We would measure the plot in two days and set four stones.', 'The river has moved since 1954, so the eastern line needs a second look.'] } });
   put('form', 'Garden day in spring.alform', null, 9e3, [[4, D], [1.2, L, { size: 11e3 }]], { body: Forms.preview(Forms.write(Forms.sample())) });
   put('contacts', 'Contacts.alcontacts', null, 24e3, [[33, D], [3, L, { size: 26e3 }]], { body: Contacts.preview(Contacts.write(Contacts.sample())) });
+  const album = Photos.sample(sea);
+  put('photos', 'Photos.alphotos', null, album.length, [[30, D], [2, L]], { body: { ...Photos.preview(album), bytes: album } });
   put('zip', 'Site photos.zip', work, 1.24e9, [[19, D]]);
   put('text', 'Calls.txt', work, 240, [[17, L, { body: { text: 'Ask about the old map.\nThe gate code is on the back of the letter.' } }], [2.6, L, { body: { text: 'Ask about the old map. Done.\nThe gate code is on the back of the letter.\nRing the river people on Tuesday.' } }]]);
   put('zip', 'Drone, raw.zip', work, 5.9e9, [[21, D]]);
