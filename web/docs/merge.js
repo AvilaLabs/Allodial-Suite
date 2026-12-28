@@ -377,7 +377,7 @@
     if (calm(o, 0)) return x;
     const grid = (t) => new Map(t.rows.map((r) => [r.id, new Map(t.cols.map((c, i) => [c.id, r.cells[i]]))]));
     const [gb, go, gx] = [b, o, x].map(grid), at = (g, r, c) => g.get(r)?.get(c) || null;
-    const wrote = (g, r, c) => { const was = at(gb, r, c), now = at(g, r, c); return !!now && (was ? !alike(was, now) : now.some((p) => factsOf(p).text)); };
+    const wrote = (g, r, c) => { const was = at(gb, r, c), now = at(g, r, c); return !!now && (was ? !alike(was, now) : now.some((p) => p.runs?.length)); };
     const ids = (l) => l.map((c) => c.id), has = (l, id) => l.some((c) => c.id === id);
     const pick = (name, near, touched) => weave(ids(b[name]), ids(o[name]), ids(x[name])).filter((id) => {
       if (!has(b[name], id)) return true;

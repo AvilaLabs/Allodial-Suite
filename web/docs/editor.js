@@ -218,7 +218,7 @@
       Object.assign(this.talk.style, { left: `${W + 24 / this.scale}px`, transform: this.scale === 1 ? '' : `scale(${1 / this.scale})`, transformOrigin: '0 0' });
     }
     /** Whether there is something for the margin: open comments, or suggested edits. */
-    wantsTalk() { return !!this.showTalk && (!!this.drafting || [...this.doc.comments.values()].some((c) => !c.done) || (this.doc.suggestions.size > 0 && E.edits(this.doc).length > 0)); }
+    wantsTalk() { return !!this.showTalk && !this.root.hasAttribute('data-quiet') && (!!this.drafting || [...this.doc.comments.values()].some((c) => !c.done) || (this.doc.suggestions.size > 0 && E.edits(this.doc).length > 0)); }
     topOf(n) {
       if (!this.flowing) return GAP + Math.floor(n / this.layout.g.cols) * (this.layout.g.H + GAP);
       let y = 24;

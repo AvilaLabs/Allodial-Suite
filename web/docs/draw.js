@@ -179,7 +179,7 @@
           const td = document.createElement('td');
           td.dataset.col = k.id; td.r = r; td.c = i; td.none = s.empty; td.across = s.across; td.down = s.down;
           if (s.down > 1) td.rowSpan = s.down; if (s.across > 1) td.colSpan = s.across;
-          if (s.empty && loose && r > r0) td.className = 'on'; list.push(td); tr.append(td);
+          td.className = [s.empty && loose && r > r0 && 'on', !i && 'edge'].filter(Boolean).join(' '); list.push(td); tr.append(td);
         });
         e.cells2.push(list); body.append(tr);
       }

@@ -22,6 +22,8 @@
     return make({ ...now, changed: was.changed || id(), was: old });
   }
 
+  /** Making a line plain, for example, must not make one that is only suggested into a real one. */
+  const still = (was, now, make) => ((was?.added && !now.added) || (was?.removed && !now.removed) ? make({ ...now, added: now.added || was.added, removed: now.removed || was.removed }) : now);
   /**
    * One list of blocks with the edits marked that lead from `old` to `now`. `ctx.id` gives the name for the next edit, `ctx.own` says
    * which suggestions are by the same person, as what those put in simply goes when they take it out again. `ctx.spot` is a place in
@@ -58,7 +60,7 @@
       i++;
       ctx.calm();
       if (!q.b) { put({ ...q, of: q, a: ctx.own(q.a.added) ? q.a : changed(w.a, q.a, ctx.look, look) }); continue; }
-      if (isPara(q.b)) put({ of: q, b: para(q.b.id, ctx.own(q.b.a.added) ? q.b.a : changed(w.b.a, q.b.a, ctx.look, shape, ['done', 'start']), []) });
+      if (isPara(q.b)) { const a = still(w.b.a, q.b.a, shape); put({ of: q, b: para(q.b.id, ctx.own(a.added) ? a : changed(w.b.a, a, ctx.look, shape, ['done', 'start']), []) }); }
       else put({ of: q, b: q.b.kind === 'table' && !same(q.b, w.b) ? table(w.b, q.b, ctx) : q.b });
     }
     // Pieces back into paragraphs, and where the place went that is followed.
@@ -76,10 +78,39 @@
       open.runs.push(run(q.t, q.a, q.o)); open.long += q.t.length;
       if (left > 0 && q.of) { left -= q.t.length; if (left <= 0) ctx.found = { id: open.b.id, at: open.long }; }
     }
-    return F.whole([...now.slice(0, p), ...list.map((x) => (x.runs ? para(x.b.id, x.b.a, join(x.runs)) : x.b)), ...now.slice(now.length - s)], 'text');
+    // An empty line that has to be there after a table or the like belongs to the edit as well.
+    const all = [...now.slice(0, p), ...list.map((x) => (x.runs ? para(x.b.id, x.b.a, join(x.runs)) : x.b)), ...now.slice(now.length - s)], had = new Set(all.map((x) => x.id));
+    return F.whole(all, 'text').map((x) => (had.has(x.id) || !isPara(x) ? x : para(x.id, shape({ ...x.a, added: ctx.id() }), x.runs)));
+  }
+  const LETTER = /[\p{L}\p{N}\p{M}]/u;
+  /** Two versions are compared in whole words. A word that only shares some letters with another one is another word. */
+  function whole(b, a, to) {
+    const ends = (row) => { const from = new Int32Array(row.length); row.forEach((q, i) => { from[i] = i && q.t && row[i - 1].t && !q.o && !row[i - 1].o && LETTER.test(q.t) && LETTER.test(row[i - 1].t) ? from[i - 1] : i; }); return from; };
+    const back = new Int32Array(b.length).fill(-1), wa = ends(a), wb = ends(b);
+    to.forEach((i, j) => { if (i >= 0) back[i] = j; });
+    const cut = (j) => { back[to[j]] = -1; to[j] = -1; };
+    for (let again = true; again;) {
+      again = false;
+      for (const [row, start, now, other] of [[a, wa, to, wb], [b, wb, back, wa]]) for (let i = 0, z; i < row.length; i = z) {
+        for (z = i + 1; z < row.length && start[z] === i;) z++;
+        if (row[i].b || now[i] < 0 && z === i + 1) continue;
+        const good = now[i] >= 0 && other[now[i]] === now[i] && Array.from({ length: z - i }, (_, k) => now[i + k] === now[i] + k).every(Boolean) && !(other[now[z - 1] + 1] === now[i] && other.length > now[z - 1] + 1);
+        if (good) continue;
+        for (let k = i; k < z; k++) if (now[k] >= 0) { again = true; if (now === to) cut(k); else cut(now[k]); }
+      }
+    }
+    // A space or a comma that stayed between two words that didn't goes with them.
+    for (let j = 0, z; j < a.length; j = z) {
+      for (z = j + 1; z < a.length && to[j] >= 0 && to[z] === to[z - 1] + 1;) z++;
+      if (to[j] < 0 || z - j > 2 || a.slice(j, z).some((q) => q.b || q.o || LETTER.test(q.t))) continue;
+      const before = j > 0 && !a[j - 1].b && (to[j - 1] < 0 || back[to[j] - 1] < 0) && !b[to[j] - 1]?.b, after = z < a.length && !a[z].b && (to[z] < 0 || back[to[z - 1] + 1] < 0) && b[to[z - 1] + 1] && !b[to[z - 1] + 1].b;
+      if (before && after) for (let k = j; k < z; k++) cut(k);
+    }
+    return to;
   }
   /** Which old piece each new one is. If only one paragraph changed, the place where somebody writes says which of two equal letters is new. */
   function laid(O, N, b, a, ctx) {
+    if (ctx.words) return whole(b, a, M.align(b, a));
     if (O.length !== 1 || N.length !== 1 || O[0].id !== N[0].id || !isPara(O[0]) || !isPara(N[0])) return M.align(b, a);
     const to = new Int32Array(a.length).fill(-1), key = (i, j) => b[i].k === a[j].k;
     let i0 = 0, j0 = 0, i1 = b.length, j1 = a.length;
@@ -194,7 +225,7 @@
     const [b, a] = [old, now].map((d) => (d.suggestions.size ? D.edit.settleAll(d, () => true, true) : d)), suggestions = new Map();
     let id = null, looked = null;
     const make = () => { const n = newId(); suggestions.set(n, { by, at }); return n; };
-    const ctx = { id: () => (id ??= make()), look: () => (looked ??= make()), own: () => false, calm: () => { id = looked = null; } }, names = named(b.blocks, a.blocks);
+    const ctx = { words: true, id: () => (id ??= make()), look: () => (looked ??= make()), own: () => false, calm: () => { id = looked = null; } }, names = named(b.blocks, a.blocks);
     return { ...both(b, { ...a, blocks: names }, ctx), suggestions };
   }
 

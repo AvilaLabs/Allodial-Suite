@@ -48,7 +48,7 @@
       if (')]⟩⌋⌉'.includes(c)) { put('close', c); i++; continue; }
       if (c === '{') { put('group', c); i++; continue; }
       if (c === '}') { put('end}', c); i++; continue; }
-      if ('^_/,;&!\''.includes(c)) { put(c, c); i++; continue; }
+      if ('^_/,;&!\''.includes(c) && !rest.startsWith('!=')) { put(c, c); i++; continue; }
       const op = OPS.find(([a]) => rest.startsWith(a));
       if (op) { put('op', op[1]); i += op[0].length; continue; }
       const l = String.fromCodePoint(s.codePointAt(i));
@@ -312,7 +312,7 @@
       before = x;
       let g = 0;
       if (p) {
-        if (o(x) === 'rel' || o(p) === 'rel') g = small ? 0.06 : 0.27; else if (o(x) === 'bin' || o(p) === 'bin') g = small ? 0.02 : 0.2;
+        if (o(x) === 'rel' || o(p) === 'rel') g = small ? 0.13 : 0.27; else if (o(x) === 'bin' || o(p) === 'bin') g = small ? 0.09 : 0.2;
         else if (p.t === 'sign' && /[,;]/.test(p.s)) g = 0.2; else if (big2(p)) g = 0.17; else if (big2(x) || fn(x)) g = 0.14; else if (fn(p) && x.t !== 'fence') g = 0.14; else if (p.t === 'text' || x.t === 'text') g = x.gap ? 0.25 : 0.05; else if (x.t === 'text' || x.gap && p.t === 'num' && x.t === 'num') g = 0.2;
       }
       return [box(x, z, big, small), g * z];

@@ -64,7 +64,7 @@ const me = { by: 'me' }, seeEdits = (d) => d.blocks.filter(F.isPara).map((b) => 
 }
 
 // ---- random things on one computer, where taking all over or dropping all must be exact ----------------------------------------
-const word = (n) => { let w = 'W'; for (let i = 0; i < 8; i++) w += String.fromCharCode(97 + rnd(26)); return w + n; };
+const word = () => { let w = 'W'; for (let i = 0; i < 8; i++) w += String.fromCharCode(97 + rnd(26)); return w + 'Q'; }; // no letter of it is in the documents, so where it was put is never a guess
 const PIC = { bytes: new Uint8Array([1, 2, 3]), type: 'image/png', w: 20, h: 20 };
 function act(d, typed, notes = true) {
   const all = E.places(d).all, spot = () => { const p = pick(all), t = F.plain(E.blockAt(d, p).runs); return { id: p.id, at: rnd(t.length + 1) }; }, one = spot(), s = rnd(2) ? { a: one, h: one } : { a: spot(), h: spot() }, t = E.tableAt(d, s.h.id);
@@ -126,6 +126,8 @@ for (const go = until(0.2); go();) {
 }
 
 // ---- several people at once -----------------------------------------------------------------------------------------------------
+// All letters in the order they are in, however they look, as a word can be half bold.
+const plainly = (d) => F.stories(d).flatMap((l) => l.flatMap((b) => { const out = [], one = (x) => { if (x.kind === 'p') out.push(x.runs.map((r) => (r.o?.eq !== undefined ? r.o.eq : r.o ? '' : r.t)).join('')); else if (x.rows) for (const r of x.rows) for (const c of r.cells) c.forEach(one); }; one(b); return out; })).join('\n');
 let rounds = 0, merges = 0, words = 0, lost = 0, twice = 0;
 for (const go = until(0.4); go();) {
   const from = F.read(rnd(2) ? bytes(LATER) : F.write(doc(P('a', 'The first line of it.'), P('b', 'A second one.', { style: 'h1' }), T(3, 3), P('c', 'And the third.')))), later = /glow/.test(JSON.stringify(from.blocks)), n = 2 + rnd(3), all = Array.from({ length: n }, () => ({ doc: from, typed: [] }));
@@ -135,14 +137,14 @@ for (const go = until(0.4); go();) {
   const end = [row(files), row([...files].reverse())].map(F.read);
   rounds++;
   for (const m of end) {
-    const text = JSON.stringify([m.blocks, [...m.notes]]);
-    for (const w of all) { const mine = JSON.stringify([w.doc.blocks, [...w.doc.notes]]); for (const t of w.typed) if (mine.includes(t)) { words++; const k = text.split(t).length - 1; if (!k) { lost++; check('nothing is lost', false, () => [t, said(from), ...all.map((x) => said(x.doc)), said(m)]); } else if (k > 1 && mine.split(t).length === 2) twice++; } }
+    const text = plainly(m);
+    for (const w of all) { const mine = plainly(F.read(F.write(w.doc))); for (const t of w.typed) if (mine.includes(t)) { words++; const k = text.split(t).length - 1; if (!k) { lost++; check('nothing is lost', false, () => [t, said(from), ...all.map((x) => said(x.doc)), said(m)]); } else if (k > 1 && mine.split(t).length === 2) twice++; } }
     const flat = E.places(m).all; check('every place is there once', new Set(flat.map((p) => p.id)).size === flat.length);
     const seen = new Map(flat.map((p) => [p.id, 1])); // nothing that is written may be under another cell
     for (const b of m.blocks) if (b.kind === 'table') for (const r of b.rows) for (const c of r.cells) for (const p of c) if (F.isPara(p) && p.runs.length) check('no text under a cell', seen.has(p.id), () => [grid(b), F.factsOf(b).text]);
     if (later) check('what a newer version has is still there', JSON.stringify(m.more).includes('theme') && m.odd.size === 1 && m.page.bleed === 3);
   }
-  check('all words in any order', (() => { const w = (d) => [...new Set(JSON.stringify([d.blocks, [...d.notes]]).match(/W[a-z]{8}\d/g) || [])].sort().join(); return w(end[0]) === w(end[1]); })(), () => end.map(said));
+  check('all words in any order', (() => { const w = (d) => [...new Set(plainly(d).match(/W[a-z]{8}Q/g) || [])].sort().join(); return w(end[0]) === w(end[1]); })(), () => end.map(said));
 }
 console.log(`== newer: ${bad} bad of ${checks} checks\n     ${steps} suggested edits, ${exact} times dropped, ${pairs} pairs compared, ${rounds} documents, ${merges} merges, ${words} words, ${lost} lost, ${twice} twice`);
 process.exit(bad ? 1 : 0);

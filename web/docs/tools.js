@@ -50,7 +50,7 @@
         if (all.length) { const top = Math.min(...all.map((q) => q.top)), row = all.filter((q) => q.top < top + 8); r = { left: Math.min(...row.map((q) => q.left)), right: Math.max(...row.map((q) => q.right)), top, bottom: Math.max(...all.map((q) => q.bottom)) }; }
       }
       if (!r || r.bottom < view.top + 4 || r.top > view.bottom - 4) { mini.style.visibility = 'hidden'; return; }
-      const w = mini.offsetWidth, t = mini.offsetHeight, touch = matchMedia('(hover: none)').matches, above = r.top - t - 10, y = above > view.top + 4 && !touch ? above : r.bottom + 10 + t < view.bottom ? r.bottom + (touch ? 24 : 10) : Math.max(view.top + 8, above);
+      const w = mini.offsetWidth, t = mini.offsetHeight, { touch } = this, above = r.top - t - 10, y = above > view.top + 4 && !touch ? above : r.bottom + 10 + t < view.bottom ? r.bottom + (touch ? 24 : 10) : Math.max(view.top + 8, above);
       mini.style.cssText = `left:${Math.round(Math.max(view.left + 8, Math.min((r.left + r.right - w) / 2, view.right - w - 16)) - root.left)}px;top:${Math.round(y - root.top)}px`;
     },
     mb(name, label, act, k, o = {}) { return h('button', { type: 'button', 'aria-label': label, title: k ? `${label}  ${key(k)}` : label, 'data-do': name, onclick: (e) => act(e.currentTarget), ...o }, o.html ? null : pic(o.draw || name)); },
@@ -181,13 +181,13 @@
       const { ed } = this, spot = ed.pic, o = spot && E.thingAt(ed.doc, spot);
       if (!o?.pic) return;
       const c = [...(o.crop || [0, 0, 0, 0])], W = o.w / (1 - c[1] - c[3]), H = o.h / (1 - c[0] - c[2]), r = this.box.getBoundingClientRect(), d = ed.desk.getBoundingClientRect(), k = ed.scale;
-      this.cutting = true; this.float();
+      this.cutting = true; this.box.hidden = true; this.float();
       const left = (r.left - d.left) / k - c[3] * W, top = (r.top - d.top) / k - c[0] * H;
       const window_ = h('div', { class: 'window' }, ['t', 'r', 'b', 'l', 'tl', 'tr', 'bl', 'br'].map((n) => h('b', { class: n, 'data-n': n }))), full = h('div', { class: 'docs-cut', tabindex: 0, role: 'application', 'aria-label': 'Cut off the edges. Pull them, then press Enter.' }, h('img', { src: ed.url(o.pic), alt: '' }), window_);
       full.style.cssText = `left:${left}px;top:${top}px;width:${W}px;height:${H}px`;
       const show = () => { window_.style.cssText = `top:${c[0] * 100}%;right:${c[1] * 100}%;bottom:${c[2] * 100}%;left:${c[3] * 100}%`; };
       const stop = new AbortController(), done = (yes) => {
-        stop.abort(); full.remove(); bar.remove(); this.cutting = false;
+        stop.abort(); full.remove(); bar.remove(); this.cutting = false; if (this.box) this.box.hidden = false;
         if (yes) { const q = c.map((x) => Math.round(x * 1e4) / 1e4), none = q.every((x) => x < 0.003); ed.apply({ doc: E.setThing(ed.doc, spot, { crop: none ? undefined : q, w: W * (1 - c[1] - c[3]), h: H * (1 - c[0] - c[2]) }).doc, sel: ed.sel }, 'edit', { follow: false }); }
         ed.focus(); this.float();
       };
@@ -266,13 +266,13 @@
     edit(s) {
       const { ed } = this, id = 's:' + s.id, short = (t) => { const x = t.replace(/¶/g, ' ').trim(); return x.length > 90 ? x.slice(0, 88) + '…' : x; }, a = short(s.added), r = short(s.removed);
       const what = a && r ? [h('del', {}, r), ' ', h('ins', {}, a)] : a ? ['Add ', h('ins', {}, a)] : r ? ['Take out ', h('del', {}, r)] : s.added ? ['A new paragraph'] : s.removed ? ['Join two paragraphs'] : ['Look different'];
-      const e = h('div', { class: 'docs-card edit', role: 'article', 'aria-label': 'Suggestion', tabindex: 0 }, h('div', { class: 'by' }, s.by && h('strong', {}, s.by), h('span', {}, s.at ? when(s.at) : 'Suggestion')), h('p', {}, what),
+      const e = h('div', { class: 'docs-card edit', role: 'article', 'aria-label': 'Suggestion', tabindex: 0 }, h('div', { class: 'by' }, s.by && h('strong', {}, s.by), h('span', {}, s.at ? when(s.at) : '')), h('p', {}, what),
         ed.readonly ? null : h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => { this.settle((x) => x === s.id, true); ed.focus(); } }, 'Accept'), h('button', { type: 'button', onclick: () => { this.settle((x) => x === s.id, false); ed.focus(); } }, 'Refuse')));
       const open = () => { if (this.talking !== id) { this.talking = id; this.cards(); } };
       e.addEventListener('pointerdown', open); e.addEventListener('focus', open);
       return e;
     },
-    suggesting() { const { ed } = this; ed.suggesting = !ed.suggesting; ed.closeGroup(); ed.root.toggleAttribute('data-suggesting', ed.suggesting); this.say(ed.suggesting ? 'What you change is only suggested now' : 'What you change is changed'); this.soon(); ed.focus(); },
+    suggesting() { const { ed } = this; ed.suggesting = !ed.suggesting; ed.closeGroup(); ed.root.toggleAttribute('data-suggesting', ed.suggesting); this.say(ed.suggesting ? 'From now on you only suggest changes' : 'From now on you change the text itself'); this.soon(); ed.focus(); },
     toEdit(d) {
       const { ed } = this, all = [...this.edits().values()], n = all.length;
       if (!n) return this.say('Nothing is suggested');
@@ -307,7 +307,7 @@
       try { doc = D.review.compare(F.read(old), ed.doc, {}); } catch (e) { this.say(e.message); return; }
       const all = E.edits(doc);
       if (!all.length) { this.say('There is no difference'); return; }
-      const stage = h('div', { class: 'stage' }), says = h('span', { 'aria-live': 'polite' }), top = document.activeElement;
+      const stage = h('div', { class: 'pane' }), says = h('span', { 'aria-live': 'polite' }), top = document.activeElement;
       const over = h('section', { class: 'docs-compare', 'aria-label': 'Comparison' }, h('header', {}, h('h2', {}, `Compared with ${name}`), says, h('button', { type: 'button', class: 'quiet', onclick: () => go(-1) }, 'Previous'), h('button', { type: 'button', class: 'quiet', onclick: () => go(1) }, 'Next'), h('button', { type: 'button', class: 'solid', onclick: () => shut() }, 'Close')), stage);
       let at = -1;
       const adds = all.filter((e) => e.added).length, gone = all.filter((e) => e.removed).length;
@@ -333,13 +333,15 @@
       const list = h('div', { class: 'names', role: 'listbox', 'aria-label': 'Styles' }, STYLES.map(([s, n]) => h('button', { type: 'button', role: 'option', 'data-s': s || 'normal', class: 'is-' + (s || 'normal'), onclick: () => { name = s || 'normal'; draw(); } }, n))), side = h('div', { class: 'form' });
       const pick = (label, all, v, f) => h('div', { class: 'docs-pick', role: 'group', 'aria-label': label }, all.map(([x, n, ic]) => h('button', { type: 'button', 'aria-pressed': String(v === x), title: ic ? n : null, 'aria-label': ic ? n : null, onclick: () => f(x) }, ic ? pic(ic) : n)));
       const number = (label, k, usual, min, max) => h('label', {}, label, h('input', { type: 'number', min, max, step: k === 'size' ? 0.5 : 1, value: now()[k] ?? '', placeholder: usual ?? '', onchange: (e) => change({ [k]: e.target.value === '' ? undefined : +e.target.value }) }));
+      // What a style is without any change, asked of the browser.
+      const plain = () => { const b = F.para('x', F.shape(name === 'normal' ? {} : { style: name }), []), e = D.draw.paragraph(b, {}, ed.draws), box = h('div', { class: 'docs-measure docs-text' }, e); ed.root.append(box); const s = getComputedStyle(e), size = parseFloat(s.fontSize), pt = (v) => String(Math.round(parseFloat(v) * 0.75)), out = { line: String(Math.round(parseFloat(s.lineHeight) / size * 100) / 100), above: name === 'title' ? '0' : pt(s.paddingTop), below: pt(s.paddingBottom) }; box.remove(); return out; };
       const draw = () => {
-        const a = now(), focus = side.contains(document.activeElement) ? [...side.querySelectorAll('button, input')].indexOf(document.activeElement) : -1;
+        const usual = plain(), a = now(), focus = side.contains(document.activeElement) ? [...side.querySelectorAll('button, input')].indexOf(document.activeElement) : -1;
         for (const b of list.children) b.setAttribute('aria-selected', String(b.dataset.s === name));
         const flag = (k, n, ic) => h('button', { type: 'button', 'aria-pressed': String(!!a[k]), title: n, 'aria-label': n, onclick: () => change({ [k]: a[k] ? undefined : 1 }) }, pic(ic));
         side.replaceChildren(pick('Letters', [['sans', 'Plain'], ['serif', 'With serifs'], ['mono', 'Typewriter']], a.font || (name === 'code' ? 'mono' : 'sans'), (v) => change({ font: v === (name === 'code' ? 'mono' : 'sans') && name === 'normal' ? undefined : v })),
           h('div', { class: 'both' }, h('div', { class: 'docs-pick' }, flag('b', 'Bold', 'bold'), flag('i', 'Italic', 'italic'), flag('u', 'Underline', 'underline')), pick('Alignment', [['left', 'Left', 'left'], ['center', 'Centre', 'center'], ['right', 'Right', 'right'], ['justify', 'Justified', 'justify']], a.align || 'left', (v) => change({ align: v === 'left' ? undefined : v }))),
-          h('div', { class: 'four' }, number('Size', 'size', USUAL[name].size, 4, 400), number('Lines', 'line', '', 1, 4), number('Space above', 'above', '', 0, 120), number('Space below', 'below', '', 0, 120)),
+          h('div', { class: 'four' }, number('Size', 'size', USUAL[name].size, 4, 400), number('Lines', 'line', usual.line, 1, 4), number('Space above', 'above', usual.above, 0, 120), number('Space below', 'below', usual.below, 0, 120)),
           h('div', { class: 'docs-colours' }, COLOURS.map(([n, c]) => h('button', { type: 'button', 'aria-label': n, title: n, 'aria-pressed': String(a.color === c || (!a.color && c === '#0d0d0d')), style: `background:${D.draw.ink(c)}`, onclick: () => change({ color: c === '#0d0d0d' ? undefined : c }) }))),
           h('div', { class: 'both' }, h('button', { type: 'button', class: 'quiet edge', disabled: E.shut(ed.sel), title: 'What is selected in the text shows how it should look', onclick: () => { const l = ed.now(); change({ font: l.font, size: l.size, color: l.color, b: l.b, i: l.i, u: l.u }); } }, 'Take it from the selection'), h('button', { type: 'button', class: 'quiet edge', disabled: !ed.doc.styles[name], onclick: () => change(null) }, 'As it was')));
         for (const i of side.querySelectorAll('input[type=number]')) if (i.parentNode.textContent === 'Lines') i.step = 0.05;
@@ -347,6 +349,7 @@
       };
       draw();
       const d = this.dialog('Styles', h('p', {}, 'A change counts for the whole document.'), h('div', { class: 'docs-looks' }, list, side), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => d.close() }, 'Done')));
+      list.querySelector('[aria-selected=true]')?.focus();
     },
 
     // ---- the lines at the top and bottom of a page ----------------------------------------------------------------------------------------------------
@@ -402,8 +405,9 @@
 
   Around.more.push(function (ed) {
     ed.listen(ed.edit, 'pointerup', () => setTimeout(() => { this.byHand = !E.shut(ed.sel); if (!ed.shut) { this.pick(); this.float(); } }, 0));
+    ed.listen(ed.edit, 'pointerdown', (e) => { this.touch = e.pointerType === 'touch'; }, { capture: true });
     ed.listen(ed.edit, 'pointerdown keydown', () => { this.byHand = false; if (this.mini?.kind === 'text') this.float(); });
-    ed.listen(document, 'selectionchange', () => { if (matchMedia('(hover: none)').matches && !ed.shut) { clearTimeout(this.waitSel); this.waitSel = setTimeout(() => { this.byHand = !E.shut(ed.sel); this.float(); }, 250); } });
+    ed.listen(document, 'selectionchange', () => { if (this.touch && !ed.shut) { clearTimeout(this.waitSel); this.waitSel = setTimeout(() => { this.byHand = !E.shut(ed.sel); this.float(); }, 250); } });
     ed.listen(ed.scroller, 'pointermove', (e) => { if (e.pointerType !== 'touch') this.grips(e); });
     ed.listen(ed.scroller, 'pointerleave', () => { if (!this.pulling) this.dropGrips(); });
     ed.listen(ed.scroller, 'scroll', () => { if (this.mini) this.placeMini(); this.offer?.remove(); }, { passive: true });

@@ -568,6 +568,7 @@
     frame() {
       const { ed } = this, { a, h: to } = ed.sel, one = a.id === to.id && Math.abs(a.at - to.at) === 1 && E.get(ed.doc, a.id), at = Math.min(a.at, to.at), r = one && F.slice(one.runs, at, at + 1)[0];
       ed.pic = r?.o?.pic || r?.o?.eq !== undefined ? { id: a.id, at } : null;
+      ed.root.toggleAttribute('data-thing', !!ed.pic);
       if (this.pulling) return;
       if (!ed.pic) { this.box?.remove(); this.box = null; return; }
       const e = ed.dom({ id: a.id, at }), img = e && (e[0].nodeType === 1 ? e[0].childNodes[e[1]] : e[0].nextSibling || e[0].parentNode.nextSibling);
