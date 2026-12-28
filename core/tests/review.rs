@@ -1224,9 +1224,9 @@ fn back_to_before_the_key_was_changed() {
 /// the days in which B wrote. C must not take the number of B, or what one of them said is never heard.
 #[test]
 fn a_new_computer_while_the_hosts_clock_was_behind() {
-    for behind in [6, 20, 300] {
-        for off in [0, 9, -300] {
-            if behind == -off {
+    for behind in [6, 20, 300_u64] {
+        for off in [0, 9, -300_i64] {
+            if behind as i64 == -off {
                 continue; // both are wrong in the same way, and nobody can tell
             }
             let (p, h) = (Place::new(&format!("behind{behind}{off}")), host());

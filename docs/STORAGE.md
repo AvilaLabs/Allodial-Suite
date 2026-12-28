@@ -95,6 +95,9 @@ matter that it is off, since lanes are read from a few days before and after. If
 tells you that one of the clocks is wrong. If they never agreed since the folder was set up, it does sync, but it doesn't call
 anything safe until they do. Then it says everything again.
 
+A new computer looks which numbers are free. It looks as far ahead as either clock says, or it could take one whose owner wrote in days that
+aren't here yet for the host.
+
 The program calls a file safe when its pieces are stored and it has read its own lane back and found everything there. Until then it
 says what is still waiting, and why.
 
