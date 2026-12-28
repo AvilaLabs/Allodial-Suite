@@ -78,6 +78,7 @@ function adding(near) {
     h('section', {}, h('div', { class: 'tiles two' }, [...tiles([
       ['Upload files', act(() => picker.click()), icon('upload')],
       ['New folder', act(() => { here(); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }), icon('files')],
+      ...(Phone ? [['Take a photo', act(Phone.camera), icon('app-photos')]] : []),
     ]).childNodes])),
     tiles([...kinds, ['Text file', act(() => { here(); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }), icon('text'), { 'aria-label': 'New text file' }]]))));
 }

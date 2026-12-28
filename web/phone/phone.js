@@ -1,0 +1,233 @@
+// What only the app on a phone needs. The page is the same as everywhere else, and in a browser and in the desktop app `Phone` is
+// null. The app hands the page one end of a channel, and everything either of them wants from the other goes through that.
+'use strict';
+
+const Phone = location.host !== 'allodial.invalid' ? null : (() => {
+  let port = null, first = [], hello = {}, n = 0;
+  const waits = new Map(), $$ = (q, e = document) => [...e.querySelectorAll(q)];
+  const say = (what, more = {}) => { const m = JSON.stringify({ what, ...more }); if (port) port.postMessage(m); else first.push(m); };
+  const ask = (what, more = {}) => new Promise((ok, no) => { waits.set(++n, [ok, no]); say(what, { ...more, n }); });
+
+  // Only the app can send a message that comes from no window at all, and it does so once for each time the page starts.
+  addEventListener('message', (e) => {
+    if (port || e.source || e.data !== 'allodial' || !e.ports[0]) return;
+    e.stopImmediatePropagation();
+    port = e.ports[0];
+    port.onmessage = ({ data }) => hear(JSON.parse(data));
+    for (const m of first) port.postMessage(m);
+    first = [];
+  });
+  function hear(m) {
+    if (m.n) { const w = waits.get(m.n); waits.delete(m.n); if (m.why != null) w?.[0]({ why: m.why }); else w?.[0](m); return; }
+    if (m.what === 'hello') { hello = m; if (popped?.phone) popped.phone(); }
+    else if (m.what === 'back') back();
+    else if (m.what === 'go') go_(m.kind);
+    else if (m.what === 'given') given(m);
+    else if (m.what === 'printed') { dispatchEvent(new Event('afterprint')); }
+    else if (m.what === 'place') return_(m.place);
+    look();
+  }
+
+  // ---- files in and out ---------------------------------------------------------------------------------------
+
+  let line = null, asked = 0;
+  const jobs = new Map();
+  function carry(does, more) {
+    if (!line) {
+      line = new Worker('phone/line.js');
+      line.onmessage = ({ data: m }) => { const [ok, no] = jobs.get(m.n); jobs.delete(m.n); if ('why' in m) no(new Error(m.why)); else ok(m.ok); };
+    }
+    return new Promise((ok, no) => { jobs.set(++asked, [ok, no]); line.postMessage({ n: asked, does, ...more }); });
+  }
+  /** What another app gave, or the camera. With `open` somebody opened it with this app, and otherwise it was shared. */
+  async function given({ files, open, text }) {
+    if (text != null) files = [{ name: text.name, blob: new Blob([text.text]) }];
+    const said = toast(files.length === 1 ? `Bringing in ${files[0].name}` : `Bringing in ${words.count(files.length, 'file')}`, null, null, true), made = [];
+    let why = null;
+    if (open) { const v = document.querySelector('dialog.viewer'); if (v?.leave) await v.leave(true); }
+    for (const g of files) try {
+      const blob = g.blob || await carry('take', { id: g.id }), parent = S.view === 'files' ? S.folder : null, id = real.newId(), f = { id, type: real.typeOf(g.name), v: [], sync: { state: 'safe' } };
+      S.files.set(id, f);
+      change([[f, { name: freeName(g.name, parent), parent, gone: false, body: real.withFile(blob), size: blob.size }]], 'added');
+      made.push(f);
+    } catch (e) { why = `${g.name} can’t be read`; }
+    said.end();
+    render();
+    if (open && made.length === 1) view(made[0]);
+    if (why) return toast(why);
+    toast(made.length === 1 ? `${cur(made[0]).name} is in Drive now` : `${words.count(made.length, 'file')} are in Drive now`, 'Undo', async () => {
+      await document.querySelector('dialog.viewer')?.leave?.(true);
+      change(made.map((f) => [f, { gone: true }]), 'deleted'); render();
+    });
+  }
+  async function save(blob, name) {
+    const r = await ask('save', { name });
+    if (r.why != null) return r.why && toast(r.why);
+    const said = toast(`Saving ${name}`, null, null, true);
+    try { await carry('give', { id: r.id, blob }); said.end(); toast('Saved'); } catch (e) { said.end(); toast(`It couldn’t be saved. ${e.message}`); }
+  }
+  // Every program saves a file by pressing a link that nobody sees. A WebView can't, so it goes to the app instead.
+  const blobs = new Map(), make = URL.createObjectURL.bind(URL), forget = URL.revokeObjectURL.bind(URL);
+  URL.createObjectURL = (b) => { const u = make(b); blobs.set(u, b); return u; };
+  URL.revokeObjectURL = (u) => { blobs.delete(u); forget(u); };
+  const press = HTMLAnchorElement.prototype.click, isSave = (a) => a?.hasAttribute('download') && blobs.has(a.href);
+  HTMLAnchorElement.prototype.click = function () { if (isSave(this)) save(blobs.get(this.href), this.download || 'File'); else press.call(this); };
+  addEventListener('click', (e) => { const a = e.target.closest?.('a[download]'); if (isSave(a)) { e.preventDefault(); save(blobs.get(a.href), a.download || 'File'); } }, true);
+
+  async function camera() { const r = await ask('camera'); if (r.why) toast(r.why); }
+
+  // ---- printing, the screen, and what a page can't do here ---------------------------------------------------------
+
+  window.print = () => { dispatchEvent(new Event('beforeprint')); say('print', { name: document.title }); };
+  let holds = 0;
+  const awake = () => say('awake', { on: holds > 0 || !!document.fullscreenElement || !!document.querySelector('.sl-show') });
+  if (!navigator.wakeLock) Object.defineProperty(navigator, 'wakeLock', { value: { async request() {
+    holds++; awake();
+    const lock = new EventTarget();
+    lock.released = false; lock.type = 'screen';
+    lock.release = async () => { if (lock.released) return; lock.released = true; holds--; awake(); lock.dispatchEvent(new Event('release')); };
+    return lock;
+  } } });
+  // Nothing here needs these, and they could reach the network without asking the app.
+  for (const what of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) delete window[what];
+
+  // ---- back -------------------------------------------------------------------------------------------------------
+
+  const there = (e) => e.isConnected && !e.hidden && e.getClientRects().length > 0;
+  const POPS = '.popup, .docs-menu, .docs-pop, .docs-sheetlet, .sl-menu, .sl-pop, .nt-menu, .nt-pop';
+  const pops = () => $$(POPS).filter(there), boxes = () => $$('dialog[open]');
+  const key = (e, key) => e.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
+  /** Where the app began, which is the last place before it is left. The sign of a program begins on its page. */
+  let home = { view: 'files', kind: null };
+  const deep = () => pops().length > 0 || boxes().some((b) => !b.classList.contains('start') || backOf(b)) || !!document.fullscreenElement
+    || S.tape || S.query || S.picked.size > 0 || !!S.folder || S.view !== home.view || S.kind !== home.kind;
+  const backOf = (box) => $$('.actions button', box).find((b) => b.textContent === 'Back');
+
+  async function back() {
+    const pop = pops().at(-1), box = boxes().at(-1);
+    if (popped) return closePopup();
+    if (pop) {
+      key(pop.contains(document.activeElement) ? document.activeElement : pop, 'Escape');
+      if (there(pop)) document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+      return;
+    }
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    if (box) {
+      if (box.classList.contains('start')) return backOf(box)?.click() ?? say('leave');
+      if (box.classList.contains('sl-show')) return key(box, 'Escape');
+      if (!box.classList.contains('viewer')) {
+        if (box.dispatchEvent(new Event('cancel', { cancelable: true })) && box.open) box.close();
+        return;
+      }
+      if (box.program?.back?.()) return;
+      if (box.classList.contains('almail-viewer')) return Mail.drive.hide();
+      return box.back();
+    }
+    if (S.tape) return leaveTime();
+    if (S.query) { search.value = S.query = ''; search.blur(); return render(); }
+    if (S.picked.size) { S.picked.clear(); return picks(); }
+    if (S.view === 'files' && S.folder) return go('files', cur(S.files.get(S.folder)).parent);
+    if (S.view !== home.view || S.kind !== home.kind) return go(home.view, null, null, home.kind);
+    say('leave');
+  }
+
+  // ---- where somebody is, for the app to know --------------------------------------------------------------------------
+
+  const told = {};
+  const tell = (what, m) => { const s = JSON.stringify(m); if (told[what] === s) return; told[what] = s; say(what, m); };
+  const rgb = (s) => { const c = (s.match(/[\d.]+/g) || []).map(Number); return s.startsWith('color(') ? [...c.slice(-(c.length > 3 ? 4 : 3)).slice(0, 3).map((x) => x * 255), c.length > 3 ? c[3] : 1] : [c[0] || 0, c[1] || 0, c[2] || 0, c.length > 3 ? c[3] : 1]; };
+  const on = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3]));
+  /** The bars of the system lie on the colors that the page has there, and get lighter or darker with a box over it. */
+  function colorAt(y) {
+    const layers = [], x = innerWidth / 2;
+    let hidden = [];
+    for (const e of document.elementsFromPoint(x, y)) {
+      const d = e.closest('dialog'), r = d?.getBoundingClientRect(), style = getComputedStyle(e, d === e && (y < r.top || y > r.bottom) ? '::backdrop' : null);
+      if (hidden.includes(e)) continue;
+      const c = rgb(style.backgroundColor);
+      if (c[3] > 0) layers.push(c);
+      if (c[3] >= 1) break;
+      hidden.push(e);
+    }
+    let c = [...rgb(getComputedStyle(document.body).backgroundColor).slice(0, 3)];
+    for (const l of layers.reverse()) c = on(l, c);
+    return `#${c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`;
+  }
+  const TITLE = 'Allodial Drive';
+  function look() {
+    if (typeof S === 'undefined') return;
+    tell('deep', { on: !!deep() });
+    tell('bars', { top: colorAt(1), bottom: colorAt(innerHeight - 2) });
+    tell('secret', { on: !!document.querySelector('dialog.start[open] :is(.words, textarea, .choices, .secret)') });
+    awake.was !== undefined && awake.was === (holds > 0 || !!document.fullscreenElement || !!document.querySelector('.sl-show')) || (awake.was = holds > 0 || !!document.fullscreenElement || !!document.querySelector('.sl-show'), awake());
+    if (!S.ready) return;
+    const file = document.querySelector('dialog.viewer')?.file, mail = !!document.querySelector('.almail-viewer');
+    const kind = mail ? 'mail' : file ? S.files.get(file)?.type : S.view === 'app' ? S.kind : null;
+    tell('place', { place: { view: S.view, folder: S.folder, kind: S.kind, file: file || null, mail, home } });
+    tell('named', { kind: PROGRAMS[kind]?.app || 'drive', name: PROGRAMS[kind]?.name ? `Allodial ${PROGRAMS[kind].name}` : TITLE });
+    tell('favorites', { kinds: Me.apps().slice(0, 4).map((k) => PROGRAMS[k].app) });
+  }
+  let soon = 0, later = 0;
+  /** After whatever happens now, and again once things have glided to their places. */
+  const watch = () => { soon ||= requestAnimationFrame(() => { soon = 0; look(); }); clearTimeout(later); later = setTimeout(look, 350); };
+
+  /** The sign of a program was pressed. What is open is closed first, as always. */
+  async function go_(app) {
+    const kind = Object.keys(PROGRAMS).find((k) => PROGRAMS[k].app === app && OWN.some(([o]) => o === k));
+    const box = document.querySelector('dialog.viewer');
+    if (app === 'drive' || !kind) { home = { view: 'files', kind: null }; return; }
+    const open = box?.file && S.files.get(box.file)?.type === kind || kind === 'mail' && box?.classList.contains('almail-viewer');
+    if (open || S.view === 'app' && S.kind === kind && !box) return;
+    closePopup();
+    if (box) { if (box.leave) { if (!await box.leave(true)) return; } else await Mail.drive.hide(); }
+    home = PROGRAMS[kind].side ? { view: 'files', kind: null } : { view: 'app', kind };
+    openApp(kind);
+    watch();
+  }
+  /** Android ended the app while nobody looked, and somebody comes back to it. */
+  function return_(p) {
+    if (!p) return;
+    home = p.home || home;
+    if (p.folder && !S.files.get(p.folder)) p.folder = null;
+    go(p.view, p.folder, null, p.kind);
+    const f = p.file && S.files.get(p.file);
+    if (p.mail) openApp('mail'); else if (f && !cur(f).gone) view(f);
+    watch();
+  }
+
+  /** Called once the files are there. */
+  function ready() {
+    document.documentElement.classList.add('phone');
+    say('ready');
+    watch();
+  }
+  function start() {
+    document.documentElement.classList.add('phone');
+    new MutationObserver(watch).observe(document.body, { childList: true });
+    for (const e of ['click', 'pointerup', 'keyup', 'input', 'resize', 'close', 'cancel', 'fullscreenchange', 'focusin']) addEventListener(e, watch, true);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', watch);
+    watch();
+  }
+  addEventListener('DOMContentLoaded', start);
+
+  // ---- what somebody can set ------------------------------------------------------------------------------------------
+
+  const switch_ = (name, small, is, act) => {
+    const b = h('button', { class: 'switchrow', role: 'switch', 'aria-checked': String(is), onclick: async () => {
+      b.disabled = true;
+      const r = await act(b.getAttribute('aria-checked') !== 'true');
+      b.disabled = false;
+      if (r.why) toast(r.why);
+      if (r.on !== undefined) b.setAttribute('aria-checked', String(r.on));
+    } }, h('span', {}, h('strong', {}, name), small && h('small', {}, small)), h('i', {}));
+    return b;
+  };
+  function panel() {
+    return [h('div', { class: 'conn' }, h('strong', {}, 'Only on this phone'), h('p', {}, 'Your files are in this app, encrypted, and nowhere else. Android doesn’t back them up. If you lose the phone or remove the app they are gone, so keep a copy of what matters somewhere else. This version can’t reach your Drive on a computer yet.')),
+      h('div', { class: 'conn' }, h('strong', {}, 'Opening Drive'), switch_('Ask who it is', hello.can ? 'With your fingerprint or your screen lock, each time it starts and after a minute away' : 'Set a screen lock on this phone first', !!hello.lock, async (on) => { const r = await ask('lock', { on }); if (r.on !== undefined) hello.lock = r.on; return r; })),
+      h('div', { class: 'conn' }, h('strong', {}, 'Programs among your apps'), h('p', {}, 'Each program can have a sign of its own beside Drive. It opens straight there.'),
+        h('div', { class: 'signs' }, OWN.map(([k, p]) => { const b = switch_(p.name, '', !!hello.signs?.[p.app], async (on) => { const r = await ask('sign', { kind: p.app, on }); if (r.on !== undefined) (hello.signs ??= {})[p.app] = r.on; return r; }); b.prepend(signOf(k)); return b; })))];
+  }
+
+  return { ready, panel, camera, save, look: watch, get lock() { return hello.lock; } };
+})();

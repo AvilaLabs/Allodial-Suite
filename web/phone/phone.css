@@ -1,0 +1,14 @@
+/* What is different in the app on a phone. Everything in here only applies there. */
+.phone { -webkit-tap-highlight-color: transparent; }
+.phone body { overscroll-behavior: none; -webkit-touch-callout: none; }
+
+.switchrow { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 6px 0; }
+.switchrow > span:not(.icon) { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.switchrow strong { font-weight: 400; }
+.switchrow small { font-size: 13px; line-height: 1.4; color: var(--dim); }
+.switchrow i { flex: none; width: 46px; height: 28px; border-radius: 99px; background: var(--line); position: relative; transition: background .16s; }
+.switchrow i::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 22px; border-radius: 50%; background: #fff; transition: transform .16s var(--ease); }
+.switchrow[aria-checked=true] i { background: var(--accent); }
+.switchrow[aria-checked=true] i::after { transform: translateX(18px); }
+.switchrow .icon svg { width: 28px; height: 28px; }
+.signs { display: grid; margin-top: 4px; }

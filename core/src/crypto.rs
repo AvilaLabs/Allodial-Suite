@@ -36,11 +36,12 @@ impl Hash {
     }
 }
 
-pub(crate) fn seal(key: &Key, plain: &[u8]) -> Vec<u8> {
+/// For one message under each key.
+pub fn seal(key: &Key, plain: &[u8]) -> Vec<u8> {
     ChaCha20Poly1305::new(key.into()).encrypt(&Nonce::default(), plain).expect("short enough")
 }
 
-pub(crate) fn open(key: &Key, sealed: &[u8]) -> Option<Vec<u8>> {
+pub fn open(key: &Key, sealed: &[u8]) -> Option<Vec<u8>> {
     ChaCha20Poly1305::new(key.into()).decrypt(&Nonce::default(), sealed).ok()
 }
 

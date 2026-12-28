@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="main">#171717</color>
+    <color name="on">#262626</color>
+    <color name="ink">#ececec</color>
+    <color name="mid">#b4b4b4</color>
+    <color name="accent">#63c2a8</color>
+    <bool name="light">false</bool>
+</resources>

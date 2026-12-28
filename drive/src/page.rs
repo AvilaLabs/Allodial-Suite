@@ -14,6 +14,9 @@ const LINE_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'se
 /// What reads the mails of strangers. It can't connect to anything.
 const READER_RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'";
 
+/// Carries files between the page and the app on a phone.
+const CARRIER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self'";
+
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 macro_rules! files {
@@ -259,6 +262,10 @@ files! {
     "mail/mail.js" SCRIPT;
     "mail/drive.js" SCRIPT;
     "drafts.js" SCRIPT;
+    "phone/phone.css" "text/css; charset=utf-8";
+    "phone/phone.js" SCRIPT;
+    "phone/send.js" SCRIPT;
+    "phone/line.js" SCRIPT;
     "real.js" SCRIPT;
     "apps.js" SCRIPT;
     "app.js" SCRIPT;
@@ -272,6 +279,7 @@ pub fn find(path: &str) -> Option<Given> {
         "worker.js" => WORKER_RULES,
         "mail/line.js" => LINE_RULES,
         "mail/reader.js" => READER_RULES,
+        "phone/line.js" => CARRIER_RULES,
         _ => PAGE_RULES,
     };
     Some(Given { kind, rules, body })

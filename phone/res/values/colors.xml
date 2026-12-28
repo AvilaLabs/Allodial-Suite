@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- as web/style.css -->
+<resources>
+    <color name="main">#ffffff</color>
+    <color name="on">#ececec</color>
+    <color name="ink">#0d0d0d</color>
+    <color name="mid">#5d5d5d</color>
+    <color name="accent">#11604f</color>
+    <bool name="light">true</bool>
+</resources>

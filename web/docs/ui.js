@@ -665,7 +665,7 @@
       const name = document.title;
       if (this.ed.file.name) document.title = this.ed.file.name; // the browser offers it as the name of a PDF
       try { window.print(); } finally { document.title = name; }
-      setTimeout(() => this.unprint(), 1000);
+      if (typeof Phone === 'undefined' || !Phone) setTimeout(() => this.unprint(), 1000); // there it says when it is over
     }
   }
 

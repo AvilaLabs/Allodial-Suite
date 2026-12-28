@@ -30,6 +30,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "allodial-drive-phone"
+version = "0.0.1"
+dependencies = [
+ "allodial-drive",
+ "suite-core",
+ "suite-host",
+]
+
+[[package]]
 name = "allodial-mail"
 version = "0.0.1"
 dependencies = [
