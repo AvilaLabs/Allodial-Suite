@@ -207,7 +207,10 @@ mod tests {
         assert_eq!(super::digest(b"abc")[..4], [0xba, 0x78, 0x16, 0xbf]);
         let raw = format!("Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\nHello\r\n--x\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--x\r\nContent-Type: text/plain\r\n\r\nBye\r\n--x--\r\n", "QUJD".repeat(1000));
         let short = String::from_utf8(super::trim(raw.as_bytes())).unwrap();
-        assert!(short.len() < 300 && short.contains("Hello") && short.contains("Bye") && short.contains("a.pdf"), "{short}");
+        assert!(
+            short.len() < 300 && short.contains("Hello") && short.contains("Bye") && short.contains("a.pdf"),
+            "{short}"
+        );
         assert_eq!(super::trim(&raw.as_bytes()[..2000]).len(), raw.find("QUJD").unwrap());
     }
 }

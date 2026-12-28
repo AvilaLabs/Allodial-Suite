@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 export const MAIL = join(dirname(fileURLToPath(import.meta.url)), '..');
-const engine = `${MAIL}/engine-tried.wasm`;
+const engine = `${MAIL}/${process.env.SHIPPED ? 'engine.wasm' : 'engine-tried.wasm'}`;
 if (!existsSync(engine)) { console.log('mail/build.sh tried has to run first'); process.exit(1); }
 
 /** Answers what comes to /mail. `ports` says where the ports of a provider really are, as those below 1024 aren't for tests. */
