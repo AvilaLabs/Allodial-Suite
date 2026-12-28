@@ -10,9 +10,9 @@ const HERE = real?.desktop ? 'This app' : 'This browser';
 const S = {
   files: real ? new Map() : madeUpFiles(),
   computers: real ? [] : COMPUTERS.map((c) => ({ ...c })),
-  view: 'files', folder: null, layout: 'pictures', sort: 'name', down: false, query: '',
+  view: 'files', folder: null, kind: null, layout: 'pictures', sort: 'name', sortApp: 'when', down: false, query: '',
   picked: new Set(), last: null,
-  time: Infinity, tape: null, keep: 30,
+  time: Infinity, tape: null, keep: 30, who: real ? null : '7a1f30c95be2486d11f07ac3942e6b58d0c7e19f',
   online: true, ready: !real, safe: true, trouble: null,
 };
 
@@ -23,6 +23,9 @@ const when = (t) => words.when(t).replace(/^[TYJ]/, (c) => c.toLowerCase());
 const $ = (q, e = document) => e.querySelector(q);
 const cur = (f) => at(f, Infinity);
 const isFolder = (f) => f.type === 'folder';
+/** What isn't shown among the files: the other side of a conflict, and what Drive keeps for itself. */
+const unseen = (f) => f.side || PROGRAMS[f.type]?.hidden;
+const LISTS = ['files', 'recent', 'deleted', 'app']; // the places that show files
 
 // ---- changing things ----------------------------------------------------------------------------------
 
@@ -177,7 +180,7 @@ const looks = { busy: 0, left: 0, wait: 0, soon: 0, missed: 0 };
 /** Goes through the files while somebody searches, the newest first. What was read once stays in this window's memory. */
 async function lookInside() {
   if (looks.busy) return;
-  const todo = () => (S.query.length < 2 ? [] : [...S.files.values()].filter((f) => !f.side && !isFolder(f)).map((f) => ({ f, v: at(f, S.time) }))
+  const todo = () => (S.query.length < 2 ? [] : [...S.files.values()].filter((f) => !unseen(f) && !isFolder(f)).map((f) => ({ f, v: at(f, S.time) }))
     .filter(({ f, v }) => v?.body && v.body.inside === undefined && (!v.gone || S.view === 'deleted') && (real || v.body.text != null || programOf(f)) && readable(f, v))).sort((a, b) => b.v.t - a.v.t);
   const list = todo();
   looks.missed = 0;
@@ -257,14 +260,15 @@ const items = new Map();
 const list = h('div', { id: 'list', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Files', tabindex: 0 });
 const page = h('div', { id: 'page' });
 const head = h('div', { id: 'head' });
-const main = h('main', {}, head, h('div', { id: 'scroll' }, list, page));
+const begin = h('section', { id: 'begin', 'aria-label': 'New', hidden: true });
+const main = h('main', {}, head, h('div', { id: 'scroll' }, begin, list, page));
 const foot = h('footer', { id: 'foot' });
 const search = h('input', { type: 'search', placeholder: 'Search your files', 'aria-label': 'Search your files', spellcheck: 'false' });
 const picker = h('input', { type: 'file', multiple: true, hidden: true });
 picker.addEventListener('change', () => { addReal([...picker.files]); picker.value = ''; });
 search.addEventListener('input', () => {
   S.query = search.value.trim();
-  if (S.query && !['files', 'recent', 'deleted'].includes(S.view)) S.view = 'files';
+  if (S.query && !LISTS.includes(S.view)) S.view = 'files';
   S.picked.clear();
   render();
   clearTimeout(looks.soon);
@@ -273,58 +277,68 @@ search.addEventListener('input', () => {
 
 const PLACES = [['files', 'Files'], ['recent', 'Recent'], ['deleted', 'Deleted'], ['storage', 'Storage']];
 const nav = h('nav', { 'aria-label': 'Places' }, PLACES.map(([id, name]) => h('button', { 'data-go': id, onclick: () => go(id) }, icon(id), h('span', {}, name))));
-const OWN = Object.entries(PROGRAMS).filter(([, p]) => p.side);
-const own = h('nav', { class: 'own', 'aria-label': 'Programs' }, OWN.map(([k, p]) => h('button', { 'data-own': k, onclick: () => openOwn(k) }, signOf(k), h('span', {}, p.name))));
+const OWN = Object.entries(PROGRAMS).filter(([, p]) => p.new || p.side);
+/** Most people have one calendar and many documents, so one opens at once and the other shows a page with all of them. */
+const openApp = (k) => (PROGRAMS[k].side ? openOwn(k) : goApp(k));
+/** The favourites. All the others are behind the nine dots at the top. */
+const own = h('nav', { class: 'own', 'aria-label': 'Programs' });
+function drawOwn() {
+  own.replaceChildren(...Me.apps().map((k) => h('button', { onclick: () => openApp(k), 'data-side': k, 'aria-current': S.view === 'app' && S.kind === k ? '' : null }, signOf(k), h('span', {}, PROGRAMS[k].name))));
+}
 const narrow = matchMedia('(max-width: 760px)');
 const side = h('aside', {},
   h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')),
-  h('button', { class: 'add', onclick: (e) => menu(e.currentTarget, [
-    ...(narrow.matches ? OWN.map(([k, p]) => [p.name, () => openOwn(k), null, k]) : []), // the bar of a phone has no room for them
-    ['Upload files', () => picker.click()],
-    ['New folder', () => { if (S.view !== 'files') go('files'); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }],
-    ...Object.entries(PROGRAMS).filter(([, p]) => p.new).map(([k, p]) => [p.new, () => newFile(k), null, k]),
-    ['New text file', () => { if (S.view !== 'files') go('files'); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }],
-  ]) }, icon('add'), h('span', {}, 'Add')),
+  h('button', { class: 'add', onclick: (e) => adding(e.currentTarget) }, icon('add'), h('span', {}, 'Add')),
   nav, own,
   h('div', { class: 'low' },
     h('button', { 'data-go': 'computers', onclick: () => go('computers') }, icon('computers'), h('span', {}, 'Computers')),
-    h('button', { class: 'demo', onclick: (e) => menu(e.currentTarget, real ? [['Change dark and light', darkLight]] : [
+    !real && h('button', { class: 'demo', onclick: (e) => menu(e.currentTarget, [
       ['Show the first start', () => firstStart()],
       [S.online ? 'Lose the connection' : 'Connect again', () => { S.online = !S.online; render(); }],
       ['Change a file on the laptop', elsewhere],
       ['Change dark and light', darkLight],
       ['Reset the made-up files', () => { S.files = madeUpFiles(); S.computers = COMPUTERS.map((c) => ({ ...c })); S.online = true; go('files'); }],
-    ], true) }, h('span', {}, real ? 'Look' : 'Try things out')),
+    ], true) }, h('span', {}, 'Try things out')),
     h('p', {}, real ? '' : 'Made-up files. Nothing leaves this page.')));
 const notice = () => { $('.low p', side).textContent = { try: 'A try-out with test words that everybody knows. Not for your own files.', words: 'An early version. Keep another copy of your files.' }[S.how === 'app' ? 'words' : S.how] || ''; };
 function darkLight() { document.documentElement.style.colorScheme = dark() ? 'light' : 'dark'; }
 const dark = () => { const c = document.documentElement.style.colorScheme; return c ? c === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
-$('#app').append(side, h('div', { id: 'top' }, h('label', { class: 'search' }, icon('search'), search, h('kbd', {}, '/'))), main, foot, picker);
+$('#app').append(side, h('div', { id: 'top' }, h('label', { class: 'search' }, icon('search'), search, h('kbd', {}, '/')),
+  programsButton(), Me.face), main, foot, picker);
 
-function go(place, folder = null, from = null) {
+function go(place, folder = null, from = null, kind = null) {
   leaveTime(true);
-  Object.assign(S, { view: place, folder, query: '', last: null });
+  Object.assign(S, { view: place, folder, kind, query: '', last: null });
   search.value = '';
   S.picked.clear();
   render({ from, fresh: true });
 }
 
+/** The page of a program: its files wherever they are, and what a new one can start with. */
+const goApp = (kind) => go('app', null, null, kind);
+const belongs = ({ f, v }, kind) => f.type === kind || PROGRAMS[kind] === importer(f, v);
+
 function shown() {
-  const all = [...S.files.values()].filter((f) => !f.side).map((f) => ({ f, v: at(f, S.time) })).filter((i) => i.v);
+  const all = [...S.files.values()].filter((f) => !unseen(f)).map((f) => ({ f, v: at(f, S.time) })).filter((i) => i.v);
   const q = S.query.toLowerCase(), has = (v) => v.name.toLowerCase().includes(q) || found(v);
   let out;
   if (S.view === 'deleted') out = all.filter((i) => i.v.gone && (!q || has(i.v)));
   else {
     out = all.filter((i) => !i.v.gone);
+    if (S.view === 'app') out = out.filter((i) => belongs(i, S.kind) && pathAt(S.files, i.f.id, S.time));
     if (q) out = out.filter((i) => has(i.v) && pathAt(S.files, i.f.id, S.time));
+    else if (S.view === 'app');
     else if (S.view === 'recent') out = out.filter((i) => !isFolder(i.f) && pathAt(S.files, i.f.id, S.time)).sort((a, b) => b.v.t - a.v.t).slice(0, 24);
     else out = S.folder && !pathAt(S.files, S.folder, S.time) ? [] : out.filter((i) => i.v.parent === S.folder);
   }
   if (S.view === 'recent' && !q) return out;
   if (S.view === 'deleted') return out.sort((a, b) => b.v.t - a.v.t);
-  const by = { name: (a, b) => a.v.name.localeCompare(b.v.name, undefined, { numeric: true, sensitivity: 'base' }), when: (a, b) => whenOf(b.f) - whenOf(a.f), size: (a, b) => sizeOf(b.f) - sizeOf(a.f) }[S.sort];
+  const by = { name: (a, b) => a.v.name.localeCompare(b.v.name, undefined, { numeric: true, sensitivity: 'base' }), when: (a, b) => whenOf(b.f) - whenOf(a.f), size: (a, b) => sizeOf(b.f) - sizeOf(a.f) }[sorting()];
   return out.sort((a, b) => isFolder(b.f) - isFolder(a.f) || (S.down ? -by(a, b) : by(a, b)) || by(a, b));
 }
+
+/** The page of a program begins with the newest, and a folder with A. Each keeps what somebody chose for it. */
+const sorting = () => (S.view === 'app' ? S.sortApp : S.sort);
 
 function sizeOf(f) {
   if (!isFolder(f)) return at(f, S.time)?.size || 0;
@@ -343,7 +357,7 @@ function whenOf(f, v = at(f, S.time)) {
 
 /** Draws what should be there, and lets everything glide from where it was. */
 function render({ from = null, fresh = false } = {}) {
-  const files = ['files', 'recent', 'deleted'].includes(S.view);
+  const files = LISTS.includes(S.view);
   const want = files ? shown() : [];
   for (const id of [...S.picked]) if (!want.some((i) => i.f.id === id)) S.picked.delete(id);
 
@@ -400,6 +414,7 @@ function render({ from = null, fresh = false } = {}) {
     }
   }
 
+  beginnings();
   page.hidden = files && want.length > 0;
   page.className = '';
   if (S.view === 'storage') storagePage();
@@ -407,10 +422,24 @@ function render({ from = null, fresh = false } = {}) {
   else if (!want.length) page.replaceChildren(emptiness()), (page.className = 'empty');
   header(want);
   status();
+  Me.look();
   for (const b of side.querySelectorAll('[data-go]')) b.toggleAttribute('aria-current', b.dataset.go === S.view);
+  for (const b of own.children) b.toggleAttribute('aria-current', S.view === 'app' && b.dataset.side === S.kind);
+  search.placeholder = S.view === 'app' ? `Search in ${PROGRAMS[S.kind].name}` : 'Search your files';
 }
 
-const newest = (f) => [...S.files.values()].map((c) => [c, at(c, S.time)]).filter(([c, w]) => w && !w.gone && w.parent === f.id && !isFolder(c) && !c.side)
+/** What a new file of a program can start with, above the ones that are there. */
+function beginnings() {
+  const kind = S.view === 'app' && !S.query && S.time === Infinity ? S.kind : null, p = PROGRAMS[kind];
+  begin.hidden = !kind;
+  if (!kind || begin.dataset.kind === kind) return;
+  begin.dataset.kind = kind;
+  const card = (name, what, picture, act) => h('button', { type: 'button', title: what || null, onclick: act }, picture, h('span', {}, name));
+  begin.replaceChildren(h('h2', {}, 'Start something new'), h('div', { class: 'cards' }, card(p.new, '', h('div', { class: 'thumb new' }, icon('add')), () => newFile(kind)),
+    (p.of.starts || []).map((x) => card(x.name, x.what, x.look?.() || thumb({ type: kind }, { name: x.name, body: p.of.preview(x.make()) }), () => newFile(kind, x)))));
+}
+
+const newest = (f) => [...S.files.values()].map((c) => [c, at(c, S.time)]).filter(([c, w]) => w && !w.gone && w.parent === f.id && !isFolder(c) && !unseen(c))
   .sort((a, b) => b[1].t - a[1].t).slice(0, 2).reverse();
 
 function fill(el, { f, v }) {
@@ -442,6 +471,7 @@ function emptiness() {
     : S.view === 'deleted' ? ['Nothing is deleted', S.keep ? `What you delete waits here for ${kept()}.` : 'What you delete waits here until you remove it for good.']
     : S.time !== Infinity ? ['Nothing was here yet', 'Pull the tape to a later day.']
     : S.view === 'recent' ? ['Nothing yet', 'Files you add or change show up here.']
+    : S.view === 'app' ? ['Nothing here yet', `Everything you make with ${PROGRAMS[S.kind].name} shows up here, whichever folder it is in.`]
     : ['This folder is empty', 'Drop files here, or use Add.'];
   return h('div', {}, h('h2', {}, big), h('p', {}, small));
 }
@@ -455,7 +485,8 @@ function header(want) {
     const path = S.folder ? pathAt(S.files, S.folder, then ? S.time : Infinity) || pathAt(S.files, S.folder, Infinity) || [] : [];
     const crumb = (id, name, last) => last ? h('h1', {}, name) : [h('button', { 'data-drop': id || 'top', onclick: () => (then ? (S.folder = id, render()) : go('files', id)) }, name), h('i', {}, '/')];
     left = h('div', { class: 'title path' }, crumb(null, 'Files', !path.length), path.map((p, i) => crumb(p.f.id, p.v.name, i === path.length - 1)));
-  } else left = h('div', { class: 'title' }, h('h1', {}, S.query ? words.count(want.length, 'match', 'matches') : { recent: 'Recent', deleted: 'Deleted', storage: 'Storage', computers: 'Computers' }[S.view]), S.query && looks.left && want.length ? h('span', { class: 'many' }, `Looking inside ${words.count(looks.left, 'more file')}`) : '');
+  } else if (S.view === 'app' && !S.query) left = h('div', { class: 'title of' }, signOf(S.kind), h('h1', {}, PROGRAMS[S.kind].name));
+  else left = h('div', { class: 'title' }, h('h1', {}, S.query ? words.count(want.length, 'match', 'matches') : { recent: 'Recent', deleted: 'Deleted', storage: 'Storage', computers: 'Computers' }[S.view]), S.query && looks.left && want.length ? h('span', { class: 'many' }, `Looking inside ${words.count(looks.left, 'more file')}`) : '');
   if (picked.length && !then) {
     const one = picked.length === 1 && picked[0], ids = picked.map((f) => f.id);
     right = S.view === 'deleted'
@@ -465,11 +496,11 @@ function header(want) {
     if (!one) right.unshift(h('span', { class: 'many' }, `${picked.length} selected`));
     right.push(h('button', { class: 'round', 'aria-label': 'Clear the selection', onclick: () => { S.picked.clear(); render(); } }, icon('close')));
   } else {
-    if (S.view === 'files' && want.length) {
+    if (['files', 'app'].includes(S.view) && want.length) {
       const names = { name: 'Name', when: 'Newest first', size: 'Largest first' };
-      right.push(h('button', { class: 'quiet', onclick: (e) => menu(e.currentTarget, Object.entries(names).map(([k, n]) => [n, () => { S.down = S.sort === k && !S.down; S.sort = k; render(); }, S.sort === k])) }, `Sort: ${names[S.sort].toLowerCase()}`));
+      right.push(h('button', { class: 'quiet', onclick: (e) => menu(e.currentTarget, Object.entries(names).map(([k, n]) => [n, () => { S.down = sorting() === k && !S.down; S[S.view === 'app' ? 'sortApp' : 'sort'] = k; render(); }, sorting() === k])) }, `Sort: ${names[sorting()].toLowerCase()}`));
     }
-    if (['files', 'recent', 'deleted'].includes(S.view)) right.push(h('div', { class: 'switch', role: 'group', 'aria-label': 'Layout' }, [['pictures', 'Pictures'], ['list', 'List']].map(([k, n]) =>
+    if (LISTS.includes(S.view)) right.push(h('div', { class: 'switch', role: 'group', 'aria-label': 'Layout' }, [['pictures', 'Pictures'], ['list', 'List']].map(([k, n]) =>
       h('button', { 'aria-pressed': String(S.layout === k), 'aria-label': n, title: n, onclick: () => { S.layout = k; render(); } }, icon(k)))));
   }
   head.replaceChildren(left, h('div', { class: 'actions' }, right));
@@ -536,7 +567,7 @@ function enterTime() {
   if (!['files', 'recent'].includes(S.view) || S.query) go('files');
   if (S.view === 'recent') go('files');
   S.picked.clear();
-  const all = [...S.files.values()].filter((f) => !f.side).flatMap((f) => f.v.map((v) => ({ f, v }))).sort((a, b) => a.v.t - b.v.t);
+  const all = [...S.files.values()].filter((f) => !unseen(f)).flatMap((f) => f.v.map((v) => ({ f, v }))).sort((a, b) => a.v.t - b.v.t);
   const title = h('strong', {}), what = h('span', {}), ok = h('button', { class: 'solid', onclick: putBack }, 'Put everything back to this');
   let sig = '';
   const move = (t) => {
@@ -704,7 +735,28 @@ function view(f, history = false) {
     try { const show = await openAsOurs(f, at(f, t)); if (!show) return; await close(true); show(); } catch (e) { toast(`It can’t be read. ${e.message}`); }
   } });
   const save = h('button', { class: 'quiet', onclick: () => download(f, shown()) }, 'Download');
-  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), signOf(f.type) ?? '', h('div', { class: 'title' }, name, h('div', {}, about, state)), actions);
+  const row = menuRow(() => {
+    if (!program || history || t !== Infinity || S.view === 'deleted') return [];
+    const more = program.menus?.() || [];
+    return [['File', fileLines(f, { leave: () => close(true), history: () => versions.click(), retitle, more: more.find(([n]) => n === 'File')?.[1] })], ...more.filter(([n]) => n !== 'File')];
+  });
+  /** The name is changed where it stands. */
+  function retitle() {
+    const v = cur(f), end = extension(v.name), field = h('input', { type: 'text', value: withoutEnding(v.name), 'aria-label': 'New name', spellcheck: 'false' });
+    let over = false;
+    const done = (keep) => {
+      if (over) return;
+      over = true; field.replaceWith(name);
+      const to = field.value.trim().replaceAll('/', '-');
+      if (keep && to && to !== withoutEnding(v.name)) { change([[f, { name: freeName(end ? `${to}.${end}` : to, cur(f).parent, f) }]], 'renamed'); render(); topbar(); }
+    };
+    field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') { e.preventDefault(); done(false); } });
+    field.addEventListener('blur', () => done(true));
+    name.replaceWith(field); field.focus(); field.select();
+  }
+  name.addEventListener('click', () => { if (row.children.length) retitle(); });
+  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), PROGRAMS[f.type]?.new
+    ? h('button', { class: 'sign', 'aria-label': `All of ${PROGRAMS[f.type].name}`, title: `All of ${PROGRAMS[f.type].name}`, onclick: async () => { if (await close(true)) goApp(f.type); } }, signOf(f.type)) : signOf(f.type) ?? '', h('div', { class: 'title' }, name, h('div', {}, about, state), row), actions, programsButton(() => close(true)));
   const SAYS = { owed: 'Not saved yet', kept: 'Draft kept on this computer', safe: 'Saved' };
   topbar.says = (s) => { state.textContent = SAYS[s]; state.dataset.is = s; };
   function topbar() {
@@ -714,6 +766,8 @@ function view(f, history = false) {
     versions.textContent = history ? 'Close history' : `History (${stepsOf(f.v.map((v) => ({ f, v }))).length})`;
     versions.setAttribute('aria-pressed', String(history));
     if (other) ours.textContent = `Open in ${other.name}`;
+    row.draw();
+    bar.classList.toggle('menued', !!row.children.length);
     const all = [...(around.length > 1 && !history ? steps : []), past === Infinity && versions, other && ours, (real || !history) && save].filter(Boolean);
     if (all.length !== actions.children.length || all.some((e, i) => e !== actions.children[i])) actions.replaceChildren(...all);
   }
@@ -1411,12 +1465,14 @@ function chooseFolder(ids) {
 }
 
 let popped = null;
-function closePopup() { popped?.remove(); popped = null; }
+function closePopup() { const p = popped; popped = null; p?.ending?.(); p?.remove(); }
 function popup(near, content, up) {
   closePopup();
   const r = near instanceof Element ? near.getBoundingClientRect() : { left: near.x, right: near.x, top: near.y, bottom: near.y };
   popped = h('div', { class: 'popup' }, content);
-  document.body.append(popped);
+  // Over an open file the page behind it can't be reached, so it goes into the window of the file.
+  (near instanceof Element && near.closest('dialog') || document.body).append(popped);
+  popped.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); const b = popped?.back; closePopup(); b?.focus?.({ preventScroll: true }); });
   const w = popped.offsetWidth, t = popped.offsetHeight, over = up || r.bottom + 6 + t > innerHeight - 8;
   Object.assign(popped.style, { left: Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px', top: Math.max(8, over ? r.top - t - 6 : r.bottom + 6) + 'px', transformOrigin: over ? '16px 100%' : '16px 0' });
   if (!still()) popped.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
@@ -1425,10 +1481,16 @@ function popup(near, content, up) {
 }
 addEventListener('pointerdown', (e) => { if (popped && !popped.contains(e.target)) closePopup(); }, true);
 
+/** Lines as [text, what happens, if it is on, whose sign, { keys, off }], and '-' for a line across. */
 function menu(near, entries, up) {
-  const box = h('div', { class: 'menu', role: 'menu' }, entries.filter(Boolean).map(([text, act, on, kind]) => h('button', { role: 'menuitem', class: on ? 'on' : null, onclick: () => { closePopup(); act(); } }, kind && signOf(kind), text)));
+  const list = entries.filter(Boolean).filter((x, i, all) => x !== '-' || (i && i < all.length - 1 && all[i - 1] !== '-'));
+  const box = h('div', { class: 'menu', role: 'menu' }, list.map((x) => {
+    if (x === '-') return h('hr');
+    const [text, act, on, kind, { keys, off } = {}] = x;
+    return h('button', { role: 'menuitem', class: on ? 'on' : null, disabled: !!off, onclick: () => { closePopup(); act(); } }, kind && signOf(kind), h('span', {}, text), keys && h('kbd', {}, keys));
+  }));
   box.addEventListener('keydown', (e) => {
-    const all = [...box.children], i = all.indexOf(document.activeElement);
+    const all = [...box.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }
   });
   popup(near, box, up);
@@ -1486,7 +1548,7 @@ function pick(id, e) {
 function picks() {
   for (const [id, el] of items) { el.classList.toggle('picked', S.picked.has(id)); el.setAttribute('aria-selected', S.picked.has(id)); }
   if (S.last) list.setAttribute('aria-activedescendant', 'i-' + S.last);
-  header(['files', 'recent', 'deleted'].includes(S.view) ? [...items.keys()] : []);
+  header(LISTS.includes(S.view) ? [...items.keys()] : []);
 }
 
 const canDrag = () => S.time === Infinity && S.view !== 'deleted';
@@ -1635,7 +1697,7 @@ function follow() {
   }
   real.start({
     view: (v) => { view = v; take(); },
-    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.given = s.newer; S.kept = s.kept; S.password = s.password; S.generation = s.generation; S.number = s.number; real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(s.needs === 'new' ? null : s.needs, s.number); if (s.needs === 'sure') askWhose(s.found); },
+    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.given = s.newer; S.kept = s.kept; S.password = s.password; S.generation = s.generation; S.number = s.number; if (s.who && s.who !== S.who) { S.who = s.who; Me.draw(); } real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(s.needs === 'new' ? null : s.needs, s.number); if (s.needs === 'sure') askWhose(s.found); },
     sync: (which, p) => {
       for (const id of which) {
         const f = id.sync ? id : S.files.get(id);

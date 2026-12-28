@@ -491,7 +491,11 @@
       else if (t === 'insertReplacementText') this.apply(E.type(this.body, target(), text, undefined, this.folded));
       else if (t === 'insertLineBreak') this.apply(E.type(this.body, this.sel, '\n', undefined, this.folded));
       else if (t === 'insertParagraph') this.enter();
-      else if (/^delete(Content|Word)(Back|For)ward$/.test(t)) this.apply(E.erase(this.body, this.sel, d, t.includes('Word'), this.folded), E.shut(this.sel) ? 'erase' : 'edit');
+      else if (t === 'deleteContentBackward' && this.coined === this.body && E.shut(this.sel)) { // the two dollar signs come back
+        const { h } = this.sel;
+        this.coined = null;
+        this.apply(E.type(this.body, { a: { id: h.id, at: h.at - 1 }, h }, '$$', undefined, this.folded));
+      } else if (/^delete(Content|Word)(Back|For)ward$/.test(t)) this.apply(E.erase(this.body, this.sel, d, t.includes('Word'), this.folded), E.shut(this.sel) ? 'erase' : 'edit');
       else if (/^delete(Soft|Hard)Line/.test(t)) { const s = E.shut(this.sel) ? target() : this.sel; this.apply(E.shut(s) ? E.erase(this.body, this.sel, d, false, this.folded) : E.remove(this.body, s, this.folded)); }
       else if (/^delete/.test(t)) this.apply(this.act('remove'));
       else if (t === 'historyUndo') this.app.undo(); else if (t === 'historyRedo') this.app.redo();
@@ -506,7 +510,12 @@
       if (/\s/.test(text)) app.closeGroup();
       if (!here || text.length > 1) return;
       const at = this.sel.h, l = E.get(this.body, at.id);
-      if (/[*_~]/.test(text) && !keep) {
+      if (Coin.makes(plain(slice(l.runs, 0, at.at - 1)), text)) {
+        app.closeGroup();
+        this.apply(E.type(this.body, { a: { id: at.id, at: at.at - 2 }, h: at }, Coin.SIGN, undefined, this.folded));
+        app.closeGroup();
+        this.coined = this.body;
+      } else if (/[*_~]/.test(text) && !keep) {
         const out = E.inline(this.body, at);
         if (out) { app.closeGroup(); this.apply(out); app.closeGroup(); this.pending = { [out.look]: undefined }; }
       } else if (space && at.at < 8) {

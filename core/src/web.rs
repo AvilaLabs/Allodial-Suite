@@ -196,6 +196,13 @@ impl Web {
         self.rows.roots()
     }
 
+    /// What the person sees as the name of their key, in hex. It is a hash of the first key, so it stays the same when the key is
+    /// replaced, and it tells nobody anything about any key.
+    pub fn who(&self) -> String {
+        let first = self.roots().first().expect("there is always one");
+        crate::crypto::th("allodial-suite/v0/who", &[first])[..20].iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     pub fn generation(&self) -> u32 {
         self.rows.generation()
     }

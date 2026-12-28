@@ -13,7 +13,7 @@ await live('photos', 7432, async (w) => {
   const paths = made.map((b, i) => { const f = `${src}/IMG_${i}.jpg`; writeFileSync(f, Buffer.from(b, 'base64')); return f; });
   const pick = async (p, files) => { const { root } = await p.c('DOM.getDocument'), { nodeId } = await p.c('DOM.querySelector', { nodeId: root.nodeId, selector: 'dialog.viewer .alp > input[type=file]:not([webkitdirectory])' }); await p.c('DOM.setFileInputFiles', { nodeId, files }); await w.until('the report comes', () => p.js(`!!document.querySelector('.alp-report')`)); const s = await p.js(`document.querySelector('.alp-report').innerText`); await p.click(p.text('Done')); await sleep(300); return s; };
 
-  await a.click('[data-own=photos]'); await w.until('Photos opens', () => a.js(`!!document.querySelector('dialog.viewer .alp')`)); await sleep(500); await a.shot('photos-empty');
+  await a.program('photos'); await w.until('Photos opens', () => a.js(`!!document.querySelector('dialog.viewer .alp')`)); await sleep(500); await a.shot('photos-empty');
   w.check('six come in', /^6 |\b6 pictures/.test(await pick(a, paths))); await w.until('and are shown', async () => (await shown(a)) === 6, 30000); await a.shot('photos-six');
   const again = await pick(a, paths); w.check('the same ones don’t come in twice', /already/i.test(again) && (await pics(a)) === 6, again);
   // A favourite, and a picture that is turned.
@@ -24,11 +24,11 @@ await live('photos', 7432, async (w) => {
 
   const B = await w.browser(), b = await B.window(); await b.ready(); await w.until('the other computer has all of it', async () => (await pics(b)) === 6 && (await count(b, '.alfacts')) === 1);
   const asked = await b.js(`(window.opened=[],window.blob0=real.blob,real.blob=(v,p)=>{opened.push(v.name);return blob0(v,p)},1)`); w.check('watching', asked === 1);
-  await b.click('[data-own=photos]'); await w.until('it shows them', async () => (await shown(b)) === 6, 30000); await b.shot('photos-other');
+  await b.program('photos'); await w.until('it shows them', async () => (await shown(b)) === 6, 30000); await b.shot('photos-other');
   w.check('it didn’t make a second one', (await count(b, '.alphotos')) === 1); w.check('and it didn’t have to fetch every picture for that', (await b.js(`opened.filter((n)=>n.endsWith('.jpg')).length`)) <= 1, await b.js(`opened`));
   w.check('the favourite is one here too', await b.js(`(async()=>{const f=${of('.alphotos')}[0];return new TextDecoder().decode(await bytesOf(f,cur(f))).includes('${first}')})()`));
   // Both open. One deletes, the other brings another one in.
-  await a.click('[data-own=photos]'); await w.until('open on both', async () => (await shown(a)) === 6);
+  await a.program('photos'); await w.until('open on both', async () => (await shown(a)) === 6);
   const gone = await a.js(`document.querySelectorAll('.alp-tile')[1].dataset.id`); await b.click(`(document.querySelector('.alp-tile[data-id="${gone}"]'))`); await sleep(1000); await b.key('Delete'); await sleep(500); await b.key('Escape');
   await w.until('deleted on the other as well', async () => (await tiles(a)) === 5 && (await tiles(b)) === 5); w.check('it is in Deleted', await a.js(`cur(S.files.get('${gone}')).gone`));
   // Back to the picture from before.

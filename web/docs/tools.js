@@ -225,7 +225,7 @@
       const { ed } = this;
       if (ed.readonly) return;
       const old = spot ? E.thingAt(ed.doc, spot).eq : E.shut(ed.sel) || ed.sel.a.id !== ed.sel.h.id ? '' : E.textIn(ed.doc, ed.sel), { sel } = ed;
-      const see = h('div', { class: 'see', 'aria-live': 'polite' }), area = h('textarea', { rows: 1, spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Equation', placeholder: 'For example a^2 + b^2 = c^2' });
+      const see = h('div', { class: 'see', 'aria-live': 'polite' }), area = h('textarea', { rows: 1, spellcheck: 'false', autocapitalize: 'off', 'data-plain': '', 'aria-label': 'Equation', placeholder: 'For example a^2 + b^2 = c^2' });
       area.value = old;
       const draw = () => { if (area.value.trim()) see.innerHTML = D.math.draw(area.value, true).svg; else see.replaceChildren(h('span', {}, 'It is shown here while you write')); };
       const parts = [['a/b', '(|)/()'], ['x^2', '^(|)'], ['x_1', '_(|)'], ['sqrt(x)', 'sqrt(|)'], ['sum_(i=1)^n', 'sum_(|)^()'], ['int_a^b', 'int_(|)^()'], ['lim_x', 'lim_(|)'], ['[a, b; c, d]', '[|, ; , ]'], ['pi', 'pi '], ['alpha', 'alpha '], ['theta', 'theta '], ['Delta', 'Delta '], ['oo', 'oo '], ['+-', ' +- '], ['<=', ' <= '], ['!=', ' != '], ['~~', ' ~~ '], ['->', ' -> ']];

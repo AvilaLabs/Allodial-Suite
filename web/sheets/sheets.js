@@ -18,6 +18,8 @@ function middle(a, b) {
     if (x < y) b = null;
   }
 }
+/** Shorter names for the bar. */
+const WORDS = { line: 'Small chart', pivot: 'Pivot', list: 'List', scale: 'Colours' };
 const FORMATS = [
   ['Automatic', null, ''], ['Text', '@', ''], null,
   ['Number', '#,##0.00', '1,234.50'], ['Whole number', '#,##0', '1,235'], ['Percent', '0.00%', '12.34%'], ['Scientific', '0.00E+00', '1.23E+03'], null,
@@ -79,12 +81,13 @@ class Sheet {
       group(drop('format', 'Number format', (el) => this.formats(el), [h('span', {}, 'Automatic'), mark('down')]), quick('less', 'Fewer decimals', () => v.decimals(-1)), quick('extra', 'More decimals', () => v.decimals(1))),
       group(drop('size', 'Size and font', (el) => this.fonts(el), [h('span', {}, '10'), mark('down')]), quick('bold', K('Bold (Ctrl+B)'), () => v.toggle('bold')), quick('italic', K('Italic (Ctrl+I)'), () => v.toggle('italic')), quick('strike', K('Strike through (Ctrl+5)'), () => v.toggle('strike')), colour('ink', 'Text colour', 'color', 'Automatic'), colour('fill', 'Fill colour', 'fill', 'No fill')),
       group(drop('edges', 'Borders', (el) => this.edges(el)), quick('join', 'Merge cells, or take them apart', () => v.join()), drop('left', 'Alignment', (el) => this.alignment(el)), quick('wrap', 'Wrap text', () => v.toggle('wrap'))),
-      group(drop('filter', 'Filter and views', (el) => this.filterMenu(el)), button('column', 'Chart', () => this.addChart()), drop('sum', K('Sum and other totals (Alt+=)'), (el) => menu(el, [['Sum', () => v.sum('SUM'), { keys: K('Alt+=') }], ['Average', () => v.sum('AVERAGE')], ['Count', () => v.sum('COUNT')], ['Largest', () => v.sum('MAX')], ['Smallest', () => v.sum('MIN')], null, ['More functions', () => this.functions(el)]], { back })), drop('add', 'Put something in', (el) => this.adds(el)), drop('more', 'More', (el) => this.more(el))), this.context = h('div', { class: 'als-group als-context' }));
+      group(drop('filter', 'Filter and views', (el) => this.filterMenu(el)), button('column', 'Chart', () => this.addChart()), drop('sum', K('Sum and other totals (Alt+=)'), (el) => menu(el, [['Sum', () => v.sum('SUM'), { keys: K('Alt+=') }], ['Average', () => v.sum('AVERAGE')], ['Count', () => v.sum('COUNT')], ['Largest', () => v.sum('MAX')], ['Smallest', () => v.sum('MIN')], null, ['More functions', () => this.functions(el)]], { back })), drop('add', 'Put something in', (el) => this.adds(el)), ...(this.extra = this.adding().filter((x) => x && x[2].icon !== 'column').map(([name, act, o]) => button(`put-${o.icon}`, o.keys ? `${name} (${o.keys})` : name, act, mark(o.icon), { 'data-word': WORDS[o.icon] || name }))), drop('more', 'More', (el) => this.more(el))), this.context = h('div', { class: 'als-group als-context' }));
     b.format.classList.add('als-wide'); b.size.classList.add('als-wide');
     // One button can be reached with Tab, and the arrows go on from there.
-    bar.addEventListener('keydown', (e) => { const l = [...bar.querySelectorAll('button')], i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (i < 0) return; if (e.key === 'Escape') { v.cell.focus(); return; } if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); } });
+    bar.addEventListener('keydown', (e) => { const l = [...bar.querySelectorAll('button:not([hidden])')], i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (i < 0) return; if (e.key === 'Escape') { v.cell.focus(); return; } if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); } });
     bar.addEventListener('focusin', (e) => { for (const x of bar.querySelectorAll('button')) x.tabIndex = x === e.target ? 0 : -1; });
     [...bar.querySelectorAll('button')].forEach((x, i) => { x.tabIndex = i ? -1 : 0; }); this.bar = bar;
+    this.fit = fitBar(bar, this.extra, b.add);
     return bar;
   }
   formats(el) {
@@ -107,10 +110,12 @@ class Sheet {
     kind.addEventListener('change', () => { this.line = kind.value; }); ink.addEventListener('change', () => { this.lineColour = ink.value.toLowerCase(); });
     popup(el, h('div', { class: 'als-edges' }, h('div', { class: 'als-edge-grid' }, l.map(([k, t, d]) => h('button', { class: 'als-tool', title: t, 'aria-label': t, onclick: go(k) }, pic(d)))), h('div', { class: 'als-edge-line' }, kind, ink)), { back: v.cell.box });
   }
-  adds(el) {
-    const v = this.view, one = (type, more) => () => { const id = this.newCheck({ type, ...more }); if (id && type !== 'box') this.checks(id); };
-    menu(el, [['Chart', () => this.addChart(), { icon: 'column' }], ['Small chart in a cell', () => this.sparkline(), { icon: 'line' }], ['Pivot table', () => this.newPivot(), { icon: 'pivot' }], ['Table', () => this.on_table(), { icon: 'table', keys: K('Ctrl+T') }], null, ['Tick boxes', one('box'), { icon: 'box' }], ['List to choose from', one('list', { items: ['Open', 'In progress', 'Done'] }), { icon: 'list' }], ['Colours by rule', () => this.rules(), { icon: 'scale' }], null, ['Comment', () => this.on_talk(), { icon: 'talk', keys: K('Ctrl+Alt+M') }], ['Note', () => this.on_note(), { icon: 'note', keys: K('Shift+F2') }]], { back: v.cell.box, right: true });
+  /** What can be put in. The bar shows as much of it as there is room for, and the plus has all. */
+  adding() {
+    const one = (type, more) => () => { const id = this.newCheck({ type, ...more }); if (id && type !== 'box') this.checks(id); };
+    return [['Chart', () => this.addChart(), { icon: 'column' }], ['Small chart in a cell', () => this.sparkline(), { icon: 'line' }], ['Pivot table', () => this.newPivot(), { icon: 'pivot' }], ['Table', () => this.on_table(), { icon: 'table', keys: K('Ctrl+T') }], null, ['Tick boxes', one('box'), { icon: 'box' }], ['List to choose from', one('list', { items: ['Open', 'In progress', 'Done'] }), { icon: 'list' }], ['Colours by rule', () => this.rules(), { icon: 'scale' }], null, ['Comment', () => this.on_talk(), { icon: 'talk', keys: K('Ctrl+Alt+M') }], ['Note', () => this.on_note(), { icon: 'note', keys: K('Shift+F2') }]];
   }
+  adds(el) { menu(el, this.adding(), { back: this.view.cell.box, right: true }); }
   more(el) {
     const v = this.view, s = v.sheet, { r, c } = v.at, kept = v.book.kept.length, talks = s.things.talks.size;
     menu(el, [['Everything you can do', () => this.on_palette(), { keys: K('Ctrl+/'), icon: 'search' }], ['Find and replace', () => this.on_find(), { keys: K('Ctrl+F') }], ['Names', () => this.nameList()], [talks ? `Comments (${talks})` : 'Comments', () => this.talkPanel()], kept ? [`Left over from merging (${kept})`, () => this.kept()] : false, null,
@@ -129,6 +134,7 @@ class Sheet {
     if (s.things.talks.size && Sheets.talks(s).some(([, , p, q]) => p === r && q === c)) l.push(['talk', 'Comment', () => this.on_talk()]);
     const key = l.map((y) => y[0] + y[1]).join(); if (w.key === key) { w.acts = l; return; } w.key = key; w.acts = l;
     w.replaceChildren(...l.map(([id, text], i) => h('button', { class: `als-tool als-pill${id === 'wrong' ? ' als-wrong' : id === 'texts' ? ' als-texts' : ''}`, tabindex: '-1', onclick: () => { if (v.editing && !v.commit()) return; w.acts[i][2](); } }, id === 'wrong' || id === 'texts' ? null : mark(id), h('span', {}, text))));
+    this.fit();
     if (l.length && !ui.still()) w.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
   }
   /** What can be done about texts such as 007 that a sum leaves out. */
@@ -592,7 +598,7 @@ Sheets.Sheet = Sheet; Object.assign(Sheets, { FORMAT_LIST: FORMATS, keyName: K, 
 Sheets.open = function open(element, file, options) {
   const s = new Sheet(element, file, options), ready = s.start();
   return {
-    ready,
+    ready, menus: () => (s.dead || s.gone || s.readonly || !s.view?.book ? [] : s.menus()),
     async changed(bytes) { await ready; if (!s.dead && !s.gone) await s.view.changed(bytes); },
     async close() { await ready; if (s.gone) return; if (!s.dead) { if (s.view.editing) { if (!s.view.commit()) s.view.commit(); } await s.view.flush(); if (s.view.unsaved && !s.readonly) throw new Error('This couldn’t be saved, so it is still open.'); } s.end(); },
     save: () => (s.dead || s.gone ? undefined : s.view.flush()),

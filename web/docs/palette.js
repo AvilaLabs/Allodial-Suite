@@ -19,6 +19,13 @@
     }],
   };
 
+  /** An empty document with one of these in it. */
+  function started(doc, name) {
+    const t = STARTS[name][1]();
+    return { ...doc, blocks: F.whole(t.blocks), ...(t.styles ? { styles: F.readStyles(t.styles) } : {}), ...(t.footer ? { footer: F.three(t.footer) } : {}), ...(t.first ? { first: 1 } : {}), ...(t.page ? { page: F.page({ ...t.page, size: doc.page.size }) } : {}) };
+  }
+  D.starts = Object.entries(STARTS).map(([name, [what]]) => ({ name, what, make: () => F.write(started(F.read(D.blank()), name)) }));
+
   // ---- finding a command ------------------------------------------------------------------------------------------------------------
 
   /** How well some letters fit a name: the beginning of a word is best, letters spread over the name are worst. 0 is not at all. */
@@ -45,7 +52,7 @@
       add('Put in', [
         ...[['h1', 'Heading 1', '1', '#'], ['h2', 'Heading 2', '2', '##'], ['h3', 'Heading 3', '3', '###']].map(([s, x, k, sign]) => [x, d('setStyle', s), { icon: 'heading', keys: `Ctrl+Alt+${k}`, sign, put: 1, on: a.style === s }]),
         ['Bulleted list', d('toggleList', 'bullet'), { icon: 'bullet', keys: 'Ctrl+Shift+8', sign: '-', put: 1, on: a.list === 'bullet' }], ['Numbered list', d('toggleList', 'number'), { icon: 'number', keys: 'Ctrl+Shift+7', sign: '1.', put: 1, on: a.list === 'number' }], ['Checklist', d('toggleList', 'check'), { icon: 'check', keys: 'Ctrl+Shift+9', sign: '[]', put: 1, on: a.list === 'check', also: 'to do task tick' }],
-        ['Table', () => this.sizesOf(ed.boxOf(ed.sel.h) || ed.root), { icon: 'table', put: 1, off: flat, also: 'grid' }], ['Picture', () => this.pickPic(), { icon: 'pictures', put: 1, also: 'image photo' }], ['Equation', () => this.equation(), { icon: 'equation', keys: 'Ctrl+Alt+E', sign: '$$', put: 1, also: 'maths formula' }],
+        ['Table', () => this.sizesOf(ed.boxOf(ed.sel.h) || ed.root), { icon: 'table', put: 1, off: flat, also: 'grid' }], ['Picture', () => this.pickPic(), { icon: 'picture', put: 1, also: 'image photo' }], ['Equation', () => this.equation(), { icon: 'equation', keys: 'Ctrl+Alt+E', sign: Coin.on ? undefined : '$$', put: 1, also: 'maths formula' }],
         ['Quote', d('setStyle', 'quote'), { icon: 'quote', sign: '>', put: 1, on: a.style === 'quote' }], ['Code', d('setStyle', 'code'), { icon: 'code', sign: '```', put: 1, on: a.style === 'code' }], ['Line across', d('addRule'), { icon: 'rule', sign: '---', put: 1, off: flat, also: 'divider separator' }], ['Page break', d('addBreak'), { icon: 'breaks', keys: 'Ctrl+Enter', put: 1, off: flat }],
         ['Table of contents', d('addToc'), { icon: 'contents', put: 1, off: flat, also: 'headings list' }], ['Footnote', () => this.note(), { icon: 'note', keys: 'Ctrl+Alt+F', put: 1, off: !!here.story }], ['Link', () => this.link(), { icon: 'link', keys: 'Ctrl+K', put: 1 }], ['Today’s date', () => { ed.apply(E.type(ed.doc, ed.sel, today())); ed.focus(); }, { icon: 'date', put: 1 }],
         ['Header', () => this.margin(this.pageHere(), true), { off: ed.flowing, also: 'top every page' }], ['Footer', () => this.margin(this.pageHere(), false), { off: ed.flowing, also: 'bottom every page' }], ['Page numbers', () => { ed.apply({ doc: { ...ed.doc, footer: F.three([ed.doc.footer[0], '{page}', ed.doc.footer[2]]) }, sel: ed.sel }, 'edit', { follow: false }); for (const [k, s] of ed.sheets) ed.sheet(s, k); ed.focus(); }, {}]]);
@@ -61,6 +68,19 @@
       add('Document', [['Undo', () => { ed.undo(); ed.focus(); }, { icon: 'undo', keys: 'Ctrl+Z', off: !ed.undos.length }], ['Redo', () => { ed.redo(); ed.focus(); }, { icon: 'redo', keys: 'Ctrl+Y', off: !ed.redos.length }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H' }], ['Page setup', () => this.setup(), { also: 'margins size columns paper sideways' }], [this.write && 'Writing mode', () => this.write(), { icon: 'write', keys: 'Ctrl+Shift+F', on: this.writes, also: 'full screen quiet focus distraction' }], [this.addCard && 'Note beside the text', () => this.addCard(), { icon: 'pin', keys: 'Ctrl+Alt+N', also: 'sticky floating card draw' }], [this.addCard && ed.doc.cards.size && 'Hide the notes', () => this.hideCards(), { keys: 'Ctrl+Alt+H', on: prefs.cards === false, also: 'show sticky' }], ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, also: 'typewriter scrolling' }], ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ['Small bar at the selection', () => prefer('mini', !prefs.mini), { on: prefs.mini }], ...read]);
       add('Start with', Object.keys(STARTS).map((x) => [x, () => this.startWith(x), { off: !ed.root.hasAttribute('data-empty'), also: 'template' }]));
       return out;
+    },
+    /** The same commands under the names that people know from other programs, as [name, lines for a menu]. */
+    menus() {
+      const all = this.commands(), one = (name) => all.find((c) => c.name === name), line = (c) => c && [c.name, c.run, c.on, null, { keys: c.keys && key(c.keys), off: c.off }], of = (...names) => names.map((n) => (n === '-' ? n : line(one(n)))), group = (g, not) => all.filter((c) => c.group === g && !not?.test(c.name)).map(line);
+      const kinds = /^(Heading \d|Bulleted list|Numbered list|Checklist|Quote|Code)$/, table = group('Table');
+      return [
+        ['File', [...of('Page setup', 'Print or save as PDF'), ...all.filter((c) => c.name.startsWith('Download as')).map(line)]],
+        ['Edit', [...of('Undo', 'Redo', '-', 'Find and replace', '-', 'Smart quotes and dashes'), ['$$ becomes ₿', () => { Coin.on = !Coin.on; this.ed.focus(); }, Coin.on]]],
+        ['View', of('Headings at the side', 'Word count', 'Hide the notes', '-', 'Writing mode', 'Keep the line in the middle', 'Small bar at the selection', '-', 'Keyboard')],
+        ['Insert', [...group('Put in', kinds), line(one('Note beside the text'))]],
+        ['Text', group('Text')], ['Paragraph', [...all.filter((c) => c.group === 'Put in' && kinds.test(c.name)).map(line), '-', ...group('Paragraph')]],
+        ['Table', table.length ? table : [line(one('Table'))]], ['Review', group('Review')],
+      ];
     },
     pageHere() { const { ed } = this; return Math.floor(ed.layout.find(E.placeOf(ed.doc, ed.sel.h.id), ed.sel.h.at) / ed.layout.g.cols) * ed.layout.g.cols; },
     async download(k) { try { if (k === 'docx' && this.ed.doc.blocks.some((b) => b.kind === 'toc')) this.ed.layout.run(); this.give(await D.exports[k](F.write(this.ed.doc), this.ed.file.name || 'Document', { page: (id) => this.ed.layout.sheetOf(id) }), `${this.ed.file.name || 'Document'}.${k}`); } catch (e) { this.say(e.message); } },
@@ -165,7 +185,7 @@
     // ---- an empty document ----------------------------------------------------------------------------------------------------------------------
 
     startWith(name) {
-      const { ed } = this, t = STARTS[name][1](), doc = { ...ed.doc, blocks: F.whole(t.blocks), ...(t.styles ? { styles: F.readStyles(t.styles) } : {}), ...(t.footer ? { footer: F.three(t.footer) } : {}), ...(t.first ? { first: 1 } : {}), ...(t.page ? { page: F.page({ ...t.page, size: ed.doc.page.size }) } : {}) };
+      const { ed } = this, doc = started(ed.doc, name);
       const first = E.places(doc).all[0], b = E.blockAt(doc, first);
       ed.apply({ doc, sel: { a: { id: b.id, at: 0 }, h: { id: b.id, at: F.length(b.runs) } } });
       for (const [k, s] of ed.sheets) ed.sheet(s, k);
@@ -182,7 +202,8 @@
       }
       const e = ed.edit.querySelector('.para');
       if (!e) return;
-      const r = e.getBoundingClientRect(), d = ed.desk.getBoundingClientRect(), css = `left:${(r.left - d.left) / ed.scale}px;top:${(r.top - d.top) / ed.scale + 44}px`;
+      // While the window opens it is drawn a little smaller, and that is not the place to measure in.
+      const r = e.getBoundingClientRect(), d = ed.desk.getBoundingClientRect(), k = ed.scale * (ed.root.getBoundingClientRect().width / ed.root.offsetWidth || 1), css = `left:${Math.round((r.left - d.left) / k)}px;top:${Math.round((r.top - d.top) / k) + 44}px`;
       if (this.starts.style.cssText !== css) this.starts.style.cssText = css;
     },
 

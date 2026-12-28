@@ -575,6 +575,7 @@
         case 'insertLineBreak': this.type('\n'); break;
         case 'insertParagraph': this.enter(); break;
         case 'deleteContentBackward': case 'deleteContentForward': case 'deleteWordBackward': case 'deleteWordForward':
+          if (t === 'deleteContentBackward' && this.coined === doc && E.shut(sel)) { this.coined = null; this.undo(); break; } // the two dollar signs come back
           this.apply(E.erase(doc, this.suggesting && E.shut(sel) ? E.caret(sel.h.id, D.review.hop(doc, sel.h, t.endsWith('Forward') ? 1 : -1).at) : sel, t.endsWith('Forward') ? 1 : -1, t.includes('Word')), E.shut(sel) ? 'erase' : 'edit'); break;
         case 'deleteSoftLineBackward': case 'deleteSoftLineForward': case 'deleteHardLineBackward': case 'deleteHardLineForward': {
           const r = E.shut(sel) ? target() : sel;
@@ -611,6 +612,13 @@
       if (text === '/' && p.at === 1 && length(b.runs) === 1) { this.closeGroup(); this.tell('slash', p.id); return true; }
       const before = F.plain(slice(b.runs, Math.max(0, p.at - text.length - 60), p.at - text.length));
       const m = prefs.smart && E.smart(before, text, navigator.language), done = !m && /[*_`~$]$/.test(text) && E.inline(this.doc, p);
+      if (!m && !done && Coin.makes(before, text)) { // inline came first, since these two may be the end of an equation
+        this.closeGroup();
+        this.apply(E.type(this.doc, { a: { id: p.id, at: p.at - 2 }, h: p }, Coin.SIGN));
+        this.closeGroup();
+        this.coined = this.doc;
+        return true;
+      }
       if (!m && !done) return false;
       this.closeGroup();
       if (done) { const now = done.look && F.look({ ...E.lookAt(done.doc, done.sel.h), [done.look]: undefined }); this.apply(done); if (now) { this.pending = now; this.tell('selection'); } } else this.apply(E.type(this.doc, { a: { id: p.id, at: p.at - m.cut }, h: p }, m.put));

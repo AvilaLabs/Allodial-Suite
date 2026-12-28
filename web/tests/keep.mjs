@@ -5,7 +5,7 @@ await live('keep', 7419, async (w) => {
   const A = await w.browser(), B = await w.browser(), a = await A.window(), b = await B.window();
   await a.ready(); await b.ready();
   const soon = () => readdirSync(w.dir + '/drive/host/soon').length;
-  await a.click(a.text('Add')); await a.click(a.text('New document', '.popup, .menu'));
+  await a.click(a.text('Add')); await a.click('[data-new=doc]');
   await w.until('a new document opens', () => a.js(`!!$('dialog.viewer .docs-edit')`));
   await sleep(500); await a.click('.docs-edit');
   for (const t of ['One. ', 'Two. ', 'Three. ']) { await a.type(t); await sleep(3500); }

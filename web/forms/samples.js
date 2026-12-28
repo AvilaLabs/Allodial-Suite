@@ -48,5 +48,6 @@ function sample() {
   people.forEach(([name, come, does, n, eat, time, stars, says], i) => { const v = { [ids[0]]: name, [ids[1]]: pick(1, come), ...(does && { [ids[2]]: pick(2, ...does), [ids[3]]: n, [ids[4]]: eats(...eat), [ids[5]]: time }), ...(stars && { [ids[6]]: stars }), ...(says && { [ids[7]]: says }) }; doc.answers[derive('garden', name)] = { at: Date.UTC(2027, 2, 20 + i, 8 + i, 7 * i), in: v }; });
   return doc;
 }
-Object.assign(Forms, { TEMPLATES, sample, build });
+const starts = TEMPLATES.map((t) => ({ name: t.name, what: t.about, make: () => Forms.write(t.make()) }));
+Object.assign(Forms, { TEMPLATES, starts, sample, build });
 })();

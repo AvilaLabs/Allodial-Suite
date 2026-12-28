@@ -17,6 +17,8 @@ const PROGRAMS = {
   contacts: { of: Contacts, app: 'contacts', name: 'Contacts', blank: 'Contacts', new: 'New address book', from: ['vcf', 'vcard'], office: 'vcf', side: true },
   // It shows the pictures that are in Drive, so there is only one, and nobody makes another from the menu.
   photos: { of: Photos, app: 'photos', name: 'Photos', blank: 'Photos', from: [], side: true, one: true },
+  // The name and the picture of whoever this Drive belongs to. It isn't shown among the files.
+  profile: { of: Profile, app: 'contacts', name: 'Profile', from: [], hidden: true },
   // What Photos has learned from the pictures. It can make both again.
   facts: { of: Photos.facts, app: 'photos', name: 'Photos', from: [] },
   previews: { of: Photos.small, app: 'photos', name: 'Photos', from: [] },
@@ -45,9 +47,10 @@ async function bytesOf(f, v) {
 }
 const holding = (P, bytes) => (real ? real.withFile(new Blob([bytes])) : { ...P.preview(bytes), bytes });
 
-function newFile(kind) {
-  if (S.view !== 'files') go('files');
-  const p = PROGRAMS[kind], bytes = p.of.blank(), f = add(kind, `${p.blank}.${p.of.ending}`, holding(p.of, bytes), bytes.length);
+/** `start` is one of the beginnings that the program offers. Without it the file is empty. */
+function newFile(kind, start) {
+  if (S.view !== 'files' && S.view !== 'app') go('files');
+  const p = PROGRAMS[kind], bytes = start ? start.make() : p.of.blank(), f = add(kind, `${start?.name || p.blank}.${p.of.ending}`, holding(p.of, bytes), bytes.length);
   render();
   view(f);
 }
@@ -119,7 +122,7 @@ function runProgram(f, v, live, more = {}) {
   };
   /** A program can put a new file beside this one, as Notes does with a document. The ending says which program it is for. */
   const add = async (bytes, name) => { const kind = programFor(name); if (kind) await putBeside(kind, name, bytes, cur(f).gone ? null : cur(f).parent, true); };
-  const start = () => { open = P.open(el, file, { name: S.computers.find((c) => c.here)?.name, add: live && add, drive: P.drive?.(f, { readonly: !live }), ...more }); };
+  const start = () => { open = P.open(el, file, { name: Me.name() || S.computers.find((c) => c.here)?.name, add: live && add, drive: P.drive?.(f, { readonly: !live }), ...more }); Promise.resolve(open.ready).then(() => { if (!over) live?.(); }, () => {}); };
   const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
   if (wait) el.append(wait); else start();
 
@@ -146,7 +149,7 @@ function runProgram(f, v, live, more = {}) {
     await busy;
   }
   return {
-    el, fresh, bytes: () => open?.bytes?.(),
+    el, fresh, bytes: () => open?.bytes?.(), menus: () => open?.menus?.(),
     save: () => open?.save?.(),
     get unsaved() { return !!open?.unsaved; },
     async close() { await busy; await open?.close(); over = true; draft?.end(); },

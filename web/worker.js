@@ -485,7 +485,7 @@ async function main() {
       const r = told('round');
       await keep();
       if (r.new) look();
-      say({ online: r.online, safe: r.safe, over: r.over, newer: r.newer, generation: r.generation, number: r.number, notes: r.notes });
+      say({ online: r.online, safe: r.safe, over: r.over, newer: r.newer, generation: r.generation, number: r.number, who: r.who, notes: r.notes });
       if (r.online) {
         for (let n = -1; n !== dirty; ) { n = dirty; await keep(); }
         more = told('beat');

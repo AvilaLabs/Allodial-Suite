@@ -9,7 +9,7 @@ await live('mail', 7434, async (w) => {
   const words = (t) => t.js(`(async()=>{const f=[...S.files.values()].find((f)=>f.type==='calendar'&&!cur(f).gone);return f?Calendar.text(await bytesOf(f,cur(f))):''})()`), see = (t, s) => t.js(`document.querySelector('dialog.almail-viewer')?.innerText.includes(${JSON.stringify(s)})`);
   const A = await w.browser(), a = await A.window(); await a.ready();
   await a.js(`(async()=>{const b=await Contacts.imports.vcf(new TextEncoder().encode('BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nFN:Quentin Rossi\\r\\nN:Rossi;Quentin;;;\\r\\nEMAIL:quentin@example.net\\r\\nEND:VCARD\\r\\n'));add('contacts','Contacts.'+Contacts.ending,holding(Contacts,b),b.length);render()})()`); await a.safe();
-  await a.click('[data-own=mail]'); await w.until('the side bar opens Mail', () => a.js(`!!Mail.drive.shown&&${app}.box.ready`)); await sleep(400); await a.shot('mail-first');
+  await a.program('mail'); await w.until('the side bar opens Mail', () => a.js(`!!Mail.drive.shown&&${app}.box.ready`)); await sleep(400); await a.shot('mail-first');
   await a.js(`${app}.box.keep('accounts','a:a1',${JSON.stringify(ACCOUNT)})`); await w.until('the mail comes', () => a.js(`${app}.box.mails.size===46&&!${app}.sync.accounts.get('a1').filling`), 30000);
   // An invitation
   const button = (s, at = '.almail-pane') => `([...document.querySelectorAll('${at} button')].find((b)=>b.innerText.trim()==='${s}'))`;
@@ -26,7 +26,7 @@ await live('mail', 7434, async (w) => {
   await a.type('quen'); await w.until('and suggests them', () => see(a, 'quentin@example.net')); await a.shot('mail-names'); await a.js(`void ${app}.writer.close()`);
   // Back in Drive
   await a.js(`void Mail.drive.hide()`); await w.until('it closes', () => a.js(`!Mail.drive.shown`)); await a.safe(); await a.shot('mail-after');
-  await a.click('[data-own=calendar]'); await w.until('the calendar of the side bar is the same', () => a.js(`(document.querySelector('dialog.viewer .program')?.innerText||'').includes('Plan the garden')`)); 
+  await a.program('calendar'); await w.until('the calendar of the side bar is the same', () => a.js(`(document.querySelector('dialog.viewer .program')?.innerText||'').includes('Plan the garden')`)); 
   const B = await w.browser(), b = await B.window(); await b.ready(); await w.until('another computer has all of it', async () => { const l = await words(b); return l.includes('Dentist') && l.includes('Plan the garden'); }, 30000);
   w.check('there is one calendar', (await b.names()).filter((n) => n.endsWith('.alcal')).length === 1, await b.names());
   p.stop();

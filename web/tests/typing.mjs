@@ -9,7 +9,7 @@ await live('typing', port, async (w) => {
   w.quiet = /dialog: beforeunload/;
   const A = await w.browser(), B = await w.browser(), a = await A.window(), b = await B.window();
   await a.ready(); await b.ready();
-  await a.click(a.text('Add')); await a.click(a.text('New document', '.popup, .menu'));
+  await a.click(a.text('Add')); await a.click('[data-new=doc]');
   await w.until('a new document opens', () => a.js(`!!$('dialog.viewer .docs-edit')`));
   await sleep(500); await a.click('.docs-edit'); await a.type('The hedge is ours.');
   await w.until('it comes to the other browser', async () => (await b.names()).includes('Untitled.aldoc') && (await words(b, 'Untitled.aldoc')).includes('hedge'), 60000);

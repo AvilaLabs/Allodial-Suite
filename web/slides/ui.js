@@ -351,6 +351,18 @@
 
     // ---- more --------------------------------------------------------------------------------------------------------------------------------------------
 
+    /** What can be done, under the names that people know from other programs, as [name, lines for a menu]. */
+    menus() {
+      const { desk, b, stage } = this, list = desk.objects, any = !list.length, k = (s) => key(s), bar = (n) => b[n] && b[n].offsetParent ? b[n] : this.bar, look = (n, name, on, s) => [name, () => { this.toggle(n); this.back(); }, on, null, { keys: s && k(s), off: any && !desk.writer }], now = list.length || desk.writer ? this.now() : null;
+      return [
+        ['File', [['Slide size', () => this.setup()], ['Print or save as PDF', () => this.print(), false, null, { keys: k('Ctrl+P') }], ['Download as PowerPoint', () => this.download('pptx')]]],
+        ['Edit', [['Undo', () => desk.undo(), false, null, { keys: k('Ctrl+Z'), off: !desk.undos.length }], ['Redo', () => desk.redo(), false, null, { keys: k('Ctrl+Y'), off: !desk.redos.length }], '-', ['Double', () => this.double(), false, null, { keys: k('Ctrl+D') }], ['Delete the slide', () => desk.apply(X.removeSlides(desk.deck, desk.picked))], '-', ['Find and replace', () => this.findOpen(true), false, null, { keys: k('Ctrl+H') }]]],
+        ['View', [['Present', () => this.present(), false, null, { keys: k('Ctrl+F5') }], ['Present from the start', () => this.present(true)], '-', ['Notes', () => this.notesOn(), this.notesShown()], ['Zoom', () => this.zooms(this.b.more)], ['Fit to window', () => { stage.zoom = 0; stage.size(); }, !stage.zoom], '-', ['Keyboard shortcuts', () => this.shortcuts()]]],
+        ['Insert', [['New slide', () => this.newSlide(), false, null, { keys: k('Ctrl+M') }], ['New slide with a layout', () => this.layouts(bar('kinds'), (l) => this.newSlide(l))], '-', ['Text box', () => this.tool({ kind: 'text' }), false, null, { keys: 'T' }], ['Picture', () => { desk.select([]); this.pickPic(); }], ['Shape', () => { desk.select([]); this.refresh(); this.shapes(bar('shape')); }], ['Line', () => { desk.select([]); this.refresh(); this.lineKinds(bar('line')); }], ['Table', () => { desk.select([]); this.refresh(); this.tableSizes(bar('table')); }], '-', ['Slide numbers and footer', () => this.footer()], ['Link', () => this.link(), false, null, { keys: k('Ctrl+K'), off: any && !desk.writer }]]],
+        ['Slide', [['Theme', () => this.panel('theme')], ['Layout', () => { desk.select([]); this.refresh(); this.layouts(bar('layout'), (l) => desk.apply(X.setLayout(desk.deck, desk.picked, l)), desk.slide.layout); }], ['Background', () => { desk.select([]); this.refresh(); this.ground(bar('ground')); }], '-', ['Motion', () => this.panel('motion')]]],
+        ['Format', [look('bold', 'Bold', now?.bold, 'Ctrl+B'), look('slant', 'Italic', now?.slant, 'Ctrl+I'), look('u', 'Underline', now?.u, 'Ctrl+U'), '-', ...[['bullet', 'Bulleted list', 'Ctrl+Shift+8'], ['number', 'Numbered list', 'Ctrl+Shift+7']].map(([n, name, s]) => [name, () => { this.lists(n); this.back(); }, now?.para.list === n, null, { keys: k(s), off: any && !desk.writer }]), '-', ['Arrange', () => this.panel('arrange')], ['Group', () => this.group(), false, null, { off: list.length < 2 }], '-', ['$$ becomes ₿', () => { Coin.on = !Coin.on; this.back(); }, Coin.on]]],
+      ];
+    }
     more(near) {
       const { desk } = this, ro = desk.readonly;
       this.menu(near, [ro ? false : ['Theme', () => this.panel('theme'), { stays: true }], ro ? false : ['Slide size', () => this.setup(), { stays: true }], ro ? false : ['Slide numbers and footer', () => this.footer(), { stays: true }], ['Notes', () => this.notesOn(), { on: this.notesShown(), stays: true }], ro ? false : null,
@@ -536,4 +548,13 @@
 
   Slides.Around = Around;
   Slides.ui = { DRAW, pic, key, still, mine };
+  /** An empty deck in each theme, shown with the name of the theme as its title. */
+  Slides.starts = Object.values(Slides.themes.THEMES).map(({ name, title, about }) => {
+    const F = Slides.format, deck = () => Slides.edit.setTheme(F.read(Slides.blank()), { name });
+    return { name: title, what: about, make: () => F.write(deck()), look() {
+      const d = deck(), s = d.slides[0], e = h('div', { class: 'mini' });
+      Slides.draw.small(e, d, { ...s, objects: s.objects.map((o) => (o.a.role === 'title' ? { ...o, text: F.text(title) } : o)) }, 0, 136, { url: () => '', edit: false });
+      return h('div', { class: 'thumb wide' }, e);
+    } };
+  });
 })();

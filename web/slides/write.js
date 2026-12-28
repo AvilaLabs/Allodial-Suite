@@ -163,7 +163,9 @@
         case 'insertText': this.type(text); break;
         case 'insertLineBreak': this.type('\n'); break;
         case 'insertParagraph': this.enter(); break;
-        case 'deleteContentBackward': case 'deleteContentForward': case 'deleteWordBackward': case 'deleteWordForward': this.apply(E.erase(doc, sel, d, t.includes('Word')), E.shut(sel) ? 'erase' : 'edit'); break;
+        case 'deleteContentBackward': case 'deleteContentForward': case 'deleteWordBackward': case 'deleteWordForward':
+          if (t === 'deleteContentBackward' && this.coined === doc && E.shut(sel)) { this.coined = null; this.apply(E.type(doc, { a: { id: sel.h.id, at: sel.h.at - 1 }, h: sel.h }, '$$', E.lookAt(doc, sel.h))); break; } // the two dollar signs come back
+          this.apply(E.erase(doc, sel, d, t.includes('Word')), E.shut(sel) ? 'erase' : 'edit'); break;
         case 'deleteSoftLineBackward': case 'deleteSoftLineForward': case 'deleteHardLineBackward': case 'deleteHardLineForward': {
           const r = e.getTargetRanges?.()[0], a = r && this.place(r.startContainer, r.startOffset), h = r && this.place(r.endContainer, r.endOffset), all = E.shut(sel) && a && h ? this.inside({ a, h }) : sel;
           this.apply(E.shut(all) ? E.erase(doc, sel, d) : E.remove(doc, all)); break;
@@ -189,6 +191,7 @@
           return;
         }
       }
+      if (Coin.makes(before, text)) { this.o.pause?.(); this.apply(E.type(this.doc, { a: { id: p.id, at: p.at - 2 }, h: p }, Coin.SIGN, E.lookAt(this.doc, p))); this.o.pause?.(); this.coined = this.doc; return; }
       const m = E.smart(before.slice(-60), text, navigator.language);
       if (m) { this.o.pause?.(); const a = E.lookAt(this.doc, p); this.apply(E.type(this.doc, { a: { id: p.id, at: p.at - m.cut }, h: p }, m.put, a)); this.o.pause?.(); }
     }

@@ -8,7 +8,7 @@ await live('programs', 7417, async (w) => {
   w.quiet = /dialog: beforeunload/; // it asks before a window goes that still has something to write down
   const A = await w.browser(), B = await w.browser(), a = await A.window(), b = await B.window();
   await a.ready(); await b.ready();
-  await a.click(a.text('Add')); await a.shot('live-add'); await a.click(a.text('New document', '.popup, .menu'));
+  await a.click(a.text('Add')); await a.shot('live-add'); await a.click('[data-new=doc]');
   await w.until('a new document opens', () => a.js(`!!$('dialog.viewer .docs-edit')`));
   await sleep(500); await a.click('.docs-edit');
   await a.type('The hedge is ours.');
@@ -64,7 +64,7 @@ await live('programs', 7417, async (w) => {
   await w.until('found by what is inside', () => a.js(`[...document.querySelectorAll('.item')].some(e=>e.textContent.includes('hedge'))`));
   await a.js(`(search.value='',search.dispatchEvent(new Event('input')))`);
   // a spreadsheet
-  await a.click(a.text('Add')); await a.click(a.text('New spreadsheet', '.popup, .menu'));
+  await a.click(a.text('Add')); await a.click('[data-new=sheet]');
   await w.until('a new spreadsheet opens', () => a.js(`!!$('dialog.viewer .als canvas')`));
   await sleep(500);
   for (const x of ['12', '30', '=A1+A2']) { await a.type(x); await a.key('Enter'); }

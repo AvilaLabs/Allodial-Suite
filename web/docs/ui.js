@@ -6,6 +6,8 @@
   const p = (d, more = '') => svg(20, `<path ${line} d="${d}"/>${more}`);
   const thick = line.replace('1.6', '2');
   const DRAW = {
+    picture: p('M3.5 4.5h13v11h-13zM3.8 13l3.6-3.8 3 3 2-2 3.8 3.6', '<circle cx="12.8" cy="7.6" r="1.1" fill="currentColor"/>'),
+    margins: p('M4.5 3h11v14h-11zM7 5.8h6M9.4 14.2h1.2'),
     undo: p('M4 8h8a4 4 0 0 1 0 8H8M4 8l3.5-3.5M4 8l3.5 3.5'), redo: p('M16 8H8a4 4 0 0 0 0 8h4M16 8l-3.5-3.5M16 8l-3.5 3.5'),
     bold: svg(20, `<path ${thick} d="M6.3 4.3h4.2a2.7 2.7 0 0 1 0 5.4H6.3zM6.3 9.7h4.9a3 3 0 0 1 0 6H6.3z"/>`), italic: p('M8.6 4.4h5M6.4 15.6h5M11.6 4.4l-3.2 11.2'), underline: p('M6 3.8v5.4a4 4 0 0 0 8 0V3.8M5 16.6h10'),
     colour: p('M6.4 12.4 10 3.6l3.6 8.8M7.6 9.6h4.8', `<path fill="none" stroke-width="2.4" stroke-linecap="round" d="M5 16.6h10"/>`), mark: p('m7 10.8 5.6-6.4 3.2 2.8-5.6 6.4zM7 10.8l-1.6 3.4 1 .9 3.8-1.5', `<path fill="none" stroke-width="2.4" stroke-linecap="round" d="M4 17h12"/>`),
@@ -43,7 +45,7 @@
       this.build();
       this.bar.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // the text keeps the cursor
       this.bar.addEventListener('keydown', (e) => {
-        const all = [...this.bar.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+        const all = [...this.bar.querySelectorAll('button:not(:disabled, [hidden])')], i = all.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
         if (to !== undefined && i >= 0) { e.preventDefault(); this.roam(all[(to + all.length) % all.length], true); }
         if (e.key === 'Escape') { e.stopPropagation(); ed.focus(); }
       });
@@ -91,9 +93,11 @@
           b('colour', 'Text colour', (e) => this.colours(e, 'color', COLOURS), '', { class: 'ink', 'aria-haspopup': 'true' }), b('mark', 'Highlight', (e) => this.colours(e, 'mark', MARKS), '', { class: 'ink', 'aria-haspopup': 'true' }), gap(),
           b('link', 'Link', () => this.link(), 'Ctrl+K'), b('comment', 'Comment', () => this.comment(), 'Ctrl+Alt+M'), gap(),
           list('left', 'Alignment', (e) => this.aligns(e)), b('bullet', 'Bulleted list', () => ed.do('toggleList', 'bullet'), 'Ctrl+Shift+8', { 'aria-pressed': 'false' }), b('number', 'Numbered list', () => ed.do('toggleList', 'number'), 'Ctrl+Shift+7', { 'aria-pressed': 'false' }), b('check', 'Checklist', () => ed.do('toggleList', 'check'), 'Ctrl+Shift+9', { 'aria-pressed': 'false' }), gap(),
-          list('add', 'Insert', (e) => this.insert(e)), this.table, ...end);
+          list('add', 'Insert', (e) => this.insert(e)), ...(this.extra = [b('putpic', 'Picture', () => this.pickPic(), '', { 'data-word': 'Picture', draw: 'picture' }), b('puttable', 'Put in a table', (e) => this.sizesOf(e), '', { 'data-word': 'Table', draw: 'table', 'aria-haspopup': 'true' }), b('putnote', 'Footnote', () => this.note(), 'Ctrl+Alt+F', { 'data-word': 'Footnote', draw: 'note' }), this.addCard && b('putcard', 'Note beside the text', () => this.addCard(), 'Ctrl+Alt+N', { 'data-word': 'Note', draw: 'pin' }),
+            b('puteq', 'Equation', () => this.equation(), 'Ctrl+Alt+E', { 'data-word': 'Equation', draw: 'equation' }), b('putbreak', 'Page break', () => ed.do('addBreak'), 'Ctrl+Enter', { 'data-word': 'Page break', draw: 'breaks' }), b('putrule', 'Line across', () => ed.do('addRule'), '', { 'data-word': 'Line', draw: 'rule' }), b('puttoc', 'Table of contents', () => ed.do('addToc'), '', { 'data-word': 'Contents', draw: 'contents' }), b('putheads', 'Header, footer and page numbers', () => this.setup(), '', { 'data-word': 'Header and footer', draw: 'margins' })].filter(Boolean)), this.table, ...end);
       }
       for (const e of this.bar.querySelectorAll('[data-do]')) this.b[e.dataset.do] = e;
+      if (this.extra) this.fit = fitBar(this.bar, this.extra, this.b.add);
       this.roam(this.bar.querySelector('button'));
     }
     /** Tab enters the bar once, and the arrows move inside of it. */
@@ -120,7 +124,10 @@
         if (this.size.firstChild.textContent !== size) this.size.firstChild.textContent = size;
         b.colour.style.setProperty('--with', a.color ? D.draw.ink(a.color) : 'currentColor'); b.mark.style.setProperty('--with', a.mark ? D.draw.wash(a.mark) : 'currentColor');
         const al = para.a.align || 'left'; if (this.al !== al) { this.al = al; b.left.firstChild.innerHTML = DRAW[al]; }
-        this.table.hidden = !E.tableAt(doc, sel.h.id);
+        const grid = !!E.tableAt(doc, sel.h.id), story = !!E.placeOf(doc, sel.h.id).story;
+        for (const n of ['puttable', 'putbreak', 'putrule', 'puttoc']) b[n].disabled = grid || story;
+        b.putnote.disabled = story;
+        if (this.table.hidden === grid) { this.table.hidden = !grid; this.fit(); }
         b.review.setAttribute('aria-pressed', String(!!ed.suggesting));
       }
       const here = new Set(ed.now().comments || []);
@@ -222,7 +229,7 @@
       const { ed } = this, settled = [...ed.doc.comments.values()].filter((c) => c.done).length;
       this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], settled && ed.readonly ? ['Settled comments', () => this.settled(), { stays: true }] : false, this.write ? ['Writing mode', () => this.write(), { on: this.writes, keys: 'Ctrl+Shift+F', off: ed.readonly }] : false, ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, off: ed.readonly }], ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the picture', () => this.describe(), { stays: true }] : false,
         ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as', () => this.downloads(e), { stays: true }], null,
-        ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ed.readonly ? false : ['Mark spelling', () => { prefer('spelling', !prefs.spelling); ed.spell(); if (prefs.spelling) this.say('Your browser marks it. Some browsers can be set to send the text to a company for that'); }, { on: prefs.spelling }], ['All commands', () => this.palette(), { stays: true, keys: 'Ctrl+/' }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
+        ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ed.readonly ? false : ['$$ becomes ₿', () => { Coin.on = !Coin.on; }, { on: Coin.on }], ed.readonly ? false : ['Mark spelling', () => { prefer('spelling', !prefs.spelling); ed.spell(); if (prefs.spelling) this.say('Your browser marks it. Some browsers can be set to send the text to a company for that'); }, { on: prefs.spelling }], ['All commands', () => this.palette(), { stays: true, keys: 'Ctrl+/' }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
     }
     zooms(near) { const { ed } = this; this.menu(near, [0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => [`${z * 100}%`, () => { const top = ed.anchor(); ed.zoom = z; ed.resize(); ed.show({ top }); }, { on: ed.zoom === z }]), { end: true }); }
     downloads(near) {
@@ -688,7 +695,8 @@
   /** Shows a file in an element. See docs/PROGRAMS.md. `options` can have a `name` for comments, `focus: false`, and `ready`. */
   D.open = function (element, file, options = {}) {
     const ed = new Editor(element, file, options), early = [];
-    let ready = false;
+    let ready = false, told;
+    const opened = new Promise((r) => { told = r; });
     const load = async () => {
       let doc;
       try {
@@ -704,8 +712,9 @@
       ed.start(doc);
       ready = true;
       for (const b of early) ed.changed(b);
-      if (options.focus !== false && !ed.readonly && matchMedia('(pointer: fine)').matches) ed.focus();
+      if (options.focus !== false && !ed.readonly && !matchMedia('(pointer: coarse)').matches) ed.focus();
       options.ready?.();
+      told();
     };
     // The lines end where they do because of the letters, so the font has to be there first. It's in the same folder.
     const font = () => Promise.race([Promise.all(['300', '400', '500', '650'].map((w) => document.fonts.load(`${w} 16px Inter`))), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
@@ -717,6 +726,8 @@
       get unsaved() { return ready && !ed.readonly && ed.dirty; },
       /** The file as it is on the screen, for the draft. It isn't saved with that. */
       bytes: () => { if (!ready || ed.readonly) return null; ed.number(); return Docs.format.write(ed.doc); },
+      menus: () => (ready && !ed.readonly ? ed.around.menus() : []),
+      ready: opened,
       editor: ed,
     };
   };

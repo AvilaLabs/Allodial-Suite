@@ -117,5 +117,6 @@ function loan() {
 }
 Sheets.TEMPLATES = [{ id: 'budget', name: 'Budget', what: 'What comes in, what goes out, and what is left', make: budget }, { id: 'invoice', name: 'Invoice', what: 'One page, ready to print', make: invoice }, { id: 'project', name: 'Project plan', what: 'Tasks with dates and bars over the weeks', make: project }, { id: 'loan', name: 'Loan', what: 'Payments, interest and what is still owed', make: loan }];
 Sheets.sample = sample;
+Sheets.starts = Sheets.TEMPLATES;
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();

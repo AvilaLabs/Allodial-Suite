@@ -59,9 +59,11 @@ files! {
     "worker.js" SCRIPT;
     "icons.js" SCRIPT;
     "art.js" SCRIPT;
+    "typing.js" SCRIPT;
     "data.js" SCRIPT;
     "tape.js" SCRIPT;
     "zip.js" SCRIPT;
+    "profile.js" SCRIPT;
     "programs.js" SCRIPT;
     "pdf/pdf.css" "text/css; charset=utf-8";
     "pdf/base.js" SCRIPT;
@@ -258,6 +260,7 @@ files! {
     "mail/drive.js" SCRIPT;
     "drafts.js" SCRIPT;
     "real.js" SCRIPT;
+    "apps.js" SCRIPT;
     "app.js" SCRIPT;
 }
 

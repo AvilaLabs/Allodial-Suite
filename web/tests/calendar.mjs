@@ -4,12 +4,12 @@ await live('calendar', 7430, async (w) => {
   const F = `[...S.files.values()].find((f)=>f.type==='calendar'&&!cur(f).gone)`, words = (p) => p.js(`(async()=>{const f=${F};return f?Calendar.text(await bytesOf(f,cur(f))):''})()`), shut = (p) => p.js(`document.querySelector('dialog.viewer').leave(true)`);
   const inside = (p, x) => p.js(`(document.querySelector('dialog.viewer .program')?.innerText||'').includes('${x}')`);
   const A = await w.browser(), a = await A.window(); await a.ready();
-  await a.click('[data-own=calendar]'); await w.until('the side bar makes a calendar', () => a.js(`!!document.querySelector('dialog.viewer .program')?.querySelector('.alcal, [class*=alcal]')`)); await sleep(600); await a.shot('calendar-new');
+  await a.program('calendar'); await w.until('the side bar makes a calendar', () => a.js(`!!document.querySelector('dialog.viewer .program')?.querySelector('.alcal, [class*=alcal]')`)); await sleep(600); await a.shot('calendar-new');
   // Written by hand, as somebody would.
   await a.key('c'); await sleep(400); await a.type('Dentist tomorrow 15:00'); await sleep(200); await a.shot('calendar-type'); await a.key('Enter'); await sleep(300); await a.key('Escape');
   await w.until('what was typed is saved', async () => (await words(a)).includes('Dentist'), 15000); await a.safe();
   const B = await w.browser(), b = await B.window(); await b.ready(); await w.until('the other computer has it', async () => (await words(b)).includes('Dentist'));
-  await b.click('[data-own=calendar]'); await w.until('and its side bar opens the same one', () => inside(b, 'Dentist'));
+  await b.program('calendar'); await w.until('and its side bar opens the same one', () => inside(b, 'Dentist'));
   w.check('it didn’t make a second one', (await b.names()).length === 1, await b.names());
   // Both open. One brings in a file and the other shows it.
   const day = new Date(Date.now() + 864e5).toISOString().slice(0, 10).replace(/-/g, '');

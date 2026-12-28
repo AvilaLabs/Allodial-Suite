@@ -261,13 +261,13 @@ impl Engine {
                 self.web()?.round()?;
                 let (newer, number) = (self.ready_to_go_on()?, self.number());
                 let web = self.web()?;
-                let (mark, over, s) = (web.mark(), web.state().over, web.status().clone());
+                let (mark, who, over, s) = (web.mark(), web.who(), web.state().over, web.status().clone());
                 let generation = web.generation();
                 let new = self.seen.replace(mark) != Some(mark);
                 let notes: Vec<String> = s.notes.iter().map(|n| text(n)).collect();
                 let notes = notes.join(",");
                 let (online, safe) = (s.online, s.safe);
-                format!("{{\"new\":{new},\"over\":{over},\"newer\":{newer},\"generation\":{generation},\"number\":{number},\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
+                format!("{{\"new\":{new},\"over\":{over},\"newer\":{newer},\"generation\":{generation},\"number\":{number},\"who\":\"{who}\",\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
                     .into()
             }
             2 => self.web()?.beat()?.to_string().into(),

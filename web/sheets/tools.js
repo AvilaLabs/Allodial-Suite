@@ -46,6 +46,19 @@ Object.assign(Sheet.prototype, {
     const out = l.filter(Boolean), READ = /^(Find$|Go to|All comments|Names|Where this|What uses|Print|Show the page|Hide the page|Select|Size on|Keys|All functions|Formulas in)/;
     return this.readonly ? out.filter(([n]) => READ.test(n)) : out;
   },
+  /** The same under the names that people know from other programs, as [name, lines for a menu]. */
+  menus() {
+    const all = new Map(this.commands().map((c) => [c[0], c])), of = (...names) => names.map((n) => (n === '-' ? n : all.has(n) && [n, all.get(n)[1], false, null, { keys: all.get(n)[2] && K(all.get(n)[2]) }]));
+    return [
+      ['File', of('Bring in a text file', 'Start from a template', 'Print or save as PDF')],
+      ['Edit', of('Undo', 'Redo', '-', 'Find', 'Find and replace', 'Go to a cell or name', '-', 'Fill down', 'Fill to the right', 'Fill like the examples', '-', 'Delete rows', 'Delete columns', 'Delete cells', '-', 'Clear cells', 'Clear all looks')],
+      ['View', of('Freeze up to here', 'Freeze the first row', 'Don’t freeze anything', '-', 'Hide rows', 'Hide columns', 'Show hidden rows', 'Show hidden columns', '-', 'Hide the grid', 'Show the grid', 'Hide the page breaks', 'Show the page breaks', '-', 'Size on the screen: 75%', 'Size on the screen: 100%', 'Size on the screen: 125%', 'Size on the screen: 150%', '-', 'Keys')],
+      ['Insert', of('Insert rows above', 'Insert columns to the left', 'Insert cells', 'New sheet', '-', 'Chart', 'Small chart in this cell', 'Pivot table', 'Table', '-', 'Tick boxes', 'List to choose from', '-', 'Comment', 'Note')],
+      ['Format', [...of('Number format', 'More decimals', 'Fewer decimals', '-', 'Bold', 'Italic', 'Underline', 'Strike through', '-', 'Wrap text', 'Merge cells', 'Turn text up', 'Turn text slanted', 'Text straight again', '-', 'Colours by rule', 'As wide as needed'), '-', ['$$ becomes ₿', () => { Coin.on = !Coin.on; }, Coin.on]]],
+      ['Data', of('Sort A to Z', 'Sort Z to A', 'Sort by several columns', 'Filter', 'New view of the filter', '-', 'What may be typed', 'Guard these cells', 'Names', '-', 'Split text into columns', 'Take out duplicates', 'Take out extra spaces', 'Turn texts into numbers', '-', 'Group rows', 'Group columns', 'Take rows out of the group', 'Take columns out of the group')],
+      ['Formulas', of('Sum', 'Average', 'All functions', '-', 'Where this comes from', 'What uses this', '-', 'Work everything out again', 'Go in circles', 'Select all formulas', 'Select all errors')],
+    ].map(([n, l]) => [n, l.map((x) => (Array.isArray(x) ? [x[0], () => { if (this.view.editing && !this.view.commit()) return; x[1](); if (document.activeElement === document.body) this.view.cell.focus(); }, ...x.slice(2)] : x))]);
+  },
   on_palette() {
     const v = this.view, all = this.commands(), find = h('input', { type: 'search', placeholder: 'What do you want to do?', 'aria-label': 'What do you want to do?', autofocus: true, role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'als-found-list' }), list = h('div', { class: 'als-long', role: 'listbox', id: 'als-found-list' });
     let at = 0, l = [];
