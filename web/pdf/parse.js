@@ -330,7 +330,7 @@ class Doc {
   streamAt(r, x) {
     if (x instanceof Cmd) return null;
     if (!(x instanceof Dict)) return x;
-    const { b } = this;
+    const { b } = r;
     r.space();
     let at = r.at;
     if (b[at] !== 115 || raw(b, at, at + 6) !== 'stream') return x;

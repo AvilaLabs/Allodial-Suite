@@ -49,7 +49,7 @@ class View {
     this.app = app; this.sheets = []; this.zoom = app.prefs.zoom || 'width'; this.k = 96 / 72; this.at = 0; this.sel = null;
     this.stack = h('div', { class: 'alp-stack' }); this.el = h('div', { class: 'alp-view', tabindex: '0', role: 'document', 'aria-label': 'The pages' }, this.stack);
     let wait = 0; this.el.addEventListener('scroll', () => { wait ||= requestAnimationFrame(() => { wait = 0; this.look(); }); }, { passive: true });
-    this.sizes = new ResizeObserver(() => { const w = this.el.clientWidth, t = this.el.clientHeight; if (!w || (w === this.wide && t === this.tall)) return; const first = !this.wide; this.wide = w; this.tall = t; if (first) return; this.layout(this.keep()); }); this.sizes.observe(this.el);
+    this.sizes = new ResizeObserver(() => { const w = this.el.clientWidth, t = this.el.clientHeight; if (!w || (w === this.wide && t === this.tall)) return; if (this.sheets.length) this.layout(this.keep()); }); this.sizes.observe(this.el);
     this.el.addEventListener('wheel', (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); this.turn = (this.turn || 0) - e.deltaY * (e.deltaMode ? 20 : 1); this.zoomTo(this.scale * Math.exp(Math.max(-0.4, Math.min(0.4, -e.deltaY * (e.deltaMode ? 0.05 : 0.0025)))), [e.clientX, e.clientY]); }, { passive: false });
   }
   get doc() { return this.app.book.doc; }
@@ -77,7 +77,7 @@ class View {
     this.el.scrollTop = x.top + to.fy * x.h * this.k - to.cy; if (this.stack.offsetWidth > this.el.clientWidth) this.el.scrollLeft = x.el.offsetLeft + to.fx * x.w * this.k - to.cx;
   }
   layout(to = null) {
-    const wide = this.el.clientWidth, tall = this.el.clientHeight; if (!wide || !this.sheets.length) return;
+    const wide = this.el.clientWidth, tall = this.el.clientHeight; if (!wide || !this.sheets.length) return; this.wide = wide; this.tall = tall;
     const side = wide < 700 ? 6 : 20, most = Math.max(...this.sheets.map((x) => x.w)), all = this.sheets.reduce((n, x) => n + x.h, 0);
     let k = this.zoom === 'width' ? Math.min((wide - 2 * side) / most, 1.35 * 96 / 72) : this.zoom === 'page' ? Math.min((wide - 2 * side) / most, (tall - 2 * GAP) / Math.max(...this.sheets.map((x) => x.h))) : this.zoom * 96 / 72;
     // Browsers can't show anything that is higher than some million dots.
@@ -156,7 +156,7 @@ class View {
     if (x.near && engine === this.app.engine && !(bad instanceof Pdf.Stopped)) {
       if (rect) { if (out && v === x.v) { x.sharp = { v, full: w.full, r: rect }; this.put(x.detail, out.picture); const d = w.full / this.k, pw = x.w * w.full, ph = x.h * w.full; Object.assign(x.detail.style, { left: `${rect[0] / pw * 100}%`, top: `${rect[1] / ph * 100}%`, width: `${rect[2] / pw * 100}%`, height: `${rect[3] / ph * 100}%` }); void d; x.detail.hidden = false; } else x.sharp = { v, full: w.full, r: rect }; } else {
         x.have = `${v} ${w.k.toFixed(4)}`; if (out) { this.put(x.canvas, out.picture); x.tell(out.notes); if (x.sharp && x.sharp.v !== v) x.detail.hidden = true; } else x.tell([bad?.message || 'This page can’t be shown.']);
-        x.el.classList.add('drawn'); this.app.tools?.drawn(x, v);
+        x.el.classList.add('drawn'); this.app.tools?.drawn(x, v, without);
       }
     } else out?.picture.close?.();
     // A page that is quick to draw shouldn't hold back what is clicked.

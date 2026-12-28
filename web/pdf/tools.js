@@ -77,14 +77,14 @@ class Tools {
   }
   /** Which marks the page is drawn without, as they are being moved or written. */
   lifted(x) { return [...this.held.values()].filter((o) => o.x === x && o.up).map((o) => o.num); }
-  drawn(x, v) { for (const [k, o] of this.held) if (o.x === x && o.end !== undefined && v >= o.end) { o.el?.remove(); this.held.delete(k); } this.app.fill?.drawn(x, v); }
+  drawn(x, v, without) { for (const [k, o] of this.held) if (o.x === x && o.end !== undefined && v >= o.end) { if (without.includes(k)) { x.have = null; continue; } o.el?.remove(); this.held.delete(k); } this.app.fill?.drawn(x, v); }
   change(c, join = null) { const { num, m } = this.on; const ok = this.app.do('Change a mark', (t) => Pdf.changeMark(t, m.ref, c), { join: join && `${join}:${num}` }); return ok; }
   drop(o = this.on) { if (!o || !this.may(o.m)) return; const { m, x } = o; this.pick(null); this.app.do('Delete a mark', (t) => Pdf.dropMarks(t, x.page.ref, [m.num])); this.view.el.focus({ preventScroll: true }); }
   /** The mark by itself, to be moved around. */
   async lift(o) {
     const { x, m } = o, dpr = Math.min(2, globalThis.devicePixelRatio || 1), k = Math.min(this.view.k * dpr, 2000 / Math.max(m.rect[2] - m.rect[0], m.rect[3] - m.rect[1], 1)), r = Pdf.around(x.m, m.rect).map((v) => v * k), rect = [Math.floor(r[0]), Math.floor(r[1]), Math.max(1, Math.ceil(r[2] - Math.floor(r[0]))), Math.max(1, Math.ceil(r[3] - Math.floor(r[1])))];
     const c = h('canvas', { class: `alp-ghost ${m.kind === 'highlight' ? 'mix' : ''}` }); o.el = c; o.up = false; this.held.set(m.num, o);
-    try { const { picture } = await this.app.engine.one({ page: x.i, num: m.num, k, rect }); if (this.held.get(m.num) !== o || !x.over) { picture.close?.(); return; } this.view.put(c, picture); this.place(o, o.rect || m.rect); x.over.prepend(c); o.up = true; x.have = null; this.view.pump(); } catch { /* it is only drawn where it ends */ }
+    try { const { picture } = await this.app.engine.one({ page: x.i, num: m.num, k, rect }); if (this.held.get(m.num) !== o || o.end !== undefined || !x.over) { picture.close?.(); return; } this.view.put(c, picture); this.place(o, o.rect || m.rect); x.over.prepend(c); o.up = true; x.have = null; this.view.pump(); } catch { /* it is only drawn where it ends */ }
   }
   place(o, rect) { o.rect = rect; if (o.el) Object.assign(o.el.style, this.view.spot(o.x, rect)); if (this.box && this.on?.num === o.num) Object.assign(this.box.style, this.view.spot(o.x, rect)); }
 

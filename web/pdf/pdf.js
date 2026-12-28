@@ -71,7 +71,7 @@ class App {
     const bytes = await this.file.read(); this.last = bytes;
     try { this.book = new Pdf.Book(bytes); if (!this.book.doc.pages.length) throw new Trouble('No page in this file can be read. It is damaged, or it isn’t a PDF.'); } catch (e) { if (!(e instanceof Trouble)) console.warn(e); this.book = null; this.cant(e instanceof Trouble ? e : new Trouble('This file is damaged and can’t be shown here.')); return; }
     this.engine = Pdf.engine(bytes); this.book.heard = (x) => this.heard(x); this.view = new Pdf.View(this); this.side = new Pdf.Side(this); this.tools = new Pdf.Tools(this); this.fill = new Pdf.Fill(this); this.search = new Pdf.Search(this); this.bars = new Bars(this);
-    this.el.replaceChildren(this.bars.el, this.bars.notes, h('div', { class: 'alp-main' }, this.side.el, h('div', { class: 'alp-stage' }, this.view.el, this.bars.props, this.search.el))); this.dark(!!this.prefs.dark, true);
+    this.el.replaceChildren(this.bars.el, this.bars.notes, h('div', { class: 'alp-main' }, this.side.el, h('div', { class: 'alp-stage' }, this.view.el, this.bars.props, this.search.el)), (this.quietly = h('p', { class: 'alp-away', role: 'status' }))); this.dark(!!this.prefs.dark, true);
     this.el.addEventListener('keydown', (e) => this.key(e)); this.oncopy = (e) => { if (!this.view.sel || !this.el.isConnected || document.activeElement?.closest?.('input, textarea')) return; if (!this.el.contains(document.activeElement) && document.activeElement !== document.body) return; e.preventDefault(); e.clipboardData.setData('text/plain', this.view.copied()); }; document.addEventListener('copy', this.oncopy);
     this.onpaste = (e) => { if (!this.el.contains(document.activeElement) || document.activeElement.closest('input, textarea') || this.readonly) return; const f = [...e.clipboardData.files].find((q) => q.type.startsWith('image/')), t = e.clipboardData.getData('text/plain'); if (f) { e.preventDefault(); this.placePicture(f); } else if (t.trim() && this.may()) { e.preventDefault(); const r = this.view.el.getBoundingClientRect(), p = this.view.place(r.left + r.width / 2, r.top + r.height / 2); if (p) { this.tools.writeText(null, { x: p.sheet, p, r: [p.x - 120, p.y - 20, p.x + 120, p.y + 20] }); this.tools.write.area.value = t.slice(0, 20000); this.tools.write.set({}); } } }; document.addEventListener('paste', this.onpaste);
     this.mark = this.keyOf(); const seen = this.prefs.seen?.[this.mark];
@@ -106,14 +106,15 @@ class App {
   replace(label, bytes) { this.tools.pick(null); this.book.replace(label, bytes); }
   undo() { this.flush(); if (this.tools.kind === 'black' && this.tools.black.length) { const b = this.tools.black.pop(), x = this.view.sheets.find((q) => q.id === b.id); if (x) this.tools.drawBlack(x); this.bars.tool(); return; } this.tools.pick(null); const s = this.book.undo(); if (s) this.tellSoon(`Undone: ${s.label}`); }
   redo() { this.flush(); this.tools.pick(null); const s = this.book.redo(); if (s) this.tellSoon(`Done again: ${s.label}`); }
-  tellSoon(t) { toast(t); }
+  /** What was undone is shown, and said to those who can't see it. */
+  tellSoon(t) { this.quietly.textContent = t; const ids = this.touched, { view } = this; if (!ids?.size || !view.seen) return; const l = view.sheets.filter((x) => ids.has(x.id)); if (l.length && l.length < 3 && !l.some((x) => x.i >= view.seen[0] && x.i <= view.seen[1])) view.go(l[0].i); }
   heard(x) {
     const { view } = this;
     if (x.all) { this.reopen(); view.build(true); view.stale(null, true); } else {
       this.engine.update(x.list, x.trailer, x.ink); const n = new Set(x.nums), { doc } = this.book, ids = new Set(), before = view.sheets.map((s) => `${s.id} ${s.m}`).join();
       if (!x.ink) doc.pages.forEach((p) => { if (!p.ref) return; const raw = p.dict.raw('Annots'), l = p.dict.get('Annots'); if (n.has(p.ref.num) || (raw instanceof Pdf.Ref && n.has(raw.num)) || (Array.isArray(l) && l.some((r) => r instanceof Pdf.Ref && n.has(r.num)))) ids.add(p.ref.num); });
       const now = doc.pages.map((p, i) => `${p.ref ? p.ref.num : `d${i}`} ${Pdf.place(doc.frame(p), 1, 0).m}`).join(); if (now !== before) { view.build(); this.search.run++; if (!this.search.el.hidden) this.search.find(); }
-      view.stale(x.ink ? null : ids, x.ink); if (now !== before || (this.side.open && this.side.tab !== 'pages')) this.side.fill();
+      this.touched = ids; view.stale(x.ink ? null : ids, x.ink); if (now !== before || (this.side.open && this.side.tab !== 'pages')) this.side.fill();
     }
     if (x.all) this.side.fill(); this.bars.steps(); this.changedHere();
   }

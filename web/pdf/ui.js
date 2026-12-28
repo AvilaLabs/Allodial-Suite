@@ -101,5 +101,7 @@ function select(options, value, act, more = {}) { const s = h('select', { class:
 /** Lets something be saved as a file. */
 function give(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name.replace(/[\\/:*?"<>|]/g, ' ') }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
+/** The mark of this program: a page with one line highlighted. */
+Pdf.icon = `<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true" fill="none" stroke="var(--accent, #11604f)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3h11l6 6v16H6z" fill="var(--accent, #11604f)" fill-opacity=".16"/><path d="M17 3v6h6"/><path d="M10 14.500h9" stroke-width="4" stroke-opacity=".45"/><path d="M10 20h6"/></svg>`;
 Pdf.ui = { K, MAC, EASE, still, mark, popup, closePopup, menu, dialog, toast, button, tool, area, toggle, select, give, isOpen: () => !!open };
 })();

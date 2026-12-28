@@ -66,4 +66,9 @@ for (const [name, b] of files) { // pages
   while (k.undo()); check(`${name}: back to the start`, k.bytes() === b);
 }
 { const d = new Pdf.Doc(Pdf.blank()); same('an empty file', [d.pages.length, d.repaired], [1, false]); }
+{ // what the worker is told about a change is what the page itself has
+  const k = new Pdf.Book(Pdf.sample()), e = new Pdf.Engine(k.doc.whole ?? k.doc.b); k.heard = (x) => e.update(x.list, x.trailer, x.ink); const rgb = new Uint8Array(300).fill(9);
+  k.do('', (t) => Pdf.addMark(t, k.doc.pages[0].ref, { kind: 'picture', rect: [10, 10, 60, 60], picture: { rgb, alpha: new Uint8Array(100).fill(200), w: 10, h: 10, n: 3 } })); k.do('', (t) => Pdf.addMark(t, k.doc.pages[0].ref, { kind: 'text', rect: [10, 10, 60, 60], text: 'Hello', color: [0] })); k.do('', (t) => Pdf.turnPages(t, [1], 90));
+  for (const n of k.doc.changed.keys()) { const r = new Pdf.Ref(n), a = k.doc.get(r), b = e.doc.get(r); check(`object ${n} is the same in the worker`, a?.constructor === b?.constructor && (a instanceof Pdf.Stream ? Pdf.raw(a.data()) === Pdf.raw(b.data()) : Pdf.write(a) === Pdf.write(b))); }
+}
 done();
