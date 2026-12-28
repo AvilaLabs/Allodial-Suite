@@ -283,16 +283,21 @@ async function nextKey(port, { to, only }) {
 // ---- the key -----------------------------------------------------------------------------------------------------
 
 let given = null; // called once there is a key to open Drive with
+let sure = null; // called once somebody has said that a new key is theirs
 async function doKey(port, { do: what, id, value }) {
   try {
     let got = null;
     if (what === 'newWords') got = words(call('newWords'));
     else if (what === 'askApp') got = words(call('askApp'));
     else if (what === 'roots') got = told('roots');
-    else if (what === 'begin') { call('goOn'); given?.(); }
+    else if (what === 'begin') { call('goOn'); (sure ?? given)?.(); }
+    else if (what === 'again') got = told('key', new Bytes().byte(3)); // the same keys, as another computer may have gone on by now
     else if (what === 'keep') { call('keep', new Bytes().num(value)); await keep(); look(); }
     else {
-      if (what === 'answer' && !/^([0-9a-f]{2}){1,2000}$/.test(value)) throw new Refused('The answer from Allodial Key can’t be read.');
+      // Anybody can send a browser here with a no in the address, so it does nothing but end the waiting.
+      if (what === 'answer' && value === 'denied') throw new Refused('You said no in Allodial Key, so nothing was opened.');
+      // 300 keys are 21,698 characters.
+      if (what === 'answer' && (value.length % 2 || value.length > 1e5 || !/^[0-9a-f]+$/.test(value))) throw new Refused('The answer from Allodial Key can’t be read.');
       const r = told('key', what === 'words' ? new Bytes().byte(0).raw(text(value)) : what === 'answer' ? new Bytes().byte(1).raw(unhex(value)) : new Bytes().byte(2));
       if (r.key === 'ready') given?.();
       all(r);
@@ -346,6 +351,12 @@ async function main() {
         given = null;
         say({ online: true, safe: false, notes: [] });
         continue;
+      }
+      // Nothing is written before somebody has said that the key is theirs. If they close the window now, it's as if nothing was.
+      if (r.found) {
+        await new Promise((ok) => { sure = ok; say({ online: true, safe: true, notes: [], needs: 'sure', found: r.found }); });
+        sure = null;
+        say({ online: true, safe: false, notes: [] });
       }
       how = r.open;
       await keep();

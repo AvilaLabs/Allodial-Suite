@@ -5,8 +5,9 @@ const sha = (...b) => { const h = createHash('sha256'); b.forEach((x) => h.updat
 const th = (tag, ...b) => sha(sha(tag), sha(tag), ...b);
 export const NAME = 'program:allodial-suite';
 export const everyday = (who, g) => createHmac('sha256', who).update(String(g)).digest();
-/** What the app would send back. `more` are other keys with the newest number, from before a seed was added. */
-export function answer(who, url, newest, more = []) {
+/** What the app would send back. `more` are other keys with the newest number, from before a seed was added. `given` is what it gave
+ *  before, which it always gives again and adds to. */
+export function answer(who, url, newest, more = [], given = []) {
   const q = new URL(url).searchParams, to = Buffer.from(q.get('to'), 'hex'), me = createECDH('secp256k1');
   const mine = me.generateKeys(null, 'compressed'), whole = createECDH('secp256k1');
   whole.setPrivateKey(me.getPrivateKey());
@@ -15,7 +16,10 @@ export function answer(who, url, newest, more = []) {
   const pair = (g, k) => { const n = Buffer.alloc(4); n.writeUInt32BE(g); return Buffer.concat([n, k]); };
   const earlier = q.get('earlier')?.split(',').map(Number) || [];
   const c = createCipheriv('chacha20-poly1305', key, Buffer.alloc(12), { authTagLength: 16 });
-  const plain = Buffer.concat([pair(newest, everyday(who, newest)), ...more.map((k) => pair(newest, k)), ...earlier.map((g) => pair(g, everyday(who, g)))]);
+  const all = [[newest, everyday(who, newest)], ...more.map((k) => [newest, k]), ...earlier.filter((g) => g !== newest).map((g) => [g, everyday(who, g)])];
+  for (const x of given) if (!all.some((y) => y[1].equals(x[1]))) all.push(x);
+  given.splice(0, given.length, ...all);
+  const plain = Buffer.concat([all[0], ...all.slice(1).sort((a, b) => b[0] - a[0])].map((x) => pair(...x)));
   return q.get('return') + '#allodial-key=' + Buffer.concat([mine, c.update(plain), c.final(), c.getAuthTag()]).toString('hex');
 }
 /** Whether the y of k times a point is odd, which node doesn't tell. */
@@ -42,8 +46,12 @@ export function keyapp(w) {
   const earlier = (url) => new URL(url).searchParams.get('earlier');
   const says = (p) => p.js(`[...document.querySelectorAll('dialog')].map(d=>d.innerText).join()`);
   /** Presses what is there, and answers what the app is asked then. */
-  const give = async (B, p, button, who, newest, more) => { await p.click(p.text(button, 'dialog')); const url = await asked(p); await bring(B, answer(who, url, newest, more)); return url; };
+  /** Each browser is on a computer of its own, with an app that has given other keys. */
+  const reply = (B, who, url, newest, more) => bring(B, answer(who, url, newest, more, ((B.given ??= {})[who] ??= [])));
+  const give = async (B, p, button, who, newest, more) => { await p.click(p.text(button, 'dialog')); const url = await asked(p); await reply(B, who, url, newest, more); return url; };
+  /** The first key of a browser is asked about. `files` is a name that has to be there, or nothing if there are none. */
+  const sure = async (p, files) => { await w.until(files ? 'it asks if these files are mine' : 'it asks whose key that is', async () => { const s = await says(p); return files ? /Are these your files/.test(s) && s.includes(files) : /Did your own Allodial Key answer/.test(s); }); await p.click(p.text('Yes', 'dialog')); };
   const start = async (who, newest, more) => { const B = await w.browser(), p = await B.window(); await w.until('a new browser asks', () => p.js(`!!$('dialog.start')`)); return [B, p, await give(B, p, 'Use Allodial Key', who, newest, more)]; };
   const opened = (p) => () => p.js(`S.ready&&!$('dialog.start')`);
-  return { asked, bring, earlier, says, give, start, opened };
+  return { asked, bring, reply, earlier, says, give, sure, start, opened };
 }

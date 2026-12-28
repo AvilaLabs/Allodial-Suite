@@ -120,7 +120,7 @@ function makeReal() {
       const a = asked.get(m.did || m.undid);
       asked.delete(m.did || m.undid);
       m.did ? a.ok(m.value) : a.no(new Error(m.why));
-    } else if (m.key) onkey(m.key, m.why, m.newest);
+    } else if (m.key) onkey(m.key, m.why, m);
     else if (m.left) location.replace('/');
     else if (m.moved != null) turning.ok(m.moved);
     else if (m.unmoved) turning.no(new Error(m.unmoved));
@@ -192,8 +192,8 @@ function makeReal() {
   let onkey = () => {};
   const APP = 'http://127.0.0.1:47110/authorize';
   /** Asks the Allodial Key app, which has a page of its own for that. Its answer comes back to a page of ours, sealed
-   *  so that only this browser's worker can open it. It gives the newest key, and those numbered in `earlier`,
-   *  which can take a confirmation each on a signing device. */
+   *  so that only this browser's worker can open it. It gives the newest key and all it gave before.
+   *  Those numbered in `earlier` can take a confirmation each on a signing device, so only ask for one that is missing. */
   async function askApp(heard, earlier = []) {
     if (!program && !['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('Allodial Key can only open a Drive that runs on this computer so far.');
     const to = await tell('askApp');
@@ -209,7 +209,7 @@ function makeReal() {
     history.replaceState(null, '', '/');
     tell('answer', value).catch(() => {}).then(() => window.close());
   }
-  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), look: () => tell('try'), begin: () => tell('begin'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
+  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
   // ---- the desktop app ------------------------------------------------------------------------------------------
 

@@ -1120,18 +1120,29 @@ function theNextKey(box, it, then) {
   const spot = h('div', { class: 'typing' }), show = (...kids) => spot.replaceChildren(...kids);
   show.here = () => spot.isConnected;
   let act = null;
+  const tried = new Set(); // the numbers it was asked for, since each can take a confirmation
   const next = h('button', { class: 'solid', onclick: () => act() }, it ? 'I replaced it' : 'Continue');
-  const ask = (earlier) => { next.remove(); fromApp(show, then, no, (is, newest) => but(is, newest, earlier), earlier).catch((e) => no(e.message)); };
+  const ask = (earlier = []) => { next.remove(); earlier.forEach((n) => tried.add(n)); fromApp(show, then, no, but, earlier).catch((e) => no(e.message)); };
   const wait = (label, go, ...kids) => { show(...kids); next.textContent = label; act = go; actions.append(next); };
+  const tell = (big, small, label, go) => { [title.textContent, why.textContent] = [big, small]; wait(label, go); };
   const no = (why) => wait('Try again', () => ask(), h('p', { class: 'hint', role: 'alert' }, why));
-  function but(is, newest, earlier) {
-    if (is === 'between' && !earlier) {
-      [title.textContent, why.textContent] = ['Your key was replaced more than once', 'Your other computers may have one from in between, and Allodial Key can give those too. If they come from your signing device, you confirm each of them.'];
-      const all = Array.from({ length: newest - S.number - 1 }, (_, i) => newest - 1 - i).slice(0, 8);
-      return wait('Ask for them', () => ask(all));
+  /** The key isn't enough. Nothing goes on under a new one unless the one in use came along, since that shows whose it is. */
+  function but(is, m) {
+    const missing = m.missing.filter((n) => !tried.has(n));
+    if (is === 'older') {
+      if (!tried.has(S.number)) return tell('The key you have now is missing', 'Drive only takes a new key if the one you have now comes with it, because that shows that both are yours. Allodial Key can look for it, and your signing device may ask you to confirm it.', 'Ask for it', () => ask([S.number]));
+      return tell('This doesn’t have your key', `Whatever answered as Allodial Key doesn’t have the key that your files are under, so nothing was changed. Try it with the Allodial Key that you use for Drive. If you replaced a seed and no computer has the old key any more, download your files now while Drive is open${S.kept ? '' : ', because it can’t open them again after that'}.`, 'Try again', () => { tried.clear(); ask(); });
     }
-    [title.textContent, why.textContent] = ['Is this your own Allodial Key?', 'It gave a new key, and nothing of yours is under that one yet, so Drive can’t tell whose it is. Your files go on under it, and whoever has it can open them.'];
-    wait('Yes, it’s mine', async () => { await real.keys.begin(); then(); });
+    if (is === 'between' && missing.length) return tell('Your key was replaced more than once', 'Your other computers may have one from in between, and Allodial Key can give those too. If they come from your signing device, you confirm each of them.', 'Ask for them', () => ask(missing));
+    waiting(m);
+  }
+  /** Another computer goes on with a new key, and it is none of these. Most of the time it only isn't done yet. */
+  function waiting(m, looked) {
+    const again = async () => { next.remove(); try { const r = await real.keys.again(); r.key === 'ready' ? then() : waiting(r, true); } catch (e) { no(e.message); } };
+    if (!looked && !tried.size) return tell('Your other computer isn’t done yet', 'It has begun to use a new key, and that isn’t one of those that Allodial Key gave. Give it a moment.', 'Look again', again);
+    const others = m.have.filter((n) => !tried.has(n));
+    if (others.length) return tell('It has a key that isn’t here', 'Two computers can give their keys the same number. Allodial Key can look for more of them, and your signing device asks you to confirm each one. If your other computer is still busy, wait for it and look again.', 'Ask for more', () => ask(others));
+    tell('No other key was found', 'Your other computer may have stopped in the middle. You can go on with your newest key, and it follows once it gets that one too. If it did finish with another key, what is on it won’t come here.', 'Use the newest key', async () => { await real.keys.begin(); then(); });
   }
   act = () => ask();
   const actions = h('div', { class: 'actions end' }, cancel, next);
@@ -1180,12 +1191,12 @@ const waitingFor = (what) => h('div', { class: 'waiting' }, h('span', { class: '
 const way = (big, small, act, main) => h('button', { class: `way${main ? ' main' : ''}`, onclick: act }, h('strong', {}, big), h('span', {}, small));
 
 /** Asks the Allodial Key app. `show` puts what it is given where it belongs, and `ok` or `no` comes when there is an
- *  answer. `but` comes if somebody has to decide something first, with what it is and the number of its newest key. */
+ *  answer. `but` comes if the keys aren't enough, with what is wrong and which numbers are there or missing. */
 async function fromApp(show, ok, no, but, earlier) {
   let over = false;
-  const heard = (is, why, newest) => { if (over || !show.here()) return; over = true; is === 'ready' ? ok() : is === 'no' ? no(why) : but(is, newest); };
+  const heard = (is, why, m) => { if (over || !show.here()) return; over = true; is === 'ready' ? ok() : is === 'no' ? no(why) : but(is, m); };
   const url = await real.keys.askApp(heard, earlier), link = h('a', { href: url, target: '_blank', rel: 'opener' }, 'Ask again');
-  show(waitingFor('Waiting for your key'), h('p', { class: 'note' }, 'Nothing opened, or the page can’t be reached? Start the Allodial Key app on this computer, and then ', link, '. If it says that it doesn’t know the request, it needs an update. If you said no there, nothing happens here.'));
+  show(waitingFor('Waiting for your key'), h('p', { class: 'note' }, 'Nothing opened, or the page can’t be reached? Start the Allodial Key app on this computer, and then ', link, '. If it says that it doesn’t know the request, it needs an update.'));
   if (real.desktop) real.desktop.ask(url);
   else window.open(url, '_blank');
 }
@@ -1204,7 +1215,7 @@ function wordsField(use) {
   return { area, hint, ok };
 }
 
-let starting = null;
+let starting = null, askWhose = null;
 /** At the first start it is about whose files these are. Later on it only takes the key again, which came from `how` and
  *  has this `number` there. */
 function firstStart(how, number) {
@@ -1229,26 +1240,37 @@ function firstStart(how, number) {
       real && h('p', { class: 'note' }, 'This is an early version, so keep another copy of what you put in. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'look around'), ' with test words that everybody knows.'));
   }
   /** `now` says what it is for, and `but` goes on when the answer isn't enough, or gives a reason why nothing can. */
-  function asking(title, now, to, but, earlier) {
+  function asking(title, now, to, but, earlier, instead) {
     const spot = h('div', { class: 'spot' }), show = (...kids) => spot.replaceChildren(...kids);
     show.here = () => spot.isConnected;
     step(h('h1', {}, title), h('p', {}, now), spot, h('div', { class: 'actions' }, to));
-    const no = (why) => show(h('p', { class: 'hint', role: 'alert' }, why), h('button', { class: 'quiet edge', onclick: () => asking(title, now, to, but, earlier) }, 'Try again'));
-    fromApp(show, opening, no, (is, newest) => { const why = but(is, newest); if (why) no(why); }, earlier).catch((e) => no(e.message));
+    const no = (why) => show(h('p', { class: 'hint', role: 'alert' }, why), h('button', { class: 'quiet edge', onclick: () => asking(title, now, to, but, earlier, instead) }, 'Try again'));
+    fromApp(show, opening, no, (is, m) => { const why = but(is, m); if (why) { no(why); if (instead) spot.lastChild.onclick = instead; } }, earlier).catch((e) => no(e.message));
   }
   const CONFIRM = 'Confirm it in Allodial Key', MAY = 'It asks if Allodial Suite may open here. Your words stay where they are.';
   function key() {
-    if (real) return asking(CONFIRM, MAY, back(welcome), (_, newest) => unused(newest));
+    if (real) return asking(CONFIRM, MAY, back(welcome), (_, m) => unused(m));
     step(h('h1', {}, CONFIRM), h('p', {}, MAY), waitingFor('Waiting for your key'), h('div', { class: 'actions' }, back(welcome)));
     const here = card.firstChild;
     setTimeout(() => card.firstChild === here && server(), 2200);
   }
-  /** The app has replaced its key at some time, and those from `low` on were never used here. */
-  function unused(low) {
+  /** Drive is open with a new key and has written nothing yet. An answer doesn't say who made it, so only the person can. */
+  function whose({ files, names }) {
+    const no = h('button', { class: 'quiet', onclick: real.keys.leave }, files ? 'No, they aren’t' : 'No, or I’m not sure'), yes = (label) => h('button', { class: 'solid', onclick: () => { opening(); real.keys.begin(); } }, label);
+    if (files) return step(h('h1', {}, 'Are these your files?'), h('p', {}, files > names.length ? `The key that came opens ${words.count(files, 'file')}. These were changed last.` : `The key that came opens ${files > 1 ? 'these files' : 'this file'}.`), h('ul', { class: 'found' }, names.map((n) => h('li', {}, n))),
+      h('p', { class: 'note' }, 'If you don’t know them, the key isn’t yours. Somebody else who uses this computer may have answered instead of Allodial Key.'), h('div', { class: 'actions' }, no, yes('Yes, open them')));
+    step(h('h1', {}, 'Did your own Allodial Key answer?'), h('p', {}, 'There are no files under the key that came. That’s right if you’re new here.'),
+      h('p', { class: 'note' }, 'If you do have files in Drive, or if somebody else uses this computer and you didn’t start Allodial Key yourself, say no. Whoever made this key can read everything you put in.'), h('div', { class: 'actions' }, no, yes('Yes, it’s mine')));
+  }
+  askWhose = whose;
+  /** The app has replaced its key at some time, and none that it gave was used here. It is asked for one more at a time, and
+   *  only for those below `low`, as it gave the others. */
+  function unused(m, low = Infinity) {
+    const n = m.missing.find((n) => n < low);
     const none = way('No, start with nothing', 'If this is your first time here', () => { opening(); real.keys.begin(); }, true);
-    if (!low) return step(h('h1', {}, 'Nothing was found'), h('p', {}, 'No file here belongs to any key that this Allodial Key has given.'), h('div', { class: 'ways' }, none), h('div', { class: 'actions' }, back(welcome)));
+    if (n == null) return step(h('h1', {}, 'Nothing was found'), h('p', {}, 'No file here belongs to any key that this Allodial Key has given.'), h('div', { class: 'ways' }, none), h('div', { class: 'actions' }, back(welcome)));
     step(h('h1', {}, 'Have you used Drive before?'), h('p', {}, 'Your Allodial Key has replaced its everyday key at some time, and nothing here belongs to the one it has now. Files from before may be under an earlier one.'),
-      h('div', { class: 'ways' }, none, way('Yes, look for my files', 'With the key before it. Your signing device may ask you to confirm that', () => asking('Confirm the earlier key', 'Drive looks if your files are under that one.', back(welcome), () => unused(low - 1), [low - 1]))),
+      h('div', { class: 'ways' }, none, way('Yes, look for my files', 'With an earlier key. Your signing device may ask you to confirm that', () => asking('Confirm the earlier key', 'Drive looks if your files are under that one.', back(welcome), (_, m) => unused(m, n), [n]))),
       h('div', { class: 'actions' }, back(welcome)));
   }
   /** It was open here before, and the key isn't kept. */
@@ -1258,11 +1280,12 @@ function firstStart(how, number) {
       const f = wordsField(use);
       return step(h('h1', {}, 'Type your words'), h('p', {}, why), f.area, f.hint, h('div', { class: 'actions' }, other, f.ok));
     }
-    step(h('h1', {}, 'Open your files'), h('p', {}, why), h('div', { class: 'ways' }, way('Use Allodial Key', 'You confirm it there', () => asking(CONFIRM, MAY, back(again), older), true)), h('div', { class: 'actions' }, other));
+    step(h('h1', {}, 'Open your files'), h('p', {}, why), h('div', { class: 'ways' }, way('Use Allodial Key', 'You confirm it there', () => asking(CONFIRM, MAY, back(again), (_, m) => older(m)), true)), h('div', { class: 'actions' }, other));
   }
-  function older() {
-    step(h('h1', {}, 'Your key was replaced'), h('p', {}, 'What is here is still under the one before it. Drive needs that one a last time, and then goes on with the new one. Your signing device may ask you to confirm it.'),
-      h('div', { class: 'actions' }, back(again), h('button', { class: 'solid', autofocus: true, onclick: () => asking('Confirm the earlier key', 'Drive opens your files with it.', back(again), () => 'This Allodial Key can’t make the key that your files here are under. That is so if a seed was replaced. If Drive is open on another computer, use the new key there first, and then forget everything here and open it again', [number]) }, 'Continue')));
+  function older(m) {
+    const [big, small] = m.newest > number ? ['Your key was replaced', 'What is here is still under an earlier one. Drive needs that one a last time, and then goes on with the new one.'] : ['That key doesn’t open your files', 'If this is the Allodial Key that you use for Drive, it may have another key with the same number, and Drive can ask for that.'];
+    step(h('h1', {}, big), h('p', {}, `${small} Your signing device may ask you to confirm it.`),
+      h('div', { class: 'actions' }, back(again), h('button', { class: 'solid', autofocus: true, onclick: () => asking('Confirm the earlier key', 'Drive opens your files with it.', back(again), () => 'This Allodial Key doesn’t have the key that your files here are under. That is so if it’s somebody else’s, or if a seed was replaced. If Drive is open on another computer, use the new key there first, and then forget everything here and open it again.', [number], again) }, 'Continue')));
   }
   function write() {
     step(h('h1', {}, 'Write these down, on paper'), h('p', {}, h('strong', {}, 'They are the only way back in. '), 'Nobody can reset them, and whoever reads them can read your files.'),
@@ -1308,7 +1331,7 @@ function firstStart(how, number) {
     [...items.values()].forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(26px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 120 + i * 22, easing: EASE, fill: 'backwards' }));
     box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).onfinish = end;
   }
-  how ? again() : welcome();
+  how === 'sure' ? step(waitingFor('Opening your files')) : how ? again() : welcome();
   starting = done; // another window may be the one where it is opened
 }
 
@@ -1565,7 +1588,7 @@ function follow() {
   }
   real.start({
     view: (v) => { view = v; take(); },
-    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.given = s.newer; S.kept = s.kept; S.generation = s.generation; S.number = s.number; real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(s.needs === 'new' ? null : s.needs, s.number); },
+    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.given = s.newer; S.kept = s.kept; S.generation = s.generation; S.number = s.number; real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(s.needs === 'new' ? null : s.needs, s.number); if (s.needs === 'sure') askWhose(s.found); },
     sync: (which, p) => {
       for (const id of which) {
         const f = id.sync ? id : S.files.get(id);

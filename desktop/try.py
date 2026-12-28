@@ -28,6 +28,8 @@ RING = ['sh', '-c', 'exec 3>&1 >/dev/null; exec dbus-run-session -- sh -c "$0" "
         'printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1; exec "$0" "$@" >&3 3>&-']
 # "abandon" eleven times and "about", and the first key Drive has with them.
 WORDS = 'abandon ' * 11 + 'about'
+# Presses a button in a window of the page.
+BUTTON = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent==='%s').click(),1)"
 ROOT_KEY = bytes.fromhex('10f3a266dbd13f5a965b05cd8695ea13294cf8b82a8364f9af2c0a97aba7344b')
 
 
@@ -223,13 +225,65 @@ def main(at: pathlib.Path):
             a.js("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Try again').click()")
             time.sleep(2)
             a.picture('key')
-            a.js("(webkit.messageHandlers.drive.postMessage(`inkey document.querySelector('form[action=\"/approve\"] button').click()`),1)")
+            press = "(webkit.messageHandlers.drive.postMessage(`inkey document.querySelector('form[action=\"/%s\"] button').click()`),1)"
+            a.js(press % 'deny')
+            a.until('it hears of a no', "/said no in Allodial Key/.test(document.querySelector('dialog.start').innerText)")
+            a.js(BUTTON % 'Try again')
+            time.sleep(2)
+            a.js(press % 'approve')
+            a.until('its key shows what it opens', "/Are these your files/.test(document.querySelector('dialog.start').innerText)")
+            check('and nothing is written yet', a.js('!S.ready'))
+            a.js(BUTTON % 'Yes, open them')
             a.until('its key opens the same files', f"S.how==='app'&&!!{FILE % '`Page.txt`'}")
             # The key was replaced above, and this Allodial Key still has the first one.
             a.until('and it asks for the newer key', "document.querySelector('dialog h2')?.textContent==='There is a new key'")
         finally:
             key.kill()
+            key.wait()
+        a.js("document.querySelector('dialog.box').shut()")
+        long_answers(a)
     a.close()
+
+
+# Answers like the app of Allodial Key, with 300 keys, which is the most there can be. FIRST is the one to encrypt with. The key
+# that Drive has is among the others if OWN is given.
+LONG = '''
+import http.server, sys, urllib.parse
+from authority import encryption as e
+first, own = (bytes.fromhex(x) for x in sys.argv[2:4])
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+        keys = [(g, first if g == 299 else own if g == 0 and own else bytes([1, g % 256, g // 256]) + bytes(29)) for g in range(299, -1, -1)]
+        url = q['return'] + '#allodial-key=' + e.seal(bytes.fromhex(q['to']), q['context'], keys).hex()
+        body = f'<meta http-equiv="refresh" content="0;url={url}">{len(url)}'.encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Page).serve_forever()
+'''
+
+
+def long_answers(a: App):
+    says = "document.querySelector('dialog.box')?.innerText"
+    for own in ('', ROOT_KEY.hex()):
+        app = subprocess.Popen([sys.executable, '-c', LONG, str(PORT), 'ab' * 32, own], cwd=os.environ['ALLODIAL_KEY'],
+                               env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
+        try:
+            wait('another program answers instead' if not own else 'and then one that has the key', lambda: socket.socket().connect_ex(('127.0.0.1', PORT)) == 0)
+            if not own:
+                a.js("(window.went=false,theNextKey(dialog(),null,()=>window.went=true),document.querySelector('dialog.box').showModal(),1)")
+                a.js(BUTTON % 'Continue')
+                a.until('300 keys without the one in use are not taken', f"/key you have now is missing/.test({says})")
+                a.js(BUTTON % 'Ask for it')
+                a.until('nor the second time', f"/doesn’t have your key/.test({says})")
+                check('and nothing has moved', a.js('!window.went&&S.generation===0'))
+            else:
+                a.js(BUTTON % 'Try again')
+                # Another computer went on above, and its key isn't one of these.
+                a.until('300 keys with it arrive whole', f"/isn’t done yet|a key that isn’t here/.test({says})")
+        finally:
+            app.kill()
+            app.wait()
 
 
 if __name__ == '__main__':

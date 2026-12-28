@@ -19,6 +19,8 @@ use suite_host::{read_piece, refusal, Ask, Carry, Far};
 const TEST_WORDS: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const GENERATIONS: u32 = 16;
+/// Allodial Key takes so many numbers of earlier keys at once.
+const EARLIER: usize = 8;
 
 #[link(wasm_import_module = "page")]
 extern "C" {
@@ -202,6 +204,9 @@ struct Engine {
     /// Opens the answer of the Allodial Key app.
     asked: Option<[u8; 32]>,
     how: Option<How>,
+    /// Nobody has said yet that the key is theirs, and nothing here shows it. Until then nothing is written, here or at the
+    /// host.
+    unsure: bool,
     web: Option<Web>,
     notes: Option<Shared>,
     sending: BTreeMap<u64, Sending>,
@@ -226,6 +231,9 @@ impl Engine {
     }
 
     fn call(&mut self, what: u32, r: &mut Reader) -> Result<Vec<u8>> {
+        if self.unsure && what != 19 {
+            return Err(Fail::Disk("nobody has said yet whose key this is".into()));
+        }
         Ok(match what {
             0 => self.open(r)?.into(),
             1 => {
@@ -325,11 +333,7 @@ impl Engine {
                 }
                 self.web()?.remove(&files, gone)?.to_string().into()
             }
-            14 => {
-                let how = self.give(r)?;
-                let newest = self.offered.iter().chain(&self.given).flat_map(|g| g.1.last()).map(|k| k.0).next();
-                format!("{{\"key\":\"{how}\",\"newest\":{}}}", newest.unwrap_or(0)).into()
-            }
+            14 => self.give(r)?.into(),
             15 => {
                 let mut b = [0; 16];
                 fill(&mut b);
@@ -354,7 +358,10 @@ impl Engine {
                 vec![]
             }
             19 => {
-                self.given = self.offered.take().or(self.given.take());
+                // Somebody said yes. That is either to the key that is open already, or to go on with what was offered.
+                if !std::mem::take(&mut self.unsure) {
+                    self.given = Some(self.offered.take().ok_or_else(odd)?);
+                }
                 vec![]
             }
             _ => return Err(odd()),
@@ -388,8 +395,8 @@ impl Engine {
 
     fn after(&self, given: &[Numbered]) -> Option<Vec<Key>> {
         let known = self.web.as_ref()?.roots();
-        let from = given.iter().position(|g| Some(&g.1) == known.last()).map_or(0, |at| at + 1);
-        let later = given[from..].iter().map(|g| g.1).filter(|k| !known.contains(k));
+        let at = given.iter().position(|g| Some(&g.1) == known.last())?;
+        let later = given[at + 1..].iter().map(|g| g.1).filter(|k| !known.contains(k));
         let all: Vec<Key> = known.last().copied().into_iter().chain(later).collect();
         (all.len() > 1).then_some(all)
     }
@@ -397,33 +404,50 @@ impl Engine {
     /// Takes the keys, from words or from the app, and says if they do. The page asks somebody first if they don't.
     ///
     ///   ready    they do
-    ///   new      nobody has used these for Drive yet, but maybe earlier ones
-    ///   older    the notes here are under an earlier one
-    ///   between  another computer has gone on with one that lies in between
-    ///   other    nothing here shows that they belong to the same person
-    fn give(&mut self, r: &mut Reader) -> Result<&'static str> {
+    ///   new      nobody has used these for Drive yet, but maybe earlier ones that aren't here
+    ///   older    the key that Drive has isn't among them. They are never used, since anybody could have made them
+    ///   between  another computer has gone on with a key that lies in between and isn't here
+    ///   waiting  another computer goes on with a new key, and it is none of these so far
+    ///
+    /// Beside that it says which numbers there is no key for, and those there is one for that came since the one in use.
+    fn give(&mut self, r: &mut Reader) -> Result<String> {
         let (how, keys) = match r.byte().ok_or_else(odd)? {
             0 => {
                 let words = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
                 (How::Words, Self::from_words(&words)?)
             }
             1 => {
-                let secret = self.asked.take().ok_or_else(|| Fail::Disk("this answer was used already".into()))?;
-                let answer = keys::from_app(&secret, r.0);
-                (How::App, answer.ok_or_else(|| Fail::Disk("the answer from Allodial Key can't be read".into()))?)
+                let secret = self.asked.ok_or_else(|| Fail::Disk("this answer was used already".into()))?;
+                let keys = keys::from_app(&secret, r.0);
+                let keys = keys.ok_or_else(|| Fail::Disk("the answer from Allodial Key can't be read".into()))?;
+                self.asked = None; // a spoiled one doesn't use it up
+                (How::App, keys)
             }
-            _ => (How::Try, Self::from_words(TEST_WORDS)?),
+            2 => (How::Try, Self::from_words(TEST_WORDS)?),
+            _ => self.offered.take().ok_or_else(odd)?, // the same ones again, as something may have changed at the host
         };
+        self.offered = None;
         let says = self.judge(how, &keys)?;
+        let newest = keys.last().ok_or_else(odd)?.0;
+        let from = if self.web.is_some() { self.number() } else { 0 };
+        let list = |here: bool, top: u32| {
+            let n = (from..top).rev().filter(|n| keys.iter().any(|k| k.0 == *n) == here).take(EARLIER);
+            n.map(|n| n.to_string()).collect::<Vec<_>>().join(",")
+        };
+        let (missing, have) = (list(false, newest), list(true, newest.saturating_add(1)));
+        let out = format!("{{\"key\":\"{says}\",\"newest\":{newest},\"missing\":[{missing}],\"have\":[{have}]}}");
         self.fits = None;
-        if says == "ready" {
-            (self.given, self.offered) = (Some((how, keys)), None);
-        } else {
-            self.offered = Some((how, keys));
+        match says {
+            "ready" => self.given = Some((how, keys)),
+            "older" => {}
+            _ => self.offered = Some((how, keys)),
         }
-        Ok(says)
+        Ok(out)
     }
 
+    /// An answer of the app doesn't say who made it. Another program can sit at its port and send a key that somebody else
+    /// has too. What shows that it is the right one is the key that is in use here already, which nobody else can put into
+    /// it. That the host has something under a key shows nothing, since anybody may have stored that.
     fn judge(&self, how: How, keys: &[Numbered]) -> Result<&'static str> {
         let app = how == How::App;
         let wrong = || {
@@ -431,38 +455,34 @@ impl Engine {
             Err(Fail::Disk(format!("{what} that Drive was opened with")))
         };
         let (newest, all) = (keys.last().ok_or_else(odd)?.0, keys.iter().map(|k| k.1).collect::<Vec<_>>());
-        if self.web.is_none() {
+        let Some(web) = &self.web else {
             return match &self.locked {
                 Some((_, _, note)) if known_keys(&all, note).is_some() => Ok("ready"),
-                Some((_, number, _)) if app && newest > *number => Ok("older"),
+                // The number says nothing, as there can be another key with the same one.
+                Some((_, number, _)) if app && newest >= *number => Ok("older"),
                 Some(_) => wrong(),
-                None if !app || newest == 0 || in_use(&Far(Page), &all)?.contains(&true) => Ok("ready"),
-                None => Ok("new"),
+                // Whoever has just typed the words knows whose they are. A key of the app is asked about once it is open.
+                None if !app || in_use(&Far(Page), &all)?.contains(&true) => Ok("ready"),
+                None if (0..newest).any(|n| keys.iter().all(|k| k.0 != n)) => Ok("new"),
+                None => Ok("ready"),
             };
+        };
+        if !web.roots().last().is_some_and(|r| all.contains(r)) {
+            return if app && newest >= self.number() { Ok("older") } else { wrong() };
         }
-        let web = self.web.as_ref().expect("just looked");
-        let same = web.roots().last().is_some_and(|r| all.contains(r));
         if !app {
-            return if same { Ok("ready") } else { wrong() };
-        }
-        let number = self.number();
-        if newest < number {
-            return wrong();
+            return Ok("ready");
         }
         let Some(later) = self.after(keys) else {
             let m =
                 "Allodial Key still has the key from before. Replace the everyday key there first, on its Device page";
             return Err(Fail::Disk(m.into()));
         };
-        if web.state().over {
-            if in_use(&Far(Page), &later[1..])?.contains(&true) {
-                return Ok("ready");
-            }
-            if (number + 1..newest).any(|n| keys.iter().all(|k| k.0 != n)) {
-                return Ok("between");
-            }
+        if web.state().over && !in_use(&Far(Page), &later[1..])?.contains(&true) {
+            let gap = (self.number()..newest).any(|n| keys.iter().all(|k| k.0 != n));
+            return Ok(if gap { "between" } else { "waiting" });
         }
-        Ok(if same { "ready" } else { "other" })
+        Ok("ready")
     }
 
     /// Goes on from the notes, or starts with the keys that were given. If it takes a key first, it says so.
@@ -489,6 +509,7 @@ impl Engine {
             small: BTreeMap::new(),
             todo: vec![],
         };
+        let fresh = note.is_none();
         let (roots, first) = if let Some(note) = note {
             let (how, number) = kept.and_then(|b| b.split_first()).ok_or_else(damaged)?;
             n.how = HOW.get(usize::from(*how)).ok_or_else(damaged)?.0;
@@ -537,7 +558,19 @@ impl Engine {
             self.given = None;
         }
         (self.how, self.notes, self.seen, self.locked) = (Some(how), Some(notes), None, None);
-        Ok(format!("{{\"open\":\"{}\"}}", HOW[how as usize].1))
+        self.unsure = fresh && how == How::App;
+        let found = if self.unsure { self.found()? } else { "null".into() };
+        Ok(format!("{{\"open\":\"{}\",\"found\":{found}}}", HOW[how as usize].1))
+    }
+
+    /// How many files a new key has opened, and the names of the last three. Whoever knows them knows that it is theirs.
+    fn found(&mut self) -> Result<String> {
+        let all = self.web()?.show();
+        let mut files: Vec<_> = all.iter().filter(|f| !f.is_folder).filter_map(|f| f.life.last()).collect();
+        files.retain(|m| !m.gone);
+        files.sort_by_key(|m| std::cmp::Reverse(m.at));
+        let names: Vec<String> = files.iter().take(3).map(|m| text(&m.name)).collect();
+        Ok(format!("{{\"files\":{},\"names\":[{}]}}", files.len(), names.join(",")))
     }
 
     /// What has to be written, and it is the page's from here on.
