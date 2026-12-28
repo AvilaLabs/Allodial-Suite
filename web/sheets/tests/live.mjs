@@ -83,11 +83,32 @@ async function start(dir, port, size, errors) {
         click: async (q, o = {}) => { const p = Array.isArray(q) ? q : await t.pos(q); if (!p) throw new Error('not there: ' + q); await mouse('mouseMoved', ...p, { button: 'none', modifiers: o.modifiers }); for (let i = 1; i <= (o.times || 1); i++) { await mouse('mousePressed', ...p, { ...o, clickCount: i }); await mouse('mouseReleased', ...p, { ...o, clickCount: i }); } await sleep(o.wait ?? 60); },
         drag: async (a, b, o = {}) => { const p = Array.isArray(a) ? a : await t.pos(a), q = Array.isArray(b) ? b : await t.pos(b); await mouse('mouseMoved', ...p, { button: 'none' }); await mouse('mousePressed', ...p); for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', p[0] + (q[0] - p[0]) * i / 10, p[1] + (q[1] - p[1]) * i / 10, { buttons: 1 }); await sleep(12); } if (o.mid) await o.mid(); await mouse('mouseReleased', ...q); await sleep(80); },
         // 1 Alt, 2 Ctrl, 4 Meta, 8 Shift
-        key: async (key, mod = 0) => { const code = KEYS[key] || key.toUpperCase().charCodeAt(0), text = key.length === 1 && !(mod & 7) ? { text: key } : key === 'Enter' && !(mod & 7) ? { text: '\r' } : {}; await c('Input.dispatchKeyEvent', { type: text.text ? 'keyDown' : 'rawKeyDown', key, code: /^[a-z]$/i.test(key) ? 'Key' + key.toUpperCase() : key.length > 1 ? key : '', windowsVirtualKeyCode: code, modifiers: mod, ...text }); await c('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code, modifiers: mod }); await sleep(12); },
+        key: async (key, mod = 0) => { const code = KEYS[key] || (/^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0), text = key.length === 1 && !(mod & 7) ? { text: key } : key === 'Enter' && !(mod & 7) ? { text: '\r' } : {}; await c('Input.dispatchKeyEvent', { type: text.text ? 'keyDown' : 'rawKeyDown', key, code: /^[a-z]$/i.test(key) ? 'Key' + key.toUpperCase() : key.length > 1 ? key : '', windowsVirtualKeyCode: code, modifiers: mod, ...text }); await c('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code, modifiers: mod }); await sleep(12); },
         keys: async (s) => { for (const k of s) await t.key(k); },
         type: (text) => c('Input.insertText', { text }),
       };
       await t.load();
       return t;
     } };
+}
+/** The open sheet in a window: where cells are, what they hold, and ways to paste without the real clipboard. */
+export function cells(p, V = 'page.now.program.sheet.view') {
+  const rc = (n) => { const m = /^([A-Z]+)(\d+)$/.exec(n); return `${m[2] - 1},Sheets.colIndex('${m[1]}')`; };
+  const t = { V,
+    at: (n, dx = 0.5, dy = 0.5) => p.js(`(()=>{const v=${V},b=v.grid.box(v.whole(${rc(n)})),o=v.grid.el.getBoundingClientRect();return [o.left+b.x+b.w*${dx},o.top+b.y+b.h*${dy}]})()`),
+    head: (n) => p.js(`(()=>{const v=${V},g=v.grid,o=g.el.getBoundingClientRect(),n='${n}';return /\\d/.test(n)?[o.left+12,o.top+g.rowY(n-1)+g.sheet.R.sizeAt(n-1)/2]:[o.left+g.colX(Sheets.colIndex(n))+g.sheet.C.sizeAt(Sheets.colIndex(n))/2,o.top+12]})()`),
+    go: async (n, o) => { await p.js(`${V}.grid.see(${rc(n)})`); await sleep(40); await p.click(await t.at(n), o); },
+    val: (n) => p.js(`(()=>{const v=${V};v.book.run();const x=v.book.read(v.sheet,${rc(n)});return Sheets.isErr(x)?x.code:x})()`),
+    vals: async (l) => { const out = []; for (const n of l.split(' ')) out.push(await t.val(n)); return out; },
+    text: (n) => p.js(`(()=>{const v=${V},x=v.sheet.cell(${rc(n)});return x&&x.f?v.book.formulaText(x):null})()`),
+    look: (n) => p.js(`Sheets.styleOf(${V}.sheet.styleId(${rc(n)}))`),
+    sel: () => p.js(`(()=>{const v=${V};return Sheets.cellName(v.at.r,v.at.c)+' '+v.ranges.map(Sheets.areaName).join(',')})()`),
+    put: async (n, l) => { await t.go(n); for (const [i, x] of l.entries()) { if (i) await p.key('Enter'); await p.type(x); } await p.key('Enter'); await sleep(30); },
+    paste: (html, text) => p.js(`(()=>{const d=new DataTransfer();${html === null ? '' : `d.setData('text/html',${JSON.stringify(html)});`}d.setData('text/plain',${JSON.stringify(text)});document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))})()`),
+    copy: (cut) => p.js(`(()=>{const d=new DataTransfer();document.activeElement.dispatchEvent(new ClipboardEvent('${cut ? 'cut' : 'copy'}',{clipboardData:d,bubbles:true,cancelable:true}));return window.got=[d.getData('text/html'),d.getData('text/plain')]})()`),
+    menu: async (text) => { const q = `[...document.querySelectorAll('.als-menu button')].find((b)=>b.textContent.startsWith(${JSON.stringify(text)}))`; const at = await p.pos(`(${q})`); if (!at) throw new Error(`no ${text} in the menu: ` + await p.js(`[...document.querySelectorAll('.als-menu button')].map((b)=>b.textContent).join()`)); await p.click(at); },
+    button: (label) => p.click(`(${`[...document.querySelectorAll('.als button, .als-popup button, dialog button')].find((b)=>(b.getAttribute('aria-label')||b.textContent).startsWith(${JSON.stringify(label)}))`})`),
+    fresh: async (bytes = 'Sheets.blank()') => { await p.js(`page.show(${bytes},'Test')`); await sleep(120); },
+  };
+  return t;
 }
