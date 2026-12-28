@@ -178,14 +178,14 @@
   }
   /** The levels of a list style, as nine places. */
   const levels = (sc, x, up = []) => Array.from({ length: 9 }, (_, i) => paraProps(sc, kid(x || { k: [] }, `lvl${i + 1}pPr`), paraProps(sc, kid(x || { k: [] }, 'defPPr'), up[i])));
-  const faceOf = (sc, f) => { if (!f) return undefined; if (f.startsWith('+mj')) return sc.r.head; if (f.startsWith('+mn')) return sc.r.body; return f === 'Inter' ? 'sans' : F.face(f); };
+  const faceOf = (sc, f) => { if (!f) return undefined; if (f.startsWith('+mj')) return sc.r.head; if (f.startsWith('+mn')) return sc.r.body; return (f === 'Inter' && 'sans') || (sc.r.ours && { Georgia: 'serif', 'Courier New': 'mono' }[f]) || F.face(f); };
   const lineOf = (l) => (l ? Math.round((l.part ? l.part * 1.2 : 1.2) * 100) / 100 : undefined);
 
   /** The paragraphs of a text body. `up` is what they get from above, and `role` is what the layout already says, so only what differs is kept. */
   function text(sc, body, up, role) {
     const own = levels(sc, kid(body, 'lstStyle'), up), out = [];
     for (const p of kids(body, 'p').slice(0, 5000)) {
-      const lvl = Math.min(8, +kid(p, 'pPr')?.a.lvl || 0), q = paraProps(sc, kid(p, 'pPr'), own[lvl]), base = role ? { size: T.sizeAt(role, lvl), bold: role.weight >= 600 ? 1 : 0, slant: role.i ? 1 : 0, ink: role.ink || null, face: role.face } : { size: 18, bold: 0, slant: 0, ink: null, face: sc.r.body };
+      const lvl = Math.min(8, +kid(p, 'pPr')?.a.lvl || 0), q = paraProps(sc, kid(p, 'pPr'), own[lvl]), base = role ? { size: T.sizeAt(role, lvl), bold: role.weight >= 600 ? 1 : 0, slant: role.i ? 1 : 0, ink: role.ink || null, face: role.face || (role === sc.roles.title ? sc.r.head : sc.r.body) } : { size: 18, bold: 0, slant: 0, ink: null, face: sc.r.body };
       const runs = [], say = (t, x) => {
         const a = runProps(sc, x, q.run), size = a.pt || 18, face = faceOf(sc, a.face), link = a.link?.slide ? (sc.r.slideId.get(a.link.slide) ? '#' + sc.r.slideId.get(a.link.slide) : undefined) : a.link;
         t = F.clean(t.replace(/\u000b/g, '\n'));
@@ -270,7 +270,7 @@
       if (id.hidden) { sc.r.miss('Hidden objects'); continue; }
       if (x.n === 'grpSp') { await group(sc, x, out, path); continue; }
       const o = x.n === 'sp' ? await shape(sc, x, id) : x.n === 'cxnSp' ? line(sc, x) : x.n === 'pic' ? await picture(sc, x, id) : await frame(sc, x, id, out, path);
-      for (const p of [o].flat()) if (p) { p.a = F.take({ ...p.a, alt: p.a.alt ?? id.alt, link: p.kind === 'line' ? undefined : linkOf(sc, id.link) ?? p.a.link, group: path.length ? path : undefined, shade: p.a.shade ?? (kid(x, 'spPr', 'effectLst', 'outerShdw') ? 1 : undefined) }, F.OBJECT); p.from = id.id; p.tag = x; out.push(p); }
+      for (const p of [o].flat()) if (p) { p.a = F.take({ ...p.a, alt: p.a.alt ?? id.alt, link: p.kind === 'line' ? undefined : linkOf(sc, id.link) ?? p.a.link, group: path.length ? path : undefined, shade: p.a.shade ?? (kid(x, 'spPr', 'effectLst', 'outerShdw') ? 1 : undefined) }, F.OBJECT); p.from = id.id; out.push(p); }
       const fx = kid(x, 'spPr', 'effectLst');
       if (fx && kids(fx).some((e) => e.n !== 'outerShdw') || kid(x, 'spPr', 'sp3d')) sc.r.miss('Glow, reflections and depth');
     }
@@ -287,12 +287,13 @@
       const at = ([a, b]) => { let p = [gx + (a - pt(co.x)) * kx, gy + (b - pt(co.y)) * ky]; if (fr.flip.includes('h')) p[0] = 2 * mid[0] - p[0]; if (fr.flip.includes('v')) p[1] = 2 * mid[1] - p[1]; return fr.turn ? X.spin(p, mid, fr.turn) : p; };
       for (let i = 0; i < mine.length; i++) {
         const o = mine[i];
-        if (o.kind === 'line') { mine[i] = { ...X.lineOf(o, ...X.endsOf(o).map(at)), from: o.from, tag: o.tag }; continue; }
+        if (o.kind === 'line') { mine[i] = { ...X.lineOf(o, ...X.endsOf(o).map(at)), from: o.from, within: o.within, holds: o.holds }; continue; }
         const t = o.a.turn || 0, side = Math.abs((t % 180) - 90) < 45, w = o.box[2] * (side ? ky : kx), h = o.box[3] * (side ? kx : ky), [cx, cy] = at(X.middle(o.box)), mirror = fr.flip.length === 1, turn = (((mirror ? -t : t) + fr.turn) % 360 + 360) % 360, flip = ['h', 'v'].filter((c) => (o.a.flip || '').includes(c) !== fr.flip.includes(c)).join('');
         o.box = [cx - w / 2, cy - h / 2, w, h].map(F.round);
         o.a = X.sided(o.a, { turn: F.round(turn) || undefined, flip: (o.kind === 'shape' || o.kind === 'pic') && flip ? flip : undefined });
       }
     }
+    for (const o of mine) o.within = [...(o.within || []), nameIn(x).id];
     out.push(...mine);
   }
   const REF = (sc, x, name) => { const r = kid(x, 'style', name); return r && { idx: +r.a.idx || 0, ph: sc.colour(r), font: r.a.idx }; };
@@ -425,7 +426,7 @@
     for (const c of kids(kid(theme, 'themeElements', 'clrScheme'))) { const v = kids(c)[0]; scheme[c.n] = F.hex('#' + (v?.a.lastClr || v?.a.val || '')) || (v?.a.val === 'window' ? '#ffffff' : '#000000'); }
     const fonts = kid(theme, 'themeElements', 'fontScheme');
     if (!r.scheme) {
-      Object.assign(r, { scheme, map, head: faceOf(null, kid(fonts, 'majorFont', 'latin')?.a.typeface) || 'sans', body: faceOf(null, kid(fonts, 'minorFont', 'latin')?.a.typeface) || 'sans', lines: kids(kid(theme, 'themeElements', 'fmtScheme', 'lnStyleLst'), 'ln').map((l) => +l.a.w || 9525) });
+      Object.assign(r, { scheme, map, head: faceOf({ r }, kid(fonts, 'majorFont', 'latin')?.a.typeface) || 'sans', body: faceOf({ r }, kid(fonts, 'minorFont', 'latin')?.a.typeface) || 'sans', lines: kids(kid(theme, 'themeElements', 'fmtScheme', 'lnStyleLst'), 'ln').map((l) => +l.a.w || 9525) });
     }
     const m = { path, x, rels, map, scheme, objects: [], tree: kid(x, 'cSld', 'spTree') }, sc = m.scene = new Scene(r, { rels, map, scheme, number: null, taken: new Set(), roles: {}, small: () => false, above: () => null, other: [] }), st = kid(x, 'txStyles');
     sc.other = levels(sc, kid(st, 'otherStyle'), r.usual?.(sc) || []);
@@ -473,7 +474,7 @@
     const taken = new Set(), by = new Map();
     for (const o of list) { let id = o.a.role && !taken.has(o.a.role) ? o.a.role : 'o' + (/^\d{1,9}$/.test(o.from || '') ? o.from : taken.size + 1); for (let i = 2; taken.has(id); i++) id = `${id.replace(/x\d+$/, '')}x${i}`; taken.add(id); o.id = id; if (o.from && !by.has(o.from)) by.set(o.from, o); }
     return list.map((o) => {
-      const { from, tag, holds, ...n } = o;
+      const { from, holds, within, ...n } = o;
       if (o.kind === 'line' && holds) holds.forEach((h, i) => { const t = h && by.get(h); if (!t || t.kind === 'line' || !t.box) return; const p = X.endsOf(o)[i], d = X.sides(t.box, t.a.turn).map((s) => Math.hypot(s[0] - p[0], s[1] - p[1])), k = d.indexOf(Math.min(...d)); if (d[k] < 2) n.a = X.sided(n.a, { ['tie' + i]: [t.id, k] }); });
       return n;
     });
@@ -494,7 +495,7 @@
     r.current = sc;
     await shapes(sc, kid(x, 'cSld', 'spTree'), list);
     const objects = named(list), trans = transition(r, x), by = new Map();
-    list.forEach((o, i) => { if (o.from && !by.has(o.from)) by.set(o.from, objects[i]); });
+    list.forEach((o, i) => { for (const f of [o.from, ...(o.within || [])]) if (f) by.set(f, [...(by.get(f) || []), objects[i]]); });
     const notesAt = [...rels.values()].find((q) => q.type === 'notesSlide'), nx = notesAt?.path && kid(await r.xml(notesAt.path) || { k: [] }, 'notes');
     let notes = F.readText([], undefined, 'notes');
     if (nx) { const s = phs(kid(nx, 'cSld', 'spTree')).find((q) => typeOf(q.ph) === 'body'), ns = new Scene(r, { ...sc, rels: await r.rels(notesAt.path) }); if (s) { const t = text(ns, kid(s.x, 'txBody') || { k: [] }, [], { size: 12, weight: 400, line: 1.2, ink: null }).map((p) => F.para(p.id, F.shape({ list: p.a.list, level: p.a.list ? p.a.level : undefined }), p.runs.map((q) => F.run(q.t, F.look({ bold: q.a.bold, slant: q.a.slant, u: q.a.u, link: q.a.link }))))); if (t.some((p) => p.runs.length)) notes = t; } }
@@ -518,11 +519,11 @@
     for (const c of main ? all(main, 'cTn') : []) {
       if (!c.a.presetClass) continue;
       if (c.a.presetClass !== 'entr' && c.a.presetClass !== 'exit') { r.miss('Effects that change or move something that is there already'); continue; }
-      const t = [...all(c, 'spTgt')][0], o = t && by.get(t.a.spid), rg = t && [...all(t, 'pRg')][0], how = { 1: 'appear', 10: 'fade', 2: 'move' }[c.a.presetID] || 'fade', off = c.a.presetClass === 'exit';
-      if (!o) continue;
+      const t = [...all(c, 'spTgt')][0], on = t && by.get(t.a.spid), o = on?.[0], rg = t && [...all(t, 'pRg')][0], how = { 1: 'appear', 10: 'fade', 2: 'move' }[c.a.presetID] || 'fade', off = c.a.presetClass === 'exit';
+      if (!o) { if (t) r.miss('Effects on something that isn’t there'); continue; }
       if (rg) { const k = `${o.id} ${off}`; if (paras.has(k)) continue; paras.add(k); }
       if (!['1', '2', '10'].includes(c.a.presetID)) r.miss('Effects of other kinds, which fade now');
-      out.push({ id: 's' + (out.length + 1), a: F.take({ on: o.id, how, from: how === 'move' ? FROM[c.a.presetSubtype] || 'bottom' : undefined, out: off ? 1 : undefined, by: rg ? 'para' : undefined, start: c.a.nodeType === 'withEffect' ? 'with' : c.a.nodeType === 'afterEffect' ? 'after' : undefined }, F.STEP) });
+      on.forEach((q, i) => out.push({ id: 's' + (out.length + 1), a: F.take({ on: q.id, how, from: how === 'move' ? FROM[c.a.presetSubtype] || 'bottom' : undefined, out: off ? 1 : undefined, by: rg ? 'para' : undefined, start: i || c.a.nodeType === 'withEffect' ? 'with' : c.a.nodeType === 'afterEffect' ? 'after' : undefined }, F.STEP) }));
     }
     return out;
   }
@@ -535,11 +536,13 @@
     if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('This file is locked with a password, or from an old PowerPoint. Save it as .pptx without a password first.');
     let files;
     try { files = await zipper().unzip(bytes); } catch { throw bad(); }
+    for (const [name, f] of files) files.set(name, () => f().catch(() => { throw bad(); }));
     const r = new Reader(files), top = [...(await r.rels('')).values()].find((q) => q.type === 'officeDocument')?.path || 'ppt/presentation.xml', x = kid(await r.xml(top) || { k: [] }, 'presentation');
     if (!x) throw bad();
     const rels = await r.rels(top), z = kid(x, 'sldSz')?.a, W = pt(z?.cx) || 960, H = pt(z?.cy) || 540, styles = kid(await r.xml([...rels.values()].find((q) => q.type === 'tableStyles')?.path || '') || { k: [] }, 'tblStyleLst');
     if (Math.min(W, H) < 100 || Math.max(W, H) > 5000) throw new Error('The slides of this file have a size that can’t be shown here.');
     r.size = [W, H].map(F.round);
+    r.ours = wordsIn(kid(await r.xml('docProps/app.xml') || { k: [] }, 'Properties', 'Application')) === 'Allodial Slides'; // our own names of typefaces were written as others
     r.usual = (sc) => levels(sc, kid(x, 'defaultTextStyle'));
     r.tableStyle = (id, sc) => {
       const s = kids(styles, 'tblStyle').find((q) => q.a.styleId === id), look = (p) => { const f = kid(p, 'tcStyle', 'fill'), t = kid(p, 'tcTxStyle'); return { fill: f && kid(f, 'solidFill') ? sc.colour(kid(f, 'solidFill'))?.v : undefined, ink: t && kids(t).some((k) => /Clr$/.test(k.n)) ? sc.colour({ k: kids(t).filter((k) => /Clr$/.test(k.n)) })?.v : undefined, bold: t?.a.b === 'on' }; };

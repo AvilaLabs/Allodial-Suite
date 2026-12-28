@@ -119,7 +119,7 @@
     async picture(id) { const path = await this.w.media(id); return path && this.rel('image', `../media/${path}`); }
     /** Objects in their order, and those that lie next to each other in the same group together. */
     async tree(objects, slide, deep = 0) {
-      if (!deep) this.names = new Map(objects.map((o, i) => [o.id, i + 2])), this.ids = objects.length + 60;
+      if (!deep) { this.names = new Map(objects.map((o, i) => [o.id, i + 2])); this.ids = objects.length + 60; this.groups = new Map(); }
       let out = '';
       for (let i = 0; i < objects.length;) {
         const g = objects[i].a.group?.[deep];
@@ -127,6 +127,7 @@
         let j = i;
         while (objects[j]?.a.group?.[deep] === g) j++;
         const l = objects.slice(i, j), b = X.boundsOf(this.w.deck, slide, l), id = this.ids++, inner = await this.tree(l, slide, deep + 1), at = `<a:off x="${e(b[0])}" y="${e(b[1])}"/><a:ext cx="${e(b[2])}" cy="${e(b[3])}"/><a:chOff x="${e(b[0])}" y="${e(b[1])}"/><a:chExt cx="${e(b[2])}" cy="${e(b[3])}"/>`;
+        if (!deep && l.length > 1) for (const o of l) this.groups.set(o.id, { id, size: l.length });
         out += l.length > 1 ? `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group ${id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>${at}</a:xfrm></p:grpSpPr>${inner}</p:grpSp>` : inner;
         i = j;
       }
@@ -150,12 +151,13 @@
   }
   const SUB = { top: 1, right: 2, bottom: 4, left: 8 };
   /** The steps of a slide, each click as PowerPoint writes it. */
-  function timing(slide, names) {
-    const all = X.clicks(slide);
+  function timing(slide, { names, groups, w }) {
+    // PowerPoint moves a group as one, so the steps of what is in it become one step of the group.
+    const all = X.clicks(slide).map((l) => { const met = new Map(), out = l.filter((p) => { const g = groups.get(p.step.a.on); if (!g) return true; const k = `${g.id} ${p.step.a.how} ${p.step.a.out || 0}`; met.set(k, (met.get(k) || 0) + 1); return met.get(k) === 1; }); for (const [k, n] of met) if (n < [...groups.values()].find((g) => g.id === +k.split(' ')[0]).size) w.miss('Steps of single things in a group, which are steps of the whole group there'); return out; });
     if (!all.some((c) => c.length)) return '';
     let id = 3;
     const builds = new Map(), effect = (p, kind) => {
-      const { how = 'appear', from = 'bottom', out } = p.step.a, sp = names.get(p.step.a.on), o = slide.objects.find((q) => q.id === p.step.a.on), rows = p.para ? p.para.map((k) => o.text.findIndex((q) => q.id === k)) : null;
+      const { how = 'appear', from = 'bottom', out } = p.step.a, g = groups.get(p.step.a.on), sp = g?.id ?? names.get(p.step.a.on), o = g ? { kind: 'group' } : slide.objects.find((q) => q.id === p.step.a.on), rows = p.para && !g ? p.para.map((k) => o.text.findIndex((q) => q.id === k)) : null;
       const to = `<p:tgtEl><p:spTgt spid="${sp}">${rows ? `<p:txEl><p:pRg st="${Math.min(...rows)}" end="${Math.max(...rows)}"/></p:txEl>` : ''}</p:spTgt></p:tgtEl>`, long = how === 'fade' ? 300 : how === 'move' ? 400 : 0;
       if (o.kind === 'text' || o.kind === 'shape') builds.set(sp, !!rows);
       const show = `<p:set><p:cBhvr><p:cTn id="${id + 1}" dur="1" fill="hold"><p:stCondLst><p:cond delay="${out && long ? long - 1 : 0}"/></p:stCondLst></p:cTn>${to}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${out ? 'hidden' : 'visible'}"/></p:to></p:set>`;
@@ -202,7 +204,7 @@
           if (typeof createImageBitmap === 'undefined') { this.miss('Pictures of a kind that PowerPoint doesn’t know'); return null; }
           try { const m = await createImageBitmap(new Blob([bytes], { type })), c = document.createElement('canvas'); c.width = m.width; c.height = m.height; c.getContext('2d').drawImage(m, 0, 0); bytes = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer()); type = 'image/png'; } catch { this.miss('Pictures of a kind that PowerPoint doesn’t know'); return null; }
         }
-        const end = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/gif': 'gif', 'image/bmp': 'bmp' }[type], path = `image${this.media_.size}.${end}`;
+        const end = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/gif': 'gif', 'image/bmp': 'bmp' }[type], path = `image${this.pictures = (this.pictures || 0) + 1}.${end}`;
         this.types.set(end, type);
         this.files.push({ name: `ppt/media/${path}`, data: bytes });
         return path;
@@ -240,11 +242,11 @@
         const s = deck.slides[i], part = new Part(this, `ppt/slides/slide${i + 1}.xml`), l = T.layoutOf(deck, s);
         part.rel('slideLayout', `../slideLayouts/slideLayout${at[i]}.xml`);
         let inner = await part.tree(s.objects, s);
-        const { names } = part, foot = (role, text) => { const id = part.ids++; return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${role === 'number' ? 'Slide number' : 'Footer'} ${id}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph ${PH[role]}/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p>${text}</a:p></p:txBody></p:sp>`; };
+        const foot = (role, text) => { const id = part.ids++; return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${role === 'number' ? 'Slide number' : 'Footer'} ${id}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph ${PH[role]}/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p>${text}</a:p></p:txBody></p:sp>`; };
         if (!s.a.bare) { if (deck.numbers && l.roles.number) inner += foot('number', `<a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:rPr lang="en-US"/><a:t>${i + 1}</a:t></a:fld>`); if (deck.footer && l.roles.footer) inner += foot('footer', `<a:r><a:rPr lang="en-US"/><a:t>${esc(deck.footer)}</a:t></a:r>`); }
         if (noted[i]) part.rel('notesSlide', `../notesSlides/notesSlide${i + 1}.xml`);
         const back = await part.ground(s.a.fill, s.a.back);
-        this.put(part, `<p:sld ${NS}${s.a.skip ? ' show="0"' : ''}><p:cSld>${back}${part.sheet(inner)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transition(s.a)}${timing(s, names)}</p:sld>`, TYPE + 'slide+xml');
+        this.put(part, `<p:sld ${NS}${s.a.skip ? ' show="0"' : ''}><p:cSld>${back}${part.sheet(inner)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transition(s.a)}${timing(s, part)}</p:sld>`, TYPE + 'slide+xml');
         if (noted[i]) {
           const n = new Part(this, `ppt/notesSlides/notesSlide${i + 1}.xml`);
           n.rel('notesMaster', '../notesMasters/notesMaster1.xml'); n.rel('slide', `../slides/slide${i + 1}.xml`);
@@ -264,8 +266,9 @@
       this.put(new Part(this, 'ppt/presProps.xml'), `<p:presentationPr ${NS}/>`, TYPE + 'presProps+xml');
       this.put(new Part(this, 'ppt/tableStyles.xml'), '<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>', TYPE + 'tableStyles+xml');
       this.files.push({ name: 'docProps/core.xml', data: `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${esc(this.title || '')}</dc:title></cp:coreProperties>` });
-      this.files.push({ name: '_rels/.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` });
-      this.files.unshift({ name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...this.types].map(([k, v]) => `<Default Extension="${k}" ContentType="${v}"/>`).join('')}${this.parts.map(([p, t]) => `<Override PartName="/${p}" ContentType="${t}"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` });
+      this.files.push({ name: 'docProps/app.xml', data: `${HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Allodial Slides</Application></Properties>` });
+      this.files.push({ name: '_rels/.rels', data: `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${REL}extended-properties" Target="docProps/app.xml"/></Relationships>` });
+      this.files.unshift({ name: '[Content_Types].xml', data: `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...this.types].map(([k, v]) => `<Default Extension="${k}" ContentType="${v}"/>`).join('')}${this.parts.map(([p, t]) => `<Override PartName="/${p}" ContentType="${t}"/>`).join('')}<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` });
       this.room?.remove();
       const out = await zipper().zip(this.files.map((f) => ({ ...f, modified: new Date(2000, 0, 1) })), { pack: true, type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
       out.missed = [...this.missed].map(([k, n]) => (n > 1 ? `${k} (${n})` : k));

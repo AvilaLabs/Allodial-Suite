@@ -189,7 +189,9 @@
   const FACES = [['sans', 'Plain'], ['serif', 'Serif'], ['mono', 'Typewriter'], ['Arial', 'Arial'], ['Verdana', 'Verdana'], ['Trebuchet MS', 'Trebuchet'], ['Georgia', 'Georgia'], ['Times New Roman', 'Times'], ['Garamond', 'Garamond'], ['Courier New', 'Courier'], ['Impact', 'Impact']];
   const LIKE = { Arial: 'Helvetica, "Liberation Sans"', Calibri: 'Carlito', Cambria: 'Caladea', Garamond: '"EB Garamond"', 'Times New Roman': 'Times, "Liberation Serif"', 'Courier New': 'Courier, "Liberation Mono"', Impact: '"Arial Narrow"' };
   const SERIF = /times|georgia|garamond|palatino|cambria|antiqua|baskerville|bodoni|didot|caslon|constantia|schoolbook|minion|charter|serif(?<!sans.?serif)|playfair|merriweather|lora|roman/i, MONO = /courier|consol|mono|menlo/i;
-  const css = (v) => STACKS[v] || `"${v}", ${LIKE[v] ? LIKE[v] + ', ' : ''}${MONO.test(v) ? 'monospace' : SERIF.test(v) ? 'serif' : 'sans-serif'}`;
+  /** The family of a typeface that is called by its weight, such as “Inter Medium”. */
+  const family = (v) => { const f = v.replace(/ (thin|extra ?light|light|regular|book|medium|semi ?bold|demi|extra ?bold|black|heavy)$/i, ''); return f === v ? '' : `"${f}", `; };
+  const css = (v) => STACKS[v] || `"${v}", ${family(v)}${LIKE[v] ? LIKE[v] + ', ' : ''}${MONO.test(v) ? 'monospace' : SERIF.test(v) ? 'serif' : 'sans-serif'}`;
 
   /** How the text in a cell looks. A cell with a colour gets letters that can be read on it. */
   function cellStyle(deck, slide, o, r, c) {
