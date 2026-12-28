@@ -14,7 +14,7 @@ class App {
     style();
     this.host = el; this.file = file; this.options = options || {}; this.readonly = !!file.readonly; this.tab = 'ask'; this.undos = []; this.redos = []; this.had = []; this.count = 0;
     this.me = new Date().toISOString().slice(0, 10).replaceAll('-', '') + newId(6);
-    this.live = h('p', { class: 'alf-live', role: 'status' }); this.stage = h('div', { class: 'alf-stage' }); this.bar = h('div', { class: 'alf-tools' });
+    this.live = h('p', { class: 'alf-live', role: 'status' }); this.stage = h('div', { class: 'alf-stage', tabindex: '-1' }); this.bar = h('div', { class: 'alf-tools' });
     this.el = h('div', { class: 'alf' }, this.bar, this.stage, this.live);
     this.el.addEventListener('keydown', (e) => this.key(e));
     // Files that are dropped here are for the form. Drive doesn't get to see them.
@@ -36,7 +36,7 @@ class App {
   // ---- what you see ----------------------------------------------------------------------------------------------------------------------
 
   draw(slide) {
-    const n = Object.keys(this.doc.answers).length, tab = this.tab, at = tab === 'ask' ? this.builder : this.results;
+    const had = this.el.contains(document.activeElement), n = Object.keys(this.doc.answers).length, tab = this.tab, at = tab === 'ask' ? this.builder : this.results;
     const key = pack([tab, n, this.undos.length > 0, this.redos.length > 0, Object.keys(this.doc.kept).length > 0]);
     if (key !== this.drawn) { // the buttons stay as they are for as long as they say the same
       const k = this.bar.contains(document.activeElement) ? document.activeElement.dataset.k : null; this.drawn = key;
@@ -47,6 +47,8 @@ class App {
     }
     if (this.stage.firstChild !== at.el) this.stage.replaceChildren(at.el);
     at.draw(slide);
+    // Without this the keys would go nowhere when what had the cursor is gone.
+    if (had && !this.el.contains(document.activeElement)) this.stage.focus({ preventScroll: true });
   }
   go(tab, keys) {
     if (tab === this.tab) return;
@@ -78,7 +80,7 @@ class App {
   /** Takes back the last step and leaves everything that came from somewhere else since. */
   turn(from, to) {
     const s = from.pop(); if (!s) return;
-    const now = this.doc, doc = now === s.after ? { ...s.before, seen: now.seen } : join(s.after, now, s.before, { undo: true });
+    const now = this.doc, doc = now === s.after ? (s.before.seen === now.seen ? s.before : { ...s.before, seen: now.seen }) : join(s.after, now, s.before, { undo: true });
     to.push({ before: now, after: doc, tab: s.tab });
     // What was filled in on this computer in the meantime isn't a part of any step.
     this.doc = doc; this.changedHere();
@@ -208,7 +210,7 @@ class App {
     const box = this.over('Fill in the form', 'alf-kiosk', body, leave, state); box.stays = true;
     // A browser closes such a window by itself if Escape is pressed often enough. Then it opens again.
     box.addEventListener('cancel', (e) => e.preventDefault()); box.addEventListener('close', () => { if (!ended) box.showModal(); });
-    const page = Forms.fillIn(body, doc, { title: this.file.name, last: 'Done', over: 'Next person', finish: async (v) => {
+    const page = Forms.fillIn(body.appendChild(h('div', { class: 'alf-frame' })), doc, { title: this.file.name, last: 'Done', over: 'Next person', finish: async (v) => {
       if (this.doc.form.closed) throw new Error(this.doc.form.shut || 'This form doesn’t take answers any more.');
       this.apply(E.addAnswer(this.doc, v, Date.now()), { undo: false });
       await this.save();

@@ -41,6 +41,9 @@ Forms.share(function fill(Forms) {
 
   // ---- one question ----------------------------------------------------------------------------------------------------------------
 
+  /** While a button of the mouse is down nothing new is said, or what is being clicked would move away from under it. */
+  let held = null;
+
   /**
    * A question with what it takes to answer it. `read()` gives { v, wrong }: the answer, or why what is typed isn't one yet. With
    * `still` nothing can be typed, which is how the builder shows the questions that aren't being edited.
@@ -145,7 +148,7 @@ Forms.share(function fill(Forms) {
       return !text;
     }
     if (!frozen) {
-      el.addEventListener('focusout', (e) => { if (!el.contains(e.relatedTarget) && read().v !== undefined) check(); });
+      el.addEventListener('focusout', (e) => { if (el.contains(e.relatedTarget)) return; const look = () => { if (read().v !== undefined) check(); }; if (held) held.push(look); else look(); });
       for (const e of ['input', 'change']) el.addEventListener(e, () => { if (shown) check(true); });
     }
     return { el, id, item, read: () => read(), check, focus: () => { const f = first?.(); (f || el).focus({ preventScroll: true }); el.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' }); } };
@@ -164,6 +167,7 @@ Forms.share(function fill(Forms) {
     const bar = make('div', { class: 'alf-steps', hidden: true }, make('span', {}), make('div', { class: 'alf-track', 'aria-hidden': 'true' }, make('i')));
     let all, cards, trail, busy, done, begun;
     root.append(bar, inner, live); host.append(root);
+    root.addEventListener('pointerdown', () => { if (held) return; const l = held = []; for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { if (held === l) held = null; l.splice(0).forEach((f) => f()); }), { once: true }); }, true);
 
     const card = (i) => {
       if (cards.has(i)) return cards.get(i);

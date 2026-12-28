@@ -63,7 +63,14 @@ class Builder {
   find(k) { return this.el.querySelector(`[data-k="${CSS.escape(k)}"]`); }
   focus(k, end = true) { const e = this.find(k); if (!e) return; e.focus({ preventScroll: true }); if (end && (e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && e.type === 'text'))) e.setSelectionRange(e.value.length, e.value.length); this.see(e); }
   /** Scrolls as little as it can to show something, with the whole question around it if there is room. */
-  see(e) { const box = this.app.stage, b = box.getBoundingClientRect(), card = e.closest('.alf-card'), r = (card && card.offsetHeight < b.height - 130 ? card : e).getBoundingClientRect(), d = r.bottom > b.bottom - 90 ? r.bottom - b.bottom + 90 : r.top < b.top + 40 ? r.top - b.top - 40 : 0; if (d) box.scrollBy({ top: d, behavior: still() ? 'auto' : 'smooth' }); }
+  see(e) {
+    // Where something is, whatever is still sliding there.
+    const box = this.app.stage, card = e.closest('.alf-card'), one = card && card.offsetHeight < box.clientHeight - 130 ? card : e; let top = 0;
+    for (let k = one; k && k !== box; k = k.offsetParent) top += k.offsetTop;
+    const from = box.scrollTop, bottom = top + one.offsetHeight + 90 - box.clientHeight, to = bottom > from ? bottom : top - 40 < from ? top - 40 : from;
+    box.scrollTop = to; const d = box.scrollTop - from;
+    if (d && !still()) this.el.firstChild.animate([{ transform: `translateY(${Math.max(-600, Math.min(600, d))}px)` }, { transform: 'none' }], { duration: 200, easing: EASE });
+  }
 
   drawTop(sign) {
     const { form } = this.doc, card = this.topCard;
@@ -100,9 +107,9 @@ class Builder {
     else if (o.kind === 'text') look = o.title || o.about || o.pic ? Forms.note(this.doc, id, o) : h('div', { class: 'alf-q alf-faint' }, 'An empty text');
     else if (!FAMILY[o.kind]) look = h('div', { class: 'alf-q alf-faint' }, 'This was made by a newer version of Allodial Forms. It stays in the file, and nobody is asked.');
     else look = Forms.question(this.doc, id, o, { frozen: true }).el;
-    for (const g of look.querySelectorAll('[data-go]')) g.textContent = `→ ${this.nameOfGo(g.dataset.go)}`;
+    for (const g of look.querySelectorAll('[data-go]')) g.textContent = this.isPart(g.dataset.go) ? `→ ${this.nameOfGo(g.dataset.go)}` : '';
     if (this.doc.form.quiz && Forms.isScored(o)) look.append(h('p', { class: 'alf-hint alf-key' }, `${Forms.plural(o.points, 'point')} for ${Forms.rightWords(o)}`));
-    if (o.next) look.append(h('p', { class: 'alf-hint' }, `After this part: ${this.nameOfGo(o.next)}`));
+    if (this.isPart(o.next)) look.append(h('p', { class: 'alf-hint' }, `After this part: ${this.nameOfGo(o.next)}`));
     look.inert = true;
     if (this.readonly || !Forms.isKnown(o.kind)) return look;
     const edit = h('button', { type: 'button', class: 'alf-edit', 'aria-label': `Edit ${what.toLowerCase()}, ${titleOf(o)}`, 'data-k': `${id}:open`, onclick: (e) => {
@@ -177,6 +184,8 @@ class Builder {
     return box;
   }
   partOf(id) { return Forms.parts(this.doc).find((p) => p.items.some(([k]) => k === id))?.id; }
+  /** Whether one can still go there. A part that was taken out can come back, so what pointed to it isn't forgotten. */
+  isPart(to) { return to === 'end' || this.names.some(([k]) => k === to); }
   nameOfGo(to) { return to === 'end' ? 'end the form' : to === 'first' ? 'back to the beginning' : this.names.find(([k]) => k === to)?.[1] || 'go on'; }
   nextPart(id, now, act) {
     const at = this.names.findIndex(([k]) => k === id), all = this.names.filter(([k]) => k !== id && k !== 'first');
@@ -322,7 +331,7 @@ class Builder {
       if (!still() && Math.abs(d) > 1 && Math.abs(d) < 3000) to.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 160, easing: EASE });
     };
     const key = (k) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); end(false); } };
-    const on = [['pointermove', move], ['pointerup', (u) => { if (u.pointerId === e.pointerId) end(true); }], ['pointercancel', () => end(false)], ['keydown', key], ['blur', () => end(false)]];
+    const on = [['pointermove', move], ['pointerup', (u) => { if (u.pointerId === e.pointerId) end(true); }], ['pointercancel', () => end(false)], ['keydown', key], ['blur', (b) => { if (b.target === window) end(false); }]];
     for (const [t, f] of on) addEventListener(t, f, { capture: true, passive: false });
   }
 }

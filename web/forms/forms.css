@@ -1,6 +1,6 @@
 /* Forms. The colours, buttons and small windows come from style.css, and how a form looks to whoever fills it in is in fill.js.
    Everything here begins with alf. */
-.alf { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--main); overflow: hidden; }
+.alf { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--main); overflow: clip; }
 .alf-broken { margin: auto; max-width: 44ch; padding: 24px; text-align: center; } .alf-broken p { color: var(--mid); margin-top: 8px; }
 .alf .alf-hint, .alf-lookbar .alf-hint, .alf-box .alf-hint { margin: 0; line-height: 1.5; }
 .alf-link { padding: 0; text-decoration: underline; text-underline-offset: 3px; color: inherit; } .alf-link:hover { color: var(--ink); }
@@ -17,7 +17,7 @@
 .alf-chips button { padding: 5px 15px; border-radius: 99px; color: var(--mid); white-space: nowrap; transition: background .15s, color .15s; font-variant-numeric: tabular-nums; }
 .alf-chips button:hover { color: var(--ink); }
 .alf-chips [aria-checked=true] { background: light-dark(#fff, #333); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
-.alf-stage { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--line) transparent; background: var(--main); }
+.alf-stage { position: relative; outline: 0; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--line) transparent; background: var(--main); }
 
 /* The questions */
 .alf-build { min-height: 100%; }
@@ -80,10 +80,10 @@
 .alf-found li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .alf-found strong, .alf-found li > span { display: block; } .alf-found small { display: block; color: var(--dim); font-size: 13px; }
 
 /* The preview, and the window for filling it in */
-.alf-over-all { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--main); overflow: hidden; } .alf-over-all[open] { display: flex; flex-direction: column; }
+.alf-over-all { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--main); overflow: clip; } .alf-over-all[open] { display: flex; flex-direction: column; }
 .alf-preview[open] { animation: rise .2s var(--ease); }
 .alf-lookbar { flex: none; display: flex; align-items: center; z-index: 4; background: var(--main); gap: 14px; padding: 10px 16px 10px 24px; border-bottom: 1px solid var(--line); } .alf-lookbar .alf-hint { flex: 1; }
-.alf-look { flex: 1; min-height: 0; overflow: hidden auto; }
+.alf-look { position: relative; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .alf-look[data-look=phone] { background: var(--side); padding: 24px 0; } .alf-look[data-look=phone] .alf-frame { width: 390px; max-width: 100%; margin: 0 auto; height: 100%; max-height: 800px; overflow: hidden auto; border-radius: 28px; box-shadow: 0 0 0 1px var(--line), var(--shadow); scrollbar-width: none; }
 .alf-frame { min-height: 100%; }
 .alf-leave { position: absolute; right: 14px; top: 12px; z-index: 3; color: var(--dim); }
