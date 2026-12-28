@@ -108,7 +108,8 @@ public final class MainActivity extends Activity {
 
     void fresh(JSONObject s) {
         state = s;
-        if (!pages.isEmpty()) pages.peek().update(s);
+        if (s.optBoolean("ready") && pages.peek() instanceof Start) only(new People(this));
+        else if (!pages.isEmpty()) pages.peek().update(s);
         JSONObject d = s.optJSONObject("device");
         if (d == null && device != null) {
             device.close();

@@ -44,6 +44,8 @@ final class Line extends LinearLayout {
 
     boolean mine() { return e.optBoolean("mine"); }
 
+    int effect() { return e.optInt("effect"); }
+
     private int dp(float n) { return Look.dp(on, n); }
 
     void show(JSONObject e, JSONObject before, boolean last) {

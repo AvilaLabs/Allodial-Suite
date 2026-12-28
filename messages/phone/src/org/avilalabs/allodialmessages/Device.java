@@ -2,6 +2,7 @@ package org.avilalabs.allodialmessages;
 
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -14,7 +15,7 @@ final class Device {
     private final MainActivity on;
     private final FrameLayout all;
     private final LinearLayout screen;
-    private final TextView step;
+    private final TextView step, found;
     private String shown = "";
 
     Device(MainActivity on) {
@@ -29,6 +30,7 @@ final class Device {
         Look.add(c, Look.text(on, "This page stands in for an Allodial Key device. The real one has its own screen and buttons, so a "
             + "phone that somebody has broken into can't press them. This one has test words that everybody knows.", 15,
             R.color.mid), 12);
+        found = Look.add(c, Look.text(on, "", 16, R.color.ink), 18);
         screen = Look.column(on);
         screen.setBackground(Look.round(0xff0d0d0d, Look.dp(on, 18)));
         screen.setPadding(side, side, side, side);
@@ -39,11 +41,7 @@ final class Device {
         step.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout r = Look.row(on);
         Look.add(r, Look.pill(on, Look.SOFT, "Refuse", on::refuse), 0, 0, 1);
-        TextView yes = Look.pill(on, Look.FULL, "Approve", () -> on.act(() -> Core.json("approve"), s -> {
-            boolean first = !on.state().optBoolean("ready") && s.optBoolean("ready");
-            on.fresh(s);
-            if (first) on.only(new People(on));
-        }));
+        TextView yes = Look.pill(on, Look.FULL, "Approve", () -> on.act(() -> Core.json("approve"), on::fresh));
         Look.add(r, yes, 0, 0, 1);
         ((LinearLayout.LayoutParams) yes.getLayoutParams()).leftMargin = Look.dp(on, 10);
         Look.add(c, r, 18);
@@ -67,6 +65,14 @@ final class Device {
             t.setLineSpacing(0, 1.25f);
             Look.add(screen, t, i == 0 ? 0 : 14);
         }
+        JSONObject s = on.state();
+        int n = s.optInt("found");
+        JSONArray out = s.optJSONArray("left_out");
+        found.setVisibility(s.has("found") ? View.VISIBLE : View.GONE);
+        found.setText((n == 0 ? "The address book at the host is there, and nobody is in it. Contacts from the last hour before the phone was lost "
+            + "are missing, and you have to invite each other again." : n == 1 ? "One contact was found in the address book at the host."
+            : n + " contacts were found in the address book at the host.") + (out == null || out.length() == 0 ? ""
+            : " These don't agree with what was written when you added them, so they are left out: " + out + "."));
         int of = d.optInt("of");
         step.setText(of > 1 ? d.optInt("step") + " of " + of : "");
         Look.rise(screen, 6);

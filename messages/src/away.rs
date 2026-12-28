@@ -5,7 +5,7 @@
 //! so somebody with a stolen phone can add books and can't change those that are there.
 
 use crate::device::Request;
-use crate::phone::{Given, Known, Me, Phone, OLD_CONTEXT};
+use crate::phone::{Contact, Given, Known, Me, Phone, OLD_CONTEXT};
 use crate::seal::{hash, open, pad_large, seal, signed, unpad_large, Key, Random};
 use crate::tree::{replace_hash, Branch, CHAT, SEAL};
 use suite_core::crypto::PIECE_SMALL;
@@ -77,6 +77,13 @@ impl Phone {
         now / (SLOT * self.me.pace.max(1))
     }
 
+    /// If a contact isn't in a book yet and so wouldn't come back on a new phone, the time from which on they will.
+    pub fn missing(&self, c: &Contact) -> Option<u64> {
+        // A book of the same hour may have been written before they were added.
+        let slot = self.slot(c.added);
+        (c.owner.is_some() && slot >= self.book_slot).then(|| (slot + 1) * SLOT * self.me.pace.max(1))
+    }
+
     /// The book to store now, or None if the one for this hour is there already.
     pub fn book(&self, now: u64, random: Random) -> Option<(Name, Vec<u8>)> {
         let slot = self.slot(now);
@@ -105,6 +112,7 @@ impl Phone {
 
     pub fn book_done(&mut self, now: u64) {
         self.book_slot = self.slot(now);
+        self.version += 1;
     }
 }
 

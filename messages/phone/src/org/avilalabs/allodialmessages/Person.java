@@ -38,7 +38,7 @@ final class Person extends Page {
         JSONObject p = find(s, n);
         if (p == null) return;
         String key = p.optString("standing") + p.optString("words") + p.optBoolean("met") + p.optBoolean("compared")
-            + p.optBoolean("second") + p.optString("name") + p.optString("letters") + p.optString("their_name");
+            + p.optLong("kept_at") + p.optBoolean("second") + p.optString("name") + p.optString("letters") + p.optString("their_name");
         if (key.equals(shown)) return;
         shown = key;
         c.removeAllViews();
@@ -49,8 +49,8 @@ final class Person extends Page {
         switch (st) {
             case "invited" -> invited(in, p);
             case "answered" -> {
-                say(in, "Your answer is on its way. If you are in one room, let them scan this code now. Then they know that the answer "
-                    + "is yours.", 10);
+                say(in, "Your answer is on its way. If you are in one room, let them scan this code now. Then they know that the answer is "
+                    + "yours.", 10);
                 code(in, p.optString("confirm"));
             }
             case "used" -> say(in, "Somebody has answered this invitation before you. Tell the person who sent it, and ask for a new one. "
@@ -93,7 +93,11 @@ final class Person extends Page {
             t.setTextColor(on.getColor(R.color.red));
         }
         if (p.optBoolean("met")) {
-            say(in, "You have met and scanned each other's codes, so nobody is in between.", 10);
+            say(in, "You have scanned the code on their phone, so nobody is in between.", 10);
+            if (p.has("confirm")) {
+                say(in, "Let them scan this one, so that they are sure too.", 10);
+                code(in, p.optString("confirm"));
+            }
         } else if (!p.optString("words").isEmpty()) {
             say(in, "Call them and read these words to each other. If they are the same on both phones, nobody is in between.", 10);
             TextView w = Look.weight(Look.text(on, p.optString("words"), 24, R.color.accent), 450);
@@ -117,6 +121,8 @@ final class Person extends Page {
             } else Look.add(in, Look.pill(on, Look.SOFT, "Scan their code instead", this::scan), 10);
         }
         Look.add(in, Look.pill(on, Look.SOFT, "Write", () -> on.push(new Talk(on, n))), 24);
+        if (p.has("kept_at")) say(in, "They aren't in your address book at the host yet. If you lose this phone before "
+            + Talk.clock(on, p.optLong("kept_at")) + ", you have to invite each other again.", 24);
         TextView t = say(in, "Your device calls them " + p.optString("context") + ". They see this name too.", 24);
         t.setTextSize(14);
         t.setTextColor(on.getColor(R.color.dim));

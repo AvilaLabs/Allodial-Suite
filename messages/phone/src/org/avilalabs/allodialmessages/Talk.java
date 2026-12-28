@@ -238,7 +238,8 @@ final class Talk extends Page {
         if (!end.equals(last)) {
             last = end;
             if (low || (newest != null && newest.mine())) scroll.post(this::end);
-            if (!first && newest != null) newest.enter();
+            // One that came while nobody looked plays now.
+            if (newest != null && (!first || !newest.mine() && newest.effect() > 0 && person.optInt("unread") > 0)) newest.enter();
         }
         first = false;
     }
@@ -357,8 +358,10 @@ final class Talk extends Page {
         return DateUtils.formatDateTime(on, at * 1000, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
     }
 
+    static String clock(MainActivity on, long at) { return DateFormat.getTimeFormat(on).format(new Date(at * 1000)); }
+
     static String full(MainActivity on, long at) {
-        String time = DateFormat.getTimeFormat(on).format(new Date(at * 1000));
+        String time = clock(on, at);
         return DateUtils.isToday(at * 1000) ? "Today " + time : when(on, at) + " " + time;
     }
 }

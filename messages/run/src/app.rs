@@ -309,7 +309,14 @@ impl App {
             }
             "accept" => {
                 let (letters, name) = (a.text()?, a.text()?);
-                let n = change(&s, |p, now| p.accept(letters, name, now, r))?;
+                let scanned = a.num::<u8>().is_ok_and(|x| x == 1);
+                let n = change(&s, |p, now| {
+                    let n = p.accept(letters, name, now, r)?;
+                    if scanned {
+                        p.seen(n)?;
+                    }
+                    Ok(n)
+                })?;
                 Ok(object(|j| j.num("n", n)).into_bytes())
             }
             "confirm" => {
@@ -587,6 +594,9 @@ fn state(i: &Inner) -> String {
                     j.put("words", &c.words.map(|w| w.join(" ")).unwrap_or_default());
                     if let Some(l) = p.letters(c.n) {
                         j.put("letters", &l);
+                    }
+                    if let Some(at) = p.missing(c) {
+                        j.num("kept_at", at);
                     }
                     if let Some(l) = c.confirm_code() {
                         j.put("confirm", &l);

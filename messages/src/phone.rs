@@ -160,7 +160,7 @@ pub struct Contact {
     /// The number in our answer, that the second code shows. And the one we scanned, as the one who invited.
     number: [u8; 16],
     scanned: Option<[u8; 16]>,
-    /// They met, and this was checked by scanning both ways.
+    /// They met, and this phone scanned the other one.
     pub met: bool,
     words_key: Key,
     pub words: Option<[&'static str; 4]>,
@@ -946,6 +946,14 @@ impl Phone {
         let met = self.contacts[i].met;
         self.touch(i);
         Ok(met)
+    }
+
+    /// The invitation was scanned from their own phone, with them there. It has their keys, so this side is sure already.
+    pub fn seen(&mut self, n: u32) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        self.contacts[i].met = true;
+        self.touch(i);
+        Ok(())
     }
 
     pub fn compared(&mut self, n: u32, same: bool) -> Result<(), Problem> {

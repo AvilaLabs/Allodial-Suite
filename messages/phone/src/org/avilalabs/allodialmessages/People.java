@@ -153,7 +153,7 @@ final class People extends Page {
     }
 
     private void accept(String letters, String name) {
-        on.act(() -> Core.json("accept", letters, name), r -> on.push(new Person(on, r.optInt("n"))));
+        on.act(() -> Core.json("accept", letters, name, 1), r -> on.push(new Person(on, r.optInt("n"))));
     }
 
     private void more() {
@@ -162,6 +162,11 @@ final class People extends Page {
         int sealed = s.optInt("sealed"), shown = s.optInt("shown");
         if (shown > 0) h.line("Close the old messages", () -> on.command("close-old"));
         else if (sealed > 0) h.line("Open old messages with the device", () -> on.act(() -> Core.json("open-old"), on::fresh));
+        Look.add(h.in, Look.text(on, "Set of words " + (s.optInt("person") + 1) + ". This phone was replaced " + switch (s.optInt("generation")) {
+            case 0 -> "never";
+            case 1 -> "once";
+            default -> s.optInt("generation") + " times";
+        } + " before. A new phone will ask for that.", 14, R.color.dim), 6);
         h.line("Address of the host", this::host);
         h.line("What this app doesn't do", () -> on.push(new Limits(on)));
     }
