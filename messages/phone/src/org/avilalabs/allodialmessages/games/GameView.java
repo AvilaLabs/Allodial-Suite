@@ -33,6 +33,7 @@ abstract class GameView extends View {
     GameView(MainActivity on) {
         super(on);
         this.on = on;
+        p.setTypeface(on.getResources().getFont(R.font.inter));
         d = on.getResources().getDisplayMetrics().density;
         dark = (on.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }

@@ -91,7 +91,7 @@ final class GamePage extends Page {
         }
         tools = Look.row(on);
         tools.setGravity(Gravity.CENTER);
-        tools.setMinimumHeight(Look.dp(on, 58));
+        tools.setMinimumHeight(Look.dp(on, 64));
         tools.setPadding(0, Look.dp(on, 10), 0, 0);
         foot.addView(tools);
         c.addView(foot);

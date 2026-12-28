@@ -38,10 +38,7 @@ final class PoolView extends GameView {
     private int held;
     private float fx, fy, gone;
 
-    PoolView(MainActivity on) {
-        super(on);
-        p.setTypeface(on.getResources().getFont(R.font.inter));
-    }
+    PoolView(MainActivity on) { super(on); }
 
     @Override float high() { return .105f + .865f * (LONG + 2 * EDGE) / (WIDE + 2 * EDGE); }
 

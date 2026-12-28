@@ -65,7 +65,8 @@ final class Show {
         boolean rolls = e.optInt("game") == Games.EIGHT || e.optInt("game") == Games.CUPS;
         on.act(() -> new Step(Core.json("game-at", n, id, k), rolls ? Core.run("track", n, id, k) : new byte[0]), s -> {
             if (turn != turnOf) return;
-            theirs = !s.mine;
+            // An answer to a shot belongs to whoever shot.
+            theirs = s.mine == (e.optInt("game") == Games.SEA && !s.before.optString("flying").isEmpty());
             begun.run();
             view.step(s, () -> {
                 if (turn != turnOf) return;

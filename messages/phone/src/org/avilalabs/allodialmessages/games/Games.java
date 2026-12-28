@@ -114,6 +114,7 @@ final class Games {
             return e.optBoolean("turn") ? name + " offers a draw." : "You offered a draw.";
         if (!v.optString("check").isEmpty()) return "Check.";
         if (v.optString("passed").equals("1")) return e.optBoolean("turn") ? name + " had no move." : "You had no move.";
+        if (v.optString("phase").equals("place") && e.optBoolean("turn")) return "Drag a ship to move it, tap it to turn it.";
         if (e.optInt("game") == EIGHT) return pool(e, v, name);
         if (v.optString("last").equals("1") && e.optInt("game") == CUPS) return "The last two throws.";
         return "";
