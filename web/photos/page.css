@@ -1,0 +1,5 @@
+/* Only for Photos on a page of its own. In Drive, Drive has the title and the buttons. */
+.alpp { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.alpp > header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.alpp-holder { min-height: 0; }
+.alp-about { max-width: 520px; margin: 18vh auto 0; padding: 0 24px; }

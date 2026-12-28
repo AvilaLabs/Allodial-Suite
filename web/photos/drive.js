@@ -98,10 +98,10 @@ Photos.drive = (self, { readonly = false } = {}) => {
   };
 };
 /** A made-up picture as a file, with a date, a camera and a place like a real one. */
-Photos.drawn = async (url, seed, time) => {
+Photos.drawn = async (url, seed, time, says) => {
   const img = new Image(); img.src = url; await img.decode();
   const tall = seed % 5 === 3, [w, h] = tall ? [1000, 1500] : seed % 4 === 1 ? [1600, 900] : [1500, 1000], c = new OffscreenCanvas(w, h), k = Math.max(w / 960, h / 640);
   c.getContext('2d').drawImage(img, (w - 960 * k) / 2, (h - 640 * k) / 2, 960 * k, 640 * k);
   const places = [[38.78, -9.5], [47.37, 8.54], [57.4, -5.5], [44.1, 9.7]], t = Photos.dates.here(Math.floor(time / 1000)) - 5 * 86400 + (seed * 3571) % 30000;
-  return Photos.writer.withExif(await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 }), Photos.writer.fresh({ date: t, camera: ['Pixel 8', 'NIKON D750'][seed % 2], place: places[(seed >> 2) % places.length] }));
+  return Photos.writer.withExif(await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 }), Photos.writer.fresh(says || { date: t, camera: ['Pixel 8', 'NIKON D750'][seed % 2], place: places[(seed >> 2) % places.length] }));
 };
