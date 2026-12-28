@@ -132,11 +132,18 @@ pub fn write_blocks(b: &Blocks) -> Vec<u8> {
     w.0
 }
 
+/// No program asks for more lanes than this in one request.
+const LANES_MOST: usize = 4096;
+
 pub fn read_blocks(b: &[u8]) -> Option<Blocks> {
     let mut r = Reader(b);
     let more = r.byte()? == 1;
     let mut lanes = Vec::new();
     while !r.is_empty() {
+        // Nobody asks for this many at once. Without an end, a few bytes for each would fill the memory.
+        if lanes.len() == LANES_MOST {
+            return None;
+        }
         let mut lane = Vec::new();
         for _ in 0..r.num()? {
             lane.push((u32::from_be_bytes(r.array()?), r.raw(suite_core::crypto::BLOCK)?.to_vec()));

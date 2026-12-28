@@ -1,0 +1,291 @@
+//! The address book at the host, and how a new phone comes back with it.
+//!
+//! The book is written every hour, whether or not something changed, as one piece of 64 KB. Its name and key come from the
+//! everyday branch, so the device can give a new phone what it needs to find it. A piece at the host can't be replaced,
+//! so somebody with a stolen phone can add books and can't change those that are there.
+
+use crate::device::Request;
+use crate::phone::{Contact, Given, Known, Me, Phone, CONTACTS_MOST, OLD_CONTEXT};
+use crate::seal::{hash, open, pad_large, seal, signed, unpad_large, Key, Random};
+use crate::tree::{replace_hash, Branch, CHAT, SEAL};
+use crate::what::{clean, NAME_MOST};
+use suite_core::crypto::PIECE_SMALL;
+use suite_core::host::{Have, Name};
+use suite_core::wire::{Reader, Writer};
+use suite_core::{Fail, Result};
+
+/// The time between two books, for each second between two blocks. That is an hour at the usual pace.
+const SLOT: u64 = 360;
+/// How far back a book is looked for, in seconds.
+const BACK: u64 = 90 * 86_400;
+const ROOM: usize = PIECE_SMALL - 24 - 16;
+
+fn name_of(b: &Branch, slot: u64) -> Name {
+    hash("book-name", &[&b.key, &b.chain, &slot.to_be_bytes()])
+}
+
+fn key_of(b: &Branch, slot: u64, salt: &[u8]) -> Key {
+    hash("book-key", &[&b.key, &b.chain, &slot.to_be_bytes(), salt])
+}
+
+pub struct Book {
+    name: String,
+    pace: u64,
+    pub seal_generation: u32,
+    seal_days: u32,
+    known: Vec<Known>,
+}
+
+fn write_known(k: &Known, w: &mut Writer) {
+    for s in [&k.name, &k.their_name, &k.context, &k.their_context] {
+        w.bytes(s.as_bytes());
+    }
+    w.byte(u8::from(k.first) | u8::from(k.met) << 1 | u8::from(k.compared) << 2);
+    w.raw(&k.owner);
+    w.raw(&k.theirs);
+    w.num(k.their_generation.into());
+    w.bytes(k.replaced.as_ref().map_or(&[], |s| &s[..]));
+    w.raw(&k.pair);
+    w.num(k.got_no);
+    w.num(k.added);
+}
+
+fn read_known(r: &mut Reader) -> Option<Known> {
+    let mut text = || String::from_utf8(r.bytes()?.to_vec()).ok().filter(|t| t.len() <= NAME_MOST);
+    let (name, their_name, context, their_context) = (text()?, text()?, text()?, text()?);
+    let flags = r.byte()?;
+    Some(Known {
+        name,
+        their_name,
+        context,
+        their_context,
+        first: flags & 1 != 0,
+        met: flags & 2 != 0,
+        compared: flags & 4 != 0,
+        owner: r.array()?,
+        theirs: r.array()?,
+        their_generation: r.num()?.try_into().ok()?,
+        replaced: r.bytes()?.try_into().ok(),
+        pair: r.array()?,
+        got_no: r.num()?,
+        added: r.num()?,
+    })
+}
+
+impl Phone {
+    fn slot(&self, now: u64) -> u64 {
+        now / (SLOT * self.me.pace.max(1))
+    }
+
+    /// If a contact isn't in a book yet and so wouldn't come back on a new phone, the time from which on they will.
+    pub fn missing(&self, c: &Contact) -> Option<u64> {
+        // A book of the same hour may have been written before they were added.
+        let slot = self.slot(c.added);
+        let next = slot.max(self.book_tried) + 1;
+        (c.owner.is_some() && slot >= self.book_slot).then(|| next * SLOT * self.me.pace.max(1))
+    }
+
+    /// The book to store now, or None if the one for this hour is there already.
+    pub fn book(&self, now: u64, random: Random) -> Option<(Name, Vec<u8>)> {
+        let slot = self.slot(now);
+        if slot == self.book_slot || slot == self.book_tried || !self.caught_up() {
+            return None;
+        }
+        let known = self.known();
+        let mut w = Writer::default();
+        w.bytes(self.me.name.as_bytes());
+        for n in [self.me.pace, self.me.seal_generation.into(), self.me.seal_days.into(), known.len() as u64] {
+            w.num(n);
+        }
+        known.iter().for_each(|k| write_known(k, &mut w));
+        let mut salt = [0; 24];
+        random(&mut salt);
+        let name = name_of(&self.me.branch, slot);
+        let sealed = seal(&key_of(&self.me.branch, slot, &salt), &name, &pad_large(&w.0, ROOM));
+        Some((name, [&salt[..], &sealed].concat()))
+    }
+
+    pub fn book_done(&mut self, now: u64) {
+        self.book_slot = self.slot(now);
+        self.version += 1;
+    }
+
+    /// Whether this one, which was already there, does as well as the one for now. After a restart it is our own from a
+    /// few minutes ago. Somebody with a copy of the phone could have put another one there.
+    pub fn book_will_do(&self, now: u64, body: &[u8]) -> bool {
+        let slot = self.slot(now);
+        let Some(book) = read_book(&self.me.branch, slot, body) else { return false };
+        let old = self.known().into_iter().filter(|k| self.slot(k.added) < slot);
+        old.into_iter().all(|k| book.known.iter().any(|o| same(o, &k)))
+    }
+
+    /// Nothing more is tried for this hour, and the page of each contact goes on to say what is missing.
+    pub fn book_failed(&mut self, now: u64) {
+        self.book_tried = self.slot(now);
+        self.book_slot = 0;
+        self.version += 1;
+    }
+}
+
+/// What can't change about a contact, except for their key when they get a new phone.
+fn same(a: &Known, b: &Known) -> bool {
+    let of = |k: &Known| (k.context.clone(), k.their_context.clone(), k.owner, k.first, k.added, k.pair);
+    of(a) == of(b)
+}
+
+fn read_book(b: &Branch, slot: u64, body: &[u8]) -> Option<Book> {
+    let (salt, sealed) = body.split_at_checked(24)?;
+    let plain = open(&key_of(b, slot, salt), &name_of(b, slot), sealed)?;
+    let mut r = Reader(unpad_large(&plain)?);
+    let name = String::from_utf8(r.bytes()?.to_vec()).ok()?;
+    // Somebody with a copy of the phone could have written it, so nothing in it is taken as it comes.
+    let (pace, seal_generation) = (r.num()?.clamp(1, 60), r.num()?.try_into().ok()?);
+    let seal_days = r.num()?.try_into().ok()?;
+    let mut known = (0..r.num()?).map(|_| read_known(&mut r)).collect::<Option<Vec<_>>>()?;
+    known.truncate(CONTACTS_MOST);
+    Some(Book { name, pace, seal_generation, seal_days, known })
+}
+
+/// The part of a host that is needed here.
+pub trait Pieces {
+    fn have(&self, names: &[Name]) -> Result<Vec<bool>>;
+    fn get(&self, name: Name) -> Result<Option<Vec<u8>>>;
+}
+
+impl<H: suite_core::host::Host + ?Sized> Pieces for H {
+    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+        Ok(suite_core::host::Host::have(self, names)?.into_iter().map(|h| h != Have::No).collect())
+    }
+    fn get(&self, name: Name) -> Result<Option<Vec<u8>>> {
+        self.get_piece(name)
+    }
+}
+
+/// The first books from a slot on.
+fn books<P: Pieces + ?Sized>(b: &Branch, h: &P, slots: &[u64], most: usize) -> Result<Vec<(u64, Book)>> {
+    let mut out = vec![];
+    for some in slots.chunks(500) {
+        let there = h.have(&some.iter().map(|s| name_of(b, *s)).collect::<Vec<_>>())?;
+        for (slot, _) in some.iter().zip(there).filter(|(_, there)| *there) {
+            if let Some(book) = h.get(name_of(b, *slot))?.and_then(|body| read_book(b, *slot, &body)) {
+                out.push((*slot, book));
+                if out.len() == most {
+                    return Ok(out);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub struct Found {
+    old: Branch,
+    pub book: Book,
+    /// Contacts whose entry doesn't agree with the book of the day they were added.
+    pub left_out: Vec<String>,
+}
+
+/// The newest book, or the newest one from before the phone was lost. The pace has to be the one of the old phone.
+pub fn find<P: Pieces + ?Sized>(old: &Branch, pace: u64, h: &P, now: u64, lost: Option<u64>) -> Result<Option<Found>> {
+    let length = SLOT * pace.max(1);
+    let back = BACK / length;
+    let end = lost.map_or(now, |l| l.min(now)) / length;
+    let slots: Vec<u64> = (end.saturating_sub(back)..=end).rev().collect();
+    let Some((newest, mut book)) = books(old, h, &slots, 1)?.pop() else { return Ok(None) };
+    let (mut left_out, mut good) = (vec![], vec![]);
+    for mut k in std::mem::take(&mut book.known) {
+        let added = k.added / length;
+        let first = books(old, h, &(added..=newest.min(added.saturating_add(back))).collect::<Vec<_>>(), 2)?;
+        // The first book may have been written a little before the contact was added.
+        let was = first.iter().find_map(|(_, b)| b.known.iter().find(|o| o.context == k.context));
+        let fits = was.is_some_and(|o| {
+            same(o, &k)
+                && match &k.replaced {
+                    None => o.theirs == k.theirs,
+                    Some(s) => signed(&k.owner, &replace_hash(&k.their_context, k.their_generation, &k.theirs), s),
+                }
+        });
+        if fits {
+            // A name can be changed later, by you or by somebody who has the old phone. So the first one is in front.
+            if let Some(o) = was.filter(|o| o.name != k.name && !o.name.is_empty()) {
+                let both = clean(&format!("{} ({})", o.name, k.name), false);
+                k.name = both.chars().take(NAME_MOST / 4).collect();
+            }
+            good.push(k);
+        } else {
+            left_out.push(k.name);
+        }
+    }
+    book.known = good;
+    Ok(Some(Found { old: old.clone(), book, left_out }))
+}
+
+impl Found {
+    pub fn contacts(&self) -> usize {
+        self.book.known.len()
+    }
+
+    /// What the device has to give for the new phone, after the old branch.
+    pub fn requests(&self, generation: u32) -> Vec<Request> {
+        vec![
+            Request::Watch,
+            Request::Everyday { wallet: CHAT, generation },
+            Request::Everyday { wallet: SEAL, generation: self.book.seal_generation },
+        ]
+    }
+
+    /// The new phone. Its contacts wait for the device to sign for each of them.
+    pub fn phone(self, given: Given, now: u64, random: Random) -> Result<Phone> {
+        if given.branch == self.old {
+            return Err(Fail::Lost("the new phone needs a new key".into()));
+        }
+        let me = Me {
+            name: self.book.name,
+            watch: given.watch,
+            branch: given.branch,
+            generation: given.generation,
+            old: Some(self.old),
+            seal: given.seal.at(OLD_CONTEXT).point,
+            seal_generation: given.seal_generation,
+            pace: self.book.pace,
+            next_contact: 1,
+            seal_days: self.book.seal_days,
+        };
+        let mut p = Phone::restored(me, now);
+        for k in self.book.known {
+            p.restore(k, now, random);
+        }
+        Ok(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_book_fits() {
+        let long = "x".repeat(NAME_MOST);
+        let k = Known {
+            name: long.clone(),
+            their_name: long.clone(),
+            context: long.clone(),
+            their_context: long,
+            first: true,
+            owner: [1; 32],
+            theirs: [2; 32],
+            their_generation: u32::MAX,
+            replaced: Some([3; 64]),
+            pair: [4; 32],
+            got_no: u64::MAX,
+            added: u64::MAX,
+            met: true,
+            compared: true,
+        };
+        let mut w = Writer::default();
+        write_known(&k, &mut w);
+        assert_eq!(read_known(&mut Reader(&w.0)), Some(k));
+        // Besides them there is a name, a few numbers, and the length.
+        assert!(w.0.len() * CONTACTS_MOST + NAME_MOST + 60 <= ROOM);
+    }
+}

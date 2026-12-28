@@ -1,0 +1,187 @@
+package org.avilalabs.allodialmessages;
+
+import android.annotation.SuppressLint;
+import android.graphics.ImageFormat;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.OutputConfiguration;
+import android.hardware.camera2.params.SessionConfiguration;
+import android.media.Image;
+import android.media.ImageReader;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.util.Size;
+import android.view.Gravity;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.function.Consumer;
+
+/** The camera, until it has seen a code. No picture is kept. */
+final class Scan extends Page implements SurfaceHolder.Callback {
+    private final String title;
+    private final Consumer<String> then;
+    private SurfaceView screen;
+    private FrameLayout frame;
+    private HandlerThread thread;
+    private CameraDevice camera;
+    private ImageReader pictures;
+    private boolean ended;
+
+    Scan(MainActivity on, String title, Consumer<String> then) {
+        super(on);
+        this.title = title;
+        this.then = then;
+    }
+
+    @Override View make() {
+        LinearLayout c = plain(title);
+        frame = new FrameLayout(on);
+        frame.setBackground(Look.round(on.getColor(R.color.on), Look.dp(on, 24)));
+        frame.setClipToOutline(true);
+        screen = new SurfaceView(on);
+        screen.getHolder().addCallback(this);
+        frame.addView(screen, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+        c.addView(frame, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(on, 380)));
+        ((LinearLayout.LayoutParams) frame.getLayoutParams()).topMargin = Look.dp(on, 20);
+        say(c, "Hold it still, so that all of the code is in sight.", 14);
+        c.setKeepScreenOn(true);
+        return Look.scroll(c);
+    }
+
+    @Override void gone() {
+        ended = true;
+        stop();
+    }
+
+    private void failed() {
+        on.main.post(() -> {
+            if (ended) return;
+            on.pop();
+            on.tell("The camera doesn't work. Use the letters of the invitation.");
+        });
+    }
+
+    @SuppressLint("MissingPermission") @Override public void surfaceCreated(SurfaceHolder h) {
+        if (ended || thread != null) return;
+        thread = new HandlerThread("camera");
+        thread.start();
+        Handler there = new Handler(thread.getLooper());
+        CameraManager m = on.getSystemService(CameraManager.class);
+        try {
+            String best = null;
+            for (String id : m.getCameraIdList()) {
+                Integer way = m.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
+                boolean back = way != null && way == CameraCharacteristics.LENS_FACING_BACK;
+                if (best == null || back) best = id;
+                if (back) break;
+            }
+            if (best == null) {
+                failed();
+                return;
+            }
+            var map = m.getCameraCharacteristics(best).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            Size size = null;
+            for (Size s : map.getOutputSizes(ImageFormat.YUV_420_888))
+                if (s.getWidth() <= 1280 && s.getHeight() <= 1280 && (size == null || s.getHeight() > size.getHeight()
+                    || s.getHeight() == size.getHeight() && s.getWidth() < size.getWidth())) size = s;
+            if (size == null) {
+                failed();
+                return;
+            }
+            h.setFixedSize(size.getWidth(), size.getHeight());
+            // The sensor lies on its side while the phone is upright.
+            float high = frame.getHeight(), wide = frame.getWidth(), ratio = size.getWidth() / (float) size.getHeight();
+            float w = Math.max(wide, high / ratio);
+            screen.setLayoutParams(new FrameLayout.LayoutParams(Math.round(w), Math.round(w * ratio), Gravity.CENTER));
+            Surface shown = h.getSurface();
+            pictures = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 2);
+            pictures.setOnImageAvailableListener(this::look, there);
+            m.openCamera(best, new CameraDevice.StateCallback() {
+                @Override public void onOpened(CameraDevice c) { begin(c, shown, there); }
+                @Override public void onDisconnected(CameraDevice c) { c.close(); }
+                @Override public void onError(CameraDevice c, int error) {
+                    c.close();
+                    failed();
+                }
+            }, there);
+        } catch (CameraAccessException | RuntimeException e) {
+            failed();
+        }
+    }
+
+    private void begin(CameraDevice c, Surface shown, Handler there) {
+        camera = c;
+        try {
+            CaptureRequest.Builder r = c.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+            r.addTarget(shown);
+            r.addTarget(pictures.getSurface());
+            r.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            c.createCaptureSession(new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
+                List.of(new OutputConfiguration(shown), new OutputConfiguration(pictures.getSurface())), there::post,
+                new CameraCaptureSession.StateCallback() {
+                    @Override public void onConfigured(CameraCaptureSession s) {
+                        try {
+                            s.setRepeatingRequest(r.build(), null, there);
+                        } catch (CameraAccessException | IllegalStateException e) {
+                            failed();
+                        }
+                    }
+
+                    @Override public void onConfigureFailed(CameraCaptureSession s) { failed(); }
+                }));
+        } catch (CameraAccessException | RuntimeException e) {
+            failed();
+        }
+    }
+
+    /** Only the brightness of each picture is used. */
+    private void look(ImageReader r) {
+        try (Image i = r.acquireLatestImage()) {
+            if (i == null) return;
+            Image.Plane p = i.getPlanes()[0];
+            int w = i.getWidth(), h = i.getHeight(), step = p.getRowStride();
+            ByteBuffer b = p.getBuffer();
+            byte[] gray = new byte[w * h];
+            for (int y = 0; y < h; y++) {
+                ((java.nio.Buffer) b).position(y * step);
+                b.get(gray, y * w, w);
+            }
+            byte[] got = Core.run("read", gray, w, h);
+            if (got.length == 0) return;
+            String s = new String(got, StandardCharsets.US_ASCII);
+            on.main.post(() -> {
+                if (ended) return;
+                ended = true;
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                on.pop();
+                then.accept(s);
+            });
+        } catch (Core.Problem | RuntimeException e) {
+            // This one couldn't be read, and there is another in a moment.
+        }
+    }
+
+    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int height) { }
+
+    @Override public void surfaceDestroyed(SurfaceHolder h) { stop(); }
+
+    private void stop() {
+        if (camera != null) camera.close();
+        if (pictures != null) pictures.close();
+        if (thread != null) thread.quitSafely();
+        camera = null;
+        pictures = null;
+        thread = null;
+    }
+}

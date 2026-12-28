@@ -1,0 +1,761 @@
+//! One program for one person, as a set of commands. Each takes a few byte strings and gives back JSON, or the bytes of a
+//! file. The phone app calls them over JNI, and the program in the terminal calls them for each line that is typed.
+
+use crate::json::{object, Json};
+use crate::keep::Folder;
+use crate::runner::{clock, Line, Shared};
+use crate::{line, random};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use suite_core::crypto::Key;
+use suite_core::wire::{Reader, Writer};
+use suite_messages::away::{self, Found};
+use suite_messages::device::{Answer, Request, SoftDevice};
+use suite_messages::phone::{Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State};
+use suite_messages::tree::{Branch, CHAT, GENERATIONS};
+use suite_messages::turn::Keep;
+use suite_messages::what::{Id, What};
+use suite_messages::{old, prove};
+
+/// Seeds that everybody knows, from the test vectors of BIP39. This version takes no others, since a seed doesn't belong
+/// in a phone.
+pub const PEOPLE: [&str; 4] = [
+    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+    "legal winner thank year wave sausage worth useful legal winner thank yellow",
+    "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
+    "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong",
+];
+
+type Out = Result<Vec<u8>, String>;
+
+/// Why the device is asked for something.
+enum Why {
+    Setup,
+    /// The old branch, to find the address book.
+    Find,
+    Restore,
+    /// Our new key for a contact.
+    Move(u32),
+    Proof(u32, Id),
+    Open,
+}
+
+/// What waits for somebody to press the button.
+struct Asking {
+    why: Why,
+    requests: Vec<Request>,
+    answers: Vec<Answer>,
+}
+
+#[derive(Clone, Default)]
+struct Settings {
+    person: u8,
+    host: String,
+    near: bool,
+    pace: u64,
+    name: String,
+}
+
+struct Inner {
+    settings: Settings,
+    shared: Option<Arc<Shared>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    asking: Option<Asking>,
+    /// When a phone is replaced: how often it was before, and when the last one was lost.
+    generation: u32,
+    lost: Option<u64>,
+    found: Option<Found>,
+}
+
+pub struct App {
+    root: PathBuf,
+    key: Key,
+    inner: Mutex<Inner>,
+}
+
+impl Settings {
+    fn write(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.byte(self.person);
+        w.bytes(self.host.as_bytes());
+        w.byte(self.near.into());
+        w.num(self.pace);
+        w.0
+    }
+
+    fn read(b: &[u8]) -> Option<Settings> {
+        let mut r = Reader(b);
+        let person = r.byte()?;
+        let host = String::from_utf8(r.bytes()?.to_vec()).ok()?;
+        Some(Settings { person, host, near: r.byte()? == 1, pace: r.num()?, name: String::new() })
+    }
+}
+
+fn hexed(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn id(s: &str) -> Result<Id, String> {
+    let bad = || "This message isn't here any more.".to_string();
+    if s.len() != 32 || !s.is_ascii() {
+        return Err(bad());
+    }
+    let b: Option<Vec<u8>> = (0..16).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect();
+    b.and_then(|b| b.try_into().ok()).ok_or_else(bad)
+}
+
+fn said(p: Problem) -> String {
+    p.to_string()
+}
+
+struct Args<'a>(std::slice::Iter<'a, Vec<u8>>);
+
+impl<'a> Args<'a> {
+    fn bytes(&mut self) -> Result<&'a [u8], String> {
+        self.0.next().map(|b| &b[..]).ok_or_else(|| "Something is missing in this command.".into())
+    }
+    fn text(&mut self) -> Result<&'a str, String> {
+        std::str::from_utf8(self.bytes()?).map_err(|_| "This isn't text.".into())
+    }
+    fn num<T: std::str::FromStr>(&mut self) -> Result<T, String> {
+        self.text()?.parse().map_err(|_| "This isn't a number.".into())
+    }
+    fn id(&mut self) -> Result<Id, String> {
+        id(self.text()?)
+    }
+    fn how(&mut self) -> Result<How, String> {
+        let reply = match self.text()? {
+            "" => None,
+            s => Some(id(s)?),
+        };
+        Ok(How { reply, effect: self.num()?, gone: self.num()? })
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Inner {
+    fn shared(&self) -> Result<Arc<Shared>, String> {
+        self.shared.clone().ok_or_else(|| "The app isn't set up yet.".into())
+    }
+
+    fn device(&self) -> Result<SoftDevice, String> {
+        let words = PEOPLE.get(usize::from(self.settings.person)).ok_or("There are four sets of test words.")?;
+        Ok(SoftDevice(suite_core::keys::seed(words)?))
+    }
+}
+
+/// Changes the phone's state, and gives an answer only when that is written down.
+fn change<T>(s: &Shared, f: impl FnOnce(&mut Phone, u64) -> Result<T, Problem>) -> Result<T, String> {
+    let mut p = lock(&s.phone);
+    let out = f(&mut p, clock()).map_err(said)?;
+    let c = p.changes();
+    if !c.is_empty() {
+        if let Err(e) = s.keep.write(&c) {
+            p.not_written(c);
+            return Err(format!("This couldn't be written down. {e}"));
+        }
+    }
+    Ok(out)
+}
+
+impl App {
+    /// `key` seals the notes. On a phone it comes from the system's key store.
+    pub fn open(root: &Path, key: Key) -> Result<App, String> {
+        let app = App {
+            root: root.to_path_buf(),
+            key,
+            inner: Mutex::new(Inner {
+                settings: Settings::default(),
+                shared: None,
+                thread: None,
+                asking: None,
+                generation: 0,
+                lost: None,
+                found: None,
+            }),
+        };
+        if root.join("n").exists() {
+            let keep = Folder::open(root, key).map_err(|e| e.to_string())?;
+            let all = keep.all().map_err(|e| e.to_string())?;
+            if let Some(s) = all.get("settings") {
+                let settings = Settings::read(s).ok_or("The settings can't be read.")?;
+                let phone = Phone::open(all, &|k| keep.there(k)).ok_or("The notes can't be read.")?;
+                let mut i = lock(&app.inner);
+                i.settings = settings;
+                app.start(&mut i, phone, keep);
+            }
+        }
+        Ok(app)
+    }
+
+    fn start(&self, i: &mut Inner, phone: Phone, keep: Folder) {
+        let shared = Arc::new(Shared {
+            phone: Mutex::new(phone),
+            keep,
+            line: Mutex::new(Line { trouble: "not connected yet".into(), ..Default::default() }),
+            stop: Mutex::new(false),
+            wake: Condvar::new(),
+        });
+        let (s, host) = (shared.clone(), line::at(&i.settings.host, i.settings.near));
+        i.thread = Some(std::thread::spawn(move || s.run(&host)));
+        i.shared = Some(shared);
+    }
+
+    /// Stops the loop and waits for it.
+    pub fn stop(&self) {
+        let (shared, thread) = {
+            let mut i = lock(&self.inner);
+            (i.shared.take(), i.thread.take())
+        };
+        if let Some(s) = shared {
+            *lock(&s.stop) = true;
+            s.wake.notify_all();
+        }
+        if let Some(t) = thread {
+            let _ = t.join();
+        }
+    }
+
+    pub fn call(&self, args: &[Vec<u8>]) -> Out {
+        let mut a = Args(args.iter());
+        let what = a.text()?;
+        let ok = |()| b"{}".to_vec();
+        if what == "wait" {
+            return self.wait(a.num()?, a.num()?).map(String::into_bytes);
+        }
+        let mut i = lock(&self.inner);
+        match what {
+            "state" => return Ok(state(&i).into_bytes()),
+            "setup" | "replace" => {
+                if i.shared.is_some() {
+                    return Err("The app is set up already.".into());
+                }
+                i.settings = Settings {
+                    person: a.num()?,
+                    host: a.text()?.trim().into(),
+                    near: a.num::<u8>()? == 1,
+                    pace: a.num::<u64>()?.clamp(1, 60),
+                    name: a.text()?.trim().into(),
+                };
+                i.device()?;
+                if what == "setup" {
+                    if i.settings.name.is_empty() {
+                        return Err("Write the name that others will see.".into());
+                    }
+                    i.asking = Some(Asking { why: Why::Setup, requests: Given::requests(0, 0), answers: vec![] });
+                } else {
+                    i.generation = a.num()?;
+                    let days: f64 = a.num()?;
+                    i.lost = (days > 0.0).then(|| clock().saturating_sub((days * 86_400.0) as u64));
+                    if i.generation >= GENERATIONS {
+                        return Err("The device knows no more generations.".into());
+                    }
+                    let q = Request::Everyday { wallet: CHAT, generation: i.generation };
+                    i.asking = Some(Asking { why: Why::Find, requests: vec![q], answers: vec![] });
+                }
+                return Ok(state(&i).into_bytes());
+            }
+            "approve" => {
+                self.approve(&mut i)?;
+                return Ok(state(&i).into_bytes());
+            }
+            "refuse" => {
+                i.asking = None;
+                return Ok(state(&i).into_bytes());
+            }
+            "host" => {
+                let (host, near) = (a.text()?.trim().to_string(), a.num::<u8>()? == 1);
+                let s = i.shared()?;
+                i.settings.host = host;
+                i.settings.near = near;
+                s.keep.write(&[("settings".into(), Some(i.settings.write()))]).map_err(|e| e.to_string())?;
+                *lock(&s.stop) = true;
+                s.wake.notify_all();
+                if let Some(t) = i.thread.take() {
+                    let _ = t.join();
+                }
+                *lock(&s.stop) = false;
+                let h = line::at(&i.settings.host, i.settings.near);
+                i.thread = Some(std::thread::spawn(move || s.run(&h)));
+                return Ok(ok(()));
+            }
+            _ => {}
+        }
+        let s = i.shared()?;
+        let r = &mut random;
+        match what {
+            "talk" => {
+                let n = a.num()?;
+                let p = lock(&s.phone);
+                let c = p.contact(n).ok_or("There is no such contact.")?;
+                Ok(talk(&p, c).into_bytes())
+            }
+            "looked" => {
+                let n = a.num()?;
+                change(&s, |p, _| {
+                    p.looked(n);
+                    Ok(())
+                })
+                .map(ok)
+            }
+            "invite" => {
+                let name = a.text()?;
+                named(name)?;
+                let n = change(&s, |p, now| p.invite(name, now, r))?;
+                Ok(object(|j| j.num("n", n)).into_bytes())
+            }
+            "accept" => {
+                let (letters, name) = (a.text()?, a.text()?);
+                named(name)?;
+                let scanned = a.num::<u8>().is_ok_and(|x| x == 1);
+                let n = change(&s, |p, now| {
+                    let n = p.accept(letters, name, now, r)?;
+                    if scanned {
+                        p.seen(n)?;
+                    }
+                    Ok(n)
+                })?;
+                Ok(object(|j| j.num("n", n)).into_bytes())
+            }
+            "confirm" => {
+                let (n, letters) = (a.num()?, a.text()?);
+                let met = change(&s, |p, _| p.scan_confirm(n, letters))?;
+                Ok(object(|j| j.flag("met", met)).into_bytes())
+            }
+            "compared" => {
+                let (n, same) = (a.num()?, a.num::<u8>()? == 1);
+                change(&s, |p, _| p.compared(n, same)).map(ok)
+            }
+            "rename" => {
+                let (n, name) = (a.num()?, a.text()?);
+                change(&s, |p, _| p.rename(n, name)).map(ok)
+            }
+            "remove" => {
+                let n = a.num()?;
+                change(&s, |p, _| p.remove(n)).map(ok)
+            }
+            "go-on" => {
+                let n = a.num()?;
+                change(&s, |p, _| p.go_on(n)).map(ok)
+            }
+            "write" => {
+                let (n, text, how) = (a.num()?, a.text()?, a.how()?);
+                let id = change(&s, |p, now| p.write(n, text, how, now, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            "react" => {
+                let (n, to, mark) = (a.num()?, a.id()?, a.text()?);
+                change(&s, |p, now| p.react(n, to, mark, now, r)).map(ok)
+            }
+            "file" => {
+                let (n, name, bytes) = (a.num()?, a.text()?, a.bytes()?);
+                let (x, y, small, how) = (a.num::<u32>()?, a.num::<u32>()?, a.bytes()?, a.how()?);
+                if small.len() > suite_messages::what::SMALL_MOST {
+                    return Err("The small picture is too large.".into());
+                }
+                let picture = (x > 0 && y > 0).then(|| (x, y, small.to_vec()));
+                let id = change(&s, |p, now| p.send_file(n, name, bytes, picture, how, now, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            "small" | "whole" => {
+                let (n, id) = (a.num()?, a.id()?);
+                let f = {
+                    let p = lock(&s.phone);
+                    let shown = p.shown.iter().find(|(k, e)| *k == n && e.id == id).map(|(_, e)| e);
+                    let e = p.contact(n).and_then(|c| c.entry(&id)).or(shown);
+                    e.and_then(Entry::file).cloned().ok_or("This file isn't here any more.")?
+                };
+                if what == "small" {
+                    return Ok(f.picture.map(|p| p.2).unwrap_or_default());
+                }
+                Phone::join(&f, &mut |k| s.keep.get(k).ok()?).ok_or_else(|| "The file isn't all here yet.".into())
+            }
+            "want" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, _| p.want(n, &id)).map(ok)
+            }
+            "delete" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, _| p.delete(n, &id)).map(ok)
+            }
+            "ask" => {
+                let (n, about) = (a.num()?, a.text()?);
+                let id = change(&s, |p, now| p.ask_proof(n, about, now, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            "plain" => Ok(object(|j| j.put("text", &prove::plain(a.text().unwrap_or_default()))).into_bytes()),
+            "prove" => {
+                let (n, id, yes) = (a.num()?, a.id()?, a.num::<u8>()? == 1);
+                if !yes {
+                    return change(&s, |p, now| p.prove(n, &id, None, now, r)).map(ok);
+                }
+                let q = lock(&s.phone).proof_request(n, &id).ok_or("There is no open question.")?;
+                i.asking = Some(Asking { why: Why::Proof(n, id), requests: vec![q], answers: vec![] });
+                Ok(state(&i).into_bytes())
+            }
+            "move" => {
+                // The device signs for one contact after the other.
+                let next = lock(&s.phone).moves().into_iter().next().ok_or("There is nothing to sign.")?;
+                i.asking = Some(Asking { why: Why::Move(next.0), requests: vec![next.1], answers: vec![] });
+                Ok(state(&i).into_bytes())
+            }
+            "open-old" => {
+                let requests = lock(&s.phone).open_requests().to_vec();
+                i.asking = Some(Asking { why: Why::Open, requests, answers: vec![] });
+                Ok(state(&i).into_bytes())
+            }
+            "close-old" => change(&s, |p, _| {
+                p.close_old();
+                Ok(())
+            })
+            .map(ok),
+            "seal-days" => {
+                let days = a.num()?;
+                change(&s, |p, _| {
+                    p.set_seal_days(days);
+                    Ok(())
+                })
+                .map(ok)
+            }
+            "game" => {
+                let n = a.num()?;
+                let id = change(&s, |p, now| p.start_game(n, now, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            "play" => {
+                let (n, id, column) = (a.num()?, a.id()?, a.num()?);
+                change(&s, |p, now| p.play(n, id, column, now, r)).map(ok)
+            }
+            _ => Err("There is no such command.".into()),
+        }
+    }
+
+    /// Waits until something changed that can be seen, or the time is over.
+    fn wait(&self, version: u64, ms: u64) -> Result<String, String> {
+        let end = Instant::now() + Duration::from_millis(ms.min(60_000));
+        loop {
+            let i = lock(&self.inner);
+            let now = i.shared.as_ref().map_or(0, |s| lock(&s.phone).version);
+            if now != version || Instant::now() >= end {
+                return Ok(state(&i));
+            }
+            drop(i);
+            std::thread::sleep(Duration::from_millis(60));
+        }
+    }
+
+    /// Somebody pressed the button.
+    fn approve(&self, i: &mut Inner) -> Result<(), String> {
+        let device = i.device()?;
+        let mut asking = i.asking.take().ok_or("The device isn't asked for anything.")?;
+        let q = &asking.requests[asking.answers.len()];
+        asking.answers.push(device.answer(q, &mut random)?);
+        if asking.answers.len() < asking.requests.len() {
+            i.asking = Some(asking);
+            return Ok(());
+        }
+        let r = &mut random;
+        let given = |a: &[Answer], generation, seal_generation| match a {
+            [Answer::Watch(w), Answer::Everyday(b), Answer::Everyday(s)] => Ok(Given {
+                watch: w.clone(),
+                branch: b.clone(),
+                generation,
+                old: None,
+                seal: s.clone(),
+                seal_generation,
+            }),
+            _ => Err("This isn't what the device was asked for.".to_string()),
+        };
+        match asking.why {
+            Why::Setup => {
+                let g = given(&asking.answers, 0, 0)?;
+                let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
+                self.settle(i, phone)
+            }
+            Why::Find => {
+                let [Answer::Everyday(old)] = &asking.answers[..] else { return Err("This isn't a key.".into()) };
+                let host = line::at(&i.settings.host, i.settings.near);
+                let found = find(old, i.settings.pace, &host, i.lost)?;
+                let requests = found.requests(i.generation + 1);
+                i.found = Some(found);
+                i.asking = Some(Asking { why: Why::Restore, requests, answers: vec![] });
+                Ok(())
+            }
+            Why::Restore => {
+                let found = i.found.take().ok_or("The address book isn't here any more.")?;
+                let g = given(&asking.answers, i.generation + 1, found.book.seal_generation)?;
+                let phone = found.phone(g, clock(), r).map_err(|e| e.to_string())?;
+                self.settle(i, phone)
+            }
+            Why::Move(n) => {
+                let s = i.shared()?;
+                change(&s, |p, _| p.moved(n, &asking.answers[0]))?;
+                if let Some((n, q)) = lock(&s.phone).moves().into_iter().next() {
+                    i.asking = Some(Asking { why: Why::Move(n), requests: vec![q], answers: vec![] });
+                }
+                Ok(())
+            }
+            Why::Proof(n, id) => {
+                let s = i.shared()?;
+                change(&s, |p, now| p.prove(n, &id, Some(&asking.answers[0]), now, r))
+            }
+            Why::Open => {
+                let s = i.shared()?;
+                change(&s, |p, now| p.open_old(&asking.answers[0], &asking.answers[1], now, r))
+            }
+        }
+    }
+
+    fn settle(&self, i: &mut Inner, mut phone: Phone) -> Result<(), String> {
+        let keep = Folder::open(&self.root, self.key).map_err(|e| e.to_string())?;
+        let mut c = phone.changes();
+        c.push(("settings".into(), Some(i.settings.write())));
+        keep.write(&c).map_err(|e| e.to_string())?;
+        self.start(i, phone, keep);
+        Ok(())
+    }
+}
+
+fn find(old: &Branch, pace: u64, host: &impl suite_core::host::Host, lost: Option<u64>) -> Result<Found, String> {
+    let found = away::find(old, pace, host, clock(), lost).map_err(|e| e.to_string())?;
+    found.ok_or_else(|| "The host has no address book for this key. Was the phone replaced before?".into())
+}
+
+fn standing(c: &Contact) -> &'static str {
+    match c.standing() {
+        Standing::Invited => "invited",
+        Standing::Answered => "answered",
+        Standing::Used => "used",
+        Standing::Expired => "expired",
+        Standing::NeedsDevice => "needs-device",
+        Standing::Connected => "connected",
+        Standing::Copied => "copied",
+    }
+}
+
+/// The device shows this name when it signs something for them. Without one, nobody could tell there who asks.
+fn named(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("Write what you call them. Your device shows that name.".into());
+    }
+    if !prove::plain(name).contains(|c: char| c.is_ascii_alphanumeric()) {
+        return Err("Your device can only show the letters A to Z and digits. Write the name with those. You can change it in the \
+                    list afterwards."
+            .into());
+    }
+    Ok(())
+}
+
+fn state(i: &Inner) -> String {
+    object(|j| {
+        j.flag("ready", i.shared.is_some());
+        j.list("people", |j| PEOPLE.iter().for_each(|p| j.text(p)));
+        if let Some(a) = &i.asking {
+            let k = a.answers.len();
+            j.key("device").object(|j| {
+                let why = match a.why {
+                    Why::Setup => "setup",
+                    Why::Find => "find",
+                    Why::Restore => "restore",
+                    Why::Move(_) => "move",
+                    Why::Proof(..) => "proof",
+                    Why::Open => "open",
+                };
+                j.put("why", why);
+                j.num("step", k + 1);
+                j.num("of", a.requests.len());
+                j.list("lines", |j| a.requests[k].screen().iter().for_each(|l| j.text(l)));
+            });
+        }
+        if let Some(f) = &i.found {
+            j.num("found", f.contacts());
+            j.list("left_out", |j| f.left_out.iter().for_each(|n| j.text(n)));
+        }
+        let Some(s) = &i.shared else { return };
+        let l = lock(&s.line).clone();
+        j.flag("online", l.good);
+        j.put("trouble", &l.trouble);
+        j.num("turns", l.turns);
+        j.put("host", &i.settings.host);
+        j.flag("near", i.settings.near);
+        j.num("person", i.settings.person);
+        let p = lock(&s.phone);
+        j.num("version", p.version);
+        j.put("name", p.name());
+        j.num("pace", p.pace());
+        j.num("generation", p.generation());
+        j.flag("caught", p.caught_up());
+        j.num("moves", p.moves().len());
+        j.num("sealed", p.sealed());
+        j.num("seal_days", p.seal_days());
+        j.num("shown", p.shown.len());
+        j.num("shown_for", old::SHOWN / 60);
+        j.list("contacts", |j| {
+            for c in &p.contacts {
+                j.object(|j| {
+                    j.num("n", c.n);
+                    j.put("name", if c.name.is_empty() { &c.their_name } else { &c.name });
+                    j.put("their_name", &c.their_name);
+                    j.put("context", &c.context);
+                    j.put("standing", standing(c));
+                    j.num("unread", c.unread);
+                    j.flag("met", c.met);
+                    j.flag("compared", c.compared);
+                    j.flag("second", c.second);
+                    j.put("words", &c.words.map(|w| w.join(" ")).unwrap_or_default());
+                    if let Some(l) = p.letters(c.n) {
+                        j.put("letters", &l);
+                    }
+                    if let Some(at) = p.missing(c) {
+                        j.num("kept_at", at);
+                    }
+                    if let Some(l) = c.confirm_code() {
+                        j.put("confirm", &l);
+                    }
+                    let said = c.log.values().rev().find(|e| matches!(e.body, Body::Said(_)));
+                    if let Some(e) = said.or(c.log.values().last()) {
+                        j.num("at", e.at);
+                        j.flag("mine", e.mine);
+                        j.put("last", &short(e));
+                    }
+                });
+            }
+        });
+    })
+}
+
+fn short(e: &Entry) -> String {
+    match &e.body {
+        Body::Note(n) => note(*n).into(),
+        Body::Said(What::Text { text, effect, .. }) => {
+            // Something hidden stays hidden in the list too.
+            if *effect == 4 {
+                "Hidden message".into()
+            } else {
+                text.chars().take(120).collect()
+            }
+        }
+        Body::Said(What::File { file, .. }) if file.picture.is_some() => "Picture".into(),
+        Body::Said(What::File { file, .. }) => file.name.clone(),
+        Body::Said(What::Ask { .. }) => "Prove it".into(),
+        Body::Said(What::Game) => "Four in a row".into(),
+        Body::Said(_) => "Something this version doesn't know".into(),
+    }
+}
+
+fn note(n: Note) -> &'static str {
+    match n {
+        Note::Gap => "Something that was sent before this isn't here.",
+        Note::NewPhone => "They have a new phone. Their device signed for it.",
+        Note::Restored => "This is a new phone. What came before is on the old one.",
+        Note::Again => "The conversation began again here.",
+    }
+}
+
+fn talk(p: &Phone, c: &Contact) -> String {
+    object(|j| {
+        j.num("n", c.n);
+        j.list("entries", |j| {
+            let old = p.shown.iter().filter(|(n, _)| *n == c.n);
+            old.for_each(|(_, e)| entry(j, p, c, e, true));
+            c.log.values().for_each(|e| entry(j, p, c, e, false));
+        });
+    })
+}
+
+fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
+    j.object(|j| {
+        j.put("id", &hexed(&e.id));
+        j.flag("mine", e.mine);
+        j.num("at", e.at);
+        if let Some(at) = c.late(e) {
+            j.num("late", at);
+        }
+        j.flag("opened", opened);
+        let state = if opened { State::Arrived } else { c.state(e) };
+        j.put(
+            "state",
+            match state {
+                State::OnItsWay => "way",
+                State::AtHost => "host",
+                State::Arrived => "there",
+                State::Theirs => "",
+            },
+        );
+        j.list("marks", |j| e.marks.iter().for_each(|m| j.text(m)));
+        if let Some(g) = e.gone_at {
+            j.num("gone_at", g);
+        }
+        let reply = |j: &mut Json, r: &Option<Id>| {
+            if let Some(r) = r {
+                j.put("reply", &hexed(r));
+                j.put("reply_text", &c.entry(r).map(short).unwrap_or_default());
+                j.flag("reply_mine", c.entry(r).is_some_and(|e| e.mine));
+            }
+        };
+        match &e.body {
+            Body::Note(n) => {
+                j.put("kind", "note");
+                j.put("text", note(*n));
+            }
+            Body::Said(What::Text { text, reply: r, effect, gone }) => {
+                j.put("kind", "text");
+                j.put("text", text);
+                j.num("effect", effect);
+                j.num("gone", gone);
+                reply(j, r);
+            }
+            Body::Said(What::File { file, reply: r, gone }) => {
+                j.put("kind", "file");
+                j.put("text", &file.name);
+                j.num("size", file.size);
+                j.num("gone", gone);
+                j.flag("whole", p.whole(file) || opened);
+                j.flag("coming", p.coming(file));
+                if let Some((x, y, _)) = &file.picture {
+                    j.num("x", x);
+                    j.num("y", y);
+                }
+                reply(j, r);
+            }
+            Body::Said(What::Ask { about, code }) => {
+                j.put("kind", "ask");
+                j.put("text", about);
+                j.put("code", &prove::code(code));
+                j.put(
+                    "proof",
+                    match e.proof {
+                        Proof::Open => "open",
+                        Proof::No => "no",
+                        Proof::Wrong => "wrong",
+                        Proof::Proven => "proven",
+                    },
+                );
+                j.num("proof_at", e.proof_at);
+            }
+            Body::Said(What::Game) => {
+                j.put("kind", "game");
+                j.put("text", "Four in a row");
+                j.list("moves", |j| e.game.moves.iter().for_each(|m| j.text(&m.to_string())));
+                // The one who didn't start the game begins.
+                let first = !e.mine;
+                j.flag("first", first);
+                j.flag("turn", !e.game.over() && e.game.moves.len().is_multiple_of(2) == first);
+                j.flag("over", e.game.over());
+                j.flag("bad", e.bad_move);
+                if let Some(w) = e.game.won() {
+                    j.flag("won", (e.game.moves.len() % 2 == 1) == first);
+                    j.list("line", |j| w.iter().for_each(|(r, c)| j.text(&(r * 7 + c).to_string())));
+                }
+            }
+            Body::Said(_) => {
+                j.put("kind", "unknown");
+                j.put("text", "This was sent by a newer version, and this one can't show it.");
+            }
+        }
+    });
+}

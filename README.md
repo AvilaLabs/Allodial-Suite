@@ -17,6 +17,9 @@ Allodial Docs and Allodial Sheets open inside Drive. You can write in the same d
 at once, and both end with the same text. They open and save Word and Excel files too, though not
 everything in those comes along.
 
+Allodial Messages is a messenger for Android. For now it is only there to try out, with test words that
+everybody knows, so write nothing private in it. [How to try it](messages/README.md) is next to its code.
+
 **Don't keep your only copy of anything in it yet.** It's new and nobody outside the project has
 reviewed it. The server has to be on the same computer. Until the Allodial Key app has the part that
 lets Drive in, you open it with 12 words that Drive makes for you.
@@ -57,6 +60,7 @@ Sharing with other people comes after that.
 
 - [Storage](docs/STORAGE.md), how it works and what the server still learns
 - [Docs](docs/DOCS.md) and [Sheets](docs/SHEETS.md), their files and what they can't do yet
+- [Messages](docs/MESSAGES.md), how it works and what it doesn't stop
 - [Design](docs/DESIGN.md), what each program should do
 - [Sharing](docs/SHARING.md), the plan for more than one person
 - [Security](SECURITY.md), how to report a weakness

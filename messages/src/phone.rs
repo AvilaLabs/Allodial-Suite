@@ -1,0 +1,1912 @@
+//! Everything one phone knows, and what it does with what it reads. There is no network and no disk in here. The
+//! program around it asks what to read and what to put, and writes `changes` down before anything goes out.
+
+use crate::device::{Answer, Request};
+use crate::hello::{self, hear, say, To};
+use crate::invite::{self, commit, Invitation, Mine};
+use crate::pool::{day_of, Place, Pool, DAY};
+use crate::prove;
+use crate::ratchet::Tag;
+use crate::seal::{hash, open, pad, seal, unpad, Key, Pair, Point, Random};
+use crate::talk::{Session, Waiting};
+use crate::tree::{replace_hash, Branch, Watch, CHAT, SEAL};
+use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, TEXT_MOST};
+use crate::{game::Four, seal::signed};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use suite_core::crypto::{open_piece, piece_name, seal_piece, BLOCK, PIECE_LARGE, PIECE_ROOM, PIECE_SMALL};
+use suite_core::host::{Blocks, Name, Put};
+use suite_core::wire::{Reader, Writer};
+
+const INVITATION_DAYS: u64 = 14;
+/// Tags for a first word, of which one is taken at random each time.
+const SLOTS: u8 = 8;
+/// Files of up to this many parts are announced, so that everybody fetches them.
+const COMMON: usize = 4;
+/// How much is fetched in a day because somebody announced it.
+const COMMON_DAY: usize = 64 << 20;
+const SPARE: usize = 16;
+/// All of them have to fit into one book.
+pub(crate) const CONTACTS_MOST: usize = 140;
+/// Lamport's clock counts 1024 for a second and starts from the host's time. So messages stay in order even if one side has
+/// lost what it counted. Somebody else's clock can't push ours further than a quarter of an hour.
+const CLOCK_SECOND: u32 = 10;
+const CLOCK_JUMP: u64 = 900 << CLOCK_SECOND;
+
+#[derive(Clone)]
+pub(crate) struct Me {
+    pub name: String,
+    pub watch: Watch,
+    pub branch: Branch,
+    pub generation: u32,
+    /// The generation before, on a phone that replaced another. Only somebody else's new phone may still use it.
+    pub old: Option<Branch>,
+    pub seal: Point,
+    pub seal_generation: u32,
+    /// Mean time between two blocks, in seconds.
+    pub pace: u64,
+    pub next_contact: u32,
+    /// Messages older than this many days are sealed. 0 is never.
+    pub seal_days: u32,
+}
+
+/// What a proof came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Proof {
+    #[default]
+    Open,
+    /// Their phone says that they refused. Nobody signed that.
+    No,
+    /// There was a signature and it doesn't fit.
+    Wrong,
+    Proven,
+}
+
+/// Lines that only this phone writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// Something was sent before the next message that never came here.
+    Gap,
+    /// They have a new phone, and their device signed for it.
+    NewPhone,
+    /// We have a new phone. What came before is on the old one.
+    Restored,
+    /// A message that couldn't be sent, because it was only on the copy that is gone.
+    Again,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Body {
+    Said(What),
+    Note(Note),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub id: Id,
+    pub no: u64,
+    pub before: u64,
+    pub clock: u64,
+    /// When it was written, by the writer's clock.
+    pub at: u64,
+    /// When it came here.
+    pub taken: u64,
+    pub mine: bool,
+    pub body: Body,
+    /// Reactions, mine and theirs.
+    pub marks: [String; 2],
+    pub gone_at: Option<u64>,
+    pub proof: Proof,
+    pub proof_at: u64,
+    pub signature: Option<[u8; 64]>,
+    pub game: Four,
+    pub bad_move: bool,
+    /// A file whose parts aren't all at the host yet.
+    pub draft: bool,
+    /// You asked for this file although it is a large one.
+    pub wanted: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Not at the host yet.
+    OnItsWay,
+    AtHost,
+    /// The other phone has written it down.
+    Arrived,
+    /// It is theirs.
+    Theirs,
+}
+
+/// How far things are with somebody.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// Nobody has answered the invitation.
+    Invited,
+    /// We answered, and they haven't.
+    Answered,
+    /// Somebody else answered the invitation first.
+    Used,
+    Expired,
+    /// A new phone that hasn't told them yet, since the device has to sign first.
+    NeedsDevice,
+    Connected,
+    /// Somebody else writes with our key.
+    Copied,
+}
+
+pub struct Contact {
+    pub n: u32,
+    /// What we call them.
+    pub name: String,
+    /// What they call themselves.
+    pub their_name: String,
+    /// The name of our keys for them.
+    pub context: String,
+    /// Whether we were the one who invited.
+    first: bool,
+    /// Kept until the invitation is over.
+    mine: Option<Mine>,
+    since: u64,
+    theirs: Option<Point>,
+    pub(crate) their_generation: u32,
+    pub(crate) their_context: String,
+    pub(crate) owner: Option<Point>,
+    /// The signature for their present key, if it isn't the first one.
+    pub(crate) replaced: Option<[u8; 64]>,
+    pair: Key,
+    /// The invitation we answer, until they reply.
+    answering: Option<Invitation>,
+    /// What the invitation we answered committed to.
+    committed: [u8; 16],
+    /// The number in our answer.
+    number: [u8; 16],
+    /// What the second code says, which the one who answered shows. And the one we scanned, as the one who invited.
+    second_code: [u8; 16],
+    scanned: Option<[u8; 16]>,
+    /// They met, and this phone scanned the other one.
+    pub met: bool,
+    words_key: Key,
+    pub words: Option<[&'static str; 4]>,
+    pub compared: bool,
+    /// Somebody else has answered the same invitation.
+    pub second: bool,
+    used: bool,
+    pub copied: bool,
+    heard: u64,
+    said: u64,
+    /// When to say hello next, and how long to wait after it.
+    hello: Option<(u64, u64)>,
+    /// Our device's signature for our present key, if this phone replaced another. Every hello has it, since
+    /// somebody whose notes were set back doesn't know the key any more.
+    moved: Option<[u8; 64]>,
+    needs_device: bool,
+    hellos: Vec<Tag>,
+    session: Option<Session>,
+    queue: VecDeque<Waiting>,
+    sent_no: u64,
+    confirmed: u64,
+    pub(crate) got_no: u64,
+    clock: u64,
+    pub log: BTreeMap<(u64, Id), Entry>,
+    find: HashMap<Id, u64>,
+    pub unread: u32,
+    served: u64,
+    /// When their owner key came, for the address book.
+    pub(crate) added: u64,
+}
+
+struct Pending {
+    tag: Tag,
+    block: Vec<u8>,
+}
+
+pub struct Phone {
+    pub(crate) me: Me,
+    pub(crate) pool: Pool,
+    pub contacts: Vec<Contact>,
+    pending: Option<Pending>,
+    /// Blocks that belong to no session.
+    loose: VecDeque<Vec<u8>>,
+    /// Files whose record is on its way, to be announced when it is at the host.
+    announce: Vec<(u32, u64, Vec<Name>)>,
+    fetch: VecDeque<Name>,
+    fetched: (u64, usize),
+    spare: VecDeque<(Name, Vec<u8>)>,
+    /// The pieces that are on this phone.
+    pieces: HashSet<Name>,
+    /// Everything was read once since the program started.
+    caught: bool,
+    /// The names of first words, for a day.
+    tags: HashMap<Tag, (usize, Word)>,
+    tags_for: Option<u64>,
+    pub(crate) changed: BTreeMap<String, Option<Vec<u8>>>,
+    dirty: BTreeSet<u32>,
+    pub(crate) me_dirty: bool,
+    pool_kept: Place,
+    turns: u64,
+    /// Goes up whenever something changes that can be seen.
+    pub version: u64,
+    pub(crate) old: BTreeMap<String, Vec<u8>>,
+    /// Old messages that the device has opened, and until when they are shown.
+    pub shown: Vec<(u32, Entry)>,
+    pub(crate) shown_until: u64,
+    pub(crate) sealed_day: u64,
+    /// The hours of the last book that is there, and of the last one that somebody else had written.
+    pub(crate) book_slot: u64,
+    pub(crate) book_tried: u64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Word {
+    /// An answer to an invitation of ours.
+    Answer,
+    Theirs,
+    /// One that we may have said.
+    Ours,
+}
+
+/// What goes with a message.
+#[derive(Clone, Copy, Default)]
+pub struct How {
+    pub reply: Option<Id>,
+    pub effect: u8,
+    /// Seconds after arrival, or 0 to stay.
+    pub gone: u32,
+}
+
+pub type Problem = &'static str;
+
+fn hexed(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn contact_key(n: u32) -> String {
+    format!("c/{n:08x}")
+}
+
+pub fn piece_key(name: &Name) -> String {
+    format!("p/{}", hexed(name))
+}
+
+fn word_tag(secret: &Key, from_first: bool, day: u64, slot: u8) -> Tag {
+    hash("word-tag", &[secret, &[from_first.into()], &day.to_be_bytes(), &[slot]])[..16].try_into().expect("16")
+}
+
+fn notice_tag(salt: &[u8]) -> [u8; 16] {
+    hash("notice-tag", &[salt])[..16].try_into().expect("16")
+}
+
+fn context_for(name: &str, random: Random) -> String {
+    let simple: String = prove::plain(name)
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .take(30)
+        .collect();
+    let simple = simple.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+    let mut b = [0; 8];
+    random(&mut b);
+    let end: String = b.iter().map(|x| char::from(b"abcdefghjkmnpqrstuvwxyz023456789"[usize::from(x & 31)])).collect();
+    if simple.is_empty() {
+        format!("chat/{end}")
+    } else {
+        format!("chat/{simple}/{end}")
+    }
+}
+
+impl Entry {
+    fn new(r: &Record, mine: bool, now: u64) -> Entry {
+        Entry {
+            id: r.id,
+            no: r.no,
+            before: r.before,
+            clock: r.clock,
+            at: r.at,
+            taken: now,
+            mine,
+            body: Body::Said(r.what.clone()),
+            marks: Default::default(),
+            gone_at: None,
+            proof: Proof::Open,
+            proof_at: 0,
+            signature: None,
+            game: Four::default(),
+            bad_move: false,
+            draft: false,
+            wanted: false,
+        }
+    }
+
+    pub fn what(&self) -> Option<&What> {
+        match &self.body {
+            Body::Said(w) => Some(w),
+            Body::Note(_) => None,
+        }
+    }
+
+    pub fn file(&self) -> Option<&File> {
+        match self.what() {
+            Some(What::File { file, .. }) => Some(file),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn gone_after(&self) -> u32 {
+        match self.what() {
+            Some(What::Text { gone, .. } | What::File { gone, .. }) => *gone,
+            _ => 0,
+        }
+    }
+
+    fn record(&self) -> Option<Record> {
+        let what = self.what()?.clone();
+        Some(Record { id: self.id, no: self.no, before: self.before, clock: self.clock, at: self.at, what })
+    }
+
+    pub(crate) fn write(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.byte(self.mine.into());
+        match &self.body {
+            Body::Said(_) => {
+                w.byte(0);
+                w.bytes(&self.record().expect("said").write());
+            }
+            Body::Note(n) => {
+                w.byte(1 + *n as u8);
+                let r =
+                    Record { id: self.id, no: 0, before: 0, clock: self.clock, at: self.at, what: What::Unknown(0) };
+                w.bytes(&r.write());
+            }
+        }
+        w.num(self.taken);
+        self.marks.iter().for_each(|m| w.bytes(m.as_bytes()));
+        w.num(self.gone_at.map_or(0, |g| g + 1));
+        w.byte(self.proof as u8);
+        w.num(self.proof_at);
+        w.bytes(self.signature.as_ref().map_or(&[], |s| &s[..]));
+        w.bytes(&self.game.moves);
+        w.byte(u8::from(self.bad_move) | u8::from(self.draft) << 1 | u8::from(self.wanted) << 2);
+        w.0
+    }
+
+    pub(crate) fn read(b: &[u8]) -> Option<Entry> {
+        let mut r = Reader(b);
+        let (mine, kind) = (r.byte()? == 1, r.byte()?);
+        let record = Record::read(r.bytes()?)?;
+        let mut e = Entry::new(&record, mine, r.num()?);
+        e.body = match kind {
+            0 => e.body,
+            1 => Body::Note(Note::Gap),
+            2 => Body::Note(Note::NewPhone),
+            3 => Body::Note(Note::Restored),
+            _ => Body::Note(Note::Again),
+        };
+        for m in &mut e.marks {
+            *m = String::from_utf8(r.bytes()?.to_vec()).ok()?;
+        }
+        e.gone_at = r.num()?.checked_sub(1);
+        e.proof = [Proof::Open, Proof::No, Proof::Wrong, Proof::Proven][usize::from(r.byte()?.min(3))];
+        e.proof_at = r.num()?;
+        e.signature = r.bytes()?.try_into().ok();
+        e.game.moves = r.bytes()?.to_vec();
+        let flags = r.byte()?;
+        (e.bad_move, e.draft, e.wanted) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+        Some(e)
+    }
+}
+
+impl Contact {
+    fn new(n: u32, name: &str, context: String, first: bool, now: u64) -> Contact {
+        Contact {
+            n,
+            name: clean(name, false).chars().take(NAME_MOST / 4).collect(),
+            their_name: String::new(),
+            context,
+            first,
+            mine: None,
+            since: now,
+            theirs: None,
+            their_generation: 0,
+            their_context: String::new(),
+            owner: None,
+            replaced: None,
+            pair: [0; 32],
+            answering: None,
+            committed: [0; 16],
+            number: [0; 16],
+            second_code: [0; 16],
+            scanned: None,
+            met: false,
+            words_key: [0; 32],
+            words: None,
+            compared: false,
+            second: false,
+            used: false,
+            copied: false,
+            heard: 0,
+            said: 0,
+            hello: None,
+            moved: None,
+            needs_device: false,
+            hellos: vec![],
+            session: None,
+            queue: VecDeque::new(),
+            sent_no: 0,
+            confirmed: 0,
+            got_no: 0,
+            clock: 0,
+            log: BTreeMap::new(),
+            find: HashMap::new(),
+            unread: 0,
+            served: 0,
+            added: 0,
+        }
+    }
+
+    pub fn standing(&self) -> Standing {
+        if self.used {
+            Standing::Used
+        } else if self.copied {
+            Standing::Copied
+        } else if self.needs_device {
+            Standing::NeedsDevice
+        } else if self.theirs.is_none() {
+            if self.mine.is_some() {
+                Standing::Invited
+            } else {
+                Standing::Expired
+            }
+        } else if self.answering.is_some() {
+            Standing::Answered
+        } else {
+            Standing::Connected
+        }
+    }
+
+    pub fn entry(&self, id: &Id) -> Option<&Entry> {
+        self.log.get(&(*self.find.get(id)?, *id))
+    }
+
+    fn entry_mut(&mut self, id: &Id) -> Option<&mut Entry> {
+        self.log.get_mut(&(*self.find.get(id)?, *id))
+    }
+
+    fn tick(&self, now: u64) -> u64 {
+        (self.clock + 1).max(now << CLOCK_SECOND)
+    }
+
+    /// When it came, if that was long after the time it claims or the place it took.
+    pub fn late(&self, e: &Entry) -> Option<u64> {
+        let said = e.at.min(e.clock >> CLOCK_SECOND);
+        (!e.mine && matches!(e.body, Body::Said(_)) && e.taken > said + 600).then_some(e.taken)
+    }
+
+    pub(crate) fn settled(&self, e: &Entry) -> bool {
+        !e.draft && (!e.mine || e.no <= self.confirmed)
+    }
+
+    pub fn state(&self, e: &Entry) -> State {
+        if !e.mine {
+            State::Theirs
+        } else if e.draft {
+            State::OnItsWay
+        } else if e.no <= self.confirmed {
+            State::Arrived
+        } else if self.session.as_ref().is_some_and(|s| s.sure && s.reached(&self.queue, e.no)) {
+            State::AtHost
+        } else {
+            State::OnItsWay
+        }
+    }
+
+    /// For tests: how the session stands.
+    pub fn inside(&self) -> String {
+        let s = self.session.as_ref().map(|s| (s.sure, s.owe, s.wants(&self.queue)));
+        let (q, h, m) = (self.queue.len(), self.hello, (self.needs_device, self.moved.is_some()));
+        format!(
+            "session {s:?} queue {q} hello {h:?} device {m:?} heard {} said {} first {}",
+            self.heard, self.said, self.first
+        )
+    }
+
+    /// The code that the one who scanned shows to the one who invited.
+    pub fn confirm_code(&self) -> Option<String> {
+        (!self.first && self.second_code != [0; 16]).then(|| invite::confirm(&self.second_code))
+    }
+
+    pub(crate) fn entry_key(&self, id: &Id) -> String {
+        format!("e/{:08x}/{}", self.n, hexed(id))
+    }
+
+    fn requeue(&mut self, after: u64) {
+        self.queue.retain(|w| w.no > 0);
+        let waiting: HashSet<u64> = self.queue.iter().map(|w| w.no).collect();
+        let lost = self.log.values().filter(|e| e.mine && !e.draft && e.no > after && e.no <= self.confirmed);
+        let mut all: Vec<Waiting> = lost
+            .filter(|e| !waiting.contains(&e.no))
+            .filter_map(|e| Some(Waiting::new(e.no, &e.record()?.write())))
+            .collect();
+        self.confirmed = self.confirmed.min(after);
+        all.extend(self.queue.drain(..));
+        all.sort_by_key(|w| w.no);
+        self.queue = all.into();
+    }
+
+    fn write(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.num(self.n.into());
+        for s in [&self.name, &self.their_name, &self.context, &self.their_context] {
+            w.bytes(s.as_bytes());
+        }
+        let flags = [
+            self.first,
+            self.met,
+            self.compared,
+            self.second,
+            self.used,
+            self.copied,
+            self.needs_device,
+            self.words.is_some(),
+        ];
+        w.byte(flags.iter().enumerate().map(|(i, f)| u8::from(*f) << i).sum());
+        let mine = self.mine.as_ref().map(|m| [&m.secret[..], &m.once.secret(), &m.number].concat());
+        w.bytes(&mine.unwrap_or_default());
+        w.bytes(self.theirs.as_ref().map_or(&[], |p| &p[..]));
+        w.bytes(self.owner.as_ref().map_or(&[], |p| &p[..]));
+        w.bytes(self.replaced.as_ref().map_or(&[], |p| &p[..]));
+        w.raw(&self.pair);
+        w.bytes(&self.answering.as_ref().map(Invitation::bytes).unwrap_or_default());
+        w.raw(&self.committed);
+        w.raw(&self.number);
+        w.raw(&self.second_code);
+        w.bytes(self.scanned.as_ref().map_or(&[], |p| &p[..]));
+        w.raw(&self.words_key);
+        w.bytes(self.words.map(|x| x.join(" ")).unwrap_or_default().as_bytes());
+        w.bytes(self.moved.as_ref().map_or(&[], |p| &p[..]));
+        let (a, b) = self.hello.map_or((0, 0), |(a, b)| (a + 1, b));
+        for n in [
+            self.since,
+            self.their_generation.into(),
+            self.heard,
+            self.said,
+            a,
+            b,
+            self.sent_no,
+            self.confirmed,
+            self.got_no,
+            self.clock,
+            self.unread.into(),
+            self.added,
+        ] {
+            w.num(n);
+        }
+        w.num(self.hellos.len() as u64);
+        self.hellos.iter().for_each(|t| w.raw(t));
+        w.num(self.queue.len() as u64);
+        for q in &self.queue {
+            w.num(q.no);
+            w.bytes(&q.bytes);
+        }
+        w.byte(self.session.is_some().into());
+        if let Some(s) = &self.session {
+            s.write(&mut w);
+        }
+        w.0
+    }
+
+    fn read(b: &[u8]) -> Option<Contact> {
+        let mut r = Reader(b);
+        let n = r.num()?.try_into().ok()?;
+        let mut text = || String::from_utf8(r.bytes()?.to_vec()).ok();
+        let (name, their_name, context, their_context) = (text()?, text()?, text()?, text()?);
+        let flags = r.byte()?;
+        let flag = |i: u8| flags >> i & 1 == 1;
+        let mut c = Contact::new(n, "", context, flag(0), 0);
+        (c.name, c.their_name, c.their_context) = (name, their_name, their_context);
+        (c.met, c.compared, c.second, c.used, c.copied, c.needs_device) =
+            (flag(1), flag(2), flag(3), flag(4), flag(5), flag(6));
+        let mut m = Reader(r.bytes()?);
+        if !m.is_empty() {
+            c.mine = Some(Mine { secret: m.array()?, once: Pair::from(&m.array()?)?, number: m.array()? });
+        }
+        c.theirs = r.bytes()?.try_into().ok();
+        c.owner = r.bytes()?.try_into().ok();
+        c.replaced = r.bytes()?.try_into().ok();
+        c.pair = r.array()?;
+        let mut i = Reader(r.bytes()?);
+        if i.byte().is_some() {
+            c.answering =
+                Some(Invitation { secret: i.array()?, once: i.array()?, known: i.array()?, commit: i.array()? });
+        }
+        (c.committed, c.number, c.second_code) = (r.array()?, r.array()?, r.array()?);
+        c.scanned = r.bytes()?.try_into().ok();
+        c.words_key = r.array()?;
+        let words = String::from_utf8(r.bytes()?.to_vec()).ok()?;
+        c.words = invite::known_words(&words);
+        c.moved = r.bytes()?.try_into().ok();
+        c.since = r.num()?;
+        c.their_generation = r.num()?.try_into().ok()?;
+        (c.heard, c.said) = (r.num()?, r.num()?);
+        let (a, b) = (r.num()?, r.num()?);
+        c.hello = a.checked_sub(1).map(|a| (a, b));
+        (c.sent_no, c.confirmed, c.got_no, c.clock) = (r.num()?, r.num()?, r.num()?, r.num()?);
+        (c.unread, c.added) = (r.num()?.try_into().ok()?, r.num()?);
+        c.hellos = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
+        for _ in 0..r.num()? {
+            c.queue.push_back(Waiting { no: r.num()?, bytes: r.bytes()?.to_vec() });
+        }
+        if r.byte()? == 1 {
+            c.session = Some(Session::read(&mut r)?);
+        }
+        Some(c)
+    }
+}
+
+impl Me {
+    fn write(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.bytes(self.name.as_bytes());
+        w.raw(&self.watch.key);
+        w.raw(&self.watch.chain);
+        w.raw(&self.branch.key);
+        w.raw(&self.branch.chain);
+        w.num(self.generation.into());
+        w.byte(self.old.is_some().into());
+        if let Some(o) = &self.old {
+            w.raw(&o.key);
+            w.raw(&o.chain);
+        }
+        w.raw(&self.seal);
+        for n in [self.seal_generation.into(), self.pace, self.next_contact.into(), self.seal_days.into()] {
+            w.num(n);
+        }
+        w.0
+    }
+
+    fn read(r: &mut Reader) -> Option<Me> {
+        let name = String::from_utf8(r.bytes()?.to_vec()).ok()?;
+        let watch = Watch { key: r.array()?, chain: r.array()? };
+        let branch = Branch { key: r.array()?, chain: r.array()? };
+        let generation = r.num()?.try_into().ok()?;
+        let old = if r.byte()? == 1 { Some(Branch { key: r.array()?, chain: r.array()? }) } else { None };
+        Some(Me {
+            name,
+            watch,
+            branch,
+            generation,
+            old,
+            seal: r.array()?,
+            seal_generation: r.num()?.try_into().ok()?,
+            pace: r.num()?,
+            next_contact: r.num()?.try_into().ok()?,
+            seal_days: r.num()?.try_into().ok()?,
+        })
+    }
+}
+
+/// What the device gave when the phone was set up.
+pub struct Given {
+    pub watch: Watch,
+    pub branch: Branch,
+    pub generation: u32,
+    pub old: Option<Branch>,
+    pub seal: Branch,
+    pub seal_generation: u32,
+}
+
+impl Given {
+    /// The requests for a first phone. The next ones are for a phone that replaces another.
+    pub fn requests(generation: u32, seal_generation: u32) -> Vec<Request> {
+        vec![
+            Request::Watch,
+            Request::Everyday { wallet: CHAT, generation },
+            Request::Everyday { wallet: SEAL, generation: seal_generation },
+        ]
+    }
+}
+
+pub(crate) const OLD_CONTEXT: &str = "chat/old";
+
+impl Phone {
+    pub fn new(name: &str, given: Given, pace: u64, now: u64) -> Phone {
+        let name: String = clean(name, false).chars().take(NAME_MOST / 4).collect();
+        let me = Me {
+            name,
+            watch: given.watch,
+            branch: given.branch,
+            generation: given.generation,
+            old: given.old,
+            seal: given.seal.at(OLD_CONTEXT).point,
+            seal_generation: given.seal_generation,
+            pace,
+            next_contact: 1,
+            seal_days: 30,
+        };
+        let mut p = Phone::with(me, Pool::new(now));
+        p.me_dirty = true;
+        p
+    }
+
+    fn with(me: Me, pool: Pool) -> Phone {
+        Phone {
+            me,
+            pool_kept: pool.read_to(),
+            pool,
+            contacts: vec![],
+            pending: None,
+            loose: VecDeque::new(),
+            announce: vec![],
+            fetch: VecDeque::new(),
+            fetched: (0, 0),
+            spare: VecDeque::new(),
+            pieces: HashSet::new(),
+            caught: false,
+            tags: HashMap::new(),
+            tags_for: None,
+            changed: BTreeMap::new(),
+            dirty: BTreeSet::new(),
+            me_dirty: false,
+            turns: 0,
+            version: 1,
+            old: BTreeMap::new(),
+            shown: vec![],
+            shown_until: 0,
+            sealed_day: 0,
+            book_slot: 0,
+            book_tried: 0,
+        }
+    }
+
+    /// From what was written down. `there` says whether a piece is here too.
+    pub fn open(all: BTreeMap<String, Vec<u8>>, there: &dyn Fn(&str) -> bool) -> Option<Phone> {
+        let mut r = Reader(all.get("me")?);
+        let me = Me::read(&mut r)?;
+        let mut announce = vec![];
+        for _ in 0..r.num()? {
+            let (n, no, k) = (r.num()?.try_into().ok()?, r.num()?, r.num()?);
+            announce.push((n, no, (0..k).map(|_| r.array()).collect::<Option<_>>()?));
+        }
+        let mut p = Phone::with(me, Pool::read(&mut Reader(all.get("pool")?))?);
+        p.announce = announce;
+        // What was announced is fetched after a restart too, whether or not it is for us. Otherwise the host could tell.
+        p.fetch = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
+        for (k, v) in &all {
+            if k.starts_with("c/") {
+                p.contacts.push(Contact::read(v)?);
+            }
+        }
+        for (k, v) in all {
+            if let Some(rest) = k.strip_prefix("e/") {
+                let n = u32::from_str_radix(rest.split('/').next()?, 16).ok()?;
+                // A contact that was removed takes its messages along, in the same step.
+                let c = p.contacts.iter_mut().find(|c| c.n == n)?;
+                let e = Entry::read(&v)?;
+                c.find.insert(e.id, e.clock);
+                c.log.insert((e.clock, e.id), e);
+            } else if k.starts_with("old/") {
+                p.old.insert(k, v);
+            }
+        }
+        let files = p.contacts.iter().flat_map(|c| c.log.values()).filter_map(Entry::file);
+        let names = files.flat_map(|f| f.parts.iter().map(|h| piece_name(&f.seal(), h)));
+        p.pieces = names.filter(|n| there(&piece_key(n))).collect();
+        Some(p)
+    }
+
+    /// What has to be written down, all of it or nothing, before anything else goes to the host.
+    pub fn changes(&mut self) -> Vec<(String, Option<Vec<u8>>)> {
+        for n in std::mem::take(&mut self.dirty) {
+            if let Some(c) = self.contacts.iter().find(|c| c.n == n) {
+                self.changed.insert(contact_key(n), Some(c.write()));
+            }
+        }
+        if std::mem::take(&mut self.me_dirty) {
+            let mut w = Writer(self.me.write());
+            w.num(self.announce.len() as u64);
+            for (n, no, names) in &self.announce {
+                w.num((*n).into());
+                w.num(*no);
+                w.num(names.len() as u64);
+                names.iter().for_each(|n| w.raw(n));
+            }
+            w.num(self.fetch.len() as u64);
+            self.fetch.iter().for_each(|n| w.raw(n));
+            self.changed.insert("me".into(), Some(w.0));
+        }
+        // Blocks that aren't for us change only the place. It is enough to write that down now and then.
+        let at = self.pool.read_to();
+        if !self.changed.is_empty() || at.saturating_sub(self.pool_kept) > 500 {
+            let mut w = Writer::default();
+            self.pool.write(&mut w);
+            self.changed.insert("pool".into(), Some(w.0));
+            self.pool_kept = at;
+        }
+        std::mem::take(&mut self.changed).into_iter().collect()
+    }
+
+    /// These couldn't be written down. What changed since then counts more.
+    pub fn not_written(&mut self, changes: Vec<(String, Option<Vec<u8>>)>) {
+        for (k, v) in changes {
+            self.changed.entry(k).or_insert(v);
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.me.name
+    }
+
+    pub fn pace(&self) -> u64 {
+        self.me.pace
+    }
+
+    pub fn generation(&self) -> u32 {
+        self.me.generation
+    }
+
+    /// Whether everything at the host has been read since the program started.
+    pub fn caught_up(&self) -> bool {
+        self.caught
+    }
+
+    pub fn set_seal_days(&mut self, days: u32) {
+        self.me.seal_days = days;
+        self.me_dirty = true;
+    }
+
+    pub fn seal_days(&self) -> u32 {
+        self.me.seal_days
+    }
+
+    fn at(&self, n: u32) -> Result<usize, Problem> {
+        self.contacts.iter().position(|c| c.n == n).ok_or("There is no such contact.")
+    }
+
+    pub fn contact(&self, n: u32) -> Option<&Contact> {
+        self.contacts.iter().find(|c| c.n == n)
+    }
+
+    fn touch(&mut self, i: usize) {
+        self.dirty.insert(self.contacts[i].n);
+        self.version += 1;
+    }
+
+    fn keep(&mut self, i: usize, id: &Id) {
+        let c = &self.contacts[i];
+        if let Some(e) = c.entry(id) {
+            self.changed.insert(c.entry_key(id), Some(e.write()));
+        }
+        self.version += 1;
+    }
+
+    fn insert(&mut self, i: usize, e: Entry) {
+        let (c, id) = (&mut self.contacts[i], e.id);
+        c.find.insert(id, e.clock);
+        c.log.insert((e.clock, id), e);
+        self.keep(i, &id);
+    }
+
+    fn note(&mut self, i: usize, n: Note, now: u64, random: Random) {
+        let mut id = [0; 16];
+        random(&mut id);
+        self.contacts[i].clock = self.contacts[i].tick(now);
+        let r = Record { id, no: 0, before: 0, clock: self.contacts[i].clock, at: now, what: What::Unknown(0) };
+        self.insert(i, Entry { body: Body::Note(n), ..Entry::new(&r, false, now) });
+        self.touch(i);
+    }
+
+    // ---- adding somebody --------------------------------------------------------------------------------
+
+    fn add(&mut self, name: &str, first: bool, now: u64, random: Random) -> Result<usize, Problem> {
+        if self.contacts.len() >= CONTACTS_MOST {
+            return Err("There is room for 140 contacts in this version.");
+        }
+        let n = self.me.next_contact;
+        self.me.next_contact += 1;
+        self.me_dirty = true;
+        self.contacts.push(Contact::new(n, name, context_for(name, random), first, now));
+        self.tags_for = None;
+        let i = self.contacts.len() - 1;
+        self.touch(i);
+        Ok(i)
+    }
+
+    pub fn invite(&mut self, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
+        let i = self.add(name, true, now, random)?;
+        self.contacts[i].mine = Some(Mine::new(random));
+        self.say_hi(i, now, random);
+        Ok(self.contacts[i].n)
+    }
+
+    pub fn letters(&self, n: u32) -> Option<String> {
+        let c = self.contact(n)?;
+        let known = self.me.branch.at(&c.context).point;
+        (c.theirs.is_none()).then(|| Some(c.mine.as_ref()?.invitation(known).letters()))?
+    }
+
+    pub fn accept(&mut self, letters: &str, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
+        let inv =
+            Invitation::read(letters).ok_or("This isn't a whole invitation. A letter may be wrong or missing.")?;
+        let own = |c: &Contact| c.mine.as_ref().is_some_and(|m| m.secret == inv.secret);
+        if self.contacts.iter().any(own) {
+            return Err("This is your own invitation. The other person has to open it.");
+        }
+        if self.contacts.iter().any(|c| c.answering.as_ref() == Some(&inv) || c.theirs == Some(inv.known)) {
+            return Err("You have answered this invitation already.");
+        }
+        let i = self.add(name, false, now, random)?;
+        let c = &mut self.contacts[i];
+        random(&mut c.number);
+        (c.theirs, c.committed) = (Some(inv.known), inv.commit);
+        c.second_code = invite::second(&c.number, &inv, &self.me.branch.at(&c.context).point);
+        c.answering = Some(inv);
+        // As soon as possible. It counts by the host's clock, and ours may be ahead of that.
+        c.hello = Some((0, self.me.pace * 30));
+        self.say_hi(i, now, random);
+        Ok(self.contacts[i].n)
+    }
+
+    /// The one who invited scans the second code.
+    pub fn scan_confirm(&mut self, n: u32, letters: &str) -> Result<bool, Problem> {
+        let code = invite::read_confirm(letters).ok_or("This isn't the code that the other phone shows.")?;
+        let i = self.at(n)?;
+        let c = &mut self.contacts[i];
+        if !c.first {
+            return Err("The other person has to scan your code.");
+        }
+        if c.theirs.is_none() {
+            // Their answer isn't here yet. Now only the one that fits this counts.
+            c.scanned = Some(code);
+        } else if c.second_code == code {
+            (c.met, c.scanned) = (true, None);
+        } else {
+            c.second = true;
+            self.touch(i);
+            return Err("This doesn't fit. Somebody else has answered your invitation, or is in between. Remove this contact and invite \
+                        again.");
+        }
+        let met = self.contacts[i].met;
+        self.touch(i);
+        Ok(met)
+    }
+
+    /// The invitation was scanned from their own phone, with them there. It has their keys, so this side is sure already.
+    pub fn seen(&mut self, n: u32) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        self.contacts[i].met = true;
+        self.touch(i);
+        Ok(())
+    }
+
+    pub fn compared(&mut self, n: u32, same: bool) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        self.contacts[i].compared = same;
+        self.touch(i);
+        Ok(())
+    }
+
+    pub fn rename(&mut self, n: u32, name: &str) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        self.contacts[i].name = clean(name, false).chars().take(NAME_MOST / 4).collect();
+        self.touch(i);
+        Ok(())
+    }
+
+    /// Takes the contact away, with all messages.
+    pub fn remove(&mut self, n: u32) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        let ids: Vec<Id> = self.contacts[i].find.keys().copied().collect();
+        ids.iter().for_each(|id| self.erase(i, id));
+        let front = format!("old/{n:08x}/");
+        let old: Vec<String> = self.old.keys().filter(|k| k.starts_with(&front)).cloned().collect();
+        for k in old {
+            self.old.remove(&k);
+            self.changed.insert(k, None);
+        }
+        self.contacts.remove(i);
+        self.dirty.remove(&n);
+        self.announce.retain(|a| a.0 != n);
+        self.changed.insert(contact_key(n), None);
+        (self.tags_for, self.me_dirty) = (None, true);
+        self.version += 1;
+        Ok(())
+    }
+
+    /// The first thing each side says.
+    fn say_hi(&mut self, i: usize, now: u64, random: Random) {
+        self.hi(i, None, now, random);
+    }
+
+    fn hi(&mut self, i: usize, number: Option<[u8; 16]>, now: u64, random: Random) {
+        let c = &self.contacts[i];
+        let what = What::Hi {
+            name: self.me.name.clone(),
+            context: c.context.clone(),
+            owner: self.me.watch.owner(&c.context).unwrap_or_default(),
+            number,
+        };
+        self.push(i, what, now, random);
+    }
+
+    // ---- writing ----------------------------------------------------------------------------------------
+
+    /// Makes the record and puts it into the queue. The number goes up with the time, so a phone whose
+    /// notes were set back doesn't use one twice.
+    fn push(&mut self, i: usize, what: What, now: u64, random: Random) -> Record {
+        let mut id = [0; 16];
+        random(&mut id);
+        let c = &mut self.contacts[i];
+        let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock: c.tick(now), at: now, what };
+        (c.sent_no, c.clock) = (r.no, r.clock);
+        c.queue.push_back(Waiting::new(r.no, &r.write()));
+        self.touch(i);
+        r
+    }
+
+    pub fn write(&mut self, n: u32, text: &str, how: How, now: u64, random: Random) -> Result<Id, Problem> {
+        let i = self.at(n)?;
+        let text = clean(text.trim_end(), true);
+        if text.is_empty() {
+            return Err("There is nothing to send.");
+        }
+        if text.len() > TEXT_MOST {
+            return Err("This is too long for one message. Send it as a file.");
+        }
+        let How { reply, effect, gone } = how;
+        let r = self.push(i, What::Text { text, reply, effect, gone }, now, random);
+        self.insert(i, Entry::new(&r, true, now));
+        Ok(r.id)
+    }
+
+    pub fn react(&mut self, n: u32, to: Id, mark: &str, now: u64, random: Random) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        let mark: String = clean(mark, false).chars().take(8).collect();
+        self.contacts[i].entry_mut(&to).ok_or("This message isn't here any more.")?.marks[0] = mark.clone();
+        self.keep(i, &to);
+        self.push(i, What::React { to, mark }, now, random);
+        Ok(())
+    }
+
+    /// Takes a file apart. The sealed parts are in `changes`, and the message goes out when they are at the host.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_file(
+        &mut self,
+        n: u32,
+        name: &str,
+        bytes: &[u8],
+        picture: Option<(u32, u32, Vec<u8>)>,
+        how: How,
+        now: u64,
+        random: Random,
+    ) -> Result<Id, Problem> {
+        let i = self.at(n)?;
+        if bytes.is_empty() || bytes.len() > PARTS_MOST * PIECE_ROOM {
+            return Err("A file has to have between 1 byte and 64 MB.");
+        }
+        let mut file = File { name: clean(name, false), size: bytes.len() as u64, picture, ..Default::default() };
+        while file.name.len() > 200 {
+            file.name.pop();
+        }
+        random(&mut file.key);
+        for part in bytes.chunks(PIECE_ROOM) {
+            let p = seal_piece(&file.seal(), part);
+            let h = suite_core::crypto::sha256(part);
+            debug_assert_eq!(piece_name(&file.seal(), &h), p.name);
+            self.changed.insert(piece_key(&p.name), Some(p.body));
+            self.pieces.insert(p.name);
+            file.parts.push(h);
+        }
+        let mut id = [0; 16];
+        random(&mut id);
+        let c = &mut self.contacts[i];
+        c.clock = c.tick(now);
+        let what = What::File { file, reply: how.reply, gone: how.gone };
+        let r = Record { id, no: 0, before: 0, clock: c.clock, at: now, what };
+        self.insert(i, Entry { draft: true, ..Entry::new(&r, true, now) });
+        self.touch(i);
+        Ok(id)
+    }
+
+    /// The parts of files that still have to be stored at the host.
+    pub fn uploads(&self) -> Option<(u32, Id, Vec<Name>)> {
+        self.contacts.iter().find_map(|c| {
+            let e = c.log.values().find(|e| e.draft)?;
+            let f = e.file()?;
+            Some((c.n, e.id, f.parts.iter().map(|h| piece_name(&f.seal(), h)).collect()))
+        })
+    }
+
+    pub fn uploaded(&mut self, n: u32, id: &Id, now: u64, random: Random) {
+        let Ok(i) = self.at(n) else { return };
+        let Some(e) = self.contacts[i].entry(id).filter(|e| e.draft).cloned() else { return };
+        self.contacts[i].log.remove(&(e.clock, *id));
+        self.contacts[i].find.remove(id);
+        self.changed.insert(self.contacts[i].entry_key(id), None);
+        let (Some(file), Some(what)) = (e.file(), e.what().cloned()) else { return };
+        let names: Vec<Name> = file.parts.iter().map(|h| piece_name(&file.seal(), h)).collect();
+        let r = self.push(i, what, now, random);
+        self.insert(i, Entry { marks: e.marks.clone(), ..Entry::new(&r, true, now) });
+        if names.len() <= COMMON {
+            self.announce.push((n, r.no, names));
+            self.me_dirty = true;
+        }
+    }
+
+    pub fn ask_proof(&mut self, n: u32, about: &str, now: u64, random: Random) -> Result<Id, Problem> {
+        let i = self.at(n)?;
+        if self.contacts[i].owner.is_none() {
+            return Err("Their device's key isn't here yet. It comes with their first message.");
+        }
+        let about = prove::plain(about);
+        if about.is_empty() {
+            return Err("Say what it is about, so that they know what they approve.");
+        }
+        let mut code = [0; 8];
+        random(&mut code[..]);
+        code[0] &= 0x0f;
+        let r = self.push(i, What::Ask { about, code }, now, random);
+        self.insert(i, Entry::new(&r, true, now));
+        Ok(r.id)
+    }
+
+    /// What the device has to approve to answer a question.
+    pub fn proof_request(&self, n: u32, id: &Id) -> Option<Request> {
+        let c = self.contact(n)?;
+        let e = c.entry(id).filter(|e| !e.mine && e.proof == Proof::Open)?;
+        let Some(What::Ask { about, code }) = e.what() else { return None };
+        Some(Request::Sign { context: c.context.clone(), text: prove::text(about, code) })
+    }
+
+    /// The device's answer goes back, or that you said no.
+    pub fn prove(&mut self, n: u32, id: &Id, answer: Option<&Answer>, now: u64, random: Random) -> Result<(), Problem> {
+        let q = self.proof_request(n, id).ok_or("There is no open question.")?;
+        let signature = match answer {
+            None => None,
+            Some(a) if !q.fits(a, Some(&self.me.watch)) => return Err("This isn't your device's answer to it."),
+            Some(Answer::Signature(s)) => Some(*s),
+            Some(_) => return Err("This isn't an answer to it."),
+        };
+        let i = self.at(n)?;
+        let e = self.contacts[i].entry_mut(id).expect("just seen");
+        e.proof = if signature.is_some() { Proof::Proven } else { Proof::No };
+        (e.proof_at, e.signature) = (now, signature);
+        self.keep(i, id);
+        self.push(i, What::Proof { ask: *id, signature }, now, random);
+        Ok(())
+    }
+
+    pub fn start_game(&mut self, n: u32, now: u64, random: Random) -> Result<Id, Problem> {
+        let i = self.at(n)?;
+        let r = self.push(i, What::Game, now, random);
+        self.insert(i, Entry::new(&r, true, now));
+        Ok(r.id)
+    }
+
+    pub fn play(&mut self, n: u32, game: Id, column: u8, now: u64, random: Random) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        let e = self.contacts[i].entry_mut(&game).filter(|e| e.what() == Some(&What::Game));
+        let e = e.ok_or("This game isn't here any more.")?;
+        let number = e.game.moves.len() as u8;
+        if !e.game.play(!e.mine, number, column) {
+            return Err("It isn't your turn, or the column is full.");
+        }
+        self.keep(i, &game);
+        self.push(i, What::Move { game, number, column }, now, random);
+        Ok(())
+    }
+
+    /// Only here. The other phone keeps it.
+    pub fn delete(&mut self, n: u32, id: &Id) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        self.erase(i, id);
+        Ok(())
+    }
+
+    /// Takes a message out of the conversation. Its file stays.
+    pub(crate) fn lift(&mut self, i: usize, id: &Id) -> Option<Entry> {
+        let c = &mut self.contacts[i];
+        let e = c.find.remove(id).and_then(|clock| c.log.remove(&(clock, *id)))?;
+        self.changed.insert(c.entry_key(id), None);
+        self.version += 1;
+        Some(e)
+    }
+
+    pub(crate) fn erase(&mut self, i: usize, id: &Id) {
+        let Some(e) = self.lift(i, id) else { return };
+        if let Some(f) = e.file() {
+            for name in f.parts.iter().map(|h| piece_name(&f.seal(), h)) {
+                if self.pieces.remove(&name) {
+                    self.changed.insert(piece_key(&name), None);
+                }
+            }
+        }
+    }
+
+    pub fn looked(&mut self, n: u32) {
+        if let Ok(i) = self.at(n) {
+            if self.contacts[i].unread > 0 {
+                self.contacts[i].unread = 0;
+                self.touch(i);
+            }
+        }
+    }
+
+    // ---- pictures and files -----------------------------------------------------------------------------
+
+    /// Whether some of it is still being fetched.
+    pub fn coming(&self, f: &File) -> bool {
+        f.parts.iter().any(|h| self.fetch.contains(&piece_name(&f.seal(), h)))
+    }
+
+    /// The names of a file's parts, if all of them are here.
+    pub fn whole(&self, f: &File) -> bool {
+        f.parts.iter().all(|h| self.pieces.contains(&piece_name(&f.seal(), h)))
+    }
+
+    /// Puts a file together. `piece` gives what is stored under a name.
+    pub fn join(f: &File, piece: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+        let mut out = vec![];
+        for h in &f.parts {
+            out.extend(open_piece(&f.seal(), h, &piece(&piece_key(&piece_name(&f.seal(), h)))?)?);
+        }
+        (out.len() as u64 == f.size).then_some(out)
+    }
+
+    /// Fetches a file for us alone. The host sees that.
+    pub fn want(&mut self, n: u32, id: &Id) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        let e = self.contacts[i].entry_mut(id).ok_or("This message isn't here any more.")?;
+        let f = e.file().ok_or("This isn't a file.")?.clone();
+        e.wanted = true;
+        for h in &f.parts {
+            let name = piece_name(&f.seal(), h);
+            if !self.pieces.contains(&name) && !self.fetch.contains(&name) {
+                self.fetch.push_back(name);
+                self.me_dirty = true;
+            }
+        }
+        self.keep(i, id);
+        Ok(())
+    }
+
+    pub fn next_piece(&self) -> Option<Name> {
+        self.fetch.front().copied()
+    }
+
+    pub fn got_piece(&mut self, name: &Name, body: Option<Vec<u8>>) {
+        self.fetch.retain(|n| n != name);
+        self.me_dirty = true;
+        let Some(body) = body.filter(|b| b.len() == PIECE_SMALL || b.len() == PIECE_LARGE) else { return };
+        self.fetched.1 += body.len();
+        if self.is_wanted(name, &body) {
+            self.pieces.insert(*name);
+            self.changed.insert(piece_key(name), Some(body));
+            self.version += 1;
+        } else {
+            self.spare.push_back((*name, body));
+            if self.spare.len() > SPARE {
+                self.spare.pop_front();
+            }
+        }
+    }
+
+    /// Whether a message of ours needs this piece, and it is the right one.
+    fn is_wanted(&self, name: &Name, body: &[u8]) -> bool {
+        self.contacts.iter().flat_map(|c| c.log.values()).filter_map(Entry::file).any(|f| {
+            f.parts.iter().any(|h| piece_name(&f.seal(), h) == *name && open_piece(&f.seal(), h, body).is_some())
+        })
+    }
+
+    fn notice(&mut self, block: &[u8], now: u64) -> Option<()> {
+        let (salt, sealed) = block[16..].split_at(24);
+        let plain = open(&hash("notice", &[salt]), &block[..40], sealed)?;
+        let mut r = Reader(unpad(&plain)?);
+        if self.fetched.0 != now / DAY {
+            self.fetched = (now / DAY, 0);
+        }
+        while let Some(name) = r.array::<32>() {
+            let known = self.pieces.contains(&name) || self.fetch.contains(&name);
+            if !known && self.fetched.1 < COMMON_DAY && self.fetch.len() < COMMON_DAY >> 20 {
+                self.fetch.push_back(name);
+                self.me_dirty = true;
+            }
+        }
+        Some(())
+    }
+
+    // ---- reading ----------------------------------------------------------------------------------------
+
+    pub fn ask(&mut self, now: u64) -> Vec<(Name, u32)> {
+        self.pool.ask(now)
+    }
+
+    /// Goes through what the host gave. False if there is more to read right away.
+    pub fn took(&mut self, now: u64, blocks: &Blocks, random: Random) -> bool {
+        let mut pool = self.pool.clone();
+        let all = pool.took(now, blocks, &mut |at, b| self.block(at, b, now, random));
+        self.pool = pool;
+        if all {
+            self.caught = true;
+            let putting = self.pending.as_ref().map(|p| p.tag);
+            for i in 0..self.contacts.len() {
+                let pace = self.me.pace;
+                let c = &mut self.contacts[i];
+                if c.session.as_mut().is_some_and(|s| s.look(putting.as_ref(), now, pace)) {
+                    if c.hello.is_none() && c.session.as_ref().is_some_and(Session::stale) {
+                        c.hello = Some((now, pace * 30));
+                    }
+                    self.touch(i);
+                }
+            }
+            self.announce_now(random);
+        }
+        all
+    }
+
+    fn block(&mut self, at: Place, block: &[u8], now: u64, random: Random) {
+        if block.len() != BLOCK {
+            return;
+        }
+        let tag: Tag = block[..16].try_into().expect("16");
+        if self.pending.as_ref().is_some_and(|p| p.tag == tag) {
+            self.pending = None;
+        }
+        for i in 0..self.contacts.len() {
+            let c = &mut self.contacts[i];
+            if c.hellos.contains(&tag) {
+                return;
+            }
+            let Some(s) = &mut c.session else { continue };
+            if s.seen(&tag, at) {
+                self.touch(i);
+                return;
+            }
+            if s.ratchet.knows(&tag) {
+                return self.heard(i, block, now, random);
+            }
+            if s.ratchet.would_be_ours(&tag) {
+                return self.another(i, now);
+            }
+        }
+        let day = day_of(at);
+        if self.tags_for != Some(day) {
+            self.make_tags(day);
+        }
+        if let Some(&(i, word)) = self.tags.get(&tag) {
+            match word {
+                Word::Answer => self.answered(i, block, now, random),
+                Word::Theirs => self.greeted(i, block, now, random),
+                Word::Ours => {
+                    if self.is_mine(i, block) {
+                        self.another(i, now);
+                    }
+                    None
+                }
+            };
+            return;
+        }
+        if notice_tag(&block[16..40]) == tag {
+            self.notice(block, now);
+        }
+    }
+
+    /// First words can come under the name of the day or of the one before.
+    fn make_tags(&mut self, day: u64) {
+        let mut tags = HashMap::new();
+        for (i, c) in self.contacts.iter().enumerate() {
+            for d in [day.saturating_sub(1), day] {
+                for slot in 0..SLOTS {
+                    if let Some(m) = &c.mine {
+                        tags.insert(word_tag(&invite::secret(&m.secret), false, d, slot), (i, Word::Answer));
+                    }
+                    if c.theirs.is_none() || c.answering.is_some() {
+                        continue;
+                    }
+                    tags.insert(word_tag(&c.pair, !c.first, d, slot), (i, Word::Theirs));
+                    tags.insert(word_tag(&c.pair, c.first, d, slot), (i, Word::Ours));
+                }
+            }
+        }
+        (self.tags, self.tags_for) = (tags, Some(day));
+    }
+
+    /// Somebody wrote as us. While we catch up it means that our notes were set back, and we begin again. Later it
+    /// means that another copy is at work right now.
+    fn another(&mut self, i: usize, now: u64) {
+        let c = &mut self.contacts[i];
+        if self.caught {
+            c.copied = true;
+        } else if c.hello.is_none() {
+            c.hello = Some((now, self.me.pace * 30));
+        }
+        self.touch(i);
+    }
+
+    /// "It was me." The conversation goes on here with a new session.
+    pub fn go_on(&mut self, n: u32) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        self.contacts[i].copied = false;
+        self.contacts[i].hello = Some((0, self.me.pace * 30));
+        self.touch(i);
+        Ok(())
+    }
+
+    /// A block of the session.
+    fn heard(&mut self, i: usize, block: &[u8], now: u64, random: Random) {
+        let c = &mut self.contacts[i];
+        let Some(s) = &mut c.session else { return };
+        let was_sure = s.sure;
+        let Some(b) = s.open(block, now, &mut c.queue, random) else { return };
+        if !was_sure {
+            c.hello = None;
+            c.answering = None;
+        }
+        if b.split && c.hello.is_none() {
+            c.hello = Some((now, self.me.pace * 30));
+        }
+        if let Some(no) = b.confirmed {
+            c.confirmed = c.confirmed.max(no);
+            let ids: Vec<Id> = (c.log.values_mut())
+                .filter(|e| e.mine && !e.draft && e.no <= no && e.gone_at.is_none() && e.gone_after() > 0)
+                .map(|e| {
+                    e.gone_at = Some(now + u64::from(e.gone_after()));
+                    e.id
+                })
+                .collect();
+            ids.iter().for_each(|id| self.keep(i, id));
+        }
+        self.touch(i);
+        for r in &b.records {
+            if let Some(r) = Record::read(r) {
+                self.record(i, r, now, random);
+            }
+        }
+    }
+
+    fn record(&mut self, i: usize, mut r: Record, now: u64, random: Random) {
+        let c = &mut self.contacts[i];
+        match r.what {
+            What::Got { no } => {
+                if no < c.confirmed {
+                    // They have lost something that they had. It takes a new session to send it in order.
+                    c.requeue(no);
+                    c.hello = Some((now, self.me.pace * 30));
+                }
+                return;
+            }
+            What::Used => {
+                if c.owner.is_none() && !c.first {
+                    (c.used, c.hello, c.session, c.answering) = (true, None, None, None);
+                }
+                return;
+            }
+            _ if r.no <= c.got_no => return,
+            _ => {}
+        }
+        let (gap, first) = (r.before > c.got_no, c.got_no == 0);
+        c.got_no = r.no;
+        r.clock = r.clock.min(c.tick(now) + CLOCK_JUMP);
+        c.clock = c.clock.max(r.clock);
+        r.at = r.at.min(now);
+        // It goes right before the message that shows it.
+        let id: Id = hash("gap", &[&r.id])[..16].try_into().expect("16");
+        if gap && !c.find.contains_key(&id) {
+            let g = Record { id, no: 0, before: 0, clock: r.clock.saturating_sub(1), at: now, what: What::Unknown(0) };
+            self.insert(i, Entry { body: Body::Note(Note::Gap), ..Entry::new(&g, false, now) });
+        }
+        let c = &mut self.contacts[i];
+        if let (true, true, None, 0, Some(m)) = (first, c.first, c.words, c.their_generation, &c.mine) {
+            // From here on no other answer is taken. Only now the number that opens the commitment is told, so whoever
+            // answered can't try keys until the words fit.
+            let number = m.number;
+            c.words = Some(invite::words(&c.words_key, &number));
+            self.hi(i, Some(number), now, random);
+        }
+        let c = &mut self.contacts[i];
+        if c.find.contains_key(&r.id) {
+            return;
+        }
+        match &r.what {
+            What::Hi { name, context, owner, number } => {
+                c.their_name = name.clone();
+                if c.owner.is_none() {
+                    // The device's key is taken once. A later one would be the phone's word only.
+                    (c.owner, c.their_context, c.added) = (Some(*owner), context.clone(), now);
+                }
+                if let (false, None, Some(n)) = (c.first, c.words, number) {
+                    c.words = (commit(n) == c.committed).then(|| invite::words(&c.words_key, n));
+                }
+            }
+            What::React { to, mark } => {
+                let to = *to;
+                if let Some(e) = c.entry_mut(&to) {
+                    e.marks[1] = mark.chars().take(8).collect();
+                    self.keep(i, &to);
+                }
+            }
+            What::Proof { ask, signature } => {
+                let (ask, owner, context) = (*ask, c.owner, c.their_context.clone());
+                let Some(e) = c.entry_mut(&ask).filter(|e| e.mine && e.proof != Proof::Proven) else { return };
+                let Some(q @ What::Ask { .. }) = e.what() else { return };
+                let good = |s| owner.is_some_and(|o| prove::holds(q, &context, &o, s));
+                e.proof = match signature {
+                    None => Proof::No,
+                    Some(s) if good(s) => Proof::Proven,
+                    Some(_) => Proof::Wrong,
+                };
+                (e.proof_at, e.signature) = (now, *signature);
+                self.keep(i, &ask);
+                self.contacts[i].unread += 1;
+            }
+            What::Move { game, number, column } => {
+                let game = *game;
+                let Some(e) = c.entry_mut(&game).filter(|e| e.what() == Some(&What::Game)) else { return };
+                if !e.game.play(e.mine, *number, *column) {
+                    e.bad_move = true;
+                }
+                self.keep(i, &game);
+                self.contacts[i].unread += 1;
+            }
+            What::Text { gone, .. } | What::File { gone, .. } => {
+                let gone_at = (*gone > 0).then(|| now + u64::from(*gone));
+                c.unread += 1;
+                let file = if let What::File { file, .. } = &r.what { Some(file.clone()) } else { None };
+                self.insert(i, Entry { gone_at, ..Entry::new(&r, false, now) });
+                self.use_spare(file);
+            }
+            What::Ask { .. } | What::Game | What::Unknown(_) => {
+                c.unread += 1;
+                self.insert(i, Entry::new(&r, false, now));
+            }
+            What::Got { .. } | What::Used => {}
+        }
+        self.touch(i);
+    }
+
+    fn use_spare(&mut self, f: Option<File>) {
+        for name in f.iter().flat_map(|f| f.parts.iter().map(|h| piece_name(&f.seal(), h))) {
+            if let Some(k) = self.spare.iter().position(|(n, _)| *n == name) {
+                let (_, body) = self.spare.remove(k).expect("just found");
+                if self.is_wanted(&name, &body) {
+                    self.pieces.insert(name);
+                    self.changed.insert(piece_key(&name), Some(body));
+                }
+            }
+        }
+    }
+
+    // ---- first words ------------------------------------------------------------------------------------
+
+    /// Somebody answers an invitation of ours.
+    fn answered(&mut self, i: usize, block: &[u8], now: u64, random: Random) -> Option<()> {
+        let c = &self.contacts[i];
+        let mine = c.mine.as_ref()?;
+        let me = self.me.branch.at(&c.context);
+        let secret = invite::secret(&mine.secret);
+        let h = hear(block, &secret, &[&me.point], &me, Some(&mine.once), random)?;
+        let mut r = Reader(&h.more);
+        let (counter, number) = (r.num()?, r.array::<16>()?);
+        let code = invite::second(&number, &mine.invitation(me.point), &h.from);
+        let c = &mut self.contacts[i];
+        let theirs = c.scanned.is_none_or(|s| s == code);
+        if !theirs || c.theirs.is_some_and(|t| t != h.from) {
+            // An invitation is for one. The other one is told, and so are we.
+            c.second = true;
+            let mut other = Session::new(h.ratchet, true);
+            let r = Record { id: [0; 16], no: 0, before: 0, clock: 0, at: 0, what: What::Used };
+            let queue = VecDeque::from([Waiting::new(0, &r.write())]);
+            if self.loose.len() < 8 {
+                self.loose.push_back(other.seal(&queue, 0, now, random).1);
+            }
+            self.touch(i);
+            return None;
+        }
+        let begun = c.theirs.is_some() && (c.got_no > 0 || c.words.is_some());
+        if begun || counter <= c.heard || counter > now + 2 * DAY {
+            return None;
+        }
+        (c.met, c.scanned) = (c.met || c.scanned.is_some(), None);
+        (c.heard, c.second_code, c.theirs) = (counter, code, Some(h.from));
+        (c.pair, c.words_key) = (h.agreed.pair, h.agreed.words);
+        c.requeue(0);
+        c.session = Some(Session::new(h.ratchet, true));
+        self.tags_for = None;
+        self.touch(i);
+        Some(())
+    }
+
+    /// Whether a hello with our tag was made with our key. Others can know the tag, like somebody who had our old phone.
+    fn is_mine(&self, i: usize, block: &[u8]) -> bool {
+        let c = &self.contacts[i];
+        let shared = c.theirs.and_then(|t| self.me.branch.at(&c.context).shared(&t));
+        shared.is_some_and(|s| hello::marked(&s, block))
+    }
+
+    /// Somebody we know begins a new session.
+    fn greeted(&mut self, i: usize, block: &[u8], now: u64, random: Random) -> Option<()> {
+        let c = &self.contacts[i];
+        let me = self.me.branch.at(&c.context);
+        let (h, by_old) = match hear(block, &c.pair, &[&me.point], &me, None, random) {
+            Some(h) => (h, false),
+            None => {
+                let me = self.me.old.as_ref()?.at(&c.context);
+                (hear(block, &c.pair, &[&me.point], &me, None, random)?, true)
+            }
+        };
+        let mut r = Reader(&h.more);
+        let (counter, got, generation) = (r.num()?, r.num()?, r.num()?.try_into().ok()?);
+        let new_phone = c.theirs != Some(h.from);
+        // A new phone counts from the start, and its generation can't come twice. One far ahead would shut out all that follow.
+        if (counter <= c.heard && !new_phone) || counter > now + 2 * DAY {
+            return None;
+        }
+        if new_phone {
+            let signature = r.array::<64>()?;
+            let hash = replace_hash(&c.their_context, generation, &h.from);
+            if generation <= c.their_generation || !signed(&c.owner?, &hash, &signature) {
+                return None;
+            }
+            let c = &mut self.contacts[i];
+            (c.theirs, c.their_generation, c.replaced) = (Some(h.from), generation, Some(signature));
+            // It numbers its records by its own clock, and the old one's may have been ahead.
+            c.got_no = 0;
+            self.note(i, Note::NewPhone, now, random);
+        }
+        let again = Some((now, self.me.pace * 30));
+        let c = &mut self.contacts[i];
+        let long_ago = now > c.said + self.me.pace * 30;
+        if by_old {
+            // They don't know our present key. Our own hello has it. Whoever has our old phone can forge
+            // this, if they know a signature of the other one's device. All they get is one more hello.
+            if new_phone || long_ago {
+                (c.hello, c.session) = (again, None);
+            }
+            self.touch(i);
+            return None;
+        }
+        let waiting = c.hello.is_some() && c.session.as_ref().is_some_and(|s| !s.sure);
+        if !new_phone && waiting && c.first {
+            // Both began at once. The one who invited goes first, and says it again if that was long ago.
+            if long_ago {
+                c.hello = again;
+            }
+            self.touch(i);
+            return None;
+        }
+        c.heard = counter;
+        c.requeue(got);
+        c.hello = None;
+        let r = Record { id: [0; 16], no: 0, before: 0, clock: 0, at: 0, what: What::Got { no: c.got_no } };
+        c.queue.push_front(Waiting::new(0, &r.write()));
+        c.session = Some(Session::new(h.ratchet, true));
+        self.touch(i);
+        Some(())
+    }
+
+    /// Our own first word, for the first time or again.
+    fn greet(&mut self, i: usize, now: u64, random: Random) -> Option<(Tag, Vec<u8>)> {
+        let c = &self.contacts[i];
+        let me = self.me.branch.at(&c.context);
+        let known = c.theirs?;
+        let mut slot = [0];
+        random(&mut slot);
+        let (day, slot) = (now / DAY, slot[0] % SLOTS);
+        let counter = (c.said + 1).max(now);
+        let mut w = Writer::default();
+        w.num(counter);
+        let (tag, block, agreed, ratchet) = if let Some(a) = &c.answering {
+            w.raw(&c.number);
+            let (secret, to) = (invite::secret(&a.secret), To { once: Some(a.once), known });
+            let tag = word_tag(&secret, false, day, slot);
+            let (b, a, r) = say(tag, &secret, &[&known], &me, &to, &w.0, random)?;
+            (tag, b, a, r)
+        } else {
+            w.num(c.got_no);
+            w.num(self.me.generation.into());
+            w.raw(c.moved.as_ref().map_or(&[], |s| &s[..]));
+            let tag = word_tag(&c.pair, c.first, day, slot);
+            let (b, a, r) = say(tag, &c.pair, &[&known], &me, &To { once: None, known }, &w.0, random)?;
+            (tag, b, a, r)
+        };
+        let c = &mut self.contacts[i];
+        c.said = counter;
+        c.hellos.push(tag);
+        if c.hellos.len() > 32 {
+            c.hellos.remove(0);
+        }
+        if c.answering.is_some() {
+            (c.pair, c.words_key) = (agreed.pair, agreed.words);
+        }
+        c.queue.retain(|w| w.no > 0);
+        c.session = Some(Session::new(ratchet, false));
+        let wait = c.hello.map_or(self.me.pace * 30, |h| h.1).max(1);
+        c.hello = Some((now + wait, (wait * 2).min(DAY)));
+        self.tags_for = None;
+        self.touch(i);
+        Some((tag, block))
+    }
+
+    // ---- putting ----------------------------------------------------------------------------------------
+
+    /// The next block and where it goes. There is always one, whether or not there is something to say.
+    /// `changes` has to be written down before it is put.
+    pub fn putting(&mut self, now: u64, random: Random) -> (Name, Key, u32, Vec<u8>) {
+        if self.pending.is_none() {
+            let (tag, block) = self.next_block(now, random);
+            self.pending = Some(Pending { tag, block });
+        }
+        let (lane, secret, n) = self.pool.end(now);
+        (lane, secret, n, self.pending.as_ref().expect("just made").block.clone())
+    }
+
+    /// What the host said. If it is stored, we have to find it there when we read next. If the place was taken or nobody
+    /// knows, the same block is put at the next one.
+    pub fn put_was(&mut self, p: Option<Put>) {
+        if p == Some(Put::Stored) {
+            self.pending = None;
+        }
+    }
+
+    fn next_block(&mut self, now: u64, random: Random) -> (Tag, Vec<u8>) {
+        self.turns += 1;
+        let ready = |c: &Contact| {
+            if c.copied || c.needs_device || c.used {
+                return false;
+            }
+            c.hello.is_some_and(|(at, _)| at <= now && c.theirs.is_some())
+                || c.session.as_ref().is_some_and(|s| s.sure && c.hello.is_none() && s.wants(&c.queue))
+        };
+        // The one who waited longest.
+        let next =
+            (0..self.contacts.len()).filter(|i| ready(&self.contacts[*i])).min_by_key(|i| self.contacts[*i].served);
+        // Loose ones take turns with the contacts, so nobody can hold those up by answering an old invitation again and again.
+        if let (Some(i), true) = (next, self.loose.is_empty() || self.turns.is_multiple_of(2)) {
+            self.contacts[i].served = self.turns;
+            if self.contacts[i].hello.is_some() {
+                if let Some(b) = self.greet(i, now, random) {
+                    return b;
+                }
+            } else {
+                self.touch(i);
+                let (read, c) = (self.pool.read_to(), &mut self.contacts[i]);
+                return c.session.as_mut().expect("ready").seal(&c.queue, read, now, random);
+            }
+        }
+        let block = self.loose.pop_front().unwrap_or_else(|| {
+            let mut b = vec![0; BLOCK];
+            random(&mut b);
+            b
+        });
+        (block[..16].try_into().expect("16"), block)
+    }
+
+    /// The message with the file is at the host, so the parts are announced now. Those who wait for them know by then
+    /// that they are theirs.
+    fn announce_now(&mut self, random: Random) {
+        let contacts = &self.contacts;
+        let mut ready = vec![];
+        self.announce.retain(|(n, no, names)| {
+            let Some(c) = contacts.iter().find(|c| c.n == *n) else { return false };
+            let there = *no <= c.confirmed || c.session.as_ref().is_some_and(|s| s.sure && s.reached(&c.queue, *no));
+            if there {
+                ready.push(names.clone());
+            }
+            !there
+        });
+        for names in ready {
+            let mut salt = [0; 24];
+            random(&mut salt);
+            let front = [&notice_tag(&salt)[..], &salt].concat();
+            let sealed = seal(&hash("notice", &[&salt]), &front, &pad(&names.concat(), BLOCK - 40 - 16));
+            self.loose.push_back([front, sealed].concat());
+            self.me_dirty = true;
+        }
+    }
+
+    // ---- as time goes by --------------------------------------------------------------------------------
+
+    /// Deletes what disappears, ends old invitations, and seals old messages.
+    pub fn tick(&mut self, now: u64, random: Random) {
+        for i in 0..self.contacts.len() {
+            let gone = self.contacts[i].log.values().filter(|e| e.gone_at.is_some_and(|g| g <= now));
+            for id in gone.map(|e| e.id).collect::<Vec<_>>() {
+                self.erase(i, &id);
+            }
+            let c = &mut self.contacts[i];
+            if c.mine.is_some() && now > c.since + INVITATION_DAYS * DAY {
+                c.mine = None;
+                self.tags_for = None;
+                self.touch(i);
+            }
+        }
+        if !self.shown.is_empty() && now >= self.shown_until {
+            self.close_old();
+        }
+        self.seal_old(now, random);
+    }
+
+    // ---- a new phone ------------------------------------------------------------------------------------
+
+    /// The contacts that the device hasn't signed for yet.
+    pub fn moves(&self) -> Vec<(u32, Request)> {
+        let q = |c: &Contact| Request::Replace { context: c.context.clone(), generation: self.me.generation };
+        self.contacts.iter().filter(|c| c.needs_device).map(|c| (c.n, q(c))).collect()
+    }
+
+    pub fn moved(&mut self, n: u32, a: &Answer) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        let c = &mut self.contacts[i];
+        let q = Request::Replace { context: c.context.clone(), generation: self.me.generation };
+        let Answer::Replaced { key, signature } = a else { return Err("This isn't an answer to it.") };
+        if !q.fits(a, Some(&self.me.watch)) || *key != self.me.branch.at(&c.context).point {
+            return Err("This isn't your device's answer to it.");
+        }
+        (c.moved, c.needs_device) = (Some(*signature), false);
+        c.hello = Some((0, self.me.pace * 30));
+        self.touch(i);
+        Ok(())
+    }
+
+    pub(crate) fn restored(me: Me, now: u64) -> Phone {
+        let mut p = Phone::with(me, Pool::back(now, 0));
+        p.me_dirty = true;
+        p
+    }
+
+    pub(crate) fn restore(&mut self, k: Known, now: u64, random: Random) {
+        let n = self.me.next_contact;
+        self.me.next_contact += 1;
+        let mut c = Contact::new(n, &k.name, k.context, k.first, now);
+        (c.their_name, c.their_context, c.owner) = (k.their_name, k.their_context, Some(k.owner));
+        (c.theirs, c.their_generation, c.replaced) = (Some(k.theirs), k.their_generation, k.replaced);
+        // The books of this key begin now, so the next new phone looks for the first one from here on.
+        (c.pair, c.got_no, c.added) = (k.pair, k.got_no.min(now << 12), now);
+        (c.met, c.compared, c.needs_device) = (k.met, k.compared, true);
+        self.contacts.push(c);
+        self.note(self.contacts.len() - 1, Note::Restored, now, random);
+    }
+
+    pub(crate) fn known(&self) -> Vec<Known> {
+        let of = |c: &Contact| {
+            Some(Known {
+                name: c.name.clone(),
+                their_name: c.their_name.clone(),
+                context: c.context.clone(),
+                their_context: c.their_context.clone(),
+                first: c.first,
+                owner: c.owner?,
+                theirs: c.theirs?,
+                their_generation: c.their_generation,
+                replaced: c.replaced,
+                pair: c.pair,
+                got_no: c.got_no,
+                added: c.added,
+                met: c.met,
+                compared: c.compared,
+            })
+        };
+        self.contacts.iter().filter_map(of).collect()
+    }
+}
+
+/// A contact in the address book.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Known {
+    pub name: String,
+    pub their_name: String,
+    pub context: String,
+    pub their_context: String,
+    pub first: bool,
+    pub owner: Point,
+    pub theirs: Point,
+    pub their_generation: u32,
+    pub replaced: Option<[u8; 64]>,
+    pub pair: Key,
+    pub got_no: u64,
+    pub added: u64,
+    pub met: bool,
+    pub compared: bool,
+}
+
+#[cfg(test)]
+#[path = "attacks.rs"]
+mod attacks;

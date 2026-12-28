@@ -139,6 +139,11 @@ impl Seal {
         Seal { key, lock: sha256(&Self::secret(what, root, id)) }
     }
 
+    /// For something that several people can open. No secret belongs to it, so none of them can have it removed.
+    pub fn that_stays(key: Key) -> Seal {
+        Seal { key, lock: th("allodial-suite/v0/stays", &[&key]) }
+    }
+
     fn secret(what: &str, root: &Key, id: &[u8]) -> Key {
         th(&format!("allodial-suite/v0/{what}-remover"), &[root, id])
     }
