@@ -310,7 +310,7 @@ function moved(f, was, is, sheet, area, to, dr, dc, known) {
 // ---- how a formula is written into a file -----------------------------------------------------------------------------
 //
 // References are in square brackets and use the names of rows and columns, so they stay right when others are put in on another
-// computer. [1,4] is the cell in column 1 and row 4, [$1,.] is column 1 with a dollar sign in the row the formula is in,
+// computer. [1,4] is the cell in column 1 and row 4, [$1,.] is column 1 with a dollar sign in the row the formula is in (only on its own sheet),
 // [1,4:1,9] is a range, [2:3] are whole columns, [,4:,9] whole rows, and [id!1,4] is on another sheet.
 
 /** `places(sheetId)` gives { rows, cols }, whose slot(i) is the name of a place and find(name) goes back. */
@@ -321,7 +321,8 @@ function encode(f, own, r, c, places) {
     if (typeof x === 'string') { s += x; continue; }
     const p = resolve(x, r, c), at = p && places(x.s ?? own);
     if (!at) { s += '#REF!'; continue; }
-    const row = (n, abs) => (abs ? '$' + at.rows.slot(n) : n === r ? '.' : at.rows.slot(n)), col = (n, abs) => (abs ? '$' + at.cols.slot(n) : n === c ? '.' : at.cols.slot(n));
+    const here = x.s === null || x.s === own; // rows of another sheet come and go by themselves
+    const row = (n, abs) => (abs ? '$' + at.rows.slot(n) : here && n === r ? '.' : at.rows.slot(n)), col = (n, abs) => (abs ? '$' + at.cols.slot(n) : here && n === c ? '.' : at.cols.slot(n));
     const r1 = x.R1 ? x.r1 : r + x.r1, c1 = x.C1 ? x.c1 : c + x.c1;
     s += '[' + (x.s === null ? '' : x.s + '!');
     if (x.k === 'cell') s += `${col(c1, x.C1)},${row(r1, x.R1)}]`;

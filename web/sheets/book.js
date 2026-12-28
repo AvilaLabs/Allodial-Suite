@@ -13,7 +13,7 @@ class Cell {
   constructor(sheet, r, c) {
     this.sheet = sheet; this.r = r; this.c = c;
     this.v = null; this.f = null; this.src = null; this.s = ''; this.n = ''; this.x = null; // what the file has. `src` is the formula as it is written there
-    this.val = null; this.dirty = false; this.busy = false; this.waits = false; this.circle = false; this.tries = 0;
+    this.val = null; this.dirty = false; this.busy = false; this.stale = false; this.waits = false; this.circle = false; this.tries = 0;
     this.deps = null; this.arr = null; this.from = null; this.lost = false; // `arr` is a result for many cells, and `from` the cell it comes from
   }
   get empty() { return this.v === null && !this.f && !this.s && !this.n && !this.x; }
@@ -119,7 +119,7 @@ class Book {
     for (const [k, v] of s.merged) { const [c1, r1] = k.split(','), [c2, r2] = v.split(','), a = Sheets.areaOf(sheet.R, sheet.C, c1, r1, c2, r2); if (a) sheet.merged.push(a); }
     sheet.filter = s.filter && this.readFilter(sheet, s.filter);
     for (const [k, v] of s.charts) sheet.charts.set(k, this.readChart(sheet, v));
-    const cols = new Map(), irregular = sheet.R.ids.length > 0;
+    const cols = new Map(), irregular = sheet.R.ids.length > 0 || sheet.R.off !== 0;
     for (const r in s.cells) {
       const rid = Sheets.readName(r, ROWS), p = irregular ? sheet.R.pos(rid) : rid, row = s.cells[r];
       if (p < 0) continue;
@@ -238,7 +238,7 @@ class Book {
     this.epoch++;
     if (this.cache.size) this.cache.clear();
     for (const s of this.sheets) s.ranges.pass++;
-    const stack = cells.slice(), mark = (d) => { if (d.dirty) return; d.dirty = true; this.queue.push(d); stack.push(d); if (d.arr) this.ghosts(d, (g) => { g.dirty = true; stack.push(g); }); };
+    const stack = cells.slice(), mark = (d) => { if (d.dirty) { if (d.busy) d.stale = true; return; } d.dirty = true; this.queue.push(d); stack.push(d); if (d.arr) this.ghosts(d, (g) => { g.dirty = true; stack.push(g); }); };
     while (stack.length) {
       const x = stack.pop();
       if (x.deps !== null) { if (x.deps instanceof Set) x.deps.forEach(mark); else mark(x.deps); }
@@ -302,11 +302,14 @@ class Book {
     x.busy = true; this.frames.push(x);
     const { cost, deep } = this;
     this.cost = 0; this.deep = 0;
-    let v;
-    try { v = compiled(x.f).val({ book: this, sheet: x.sheet, r: x.r, c: x.c, env: null }); } catch (e) {
-      if (e === later) { x.busy = false; this.cost = cost; this.deep = deep; throw e; }
-      if (e instanceof Err) v = e; else if (e instanceof RangeError) v = E.CALC; else { x.busy = false; throw e; }
-    }
+    let v, tries = 0;
+    do { // again if a result that fills cells came into what had been read already
+      x.stale = false;
+      try { v = compiled(x.f).val({ book: this, sheet: x.sheet, r: x.r, c: x.c, env: null }); } catch (e) {
+        if (e === later) { x.busy = false; this.cost = cost; this.deep = deep; throw e; }
+        if (e instanceof Err) v = e; else if (e instanceof RangeError) v = E.CALC; else { x.busy = false; throw e; }
+      }
+    } while (x.stale && ++tries < 5);
     this.cost = cost; this.deep = deep;
     x.busy = false; this.frames.pop();
     if (x.circle) { x.circle = false; v = E.CIRC; }
@@ -326,7 +329,7 @@ class Book {
     if (v instanceof Arr && !many) v = v.d[0] ?? 0;
     x.dirty = false;
     if (many || x.arr) v = this.spill(x, many ? v : null, v);
-    x.sheet.blocked[v === E.SPILL ? 'add' : 'delete'](x);
+    x.sheet.blocked[v === E.SPILL || (many && v === E.CIRC) ? 'add' : 'delete'](x);
     x.val = v;
     this.changed.add(x.sheet);
   }
@@ -335,11 +338,13 @@ class Book {
     const { sheet, r, c } = x, was = x.arr, touched = [];
     if (x.tick === this.tick) x.tries++; else { x.tick = this.tick; x.tries = 0; }
     if (a && x.tries > 12) { a = null; v = E.CIRC; } // it keeps changing what it depends on
+    const losers = new Set(); // of two results that want the same cells, the one further up or left gets them, on every computer
     if (a) {
       let free = r + a.h <= ROWS && c + a.w <= COLS && !sheet.merged.some((m) => m.r1 < r + a.h && m.r2 >= r && m.c1 < c + a.w && m.c2 >= c);
-      for (let i = r; free && i < Math.min(r + a.h, sheet.rows.length); i++) { const l = sheet.rows[i]?.cells; if (l) for (let k = c; k < Math.min(c + a.w, l.length); k++) { const y = l[k]; if (y && y !== x && (y.v !== null || y.f || (y.from && y.from !== x))) { free = false; break; } } }
-      if (!free) { a = null; v = E.SPILL; }
+      for (let i = r; free && i < Math.min(r + a.h, sheet.rows.length); i++) { const l = sheet.rows[i]?.cells; if (l) for (let k = c; k < Math.min(c + a.w, l.length); k++) { const y = l[k]; if (!y || y === x) continue; if (y.v !== null || y.f || (y.from && y.from !== x && (y.from.r < r || (y.from.r === r && y.from.c < c)))) { free = false; break; } if (y.from && y.from !== x) losers.add(y.from); } }
+      if (!free) { a = null; v = E.SPILL; losers.clear(); }
     }
+    for (const o of losers) { this.ghosts(o, (y) => { y.from = null; y.val = null; y.dirty = false; touched.push(y); }); o.arr = null; if (!o.dirty) { o.dirty = true; this.queue.push(o); touched.push(o); } }
     if (was) for (let i = 0; i < was.h; i++) { const l = sheet.rows[r + i]?.cells; if (l) for (let k = 0; k < was.w; k++) { const y = l[c + k]; if (!y || y.from !== x) continue; y.dirty = false; if (a && i < a.h && k < a.w) continue; y.from = null; y.val = null; touched.push(y); } }
     x.arr = a;
     if (a) {
@@ -351,6 +356,7 @@ class Book {
       }
     }
     if (touched.length) this.touch(touched);
+    if (was && sheet.blocked.size && touched.some((y) => y.from === null)) for (const b of sheet.blocked) if (b !== x && !b.dirty) { b.dirty = true; this.queue.push(b); this.touch([b]); } // there may be room for another one now
     return v;
   }
 
@@ -493,8 +499,8 @@ class Book {
     for (const s of new Set(seeds.map((x) => x.sheet))) for (const b of s.blocked) l.push(b);
     if (l.length) this.dirty(l);
   }
-  /** Writes down every formula before rows move, while their places are still known. */
-  settle() { for (const s of this.sheets) s.each((x) => { if (x.f) this.value(x); }); }
+  /** Writes down every formula before rows move, while their places are still known, and takes back what they had put into other cells. */
+  settle() { for (const s of this.sheets) s.each((x) => { if (x.f) { this.value(x); x.arr = null; } else if (x.from) { x.from = null; x.val = null; x.dirty = false; } }); }
   /** Reads every formula anew. */
   again() { this.readNames(); for (const s of this.sheets) s.each((x) => { if (x.f) { const { f, lost } = Sheets.decode(x.src ?? this.value(x), s.id, x.r, x.c, this.places, this.formulas); x.f = f; x.lost = lost; } }); }
   number(s) { let w = 0; s.rows.forEach((row, r) => { if (row) { row.cells.forEach((x, c) => { if (x) { x.r = r; x.c = c; } }); w = Math.max(w, row.cells.length); } }); s.wide = w; }
@@ -509,11 +515,11 @@ class Book {
     const slot = (id) => A.at.get(id) ?? id;
     // Together where they belong together. Each group goes in at once.
     const sorted = ids.map((id) => [slot(id), id]).sort((p, q) => order(p[0], q[0]));
-    const groups = [];
+    const groups = [], ends = [];
     for (const [sl, id] of sorted) { const i = A.find(sl).i, g = groups[groups.length - 1]; if (g && g.i === i) g.ids.push(id); else groups.push({ i, ids: [id] }); }
     for (const g of groups.reverse()) {
-      const n = g.ids.length, before = g.i ? A.slot(g.i - 1) : null, next = A.slot(g.i), low = slot(g.ids[0]);
-      if (typeof g.ids[0] === 'string') this.stray(s, rows, before, next, low); // ends that pointed at rows which are gone
+      const n = g.ids.length, before = g.i ? A.slot(g.i - 1) : null, next = A.slot(g.i);
+      if (!x.restore && Math.floor(parseInt(before ?? -1, 10)) + 1 < Math.ceil(parseFloat(next))) this.stray(ends); // rows are gone here, and formulas may still end at them
       A.insert(g.i, g.ids);
       if (rows) { if (g.i < s.rows.length) s.rows = [...s.rows.slice(0, g.i), ...Array(n).fill(null), ...s.rows.slice(g.i)]; if (s.rows.length > ROWS) s.rows.length = ROWS; } else for (const row of s.rows) if (row && row.cells.length > g.i) { row.cells = [...row.cells.slice(0, g.i), ...Array(n).fill(null), ...row.cells.slice(g.i)]; if (row.cells.length > COLS) row.cells.length = COLS; }
       this.slideAll(s, x.axis, g.i, n);
@@ -525,11 +531,28 @@ class Book {
     if (x.restore) { this.again(); if (x.merged) s.merged = x.merged.map((m) => this.rangeIn(s, m)).filter(Boolean).map(({ r1, c1, r2, c2 }) => ({ r1, c1, r2, c2 })); if (x.filter) s.filter = this.readFilter(s, x.filter); }
     if (x.cells) for (const [r, c, e] of x.cells) { const p = s.R.pos(r), q = s.C.pos(c); if (p >= 0 && q >= 0) { this.put(s.make(p, q), e); s.rows[p].text = null; } }
     this.changed.add(s);
-    return { t: 'remove', s: s.id, axis: x.axis, ids };
+    this.asBefore(x.ends);
+    return { t: 'remove', s: s.id, axis: x.axis, ids, ...(ends.length && { ends }) };
   }
-  /** Before rows go in where others were taken out, formulas that end at those are written with ends that exist. */
-  stray(s, rows, before, next, at) {
-    for (const o of this.sheets) o.each((x) => { if (x.f && x.lost && !x.f.parts.some((p) => p.k === 'gone')) { x.src = null; x.lost = false; this.value(x); o.rows[x.r].text = null; } });
+  /** Before rows go in where others were taken out, formulas that end at those are written with ends that exist. `ends` hears about it,
+   *  so that undoing can bring back the text there was. */
+  stray(ends) {
+    for (const o of this.sheets) o.each((x) => {
+      if (!x.f || !x.lost || x.f.parts.some((p) => p.k === 'gone')) return;
+      const was = x.src;
+      x.src = null; x.lost = false;
+      const now = this.value(x);
+      if (now !== was) { ends.push([o.id, o.R.id(x.r), o.C.id(x.c), was, now]); o.rows[x.r].text = null; }
+    });
+  }
+  /** Formulas get back the text they had, if it is still the one that a step gave them. */
+  asBefore(ends, from) {
+    for (const [i, [id, r, c, was, now]] of (ends || []).entries()) {
+      const o = this.byId.get(id), p = o ? o.R.pos(r) : -1, q = o ? o.C.pos(c) : -1, x = p >= 0 && q >= 0 ? o.cell(p, q) : null;
+      if (!x?.f || (from ? !from[i] : this.value(x) !== now)) continue;
+      const { f, lost } = Sheets.decode(was, id, p, q, this.places, this.formulas);
+      x.f = f; x.src = was; x.lost = lost; o.rows[p].text = null;
+    }
   }
   /** Rows or columns go away, with everything in them. */
   take(s, x) {
@@ -540,7 +563,7 @@ class Book {
     const ids = list.map((l) => l[1]), cells = [], gone = new Set(ids), has = (m) => [...m].filter(([k]) => gone.has(k));
     const grab = (y) => { if (y && !y.empty) cells.push([s.R.id(y.r), s.C.id(y.c), this.pack(y)]); if (y?.from) { y.from = null; y.val = null; } };
     for (const [p] of list) if (rows) s.rows[p]?.cells.forEach(grab); else for (const row of s.rows) grab(row?.cells[p]);
-    const back = { t: 'insert', s: s.id, axis: x.axis, ids, cells, restore: true, at: has(A.at), size: has(A.size), style: has(A.style), hidden: ids.filter((id) => A.hidden.has(id)), merged: s.merged.map((m) => this.rangeOut(s, m)), filter: s.filter && this.writeFilter(s, s.filter) };
+    const back = { t: 'insert', s: s.id, axis: x.axis, ids, cells, restore: true, at: has(A.at), size: has(A.size), style: has(A.style), hidden: ids.filter((id) => A.hidden.has(id)), merged: s.merged.map((m) => this.rangeOut(s, m)), filter: s.filter && this.writeFilter(s, s.filter), ...(x.ends && { ends: x.ends.map(([o, r, c, was, now]) => [o, r, c, now, was]) }) };
     for (let i = list.length - 1; i >= 0;) { // from the end, in runs
       let k = i;
       while (k && list[k - 1][0] === list[k][0] - 1) k--;
@@ -553,6 +576,7 @@ class Book {
     for (const id of ids) { A.at.delete(id); A.size.delete(id); A.style.delete(id); A.hidden.delete(id); A.filtered.delete(id); }
     A.close();
     this.number(s);
+    this.asBefore(x.ends);
     this.changed.add(s);
     return [back];
   }
@@ -583,7 +607,8 @@ class Book {
     const has = new Set(list.map(([id]) => A.place(id)));
     if (new Set(list.map((l) => l[1])).size !== list.length || !list.every((l) => has.has(l[1]))) return { t: 'order', s: s.id, at: [] };
     this.settle();
-    const top = Math.max(-1, ...list.map((l) => l[2])) + 1, rows = [];
+    const ends = [], from = (x.ends || []).map(([id, r, c, , now]) => { const p = A.pos(r), q = s.C.pos(c), y = p >= 0 && q >= 0 ? s.cell(p, q) : null; return !!y?.f && this.value(y) === now; });
+    const top = list.reduce((m, l) => Math.max(m, l[2]), -1) + 1, rows = [];
     A.open(top);
     const where = new Map(list.map(([id, , p]) => [A.place(id), p]));
     for (const [id, to, p] of list) rows.push([where.get(to), id, s.rows[p] || null, to]);
@@ -591,8 +616,11 @@ class Book {
     for (const [p, id, row, to] of rows) { A.ids[p] = id; s.rows[p] = row; if (to === id) A.at.delete(id); else A.at.set(id, to); }
     A.close();
     for (const [p, , row] of rows) if (row) for (const y of row.cells) if (y) {
-      if (y.f && y.r !== p) { const f = Sheets.fit(y.f, p, y.c, this.formulas); y.f = f; y.r = p; if (/,[^.\]][^\]]*\]/.test(y.src.replace(/"[^"]*"/g, ''))) { y.src = null; row.text = null; } } else y.r = p;
+      if (y.f && y.r !== p) { const f = Sheets.fit(y.f, p, y.c, this.formulas); y.f = f; y.r = p; if (/,[^.\]][^\]]*\]/.test(y.src.replace(/"[^"]*"/g, ''))) { ends.push([s.id, A.id(p), s.C.id(y.c), y.src, null, y]); y.src = null; row.text = null; } } else y.r = p;
     }
+    this.asBefore(x.ends, from);
+    for (const e of ends) e[4] = this.value(e.pop());
+    if (ends.length) back.ends = ends;
     while (s.rows.length && !s.rows[s.rows.length - 1]) s.rows.pop();
     this.changed.add(s);
     return back;

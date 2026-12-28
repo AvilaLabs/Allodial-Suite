@@ -63,14 +63,13 @@ class Axis {
   /** Where a place is: { i, live }. If nothing is there any more, `i` is where the next one is. */
   find(slot) {
     const n = this.ids.length;
-    if (!n || (typeof slot === 'number' && slot - this.off >= n && (slot > this.lastWhole()))) return typeof slot === 'number' ? { i: slot - this.off, live: slot - this.off < this.most } : { i: Math.floor(parseInt(slot, 10)) + 1 - this.off, live: false };
+    if (typeof slot === 'number' && slot - this.off >= n) return { i: slot - this.off, live: slot - this.off < this.most };
+    if (!n) return { i: Math.max(0, parseInt(slot, 10) + 1 - this.off), live: false };
     let a = 0, b = n;
     while (a < b) { const m = (a + b) >> 1; if (order(this.slot(m), slot) < 0) a = m + 1; else b = m; }
-    if (a === n && typeof slot === 'number' && slot >= n + this.off) return { i: slot - this.off, live: slot - this.off < this.most };
     if (a === n) return { i: Math.max(n, parseInt(slot, 10) + 1 - this.off), live: false };
     return { i: a, live: order(this.slot(a), slot) === 0 };
   }
-  lastWhole() { return this.ids.length + this.off - 1; }
   /** Where a row is, or −1 if it is gone. */
   pos(id) { const f = this.find(this.place(id)); return f.live && this.id(f.i) === id ? f.i : -1; }
   /** Makes the first `n` places a list, so they can be changed. */
@@ -125,7 +124,7 @@ function axisFrom(x, most, usual) {
 function axisInto(a) {
   const x = emptyAxis(), seen = new Set(), n = a.ids.length + a.off;
   for (const id of a.ids) if (typeof id === 'string') x.fresh.add(id); else seen.add(id);
-  if (a.ids.length) for (let i = 0; i < n; i++) if (!seen.has(i)) x.gone.add(i);
+  for (let i = 0; i < n; i++) if (!seen.has(i)) x.gone.add(i);
   for (const [k, v] of a.at) if (k !== v) x.at.set(String(k), String(v));
   for (const [k, v] of a.size) if (a.pos(k) >= 0 && v !== a.usual) x.size.set(String(k), v);
   for (const k of a.hidden) if (a.pos(k) >= 0) x.hidden.add(String(k));
