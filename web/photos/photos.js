@@ -3,9 +3,9 @@
 
 (() => {
 const P = globalThis.Photos, F = P.format, D = P.dates, A = P.albums, { mark, round, button, menu, dialog, toast, still } = P.ui, { count, ending } = P.given;
-const PLACES = { photos: ['Photos', 'photos'], stars: ['Favourites', 'star'], videos: ['Videos', 'video'], hidden: ['Archive', 'archive'], albums: ['Albums', 'albums'] };
+const PLACES = { photos: ['Photos', 'photos'], stars: ['Favorites', 'star'], videos: ['Videos', 'video'], hidden: ['Archive', 'archive'], albums: ['Albums', 'albums'] };
 const NOTHING = {
-  photos: ['No pictures yet', 'Pictures and videos that are in Drive show up here by themselves. You can also add some from this computer.'], stars: ['No favourites yet', 'Press the star on a picture, or F.'], videos: ['No videos yet', 'Videos that are in Drive show up here.'], hidden: ['Nothing is archived', 'What you archive leaves the timeline. It stays in Drive and in your albums.'],
+  photos: ['No pictures yet', 'Pictures and videos that are in Drive show up here by themselves. You can also add some from this computer.'], stars: ['No favorites yet', 'Press the star on a picture, or F.'], videos: ['No videos yet', 'Videos that are in Drive show up here.'], hidden: ['Nothing is archived', 'What you archive leaves the timeline. It stays in Drive and in your albums.'],
   find: ['Nothing found', 'Try a date like march 2024 or last summer, or a name, an album, a caption, a camera or a town.'], album: ['Nothing in this album yet', 'Choose pictures, or drag them here from the timeline.'],
 };
 
@@ -108,7 +108,7 @@ class App {
     const box = menu(near, [['Files', () => this.files.click(), { icon: 'file' }], ['A folder', () => this.folder.click(), { icon: 'folder' }], ['From Google Photos', () => this.google(), { icon: 'save' }], null, ['New album', () => A.name(this, []), { icon: 'album' }]]);
     box.querySelector('.menu').append(h('p', { class: 'alp-hint' }, 'You can also drop files and folders here. There is no backup from a phone yet.'));
   }
-  google() { const box = dialog('From Google Photos', h('div', {}, h('p', {}, 'Ask for your pictures at takeout.google.com. Choose only Google Photos, and zip files. You get one or more of them.'), h('p', {}, 'Then choose all of them here together, without unpacking them. The description of a picture is sometimes in another part than the picture.'), h('p', {}, 'Dates, captions, places, favourites, albums and the archive come along. What is in the bin at Google doesn’t, and neither do comments and shared links.')), [button('Cancel', () => box.close()), button('Choose the files', () => { box.close(); this.files.click(); }, 'solid')]); }
+  google() { const box = dialog('From Google Photos', h('div', {}, h('p', {}, 'Ask for your pictures at takeout.google.com. Choose only Google Photos, and zip files. You get one or more of them.'), h('p', {}, 'Then choose all of them here together, without unpacking them. The description of a picture is sometimes in another part than the picture.'), h('p', {}, 'Dates, captions, places, favorites, albums and the archive come along. What is in the bin at Google doesn’t, and neither do comments and shared links.')), [button('Cancel', () => box.close()), button('Choose the files', () => { box.close(); this.files.click(); }, 'solid')]); }
   top() {
     const n = this.picked.size, a = this.album, ro = this.readonly, thin = this.thin, focus = document.activeElement, had = this.head.contains(focus) && focus !== this.input && focus.getAttribute('aria-label');
     this.head.classList.toggle('picks', n > 0 || !!this.choosing);
@@ -134,7 +134,7 @@ class App {
     this.low.classList.toggle('on', !!say);
     this.low.replaceChildren(say && h('span', {}, say), j && !j.stopped ? button('Stop', () => j.stop(), 'quiet alp-small') : '', !j && bad ? button('Try again', () => { this.lib.failed.clear(); this.lib.refresh(); }, 'quiet alp-small') : '');
   }
-  keys() { const rows = [['Arrow keys', 'Go to another picture'], ['Enter', 'Open it'], ['Space', 'Choose it, or play in the large view'], ['Shift and arrows', 'Choose several'], ['Alt and up or down', 'Next month or year'], ['+ and −', 'Larger and smaller'], ['/', 'Search'], ['F', 'Favourite'], ['L', 'Put into an album'], ['A', 'Archive'], ['I', 'Details'], ['E', 'Edit'], ['R', 'Turn right, and left with Shift'], ['Delete', 'Delete'], ['Ctrl+Z, Ctrl+Y', 'Undo and redo'], ['Escape', 'Back']], box = dialog('Keys', h('dl', { class: 'alp-keys' }, rows.flatMap(([a, b]) => [h('dt', {}, h('kbd', {}, a)), h('dd', {}, b)])), [button('Done', () => box.close(), 'solid')]); }
+  keys() { const rows = [['Arrow keys', 'Go to another picture'], ['Enter', 'Open it'], ['Space', 'Choose it, or play in the large view'], ['Shift and arrows', 'Choose several'], ['Alt and up or down', 'Next month or year'], ['+ and −', 'Larger and smaller'], ['/', 'Search'], ['F', 'Favorite'], ['L', 'Put into an album'], ['A', 'Archive'], ['I', 'Details'], ['E', 'Edit'], ['R', 'Turn right, and left with Shift'], ['Delete', 'Delete'], ['Ctrl+Z, Ctrl+Y', 'Undo and redo'], ['Escape', 'Back']], box = dialog('Keys', h('dl', { class: 'alp-keys' }, rows.flatMap(([a, b]) => [h('dt', {}, h('kbd', {}, a)), h('dd', {}, b)])), [button('Done', () => box.close(), 'solid')]); }
   /** Folders with things that aren't photos, such as icons or scans, can stay out of the timeline. */
   folders() {
     const n = new Map(); for (const f of this.drive.list()) for (const d of f.dirs) n.set(d, (n.get(d) || 0) + 1);
@@ -163,7 +163,7 @@ class App {
   change(to, what, said, how) { if (!this.book.change(to, { what })) return; if (how) { this.fresh(false, how); } if (said) toast(said, 'Undo', () => this.undo()); }
   async undo() { try { const s = await this.book.undo(); toast(s ? `Undone: ${s.what}` : 'There is nothing to undo', s && 'Redo', () => this.redo()); } catch (e) { toast(`It couldn’t be undone. ${e.message}`); } }
   async redo() { try { const s = await this.book.redo(); toast(s ? `Done again: ${s.what}` : 'There is nothing to do again'); } catch (e) { toast(`It couldn’t be done again. ${e.message}`); } }
-  star(ids) { const on = ids.some((id) => !this.book.pic(id).star); this.change({ pics: ids.map((id) => F.pic({ ...this.book.pic(id), star: on })) }, on ? 'the favourite' : 'taking the star away', this.viewer ? '' : on ? `${count(ids.length, 'favourite')} more` : 'Not a favourite any more'); }
+  star(ids) { const on = ids.some((id) => !this.book.pic(id).star); this.change({ pics: ids.map((id) => F.pic({ ...this.book.pic(id), star: on })) }, on ? 'the favorite' : 'taking the star away', this.viewer ? '' : on ? `${count(ids.length, 'favourite')} more` : 'Not a favorite any more'); }
   archive(ids) { const on = ids.some((id) => !this.book.pic(id).hide); this.pick(null); this.change({ pics: ids.map((id) => F.pic({ ...this.book.pic(id), hide: on })) }, on ? 'archiving' : 'taking it out of the archive', on ? `${count(ids.length, 'picture')} archived. Still in Drive and in your albums` : `${count(ids.length, 'picture')} back in the timeline`); }
   /** Deletes the files themselves, and says so. */
   async remove(ids) {
@@ -232,7 +232,7 @@ class App {
     const stars = list.every((i) => i.star), hid = list.every((i) => i.hide), still_ = list.some((i) => !i.video);
     menu(near, [one && !single && ['Open', () => this.open(one.id), { icon: 'photos', keys: 'Enter' }], single && ['Play as a slide show', () => this.viewer.play(), { icon: 'play', keys: 'Space' }], single && ['Slide show…', () => P.show.open(this), { icon: 'tune' }], !single && list.length > 1 && ['Play as a slide show', () => this.play({ what: { kind: 'ids', ids } }), { icon: 'play' }], !single && list.length > 1 && ['Slide show…', () => P.show.open(this, { what: { kind: 'ids', ids } }), { icon: 'tune' }], null,
       !ro && ['Put into an album', () => this.albumMenu(on ? near : { x: near.x, y: near.y }, ids), { icon: 'add', keys: 'L' }], !ro && a && ['Take out of this album', () => { this.pick(null); this.change({ albums: [F.without(a, ids)] }, 'taking them out', `Taken out of ${a.name || 'the album'}. Still in Photos`); }, { icon: 'minus' }], !ro && a && one && ['Use as the cover', () => this.change({ albums: [F.changed(a, { cover: one.id })] }, 'the cover', 'This is the cover now'), { icon: 'album' }], null,
-      !ro && !single && [stars ? 'Not a favourite any more' : 'Favourite', () => this.star(ids), { icon: 'star', keys: 'F' }], !ro && [hid ? 'Take out of the archive' : 'Archive', () => this.archive(ids), { icon: 'archive', keys: 'A' }], !ro && ['Change the date', () => P.dateDialog(this, ids), { icon: 'date' }], !ro && still_ && ['Turn right', () => this.turn(ids, 1), { icon: 'turn', keys: 'R' }], null,
+      !ro && !single && [stars ? 'Not a favorite any more' : 'Favorite', () => this.star(ids), { icon: 'star', keys: 'F' }], !ro && [hid ? 'Take out of the archive' : 'Archive', () => this.archive(ids), { icon: 'archive', keys: 'A' }], !ro && ['Change the date', () => P.dateDialog(this, ids), { icon: 'date' }], !ro && still_ && ['Turn right', () => this.turn(ids, 1), { icon: 'turn', keys: 'R' }], null,
       ['Download', () => this.download(ids), { icon: 'save' }], ['Save a copy without details', () => this.bareCopy(ids), { icon: 'share' }], null, !ro && ['Delete', () => this.remove(ids), { icon: 'bin', keys: 'Del', danger: true }]], { right: on });
   }
   key(e) {

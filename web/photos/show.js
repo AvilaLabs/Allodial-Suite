@@ -11,7 +11,7 @@ const mine = { read() { let o; try { o = JSON.parse(localStorage.getItem('photos
 
 // ---- what is in it ---------------------------------------------------------------------------------------------------------
 
-const VIEWS = { photos: 'all', stars: 'stars', videos: 'videos', hidden: 'hidden', albums: 'all' }, NAMES = { all: 'Everything', stars: 'Favourites', videos: 'Videos', hidden: 'The archive', year: 'This year', day: 'On this day', trip: 'A trip', find: 'What was found', ids: 'The chosen ones' };
+const VIEWS = { photos: 'all', stars: 'stars', videos: 'videos', hidden: 'hidden', albums: 'all' }, NAMES = { all: 'Everything', stars: 'Favorites', videos: 'Videos', hidden: 'The archive', year: 'This year', day: 'On this day', trip: 'A trip', find: 'What was found', ids: 'The chosen ones' };
 /** What somebody is looking at, as something that can be shown. */
 function here(app) {
   if (app.picked.size > 1 && !app.viewer) return { kind: 'ids', ids: app.order_() };

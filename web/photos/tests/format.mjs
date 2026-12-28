@@ -53,7 +53,7 @@ for (const [q, want] of [['march 2024', 'March 2024'], ['last summer', 'Summer 2
   const it = (o) => ({ name: 'IMG_20240712_1.jpg', note: '', t: at('2024-07-12T10:00:00'), lat: 38.72, lon: -9.14, fact: { camera: 'NIKON D750', kind: 'jpeg', w: 4, h: 3 }, how: 1, star: 0, hide: 0, video: false, folder: 'Trips', ...o }), hit = (q, o = {}, albums = ['Zürich 2024']) => { const x = it(o); return P.finding.hits(P.finding.parse(q, now), x, P.finding.wordsOf(x, albums)); };
   for (const q of ['july 2024', 'summer 2024', 'lisbon', 'Portugal', 'nikon', 'zurich', 'lisbon july 2024', 'trips', '20240712', 'pictures', 'photos of lisbon', 'pictures from july', '2024 nikon']) t.check(`finds “${q}”`, hit(q));
   for (const q of ['august 2024', 'paris', 'videos', 'favourites', 'lisbon 2023', 'isbon', 'canon']) t.check(`doesn’t find “${q}”`, !hit(q));
-  t.check('a caption', hit('grandma cake', { note: 'The cake\nof Grandma' })); t.check('a video', hit('videos', { video: true })); t.check('a favourite', hit('favorites', { star: 1 }));
+  t.check('a caption', hit('grandma cake', { note: 'The cake\nof Grandma' })); t.check('a video', hit('videos', { video: true })); t.check('a favorite', hit('favorites', { star: 1 }));
   t.same('the nearest towns', [P.finding.near(48.85, 2.35).name, P.finding.near(-33.87, 151.2).name, P.finding.near(0, -30), P.finding.near(-17, 179.99)?.land], ['Paris', 'Sydney', null, 'Fiji']);
 }
 // rows
@@ -80,7 +80,7 @@ for (const [q, want] of [['march 2024', 'March 2024'], ['last summer', 'Summer 2
   t.same('four quarters are none', E.turnRight(E.turnRight(E.turnRight(E.turnRight({ ...E.PLAIN, crop: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } })))), { ...E.PLAIN, crop: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } });
   t.same('what EXIF calls it', [E.exifTurn(1, { turn: 1, flip: 0 }), E.exifTurn(1, { turn: 2, flip: 0 }), E.exifTurn(1, { turn: 3, flip: 0 }), E.exifTurn(1, { turn: 0, flip: 1 }), E.exifTurn(6, { turn: 3, flip: 0 }), E.exifTurn(6, { turn: 1, flip: 0 })], [6, 3, 8, 2, 1, 3]);
   const px = Uint8ClampedArray.of(10, 100, 200, 255, 128, 128, 128, 7); t.same('no change changes nothing', [...E.tint(px.slice(), E.PLAIN)], [...px]);
-  const grey = E.tint(px.slice(), E.look(E.PLAIN, 'grey')); t.check('grey is grey', grey[0] === grey[1] && grey[1] === grey[2] && grey[3] === 255 && grey[7] === 7, [...grey]);
+  const grey = E.tint(px.slice(), E.look(E.PLAIN, 'grey')); t.check('gray is gray', grey[0] === grey[1] && grey[1] === grey[2] && grey[3] === 255 && grey[7] === 7, [...grey]);
   const one = (o) => E.tint(px.slice(), { ...E.PLAIN, ...o }); t.check('lighter', one({ light: 40 })[4] > 128 && one({ light: -40 })[4] < 128); t.check('warmer', one({ warmth: 50 })[4] > one({ warmth: 50 })[6]);
   const all = Uint8ClampedArray.from({ length: 1024 }, (_, i) => (i % 4 === 3 ? 255 : i >> 2)); for (const [id] of E.LOOKS) { const o = E.tint(all.slice(), E.look(E.PLAIN, id)); let up = true; for (let i = 4; i < 1024; i += 4) if (o[i] < o[i - 4]) up = false; t.check(`${id || 'none'} keeps the order of light and dark`, up); }
 }

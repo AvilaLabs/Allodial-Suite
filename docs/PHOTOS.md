@@ -194,7 +194,7 @@ archive and the albums, and the date and the place if the picture doesn't have i
 ## Slide show
 
 The button with the triangle plays what you are looking at, with the settings from last time. `Slide show…` in the menu opens the settings.
-You can choose everything, the favourites, this year, this day in all years, a trip, one or more albums, or what you searched for or chose
+You can choose everything, the favorites, this year, this day in all years, a trip, one or more albums, or what you searched for or chose
 before. A trip is some days in a row with pictures from far away from where most of yours are.
 
 **What it shows.** Shuffled means that nothing comes a second time until all were there, and then the order is a new one. Exact copies show

@@ -34,7 +34,7 @@ live('look', 8061, async (w) => {
   // What is known.
   await p.key('i'); await sleep(300); const known = await t.text('.alp-known'); w.check('details', /From the picture/.test(known) && /1[05]\d\d × \d+/.test(known), known); await p.shot('look-known');
   await p.click('.alp-note'); await p.type('A boat far out'); await p.key('Escape'); await sleep(200); w.same('a caption', await t.app('a.book.pic(a.items[9].id).note'), 'A boat far out'); w.check('still in the viewer', await t.app('!!a.viewer'));
-  await p.key('f'); w.same('a favourite', await t.app('!!a.book.pic(a.items[9].id).star'), true); await p.key('z', 2); await sleep(150); w.same('and back', await t.app('!!a.book.pic(a.items[9].id).star'), false);
+  await p.key('f'); w.same('a favorite', await t.app('!!a.book.pic(a.items[9].id).star'), true); await p.key('z', 2); await sleep(150); w.same('and back', await t.app('!!a.book.pic(a.items[9].id).star'), false);
   await p.key('i'); await sleep(200); await p.key('Escape'); await sleep(500); w.same('closed', await t.app('!!a.viewer'), false);
   w.check('the grid shows where that was', await t.app('(()=>{const b=a.grid.boxOf(a.items[9].id);return b&&b.top<innerHeight&&b.bottom>0})()'));
   // Fingers.

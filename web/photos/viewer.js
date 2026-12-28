@@ -152,7 +152,7 @@ class Viewer {
     const it = this.it, { app } = this, near = P.finding.near(it.lat, it.lon), ro = app.readonly;
     this.title.replaceChildren(h('strong', {}, it.how === P.HOW.file ? `Added ${D.said.date(it.t)}` : D.said.date(it.t) + (it.day ? '' : `, ${D.said.time(it.t)}`)), h('span', {}, [P.finding.placeName(near), it.note.split('\n')[0]].filter(Boolean).join(' · ') || it.name));
     this.acts.replaceChildren(...[
-      !ro && round(it.star ? 'starred' : 'star', it.star ? 'Not a favourite any more' : 'Favourite', () => app.star([it.id]), { 'aria-pressed': String(!!it.star) }),
+      !ro && round(it.star ? 'starred' : 'star', it.star ? 'Not a favorite any more' : 'Favorite', () => app.star([it.id]), { 'aria-pressed': String(!!it.star) }),
       !ro && !it.video && round('edit', 'Edit', () => this.edit()),
       round('play', 'Slide show', () => this.play()),
       round('info', 'Details', () => this.toggleInfo(), { 'aria-pressed': String(this.info) }),
