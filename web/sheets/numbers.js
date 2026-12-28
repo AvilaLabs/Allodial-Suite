@@ -394,6 +394,19 @@ function grouped(s) {
   return isFinite(v) ? Sheets.fifteen(v) : null;
 }
 
+const wholeDigits = (s) => s.split('.')[0].replace(/e.*$/i, '').replace(/\D/g, '').replace(/^0+/, '').length;
+/** Whether a text would lose characters as a number: 007, 030 12/34, +4930123456, or more than 15 digits before the point, as on cards.
+ *  Dates and times such as 05/01/2026 and 08:30 lose nothing. */
+function loses(s) {
+  s = s.trim();
+  return /^[+-]?0\d[\d.,]*(?:e[+-]?\d+)?$/i.test(s) || /^[+-]?0\d+ \d+\/\d+$/.test(s) || /^\+\d{7,}$/.test(s) || (/^[+-]?\d[\d,]*(?:\.\d*)?$/.test(s) && wholeDigits(s) > 15);
+}
+/** The number that somebody may have meant by a text such as 007, as { v, nf }. Null for others, and where digits would be lost. */
+function asNumber(s) {
+  s = s.trim();
+  if (s.length > 60 || !/\d/.test(s) || wholeDigits(s) > 15) return null;
+  return readNumber(s);
+}
 /** What somebody typed into a cell that isn't a formula, as { v, nf }. `code` is the cell's format. */
 function readTyped(s, code) {
   if (s === '') return { v: null };
@@ -403,10 +416,10 @@ function readTyped(s, code) {
   if (/^false$/i.test(s.trim())) return { v: false };
   const e = Sheets.ERRORS.get(s.trim().toUpperCase());
   if (e) return { v: e };
-  // Long numbers such as those on cards would lose their last digits, so they stay what was typed.
-  if (/^\d{16,}$/.test(s.trim())) return { v: s };
   const n = readNumber(s);
   if (!n) return { v: s };
+  // Codes and long numbers stay what was typed, unless the cell shows them just so, as 00000 does with 01234.
+  if (loses(s) && !(code && code !== 'General' && !isDate(code) && wholeDigits(s) <= 15 && show(n.v, code).text === s.trim())) return { v: s };
   // Typing 5 into a cell that shows percentages means 5%.
   if (code && /%/.test(code) && !n.nf && !/%/.test(s)) return { v: Sheets.fifteen(n.v / 100) };
   return n;
@@ -429,9 +442,9 @@ function editable(v, code) {
   }
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
   if (isErr(v)) return v.code;
-  return code !== '@' && (v[0] === '=' || v[0] === "'" || v[0] === '+' || typeof readTyped(v).v !== 'string') && !/^\d{16,}$/.test(v) ? "'" + v : v;
+  return code !== '@' && (v[0] === '=' || v[0] === "'" || v[0] === '+' || typeof readTyped(v).v !== 'string') && !loses(v) ? "'" + v : v;
 }
 
-Object.assign(Sheets, { show, general, round, isDate, readNumber, readTyped, editable, validFormat: valid, MONTHS, WEEK, digits, fixed });
+Object.assign(Sheets, { show, general, round, isDate, readNumber, readTyped, asNumber, wholeDigits, editable, validFormat: valid, MONTHS, WEEK, digits, fixed });
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();

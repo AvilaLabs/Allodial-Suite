@@ -30,9 +30,10 @@ async function read(f) {
   if (f.size > 200e6) { ui.toast('This file is too large to be opened here'); return; }
   try {
     const bytes = new Uint8Array(await f.arrayBuffer()), text = end === 'csv' || end === 'tsv' || end === 'txt', o = text ? await Sheets.askCsv(bytes, f.name) : {}; if (!o) return;
-    const own = end === 'alsheet' ? bytes : text ? await Sheets.readCsv(bytes, f.name, o) : await (Sheets.imports[end] || Sheets.imports.csv)(bytes, f.name);
+    const left = [], own = end === 'alsheet' ? bytes : text ? await Sheets.readCsv(bytes, f.name, o) : await (Sheets.imports[end] || Sheets.imports.csv)(bytes, f.name, { left });
     Sheets.readFile(own); // says what is wrong before the open sheet is gone
     await show(own, title);
+    if (left.length) { const box = ui.dialog('Not everything came along', [h('p', {}, 'These things in the file are missing here or work differently. The file itself isn’t changed.'), h('ul', { class: 'als-left' }, left.map((t) => h('li', {}, t[0].toUpperCase() + t.slice(1))))], [button('Close', () => box.close(), 'solid')]); }
   } catch (e) { ui.toast(`${f.name} can’t be opened. ${e.message}`); }
 }
 async function show(bytes, title) {

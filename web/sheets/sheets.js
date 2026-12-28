@@ -122,12 +122,19 @@ class Sheet {
   contextual() {
     const v = this.view, s = v.sheet, { r, c } = v.at, l = [], x = s.cell(r, c), src = x?.from || x, t = Sheets.tableAt(s, r, c), k = Sheets.checkAt(s, r, c), w = this.context; if (!w) return;
     if (x && (isErr(x.val) || src.f?.wrong || src.f?.mistake)) l.push(['wrong', 'What is wrong?', () => this.explain()]);
+    const texts = src?.f && !isErr(src.val) ? v.passed(src) : [];
+    if (texts.length) l.push(['texts', texts.length === 1 ? '1 text is left out' : `${texts.length.toLocaleString('en-US')} texts are left out`, () => this.numbersMenu(w.querySelector('.als-texts'), texts)]); else if (Sheets.numberLike(x) && v.sumsOver(x).length) l.push(['texts', 'A text, so sums leave it out', () => this.numbersMenu(w.querySelector('.als-texts'), [[s, r, c]])]);
     if (this.pivotAt(r, c)) l.push(['pivot', 'Pivot table', () => this.pivotPanel()]); else if (t) l.push(['table', t[1].name || 'Table', () => this.tablePanel()]);
     if (k?.type === 'list') l.push(['list', 'List', () => { const id = [...s.things.checks].find(([, y]) => y === k)?.[0]; this.checks(id); }]);
     if (s.things.talks.size && Sheets.talks(s).some(([, , p, q]) => p === r && q === c)) l.push(['talk', 'Comment', () => this.on_talk()]);
     const key = l.map((y) => y[0] + y[1]).join(); if (w.key === key) { w.acts = l; return; } w.key = key; w.acts = l;
-    w.replaceChildren(...l.map(([id, text], i) => h('button', { class: `als-tool als-pill${id === 'wrong' ? ' als-wrong' : ''}`, tabindex: '-1', onclick: () => { if (v.editing && !v.commit()) return; w.acts[i][2](); } }, id === 'wrong' ? null : mark(id), h('span', {}, text))));
+    w.replaceChildren(...l.map(([id, text], i) => h('button', { class: `als-tool als-pill${id === 'wrong' ? ' als-wrong' : id === 'texts' ? ' als-texts' : ''}`, tabindex: '-1', onclick: () => { if (v.editing && !v.commit()) return; w.acts[i][2](); } }, id === 'wrong' || id === 'texts' ? null : mark(id), h('span', {}, text))));
     if (l.length && !ui.still()) w.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
+  }
+  /** What can be done about texts such as 007 that a sum leaves out. */
+  numbersMenu(near, l) {
+    const v = this.view, [s, r, c] = l[0];
+    menu(near, [[l.length === 1 ? 'Make it a number' : 'Make them numbers', () => this.numbers(l)], l.length > 1 || s !== v.sheet || r !== v.at.r || c !== v.at.c ? ['Go to the first one', () => { v.go(s); v.pick(r, c); }] : false], { back: v.cell.box });
   }
   keys() {
     const l = [['Everything you can do', 'Ctrl+/'], ['Edit a cell', 'F2'], ['A new line in a cell', 'Alt+Enter'], ['Fill all selected cells', 'Ctrl+Enter'], ['Dollar signs in a reference', 'F4'], ['To the edge of the data', 'Ctrl+arrow'], ['Select more', 'Shift+arrow'], ['Go to a cell', 'Ctrl+G'], ['Add to the selection', 'Shift+F8'], ['Select a column', 'Ctrl+Space'], ['Select a row', 'Shift+Space'], ['Select all', 'Ctrl+A'], ['Fill down', 'Ctrl+D'], ['Fill to the right', 'Ctrl+R'], ['Fill like the examples', 'Ctrl+E'], ['Same as above', "Ctrl+'"], ['Paste values only', 'Ctrl+Shift+V'], ['Open a list or filter', 'Alt+↓'], ['Today', 'Ctrl+;'], ['Now', 'Ctrl+Shift+;'], ['Sum', 'Alt+='], ['Insert cells', 'Ctrl++'], ['Delete cells', 'Ctrl+-'], ['Hide rows', 'Ctrl+9'], ['Group rows', 'Alt+Shift+→'], ['Next sheet', 'Ctrl+PageDown'], ['Find', 'Ctrl+F'], ['Replace', 'Ctrl+H'], ['Number format', 'Ctrl+1'], ['Percent', 'Ctrl+Shift+5'], ['Dollars', 'Ctrl+Shift+4'], ['Date', 'Ctrl+Shift+3'], ['Border around', 'Ctrl+Shift+7'], ['Table', 'Ctrl+T'], ['Filter', 'Ctrl+Shift+L'], ['Chart', 'Alt+F1'], ['Comment', 'Ctrl+Alt+M'], ['Note', 'Shift+F2'], ['Where this comes from', 'Ctrl+['], ['What uses this', 'Ctrl+]'], ['Work it out again', 'F9'], ['Print', 'Ctrl+P']];
@@ -167,16 +174,17 @@ class Sheet {
   }
   total() {
     const v = this.view, s = v.sheet;
-    let n = 0, all = 0, sum = 0, lo = Infinity, hi = -Infinity, form = null, err = false;
+    let n = 0, all = 0, texts = 0, sum = 0, lo = Infinity, hi = -Infinity, form = null, err = false;
     const seen = v.ranges.length > 1 ? new Set() : null;
     for (const a of v.ranges) for (let r = s.next(a.r1); r <= a.r2; r = s.next(r + 1)) {
       const l = s.rows[r]?.cells;
       if (!l || (s.R.filtered.size && s.hidden(r) === 2)) continue;
-      for (let c = a.c1; c <= Math.min(a.c2, l.length - 1); c++) { const x = l[c]; if (!x || x.val === null) continue; if (seen) { if (seen.has(x)) continue; seen.add(x); } all++; if (typeof x.val === 'number') { n++; sum += x.val; if (x.val < lo) lo = x.val; if (x.val > hi) hi = x.val; form ??= styleOf(x.s).format || ''; } else if (isErr(x.val)) err = true; }
+      for (let c = a.c1; c <= Math.min(a.c2, l.length - 1); c++) { const x = l[c]; if (!x || x.val === null) continue; if (seen) { if (seen.has(x)) continue; seen.add(x); } all++; if (typeof x.val === 'number') { n++; sum += x.val; if (x.val < lo) lo = x.val; if (x.val > hi) hi = x.val; form ??= styleOf(x.s).format || ''; } else if (isErr(x.val)) err = true; else if (texts < 10000 && Sheets.numberLike(x)) texts++; }
     }
     this.sumsAre = { n, all, sum, lo, hi, form, err };
     const show = (x) => this.shownSum(x), out = [];
     if (n > 1) { out.push(['Average', show(sum / n)], ['Count', all.toLocaleString('en-US')], ['Sum', show(sum)]); } else if (all > 1) out.push(['Count', all.toLocaleString('en-US')]);
+    if (texts && n) out.push(['Texts left out', texts.toLocaleString('en-US')]);
     this.sums.replaceChildren(...out.map(([k, x]) => h('span', {}, k + ' ', h('strong', {}, x))));
     this.sums.hidden = !out.length;
   }
@@ -369,7 +377,7 @@ class Sheet {
         if (col) l.push(['Sort A to Z', () => v.sort(v.sortable(a.c1), [{ c: a.c1 }])], ['Sort Z to A', () => v.sort(v.sortable(a.c1), [{ c: a.c1, down: true }])]);
         l.push([`Freeze up to ${col ? `column ${colName(a.c2)}` : `row ${a.r2 + 1}`}`, () => (col ? v.freeze(s.frozen[0], a.c2 + 1) : v.freeze(a.r2 + 1, s.frozen[1])), { off: col ? a.c2 >= 30 : a.r2 >= 100 }]);
       } else {
-        l.push([`Insert ${many(rows, 'row')} above`, () => v.insert('rows')], [`Insert ${many(cols, 'column')} to the left`, () => v.insert('cols')], [`Delete ${many(rows, 'row')}`, () => v.remove('rows')], [`Delete ${many(cols, 'column')}`, () => v.remove('cols')], ['Insert cells…', () => this.on_shift(true), { keys: K('Ctrl++') }], ['Delete cells…', () => this.on_shift(false), { keys: K('Ctrl+-') }], null, ['Sort A to Z', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c }])], ['Sort Z to A', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c, down: true }])], a.r1 !== a.r2 || a.c1 !== a.c2 ? ['Sort by more columns…', () => this.sorting()] : false, null, ['Comment', () => this.on_talk(), { keys: K('Ctrl+Alt+M') }], [v.sheet.cell(v.at.r, v.at.c)?.n ? 'Change the note' : 'Add a note', () => this.on_note()], ['Colours by rule', () => this.rules()], ['What may be typed', () => this.checks()], v.sheet.cell(v.at.r, v.at.c)?.x ? ['See what else was typed here', () => this.clash(v.at.r, v.at.c)] : false, ['Clear', () => v.clear()], ['Clear all looks', () => v.plain()]);
+        l.push([`Insert ${many(rows, 'row')} above`, () => v.insert('rows')], [`Insert ${many(cols, 'column')} to the left`, () => v.insert('cols')], [`Delete ${many(rows, 'row')}`, () => v.remove('rows')], [`Delete ${many(cols, 'column')}`, () => v.remove('cols')], ['Insert cells…', () => this.on_shift(true), { keys: K('Ctrl++') }], ['Delete cells…', () => this.on_shift(false), { keys: K('Ctrl+-') }], null, ['Sort A to Z', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c }])], ['Sort Z to A', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c, down: true }])], a.r1 !== a.r2 || a.c1 !== a.c2 ? ['Sort by more columns…', () => this.sorting()] : false, null, ['Comment', () => this.on_talk(), { keys: K('Ctrl+Alt+M') }], [v.sheet.cell(v.at.r, v.at.c)?.n ? 'Change the note' : 'Add a note', () => this.on_note()], ['Colours by rule', () => this.rules()], ['What may be typed', () => this.checks()], v.sheet.cell(v.at.r, v.at.c)?.x ? ['See what else was typed here', () => this.clash(v.at.r, v.at.c)] : false, Sheets.numberLike(v.sheet.cell(v.at.r, v.at.c)) ? ['Turn into a number', () => this.numbering()] : false, ['Clear', () => v.clear()], ['Clear all looks', () => v.plain()]);
       }
     }
     menu({ x, y }, l, { back });

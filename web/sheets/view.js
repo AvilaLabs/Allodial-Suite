@@ -15,6 +15,11 @@ const count = (n, one, many = one + 's') => `${n.toLocaleString('en-US')} ${n ==
 /** A value the way the file has it. */
 const packed = (v) => (typeof v === 'string' ? (v[0] === '=' || v[0] === "'" ? "'" + v : v) : isErr(v) ? '=' + v.code : v);
 
+/** What adds up numbers and leaves out texts, with where its ranges begin among what it is given. */
+const ADDS = new Map([...['SUM', 'AVERAGE', 'COUNT', 'MIN', 'MAX', 'PRODUCT', 'MEDIAN', 'SUMSQ', 'STDEV', 'STDEV.S', 'STDEV.P', 'STDEVP', 'VAR', 'VAR.S', 'VAR.P', 'VARP'].map((n) => [n, 0]), ['SUBTOTAL', 1], ['AGGREGATE', 2], ['SUMIF', 'if'], ['AVERAGEIF', 'if'], ['SUMIFS', 'ifs'], ['AVERAGEIFS', 'ifs'], ['MINIFS', 'ifs'], ['MAXIFS', 'ifs']]);
+/** The number that a typed text such as 007 looks like, as { v, nf }, or null. */
+const numberLike = (x) => { if (typeof x?.v !== 'string' || x.f || x.from || x.v.length > 40 || !/^[\s\d.,()%$€£¥₹₿e+-]+$/i.test(x.v)) return null; const y = Sheets.asNumber(x.v); return y && !Sheets.isDate(y.nf) ? y : null; };
+
 class View {
   constructor(file, options) {
     this.file = file; this.options = options || {};
@@ -351,6 +356,31 @@ class View {
     this.cell.focus();
     this.told?.('editing'); this.told?.('selection'); this.helped();
   }
+  /** What was typed, as { v, nf }. Where only numbers may be typed, 05 is 5. */
+  meant(s, r, c, text) {
+    const code = styleOf(s.styleId(r, c)).format, t = Sheets.readTyped(text, code), k = typeof t.v === 'string' && code !== '@' && text[0] !== "'" && Sheets.checkAt(s, r, c);
+    return (k && (k.type === 'whole' || k.type === 'number') && Sheets.asNumber(text)) || t;
+  }
+  /** Texts that look like numbers in what a formula adds up, as [sheet, row, column]. SUM and its kind leave them out. */
+  passed(x) {
+    const out = [], seen = new Set(); if (!x.f || x.f.wrong) return out;
+    Sheets.compiled(x.f); let left = 50000;
+    const look = (a) => {
+      const p = a?.t === 'ref' && x.f.parts[a.i], q = p && p.k && p.k !== 'gone' && Sheets.resolve(p, x.r, x.c), s = q && (p.s ? this.book.sheet(p.s) : x.sheet); if (!q || !s) return;
+      for (let r = s.next(q.r1); r <= q.r2 && left > 0; r = s.next(r + 1)) { const l = s.rows[r]?.cells; if (!l) continue; for (let c = q.c1; c <= Math.min(q.c2, l.length - 1); c++) { left--; const y = l[c]; if (y && !seen.has(y) && Sheets.numberLike(y)) { seen.add(y); out.push([s, r, c]); } } }
+    };
+    const go = (n) => { if (!n || typeof n !== 'object') return; if (n.t === 'call') { const from = ADDS.get(n.f); if (from !== undefined) (from === 'if' ? [n.args[2] || n.args[0]] : from === 'ifs' ? n.args.slice(0, 1) : n.args.slice(from)).forEach(look); } for (const y of Object.values(n)) if (Array.isArray(y)) y.forEach(go); else go(y); };
+    go(x.f.tree);
+    return out;
+  }
+  /** The formulas that leave out this text. */
+  sumsOver(x) {
+    const l = [], add = (y) => { if (l.length < 20 && this.passed(y).some(([s, r, c]) => s === x.sheet && r === x.r && c === x.c)) l.push(y); };
+    if (x.deps instanceof Set) x.deps.forEach(add); else if (x.deps) add(x.deps);
+    for (const o of this.book.sheets) o.ranges.pass++;
+    x.sheet.ranges.over(x.r, x.c, add);
+    return l;
+  }
   /** Reads what was typed, for a cell: { e, f, wrong }. The look, the note and the format come from what is there. */
   entry(s, r, c, text) {
     const x = s.cell(r, c), st = s.styleId(r, c), code = styleOf(st).format, note = x ? x.n : '';
@@ -362,7 +392,7 @@ class View {
       const nf = code ? null : Sheets.guessFormat(f, (p) => { const q = p && p.k !== 'gone' && Sheets.resolve(p, r, c), o = p?.s ? this.book.sheet(p.s) : s; return (q && o && styleOf(o.styleId(q.r1 === 0 && q.r2 === ROWS - 1 ? 1 : q.r1, q.c1)).format) || null; });
       return { f, e: Sheets.pack(Sheets.encode(f, s.id, r, c, this.book.places), nf ? restyle(st, { format: nf }) : st, note) };
     }
-    const { v, nf } = Sheets.readTyped(text, code);
+    const { v, nf } = this.meant(s, r, c, text);
     if (typeof v === 'string' && v.length > Sheets.LONG) return { wrong: `A cell holds at most ${Sheets.LONG.toLocaleString('en-US')} characters.` };
     return { e: Sheets.pack(packed(v), nf && !code ? restyle(st, { format: nf }) : st, note) };
   }
@@ -373,7 +403,7 @@ class View {
     const { sheet: s, r, c, text } = e;
     if (text === e.was && !all) { this.stop(); this.grid.ask(); return true; }
     const many = all ? this.cells() : [], list = many.length ? many : [[r, c]], steps = [];
-    const first = this.entry(s, r, c, text), check = first.f || first.wrong ? null : Sheets.checkAt(s, r, c), why = check && Sheets.checked(this.book, s, check, r, c, Sheets.readTyped(text, styleOf(s.styleId(r, c)).format).v);
+    const first = this.entry(s, r, c, text), check = first.f || first.wrong ? null : Sheets.checkAt(s, r, c), why = check && Sheets.checked(this.book, s, check, r, c, this.meant(s, r, c, text).v);
     if (why && check.strict !== false) { e.warned = text; e.wrong = check.say || why; e.fixed = true; this.helped(); return false; }
     for (const [i, k] of list) {
       let { e: v, f, wrong } = i === r && k === c ? first : first.f && !first.f.wrong ? { f: Sheets.fit(first.f, i, k, this.book.formulas) } : this.entry(s, i, k, text);
@@ -382,8 +412,11 @@ class View {
       steps.push({ t: 'cell', s: s.id, r: s.R.id(i), c: s.C.id(k), e: v, ...(f && !f.wrong && { f }) });
     }
     this.stop();
-    this.run(steps, { after: () => [...this.grow(s, r, c, first.f), ...this.taller(s, list.map((l) => l[0]))] });
-    if (why) ui.toast(check.say || why);
+    // 1-2 and Jan 5 become days of this year, which not everybody means. The first undo gives back what was typed, the second takes it away.
+    const guess = !check && !first.f && !Sheets.isDate(styleOf(s.styleId(r, c)).format) && !this.guarded(steps) && /^(?:d-mmm|mmm-yy)$/.test(this.meant(s, r, c, text).nf || ''), after = () => [...this.grow(s, r, c, first.f), ...this.taller(s, list.map((l) => l[0]))];
+    if (guess) this.run(steps.map((x) => { const e = Sheets.openCell(x.e); return { ...x, e: Sheets.pack(packed(text), s.styleId(s.R.pos(x.r), s.C.pos(x.c)), e[2], e[3]) }; }), { after });
+    this.run(steps, guess ? {} : { after });
+    if (why) ui.toast(check.say || why); else if (list.length === 1) this.told?.('typed', { s, r, c });
     this.grid.ask();
     return true;
   }
@@ -1102,5 +1135,5 @@ Sheets.series = function series(l, ctrl) {
   return (j) => m[0][1] + String(Math.abs(first + d * j)).padStart(wide, '0') + m[0][3];
 };
 
-Object.assign(Sheets, { View, areaName, wholeRows, wholeCols, inArea, countOf: count, packedValue: packed });
+Object.assign(Sheets, { View, areaName, wholeRows, wholeCols, inArea, countOf: count, packedValue: packed, numberLike });
 })();

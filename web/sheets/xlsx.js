@@ -92,26 +92,27 @@ function oldStyle(f, known) {
 // ---- reading --------------------------------------------------------------------------------------------------------------------------
 
 const damaged = () => new Error('This Excel file is damaged and can’t be opened.');
-async function readXlsx(bytes, name) {
+/** An Excel file as a sheet. `left` is a list that gets, in a few words each, what the file has that isn't in the sheet. */
+async function readXlsx(bytes, name, { left } = {}) {
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('This is an old .xls file or one with a password. Save it as .xlsx without a password first.');
   let parts;
   try { parts = await zipper().unzip(bytes, { most: MOST }); } catch { throw damaged(); }
   let sum = 0;
   const get = async (path) => { const f = parts.get(path) || parts.get([...parts.keys()].find((k) => k.toLowerCase() === path.toLowerCase())); if (!f) return null; const b = await f().catch(() => { throw damaged(); }); if ((sum += b.length) > ALL) throw new Error('This file is too large to open.'); return new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(b); };
-  const links = async (path) => { const i = path.lastIndexOf('/'), x = await get(`${path.slice(0, i)}/_rels${path.slice(i)}.rels`), out = new Map(); if (x) walk(x, (n, a) => { if (n === 'Relationship' && att(a, 'TargetMode') !== 'External') { const t = att(a, 'Target') || ''; out.set(att(a, 'Id'), { type: (att(a, 'Type') || '').split('/').pop(), path: t[0] === '/' ? t.slice(1) : resolvePath(path.slice(0, i), t) }); } }); return out; };
+  const links = async (path, far) => { const i = path.lastIndexOf('/'), x = await get(`${path.slice(0, i)}/_rels${path.slice(i)}.rels`), out = new Map(); if (x) walk(x, (n, a) => { if (n === 'Relationship' && att(a, 'TargetMode') === 'External') far?.set(att(a, 'Id'), att(a, 'Target') || ''); else if (n === 'Relationship') { const t = att(a, 'Target') || ''; out.set(att(a, 'Id'), { type: (att(a, 'Type') || '').split('/').pop(), path: t[0] === '/' ? t.slice(1) : resolvePath(path.slice(0, i), t) }); } }); return out; };
   let main = 'xl/workbook.xml';
   const top = await get('_rels/.rels');
   if (top) walk(top, (n, a) => { if (n === 'Relationship' && /officeDocument$/.test(att(a, 'Type') || '')) main = (att(a, 'Target') || main).replace(/^\//, ''); });
   const wb = await get(main);
   if (!wb) throw parts.has('content.xml') ? new Error('This is an OpenDocument file. Save it as .xlsx first.') : damaged();
   const rel = await links(main), list = [], names = [];
-  let days = 0, inName = null, loops = 0;
-  walk(wb, (n, a) => { if (n === 'sheet') list.push({ name: att(a, 'name') || 'Sheet', rid: att(a, 'id'), hidden: att(a, 'state') }); else if (n === 'workbookPr') days = on(att(a, 'date1904')) ? 1462 : 0; else if (n === 'calcPr') { if (on(att(a, 'iterate'))) loops = +(att(a, 'iterateCount') || 100); } else if (n === 'definedName') { inName = { name: att(a, 'name'), sheet: att(a, 'localSheetId'), text: '' }; names.push(inName); } }, (t) => { if (inName) inName.text += t; }, (n) => { if (n === 'definedName') inName = null; });
+  let days = 0, inName = null, loops = 0, shown = false;
+  walk(wb, (n, a) => { if (n === 'sheet') list.push({ name: att(a, 'name') || 'Sheet', rid: att(a, 'id'), hidden: att(a, 'state') }); else if (n === 'workbookPr') days = on(att(a, 'date1904')) ? 1462 : 0; else if (n === 'calcPr') { shown = att(a, 'fullPrecision') === '0'; if (on(att(a, 'iterate'))) loops = +(att(a, 'iterateCount') || 100); } else if (n === 'definedName') { inName = { name: att(a, 'name'), sheet: att(a, 'localSheetId'), hidden: on(att(a, 'hidden')), text: '' }; names.push(inName); } }, (t) => { if (inName) inName.text += t; }, (n) => { if (n === 'definedName') inName = null; });
   const other = (type) => [...rel.values()].find((r) => r.type === type)?.path;
   const theme = readTheme(await get(other('theme') || 'xl/theme/theme1.xml')), look = readStyles((await get(other('styles') || 'xl/styles.xml')) || '', theme);
   const strings = readStrings((await get(other('sharedStrings') || 'xl/sharedStrings.xml')) || '');
 
-  const book = new Book(), used = new Set(), pages = list.filter((s) => rel.get(s.rid)?.type === 'worksheet');
+  const book = new Book(), used = new Set(), kind = (s) => rel.get(s.rid)?.type, pages = list.filter((s) => /^(worksheet|chartsheet)$/.test(kind(s)));
   if (!pages.length) throw damaged();
   pages.forEach((s, i) => { // names that are free, and there before any formula is read
     let n = s.name.slice(0, 100);
@@ -119,19 +120,24 @@ async function readXlsx(bytes, name) {
     used.add(n.toLowerCase());
     s.sheet = book.addSheet(String(i + 1), { ...Sheets.emptySheet(), name: n, order: 'V' + orderKey(i) });
   });
-  const lost = { charts: 0, links: 0 }, people = new Map(), who = other('person'); if (who) walk((await get(who)) || '', (n, a) => { if (n === 'person') people.set(att(a, 'id'), (att(a, 'displayName') || '').slice(0, 100)); });
+  const lost = new Sheets.excel.Left(WORDS), known = new Map();
+  for (const n of names) if (n.name && !/^_xlnm\./i.test(n.name)) { const k = n.name.toLowerCase(), text = n.text.trim(), was = known.get(k); if (!was) known.set(k, { text, far: /\[\d+\]/.test(text), on: new Set() }); else if (was.text !== text && n.sheet !== undefined) was.on.add(list[+n.sheet]); }
+  const people = new Map(), who = other('person'); if (who) walk((await get(who)) || '', (n, a) => { if (n === 'person') people.set(att(a, 'id'), (att(a, 'displayName') || '').slice(0, 100)); });
   // Tables first, because formulas on any sheet may name their columns.
   const tables = new Map();
-  for (const s of pages) { s.path = rel.get(s.rid).path; s.links = await links(s.path); for (const r of s.links.values()) if (r.type === 'table') { const t = readTable(await get(r.path) || ''); if (t) { t.sheet = s.sheet; tables.set(t.name.toLowerCase(), t); (s.tables ??= []).push(t); } } }
+  for (const s of pages) { s.path = rel.get(s.rid).path; s.links = await links(s.path, (s.far = new Map())); for (const r of s.links.values()) if (r.type === 'table') { const t = readTable(await get(r.path) || ''); if (t) { t.sheet = s.sheet; tables.set(t.name.toLowerCase(), t); (s.tables ??= []).push(t); } } }
   for (const s of pages) {
     const x = await get(s.path);
     if (!x) throw damaged();
     const notes = [...s.links.values()].find((r) => r.type === 'comments');
-    s.over = new Sheets.excel.Over(book, s.sheet, WORDS, look.dxfs, theme);
-    readSheet(book, s.sheet, x, { strings, look, days, tables, lost, over: s.over });
+    s.over = new Sheets.excel.Over(book, s.sheet, WORDS, look.dxfs, theme, lost);
+    readSheet(book, s.sheet, x, { strings, look, days, tables, lost, over: s.over, known, page: s });
     let told = new Set(); for (const r of s.links.values()) if (r.type === 'threadedComment') told = Sheets.excel.talksIn(s.sheet, (await get(r.path)) || '', people, WORDS);
+    lost.add('pivots', [...s.links.values()].filter((r) => r.type === 'pivotTable').length); if (/hidden$/i.test(s.hidden || '')) lost.add('hidden');
+    if (left && !lost.controls) for (const r of s.links.values()) if (r.type === 'vmlDrawing') lost.old((await get(r.path).catch(() => '')) || '');
+    lost.sheet(s.sheet, s.far);
     if (notes) readNotes(s.sheet, (await get(notes.path)) || '', told);
-    for (const r of s.links.values()) if (r.type === 'drawing') { const d = await links(r.path); for (const c of d.values()) if (c.type === 'chart') { const v = Sheets.excel.chartIn(book, s.sheet, (await get(c.path)) || '', WORDS); if (v) { v.at = place(((await get(r.path)) || ''), [...d].find(([, q]) => q === c)[0], s.sheet); s.sheet.charts.set(`c${s.sheet.charts.size + 1}`, v); } else lost.charts++; } }
+    for (const r of s.links.values()) if (r.type === 'drawing') { const d = await links(r.path); if (left) lost.drawing((await get(r.path)) || ''); for (const c of d.values()) if (c.type === 'chartEx') lost.add('charts'); else if (c.type === 'chart') { const v = Sheets.excel.chartIn(book, s.sheet, (await get(c.path)) || '', WORDS); if (v) { v.at = place(((await get(r.path)) || ''), [...d].find(([, q]) => q === c)[0], s.sheet); if (kind(s) === 'chartsheet') v.at = { x: 20, y: 20, w: 900, h: 540 }; s.sheet.charts.set(`c${s.sheet.charts.size + 1}`, v); } else lost.add('charts'); } }
   }
   for (const n of names) if (n.name && n.sheet !== undefined && /^_xlnm\.Print_/i.test(n.name)) {
     const s = pages.find((p) => p === list[+n.sheet]); if (!s) continue;
@@ -156,6 +162,13 @@ async function readXlsx(bytes, name) {
     const f = Sheets.parse(formulaIn(n.text), 0, 0, book.sheetId, book.formulas);
     if (f.wrong || f.parts.some((p) => p.k === 'gone')) continue;
     book.names.set(n.name.toLowerCase(), { name: n.name, src: Sheets.encode(f, book.sheets[0].id, 0, 0, book.places), f });
+  }
+  if (Array.isArray(left)) {
+    if ([...parts.keys()].some((k) => /(^|\/)vbaProject\.bin$/i.test(k)) || list.some((s) => /macrosheet$/i.test(kind(s) || ''))) lost.add('macros');
+    lost.add('dialogs', list.filter((s) => /^dialogsheet$/i.test(kind(s) || '')).length); if (shown) lost.add('shown'); if ([...parts.keys()].some((k) => /^_xmlsignatures\/.*\.xml$/i.test(k))) lost.add('signed');
+    lost.add([...parts.keys()].some((k) => /richData\/richValueRel\.xml$/i.test(k)) ? 'pictures' : 'kinds', lost.n.live || 0); lost.add('same', new Set(pages.flatMap((s) => [...(s.same || [])])).size);
+    const far = other('connections'); if (far) walk((await get(far)) || '', (n) => { if (n === 'connection') lost.add('data'); });
+    left.push(...lost.words());
   }
   return new TextEncoder().encode(book.save());
 }
@@ -192,17 +205,19 @@ function readStyles(x, theme) {
     else if (n === 'numFmt' && up === 'numFmts') numFmts[att(a, 'numFmtId')] = att(a, 'formatCode');
     else if (n === 'font' && up === 'fonts') fonts.push(cur = {});
     else if (n === 'fill' && up === 'fills') fills.push(cur = {});
-    else if (n === 'border' && up === 'borders') borders.push(cur = {});
-    else if (up === 'font' && cur && stack[0] === 'styleSheet' && stack[1] === 'fonts') { if (n === 'b' && att(a, 'val') !== '0') cur.bold = true; else if (n === 'i' && att(a, 'val') !== '0') cur.italic = true; else if (n === 'u' && att(a, 'val') !== 'none') cur.underline = true; else if (n === 'strike' && att(a, 'val') !== '0') cur.strike = true; else if (n === 'sz') cur.size = Math.round(+att(a, 'val')); else if (n === 'color') { if (att(a, 'theme') !== '1' || att(a, 'tint')) cur.color = colour(a, theme); } else if (n === 'name') { const f = att(a, 'val') || ''; if (/courier|consol|mono|menlo/i.test(f)) cur.font = 'mono'; else if (/times|georgia|garamond|cambria|serif|palatino|book antiqua/i.test(f) && !/sans/i.test(f)) cur.font = 'serif'; } }
-    else if (stack[1] === 'fills' && cur) { if (n === 'patternFill') cur.kind = att(a, 'patternType'); else if (n === 'fgColor') cur.fill = colour(a, theme); }
-    else if (stack[1] === 'borders' && cur) { if (up === 'border') { side = { start: 'left', end: 'right' }[n] || n; const k = EDGES[att(a, 'style')]; if (k && /^(left|right|top|bottom)$/.test(side)) cur[side] = `${k} #000000`; else side = null; } else if (n === 'color' && side) { const c = colour(a, theme); if (c) cur[side] = cur[side].split(' ')[0] + ' ' + c; } }
+    else if (n === 'border' && up === 'borders') borders.push(cur = on(att(a, 'diagonalUp')) || on(att(a, 'diagonalDown')) ? { way: true } : {});
+    else if (up === 'font' && cur && stack[0] === 'styleSheet' && stack[1] === 'fonts') { if (n === 'b' && att(a, 'val') !== '0') cur.bold = true; else if (n === 'i' && att(a, 'val') !== '0') cur.italic = true; else if (n === 'u' && att(a, 'val') !== 'none') cur.underline = true; else if (n === 'strike' && att(a, 'val') !== '0') cur.strike = true; else if (n === 'sz') cur.size = Math.round(+att(a, 'val')); else if (n === 'color') { if (att(a, 'theme') !== '1' || att(a, 'tint')) cur.color = colour(a, theme); } else if (n === 'name') { const f = att(a, 'val') || ''; if (/^(symbol|webdings|marlett|wingdings.*)$/i.test(f)) cur.symbol = true; if (/courier|consol|mono|menlo/i.test(f)) cur.font = 'mono'; else if (/times|georgia|garamond|cambria|serif|palatino|book antiqua/i.test(f) && !/sans/i.test(f)) cur.font = 'serif'; } }
+    else if (stack[1] === 'fills' && cur) { if (n === 'patternFill') cur.kind = att(a, 'patternType'); else if (n === 'gradientFill') cur.kind = 'solid'; else if (n === 'color' && up === 'stop') cur.fill ??= colour(a, theme); else if (n === 'fgColor') cur.fill = colour(a, theme); }
+    else if (stack[1] === 'borders' && cur) { if (n === 'diagonal' && cur.way && EDGES[att(a, 'style')]) cur.slant = true; if (up === 'border') { side = { start: 'left', end: 'right' }[n] || n; const k = EDGES[att(a, 'style')]; if (k && /^(left|right|top|bottom)$/.test(side)) cur[side] = `${k} #000000`; else side = null; } else if (n === 'color' && side) { const c = colour(a, theme); if (c) cur[side] = cur[side].split(' ')[0] + ' ' + c; } }
     else if (n === 'xf' && up === 'cellXfs') { xf = { nf: att(a, 'numFmtId'), font: +(att(a, 'fontId') || 0), fill: +(att(a, 'fillId') || 0), border: +(att(a, 'borderId') || 0) }; xfs.push(xf); }
+    else if (stack[1] === 'cellXfs' && xf && n === 'protection') xf.open = att(a, 'locked') === '0' || att(a, 'locked') === 'false'; else if (stack[1] === 'cellXfs' && xf && n === 'xfComplement') xf.box = true;
     else if (n === 'alignment' && up === 'xf' && stack[1] === 'cellXfs') Object.assign(xf, { h: att(a, 'horizontal'), v: att(a, 'vertical'), wrap: on(att(a, 'wrapText')), indent: +(att(a, 'indent') || 0), turn: +(att(a, 'textRotation') || 0) });
   }, null, () => stack.pop());
   const base = fonts[0] || {};
   for (const s of dxfs) for (const k in s) if (!s[k] || (k === 'format' && (s[k] === 'General' || !Sheets.validFormat(s[k]))) || ((k === 'color' || k === 'fill') && !/^#[0-9a-f]{6}$/.test(s[k]))) delete s[k];
   return Object.assign(xfs.map((x) => {
     const s = { ...fonts[x.font], ...borders[x.border] }, f = fills[x.fill], nf = numFmts[x.nf];
+    const { symbol, slant } = s; delete s.symbol; delete s.slant; delete s.way;
     if (s.size === base.size) delete s.size;
     if (f && f.kind && f.kind !== 'none' && f.fill && f.fill !== '#ffffff') s.fill = f.fill;
     if (nf && nf !== 'General') s.format = nf.replace(/^\[\$-[^\]]*\]/, '').slice(0, 255);
@@ -211,12 +226,14 @@ function readStyles(x, theme) {
     if (x.wrap) s.wrap = true;
     if (x.indent) s.indent = x.indent;
     if (x.turn > 0 && x.turn <= 180) s.rotate = x.turn <= 90 ? x.turn : 90 - x.turn;
-    return { id: styleId(s), date: Sheets.isDate(s.format) };
+    return { id: styleId(s), date: Sheets.isDate(s.format), symbol, slant, open: x.open, box: x.box };
   }), { dxfs });
 }
+/** The shared texts. `rich` has the ones whose letters don't all look the same. */
 function readStrings(x) {
-  const out = []; let s = null, take = false, sound = false;
-  walk(x, (n) => { if (n === 'si') s = ''; else if (n === 't') take = !sound; else if (n === 'rPh') sound = true; }, (t) => { if (take && s !== null) s += t; }, (n) => { if (n === 'si') { out.push(unescText(s)); s = null; } else if (n === 't') take = false; else if (n === 'rPh') sound = false; });
+  const out = [], rich = out.rich = new Set(), looks = new Set(); let s = null, take = false, sound = false, look = null, run = '';
+  walk(x, (n, a) => { if (n === 'si') { s = ''; looks.clear(); } else if (n === 'r') { look = []; run = ''; } else if (look && /^(b|i|u|strike|vertAlign|color)$/.test(n)) { const v = att(a, 'val'), k = n === 'color' ? att(a, 'rgb')?.slice(-6) || att(a, 'theme') || '' : v ?? '1'; if (!(n === 'color' && /^(000000|1|)$/.test(k)) && !/^(0|false|none|baseline)$/.test(n === 'color' ? '' : k)) look.push(n + k); }
+    if (n === 'si') return; else if (n === 't') take = !sound; else if (n === 'rPh') sound = true; }, (t) => { if (take && s !== null) { s += t; if (look) run += t; } }, (n) => { if (n === 'r') { if (look && run.trim()) looks.add(look.sort().join()); look = null; } else if (n === 'si') { if (looks.size > 1) rich.add(out.length); out.push(unescText(s)); s = null; } else if (n === 't') take = false; else if (n === 'rPh') sound = false; });
   return out;
 }
 function readTable(x) {
@@ -244,13 +261,13 @@ function untable(s, tables, sheet, r) {
 }
 const pixels = (w) => Math.max(8, Math.min(1000, Math.trunc((256 * w + 18) / 256 * 7)));
 
-function readSheet(book, sheet, x, { strings, look, days, tables, lost, over }) {
-  const shared = new Map(), arrays = [], ghosts = [];
+function readSheet(book, sheet, x, { strings, look, days, tables, lost, over, known, page }) {
+  const shared = new Map(), arrays = [], boxes = [], free = [], { unknown } = Sheets.excel; let loose = false;
   let r = -1, c = -1, cell = null, take = null, buf = '', fa = null, n = 0, cells = false;
   const parse = (s) => { const t = untable(formulaIn(s), tables, sheet, r); if (/\[\d+\]/.test(t.replace(/"[^"]*"/g, ''))) return null; return Sheets.parse(t, r, c, book.sheetId, book.formulas); };
   walk(x, (tag, a) => {
     if (tag === 'sheetData') { cells = true; return; }
-    if (!cells) over.open(tag, a); else if (tag === 'f' && !cell) return;
+    if (!cells) { over.open(tag, a); lost.open(tag, a); } else if (tag === 'f' && !cell) return;
     switch (tag) {
       case 'f': if (!cells) return; fa = a; take = 'f'; buf = ''; break;
       case 'row': {
@@ -259,7 +276,7 @@ function readSheet(book, sheet, x, { strings, look, days, tables, lost, over }) 
         if (a.includes('ht=')) { const h = Math.round(att(a, 'ht') * 4 / 3); if (h >= 2 && (on(att(a, 'customHeight')) || Math.abs(h - 20) > 1)) sheet.R.size.set(r, Math.min(546, h)); }
         if (on(att(a, 'hidden'))) sheet.R.hidden.add(r);
         if (a.includes('outlineLevel')) { const l = +att(a, 'outlineLevel'); if (l >= 1 && l <= 7) sheet.R.level.set(r, l); }
-        if (on(att(a, 'customFormat'))) { const s = look[att(a, 's')]; if (s?.id) sheet.R.style.set(r, s.id); }
+        if (on(att(a, 'customFormat'))) { const s = look[att(a, 's')]; if (s?.open) loose = true; if (s?.id) sheet.R.style.set(r, s.id); }
         break;
       }
       case 'c': {
@@ -267,7 +284,8 @@ function readSheet(book, sheet, x, { strings, look, days, tables, lost, over }) 
         if (m && +m[2] - 1 !== r) r = m[2] - 1;
         if (!(c >= 0 && c < COLS && r >= 0 && r < ROWS)) throw damaged();
         const s = / s="(\d+)"/.exec(a), t = / t="(\w+)"/.exec(a);
-        cell = { t: t ? t[1] : 'n', s: s ? look[s[1]] : null, v: null, f: null, is: null }; fa = null;
+        cell = { t: t ? t[1] : 'n', s: s ? look[s[1]] : null, v: null, f: null, is: null, why: null, live: / vm="\d/.test(a) }; fa = null;
+        if (cell.s?.open && free.length < 100000) free.push([r, c]);
         break;
       }
       case 'v': take = 'v'; buf = ''; break;
@@ -276,6 +294,7 @@ function readSheet(book, sheet, x, { strings, look, days, tables, lost, over }) 
       case 'col': {
         const p = att(a, 'min') - 1, q = Math.min(COLS, +att(a, 'max')), w = +att(a, 'width'), s = look[att(a, 'style')];
         if (!(p >= 0 && q > p)) break;
+        if (s?.open) loose = true;
         const l = +(att(a, 'outlineLevel') || 0); if (l >= 1 && l <= 7 && q - p < 5000) for (let i = p; i < q; i++) sheet.C.level.set(i, l);
         if (q - p > 1000 && q === COLS) break; // one width for all that are left
         for (let i = p; i < q; i++) { if (w > 0 && on(att(a, 'customWidth') ?? '1')) sheet.C.size.set(i, pixels(w)); if (on(att(a, 'hidden'))) sheet.C.hidden.add(i); if (s?.id) sheet.C.style.set(i, s.id); }
@@ -286,15 +305,21 @@ function readSheet(book, sheet, x, { strings, look, days, tables, lost, over }) 
       case 'tabColor': { const k = att(a, 'rgb'); if (k && /^[0-9a-f]{8}$/i.test(k)) sheet.more.tab = '#' + k.slice(2).toLowerCase(); break; }
       case 'autoFilter': { const m = area(att(a, 'ref')); if (m) sheet.filter = { range: { ...m, sheet }, columns: new Map() }; break; }
     }
-  }, (t) => { if (take) buf += t; else if (!cells) over.text(t); }, (tag) => {
+  }, (t) => { if (take) buf += t; else if (!cells) { over.text(t); lost.text(t); } }, (tag) => {
     if (tag === 'sheetData') { cells = false; return; }
-    if (!cells) { over.close(tag); return; }
+    if (!cells) { over.close(tag); lost.close(tag); return; }
     if (tag === 'v') { cell.v = buf; take = null; } else if (tag === 't' && take === 't') { cell.is = (cell.is || '') + buf; take = null; } else if (tag === 'f' && cell) {
       take = null;
       const kind = att(fa, 't'), si = att(fa, 'si'), ref = att(fa, 'ref');
-      if (kind === 'shared') { if (buf) { const f = parse(buf); if (f) shared.set(si, f); cell.f = f && oldStyle(f, book.formulas); if (!f) lost.links++; } else { const f = shared.get(si); if (f && !f.wrong) cell.f = oldStyle(Sheets.fit(f, r, c, book.formulas), book.formulas); } } else if (kind === 'array') { const f = parse(buf), m = area(ref); cell.f = f; if (f && m) { m.first = true; arrays.push(m); } } else if (kind !== 'dataTable' && buf) { const f = parse(buf); if (!f) lost.links++; cell.f = f && oldStyle(f, book.formulas); }
+      if (kind === 'shared') { if (buf) { const f = parse(buf); shared.set(si, f); cell.f = f && oldStyle(f, book.formulas); if (!f) cell.why = 'far'; } else { const f = shared.get(si); if (f === null) cell.why = 'far'; else if (f?.wrong) cell.why = 'formulas'; if (f && !f.wrong) cell.f = oldStyle(Sheets.fit(f, r, c, book.formulas), book.formulas); } } else if (kind === 'array') { const f = parse(buf), m = area(ref); cell.f = f; if (!f) cell.why = 'far'; if (f && m) { m.first = true; arrays.push(m); cell.many = true; } } else if (kind === 'dataTable') { const m = area(ref); lost.add('tries', m ? (m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1) : 1); } else if (buf) { const f = parse(buf); if (!f) cell.why = 'far'; cell.f = f && oldStyle(f, book.formulas); }
     } else if (tag === 'c' && cell) {
       const { t, s, v } = cell;
+      if (cell.f) { // what can't be worked out here keeps what it came to last, if it did
+        const f = cell.f, odd = f.wrong ? null : unknown(f), had = v !== null && t !== 'e', calls = odd?.calls.filter((k) => !known.has(k.toLowerCase())) || [], words = odd?.words.filter((k) => !known.has(k) && !Sheets.FUNCTIONS.has(k.toUpperCase())) || [], far = !!odd && [...odd.words, ...odd.calls].some((k) => known.get(k.toLowerCase())?.far);
+        if (odd) for (const k of [...odd.words, ...odd.calls]) { const q = known.get(k.toLowerCase()); if (q?.on.has(page)) (page.same ??= new Set()).add(k.toLowerCase()); }
+        if (had && (f.wrong || calls.length || words.length || far)) { cell.f = null; if (cell.many) arrays.pop(); if (calls.length) for (const k of calls) lost.calls.set(k, (lost.calls.get(k) || 0) + 1); else lost.add(far ? 'far' : 'formulas'); } else if (v === null) for (const k of calls) lost.gone.add(k);
+      } else if (cell.why && v !== null) lost.add(cell.why);
+      if (cell.live && !cell.f && t === 'e') lost.add('live'); if (s && (v !== null || cell.is)) { if (s.symbol) lost.add('symbols'); if (s.slant) lost.add('slants'); if (s.box && t === 'b' && boxes.length < 100000) boxes.push([r, c]); } if (t === 's' && strings.rich.has(+v)) lost.add('rich');
       if (cell.f || v !== null || cell.is !== null || s?.id || (sheet.R.style.size && sheet.R.style.has(r)) || sheet.C.style.has(c)) {
         if (++n > 5e6) throw new Error('This file is too large to open.');
         const y = sheet.make(r, c);
@@ -308,6 +333,12 @@ function readSheet(book, sheet, x, { strings, look, days, tables, lost, over }) 
       cell = null;
     }
   });
+  if (boxes.length) over.checks.push({ type: 'list', op: 'between', on: Sheets.excel.gathered(boxes).slice(0, 2000), need: false, strict: true, f: ['"TRUE,FALSE"'] });
+  if (lost.locked) { // it can be changed here, but it asks first
+    const l = loose || free.length >= 100000 ? null : Sheets.excel.gathered(free), on = l && l.length <= 200 ? Sheets.without({ r1: 0, c1: 0, r2: ROWS - 1, c2: COLS - 1 }, l) : null;
+    if (on && on.length <= 1000) sheet.things.guards.set('g1', book.readThing(sheet, { on: on.map((a) => book.rangeOut(sheet, a)), say: 'This sheet was locked.' }));
+    lost.add(sheet.things.guards.size ? 'locked' : 'open');
+  }
   // What an array formula had put into other cells is not theirs.
   for (const a of arrays) if ((a.r2 - a.r1 + 1) * (a.c2 - a.c1 + 1) < 4e6) for (let i = sheet.next(a.r1); i <= a.r2; i = sheet.next(i + 1)) for (let k = a.c1; k <= a.c2; k++) { const y = sheet.cell(i, k); if (y && (i !== a.r1 || k !== a.c1) && !y.f) { y.v = null; y.val = null; } }
   // Merged cells only show their first one. Excel empties the others, but files from elsewhere may still have something there.
