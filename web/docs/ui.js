@@ -128,8 +128,8 @@
       this.frame();
     }
     stateText() {
-      const { ed } = this, n = E.shut(ed.sel) ? 0 : F.countWords(E.textIn(ed.doc, ed.sel)), page = ed.layout.find(E.placeOf(ed.doc, ed.sel.h.id), ed.sel.h.at) + 1;
-      const s = `${ed.flowing ? '' : `Page ${num(page)} of ${num(ed.layout.count)}, `}${n ? `${num(n)} of ` : ''}${many(this.words || 0, 'word')}`;
+      const { ed } = this, n = E.shut(ed.sel) ? 0 : F.countWords(E.textIn(ed.doc, ed.sel)), page = Math.floor(ed.layout.find(E.placeOf(ed.doc, ed.sel.h.id), ed.sel.h.at) / ed.layout.g.cols) + 1;
+      const s = `${ed.flowing ? '' : `Page ${num(page)} of ${num(ed.sheetCount)}, `}${n ? `${num(n)} of ` : ''}${many(this.words || 0, 'word')}`;
       if (this.state.textContent !== s) this.state.textContent = s;
     }
     say(text) {
@@ -233,7 +233,7 @@
       const { ed } = this, tell = (doc) => { const t = F.textOf(doc); return [F.countWords(t), [...t.replace(/\n/g, '')].length, [...t.replace(/\s/g, '')].length]; };
       ed.layout.run();
       const all = tell(ed.doc), part = !E.shut(ed.sel) && (() => { const t = E.textIn(ed.doc, ed.sel); return [F.countWords(t), [...t.replace(/\n/g, '')].length, [...t.replace(/\s/g, '')].length]; })();
-      const box = this.dialog('Word count', h('div', { class: 'docs-count' }, [['Words', 0], ['Letters', 1], ['Letters without spaces', 2]].flatMap(([n, i]) => [h('span', {}, n), h('b', {}, part ? `${num(part[i])} of ${num(all[i])}` : num(all[i]))]), ed.flowing ? [] : [h('span', {}, 'Pages'), h('b', {}, num(ed.layout.count))]),
+      const box = this.dialog('Word count', h('div', { class: 'docs-count' }, [['Words', 0], ['Letters', 1], ['Letters without spaces', 2]].flatMap(([n, i]) => [h('span', {}, n), h('b', {}, part ? `${num(part[i])} of ${num(all[i])}` : num(all[i]))]), ed.flowing ? [] : [h('span', {}, 'Pages'), h('b', {}, num(ed.sheetCount))]),
         h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => box.close() }, 'Close')));
     }
     keys() {
@@ -556,20 +556,18 @@
       const { ed } = this;
       this.unprint();
       let { layout } = ed;
-      const box = h('div', { class: 'docs-measure docs-text' });
+      const box = h('div', { class: `docs-measure docs-text ${ed.own}` });
       if (ed.flowing) { ed.measure.after(box); layout = new D.Layout(box, ed.draws); layout.set(ed.doc); }
       layout.run();
       const { g } = layout, out = h('div', { class: 'docs-print' });
       const was = ed.layout, flow = ed.flowing;
       ed.layout = layout; ed.flowing = false;
-      layout.pages.forEach((page, n) => {
-        const sheet = h('div', { class: 'docs-sheet' }), leaf = h('div', { class: 'docs-leaf' }, h('div', { class: 'flow' }));
+      for (let n = 0; n < layout.pages.length; n += g.cols) {
+        const sheet = h('div', { class: 'docs-sheet' }), leaves = layout.pages.slice(n, n + g.cols).map((page, i) => { const leaf = h('div', { class: 'docs-leaf' }, h('div', { class: 'flow' })); leaf.style.cssText = ed.leafCss(n + i, 0); ed.fill(leaf, page); return leaf; });
         ed.sheet(sheet, n);
         sheet.style.top = '0';
-        leaf.style.cssText = `top:0;width:${g.W}px;height:${g.H}px;padding:${g.top}px ${g.right}px ${g.bottom}px ${g.left}px`;
-        ed.fill(leaf, page);
-        out.append(h('div', { class: 'docs-page docs-text', style: `width:${g.W}px;height:${(g.H - 0.6).toFixed(2)}px` }, sheet, leaf));
-      });
+        out.append(h('div', { class: `docs-page docs-text ${ed.own}`, style: `width:${g.W}px;height:${(g.H - 0.6).toFixed(2)}px` }, sheet, leaves));
+      }
       ed.layout = was; ed.flowing = flow;
       box.remove();
       const rule = document.createElement('style');

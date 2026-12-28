@@ -7,7 +7,7 @@
   const quiet = matchMedia('(prefers-reduced-motion: reduce)'), MAC = /Mac|iP(hone|ad)/.test(navigator.platform);
   const GAP = 20, NARROW = 700, OURS = 'application/x-allodial-docs';
   const el = (tag, name, ...kids) => { const e = document.createElement(tag); if (name) e.className = name; e.append(...kids); return e; };
-  const sameText = (a, b) => ['blocks', 'notes', 'comments', 'suggestions', 'page', 'header', 'footer', 'first'].every((k) => a[k] === b[k]);
+  const sameText = (a, b) => ['blocks', 'notes', 'comments', 'suggestions', 'page', 'header', 'footer', 'first', 'styles', 'goal'].every((k) => a[k] === b[k]);
 
   class Editor {
     constructor(element, file, options = {}) {
@@ -25,7 +25,10 @@
       this.scroller.append(this.desk);
       this.root.append(this.scroller, aside);
       element.append(this.root);
-      this.draws = { pic: (id) => this.url(id), note: (id) => (this.noteNumbers ??= new Map(E.noteOrder(this.doc).map((n, i) => [n, i + 1]))).get(id) || '?', number: (id) => (this.listNumbers ??= this.allNumbers()).get(id) || '' };
+      this.draws = { pic: (id) => this.url(id), note: (id) => (this.noteNumbers ??= new Map(E.noteOrder(this.doc).map((n, i) => [n, i + 1]))).get(id) || '?', number: (id) => (this.listNumbers ??= this.allNumbers()).get(id) || '', page: (id) => (this.flowing ? '' : this.layout.sheetOf(id) || '') };
+      // The styles that were changed for this document are rules of their own, and only count inside of it.
+      this.own = 'own-' + F.newId(); this.rules = document.createElement('style'); this.root.append(this.rules);
+      for (const e of [this.edit, this.measure]) e.classList.add(this.own);
       this.layout = new D.Layout(this.measure, this.draws);
       this.end = new AbortController();
     }
@@ -45,7 +48,19 @@
       this.wire();
       this.show();
     }
-    changedDoc() { this.noteNumbers = this.listNumbers = null; this.found = null; }
+    changedDoc() { this.dress(); this.noteNumbers = this.listNumbers = null; this.found = null; }
+    /** What the document says about its styles, as rules for the page. */
+    dress() {
+      if (this.worn === this.doc.styles) return;
+      this.worn = this.doc.styles;
+      const FONT = { sans: 'Inter, system-ui, sans-serif', serif: 'var(--serif)', mono: 'var(--mono)' }, w = (v, on, off) => (v === undefined ? '' : v ? on : off);
+      this.rules.textContent = Object.entries(this.doc.styles).map(([n, a]) => {
+        const text = (a.font ? `font-family:${FONT[a.font]};` : '') + (a.size ? `font-size:${a.size}pt;` : '') + (a.color ? `color:${D.draw.ink(a.color)};` : '') + w(a.b, 'font-weight:650;', 'font-weight:400;') + w(a.i, 'font-style:italic;', 'font-style:normal;') + w(a.u, 'text-decoration:underline;', '');
+        const lines = (a.line ? `--line:${a.line};` : '') + (a.align ? `text-align:${a.align};` : '') + (a.above !== undefined ? `padding-top:${a.above}pt;` : '') + (a.below !== undefined ? `padding-bottom:${a.below}pt;` : ''), at = `.docs-text.${this.own}`;
+        if (n !== 'normal') return `${at} .para.${n}{${text}${lines}}`;
+        return `${at}{${text}}` + (lines ? `${at} .para:not(.title,.subtitle,.h1,.h2,.h3,.h4,.quote,.code,.caption,.item){${lines}}` : '');
+      }).join('\n') + (Object.keys(this.doc.styles).length ? `\n.docs-text.${this.own} .para.first{padding-top:0}\n.docs-text.${this.own} .para.cut{padding-bottom:0}\n.docs-text.${this.own} td .para:last-child{padding-bottom:0}` : '');
+    }
     url(id) {
       if (!this.urls.has(id)) { const p = this.doc.pics.get(id); if (!p) return ''; this.urls.set(id, URL.createObjectURL(new Blob([p.bytes], { type: p.type }))); }
       return this.urls.get(id);
@@ -198,7 +213,7 @@
       Object.assign(this.talk.style, { left: `${W + 24 / this.scale}px`, transform: this.scale === 1 ? '' : `scale(${1 / this.scale})`, transformOrigin: '0 0' });
     }
     topOf(n) {
-      if (!this.flowing) return GAP + n * (this.layout.g.H + GAP);
+      if (!this.flowing) return GAP + Math.floor(n / this.layout.g.cols) * (this.layout.g.H + GAP);
       let y = 24;
       for (let i = 0; i < n; i++) y += this.layout.pages[i]?.h ?? 1800;
       return y;
@@ -206,7 +221,7 @@
     /** Which pages are on the screen. */
     seen() {
       const from = this.scroller.scrollTop / this.scale, to = from + this.scroller.clientHeight / this.scale;
-      if (!this.flowing) { const each = this.layout.g.H + GAP; return [Math.max(0, Math.floor((from - GAP) / each)), Math.max(0, Math.floor((to - GAP) / each))]; }
+      if (!this.flowing) { const each = this.layout.g.H + GAP, k = this.layout.g.cols; return [Math.max(0, Math.floor((from - GAP) / each)) * k, Math.max(0, Math.floor((to - GAP) / each)) * k + k - 1]; }
       let y = 24, a = -1, n = 0;
       for (; n < this.layout.pages.length; n++) { const h = this.layout.pages[n].h; if (a < 0 && y + h > from) a = n; y += h; if (y > to) break; }
       return [Math.max(0, a < 0 ? n - 1 : a), n];
@@ -238,7 +253,8 @@
     range() {
       const [from, to] = this.seen(), out = [];
       this.layout.run(to + 1);
-      for (let n = Math.max(0, from - 1); n <= to + 1; n++) out.push(n);
+      const k = this.layout.g.cols;
+      for (let n = Math.max(0, from - k); n <= to + k; n++) out.push(n);
       return out;
     }
     /** Counts the rest of the pages when there is time for it. */
@@ -262,7 +278,7 @@
     }
     /** Puts these pages, and the ones with the ends of the selection, into the page. The others leave it. */
     draw(list, a = this.layout.find(E.placeOf(this.doc, this.sel.a.id), this.sel.a.at), h = this.layout.find(E.placeOf(this.doc, this.sel.h.id), this.sel.h.at)) {
-      const { layout } = this, want = new Set([...list, a, h].filter((n) => layout.pages[n])), { g } = layout;
+      const { layout } = this, { g } = layout, want = new Set([...list, a, h].flatMap((n) => (g.cols > 1 ? Array.from({ length: g.cols }, (_, i) => Math.floor(n / g.cols) * g.cols + i) : [n])).filter((n) => layout.pages[n]));
       for (const [n, e] of this.leaves) if (!want.has(n)) { e.remove(); this.leaves.delete(n); }
       for (const [n, e] of this.sheets) if (!want.has(n)) { e.remove(); this.sheets.delete(n); }
       let before = this.edit.firstChild;
@@ -272,9 +288,9 @@
           leaf = el('div', 'docs-leaf', el('div', 'flow'));
           this.leaves.set(n, leaf);
           this.edit.insertBefore(leaf, before);
-          if (!this.flowing) { const s = el('div', 'docs-sheet'); this.sheets.set(n, s); this.paper.append(s); this.sheet(s, n); }
+          if (!this.flowing && !(n % g.cols)) { const s = el('div', 'docs-sheet'); this.sheets.set(n, s); this.paper.append(s); this.sheet(s, n); }
         } else before = leaf.nextSibling;
-        const css = this.flowing ? `top:${this.topOf(n)}px;width:${g.W}px;` : `top:${this.topOf(n)}px;width:${g.W}px;height:${g.H}px;padding:${g.top}px ${g.right}px ${g.bottom}px ${g.left}px;`;
+        const css = this.flowing ? `top:${this.topOf(n)}px;width:${g.W}px;` : this.leafCss(n);
         if (leaf.css !== css) { leaf.style.cssText = css; leaf.css = css; if (this.sheets.has(n)) this.sheet(this.sheets.get(n), n); }
         this.fill(leaf, layout.pages[n]);
       }
@@ -282,6 +298,12 @@
       if (this.root.hasAttribute('data-empty') !== bare) this.root.toggleAttribute('data-empty', bare);
       this.tell('drawn');
     }
+    leafCss(n, top = this.topOf(n)) {
+      const { g } = this.layout;
+      return g.cols > 1 ? `top:${top}px;left:${g.left + n % g.cols * (g.w + g.gap)}px;width:${g.w}px;height:${g.H}px;padding:${g.top}px 0 ${g.bottom}px;` : `top:${top}px;width:${g.W}px;height:${g.H}px;padding:${g.top}px ${g.right}px ${g.bottom}px ${g.left}px;`;
+    }
+    /** How many sheets there are, and which one a page is on. */
+    get sheetCount() { return Math.ceil(this.layout.count / this.layout.g.cols); }
     fill(leaf, page) {
       const c = this.draws;
       D.draw.kids(leaf.firstChild, page.items, c);
@@ -301,6 +323,7 @@
       }
       for (const e of have.values()) e.remove();
     }
+    titleOf() { const b = this.doc.blocks.find((x) => x.a?.style === 'title') || this.doc.blocks.find((x) => x.a?.style === 'h1'); return b ? F.plain(b.runs).replaceAll(OBJECT, '').trim() : this.file.name || ''; }
     sheet(s, n) {
       const { g } = this.layout;
       s.style.cssText = `top:${this.topOf(n)}px;width:${g.W}px;height:${g.H}px;`;
@@ -309,7 +332,7 @@
     /** The lines at the top and the bottom of every page. */
     slots(s, n) {
       const { g } = this.layout, { header, footer, first } = this.doc, out = [];
-      const say = (t) => t.replace(/\{pages\}/g, this.layout.count).replace(/\{page\}/g, n + 1);
+      const k = n / g.cols, say = (t) => t.replace(/\{pages\}/g, this.sheetCount).replace(/\{page\}/g, k + 1).replace(/\{title\}/g, this.titleOf()).replace(/\{date\}/g, new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }));
       if (!(first && n === 0)) for (const [l, top] of [[header, true], [footer, false]]) if (l.some(Boolean)) {
         const e = el('div', 'docs-slots', ...l.map((t) => el('span', '', say(t))));
         e.style.cssText = `left:${g.left}px;right:${g.right}px;` + (top ? `top:${Math.max(8, g.top / 2 - 8)}px` : `bottom:${Math.max(8, g.bottom / 2 - 8)}px`);
