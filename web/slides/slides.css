@@ -33,6 +33,8 @@
 .slides:not(.readonly) .sl-area .sl-table.none td, .slides:not(.readonly) .sl-area .writes .sl-table td { outline: 1px dashed color-mix(in srgb, var(--strong) 18%, transparent); outline-offset: -1px; }
 .waits { visibility: hidden; }
 
+.sl-writes, .sl-writes:focus-visible { outline: 0; }
+
 /* The bar */
 .sl-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 1px; min-height: 48px; padding: 5px 14px; background: var(--main); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; position: relative; z-index: 3; }
 .sl-bar::-webkit-scrollbar { display: none; }

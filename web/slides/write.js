@@ -6,6 +6,9 @@
   const F = Slides.format, E = F.edit, X = Slides.edit, { slice, length } = F.docs;
   const MAC = /Mac|iP(hone|ad)/.test(navigator.platform), TEXT = 'application/x-allodial-slides-text';
 
+  /** A table where every row and column has its settings, also the new ones. */
+  const whole = (t) => (!t || (t.rows.every((r) => r.a) && t.cols.every((c) => c.a)) ? t : { ...t, rows: t.rows.map((r) => (r.a ? r : { ...r, a: F.row({}) })), cols: t.cols.map((c) => (c.a ? c : { ...c, a: F.docs.col({}) })) });
+
   class Writer {
     /** `host` has the paragraphs in it. `o.text` is what is written in, `o.changed(blocks, how)` draws it again, `o.table` says that it's a table. */
     constructor(host, o) {
@@ -27,7 +30,7 @@
       on(host, 'dragstart drop', (e) => e.preventDefault());
       on(host, 'click', (e) => { if (e.target.closest?.('a')) e.preventDefault(); });
     }
-    get text() { return this.table ? this.doc.blocks.find((b) => b.kind === 'table') : this.doc.blocks; }
+    get text() { return this.table ? whole(this.doc.blocks.find((b) => b.kind === 'table')) : this.doc.blocks; }
     /** Something else changed the text: undo, a button, another computer. The cursor stays where it was in the words. */
     take(text) {
       const next = X.asDoc(this.table ? [text, X.END] : text);
