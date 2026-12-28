@@ -122,7 +122,7 @@ function runProgram(f, v, live, more = {}) {
   };
   /** A program can put a new file beside this one, as Notes does with a document. The ending says which program it is for. */
   const add = async (bytes, name) => { const kind = programFor(name); if (kind) await putBeside(kind, name, bytes, cur(f).gone ? null : cur(f).parent, true); };
-  const start = () => { open = P.open(el, file, { name: Me.name() || S.computers.find((c) => c.here)?.name, add: live && add, drive: P.drive?.(f, { readonly: !live }), ...more }); Promise.resolve(open.ready).then(() => { if (!over) live?.(); }, () => {}); };
+  const start = () => { open = P.open(el, file, { name: Me.name() || S.computers.find((c) => c.here)?.name, add: live && add, drive: P.drive?.(f, { readonly: !live }), ...more }); Promise.resolve(open.ready).then(() => { if (!over && typeof live === 'function') live(); }, () => {}); };
   const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
   if (wait) el.append(wait); else start();
 
