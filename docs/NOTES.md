@@ -31,6 +31,11 @@ what is indented under it.
 At the start of a line, `[] `, `- `, `1. `, `# ` and `## ` make a list or a heading. `**bold**`, `*italic*` and `~~struck~~` work while you type, and an
 address becomes a link. All other keys are under More, Keys.
 
+Ctrl+F in an open note finds words in it. It looks in the title and in all lines, ticked items that are folded away too, and ignores capitals and
+accents. If the words that you type aren't there one after the other, each of them is looked for by itself. Enter and F3 go to the next place, and with
+Shift to the one before. Escape closes the bar and leaves the cursor behind the place. If you open a note out of a search on the board, its words are
+marked already. The browser paints the marks over the text, so they are never in the note or in the file.
+
 Undo works for everything. While a note is open it goes back word by word, and after it is closed all that was done in it is one step.
 
 
@@ -73,6 +78,8 @@ An empty file is an empty board.
 
 Every save stores the whole file, so it is kept small. Pictures are drawn again with at most 1,280 pixels on the longer side, usually well below 320 kB.
 That also removes where and with what they were taken. Notes says so the first time. A board can have 16 MB, and then it asks you to use another one.
+A larger limit would cost you more than it gives. At 16 MB, Drive already saves only every two minutes while you write, and an hour of writing
+stores about 480 MB.
 Not read are files with more than 50,000 notes, or with a note of more than 20,000 lines or two million letters.
 
 
@@ -94,7 +101,15 @@ the number of times that it saved something new, as in Docs. The name starts wit
 ## In and out
 
 Notes come from a Google Keep takeout as a zip file, or from its JSON and HTML files, with colours, labels, pins, archive, trash, times and pictures.
-Reminders aren't in a takeout. Markdown, text and HTML files become one note each. The same takeout can be brought in again, and only what isn't there yet is added.
+Reminders aren't in a takeout. Markdown, text and HTML files become one note each. The same takeout can be brought in again, and only what isn't on
+this board yet is added.
+
+A takeout can be as large as it wants. Only the list of what is in it is read first, and then the files of the folder Keep one by one, so photos and mail in the same
+zip don't matter. If it came in several parts, choose all of them together, as a picture can be in another part than its note. If the notes are more than fits
+on a board, Notes says how large they are and asks. They can go on several boards, the newest first, or come in without their pictures. The other
+boards are put beside this one, and Undo takes back only what came onto this board. At most 320 MB of pictures come in at once, after they were made
+smaller. Pictures over that, those that aren't in the takeout and those of more than 80 MB are left out and counted. A zip that wasn't downloaded to the end
+and a `.tgz` file aren't read, and Notes says what to do instead.
 
 A board can be saved as one Markdown file without pictures, or as a zip with a Markdown file for each note and the pictures beside them. In the zip, colour,
 labels, times and the reminder stand at the top of each file, and Notes reads them again. Drawings go out as SVG and don't come back in. What is in the trash is left out.
@@ -113,7 +128,9 @@ In `web/notes/tests/`, each run with plain `node`. Those that need a browser sta
 | `convert.mjs` | the file, Keep, Markdown, HTML and text, in and out, hostile and damaged files, changes to lines, finding and reminders |
 | `write.mjs` | writing with real keys, lists, moving items, input methods, pasting and undo |
 | `board.mjs` | moving cards with mouse, finger and keys, places, labels, finding, reminders and a narrow window |
+| `find.mjs` | finding in an open note |
 | `media.mjs` | pictures, drawing, a takeout and a zip |
+| `takeout.mjs` | a takeout that is larger than one board |
 | `sync.mjs` | versions from another computer while you type, saving that fails, closing and old versions |
 | `drive.mjs` | a board inside of Drive, with its made-up files |
 | `speed.mjs` | how fast a board with 2,000 notes is |
@@ -126,5 +143,6 @@ In `web/notes/tests/`, each run with plain `node`. Those that need a browser sta
 - No recordings, no text from pictures, and no reminders at a place.
 - Drawings have no shapes and can't be made larger. Drawing needs a mouse, a pen or a finger.
 - If two people work on the same words at once, a word can now and then be there twice.
+- If a takeout went on several boards and you bring it in again, Notes only knows the notes on the board that is open.
 - On a card, only the start of a long note is shown.
 - It was never used on a real phone or with a screen reader.

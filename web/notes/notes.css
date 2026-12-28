@@ -284,7 +284,7 @@ button.nt-chip.due:hover:enabled { color: var(--main); }
 .nt-says .toast { pointer-events: auto; }
 .narrow .nt-says { bottom: 68px; }
 .nt-spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.nt-ask h2 { margin-bottom: 12px; } .nt-ask p + p { margin-top: 10px; }
+.nt-ask h2 { margin-bottom: 12px; } .nt-ask .actions.end { flex-wrap: wrap; } .nt-ask p + p { margin-top: 10px; }
 .nt-edits { display: grid; gap: 4px; max-height: 46vh; overflow: auto; margin-top: 4px; }
 .nt-ask .nt-edits input:not(:focus):not(:hover) { background: none; }
 .nt-ask .row > .icon { flex: none; color: var(--dim); } .nt-ask .row .nt-hint { white-space: nowrap; }

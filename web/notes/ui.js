@@ -2,7 +2,7 @@
 'use strict';
 (() => {
   const N = Notes, F = N.format, E = N.edit, M = N.merging, S = N.find, C = N.convert, D = N.draw, { EASE } = N, { knob, pic } = D, { key, MAC } = N.tools;
-  const FULL = 16e6, SMALL = 150e3, NARROW = 720; // bytes a board can have, bytes that are saved at once, and the width where the places get out of the way
+  const FULL = 16e6, BOARDS = 20, SMALL = 150e3, NARROW = 720; // bytes a board can have, how many come out of one takeout at the most, bytes that are saved at once, and the width where the places get out of the way
   const NAMES = { rose: 'Rose', clay: 'Clay', sand: 'Sand', moss: 'Moss', sea: 'Sea', sky: 'Sky', iris: 'Iris', stone: 'Stone' };
   const KINDS = [['check', 'Checklists', 'check'], ['pic', 'Pictures', 'picture'], ['draw', 'Drawings', 'draw'], ['link', 'Links', 'link'], ['remind', 'Reminders', 'remind']];
   const VIEWS = [['notes', 'Notes', 'note'], ['remind', 'Reminders', 'remind'], ['away', 'Archive', 'away'], ['gone', 'Trash', 'gone']];
@@ -494,6 +494,7 @@
       this.toasts.replaceChildren(t);
       if (!this.still()) t.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 170, easing: EASE });
       this.saying = setTimeout(end, stay);
+      return t;
     }
     speak(text) { this.spoken.textContent = ''; setTimeout(() => { this.spoken.textContent = text; }, 40); }
 
@@ -502,22 +503,43 @@
     choose(accept, then) { const i = h('input', { type: 'file', multiple: true, accept, hidden: true, onchange: () => { i.remove(); if (i.files.length) then([...i.files]); }, oncancel: () => i.remove() }); this.root.append(i); i.click(); }
     choosePics(then) { this.choose('image/*', then); }
     askFiles() {
-      const box = this.dialog('Bring notes in', h('h2', {}, 'Bring notes in'), h('p', {}, 'From Google Keep, choose the zip file of your takeout. Notes can also come from Markdown, text and HTML files. You can drop them on the board as well.'), h('p', {}, 'What is on this board stays. Notes that are here already aren’t added twice.'), h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { type: 'button', class: 'solid', onclick: () => { box.shut(); this.choose('.zip,.json,.html,.htm,.md,.markdown,.txt,image/*', (f) => this.take(f)); } }, 'Choose files')));
+      const box = this.dialog('Bring notes in', h('h2', {}, 'Bring notes in'), h('p', {}, 'From Google Keep, choose the zip file of your takeout. If it came in several parts, choose all of them. Notes can also come from Markdown, text and HTML files. You can drop them on the board as well.'), h('p', {}, 'What is on this board stays. Notes that are here already aren’t added twice.'), h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { type: 'button', class: 'solid', onclick: () => { box.shut(); this.choose('.zip,.json,.html,.htm,.md,.markdown,.txt,image/*', (f) => this.take(f)); } }, 'Choose files')));
     }
     /** Files that were chosen or dropped. Only pictures make one note, and everything else is read as notes. */
     async take(files) {
       if (files.every((f) => /^image\//.test(f.type))) return (this.writer || this.write_())?.addPics(files);
+      if (this.reading) return this.say('It is still reading the files from before');
       if (this.writer) this.writer.close();
-      this.say('Reading the notes', null, 120e3);
-      let r;
-      try { r = await C.bring(files.map((f) => ({ name: f.webkitRelativePath || f.name, get: async () => new Uint8Array(await f.arrayBuffer()) }))); } catch (e) { return this.say(`It can’t be read. ${e.message}`); }
-      if (this.shut) return;
-      const out = C.addAll(this.board, r.board), n = out.ids.length;
-      if (this.weight(out.board) > FULL) return this.say(`These notes with their pictures don’t fit on one board. It can have ${FULL / 1e6} MB`);
-      const words = [n ? `${many(n, 'note')} added` : out.had ? 'All of these notes are here already' : 'There are no notes in it', n && out.had ? `${out.had} were here already` : '', r.missed ? `${many(r.missed, 'picture')} couldn’t be found or read` : '', n && r.odd ? `${many(r.odd, 'file')} left out` : ''].filter(Boolean).join('. ');
-      if (n) { this.see(S.start()); this.apply(out.board, { moves: true, say: words }); } else this.say(words);
+      let r, stop = false, says = null;
+      // A takeout with many pictures takes minutes, so it says how far it is. Something else that is said in between isn't covered.
+      const tell = (part) => { const s = part > 0.01 ? `Reading the notes, ${Math.floor(part * 100)} %` : 'Reading the notes'; if (says?.isConnected) says.firstChild.textContent = s; else if (!this.toasts.firstChild || !says) says = this.say(s, ['Stop', () => { stop = true; }], 36e5); };
+      tell(0);
+      this.reading = true;
+      try { r = await C.bring(files.map((f) => ({ name: f.webkitRelativePath || f.name, blob: f, get: async () => new Uint8Array(await f.arrayBuffer()) })), tell, { most: FULL * BOARDS, stop: () => stop || this.shut }); } catch (e) { if (!this.shut) this.say(`It can’t be read. ${e.message}`, null, 12e3); return; } finally { this.reading = false; }
+      if (this.shut || !r) return;
+      says?.remove();
+      const all = C.spread(this.board, r.board, FULL);
+      if (!all.rest.length) return this.placed(all, r);
+      // More than one board can have. How much it is and what can be done is said, and nothing is left out without asking.
+      const fresh = { ...r.board, notes: r.board.notes.filter((n) => !E.find(this.board, n.id)) }, { part, left } = C.pictureless(fresh), few = left ? C.spread(this.board, part, FULL) : null, size = (n) => `${Math.max(1, Math.round(n / 1e6)).toLocaleString('en')} MB`, where = (x) => (x.ids.length ? (x.rest.length ? `on this board and ${many(x.rest.length, 'more', 'more')}` : 'on this board alone') : `on ${many(x.rest.length, 'other board')}`);
+      const go = (from, left) => () => { box.shut(); this.placed({ ...C.spread(this.board, from, FULL), had: all.had }, { ...r, over: r.over + left }); };
+      const box = this.dialog('More than one board', h('h2', {}, 'More than one board can have'),
+        h('p', {}, `These notes have ${size(C.weight(fresh))}${left ? ' with their pictures' : ''}. A board can have ${size(FULL)}, because each time you write something the whole board is stored again.`),
+        h('p', {}, `They can go ${where(all)}, the newest first. ${this.options.add ? 'The other boards will be beside this one.' : 'The other boards are saved as files.'}${few ? ` Without their ${many(left, 'picture')} they go ${where(few)}.` : ''}`),
+        r.over ? h('p', {}, `${many(r.over, 'picture')} of the oldest notes ${r.over === 1 ? 'doesn’t' : 'don’t'} come in either way, as ${size(FULL * BOARDS)} is the most at once. ${r.over === 1 ? 'It stays' : 'They stay'} in your takeout.`) : null,
+        h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.shut() }, 'Cancel'), few ? h('button', { type: 'button', class: 'quiet edge', onclick: go(part, left) }, 'Without pictures') : null, h('button', { type: 'button', class: 'solid', autofocus: true, onclick: go(fresh, 0) }, `Use ${many(all.rest.length + (all.ids.length ? 1 : 0), 'board')}`)));
     }
-    weight(board) { let n = 0; for (const id of F.used(board)) n += board.pics.get(id).bytes.length; for (const x of board.notes) n += F.lineOf(x).length; return n; }
+    /** Puts on this board what `spread` gave for it, and makes the others. */
+    async placed({ board, ids, had, rest, cut }, { missed, odd, over }) {
+      const n = ids.length + rest.reduce((k, b) => k + b.notes.length, 0), out = over + cut;
+      const words = [n ? `${many(n, 'note')} added` : had ? 'All of these notes are here already' : 'There are no notes in it', rest.length ? (this.options.add ? `${many(rest.length, 'new board is', 'new boards are')} beside this one` : `${many(rest.length, 'board')} saved as ${rest.length === 1 ? 'a file' : 'files'}`) : '', n && had ? `${had.toLocaleString('en')} were here already` : '', out ? `${many(out, 'picture')} left out` : '', missed ? `${many(missed, 'picture')} couldn’t be found or read` : '', n && odd ? `${many(odd, 'file')} left out` : ''].filter(Boolean).join('. ');
+      if (ids.length) { this.see(S.start()); this.apply(board, { moves: true, say: words }); } else this.say(words, null, 9000);
+      try {
+        for (const [i, b] of rest.entries()) { const name = `${this.file.name || 'Notes'} ${i + 2}.${N.ending}`, bytes = F.write(b); if (this.options.add) await this.options.add(bytes, name); else this.download(new Blob([bytes]), name); }
+      } catch (e) { this.say(`Not all of the other boards could be made. ${e.message || ''} Bring the same files in again. What is on this board isn’t added twice`, null, 15e3); }
+      if (rest.length) this.save(); // so the side bar of Drive goes on opening this one, which was changed last
+    }
+    weight(board) { return C.weight(board); }
     /** Pictures as they go into the board. What can't be read or doesn't fit is said. */
     async shrinkAll(files) {
       const out = [];
