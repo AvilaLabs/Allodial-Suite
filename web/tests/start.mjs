@@ -1,5 +1,6 @@
 // Somebody new makes an Allodial Key: words on paper and a password. After that the password is enough.
-import { live, sleep, textOf } from './live.mjs';
+import { live, R, sleep, textOf } from './live.mjs';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 await live('start', 7414, async (w) => {
   const A = await w.browser(), a = await A.window(), pass = 'four quiet hedgehogs';
@@ -8,10 +9,29 @@ await live('start', 7414, async (w) => {
   const type = async (p, t) => { await p.js(`(()=>{const f=$('dialog textarea');f.value=${JSON.stringify(t)};f.dispatchEvent(new Event('input'))})()`); await p.click(p.text('Continue', 'dialog')); };
   const choose = async (p, t) => { await w.until('it asks for a password', async () => await h1(p) === 'Choose a password'); await fill(p, t, t); await p.click(p.text('Continue', 'dialog')); };
   await w.until('it starts with a question', async () => await h1() === 'Your files, and only yours'); await a.shot('start-welcome');
+  // A random source that doesn't work gives no key at all.
+  await A.inWorker(`(()=>{self.right=crypto.getRandomValues.bind(crypto);self.drawn=[];self.how=(b)=>b;crypto.getRandomValues=(b)=>{self.how(b);if(b.length===32)self.drawn.push([...b]);return b}})()`);
+  for (const [n, how] of [['gives nothing', '(b)=>b'], ['always gives the same', '(b)=>b.fill(7)'], ['only counts', '(b)=>{b.fill(0);b[0]=self.n=(self.n||0)+1;return b}']]) {
+    await A.inWorker(`self.how=${how},1`); await a.click(a.text('Create an Allodial Key', 'dialog'));
+    await w.until(`no key from a source that ${n}`, async () => await h1() === 'No key was made' && !(await a.js(`!!$('.words')`))); await a.click(a.text('Back', 'dialog'));
+  }
+  const N = await w.browser(), none = await N.window(); await w.until('one without any source asks too', async () => await h1(none) === 'Your files, and only yours');
+  await N.inWorker(`crypto.getRandomValues=()=>{throw new Error('gone')},1`); await none.click(none.text('Create an Allodial Key', 'dialog')); await w.until('and gets no key either', async () => await h1(none) === 'No key was made' && !(await none.js(`!!$('.words')`))); await none.shot('start-nokey');
+  w.errors.length = 0; // it complains about that, as it should
+  await A.inWorker(`self.how=self.right,self.drawn=[],1`); await a.js(`(()=>{const f=real.keys.newWords,F=Float64Array;window.Float64Array=class extends F{constructor(x){super(x);window.mixed=[...x]}};})()`);
   await a.click(a.text('Create an Allodial Key', 'dialog'));
   await w.until('there are words', async () => (await h1()).startsWith('Write these')); await a.shot('start-words');
   const words = await a.js(`[...document.querySelectorAll('.words li')].map(l=>l.textContent)`);
   w.check('twelve, and not the example', words.length === 12 && words.join(' ') !== 'legal winner thank year wave sausage worth useful legal winner thank yellow', words);
+  // The words on the screen are made again here from what the browser's own source gave, without any code of Drive.
+  const sha = (...b) => { const c = createHash('sha256'); for (const x of b) c.update(x); return c.digest(); }, drawn = JSON.parse(await A.inWorker('JSON.stringify(self.drawn)')).map((b) => Buffer.from(b)), mixed = await a.js('window.mixed');
+  const tag = sha('allodial-suite/new-words'), entropy = sha(tag, tag, ...drawn, Buffer.from(new Float64Array(mixed).buffer)).subarray(0, 16), list = readFileSync(R + '/core/src/bip39-english.txt', 'utf8').trim().split(/\s+/);
+  const bits = [...entropy, sha(entropy)[0]].map((x) => x.toString(2).padStart(8, '0')).join('');
+  w.check('they come from the random source of the browser, 512 bits of it', drawn.length === 2 && words.join(' ') === Array.from({ length: 12 }, (_, i) => list[parseInt(bits.slice(i * 11, i * 11 + 11), 2)]).join(' '), [drawn.length, words]);
+  w.check('and from when and where the mouse moved', mixed.length >= 8 && new Set(mixed).size > 3, mixed);
+  // Many keys: none twice, and every word about as often as it should be.
+  const many = JSON.parse(await A.inWorker(`JSON.stringify(Array.from({length:20000},()=>words(call('newWords',new Bytes()))))`)), seen = new Map(); for (const k of many) for (const x of k.split(' ').slice(0, 11)) seen.set(x, (seen.get(x) || 0) + 1);
+  const chi = list.reduce((n, x) => n + ((seen.get(x) || 0) - 220000 / 2048) ** 2 / (220000 / 2048), 0); w.check(`20,000 keys, all different and spread evenly (${Math.round(chi)}, 2047 expected)`, new Set(many).size === 20000 && Math.abs(chi - 2047) < 6 * 64, chi);
   await a.click(a.text('I wrote them down', 'dialog'));
   for (let i = 0; i < 3; i++) {
     const n = +/\d+/.exec(await h1())[0];

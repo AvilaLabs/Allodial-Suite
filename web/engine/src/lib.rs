@@ -34,8 +34,10 @@ extern "C" {
     fn complain(text: *const u8, len: usize);
 }
 
+/// From the random source of the system. If it gave nothing, everything stops here, since a key or a salt of zeros is worse.
 fn fill(b: &mut [u8]) {
     unsafe { random(b.as_mut_ptr(), b.len()) }
+    assert!(b.len() < 16 || b.iter().any(|x| *x != 0), "this browser gives no random numbers");
 }
 
 struct Page;
@@ -352,11 +354,7 @@ impl Engine {
                 self.web()?.remove(&files, gone)?.to_string().into()
             }
             14 => self.give(r)?.into(),
-            15 => {
-                let mut b = [0; 16];
-                fill(&mut b);
-                keys::new_words(&b).into()
-            }
+            15 => keys::fresh_words(|b| unsafe { random(b.as_mut_ptr(), b.len()) }, r.0).map_err(Fail::Disk)?.into(),
             16 => loop {
                 let mut b = [0; 32];
                 fill(&mut b);

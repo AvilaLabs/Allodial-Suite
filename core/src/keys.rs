@@ -103,8 +103,24 @@ fn encryption_key(everyday: &Key) -> Key {
     th("authority/v0/encryption-key", &[everyday])
 }
 
-/// Twelve new words. What is given has to be random.
-pub fn new_words(random: &[u8; 16]) -> String {
+/// Twelve words for a new key. They come from the random source of the system, and `more` is mixed in, which is when and where
+/// somebody moved the mouse or pressed a key. The first is enough on its own, and mixing in the second can't weaken it. If the
+/// source gives something that clearly isn't random, there are no words at all, and nothing else takes its place.
+pub fn fresh_words(mut random: impl FnMut(&mut [u8]), more: &[u8]) -> Result<String, String> {
+    let (mut one, mut two) = ([0; 32], [0; 32]);
+    random(&mut one);
+    random(&mut two);
+    // 32 random bytes with fewer than 16 different ones among them won't come up by chance.
+    let poor = |b: &Key| b.iter().collect::<std::collections::BTreeSet<_>>().len() < 16;
+    if poor(&one) || poor(&two) || one == two {
+        return Err("the random source of this computer doesn't work, so no key was made".into());
+    }
+    let all = th("allodial-suite/new-words", &[&one, &two, more]);
+    Ok(new_words(all[..16].try_into().expect("half")))
+}
+
+/// Twelve words for 16 bytes, as BIP39 has it.
+fn new_words(random: &[u8; 16]) -> String {
     let all = u128::from_be_bytes(*random);
     let sum = u128::from(crypto::sha256(random)[0] >> 4);
     let list: Vec<&str> = WORDS.split_whitespace().collect();
@@ -175,6 +191,39 @@ mod tests {
             let random: [u8; 16] = crypto::sha256(&[i])[..16].try_into().unwrap();
             assert!(seed(&new_words(&random)).is_ok());
         }
+    }
+
+    #[test]
+    fn no_words_from_a_source_that_is_broken() {
+        assert!(fresh_words(|_| (), b"mouse").is_err(), "gives nothing");
+        assert!(fresh_words(|b| b.fill(7), b"mouse").is_err(), "always the same byte");
+        assert!(fresh_words(|b| b.copy_from_slice(&crypto::sha256(b"x")), b"mouse").is_err(), "the same each time");
+        let mut n = 0u8;
+        let counter = |b: &mut [u8]| {
+            n += 1;
+            b.fill(0);
+            b[0] = n;
+        };
+        assert!(fresh_words(counter, b"mouse").is_err(), "hardly anything");
+    }
+
+    #[test]
+    fn both_sources_count() {
+        let from = |start: u8, more: &[u8]| {
+            let mut n = start;
+            fresh_words(
+                |b| {
+                    n += 1;
+                    b.copy_from_slice(&crypto::sha256(&[n]));
+                },
+                more,
+            )
+            .unwrap()
+        };
+        assert_eq!(from(0, b"a"), from(0, b"a"));
+        assert_ne!(from(0, b"a"), from(0, b"b"));
+        assert_ne!(from(0, b"a"), from(9, b"a"));
+        assert!(seed(&from(0, b"a")).is_ok());
     }
 
     fn unhex(s: &str) -> Vec<u8> {

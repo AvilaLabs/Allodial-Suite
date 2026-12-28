@@ -1231,13 +1231,19 @@ function firstStart(how, number) {
     (card.querySelector('[autofocus]') || card.querySelector('button'))?.focus({ preventScroll: true });
   };
   const back = (to) => h('button', { class: 'quiet', onclick: to }, 'Back');
-  let fresh = EXAMPLE;
+  let fresh = real ? null : EXAMPLE; // the words of a new key, and never the example ones for somebody's own files
 
   function welcome() {
     step(h('h1', {}, 'Your files, and only yours'),
       h('p', {}, 'Your Allodial Key opens everything. There is no account, and nobody else has your key.'),
-      h('div', { class: 'ways' }, way('Create an Allodial Key', '12 words to write down, and a password', async () => { if (real) fresh = (await real.keys.newWords()).split(' '); write(); }, true), way('I have an Allodial Key', 'In the app, on a signing device, or as words', have)),
+      h('div', { class: 'ways' }, way('Create an Allodial Key', '12 words to write down, and a password', create, true), way('I have an Allodial Key', 'In the app, on a signing device, or as words', have)),
       real && h('p', { class: 'note' }, 'This is an early version, so keep another copy of what you put in. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'look around'), ' with test words that everybody knows.'));
+  }
+  async function create() {
+    if (real) try { fresh = (await real.keys.newWords()).split(' '); } catch (e) {
+      return step(h('h1', {}, 'No key was made'), h('p', { role: 'alert' }, `It didn’t work, because ${e.message}. Try it in another browser or on another computer.`), h('div', { class: 'actions' }, back(welcome)));
+    }
+    write();
   }
   function have() {
     step(h('h1', {}, 'Where is your key?'), h('div', { class: 'ways' }, way('In the Allodial Key app', 'Also if you have a signing device. The app asks if Drive may open', key, true), way('On paper', 'Type your 12 or 24 words', typed)), h('div', { class: 'actions' }, back(welcome)));
@@ -1305,7 +1311,7 @@ function firstStart(how, number) {
   }
   async function use(list) {
     await real.keys.words(list);
-    fresh = EXAMPLE;
+    fresh = null;
     opening();
   }
   /** The words are typed once. After that a password opens Drive here, unless the keyring of the computer keeps the key. */

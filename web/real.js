@@ -209,7 +209,12 @@ function makeReal() {
     history.replaceState(null, '', '/');
     tell('answer', value).catch(() => {}).then(() => window.close());
   }
-  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords'), check: (w) => tell('check', w), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
+  // When and where somebody moved the mouse, touched the page or pressed a key. It is mixed into the words of a new key, beside
+  // what the random source of the browser gives, and it isn't kept. Which key it was is left out.
+  const moves = [];
+  const moved = (e) => { if (moves.length < 6000) moves.push(performance.now(), e.timeStamp, e.clientX ?? 0, e.clientY ?? 0); };
+  for (const what of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup']) addEventListener(what, moved, { passive: true, capture: true });
+  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords', new Uint8Array(new Float64Array(moves).buffer)), check: (w) => tell('check', w), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
   // ---- the desktop app ------------------------------------------------------------------------------------------
 

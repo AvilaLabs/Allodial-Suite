@@ -38,6 +38,12 @@ If you have a key already, there are two ways.
   be on the same computer. How it answers is in section 12 of its protocol. If you say no there, Drive hears of it and stops waiting.
 - **With your words.** You type them once and choose a password.
 
+**Where the words come from.** They are 128 random bits, which is as strong as the keys of Bitcoin are. Drive takes 512 bits from the random source of
+your system, by way of the browser, and hashes them together with when and where you moved the mouse or pressed a key. The first is enough on its own,
+and the second is there in case it isn't as good as it should be. If the source gives nothing, repeats itself or hardly changes, you get no key and are
+told so. There is no other source that takes its place. A test makes keys in the finished page and works out their words again, from what the browser's
+source gave and without the code of Drive. It also breaks the source in several ways and checks that no words appear.
+
 **The key is never written down where somebody could read it.** The notes of Drive are encrypted, and take the key to open. With a password, the notes also
 have the key that Drive uses now, sealed under a key made from the password with 1.2 million rounds of PBKDF2, as Allodial Key does it. They never have
 the words, so whoever steals the computer and guesses the password doesn't get the next key. If you use the app, the browser keeps no key at all and asks

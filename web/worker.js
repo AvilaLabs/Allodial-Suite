@@ -287,7 +287,7 @@ let sure = null; // called once somebody has said that a new key is theirs
 async function doKey(port, { do: what, id, value }) {
   try {
     let got = null;
-    if (what === 'newWords') got = words(call('newWords'));
+    if (what === 'newWords') got = words(call('newWords', new Bytes().raw(value)));
     else if (what === 'choose') call('password', new Bytes().raw(text(value.normalize('NFKD'))));
     else if (what === 'check') call('check', new Bytes().raw(text(value)));
     else if (what === 'askApp') got = words(call('askApp'));
