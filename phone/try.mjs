@@ -210,9 +210,12 @@ try {
   check('the page can\'t make a connection that Android doesn\'t show', await js(`typeof RTCPeerConnection + typeof webkitRTCPeerConnection + typeof WebTransport`) === 'undefinedundefinedundefined');
 
   console.log('\nWhat is stored');
+  await js(`addReal([new File([${JSON.stringify('Halfmoonbay is in every line of a large file\n')}.repeat(1e6)], 'large.txt')])`);
+  await until('a large file is written', () => js(`${file('large.txt')}?.sync.state === 'safe'`), 40000);
+  await fresh('it starts again with it');
   sh('sync');
   const store = `/data/data/${APP}`;
-  for (const [what, words] of [['no words of the document', SECRET], ['no words of the key', 'abandon abandon'], ['no names of files', 'Untitled.aldoc'], ['none of the shared text', 'some shared words']]) {
+  for (const [what, words] of [['no words of the document', SECRET], ['no words of the key', 'abandon abandon'], ['no names of files', 'Untitled.aldoc'], ['none of the shared text', 'some shared words'], ['nothing of a large file', 'Halfmoonbay']]) {
     const wide = [...words].map((c) => c + '\\x00').join('');
     const hits = sh(`grep -rlaF '${words}' ${store}; grep -rlaP '${wide}' ${store} 2>/dev/null; true`).trim();
     check(what, !hits, hits);

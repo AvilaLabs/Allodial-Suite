@@ -88,6 +88,7 @@ public final class MainActivity extends Activity {
         File home = new File(getNoBackupFilesDir(), "drive");
         synchronized (MainActivity.class) {
             if (opening == null) {
+                sweep(new File(getDataDir(), "app_webview/Default/blob_storage"));
                 String name = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
                 String phone = name == null || name.isBlank() ? Build.MODEL : name;
                 opening = new FutureTask<>(() -> {
@@ -130,6 +131,13 @@ public final class MainActivity extends Activity {
         }).start();
         if (lock.asks()) cover();
         else new Thread(() -> { lock.open(); unlocked.countDown(); }, "lock").start();
+    }
+
+    /** What the system's view put aside of files too large for its memory. They aren't encrypted, so nothing of them stays. */
+    private static void sweep(File f) {
+        File[] in = f.listFiles();
+        if (in != null) for (File g : in) sweep(g);
+        f.delete();
     }
 
     private void begin() {
