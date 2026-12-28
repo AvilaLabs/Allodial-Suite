@@ -186,8 +186,8 @@
     const fresh = list.map((x) => row(lineId(), x.a, x.runs)), first = fresh[0], last = fresh[fresh.length - 1], tail = slice(l.runs, at);
     if (one) return { body: swap(out.body, row(id, l.a === NORMAL && !length(l.runs) ? first.a : l.a, join(slice(l.runs, 0, at), first.runs, tail))), sel: caret(id, at + length(first.runs)) };
     // Text that is put into a list becomes items of it.
-    const as = (x) => (isList(l) && x.a === NORMAL ? shape({ ...l.a, done: undefined }) : x.a);
-    const now = [row(id, length(l.runs) || isList(l) ? l.a : first.a, join(slice(l.runs, 0, at), first.runs)), ...fresh.slice(1, -1).map((x) => row(x.id, as(x), x.runs)), row(last.id, as(last), join(last.runs, tail))];
+    const as = (x) => (isList(l) && x.a === NORMAL && (length(l.runs) || first.a === NORMAL) ? shape({ ...l.a, done: undefined }) : x.a);
+    const now = [row(id, length(l.runs) || (isList(l) && first.a === NORMAL) ? l.a : first.a, join(slice(l.runs, 0, at), first.runs)), ...fresh.slice(1, -1).map((x) => row(x.id, as(x), x.runs)), row(last.id, as(last), join(last.runs, tail))];
     return { body: [...out.body.slice(0, i), ...now, ...out.body.slice(i + 1)], sel: caret(last.id, length(last.runs)) };
   }
   const copy = (body, sel, folded) => pieces(body, sel, folded).map((p) => row(p.l.id, p.l.a, slice(p.l.runs, p.from, p.to)));
