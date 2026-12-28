@@ -76,7 +76,7 @@ function menu(near, entries, more = {}) {
     if (e === null) { if (box.lastElementChild && box.lastElementChild.tagName !== 'HR') box.append(h('hr')); continue; }
     if (typeof e === 'string') { box.append(h('p', {}, e)); continue; }
     const [text, act, o = {}] = e, tick = o.check !== undefined;
-    box.append(h('button', { type: 'button', role: tick ? 'menuitemcheckbox' : o.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': tick ? String(o.check === null ? 'mixed' : !!o.check) : o.on === undefined ? null : String(!!o.on), disabled: o.off, class: `${o.on ? 'on' : ''} ${o.danger ? 'danger' : ''}`, onclick: () => { closePopup(); act(); } }, tick ? h('span', { class: `alc-tick ${o.check === null ? 'some' : o.check ? 'on' : ''}` }, mark('check')) : o.icon && mark(o.icon), h('span', { class: 'alc-grow' }, text), o.keys && h('kbd', {}, o.keys)));
+    box.append(h('button', { type: 'button', role: tick ? 'menuitemcheckbox' : o.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': tick ? String(o.check === null ? 'mixed' : !!o.check) : o.on === undefined ? null : String(!!o.on), disabled: o.off, class: `${o.on ? 'on' : ''} ${o.danger ? 'danger' : ''}`, onclick: () => { closePopup(); act(); } }, tick ? h('span', { class: `alc-tick ${o.check === null ? 'some' : o.check ? 'on' : ''}` }, mark('check')) : o.icon && mark(o.icon), h('span', { class: 'alc-grow' }, text), o.num && h('small', {}, o.num), o.keys && h('kbd', {}, o.keys)));
   }
   if (box.lastElementChild?.tagName === 'HR') box.lastElementChild.remove();
   box.addEventListener('keydown', (e) => {

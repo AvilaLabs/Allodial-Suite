@@ -74,7 +74,7 @@ async function start(dir, port, size, errors) {
       const KEYS = { Enter: 13, Escape: 27, Tab: 9, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, F2: 113, F4: 115, Backspace: 8, Home: 36, End: 35, PageUp: 33, PageDown: 34, ' ': 32, ';': 186, '=': 187, '-': 189, ':': 186 };
       const t = { c, js, mouse, sessionId,
         on: (method, f) => seen.set(method, [...(seen.get(method) || []), (p, s) => s === sessionId && f(p)]),
-        load: async (p = path) => { await c('Page.navigate', { url: p.includes('://') ? p : `http://127.0.0.1:${port}/${p}` }); await sleep(300); },
+        load: async (p = path) => { await c('Page.navigate', { url: p.includes('://') ? p : `http://127.0.0.1:${port}/${p}` }); for (let i = 0; i < 200; i++) { await sleep(50); if (await js(`document.readyState==='complete'&&(!location.pathname.startsWith('/contacts')||'page' in window)`).catch(() => false)) break; } },
         // Pictures are drawn over and not kept unless somebody asked for them.
         shot: async (f) => { const p = (await c('Page.captureScreenshot', { format: 'png' })).data; if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); writeFileSync(`${SHOTS}/${f}.png`, Buffer.from(p, 'base64')); } return p; },
         dark: (on) => c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: on ? 'dark' : 'light' }] }),
