@@ -195,6 +195,27 @@ there is a limit on how much a formula may work out, on how far apart cells may 
 is unpacked. Such a file gives a message.
 
 
+## Edits while a filter is on
+
+An edit of many cells changes only the rows that the filter shows. That goes for pasting, cutting, deleting, filling, typing with Ctrl+Enter,
+looks, sorting, replacing all, inserting and deleting rows, and the tools that work on what you have selected. It is the same for the filter
+of a sheet, of a table and of a view of your own. If there is a message, it says how many rows were left out.
+
+- What you paste goes into the rows that are shown, one after the other. So do cells that you cut, and formulas that used them follow
+- Filling goes on with the series from one shown row to the next
+- Cells can't move up or down past rows that a filter hides, and can't be merged over them. You get a message and nothing changes
+- The look of a whole column is kept for the column if no hidden row would show it. Otherwise only the shown rows with something in the sheet
+  get it, and rows further down don't
+- A rule or a check is put on the shown rows, unless that takes more than 1,000 pieces. Filling and pasting carry rules along for up to 200
+- A formula typed into an empty column of a table fills the shown rows
+- Inserting, deleting or moving a whole column takes all of its cells, and a guard holds for the whole area
+- One cell that you go to by its name can be changed even if it is hidden
+
+Rows that somebody hid by hand are changed with the others. Excel documents that it copies them along, and guides say the same about Google
+Sheets. For pasting and deleting there was no documentation of both to go by, so every edit here treats them the same way. If a filter hides
+such a row too, it is left alone.
+
+
 ## What is missing
 
 - Pictures, links, and different looks inside of one cell
@@ -217,5 +238,6 @@ needs LibreOffice and uses a profile of its own.
 | `regex.mjs` `pivot.mjs` `over.mjs` | Patterns, pivot tables, and what lies over the cells |
 | `three.mjs` `newer.mjs` | Three people at once, and files of a later version |
 | `book.mjs` `merge.mjs` `axis.mjs` | Random edits, undone, saved and merged, and small files made to cost a lot |
+| `filter.mjs` `filtered.mjs` | Edits while a filter hides rows, each kind, at random and by key |
 | `xlsx.mjs` | Excel files and CSV there and back, and bad ones |
 | `grid.mjs` `open.mjs` `parts.mjs` `tools.mjs` `touch.mjs` `hands.mjs` | The page in a browser, by key, mouse and finger, and random commands |

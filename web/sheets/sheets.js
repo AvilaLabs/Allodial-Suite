@@ -357,7 +357,7 @@ class Sheet {
 
   on_menu({ x, y, what }) {
     const v = this.view, a = v.range, back = v.cell.box, ro = this.readonly, cut = (k) => () => { v.cell.focus(); if (!document.execCommand(k)) toast(`Press ${K(k === 'copy' ? 'Ctrl+C' : 'Ctrl+X')} for this`); };
-    const rows = v.lines('rows').length, cols = v.lines('cols').length, many = (n, one) => (n === 1 ? one : `${n.toLocaleString('en-US')} ${one}s`), l = [];
+    const seen = v.lines('rows'), rows = seen.length, cols = v.lines('cols').length, many = (n, one) => (n === 1 ? one : `${n.toLocaleString('en-US')} ${one}s`), l = [];
     if (!ro) l.push(['Cut', cut('cut'), { keys: K('Ctrl+X') }]);
     l.push(['Copy', cut('copy'), { keys: K('Ctrl+C') }]);
     if (!ro) {
@@ -365,7 +365,7 @@ class Sheet {
       const bad = v.sheet.cell(v.at.r, v.at.c), src = bad?.from || bad; if (bad && (isErr(bad.val) || src.f?.wrong || src.f?.mistake)) l.push(['What is wrong here?', () => this.explain()], null);
       if (what === 'cols' || what === 'rows') {
         const col = what === 'cols', n = col ? cols : rows, w = col ? 'column' : 'row', s = v.sheet;
-        l.push([`Insert ${many(n, w)} ${col ? 'to the left' : 'above'}`, () => v.insert(what)], [`Insert ${many(n, w)} ${col ? 'to the right' : 'below'}`, () => v.insert(what, true)], [`Delete ${col ? (n === 1 ? `column ${colName(a.c1)}` : `${n} columns`) : n === 1 ? `row ${a.r1 + 1}` : `${n.toLocaleString('en-US')} rows`}`, () => v.remove(what)], ['Clear', () => v.clear()], null, [`Hide ${n === 1 ? 'it' : 'them'}`, () => v.hide(what, true)], (col ? s.C.hidden : s.R.hidden).size ? ['Show what is hidden here', () => v.hide(what, false)] : false, [col ? 'As wide as needed' : 'As high as needed', () => v.fit(what, col ? a.c1 : a.r1)], [col ? 'Width…' : 'Height…', () => this.measure(what)], null, [n === 1 ? 'Group' : 'Group them', () => v.group(what, 1)], v.lines(what).some((p) => (col ? s.C : s.R).level.get((col ? s.C : s.R).id(p))) ? ['Take out of the group', () => v.group(what, -1)] : false, null);
+        l.push([`Insert ${many(n, w)} ${col ? 'to the left' : 'above'}`, () => v.insert(what)], [`Insert ${many(n, w)} ${col ? 'to the right' : 'below'}`, () => v.insert(what, true)], [`Delete ${col ? (n === 1 ? `column ${colName(a.c1)}` : `${n} columns`) : n === 1 ? `row ${seen[0] + 1}` : `${n.toLocaleString('en-US')} rows`}`, () => v.remove(what)], ['Clear', () => v.clear()], null, [`Hide ${n === 1 ? 'it' : 'them'}`, () => v.hide(what, true)], (col ? s.C.hidden : s.R.hidden).size ? ['Show what is hidden here', () => v.hide(what, false)] : false, [col ? 'As wide as needed' : 'As high as needed', () => v.fit(what, col ? a.c1 : a.r1)], [col ? 'Width…' : 'Height…', () => this.measure(what)], null, [n === 1 ? 'Group' : 'Group them', () => v.group(what, 1)], v.lines(what).some((p) => (col ? s.C : s.R).level.get((col ? s.C : s.R).id(p))) ? ['Take out of the group', () => v.group(what, -1)] : false, null);
         if (col) l.push(['Sort A to Z', () => v.sort(v.sortable(a.c1), [{ c: a.c1 }])], ['Sort Z to A', () => v.sort(v.sortable(a.c1), [{ c: a.c1, down: true }])]);
         l.push([`Freeze up to ${col ? `column ${colName(a.c2)}` : `row ${a.r2 + 1}`}`, () => (col ? v.freeze(s.frozen[0], a.c2 + 1) : v.freeze(a.r2 + 1, s.frozen[1])), { off: col ? a.c2 >= 30 : a.r2 >= 100 }]);
       } else {
@@ -502,16 +502,17 @@ class Sheet {
     if (!q || !f.hits.length) return;
     if (!all && f.at < 0) { this.next(1); return; }
     let own = null; if (f.pattern.checked) try { own = Sheets.regex(f.entire.checked ? `^(?:${q})$` : q, !f.cased.checked); own.replace('', f.by.value); } catch (e) { toast(String(e.message)); return; }
-    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), f.cased.checked ? 'g' : 'gi'), steps = [], by = f.by.value; let left = 0;
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), f.cased.checked ? 'g' : 'gi'), steps = [], by = f.by.value, veiled = new Set(); let left = 0;
     for (const x of all ? f.hits : [f.hits[f.at]]) {
       const c = x.s.cell(x.r1, x.c1);
+      if (x.s.hidden(x.r1) === 2) { veiled.add(`${x.s.id}!${x.r1}`); continue; }
       if (!c || c.from || (c.f && !f.inside.checked)) { left++; continue; }
       const was = c.f ? v.book.formulaText(c) : typeof c.v === 'string' ? c.v : Sheets.editable(c.v, styleOf(c.s).format), now = own ? own.replace(was, by) : was.replace(re, () => by), t = now === was ? null : typeof c.v === 'string' && !c.f && typeof Sheets.readTyped(now).v !== 'string' && /^['=]|^$/.test(now) ? { e: Sheets.pack(now === '' ? null : Sheets.packedValue(now), c.s, c.n) } : v.entry(x.s, x.r1, x.c1, now);
       if (!t || t.wrong) { left++; continue; }
       steps.push({ t: 'cell', s: x.s.id, r: x.s.R.id(x.r1), c: x.s.C.id(x.c1), e: t.e, ...(t.f && { f: t.f }) });
     }
     v.run(steps);
-    if (all || !steps.length) toast(steps.length ? `${countOf(steps.length, 'cell')} changed${left ? `, and ${left} left alone` : ''}` : f.inside.checked ? 'Nothing could be changed' : 'This comes from a formula. Tick In formulas to change those.');
+    if (all || !steps.length) toast(steps.length ? `${countOf(steps.length, 'cell')} changed${left ? `, and ${left} left alone` : ''}${v.leftOut(veiled.size)}` : veiled.size ? 'Nothing was changed, because a filter hides it' : f.inside.checked ? 'Nothing could be changed' : 'This comes from a formula. Tick In formulas to change those.');
     if (!all && steps.length) { const k = f.at; this.look(false); f.at = k - 1; this.next(1); }
   }
 
