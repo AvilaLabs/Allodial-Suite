@@ -68,5 +68,7 @@ for (let i = 0; i < 6000; i++) {
   slow = Math.max(slow, performance.now() - t0);
 }
 t.check('none takes long', slow < 300, slow);
+t.same('how long a round of a moving picture is', await Promise.all(['moves.gif', 'moves.webp', 'moves.png', 'plain.gif', 'plain.jpg', 'camera.webp'].map((n) => R.loops(file(n)))), [1.1, 1.4, 1.4, 0, 0, 0]);
+{ const b = readFileSync(at('moves.gif')), G = random(4); for (let i = 0; i < 2000; i++) { const c = b.slice(0, G.yes(0.5) ? G.int(b.length) : b.length); for (let k = 0; k < 4 && c.length; k++) c[G.int(c.length)] = G.int(256); try { await R.loops(new Blob([c])); } catch (e) { t.check('a damaged one', false, e.stack); } } }
 void box; void u16;
 t.end();

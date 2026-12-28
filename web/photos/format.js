@@ -67,7 +67,7 @@ function spread(a, b, n) {
 
 // ---- pictures and albums ------------------------------------------------------------------------------------------------
 
-const PIC = new Set(['pic', 'star', 'hide', 'note', 'when', 'also', 'place', 'was']), ALBUM = new Set(['album', 'name', 'note', 'cover', 'by', 'made', 'pics']), HEAD = new Set(['alphotos', 'lines', 'out', 'seen']);
+const PIC = new Set(['pic', 'star', 'hide', 'note', 'when', 'also', 'place', 'was']), ALBUM = new Set(['album', 'name', 'note', 'cover', 'by', 'made', 'pics']), HEAD = new Set(['alphotos', 'lines', 'out', 'seen', 'show']);
 const own = (o, known) => (isMap(o.more) ? rest(o.more, known) : NOTHING);
 
 /** What somebody said about one picture. These are never changed, a change makes a new one. */
@@ -84,7 +84,17 @@ function album(o) {
   return { id: o.id, name: line(o.name), note: text(o.note), cover: isId(o.cover) ? o.cover : undefined, by: o.by === 'own' ? 'own' : undefined, made: Number.isSafeInteger(o.made) && o.made > 0 ? o.made : undefined, pics, more: own(o, ALBUM) };
 }
 const changed = (o, to) => ({ ...o, ...to });
-function make(o = {}) { return { pics: new Map(), albums: new Map(), out: [], seen: {}, more: NOTHING, ...o }; }
+function make(o = {}) { return { pics: new Map(), albums: new Map(), out: [], seen: {}, show: NOTHING, more: NOTHING, ...o }; }
+
+/** How a slide show looks if nobody said anything, and what else each setting can be. */
+const SHOW = Object.freeze({ secs: 7, order: 'mixed', turn: 'fade', fill: 0, pairs: 1, films: 0, says: 'place', clock: 0, again: 1 });
+const whole = (from, to) => (v) => Number.isInteger(v) && v >= from && v <= to, of = (...l) => (v) => l.includes(v), CAN = { secs: whole(2, 3600), order: of('mixed', 'old', 'new'), turn: of('fade', 'zoom', 'cut'), fill: of(0, 1), pairs: of(0, 1), films: whole(-1, 3600), says: of('none', 'place', 'note', 'album'), clock: of(0, 1), again: of(0, 1) };
+/** Only what is different from that is kept, and what this version doesn't know. */
+function show(o) {
+  const out = {};
+  if (isMap(o)) for (const k of Object.keys(o).sort()) if (k !== '__proto__' && (Object.hasOwn(SHOW, k) ? CAN[k](o[k]) && o[k] !== SHOW[k] : o[k] !== undefined && shallow(o[k]))) out[k] = o[k];
+  return Object.keys(out).length ? out : NOTHING;
+}
 
 /** The pictures of an album in their order. `time` gives when one was taken. The first come first, and new ones go to the end if somebody chose the order. */
 function sorted(a, time = () => 0) {
@@ -137,6 +147,7 @@ function write(doc) {
   if (doc.out.length) head.out = doc.out;
   const seen = Object.keys(doc.seen).sort();
   if (seen.length) head.seen = Object.fromEntries(seen.map((k) => [k, doc.seen[k]]));
+  if (Object.keys(doc.show).length) head.show = doc.show;
   return new TextEncoder().encode([JSON.stringify(Object.assign(head, doc.more)), ...all.map(lineOf), ''].join('\n'));
 }
 const damaged = (why) => new Error(`This file of Photos is damaged. ${why} Your pictures aren’t in it, and nothing happened to them.`);
@@ -150,7 +161,7 @@ function read(bytes) {
   if (head.alphotos > VERSION) throw new Error('This file was written by a newer version of Photos. Update this one to open it.');
   if (all.pop() !== '' || (Number.isInteger(head.lines) && all.length - 1 !== head.lines)) throw damaged('It is cut off before its end.');
   if (all.length > LIMIT.lines) throw new Error('This file is too large to be opened here.');
-  const doc = make({ more: rest(head, HEAD) });
+  const doc = make({ more: rest(head, HEAD), show: show(head.show) });
   if (Array.isArray(head.out)) doc.out = [...new Set(head.out.filter(isId))].sort();
   if (isMap(head.seen)) for (const [k, n] of Object.entries(head.seen)) if (isId(k) && Number.isSafeInteger(n) && n > 0) doc.seen[k] = n;
   for (let i = 1; i < all.length; i++) {
@@ -170,5 +181,5 @@ function read(bytes) {
 }
 
 const EMPTY = (id) => pic({ id });
-P.format = { VERSION, LIMIT, NOTHING, newId, order, isId, isMap, line, text, rest, when, place, between, spread, pic, album, isPlain, changed, make, sorted, moved, joined, without, lineOf, write, read, EMPTY };
+P.format = { SHOW, show, VERSION, LIMIT, NOTHING, newId, order, isId, isMap, line, text, rest, when, place, between, spread, pic, album, isPlain, changed, make, sorted, moved, joined, without, lineOf, write, read, EMPTY };
 })();

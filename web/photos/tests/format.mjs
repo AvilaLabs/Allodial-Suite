@@ -10,6 +10,9 @@ const t = tests('format'), at = (s) => { const v = F.when(s); const [d, c = '00:
   const b = F.write(doc), again = F.read(b);
   t.same('the same again', text(F.write(again)), text(b));
   t.same('how it looks', text(b), '{"alphotos":1,"lines":2,"out":["d1"],"seen":{"a":3},"later":{"x":1}}\n{"album":"a1","name":"Coast","note":"n","cover":"p2","by":"own","made":5,"pics":[["p1","M"],["p2","V"]],"zz":[1]}\n{"pic":"p2","star":1,"note":"By the sea\\nwith <b>Ana</b>","when":"2024-03-05T14:30:12","also":["2023-01-01"],"place":[38.7,-9.1],"was":"abc","mood":"good"}\n');
+  const S = (o) => J(F.show(o)), old = bytes(text(b).replace('"later"', '"show":{"order":"old","secs":12,"warp":3},"later"')); t.same('the slide show is kept, with what isn’t known', [F.read(old).show, text(F.write(F.read(old)))], [{ order: 'old', secs: 12, warp: 3 }, text(old)]);
+  t.same('only what isn’t as always, and nothing odd', [S(F.SHOW), S({ secs: '5', order: 'x', fill: 1, films: 1e9, __proto__: 1 }), S(null), S([1])], ['{}', '{"fill":1}', '{}', '{}']);
+  const m = (x, y) => F.read(P.merge(...[{}, x, y].map((show) => F.write(F.make({ show: F.show(show) }))))).show; t.same('each setting merges on its own', [m({ secs: 9 }, { order: 'new' }), m({ secs: 9 }, { secs: 7 }), m({ again: 0 }, { warp: 1 })], [{ order: 'new', secs: 9 }, { secs: 9 }, { again: 0, warp: 1 }]);
   t.same('an empty one', F.read(new Uint8Array()).pics.size, 0); t.same('a blank one', F.write(F.read(P.blank())).length, P.blank().length);
   t.fails('cut off', () => F.read(b.subarray(0, b.length - 5)), /damaged/); t.fails('without its last line', () => F.read(bytes(text(b).split('\n').slice(0, 2).join('\n') + '\n')), /cut off/);
   t.fails('newer', () => F.read(bytes('{"alphotos":2}\n')), /newer version/); t.fails('something else', () => F.read(bytes('hello')), /isn’t a file/); t.fails('a line of an unknown kind', () => F.read(bytes('{"alphotos":1,"lines":1}\n{"person":"x"}\n')), /Update/);

@@ -18,8 +18,9 @@ would tell a server where you were.
 | `learnt.js` | The files with what was learned from the pictures |
 | `edit.js` `layout.js` | The sums for editing, and where each picture stands |
 | `given.js` | What Drive asks for without opening Photos |
+| `plan.js` | What a slide show does next, and what it loads when |
 | `unzip.js` `takeout.js` | Large zip files, and what comes out of Google Photos |
-| `ui.js` `library.js` `known.js` `grid.js` `editor.js` `viewer.js` `albums.js` `bring.js` `photos.js` | What you see |
+| `ui.js` `library.js` `known.js` `grid.js` `editor.js` `viewer.js` `albums.js` `show.js` `bring.js` `photos.js` | What you see |
 | `photos.css` | How it looks |
 | `drive.js` | What Photos gets to see of Drive |
 | `stand.js` `page.js` `page.css` | A Drive in memory, and the page of its own |
@@ -51,13 +52,25 @@ UTF-8, with one line of JSON for each thing. The first line says what it is. The
 The same content is always the same bytes, and only what is there is written down.
 
 ```
-{"alphotos":1,"lines":2,"out":["folder id"],"seen":{"kd0abc":3}}
+{"alphotos":1,"lines":2,"out":["folder id"],"seen":{"kd0abc":3},"show":{"secs":10,"turn":"zoom"}}
 {"album":"k3m9x2abcdef","name":"The coast","cover":"id","by":"own","made":1760000000000,"pics":[["id","V"],["id","k"]]}
 {"pic":"id","star":1,"note":"The jetty","when":"2018-06-26T10:00:00","place":[47.3,8.5]}
 ```
 
-**The first line** has the version, how many lines follow, `out` with the ids of folders whose pictures stay out of the timeline, and
-`seen` for merging.
+**The first line** has the version, how many lines follow, `out` with the ids of folders whose pictures stay out of the timeline,
+`seen` for merging, and `show` for the slide show. Of its settings only those that aren't as always are written down.
+
+| In `show` | What it can be | As always |
+| --- | --- | --- |
+| `secs` | How many seconds a picture stays, 2 to 3600 | 7 |
+| `order` | `mixed`, `old` for the order of the album or by date, `new` for the newest first | `mixed` |
+| `turn` | `fade`, `zoom` or `cut` | `fade` |
+| `fill` | 1 to fill the screen, 0 to show all of a picture | 0 |
+| `pairs` | 1 to put two upright pictures side by side | 1 |
+| `films` | 0 to play videos to their end, a number of seconds to stop after, -1 to leave them out | 0 |
+| `says` | `none`, `place` for date and place, `note` for the caption, `album` | `place` |
+| `clock` | 1 to show the time | 0 |
+| `again` | 1 to go round again | 1 |
 
 **An album** has `name`, `note`, `cover` with the id of a picture, `made` with the time in milliseconds, and `pics`. It is sorted by date
 unless `by` is `own`. Then each picture has a short text of digits and letters, and the pictures are in the order of these. To move one,
@@ -86,6 +99,7 @@ It goes picture by picture and album by album, and follows [PROGRAMS.md](PROGRAM
 - Captions go line by line. If both changed the same line, both are there.
 - If both gave an album another name, it has both, with ` / ` between them. If both gave a picture another date, one of them counts and the
   other is in `also`.
+- Each setting of the slide show is on its own.
 - If one side deleted an album and the other put something into it, the album stays.
 - If two computers each made a `Photos.alphotos` before they knew of each other, the one with the smaller id takes in the other.
 
@@ -177,8 +191,45 @@ finds the description of a picture by its name in the ways that Google cuts off 
 archive and the albums, and the date and the place if the picture doesn't have its own. If you corrected a date at Google, that one counts.
 
 
+## Slide show
+
+The button with the triangle plays what you are looking at, with the settings from last time. `Slide show…` in the menu opens the settings.
+You can choose everything, the favourites, this year, this day in all years, a trip, one or more albums, or what you searched for or chose
+before. A trip is some days in a row with pictures from far away from where most of yours are.
+
+**What it shows.** Shuffled means that nothing comes a second time until all were there, and then the order is a new one. Exact copies show
+once. A new picture in an album that is playing joins in after one or two others. Videos play to their end unless you say otherwise. A GIF,
+or a WebP or PNG that moves, stays for whole rounds, at least one and at least as long as a picture. All of a picture is in sight, with a
+dark, soft copy of it behind it, and the slow zoom doesn't cut anything off unless you fill the screen. If your computer is set to less
+motion, pictures change without fading.
+
+**What is kept where.** How it looks is in `Photos.alphotos`, so it is the same on each computer. The sound, when it ends and what was
+shown last stay in the browser, as a television in the living room and a computer at a desk need different ones.
+
+**Loading ahead.** Drive gives a file as a whole, so a video has to be here before it can begin. The plan measures how fast files arrive,
+and takes less than the average if that changes much. From the size of a video it works out when to begin, with half of the time again as a
+margin. One large file and one picture are on their way at the same time, so a long video doesn't hold up the pictures. If a video isn't
+there in time, the next pictures go first, and it comes as soon as it is there. The picture on the screen stays until another one is ready.
+
+**Memory.** All files together have at most 300 MB, or 200 MB and 120 MB on computers with up to 4 GB and 2 GB. Browsers other than
+Chromium don't say how much there is. A single file can have two thirds of that. Larger ones are left out, and the settings say how many.
+Pictures are made as small as the screen, so a few hundred of them stay for the next round and aren't fetched again. Without a connection
+it goes on with these.
+
+**All day.** The screen stays on for as long as the browser allows it. In a hidden window everything rests. A file that can't be shown is
+left out for an hour. The time and the text move a little every minute, so that they don't leave a mark on a television. It can end at a
+time or after some hours.
+
+Drive keeps a file in pieces of 1 MB, and they could be had one by one. Browsers can only play pieces of a video that was written for that,
+which those of phones and cameras aren't. They would have to be written anew while they arrive, so videos are fetched as a whole.
+
+
 ## Limits
 
+- A slide show with many videos that goes on all day fetches them again in each round, as they don't fit into memory. In a simulated day, 900
+  files with 75 videos of 5 to 155 MB made about 80 GB.
+- A browser may want you to press something before there is sound. Until then the slide show goes on without, and says so.
+- On an iPhone a slide show fills the window and not the screen, and the volume is that of the phone.
 - HEIC pictures show only in a browser that can show them, and most can't. They are kept as they are, and their date and place are read.
 - There is no backup from a phone yet.
 - The first time, Photos has to fetch every picture once. That goes on while you use it, and it continues where it was if you close it.
@@ -198,6 +249,9 @@ The arrows go through the pictures, `Enter` opens one, `Space` chooses it and `S
 size. `/` searches, `F` is for favorites, `L` for albums, `A` archives, `I` shows the details, `E` edits, `R` turns, `Delete` deletes and
 `Ctrl+Z` undoes. `?` shows all of them.
 
+In a slide show the arrows to the sides go on and back, `Space` or `Enter` pauses, `S` changes the sound and `Escape` ends it. The arrows up
+and down go to the buttons, so the remote control of a television is enough. On a phone you swipe, and a tap shows the buttons.
+
 
 ## Tests
 
@@ -209,7 +263,11 @@ size. `/` searches, `F` is for favorites, `L` for albums, `A` archives, `I` show
 | `format.mjs` | There and back, files cut off and damaged, what a newer version wrote, 20,000 pictures |
 | `merge.mjs` | Thousands of random edits on two sides, both ways round |
 | `together.mjs` | Several open windows that take in each other's changes until all are the same |
+| `plan.mjs` | Slide shows over slow and jumpy connections, without one, and over a day, in simulated time |
+| `show.mjs` | The slide show on the page, with real videos and moving pictures, and an hour of it in some seconds |
 | `takeout.mjs` | Zip files, and the names in exports from Google |
 | `look.mjs` `albums.mjs` `edit.mjs` `bring.mjs` | The page in a headless browser with real keys, a mouse and fingers |
 | `inside.mjs` | Photos in Drive with its made-up files |
 | `many.mjs` | 20,000 pictures, with the time that opening, scrolling, jumping and searching take |
+
+`web/tests/show.mjs` plays one in Drive with real encrypted files and a host that goes away.

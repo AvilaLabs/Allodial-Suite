@@ -11,7 +11,7 @@ const NOTHING = {
 
 class App {
   constructor(element, file, bytes, drive) {
-    Object.assign(this, { file, drive, book: new P.Book(file, bytes), picked: new Set(), view: 'photos', query: '', level: 3, infoOpen: false, viewer: null, choosing: null, job: null, brought: new Map(), over: false, tops: new Map() });
+    Object.assign(this, { file, drive, book: new P.Book(file, bytes), picked: new Set(), view: 'photos', query: '', level: 3, infoOpen: false, viewer: null, show: null, choosing: null, job: null, brought: new Map(), over: false, tops: new Map() });
     this.readonly = this.book.readonly; this.canDrag = !this.readonly;
     this.lib = new P.Library(drive, this.book); this.grid = new P.Grid(this);
     this.input = h('input', { type: 'search', placeholder: 'Search by date, place, album or name', 'aria-label': 'Search your pictures', spellcheck: 'false', autocomplete: 'off' });
@@ -26,11 +26,11 @@ class App {
     this.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); this.find(this.input.value); this.grid.scroll.focus(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (this.input.value) { this.input.value = ''; this.find(''); } else this.grid.scroll.focus(); } else if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); });
     this.root.addEventListener('keydown', (e) => this.key(e));
     // When the button that somebody pressed is gone, the page has the focus, and the keys still mean this window.
-    this.end = new AbortController(); document.addEventListener('keydown', (e) => { if (e.defaultPrevented || this.root.contains(e.target) || !e.target.contains?.(this.root) || P.ui.isOpen) return; if (this.viewer) this.viewer.key(e); if (!e.defaultPrevented) this.key(e); }, { signal: this.end.signal });
+    this.end = new AbortController(); document.addEventListener('keydown', (e) => { if (e.defaultPrevented || this.root.contains(e.target) || !e.target.contains?.(this.root) || P.ui.isOpen) return; if (this.show) { this.show.key(e); return; } if (this.viewer) this.viewer.key(e); if (!e.defaultPrevented) this.key(e); }, { signal: this.end.signal });
     this.drops();
     this.sees = new ResizeObserver(() => { const thin = this.root.clientWidth < 760; if (thin !== this.thin) { this.thin = thin; this.root.classList.toggle('thin', thin); this.top(); } }); this.sees.observe(this.root);
     this.book.on('changed', () => { this.lib.said(); }); this.book.on('says', (s) => toast(s));
-    this.lib.on('changed', () => this.fresh()); this.lib.on('learned', (id) => this.grid.learned(id)); this.lib.on('learning', () => this.status());
+    this.lib.on('changed', () => { this.fresh(); this.show?.fresh(); }); this.lib.on('learned', (id) => this.grid.learned(id)); this.lib.on('learning', () => this.status());
     this.thin = this.root.clientWidth < 760; this.root.classList.toggle('thin', this.thin);
     this.top(); this.side();
     this.ready = this.gather().then(() => this.lib.start()).then(() => { if (!this.over) { this.known = true; this.fresh(true); this.grid.scroll.focus({ preventScroll: true }); } });
@@ -40,9 +40,9 @@ class App {
 
   // ---- what is shown ------------------------------------------------------------------------------------------------------------------
 
-  shown() {
-    const { list } = this.lib, v = this.view;
-    if (v === 'find') { const q = this.asked, names = new Map(); if (!q) return []; for (const a of this.book.doc.albums.values()) for (const id of a.pics.keys()) { const l = names.get(id); if (l) l.push(a.name); else names.set(id, [a.name]); } const twins = new Set(q.kinds.some((k) => k[1] === 'Exact copies') ? P.finding.copies(list).flat().map((i) => i.id) : []); return list.filter((i) => P.finding.hits(q, i, P.finding.wordsOf(i, names.get(i.id)), { loose: !names.has(i.id), twin: twins.has(i.id) })); }
+  shown(v = this.view, q = this.asked) {
+    const { list } = this.lib;
+    if (v === 'find') { const names = new Map(); if (!q) return []; for (const a of this.book.doc.albums.values()) for (const id of a.pics.keys()) { const l = names.get(id); if (l) l.push(a.name); else names.set(id, [a.name]); } const twins = new Set(q.kinds.some((k) => k[1] === 'Exact copies') ? P.finding.copies(list).flat().map((i) => i.id) : []); return list.filter((i) => P.finding.hits(q, i, P.finding.wordsOf(i, names.get(i.id)), { loose: !names.has(i.id), twin: twins.has(i.id) })); }
     if (v.startsWith('album:')) { const a = this.book.album(v.slice(6)); return a ? A.inside(this, a) : []; }
     return list.filter({ photos: (i) => !i.hide, stars: (i) => i.star, videos: (i) => i.video && !i.hide, hidden: (i) => i.hide }[v] || (() => false));
   }
@@ -119,14 +119,14 @@ class App {
     } else {
       const name = this.view === 'find' ? 'Found' : a ? a.name || 'Album' : PLACES[this.view][0], many = this.view === 'albums' ? count(this.book.doc.albums.size, 'album') : !this.known ? '' : a ? [count(this.items?.length || 0, 'picture'), A.spanOf(this.items || [])].filter(Boolean).join(', ') : (this.items?.length || 0).toLocaleString('en');
       const title = thin ? h('button', { type: 'button', class: 'alp-title drop', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, [...Object.entries(PLACES).map(([v, [t, i]]) => [t, () => this.go(v), { icon: i, on: v === this.view }]), null, ...A.sorted(this).map(({ a: x }) => [x.name || 'Album', () => this.go(`album:${x.id}`), { icon: 'album', on: this.view === `album:${x.id}` }])], { kind: 'long' }) }, h('strong', {}, name), h('small', {}, many), mark('down')) : h('div', { class: 'alp-title' }, h('strong', {}, name), h('small', {}, many));
-      const acts = [this.copying && !ro && !thin && button('Choose the extra copies', () => this.extras(), 'quiet'), a && !ro && (thin ? round('add', 'Choose pictures', () => this.choose()) : button('Choose pictures', () => this.choose(), 'quiet')), a && round('more', 'More for this album', (e) => A.albumActs(this, a.id, e.currentTarget)), this.view !== 'albums' && round('minus', 'Smaller (−)', () => this.zoom(-1), { disabled: this.level === 0 }), this.view !== 'albums' && round('plus', 'Larger (+)', () => this.zoom(1), { disabled: this.level === P.LEVELS.length - 1 }), !a && round('more', 'More', (e) => this.more(e.currentTarget)), thin && !ro && round('add', 'Add', (e) => this.adding(e.currentTarget), { class: 'round alp-new' })];
+      const acts = [this.copying && !ro && !thin && button('Choose the extra copies', () => this.extras(), 'quiet'), a && !ro && (thin ? round('add', 'Choose pictures', () => this.choose()) : button('Choose pictures', () => this.choose(), 'quiet')), this.view !== 'albums' && round('play', 'Slide show', () => this.play(), { disabled: !this.items?.length }), a && round('more', 'More for this album', (e) => A.albumActs(this, a.id, e.currentTarget)), this.view !== 'albums' && round('minus', 'Smaller (−)', () => this.zoom(-1), { disabled: this.level === 0 }), this.view !== 'albums' && round('plus', 'Larger (+)', () => this.zoom(1), { disabled: this.level === P.LEVELS.length - 1 }), !a && round('more', 'More', (e) => this.more(e.currentTarget)), thin && !ro && round('add', 'Add', (e) => this.adding(e.currentTarget), { class: 'round alp-new' })];
       this.head.replaceChildren(title, this.search, h('div', { class: 'actions' }, acts.filter(Boolean)));
       if (focus === this.input) this.input.focus({ preventScroll: true });
     }
     if (had) [...this.head.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === had)?.focus({ preventScroll: true });
   }
   order_() { return (this.items || []).filter((i) => this.picked.has(i.id)).map((i) => i.id); }
-  more(near) { menu(near, [['Play as a slide show', () => this.play(), { icon: 'play', off: !this.items?.length }], ['Choose all', () => this.pick(this.items.map((i) => i.id), true), { icon: 'check', keys: 'Ctrl+A', off: !this.items?.length }], this.copying && !this.readonly && ['Choose the extra copies', () => this.extras(), { icon: 'check' }], null, ['Not in an album', () => this.ask('not in an album'), { icon: 'album' }], ['Exact copies', () => this.ask('exact copies'), { icon: 'albums' }], null, ['Undo', () => this.undo(), { icon: 'undo', keys: 'Ctrl+Z', off: !this.book.undos.length }], ['Redo', () => this.redo(), { icon: 'redo', keys: 'Ctrl+Y', off: !this.book.redos.length }], null, !this.readonly && ['Folders in the timeline', () => this.folders(), { icon: 'folder' }], ['Keys', () => this.keys(), { icon: 'text' }]], { right: true }); }
+  more(near) { menu(near, [['Slide show…', () => P.show.open(this), { icon: 'play', off: !this.lib.list.length }], ['Choose all', () => this.pick(this.items.map((i) => i.id), true), { icon: 'check', keys: 'Ctrl+A', off: !this.items?.length }], this.copying && !this.readonly && ['Choose the extra copies', () => this.extras(), { icon: 'check' }], null, ['Not in an album', () => this.ask('not in an album'), { icon: 'album' }], ['Exact copies', () => this.ask('exact copies'), { icon: 'albums' }], null, ['Undo', () => this.undo(), { icon: 'undo', keys: 'Ctrl+Z', off: !this.book.undos.length }], ['Redo', () => this.redo(), { icon: 'redo', keys: 'Ctrl+Y', off: !this.book.redos.length }], null, !this.readonly && ['Folders in the timeline', () => this.folders(), { icon: 'folder' }], ['Keys', () => this.keys(), { icon: 'text' }]], { right: true }); }
   status() {
     if (this.over) return;
     const j = this.job, left = this.lib.left, bad = this.lib.failed.size, say = j ? j.said || `Bringing in ${Math.min(j.total, j.done + 1).toLocaleString('en')} of ${j.total.toLocaleString('en')}` : left > 2 ? `Reading ${count(left, 'picture')}` : bad ? `${count(bad, 'picture')} can’t be fetched right now` : '';
@@ -217,12 +217,20 @@ class App {
   // ---- menus and keys ------------------------------------------------------------------------------------------------------------------------------------------
 
   open(id) { if (this.viewer) return; const list = this.items; this.viewer = new P.Viewer(this, list, id); this.viewer.open(this.grid.boxOf(id)); }
-  async play() { const list = this.items || []; if (!list.length) return; if (!this.viewer) this.open(this.picked.size ? this.order_()[0] : this.grid.first() || list[0].id); this.viewer.play(); }
+  /** A slide show of what is shown here, with the settings from last time. In the order of a timeline it begins where that is. */
+  play({ what = P.show.here(this), first = null, blob = null, set = null } = {}) {
+    if (this.show || this.viewer?.editor) return;
+    if (!P.show.inside(this, what).length) { toast('There is nothing to show here'); return; }
+    if (!first && (set || this.book.doc.show).order && (set || this.book.doc.show).order !== 'mixed' && this.view !== 'albums' && this.grid.scroll.scrollTop > 100) first = this.grid.first();
+    this.show = new P.show.Show(this, what, { first, blob, set }); this.show.open();
+  }
+  showEnded(id) { this.show = null; const it = this.lib.items.get(id); if (this.viewer) this.viewer.goTo(id); else if (it && this.view !== 'albums') { this.grid.cursor = id; this.grid.see(id, true); this.grid.marks(); } this.refocus(); }
+  refocus() { (this.viewer?.el || (this.view === 'albums' ? this.body.querySelector('button') : this.grid.scroll))?.focus({ preventScroll: true }); }
   menuFor(id, near, single = false) { this.actsFor(!single && this.picked.has(id) ? this.order_() : [id], near, single); }
   actsFor(ids, near, single) {
     const list = ids.map((id) => this.lib.items.get(id)).filter(Boolean), one = list.length === 1 ? list[0] : null, ro = this.readonly, a = this.album, on = near instanceof Element; if (!list.length) return;
     const stars = list.every((i) => i.star), hid = list.every((i) => i.hide), still_ = list.some((i) => !i.video);
-    menu(near, [one && !single && ['Open', () => this.open(one.id), { icon: 'photos', keys: 'Enter' }], single && ['Play as a slide show', () => this.viewer.play(), { icon: 'play', keys: 'Space' }], null,
+    menu(near, [one && !single && ['Open', () => this.open(one.id), { icon: 'photos', keys: 'Enter' }], single && ['Play as a slide show', () => this.viewer.play(), { icon: 'play', keys: 'Space' }], single && ['Slide show…', () => P.show.open(this), { icon: 'tune' }], !single && list.length > 1 && ['Play as a slide show', () => this.play({ what: { kind: 'ids', ids } }), { icon: 'play' }], !single && list.length > 1 && ['Slide show…', () => P.show.open(this, { what: { kind: 'ids', ids } }), { icon: 'tune' }], null,
       !ro && ['Put into an album', () => this.albumMenu(on ? near : { x: near.x, y: near.y }, ids), { icon: 'add', keys: 'L' }], !ro && a && ['Take out of this album', () => { this.pick(null); this.change({ albums: [F.without(a, ids)] }, 'taking them out', `Taken out of ${a.name || 'the album'}. Still in Photos`); }, { icon: 'minus' }], !ro && a && one && ['Use as the cover', () => this.change({ albums: [F.changed(a, { cover: one.id })] }, 'the cover', 'This is the cover now'), { icon: 'album' }], null,
       !ro && !single && [stars ? 'Not a favourite any more' : 'Favourite', () => this.star(ids), { icon: 'star', keys: 'F' }], !ro && [hid ? 'Take out of the archive' : 'Archive', () => this.archive(ids), { icon: 'archive', keys: 'A' }], !ro && ['Change the date', () => P.dateDialog(this, ids), { icon: 'date' }], !ro && still_ && ['Turn right', () => this.turn(ids, 1), { icon: 'turn', keys: 'R' }], null,
       ['Download', () => this.download(ids), { icon: 'save' }], ['Save a copy without details', () => this.bareCopy(ids), { icon: 'share' }], null, !ro && ['Delete', () => this.remove(ids), { icon: 'bin', keys: 'Del', danger: true }]], { right: on });
@@ -262,7 +270,7 @@ class App {
     if (this.job) throw new Error('Pictures are still coming in. Wait until they are here, or press Stop.');
     if (this.viewer?.editor?.dirty) throw new Error('You are still editing a picture. Save it or leave it first.');
     await this.book.close();
-    this.over = true; P.ui.closePopup(true); this.viewer?.close(true); this.grid.over(); this.sees.disconnect(); this.end.abort(); clearTimeout(this.typing);
+    this.over = true; P.ui.closePopup(true); this.show?.close(); this.viewer?.close(true); this.grid.over(); this.sees.disconnect(); this.end.abort(); clearTimeout(this.typing);
     await this.lib.close(); this.root.remove();
   }
 }

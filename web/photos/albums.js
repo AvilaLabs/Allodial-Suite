@@ -42,7 +42,7 @@ function pickMenu(app, near, ids) {
 function albumActs(app, id, near) {
   const a = app.book.album(id); if (!a) return; const list = inside(app, a), ro = app.readonly;
   menu(near, [
-    ['Play as a slide show', () => { app.go(`album:${id}`); app.play(); }, { icon: 'play', off: !list.length }], ['Download', () => app.download(list.map((i) => i.id), a.name), { icon: 'save', off: !list.length }], null,
+    ['Play as a slide show', () => app.play({ what: { kind: 'albums', ids: [id] } }), { icon: 'play', off: !list.length }], ['Slide show…', () => P.show.open(app, { what: { kind: 'albums', ids: [id] } }), { icon: 'tune', off: !list.length }], ['Download', () => app.download(list.map((i) => i.id), a.name), { icon: 'save', off: !list.length }], null,
     !ro && 'Order', !ro && ['By date', () => app.change({ albums: [F.changed(app.book.album(id), { by: undefined })] }, 'the order'), { on: a.by !== 'own' }], !ro && ['Your own', () => { const b = app.book.album(id), now = F.sorted(b, (x) => app.lib.items.get(x)?.t ?? 0); if (b.by !== 'own') app.change({ albums: [now.length ? F.moved(b, now, [now[0]], now[1] ?? null) : F.changed(b, { by: 'own' })] }, 'the order', 'Drag the pictures into the order that you want'); }, { on: a.by === 'own' }], null,
     !ro && ['Rename', () => name(app, [], a), { icon: 'edit' }], !ro && ['Delete the album', () => { app.change({ away: [id] }, 'the album', `${a.name || 'The album'} is deleted. The pictures are still there`); if (app.view === `album:${id}`) app.go('albums'); }, { icon: 'bin', danger: true }],
   ], { right: near instanceof Element });
