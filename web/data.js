@@ -67,6 +67,7 @@ function madeUpFiles() {
 
   put('sheet', 'Invoices.alsheet', work, 88e3, [[82, L], [51, L, { size: 91e3 }], [22, D, { size: 97e3 }], [5, L, { size: 99e3 }]], { body: { rows: [['No.', 'For', 'Sum'], ['101', 'Orchard survey', '1,400'], ['102', 'Boundary stones', '380'], ['103', 'Two site plans', '960'], ['104', 'Drone day', '720']] } });
   put('doc', 'Proposal, river plot.aldoc', work, 61e3, [[26, L], [14, L, { size: 66e3 }], [5.4, D, { size: 71e3 }]], { body: { title: 'River plot', paras: ['We would measure the plot in two days and set four stones.', 'The river has moved since 1954, so the eastern line needs a second look.'] } });
+  put('form', 'Garden day in spring.alform', null, 9e3, [[4, D], [1.2, L, { size: 11e3 }]], { body: Forms.preview(Forms.write(Forms.sample())) });
   put('zip', 'Site photos.zip', work, 1.24e9, [[19, D]]);
   put('text', 'Calls.txt', work, 240, [[17, L, { body: { text: 'Ask about the old map.\nThe gate code is on the back of the letter.' } }], [2.6, L, { body: { text: 'Ask about the old map. Done.\nThe gate code is on the back of the letter.\nRing the river people on Tuesday.' } }]]);
   put('zip', 'Drone, raw.zip', work, 5.9e9, [[21, D]]);

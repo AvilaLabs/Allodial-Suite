@@ -88,6 +88,20 @@ files! {
     "sheets/tools.js" SCRIPT;
     "sheets/print.js" SCRIPT;
     "sheets/sample.js" SCRIPT;
+    "forms/forms.css" "text/css; charset=utf-8";
+    "forms/base.js" SCRIPT;
+    "forms/fill.js" SCRIPT;
+    "forms/sent.js" SCRIPT;
+    "forms/file.js" SCRIPT;
+    "forms/merge.js" SCRIPT;
+    "forms/edit.js" SCRIPT;
+    "forms/sums.js" SCRIPT;
+    "forms/out.js" SCRIPT;
+    "forms/samples.js" SCRIPT;
+    "forms/ui.js" SCRIPT;
+    "forms/builder.js" SCRIPT;
+    "forms/results.js" SCRIPT;
+    "forms/forms.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }

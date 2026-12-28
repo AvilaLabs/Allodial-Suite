@@ -192,6 +192,8 @@ def own_key(at: pathlib.Path):
     a.until('another one doesn’t do', "/isn't the password/.test(window.said)")
     a.js("real.keys.password('four quiet hedgehogs')")
     a.until('the right one does', f"S.ready&&!!{FILE % '`Password.txt`'}")
+    a.js("Forms.exports.html(Forms.write(Forms.sample()),'x').then(b=>b.text()).then(t=>{window.sent=t})")
+    a.until('a form can be made into a page to send', "/script-src 'sha256-/.test(window.sent)")
     a.close()
 
 

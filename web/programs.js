@@ -1,10 +1,11 @@
-// What Drive knows about Docs and Sheets. Each is an editor for one kind of file, as docs/PROGRAMS.md describes. It gets
+// What Drive knows about its programs. Each is an editor for one kind of file, as docs/PROGRAMS.md describes. It gets
 // bytes and gives bytes back, and everything about versions, conflicts and other computers stays here.
 'use strict';
 
 const PROGRAMS = {
   doc: { of: Docs, name: 'Docs', blank: 'Untitled', new: 'New document', from: ['docx', 'md', 'markdown'], office: 'docx' },
   sheet: { of: Sheets, name: 'Sheets', blank: 'Untitled', new: 'New spreadsheet', from: ['xlsx', 'csv', 'tsv'], office: 'xlsx' },
+  form: { of: Forms, name: 'Forms', blank: 'Untitled', new: 'New form', from: [], office: 'csv' },
 };
 const programOf = (f) => PROGRAMS[f.type]?.of;
 const programFor = (name) => Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of.ending === extension(name));
@@ -17,6 +18,7 @@ async function bytesOf(f, v) {
   // The made-up files only have what their small picture shows.
   const b = v.body, out = new TextEncoder();
   return b.bytes ??= !b.title && !b.rows ? programOf(f).blank()
+    : f.type === 'form' ? Forms.write(Forms.sample())
     : f.type === 'doc' ? await Docs.imports.md(out.encode([`# ${b.title}`, ...(b.paras || [])].join('\n\n')))
     : await Sheets.imports.csv(out.encode(b.rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')));
 }
