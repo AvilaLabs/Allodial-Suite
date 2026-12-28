@@ -1,0 +1,39 @@
+import { live, sleep, F, textOf, setText } from './live.mjs';
+await live('clash', 7403, async (w) => {
+  const A = await w.browser(), B = await w.browser(), a = await A.window(), b = await B.window(); await a.ready(); await b.ready();
+  await a.add([['Letter.txt', 'Dear Ana,\nhello'], ['Pic.bin', 'v1']]); await a.safe(); await w.until('there', async () => (await b.names()).length === 2);
+  // typing on while the other one saves
+  await b.click(b.item('Letter.txt'), { times: 2, wait: 700 }); await b.js(`$('dialog.viewer textarea').focus()`);
+  await b.js(`$('dialog.viewer textarea').setSelectionRange(99,99)`);
+  await b.type(' from B'); 
+  await setText(a, 'Letter.txt', 'Dear Ana,\nhello from A');
+  await sleep(1300); await b.type(' again'); await sleep(1000); await b.type(' and more');
+  await w.until('two versions are kept on A', () => a.js(`!!${F('Letter.txt')}.clash`), 12000);
+  await w.until('and on B', () => b.js(`!!${F('Letter.txt')}.clash`), 8000);
+  await sleep(2500);
+  const both = async (p) => p.js(`(async()=>{const f=${F('Letter.txt')};return [(await real.open(f,cur(f))).text,(await real.open(f,f.clash)).text].sort()})()`);
+  const [x, y] = [await both(a), await both(b)];
+  w.check('nothing typed is lost', x.join('|') === 'Dear Ana,\nhello from A|Dear Ana,\nhello from B again and more', x);
+  w.check('both see the same two', x.join() === y.join(), y);
+  await b.shot('live-clash-typing'); 
+  w.check('what is typed stays on the screen', await b.js(`$('dialog.viewer textarea').value`) === 'Dear Ana,\nhello from B again and more', await b.js(`$('dialog.viewer textarea')?.value`));
+  await b.key('Escape'); await sleep(500);
+  w.check('one file in the list', (await a.names()).join() === 'Letter.txt,Pic.bin', await a.names());
+  await a.click(a.text('1 with two', '#foot'), { wait: 700 }); await a.shot('live-clash');
+  await a.js(`[...document.querySelectorAll('dialog button')].filter(e=>/Keep this one/.test(e.textContent))[1].click()`); await sleep(500);
+  await w.until('decided on B too', () => b.js(`!${F('Letter.txt')}.clash&&!${F('Letter.txt')}.waiting`));
+  await a.safe(); await b.safe();
+  w.check('the same text on both', await textOf(a, 'Letter.txt') === await textOf(b, 'Letter.txt'), [await textOf(a, 'Letter.txt'), await textOf(b, 'Letter.txt')]);
+  // not text: both put something new
+  const put = (p, t) => p.js(`(()=>{const f=${F('Pic.bin')};const o=real.withFile(new File(['${t}'],'Pic.bin'));change([[f,{body:o,size:o.size,ver:null}]],'edited')})()`);
+  await Promise.all([put(a, 'from A!'), put(b, 'from B?!')]);
+  await w.until('two versions of the other kind', () => b.js(`!!${F('Pic.bin')}.clash`), 12000);
+  await b.click(b.text('1 with two', '#foot'), { wait: 700 }); await b.shot('live-clash-pic');
+  await b.click(b.text('Keep both', 'dialog'), { wait: 700 });
+  await w.until('two files on A', async () => (await a.names()).length === 3); console.log(await a.names());
+  // deleted there while written here
+  await a.click(a.item('Letter.txt'), { times: 2, wait: 700 }); await a.js(`$('dialog.viewer textarea').focus()`); await a.type('!!');
+  await b.js(`remove([${F('Letter.txt')}.id])`); await sleep(4500);
+  await w.until('what is written outlives deleting', async () => (await b.names()).includes('Letter.txt') && (await textOf(b, 'Letter.txt')).includes('!!'));
+  await a.safe(); await b.safe();
+});

@@ -1,0 +1,44 @@
+import { live, sleep } from './live.mjs';
+await live('basic', 7401, async (w) => {
+  const A = await w.browser(), a = await A.window();
+  await a.ready();
+  await a.shot('live-empty');
+  await a.add([['Notes.txt', 'milk and bread'], ['Big.bin', 2500000], ['Page.html', '<script>top.hacked=1</script>']]);
+  await w.until('three files', async () => (await a.names()).length === 3);
+  await a.safe();
+  await a.shot('live-three');
+  // the second window
+  const b = await A.window();
+  await b.ready();
+  w.check('the second window shows the same', (await b.names()).join() === 'Big.bin,Notes.txt,Page.html', await b.names());
+  // reload
+  await a.load(); await a.ready();
+  w.check('still there after a reload', (await a.names()).length === 3, await a.names());
+  // another browser
+  const B = await w.browser(), c = await B.window();
+  await c.ready();
+  await w.until('another browser shows the same', async () => (await c.names()).join() === 'Big.bin,Notes.txt,Page.html', 20000);
+  // the bytes come back
+  const sum = await c.js(`(async()=>{const f=[...S.files.values()].find(f=>cur(f).name==='Big.bin');const b=await real.open(f,cur(f));const u=new Uint8Array(await b.blob.arrayBuffer());return u.length===2500000&&u.every((x,i)=>x===((i*7+(i>>8))&255))})()`);
+  w.check('the big one came back byte for byte', sum);
+  // rename in one, seen in all
+  await b.js(`(()=>{const f=[...S.files.values()].find(f=>cur(f).name==='Notes.txt');change([[f,{name:'Shopping.txt'}]],'renamed');render()})()`);
+  await w.until('a new name in the other window', async () => (await a.names()).includes('Shopping.txt'));
+  await w.until('a new name in the other browser', async () => (await c.names()).includes('Shopping.txt'), 15000);
+  // open a text and read it
+  await c.click(c.item('Shopping.txt'), { times: 2, wait: 900 });
+  await w.until('the text shows', () => c.js(`$('dialog.viewer textarea')?.value==='milk and bread'`));
+  await c.shot('live-text');
+  // write in it; the first window sees it
+  await c.js(`$('dialog.viewer textarea').focus()`); await c.type(' and eggs');
+  await a.click(a.item('Shopping.txt'), { times: 2, wait: 900 });
+  await w.until('what was typed shows in the other browser', () => a.js(`$('dialog.viewer textarea')?.value.includes('eggs')`), 15000);
+  await a.key('Escape'); await c.key('Escape'); await sleep(500);
+  // delete a file, bring it back elsewhere
+  await a.js(`remove([[...S.files.values()].find(f=>cur(f).name==='Big.bin').id])`);
+  await w.until('deleted in the other browser', async () => !(await c.names()).includes('Big.bin'), 15000);
+  await c.js(`go('deleted')`); await sleep(400); await c.shot('live-deleted');
+  await c.js(`bringBack([[...S.files.values()].find(f=>cur(f).name==='Big.bin').id])`);
+  await w.until('back in the first', async () => (await a.names()).includes('Big.bin'), 15000);
+  w.check('nothing was let through', !(await a.js('window.hacked||0')));
+});
