@@ -261,7 +261,7 @@ function card(app, s) {
   if (e.others) out.push(...othersOf(app, e, (k, v, use) => app.settle(s, k, v, use)));
   if (e.state === 'cancelled') out.push(h('p', { class: 'alcal-hint alcal-wrong' }, 'This has been cancelled.'));
   if (e.place) out.push(line('place', h('p', {}, linked(e.place))));
-  if (e.link) out.push(line('link', link(e.link, 'Join the call')));
+  if (e.link) out.push(line('link', /^https?:/i.test(e.link) ? link(e.link, 'Join the call') : h('p', {}, e.link)));
   if (e.notes) out.push(line('notes', h('p', { class: 'alcal-notes' }, linked(plainNotes(e.notes)))));
   if (guests.length) { const n = (a) => guests.filter(([, g]) => (g.answer || 'open') === a).length, some = ['yes', 'maybe', 'no', 'open'].filter(n).map((a) => `${n(a)} ${{ yes: 'coming', maybe: 'maybe', no: 'not coming', open: 'haven’t answered' }[a]}`.replace('1 haven’t', '1 hasn’t')); out.push(line('people', h('p', {}, `${guests.length} ${guests.length === 1 ? 'guest' : 'guests'}`, h('small', {}, some.join(', '))), h('div', { class: 'alcal-guests' }, guests.slice(0, 200).map(([m, g]) => h('div', { class: `alcal-guest alcal-a-${g.answer || 'open'}` }, mark((ANSWER[g.answer] || ANSWER.open)[1]), h('span', {}, app.isMe(m) ? `${nameOf(g, m)} (you)` : nameOf(g, m), g.words ? h('small', {}, `“${g.words}”`) : null), h('span', { class: 'alcal-sr' }, (ANSWER[g.answer] || ANSWER.open)[0])))))); }
   if (e.remind?.length) out.push(line('bell', h('p', {}, e.remind.map((m) => remindWords(m, s.day, app.clock)).map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join(', '))));
