@@ -1,0 +1,22 @@
+[workspace]
+members = ["core", "host", "drive", "web/engine"]
+resolver = "2"
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# Tests hash and seal a lot, so the outside crates are always optimized.
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev]
+opt-level = 1
+
+# What the browser gets. If something impossible happens there, it stops instead of going on.
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = true

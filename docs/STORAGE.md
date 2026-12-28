@@ -1,0 +1,214 @@
+# How the files are kept
+
+This is what is built. It is for one person with several computers. [SHARING.md](SHARING.md) has what comes later, when there is more
+than one person.
+
+
+## 1. What there is
+
+You have a folder on each of your computers, or a page open in a browser, and a host somewhere that all of them can reach. The host keeps two kinds of
+things and knows how to do very little with them. It can store one and it can give it back. It has no way to change one or
+to delete one.
+
+A *piece* is a part of a file, sealed and filled up to 64 KB or 1 MB. A file is cut into as many as it needs.
+
+A *lane* is what one computer has to say, as a row of blocks of 1 KB. While the program runs, it adds a block every ten
+seconds. If something changed, the block says what. If nothing did, the block is filler, and from outside the two look the same.
+
+After each piece it stores, the program sends one more block without waiting. If you add a thousand files, your other computers would
+otherwise hear of them a few at a time, every ten seconds. There is one for each piece whether or not it is needed. The
+host has seen the pieces already, so counting the blocks tells it nothing more.
+
+
+## 2. The key
+
+Your words give a seed, and the seed gives an everyday key for the suite, on the same path that Allodial Key uses for its other
+everyday keys. Every other key is a hash of that one, with a different label for each use. The computer holds the everyday key and
+never needs the words again.
+
+There is a first everyday key, a second, a third and so on. You only move to the next one if a computer is stolen.
+
+
+## 3. Saving a file
+
+The program looks through the folder. If a file is new or has changed, it cuts it into pieces, seals them under a fresh key for that
+version, and sends them. Only when all of them are stored does it write down that there is a new version, first on your own disk
+and then in its lane.
+
+A version names the version it was made from. If you edit a file on two computers before they hear of each other, there are
+two versions made from the same one, and the program can see that neither replaces the other. It keeps both. The newer one
+has the name and the other is put beside it, as "notes (other version, 2026-12-27, 1a2b3c4d).txt".
+
+Deleting a file is a version too, one that says the file is gone. The old versions are still at the host, so all of it can be taken back.
+
+
+## 4. Reading what the others did
+
+Each lane has a new name every day. The name is a hash of the key, the number of the computer and the date, so your computers can work out where to look
+and nobody else can. A key has room for 64 computers. If all the numbers are taken, a new computer still gets everything, and says that
+it can only receive.
+
+A block says where in the row it belongs. If one is missing there is a hole, and the reader says so in its own next
+block. The writer also reads its own lane back. If the host said it stored a block and didn't, the writer sends it again. If the
+writer is gone, another computer that knows what was in it says it again after an hour.
+
+The date comes from the host, because every computer has to look in the same place. If the host's clock is within two days of yours it doesn't
+matter that it is off, since lanes are read from a few days before and after. If it is further off than that, the program stops and
+tells you that one of the clocks is wrong. If they never agreed since the folder was set up, it does sync, but it doesn't call
+anything safe until they do. Then it says everything again.
+
+The program calls a file safe when its pieces are stored and it has read its own lane back and found everything there. Until then it
+says what is still waiting, and why.
+
+
+## 5. Changing the folder without losing anything
+
+Before a downloaded file goes into the folder, every byte of it is checked. The file it replaces is not deleted. It is moved aside for ten
+minutes, and if some program was still writing to it, it comes back under another name.
+
+A downloaded file can only be read by you, unless the one it replaces was open to others.
+
+A file that changed since the program last looked is never replaced. Neither is one that the program doesn't know. If a folder can't be read, or a
+disk isn't plugged in, nothing in it counts as deleted. One file that can't be changed doesn't hold up the others.
+
+The program can be stopped at any moment. It writes down which files it is about to touch before it touches them. When it starts again it knows which
+ones it can't be sure about, and it treats those as new files, so the worst that happens is a second copy.
+
+
+## 6. Coming back from the words
+
+Once a month each computer leaves a backup at the host, with the list of all files and versions and how far it had read each lane. It only does
+this once everything in the list has also been said in its lane.
+
+A new computer needs the words and the address of the host. It works out the names under which the backups would be, takes the newest from each
+computer, reads the lanes from there on, and downloads the files. Adding a second computer and recovering after a fire are
+the same thing.
+
+Once a day each computer asks whether the host still has the pieces of the files in its folder, and reads a few back to check them. If some are gone or damaged,
+it sends them again. It can't do that for old versions, since it doesn't have those any more.
+
+You can put back one old version of a file, or the whole folder as it was at some moment. The program goes by its own notes for that, so it doesn't
+matter what a thief's computer said about the time. Names come back too. What is there now stays in the history.
+
+
+## 7. A copied folder
+
+If you copy the whole folder to another computer, or put a disk back from an old image, two programs write under one number. Each
+of them finds blocks in the lane that it didn't write. It then takes a new number, says everything it knows again, and reads
+the old lane as somebody else's.
+
+
+## 8. A stolen computer
+
+Whoever has your computer unlocked has the everyday key. They can read everything there is and add to it. They can't delete
+anything at the host, because the host can't either.
+
+You move to the next everyday key and put everything back to how it was before the theft. The new key comes from the words, so it isn't on
+the stolen computer. Your other computers need the words once to follow.
+
+The first computer that moves says so under the old key, and writes down under the new one how far it had read each of the others. A computer that
+follows later brings along what was done on it. What it heard from others after that point doesn't count, since it could be the thief. A computer that
+hasn't followed yet says so, and calls nothing safe.
+
+After that the thief hears nothing new and nobody listens to them. What they could read before, they can still read.
+
+The program you can try doesn't have a command for this yet. It is in the base and tested there.
+
+
+## 9. In a browser
+
+The page is a computer without a folder. The same Rust code runs in it, compiled to WebAssembly. A file is sealed in the browser before it is
+sent, and it is only fetched when you open it or when its small picture comes into sight.
+
+One worker does this for all the windows of a browser. It is the only part that can connect to anything, and only to the host the page came
+from. The page itself can't connect at all.
+
+The worker keeps its notes in the storage of the browser. They are sealed, and nothing is said in the lane before it is written down there. If
+the browser is closed in the middle, it goes on where it was. A file that was still being sent has to be added again, and the page
+warns you when you close it too early.
+
+A browser may forget its storage. Then the page reads everything from the host again, and the next change you make in it takes a new number. The page only takes
+a number with its first change, so looking at your files uses up none.
+
+You can go back in time on the page, for one file or for everything. If a text is open while somebody changes it on another computer, the new text
+shows. If you were typing, both versions are kept and the page asks you which one you want.
+
+
+## 10. What the host learns
+
+It sees sealed blocks and pieces, and names that look random. It doesn't see contents, file names, folders, or how many files there are.
+
+It does learn these things today.
+
+- How much you store, to the nearest piece. One large file is a row of large pieces that arrive together, so its size can be guessed.
+- When you save the contents of a file. A new name or a deletion hides in the steady blocks. Pieces don't.
+- When a page opens a file, and roughly how large the file is. A folder on your computer has everything already and asks for nothing.
+- When each computer is on.
+- Which lanes and pieces belong to one person, since they are asked for over one connection. Your computers are also connected with each other this way.
+- Where you are, by your internet address, once this runs over the internet. Tor isn't in it yet.
+
+A host that is dishonest can refuse to give things back, or act as if the newest blocks don't exist. It can't make up a file or change one.
+
+
+## 11. What is missing
+
+- **It only runs on one computer.** The program refuses a host that isn't on the same machine, because the connection has no protection of its own yet.
+- **It only has the public test words as its key.** There is no way to type others in.
+- **Nothing is ever cleaned up.** Every version stays, and so does all the filler, which is about 9 MB a day for a computer that is always on. The
+  program's own notes grow too.
+- **There is no limit** on how much somebody stores, and no way to pay.
+- **If the only copy is damaged, it is gone.** An old version is only at the host. So is what a computer said shortly before it was stolen, if no
+  other computer had heard it. If the host loses that, nobody can bring it back, and only some of it can be noticed.
+- **The page comes from the host.** That is fine while the host is your own computer. A dishonest one could send a page that steals your files, so later it has to come
+  from somewhere else.
+- The page can't remove anything for good, move to a new key after a theft, download a whole folder or search inside files.
+- A browser may put a large file that you opened on your disk for a while, without sealing it.
+- What you can try now sends a block every second and not every ten, so that you don't have to wait.
+- If the host's clock and yours are wrong together, by more than a few days, the program can't tell.
+- Links, and the finer rights of files, aren't kept. Only whether a file is a program is.
+- Everything has been tried on Linux only, and the page only in Brave and Firefox.
+
+
+## 12. How it is tested
+
+`core/tests/storm.rs` is a simulator. It has up to five computers and one host, and somebody who writes, edits, renames and deletes files on
+them. Programs are stopped in the middle of what they do, the network fails before or after the host did its part, the host throws away blocks it said it
+had stored, computers are stolen, folders are copied and put back from old images, and months pass. The key is changed, folders are put back to how they
+were, clocks are wrong by days or by months, and the host loses or damages part of what it has. Every content is unique, so each
+one can be followed. At the end these have to hold.
+
+- What nobody replaced or deleted is in the folder, on every computer.
+- What was once called safe can be brought back with the words and the host alone.
+- All computers show the same folder, and so does a new one.
+- A folder that is put back shows what it did then.
+
+`core/tests/cases.rs` has one kind of trouble at a time. A thief deletes everything, the host loses or damages every piece, a folder can't be read, a
+disk isn't there. `core/tests/review.rs` has the faults that a review of the first version found, one test for each, and it has grown since.
+
+`core/tests/web.rs` has two browsers and a folder that change the same files in random ways. All of them have to show the same in the end, and what the page
+says about each file has to agree with the folder. The page itself has no tests in here yet.
+
+No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
+
+    cargo test                                                     # about two minutes
+    STORM_FROM=1000 STORM_RUNS=50 cargo test --test storm          # other seeds
+
+
+## 13. Trying it
+
+    rustup target add wasm32-unknown-unknown
+    web/build.sh
+    cargo run -p allodial-drive -- demo ~/allodial-demo
+
+Then open http://127.0.0.1:7391 in a browser. `web/build.sh` makes the part that runs in there, and it needs a clang that knows WebAssembly.
+
+You also get two folders, `laptop` and `desktop`, and a host in a third. Put files in one and they appear in the other and on the page. The `host` folder is all that
+a host would have. Stop it whenever you like, delete the `laptop` folder, and start it again.
+
+    cargo run -p allodial-drive -- history ~/allodial-demo/laptop/letter.txt
+    cargo run -p allodial-drive -- restore ~/allodial-demo/laptop/letter.txt 1
+    cargo run -p allodial-drive -- rewind ~/allodial-demo/laptop 10m
+
+If you only want the page, use `web` in place of `demo`.
+
+It is a first version. Don't put anything in it that matters to you.

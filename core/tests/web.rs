@@ -1,0 +1,578 @@
+//! A browser among computers with folders: what a person does in one has to be right in the other.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use suite_core::crypto::{seal_piece, sha256, PIECE_ROOM};
+use suite_core::drive::{Drive, Outside};
+use suite_core::host::{Blocks, Host, MemoryHost, Name, Put};
+use suite_core::model::{Content, FileData, Id};
+use suite_core::rows::Keep;
+use suite_core::web::{Change, New, Shown, Web};
+use suite_core::{Fail, Result};
+
+/// The storage of a browser. It is still there when the page is opened again.
+#[derive(Clone, Default)]
+struct Notes(Arc<Mutex<(Vec<u8>, Small)>>);
+
+type Small = BTreeMap<String, Vec<u8>>;
+
+impl Keep for Notes {
+    fn entries(&self) -> Result<Vec<u8>> {
+        Ok(self.0.lock().unwrap().0.clone())
+    }
+    fn add(&mut self, b: &[u8]) -> Result<()> {
+        self.0.lock().unwrap().0.extend_from_slice(b);
+        Ok(())
+    }
+    fn cut(&mut self, len: u64) -> Result<()> {
+        self.0.lock().unwrap().0.truncate(len as usize);
+        Ok(())
+    }
+    fn save(&mut self, name: &str, b: &[u8]) -> Result<()> {
+        self.0.lock().unwrap().1.insert(name.into(), b.to_vec());
+        Ok(())
+    }
+    fn load(&self, name: &str) -> Result<Vec<u8>> {
+        self.0.lock().unwrap().1.get(name).cloned().ok_or_else(|| Fail::Disk("not there".into()))
+    }
+}
+
+/// A host whose line can be cut.
+struct Line {
+    host: MemoryHost,
+    cut: Mutex<bool>,
+}
+
+impl Line {
+    fn up(&self) -> Result<&MemoryHost> {
+        if *self.cut.lock().unwrap() {
+            Err(Fail::Host("no connection".into()))
+        } else {
+            Ok(&self.host)
+        }
+    }
+}
+
+impl Host for Line {
+    fn now(&self) -> Result<u64> {
+        self.up()?.now()
+    }
+    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
+        self.up()?.put_block(lane, secret, number, block)
+    }
+    fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
+        self.up()?.get_blocks(lanes)
+    }
+    fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
+        self.up()?.put_piece(name, body)
+    }
+    fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
+        self.up()?.get_piece(name)
+    }
+    fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+        self.up()?.have(names)
+    }
+}
+
+const START: u64 = 20_815 * 86_400 + 40_000;
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+thread_local!(static SALT: RefCell<u64> = const { RefCell::new(0) });
+
+struct World {
+    line: Arc<Line>,
+    dir: PathBuf,
+}
+
+impl World {
+    fn new() -> World {
+        let line = Line { host: MemoryHost::default(), cut: Mutex::new(false) };
+        *line.host.time.lock().unwrap() = START;
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("allodial-web-test-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        World { line: Arc::new(line), dir }
+    }
+
+    fn outside(&self) -> Outside {
+        let salt = SALT.with(|s| {
+            *s.borrow_mut() += 1;
+            *s.borrow()
+        });
+        let (mut n, line) = (salt << 32, self.line.clone());
+        Outside {
+            host: self.line.clone(),
+            random: Box::new(move |b| {
+                for c in b.chunks_mut(32) {
+                    n += 1;
+                    c.copy_from_slice(&sha256(&n.to_be_bytes())[..c.len()]);
+                }
+            }),
+            clock: Box::new(move || *line.host.time.lock().unwrap()),
+        }
+    }
+
+    fn browser(&self, notes: &Notes) -> Web {
+        let mut w = Web::open(Box::new(notes.clone()), vec![[1; 32], [2; 32]], self.outside(), "Browser").unwrap();
+        w.round().unwrap();
+        w
+    }
+
+    fn folder(&self, name: &str) -> Drive {
+        let dir = self.dir.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut d = Drive::create(&dir, vec![[1; 32], [2; 32]], self.outside()).unwrap().0;
+        d.name = Some(name.into());
+        d
+    }
+
+    fn wait(&self, seconds: u64) {
+        *self.line.host.time.lock().unwrap() += seconds;
+    }
+
+    fn cut(&self, cut: bool) {
+        *self.line.cut.lock().unwrap() = cut;
+    }
+
+    fn sync(&self, webs: &mut [&mut Web], drives: &mut [&mut Drive]) {
+        for _ in 0..12 {
+            self.wait(1);
+            for w in webs.iter_mut() {
+                w.round().unwrap();
+                while w.beat().unwrap() {}
+            }
+            for d in drives.iter_mut() {
+                d.round().unwrap();
+                while d.beat().unwrap() {}
+            }
+        }
+        for w in webs.iter() {
+            assert!(w.status().safe, "{:?}", w.status());
+            assert!(w.show().iter().all(|f| !f.moving));
+        }
+        for d in drives.iter() {
+            assert!(d.status.safe, "{:?}", d.status);
+        }
+        let states: Vec<_> =
+            webs.iter().map(|w| w.state().dump()).chain(drives.iter().map(|d| d.state.dump())).collect();
+        assert!(states.windows(2).all(|s| s[0] == s[1]), "they don't know the same");
+        for s in webs.iter() {
+            check(s, webs[0].state().layout().into_iter().map(|(p, w)| (p, w.content)).collect());
+        }
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// What the page shows has to be what a folder would have in it, found by walking up from every file.
+fn check(w: &Web, layout: BTreeMap<Vec<u8>, Content>) {
+    let all: BTreeMap<Id, Shown> = w.show().into_iter().map(|s| (s.id, s)).collect();
+    let mut seen = BTreeMap::new();
+    for s in all.values() {
+        assert!(s.life.windows(2).all(|m| m[0].at < m[1].at));
+        if let Some(path) = path_of(&all, s.id) {
+            let v = &w.state().files[&s.id].versions[&s.life.last().unwrap().version];
+            if seen.insert(path.clone().into_bytes(), v.content.clone()).is_some() {
+                tell(w, &all);
+                panic!("two at {path}");
+            }
+        }
+    }
+    let paths = |m: &BTreeMap<Vec<u8>, Content>| -> Vec<String> {
+        m.keys().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
+    };
+    if paths(&seen) != paths(&layout) {
+        tell(w, &all);
+    }
+    assert_eq!(paths(&seen), paths(&layout));
+    assert!(seen.iter().all(|(p, c)| c.same(&layout[p])));
+}
+
+/// For when it went wrong.
+fn tell(w: &Web, all: &BTreeMap<Id, Shown>) {
+    let short = |id: &Id| format!("{:02x}{:02x}", id[0], id[1]);
+    for (id, f) in &w.state().files {
+        println!("{} at {:?}", short(id), f.place.as_ref().map(|p| String::from_utf8_lossy(&p.1).into_owned()));
+        for ((stamp, path), when) in &f.places {
+            println!("     place {stamp:?} {} {}", when % 1000, String::from_utf8_lossy(path));
+        }
+        for v in f.versions.values() {
+            let parents: Vec<String> = v.parents.iter().map(short).collect();
+            let what = match &v.content {
+                Content::File(f) => short(&f.hash[..16].try_into().unwrap()),
+                c => format!("{c:?}"),
+            };
+            println!("     version {} {:?} {} {what} from {parents:?}", short(&v.id), v.stamp, v.when % 1000);
+        }
+        for m in all.get(id).iter().flat_map(|s| &s.life) {
+            let folder = m.folder.as_ref().map(short);
+            println!("     shown {} by {} {} {} in {folder:?} gone {}", m.at % 1_000_000, m.by, m.what, m.name, m.gone);
+        }
+    }
+}
+
+fn path_of(all: &BTreeMap<Id, Shown>, id: Id) -> Option<String> {
+    let m = all.get(&id)?.life.last()?;
+    match m.folder {
+        _ if m.gone => None,
+        None => Some(m.name.clone()),
+        Some(f) => Some(format!("{}/{}", path_of(all, f)?, m.name)),
+    }
+}
+
+fn id(n: u8) -> Id {
+    [n; 16]
+}
+
+fn send(w: &mut Web, line: &Line, body: &[u8]) -> New {
+    let (sealed, key) = w.new_seal();
+    let mut parts = vec![];
+    for part in body.chunks(PIECE_ROOM) {
+        let p = seal_piece(&key, part);
+        assert_eq!(line.put_piece(p.name, &p.body).unwrap(), Put::Stored);
+        parts.push(sha256(part));
+    }
+    let size = body.len() as u64;
+    New::File(FileData { size, hash: sha256(body), executable: false, modified: (0, 0), sealed, parts })
+}
+
+fn add(file: Id, folder: Option<Id>, name: &str, content: New) -> Change {
+    Change { file, place: Some((folder, name.into())), content: Some(content), base: None }
+}
+
+fn put(file: Id, folder: Option<Id>, name: &str) -> Change {
+    Change { file, place: Some((folder, name.into())), content: None, base: None }
+}
+
+fn become_(file: Id, content: New) -> Change {
+    Change { file, place: None, content: Some(content), base: None }
+}
+
+fn on_disk(d: &Path) -> BTreeMap<String, Option<String>> {
+    let (mut all, mut todo) = (BTreeMap::new(), vec![d.to_path_buf()]);
+    while let Some(at) = todo.pop() {
+        for e in std::fs::read_dir(at).unwrap() {
+            let p = e.unwrap().path();
+            if p.ends_with(".allodial-drive") {
+                continue;
+            }
+            let name = p.strip_prefix(d).unwrap().to_string_lossy().into_owned();
+            if p.is_dir() {
+                all.insert(name, None);
+                todo.push(p);
+            } else {
+                all.insert(name, Some(std::fs::read_to_string(p).unwrap()));
+            }
+        }
+    }
+    all
+}
+
+fn names(d: &Path) -> Vec<String> {
+    on_disk(d).into_keys().collect()
+}
+
+fn life(w: &Web, file: Id) -> Vec<&'static str> {
+    w.show().into_iter().find(|s| s.id == file).map(|s| s.life.iter().map(|m| m.what).collect()).unwrap_or_default()
+}
+
+#[test]
+fn a_browser_and_a_folder_show_the_same() {
+    let w = World::new();
+    let (mut b, mut d) = (w.browser(&Notes::default()), w.folder("Laptop"));
+    let dir = w.dir.join("Laptop");
+    assert_eq!(b.number(), 0, "it only looked, so it takes no number");
+    std::fs::write(dir.join("from the laptop.txt"), "hello").unwrap();
+    let note = send(&mut b, &w.line, b"one");
+    b.change(&[add(id(1), None, "House", New::Folder), add(id(2), Some(id(1)), "note.txt", note)]).unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    assert_eq!(on_disk(&dir)["House/note.txt"].as_deref(), Some("one"));
+    assert!(b.show().iter().any(|s| s.life[0].name == "from the laptop.txt" && s.life[0].by == d.computer()));
+    let known: Vec<String> = b.computers().into_iter().map(|c| c.name).collect();
+    assert!(known.contains(&"Laptop".to_string()) && known.contains(&"Browser".to_string()), "{known:?}");
+
+    // A folder that is renamed takes everything along, and nothing in it seems to have moved.
+    b.change(&[put(id(1), None, "Home")]).unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    assert_eq!(names(&dir), ["Home", "Home/note.txt", "from the laptop.txt"]);
+    assert_eq!(life(&b, id(1)), ["added", "renamed"]);
+    assert_eq!(life(&b, id(2)), ["added"]);
+
+    // The other way round.
+    std::fs::rename(dir.join("Home/note.txt"), dir.join("note.txt")).unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    assert_eq!(life(&b, id(2)), ["added", "moved"]);
+    std::fs::write(dir.join("note.txt"), "two").unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    assert_eq!(life(&b, id(2)), ["added", "moved", "edited"]);
+
+    // An old version comes back.
+    let first = b.show().into_iter().find(|s| s.id == id(2)).unwrap().life[0].version;
+    b.change(&[become_(id(2), New::Like(id(2), first))]).unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    assert_eq!(on_disk(&dir)["note.txt"].as_deref(), Some("one"));
+    assert_eq!(life(&b, id(2)), ["added", "moved", "edited", "put back"]);
+}
+
+#[test]
+fn a_deleted_folder_comes_back_with_what_was_in_it() {
+    let w = World::new();
+    let (mut b, mut d) = (w.browser(&Notes::default()), w.folder("Laptop"));
+    let dir = w.dir.join("Laptop");
+    let (one, two) = (send(&mut b, &w.line, b"one"), send(&mut b, &w.line, b"two"));
+    b.change(&[
+        add(id(1), None, "House", New::Folder),
+        add(id(2), Some(id(1)), "Papers", New::Folder),
+        add(id(3), Some(id(2)), "lease.txt", one),
+        add(id(4), Some(id(1)), "old.txt", two),
+    ])
+    .unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    // One is deleted before, so it isn't part of it.
+    b.change(&[become_(id(4), New::Deleted)]).unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    for way in ["here", "in the folder"] {
+        if way == "here" {
+            b.change(&[become_(id(1), New::Deleted)]).unwrap();
+        } else {
+            std::fs::remove_dir_all(dir.join("House")).unwrap();
+        }
+        w.sync(&mut [&mut b], &mut [&mut d]);
+        assert!(names(&dir).is_empty());
+        let gone: Vec<Id> = b.show().iter().filter(|s| s.life.last().unwrap().gone).map(|s| s.id).collect();
+        assert_eq!(gone, [id(1), id(4)], "deleted {way}");
+        b.change(&[add(id(1), None, "House", New::Folder)]).unwrap();
+        w.sync(&mut [&mut b], &mut [&mut d]);
+        assert_eq!(names(&dir), ["House", "House/Papers", "House/Papers/lease.txt"], "deleted {way}");
+        assert_eq!(life(&b, id(3)), ["added"]);
+    }
+
+    // Another folder with the same name isn't the old one.
+    b.change(&[become_(id(1), New::Deleted)]).unwrap();
+    w.wait(5);
+    b.change(&[add(id(5), None, "House", New::Folder)]).unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    assert_eq!(names(&dir), ["House"]);
+
+    // Taken out of a folder in the same step in which the folder goes.
+    b.change(&[add(id(1), None, "House 1", New::Folder)]).unwrap();
+    w.wait(5);
+    b.change(&[become_(id(1), New::Deleted), put(id(2), None, "Papers")]).unwrap();
+    w.sync(&mut [&mut b], &mut [&mut d]);
+    assert_eq!(names(&dir), ["House", "Papers", "Papers/lease.txt"]);
+}
+
+#[test]
+fn both_edits_are_kept_and_one_is_chosen() {
+    let w = World::new();
+    let (mut a, mut b) = (w.browser(&Notes::default()), w.browser(&Notes::default()));
+    let one = send(&mut a, &w.line, b"one");
+    let first = a.change(&[add(id(1), None, "plan.txt", one)]).unwrap()[0].1;
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    // The second one was typing while the first one's change arrived.
+    let two = send(&mut a, &w.line, b"two");
+    a.change(&[Change { base: Some(first), ..become_(id(1), two) }]).unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    let three = send(&mut b, &w.line, b"three");
+    b.change(&[Change { base: Some(first), ..become_(id(1), three.clone()) }]).unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    let all = a.show();
+    let clash: Vec<&Shown> = all.iter().filter(|s| s.clash.is_some()).collect();
+    assert_eq!((all.len(), clash.len(), clash[0].id), (2, 1, id(1)));
+    let other = clash[0].clash.unwrap();
+    // The other one is chosen: it goes on top, and its own file goes away.
+    let theirs = all.iter().find(|s| s.id == other).unwrap().life[0].version;
+    a.change(&[become_(id(1), New::Like(other, theirs)), become_(other, New::Deleted)]).unwrap();
+    w.sync(&mut [&mut a, &mut b], &mut []);
+    assert!(b.show().iter().all(|s| s.clash.is_none()));
+    assert_eq!(b.state().layout().len(), 1);
+}
+
+#[test]
+fn it_goes_on_from_its_notes_and_from_nothing() {
+    let w = World::new();
+    let notes = Notes::default();
+    let mut b = w.browser(&notes);
+    let one = send(&mut b, &w.line, b"one");
+    b.change(&[add(id(1), None, "a.txt", one)]).unwrap();
+    // Closed before anything was sent.
+    drop(b);
+    let mut b = w.browser(&notes);
+    let number = b.number();
+    assert!(number > 0 && !b.status().safe);
+    w.sync(&mut [&mut b], &mut []);
+    assert_eq!(b.number(), number);
+
+    // Without a connection it still knows everything, and things can be moved around.
+    drop(b);
+    w.cut(true);
+    let mut b = w.browser(&notes);
+    assert!(!b.status().online);
+    b.change(&[put(id(1), None, "b.txt")]).unwrap();
+    assert_eq!(b.show()[0].life.last().unwrap().name, "b.txt");
+    assert!(b.beat().is_err());
+    drop(b);
+    w.cut(false);
+    let mut b = w.browser(&notes);
+    w.sync(&mut [&mut b], &mut []);
+
+    // The browser forgot its notes, or another one is used.
+    let c = w.browser(&Notes::default());
+    assert_eq!(c.show(), b.show());
+    assert_eq!(c.number(), 0);
+    let (key, f) = c.pieces(id(1), c.show()[0].head).unwrap();
+    let body = w.line.get_piece(suite_core::crypto::piece_name(&key, &f.parts[0])).unwrap().unwrap();
+    assert_eq!(suite_core::crypto::open_piece(&key, &f.parts[0], &body).unwrap(), b"one");
+}
+
+/// Many new files don't wait for one block after the other, and the host can't tell from the blocks how many
+/// files the pieces were.
+#[test]
+fn a_block_for_each_piece() {
+    let blocks = |names: &[&str], renamed: usize| {
+        let w = World::new();
+        let mut b = w.browser(&Notes::default());
+        let count = || w.line.host.lanes.lock().unwrap().values().map(|l| l.blocks.len()).sum::<usize>();
+        b.round().unwrap();
+        let made: Vec<Change> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| add(id(i as u8 + 1), None, n, send(&mut b, &w.line, &[i as u8])))
+            .collect();
+        b.change(&made).unwrap();
+        b.stored(40);
+        let before = count();
+        for i in 0..renamed {
+            b.change(&[put(id(1), None, &format!("{i}"))]).unwrap();
+        }
+        let mut beats = 1;
+        while b.beat().unwrap() {
+            b.round().unwrap();
+            beats += 1;
+        }
+        (beats, count() - before)
+    };
+    assert_eq!(blocks(&["a"], 0), (3, 43));
+    assert_eq!(blocks(&["a", "b", "c", "a long name for a file that takes more room"], 30), (3, 43));
+}
+
+#[test]
+fn what_makes_no_sense_changes_nothing() {
+    let w = World::new();
+    let mut b = w.browser(&Notes::default());
+    b.change(&[add(id(1), None, "A", New::Folder), add(id(2), Some(id(1)), "B", New::Folder)]).unwrap();
+    let before = b.state().layout();
+    assert!(b.change(&[put(id(1), Some(id(2)), "A")]).is_err(), "a folder in itself");
+    assert!(b.change(&[put(id(1), Some(id(1)), "A")]).is_err());
+    assert!(b.change(&[put(id(9), None, "x")]).is_ok(), "a name for something that never came");
+    for name in ["", ".", "..", "a//b", ".allodial-drive"] {
+        assert!(b.change(&[put(id(2), None, name)]).is_err(), "{name}");
+    }
+    assert!(b.change(&[put(id(2), Some(id(77)), "B")]).is_err(), "a folder nobody knows");
+    assert!(b.change(&[become_(id(2), New::Like(id(2), id(50)))]).is_err());
+    assert_eq!(b.state().layout(), before);
+    w.sync(&mut [&mut b], &mut []);
+}
+
+/// Two browsers and a folder do all kinds of things at the same time, and then have to agree.
+#[test]
+fn many_things_at_once() {
+    let (from, runs) = (var("WEB_FROM", 1), var("WEB_RUNS", 12));
+    for seed in from..from + runs {
+        println!("seed {seed}");
+        let w = World::new();
+        let mut n = seed << 32;
+        let mut roll = move |m: usize| {
+            n += 1;
+            u64::from_be_bytes(sha256(&n.to_be_bytes())[..8].try_into().unwrap()) as usize % m
+        };
+        let notes = [Notes::default(), Notes::default()];
+        let mut webs = [w.browser(&notes[0]), w.browser(&notes[1])];
+        let mut d = w.folder("Laptop");
+        let dir = w.dir.join("Laptop");
+        let mut next = 0u32;
+        for _ in 0..60 {
+            w.wait(roll(3) as u64);
+            let k = roll(2);
+            if roll(12) == 0 {
+                webs[k] = w.browser(&notes[k]);
+            }
+            let b = &mut webs[k];
+            let all: BTreeMap<Id, Shown> = b.show().into_iter().map(|s| (s.id, s)).collect();
+            let some: Vec<&Shown> = all.values().collect();
+            let live: Vec<&Shown> = some.iter().copied().filter(|s| path_of(&all, s.id).is_some()).collect();
+            let folders: Vec<Id> = live.iter().filter(|s| s.is_folder).map(|s| s.id).collect();
+            let folder = Some(roll(folders.len() + 1)).filter(|i| *i < folders.len()).map(|i| folders[i]);
+            next += 1;
+            let new = sha256(&(seed << 32 | u64::from(next)).to_be_bytes())[..16].try_into().unwrap();
+            let name = format!("n{}", roll(6));
+            let text = format!("text {}", roll(4));
+            let one = |list: &[&Shown], n: usize| (!list.is_empty()).then(|| list[n % list.len()].clone());
+            match roll(11) {
+                0 => drop(b.change(&[add(new, folder, &name, New::Folder)]).unwrap()),
+                1 | 2 => {
+                    let c = send(b, &w.line, text.as_bytes());
+                    b.change(&[add(new, folder, &name, c)]).unwrap();
+                }
+                3 => {
+                    if let Some(s) = one(&live, roll(99)).filter(|s| !s.is_folder) {
+                        let c = send(b, &w.line, text.as_bytes());
+                        b.change(&[Change { base: Some(s.head), ..become_(s.id, c) }]).unwrap();
+                    }
+                }
+                4 | 5 => {
+                    if let Some(s) = one(&live, roll(99)) {
+                        let _ = b.change(&[put(s.id, folder, &name)]); // into itself is refused
+                    }
+                }
+                6 => {
+                    if let Some(s) = one(&live, roll(99)) {
+                        b.change(&[become_(s.id, New::Deleted)]).unwrap();
+                    }
+                }
+                7 => {
+                    if let Some(s) = one(&some, roll(99)) {
+                        let m = &s.life[roll(s.life.len())];
+                        b.change(&[add(s.id, folder.filter(|f| *f != s.id), &name, New::Like(s.id, m.version))]).ok();
+                    }
+                }
+                8 => {
+                    let p = dir.join(&name);
+                    if !p.is_dir() {
+                        std::fs::write(p, &text).unwrap();
+                    }
+                }
+                9 => {
+                    let p = dir.join(&name);
+                    let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+                }
+                _ => drop(std::fs::rename(dir.join(&name), dir.join(format!("n{}", roll(6))))),
+            }
+            if roll(3) == 0 {
+                webs[k].round().unwrap();
+                let _ = webs[k].beat();
+            }
+            if roll(4) == 0 {
+                d.round().unwrap();
+                let _ = d.beat();
+            }
+        }
+        let [a, b] = &mut webs;
+        w.sync(&mut [a, b], &mut [&mut d]);
+        let want: Vec<String> =
+            a.state().layout().into_keys().map(|p| String::from_utf8_lossy(&p).into_owned()).collect();
+        assert_eq!(names(&dir), want);
+        assert_eq!(webs[0].show(), webs[1].show());
+    }
+}
+
+fn var(name: &str, otherwise: u64) -> u64 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(otherwise)
+}

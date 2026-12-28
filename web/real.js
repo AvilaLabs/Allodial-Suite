@@ -1,0 +1,205 @@
+// The real files. When the page comes from a host, the worker beside it holds the engine, and this carries
+// things between the two. Opened as a file from a folder, the page shows made-up files and none of this runs.
+'use strict';
+
+const real = /^http/.test(location.protocol) ? makeReal() : null;
+
+function makeReal() {
+  const KINDS = {
+    image: { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml' },
+    video: { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', opus: 'audio/ogg' },
+    pdf: { pdf: 'application/pdf' },
+  };
+  const WORDS = /^(txt|md|csv|tsv|json|xml|log|ini|toml|ya?ml|js|ts|css|html?|rs|py|sh|c|h|cpp|java|go|tex|srt|conf)$/;
+  const typeOf = (name) => { const e = extension(name); return WORDS.test(e) ? 'text' : Object.keys(KINDS).find((k) => KINDS[k][e]) || 'zip'; };
+  const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+  // ---- what is inside a file ------------------------------------------------------------------------------
+
+  // Each content is there once, whatever versions and files have it. It is fetched when somebody looks at it.
+  const bodies = new Map();
+  let count = 0;
+  const body = (more) => ({ n: ++count, ...more });
+  const withText = (text) => body({ text, blob: new Blob([text]) });
+  const withFile = (file) => body({ blob: file, size: file.size });
+  function known(file, version, size, hash) {
+    let b = bodies.get(hash);
+    if (!b) bodies.set(hash, (b = body({ size })));
+    b.from = [file, version];
+    if (size === 0) b.blob = new Blob([]);
+    return b;
+  }
+
+  const asked = new Map();
+  let next = 0;
+  function blobOf(b, progress) {
+    if (b.blob) return Promise.resolve(b.blob);
+    if (!b.coming) {
+      b.coming = new Promise((ok, no) => {
+        asked.set(++next, { ok, no, progress: (p) => b.watching?.(p) });
+        port.postMessage({ get: next, file: b.from[0], version: b.from[1] });
+      }).finally(() => { b.coming = null; });
+    }
+    b.watching = progress;
+    return b.coming;
+  }
+
+  /** Everything the page needs to show a file as a whole. */
+  async function open(f, v, progress) {
+    const b = v.body, blob = (b.blob = await blobOf(b, progress));
+    if (f.type === 'text') b.text ??= await blob.text();
+    else b.url ??= URL.createObjectURL(new Blob([blob], { type: KINDS[f.type]?.[extension(v.name)] || 'application/octet-stream' }));
+    return b;
+  }
+  const isOpen = (f, b) => (f.type === 'text' ? b.text != null : !KINDS[f.type] || b.url);
+
+  async function save(f, v) {
+    const url = URL.createObjectURL(new Blob([await blobOf(v.body)], { type: 'application/octet-stream' }));
+    h('a', { href: url, download: v.name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60e3);
+  }
+
+  // The small pictures are made when they come into sight.
+  const sight = new IntersectionObserver((list) => {
+    for (const { target, isIntersecting } of list) if (isIntersecting) { sight.unobserve(target); small(target); }
+  }, { rootMargin: '200px' });
+  const waiting = new WeakMap();
+  const canBeSmall = (f, b) => (f.type === 'image' && b.size < 40e6) || (f.type === 'text' && b.size < 1e6);
+  function later(el, f, v) {
+    if (!canBeSmall(f, v.body)) return el;
+    waiting.set(el, [f, v]);
+    sight.observe(el);
+    return el;
+  }
+  async function small(el) {
+    const [f, v] = waiting.get(el), b = v.body;
+    try {
+      b.making ??= f.type === 'text' ? open(f, v) : picture(f, v);
+      await b.making;
+      const now = thumb(f, v);
+      el.replaceWith(now);
+      if (!still()) now.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+    } catch (e) {
+      b.making = null;
+      if (e.later) setTimeout(() => el.isConnected && sight.observe(el), 5000);
+    }
+  }
+  async function picture(f, v) {
+    const b = v.body, blob = await blobOf(b);
+    try {
+      const whole = await createImageBitmap(blob), k = Math.min(1, 480 / Math.min(whole.width, whole.height));
+      const c = new OffscreenCanvas(Math.max(1, Math.round(whole.width * k)), Math.max(1, Math.round(whole.height * k)));
+      c.getContext('2d').drawImage(whole, 0, 0, c.width, c.height);
+      whole.close();
+      b.thumb = URL.createObjectURL(await c.convertToBlob({ type: 'image/webp', quality: 0.85 }));
+    } catch { b.thumb = (await open(f, v)).url; } // drawings, and what this browser can't scale
+  }
+
+  // ---- what the engine says ---------------------------------------------------------------------------------
+
+  let port = null, onview = () => {}, onstate = () => {}, onsync = () => {};
+  function hear({ data: m }) {
+    if (m.view) onview(m.view);
+    else if (m.state) onstate(m.state);
+    else if (m.moving) onsync([m.moving], m.p);
+    else if (m.got) {
+      const a = asked.get(m.got);
+      asked.delete(m.got);
+      m.blob ? a.ok(m.blob) : a.no(Object.assign(new Error(m.why), { later: m.later }));
+    } else if (m.getting) asked.get(m.getting)?.progress(m.p);
+    else if (m.done || m.failed) {
+      const job = jobs.get(m.done || m.failed);
+      jobs.delete(m.done || m.failed);
+      for (const f of job.files) {
+        f.waiting--;
+        if (m.failed) f.sync = { state: 'stuck', why: m.why, fix: 'Try again', again: () => { f.sync = { state: 'moving', p: 0 }; commit(job.changes, job.files); } };
+      }
+      onsync(job.files);
+    }
+  }
+  function start(on) {
+    ({ view: onview, state: onstate, sync: onsync } = on);
+    port = new SharedWorker('worker.js').port;
+    port.onmessage = hear;
+    addEventListener('pagehide', () => port.postMessage({ bye: true }));
+    addEventListener('pageshow', () => port.postMessage({ hello: true }));
+  }
+
+  /** Puts what the engine knows into the page's own files. What is still being changed here is left alone until
+   *  the engine has heard of it. */
+  function merge(files, view) {
+    const names = new Map(view.computers.map(([n, name]) => [n, name])), who = (n) => (n === view.me ? HERE : names.get(n) || `Computer ${n}`);
+    const seen = new Set();
+    for (const e of view.files) {
+      seen.add(e.id);
+      let f = files.get(e.id);
+      if (f && (f.waiting || f.sync.state === 'stuck')) continue;
+      if (!f) files.set(e.id, (f = { id: e.id, v: [], sync: { state: 'safe' } }));
+      // What was just sent from here doesn't have to be fetched to be shown.
+      const mine = f.v[f.v.length - 1], theirs = e.life[e.life.length - 1];
+      if (mine?.body?.blob && !mine.ver && mine.size === theirs[7] && !bodies.has(theirs[8])) bodies.set(theirs[8], mine.body);
+      f.v = e.life.map(([t, by, act, name, parent, gone, ver, size, hash]) => ({ t, by: who(by), act, name, parent, gone, ver, size, body: e.folder ? undefined : known(e.id, ver, size, hash) }));
+      f.type = e.folder ? 'folder' : typeOf(theirs[3]);
+      f.head = e.head;
+      f.side = false;
+      f.clash = null;
+      f.sync = e.moving ? { state: 'moving', p: Math.max(0.9, f.sync.p || 0) } : { state: 'safe' };
+    }
+    for (const [id, f] of files) if (!seen.has(id) && !f.waiting && f.sync.state !== 'stuck') files.delete(id);
+    for (const e of view.files) {
+      const f = files.get(e.id), other = e.clash && files.get(e.clash);
+      if (!other || f.waiting || other.waiting) continue;
+      other.side = true;
+      f.clash = { ...other.v[0], file: other };
+    }
+  }
+
+  // ---- what the person does -----------------------------------------------------------------------------------
+
+  const jobs = new Map();
+  let job = 0;
+  function commit(changes, files) {
+    jobs.set(++job, { changes, files });
+    for (const f of files) f.waiting = (f.waiting || 0) + 1;
+    port.postMessage({ job, changes });
+  }
+
+  /** `list` has each file with how it was before, what changed, and how it is now. */
+  function change(list) {
+    const changes = list.map(([f, was, patch, is]) => {
+      const c = { file: f.id, place: null, content: null, base: null };
+      const back = was?.gone && !is.gone;
+      if (!was || back || was.name !== is.name || was.parent !== is.parent) c.place = [is.parent, is.name];
+      if (is.gone) c.content = was.gone ? null : ['deleted'];
+      else if (f.type === 'folder') c.content = !was || back ? ['folder'] : null;
+      else if (patch.ver && (back || patch.ver !== was.ver)) c.content = ['like', patch.of || f.id, patch.ver];
+      else if (back && is.ver) c.content = ['like', f.id, is.ver];
+      else if (!was || back || patch.body && patch.body !== was.body) {
+        c.content = ['blob', is.body.blob, is.body.blob.lastModified || Date.now()];
+        c.base = !was ? null : patch.on || (f.waiting ? 'mine' : f.head);
+        is.ver = null;
+      }
+      return c;
+    });
+    for (const [f] of list) f.sync = { state: 'moving', p: 0 };
+    commit(changes, list.map(([f]) => f));
+  }
+
+  /** What was dropped, with the folders and what is in them, as [path, file or null for a folder]. */
+  async function dropped(data) {
+    const out = [], roots = [...data.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+    const plain = [...data.files];
+    if (!roots.some((e) => e.isDirectory)) return plain.map((f) => [[f.name], f]);
+    const walk = async (e, path) => {
+      const here = [...path, e.name];
+      if (e.isFile) return out.push([here, await new Promise((ok, no) => e.file(ok, no))]);
+      out.push([here, null]);
+      const r = e.createReader();
+      for (let some; (some = await new Promise((ok, no) => r.readEntries(ok, no))).length; ) for (const k of some) await walk(k, here);
+    };
+    for (const e of roots) await walk(e, []);
+    return out;
+  }
+
+  return { start, merge, change, open, isOpen, save, later, withText, withFile, typeOf, newId, dropped };
+}

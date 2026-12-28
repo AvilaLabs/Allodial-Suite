@@ -1,0 +1,1229 @@
+// Allodial Drive. With a host behind it the files are real, and `real` carries every change to it. Opened as a
+// file from a folder it shows made-up ones, to click around in, and nothing leaves the page.
+'use strict';
+
+const quietMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const still = () => quietMotion.matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+
+const HERE = 'This browser';
+const S = {
+  files: real ? new Map() : madeUpFiles(),
+  computers: real ? [] : COMPUTERS.map((c) => ({ ...c })),
+  view: 'files', folder: null, layout: 'pictures', sort: 'name', down: false, query: '',
+  picked: new Set(), last: null,
+  time: Infinity, tape: null,
+  online: true, ready: !real, safe: true, trouble: null,
+};
+
+const now = () => Date.now();
+// In the middle of a sentence.
+const where = (by) => (by === HERE ? 'this browser' : by);
+const when = (t) => words.when(t).replace(/^[TYJ]/, (c) => c.toLowerCase());
+const $ = (q, e = document) => e.querySelector(q);
+const cur = (f) => at(f, Infinity);
+const isFolder = (f) => f.type === 'folder';
+
+// ---- changing things ----------------------------------------------------------------------------------
+
+/** Adds a version to each file. Nothing is ever replaced, which is also why everything can be undone. */
+function change(list, act, by = HERE) {
+  const done = [];
+  for (const [f, patch] of list) {
+    const t = Math.max(now(), (f.v[f.v.length - 1]?.t || 0) + 1), was = cur(f);
+    if (real && f.sync.state === 'stuck' && !f.head) { // it never got there, so there is nothing to tell
+      if (patch.gone) S.files.delete(f.id);
+      continue;
+    }
+    f.v.push({ ...(was || {}), ...patch, t, by, act });
+    done.push([f, was, patch, cur(f)]);
+    if (!real && f.sync.state !== 'stuck') send(f, patch.body || act === 'added' ? cur(f).size : 0);
+  }
+  if (real && done.length) real.change(done);
+}
+
+function undoable(list, act, said) {
+  const before = list.map(([f]) => [f, { ...cur(f) }]);
+  change(list, act);
+  render();
+  toast(said, 'Undo', () => {
+    change(before.map(([f, v]) => [f, { name: v.name, parent: v.parent, gone: v.gone, body: v.body, size: v.size, ver: v.ver }]), 'put back');
+    render();
+  });
+}
+
+function freeName(name, parent, self) {
+  const taken = new Set([...S.files.values()].filter((f) => f !== self && cur(f) && !cur(f).gone && cur(f).parent === parent).map((f) => cur(f).name));
+  if (!taken.has(name)) return name;
+  const dot = name.lastIndexOf('.') > 0 ? name.lastIndexOf('.') : name.length;
+  for (let i = 2; ; i++) {
+    const other = `${name.slice(0, dot)} (${i})${name.slice(dot)}`;
+    if (!taken.has(other)) return other;
+  }
+}
+
+function inside(id, folder) {
+  for (let n = id; n; n = cur(S.files.get(n)).parent) if (n === folder) return true;
+  return false;
+}
+
+function moveTo(ids, parent) {
+  const list = ids.map((id) => S.files.get(id)).filter((f) => cur(f).parent !== parent && !inside(parent, f.id));
+  if (!list.length) return;
+  const where = parent ? cur(S.files.get(parent)).name : 'Files';
+  undoable(list.map((f) => [f, { parent, name: freeName(cur(f).name, parent, f) }]), 'moved',
+    `${list.length === 1 ? cur(list[0]).name : words.count(list.length, 'file')} moved to ${where}`);
+}
+
+function remove(ids) {
+  const list = ids.map((id) => S.files.get(id));
+  S.picked.clear();
+  undoable(list.map((f) => [f, { gone: true }]), 'deleted', `${list.length === 1 ? cur(list[0]).name : words.count(list.length, 'file')} deleted`);
+}
+
+/** Where something goes that comes back. Its folder may be gone by now. */
+function home(f) {
+  const there = cur(f).parent === null || pathAt(S.files, cur(f).parent, Infinity), parent = there ? cur(f).parent : null;
+  return { gone: false, parent, name: freeName(cur(f).name, parent, f) };
+}
+
+function bringBack(ids) {
+  const list = ids.map((id) => S.files.get(id));
+  S.picked.clear();
+  undoable(list.map((f) => [f, home(f)]), 'brought back', `${list.length === 1 ? cur(list[0]).name : words.count(list.length, 'file')} brought back`);
+}
+
+function add(type, name, body, size) {
+  const id = real ? real.newId() : 'n' + Math.random().toString(36).slice(2), parent = S.view === 'files' ? S.folder : null;
+  const f = { id, type, v: [], sync: { state: 'safe' } };
+  S.files.set(id, f);
+  change([[f, { name: freeName(name, parent), parent, gone: false, body, size }]], 'added');
+  return f;
+}
+
+async function addReal(list) {
+  if (S.view !== 'files') go('files');
+  if (real) {
+    list.forEach((file) => add(real.typeOf(file.name), file.name, real.withFile(file), file.size));
+    return render();
+  }
+  for (const file of list) {
+    const type = /^image\//.test(file.type) ? 'image' : /^text\/|json|xml/.test(file.type) || /\.(md|txt|csv)$/i.test(file.name) ? 'text' : 'zip';
+    const body = type === 'image' ? { url: URL.createObjectURL(file) } : type === 'text' ? { text: (await file.text()).slice(0, 200e3) } : { real: true };
+    add(type, file.name, body, file.size);
+  }
+  render();
+}
+
+/** Whole folders can be dropped too. Each is made here before what is in it. */
+async function addDropped(data) {
+  if (!real) return addReal([...data.files]);
+  if (S.view !== 'files') go('files');
+  const top = S.folder, made = new Map([['', top]]);
+  for (const [path, file] of await real.dropped(data)) {
+    const parent = made.get(path.slice(0, -1).join('/')), name = freeName(path.at(-1), parent);
+    const f = { id: real.newId(), type: file ? real.typeOf(name) : 'folder', v: [], sync: { state: 'safe' } };
+    S.files.set(f.id, f);
+    if (!file) made.set(path.join('/'), f.id);
+    change([[f, { name, parent, gone: false, body: file ? real.withFile(file) : undefined, size: file ? file.size : 0 }]], 'added');
+  }
+  render();
+}
+
+const download = (f, v = cur(f)) => {
+  if (!real) return toast('In the real one, this saves the file to your computer');
+  real.save(f, v).catch((e) => toast(e.message));
+};
+const downloads = (ids) => ids.map((id) => S.files.get(id)).filter((f) => !isFolder(f)).forEach((f) => download(f));
+
+// ---- pretending to send -------------------------------------------------------------------------------
+
+function send(f, size) {
+  // What counts is how it looks: a small change takes a moment, a large file takes a while.
+  f.sync = { state: 'moving', p: 0, long: Math.min(14e3, 900 + size / 1.5e6 * 1000) };
+}
+
+let beat = performance.now();
+if (!real) setInterval(() => {
+  const n = performance.now(), d = n - beat;
+  beat = n;
+  let done = false, busy = false;
+  for (const f of S.files.values()) {
+    if (f.sync.state !== 'moving') continue;
+    busy = true;
+    if (!S.online) continue;
+    f.sync.p = Math.min(1, f.sync.p + d / f.sync.long);
+    if (f.sync.p === 1) { f.sync = { state: 'safe' }; done = true; }
+    marks(f);
+  }
+  if (done || busy !== S.busy) { S.busy = busy; status(); }
+}, 120);
+
+const words2body = (text) => (real ? real.withText(text) : { text });
+const uploading = () => [...S.files.values()].filter((f) => f.sync.state === 'moving');
+addEventListener('beforeunload', (e) => { if (uploading().some((f) => (real ? f.waiting : f.sync.long > 3000))) e.preventDefault(); });
+
+function markOf(f) {
+  if (S.view === 'deleted') return null;
+  if (S.time !== Infinity) return h('span', { class: 'mark none' });
+  const name = f.clash ? 'two' : f.sync.state;
+  const says = { two: 'Two versions. Choose one', safe: 'Safe', moving: S.online ? 'On its way' : 'Waiting for a connection', stuck: 'Stuck. See why' }[name];
+  const alert = name === 'two' || name === 'stuck';
+  const m = h(alert ? 'button' : 'span', { class: `mark ${name}`, title: says, 'aria-label': says, role: alert ? null : 'img', html: ICON[name], tabindex: alert ? -1 : null });
+  if (name === 'moving') m.style.setProperty('--p', f.sync.p * 100);
+  if (alert) m.addEventListener('click', (e) => { e.stopPropagation(); name === 'two' ? openClash(f) : why(f, m); });
+  return m;
+}
+
+function marks(f) {
+  const old = items.get(f.id)?.querySelector('.mark');
+  if (!old) return;
+  if (old.classList.contains('moving') && f.sync.state === 'moving') return old.style.setProperty('--p', f.sync.p * 100);
+  const m = markOf(f);
+  old.replaceWith(m);
+  if (f.sync.state === 'safe' && !still()) m.animate([{ transform: 'scale(2.2)' }, { transform: 'none' }], { duration: 320, easing: EASE });
+}
+
+// ---- the window ---------------------------------------------------------------------------------------
+
+const items = new Map();
+const list = h('div', { id: 'list', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Files', tabindex: 0 });
+const page = h('div', { id: 'page' });
+const head = h('div', { id: 'head' });
+const main = h('main', {}, head, h('div', { id: 'scroll' }, list, page));
+const foot = h('footer', { id: 'foot' });
+const search = h('input', { type: 'search', placeholder: 'Search your files', 'aria-label': 'Search your files', spellcheck: 'false' });
+const picker = h('input', { type: 'file', multiple: true, hidden: true });
+picker.addEventListener('change', () => { addReal([...picker.files]); picker.value = ''; });
+search.addEventListener('input', () => {
+  S.query = search.value.trim();
+  if (S.query && !['files', 'recent', 'deleted'].includes(S.view)) S.view = 'files';
+  S.picked.clear();
+  render();
+});
+
+const PLACES = [['files', 'Files'], ['recent', 'Recent'], ['deleted', 'Deleted'], ['storage', 'Storage']];
+const nav = h('nav', { 'aria-label': 'Places' }, PLACES.map(([id, name]) => h('button', { 'data-go': id, onclick: () => go(id) }, icon(id), h('span', {}, name))));
+const side = h('aside', {},
+  h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')),
+  h('button', { class: 'add', onclick: (e) => menu(e.currentTarget, [
+    ['Upload files', () => picker.click()],
+    ['New folder', () => { if (S.view !== 'files') go('files'); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }],
+    ['New text file', () => { if (S.view !== 'files') go('files'); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }],
+  ]) }, icon('add'), h('span', {}, 'Add')),
+  nav,
+  h('div', { class: 'low' },
+    h('button', { 'data-go': 'computers', onclick: () => go('computers') }, icon('computers'), h('span', {}, 'Computers')),
+    h('button', { class: 'demo', onclick: (e) => menu(e.currentTarget, real ? [['Change dark and light', darkLight]] : [
+      ['Show the first start', firstStart],
+      [S.online ? 'Lose the connection' : 'Connect again', () => { S.online = !S.online; render(); }],
+      ['Change a file on the laptop', elsewhere],
+      ['Change dark and light', darkLight],
+      ['Reset the made-up files', () => { S.files = madeUpFiles(); S.computers = COMPUTERS.map((c) => ({ ...c })); S.online = true; go('files'); }],
+    ], true) }, h('span', {}, real ? 'Look' : 'Try things out')),
+    h('p', {}, real ? 'A try-out with test words that everybody knows. Not for your own files yet.' : 'Made-up files. Nothing leaves this page.')));
+function darkLight() { document.documentElement.style.colorScheme = dark() ? 'light' : 'dark'; }
+const dark = () => { const c = document.documentElement.style.colorScheme; return c ? c === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+$('#app').append(side, h('div', { id: 'top' }, h('label', { class: 'search' }, icon('search'), search, h('kbd', {}, '/'))), main, foot, picker);
+
+function go(place, folder = null, from = null) {
+  leaveTime(true);
+  Object.assign(S, { view: place, folder, query: '', last: null });
+  search.value = '';
+  S.picked.clear();
+  render({ from, fresh: true });
+}
+
+function shown() {
+  const all = [...S.files.values()].filter((f) => !f.side).map((f) => ({ f, v: at(f, S.time) })).filter((i) => i.v);
+  const q = S.query.toLowerCase();
+  let out;
+  if (S.view === 'deleted') out = all.filter((i) => i.v.gone && (!q || i.v.name.toLowerCase().includes(q)));
+  else {
+    out = all.filter((i) => !i.v.gone);
+    if (q) out = out.filter((i) => i.v.name.toLowerCase().includes(q) && pathAt(S.files, i.f.id, S.time));
+    else if (S.view === 'recent') out = out.filter((i) => !isFolder(i.f) && pathAt(S.files, i.f.id, S.time)).sort((a, b) => b.v.t - a.v.t).slice(0, 24);
+    else out = S.folder && !pathAt(S.files, S.folder, S.time) ? [] : out.filter((i) => i.v.parent === S.folder);
+  }
+  if (S.view === 'recent' && !q) return out;
+  if (S.view === 'deleted') return out.sort((a, b) => b.v.t - a.v.t);
+  const by = { name: (a, b) => a.v.name.localeCompare(b.v.name, undefined, { numeric: true, sensitivity: 'base' }), when: (a, b) => whenOf(b.f) - whenOf(a.f), size: (a, b) => sizeOf(b.f) - sizeOf(a.f) }[S.sort];
+  return out.sort((a, b) => isFolder(b.f) - isFolder(a.f) || (S.down ? -by(a, b) : by(a, b)) || by(a, b));
+}
+
+function sizeOf(f) {
+  if (!isFolder(f)) return at(f, S.time)?.size || 0;
+  let n = 0;
+  for (const c of S.files.values()) { const v = at(c, S.time); if (v && !v.gone && v.parent === f.id) n += sizeOf(c); }
+  return n;
+}
+
+/** When something last changed. For a folder that is the newest change of anything in it. */
+function whenOf(f, v = at(f, S.time)) {
+  if (!isFolder(f) || v.gone) return v.t;
+  let t = v.t;
+  for (const c of S.files.values()) { const w = at(c, S.time); if (w && !w.gone && w.parent === f.id) t = Math.max(t, whenOf(c, w)); }
+  return t;
+}
+
+/** Draws what should be there, and lets everything glide from where it was. */
+function render({ from = null, fresh = false } = {}) {
+  const files = ['files', 'recent', 'deleted'].includes(S.view);
+  const want = files ? shown() : [];
+  for (const id of [...S.picked]) if (!want.some((i) => i.f.id === id)) S.picked.delete(id);
+
+  const before = new Map();
+  if (!fresh) for (const [id, el] of items) before.set(id, [el.getBoundingClientRect(), el.firstChild.getBoundingClientRect()]);
+  const seen = new Set(want.map((i) => i.f.id)), scroll = $('#scroll');
+  const box = scroll.getBoundingClientRect();
+  const near = (r) => r.bottom > box.top - 200 && r.top < box.bottom + 200;
+
+  for (const [id, el] of items) if (!seen.has(id)) {
+    const r = before.get(id)?.[0];
+    if (r && near(r) && !still() && !el.dataset.taken) {
+      const ghost = el.cloneNode(true);
+      ghost.removeAttribute('id');
+      ghost.className += ' ghost';
+      Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      ghost.dataset.layout = list.dataset.layout;
+      document.body.append(ghost);
+      ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.94)' }], { duration: 150, easing: 'ease-out' }).onfinish = () => ghost.remove();
+    }
+    el.remove();
+    items.delete(id);
+  }
+
+  list.dataset.layout = S.layout;
+  list.dataset.view = S.view;
+  list.hidden = !files;
+  document.body.classList.toggle('then', S.time !== Infinity);
+  want.forEach((i, n) => {
+    let el = items.get(i.f.id);
+    if (!el) items.set(i.f.id, (el = h('div', { class: 'item', role: 'option', id: 'i-' + i.f.id, 'data-id': i.f.id })));
+    fill(el, i);
+    if (list.children[n] !== el) list.insertBefore(el, list.children[n] || null);
+  });
+
+  if (fresh) {
+    scroll.scrollTop = 0;
+    if (!still()) {
+      const target = files ? list : page, b = target.getBoundingClientRect();
+      const origin = from ? `${from.left + from.width / 2 - b.left}px ${from.top + from.height / 2 - b.top}px` : '50% 0';
+      target.animate([{ opacity: 0, transform: from ? 'scale(.9)' : 'translateY(6px)', transformOrigin: origin }, { opacity: 1, transform: 'none', transformOrigin: origin }], { duration: 190, easing: EASE });
+    }
+  } else if (!still()) for (const [id, el] of items) {
+    for (const a of [...el.getAnimations(), ...el.firstChild.getAnimations()]) a.cancel();
+    const b = el.getBoundingClientRect(), old = before.get(id);
+    if (!old) { if (near(b)) el.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE }); continue; }
+    const [a, ta] = old, tb = el.firstChild.getBoundingClientRect();
+    if (!near(a) && !near(b)) continue;
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if (Math.abs(dx) + Math.abs(dy) > 0.5) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 280, easing: EASE });
+    if (Math.abs(ta.width - tb.width) > 1) {
+      const tx = ta.left - a.left - (tb.left - b.left), ty = ta.top - a.top - (tb.top - b.top);
+      el.firstChild.animate([{ transformOrigin: '0 0', transform: `translate(${tx}px,${ty}px) scale(${ta.width / tb.width},${ta.height / tb.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 280, easing: EASE });
+    }
+  }
+
+  page.hidden = files && want.length > 0;
+  page.className = '';
+  if (S.view === 'storage') storagePage();
+  else if (S.view === 'computers') computersPage();
+  else if (!want.length) page.replaceChildren(emptiness()), (page.className = 'empty');
+  header(want);
+  status();
+  for (const b of side.querySelectorAll('[data-go]')) b.toggleAttribute('aria-current', b.dataset.go === S.view);
+}
+
+const newest = (f) => [...S.files.values()].map((c) => [c, at(c, S.time)]).filter(([c, w]) => w && !w.gone && w.parent === f.id && !isFolder(c) && !c.side)
+  .sort((a, b) => b[1].t - a[1].t).slice(0, 2).reverse();
+
+function fill(el, { f, v }) {
+  const then = S.time !== Infinity, key = `${f.v.indexOf(v)} ${v.name} ${v.parent} ${v.body?.n} ${f.type} ${S.view} ${then} ${f.clash ? 1 : 0} ${f.sync.state} ${S.online} ${S.query}`;
+  const picked = S.picked.has(f.id);
+  el.classList.toggle('picked', picked);
+  el.setAttribute('aria-selected', picked);
+  if (el.dataset.key === key && !isFolder(f)) { $('.when', el).textContent = words.when(v.t); return; }
+  el.dataset.key = key;
+  const where = S.query || S.view !== 'files' ? pathOf(v.parent) : '';
+  el.replaceChildren(thumb(f, v, isFolder(f) ? newest(f) : []),
+    h('div', { class: 'name' }, markOf(f), h('span', { title: v.name }, ...lit(v.name))),
+    h('div', { class: 'where' }, where),
+    h('div', { class: 'when' }, S.view === 'deleted' ? `Deleted ${when(v.t)}` : words.when(whenOf(f, v))),
+    h('div', { class: 'size' }, isFolder(f) ? words.size(sizeOf(f)).replace('0 bytes', 'Empty') : words.size(v.size)));
+}
+
+function lit(name) {
+  const i = S.query ? name.toLowerCase().indexOf(S.query.toLowerCase()) : -1;
+  return i < 0 ? [name] : [name.slice(0, i), h('mark', {}, name.slice(i, i + S.query.length)), name.slice(i + S.query.length)];
+}
+
+const pathOf = (parent) => ['Files', ...(pathAt(S.files, parent, S.time) || []).map((p) => p.v.name)].join(' / ');
+
+function emptiness() {
+  if (!S.ready) return h('div', {}, h('p', {}, S.trouble || 'Opening your files'));
+  const [big, small] = S.query ? [`Nothing is called “${S.query}”`, 'Search looks at the names of all your files.']
+    : S.view === 'deleted' ? ['Nothing is deleted', real ? 'What you delete waits here, and you can bring it back.' : 'What you delete waits here until you remove it for good.']
+    : S.time !== Infinity ? ['Nothing was here yet', 'Pull the tape to a later day.']
+    : S.view === 'recent' ? ['Nothing yet', 'Files you add or change show up here.']
+    : ['This folder is empty', 'Drop files here, or use Add.'];
+  return h('div', {}, h('h2', {}, big), h('p', {}, small));
+}
+
+function header(want) {
+  const picked = [...S.picked].map((id) => S.files.get(id)), then = S.time !== Infinity;
+  const button = (text, act, more = {}) => h('button', { class: 'quiet', onclick: act, ...more }, text);
+  // The path stays where it is while something is picked, because it is also where things can be dropped.
+  let left, right = [];
+  if (S.view === 'files' && !S.query) {
+    const path = S.folder ? pathAt(S.files, S.folder, then ? S.time : Infinity) || pathAt(S.files, S.folder, Infinity) || [] : [];
+    const crumb = (id, name, last) => last ? h('h1', {}, name) : [h('button', { 'data-drop': id || 'top', onclick: () => (then ? (S.folder = id, render()) : go('files', id)) }, name), h('i', {}, '/')];
+    left = h('div', { class: 'title path' }, crumb(null, 'Files', !path.length), path.map((p, i) => crumb(p.f.id, p.v.name, i === path.length - 1)));
+  } else left = h('div', { class: 'title' }, h('h1', {}, S.query ? words.count(want.length, 'match', 'matches') : { recent: 'Recent', deleted: 'Deleted', storage: 'Storage', computers: 'Computers' }[S.view]));
+  if (picked.length && !then) {
+    const one = picked.length === 1 && picked[0], ids = picked.map((f) => f.id);
+    right = S.view === 'deleted'
+      ? [button('Bring back', () => bringBack(ids), { class: 'solid' }), !real && button('Remove for good', () => forGood(ids))]
+      : [one && button('Open', () => open(one)), one && !isFolder(one) && button('History', () => view(one, true)), one && button('Rename', () => rename(one)),
+        button('Move', () => chooseFolder(ids)), !(real && picked.some(isFolder)) && button('Download', () => (real ? downloads(ids) : download(one))), button('Delete', () => remove(ids))];
+    if (!one) right.unshift(h('span', { class: 'many' }, `${picked.length} selected`));
+    right.push(h('button', { class: 'round', 'aria-label': 'Clear the selection', onclick: () => { S.picked.clear(); render(); } }, icon('close')));
+  } else {
+    if (S.view === 'files' && want.length) {
+      const names = { name: 'Name', when: 'Newest first', size: 'Largest first' };
+      right.push(h('button', { class: 'quiet', onclick: (e) => menu(e.currentTarget, Object.entries(names).map(([k, n]) => [n, () => { S.down = S.sort === k && !S.down; S.sort = k; render(); }, S.sort === k])) }, `Sort: ${names[S.sort].toLowerCase()}`));
+    }
+    if (['files', 'recent', 'deleted'].includes(S.view)) right.push(h('div', { class: 'switch', role: 'group', 'aria-label': 'Layout' }, [['pictures', 'Pictures'], ['list', 'List']].map(([k, n]) =>
+      h('button', { 'aria-pressed': String(S.layout === k), 'aria-label': n, title: n, onclick: () => { S.layout = k; render(); } }, icon(k)))));
+  }
+  head.replaceChildren(left, h('div', { class: 'actions' }, right));
+}
+
+function status() {
+  if (S.tape) return;
+  const all = [...S.files.values()], n = uploading().length;
+  const wrong = all.filter((f) => cur(f) && !cur(f).gone && f.sync.state === 'stuck'), two = all.filter((f) => f.clash && !cur(f).gone);
+  const one = (list, text, act, kind) => list.length && h('button', { class: `alert ${kind}`, onclick: act }, text);
+  const line = !S.online ? ['stuck', n ? `No connection. ${words.count(n, 'change')} ${n === 1 ? 'is' : 'are'} waiting here` : 'No connection. You can go on working']
+    : n ? ['moving', `${words.count(n, 'file')} on ${n === 1 ? 'its' : 'their'} way`]
+    : S.trouble ? ['stuck', S.trouble]
+    : !S.ready ? ['moving', 'Opening']
+    : !S.safe && !wrong.length ? ['moving', 'Making sure that everything is stored']
+    : ['safe', wrong.length || two.length ? 'The rest is safe' : 'Everything is safe'];
+  const sig = JSON.stringify([line, wrong.length, two.length]);
+  if (foot.dataset.sig === sig) return;
+  foot.dataset.sig = sig;
+  foot.className = '';
+  foot.replaceChildren(
+    h('div', { class: 'state', role: 'status' }, h('span', { class: `mark ${line[0]}${line[0] === 'moving' ? ' spin' : ''}`, html: ICON[line[0]] }), h('span', {}, line[1])),
+    one(wrong, `${wrong.length} stuck`, () => { const f = wrong[0]; show(f); why(f, items.get(f.id)?.querySelector('.mark') || foot); }, 'stuck') || '',
+    one(two, `${two.length} with two versions`, () => openClash(two[0]), 'two') || '',
+    h('button', { class: 'back-in-time', 'aria-label': 'Go back in time', onclick: enterTime }, icon('time'), h('span', {}, 'Go back in time')));
+}
+
+/** Goes to where a file is and picks it. */
+function show(f) {
+  if (S.view !== 'files' || S.folder !== cur(f).parent || S.query) go('files', cur(f).parent);
+  S.picked = new Set([f.id]);
+  render();
+  items.get(f.id)?.scrollIntoView({ block: 'nearest' });
+}
+
+// ---- the whole folder at another time --------------------------------------------------------------------
+
+function enterTime() {
+  toasts.replaceChildren(); // they would cover the tape
+  if (!['files', 'recent'].includes(S.view) || S.query) go('files');
+  if (S.view === 'recent') go('files');
+  S.picked.clear();
+  const all = [...S.files.values()].filter((f) => !f.side).flatMap((f) => f.v.map((v) => ({ f, v }))).sort((a, b) => a.v.t - b.v.t);
+  const title = h('strong', {}), what = h('span', {}), ok = h('button', { class: 'solid', onclick: putBack }, 'Put everything back to this');
+  let sig = '';
+  const move = (t) => {
+    S.time = t;
+    const last = [...all].reverse().find((e) => e.v.t <= t);
+    title.textContent = t === Infinity ? 'Now' : words.moment(t);
+    what.textContent = t === Infinity ? 'Pull the tape to see everything as it was' : last ? `Last change until then: ${last.v.name} ${last.v.act} on ${where(last.v.by)}` : 'Before the first file';
+    ok.disabled = t === Infinity;
+    const next = all.filter((e) => e.v.t <= t).length + (t === Infinity ? 'n' : '');
+    if (next !== sig) { sig = next; render(); }
+  };
+  S.tape = makeTape({ events: all.map((e) => e.v.t), from: real ? Math.min(...all.map((e) => e.v.t), now() - MINUTE) - 1000 : now() - 90 * DAY, label: 'Time', onmove: move });
+  foot.dataset.sig = '';
+  foot.className = 'time';
+  foot.replaceChildren(h('div', { class: 'moment' }, h('div', { 'aria-live': 'polite' }, title, what),
+    h('div', { class: 'actions' },
+      h('button', { class: 'round', 'aria-label': 'One change back', title: 'One change back', onclick: () => S.tape.step(true) }, icon('back')),
+      h('button', { class: 'round', 'aria-label': 'One change forward', title: 'One change forward', onclick: () => S.tape.step(false) }, icon('next')),
+      ok, h('button', { class: 'quiet', onclick: () => leaveTime() }, 'Back to now'))), S.tape.el);
+  if (!still()) foot.animate([{ transform: 'translateY(70%)' }, { transform: 'none' }], { duration: 260, easing: EASE });
+  move(Infinity);
+  S.tape.el.focus({ preventScroll: true });
+}
+
+function leaveTime(silent) {
+  if (!S.tape) return;
+  S.tape.end();
+  S.tape = null;
+  S.time = Infinity;
+  foot.dataset.sig = '';
+  if (!silent) render(); else document.body.classList.remove('then');
+  if (!still()) foot.animate([{ transform: 'translateY(30%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: EASE });
+}
+
+function backTo(t) {
+  const list = [];
+  for (const f of S.files.values()) {
+    const then = at(f, t), n = cur(f), gone = !then || then.gone;
+    if (gone && n.gone) continue;
+    if (gone !== n.gone || then.name !== n.name || then.parent !== n.parent || then.body !== n.body || then.size !== n.size)
+      list.push([f, gone ? { gone: true } : { name: then.name, parent: then.parent, body: then.body, size: then.size, ver: then.ver, gone: false }]);
+  }
+  return list;
+}
+
+function putBack() {
+  const t = S.time, list = backTo(t);
+  S.tape.end(); S.tape = null; S.time = Infinity; foot.dataset.sig = '';
+  if (!list.length) { render(); return toast('It already looks like that'); }
+  undoable(list, 'put back', `${words.count(list.length, 'file')} put back to ${words.moment(t)}`);
+}
+
+// ---- opening a file ----------------------------------------------------------------------------------------
+
+function open(f) {
+  if (isFolder(f)) {
+    if (S.view === 'deleted') return;
+    const r = items.get(f.id)?.firstChild.getBoundingClientRect();
+    if (S.time !== Infinity) { S.folder = f.id; return render(); }
+    return go('files', f.id, r);
+  }
+  view(f);
+}
+
+/** Stands where the file will be until it has arrived. */
+function opening(f, v, edit) {
+  const ring = h('span', { class: 'mark moving spin', html: ICON.moving }), says = h('p', {}, 'Opening');
+  const box = h('div', { class: 'paper none wait' }, ring, says);
+  real.open(f, v, (p) => { ring.classList.remove('spin'); ring.style.setProperty('--p', p * 100); }).then(() => {
+    if (!box.isConnected) return;
+    const now = paper(f, v, edit);
+    box.replaceWith(now);
+    if (!still()) now.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+    if (now.tagName === 'TEXTAREA' && !now.value) now.focus();
+  }, (e) => { ring.className = 'mark stuck'; ring.innerHTML = ICON.stuck; says.textContent = e.message; });
+  return box;
+}
+
+function paper(f, v, edit) {
+  const b = v.body || {};
+  if (real && !real.isOpen(f, b)) return opening(f, v, edit);
+  if (real && f.type === 'video') return h('video', { class: 'photo real', src: b.url, controls: true, 'aria-label': v.name });
+  if (real && f.type === 'pdf') return h('iframe', { class: 'paper frame', src: b.url, title: v.name });
+  if (f.type === 'image') return h('img', { class: `photo${b.url ? ' real' : ''}`, src: b.url || photo(b.seed), alt: v.name, draggable: 'false' });
+  if (f.type === 'text') {
+    if (!edit) return h('div', { class: 'paper text' }, b.text || '');
+    const area = h('textarea', { class: 'paper text', spellcheck: 'false', 'aria-label': v.name, placeholder: 'Write something' });
+    area.value = b.text || '';
+    let wait = 0, on = v.ver || 'mine';
+    const save = () => {
+      clearTimeout(wait);
+      if (!wait || area.value === cur(f).body.text) return void (wait = 0);
+      wait = 0;
+      change([[f, { ...(cur(f).gone ? home(f) : {}), body: words2body(area.value), size: new Blob([area.value]).size, ver: null, on }]], 'edited');
+      on = 'mine';
+      edit();
+    };
+    area.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(save, real ? 2000 : 900); });
+    // What another computer writes shows up here, unless something is being typed. What is typed says which
+    // version it goes on from, so nothing that came in between gets lost.
+    area.fresh = async () => {
+      const b = cur(f).body;
+      if (f.clash || f.waiting) return;
+      try { await real.open(f, cur(f)); } catch { return; }
+      if (wait || cur(f).body !== b || f.waiting) return;
+      on = f.head;
+      if (area.value === b.text) return;
+      const [from, to] = [area.selectionStart, area.selectionEnd], top = area.scrollTop;
+      area.value = b.text;
+      area.setSelectionRange(from, to);
+      area.scrollTop = top;
+    };
+    area.addEventListener('blur', save);
+    return area;
+  }
+  if (f.type === 'sheet') return h('div', { class: 'paper table' }, h('table', {}, b.rows.map((r, i) => h('tr', {}, r.map((c) => h(i ? 'td' : 'th', {}, c))))));
+  if (f.type === 'pdf') return h('div', { class: 'paper pdf' }, h('h2', {}, b.title), b.paras.map((p) => h('p', {}, p)));
+  const says = f.type === 'doc' ? 'Documents will open right here once Allodial Docs exists. Until then, download it.' : f.type === 'video' ? 'It isn’t completely stored yet, so it can’t play here.' : 'This kind of file opens in a program on your computer.';
+  return h('div', { class: 'paper none' }, thumb(f, v), h('h2', {}, v.name), h('p', {}, says), h('button', { class: 'solid', onclick: () => download(f, v) }, 'Download'));
+}
+
+function view(f, history = false) {
+  const from = items.get(f.id)?.firstChild.getBoundingClientRect();
+  const past = S.time;
+  let tape = null, t = past, sig = '';
+  const stage = h('div', { class: 'stage' }), bar = h('div', { class: 'viewbar' }), low = h('div', { class: 'viewlow' });
+  const box = h('dialog', { class: 'viewer', 'aria-label': cur(f).name }, bar, stage, low);
+  const around = [...items.keys()].map((id) => S.files.get(id)).filter((o) => !isFolder(o));
+
+  const sheet = () => {
+    const v = at(f, t) || f.v[0];
+    stage.replaceChildren(paper(f, v, t === Infinity && S.view !== 'deleted' && !history && topbar));
+  };
+  function topbar() {
+    const v = at(f, t) || f.v[0], i = around.indexOf(f);
+    const step = (d) => { const o = around[(i + d + around.length) % around.length]; close(true); view(o); };
+    bar.replaceChildren(
+      h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')),
+      h('div', { class: 'title' }, h('h1', {}, v.name), h('span', {}, `${words.size(v.size)}, ${v.act} on ${where(v.by)}, ${when(v.t)}`)),
+      h('div', { class: 'actions' },
+        around.length > 1 && !history && [h('button', { class: 'round', 'aria-label': 'Previous file', onclick: () => step(-1) }, icon('back')), h('button', { class: 'round', 'aria-label': 'Next file', onclick: () => step(1) }, icon('next'))],
+        past === Infinity && h('button', { class: 'quiet', 'aria-pressed': String(history), onclick: () => { document.activeElement?.blur(); history = !history; low.className = 'viewlow'; t = Infinity; draw(); } }, history ? 'Close history' : `History (${f.v.length})`),
+        (real || !history) && h('button', { class: 'quiet', onclick: () => download(f, v) }, 'Download')));
+  }
+  function draw() {
+    tape?.end();
+    tape = null;
+    topbar();
+    sheet();
+    low.replaceChildren();
+    if (!history) return;
+    const title = h('strong', {}), what = h('span', {});
+    const ok = h('button', { class: 'solid', onclick: () => {
+      const v = at(f, t);
+      close(true);
+      undoable([[f, { body: v.body, size: v.size, name: v.name, ver: v.ver }]], 'put back', `${v.name} is back to ${words.moment(v.t)}`);
+    } }, 'Bring this version back');
+    const move = (time) => {
+      t = time === Infinity ? Infinity : Math.max(time, f.v[0].t);
+      const v = at(f, t), n = f.v.indexOf(v);
+      title.textContent = `Version ${n + 1} of ${f.v.length}`;
+      what.textContent = `${v.act[0].toUpperCase()}${v.act.slice(1)} on ${where(v.by)}, ${words.moment(v.t)}`;
+      ok.disabled = v === cur(f) || v.gone;
+      if (sig === n) return;
+      const first = sig === '';
+      sig = n;
+      topbar(); sheet();
+      if (!first && !still()) stage.firstChild.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+    };
+    sig = '';
+    tape = makeTape({ events: f.v.map((v) => v.t), from: Math.min(f.v[0].t - 1, now() - MINUTE), label: 'Versions', onmove: move });
+    low.replaceChildren(h('div', { class: 'moment' }, h('div', { 'aria-live': 'polite' }, title, what), h('div', { class: 'actions' },
+      h('button', { class: 'round', 'aria-label': 'Older version', onclick: () => tape.step(true) }, icon('back')),
+      h('button', { class: 'round', 'aria-label': 'Newer version', onclick: () => tape.step(false) }, icon('next')), ok)), tape.el);
+    move(Infinity);
+    tape.el.focus({ preventScroll: true });
+    if (!still()) low.animate([{ transform: 'translateY(60%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: EASE });
+  }
+  let closing = false;
+  function close(fast) {
+    if (closing) return;
+    closing = true;
+    document.activeElement?.blur();
+    tape?.end();
+    const end = () => { box.close(); box.remove(); };
+    const to = items.get(f.id)?.firstChild.getBoundingClientRect(), el = stage.firstChild;
+    render();
+    if (fast || still() || !to || !el) return end();
+    const a = el.getBoundingClientRect();
+    box.classList.add('leaving');
+    el.animate([{ transform: 'none' }, { transform: fit(a, to), opacity: 0.2 }], { duration: 190, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' }).onfinish = end;
+  }
+  const fit = (a, b) => `translate(${b.left + b.width / 2 - a.left - a.width / 2}px,${b.top + b.height / 2 - a.top - a.height / 2}px) scale(${Math.max(0.05, b.width / a.width)})`;
+  box.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  // A browser may also close it by itself, when Escape is pressed twice without a click in between.
+  box.addEventListener('close', () => { if (closing) return; closing = true; tape?.end(); render(); box.remove(); });
+  box.addEventListener('click', (e) => { if (e.target === stage) close(); });
+  box.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'TEXTAREA' || history || around.length < 2) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') bar.querySelector(e.key === 'ArrowLeft' ? '[aria-label^=Prev]' : '[aria-label^=Next]')?.click();
+  });
+  // It was changed somewhere else while it is open here.
+  let drawn = cur(f);
+  box.fresh = () => {
+    const v = cur(f);
+    if (history || t !== Infinity || v.gone || (v.body === drawn.body && v.name === drawn.name)) return;
+    const other = v.body !== drawn.body;
+    drawn = v;
+    topbar();
+    if (other && stage.firstChild.tagName !== 'TEXTAREA') sheet();
+  };
+  document.body.append(box);
+  box.showModal();
+  draw();
+  if (f.type === 'text' && cur(f).body.text === '') stage.querySelector('textarea')?.focus();
+  if (from && !still()) {
+    const el = stage.firstChild, a = el.getBoundingClientRect();
+    el.animate([{ transform: fit(a, from), opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: EASE });
+  }
+}
+
+// ---- two versions -------------------------------------------------------------------------------------------
+
+/** Which lines of `a` aren't in `b`, by the longest run of lines that both have. */
+function only(a, b) {
+  const L = a.map(() => new Array(b.length + 1).fill(0)).concat([new Array(b.length + 1).fill(0)]);
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = new Set();
+  for (let i = 0, j = 0; i < a.length; ) {
+    if (a[i] === b[j]) i++, j++;
+    else if (j < b.length && L[i][j + 1] >= L[i + 1][j]) j++;
+    else out.add(i++);
+  }
+  return out;
+}
+
+async function openClash(f) {
+  if (real) {
+    if (f.type === 'text') try { await Promise.all([real.open(f, cur(f)), real.open(f, f.clash)]); } catch (e) { return toast(e.message); }
+    if (f.type !== 'text' || !f.clash) return f.clash && openOther(f);
+  }
+  const mine = cur(f), other = f.clash, one = mine.body.text.split('\n'), two = other.body.text.split('\n');
+  const box = dialog('wide');
+  const side = (v, a, b, act) => {
+    const marks = only(a, b);
+    return h('div', { class: 'side' }, h('div', { class: 'by' }, h('strong', {}, v.by), h('span', {}, words.when(v.t))),
+      h('div', { class: 'paper text' }, a.map((l, i) => h('div', { class: marks.has(i) && l ? 'only' : null }, l || '\u00a0'))),
+      h('button', { class: 'solid', onclick: act }, 'Keep this one'));
+  };
+  const settle = (list, said) => {
+    if (real) { box.shut(); return chosen(f, other, list && (list.body === mine.body ? 'mine' : 'other'), said); }
+    const clash = f.clash, long = f.v.length;
+    f.clash = null;
+    box.shut();
+    if (list) { // both go into the history, and the chosen one goes last
+      f.v.push({ ...mine, body: other.body, size: other.size, t: other.t, by: other.by, act: 'edited' });
+      change([[f, list]], 'chosen');
+    }
+    render();
+    toast(said, 'Undo', () => {
+      f.clash = clash;
+      f.v.length = long;
+      if (extra) change([[extra, { gone: true }]], 'deleted');
+      render();
+    });
+  };
+  let extra = null;
+  box.append(h('h2', {}, `${mine.name} was changed in two places`), h('p', {}, 'Neither computer knew about the other yet, so both are kept. ' + (real ? 'The one you don’t choose goes to the deleted files.' : 'Whatever you choose, the other one stays in the history.')),
+    h('div', { class: 'sides' },
+      side(mine, one, two, () => settle({ body: mine.body, size: mine.size }, `Kept the one from ${mine.by}`)),
+      side(other, two, one, () => settle({ body: other.body, size: other.size }, `Kept the one from ${other.by}`))),
+    h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Decide later'),
+      h('button', { class: 'quiet', onclick: () => {
+        if (real) return settle(null, 'Kept both, as two files');
+        extra = { id: 'k' + now(), type: f.type, v: [], sync: { state: 'safe' } };
+        S.files.set(extra.id, extra);
+        change([[extra, { name: freeName(mine.name.replace(/(\.\w+)?$/, ` (${other.by})$1`), mine.parent), parent: mine.parent, gone: false, body: other.body, size: other.size }]], 'added');
+        settle(null, 'Kept both, as two files');
+      } }, 'Keep both as two files')));
+  box.showModal();
+}
+
+/** The other version is a file of its own, which isn't shown beside this one until somebody decides. */
+function chosen(f, other, which, said) {
+  const o = other.file;
+  const list = which === 'mine' ? [[o, { gone: true }]]
+    : which === 'other' ? [[f, { body: other.body, size: other.size, ver: other.ver, of: o.id }], [o, { gone: true }]]
+    : [[o, { name: freeName(cur(f).name.replace(/(\.\w+)?$/, ` (${other.by})$1`), cur(f).parent) }]];
+  f.clash = null;
+  o.side = false;
+  change(list, which === 'other' ? 'chosen' : which ? 'deleted' : 'renamed');
+  render();
+  toast(said);
+}
+
+/** Two versions of something that can't be compared line by line. */
+function openOther(f) {
+  const mine = cur(f), other = f.clash, box = dialog('wide');
+  const side = (v, which) => h('div', { class: 'side' }, h('div', { class: 'by' }, h('strong', {}, v.by), h('span', {}, `${words.size(v.size)}, ${when(v.t)}`)),
+    h('div', { class: 'paper pic' }, thumb(f, v)), h('button', { class: 'quiet edge', onclick: () => download(f, v) }, 'Download'),
+    h('button', { class: 'solid', onclick: () => { box.shut(); chosen(f, other, which, `Kept the one from ${where(v.by)}`); } }, 'Keep this one'));
+  box.append(h('h2', {}, `${mine.name} was changed in two places`), h('p', {}, 'Neither computer knew about the other yet, so both are kept. The one you don’t choose goes to the deleted files.'),
+    h('div', { class: 'sides' }, side(mine, 'mine'), side(other, 'other')),
+    h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Decide later'),
+      h('button', { class: 'quiet', onclick: () => { box.shut(); chosen(f, other, null, 'Kept both, as two files'); } }, 'Keep both as two files')));
+  box.showModal();
+}
+
+/** Why a file is stuck, next to its flag. */
+function why(f, near) {
+  popup(near, h('div', { class: 'why' }, h('strong', {}, cur(f).name), h('p', {}, f.sync.why),
+    h('button', { class: 'solid', onclick: () => {
+      closePopup();
+      if (f.sync.again) f.sync.again();
+      else f.sync = { state: 'moving', p: f.sync.p || 0, long: 9000 };
+      render();
+    } }, f.sync.fix)));
+}
+
+// ---- storage -------------------------------------------------------------------------------------------------
+
+/** Cuts a rectangle into pieces whose areas match the sizes, as square as they get. */
+function parcels(list, x, y, w, t) {
+  const out = [], total = list.reduce((n, i) => n + i.size, 0), area = w * t;
+  let rest = list.filter((i) => i.size > 0).sort((a, b) => b.size - a.size).map((i) => ({ ...i, a: i.size / total * area }));
+  while (rest.length) {
+    const short = Math.min(w, t);
+    let row = [], sum = 0, worst = Infinity;
+    for (const i of rest) {
+      const s = sum + i.a, bad = Math.max(...[...row, i].map((r) => Math.max(short * short * r.a / (s * s), (s * s) / (short * short * r.a))));
+      if (bad > worst) break;
+      row.push(i); sum = s; worst = bad;
+    }
+    const thick = sum / short;
+    let at = 0;
+    for (const i of row) {
+      const long = i.a / thick;
+      out.push(w >= t ? { ...i, x, y: y + at, w: thick, h: long } : { ...i, x: x + at, y, w: long, h: thick });
+      at += long;
+    }
+    if (w >= t) { x += thick; w -= thick; } else { y += thick; t -= thick; }
+    rest = rest.slice(row.length);
+  }
+  return out;
+}
+
+const land = new Map();
+function storagePage() {
+  page.className = 'storage';
+  let map = $('.land', page);
+  if (!map) {
+    land.clear();
+    page.replaceChildren(h('p', { class: 'sum' }), (map = h('div', { class: 'land' })), h('div', { class: 'free' }));
+  }
+  const live = [], gone = [];
+  let old = 0;
+  for (const f of S.files.values()) {
+    if (isFolder(f)) continue;
+    const v = cur(f);
+    (pathAt(S.files, f.id, Infinity) ? live : gone).push({ id: f.id, f, name: v.name, size: v.size });
+    if (!f.trimmed) old += f.v.slice(0, -1).filter((o, i) => o.body !== f.v[i + 1].body || o.size !== f.v[i + 1].size).reduce((n, o) => n + (o.size || 0), 0);
+  }
+  const sum = (l) => l.reduce((n, i) => n + i.size, 0), used = sum(live) + sum(gone) + old;
+  $('.sum', page).textContent = !used ? 'Nothing is stored yet.' : `${words.size(used)} ${real ? '' : `of ${words.size(QUOTA)} `}used. The larger the plot, the more it takes. Click one to go there.`;
+  const W = map.clientWidth || 900, H = Math.max(260, Math.min(460, innerHeight - 330));
+  map.style.height = H + 'px';
+  const small = live.filter((i) => i.size < used / 160), big = live.filter((i) => i.size >= used / 160);
+  const plots = [...big, small.length && { id: 'small', name: words.count(small.length, 'smaller file'), size: sum(small) },
+    gone.length && { id: 'gone', name: 'Deleted files', size: sum(gone), kind: 'gone' }].filter(Boolean);
+  const seen = new Set(plots.map((p) => p.id));
+  for (const [id, el] of land) if (!seen.has(id)) { el.style.opacity = 0; land.delete(id); setTimeout(() => el.remove(), 250); }
+  for (const p of parcels(plots, 0, 0, W, H)) {
+    let el = land.get(p.id);
+    if (!el) {
+      land.set(p.id, (el = h('button', { class: `plot ${p.kind || ''}`, onclick: () => (p.f ? show(p.f) : p.id === 'gone' ? go('deleted') : (S.sort = 'size', go('files'))) }, h('span', {}), h('small', {}))));
+      map.append(el);
+    }
+    $('span', el).textContent = p.name;
+    $('small', el).textContent = words.size(p.size);
+    el.title = `${p.name}, ${words.size(p.size)}`;
+    el.classList.toggle('tiny', p.w < 90 || p.h < 46);
+    Object.assign(el.style, { left: p.x + 'px', top: p.y + 'px', width: p.w + 'px', height: p.h + 'px' });
+  }
+  $('.free', page).replaceChildren(
+    gone.length ? h('div', {}, h('p', {}, h('strong', {}, `Deleted files, ${words.size(sum(gone))}`), real ? 'They can be brought back. Removing them for good isn’t built yet.' : 'They can be brought back until you remove them for good.'), !real && h('button', { class: 'quiet edge', onclick: () => forGood(gone.map((i) => i.id)) }, 'Remove for good')) : '',
+    old > 0 ? h('div', {}, h('p', {}, h('strong', {}, `Old versions, ${words.size(old)}`), 'They are what lets you go back in time.'), !real && h('button', { class: 'quiet edge', onclick: () => ask('Remove old versions?', `This frees ${words.size(old)}. You keep every file as it is now, and can’t go back to how they were before.`, 'Remove old versions', () => {
+      for (const f of S.files.values()) { f.v = f.v.slice(-1); f.trimmed = true; }
+      render(); toast(`${words.size(old)} freed`);
+    }) }, 'Remove old versions')) : '');
+}
+
+function forGood(ids) {
+  const all = ids.map((id) => S.files.get(id)), n = all.reduce((s, f) => s + (cur(f).size || 0), 0);
+  ask(ids.length === 1 ? `Remove ${cur(all[0]).name} for good?` : `Remove ${words.count(ids.length, 'file')} for good?`, `This frees ${words.size(n)}. Nobody can bring ${ids.length === 1 ? 'it' : 'them'} back after that, not even with your words.`, 'Remove for good', () => {
+    ids.forEach((id) => S.files.delete(id));
+    S.picked.clear();
+    render();
+    toast(`${words.size(n)} freed`);
+  });
+}
+
+// ---- computers -------------------------------------------------------------------------------------------------
+
+function computersPage() {
+  page.className = 'computers';
+  if (real) return realComputers();
+  page.replaceChildren(h('p', { class: 'sum' }, 'These can open your files. Add another by opening Drive on it with your key or your words.'),
+    h('div', { class: 'rows' }, S.computers.map((c) => h('div', { class: 'row' }, icon('computers'),
+      h('div', {}, h('strong', {}, c.name), h('span', {}, c.what)),
+      h('span', { class: 'seen' }, c.seen ? `Last seen ${words.when(now() - c.seen * HOUR).replace(/^[TYJ]/, (x) => x.toLowerCase())}` : 'You are here'),
+      c.seen ? h('button', { class: 'quiet edge', onclick: () => stolen(c) }, 'It was stolen') : h('span', {})))),
+    h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'This browser is connected directly. The server can see where you are and when you are on, and never what your files are or what they are called. The desktop app and Tor Browser hide where you are too.')));
+}
+
+function realComputers() {
+  const day = (t) => { const d = Math.round((new Date(now()).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
+  page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening this page or by running Drive. A browser that has forgotten its storage counts as a new one.'),
+    h('div', { class: 'rows' }, S.computers.map((c) => h('div', { class: 'row' }, icon('computers'),
+      h('div', {}, h('strong', {}, c.name), h('span', {}, c.here ? HERE : `Number ${c.id}`)),
+      h('span', { class: 'seen' }, c.here ? 'You are here' : `Last seen ${day(c.seen)}`), h('span', {})))),
+    h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called. Putting back what a stolen computer did isn’t on this page yet.')));
+}
+
+function stolen(c) {
+  const box = dialog(), all = [...S.files.values()].flatMap((f) => f.v.map((v) => v.t));
+  let t = Math.max(0, now() - 3 * HOUR);
+  const said = h('strong', {}), tape = makeTape({ events: all, from: now() - 30 * DAY, label: 'When you last had it', onmove: (x) => { t = x === Infinity ? now() : x; said.textContent = x === Infinity ? 'Just now' : words.moment(x); } });
+  const first = h('div', {}, h('h2', {}, `When did you last have the ${c.name.toLowerCase()}?`), h('p', {}, 'Everything that was changed after that moment is put back. If you aren’t sure, choose a little earlier.'),
+    h('div', { class: 'pick' }, said, tape.el), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'solid', onclick: second }, 'Continue')));
+  box.append(first);
+  box.showModal();
+  tape.to(t);
+  function second() {
+    box.replaceChildren(h('h2', {}, 'Make a new key'), h('p', {}, `The new key comes from your seed words, and those aren’t on the ${c.name.toLowerCase()}. What was already on it can still be read by whoever has it. Nothing new can.`),
+      h('div', { class: 'ways' }, h('button', { class: 'way', onclick: work }, h('strong', {}, 'Use Allodial Key'), h('span', {}, 'You confirm it there')), h('button', { class: 'way', onclick: work }, h('strong', {}, 'Type my words'), h('span', {}, 'They are used once and forgotten'))),
+      h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel')));
+  }
+  function work() {
+    const steps = ['Making the new key', `Locking out the ${c.name.toLowerCase()}`, `Putting files back to ${words.moment(t)}`].map((s) => h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), s));
+    box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, steps));
+    const list = backTo(t);
+    steps.forEach((li, i) => setTimeout(() => {
+      li.classList.add('done'); li.firstChild.className = 'mark safe'; li.firstChild.innerHTML = ICON.safe;
+      if (i < 2) return;
+      S.computers = S.computers.filter((o) => o !== c);
+      if (list.length) change(list, 'put back');
+      box.replaceChildren(h('h2', {}, `The ${c.name.toLowerCase()} is locked out`), h('p', {}, `${list.length ? words.count(list.length, 'file') + ' went back to how they were.' : 'No file had to be put back.'} Your other computers ask for your key or your words once, and then go on as before.`),
+        h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => { box.shut(); render(); } }, 'Done')));
+      render();
+    }, 700 * (i + 1)));
+  }
+  box.addEventListener('close', () => tape.end());
+}
+
+/** A change that comes in from another computer while you watch. */
+function elsewhere() {
+  const f = [...S.files.values()].find((o) => o.type === 'folder' && cur(o).name === 'Work'), id = 'e' + now();
+  const file = { id, type: 'text', v: [], sync: { state: 'safe' } };
+  S.files.set(id, file);
+  go('files');
+  setTimeout(() => {
+    const n = [...S.files.values()].filter((o) => /^From the laptop/.test(cur(o)?.name || '')).length;
+    change([[file, { name: freeName(`From the laptop${n ? ' ' + (n + 1) : ''}.txt`, null), parent: null, gone: false, size: 40, body: { text: 'Written on the laptop just now.' } }]], 'added', 'Laptop');
+    file.sync = { state: 'safe' };
+    render();
+  }, 600);
+  return f;
+}
+
+// ---- the first start ---------------------------------------------------------------------------------------------
+
+const EXAMPLE = 'legal winner thank year wave sausage worth useful legal winner thank yellow'.split(' ');
+function firstStart() {
+  leaveTime(true);
+  const card = h('div', { class: 'card' }), box = h('dialog', { class: 'start' }, card);
+  document.body.append(box);
+  box.showModal();
+  box.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
+  box.addEventListener('close', () => box.remove());
+  const step = (...kids) => {
+    card.replaceChildren(...kids.flat());
+    if (!still()) card.animate([{ opacity: 0, transform: 'translateX(14px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+    (card.querySelector('[autofocus]') || card.querySelector('button'))?.focus({ preventScroll: true });
+  };
+  const way = (big, small, act, main) => h('button', { class: `way${main ? ' main' : ''}`, onclick: act }, h('strong', {}, big), h('span', {}, small));
+  const back = (to) => h('button', { class: 'quiet', onclick: to }, 'Back');
+
+  function welcome() {
+    step(h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')), h('h1', {}, 'Your files, and only yours'),
+      h('p', {}, 'There is no account and no password. A key opens everything, and only you have it.'),
+      h('div', { class: 'ways' }, way('Use Allodial Key', 'Best if you have it. You confirm it there', key, true), way('Make new words', '12 words to write on paper', write), way('I have words', 'To open files you already have', typed)));
+  }
+  function key() {
+    step(h('h1', {}, 'Confirm it in Allodial Key'), h('p', {}, 'It shows “Open Drive in this browser”. Your words stay where they are.'), h('div', { class: 'waiting' }, h('span', { class: 'mark moving spin', html: ICON.moving }), 'Waiting for your key'), h('div', { class: 'actions' }, back(welcome)));
+    const here = card.firstChild;
+    setTimeout(() => card.firstChild === here && server(), 2200);
+  }
+  function write() {
+    step(h('h1', {}, 'Write these down, on paper'), h('p', {}, h('strong', {}, 'They are the only way back in. '), 'Nobody can reset them, and whoever reads them can read your files.'),
+      h('ol', { class: 'words' }, EXAMPLE.map((w) => h('li', {}, w))),
+      h('p', { class: 'note' }, 'These are example words, the same for everybody. A separate device keeps words safer than a browser can, and you can move to one later.'),
+      h('div', { class: 'actions' }, back(welcome), h('button', { class: 'solid', onclick: () => prove([3, 7, 11]) }, 'I wrote them down')));
+  }
+  function prove(which) {
+    const [n, ...rest] = which;
+    if (!n) return server();
+    const right = EXAMPLE[n - 1], pool = [...new Set(EXAMPLE)].filter((w) => w !== right).sort(() => Math.random() - 0.5).slice(0, 5);
+    const all = [right, ...pool].sort(() => Math.random() - 0.5), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');
+    step(h('h1', {}, `Which one is word ${n}?`), h('p', {}, 'Look at your paper.'), h('div', { class: 'choices' }, all.map((w) => h('button', { onclick: (e) => {
+      if (w === right) return prove(rest);
+      hint.textContent = `“${w}” isn’t word ${n}. Check your paper.`;
+      if (!still()) e.currentTarget.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 160 });
+    } }, w))), hint, h('div', { class: 'actions' }, back(write)));
+  }
+  function typed() {
+    const area = h('textarea', { rows: 3, placeholder: 'Your words, with spaces between them', 'aria-label': 'Your words', autofocus: true, spellcheck: 'false', autocomplete: 'off' });
+    const ok = h('button', { class: 'solid', disabled: true, onclick: server }, 'Continue'), hint = h('p', { class: 'hint' }, 'This is a try-out. Don’t type real words here.');
+    area.addEventListener('input', () => { const n = area.value.trim().split(/\s+/).filter(Boolean).length; ok.disabled = ![12, 24].includes(n); hint.textContent = ok.disabled ? `${words.count(n, 'word')}. There should be 12 or 24. Don’t type real ones here.` : 'Complete.'; });
+    step(h('h1', {}, 'Type your words'), h('p', {}, 'They are used once to make this browser’s key, and then forgotten.'), area, hint, h('div', { class: 'actions' }, back(welcome), ok));
+  }
+  function server() {
+    const own = h('input', { type: 'text', placeholder: 'drive.example.org', 'aria-label': 'Address of your server', spellcheck: 'false' });
+    const pick = (on) => { ours.setAttribute('aria-checked', !on); mine.setAttribute('aria-checked', on); if (on) own.focus(); };
+    const ours = h('button', { class: 'way', role: 'radio', 'aria-checked': 'true', onclick: () => pick(false) }, h('strong', {}, 'Avila Labs'), h('span', {}, 'Nothing to set up'));
+    const mine = h('div', { class: 'way', role: 'radio', tabindex: 0, 'aria-checked': 'false', onclick: () => pick(true) }, h('strong', {}, 'Another server'), own);
+    step(h('h1', {}, 'Where should the sealed files be kept?'), h('p', {}, 'The server stores them and can’t read them. You can move to another one whenever you like.'), h('div', { class: 'ways', role: 'radiogroup' }, ours, mine), h('div', { class: 'actions' }, h('span', {}), h('button', { class: 'solid', onclick: done }, 'Open Drive')));
+  }
+  function done() {
+    const end = () => { box.close(); box.remove(); };
+    go('files');
+    if (still()) return end();
+    [...items.values()].forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(26px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 120 + i * 22, easing: EASE, fill: 'backwards' }));
+    box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).onfinish = end;
+  }
+  welcome();
+}
+
+// ---- small windows, menus and messages ------------------------------------------------------------------------------
+
+function dialog(kind = '') {
+  const box = h('dialog', { class: `box ${kind}` });
+  document.body.append(box);
+  box.shut = () => { box.close(); };
+  box.addEventListener('close', () => box.remove());
+  box.addEventListener('pointerdown', (e) => {
+    const r = box.getBoundingClientRect();
+    if (e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) box.shut();
+  });
+  return box;
+}
+
+function ask(title, text, yes, act) {
+  const box = dialog();
+  box.append(h('h2', {}, title), h('p', {}, text), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'solid danger', onclick: () => { box.shut(); act(); } }, yes)));
+  box.showModal();
+}
+
+function chooseFolder(ids) {
+  const box = dialog(), folders = [...S.files.values()].filter((f) => isFolder(f) && pathAt(S.files, f.id, Infinity) && !ids.some((id) => inside(f.id, id)));
+  const row = (id, name, deep) => h('button', { class: 'pickfolder', style: `padding-left:${12 + deep * 22}px`, disabled: ids.every((i) => cur(S.files.get(i)).parent === id), onclick: () => { box.shut(); S.picked.clear(); moveTo(ids, id); } }, icon('files'), name);
+  const tree = (parent, deep) => folders.filter((f) => cur(f).parent === parent).sort((a, b) => cur(a).name.localeCompare(cur(b).name)).flatMap((f) => [row(f.id, cur(f).name, deep), ...tree(f.id, deep + 1)]);
+  box.append(h('h2', {}, `Move ${ids.length === 1 ? cur(S.files.get(ids[0])).name : words.count(ids.length, 'file')} to`), h('div', { class: 'tree' }, row(null, 'Files', 0), tree(null, 1)), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel')));
+  box.showModal();
+}
+
+let popped = null;
+function closePopup() { popped?.remove(); popped = null; }
+function popup(near, content, up) {
+  closePopup();
+  const r = near instanceof Element ? near.getBoundingClientRect() : { left: near.x, right: near.x, top: near.y, bottom: near.y };
+  popped = h('div', { class: 'popup' }, content);
+  document.body.append(popped);
+  const w = popped.offsetWidth, t = popped.offsetHeight, over = up || r.bottom + 6 + t > innerHeight - 8;
+  Object.assign(popped.style, { left: Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px', top: Math.max(8, over ? r.top - t - 6 : r.bottom + 6) + 'px', transformOrigin: over ? '16px 100%' : '16px 0' });
+  if (!still()) popped.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
+  popped.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+  popped.back = near instanceof Element ? near : list;
+}
+addEventListener('pointerdown', (e) => { if (popped && !popped.contains(e.target)) closePopup(); }, true);
+
+function menu(near, entries, up) {
+  const box = h('div', { class: 'menu', role: 'menu' }, entries.filter(Boolean).map(([text, act, on]) => h('button', { role: 'menuitem', class: on ? 'on' : null, onclick: () => { closePopup(); act(); } }, text)));
+  box.addEventListener('keydown', (e) => {
+    const all = [...box.children], i = all.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }
+  });
+  popup(near, box, up);
+}
+
+const toasts = h('div', { id: 'toasts', role: 'status' });
+document.body.append(toasts);
+function toast(text, button, act) {
+  const t = h('div', { class: 'toast' }, h('span', {}, text), button && h('button', { onclick: () => { end(); act(); } }, button));
+  let gone = false;
+  const end = () => { if (gone) return; gone = true; if (still()) return t.remove(); t.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(6px)' }], { duration: 140 }).onfinish = () => t.remove(); };
+  toasts.replaceChildren(t);
+  if (!still()) t.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+  let wait = setTimeout(end, button ? 7000 : 3200);
+  t.addEventListener('pointerenter', () => clearTimeout(wait));
+  t.addEventListener('pointerleave', () => { wait = setTimeout(end, 2500); });
+}
+
+function rename(f) {
+  const name = items.get(f.id)?.querySelector('.name span:last-child');
+  if (!name) return;
+  const old = cur(f).name, input = h('input', { value: old, 'aria-label': 'New name', spellcheck: 'false' });
+  let over = false;
+  const end = (keep) => {
+    if (over) return;
+    over = true;
+    input.replaceWith(name);
+    const to = input.value.trim().replaceAll('/', '-');
+    if (keep && to && to !== old) undoable([[f, { name: freeName(to, cur(f).parent, f) }]], 'renamed', `Renamed to ${to}`);
+    list.focus({ preventScroll: true });
+  };
+  input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); });
+  input.addEventListener('blur', () => end(true));
+  for (const n of ['click', 'dblclick', 'pointerdown']) input.addEventListener(n, (e) => e.stopPropagation());
+  name.replaceWith(input);
+  input.focus();
+  const dot = isFolder(f) ? -1 : old.lastIndexOf('.');
+  input.setSelectionRange(0, dot > 0 ? dot : old.length);
+}
+
+// ---- picking, dragging and keys ------------------------------------------------------------------------------------
+
+const order = () => [...list.children].map((e) => e.dataset.id);
+function pick(id, e) {
+  const all = order();
+  if (e.shiftKey && S.last && all.includes(S.last)) {
+    const [a, b] = [all.indexOf(S.last), all.indexOf(id)].sort((x, y) => x - y);
+    S.picked = new Set(all.slice(a, b + 1));
+  } else if (e.ctrlKey || e.metaKey) { S.picked.has(id) ? S.picked.delete(id) : S.picked.add(id); S.last = id; }
+  else { S.picked = new Set([id]); S.last = id; }
+  picks();
+}
+function picks() {
+  for (const [id, el] of items) { el.classList.toggle('picked', S.picked.has(id)); el.setAttribute('aria-selected', S.picked.has(id)); }
+  if (S.last) list.setAttribute('aria-activedescendant', 'i-' + S.last);
+  header(['files', 'recent', 'deleted'].includes(S.view) ? [...items.keys()] : []);
+}
+
+const canDrag = () => S.time === Infinity && S.view !== 'deleted';
+list.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.item');
+  if (!el || e.button || e.target.closest('.mark.stuck, .mark.two, input')) return;
+  const id = el.dataset.id, touch = e.pointerType === 'touch';
+  list.focus({ preventScroll: true });
+  if (touch) return; // a finger scrolls, and a tap opens
+  if (!S.picked.has(id) || e.shiftKey || e.ctrlKey || e.metaKey) pick(id, e);
+  const x0 = e.clientX, y0 = e.clientY;
+  let ghost = null, target = null, frame = 0, x = x0, y = y0, gx = x0, gy = y0;
+  const start = () => {
+    const ids = [...S.picked];
+    ghost = h('div', { class: 'carried' }, ids.slice(0, 3).reverse().map((i) => S.files.get(i)).map((f) => thumb(f, cur(f))), ids.length > 1 && h('b', {}, String(ids.length)));
+    document.body.append(ghost);
+    document.body.classList.add('dragging');
+    ids.forEach((i) => items.get(i)?.classList.add('away'));
+    const follow = () => {
+      const k = still() ? 1 : 0.38;
+      gx += (x - gx) * k; gy += (y - gy) * k;
+      ghost.style.transform = `translate(${gx - 34}px,${gy - 26}px) rotate(${Math.max(-7, Math.min(7, (x - gx) * 0.18))}deg)`;
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+  };
+  const move = (m) => {
+    x = m.clientX; y = m.clientY;
+    if (!ghost && canDrag() && Math.hypot(x - x0, y - y0) > 6) start();
+    if (!ghost) return;
+    const under = document.elementFromPoint(x, y), it = under?.closest?.('.item'), crumb = under?.closest?.('[data-drop]');
+    const f = it && S.files.get(it.dataset.id);
+    const next = crumb || (f && isFolder(f) && !S.picked.has(f.id) ? it : null) || (under?.closest?.('[data-go=deleted]') ?? null);
+    if (next !== target) { target?.classList.remove('over'); target = next; target?.classList.add('over'); }
+  };
+  const up = (u) => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up);
+    removeEventListener('pointercancel', up);
+    removeEventListener('keydown', esc, true);
+    if (!ghost) { if (u.type === 'pointerup' && !e.shiftKey && !e.ctrlKey && !e.metaKey && S.picked.size > 1) pick(id, e); return; }
+    cancelAnimationFrame(frame);
+    document.body.classList.remove('dragging');
+    const ids = [...S.picked], g = ghost, to = u.type === 'pointerup' ? target : null;
+    target?.classList.remove('over');
+    const goal = (to || items.get(id) || el).getBoundingClientRect();
+    const end = () => { g.remove(); ids.forEach((i) => items.get(i)?.classList.remove('away')); };
+    if (still()) end();
+    else g.animate([{ transform: g.style.transform }, { transform: `translate(${goal.left + goal.width / 2 - 34}px,${goal.top + goal.height / 3 - 26}px) scale(${to ? 0.2 : 1})`, opacity: to ? 0 : 1 }], { duration: 190, easing: EASE }).onfinish = end;
+    if (!to) return;
+    ids.forEach((i) => { const it = items.get(i); if (it) it.dataset.taken = '1'; });
+    S.picked.clear();
+    if (to.dataset.go === 'deleted') remove(ids);
+    else moveTo(ids, to.dataset.drop === 'top' ? null : to.dataset.drop || to.dataset.id);
+  };
+  const esc = (k) => { if (k.key === 'Escape') { k.stopPropagation(); up({ type: 'cancel' }); } };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+  addEventListener('keydown', esc, true);
+});
+list.addEventListener('dragstart', (e) => e.preventDefault());
+list.addEventListener('dblclick', (e) => { const el = e.target.closest('.item'); if (el && !e.target.closest('.mark')) open(S.files.get(el.dataset.id)); });
+list.addEventListener('click', (e) => { const el = e.target.closest('.item'); if (el && e.pointerType === 'touch') open(S.files.get(el.dataset.id)); });
+$('#scroll').addEventListener('pointerdown', (e) => { if (!e.target.closest('.item, #page, button') && S.picked.size) { S.picked.clear(); picks(); } });
+list.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const el = e.target.closest('.item');
+  if (!el || S.time !== Infinity) return;
+  const f = S.files.get(el.dataset.id);
+  if (!S.picked.has(f.id)) pick(f.id, {});
+  const ids = [...S.picked], one = ids.length === 1;
+  menu({ x: e.clientX, y: e.clientY }, S.view === 'deleted' ? [['Bring back', () => bringBack(ids)], !real && ['Remove for good', () => forGood(ids)]] : [
+    one && ['Open', () => open(f)], one && !isFolder(f) && ['History', () => view(f, true)], one && ['Rename', () => rename(f)], ['Move', () => chooseFolder(ids)],
+    one && (S.view !== 'files' || S.query) && ['Show where it is', () => show(f)], !(real && ids.some((i) => isFolder(S.files.get(i)))) && ['Download', () => (real ? downloads(ids) : download(f))], ['Delete', () => remove(ids)]]);
+});
+
+addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape') {
+    if (popped) { const b = popped.back; closePopup(); b?.focus?.({ preventScroll: true }); }
+    else if (S.tape) leaveTime();
+    else if (S.query || document.activeElement === search) { search.value = S.query = ''; render(); list.focus(); }
+    else if (S.picked.size) { S.picked.clear(); picks(); }
+    return;
+  }
+  if (/INPUT|TEXTAREA/.test(e.target.tagName)) { if (e.target === search && e.key === 'ArrowDown') { e.preventDefault(); list.focus(); } else return; }
+  if (e.key === '/' && !e.ctrlKey) { e.preventDefault(); return search.focus(); }
+  if (popped || (e.target !== list && e.target !== document.body && e.key !== 'ArrowDown')) return;
+  const all = order(), ids = [...S.picked], f = S.files.get(S.last);
+  const cols = S.layout === 'pictures' ? getComputedStyle(list).gridTemplateColumns.split(' ').length : 1;
+  const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+  if (d && all.length) {
+    e.preventDefault();
+    const i = all.indexOf(S.last), n = i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + d));
+    if (e.shiftKey && i >= 0) { S.picked.add(all[n]); S.last = all[n]; picks(); } else pick(all[n], {});
+    items.get(all[n]).scrollIntoView({ block: 'nearest' });
+  } else if ((e.key === 'Enter' || e.key === ' ') && ids.length === 1) { e.preventDefault(); open(f); }
+  else if (e.key === 'Delete' && ids.length && canDrag()) remove(ids);
+  else if (e.key === 'F2' && ids.length === 1 && canDrag()) { e.preventDefault(); rename(f); }
+  else if (e.key === 'Backspace' && S.view === 'files' && S.folder) { e.preventDefault(); go('files', cur(S.files.get(S.folder)).parent); }
+  else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); S.picked = new Set(all); picks(); }
+});
+
+// Files can be dropped in. The made-up version keeps them in this page.
+let over = 0;
+addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { over++; document.body.classList.add('dropping'); } });
+addEventListener('dragleave', () => { if (over && !--over) document.body.classList.remove('dropping'); });
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); over = 0; document.body.classList.remove('dropping'); if (e.dataTransfer.files.length) addDropped(e.dataTransfer); });
+let sized = 0;
+addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => S.view === 'storage' && storagePage()); });
+
+render({ fresh: true });
+list.focus({ preventScroll: true });
+if (real) follow();
+else if (location.hash === '#start') firstStart();
+
+/** Shows what comes from the engine as it comes. */
+function follow() {
+  let view = null, wait = 0, next = 0, frame = 0;
+  const take = () => {
+    clearTimeout(wait);
+    // Nothing moves away under somebody who is naming or dragging something.
+    if (list.querySelector('input') || document.body.classList.contains('dragging')) return void (wait = setTimeout(take, 300));
+    const t = performance.now();
+    if (t < next) return void (wait = setTimeout(take, next - t));
+    const first = !S.ready;
+    real.merge(S.files, view);
+    S.computers = view.computers.map(([id, name, seen]) => ({ id, name, seen: seen * 1000, here: id === view.me }))
+      .sort((a, b) => b.here - a.here || b.seen - a.seen);
+    S.ready = true;
+    render({ fresh: first });
+    for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();
+    document.querySelector('dialog.viewer')?.fresh?.();
+    next = performance.now() + (performance.now() - t) * 4; // so there is always time left for the person
+  };
+  real.start({
+    view: (v) => { view = v; take(); },
+    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.ready || !S.trouble ? status() : render(); },
+    sync: (which, p) => {
+      for (const id of which) {
+        const f = id.sync ? id : S.files.get(id);
+        if (p != null && f) f.sync = { state: 'moving', p: p * 0.9 };
+        if (f) marks(f);
+      }
+      frame ||= requestAnimationFrame(() => { frame = 0; status(); });
+    },
+  });
+}

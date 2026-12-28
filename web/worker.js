@@ -1,0 +1,285 @@
+// The part that talks to the host. It runs once for all the windows of a browser, holds the engine, and is
+// the only thing here that can connect to anything.
+'use strict';
+
+const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
+const PIECE = 1024 * 1024 - 20;
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11 };
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
+const unhex = (s) => Uint8Array.from(s.match(/../g), (x) => parseInt(x, 16));
+
+// ---- the engine -----------------------------------------------------------------------------------------
+
+let engine = null, answer = new Uint8Array();
+const memory = (at, n) => new Uint8Array(engine.memory.buffer, at, n);
+const page = {
+  // The engine waits for the answer. That is fine in a worker, since the windows go on by themselves.
+  carry(at, n) {
+    const x = new XMLHttpRequest();
+    try {
+      x.open('POST', '/', false);
+      x.responseType = 'arraybuffer';
+      x.timeout = 20e3;
+      x.send(memory(at, n).slice());
+    } catch { return 0; }
+    if (!x.status || !x.response) return 0;
+    answer = new Uint8Array(x.response);
+    return x.status === 200 ? 1 : 2;
+  },
+  answered: () => answer.length,
+  take: (at) => { memory(at, answer.length).set(answer); answer = new Uint8Array(); },
+  random(at, n) { for (let i = 0; i < n; i += 65536) crypto.getRandomValues(memory(at + i, Math.min(65536, n - i))); },
+  clock: () => Math.floor(Date.now() / 1000),
+  complain: (at, n) => { broken = words(memory(at, n)); console.error(broken); },
+};
+let broken = null;
+
+/** Bytes for the engine, the way it reads them. */
+class Bytes {
+  list = [];
+  raw(b) { this.list.push(b); return this; }
+  byte(n) { return this.raw(Uint8Array.of(n)); }
+  num(n) {
+    const b = [];
+    for (; n >= 128; n = Math.floor(n / 128)) b.push(n % 128 + 128);
+    return this.raw(Uint8Array.from([...b, n]));
+  }
+  bytes(b) { return this.num(b.length).raw(b); }
+}
+
+class Refused extends Error { constructor(why, later) { super(why); this.later = later; } }
+
+function call(what, input = new Bytes()) {
+  if (broken) throw new Refused('Something went wrong in Drive itself. Close all its windows and open it again.');
+  const n = input.list.reduce((s, b) => s + b.length, 0), at = engine.room(n);
+  let to = at;
+  for (const b of input.list) { memory(to, b.length).set(b); to += b.length; }
+  let how;
+  try { how = engine.call(ASK[what], at, n); } catch (e) { broken ??= String(e); return call(what); }
+  const out = memory(engine.out(), engine.out_len()).slice();
+  if (how) throw new Refused(words(out), how === 2);
+  return out;
+}
+const told = (what, input) => JSON.parse(words(call(what, input)));
+
+// ---- its notes, in the storage of the browser --------------------------------------------------------------
+
+let db = null;
+const done = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.oncomplete = () => ok(); r.onerror = r.onabort = () => no(r.error); });
+
+async function openNotes(name) {
+  const r = indexedDB.open('drive-' + name, 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore('entries'); r.result.createObjectStore('small'); };
+  db = await done(r);
+  const t = db.transaction(['entries', 'small']), all = (s) => done(t.objectStore(s).getAll()), keys = (s) => done(t.objectStore(s).getAllKeys());
+  const [entries, small, names] = await Promise.all([all('entries'), all('small'), keys('small')]);
+  const b = new Bytes().num(entries.length);
+  entries.forEach((e) => b.bytes(e));
+  names.forEach((n, i) => b.bytes(text(n)).bytes(small[i]));
+  return b;
+}
+
+function* writes(b) {
+  let i = 0;
+  const num = () => { let n = 0, m = 1; for (;;) { const c = b[i++]; n += (c & 127) * m; if (c < 128) return n; m *= 128; } };
+  const bytes = () => { const n = num(); i += n; return b.slice(i - n, i); };
+  while (i < b.length) { const kind = b[i++]; yield [kind, words(bytes()), bytes()]; }
+}
+
+/** Nothing is said to the host before it is written down here. Otherwise a browser that is closed at the wrong
+ *  moment would find things in its row that it knows nothing about. */
+let writing = Promise.resolve(), dirty = 0;
+function keep() {
+  return (writing = writing.catch(() => {}).then(async () => {
+    for (let b; (b = call('writes')).length; ) {
+      const t = db.transaction(['entries', 'small'], 'readwrite', { durability: 'strict' });
+      for (const [kind, place, body] of writes(b)) {
+        if (kind === 0) t.objectStore('entries').put(body, +place);
+        else if (kind === 1) t.objectStore('entries').delete(IDBKeyRange.lowerBound(+place));
+        else t.objectStore('small').put(body, place);
+      }
+      await done(t);
+    }
+  }));
+}
+
+// ---- the windows ---------------------------------------------------------------------------------------------
+
+const windows = new Set(); // the port of each
+const all = (m) => windows.forEach((p) => p.postMessage(m));
+let view = null, state = { online: true, safe: true, notes: [] };
+
+/** Tells the windows how things are, at once if that was quiet for a while. With many files it takes longer, and
+ *  then it happens less often, so it never takes more than a part of the time. */
+let looking = 0, next = 0;
+function look() {
+  looking ||= setTimeout(() => {
+    looking = 0;
+    const t = performance.now();
+    view = told('view');
+    all({ view });
+    next = performance.now() + (performance.now() - t) * 6 + 30;
+  }, Math.max(0, next - performance.now()));
+}
+function say(next) {
+  if (JSON.stringify(next) === JSON.stringify(state)) return;
+  state = next;
+  all({ state });
+}
+
+onconnect = (e) => {
+  const port = e.ports[0];
+  windows.add(port);
+  port.made = new Map();
+  port.onmessage = ({ data: m }) => {
+    if (m.hello) windows.add(port);
+    else if (m.bye) windows.delete(port);
+    else if (m.job) work(port, m);
+    else if (m.get) fetchFile(port, m);
+  };
+  if (view) port.postMessage({ view });
+  port.postMessage({ state });
+};
+
+// ---- changes ---------------------------------------------------------------------------------------------------
+
+/** A few at a time. */
+function few(n) {
+  const wait = [];
+  return async (f) => {
+    if (n) n--; else await new Promise((r) => wait.push(r));
+    try { return await f(); } finally { wait.length ? wait.shift()() : n++; }
+  };
+}
+const uploads = few(3), downloads = few(4);
+
+async function post(b) {
+  const r = await fetch('/', { method: 'POST', body: b });
+  const a = new Uint8Array(await r.arrayBuffer());
+  if (!r.ok) throw new Refused(`The host says: ${words(a.slice(0, 200))}`);
+  return a;
+}
+/** Goes on trying for as long as there is no connection. */
+async function patiently(f) {
+  for (;;) {
+    try { return await f(); } catch (e) { if (e instanceof Refused && !e.later) throw e; }
+    await sleep(2000);
+  }
+}
+
+async function send(blob, progress) {
+  const n = +words(call('begin'));
+  try {
+    for (let at = 0; at < blob.size; at += PIECE) {
+      const part = new Uint8Array(await blob.slice(at, at + PIECE).arrayBuffer().catch(() => { throw new Refused('The file on your computer was moved or changed while it was on its way. Add it again.'); }));
+      const piece = call('part', new Bytes().num(n).raw(part));
+      const [stored] = await patiently(() => post(piece));
+      if (stored !== 1) throw new Refused('The host has something else under the name of a piece.');
+      progress(Math.min(1, (at + PIECE) / blob.size));
+    }
+    return n;
+  } catch (e) { call('forget', new Bytes().num(n)); throw e; }
+}
+
+const last = new Map(); // the last job of each file, since they have to happen in order
+function work(port, { job, changes }) {
+  const files = changes.map((c) => c.file);
+  const before = [...files, ...changes.map((c) => c.place?.[0])].map((f) => last.get(f)).filter(Boolean);
+  const p = Promise.allSettled(before).then(() => doIt(port, job, changes)).catch((e) => {
+    port.postMessage({ failed: job, files, why: e.message });
+  }).finally(() => { for (const f of files) if (last.get(f) === p) last.delete(f); });
+  files.forEach((f) => last.set(f, p));
+}
+
+async function doIt(port, job, changes) {
+  const sent = [];
+  try {
+    for (const c of changes) if (c.content?.[0] === 'blob')
+      sent.push(c.sent = await uploads(() => send(c.content[1], (p) => port.postMessage({ moving: c.file, p }))));
+    const made = await patiently(() => {
+      const b = new Bytes();
+      for (const { file, place, content, base, sent } of changes) {
+        b.raw(unhex(file));
+        if (!place) b.byte(0); else if (!place[0]) b.byte(1).bytes(text(place[1])); else b.byte(2).raw(unhex(place[0])).bytes(text(place[1]));
+        if (!content) b.byte(0);
+        else if (content[0] === 'folder') b.byte(1);
+        else if (content[0] === 'deleted') b.byte(2);
+        else if (content[0] === 'blob') b.byte(3).num(sent).num(Math.floor((content[2] || Date.now()) / 1000));
+        else b.byte(4).raw(unhex(content[1])).raw(unhex(content[2]));
+        // A window that writes again before it heard back goes on from what it wrote before.
+        const from = base === 'mine' ? port.made.get(file) : base;
+        if (from) b.byte(1).raw(unhex(from)); else b.byte(0);
+      }
+      dirty++;
+      return told('change', b);
+    });
+    await keep();
+    for (const [f, v] of Object.entries(made)) port.made.set(f, v);
+    port.postMessage({ done: job, files: changes.map((c) => c.file) });
+    look();
+  } finally { for (const n of sent) call('forget', new Bytes().num(n)); }
+}
+
+async function fetchFile(port, { get, file, version }) {
+  try {
+    const blob = await downloads(async () => {
+      const which = () => new Bytes().raw(unhex(file)).raw(unhex(version)), n = +words(call('count', which())), parts = [];
+      for (let i = 0; i < n; i++) {
+        const want = call('want', which().num(i));
+        const got = await post(want).catch((e) => { throw e instanceof Refused ? e : new Refused('No connection. It opens once there is one.', true); });
+        parts.push(new Blob([call('unseal', which().num(i).raw(got))]));
+        if (n > 4) port.postMessage({ getting: get, p: (i + 1) / n });
+      }
+      return new Blob(parts);
+    });
+    port.postMessage({ got: get, blob });
+  } catch (e) { port.postMessage({ got: get, why: e.message, later: !!e.later }); }
+}
+
+// ---- the beat ------------------------------------------------------------------------------------------------------
+
+function browser() {
+  const u = navigator.userAgent;
+  const what = navigator.brave ? 'Brave' : /Firefox/.test(u) ? 'Firefox' : /Edg\//.test(u) ? 'Edge' : /Chrome/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : 'Browser';
+  const where = /Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /Linux/.test(u) ? 'Linux' : '';
+  return where ? `${what} on ${where}` : what;
+}
+
+async function main() {
+  for (let open = false; !open; ) {
+    try {
+      engine ??= (await WebAssembly.instantiateStreaming(fetch('/engine.wasm'), { page })).instance.exports;
+      const store = await (await fetch('/store')).text();
+      const b = await openNotes(store);
+      call('open', new Bytes().bytes(text(browser())).raw(new Uint8Array(await new Blob(b.list).arrayBuffer())));
+      await keep();
+      open = true;
+    } catch (e) {
+      console.error(e);
+      if (e instanceof Refused && !e.later) say({ online: true, safe: false, notes: [e.message], stopped: true });
+      else say({ online: false, safe: false, notes: [] });
+      await sleep(2000);
+    }
+  }
+  look();
+  for (;;) {
+    let more = false;
+    try {
+      const r = told('round');
+      await keep();
+      if (r.new) look();
+      say({ online: r.online, safe: r.safe, notes: r.notes });
+      if (r.online) {
+        for (let n = -1; n !== dirty; ) { n = dirty; await keep(); }
+        more = told('beat');
+        await keep();
+      }
+    } catch (e) {
+      if (!e.later) { console.error(e); say({ online: true, safe: false, notes: [e.message], stopped: !!broken }); }
+    }
+    await sleep(more ? 0 : EVERY);
+  }
+}
+main();

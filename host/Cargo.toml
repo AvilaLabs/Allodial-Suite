@@ -1,0 +1,13 @@
+[package]
+name = "suite-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+suite-core = { path = "../core" }
+
+[[bin]]
+name = "allodial-host"
+path = "src/main.rs"

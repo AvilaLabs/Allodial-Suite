@@ -1,0 +1,119 @@
+//! The host on a disk answers the same as the one in memory, also through HTTP, and survives being cut off.
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Arc;
+use suite_core::crypto::BLOCK;
+use suite_core::host::{Host, MemoryHost, Put};
+use suite_host::{client::at, disk::DiskHost, server::serve};
+
+fn folder(name: &str) -> PathBuf {
+    let shm = PathBuf::from("/dev/shm");
+    let base = if shm.is_dir() { shm } else { std::env::temp_dir() };
+    let dir = base.join(format!("allodial-host-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+#[test]
+fn the_same_as_in_memory() {
+    let dir = folder("same");
+    let memory = MemoryHost::default();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = at(&l.local_addr().unwrap().to_string());
+    let disk = Arc::new(DiskHost::open(&dir).unwrap());
+    assert!(DiskHost::open(&dir).is_err(), "two hosts on one folder");
+    std::thread::spawn(move || serve(l, disk, None));
+    let mut n = 7u64;
+    let mut dice = move |m: u64| {
+        n = n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (n >> 33) % m
+    };
+    for _ in 0..3000 {
+        let name = [dice(5) as u8; 32];
+        match dice(5) {
+            0 | 1 => {
+                // Blocks come in order. One that comes again gets the answer that fits what is there.
+                let last = memory.lanes.lock().unwrap().get(&name).and_then(|l| l.blocks.keys().last().copied());
+                let number = if dice(4) == 0 { last.unwrap_or(0) } else { last.map_or(0, |l| l + 1 + dice(2) as u32) };
+                let secret = [name[0] + u8::from(dice(9) == 0 && last.is_some()); 32];
+                let block = vec![dice(3) as u8; BLOCK];
+                let a = memory.put_block(name, secret, number, &block);
+                assert_eq!(a, client.put_block(name, secret, number, &block));
+            }
+            2 => {
+                let ask: Vec<_> = (0..6).map(|i| ([i; 32], dice(400) as u32)).collect();
+                assert_eq!(memory.get_blocks(&ask).unwrap(), client.get_blocks(&ask).unwrap());
+            }
+            3 => {
+                let body = vec![dice(2) as u8; 70_000];
+                assert_eq!(memory.put_piece(name, &body), client.put_piece(name, &body));
+            }
+            _ => {
+                let all: Vec<_> = (0..6).map(|i| [i; 32]).collect();
+                assert_eq!(memory.get_piece(name), client.get_piece(name));
+                assert_eq!(memory.have(&all), client.have(&all));
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_block_that_was_cut_off() {
+    let dir = folder("cut");
+    let (lane, secret) = ([1; 32], [2; 32]);
+    let put = |n: u32, b: u8| DiskHost::open(&dir).unwrap().put_block(lane, secret, n, &[b; BLOCK]).unwrap();
+    assert_eq!((put(0, 10), put(1, 11)), (Put::Stored, Put::Stored));
+    let sub = std::fs::read_dir(dir.join("lanes")).unwrap().next().unwrap().unwrap().path();
+    let file = std::fs::read_dir(sub).unwrap().next().unwrap().unwrap().path();
+    std::fs::File::options().append(true).open(file).unwrap().write_all(&[9; 500]).unwrap();
+    let read = || DiskHost::open(&dir).unwrap().get_blocks(&[(lane, 0)]).unwrap().lanes.remove(0);
+    assert_eq!(read().len(), 2);
+    assert_eq!((put(2, 12), put(2, 12), put(2, 13), put(1, 11)), (Put::Stored, Put::Stored, Put::Taken, Put::Stored));
+    assert_eq!(read().iter().map(|(n, b)| (*n, b[0])).collect::<Vec<_>>(), [(0, 10), (1, 11), (2, 12)]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Sends a request as it is and gives the first line of the answer.
+fn say(address: &str, head: &str, body: &[u8]) -> String {
+    use std::io::Read;
+    let mut s = std::net::TcpStream::connect(address).unwrap();
+    s.write_all(&[head.replace('\n', "\r\n").as_bytes(), body].concat()).unwrap();
+    s.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut b = Vec::new();
+    s.read_to_end(&mut b).unwrap();
+    String::from_utf8_lossy(&b).lines().next().unwrap_or_default().to_string()
+}
+
+#[test]
+fn other_websites_are_refused() {
+    let dir = folder("page");
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let a = l.local_addr().unwrap().to_string();
+    let page = |p: &str| {
+        (p == "/").then(|| suite_host::server::Given {
+            kind: "text/html",
+            rules: "default-src 'none'",
+            body: b"hi".into(),
+        })
+    };
+    let disk = Arc::new(DiskHost::open(&dir).unwrap());
+    std::thread::spawn(move || serve(l, disk, Some(Arc::new(page))));
+    let (ok, no) = ("HTTP/1.1 200 OK", "HTTP/1.1 400 Bad Request");
+    let get = |host: &str, path: &str| say(&a, &format!("GET {path} HTTP/1.1\nHost: {host}\n\n"), b"");
+    assert_eq!(get(&a, "/"), ok);
+    assert_eq!(get(&a, "/?x=1"), ok);
+    assert_eq!(get(&a, "/../host/lock"), "HTTP/1.1 404 Not Found");
+    assert_eq!(get("evil.example:7391", "/"), no, "a name that somebody pointed here");
+    let ask = |host: &str, origin: &str| {
+        say(&a, &format!("POST / HTTP/1.1\nHost: {host}\n{origin}Content-Length: 1\n\n"), &[0])
+    };
+    assert_eq!(ask("host", ""), ok, "a program");
+    assert_eq!(ask(&a, &format!("Origin: http://{a}\n")), ok, "our own page");
+    assert_eq!(ask(&a, "Origin: https://evil.example\n"), no);
+    assert_eq!(ask(&a, "Origin: http://127.0.0.1:1\n"), no);
+    assert_eq!(ask(&a, "Origin: null\n"), no);
+    assert_eq!(ask("evil.example", "Origin: http://evil.example\n"), no);
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -1,0 +1,1716 @@
+//! One computer among the others: what everybody did, and telling them what was done here.
+//!
+//! It knows nothing about folders. `drive` puts one on top of it, and `web` a browser, which has none.
+
+use crate::crypto::{self, sha256, th, Key, Lane, BLOCK, PIECE_ROOM};
+use crate::host::{Host, Name, Put};
+use crate::model::*;
+use crate::stream::{record, Incoming, Message, Seen, HEAD};
+use crate::wire::{Reader, Writer};
+use crate::{Fail, Result};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+
+/// How many computers one key can have.
+pub const COMPUTERS: u8 = 64;
+pub(crate) const DAY: u64 = 86_400;
+/// Nothing was written before this day, 13 December 2026.
+const FIRST_DAY: u64 = 20_800;
+/// For this many seconds after midnight yesterday's lanes are still read, as a block may be on its way.
+const LATE: u64 = 600;
+/// How long to wait for something that others said and the host doesn't give, in seconds.
+const WAIT: u64 = 6 * 3600;
+/// A clock counts as right if it isn't further off than this many days. Two that are right can be twice that
+/// apart, so lanes are read from this much earlier and later than the day it seems to be.
+const OFF: u64 = 2;
+const EARLIER: u64 = 2 * OFF + 1;
+const LATER: u64 = 2 * OFF;
+const BACKUP_TRIES: u32 = 8;
+/// Longer than this, a list of operations goes up as a piece and only its name goes in the stream.
+const INLINE_MAX: usize = 2500;
+
+pub type Random = Box<dyn FnMut(&mut [u8]) + Send>;
+/// How far a computer's row has been read: the day of the lane, and how much of the row is done with.
+type Place = (u64, u64);
+
+/// When to try again, how long to wait after that, and under which key the pieces were.
+pub(crate) type Retry = (u64, u64, (u32, Id));
+
+/// What the program needs from outside, so that tests can decide it.
+pub struct Outside {
+    pub host: Arc<dyn Host>,
+    pub random: Random,
+    /// Seconds since 1970 by this computer's clock.
+    pub clock: Box<dyn Fn() -> u64 + Send>,
+}
+
+#[derive(Default, Debug, Clone)]
+pub struct Status {
+    /// Whether the last round reached the host.
+    pub online: bool,
+    /// Everything in the folder is at the host, and the host has shown that it is.
+    pub safe: bool,
+    /// What isn't as it should be, and why.
+    pub waiting: BTreeMap<Path, String>,
+    pub notes: Vec<String>,
+}
+
+/// Where a computer keeps its own notes. On a disk that is a few files, in a browser its storage.
+pub trait Keep: Send {
+    /// Every entry so far, one after the other.
+    fn entries(&self) -> Result<Vec<u8>>;
+    /// Adds to them. After this they survive a power failure.
+    fn add(&mut self, bytes: &[u8]) -> Result<()>;
+    /// Leaves only this many bytes of them.
+    fn cut(&mut self, len: u64) -> Result<()>;
+    /// Something small beside them, which is replaced as a whole.
+    fn save(&mut self, name: &str, bytes: &[u8]) -> Result<()>;
+    fn load(&self, name: &str) -> Result<Vec<u8>>;
+}
+
+pub struct Rows {
+    pub(crate) out: Outside,
+    pub(crate) roots: Vec<Key>,
+    pub(crate) generation: u32,
+    pub(crate) computer: u8,
+    /// What this computer is called, which the others are told.
+    pub name: Option<String>,
+    pub state: State,
+    pub(crate) own: Vec<u8>,
+    own_starts: BTreeSet<u64>,
+    sent: u64,
+    day: u64,
+    number: u32,
+    rewound: (u64, u32),
+    /// Blocks to send for pieces that were stored.
+    owed: u64,
+    pub(crate) incoming: HashMap<u8, Incoming>,
+    /// The last place in each lane from which reading can start again.
+    settled: BTreeMap<u8, Place>,
+    /// Lanes that were never seen are read from this day on.
+    pub(crate) unseen_from: u64,
+    /// Up to which block each lane was read, and the same for what the settled places stand for.
+    read: BTreeMap<(u8, u64), u32>,
+    settled_read: BTreeMap<(u8, u64), u32>,
+    /// The time by the host's clock and by ours when everything was last read.
+    pub(crate) last_read: Option<(u64, u64)>,
+    /// The host's time in this round.
+    pub(crate) time: u64,
+    /// By how many seconds the host's clock is ahead of ours, if that is more than it can be when both are
+    /// right. Then something is wrong with one of them since the beginning.
+    pub(crate) offset: Option<i64>,
+    /// It was so far off that others may not have seen what this computer wrote.
+    was_astray: bool,
+    /// That just turned out, and everything has to be read and said again.
+    astray: bool,
+    /// Rows of which something is missing, up to where they are known, and since when.
+    gaps: BTreeMap<u8, (u64, u64)>,
+    /// Looking at another generation of the key, without keeping anything yet.
+    looking: bool,
+    /// How much of a row others have, if they say so.
+    claimed: BTreeMap<u8, u64>,
+    /// Who is missing something of which row, up to where they have it, and since when.
+    stuck: BTreeMap<(u8, u8), (u64, u64)>,
+    say_again: BTreeSet<(u8, u64, u64)>,
+    /// Lanes in which blocks came back that couldn't be opened.
+    /// And since when.
+    spoiled: BTreeMap<u8, u64>,
+    /// Whether the lists of this computer were checked since somebody couldn't read one, or since yesterday.
+    pub(crate) lists_checked: bool,
+    /// Records whose pieces couldn't be had, and when to try again.
+    lost: BTreeMap<(u8, u64), u64>,
+    /// Those that weren't reported yet, and those that others reported and that are known here, since when.
+    unread: BTreeSet<(u8, u64, u64)>,
+    reported: BTreeMap<(u8, u64, u64), u64>,
+    /// Files that couldn't be had, with when to try again and how long to wait after that.
+    pub(crate) retry: BTreeMap<(Id, Id), Retry>,
+    /// Another copy of this folder was seen writing under our number.
+    forked: bool,
+    keep: Box<dyn Keep>,
+    pub(crate) journal_len: u64,
+    pub(crate) needs: BTreeSet<(Id, Id)>,
+    backup: Option<(u32, u8, u64)>,
+    pub(crate) checked_day: u64,
+    pub status: Status,
+    /// A write to the journal failed, and what it left has to be removed first.
+    journal_torn: bool,
+    /// The time of the last entry.
+    journal_time: u64,
+    saved_places: (BTreeMap<u8, Place>, u64, Option<i64>),
+    /// Only for tests: stop after this many steps that leave a mark somewhere.
+    pub stop_after: Option<u32>,
+}
+
+pub(crate) enum Event {
+    /// What was recorded, and what that says about the folder. They count together or not at all. `again` if
+    /// it only says what is in earlier events too.
+    Own { again: bool, record: Vec<u8>, ops: Vec<u8>, index: Vec<u8> },
+    /// Something another computer said, and where its row ends after it.
+    Got { computer: u8, to: u64, ops: Vec<u8> },
+    /// This computer writes under a new number from here on. 0 if there was none left.
+    Fresh { computer: u8 },
+    /// These paths are about to be changed by us. If the index isn't saved after this, nobody knows whether
+    /// what is there now comes from us or from the person.
+    Changing { paths: Vec<Path> },
+    /// From here on another generation of the key is used, and this is everything that is known.
+    Moved { generation: u32, computer: u8, ops: Vec<u8> },
+    /// The host's clock was set back. What comes before this happened before, whatever time it has.
+    SetBack,
+}
+
+/// An event, the host's time when it was written, and where it ends in the journal.
+pub(crate) struct Noted {
+    at: u64,
+    end: u64,
+    event: Event,
+}
+
+/// What was found at the host for a set of words.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Found {
+    Nothing,
+    /// There is something, and it can't be opened.
+    Damaged,
+    Files(usize),
+}
+
+impl Rows {
+    /// Starts from the keys alone, with whatever the host has under them. `roots` has one for each generation
+    /// that may have been used. It has no number yet, and can't say anything before `start_fresh`.
+    pub(crate) fn start(keep: Box<dyn Keep>, roots: Vec<Key>, out: Outside) -> Result<(Rows, Found)> {
+        let mut rows = Rows::blank(keep, roots, out);
+        let damaged = rows.bring_back()?;
+        let found = match rows.state.files.len() {
+            0 if damaged => Found::Damaged,
+            0 => Found::Nothing,
+            n => Found::Files(n),
+        };
+        // A thief who gets this computer must not get the keys that come next.
+        rows.roots.truncate(rows.generation as usize + 1);
+        rows.keep.save("key", &rows.roots.concat())?;
+        Ok((rows, found))
+    }
+
+    /// Goes on from the notes. `each` gets to see every event and where it ends in them.
+    pub(crate) fn open(keep: Box<dyn Keep>, out: Outside, mut each: impl FnMut(u64, &Event)) -> Result<Rows> {
+        let roots: Vec<Key> = keep.load("key")?.as_chunks::<32>().0.to_vec();
+        let mut rows = Rows::blank(keep, roots, out);
+        let bytes = rows.keep.entries()?;
+        let (events, good) = read_journal(&bytes);
+        if good < bytes.len() as u64 {
+            if more_after(&bytes[good as usize..]) {
+                return Err(Fail::Disk(
+                    "the program's own notes are damaged in the middle. Your files are not. Remove the folder \
+                     .allodial-drive in it and set it up again, and everything is compared with the host"
+                        .into(),
+                ));
+            }
+            rows.keep.cut(good)?; // the last entry was cut off, so nothing was done with it yet
+        }
+        rows.journal_len = good;
+        for e in events {
+            rows.journal_time = e.at;
+            each(e.end, &e.event);
+            match e.event {
+                Event::Own { record, ops, .. } => {
+                    rows.own_starts.insert(rows.own.len() as u64);
+                    rows.own.extend(record);
+                    rows.learn(&ops);
+                }
+                Event::Got { ops, .. } => {
+                    rows.learn(&ops);
+                }
+                Event::Changing { .. } | Event::SetBack => {}
+                Event::Fresh { computer } => {
+                    rows.computer = computer;
+                    rows.own.clear();
+                    rows.own_starts.clear();
+                }
+                Event::Moved { generation, computer, ops } => {
+                    (rows.generation, rows.computer) = (generation, computer);
+                    rows.own.clear();
+                    rows.own_starts.clear();
+                    rows.state = State::default();
+                    rows.learn(&ops);
+                }
+            }
+        }
+        rows.load_places()?;
+        Ok(rows)
+    }
+
+    fn blank(keep: Box<dyn Keep>, roots: Vec<Key>, out: Outside) -> Rows {
+        Rows {
+            keep,
+            name: None,
+            out,
+            roots,
+            generation: 0,
+            computer: 0,
+            state: State::default(),
+            own: vec![],
+            own_starts: BTreeSet::new(),
+            sent: 0,
+            day: 0,
+            number: 0,
+            rewound: (u64::MAX, 0),
+            owed: 0,
+            incoming: HashMap::new(),
+            settled: BTreeMap::new(),
+            unseen_from: FIRST_DAY,
+            time: 0,
+            read: BTreeMap::new(),
+            settled_read: BTreeMap::new(),
+            last_read: None,
+            offset: None,
+            was_astray: false,
+            astray: false,
+            gaps: BTreeMap::new(),
+            looking: false,
+            claimed: BTreeMap::new(),
+            stuck: BTreeMap::new(),
+            say_again: BTreeSet::new(),
+            spoiled: BTreeMap::new(),
+            lists_checked: false,
+            lost: BTreeMap::new(),
+            unread: BTreeSet::new(),
+            reported: BTreeMap::new(),
+            retry: BTreeMap::new(),
+            forked: false,
+            journal_len: 0,
+            needs: BTreeSet::new(),
+            backup: None,
+            checked_day: 0,
+            status: Status::default(),
+            journal_torn: false,
+            journal_time: 0,
+            saved_places: Default::default(),
+            stop_after: None,
+        }
+    }
+
+    pub fn computer(&self) -> u8 {
+        self.computer
+    }
+
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+
+    /// The time by the host's clock, as of the last round.
+    pub fn time(&self) -> u64 {
+        self.time
+    }
+
+    pub(crate) fn root(&self) -> &Key {
+        &self.roots[self.generation as usize]
+    }
+
+    fn lane(&self, computer: u8, day: u64) -> Lane {
+        Lane::new(self.root(), computer, day)
+    }
+
+    pub(crate) fn point(&mut self) -> Result<()> {
+        match &mut self.stop_after {
+            Some(0) => Err(Fail::Crash),
+            Some(n) => {
+                *n -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn id(&mut self) -> Id {
+        let mut id = [0; 16];
+        (self.out.random)(&mut id);
+        id
+    }
+
+    /// The host's time, if it can be right. Every computer has to look into the same lanes, so its clock counts
+    /// and not ours. Ours is only used to notice when it goes wrong.
+    fn host_time(&mut self) -> Result<u64> {
+        let (host, here) = (self.out.host.now()?, (self.out.clock)());
+        let what = |t: u64| {
+            let (y, m, d) = date(t);
+            format!("{y}-{m:02}-{d:02}")
+        };
+        if !(FIRST_DAY..100_000).contains(&(host / DAY)) {
+            return Err(Fail::Host("gives a time that can't be right".into()));
+        }
+        let offset = host as i64 - here as i64;
+        let near = |a: i64| a.unsigned_abs() <= OFF * DAY;
+        if near(offset) {
+            self.astray |= self.offset.is_some_and(|o| !near(o));
+            self.offset = Some(0);
+        } else {
+            let (a, b) = (what(host), what(here));
+            let why = format!("says it is {a}, and here it is {b}. One of the clocks is wrong");
+            if self.offset.is_some_and(|o| near(o) || !near(o - offset)) {
+                return Err(Fail::Host(why));
+            }
+            // It was like this from the start, so there is no telling which one it is. The files can go back
+            // and forth, and nobody should rely on it.
+            self.offset.get_or_insert(offset);
+            self.note(format!("the host {why}"));
+        }
+        self.time = host;
+        Ok(host)
+    }
+
+    pub(crate) fn have(&self, names: &[Name]) -> Result<Vec<bool>> {
+        let have = self.out.host.have(names)?;
+        if have.len() != names.len() {
+            return Err(Fail::Host("answered something else".into()));
+        }
+        Ok(have)
+    }
+
+    pub(crate) fn learn(&mut self, ops: &[u8]) -> Vec<Op> {
+        let ops = read_ops(ops).unwrap_or_default();
+        ops.iter().for_each(|o| self.state.apply(o));
+        ops
+    }
+
+    pub(crate) fn keep_going(&mut self, r: Result<()>, doing: &str) -> Result<()> {
+        match r {
+            Err(Fail::Crash) => Err(Fail::Crash),
+            Err(e) => {
+                self.status.notes.push(format!("{doing}: {e}"));
+                Ok(())
+            }
+            Ok(()) => Ok(()),
+        }
+    }
+
+    pub(crate) fn note(&mut self, what: String) {
+        if !self.status.notes.contains(&what) {
+            self.status.notes.push(what);
+        }
+    }
+
+    // ---- what the others did ------------------------------------------------------------------
+
+    pub(crate) fn receive(&mut self) -> Result<()> {
+        let now = self.host_time()?;
+        let today = now / DAY;
+        let settled_day = if now % DAY < LATE { today - 1 } else { today };
+        if !self.looking {
+            if now < self.journal_time {
+                self.write_event(Event::SetBack)?;
+            }
+            self.follow_clock(settled_day);
+            if self.astray {
+                self.read_everything_again();
+            }
+        }
+        self.write_on(today);
+        // Most rounds only look for what is new. After a break, or if the clocks moved against each other, some
+        // blocks may be in lanes of other days.
+        let here = (self.out.clock)();
+        let steady = self.last_read.is_some_and(|(host_then, here_then)| {
+            let (a, b) = (now as i64 - host_then as i64, here as i64 - here_then as i64);
+            (0..=60).contains(&a) && (a - b).abs() <= 60
+        });
+        let (earlier, later) = if steady { (0, 0) } else { (EARLIER, LATER) };
+        let mut ask: Vec<(u8, u64, u32)> = Vec::new();
+        for c in 1..=COMPUTERS {
+            let day = self.incoming.get(&c).map_or(self.unseen_from, |i| i.day);
+            let days = (day - earlier).max(FIRST_DAY).min(day)..=today + later;
+            ask.extend(days.map(|d| (c, d, self.read.get(&(c, d)).copied().unwrap_or(0))));
+        }
+        for part in ask.chunks(4096) {
+            let mut part = part.to_vec();
+            while !part.is_empty() {
+                let lanes: Vec<Lane> = part.iter().map(|&(c, d, _)| self.lane(c, d)).collect();
+                let names: Vec<(Name, u32)> = lanes.iter().zip(&part).map(|(l, p)| (l.name, p.2)).collect();
+                let got = self.out.host.get_blocks(&names)?;
+                let n = got.lanes.len();
+                let last = got.lanes.last().and_then(|l| l.last()).map(|b| b.0);
+                // Every answer has to bring us further, or a round would never end.
+                let right = n <= names.len()
+                    && (n == names.len() || got.more)
+                    && !(got.more && last.is_none() && n < 2)
+                    && got.lanes.iter().zip(&names).all(|(l, name)| {
+                        l.windows(2).all(|w| w[0].0 < w[1].0)
+                            && l.first().is_none_or(|b| b.0 >= name.1)
+                            && l.last().is_none_or(|b| b.0 < 1 << 24)
+                    });
+                if !right {
+                    return Err(Fail::Host("answered something else".into()));
+                }
+                for ((&(c, day, _), lane), blocks) in part.iter().zip(&lanes).zip(got.lanes) {
+                    for (number, block) in blocks {
+                        self.take_in(c, day, number, lane, &block, settled_day);
+                    }
+                }
+                // What is complete is used right away, so that months of it don't pile up here.
+                self.use_records()?;
+                if !got.more {
+                    break;
+                }
+                part.drain(..n - 1);
+                if let Some(last) = last {
+                    part[0].2 = last + 1;
+                }
+            }
+        }
+        for i in self.incoming.values_mut() {
+            i.day = i.day.max(settled_day);
+        }
+        self.unseen_from = settled_day;
+        self.last_read = Some((now, here));
+        if self.looking {
+            return Ok(());
+        }
+        if self.astray {
+            self.note("one of the clocks was wrong, so everything is told again".into());
+        } else if self.forked {
+            self.note("another copy of this folder uses the same number, so this one takes a new one".into());
+        }
+        if self.forked || self.astray {
+            // Somebody else writes under this number: a copied folder, or this one came out of an old
+            // backup. We take a new number, and read the old one again as another computer's.
+            let place = self.settled.get(&self.computer).copied().unwrap_or((FIRST_DAY, 0));
+            self.read_from(self.computer, place);
+            let twice = self.computer;
+            self.start_fresh()?;
+            (self.forked, self.astray) = (false, false);
+            if self.was_astray && self.computer > 0 && twice > 0 {
+                // The other one can't have noticed, and what the rest have read is a mix of both.
+                self.tell(&[Op::Twice { computer: twice }])?;
+            }
+            return Ok(());
+        }
+        let me = self.incoming.get(&self.computer).map_or(0, Incoming::have);
+        if me < self.sent {
+            self.sent = me; // the host took a block and doesn't have it
+        }
+        self.point_out_gaps();
+        self.save_places()
+    }
+
+    /// The host's clock can be set back. What was written and read in days that turn out not to be here yet may
+    /// have to be written and read once more.
+    fn follow_clock(&mut self, day: u64) {
+        let was = self.unseen_from;
+        if day >= was {
+            return;
+        }
+        if was - day <= EARLIER {
+            self.incoming.values_mut().for_each(|i| i.day = i.day.min(day));
+            self.settled.values_mut().for_each(|p| p.0 = p.0.min(day));
+            self.unseen_from = day;
+            return;
+        }
+        // It was wrong from the start, and now it is right.
+        self.read_everything_again();
+    }
+
+    fn read_everything_again(&mut self) {
+        let all: Vec<u8> = self.settled.keys().copied().collect();
+        all.into_iter().for_each(|c| self.read_from(c, (FIRST_DAY, 0)));
+        self.was_astray = true;
+        self.unseen_from = FIRST_DAY;
+    }
+
+    /// Our blocks go into this day's lane, after those that are in it.
+    fn write_on(&mut self, day: u64) {
+        if self.day != day {
+            (self.day, self.number) = (day, self.read.get(&(self.computer, day)).copied().unwrap_or(0));
+        }
+    }
+
+    fn take_in(&mut self, c: u8, day: u64, number: u32, lane: &Lane, block: &[u8], settled_day: u64) {
+        if !self.incoming.contains_key(&c) {
+            self.read_from(c, (day.min(settled_day), 0));
+        }
+        let i = self.incoming.get_mut(&c).expect("just made");
+        self.read.insert((c, day), number + 1);
+        let Some(m) = lane.open(number, block).as_deref().and_then(Message::read) else {
+            self.spoiled.entry(c).or_insert(self.time);
+            return;
+        };
+        i.feed(&m);
+        if c != self.computer {
+            return self.heard(c, &m.seen);
+        }
+        let (a, b) = (m.at as usize, m.at as usize + m.bytes.len());
+        self.forked |= self.own.get(a..b) != Some(&m.bytes[..]);
+        if day == self.day && number >= self.number {
+            self.number = number + 1;
+        }
+    }
+
+    /// A lane always has a place to start from after a restart, also when it is only half read.
+    fn read_from(&mut self, computer: u8, place: Place) {
+        self.incoming.insert(computer, Incoming::new(place.0, place.1));
+        self.settled.insert(computer, place);
+        self.read.retain(|k, _| k.0 != computer);
+        self.settled_read.retain(|k, _| k.0 != computer);
+        self.last_read = None;
+    }
+
+    /// Another computer says how far it got with each row.
+    fn heard(&mut self, from: u8, seen: &[Seen]) {
+        for s in seen.iter().filter(|s| (1..=COMPUTERS).contains(&s.computer) && s.computer != from) {
+            if s.computer == self.computer {
+                if s.have < s.top && s.have < self.sent && self.rewound.0 != s.have {
+                    self.sent = s.have;
+                    self.rewound = (s.have, 0);
+                }
+                continue;
+            }
+            let claimed = self.claimed.entry(s.computer).or_default();
+            *claimed = (*claimed).max(s.have);
+            let mine = self.incoming.get(&s.computer).map_or(0, Incoming::used_to);
+            let who = (from, s.computer);
+            if s.have >= mine {
+                self.stuck.remove(&who);
+                continue;
+            }
+            // It is normal to be behind for a moment. After an hour the host doesn't have it any more, and
+            // the computer that wrote it may not be there to send it again.
+            match self.stuck.get(&who) {
+                Some(&(have, since)) if have == s.have => {
+                    if self.time.saturating_sub(since) >= 3600 {
+                        self.say_again.insert((s.computer, s.have, mine));
+                        self.stuck.remove(&who);
+                    }
+                }
+                _ => {
+                    self.stuck.insert(who, (s.have, self.time));
+                }
+            }
+        }
+    }
+
+    /// Says what others have and we don't, and what came back damaged.
+    fn point_out_gaps(&mut self) {
+        let have = |c: &u8| self.incoming.get(c).map_or(0, Incoming::have);
+        let behind: Vec<u8> = self.claimed.iter().filter(|(c, &n)| have(c) < n).map(|(&c, _)| c).collect();
+        for c in behind {
+            self.note(format!("the host doesn't give everything that computer {c} said"));
+        }
+        let (lost, claimed) = (&self.lost, &self.claimed);
+        let missing = |c: u8, i: &Incoming| {
+            i.have() < i.top().max(claimed.get(&c).copied().unwrap_or(0)) || lost.keys().any(|l| l.0 == c)
+        };
+        let gaps = self.incoming.iter().filter(|(&c, i)| c != self.computer && missing(c, i));
+        let old = |c: &u8, used: u64| self.gaps.get(c).filter(|g| g.0 == used).map_or(self.time, |g| g.1);
+        self.gaps = gaps.map(|(&c, i)| (c, (i.used_to(), old(&c, i.used_to())))).collect();
+        // It doesn't matter any more once everything in the lane has arrived some other way.
+        let incoming = &self.incoming;
+        self.spoiled.retain(|c, _| incoming.get(c).is_none_or(|i| i.top() == 0 || i.have() < i.top()));
+        // Whoever knows what was in it says it again within the hour. After six, nobody here does.
+        let now = self.time;
+        for (c, _) in self.spoiled.clone().into_iter().filter(|s| now.saturating_sub(s.1) < WAIT) {
+            self.note(format!("the host gave back damaged blocks of computer {c}"));
+        }
+        if self.state.over {
+            self.note(
+                "another computer uses the next key by now and doesn't hear this one any more. Move this one too"
+                    .into(),
+            );
+        }
+    }
+
+    fn use_records(&mut self) -> Result<()> {
+        let mut computers: Vec<u8> = self.incoming.keys().copied().collect();
+        computers.sort_unstable();
+        for c in computers {
+            if c == self.computer && self.forked {
+                continue;
+            }
+            loop {
+                let ready = self.incoming.get_mut(&c).expect("listed").ready();
+                let mut any = false;
+                for (from, to, payload) in ready {
+                    any |= self.use_record(c, from, to, &payload)?;
+                }
+                if !any {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// False if it can't be used yet.
+    fn use_record(&mut self, c: u8, from: u64, to: u64, payload: &[u8]) -> Result<bool> {
+        let gone = |m: &str| format!("computer {c} recorded something that the host {m}");
+        if self.lost.get(&(c, from)).is_some_and(|t| self.time < *t) {
+            self.note(gone("doesn't give back"));
+            return Ok(false);
+        }
+        let Some(p) = Payload::read(payload) else {
+            self.note(format!("computer {c} recorded something that this version can't read"));
+            return Ok(false);
+        };
+        let bytes = match self.unpack(&p) {
+            Ok(bytes) => bytes,
+            Err(Fail::Lost(m)) => {
+                if self.lost.insert((c, from), self.time + 300).is_none() {
+                    self.unread.insert((c, from, to));
+                }
+                self.note(gone(&m));
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
+        };
+        let Some(ops) = read_ops(&bytes) else {
+            self.note(format!("computer {c} recorded something that this version can't read"));
+            return Ok(false);
+        };
+        if c != self.computer {
+            if !self.looking {
+                self.write_event(Event::Got { computer: c, to, ops: bytes })?;
+            }
+            for op in &ops {
+                self.state.apply(op);
+                match *op {
+                    Op::Need { file, version } => {
+                        self.needs.insert((file, version));
+                    }
+                    Op::Again { file, version } => {
+                        self.retry.remove(&(file, version));
+                    }
+                    Op::Twice { computer } if computer == self.computer => self.forked = true,
+                    Op::Passed { computer, from, to } if computer != self.computer => {
+                        if let Some(i) = self.incoming.get_mut(&computer) {
+                            i.used(from, to);
+                        }
+                        self.lost.retain(|l, _| l.0 != computer || l.1 < from || l.1 >= to);
+                        self.reported.retain(|r, _| r.0 != computer || r.1 < from || r.2 > to);
+                    }
+                    // Its writer looks after that at once. If there is no writer any more, somebody else does.
+                    Op::Unread { computer, .. } if computer == self.computer => self.lists_checked = false,
+                    Op::Unread { computer, from, to }
+                        if self.incoming.get(&computer).is_some_and(|i| i.used_to() >= to) =>
+                    {
+                        self.reported.entry((computer, from, to)).or_insert(self.time);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let i = self.incoming.get_mut(&c).expect("listed");
+        if let Some(old) = p.instead {
+            i.skip(old);
+            self.reported.retain(|r, _| (r.0, r.1) != (c, old));
+        }
+        i.used(from, to);
+        self.lost.remove(&(c, from));
+        Ok(true)
+    }
+
+    fn unpack(&self, p: &Payload) -> Result<Vec<u8>> {
+        match &p.said {
+            Said::Here(ops) => Ok(ops.clone()),
+            Said::Pieces(id, hashes) => {
+                let key = list_key(self.root(), id);
+                let mut all = Vec::new();
+                for hash in hashes {
+                    all.extend(self.part(&key, hash)?);
+                }
+                Ok(all)
+            }
+        }
+    }
+
+    pub(crate) fn part(&self, key: &Key, hash: &[u8; 32]) -> Result<Vec<u8>> {
+        let body = self
+            .out
+            .host
+            .get_piece(crypto::piece_name(key, hash))?
+            .ok_or_else(|| Fail::Lost("doesn't have a piece it was given".into()))?;
+        crypto::open_piece(key, hash, &body).ok_or_else(|| Fail::Lost("gave back a damaged piece".into()))
+    }
+
+    // ---- telling the others -------------------------------------------------------------------
+
+    /// Records operations here first and sends them after that.
+    pub(crate) fn tell(&mut self, ops: &[Op]) -> Result<()> {
+        self.tell_with(ops, vec![])
+    }
+
+    /// The same, together with what it means for the index of a folder.
+    pub(crate) fn tell_with(&mut self, ops: &[Op], index: Vec<u8>) -> Result<()> {
+        if ops.is_empty() {
+            return Ok(());
+        }
+        self.say_everything()?;
+        self.record(ops, index, false, None)
+    }
+
+    /// Under a new number, the first thing to say is everything that is known.
+    pub(crate) fn say_everything(&mut self) -> Result<()> {
+        let all = if self.own.is_empty() { self.state.dump() } else { vec![] };
+        if all.is_empty() {
+            return Ok(());
+        }
+        self.record(&all, vec![], true, None)
+    }
+
+    /// `instead` is where in the row the record begins that this one stands for.
+    pub(crate) fn record(&mut self, ops: &[Op], index: Vec<u8>, again: bool, instead: Option<u64>) -> Result<()> {
+        if self.computer == 0 {
+            return Err(Fail::Disk("this computer has no number, so it can't say anything".into()));
+        }
+        if self.time == 0 {
+            return Err(Fail::Host("has to be asked for the time first".into()));
+        }
+        let bytes = write_ops(ops);
+        if read_ops(&bytes).is_none() {
+            return Err(Fail::Disk("this can't be recorded, as nobody could read it".into()));
+        }
+        let said = if bytes.len() <= INLINE_MAX {
+            Said::Here(bytes.clone())
+        } else {
+            let id = self.id();
+            let key = list_key(self.root(), &id);
+            let mut hashes = Vec::new();
+            for part in bytes.chunks(PIECE_ROOM) {
+                self.put_part(&key, part)?;
+                hashes.push(sha256(part));
+            }
+            Said::Pieces(id, hashes)
+        };
+        let record = record(&Payload { instead, said }.write());
+        self.write_event(Event::Own { again, record: record.clone(), ops: bytes, index })?;
+        self.own_starts.insert(self.own.len() as u64);
+        self.own.extend(record);
+        ops.iter().for_each(|o| self.state.apply(o));
+        Ok(())
+    }
+
+    pub(crate) fn put_part(&mut self, key: &Key, part: &[u8]) -> Result<()> {
+        let piece = crypto::seal_piece(key, part);
+        self.point()?;
+        match self.out.host.put_piece(piece.name, &piece.body)? {
+            Put::Stored => {
+                self.owe(1);
+                Ok(())
+            }
+            Put::Taken => Err(Fail::Lost("has something else under the name of a piece".into())),
+        }
+    }
+
+    pub(crate) fn owe(&mut self, pieces: u64) {
+        self.owed += pieces;
+    }
+
+    /// Sends the block that is due, and one more for each piece that was stored, so that new files don't wait
+    /// for the next blocks. It is always one for each, whether or not there is anything to say. The host has seen
+    /// the pieces, so it learns nothing from that. True if more of them are left for after the next round.
+    pub fn beat(&mut self) -> Result<bool> {
+        const AT_ONCE: u64 = 15;
+        self.tick()?;
+        for _ in 0..self.owed.min(AT_ONCE) {
+            self.tick()?;
+            self.owed -= 1;
+        }
+        Ok(self.owed > 0)
+    }
+
+    /// Sends one block, whether or not there is anything to say.
+    pub fn tick(&mut self) -> Result<()> {
+        if self.computer == 0 {
+            return Ok(());
+        }
+        let (today, started) = (self.host_time()? / DAY, (self.out.clock)());
+        if today < self.day {
+            return Err(Fail::Host("has set its clock back".into())); // the next round follows it
+        }
+        self.write_on(today);
+        let mut seen: Vec<(u64, Seen)> = self
+            .incoming
+            .iter()
+            .map(|(&c, i)| {
+                // If a block can't be opened, there is at least something.
+                let least = self.claimed.get(&c).copied().unwrap_or(0).max(self.spoiled.contains_key(&c).into());
+                (c, i.have(), i.top().max(least))
+            })
+            .filter(|&(c, _, top)| c != self.computer && top > 0)
+            .map(|(computer, have, top)| (top - have, Seen { computer, have, top }))
+            .collect();
+        seen.sort_by_key(|(hole, s)| (std::cmp::Reverse(*hole), s.computer));
+        let seen: Vec<Seen> = seen.into_iter().map(|s| s.1).collect();
+        let message = Message::next(&self.own, &self.own_starts, self.sent, &seen);
+        let sent = Message::read(&message).expect("just made").bytes.len() as u64;
+        let mut salt = [0; 24];
+        (self.out.random)(&mut salt);
+        let lane = self.lane(self.computer, self.day);
+        let block = lane.seal(self.number, salt, &message);
+        debug_assert_eq!(block.len(), BLOCK);
+        self.point()?;
+        let put = self.out.host.put_block(lane.name, lane.secret, self.number, &block)?;
+        self.point()?;
+        self.number += 1;
+        if (self.out.clock)().abs_diff(started) > LATE / 2 {
+            // The computer slept in between, and the others may be done with that day. Under a new number
+            // everything is said again.
+            self.forked = true;
+        }
+        if put == Put::Stored {
+            self.sent += sent;
+            self.rewound.1 += 1;
+            if self.rewound.1 > 20 {
+                self.rewound = (u64::MAX, 0);
+            }
+        }
+        Ok(())
+    }
+
+    /// Blocks still to go before everything is said.
+    pub fn unsent(&self) -> u64 {
+        self.own.len() as u64 - self.sent
+    }
+
+    pub(crate) fn version_of(&mut self, file: Id, parents: Vec<Id>, content: Content) -> Op {
+        // Within one round the counter moves too, so later beats earlier.
+        self.state.counter = self.state.counter.saturating_add(1);
+        let stamp = (self.state.counter, self.computer);
+        let id = self.id();
+        Op::Version { file, version: Version { id, parents, stamp, when: self.time, content } }
+    }
+
+    pub(crate) fn place(&mut self, file: Id, path: &Path) -> Op {
+        self.state.counter = self.state.counter.saturating_add(1);
+        Op::Place { file, stamp: (self.state.counter, self.computer), when: self.time, path: path.clone() }
+    }
+
+    /// While something is missing that others said, two versions can look like a conflict when one of them was
+    /// long replaced. It usually turns up within the hour, and after six this goes on without it.
+    pub(crate) fn incomplete(&self) -> bool {
+        self.gaps.values().any(|g| self.time.saturating_sub(g.1) < WAIT)
+    }
+
+    pub(crate) fn settle(&mut self) -> Result<()> {
+        if self.incomplete() {
+            return Ok(());
+        }
+        for _ in 0..1000 {
+            let ops = self.state.settle(self.computer, self.time);
+            if ops.is_empty() {
+                return Ok(());
+            }
+            self.tell(&ops)?;
+        }
+        Err(Fail::Disk("the files can't be put in order".into()))
+    }
+
+    // ---- looking after what the host has ------------------------------------------------------
+
+    /// Says again what others seem to have missed, and points out what can't be read here.
+    pub(crate) fn repeat(&mut self) -> Result<()> {
+        let old = |since: u64| self.time.saturating_sub(since) >= 3600;
+        self.say_again.extend(self.reported.iter().filter(|r| old(*r.1)).map(|r| *r.0));
+        for r in &self.say_again {
+            self.reported.remove(r);
+        }
+        for (computer, from, to) in std::mem::take(&mut self.say_again) {
+            let mut all = self.state.dump();
+            all.push(Op::Passed { computer, from, to });
+            self.record(&all, vec![], true, None)?;
+        }
+        let unread: Vec<Op> = std::mem::take(&mut self.unread)
+            .into_iter()
+            .filter(|u| self.lost.contains_key(&(u.0, u.1)))
+            .map(|(computer, from, to)| Op::Unread { computer, from, to })
+            .collect();
+        self.tell(&unread)
+    }
+
+    /// Tells the others what this computer is called, if they don't know.
+    pub(crate) fn introduce(&mut self) -> Result<()> {
+        let Some(name) = self.name.clone() else { return Ok(()) };
+        if self.computer == 0 || self.state.called.get(&self.computer).is_some_and(|c| c.1 == name) {
+            return Ok(());
+        }
+        self.state.counter = self.state.counter.saturating_add(1);
+        self.tell(&[Op::Called { computer: self.computer, stamp: (self.state.counter, self.computer), name }])
+    }
+
+    /// When somebody changes something, the last round may be a while ago or the host may be away. The time is
+    /// only for showing, so our own clock will do to go on from there.
+    pub(crate) fn guess_time(&mut self) {
+        let here = (self.out.clock)();
+        self.time = match self.last_read {
+            Some((host, then)) => self.time.max(host + here.saturating_sub(then)),
+            None => self.time.max(self.journal_time).max(here),
+        };
+    }
+
+    /// The start of the last day on which each computer left a block, as far as it is still known here.
+    pub(crate) fn last_blocks(&self) -> BTreeMap<u8, u64> {
+        self.read.iter().filter(|(_, n)| **n > 0).map(|(&(c, day), _)| (c, day * DAY)).collect()
+    }
+
+    /// Whether the things that are done once a day are still to do.
+    pub(crate) fn new_day(&self) -> bool {
+        self.checked_day != self.unseen_from
+    }
+
+    /// Looks after the lists and the backup. A folder is checked before this, as it settles the day.
+    pub(crate) fn upkeep(&mut self) -> Result<()> {
+        if self.new_day() {
+            self.lists_checked = false;
+            self.checked_day = self.unseen_from;
+            self.backup = None; // it is looked at again too, and made again if it is gone
+        }
+        if !self.lists_checked {
+            self.check_lists()?;
+            self.lists_checked = true;
+        }
+        let now = (self.generation, self.computer, month(self.unseen_from));
+        // Only once everything in it has been said, or a new computer would know things that nobody else does.
+        let said = self.confirmed() >= self.own.len() as u64;
+        // And not while the host's clock may be wrong, or it would point to the wrong days.
+        let sure = self.offset == Some(0);
+        if said && sure && self.backup != Some(now) {
+            self.make_backup()?;
+            self.backup = Some(now);
+        }
+        Ok(())
+    }
+
+    /// How much of its own row this computer has read back from the host.
+    pub(crate) fn confirmed(&self) -> u64 {
+        self.incoming.get(&self.computer).map_or(0, Incoming::used_to)
+    }
+
+    /// Long lists of operations went up as pieces. The journal still has them, so what the host lost can be
+    /// sent again, and what it damaged can be said again.
+    fn check_lists(&mut self) -> Result<()> {
+        let (mut lists, mut replaced, mut at) = (Vec::new(), BTreeSet::new(), 0);
+        for e in read_journal(&self.keep.entries()?).0 {
+            match e.event {
+                Event::Fresh { .. } | Event::Moved { .. } => {
+                    (lists, replaced, at) = (Vec::new(), BTreeSet::new(), 0);
+                }
+                Event::Own { record, ops, .. } => {
+                    let p = record.get(HEAD..).and_then(Payload::read);
+                    if let Some(Payload { instead, said }) = p {
+                        replaced.extend(instead);
+                        if let Said::Pieces(id, _) = said {
+                            lists.push((at, id, ops));
+                        }
+                    }
+                    at += record.len() as u64;
+                }
+                _ => {}
+            }
+        }
+        for (at, id, ops) in lists.into_iter().filter(|l| !replaced.contains(&l.0)) {
+            let key = list_key(self.root(), &id);
+            let mut damaged = false;
+            for part in ops.chunks(PIECE_ROOM) {
+                let r = match self.part(&key, &sha256(part)) {
+                    Err(Fail::Lost(_)) => self.put_part(&key, part),
+                    r => r.map(|_| ()),
+                };
+                match r {
+                    Err(Fail::Lost(_)) => damaged = true,
+                    r => r?,
+                }
+            }
+            if damaged {
+                let ops = read_ops(&ops).unwrap_or_default();
+                self.record(&ops, vec![], true, Some(at))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn content_of(&self, file: Id, version: Id) -> Option<Content> {
+        Some(self.state.files.get(&file)?.versions.get(&version)?.content.clone())
+    }
+
+    // ---- backups, and starting from the words -------------------------------------------------
+
+    /// Everything known, and how far each computer's row had been read by then.
+    fn make_backup(&mut self) -> Result<()> {
+        let mut w = Writer::default();
+        w.byte(1);
+        let mut places = self.settled.clone();
+        places.insert(self.computer, (self.unseen_from, self.own.len() as u64));
+        write_places(&mut w, &places);
+        w.raw(&write_ops(&self.state.dump()));
+        let whole = [&sha256(&w.0)[..], &w.0].concat();
+        let parts: Vec<&[u8]> = whole.chunks(crypto::BACKUP_ROOM - 4).collect();
+        let month = month(self.unseen_from);
+        for attempt in 0..BACKUP_TRIES {
+            if self.read_backup(self.generation, self.computer, month, attempt)?.is_some() {
+                return Ok(()); // made before a restart
+            }
+            let mut taken = false;
+            // The first piece goes last, so if it is there the backup is complete.
+            for (i, part) in parts.iter().enumerate().rev() {
+                let (name, key) = backup_piece(self.root(), self.computer, month, attempt, i as u32);
+                let body = crypto::seal_salted(&key, &[&(parts.len() as u32).to_be_bytes(), *part].concat());
+                self.point()?;
+                if self.out.host.put_piece(name, &body)? == Put::Taken {
+                    taken = true;
+                    break;
+                }
+            }
+            // It counts once the host has given it back.
+            if !taken && self.read_backup(self.generation, self.computer, month, attempt)?.as_ref() == Some(&w.0) {
+                return Ok(());
+            }
+        }
+        Err(Fail::Host("the backup didn't arrive as it was sent".into()))
+    }
+
+    fn read_backup(&self, generation: u32, computer: u8, month: u64, attempt: u32) -> Result<Option<Vec<u8>>> {
+        let mut whole = Vec::new();
+        let (mut i, mut total) = (0, 1);
+        while i < total {
+            let (name, key) = backup_piece(&self.roots[generation as usize], computer, month, attempt, i);
+            let part = self.out.host.get_piece(name)?.and_then(|b| crypto::open_salted(&key, &b));
+            let Some(part) = part.filter(|p| p.len() >= 4) else { return Ok(None) };
+            total = u32::from_be_bytes(part[..4].try_into().expect("four"));
+            whole.extend_from_slice(&part[4..]);
+            i += 1;
+        }
+        if whole.len() < 32 || sha256(&whole[32..])[..] != whole[..32] {
+            return Ok(None);
+        }
+        Ok(Some(whole.split_off(32)))
+    }
+
+    /// Finds what the host has for these keys. True if some of it was damaged.
+    pub(crate) fn bring_back(&mut self) -> Result<bool> {
+        // The newest generation that is in use, by the marks. If a mark is lost, the generation before says
+        // that it is over.
+        let marks: Vec<Name> = self.roots.iter().map(|r| mark(r).0).collect();
+        let mut generation = self.have(&marks)?.iter().rposition(|m| *m).unwrap_or(0) as u32;
+        let mut whole = self.read_generation(generation)?;
+        while self.state.over && generation as usize + 1 < self.roots.len() {
+            generation += 1;
+            whole = self.read_generation(generation)?;
+        }
+        let clocks = usize::from(self.offset != Some(0)); // a note about those says nothing here
+        let damaged = !self.spoiled.is_empty() || self.status.notes.len() > clocks;
+        if !whole && generation > 0 {
+            // Somebody began to use this one and didn't get to say everything. The rest is under the last one.
+            let lanes = (self.incoming.clone(), self.settled.clone(), self.read.clone());
+            let newest = std::mem::take(&mut self.state);
+            for below in (0..generation).rev() {
+                if self.read_generation(below)? {
+                    break;
+                }
+            }
+            self.state.over = false;
+            self.state.cut = self.incoming.iter().map(|(&c, i)| (c, i.used_to())).filter(|c| c.1 > 0).collect();
+            newest.dump().iter().for_each(|o| self.state.apply(o));
+            (self.incoming, self.settled, self.read) = lanes;
+            (self.generation, self.last_read) = (generation, None);
+            self.forget_troubles();
+        }
+        let ops = write_ops(&self.state.dump());
+        self.write_event(Event::Moved { generation, computer: 0, ops })?;
+        Ok(damaged)
+    }
+
+    /// What was missing under one key says nothing about another.
+    fn forget_troubles(&mut self) {
+        self.claimed.clear();
+        self.stuck.clear();
+        self.say_again.clear();
+        self.spoiled.clear();
+        self.lost.clear();
+        self.unread.clear();
+        self.reported.clear();
+        self.gaps.clear();
+    }
+
+    /// Forgets everything and reads one generation from the start: the newest backup of every computer, and
+    /// the rows since. True if somebody has said everything in it, which is always the first thing they do.
+    fn read_generation(&mut self, generation: u32) -> Result<bool> {
+        (self.generation, self.computer, self.unseen_from, self.sent) = (generation, 0, FIRST_DAY, 0);
+        self.state = State::default();
+        self.incoming.clear();
+        self.settled.clear();
+        self.forget_troubles();
+        self.forked = false;
+        (self.read, self.settled_read, self.last_read) = Default::default();
+        self.looking = true;
+        let r = self.read_all(generation);
+        self.looking = false;
+        r
+    }
+
+    fn read_all(&mut self, generation: u32) -> Result<bool> {
+        let this_month = month(self.host_time()? / DAY);
+        let mut names = Vec::new();
+        for c in 1..=COMPUTERS {
+            for m in month(FIRST_DAY)..=this_month {
+                for a in 0..BACKUP_TRIES {
+                    names.push((backup_piece(&self.roots[generation as usize], c, m, a, 0).0, (c, m, a)));
+                }
+            }
+        }
+        let mut there: BTreeMap<u8, Vec<(u64, u32)>> = BTreeMap::new();
+        for some in names.chunks(8192) {
+            let have = self.have(&some.iter().map(|n| n.0).collect::<Vec<_>>())?;
+            for ((_, (c, m, a)), _) in some.iter().zip(have).filter(|(_, h)| *h) {
+                there.entry(*c).or_default().push((*m, *a));
+            }
+        }
+        let mut whole = false;
+        let mut places: BTreeMap<u8, Place> = BTreeMap::new();
+        for (c, mut backups) in there {
+            backups.sort_unstable();
+            for (m, a) in backups.into_iter().rev() {
+                let b = self.read_backup(generation, c, m, a)?;
+                let Some((rows, ops)) = b.as_deref().and_then(parse_backup) else {
+                    self.note(format!("a backup of computer {c} is damaged, so an older one is used"));
+                    continue;
+                };
+                self.learn(ops);
+                whole = true;
+                for (c, place) in rows {
+                    let p = places.entry(c).or_insert(place);
+                    if (place.1, place.0) > (p.1, p.0) {
+                        *p = place;
+                    }
+                }
+                break;
+            }
+        }
+        for c in 1..=COMPUTERS {
+            self.read_from(c, places.get(&c).copied().unwrap_or((FIRST_DAY, 0)));
+        }
+        self.receive()?;
+        Ok(whole || self.incoming.values().any(|i| i.used_to() > 0))
+    }
+
+    /// A number nobody has used under this key, if there is one.
+    fn free_number(&mut self) -> Result<Option<u8>> {
+        let today = self.time / DAY;
+        let mut free = Vec::new();
+        for c in 1..=COMPUTERS {
+            if self.incoming.get(&c).is_some_and(|i| i.top() > 0) || c == self.computer {
+                continue;
+            }
+            let lanes: Vec<(Name, u32)> = (FIRST_DAY..=today + LATER).map(|d| (self.lane(c, d).name, 0)).collect();
+            let backups: Vec<Name> = (month(FIRST_DAY)..=month(today))
+                .flat_map(|m| (0..BACKUP_TRIES).map(move |a| (m, a)))
+                .map(|(m, a)| backup_piece(self.root(), c, m, a, 0).0)
+                .collect();
+            let written = self.out.host.get_blocks(&lanes)?.lanes.iter().any(|l| !l.is_empty());
+            if !written && !self.have(&backups)?.contains(&true) {
+                free.push(c);
+                if free.len() == 8 {
+                    break;
+                }
+            }
+        }
+        let mut pick = [0];
+        (self.out.random)(&mut pick);
+        Ok(free.get(pick[0] as usize % free.len().max(1)).copied())
+    }
+
+    /// Takes a number nobody has used and tells everything under it.
+    pub(crate) fn start_fresh(&mut self) -> Result<()> {
+        let computer = self.free_number()?.unwrap_or(0);
+        self.put_mark()?;
+        self.write_event(Event::Fresh { computer })?;
+        self.begin(computer)
+    }
+
+    fn begin(&mut self, computer: u8) -> Result<()> {
+        self.computer = computer;
+        self.own.clear();
+        self.own_starts.clear();
+        (self.sent, self.day, self.number) = (0, self.time / DAY, 0);
+        self.rewound = (u64::MAX, 0);
+        if computer > 0 {
+            self.read_from(computer, (self.unseen_from, 0));
+        }
+        self.save_places()?;
+        if computer > 0 {
+            let r = self.say_everything(); // if this doesn't get through, the next round starts with it
+            self.keep_going(r, "telling everything again")?;
+        }
+        self.save_places()
+    }
+
+    /// Leaves something at the host that says this generation of the key is in use.
+    pub(crate) fn put_mark(&mut self) -> Result<()> {
+        let (name, key) = mark(self.root());
+        self.point()?;
+        self.out.host.put_piece(name, &crypto::seal_salted(&key, b"in use")).map(|_| ())
+    }
+
+    /// After a laptop was stolen: everything new goes under the next generation of the key, which comes from
+    /// the words and isn't on any computer yet. What the thief could already read stays readable to them.
+    /// `roots` has the keys up to the new one.
+    ///
+    /// The first computer to move says so under the old key, and under the new one how much of each old row
+    /// counts. Those that follow bring what they said themselves, and of the others only what counts.
+    pub fn next_generation(&mut self, roots: &[Key]) -> Result<()> {
+        let next = self.generation as usize + 1;
+        if roots.len() != next + 1 || roots[..next] != self.roots[..next] {
+            return Err(Fail::Disk("these words aren't the ones this folder was set up with".into()));
+        }
+        self.say_it_is_over()?;
+        let mut read: BTreeMap<u8, u64> = self.incoming.iter().map(|(&c, i)| (c, i.used_to())).collect();
+        read.insert(self.computer, self.own.len() as u64);
+        read.retain(|_, n| *n > 0);
+
+        let mine = (self.computer, self.generation, self.roots.clone(), self.state.clone());
+        let row = (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number);
+        let lanes = (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone());
+        let blocks = (self.read.clone(), self.settled_read.clone());
+        self.roots = roots.to_vec();
+        let moved = self.cross_over(&mine.3, read);
+        match moved {
+            Ok(computer) => self.begin(computer),
+            Err(e) => {
+                (self.computer, self.generation, self.roots, self.state) = mine;
+                (self.own, self.own_starts, self.sent, self.day, self.number) = row;
+                (self.incoming, self.settled, self.unseen_from, self.claimed) = lanes;
+                (self.read, self.settled_read, self.last_read) = (blocks.0, blocks.1, None);
+                Err(e)
+            }
+        }
+    }
+
+    /// Returns once the host has given it back, so whoever writes under the old key after that can know.
+    fn say_it_is_over(&mut self) -> Result<()> {
+        for _ in 0..50 {
+            self.receive()?;
+            if !self.state.over {
+                self.tell(&[Op::Over])?;
+            }
+            let me = self.incoming.get(&self.computer).map_or(0, Incoming::used_to);
+            if me >= self.own.len() as u64 {
+                return Ok(());
+            }
+            while self.unsent() > 0 {
+                self.tick()?;
+            }
+        }
+        Err(Fail::Host("doesn't give back what it was given".into()))
+    }
+
+    fn cross_over(&mut self, mine: &State, read: BTreeMap<u8, u64>) -> Result<u8> {
+        self.read_generation(self.generation + 1)?;
+        let there = std::mem::take(&mut self.state);
+        let (mut all, cut) = if there.cut.is_empty() {
+            (mine.clone(), read)
+        } else {
+            (self.what_counts(mine, &there.cut)?, there.cut.clone())
+        };
+        (all.over, all.cut) = (false, cut);
+        there.dump().iter().for_each(|o| all.apply(o));
+        self.state = all;
+        let none = || Fail::Host(format!("all {COMPUTERS} computer numbers of the next key are used"));
+        let computer = self.free_number()?.ok_or_else(none)?;
+        self.put_mark()?;
+        self.point()?;
+        self.keep.save("key", &self.roots.concat())?;
+        let ops = write_ops(&self.state.dump());
+        self.write_event(Event::Moved { generation: self.generation, computer, ops })?;
+        Ok(computer)
+    }
+
+    /// What was said here, and of the others what they said before the first computer moved.
+    fn what_counts(&self, mine: &State, cut: &BTreeMap<u8, u64>) -> Result<State> {
+        let mut state = State::default();
+        for e in read_journal(&self.keep.entries()?).0 {
+            let ops = match e.event {
+                Event::Moved { ops, .. } => {
+                    state = State::default();
+                    ops
+                }
+                Event::Own { again: false, ops, .. } => ops,
+                Event::Got { computer, to, ops } if to <= cut.get(&computer).copied().unwrap_or(0) => ops,
+                _ => continue,
+            };
+            read_ops(&ops).unwrap_or_default().iter().for_each(|o| state.apply(o));
+        }
+        // Somebody here may have worked on a file that another computer had named too late to count. Their work
+        // stays, so it needs a name.
+        let nameless: Vec<Id> = state.files.iter().filter(|(_, f)| f.place.is_none()).map(|(id, _)| *id).collect();
+        for file in nameless {
+            if let Some((&(stamp, ref path), &when)) = mine.files.get(&file).and_then(|f| f.places.last_key_value()) {
+                state.apply(&Op::Place { file, stamp, when, path: path.clone() });
+            }
+        }
+        Ok(state)
+    }
+
+    // ---- for the person -----------------------------------------------------------------------
+
+    pub fn history(&self, path: &[u8]) -> Vec<(Id, Version)> {
+        history(&self.state, path)
+    }
+
+    /// Puts an old version back as the newest one. The one it replaces stays in the history.
+    pub fn restore(&mut self, file: Id, version: Id) -> Result<()> {
+        let content = self.content_of(file, version).ok_or_else(|| Fail::Disk("there is no such version".into()))?;
+        let heads = self.state.files[&file].heads().map(|v| v.id).collect();
+        let op = self.version_of(file, heads, content);
+        self.tell(&[op])
+    }
+
+    /// Puts everything back to how it was here at a moment, for when a thief or a program ruined it. It goes by
+    /// what this computer knew then, so it doesn't matter what others say about the time.
+    pub fn rewind(&mut self, when: u64) -> Result<usize> {
+        let mut events = read_journal(&self.keep.entries()?).0;
+        // The host's clock may have been wrong for a while, so the order counts more than the times.
+        events.truncate(events.iter().rposition(|e| e.at <= when).map_or(0, |i| i + 1));
+        let mut then = if events.is_empty() {
+            // This computer wasn't there yet, so the times in the versions have to do.
+            let mut then = self.state.clone();
+            for f in then.files.values_mut() {
+                f.forget_after(when);
+            }
+            then
+        } else {
+            replay(events)
+        };
+        loop {
+            let ops = then.settle(self.computer, self.time); // both sides of a conflict come back
+            if ops.is_empty() {
+                break;
+            }
+            ops.iter().for_each(|o| then.apply(o));
+        }
+        let mut back = Vec::new();
+        // Something that was here then may not have counted any more after the key was changed.
+        let nothing = Default::default();
+        let all: BTreeSet<&Id> = self.state.files.keys().chain(then.files.keys()).collect();
+        for id in all {
+            let f = self.state.files.get(id).unwrap_or(&nothing);
+            let was = then.files.get(id);
+            let content = was.and_then(|w| w.living().first().map(|v| (v.id, v.content.clone())));
+            // The pieces may have been sealed again since.
+            let content = content.map_or(Content::Deleted, |(v, c)| self.content_of(*id, v).unwrap_or(c));
+            let heads: Vec<&Version> = f.heads().collect();
+            let version = match heads.is_empty() {
+                true => content != Content::Deleted,
+                false => heads.iter().any(|h| !h.content.same(&content)),
+            };
+            let place = was.and_then(|w| w.place.as_ref()).map(|p| p.1.clone());
+            let place = place.filter(|p| content != Content::Deleted && f.place.as_ref().map(|q| &q.1) != Some(p));
+            if version || place.is_some() {
+                back.push((*id, version.then(|| (heads.iter().map(|h| h.id).collect::<Vec<_>>(), content)), place));
+            }
+        }
+        let (n, mut ops) = (back.len(), Vec::new());
+        for (file, version, place) in back {
+            ops.extend(version.map(|(heads, c)| self.version_of(file, heads, c)));
+            ops.extend(place.map(|p| self.place(file, &p)));
+        }
+        self.tell(&ops)?;
+        Ok(n)
+    }
+
+    // ---- what is kept here --------------------------------------------------------------------
+
+    pub(crate) fn write_event(&mut self, e: Event) -> Result<()> {
+        let mut w = Writer::default();
+        w.num(self.time);
+        match &e {
+            Event::Own { again, record, ops, index } => {
+                w.byte(1);
+                w.byte((*again).into());
+                w.bytes(record);
+                w.bytes(ops);
+                w.bytes(index);
+            }
+            Event::Got { computer, to, ops } => {
+                w.byte(2);
+                w.byte(*computer);
+                w.num(*to);
+                w.bytes(ops);
+            }
+            Event::Fresh { computer } => {
+                w.byte(3);
+                w.byte(*computer);
+            }
+            Event::Changing { paths } => {
+                w.byte(4);
+                paths.iter().for_each(|p| w.bytes(p));
+            }
+            Event::Moved { generation, computer, ops } => {
+                w.byte(5);
+                w.num((*generation).into());
+                w.byte(*computer);
+                w.bytes(ops);
+            }
+            Event::SetBack => w.byte(6),
+        }
+        let mut frame = (w.0.len() as u32).to_be_bytes().to_vec();
+        frame.extend_from_slice(&entry_sum(&w.0));
+        frame.extend(w.0);
+        self.point()?;
+        if self.stop_after == Some(0) {
+            // A test stops in the middle of writing.
+            self.keep.add(&frame[..frame.len() / 2])?;
+            return Err(Fail::Crash);
+        }
+        // If the disk was full, half an entry may be there. Nothing may come after that.
+        if self.journal_torn {
+            self.keep.cut(self.journal_len)?;
+            self.journal_torn = false;
+        }
+        if let Err(e) = self.keep.add(&frame) {
+            self.journal_torn = self.keep.cut(self.journal_len).is_err();
+            return Err(e);
+        }
+        self.journal_len += frame.len() as u64;
+        self.journal_time = self.time;
+        Ok(())
+    }
+
+    pub(crate) fn save_places(&mut self) -> Result<()> {
+        let old = self.unseen_from - EARLIER - LATER;
+        self.read.retain(|k, _| k.1 >= old);
+        for (&c, i) in self.incoming.iter().filter(|(_, i)| i.clean()) {
+            self.settled.insert(c, (i.day, i.used_to()));
+            self.settled_read.retain(|k, _| k.0 != c);
+            self.settled_read.extend(self.read.range((c, 0)..=(c, u64::MAX)));
+        }
+        let mut w = Writer::default();
+        w.num(self.generation.into());
+        w.num(self.unseen_from);
+        w.raw(&self.offset.unwrap_or(0).to_be_bytes());
+        write_places(&mut w, &self.settled);
+        for (&(c, day), &next) in &self.settled_read {
+            w.byte(c);
+            w.num(day);
+            w.num(next.into());
+        }
+        self.point()?;
+        // Reading a few blocks twice is cheaper than writing to the disk every ten seconds.
+        let far: u64 = self.settled_read.values().map(|n| u64::from(*n)).sum();
+        let now = (self.settled.clone(), far / 500, self.offset);
+        if self.saved_places == now {
+            return Ok(());
+        }
+        self.keep.save("places", &checked(&w.0))?;
+        self.saved_places = now;
+        Ok(())
+    }
+
+    fn load_places(&mut self) -> Result<()> {
+        let bytes = self.keep.load("places")?;
+        let r = (|| {
+            let mut r = Reader(unchecked(&bytes)?);
+            let (generation, from, offset) = (r.num()?, r.num()?, i64::from_be_bytes(r.array()?));
+            let (all, mut read) = (read_places(&mut r)?, BTreeMap::new());
+            while !r.is_empty() {
+                read.insert((r.byte()?, r.num()?), r.num()?.try_into().ok()?);
+            }
+            Some((generation, from, offset, all, read))
+        })();
+        let Some((generation, from, offset, all, read)) = r else {
+            return Err(Fail::Disk("the list of places is damaged".into()));
+        };
+        self.offset = Some(offset);
+        if generation != u64::from(self.generation) {
+            return Ok(()); // stopped while changing to a new key, and everything under it is read from the start
+        }
+        self.incoming = all.iter().map(|(&c, &(day, base))| (c, Incoming::new(day, base))).collect();
+        (self.unseen_from, self.settled, self.settled_read) = (from, all, read.clone());
+        self.read = read;
+        self.sent = self.settled.get(&self.computer).map_or(0, |p| p.1);
+        Ok(())
+    }
+}
+
+pub(crate) fn replay(events: Vec<Noted>) -> State {
+    let mut state = State::default();
+    for e in events {
+        let ops = match e.event {
+            Event::Moved { ops, .. } => {
+                state = State::default();
+                ops
+            }
+            Event::Own { ops, .. } | Event::Got { ops, .. } => ops,
+            _ => continue,
+        };
+        read_ops(&ops).unwrap_or_default().iter().for_each(|o| state.apply(o));
+    }
+    state
+}
+
+/// Every version of whatever has been at a path, oldest first.
+pub fn history(state: &State, path: &[u8]) -> Vec<(Id, Version)> {
+    let mut all: Vec<(Id, Version)> = state
+        .files
+        .iter()
+        .filter(|(_, f)| f.places.keys().any(|p| p.1 == path))
+        .flat_map(|(id, f)| f.versions.values().map(|v| (*id, v.clone())))
+        .collect();
+    all.sort_by_key(|(_, v)| (v.stamp, v.id));
+    all
+}
+
+/// What a record holds.
+struct Payload {
+    instead: Option<u64>,
+    said: Said,
+}
+
+enum Said {
+    /// The operations themselves.
+    Here(Vec<u8>),
+    /// The id their key is made from, and the hashes of the pieces.
+    Pieces(Id, Vec<[u8; 32]>),
+}
+
+impl Payload {
+    fn write(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.byte(match self.said {
+            Said::Here(_) => 0,
+            Said::Pieces(..) => 1,
+        });
+        w.num(self.instead.map_or(0, |at| at + 1));
+        match &self.said {
+            Said::Here(ops) => w.raw(ops),
+            Said::Pieces(id, hashes) => {
+                w.raw(id);
+                hashes.iter().for_each(|h| w.raw(h));
+            }
+        }
+        w.0
+    }
+
+    fn read(b: &[u8]) -> Option<Payload> {
+        let mut r = Reader(b);
+        let kind = r.byte()?;
+        let instead = r.num()?.checked_sub(1);
+        let said = match kind {
+            0 => Said::Here(r.0.to_vec()),
+            1 => {
+                let (id, mut hashes) = (r.array()?, Vec::new());
+                while !r.is_empty() {
+                    hashes.push(r.array()?);
+                }
+                Said::Pieces(id, hashes)
+            }
+            _ => return None,
+        };
+        Some(Payload { instead, said })
+    }
+}
+
+fn list_key(root: &Key, id: &Id) -> Key {
+    th("allodial-suite/v0/list", &[root, id])
+}
+
+fn write_places(w: &mut Writer, places: &BTreeMap<u8, Place>) {
+    w.num(places.len() as u64);
+    for (&c, &(day, base)) in places {
+        w.byte(c);
+        w.num(day);
+        w.num(base);
+    }
+}
+
+fn read_places(r: &mut Reader) -> Option<BTreeMap<u8, Place>> {
+    (0..r.num()?).map(|_| Some((r.byte()?, (r.num()?, r.num()?)))).collect()
+}
+
+fn parse_backup(b: &[u8]) -> Option<(BTreeMap<u8, Place>, &[u8])> {
+    let mut r = Reader(b);
+    if r.byte()? != 1 {
+        return None;
+    }
+    let rows = read_places(&mut r)?;
+    read_ops(r.0)?;
+    Some((rows, r.0))
+}
+
+fn backup_piece(root: &Key, computer: u8, month: u64, attempt: u32, part: u32) -> (Name, Key) {
+    let what: [&[u8]; 5] = [root, &[computer], &month.to_be_bytes(), &attempt.to_be_bytes(), &part.to_be_bytes()];
+    (th("allodial-suite/v0/backup-name", &what), th("allodial-suite/v0/backup-key", &what))
+}
+
+fn mark(root: &Key) -> (Name, Key) {
+    (th("allodial-suite/v0/mark-name", &[root]), th("allodial-suite/v0/mark-key", &[root]))
+}
+
+fn month(day: u64) -> u64 {
+    let (y, m, _) = date(day * DAY);
+    y * 12 + m
+}
+
+/// Not a plain hash, because an entry can hold a record, which has the same form. Half an entry must not look
+/// as if a whole one came after it.
+fn entry_sum(body: &[u8]) -> [u8; 8] {
+    th("allodial-suite/v0/journal", &[body])[..8].try_into().expect("eight")
+}
+
+/// One whole entry of the journal: what is in it, and what comes after.
+fn read_frame(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut r = Reader(bytes);
+    let len = u32::from_be_bytes(r.array()?) as usize;
+    let sum: [u8; 8] = r.array()?;
+    let body = r.raw(len)?;
+    (entry_sum(body) == sum).then_some((body, r.0))
+}
+
+/// Whether there is a whole entry behind a damaged one.
+fn more_after(bytes: &[u8]) -> bool {
+    (1..bytes.len()).any(|i| read_frame(&bytes[i..]).is_some())
+}
+
+/// The events, and where the last whole one ends.
+pub(crate) fn read_journal(bytes: &[u8]) -> (Vec<Noted>, u64) {
+    let (mut events, mut rest, mut good) = (Vec::new(), bytes, 0);
+    while let Some((body, after)) = read_frame(rest) {
+        let Some((at, event)) = read_event(body) else { break };
+        rest = after;
+        good = (bytes.len() - rest.len()) as u64;
+        events.push(Noted { at, end: good, event });
+    }
+    (events, good)
+}
+
+fn read_event(body: &[u8]) -> Option<(u64, Event)> {
+    let mut b = Reader(body);
+    let at = b.num()?;
+    let event = match b.byte()? {
+        1 => Event::Own {
+            again: b.byte()? == 1,
+            record: b.bytes()?.to_vec(),
+            ops: b.bytes()?.to_vec(),
+            index: b.bytes()?.to_vec(),
+        },
+        2 => Event::Got { computer: b.byte()?, to: b.num()?, ops: b.bytes()?.to_vec() },
+        3 => Event::Fresh { computer: b.byte()? },
+        4 => {
+            let mut paths = Vec::new();
+            while !b.is_empty() {
+                paths.push(b.bytes()?.to_vec());
+            }
+            Event::Changing { paths }
+        }
+        5 => Event::Moved { generation: b.num()?.try_into().ok()?, computer: b.byte()?, ops: b.bytes()?.to_vec() },
+        6 => Event::SetBack,
+        _ => return None,
+    };
+    Some((at, event))
+}
+
+pub(crate) fn checked(b: &[u8]) -> Vec<u8> {
+    [&sha256(b)[..], b].concat()
+}
+
+pub(crate) fn unchecked(b: &[u8]) -> Option<&[u8]> {
+    let (sum, rest) = b.split_at_checked(32)?;
+    (sha256(rest)[..] == *sum).then_some(rest)
+}
+
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
