@@ -225,7 +225,7 @@ async function doIt(port, job, changes) {
     });
     await keep();
     for (const [f, v] of Object.entries(made)) port.made.set(f, v);
-    port.postMessage({ done: job, files: changes.map((c) => c.file) });
+    port.postMessage({ done: job, files: changes.map((c) => c.file), made });
     look();
   } finally { for (const n of sent) call('forget', new Bytes().num(n)); }
 }

@@ -64,6 +64,18 @@ is('Chinese', both(doc(P('a', '今天天气很好')), doc(P('a', '今天的天�
   const m = both(doc(P('a', 'one')), doc(P('a', 'one'), P('n', 'new words')), doc(P('a', 'one'), P('n', 'new words typed')));
   is('new in both', m, 'a:one|n:new words typed');
 }
+// Two people have it open and take in what the other one writes. What Drive takes for the version both come from isn't always it.
+{
+  const v = (words, seen) => F.write({ ...doc(P('p', 'Start.' + words)), seen }), old = [v('', {}), v(' a1', { a: 1 }), v(' b1', { b: 1 }), v(' a1 b1', { a: 1, b: 1 })];
+  const words = (b, o, x, m = old) => { const [one, two] = [D.merge(b, o, x, m), D.merge(b, x, o, m)]; check('the same either way with older ones', Buffer.compare(one, two) === 0); return text(F.read(one)).trim().replace('Start. ', '').split(' ').sort().join(); };
+  const a2 = v(' a1 b1 a2', { a: 2, b: 1 }), b2 = v(' a1 b1 b2', { a: 1, b: 2 }), late = v(' b1 b2', { b: 2 });
+  check('what both have is not new twice', words(old[0], a2, b2) === 'a1,a2,b1,b2', words(old[0], a2, b2));
+  check('what one has not seen is not deleted', words(old[3], a2, late) === 'a1,a2,b1,b2', words(old[3], a2, late));
+  check('who has everything stays', words(old[0], a2, old[3]) === 'a1,a2,b1');
+  check('it asks for older ones only if it needs them', D.merge.wants(old[0], a2, b2) && D.merge.wants(old[3], a2, late) && !D.merge.wants(old[3], a2, b2) && !D.merge.wants(old[0], a2, old[3]));
+  const [o, x] = [v(' a1 north', { a: 1 }), v(' a1 south', { a: 1 })];
+  check('changed by something that does not count', words(old[1], o, x) === 'a1,north,south', words(old[1], o, x));
+}
 { const w = weave(['a', 'b', 'c', 'd'], ['d', 'a', 'x', 'b', 'c'], ['a', 'c', 'b', 'y', 'd']).join(''); check('weave', w.length === 6 && w.indexOf('d') < w.indexOf('a') && w.indexOf('c') < w.indexOf('b') && w.includes('ax'), w); }
 
 // ---- at random ------------------------------------------------------------------------------------------------------------

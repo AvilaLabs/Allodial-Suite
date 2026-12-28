@@ -454,13 +454,31 @@
   }
   const bytes = (b) => (b instanceof Uint8Array ? b : new Uint8Array(b));
   merge.docs = docs;
-  function merge(base, first, other) {
+  /**
+   * Two versions as one. `base` is what both were made from, as far as Drive knows. But two people who have the document open have
+   * often taken in what the other one wrote, and what both have by now isn't new twice, and what one has not seen yet isn't deleted.
+   * So what counts is which edits a version says it has. `older` are more versions to look for what they have in common.
+   */
+  function merge(base, first, other, older = []) {
     base = bytes(base); first = bytes(first); other = bytes(other);
     if (!order(first, other) || !order(other, base)) return first;
     if (!order(first, base)) return other;
     if (order(first, other) > 0) [first, other] = [other, first];
-    return F.write(docs(F.read(base), F.read(first), F.read(other)));
+    const [b, x, y] = [base, first, other].map(F.read);
+    if (plain(b, x, y)) return F.write(docs(b, x, y));
+    return F.write(meet([...older.map((o) => F.read(bytes(o))), b], x, y));
   }
+  const sameSeen = (a, b) => under(a.seen, b.seen) && under(b.seen, a.seen);
+  /** Changed without an editor that counts, so the versions don't say anything about it. */
+  const plain = (b, x, y) => sameSeen(b, x) || sameSeen(b, y);
+  /** If more versions than `base` are needed to put these two together. */
+  merge.wants = (base, first, other) => {
+    const [b, x, y] = [base, first, other].map((d) => F.read(bytes(d)));
+    if (plain(b, x, y) || under(x.seen, y.seen) || under(y.seen, x.seen)) return false;
+    const both = {};
+    for (const [k, n] of Object.entries(x.seen)) if (y.seen[k]) both[k] = Math.min(n, y.seen[k]);
+    return !sameSeen(b, { seen: both });
+  };
 
   /** Where in `d` a block is: the list it is in and its number there. */
   function find(d, id) {

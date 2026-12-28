@@ -56,14 +56,16 @@ function runProgram(f, v, live) {
       last = body;
       const done = change([[f, { ...(cur(f).gone ? home(f) : {}), body, size: bytes.length, ver: null, on }]], 'edited'), mine = cur(f);
       live();
-      try { await done; } catch (e) {
+      let made;
+      try { made = await done; } catch (e) {
         // The program tries again with everything, so this one never was.
         if (last === body) last = before;
         f.v = f.v.filter((x) => x !== mine);
         f.sync = { state: 'safe' };
         throw e;
       }
-      on = 'mine';
+      // This one, and not whatever this window wrote last. That can be two versions put together, which the program hasn't seen.
+      on = made?.[f.id] || 'mine';
     },
     async rename(name) { change([[f, { name: freeName(`${name}.${P.ending}`, cur(f).parent, f) }]], 'renamed'); render(); live(); },
   };
@@ -76,7 +78,7 @@ function runProgram(f, v, live) {
   async function fresh() {
     const now = cur(f);
     if (!live || !open || over || busy || f.waiting || f.clash || f.apart || now.gone || !now.ver || now.body === last) return;
-    const back = f.v.slice(0, -1).some((x) => x.body === now.body);
+    const back = now.act === 'put back'; // by a person, and not a save that happened to have the same in it
     busy = (async () => {
       const bytes = await bytesOf(f, now);
       if (over || f.waiting || cur(f).ver !== now.ver) return;
@@ -102,6 +104,14 @@ function runProgram(f, v, live) {
 
 // ---- two versions become one ----------------------------------------------------------------------------------
 
+/** Up to forty versions from before, the oldest first, as far as they can still be had. */
+async function versionsBefore(...files) {
+  const all = files.flatMap((f) => f.v.slice(0, -1).filter((v) => v.ver && !v.gone).map((v) => [f, v])).sort((a, b) => a[1].t - b[1].t);
+  let room = 50e6;
+  const some = all.slice(-40).reverse().filter(([, v]) => (room -= v.size) > 0).reverse();
+  return (await Promise.all(some.map(([f, v]) => bytesOf(f, v).catch(() => null)))).filter(Boolean);
+}
+
 const joining = new Set();
 /** Two computers changed one document without hearing of each other. Any window that has the files open puts both together,
  *  and as the result is the same everywhere, it doesn't matter if several do. */
@@ -114,7 +124,7 @@ async function joinVersions() {
     joining.add(what);
     try {
       const [b, one, two] = await Promise.all([bytesOf(f, base), bytesOf(f, mine), bytesOf(side, other)]);
-      const bytes = P.merge(b, one, two);
+      const bytes = P.merge(b, one, two, P.merge.wants?.(b, one, two) ? await versionsBefore(f, side) : []);
       if (f.clash?.file !== side || f.waiting || side.waiting || cur(f).ver !== mine.ver) { joining.delete(what); continue; }
       change([[f, { body: holding(P, bytes), size: bytes.length, ver: null, on: f.head, with: side.id }], [side, { gone: true }]], 'put together');
       f.clash = null;

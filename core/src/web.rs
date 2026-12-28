@@ -54,6 +54,9 @@ pub struct Moment {
     pub version: Id,
     pub size: u64,
     pub hash: [u8; 32],
+    /// Under what its pieces are sealed. An old version that is put back has the same, and one that was only saved again
+    /// has another one.
+    pub sealed: (u32, Id),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -621,7 +624,7 @@ fn without_removed(f: &File, all: Vec<Moment>) -> Vec<Moment> {
             } else {
                 match life.last() {
                     Some(last) if m.gone && !last.gone => {
-                        (m.version, m.size, m.hash) = (last.version, last.size, last.hash);
+                        (m.version, m.size, m.hash, m.sealed) = (last.version, last.size, last.hash, last.sealed);
                     }
                     _ => continue,
                 }
@@ -769,8 +772,8 @@ impl Story {
             Some(m) if gone && !m.gone => "deleted",
             Some(m) if !gone && m.gone => "brought back",
             Some(m) if m.version != version => {
-                let hash = |c: &Content| if let Content::File(f) = c { f.hash } else { [0; 32] };
-                let before = t.life.iter().any(|m| !t.is_folder && m.hash == hash(&content));
+                let same = |m: &Moment| matches!(&content, Content::File(f) if f.sealed == m.sealed);
+                let before = t.life.iter().any(|m| !t.is_folder && same(m));
                 if before {
                     "put back"
                 } else {
@@ -781,9 +784,10 @@ impl Story {
             Some(m) if m.name != name => "renamed",
             Some(_) => return,
         };
-        let (size, hash) = if let Content::File(f) = &content { (f.size, f.hash) } else { (0, [0; 32]) };
+        let file = if let Content::File(f) = &content { Some((f.size, f.hash, f.sealed)) } else { None };
+        let (size, hash, sealed) = file.unwrap_or_default();
         let at = (self.step.0 * 1000).max(t.life.last().map_or(0, |m| m.at + 1));
-        let m = Moment { at, by: self.by, what, name, folder, gone, version, size, hash };
+        let m = Moment { at, by: self.by, what, name, folder, gone, version, size, hash, sealed };
         self.told.get_mut(&id).expect("just seen").life.push(m);
     }
 

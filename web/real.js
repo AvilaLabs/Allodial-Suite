@@ -127,7 +127,7 @@ function makeReal() {
     else if (m.getting) asked.get(m.getting)?.progress(m.p);
     else if (m.done || m.failed) {
       const job = jobs.get(m.done || m.failed);
-      m.failed ? job.no(new Error(m.why)) : job.ok();
+      m.failed ? job.no(new Error(m.why)) : job.ok(m.made);
       jobs.delete(m.done || m.failed);
       for (const f of job.files) {
         f.waiting--;

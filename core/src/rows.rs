@@ -121,6 +121,8 @@ pub struct Rows {
     gaps: BTreeMap<u8, (u64, u64)>,
     /// Looking at another generation of the key, without keeping anything yet.
     looking: bool,
+    /// Everything was read once since this was opened, or the number is a new one.
+    caught_up: bool,
     /// How much of a row others have, if they say so.
     claimed: BTreeMap<u8, (u64, u64)>,
     /// Who is missing something of which row, up to where they have it, and since when.
@@ -305,6 +307,7 @@ impl Rows {
             astray: false,
             gaps: BTreeMap::new(),
             looking: false,
+            caught_up: false,
             claimed: BTreeMap::new(),
             stuck: BTreeMap::new(),
             say_again: BTreeSet::new(),
@@ -536,6 +539,7 @@ impl Rows {
         }
         self.unseen_from = settled_day;
         self.last_read = Some((now, here));
+        self.caught_up = true;
         if self.looking {
             return Ok(());
         }
@@ -935,6 +939,11 @@ impl Rows {
         let (today, started) = (self.host_time()? / DAY, (self.out.clock)());
         if today < self.day {
             return Err(Fail::Host("has set its clock back".into())); // the next round follows it
+        }
+        if !self.caught_up {
+            // This may be an old copy of a folder that has said more since. What it says now could come before that,
+            // and what comes first counts.
+            return Err(Fail::Host("has to be read first".into()));
         }
         self.write_on(today);
         let mut seen: Vec<(u64, Seen)> = self
@@ -1552,7 +1561,7 @@ impl Rows {
     }
 
     fn begin(&mut self, computer: u8, base: u64) -> Result<()> {
-        self.sorted_out = false;
+        (self.sorted_out, self.caught_up) = (false, true);
         self.newly = Some(if self.copied { (0, 0) } else { std::mem::take(&mut self.named) });
         (self.computer, self.base) = (computer, base);
         self.own.clear();
@@ -1680,6 +1689,7 @@ impl Rows {
             };
             read_ops(&ops).unwrap_or_default().iter().for_each(|o| state.apply(o));
         }
+        state.twins_come_back();
         // Somebody here may have worked on a file that another computer had named too late to count. Their work
         // stays, so it needs a name.
         let nameless: Vec<Id> = state.files.iter().filter(|(_, f)| f.place.is_none()).map(|(id, _)| *id).collect();

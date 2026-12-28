@@ -566,6 +566,26 @@ impl State {
         ops
     }
 
+    /// Of two files that are the same `settle` keeps one. When only a part of what was said counts, the one that was
+    /// kept can be missing from it, and then the other has to come back.
+    pub fn twins_come_back(&mut self) {
+        let mut alone = Vec::new();
+        for (id, f) in &self.files {
+            for (gone, v) in f.heads().filter_map(|g| Some((g, f.versions.get(g.parents.first()?)?))) {
+                let kept =
+                    |(other, g): (&Id, &File)| other != id && g.versions.values().any(|o| o.content.same(&v.content));
+                if gone.id == made("twin-gone", v) && !self.files.iter().any(kept) {
+                    alone.push((*id, gone.id, v.id));
+                }
+            }
+        }
+        for (file, gone, v) in alone {
+            let f = self.files.get_mut(&file).expect("just there");
+            f.versions.remove(&gone);
+            f.replaced.remove(&v);
+        }
+    }
+
     /// What the folder should look like. `settle` has to have nothing left to do.
     pub fn layout(&self) -> BTreeMap<Path, Want> {
         let mut all: BTreeMap<Path, Want> = BTreeMap::new();

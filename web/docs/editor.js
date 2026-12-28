@@ -50,9 +50,13 @@
       if (!this.urls.has(id)) { const p = this.doc.pics.get(id); if (!p) return ''; this.urls.set(id, URL.createObjectURL(new Blob([p.bytes], { type: p.type }))); }
       return this.urls.get(id);
     }
+    /** If it can't be saved it stays open, as nothing else has what was typed. */
     async close() {
       this.settle();
-      const last = this.save();
+      while (this.saving || (this.dirty && !this.readonly)) {
+        await this.save();
+        if (this.failed) throw new Error('It couldn’t be saved. It is tried again in a moment.');
+      }
       this.shut = true;
       this.end.abort();
       this.watch?.disconnect();
@@ -60,7 +64,6 @@
       this.hidePrint?.();
       this.root.remove();
       for (const u of this.urls.values()) URL.revokeObjectURL(u);
-      await last;
     }
 
     // ---- saving, and what others write -----------------------------------------------------------------------------------
@@ -78,14 +81,24 @@
       this.doc = { ...this.doc, seen };
       this.keep(this.doc);
     }
+    /** One after the other. What is saved is only made when it is its turn, as something from elsewhere can be merged until then. */
     save() {
       clearTimeout(this.timer); this.timer = 0;
       if (!this.dirty || this.readonly) return this.saving;
+      if (this.saving) return this.next ??= this.saving.then(() => { this.next = null; return this.save(); });
       this.dirty = false;
       this.number();
-      const bytes = F.write(this.doc), again = () => { this.dirty = true; this.timer ||= setTimeout(() => this.save(), 4000); };
+      const bytes = F.write(this.doc);
       this.last = bytes;
-      return this.saving = (this.saving || Promise.resolve()).then(() => this.file.save(bytes)).then(() => { this.failed = false; this.tell('saved'); }, (e) => { if (!this.failed) this.tell('says', `It couldn’t be saved. ${e?.message || ''}`); this.failed = true; if (!this.shut) again(); });
+      return this.saving = (async () => {
+        try { await this.file.save(bytes); this.failed = false; } catch (e) {
+          if (!this.failed) this.tell('says', `It couldn’t be saved. ${e?.message || ''}`);
+          this.failed = this.dirty = true;
+          if (!this.shut) this.timer ||= setTimeout(() => this.save(), 4000);
+        }
+        this.saving = null;
+        if (!this.failed) this.tell('saved');
+      })();
     }
     /** Old versions are kept because one of them is what the next one from elsewhere was made from. */
     keep(doc) {

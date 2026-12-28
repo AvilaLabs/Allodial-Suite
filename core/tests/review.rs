@@ -513,6 +513,77 @@ fn a_thief_comes_along_with_the_second_computer() {
     assert_eq!(show(&a), before);
 }
 
+/// Two computers add the same file, and a third one settles that by keeping one of them. The one it keeps was said too
+/// late to count under the next key, so the other has to come back.
+#[test]
+fn a_twin_that_does_not_count() {
+    let (p, h) = (Place::new("twin"), host());
+    let (a, b, c) = (p.dir("a"), p.dir("b"), p.dir("c"));
+    files(&a, 2);
+    let (mut da, mut db, mut dc) = (add(&h, &a, 1), add(&h, &b, 2), add(&h, &c, 3));
+    sync(&h, &mut [&mut da, &mut db, &mut dc]);
+    for (dir, d) in [(&a, &mut da), (&c, &mut dc)] {
+        fs::write(dir.join("both"), "both").unwrap();
+        if dir == &c {
+            fs::write(dir.join("a first one"), "so what c says is newer").unwrap();
+        }
+        d.round().unwrap(); // recorded, not sent
+    }
+    da.next_generation(&keys(2)).unwrap();
+    while dc.unsent() > 0 {
+        dc.tick().unwrap();
+    }
+    db.round().unwrap();
+    assert!(b.join("both").exists());
+    println!("b: {:?}", db.state.files.values().filter(|f| f.place.as_ref().is_some_and(|p| p.1 == b"both")).count());
+    drop(dc);
+    sync(&h, &mut [&mut da]);
+    db.next_generation(&keys(2)).unwrap();
+    sync(&h, &mut [&mut da, &mut db]);
+    assert_eq!(show(&a).get("both").map(String::as_str), Some("both"));
+    assert_eq!(show(&a), show(&b));
+}
+
+/// The host's clock was a day ahead for a while. A computer that was put back from an old copy doesn't get to read
+/// at first. What it sends then would come before what it had said on that day.
+#[test]
+fn nothing_goes_out_before_everything_was_read() {
+    let (p, h) = (Place::new("readfirst"), host());
+    let (a, old, c) = (p.dir("a"), p.0.join("old"), p.dir("c"));
+    files(&a, 2);
+    let mut da = add(&h, &a, 1);
+    sync(&h, &mut [&mut da]);
+    fs::write(a.join("file00"), "another").unwrap();
+    sync(&h, &mut [&mut da]);
+    drop(da);
+    assert!(std::process::Command::new("cp").arg("-a").args([&a, &old]).status().unwrap().success());
+    pass(&h, DAY);
+    let mut da = Drive::open(&a, outside(&h, 5)).unwrap();
+    fs::write(a.join("kept"), "kept").unwrap();
+    sync(&h, &mut [&mut da]);
+    assert!(da.status.safe);
+    drop(da);
+    *h.time.lock().unwrap() -= DAY;
+    let bad = Arc::new(AtomicBool::new(true));
+    let x = bad.clone();
+    let hook = Hook::new(&h, move |what, _| {
+        (what == "get_blocks" && x.load(Ordering::SeqCst)).then(|| Fail::Host("no answer".into()))
+    });
+    let mut da = Drive::open(&old, with(&h, hook, 6)).unwrap();
+    da.round().unwrap();
+    let v = da.history(b"file00").last().unwrap().clone();
+    da.restore(v.0, v.1.id).unwrap();
+    for _ in 0..100 {
+        assert!(da.tick().is_err());
+    }
+    bad.store(false, Ordering::SeqCst);
+    sync(&h, &mut [&mut da]);
+    let mut dc = add(&h, &c, 3);
+    sync(&h, &mut [&mut da, &mut dc]);
+    assert!(show(&c).contains_key("kept"), "it was safe, and is gone");
+    assert_eq!(show(&old), show(&c));
+}
+
 /// One computer says that the key is over and gets no further. Another one was put back from an old copy, and is the
 /// first to move. What it said before that, and has forgotten, still counts.
 #[test]
