@@ -228,6 +228,12 @@ The worker keeps its notes in the storage of the browser. They are sealed, and n
 the browser is closed in the middle, it goes on where it was. A file that was still being sent has to be added again, and the page
 warns you when you close it too early.
 
+What you write in a program or a text is saved after a few seconds. A file with many pictures is saved less often, after two minutes at most, since each save stores
+all of it. The bar above it says whether everything is saved. If something isn't after 5 seconds, a draft of it is kept in the storage of the browser every 3 seconds, sealed like
+the notes. It is cut into pieces and only new pieces are written, so a letter more in a large file writes little. The draft goes when the file is saved. If
+the browser or the computer stops before that, Drive makes a version out of the draft the next time you open it in that browser, and what other computers wrote in between is
+merged with it as always. After a power cut some more seconds can be missing, since the page doesn't wait until the disk has written a draft.
+
 A browser may forget its storage. Then the page reads everything from the host again, and the next change you make in it takes a new number. A private window or
 Tor Browser does that each time. Nobody runs out of numbers that way, as those of browsers that are gone go to others. The page only takes
 one with its first change, so looking at your files uses up none.
@@ -235,7 +241,7 @@ one with its first change, so looking at your files uses up none.
 You can go back in time on the page, for one file or for everything. If a text is open while somebody changes it on another computer, the new text
 shows. If you were typing, both versions are kept and the page asks you which one you want. In documents and spreadsheets, both edits just show up.
 
-Search goes by the names of your files, and by what is in texts, documents, spreadsheets, and Word and Excel files. All of it happens in the browser. The host only sees that the page gets many files at
+Search goes by the names of your files, and by what is in texts, documents, spreadsheets, PDFs, and Word and Excel files. All of it happens in the browser. The host only sees that the page gets many files at
 once. A folder is downloaded as one zip file, which the browser puts together.
 
 
@@ -324,11 +330,11 @@ No power cut has been tried on a real disk, nor a full disk at the host, nor ver
 
 ## 14. Trying it
 
-    rustup target add wasm32-unknown-unknown
+    rustup target add wasm32-unknown-unknown wasm32-wasip1
     web/build.sh
     cargo run -p allodial-drive -- demo ~/allodial-demo
 
-Then open http://127.0.0.1:7391 in a browser. `web/build.sh` makes the part that runs in there, and it needs a clang that knows WebAssembly.
+Then open http://127.0.0.1:7391 in a browser. `web/build.sh` makes the parts that run in there, and it needs a clang that knows WebAssembly.
 
 You also get two folders, `laptop` and `desktop`, and a host in a third. Put files in one and they appear in the other and on the page. The `host` folder is all that
 a host would have. Stop it whenever you like, delete the `laptop` folder, and start it again.

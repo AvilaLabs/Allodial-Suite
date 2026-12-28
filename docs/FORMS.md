@@ -122,6 +122,9 @@ When a file comes in, this is what happens to it.
 The file can come from anybody, so it is read like something hostile: only known shapes, limits on number and length, and its text is
 only ever shown as text. A file may have 4 MB.
 
+A form takes in 100,000 answers, and then it says that it is full. It still opens with up to four times as many, because two computers can
+each add some before they meet.
+
 An answer that comes over a real link one day can be the same file. Nothing in the form or its answers would have to change for that.
 
 
@@ -133,6 +136,9 @@ into a text can be clicked, and then the browser opens them.
 
 What isn't in it: answers, deleted answers, questions that were taken out, and texts kept from merging. The right answers of a quiz are
 only in it if the points are shown at the end. Then somebody who reads the source of the page can find them.
+
+It is meant for a computer. iPhones are reported to show such a file only as a preview, in which nothing can be filled in, and on Android it
+hasn't been tried yet.
 
 The page knows nothing of what you change later. If you stop taking answers, those who have it can still fill it in.
 

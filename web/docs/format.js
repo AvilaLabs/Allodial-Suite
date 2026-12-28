@@ -223,6 +223,17 @@ var Docs = globalThis.Docs || { ending: 'aldoc' };
     return c;
   }
 
+  // A card is a note of whoever writes, pinned beside a paragraph or over it. `x` counts from the left edge of the text, or from its right
+  // edge if `edge` says so, and `y` from the top of the paragraph, so a card stays with its words when anything around them changes.
+  // A line in its drawing is the ink, how thick it is, where it starts and how far each point is from the one before, in quarters of a pixel.
+  const CARD = { card: 1, id: 1, at: 1, x: 1, y: 1, edge: 1, w: 1, h: 1, color: 1, text: 1, fold: 1, clear: 1, strokes: 1 }, TINTS = ['yellow', 'green', 'blue', 'pink', 'grey'];
+  const STROKE = /^[a-z]{1,12} \d{1,3}(?: -?\d{1,5} -?\d{1,5})+$/, STROKES = 5000;
+  function card(o) {
+    const n = (v, from, to, or) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(to, Math.max(from, Math.round(v))) : or), h = n(o.h, 40, 4000), all = (Array.isArray(o.strokes) ? o.strokes : []).filter((s) => typeof s === 'string' && s.length < 40000 && STROKE.test(s));
+    return Object.freeze({ id: o.id ?? o.card, at: known(o.at) || '', x: n(o.x, -5000, 5000, 24), y: n(o.y, -5000, 5000, 0), ...(o.edge === 'end' ? { edge: 'end' } : {}), w: n(o.w, 120, 3000, 220), ...(h ? { h } : {}),
+      color: typeof o.color === 'string' && /^[a-z]{1,12}$/.test(o.color) ? o.color : 'yellow', text: clean(o.text ?? '').slice(0, 100000), ...(o.fold ? { fold: 1 } : {}), ...(o.clear ? { clear: 1 } : {}), ...(all.length ? { strokes: [...new Set(all)].slice(0, STROKES) } : {}), ...rest(o, CARD) });
+  }
+
   /** The styles that were changed for the whole document: { h1: { size: 18 } }. `normal` is the text without one. */
   function readStyles(o) {
     const out = {};
@@ -233,7 +244,7 @@ var Docs = globalThis.Docs || { ending: 'aldoc' };
 
   // `more` is what a newer version put in the first line, and `odd` has whole lines of it.
   const make = (o = {}) => ({ page: PAGE, header: ['', '', ''], footer: ['', '', ''], first: undefined, styles: NONE, goal: undefined, more: NONE, odd: new Map(), seen: {}, blocks: [empty()],
-    notes: new Map(), comments: new Map(), suggestions: new Map(), pics: new Map(), ...o });
+    notes: new Map(), comments: new Map(), suggestions: new Map(), cards: new Map(), pics: new Map(), ...o });
   const HEAD = { aldoc: 1, page: 1, header: 1, footer: 1, first: 1, styles: 1, goal: 1, seen: 1, pics: 1 };
 
   function read(bytes) {
@@ -261,6 +272,7 @@ var Docs = globalThis.Docs || { ending: 'aldoc' };
       if (known(o?.note)) doc.notes.set(o.note, whole2(readList(o.text, ids, true), o.note));
       else if (known(o?.comment)) doc.comments.set(o.comment, readComment(o));
       else if (known(o?.suggestion)) doc.suggestions.set(o.suggestion, { by: clean(o.by ?? '').slice(0, 200), at: stamp(o.at), ...rest(o, { by: 1, at: 1, suggestion: 1 }) });
+      else if (known(o?.card)) doc.cards.set(o.card, card({ ...o, id: o.card }));
       else if (o && typeof o === 'object' && o.id === undefined && o.kind === undefined && !Array.isArray(o) && EXTRA.test(Object.keys(o)[0])) { const k = Object.keys(o)[0]; doc.odd.set(typeof o[k] === 'string' ? `${k} ${o[k]}` : k, o); }
       else blocks.push(readBlock(o, ids, false));
     }
@@ -350,7 +362,7 @@ var Docs = globalThis.Docs || { ending: 'aldoc' };
     for (const k of sorted(Object.keys(doc.seen))) seen[k] = doc.seen[k];
     const lists = [doc.blocks, ...[...notes].filter((n) => doc.notes.has(n)).map((n) => doc.notes.get(n))], edits = new Set();
     for (const l of lists) for (const b of l) for (const x of factsOf(b).edits) edits.add(x);
-    const all1 = Object.keys(doc.page).every((k) => /^(size|wide|margins)$/.test(k)) && doc.styles === NONE && !doc.goal && !Object.keys(doc.more).length && !doc.odd.size && lists.every((l) => l.every(isOld))
+    const all1 = Object.keys(doc.page).every((k) => /^(size|wide|margins)$/.test(k)) && doc.styles === NONE && !doc.goal && !Object.keys(doc.more).length && !doc.odd.size && !doc.cards.size && lists.every((l) => l.every(isOld))
       && [...doc.comments.values()].every((c) => !Object.keys(rest(c, SAID)).length && c.replies.every((r) => !Object.keys(rest(r, SAID)).length));
     const head = { aldoc: all1 ? 1 : 2, page: doc.page, ...(doc.header.some(Boolean) ? { header: doc.header } : {}), ...(doc.footer.some(Boolean) ? { footer: doc.footer } : {}),
       ...(doc.first ? { first: 1 } : {}), ...(doc.styles === NONE ? {} : { styles: doc.styles }), ...(doc.goal ? { goal: doc.goal } : {}), ...rest(doc.more, HEAD), seen, pics: mine.map((p) => [p, doc.pics.get(p).type, doc.pics.get(p).bytes.length]) };
@@ -361,6 +373,7 @@ var Docs = globalThis.Docs || { ending: 'aldoc' };
       out.push(JSON.stringify({ comment: id, by, at, text, quote, ...(done ? { done: 1 } : {}), replies, ...rest(one, SAID) }));
     }
     for (const s of sorted(doc.suggestions)) if (edits.has(s)) out.push(JSON.stringify({ suggestion: s, ...doc.suggestions.get(s) }));
+    for (const k of sorted(doc.cards)) { const { id, ...c } = doc.cards.get(k); out.push(JSON.stringify({ card: id, ...c })); }
     for (const k of sorted(doc.odd)) out.push(JSON.stringify(doc.odd.get(k)));
     const text = new TextEncoder().encode(out.join('\n') + '\n\n');
     if (!mine.length) return text;
@@ -416,7 +429,7 @@ var Docs = globalThis.Docs || { ending: 'aldoc' };
     return { title: all.length ? cut(all[0]).slice(0, 120) : '', paras: all.slice(1, 14).map(cut) };
   }
 
-  Docs.format = { VERSION, OBJECT, STYLES, PICTURES, PLAIN, NORMAL, LOOK, PARA, ID, PAGE, newId, derive, look, shape, thing, clean, link, target, equal, rest, table, row, col, cell, styled, kinds, mark, crop, readStyles, NONE, BARE, page: readPage, KINDS, SAID, HEAD, STYLE, isOld, length, plain, join, slice, run, para, empty, isPara,
+  Docs.format = { VERSION, OBJECT, STYLES, PICTURES, PLAIN, NORMAL, LOOK, PARA, ID, PAGE, newId, derive, look, shape, thing, clean, link, target, equal, rest, table, row, col, cell, styled, kinds, mark, crop, readStyles, NONE, BARE, page: readPage, KINDS, SAID, HEAD, CARD, TINTS, STROKES, card, STYLE, isOld, length, plain, join, slice, run, para, empty, isPara,
     make, read, write, whole: whole2, lineOf, factsOf, countWords, stories, used, picture, textOf, bad, known, three };
   Docs.blank = () => write(make());
   Docs.preview = preview;

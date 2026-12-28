@@ -57,6 +57,17 @@ Forms.share(function base(Forms) {
     return Object.assign(out, rest(from, rules));
   }
   /** Things with names of their own, such as { id: thing }. */
+  // As many as one form takes in. Reading allows four times as many, because two computers can each add some before they meet, and what was
+  // saved has to open again.
+  const MOST = { answers: 100000, items: 5000, pictures: 2000, options: 2000, rows: 500, cols: 100 };
+  const CALLED = { answers: 'answers', items: 'questions and parts', pictures: 'pictures', options: 'options', rows: 'rows', cols: 'columns' };
+  /** Why a change can't be made, if there would be more in the form than it takes in. Taking something out is always possible. */
+  function tooMany(was, doc) {
+    const over = (a, b, what) => { if (a === b || !b) return null; const n = Object.keys(b).length; return n > MOST[what] && n > Object.keys(a || {}).length ? `A form can’t have more than ${MOST[what].toLocaleString('en-US')} ${CALLED[what]}. Nothing was added.` : null; };
+    for (const what of ['answers', 'items', 'pictures']) { const no = over(was[what], doc[what], what); if (no) return no; }
+    if (was.items !== doc.items) for (const [k, o] of Object.entries(doc.items)) if (o !== was.items[k]) for (const what of ['options', 'rows', 'cols']) { const no = over(was.items[k]?.[what], o[what], what); if (no) return no.replace('A form', 'A question'); }
+    return null;
+  }
   const group = (read, most) => (v) => {
     if (!isMap(v)) throw damaged();
     const out = {}, names = Object.keys(v);
@@ -88,7 +99,7 @@ Forms.share(function base(Forms) {
   const right = (v) => { if (!Array.isArray(v)) return undefined; const l = v.slice(0, 100).map((x) => (typeof x === 'string' ? line(2000)(x) : number(x))).filter((x) => x !== undefined); return l.length ? l : undefined; };
   const ITEM = {
     kind: (v) => (typeof v === 'string' && /^[a-z]{1,20}$/.test(v) ? v : undefined), order, title: line(4000), about: text(20000), need: yes, gone: yes, pic: known, alt: line(1000), check, whole: yes,
-    options: group(inOrder(OPTION), 2000), other: yes, mix: yes, from: whole(0, 0), to: whole(2, 10), low: line(200), high: line(200), stars: whole(3, 10), rows: group(inOrder(LINE), 500), cols: group(inOrder(LINE), 100), many: yes, once: yes,
+    options: group(inOrder(OPTION), 4 * MOST.options), other: yes, mix: yes, from: whole(0, 0), to: whole(2, 10), low: line(200), high: line(200), stars: whole(3, 10), rows: group(inOrder(LINE), 4 * MOST.rows), cols: group(inOrder(LINE), 4 * MOST.cols), many: yes, once: yes,
     next: known, points: (v) => (number(v) > 0 && v <= 10000 ? Math.round(v * 100) / 100 : undefined), right, why: text(20000),
   };
   const FORM = { title: line(4000), about: text(20000), pic: known, alt: line(1000), next: known, thanks: text(20000), back: text(20000), closed: yes, shut: text(20000), quiz: yes, show: yes };
@@ -145,14 +156,14 @@ Forms.share(function base(Forms) {
     if (!isMap(o) || o.allodial !== 'forms' || !Number.isInteger(o.version)) throw damaged('This isn’t a file of Allodial Forms.');
     if (o.version > VERSION) throw damaged(NEWER);
     if (!known(o.id)) throw damaged();
-    const items = group(item, 5000)(o.items ?? {}) || {}, gone = {}, seen = {};
+    const items = group(item, 4 * MOST.items)(o.items ?? {}) || {}, gone = {}, seen = {};
     if (Object.hasOwn(items, 'end') || Object.hasOwn(items, 'first')) throw damaged();
     if (o.gone != null) { if (!Array.isArray(o.gone)) throw damaged(); for (const k of o.gone) if (known(k)) gone[k] = 1; }
-    const answers = group(answer, 100000)(o.answers ?? {}) || {};
+    const answers = group(answer, 4 * MOST.answers)(o.answers ?? {}) || {};
     for (const k of Object.keys(gone)) delete answers[k];
     for (const [k, n] of Object.entries(o.seen || {})) if (known(k) && Number.isSafeInteger(n) && n > 0) seen[k] = n;
-    const kept = group((v) => fields(v, { of: known, what: line(40), text: text(50000) }), 100000)(o.kept ?? {}) || {};
-    return { id: o.id, form: fields(o.form ?? {}, FORM), items, pictures: group(picture, 2000)(o.pictures ?? {}) || {}, answers, gone, kept, seen, more: rest(o, HEAD) };
+    const kept = group((v) => fields(v, { of: known, what: line(40), text: text(50000) }), 4 * MOST.answers)(o.kept ?? {}) || {};
+    return { id: o.id, form: fields(o.form ?? {}, FORM), items, pictures: group(picture, 4 * MOST.pictures)(o.pictures ?? {}) || {}, answers, gone, kept, seen, more: rest(o, HEAD) };
   }
 
   /** What an option, a row or a column is called. One without a text is called by its number. */
@@ -293,5 +304,5 @@ Forms.share(function base(Forms) {
 
   const link = (v) => { try { const u = new URL(v); return ['http:', 'https:', 'mailto:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
 
-  Object.assign(Forms, { VERSION, ANSWER_ENDING, PICTURES, NEWER, LARGE, HEAD, FORM, ITEM, OPTION, LINE, ANSWER, FAMILY, CHECKS, MONTHS, newId, derive, known, clean, pack, same, fromJson, damaged, value, answer, fits, isKnown, asks, isDate, isTime, checkOf, listed, byOrder, nameOf, titleOf, scaleOf, parts, after, way, canGo, dayName, readNumber, problem, isScored, isRight, score, inWords, answerFile, readAnswerFile, link, plural });
+  Object.assign(Forms, { MOST, tooMany, VERSION, ANSWER_ENDING, PICTURES, NEWER, LARGE, HEAD, FORM, ITEM, OPTION, LINE, ANSWER, FAMILY, CHECKS, MONTHS, newId, derive, known, clean, pack, same, fromJson, damaged, value, answer, fits, isKnown, asks, isDate, isTime, checkOf, listed, byOrder, nameOf, titleOf, scaleOf, parts, after, way, canGo, dayName, readNumber, problem, isScored, isRight, score, inWords, answerFile, readAnswerFile, link, plural });
 });

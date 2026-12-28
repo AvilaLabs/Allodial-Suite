@@ -67,15 +67,16 @@ class App {
   // ---- changing and undoing -----------------------------------------------------------------------------------------------------------------
 
   /** Takes over a changed form. `how` groups the letters that are typed into one box, so that they are undone together. */
-  apply(doc, { how = null, undo = true } = {}) {
-    if (this.readonly || doc === this.doc) return;
+  apply(doc, { how = null, undo = true, quiet = false } = {}) {
+    if (this.readonly || doc === this.doc) return false;
+    const no = Forms.tooMany(this.doc, doc); if (no) { if (quiet) throw new Error(no); toast(no); return false; }
     const t = performance.now(), last = this.undos.at(-1);
     if (undo) {
       if (how && last?.how === how && last.after === this.doc && t - last.t < 1500 && t - last.began < 8000) Object.assign(last, { after: doc, t }); else this.undos.push({ before: this.doc, after: doc, how, t, began: t, tab: this.tab });
       if (this.undos.length > 500) this.undos.shift();
       this.redos = [];
     }
-    this.doc = doc; this.changedHere(); this.draw();
+    this.doc = doc; this.changedHere(); this.draw(); return true;
   }
   /** Takes back the last step and leaves everything that came from somewhere else since. */
   turn(from, to) {
@@ -212,7 +213,7 @@ class App {
     box.addEventListener('cancel', (e) => e.preventDefault()); box.addEventListener('close', () => { if (!ended) box.showModal(); });
     const page = Forms.fillIn(body.appendChild(h('div', { class: 'alf-frame' })), doc, { title: this.file.name, last: 'Done', over: 'Next person', finish: async (v) => {
       if (this.doc.form.closed) throw new Error(this.doc.form.shut || 'This form doesn’t take answers any more.');
-      this.apply(E.addAnswer(this.doc, v, Date.now()), { undo: false });
+      this.apply(E.addAnswer(this.doc, v, Date.now()), { undo: false, quiet: true });
       await this.save();
       state.textContent = this.failed ? 'This computer couldn’t store the last answer yet. It goes on trying, so please leave this window open.' : '';
       if (this.failed) { const wait = setInterval(() => { if (this.gone || (!this.dirty && !this.saving && !this.failed)) { clearInterval(wait); state.textContent = ''; } }, 1000); }
@@ -231,11 +232,11 @@ class App {
   // ---- answers from elsewhere --------------------------------------------------------------------------------------------------------------------------
 
   collect(near) {
-    menu(near, [['Fill it in on this computer', () => this.fillHere(), { icon: 'screen', about: 'One person after another' }], ['Save it as a page to send', () => this.givePage(), { icon: 'page', about: 'It opens in any browser, also without a connection' }], null, ['Take in files that came back', () => this.askAnswers(), { icon: 'take', about: 'Or drop them onto the form' }], ['Paste answers as text', () => this.pasteAnswers(), { icon: 'text' }]], { right: true, kind: 'alf-roomy' });
+    menu(near, [['Fill it in on this computer', () => this.fillHere(), { icon: 'screen', about: 'One person after another' }], ['Save it as a page to send', () => this.givePage(), { icon: 'page', about: 'It opens in a browser on a computer, also without a connection' }], null, ['Take in files that came back', () => this.askAnswers(), { icon: 'take', about: 'Or drop them onto the form' }], ['Paste answers as text', () => this.pasteAnswers(), { icon: 'text' }]], { right: true, kind: 'alf-roomy' });
   }
   givePage() {
     if (!Forms.listed(this.doc.items).some(([, o]) => Forms.asks(o))) { toast('There is no question in it yet'); return; }
-    const box = dialog('A page to send', h('div', {}, h('p', {}, 'You get one file. Send it to whoever should fill it in. They open it in a browser, and it doesn’t need a connection.'), h('p', {}, 'At the end it gives them a small file with their answers, which they send back to you. Drop those files onto this form.'), h('p', { class: 'alf-hint' }, 'The files with answers aren’t encrypted. Whoever carries or stores them on the way can read them, so think about how they are sent. The page itself has your questions in it, and none of the answers you have so far.')), [button('Cancel', () => box.close()), button('Save the page', async () => { box.close(); try { const name = this.doc.form.title || this.file.name; give(new Blob([await Forms.pageToSend(this.doc, this.file.name)], { type: 'text/html;charset=utf-8' }), `${name.slice(0, 80)}.html`); toast('The page is with your downloads'); } catch (e) { toast(e.message); } }, 'solid', { autofocus: true })]);
+    const box = dialog('A page to send', h('div', {}, h('p', {}, 'You get one file. Send it to whoever should fill it in. They open it in a browser on a computer, and it doesn’t need a connection.'), h('p', {}, 'On a phone it may not work. iPhones usually show only a preview of such a file.'), h('p', {}, 'At the end it gives them a small file with their answers, which they send back to you. Drop those files onto this form.'), h('p', { class: 'alf-hint' }, 'The files with answers aren’t encrypted. Whoever carries or stores them on the way can read them, so think about how they are sent. The page itself has your questions in it, and none of the answers you have so far.')), [button('Cancel', () => box.close()), button('Save the page', async () => { box.close(); try { const name = this.doc.form.title || this.file.name; give(new Blob([await Forms.pageToSend(this.doc, this.file.name)], { type: 'text/html;charset=utf-8' }), `${name.slice(0, 80)}.html`); toast('The page is with your downloads'); } catch (e) { toast(e.message); } }, 'solid', { autofocus: true })]);
   }
   async giveTable(end) {
     const name = this.doc.form.title || this.file.name;
@@ -270,14 +271,14 @@ class App {
       const r = E.takeAnswer(doc, a); doc = r.doc;
       if (r.what === 'other') other.push([name, a]); else if (r.what === 'deleted') deleted.push([name, a]); else { n[r.what]++; if (r.notes?.length) notes.push([name, r.notes]); }
     }
-    const came = n.new + n.changed; if (came) this.apply(doc);
+    const came = n.new + n.changed; if (came && !this.apply(doc)) return;
     const said = [n.new && `${plural(n.new, 'answer')} came in`, n.changed && `${plural(n.changed, 'answer')} replaced an older one from the same person`, n.again && `${n.again === 1 ? 'one was' : `${n.again} were`} here already`].filter(Boolean).join(', '), line = said && `${said[0].toUpperCase()}${said.slice(1)}`;
     if (came) this.go('got');
     if (!bad.length && !other.length && !deleted.length && !notes.length) { toast(line || 'There was nothing in it', came ? 'Undo' : null, () => this.undo()); return; }
     const some = (l, say) => h('ul', { class: 'alf-found' }, l.slice(0, 50).map(say), l.length > 50 && h('li', {}, `and ${l.length - 50} more`)), WHY = { gone: 'This question isn’t in the form any more.', out: 'This question was taken out of the form. The answer is with it, at the end of the results.', kind: 'The question asks for something else now.', option: 'This can’t be chosen any more.', name: '' };
     const box = dialog(came ? 'What came in' : 'Nothing new came in', h('div', {}, line && h('p', {}, `${line}.`),
       notes.length > 0 && [h('h4', {}, 'What doesn’t fit the form as it is now'), h('p', { class: 'alf-hint' }, 'The form was changed after they got it. What doesn’t fit is kept with the answer, and you find it under One by one.'), some(notes, ([name, l]) => h('li', {}, h('strong', {}, name), l.slice(0, 20).map((x) => h('span', { class: 'alf-odd' }, h('small', {}, x.title), x.text, WHY[x.why] && h('small', {}, WHY[x.why])))))],
-      deleted.length > 0 && [h('h4', {}, 'Deleted here before'), some(deleted, ([name]) => h('li', {}, name)), button(deleted.length === 1 ? 'Take it in after all' : 'Take them in after all', () => { box.close(); let d = this.doc; for (const [, a] of deleted) d = E.takeAnswer(d, a, { force: true }).doc; this.apply(d); this.go('got'); toast(`${plural(deleted.length, 'answer')} came in`, 'Undo', () => this.undo()); }, 'quiet edge')],
+      deleted.length > 0 && [h('h4', {}, 'Deleted here before'), some(deleted, ([name]) => h('li', {}, name)), button(deleted.length === 1 ? 'Take it in after all' : 'Take them in after all', () => { box.close(); let d = this.doc; for (const [, a] of deleted) d = E.takeAnswer(d, a, { force: true }).doc; if (!this.apply(d)) return; this.go('got'); toast(`${plural(deleted.length, 'answer')} came in`, 'Undo', () => this.undo()); }, 'quiet edge')],
       other.length > 0 && [h('h4', {}, 'For another form'), some(other, ([name, a]) => h('li', {}, name, h('small', {}, a.title ? `It belongs to “${a.title.slice(0, 200)}”.` : 'It doesn’t say which.')))],
       bad.length > 0 && [h('h4', {}, 'Not read'), some(bad, ([name, why]) => h('li', {}, name, h('small', {}, why)))]), [button('Close', () => box.close(), 'solid', { autofocus: true })], { kind: 'alf-settings' });
   }
@@ -292,6 +293,8 @@ Forms.open = function open(element, file, options) {
     async save() { await ready; await app.save(); },
     async close() { await ready; await app.close(); },
     get unsaved() { return !app.dead && !app.gone && !app.readonly && !!(app.dirty || app.saving); },
+    /** The file as it is on the screen, for the draft. It isn't saved with that. */
+    bytes: () => { if (app.dead || app.gone || app.readonly || !app.doc) return null; app.number(); return write(app.doc); },
   };
 };
 })();

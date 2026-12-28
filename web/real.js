@@ -26,6 +26,7 @@ function makeReal() {
     let b = bodies.get(hash);
     if (!b) bodies.set(hash, (b = body({ size })));
     b.from = [file, version];
+    b.hash = hash;
     if (size === 0) b.blob = new Blob([]);
     return b;
   }
@@ -131,7 +132,8 @@ function makeReal() {
       jobs.delete(m.done || m.failed);
       for (const f of job.files) {
         f.waiting--;
-        if (m.failed) f.sync = { state: 'stuck', why: m.why, fix: 'Try again', again: () => { f.sync = { state: 'moving', p: 0 }; commit(job.changes, job.files); } };
+        if (m.failed) f.sync = { state: 'stuck', why: m.why, fix: 'Try again', again: () => again(job) };
+        else f.there = true;
       }
       onsync(job.files);
     }
@@ -141,7 +143,10 @@ function makeReal() {
     port = program ? new Worker('worker.js') : new SharedWorker('worker.js').port;
     port.onmessage = hear;
     addEventListener('pagehide', () => port.postMessage({ bye: true }));
-    addEventListener('pageshow', () => port.postMessage({ hello: true }));
+    addEventListener('pageshow', () => port.postMessage({ hello: WIN }));
+    port.postMessage({ hello: WIN });
+    // For as long as this window is there it holds this, so that the worker can tell which drafts nobody writes on any more.
+    navigator.locks?.request('allodial-window-' + WIN, () => new Promise(() => {})).catch(() => {});
     answered();
     program?.postMessage('hello');
   }
@@ -216,6 +221,17 @@ function makeReal() {
   for (const what of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup']) addEventListener(what, moved, { passive: true, capture: true });
   const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords', new Uint8Array(new Float64Array(moves).buffer)), check: (w) => tell('check', w), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
+  // ---- drafts ---------------------------------------------------------------------------------------------------
+
+  const WIN = newId(), asking = (m) => new Promise((ok, no) => { asked.set(++next, { ok, no }); port.postMessage({ ...m, id: next }); });
+  /** What isn't saved yet is written down on this computer, encrypted. `about` says which file it is and which version it goes on from. */
+  const drafts = {
+    put: (about, bytes) => asking({ draft: 'put', key: `${about.file}.${WIN}`, about, bytes }),
+    over: (file) => asking({ draft: 'over', key: `${file}.${WIN}` }).catch(() => {}),
+    left: () => asking({ draft: 'left' }),
+    bytes: async (d) => (await asking({ draft: 'bytes', key: d.key, list: d.list })).arrayBuffer().then((b) => new Uint8Array(b)),
+  };
+
   // ---- the desktop app ------------------------------------------------------------------------------------------
 
   // The program this page runs in, if it isn't a browser. It can keep a folder on this computer the same.
@@ -245,6 +261,15 @@ function makeReal() {
 
   const jobs = new Map();
   let job = 0;
+  /** If the engine has heard of this file. */
+  const arrived = (f) => !!(f.head || f.there);
+  /** Sends what is still stuck of a job. A file that never arrived goes as it is now, and not as it was then. */
+  function again(job) {
+    const left = job.files.filter((f) => f.sync.state === 'stuck' && !f.waiting), fresh = left.filter((f) => !arrived(f)), rest = left.filter(arrived);
+    if (fresh.length) change(fresh.map((f) => { const v = f.v[f.v.length - 1]; return [f, undefined, v, v]; }));
+    for (const f of rest) f.sync = { state: 'moving', p: 0 };
+    if (rest.length) commit(job.changes.filter((c) => rest.some((f) => f.id === c.file)), rest);
+  }
   function commit(changes, files) {
     const said = new Promise((ok, no) => jobs.set(++job, { changes, files, ok, no }));
     said.catch(() => {}); // most only look at the marks
@@ -261,12 +286,13 @@ function makeReal() {
       if (!was || back || was.name !== is.name || was.parent !== is.parent) c.place = [is.parent, is.name];
       if (is.gone) c.content = was.gone ? null : ['deleted'];
       else if (f.type === 'folder') c.content = !was || back ? ['folder'] : null;
-      else if (patch.ver && (back || patch.ver !== was.ver)) c.content = ['like', patch.of || f.id, patch.ver];
+      else if (patch.ver && (back || patch.ver !== was?.ver)) c.content = ['like', patch.of || f.id, patch.ver];
       else if (back && is.ver) c.content = ['like', f.id, is.ver];
       else if (!was || back || patch.body && patch.body !== was.body) {
         c.content = ['blob', is.body.blob, is.body.blob.lastModified || Date.now()];
         c.side = patch.with;
         c.goesOn = !!patch.goesOn;
+        c.draft = patch.draft;
         c.base = !was ? null : patch.on || (f.waiting ? 'mine' : f.head);
         is.ver = null;
       }
@@ -292,5 +318,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, open, isOpen, save, give, blob: (v) => blobOf(v.body), later, nextKey, letGo, keepFor, keys, desktop, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, arrived, open, isOpen, save, give, blob: (v, progress) => blobOf(v.body, progress), later, nextKey, letGo, keepFor, keys, drafts, desktop, withText, withFile, typeOf, newId, dropped };
 }

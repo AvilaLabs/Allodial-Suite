@@ -7,6 +7,7 @@ mod gtk;
 mod keyring;
 
 use allodial_drive::page;
+use allodial_drive::pass::Pass;
 use folder::{quoted, Folder, Order};
 use gtk::*;
 use std::cell::RefCell;
@@ -33,8 +34,11 @@ struct App {
     view: Obj,
     /// The window that asks Allodial Key, while there is one.
     key: Obj,
+    /// The second window of the page, while there is one. Slides has your notes in it.
+    second: Obj,
     orders: mpsc::Sender<Order>,
     host: Arc<dyn Host>,
+    pass: Arc<Pass>,
     store: String,
     home: PathBuf,
 }
@@ -140,6 +144,8 @@ unsafe fn begin(app: Obj, home: PathBuf) -> Result<()> {
         connect(view, "web-process-terminated", std::mem::transmute::<End, Callback>(ended), null_mut());
         type One = unsafe extern "C" fn(Obj, Obj);
         connect(view, "close", std::mem::transmute::<One, Callback>(closed), null_mut());
+        type Create = unsafe extern "C" fn(Obj, Obj, Obj) -> Obj;
+        connect(view, "create", std::mem::transmute::<Create, Callback>(second), null_mut());
 
         let window = gtk_application_window_new(app);
         gtk_window_set_title(window, c("Allodial Drive").as_ptr());
@@ -147,9 +153,21 @@ unsafe fn begin(app: Obj, home: PathBuf) -> Result<()> {
         gtk_window_set_default_size(window, 1200, 780);
         type Delete = unsafe extern "C" fn(Obj, Obj, Obj) -> c_int;
         connect(window, "delete-event", std::mem::transmute::<Delete, Callback>(closing), null_mut());
+        connect(window, "configure-event", std::mem::transmute::<Delete, Callback>(moved), null_mut());
         gtk_container_add(window, view);
         let store = format!("{}\napp\n{computer}", name.trim());
-        APP.set(Some(App { app, window, view, key: null_mut(), orders, host, store, home }));
+        APP.set(Some(App {
+            app,
+            window,
+            view,
+            key: null_mut(),
+            second: null_mut(),
+            orders,
+            host,
+            pass: Arc::default(),
+            store,
+            home,
+        }));
         gtk_widget_show_all(window);
         webkit_web_view_load_uri(view, c(PAGE).as_ptr());
     }
@@ -184,7 +202,7 @@ unsafe extern "C" fn ask(request: Obj, _: Obj) {
     if path == "/lock" {
         return unsafe { give_lock(request) };
     }
-    if method != "POST" || path != "/" {
+    if method != "POST" || !["/", "/mail"].contains(&path) {
         let given = match path {
             "/store" => with(|a| page::store(&a.store)),
             _ => page::find(path),
@@ -193,11 +211,20 @@ unsafe extern "C" fn ask(request: Obj, _: Obj) {
         return unsafe { answer(request, status, given.unwrap_or_else(nothing)) };
     }
     let body = unsafe { read_all(webkit_uri_scheme_request_get_http_body(request)) };
-    let Some(host) = with(|a| a.host.clone()) else { return };
+    let Some((host, pass)) = with(|a| (a.host.clone(), a.pass.clone())) else { return };
+    let mail = path == "/mail";
     let request = unsafe { g_object_ref(request) } as usize;
     std::thread::spawn(move || {
-        let (status, body) = server::reply(&body, &*host);
-        let status = status[..3].parse().expect("a number first");
+        let (status, body) = if mail {
+            // Bytes for a mail provider. The page's own address only exists in here, so nobody else can ask.
+            match pass.answer(&body) {
+                Ok(b) => (200, b),
+                Err(why) => (409, why.into_bytes()),
+            }
+        } else {
+            let (status, body) = server::reply(&body, &*host);
+            (status[..3].parse().expect("a number first"), body)
+        };
         later(move || unsafe {
             answer(request as Obj, status, Given { kind: "application/octet-stream", body, ..nothing() });
             g_object_unref(request as Obj);
@@ -473,6 +500,87 @@ unsafe extern "C" fn key_gone(window: Obj, _: Obj) {
             a.key = null_mut();
         }
     });
+}
+
+// ---- a second window ---------------------------------------------------------------------------------------------
+
+/// The page opens an empty window and writes into it. It has to be related to the first one, or the page couldn't reach it.
+unsafe extern "C" fn second(view: Obj, action: Obj, _: Obj) -> Obj {
+    let uri = unsafe { text(webkit_uri_request_get_uri(webkit_navigation_action_get_request(action))) };
+    if !matches!(&uri[..], "" | "about:blank") || with(|a| a.second.is_null()) != Some(true) {
+        return null_mut();
+    }
+    unsafe {
+        let child = webkit_web_view_new_with_related_view(view);
+        let window = gtk_window_new(0);
+        gtk_window_set_title(window, c("Your notes").as_ptr());
+        gtk_window_set_icon_name(window, c(ID).as_ptr());
+        gtk_window_set_default_size(window, 1040, 720);
+        gtk_container_add(window, child);
+        type Decide = unsafe extern "C" fn(Obj, Obj, c_int, Obj) -> c_int;
+        connect(child, "decide-policy", std::mem::transmute::<Decide, Callback>(stay), null_mut());
+        type One = unsafe extern "C" fn(Obj, Obj);
+        connect(child, "ready-to-show", std::mem::transmute::<One, Callback>(second_ready), null_mut());
+        connect(child, "close", std::mem::transmute::<One, Callback>(second_over), null_mut());
+        connect(window, "destroy", std::mem::transmute::<One, Callback>(second_gone), null_mut());
+        type Moved = unsafe extern "C" fn(Obj, Obj, Obj) -> c_int;
+        connect(window, "configure-event", std::mem::transmute::<Moved, Callback>(moved), null_mut());
+        with(|a| a.second = window);
+        child
+    }
+}
+
+/// Nothing is ever loaded into it.
+unsafe extern "C" fn stay(_: Obj, decision: Obj, kind: c_int, _: Obj) -> c_int {
+    if kind != NAVIGATE && kind != NEW_WINDOW || kind == NAVIGATE && unsafe { goes_to(decision) }.starts_with("about:")
+    {
+        return 0;
+    }
+    unsafe { webkit_policy_decision_ignore(decision) };
+    1
+}
+
+unsafe extern "C" fn second_ready(_: Obj, _: Obj) {
+    if let Some(w) = with(|a| a.second).filter(|w| !w.is_null()) {
+        unsafe { gtk_widget_show_all(w) };
+        screens();
+    }
+}
+
+/// Not right here, since the window's own view is what called.
+unsafe extern "C" fn second_over(_: Obj, _: Obj) {
+    later(|| {
+        if let Some(w) = with(|a| a.second).filter(|w| !w.is_null()) {
+            unsafe { gtk_widget_destroy(w) };
+        }
+    });
+}
+
+unsafe extern "C" fn second_gone(window: Obj, _: Obj) {
+    with(|a| {
+        if a.second == window {
+            a.second = null_mut();
+        }
+    });
+}
+
+unsafe extern "C" fn moved(_: Obj, _: Obj, _: Obj) -> c_int {
+    later(screens);
+    0
+}
+
+/// Tells the page if its two windows are on different screens, since only then nobody else sees the second one.
+fn screens() {
+    let Some((one, two)) = with(|a| (a.window, a.second)).filter(|w| !w.1.is_null()) else { return };
+    let on = |w: Obj| unsafe {
+        let inner = gtk_widget_get_window(w);
+        if inner.is_null() {
+            return null_mut();
+        }
+        gdk_display_get_monitor_at_window(gtk_widget_get_display(w), inner)
+    };
+    let (one, two) = (on(one), on(two));
+    run(&format!("Slides.apart = {}", !one.is_null() && !two.is_null() && one != two));
 }
 
 // ---- downloads and the window ------------------------------------------------------------------------------------

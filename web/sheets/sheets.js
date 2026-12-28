@@ -122,12 +122,19 @@ class Sheet {
   contextual() {
     const v = this.view, s = v.sheet, { r, c } = v.at, l = [], x = s.cell(r, c), src = x?.from || x, t = Sheets.tableAt(s, r, c), k = Sheets.checkAt(s, r, c), w = this.context; if (!w) return;
     if (x && (isErr(x.val) || src.f?.wrong || src.f?.mistake)) l.push(['wrong', 'What is wrong?', () => this.explain()]);
+    const texts = src?.f && !isErr(src.val) ? v.passed(src) : [];
+    if (texts.length) l.push(['texts', texts.length === 1 ? '1 text is left out' : `${texts.length.toLocaleString('en-US')} texts are left out`, () => this.numbersMenu(w.querySelector('.als-texts'), texts)]); else if (Sheets.numberLike(x) && v.sumsOver(x).length) l.push(['texts', 'A text, so sums leave it out', () => this.numbersMenu(w.querySelector('.als-texts'), [[s, r, c]])]);
     if (this.pivotAt(r, c)) l.push(['pivot', 'Pivot table', () => this.pivotPanel()]); else if (t) l.push(['table', t[1].name || 'Table', () => this.tablePanel()]);
     if (k?.type === 'list') l.push(['list', 'List', () => { const id = [...s.things.checks].find(([, y]) => y === k)?.[0]; this.checks(id); }]);
     if (s.things.talks.size && Sheets.talks(s).some(([, , p, q]) => p === r && q === c)) l.push(['talk', 'Comment', () => this.on_talk()]);
     const key = l.map((y) => y[0] + y[1]).join(); if (w.key === key) { w.acts = l; return; } w.key = key; w.acts = l;
-    w.replaceChildren(...l.map(([id, text], i) => h('button', { class: `als-tool als-pill${id === 'wrong' ? ' als-wrong' : ''}`, tabindex: '-1', onclick: () => { if (v.editing && !v.commit()) return; w.acts[i][2](); } }, id === 'wrong' ? null : mark(id), h('span', {}, text))));
+    w.replaceChildren(...l.map(([id, text], i) => h('button', { class: `als-tool als-pill${id === 'wrong' ? ' als-wrong' : id === 'texts' ? ' als-texts' : ''}`, tabindex: '-1', onclick: () => { if (v.editing && !v.commit()) return; w.acts[i][2](); } }, id === 'wrong' || id === 'texts' ? null : mark(id), h('span', {}, text))));
     if (l.length && !ui.still()) w.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
+  }
+  /** What can be done about texts such as 007 that a sum leaves out. */
+  numbersMenu(near, l) {
+    const v = this.view, [s, r, c] = l[0];
+    menu(near, [[l.length === 1 ? 'Make it a number' : 'Make them numbers', () => this.numbers(l)], l.length > 1 || s !== v.sheet || r !== v.at.r || c !== v.at.c ? ['Go to the first one', () => { v.go(s); v.pick(r, c); }] : false], { back: v.cell.box });
   }
   keys() {
     const l = [['Everything you can do', 'Ctrl+/'], ['Edit a cell', 'F2'], ['A new line in a cell', 'Alt+Enter'], ['Fill all selected cells', 'Ctrl+Enter'], ['Dollar signs in a reference', 'F4'], ['To the edge of the data', 'Ctrl+arrow'], ['Select more', 'Shift+arrow'], ['Go to a cell', 'Ctrl+G'], ['Add to the selection', 'Shift+F8'], ['Select a column', 'Ctrl+Space'], ['Select a row', 'Shift+Space'], ['Select all', 'Ctrl+A'], ['Fill down', 'Ctrl+D'], ['Fill to the right', 'Ctrl+R'], ['Fill like the examples', 'Ctrl+E'], ['Same as above', "Ctrl+'"], ['Paste values only', 'Ctrl+Shift+V'], ['Open a list or filter', 'Alt+↓'], ['Today', 'Ctrl+;'], ['Now', 'Ctrl+Shift+;'], ['Sum', 'Alt+='], ['Insert cells', 'Ctrl++'], ['Delete cells', 'Ctrl+-'], ['Hide rows', 'Ctrl+9'], ['Group rows', 'Alt+Shift+→'], ['Next sheet', 'Ctrl+PageDown'], ['Find', 'Ctrl+F'], ['Replace', 'Ctrl+H'], ['Number format', 'Ctrl+1'], ['Percent', 'Ctrl+Shift+5'], ['Dollars', 'Ctrl+Shift+4'], ['Date', 'Ctrl+Shift+3'], ['Border around', 'Ctrl+Shift+7'], ['Table', 'Ctrl+T'], ['Filter', 'Ctrl+Shift+L'], ['Chart', 'Alt+F1'], ['Comment', 'Ctrl+Alt+M'], ['Note', 'Shift+F2'], ['Where this comes from', 'Ctrl+['], ['What uses this', 'Ctrl+]'], ['Work it out again', 'F9'], ['Print', 'Ctrl+P']];
@@ -167,16 +174,17 @@ class Sheet {
   }
   total() {
     const v = this.view, s = v.sheet;
-    let n = 0, all = 0, sum = 0, lo = Infinity, hi = -Infinity, form = null, err = false;
+    let n = 0, all = 0, texts = 0, sum = 0, lo = Infinity, hi = -Infinity, form = null, err = false;
     const seen = v.ranges.length > 1 ? new Set() : null;
     for (const a of v.ranges) for (let r = s.next(a.r1); r <= a.r2; r = s.next(r + 1)) {
       const l = s.rows[r]?.cells;
       if (!l || (s.R.filtered.size && s.hidden(r) === 2)) continue;
-      for (let c = a.c1; c <= Math.min(a.c2, l.length - 1); c++) { const x = l[c]; if (!x || x.val === null) continue; if (seen) { if (seen.has(x)) continue; seen.add(x); } all++; if (typeof x.val === 'number') { n++; sum += x.val; if (x.val < lo) lo = x.val; if (x.val > hi) hi = x.val; form ??= styleOf(x.s).format || ''; } else if (isErr(x.val)) err = true; }
+      for (let c = a.c1; c <= Math.min(a.c2, l.length - 1); c++) { const x = l[c]; if (!x || x.val === null) continue; if (seen) { if (seen.has(x)) continue; seen.add(x); } all++; if (typeof x.val === 'number') { n++; sum += x.val; if (x.val < lo) lo = x.val; if (x.val > hi) hi = x.val; form ??= styleOf(x.s).format || ''; } else if (isErr(x.val)) err = true; else if (texts < 10000 && Sheets.numberLike(x)) texts++; }
     }
     this.sumsAre = { n, all, sum, lo, hi, form, err };
     const show = (x) => this.shownSum(x), out = [];
     if (n > 1) { out.push(['Average', show(sum / n)], ['Count', all.toLocaleString('en-US')], ['Sum', show(sum)]); } else if (all > 1) out.push(['Count', all.toLocaleString('en-US')]);
+    if (texts && n) out.push(['Texts left out', texts.toLocaleString('en-US')]);
     this.sums.replaceChildren(...out.map(([k, x]) => h('span', {}, k + ' ', h('strong', {}, x))));
     this.sums.hidden = !out.length;
   }
@@ -357,7 +365,7 @@ class Sheet {
 
   on_menu({ x, y, what }) {
     const v = this.view, a = v.range, back = v.cell.box, ro = this.readonly, cut = (k) => () => { v.cell.focus(); if (!document.execCommand(k)) toast(`Press ${K(k === 'copy' ? 'Ctrl+C' : 'Ctrl+X')} for this`); };
-    const rows = v.lines('rows').length, cols = v.lines('cols').length, many = (n, one) => (n === 1 ? one : `${n.toLocaleString('en-US')} ${one}s`), l = [];
+    const seen = v.lines('rows'), rows = seen.length, cols = v.lines('cols').length, many = (n, one) => (n === 1 ? one : `${n.toLocaleString('en-US')} ${one}s`), l = [];
     if (!ro) l.push(['Cut', cut('cut'), { keys: K('Ctrl+X') }]);
     l.push(['Copy', cut('copy'), { keys: K('Ctrl+C') }]);
     if (!ro) {
@@ -365,11 +373,11 @@ class Sheet {
       const bad = v.sheet.cell(v.at.r, v.at.c), src = bad?.from || bad; if (bad && (isErr(bad.val) || src.f?.wrong || src.f?.mistake)) l.push(['What is wrong here?', () => this.explain()], null);
       if (what === 'cols' || what === 'rows') {
         const col = what === 'cols', n = col ? cols : rows, w = col ? 'column' : 'row', s = v.sheet;
-        l.push([`Insert ${many(n, w)} ${col ? 'to the left' : 'above'}`, () => v.insert(what)], [`Insert ${many(n, w)} ${col ? 'to the right' : 'below'}`, () => v.insert(what, true)], [`Delete ${col ? (n === 1 ? `column ${colName(a.c1)}` : `${n} columns`) : n === 1 ? `row ${a.r1 + 1}` : `${n.toLocaleString('en-US')} rows`}`, () => v.remove(what)], ['Clear', () => v.clear()], null, [`Hide ${n === 1 ? 'it' : 'them'}`, () => v.hide(what, true)], (col ? s.C.hidden : s.R.hidden).size ? ['Show what is hidden here', () => v.hide(what, false)] : false, [col ? 'As wide as needed' : 'As high as needed', () => v.fit(what, col ? a.c1 : a.r1)], [col ? 'Width…' : 'Height…', () => this.measure(what)], null, [n === 1 ? 'Group' : 'Group them', () => v.group(what, 1)], v.lines(what).some((p) => (col ? s.C : s.R).level.get((col ? s.C : s.R).id(p))) ? ['Take out of the group', () => v.group(what, -1)] : false, null);
+        l.push([`Insert ${many(n, w)} ${col ? 'to the left' : 'above'}`, () => v.insert(what)], [`Insert ${many(n, w)} ${col ? 'to the right' : 'below'}`, () => v.insert(what, true)], [`Delete ${col ? (n === 1 ? `column ${colName(a.c1)}` : `${n} columns`) : n === 1 ? `row ${seen[0] + 1}` : `${n.toLocaleString('en-US')} rows`}`, () => v.remove(what)], ['Clear', () => v.clear()], null, [`Hide ${n === 1 ? 'it' : 'them'}`, () => v.hide(what, true)], (col ? s.C.hidden : s.R.hidden).size ? ['Show what is hidden here', () => v.hide(what, false)] : false, [col ? 'As wide as needed' : 'As high as needed', () => v.fit(what, col ? a.c1 : a.r1)], [col ? 'Width…' : 'Height…', () => this.measure(what)], null, [n === 1 ? 'Group' : 'Group them', () => v.group(what, 1)], v.lines(what).some((p) => (col ? s.C : s.R).level.get((col ? s.C : s.R).id(p))) ? ['Take out of the group', () => v.group(what, -1)] : false, null);
         if (col) l.push(['Sort A to Z', () => v.sort(v.sortable(a.c1), [{ c: a.c1 }])], ['Sort Z to A', () => v.sort(v.sortable(a.c1), [{ c: a.c1, down: true }])]);
         l.push([`Freeze up to ${col ? `column ${colName(a.c2)}` : `row ${a.r2 + 1}`}`, () => (col ? v.freeze(s.frozen[0], a.c2 + 1) : v.freeze(a.r2 + 1, s.frozen[1])), { off: col ? a.c2 >= 30 : a.r2 >= 100 }]);
       } else {
-        l.push([`Insert ${many(rows, 'row')} above`, () => v.insert('rows')], [`Insert ${many(cols, 'column')} to the left`, () => v.insert('cols')], [`Delete ${many(rows, 'row')}`, () => v.remove('rows')], [`Delete ${many(cols, 'column')}`, () => v.remove('cols')], ['Insert cells…', () => this.on_shift(true), { keys: K('Ctrl++') }], ['Delete cells…', () => this.on_shift(false), { keys: K('Ctrl+-') }], null, ['Sort A to Z', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c }])], ['Sort Z to A', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c, down: true }])], a.r1 !== a.r2 || a.c1 !== a.c2 ? ['Sort by more columns…', () => this.sorting()] : false, null, ['Comment', () => this.on_talk(), { keys: K('Ctrl+Alt+M') }], [v.sheet.cell(v.at.r, v.at.c)?.n ? 'Change the note' : 'Add a note', () => this.on_note()], ['Colours by rule', () => this.rules()], ['What may be typed', () => this.checks()], v.sheet.cell(v.at.r, v.at.c)?.x ? ['See what else was typed here', () => this.clash(v.at.r, v.at.c)] : false, ['Clear', () => v.clear()], ['Clear all looks', () => v.plain()]);
+        l.push([`Insert ${many(rows, 'row')} above`, () => v.insert('rows')], [`Insert ${many(cols, 'column')} to the left`, () => v.insert('cols')], [`Delete ${many(rows, 'row')}`, () => v.remove('rows')], [`Delete ${many(cols, 'column')}`, () => v.remove('cols')], ['Insert cells…', () => this.on_shift(true), { keys: K('Ctrl++') }], ['Delete cells…', () => this.on_shift(false), { keys: K('Ctrl+-') }], null, ['Sort A to Z', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c }])], ['Sort Z to A', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c, down: true }])], a.r1 !== a.r2 || a.c1 !== a.c2 ? ['Sort by more columns…', () => this.sorting()] : false, null, ['Comment', () => this.on_talk(), { keys: K('Ctrl+Alt+M') }], [v.sheet.cell(v.at.r, v.at.c)?.n ? 'Change the note' : 'Add a note', () => this.on_note()], ['Colours by rule', () => this.rules()], ['What may be typed', () => this.checks()], v.sheet.cell(v.at.r, v.at.c)?.x ? ['See what else was typed here', () => this.clash(v.at.r, v.at.c)] : false, Sheets.numberLike(v.sheet.cell(v.at.r, v.at.c)) ? ['Turn into a number', () => this.numbering()] : false, ['Clear', () => v.clear()], ['Clear all looks', () => v.plain()]);
       }
     }
     menu({ x, y }, l, { back });
@@ -502,16 +510,17 @@ class Sheet {
     if (!q || !f.hits.length) return;
     if (!all && f.at < 0) { this.next(1); return; }
     let own = null; if (f.pattern.checked) try { own = Sheets.regex(f.entire.checked ? `^(?:${q})$` : q, !f.cased.checked); own.replace('', f.by.value); } catch (e) { toast(String(e.message)); return; }
-    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), f.cased.checked ? 'g' : 'gi'), steps = [], by = f.by.value; let left = 0;
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), f.cased.checked ? 'g' : 'gi'), steps = [], by = f.by.value, veiled = new Set(); let left = 0;
     for (const x of all ? f.hits : [f.hits[f.at]]) {
       const c = x.s.cell(x.r1, x.c1);
+      if (x.s.hidden(x.r1) === 2) { veiled.add(`${x.s.id}!${x.r1}`); continue; }
       if (!c || c.from || (c.f && !f.inside.checked)) { left++; continue; }
       const was = c.f ? v.book.formulaText(c) : typeof c.v === 'string' ? c.v : Sheets.editable(c.v, styleOf(c.s).format), now = own ? own.replace(was, by) : was.replace(re, () => by), t = now === was ? null : typeof c.v === 'string' && !c.f && typeof Sheets.readTyped(now).v !== 'string' && /^['=]|^$/.test(now) ? { e: Sheets.pack(now === '' ? null : Sheets.packedValue(now), c.s, c.n) } : v.entry(x.s, x.r1, x.c1, now);
       if (!t || t.wrong) { left++; continue; }
       steps.push({ t: 'cell', s: x.s.id, r: x.s.R.id(x.r1), c: x.s.C.id(x.c1), e: t.e, ...(t.f && { f: t.f }) });
     }
     v.run(steps);
-    if (all || !steps.length) toast(steps.length ? `${countOf(steps.length, 'cell')} changed${left ? `, and ${left} left alone` : ''}` : f.inside.checked ? 'Nothing could be changed' : 'This comes from a formula. Tick In formulas to change those.');
+    if (all || !steps.length) toast(steps.length ? `${countOf(steps.length, 'cell')} changed${left ? `, and ${left} left alone` : ''}${v.leftOut(veiled.size)}` : veiled.size ? 'Nothing was changed, because a filter hides it' : f.inside.checked ? 'Nothing could be changed' : 'This comes from a formula. Tick In formulas to change those.');
     if (!all && steps.length) { const k = f.at; this.look(false); f.at = k - 1; this.next(1); }
   }
 
@@ -588,6 +597,8 @@ Sheets.open = function open(element, file, options) {
     async close() { await ready; if (s.gone) return; if (!s.dead) { if (s.view.editing) { if (!s.view.commit()) s.view.commit(); } await s.view.flush(); if (s.view.unsaved && !s.readonly) throw new Error('This couldn’t be saved, so it is still open.'); } s.end(); },
     save: () => (s.dead || s.gone ? undefined : s.view.flush()),
     get unsaved() { return !s.dead && !s.gone && !s.readonly && !!s.view.unsaved; },
+    /** The file as it is on the screen, for the draft. It isn't saved with that. */
+    bytes: () => (s.dead || s.gone || s.readonly || !s.view ? null : s.view.book.bytes()),
     sheet: s, // for the tests
   };
 };

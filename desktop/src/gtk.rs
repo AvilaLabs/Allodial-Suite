@@ -10,6 +10,11 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 pub type Obj = *mut c_void;
 pub type Callback = unsafe extern "C" fn();
 
+#[link(name = "gdk-3")]
+extern "C" {
+    pub fn gdk_display_get_monitor_at_window(d: Obj, w: Obj) -> Obj;
+}
+
 #[link(name = "gtk-3")]
 extern "C" {
     pub fn gtk_application_new(id: *const c_char, flags: c_int) -> Obj;
@@ -25,6 +30,8 @@ extern "C" {
     pub fn gtk_bin_get_child(b: Obj) -> Obj;
     pub fn gtk_widget_show_all(w: Obj);
     pub fn gtk_widget_destroy(w: Obj);
+    pub fn gtk_widget_get_window(w: Obj) -> Obj;
+    pub fn gtk_widget_get_display(w: Obj) -> Obj;
     pub fn gtk_file_chooser_native_new(
         title: *const c_char,
         parent: Obj,
@@ -110,6 +117,7 @@ extern "C" {
     pub fn webkit_security_manager_register_uri_scheme_as_secure(m: Obj, scheme: *const c_char);
     pub fn webkit_security_manager_register_uri_scheme_as_cors_enabled(m: Obj, scheme: *const c_char);
     pub fn webkit_web_view_new_with_context(c: Obj) -> Obj;
+    pub fn webkit_web_view_new_with_related_view(v: Obj) -> Obj;
     pub fn webkit_web_view_get_user_content_manager(v: Obj) -> Obj;
     pub fn webkit_user_content_manager_register_script_message_handler(m: Obj, name: *const c_char) -> c_int;
     pub fn webkit_javascript_result_get_js_value(r: Obj) -> Obj;

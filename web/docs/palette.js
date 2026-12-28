@@ -1,5 +1,5 @@
 // Everything the program can do as one list that can be searched: on Ctrl+/, and on a / in an empty line. Also the things that fill an
-// empty document, and writing without anything around it.
+// empty document.
 'use strict';
 (() => {
   const D = Docs, F = D.format, E = D.edit, { Around, ui: { p, pic, key, num, still, EASE, STYLES, DRAW }, tools: { prefs, prefer } } = D;
@@ -58,7 +58,7 @@
         ['More indent', d('indent', 1), { keys: 'Ctrl+]' }], ['Less indent', d('indent', -1), { keys: 'Ctrl+[' }], ['Move up', d('shift', -1), { keys: 'Alt+Shift+↑' }], ['Move down', d('shift', 1), { keys: 'Alt+Shift+↓' }]]);
       if (t) add('Table', [['Row above', d('addRow', -1)], ['Row below', d('addRow', 1)], ['Column on the left', d('addColumn', -1)], ['Column on the right', d('addColumn', 1)], ['Sort, smallest first', d('sortRows', 1), { off: !E.canSort(t.t) }], ['Sort, largest first', d('sortRows', -1), { off: !E.canSort(t.t) }], ['First row is a header', d('setTable', { head: t.t.a?.head ? undefined : 1 }), { on: t.t.a?.head }], ['Make one cell of them', d('joinCells'), { off: !E.span(ed.doc, ed.sel).table, also: 'merge' }], ['Split into single cells', d('splitCells'), { off: !E.canSplit(ed.doc, ed.sel) }], ['Columns of the same width', d('evenColumns')], ['Delete row', d('dropRow')], ['Delete column', d('dropColumn')], ['Delete table', d('dropTable')]].map((x) => [x[0], x[1], { icon: 'table', ...x[2] }]));
       add('Review', [['Comment', () => this.comment(), { icon: 'comment', keys: 'Ctrl+Alt+M' }], ['Suggest instead of change', () => this.suggesting(), { icon: 'review', keys: 'Ctrl+Alt+S', on: ed.suggesting, also: 'track changes mode' }], ['Next suggestion', () => this.toEdit(1), { off: !n }], ['Accept all suggestions', () => this.settle(() => true, true), { off: !n }], ['Refuse all suggestions', () => this.settle(() => true, false), { off: !n, also: 'reject' }], ['Compare with when you opened it', () => this.compare(F.write(ed.had[0]), 'when you opened it'), { off: ed.had[0].blocks === ed.doc.blocks, also: 'versions difference' }], ['Compare with a file', () => this.compareFile(), { also: 'versions difference' }], ['Settled comments', () => this.settled(), {}]]);
-      add('Document', [['Undo', () => { ed.undo(); ed.focus(); }, { icon: 'undo', keys: 'Ctrl+Z', off: !ed.undos.length }], ['Redo', () => { ed.redo(); ed.focus(); }, { icon: 'redo', keys: 'Ctrl+Y', off: !ed.redos.length }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H' }], ['Page setup', () => this.setup(), { also: 'margins size columns paper sideways' }], ['Focus on the writing', () => this.focusOn(), { keys: 'Ctrl+Shift+F', on: this.quietly, also: 'full screen quiet' }], ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, also: 'typewriter scrolling' }], ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ['Small bar at the selection', () => prefer('mini', !prefs.mini), { on: prefs.mini }], ...read]);
+      add('Document', [['Undo', () => { ed.undo(); ed.focus(); }, { icon: 'undo', keys: 'Ctrl+Z', off: !ed.undos.length }], ['Redo', () => { ed.redo(); ed.focus(); }, { icon: 'redo', keys: 'Ctrl+Y', off: !ed.redos.length }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H' }], ['Page setup', () => this.setup(), { also: 'margins size columns paper sideways' }], [this.write && 'Writing mode', () => this.write(), { icon: 'write', keys: 'Ctrl+Shift+F', on: this.writes, also: 'full screen quiet focus distraction' }], [this.addCard && 'Note beside the text', () => this.addCard(), { icon: 'pin', keys: 'Ctrl+Alt+N', also: 'sticky floating card draw' }], [this.addCard && ed.doc.cards.size && 'Hide the notes', () => this.hideCards(), { keys: 'Ctrl+Alt+H', on: prefs.cards === false, also: 'show sticky' }], ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, also: 'typewriter scrolling' }], ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ['Small bar at the selection', () => prefer('mini', !prefs.mini), { on: prefs.mini }], ...read]);
       add('Start with', Object.keys(STARTS).map((x) => [x, () => this.startWith(x), { off: !ed.root.hasAttribute('data-empty'), also: 'template' }]));
       return out;
     },
@@ -72,7 +72,7 @@
       const { ed } = this;
       if (this.command) { this.command.close(); return; }
       this.shut();
-      const all = this.commands().filter((c) => !c.off), heads = E.headings(ed.doc).map((x) => ({ name: x.text, group: 'Go to', icon: 'heading', run: () => ed.go({ id: x.id, at: 0 }) }));
+      const all = this.commands().filter((c) => !c.off), heads = E.headings(ed.doc).map((x) => ({ name: x.text, group: 'Go to', icon: 'heading', run: () => ed.go({ id: x.id, at: 0 }) })).concat(this.cardList?.() || []);
       const input = h('input', { placeholder: 'What do you want to do?', 'aria-label': 'What do you want to do?', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'docs-commands', spellcheck: 'false', autocapitalize: 'off' }), list = h('div', { class: 'list', role: 'listbox', id: 'docs-commands' });
       let shown = [], at = 0;
       const act = (c) => { box.close(); ed.focus(); this.recent = [c.name, ...(this.recent || []).filter((n) => n !== c.name)].slice(0, 4); c.run(); };
@@ -103,7 +103,7 @@
       });
       list.addEventListener('pointermove', (e) => { const b = e.target.closest('button'), i = b ? [...list.querySelectorAll('button')].indexOf(b) : -1; if (i >= 0 && i !== at) { at = i; for (const x of list.querySelectorAll('[aria-selected=true]')) x.setAttribute('aria-selected', 'false'); b.setAttribute('aria-selected', 'true'); input.setAttribute('aria-activedescendant', b.id); } });
       box.addEventListener('pointerdown', (e) => { if (e.target === box) { const r = box.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) box.close(); } });
-      box.addEventListener('close', () => { box.remove(); this.command = null; if (!ed.shut && !this.find && !this.popped) ed.focus(); });
+      box.addEventListener('close', () => { box.remove(); this.command = null; if (!ed.shut && !this.find && !this.popped && !document.activeElement?.closest('.docs-note')) ed.focus(); });
       ed.root.append(box);
       this.command = box;
       draw();
@@ -158,7 +158,7 @@
         if (k === 'ArrowDown' || k === 'ArrowUp') { s.at = (s.at + (k === 'ArrowDown' ? 1 : n - 1)) % n; this.mark(s.list, s.at, this.ed.edit); return true; }
         if (k === 'Enter' || k === 'Tab') { this.slashPick(s.shown[s.at]); return true; }
       }
-      if (k === 'Escape') { if (s) { this.unslash(); return true; } if (this.mini?.kind === 'text') { this.byHand = false; this.float(); return true; } if (this.quietly) { this.focusOn(); return true; } }
+      if (k === 'Escape') { if (s) { this.unslash(); return true; } if (this.mini?.kind === 'text') { this.byHand = false; this.float(); return true; } if (this.writes && !this.ed.pic && !E.placeOf(this.ed.doc, this.ed.sel.h.id).story) { this.write(false); return true; } }
       return false;
     },
 
@@ -186,29 +186,13 @@
       if (this.starts.style.cssText !== css) this.starts.style.cssText = css;
     },
 
-    // ---- nothing but the writing -------------------------------------------------------------------------------------------------------------------
-
-    /** Without the bar and everything else, and with the other paragraphs in grey. */
-    focusOn() {
-      const { ed } = this, top = ed.anchor();
-      this.quietly = !this.quietly;
-      ed.root.toggleAttribute('data-quiet', this.quietly);
-      if (this.quietly) { if (this.side) { this.outline(); this.hadSide = true; } this.say(`${key('Ctrl+Shift+F')} or Escape brings everything back`); } else if (this.hadSide) { this.hadSide = false; this.outline(); }
-      this.dim();
-      ed.resize(); ed.show({ top }); ed.focus();
-    },
-    dim() {
-      this.dims ??= (() => { const s = document.createElement('style'); this.ed.root.append(s); return s; })();
-      const id = this.quietly ? this.ed.sel.h.id : '', css = id ? `.docs[data-quiet] .docs-edit.${this.ed.own} .para:not([data-id="${id}"]){opacity:.36}` : '';
-      if (this.dims.textContent !== css) this.dims.textContent = css;
-    },
-    typewriter() { const { ed } = this; ed.typewriter = !ed.typewriter; ed.high = null; ed.show({ follow: true }); ed.focus(); },
+    typewriter() { const { ed } = this; if (this.writes) return this.writeLook({ middle: !this.writeAs.middle }); ed.typewriter = !ed.typewriter; ed.high = null; ed.show({ follow: true }); ed.focus(); },
   });
   const ed_ = (a) => a.ed.edit;
 
   Around.more.push(function (ed) {
     ed.on('slash', (id) => this.slash(id));
-    ed.on('selection', () => { this.slashing(); this.dim(); });
+    ed.on('selection', () => this.slashing());
     ed.on('drawn', () => this.offerStarts());
     ed.listen(ed.edit, 'blur', () => { if (this.slashed) this.unslash(); });
     ed.listen(ed.root, 'keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === '/' && !e.target.closest('.docs-edit, dialog')) { e.preventDefault(); this.palette(); } });

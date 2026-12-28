@@ -119,8 +119,7 @@ Object.assign(Sheet.prototype, {
   // ---- putting data in order --------------------------------------------------------------------------------------------------------------------------------------------------
 
   splitting() {
-    const v = this.view, s = v.sheet, a0 = v.trimmed(v.range), a = { ...a0, c2: a0.c1 }, texts = [];
-    for (let r = a.r1; r <= a.r2; r++) texts.push(Sheets.shownText(s, r, a.c1));
+    const v = this.view, s = v.sheet, a0 = v.trimmed(v.range), a = { ...a0, c2: a0.c1 }, rows = v.rowsOf(a.r1, a.r2), texts = rows.map((r) => Sheets.shownText(s, r, a.c1)), more0 = v.leftOut();
     if (!texts.some(Boolean)) { toast('Select a column with texts first'); return; }
     if (a.r2 - a.r1 > 200000) { toast('That is too much at once'); return; }
     const MARKS = [['', 'Find it out'], [',', 'Comma'], [';', 'Semicolon'], [' ', 'Space'], ['\t', 'Tab'], ['|', 'Upright line'], ['-', 'Dash'], ['/', 'Slash'], ['other', 'Something else']], best = [',', ';', '\t', '|', ' ', '/', '-'].map((m) => [m, texts.filter((t) => t.includes(m)).length]).sort((x, y) => y[1] - x[1])[0];
@@ -130,11 +129,11 @@ Object.assign(Sheet.prototype, {
     const go = () => {
       const l = texts.map(cut), w = Math.max(1, ...l.map((x) => x.length)); box.close();
       if (a.c1 + w > COLS) { toast('There is no room for it here'); return; }
-      let free = true; for (let r = a.r1; r <= a.r2 && free; r++) for (let c = a.c1 + 1; c < a.c1 + w; c++) if ((s.cell(r, c)?.val ?? null) !== null) { free = false; break; }
+      let free = true; for (const r of rows) for (let c = a.c1 + 1; free && c < a.c1 + w; c++) if ((s.cell(r, c)?.val ?? null) !== null) { free = false; break; }
       const u = v.undos.length; if (!free && w > 1 && !v.insertAt(s, 'cols', a.c1 + 1, w - 1)) return;
-      const steps = []; l.forEach((x, i) => { if (!texts[i]) return; for (let k = 0; k < w; k++) { const t = x[k] ?? '', was = s.styleId(a.r1 + i, a.c1 + k), m = asText ? { v: t || null } : Sheets.meaning(t); steps.push({ t: 'cell', s: s.id, r: s.R.id(a.r1 + i), c: s.C.id(a.c1 + k), e: Sheets.pack(Sheets.packedValue(m.v), m.nf && !styleOf(was).format ? Sheets.restyle(was, { format: m.nf }) : was) }); } });
+      const steps = []; l.forEach((x, i) => { if (!texts[i]) return; for (let k = 0; k < w; k++) { const t = x[k] ?? '', was = s.styleId(rows[i], a.c1 + k), m = asText ? { v: t || null } : Sheets.meaning(t); steps.push({ t: 'cell', s: s.id, r: s.R.id(rows[i]), c: s.C.id(a.c1 + k), e: Sheets.pack(Sheets.packedValue(m.v), m.nf && !styleOf(was).format ? Sheets.restyle(was, { format: m.nf }) : was) }); } });
       v.run(steps, { after: () => v.choose({ ...a, c2: a.c1 + w - 1 }) }); v.together(u);
-      toast(`Split into ${countOf(w, 'column')}${free || w === 1 ? '' : ', and new columns were put in for them'}`, 'Undo', () => v.undo());
+      toast(`Split into ${countOf(w, 'column')}${free || w === 1 ? '' : ', and new columns were put in for them'}${more0}`, 'Undo', () => v.undo());
     };
     draw();
     const box = dialog('Split text into columns', h('div', { class: 'als-form' }, row('Cut at', select('by', MARKS, by, (k) => { by = k; draw(); }, { autofocus: true })), other, tick('one', 'Several spaces count as one', one, (on) => { one = on; draw(); }), tick('text', 'Leave everything as text', asText, (on) => { asText = on; }), out), [cancel(() => box), button('Split', go, 'solid')], v.cell.box);
@@ -144,34 +143,49 @@ Object.assign(Sheet.prototype, {
     if (a.r1 === a.r2 && a.c1 === a.c2) a = t ? { ...t[1].on[0], r2: Sheets.tableBody(t[1]).r2 } : v.region(a.r1, a.c1);
     if (a.r1 === a.r2) { toast('Select the rows to look at first'); return; }
     if (s.merged.some((m) => m.r1 <= a.r2 && m.r2 >= a.r1 && m.c1 <= a.c2 && m.c2 >= a.c1)) { toast('Take the merged cells apart first'); return; }
+    const vis = v.rowsOf(a.r1, a.r2), veiled = a.r2 - a.r1 + 1 - vis.length; if (vis.length < 2) { toast('Select the rows to look at first'); return; }
     let head = v.heading(a); const off = new Set(), say = h('p', { class: 'als-hint', role: 'status' }), cols = h('div', { class: 'als-values' });
-    const find = () => { const seen = new Set(), keep = [], drop = [], l = Array.from({ length: a.c2 - a.c1 + 1 }, (_, i) => a.c1 + i).filter((c) => !off.has(c)); for (let r = a.r1 + (head ? 1 : 0); r <= a.r2; r++) { const k = JSON.stringify(l.map((c) => { const x = v.book.read(s, r, c); return isErr(x) ? x.code : typeof x === 'string' ? x.toLowerCase() : x; })); if (l.length && seen.has(k) && !/^\[(null,?)*\]$/.test(k)) drop.push(r); else { seen.add(k); keep.push(r); } } return { keep, drop }; };
+    const find = () => { const seen = new Set(), keep = [], drop = [], l = Array.from({ length: a.c2 - a.c1 + 1 }, (_, i) => a.c1 + i).filter((c) => !off.has(c)); for (const r of vis) { if (head && r === a.r1) continue; const k = JSON.stringify(l.map((c) => { const x = v.book.read(s, r, c); return isErr(x) ? x.code : typeof x === 'string' ? x.toLowerCase() : x; })); if (l.length && seen.has(k) && !/^\[(null,?)*\]$/.test(k)) drop.push(r); else { seen.add(k); keep.push(r); } } return { keep, drop }; };
     const draw = () => { cols.replaceChildren(...Array.from({ length: Math.min(200, a.c2 - a.c1 + 1) }, (_, i) => { const c = a.c1 + i, k = h('input', { type: 'checkbox', checked: !off.has(c) }); k.addEventListener('change', () => { if (k.checked) off.delete(c); else off.add(c); count(); }); return h('label', {}, k, h('span', {}, (head && Sheets.shownText(s, a.r1, c)) || `Column ${colName(c)}`)); })); count(); }, count = () => { const n = find().drop.length; say.textContent = n ? `${countOf(n, 'row')} ${n === 1 ? 'is' : 'are'} there already and will go. The first of each stays.` : 'Every row is different.'; go.disabled = !n; };
     const go = button('Take them out', () => {
-      const { keep, drop } = find(); box.close(); const [, uw] = v.used(), first = a.r1 + (head ? 1 : 0);
+      const { keep, drop } = find(); box.close(); const [, uw] = v.used(), rows = head ? vis.filter((r) => r !== a.r1) : vis;
       if (a.c1 === 0 && a.c2 >= uw - 1) v.run([{ t: 'remove', s: s.id, axis: 'rows', ids: drop.map((r) => s.R.id(r)) }]); else {
-        const steps = []; for (let i = 0; first + i <= a.r2; i++) for (let c = a.c1; c <= a.c2; c++) { const r = keep[i]; if (r === first + i) continue; steps.push(r === undefined ? { t: 'cell', s: s.id, r: s.R.id(first + i), c: s.C.id(c), e: null } : v.copied(s.cell(r, c), s, first + i, c)); }
-        if (t && t[1].on[0].c1 === a.c1 && t[1].on[0].c2 === a.c2 && !t[1].total) steps.push(v.thingStep(s, 'tables', t[0], { ...v.book.writeThing(s, t[1]), on: [v.book.rangeOut(s, { ...t[1].on[0], r2: a.r2 - drop.length })] }));
+        const steps = []; for (const [i, to] of rows.entries()) for (let c = a.c1; c <= a.c2; c++) { const r = keep[i]; if (r === to) continue; steps.push(r === undefined ? { t: 'cell', s: s.id, r: s.R.id(to), c: s.C.id(c), e: null } : v.copied(s.cell(r, c), s, to, c)); }
+        if (t && !veiled && t[1].on[0].c1 === a.c1 && t[1].on[0].c2 === a.c2 && !t[1].total) steps.push(v.thingStep(s, 'tables', t[0], { ...v.book.writeThing(s, t[1]), on: [v.book.rangeOut(s, { ...t[1].on[0], r2: a.r2 - drop.length })] }));
         v.run(steps);
       }
-      toast(`${countOf(drop.length, 'row')} taken out, ${keep.length.toLocaleString('en-US')} left`, 'Undo', () => v.undo());
+      toast(`${countOf(drop.length, 'row')} taken out, ${keep.length.toLocaleString('en-US')} left${v.leftOut(veiled)}`, 'Undo', () => v.undo());
     }, 'solid');
     draw();
     const box = dialog('Take out duplicates', h('div', { class: 'als-form' }, tick('head', 'The first row has headings', head, (on) => { head = on; draw(); }), h('p', { class: 'als-hint' }, 'Rows are the same if these columns are:'), cols, say), [cancel(() => box), go], v.cell.box);
   },
   /** Changes the texts among the selected cells. */
   texts(change, say) {
-    const v = this.view, s = v.sheet, steps = [];
-    for (const a of v.ranges.map((x) => v.trimmed(x))) for (let r = s.next(a.r1); r <= a.r2; r = s.next(r + 1)) for (let c = a.c1; c <= a.c2; c++) { const x = s.cell(r, c); if (!x || x.f || x.from || typeof x.v !== 'string') continue; const o = change(x.v, x); if (o === undefined) continue; steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(Sheets.packedValue(o.v), o.style ?? x.s, x.n) }); }
+    const v = this.view, s = v.sheet, steps = [], out = v.leftOut();
+    for (const a of v.ranges.map((x) => v.trimmed(x))) for (let r = s.next(a.r1); r <= a.r2; r = s.next(r + 1)) if (s.hidden(r) !== 2) for (let c = a.c1; c <= a.c2; c++) { const x = s.cell(r, c); if (!x || x.f || x.from || typeof x.v !== 'string') continue; const o = change(x.v, x); if (o === undefined) continue; steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(Sheets.packedValue(o.v), o.style ?? x.s, x.n) }); }
     if (!steps.length) { toast('There is nothing to change here'); return; }
-    if (v.run(steps)) toast(`${countOf(steps.length, 'cell')} ${say}`, 'Undo', () => v.undo());
+    if (v.run(steps)) toast(`${countOf(steps.length, 'cell')} ${say}${out}`, 'Undo', () => v.undo());
   },
   trimming() { this.texts((t) => { const n = t.replace(/[\s\u00a0]+/g, ' ').trim(); return n === t ? undefined : { v: n || null }; }, 'tidied'); },
-  numbering() { this.texts((t, x) => { const m = Sheets.csvPlanned(t, /^\s*[+-]?\d+,\d+\s*$/.test(t) && !/,\d{3}$/.test(t.trim()) ? { type: 'number', comma: true } : { type: 'auto' }); const f = styleOf(x.s).format, y = typeof m.v === 'number' ? m : Sheets.readTyped(t.trim()); return typeof y.v !== 'number' ? undefined : { v: y.v, style: y.nf || f === '@' ? Sheets.restyle(x.s, { format: y.nf || null }) : x.s }; }, 'turned into numbers'); },
+  numbering() { this.texts((t, x) => { const m = Sheets.csvPlanned(t, /^\s*[+-]?\d+,\d+\s*$/.test(t) && !/,\d{3}$/.test(t.trim()) ? { type: 'number', comma: true } : { type: 'auto' }); const f = styleOf(x.s).format, y = typeof m.v === 'number' ? m : Sheets.asNumber(t); return typeof y?.v !== 'number' ? undefined : { v: y.v, style: y.nf || f === '@' ? Sheets.restyle(x.s, { format: y.nf || null }) : x.s }; }, 'turned into numbers'); },
+  /** Turns texts such as 007 into the numbers they look like. */
+  numbers(cells) {
+    const v = this.view, seen = cells.filter(([s, r]) => s.hidden(r) !== 2), steps = [];
+    for (const [s, r, c] of seen) { const x = s.cell(r, c), y = Sheets.numberLike(x); if (y) steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(y.v, y.nf || styleOf(x.s).format === '@' ? Sheets.restyle(x.s, { format: y.nf || null }) : x.s, x.n) }); }
+    if (!steps.length) toast('There is nothing to change here'); else if (v.run(steps)) toast(`${countOf(steps.length, 'cell')} turned into numbers${v.leftOut(cells.length - seen.length)}`, 'Undo', () => v.undo());
+  },
+  /** Says once, right after typing, that a sum leaves out a text such as 007. */
+  on_typed({ s, r, c }) {
+    const v = this.view, x = s.cell(r, c); if (!x) return;
+    const l = x.f ? v.passed(x) : Sheets.numberLike(x) && v.sumsOver(x), at = (y) => `${y.sheet === s ? '' : Sheets.quoted(y.sheet.name) + '!'}${cellName(y.r, y.c)}`;
+    if (!l?.length) return;
+    if (x.f) toast(`${l.length === 1 ? `${at({ sheet: l[0][0], r: l[0][1], c: l[0][2] })} is a text and is` : `${l.length.toLocaleString('en-US')} cells here are texts and are`} left out`, l.length === 1 ? 'Make it a number' : 'Make them numbers', () => this.numbers(l));
+    else toast(`${x.v.trim()} stays a text, so ${at(l[0])} leaves it out`, 'Make it a number', () => this.numbers([[s, r, c]]));
+  },
   /** A small chart of the numbers to the left of a cell, or of what is selected. */
   sparkline() {
     const v = this.view, s = v.sheet, a = v.trimmed(v.range), many = a.r1 !== a.r2 || a.c1 !== a.c2; let from = a, to = [];
-    if (many) { if (a.c2 + 1 >= COLS) return; for (let r = a.r1; r <= a.r2; r++) to.push([r, a.c2 + 1]); if (to.some(([r, c]) => (s.cell(r, c)?.val ?? null) !== null)) { toast(`Column ${colName(a.c2 + 1)} has to be empty for this`); return; } } else { let c1 = a.c1; while (c1 > 0 && typeof s.cell(a.r1, c1 - 1)?.val === 'number') c1--; if (c1 === a.c1) { toast('Select rows of numbers first'); return; } from = { ...a, c1, c2: a.c1 - 1 }; to = [[a.r1, a.c1]]; }
+    if (many) { if (a.c2 + 1 >= COLS) return; for (const r of v.rowsOf(a.r1, a.r2)) to.push([r, a.c2 + 1]); if (!to.length) return; if (to.some(([r, c]) => (s.cell(r, c)?.val ?? null) !== null)) { toast(`Column ${colName(a.c2 + 1)} has to be empty for this`); return; } } else { let c1 = a.c1; while (c1 > 0 && typeof s.cell(a.r1, c1 - 1)?.val === 'number') c1--; if (c1 === a.c1) { toast('Select rows of numbers first'); return; } from = { ...a, c1, c2: a.c1 - 1 }; to = [[a.r1, a.c1]]; }
     if (to.length > 5000) { toast('That is too much at once'); return; }
     v.run(to.map(([r, c]) => this.formulaStep(s, r, c, `SPARKLINE(${colName(from.c1)}${r + 1}:${colName(from.c2)}${r + 1})`)), { after: () => v.choose({ r1: to[0][0], c1: to[0][1], r2: to.at(-1)[0], c2: to[0][1] }) });
   },
@@ -182,8 +196,9 @@ Object.assign(Sheet.prototype, {
     const v = this.view, s = v.sheet, u = v.undos.length; if (this.readonly) return;
     this.filled?.remove();
     const again = (go) => () => { if (v.undos.length !== u || v.sheet !== s) return; v.undo(); go(); v.cell.focus(); }, gone = () => { this.filled?.remove(); this.filled = null; };
-    const looks = () => { const steps = []; for (let r = to.r1; r <= to.r2; r++) for (let c = to.c1; c <= to.c2; c++) { if (r >= from.r1 && r <= from.r2 && c >= from.c1 && c <= from.c2) continue; const H = from.r2 - from.r1 + 1, W = from.c2 - from.c1 + 1, st = s.styleId(from.r1 + ((((r - from.r1) % H) + H) % H), from.c1 + ((((c - from.c1) % W) + W) % W)), x = s.cell(r, c), e = Sheets.openCell(x && !x.empty ? v.book.pack(x) : null); steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(e[0], st, e[2], e[3]), ...(x?.f && { f: x.f }) }); } v.run(steps, { after: () => v.choose(to) }); };
-    const plain = () => { const was = new Map(); for (let r = to.r1; r <= to.r2; r++) for (let c = to.c1; c <= to.c2; c++) was.set(`${r},${c}`, s.styleId(r, c)); const n = v.undos.length; v.fill(from, to, ctrl); const steps = []; for (let r = to.r1; r <= to.r2; r++) for (let c = to.c1; c <= to.c2; c++) { const x = s.cell(r, c); if (!x || x.empty || x.from) continue; const e = Sheets.openCell(v.book.pack(x)); steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(e[0], was.get(`${r},${c}`), e[2], e[3]), ...(x.f && { f: x.f }) }); } v.run(steps); v.together(n); };
+    const each = (f) => { const { down, src, put, across } = v.filling(from, to), n = src.length, steps = []; for (const [p, j] of put) for (const k of across) { const [r, c] = down ? [p, k] : [k, p], x = f(r, c, () => (down ? s.styleId(src[((j % n) + n) % n], k) : s.styleId(k, src[((j % n) + n) % n]))); if (x) steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), ...x }); } return steps; };
+    const looks = () => v.run(each((r, c, st) => { const x = s.cell(r, c), e = Sheets.openCell(x && !x.empty ? v.book.pack(x) : null); return { e: Sheets.pack(e[0], st(), e[2], e[3]), ...(x?.f && { f: x.f }) }; }), { after: () => v.choose(to) });
+    const plain = () => { const was = new Map(); each((r, c) => { was.set(`${r},${c}`, s.styleId(r, c)); }); const n = v.undos.length; v.fill(from, to, ctrl); v.run(each((r, c) => { const x = s.cell(r, c); if (!x || x.empty || x.from) return null; const e = Sheets.openCell(v.book.pack(x)); return { e: Sheets.pack(e[0], was.get(`${r},${c}`), e[2], e[3]), ...(x.f && { f: x.f }) }; })); v.together(n); };
     const el = h('button', { type: 'button', class: 'als-tool als-small als-filled', title: 'How to fill', 'aria-label': 'How to fill', onclick: () => menu(el, [['Go on with the series', again(() => v.fill(from, to, ctrl)), { on: true }], ['The other way: copy, or count on', again(() => v.fill(from, to, !ctrl))], ['Only the looks', again(looks)], ['Without the looks', again(plain)]], { back: v.cell.box, right: true }) }, mark('more'));
     el.at = { s, r: to.r2, c: to.c2, u }; this.filled = el; v.grid.layer.append(el); this.place(); setTimeout(() => { if (this.filled === el && !ui.isOpen()) gone(); }, 12000);
   },
@@ -199,7 +214,7 @@ Object.assign(Sheet.prototype, {
     if (isErr(val) && src.f && !src.f.wrong) { // where it comes from
       let found = null, odd = null; v.book.precedents(src, (o, q) => { if (found) return; for (let i = o.next(q.r1); i <= q.r2 && !found; i = o.next(i + 1)) { const l = o.rows[i]?.cells; if (!l) continue; for (let k = q.c1; k <= Math.min(q.c2, l.length - 1); k++) { const y = l[k]; if (!y || y === src || y.from === src) continue; if (isErr(y.val) && y.val.code === val.code) { found = [o, i, k]; break; } if (typeof y.val === 'string' && y.val.trim() && !odd) odd = [o, i, k, y]; } } });
       if (found) out.push([`It comes from ${name(...found)}`, go(...found)]);
-      else if (val.code === '#VALUE!' && odd) { out.push([`Go to ${name(odd[0], odd[1], odd[2])}, which has a text`, go(odd[0], odd[1], odd[2])]); const n = Sheets.readTyped(odd[3].val.trim().replace(/[\u00a0\s]/g, '')); if (!ro && !odd[3].f && !odd[3].from && typeof n.v === 'number') out.push([`Make ${name(odd[0], odd[1], odd[2])} a number`, () => v.run([v.value(odd[0], odd[1], odd[2], n.v, styleOf(odd[3].s).format === '@' ? n.nf || null : n.nf)])]); }
+      else if (val.code === '#VALUE!' && odd) { out.push([`Go to ${name(odd[0], odd[1], odd[2])}, which has a text`, go(odd[0], odd[1], odd[2])]); const n = Sheets.asNumber(odd[3].val.replace(/[\u00a0\s]/g, '')); if (!ro && !odd[3].f && !odd[3].from && n) out.push([`Make ${name(odd[0], odd[1], odd[2])} a number`, () => v.run([v.value(odd[0], odd[1], odd[2], n.v, styleOf(odd[3].s).format === '@' ? n.nf || null : n.nf)])]); }
     }
     if (isErr(val) && val.code === '#SPILL!') { for (let k = 1, hit = null; k < 2000 && !hit; k++) for (const [i, j] of [[src.r + k, src.c], [src.r, src.c + k]]) { const y = s.cell(i, j); if (y && !y.from && (y.v !== null || y.f)) { hit = [s, i, j]; out.push([`Go to ${name(s, i, j)}, which is in the way`, go(s, i, j)]); break; } } }
     if (ro) return out;

@@ -6,7 +6,7 @@ This is what the programs are meant to do and why. Much of it isn't built. [Stor
 ## 1. The parts
 
 The programs are separate and share one base. The base has the key, the encryption, the syncing and the way back from the key.
-Allodial Drive uses it for files, and Allodial Docs, Sheets, Forms and Contacts open inside Drive. Each program can also be used alone, so Docs can save to
+Allodial Drive uses it for files, and Allodial Docs, Sheets, Slides, Forms, Notes, Photos, PDF, Mail, Calendar and Contacts open inside Drive. Each program can also be used alone, so Docs can save to
 an ordinary folder. [Programs](PROGRAMS.md) says how one fits in.
 
 The first version is for one person with several computers. Sharing with others comes later, and [Sharing](SHARING.md) has the plan for it.
@@ -70,7 +70,8 @@ readers.
 A document is one file, and it is stored whole each time. Storing only the paragraphs that changed would take less space and is left for later. Office files
 are read and written by our own code. The original is always kept, because formatting can be lost.
 
-The cryptography is only what Bitcoin uses. Tor is the one exception, and what depends on it is in section 7.
+The cryptography is only what Bitcoin uses, with two exceptions. One is Tor, and what depends on it is in section 7. The other is the
+connection of Mail to a mail provider, since providers only speak TLS.
 
 
 ## 6. Privacy

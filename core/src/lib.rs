@@ -2,6 +2,7 @@
 //! bringing everything back from the words. See docs/STORAGE.md.
 
 pub mod crypto;
+pub mod cut;
 #[cfg(unix)]
 pub mod disk;
 #[cfg(unix)]

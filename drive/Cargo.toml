@@ -8,6 +8,8 @@ publish.workspace = true
 [features]
 # Puts the files of the page into the program.
 inside = []
+# For tests only. Mail may then reach a provider on this computer, and trusts the authority of the tests.
+tried = []
 
 [dependencies]
 suite-core = { path = "../core" }

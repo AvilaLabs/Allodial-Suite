@@ -61,7 +61,7 @@ Object.assign(Sheet.prototype, {
     return out.length ? out : null;
   },
   /** The line that says which cells something is for. */
-  areaRow(k, on, set) { const v = this.view; return row('Cells', input(k, this.areasSay(on), (t) => { const l = this.areasRead(t); if (l) set(l); else this.repanel(); }), small(k + 'now', 'pick', 'Take the selected cells', () => set(v.ranges.map((a) => ({ r1: a.r1, c1: a.c1, r2: a.r2, c2: a.c2 }))))); },
+  areaRow(k, on, set) { const v = this.view; return row('Cells', input(k, this.areasSay(on), (t) => { const l = this.areasRead(t); if (l) set(l); else this.repanel(); }), small(k + 'now', 'pick', 'Take the selected cells', () => { const l = this.chosen(); if (l) set(l); })); },
   /** A value in a rule: a number, a date, a text, or a formula seen from the first cell. */
   partSay(x, k, type) { const f = x.f[k], a = x.on[0]; if (f) return '=' + Sheets.textOf(f, a?.r1 ?? 0, a?.c1 ?? 0, this.view.book.sheetName); const y = x[k]; return y === undefined || y === null ? '' : typeof y === 'number' ? (type === 'date' ? Sheets.show(y, 'yyyy-mm-dd').text : type === 'time' ? Sheets.show(y, 'h:mm AM/PM').text : Sheets.plain(y)) : String(y); },
   partRead(text, x) {
@@ -74,7 +74,8 @@ Object.assign(Sheet.prototype, {
   },
   partInput(k, kind, id, x, type, more) { return input(k, this.partSay(x, k, type), (t) => { const p = this.partRead(t, x); if (p === undefined) return; this.view.setThing(kind, id, { [k]: p }); this.repanel(); }, { placeholder: 'Value', 'aria-label': 'Value, or a formula that begins with =', ...more }); },
   setOn(kind, id, x, on) { const v = this.view; v.run([v.thingOn(v.sheet, kind, id, x, on)]); this.repanel(); },
-  chosen() { const v = this.view, l = v.ranges.map((a) => ({ r1: a.r1, c1: a.c1, r2: a.r2, c2: a.c2 })); return l; },
+  /** The selected areas without the rows that a filter hides, for a rule or a check. */
+  chosen() { const v = this.view, l = v.ranges.flatMap((a) => v.pieces({ r1: a.r1, c1: a.c1, r2: a.r2, c2: a.c2 })); if (l.length > 1000) { toast('A filter cuts these cells into too many pieces for a rule'); return null; } return l.length ? l : null; },
   /** Things of one kind, those of the selected cells first. */
   listOf(kind) { const v = this.view, at = v.range, hit = (x) => x.on.some((a) => a.r1 <= at.r2 && a.r2 >= at.r1 && a.c1 <= at.c2 && a.c2 >= at.c1); return [...v.sheet.things[kind]].map(([id, x]) => [id, x, hit(x)]); },
 
@@ -87,7 +88,7 @@ Object.assign(Sheet.prototype, {
   },
   ruleList() {
     const v = this.view, s = v.sheet, all = Sheets.ruleList(s), at = v.range, ro = this.readonly;
-    const make = (o) => () => { const id = Sheets.tag(), order = Math.min(0, ...all.map(([, x]) => x.order ?? 0)) - 1; if (v.setThing('rules', id, { ...o, order, on: this.chosen().map((a) => v.book.rangeOut(s, a)) })) this.rules(id); };
+    const make = (o) => () => { const id = Sheets.tag(), order = Math.min(0, ...all.map(([, x]) => x.order ?? 0)) - 1, on = this.chosen(); if (on && v.setThing('rules', id, { ...o, order, on: on.map((a) => v.book.rangeOut(s, a)) })) this.rules(id); };
     const move = (i, d) => { const l = all.map(([id]) => id), [x] = l.splice(i, 1); l.splice(i + d, 0, x); v.run(l.map((id, k) => v.thingStep(s, 'rules', id, { ...v.book.writeThing(s, s.things.rules.get(id)), order: k }))); this.repanel(); };
     const pic = (x) => { if (x.type === 'scale' || x.type === 'bar') { const b = h('span', { class: 'als-look' }); b.style.background = x.type === 'scale' ? `linear-gradient(90deg, ${(x.colours || Sheets.SCALES[0]).join(', ')})` : `linear-gradient(90deg, ${x.colour || '#63b39d'} 65%, transparent 65%)`; return b; } return x.type === 'icons' ? h('span', { class: 'als-look' }, mark('icons')) : sample(x.look || {}); };
     return [
@@ -119,7 +120,8 @@ Object.assign(Sheet.prototype, {
   },
   /** Puts a rule on the selected cells. What was there before gives way. */
   newCheck(o) {
-    const v = this.view, s = v.sheet, on = v.ranges.map((a) => ({ r1: a.r1, c1: a.c1, r2: a.r2, c2: a.c2 })), id = Sheets.tag(), steps = [];
+    const v = this.view, s = v.sheet, on = this.chosen(), id = Sheets.tag(), steps = [];
+    if (!on) return null;
     let order = 0;
     for (const [k, x] of s.things.checks) { order = Math.max(order, (x.order ?? 0) + 1); const left = x.on.flatMap((a) => Sheets.without(a, on)); if (left.length === x.on.length && left.every((a, i) => a.r1 === x.on[i].r1 && a.r2 === x.on[i].r2 && a.c1 === x.on[i].c1 && a.c2 === x.on[i].c2)) continue; steps.push(left.length ? v.thingOn(s, 'checks', k, x, left) : v.thingStep(s, 'checks', k, null)); }
     if (o) steps.push(v.thingStep(s, 'checks', id, { ...o, order, on: on.map((a) => v.book.rangeOut(s, a)) }));
@@ -256,7 +258,7 @@ Object.assign(Sheet.prototype, {
 
   guards() {
     const v = this.view;
-    this.panel('guards', 'Guarded cells', () => { const s = v.sheet, l = this.listOf('guards'), ro = this.readonly; return [!ro && h('button', { type: 'button', class: 'quiet edge', 'data-k': 'new', onclick: () => { v.setThing('guards', Sheets.tag(), { on: this.chosen().map((a) => v.book.rangeOut(s, a)) }); this.repanel(); } }, `Guard ${this.areasSay(v.ranges.slice(0, 2))}`), hint('Before a guarded cell is changed, you are asked. It keeps accidents away, not people.'),
+    this.panel('guards', 'Guarded cells', () => { const s = v.sheet, l = this.listOf('guards'), ro = this.readonly; return [!ro && h('button', { type: 'button', class: 'quiet edge', 'data-k': 'new', onclick: () => { v.setThing('guards', Sheets.tag(), { on: v.ranges.map((a) => v.book.rangeOut(s, a)) }); this.repanel(); } }, `Guard ${this.areasSay(v.ranges.slice(0, 2))}`), hint('Before a guarded cell is changed, you are asked. It keeps accidents away, not people.'),
       l.length > 0 && part('On this sheet', h('div', { class: 'als-list' }, l.map(([id, x, here]) => h('div', { class: here ? 'here' : null }, h('div', { class: 'als-item' }, input(`say:${id}`, x.say, (say) => v.setThing('guards', id, { say: say || null }), { placeholder: 'Why it is guarded', 'aria-label': `Why ${this.areasSay(x.on)} is guarded`, maxlength: '200', disabled: ro }), h('small', {}, x.on.length ? this.areasSay(x.on.slice(0, 3)) : 'These cells are gone')), !ro && small(`drop:${id}`, 'drop', 'Take the guard away', () => { v.run([v.thingStep(s, 'guards', id, null)]); this.repanel(); })))))]; });
   },
   on_guard({ g, again }) {

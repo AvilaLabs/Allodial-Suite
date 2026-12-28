@@ -38,10 +38,11 @@ function decode(bytes, code) {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
 }
-/** What a cell from outside means. 007 and +49 stay as they are, since a number would lose something, and nothing becomes a formula. */
+/** What a cell from outside means. 007 and +49 stay as they are, since a number would lose something, and nothing becomes a formula.
+ *  01/02/2026 stays too, since nobody can tell which is the day. 08:30 is a time like 10:30. */
 function meaning(s) {
   if (s === '') return { v: null };
-  if (/^\s*(?:0\d|\+)/.test(s) || /^[='@]/.test(s)) return { v: s };
+  if (/^\s*(?:0\d(?!:\d\d)|\+)/.test(s) || /^[='@]/.test(s)) return { v: s };
   const t = Sheets.readTyped(s);
   return isErr(t.v) ? { v: s } : t;
 }
@@ -75,7 +76,7 @@ function planned(s, p) {
     const k = m[2], two = p.order === 'dmy' ? `dd${k}mm${k}yyyy` : p.order === 'mdy' ? `mm${k}dd${k}yyyy` : `yyyy${k}mm${k}dd`;
     return { v: day + (m[5] ? (+m[5] * 3600 + +m[6] * 60 + +(m[7] || 0)) / 86400 : 0), nf: two + (m[5] ? (m[7] ? ' hh:mm:ss' : ' hh:mm') : '') };
   }
-  if (p.type === 'number' || p.comma) { const t = s.trim(), q = p.comma ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, ''); if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(q) && (p.type === 'number' ? !p.comma || COMMA.test(t) || WHOLE.test(t) : true) && q.replace(/\D/g, '').replace(/^0+/, '').length <= 15) return { v: +q, ...(COMMA.test(t) && /\./.test(t) && { nf: '#,##0.00' }) }; return { v: s }; }
+  if (p.type === 'number' || p.comma) { const t = s.trim(), q = p.comma ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, ''); if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(q) && (p.type === 'number' ? !p.comma || COMMA.test(t) || WHOLE.test(t) : true) && Sheets.wholeDigits(q) <= 15) return { v: +q, ...(COMMA.test(t) && /\./.test(t) && { nf: '#,##0.00' }) }; return { v: s }; }
   // 3/4 may be a part, 1-2 a score and 2E10 a name, so without a year or a point they stay as they are.
   if (/^\s*\d{1,4}[-/.]\d{1,4}\s*$/.test(s) && !/^\s*\d+\.\d+\s*$/.test(s)) return { v: s };
   if ((!p.exact && /^\s*\d+[eE]\d+\s*$/.test(s)) || /^\s*[A-Za-z]{3,9}[- ]?\d{1,2}\s*$/.test(s) || /^\s*\d{1,2}[- ]?[A-Za-z]{3,9}\s*$/.test(s)) return { v: s };

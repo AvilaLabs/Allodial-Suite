@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <!-- The page can't connect to anything. If it comes from a host, only the worker can, and only to that host. -->
 <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
 <title>Allodial Drive</title>
@@ -12,10 +12,16 @@
 <link rel="stylesheet" href="sheets/sheets.css">
 <link rel="stylesheet" href="forms/forms.css">
 <link rel="stylesheet" href="contacts/contacts.css">
+<link rel="stylesheet" href="calendar/calendar.css">
+<link rel="stylesheet" href="notes/notes.css">
+<link rel="stylesheet" href="slides/slides.css">
+<link rel="stylesheet" href="photos/photos.css">
+<link rel="stylesheet" href="mail/mail.css">
 <link rel="stylesheet" href="pdf/pdf.css">
 </head>
 <body>
 <div id="app"></div>
+<script src="icons.js"></script>
 <script src="art.js"></script>
 <script src="zip.js"></script>
 <script src="docs/format.js"></script>
@@ -32,6 +38,8 @@
 <script src="docs/ui.js"></script>
 <script src="docs/tools.js"></script>
 <script src="docs/palette.js"></script>
+<script src="docs/cards.js"></script>
+<script src="docs/writing.js"></script>
 <script src="sheets/base.js"></script>
 <script src="sheets/numbers.js"></script>
 <script src="sheets/parse.js"></script>
@@ -87,6 +95,82 @@
 <script src="contacts/panels.js"></script>
 <script src="contacts/contacts.js"></script>
 <script src="contacts/sample.js"></script>
+<script src="notes/format.js"></script>
+<script src="notes/merge.js"></script>
+<script src="notes/edit.js"></script>
+<script src="notes/find.js"></script>
+<script src="notes/convert.js"></script>
+<script src="notes/draw.js"></script>
+<script src="notes/board.js"></script>
+<script src="notes/writer.js"></script>
+<script src="notes/pen.js"></script>
+<script src="notes/ui.js"></script>
+<script src="slides/format.js"></script>
+<script src="slides/themes.js"></script>
+<script src="slides/merge.js"></script>
+<script src="slides/edit.js"></script>
+<script src="slides/forms.js"></script>
+<script src="slides/convert.js"></script>
+<script src="slides/pptx-read.js"></script>
+<script src="slides/pptx-write.js"></script>
+<script src="slides/draw.js"></script>
+<script src="slides/write.js"></script>
+<script src="slides/clip.js"></script>
+<script src="slides/desk.js"></script>
+<script src="slides/stage.js"></script>
+<script src="slides/ui.js"></script>
+<script src="slides/side.js"></script>
+<script src="slides/show.js"></script>
+<script src="calendar/time.js"></script>
+<script src="calendar/repeat.js"></script>
+<script src="calendar/file.js"></script>
+<script src="calendar/ics.js"></script>
+<script src="calendar/post.js"></script>
+<script src="calendar/words.js"></script>
+<script src="calendar/book.js"></script>
+<script src="calendar/ui.js"></script>
+<script src="calendar/views.js"></script>
+<script src="calendar/form.js"></script>
+<script src="calendar/calendar.js"></script>
+<script src="calendar/sample.js"></script>
+<script src="photos/format.js"></script>
+<script src="photos/merge.js"></script>
+<script src="photos/book.js"></script>
+<script src="photos/read.js"></script>
+<script src="photos/dates.js"></script>
+<script src="photos/towns.js"></script>
+<script src="photos/learnt.js"></script>
+<script src="photos/find.js"></script>
+<script src="photos/write.js"></script>
+<script src="photos/edit.js"></script>
+<script src="photos/layout.js"></script>
+<script src="photos/given.js"></script>
+<script src="photos/unzip.js"></script>
+<script src="photos/takeout.js"></script>
+<script src="photos/ui.js"></script>
+<script src="photos/library.js"></script>
+<script src="photos/known.js"></script>
+<script src="photos/grid.js"></script>
+<script src="photos/editor.js"></script>
+<script src="photos/viewer.js"></script>
+<script src="photos/albums.js"></script>
+<script src="photos/bring.js"></script>
+<script src="photos/photos.js"></script>
+<script src="photos/drive.js"></script>
+<script src="mail/words.js"></script>
+<script src="mail/files.js"></script>
+<script src="mail/workers.js"></script>
+<script src="mail/box.js"></script>
+<script src="mail/sync.js"></script>
+<script src="mail/ui.js"></script>
+<script src="mail/signs.js"></script>
+<script src="mail/rich.js"></script>
+<script src="mail/providers.js"></script>
+<script src="mail/letter.js"></script>
+<script src="mail/compose.js"></script>
+<script src="mail/setup.js"></script>
+<script src="mail/mail.js"></script>
+<script src="mail/drive.js"></script>
 <script src="pdf/base.js"></script>
 <script src="pdf/names.js"></script>
 <script src="pdf/parse.js"></script>
@@ -119,6 +203,7 @@
 <script src="pdf/panels.js"></script>
 <script src="pdf/pdf.js"></script>
 <script src="programs.js"></script>
+<script src="drafts.js"></script>
 <script src="data.js"></script>
 <script src="tape.js"></script>
 <script src="real.js"></script>

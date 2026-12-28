@@ -201,6 +201,8 @@ Object.assign(Pdf, {
       async changed(bytes) { await ready; await app.changed(bytes); },
       async save() { await ready; await app.save(); },
       async close() { await ready.catch(() => {}); await app.close(); },
+      /** The file as it is on the screen, for a draft. */
+      bytes() { if (!app.book || app.readonly || app.gone) return null; app.flush(); return app.book.bytes(); },
       get unsaved() { return !app.gone && !app.readonly && !!(app.dirty || app.saving || app.fill?.wait.size || (app.tools?.write && app.tools.write.area.value !== '' && app.tools.write.area.value.trimEnd() !== (app.tools.write.ref ? Pdf.words(app.book.doc.get(app.tools.write.ref)?.get('Contents')) : ''))); },
     };
   },

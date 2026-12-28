@@ -9,10 +9,15 @@ const PAGE_RULES: &str = "default-src 'none'; script-src 'self'; style-src 'self
      connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 const WORKER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'";
 
+/// What talks to the mail providers, by way of this program, and nothing else.
+const LINE_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'";
+/// What reads the mails of strangers. It can't connect to anything.
+const READER_RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'";
+
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 macro_rules! files {
-    ($($name:literal $kind:expr;)*) => {
+    ($($name:tt $kind:expr;)*) => {
         fn body(name: &str) -> Option<(&'static str, Vec<u8>)> {
             match name {
                 $($name => Some(($kind, read!($name)?)),)*
@@ -24,12 +29,23 @@ macro_rules! files {
 
 #[cfg(feature = "inside")]
 macro_rules! read {
+    ("mail/engine.wasm") => {{
+        #[cfg(feature = "tried")]
+        let b = include_bytes!("../../web/mail/engine-tried.wasm");
+        #[cfg(not(feature = "tried"))]
+        let b = include_bytes!("../../web/mail/engine.wasm");
+        Some(b.to_vec())
+    }};
     ($name:literal) => {
         Some(include_bytes!(concat!("../../web/", $name)).to_vec())
     };
 }
 #[cfg(not(feature = "inside"))]
 macro_rules! read {
+    ("mail/engine.wasm") => {{
+        let name = if cfg!(feature = "tried") { "engine-tried.wasm" } else { "engine.wasm" };
+        std::fs::read(format!("{}/../web/mail/{name}", env!("CARGO_MANIFEST_DIR"))).ok()
+    }};
     ($name:literal) => {
         std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/", $name)).ok()
     };
@@ -41,11 +57,45 @@ files! {
     "font/inter.woff2" "font/woff2";
     "engine.wasm" "application/wasm";
     "worker.js" SCRIPT;
+    "icons.js" SCRIPT;
     "art.js" SCRIPT;
     "data.js" SCRIPT;
     "tape.js" SCRIPT;
     "zip.js" SCRIPT;
     "programs.js" SCRIPT;
+    "pdf/pdf.css" "text/css; charset=utf-8";
+    "pdf/base.js" SCRIPT;
+    "pdf/names.js" SCRIPT;
+    "pdf/parse.js" SCRIPT;
+    "pdf/write.js" SCRIPT;
+    "pdf/filters.js" SCRIPT;
+    "pdf/color.js" SCRIPT;
+    "pdf/jpeg.js" SCRIPT;
+    "pdf/jpegwrite.js" SCRIPT;
+    "pdf/jbig2.js" SCRIPT;
+    "pdf/glyphs.js" SCRIPT;
+    "pdf/fonts.js" SCRIPT;
+    "pdf/content.js" SCRIPT;
+    "pdf/pictures.js" SCRIPT;
+    "pdf/draw.js" SCRIPT;
+    "pdf/text.js" SCRIPT;
+    "pdf/looks.js" SCRIPT;
+    "pdf/engine.js" SCRIPT;
+    "pdf/edit.js" SCRIPT;
+    "pdf/fields.js" SCRIPT;
+    "pdf/marks.js" SCRIPT;
+    "pdf/pages.js" SCRIPT;
+    "pdf/blackout.js" SCRIPT;
+    "pdf/hidden.js" SCRIPT;
+    "pdf/merge.js" SCRIPT;
+    "pdf/take.js" SCRIPT;
+    "pdf/sample.js" SCRIPT;
+    "pdf/ui.js" SCRIPT;
+    "pdf/view.js" SCRIPT;
+    "pdf/tools.js" SCRIPT;
+    "pdf/panels.js" SCRIPT;
+    "pdf/pdf.js" SCRIPT;
+    "pdf/worker.js" SCRIPT;
     "docs/docs.css" "text/css; charset=utf-8";
     "docs/format.js" SCRIPT;
     "docs/merge.js" SCRIPT;
@@ -61,6 +111,8 @@ files! {
     "docs/math.js" SCRIPT;
     "docs/tools.js" SCRIPT;
     "docs/palette.js" SCRIPT;
+    "docs/cards.js" SCRIPT;
+    "docs/writing.js" SCRIPT;
     "sheets/sheets.css" "text/css; charset=utf-8";
     "sheets/base.js" SCRIPT;
     "sheets/numbers.js" SCRIPT;
@@ -102,6 +154,19 @@ files! {
     "forms/builder.js" SCRIPT;
     "forms/results.js" SCRIPT;
     "forms/forms.js" SCRIPT;
+    "calendar/calendar.css" "text/css; charset=utf-8";
+    "calendar/time.js" SCRIPT;
+    "calendar/repeat.js" SCRIPT;
+    "calendar/file.js" SCRIPT;
+    "calendar/ics.js" SCRIPT;
+    "calendar/post.js" SCRIPT;
+    "calendar/words.js" SCRIPT;
+    "calendar/book.js" SCRIPT;
+    "calendar/ui.js" SCRIPT;
+    "calendar/views.js" SCRIPT;
+    "calendar/form.js" SCRIPT;
+    "calendar/calendar.js" SCRIPT;
+    "calendar/sample.js" SCRIPT;
     "contacts/contacts.css" "text/css; charset=utf-8";
     "contacts/format.js" SCRIPT;
     "contacts/merge.js" SCRIPT;
@@ -119,39 +184,79 @@ files! {
     "contacts/panels.js" SCRIPT;
     "contacts/contacts.js" SCRIPT;
     "contacts/sample.js" SCRIPT;
-    "pdf/pdf.css" "text/css; charset=utf-8";
-    "pdf/base.js" SCRIPT;
-    "pdf/names.js" SCRIPT;
-    "pdf/parse.js" SCRIPT;
-    "pdf/write.js" SCRIPT;
-    "pdf/filters.js" SCRIPT;
-    "pdf/color.js" SCRIPT;
-    "pdf/jpeg.js" SCRIPT;
-    "pdf/jpegwrite.js" SCRIPT;
-    "pdf/jbig2.js" SCRIPT;
-    "pdf/glyphs.js" SCRIPT;
-    "pdf/fonts.js" SCRIPT;
-    "pdf/content.js" SCRIPT;
-    "pdf/pictures.js" SCRIPT;
-    "pdf/draw.js" SCRIPT;
-    "pdf/text.js" SCRIPT;
-    "pdf/looks.js" SCRIPT;
-    "pdf/engine.js" SCRIPT;
-    "pdf/edit.js" SCRIPT;
-    "pdf/fields.js" SCRIPT;
-    "pdf/marks.js" SCRIPT;
-    "pdf/pages.js" SCRIPT;
-    "pdf/blackout.js" SCRIPT;
-    "pdf/hidden.js" SCRIPT;
-    "pdf/merge.js" SCRIPT;
-    "pdf/take.js" SCRIPT;
-    "pdf/sample.js" SCRIPT;
-    "pdf/ui.js" SCRIPT;
-    "pdf/view.js" SCRIPT;
-    "pdf/tools.js" SCRIPT;
-    "pdf/panels.js" SCRIPT;
-    "pdf/pdf.js" SCRIPT;
-    "pdf/worker.js" SCRIPT;
+    "notes/notes.css" "text/css; charset=utf-8";
+    "notes/format.js" SCRIPT;
+    "notes/merge.js" SCRIPT;
+    "notes/edit.js" SCRIPT;
+    "notes/find.js" SCRIPT;
+    "notes/convert.js" SCRIPT;
+    "notes/draw.js" SCRIPT;
+    "notes/board.js" SCRIPT;
+    "notes/writer.js" SCRIPT;
+    "notes/pen.js" SCRIPT;
+    "notes/ui.js" SCRIPT;
+    "slides/slides.css" "text/css; charset=utf-8";
+    "slides/format.js" SCRIPT;
+    "slides/themes.js" SCRIPT;
+    "slides/merge.js" SCRIPT;
+    "slides/edit.js" SCRIPT;
+    "slides/forms.js" SCRIPT;
+    "slides/convert.js" SCRIPT;
+    "slides/pptx-read.js" SCRIPT;
+    "slides/pptx-write.js" SCRIPT;
+    "slides/draw.js" SCRIPT;
+    "slides/write.js" SCRIPT;
+    "slides/clip.js" SCRIPT;
+    "slides/desk.js" SCRIPT;
+    "slides/stage.js" SCRIPT;
+    "slides/ui.js" SCRIPT;
+    "slides/side.js" SCRIPT;
+    "slides/show.js" SCRIPT;
+    "photos/photos.css" "text/css; charset=utf-8";
+    "photos/format.js" SCRIPT;
+    "photos/merge.js" SCRIPT;
+    "photos/book.js" SCRIPT;
+    "photos/read.js" SCRIPT;
+    "photos/dates.js" SCRIPT;
+    "photos/towns.js" SCRIPT;
+    "photos/learnt.js" SCRIPT;
+    "photos/find.js" SCRIPT;
+    "photos/write.js" SCRIPT;
+    "photos/edit.js" SCRIPT;
+    "photos/layout.js" SCRIPT;
+    "photos/given.js" SCRIPT;
+    "photos/unzip.js" SCRIPT;
+    "photos/takeout.js" SCRIPT;
+    "photos/ui.js" SCRIPT;
+    "photos/library.js" SCRIPT;
+    "photos/known.js" SCRIPT;
+    "photos/grid.js" SCRIPT;
+    "photos/editor.js" SCRIPT;
+    "photos/viewer.js" SCRIPT;
+    "photos/albums.js" SCRIPT;
+    "photos/bring.js" SCRIPT;
+    "photos/photos.js" SCRIPT;
+    "photos/drive.js" SCRIPT;
+    "mail/engine.wasm" "application/wasm";
+    "mail/line.js" SCRIPT;
+    "mail/reader.js" SCRIPT;
+    "mail/engine.js" SCRIPT;
+    "mail/mail.css" "text/css; charset=utf-8";
+    "mail/words.js" SCRIPT;
+    "mail/files.js" SCRIPT;
+    "mail/workers.js" SCRIPT;
+    "mail/box.js" SCRIPT;
+    "mail/sync.js" SCRIPT;
+    "mail/ui.js" SCRIPT;
+    "mail/signs.js" SCRIPT;
+    "mail/rich.js" SCRIPT;
+    "mail/providers.js" SCRIPT;
+    "mail/letter.js" SCRIPT;
+    "mail/compose.js" SCRIPT;
+    "mail/setup.js" SCRIPT;
+    "mail/mail.js" SCRIPT;
+    "mail/drive.js" SCRIPT;
+    "drafts.js" SCRIPT;
     "real.js" SCRIPT;
     "app.js" SCRIPT;
 }
@@ -160,7 +265,13 @@ files! {
 pub fn find(path: &str) -> Option<Given> {
     let name = if path == "/" { "index.html" } else { path.strip_prefix('/')? };
     let (kind, body) = body(name)?;
-    Some(Given { kind, rules: if name == "worker.js" { WORKER_RULES } else { PAGE_RULES }, body })
+    let rules = match name {
+        "worker.js" => WORKER_RULES,
+        "mail/line.js" => LINE_RULES,
+        "mail/reader.js" => READER_RULES,
+        _ => PAGE_RULES,
+    };
+    Some(Given { kind, rules, body })
 }
 
 /// Which host this is, which the worker asks for before anything else.

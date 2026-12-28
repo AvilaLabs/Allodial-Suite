@@ -31,8 +31,10 @@ function change(list, act, by = HERE) {
   const done = [];
   for (const [f, patch] of list) {
     const t = Math.max(now(), (f.v[f.v.length - 1]?.t || 0) + 1), was = cur(f);
-    if (real && f.sync.state === 'stuck' && !f.head) { // it never got there, so there is nothing to tell
-      if (patch.gone) S.files.delete(f.id);
+    if (real && was && !f.waiting && !real.arrived(f)) { // it never got there, so it goes as a new file, with all that was changed since
+      if (patch.gone) { S.files.delete(f.id); f.sync = { state: 'safe' }; continue; }
+      f.v = [{ ...was, ...patch, t, by, act: 'added', on: null, goesOn: false }];
+      done.push([f, undefined, cur(f), cur(f)]);
       continue;
     }
     f.v.push({ ...(was || {}), ...patch, t, by, act });
@@ -164,7 +166,7 @@ async function downloads(ids) {
 // ---- looking inside files -----------------------------------------------------------------------------
 
 /** What can be read in a file, or null if there is nothing or it is too large to look at. */
-const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (programOf(f) && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
+const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (programOf(f) && !PROGRAMS[f.type].whole && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
 async function textIn(f, v) {
   if (f.type === 'text') return v.body.text ?? (await real.blob(v)).text();
   const bytes = await bytesOf(f, v), P = programOf(f) || importer(f, v).of;
@@ -272,15 +274,15 @@ search.addEventListener('input', () => {
 const PLACES = [['files', 'Files'], ['recent', 'Recent'], ['deleted', 'Deleted'], ['storage', 'Storage']];
 const nav = h('nav', { 'aria-label': 'Places' }, PLACES.map(([id, name]) => h('button', { 'data-go': id, onclick: () => go(id) }, icon(id), h('span', {}, name))));
 const OWN = Object.entries(PROGRAMS).filter(([, p]) => p.side);
-const own = h('nav', { class: 'own', 'aria-label': 'Programs' }, OWN.map(([k, p]) => h('button', { 'data-own': k, onclick: () => openOwn(k) }, icon(k), h('span', {}, p.name))));
+const own = h('nav', { class: 'own', 'aria-label': 'Programs' }, OWN.map(([k, p]) => h('button', { 'data-own': k, onclick: () => openOwn(k) }, signOf(k), h('span', {}, p.name))));
 const narrow = matchMedia('(max-width: 760px)');
 const side = h('aside', {},
   h('div', { class: 'brand' }, icon('logo'), h('span', {}, 'Allodial Drive')),
   h('button', { class: 'add', onclick: (e) => menu(e.currentTarget, [
-    ...(narrow.matches ? OWN.map(([k, p]) => [p.name, () => openOwn(k)]) : []), // the bar of a phone has no room for them
+    ...(narrow.matches ? OWN.map(([k, p]) => [p.name, () => openOwn(k), null, k]) : []), // the bar of a phone has no room for them
     ['Upload files', () => picker.click()],
     ['New folder', () => { if (S.view !== 'files') go('files'); const f = add('folder', 'New folder', undefined, 0); render(); rename(f); }],
-    ...Object.entries(PROGRAMS).map(([k, p]) => [p.new, () => newFile(k)]),
+    ...Object.entries(PROGRAMS).filter(([, p]) => p.new).map(([k, p]) => [p.new, () => newFile(k), null, k]),
     ['New text file', () => { if (S.view !== 'files') go('files'); const f = add('text', 'Untitled.txt', words2body(''), 0); render(); view(f); }],
   ]) }, icon('add'), h('span', {}, 'Add')),
   nav, own,
@@ -421,7 +423,7 @@ function fill(el, { f, v }) {
   const says = S.query && found(v), where = says || (S.query || S.view !== 'files' ? pathOf(v.parent) : '');
   el.classList.toggle('inside', !!says);
   el.replaceChildren(thumb(f, v, isFolder(f) ? newest(f) : []),
-    h('div', { class: 'name' }, markOf(f), h('span', { title: v.name }, ...lit(v.name))),
+    h('div', { class: 'name' }, markOf(f), signOf(f.type), h('span', { title: v.name }, ...lit(v.name))),
     h('div', { class: 'where' }, where),
     h('div', { class: 'when' }, S.view === 'deleted' ? `Deleted ${when(v.t)}` : words.when(whenOf(f, v))),
     h('div', { class: 'size' }, isFolder(f) ? words.size(sizeOf(f)).replace('0 bytes', 'Empty') : words.size(v.size)));
@@ -625,16 +627,20 @@ function paper(f, v, edit) {
     if (!edit) return h('div', { class: 'paper text' }, b.text || '');
     const area = h('textarea', { class: 'paper text', spellcheck: 'false', 'aria-label': v.name, placeholder: 'Write something' });
     area.value = b.text || '';
-    let wait = 0, on = v.ver || 'mine';
+    let wait = 0, on = v.ver || 'mine', first = 0;
+    const draft = keepDrafts(f, { owes: () => !!wait || !!f.waiting, bytes: () => new TextEncoder().encode(area.value), on: () => on, says: edit.says });
+    area.end = () => draft.end();
     const save = () => {
       clearTimeout(wait);
+      first = 0;
       if (!wait || area.value === cur(f).body.text) return void (wait = 0);
       wait = 0;
       change([[f, { ...(cur(f).gone ? home(f) : {}), body: words2body(area.value), size: new Blob([area.value]).size, ver: null, on }]], 'edited');
       on = 'mine';
       edit();
     };
-    area.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(save, real ? 2000 : 900); });
+    // After a pause, and at the latest after ten seconds for somebody who never makes one.
+    area.addEventListener('input', () => { clearTimeout(wait); first ||= performance.now(); wait = setTimeout(save, Math.max(0, Math.min(real ? 2000 : 900, first + 1e4 - performance.now()))); draft.look(); });
     // What another computer writes shows up here, unless something is being typed. What is typed says which
     // version it goes on from, so nothing that came in between gets lost.
     area.fresh = async () => {
@@ -657,7 +663,7 @@ function paper(f, v, edit) {
     const says = h('p', {}, `A copy that you can edit here goes beside it. This one stays as it is.`);
     const make = h('button', { class: 'solid', onclick: async () => {
       make.disabled = true;
-      try { const made = await openAsOurs(f, v); if (!made) { make.disabled = false; return; } make.closest('dialog.viewer').leave(true); view(made); } catch (e) { make.disabled = false; says.textContent = `It can’t be read. ${e.message}`; }
+      try { const show = await openAsOurs(f, v); if (!show) { make.disabled = false; return; } await make.closest('dialog.viewer').leave(true); show(); } catch (e) { make.disabled = false; says.textContent = `It can’t be read. ${e.message}`; }
     } }, `Open in ${p.name}`);
     return h('div', { class: 'paper none' }, thumb(f, v), h('h2', {}, v.name), says, h('div', { class: 'actions' }, h('button', { class: 'quiet edge', onclick: () => download(f, v) }, 'Download'), make));
   }
@@ -666,6 +672,7 @@ function paper(f, v, edit) {
 }
 
 function view(f, history = false) {
+  if (PROGRAMS[f.type]?.whole) return PROGRAMS[f.type].whole();
   const from = items.get(f.id)?.firstChild.getBoundingClientRect();
   const past = S.time;
   let tape = null, t = past, sig = '';
@@ -676,6 +683,7 @@ function view(f, history = false) {
   let program = null;
   const sheet = () => {
     const v = at(f, t) || f.v[0];
+    stage.firstChild?.end?.();
     program?.close().catch(() => {});
     program = null;
     box.classList.toggle('full', !!programOf(f));
@@ -688,15 +696,17 @@ function view(f, history = false) {
   };
   // The bar keeps its buttons, and only what they say changes. One that is replaced while somebody presses it does nothing.
   const step = async (d) => { const o = around[(around.indexOf(f) + d + around.length) % around.length]; if (await close(true)) view(o); };
-  const shown = () => at(f, t) || f.v[0], name = h('h1', {}), about = h('span', {}), actions = h('div', { class: 'actions' });
+  const shown = () => at(f, t) || f.v[0], name = h('h1', {}), about = h('span', {}), state = h('span', { class: 'saves' }), actions = h('div', { class: 'actions' });
   const steps = [h('button', { class: 'round', 'aria-label': 'Previous file', onclick: () => step(-1) }, icon('back')), h('button', { class: 'round', 'aria-label': 'Next file', onclick: () => step(1) }, icon('next'))];
   const versions = h('button', { class: 'quiet', onclick: async () => { document.activeElement?.blur(); if (!await put()) return; history = !history; low.className = 'viewlow'; t = Infinity; draw(); } });
   const ours = h('button', { class: 'quiet', onclick: async () => {
     document.activeElement?.blur();
-    try { const made = await openAsOurs(f, at(f, t)); if (!made) return; await close(true); view(made); } catch (e) { toast(`It can’t be read. ${e.message}`); }
+    try { const show = await openAsOurs(f, at(f, t)); if (!show) return; await close(true); show(); } catch (e) { toast(`It can’t be read. ${e.message}`); }
   } });
   const save = h('button', { class: 'quiet', onclick: () => download(f, shown()) }, 'Download');
-  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), h('div', { class: 'title' }, name, about), actions);
+  bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), signOf(f.type) ?? '', h('div', { class: 'title' }, name, h('div', {}, about, state)), actions);
+  const SAYS = { owed: 'Not saved yet', kept: 'Draft kept on this computer', safe: 'Saved' };
+  topbar.says = (s) => { state.textContent = SAYS[s]; state.dataset.is = s; };
   function topbar() {
     const v = shown(), other = real && f.type === 'text' && !history && importer(f, v);
     name.textContent = v.name;
@@ -717,7 +727,7 @@ function view(f, history = false) {
     const title = h('strong', {}), what = h('span', {});
     const ok = h('button', { class: 'solid', onclick: async () => {
       const v = at(f, t);
-      await close(true);
+      if (!await close(true)) return;
       undoable([[f, { body: v.body, size: v.size, name: v.name, ver: v.ver }]], 'put back', `${v.name} is back to ${words.moment(v.t)}`);
     } }, 'Bring this version back');
     const move = (time) => {
@@ -743,6 +753,7 @@ function view(f, history = false) {
   }
   /** What was typed is written down before the program goes. If that fails it stays, as nothing else has it. */
   async function put() {
+    stage.firstChild?.end?.();
     try { await program?.close(); } catch (e) { toast(e.message); return false; }
     program = box.program = null;
     return true;
@@ -1415,7 +1426,7 @@ function popup(near, content, up) {
 addEventListener('pointerdown', (e) => { if (popped && !popped.contains(e.target)) closePopup(); }, true);
 
 function menu(near, entries, up) {
-  const box = h('div', { class: 'menu', role: 'menu' }, entries.filter(Boolean).map(([text, act, on]) => h('button', { role: 'menuitem', class: on ? 'on' : null, onclick: () => { closePopup(); act(); } }, text)));
+  const box = h('div', { class: 'menu', role: 'menu' }, entries.filter(Boolean).map(([text, act, on, kind]) => h('button', { role: 'menuitem', class: on ? 'on' : null, onclick: () => { closePopup(); act(); } }, kind && signOf(kind), text)));
   box.addEventListener('keydown', (e) => {
     const all = [...box.children], i = all.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }
@@ -1610,7 +1621,7 @@ function follow() {
       .sort((a, b) => b.here - a.here || b.seen - a.seen);
     [S.ready, S.keep] = [true, view.keep];
     render({ fresh: first });
-    if (first) starting?.();
+    if (first) { starting?.(); bringDrafts().catch((e) => console.warn(e)); }
     if (S.query) lookInside();
     joinVersions();
     for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();

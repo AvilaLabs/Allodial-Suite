@@ -17,8 +17,28 @@ Allodial Docs and Allodial Sheets open inside Drive. You can write in the same d
 at once, and both end with the same text. They open and save Word and Excel files too, though not
 everything in those comes along.
 
+Allodial Slides makes presentations and shows them, with your notes in a second window. It opens and saves
+PowerPoint files, though not everything in those comes along.
+
 Allodial Forms makes forms and surveys. People fill them in on your computer, or you send the form as a file
 and they send their answers back. Those answers aren't encrypted on the way. There is no link to a form yet.
+
+Allodial Notes is a board for notes, checklists, pictures and drawings. It can take in your notes from Google
+Keep. Reminders only show while the board is open.
+
+Allodial Photos shows the pictures in your Drive by date, with albums, search and editing. It takes in the zips that Google Photos
+gives you, with their dates and captions. It has no backup from a phone yet.
+
+Allodial PDF opens PDF files. You can fill in forms, write on pages, put pages in another order, and black out words so that they are
+really gone from the file. It doesn't sign files, and files with a password don't open in it.
+
+Allodial Mail reads and writes the email you already have, from Gmail, iCloud, Yahoo or another provider with IMAP. Your computer
+talks to the provider itself. The provider still sees your mail, but what Drive keeps of it is encrypted. So far it has only been
+tried with a stand-in for those providers, never with a real account. Outlook.com doesn't work yet.
+
+Allodial Calendar has a day, a week, a month and a list, understands events typed in plain English, and reads and writes the
+.ics files of Google, Apple and Outlook. It reminds you only while it is open. You also find it as a tab
+in Mail, where an invitation goes into it when you say yes.
 
 Allodial Contacts is an address book. It reads and writes the contact files of Google, Apple, Outlook and
 Android phones, but it doesn't sync with any of them.
@@ -35,7 +55,7 @@ need it. Drive makes an Allodial Key with you when you begin.
 
 You need Linux, Rust, and clang with llvm-ar.
 
-    rustup target add wasm32-unknown-unknown
+    rustup target add wasm32-unknown-unknown wasm32-wasip1
     web/build.sh
     cargo run -p allodial-drive -- demo ~/allodial-demo
 
@@ -54,7 +74,7 @@ The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are cal
 - A release of the Allodial Key app
 - Your own key for the folder program in the terminal, which only has the test words
 - A server on another computer
-- Searching inside PDFs and pictures
+- Searching inside pictures and scanned pages
 - Cleaning up what your computers told each other long ago
 - The app on macOS and Windows
 
@@ -64,7 +84,7 @@ Sharing with other people comes after that.
 ## More to read
 
 - [Storage](docs/STORAGE.md), how it works and what the server still learns
-- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Forms](docs/FORMS.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
+- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Slides](docs/SLIDES.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md), [Photos](docs/PHOTOS.md), [PDF](docs/PDF.md), [Mail](docs/MAIL.md), [Calendar](docs/CALENDAR.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
 - [Messages](docs/MESSAGES.md), how it works and what it doesn't stop
 - [Design](docs/DESIGN.md), what each program should do
 - [Sharing](docs/SHARING.md), the plan for more than one person

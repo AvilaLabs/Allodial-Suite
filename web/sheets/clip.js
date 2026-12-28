@@ -115,7 +115,7 @@ Object.assign(View.prototype, {
     if ((a.r2 - a.r1 + 1) * (a.c2 - a.c1 + 1) > MOST) { ui.toast('That is too much to copy at once'); return; }
     this.book.run();
     const rows = [];
-    for (let r = a.r1; r <= a.r2; r++) if (cut || s.hidden(r) !== 2) rows.push(r); // what a filter hides isn't copied
+    for (let r = a.r1; r <= a.r2; r++) if (s.hidden(r) !== 2) rows.push(r); // what a filter hides isn't copied or cut
     const text = [], cells = [], lines = [], light = rows.length * (a.c2 - a.c1 + 1) <= 40000;
     for (const r of rows) {
       const t = [], j = []; let tr = '';
@@ -167,16 +167,18 @@ Object.assign(View.prototype, {
     return { packed: ok ? v : null, style: s && typeof s === 'object' ? s : {}, note: typeof n === 'string' ? n : '', formula: typeof f === 'string' ? f : null, at: at.map((i) => (Number.isInteger(i) && i >= 0 ? i : 0)) };
   },
 
-  /** Cells from somewhere else. A selection that is a multiple of their size is filled with them. */
+  /** Merged areas that some rows of a paste would touch, and whether one of them goes beyond it. */
+  mergesAt(s, rows, c1, c2) { const set = new Set(s.merged.length ? rows : []), all = (m) => Array.from({ length: m.r2 - m.r1 + 1 }, (_, i) => set.has(m.r1 + i)), cut = s.merged.filter((m) => m.c1 <= c2 && m.c2 >= c1 && all(m).includes(true)); return [cut, cut.some((m) => m.c1 < c1 || m.c2 > c2 || all(m).includes(false))]; },
+  /** Cells from somewhere else. A selection that is a multiple of their size is filled with them. Rows that a filter hides are passed over. */
   pasteCells(rows, merged = []) {
     const s = this.sheet, { book } = this, a = this.trimmed(this.range), h0 = rows.length, w0 = rows.reduce((m, l) => Math.max(m, l.length), 1), [th, tw] = this.times(a, h0, w0);
-    if (a.r1 + h0 * th > ROWS || a.c1 + w0 * tw > COLS) { ui.toast('There is no room for it here'); return false; }
     if (h0 * th * w0 * tw > MOST) { ui.toast('That is too much to paste at once'); return false; }
-    const to = { r1: a.r1, c1: a.c1, r2: a.r1 + h0 * th - 1, c2: a.c1 + w0 * tw - 1 }, cut = s.merged.filter((m) => m.r1 <= to.r2 && m.r2 >= to.r1 && m.c1 <= to.c2 && m.c2 >= to.c1);
-    if (h0 * w0 > 1 && cut.some((m) => m.r1 < to.r1 || m.r2 > to.r2 || m.c1 < to.c1 || m.c2 > to.c2)) { ui.toast('Merged cells are in the way'); return false; }
+    const into = this.rowsFrom(a.r1, h0 * th); if (into.length < h0 * th || a.c1 + w0 * tw > COLS) { ui.toast('There is no room for it here'); return false; }
+    const to = { r1: into[0], c1: a.c1, r2: into[into.length - 1], c2: a.c1 + w0 * tw - 1 }, [cut, over] = this.mergesAt(s, into, to.c1, to.c2);
+    if (h0 * w0 > 1 && over) { ui.toast('Merged cells are in the way'); return false; }
     const steps = [], wrap = [];
-    for (let r = to.r1; r <= to.r2; r++) for (let c = to.c1; c <= to.c2; c++) {
-      const i = (r - to.r1) % h0, k = (c - to.c1) % w0, x = rows[i][k];
+    for (const [n, r] of into.entries()) for (let c = to.c1; c <= to.c2; c++) {
+      const i = n % h0, k = (c - to.c1) % w0, x = rows[i][k];
       if (x === undefined) continue;
       const was = s.styleId(r, c), base = { t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c) };
       if (!x) { steps.push({ ...base, e: Sheets.pack(null, x === null ? '' : was) }); continue; }
@@ -200,40 +202,46 @@ Object.assign(View.prototype, {
       steps.push({ ...base, e: Sheets.pack(v, st, x.note || ''), ...(f && { f }) });
     }
     const list = merged.filter((m) => m.r2 < h0 && m.c2 < w0);
-    if (cut.length || list.length) { const all = s.merged.filter((m) => !cut.includes(m)); if (th * tw < 200) for (let i = 0; i < th; i++) for (let k = 0; k < tw; k++) for (const m of list) all.push({ r1: to.r1 + i * h0 + m.r1, r2: to.r1 + i * h0 + m.r2, c1: to.c1 + k * w0 + m.c1, c2: to.c1 + k * w0 + m.c2 }); if (cut.length) steps.unshift(this.mergeStep(s, [])); steps.push(this.mergeStep(s, all)); }
+    if (cut.length || list.length) { const all = s.merged.filter((m) => !cut.includes(m)); if (th * tw < 200) for (let i = 0; i < th; i++) for (let k = 0; k < tw; k++) for (const m of list) this.lay(all, into[i * h0 + m.r1], into[i * h0 + m.r2], m, to.c1 + k * w0); if (cut.length) steps.unshift(this.mergeStep(s, [])); steps.push(this.mergeStep(s, all)); }
     return this.run(steps, { after: () => { this.choose(to); return this.taller(s, wrap); } });
   },
+  /** Adds a merged area that came along, unless there are filtered rows in between now. */
+  lay(all, r1, r2, m, c) { if (r2 - r1 === m.r2 - m.r1) all.push({ r1, r2, c1: c + m.c1, c2: c + m.c2 }); },
   /** How many times something fits into what is selected. */
-  times(a, h0, w0) { const H = a.r2 - a.r1 + 1, W = a.c2 - a.c1 + 1; return H % h0 === 0 && W % w0 === 0 ? [H / h0, W / w0] : H % h0 === 0 && W === 1 ? [H / h0, 1] : W % w0 === 0 && H === 1 ? [1, W / w0] : [1, 1]; },
+  times(a, h0, w0) { const H = this.rowsOf(a.r1, a.r2).length || 1, W = a.c2 - a.c1 + 1; return H % h0 === 0 && W % w0 === 0 ? [H / h0, W / w0] : H % h0 === 0 && W === 1 ? [H / h0, 1] : W % w0 === 0 && H === 1 ? [1, W / w0] : [1, 1]; },
 
   /** Cells of this file that were copied or cut. `values` leaves formulas and looks behind, and `looks` takes only the looks. */
   pasteOwn(clip, r, c, { values, looks } = {}) {
     const from = this.book.sheet(clip.sheet), a = clip.area, s = this.sheet;
     if (!from) return false;
+    const rows = clip.rows || Array.from({ length: a.r2 - a.r1 + 1 }, (_, i) => a.r1 + i);
     if (clip.cut) {
-      const to = { r1: r, c1: c, r2: r + a.r2 - a.r1, c2: c + a.c2 - a.c1 };
-      if (!this.move(from, a, s, r, c)) return false;
+      const into = this.rowsFrom(r, rows.length), to = { r1: into[0], c1: c, r2: into[into.length - 1], c2: c + a.c2 - a.c1 };
+      if (!this.move(from, a, s, r, c, rows, into)) return false;
       this.clip = null; this.choose(to);
       return true;
     }
-    const rows = clip.rows || Array.from({ length: a.r2 - a.r1 + 1 }, (_, i) => a.r1 + i), h0 = rows.length, w0 = a.c2 - a.c1 + 1, sel = this.trimmed(this.range), [th, tw] = r === sel.r1 && c === sel.c1 ? this.times(sel, h0, w0) : [1, 1];
-    const to = { r1: r, c1: c, r2: r + h0 * th - 1, c2: c + w0 * tw - 1 };
-    if (to.r2 >= ROWS || to.c2 >= COLS) { ui.toast('There is no room for it here'); return false; }
+    const h0 = rows.length, w0 = a.c2 - a.c1 + 1, sel = this.trimmed(this.range), [th, tw] = r === sel.r1 && c === sel.c1 ? this.times(sel, h0, w0) : [1, 1];
     if (h0 * th * w0 * tw > MOST) { ui.toast('That is too much to paste at once'); return false; }
-    const cut = s.merged.filter((m) => m.r1 <= to.r2 && m.r2 >= to.r1 && m.c1 <= to.c2 && m.c2 >= to.c1);
-    if (h0 * w0 > 1 && cut.some((m) => m.r1 < to.r1 || m.r2 > to.r2 || m.c1 < to.c1 || m.c2 > to.c2)) { ui.toast('Merged cells are in the way'); return false; }
+    const into = this.rowsFrom(r, h0 * th), to = { r1: into[0], c1: c, r2: into[into.length - 1], c2: c + w0 * tw - 1 };
+    if (into.length < h0 * th || to.c2 >= COLS) { ui.toast('There is no room for it here'); return false; }
+    const [cut, over] = this.mergesAt(s, into, to.c1, to.c2);
+    if (h0 * w0 > 1 && over) { ui.toast('Merged cells are in the way'); return false; }
     const steps = [];
-    for (let i = to.r1; i <= to.r2; i++) for (let k = to.c1; k <= to.c2; k++) {
-      const sr = rows[(i - to.r1) % h0], sc = a.c1 + ((k - to.c1) % w0), x = from.cell(sr, sc);
+    for (const [n, i] of into.entries()) for (let k = to.c1; k <= to.c2; k++) {
+      const sr = rows[n % h0], sc = a.c1 + ((k - to.c1) % w0), x = from.cell(sr, sc);
       if (values) { const v = x ? x.val : null; steps.push(this.value(s, i, k, v, styleOf(from.styleId(sr, sc)).format)); continue; }
       if (looks) { const was = s.cell(i, k), e = was && !was.empty ? this.book.pack(was) : null, st = from.styleId(sr, sc); steps.push({ t: 'cell', s: s.id, r: s.R.id(i), c: s.C.id(k), e: Array.isArray(e) ? Sheets.pack(e[0], st, e[2], e[3]) : Sheets.pack(e, st), ...(was?.f && { f: was.f }) }); continue; }
       const step = x?.from ? this.value(s, i, k, x.val) : this.copied(x, s, i, k);
       if ((!x || !x.s) && from.styleId(sr, sc)) { const e = step.e; step.e = Array.isArray(e) ? Sheets.pack(e[0], from.styleId(sr, sc), e[2], e[3]) : Sheets.pack(e, from.styleId(sr, sc)); }
       steps.push(step);
     }
-    if (!values && !clip.rows) steps.push(...this.along(from, a, s, r, c, h0 * th > h0 ? h0 * th : 0, w0 * tw > w0 ? w0 * tw : 0));
+    if (!values && !clip.rows) {
+      const parts = [], wide = tw > 1 ? w0 * tw : 0; if (to.r2 - to.r1 + 1 === into.length) parts.push({ ...a, r: to.r1 }); else for (const [n, i] of into.entries()) { const l = parts[parts.length - 1]; if (n % h0 && i === into[n - 1] + 1) l.r2++; else parts.push({ ...a, r1: rows[n % h0], r2: rows[n % h0], r: i }); }
+      steps.push(...this.along(from, parts, s, c, { high: parts.length === 1 && th > 1 ? h0 * th : 0, wide }));
+    }
     const list = values || clip.rows ? [] : from.merged.filter((m) => m.r1 >= a.r1 && m.r2 <= a.r2 && m.c1 >= a.c1 && m.c2 <= a.c2);
-    if (!values && !looks && (cut.length || list.length)) { const all = s.merged.filter((m) => !cut.includes(m)); for (let i = 0; i < th; i++) for (let k = 0; k < tw; k++) for (const m of list) all.push({ r1: r + i * h0 + m.r1 - a.r1, r2: r + i * h0 + m.r2 - a.r1, c1: c + k * w0 + m.c1 - a.c1, c2: c + k * w0 + m.c2 - a.c1 }); if (cut.length) steps.unshift(this.mergeStep(s, [])); steps.push(this.mergeStep(s, all)); }
+    if (!values && !looks && (cut.length || list.length)) { const all = s.merged.filter((m) => !cut.includes(m)); for (let i = 0; i < th; i++) for (let k = 0; k < tw; k++) for (const m of list) this.lay(all, into[i * h0 + m.r1 - a.r1], into[i * h0 + m.r2 - a.r1], m, c + k * w0 - a.c1); if (cut.length) steps.unshift(this.mergeStep(s, [])); steps.push(this.mergeStep(s, all)); }
     return this.run(steps, { after: () => this.choose(to) });
   },
   /** From a menu, where the browser may not let a page see the clipboard. */
