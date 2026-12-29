@@ -490,11 +490,15 @@ fn how_a_group_is_run() {
         w.with(3, |p, now, r| p.write(at[3], "still here?", How::default(), now, r)),
         Err("You aren't in this group.")
     );
-    // Somebody leaves, and nothing of it is left on their phone after the others know.
+    // Somebody leaves, and their texts are gone at once. The keys stay for a day after the others know, because the change could still lose
+    // to another one, and then only this phone can make it again.
     assert_eq!(w.with(2, |p, _, _| p.remove(at[2])), Err("Leave the group first."));
     w.with(2, |p, now, _| p.leave(at[2], now).unwrap());
+    assert!(w.people[2].phone.lock().unwrap().contact(at[2]).unwrap().log.is_empty());
     w.all_turn(300);
     w.pass(700);
+    w.all_turn(300);
+    w.pass(DAY + 700);
     w.all_turn(300);
     assert!(w.people[2].phone.lock().unwrap().contact(at[2]).is_none());
     assert!(!w.people[2].notes.all.lock().unwrap().keys().any(|k| k.starts_with("g/")));
@@ -844,6 +848,10 @@ impl World {
                 let back = |p: &Person| p.broken >= s.at;
                 if s.gone && have && !back(writer) {
                     out.push(format!("{seed}: {i} still has {text:.20}, which is gone"));
+                }
+                // Not even what was still on its way when they came in.
+                if have && !s.to.contains(&me[&i]) {
+                    out.push(format!("{seed}: {i} came later and has {text:.20}, sent at {}", s.at));
                 }
                 if !s.gone && !have && there && !back(writer) && !back(reader) && !gap && me.get(&s.by) == Some(&s.me) {
                     out.push(format!("{seed}: {i} doesn't have {text:.20}, sent at {}", s.at));

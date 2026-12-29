@@ -14,8 +14,8 @@ part most likely to fail. So the phone holds what it needs from day to day, and 
 - To tell your contacts that you have a new phone.
 - To open old messages.
 
-There is no account, no phone number and no list of users. One person has one phone at a time in this version. Groups, a second computer and
-payments aren't built, and section 12 says what room is left for them.
+There is no account, no phone number and no list of users. One person has one phone at a time in this version. A second computer and
+payments aren't built, and section 12 says what room is left for them. Groups have [a document of their own](GROUPS.md).
 
 
 ## 2. The keys
@@ -281,7 +281,7 @@ If the phone is lost or stolen, you take the device to a new one.
 If you type words that Messages already knows on this server, a new phone doesn't begin. It would write an empty address book over the real one. The app
 says that the key is in use and offers to move your contacts over.
 
-Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch. The app does it every six
+Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch, and a second piece of the same size for groups. The app does it every six
 minutes for now, since it also sends ten times as often. It has your
 contacts, their public keys and the secret you share with each. It has no messages. It is written whether or not anything changed, because
 otherwise the host would see when you add somebody. So a contact from the last hour isn't in it, and the app shows that on their page. It is looked
@@ -427,7 +427,7 @@ the app when it needs them.
 
 Every record has a kind, and a program that doesn't know one says so in its place.
 
-- *Groups.* Every member would have a pair of keys and a conversation with each of the others, and a message goes to each of them.
+- *Groups.* [GROUPS.md](GROUPS.md) has the design. The library has them, and the app has no screens for them yet.
 - *A second computer* would need the same between your own devices.
 - *Payments.* A request to pay can be signed like an answer to *Prove it*.
 - *Conversations only on the device,* where the phone carries records that it can't open.
@@ -452,7 +452,8 @@ them. You can also look around with public test words. Everybody who knows those
 | Voice and video calls | built. [Calls](CALLS.md) says what was measured and what nobody has tried yet |
 | Twenty games | built. Eight ball, cups, letter blocks, draw and guess, archery, darts, basketball, mini golf and crokinole can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
-| Tor, groups, payments, conversations only on the device | not built |
+| Groups | built below the app, without screens. [Groups](GROUPS.md) says how they work and what was tested |
+| Tor, payments, conversations only on the device | not built |
 | Messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |
 
 **Which parts follow something known.** The Double Ratchet with sealed headers, the Noise patterns IX and IK, commitments before a short

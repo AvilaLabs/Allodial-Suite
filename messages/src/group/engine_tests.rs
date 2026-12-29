@@ -1263,6 +1263,36 @@ fn notes_from_before_the_last_box_key_find_back() {
     }
 }
 
+/// The one who started the group changed something at the same moment, and the phone of the one who left is gone by then.
+#[test]
+fn whoever_left_is_taken_out_even_if_that_was_lost() {
+    let mut w = World::new(7, 4, 0);
+    w.calm(100);
+    let (t, gone) = (Trouble::default(), w.all[3].id());
+    w.all[3].group.as_mut().unwrap().wish(Kind::Leave { upto: 0 }, w.now);
+    let first = w.lane.len();
+    for _ in 0..10 {
+        w.now += 10;
+        w.turn(3, &t);
+    }
+    assert!(!w.all[3].group.as_ref().unwrap().is_member() && w.lane.len() > first);
+    w.all[0].hidden.extend(first..w.lane.len());
+    w.all[0].group.as_mut().unwrap().wish(Kind::Name("At the same moment".into()), w.now);
+    w.turn(0, &t);
+    let p = &mut w.all[3];
+    (p.group, p.pending, p.notes) = (None, None, BTreeMap::new());
+    let there = |w: &World| {
+        let has = |i: &usize| w.all[*i].group.as_ref().unwrap().state().member(&gone).is_some();
+        (0..3).filter(has).count()
+    };
+    w.quiet(60, 60);
+    assert_eq!((there(&w), w.all[1].group.as_ref().unwrap().state().name.as_str()), (3, "At the same moment"));
+    w.quiet(2 * 288, 300);
+    assert_eq!(there(&w), 0);
+    let key = |i: usize| w.all[i].group.as_ref().unwrap().current().map(|e| (e.id, e.rows.len()));
+    assert!((1..3).all(|i| key(i) == key(0)) && key(0).is_some_and(|k| k.1 == 3), "a new key for the three");
+}
+
 /// Too slow for every time: `cargo test -- --ignored fifty`.
 #[test]
 #[ignore]

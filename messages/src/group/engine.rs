@@ -217,6 +217,8 @@ struct Raw {
 }
 
 type Sum = [u8; 4];
+/// For each phone, how many of its records somebody has without a gap, and the hash over them if they said it.
+type Counts = BTreeMap<(Mid, u32), (u32, Option<Sum>)>;
 const FIRST_SUM: Sum = [1; 4];
 
 /// All zeros stand for a sum that isn't known, because what came before isn't here. Then all that follow aren't known either.
@@ -409,8 +411,8 @@ struct Heard {
 enum About {
     Own(u32),
     Relay(Spot, Option<u8>),
-    /// The same, sealed for one member.
-    One(Spot, Mid),
+    /// One of those with this number, sealed for one member.
+    One(Spot, Digest, Mid),
     /// Another one with the same number.
     Twin(Spot, Digest),
     Change(Cid),
@@ -757,7 +759,7 @@ impl Group {
         let mut behind: Vec<(&Mid, Eid)> = others.filter_map(|(m, h)| Some((m, self.common(m, &h.news)?.id))).collect();
         behind.sort();
         let turn = self.news_no as usize;
-        Some(if behind.is_empty() || turn % 2 == 0 { last } else { behind[turn / 2 % behind.len()].1 })
+        Some(if behind.is_empty() || turn.is_multiple_of(2) { last } else { behind[turn / 2 % behind.len()].1 })
     }
 
     /// Whom a change of ours or a new key has to reach is told under a key that they have.
@@ -798,6 +800,7 @@ impl Group {
     }
 
     /// `at` is what the boxes are bound to, and `roster` says who they are for.
+    #[allow(clippy::too_many_arguments)]
     fn open_boxes(&mut self, at: &Cid, roster: &Cid, b: &Boxes, clock: u64, change: bool, now: u64, random: Random) {
         let (group, id) = (self.chain.group, b.id());
         let Some(s) = self.chain.state_at(roster) else { return };
@@ -1019,6 +1022,7 @@ impl Group {
 
     /// Takes a record of ours. It goes out as soon as there is a key that exactly the members have. It gets its number when all of the
     /// lane was read, so that a phone with old notes doesn't use one twice.
+    #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
         body: Vec<u8>,
@@ -1151,6 +1155,21 @@ impl Group {
             Kind::Leave { .. } => 2,
             _ => 1,
         };
+        // Somebody left, and that was lost to another side. Their program says it again. If it is gone by then, an admin's program does it,
+        // the most senior one first.
+        let turn_of = self.state().admins.iter().position(|a| *a == self.me);
+        if let Some(k) = turn_of {
+            let due = |at: u64| (at >> CLOCK_SECOND) + DAY + k as u64 * 1800 < now;
+            let open =
+                |who: &Mid| !self.wishes.iter().any(|w| matches!(&w.kind, Kind::Remove { who: o, .. } if o == who));
+            let left =
+                self.chain.left().into_iter().filter(|(who, at)| {
+                    *who != self.me && due(*at) && open(who) && self.state().outranks(&self.me, who)
+                });
+            for who in left.map(|l| l.0).collect::<BTreeSet<_>>() {
+                self.wish(Kind::Remove { who, upto: 0 }, now);
+            }
+        }
         self.wishes.sort_by_key(|w| turn(&w.kind));
         let (mut i, mut bare) = (0, false);
         while i < self.wishes.len() {
@@ -1512,7 +1531,8 @@ impl Group {
         if s.no > 0 && self.limit(&s.by, s.generation).is_none_or(|l| s.no > l) {
             return;
         }
-        if self.parts.contains_key(&digest) {
+        // One that was deleted while it was still under way comes without its text, and the rest of the slices never does.
+        if self.parts.contains_key(&digest) && p.whole().is_none() {
             return;
         }
         let Some(key) = self.signer(&s.by, s.generation) else { return };
@@ -1836,7 +1856,7 @@ impl Group {
     }
 
     /// What somebody has, for each phone whose records count.
-    fn has(&self, m: &Mid) -> Option<BTreeMap<(Mid, u32), (u32, Option<Sum>)>> {
+    fn has(&self, m: &Mid) -> Option<Counts> {
         let n = &self.heard.get(m)?.news;
         let s = self.chain.state_at(self.chain.named(&n.head)?)?;
         let mut all: BTreeMap<_, _> = s.ended.iter().map(|e| ((e.id, e.generation), (e.upto, None))).collect();
@@ -1932,6 +1952,15 @@ impl Group {
                 .is_none_or(|s| e.rows.iter().all(|r| s.member(&r.who).is_some_and(|m| m.generation <= r.generation)))
     }
 
+    /// The last key that somebody has and under which a record can be sent once more, because all who have it were meant.
+    fn key_for(&self, r: &Raw, m: &Mid, n: &News) -> Option<Eid> {
+        let fits = |e: &&Epoch| {
+            let both = n.epochs.contains(&e.id) && self.mine_in(e).is_some() && e.has(m);
+            both && e.roster != [0; 32] && e.rows.iter().all(|x| self.is_for_phone(r, &x.who, x.generation))
+        };
+        self.epochs.iter().filter(fits).max_by_key(|e| (e.clock, e.id)).map(|e| e.id)
+    }
+
     /// What somebody doesn't have although it stood in the lane before the place up to which they have read it. And under which key
     /// they can be given it, so that nobody else sees something that wasn't for them.
     fn lacks(&self, m: &Mid) -> Vec<(About, Eid)> {
@@ -1975,16 +2004,20 @@ impl Group {
             let Some(most) = self.limit(by, *g) else { continue };
             let have = has.get(&(*by, *g)).map_or(0, |h| h.0);
             let asked = n.bare.iter().filter(|s| (s.by, s.generation) == (*by, *g) && s.no <= have).map(|s| s.no);
-            for no in (have + 1..=log.count().min(most)).take(12).chain(asked) {
+            // Also those behind one that is missing everywhere, so that all stop waiting for that at the same time.
+            let new = log.raw.range(have.saturating_add(1)..).map(|(no, _)| *no).take_while(|no| *no <= most).take(12);
+            let mut next = have;
+            for no in new.chain(asked) {
+                next += u32::from(no == next + 1);
                 let Some(r) = log.raw.get(&no).filter(|r| r.at > 0 && !self.comes(&named(&r.digest), &reach)) else {
                     continue;
                 };
+                if no > next && n.epochs.iter().any(|e| self.copies(&named(&r.digest), e).is_some()) {
+                    // They can have it by now and don't count it yet.
+                    continue;
+                }
                 let spot = Spot { by: *by, generation: *g, no };
-                let fits = |e: &&Epoch| {
-                    let both = n.epochs.contains(&e.id) && self.mine_in(e).is_some() && e.has(m);
-                    both && e.rows.iter().all(|x| self.is_for_phone(r, &x.who, x.generation))
-                };
-                let open = self.epochs.iter().filter(fits).max_by_key(|e| (e.clock, e.id));
+                let open = self.key_for(r, m, n);
                 let bare = match &r.signed.body {
                     Body::Whole(_) => None,
                     Body::Hash(_, why) => Some(*why),
@@ -1997,8 +2030,8 @@ impl Group {
                 }
                 match open {
                     _ if bare.is_some() => out.push((About::Relay(spot, None), under)),
-                    Some(e) => out.push((About::Relay(spot, None), e.id)),
-                    None if self.meant(r, m) => out.push((About::One(spot, *m), under)),
+                    Some(e) => out.push((About::Relay(spot, None), e)),
+                    None if self.meant(r, m) => out.push((About::One(spot, r.digest, *m), under)),
                     None if no <= have => {}
                     None if before => out.push((About::Relay(spot, Some(Why::Before as u8)), under)),
                     None if old => out.push((About::Relay(spot, Some(Why::Lost as u8)), under)),
@@ -2014,12 +2047,24 @@ impl Group {
         let Some(log) = self.logs.get(&(by, generation)) else { return };
         let other = |(no, s): (u32, &[u8; 8])| log.short(no).filter(|o| o != s).map(|_| no);
         let all: Vec<u32> = (from..).zip(sums).filter_map(other).take(4).collect();
-        let twins: Vec<_> = log.twins.iter().map(|t| (t.signed.front.spot, t.digest)).collect();
+        let Some(Heard { news: n, .. }) = self.heard.get(who) else { return };
+        let Some(common) = self.common(who, n).map(|e| e.id) else { return };
+        let mut out = vec![];
         for no in all {
-            self.try_job(who, About::Relay(Spot { by, generation, no }, None), None);
-            for (s, d) in twins.iter().filter(|t| t.0.no == no) {
-                self.try_job(who, About::Twin(*s, *d), None);
+            let spot = Spot { by, generation, no };
+            let twins = log.twins.iter().filter(|t| t.signed.front.spot.no == no).map(|t| (t, false));
+            for (r, first) in log.raw.get(&no).map(|r| (r, true)).into_iter().chain(twins) {
+                // Whoever came later may have the key of now, and this isn't for them.
+                match self.key_for(r, who, n) {
+                    Some(e) if first => out.push((About::Relay(spot, None), e)),
+                    Some(e) => out.push((About::Twin(spot, r.digest), e)),
+                    None if self.meant(r, who) => out.push((About::One(spot, r.digest, *who), common)),
+                    None => {}
+                }
             }
+        }
+        for (about, under) in out {
+            self.try_job(who, about, Some(under));
         }
     }
 
@@ -2074,9 +2119,10 @@ impl Group {
             }
             About::Relay(s, None) => raw(s)?.signed.clone(),
             About::Relay(s, Some(k)) => raw(s)?.signed.bare(bare(k)),
-            About::One(s, m) => {
+            About::One(s, d, m) => {
                 let mut plain = Writer::default();
-                raw(s)?.signed.write(&mut plain);
+                let log = self.logs.get(&(s.by, s.generation))?;
+                log.raw.get(&s.no).into_iter().chain(&log.twins).find(|r| r.digest == *d)?.signed.write(&mut plain);
                 self.wrap(&self.one(m, &plain.0, random)?, me, now, random)
             }
             About::ChangeFor(c, m) => {
@@ -2112,8 +2158,10 @@ impl Group {
         let now = self.current()?;
         let r = self.logs.get(&(self.me, self.generation))?.raw.get(&no)?;
         let there = |x: &Row| self.state().member(&x.who).is_some_and(|m| m.generation <= x.generation);
+        // At a door only one writes, and everybody who knows the door can read, also those who were removed.
         let fits = |e: &&Epoch| {
-            self.mine_in(e).is_some() && e.rows.iter().all(|x| there(x) && self.is_for_phone(r, &x.who, x.generation))
+            let here = e.roster != [0; 32] && self.mine_in(e).is_some();
+            here && e.rows.iter().all(|x| there(x) && self.is_for_phone(r, &x.who, x.generation))
         };
         let old = || self.epochs.iter().filter(fits).max_by_key(|e| (e.clock, e.id));
         Some(Some(now).filter(fits).or_else(old).map_or((now.id, false), |e| (e.id, true)))
@@ -2121,7 +2169,6 @@ impl Group {
 
     /// Finds the key for a job and what goes out, and takes away those that nobody needs any more.
     fn ready(&mut self, me: &Pair, now: u64, random: Random) {
-        let now_id = self.current().map(|e| e.id);
         let last = self.last_epoch();
         let mut i = 0;
         while i < self.jobs.len() {
@@ -2138,7 +2185,6 @@ impl Group {
                 (_, true) => j.under,
                 (About::Own(_), _) => mine.map(|m| m.0),
                 (About::Change(_) | About::ChangeFor(..) | About::Key(_) | About::Sums(..), _) => last,
-                (About::Relay(_, None) | About::Twin(..), _) if j.under.is_none() => now_id,
                 _ => None,
             };
             let about = j.about.clone();
@@ -2151,6 +2197,12 @@ impl Group {
                 (Some(Load::Signed(s)), Some((_, false))) => Some(Load::Signed(Box::new(s.bare(Why::Before)))),
                 (load, _) => load,
             };
+            let gone = |no: &u32| self.logs.get(&(self.me, self.generation)).is_none_or(|l| !l.raw.contains_key(no));
+            if matches!(&about, About::Own(no) if gone(no)) {
+                // Everybody was heard to have it, and it was cleared away here.
+                self.jobs.remove(i);
+                continue;
+            }
             if under.is_none() && own {
                 // It waits for a key.
                 i += 1;
@@ -2305,12 +2357,14 @@ impl Group {
             let asked = self.heard.values().flat_map(|h| &h.news.bare).filter(|s| (s.by, s.generation) == (*m, *g));
             let ours = self.bare.keys().filter(|s| (s.by, s.generation) == (*m, *g));
             let asked = asked.chain(ours).map(|s| s.no.saturating_sub(1)).min().unwrap_or(u32::MAX);
-            // Whoever has as many and not the same still lacks one of two with the same number.
-            let same = |n: u32, s: Option<Sum>| {
-                let both = log.sum_at(n).zip(s).filter(|(a, b)| ![a, b].contains(&&NO_SUM));
-                both.is_none_or(|(a, b)| a == b)
+            // Whoever has as many and not the same still lacks one of two with the same number. As long as we have fewer than they do,
+            // nobody can tell, and it can be us.
+            let same = |n: u32, s: Option<Sum>| match (log.sum_at(n), s) {
+                (_, None) => true,
+                (None, Some(_)) => n <= log.count(),
+                (Some(a), Some(b)) => a == b || [a, b].contains(&NO_SUM),
             };
-            let of = |h: &Option<BTreeMap<_, (u32, Option<Sum>)>>| {
+            let of = |h: &Option<Counts>| {
                 h.as_ref().and_then(|h| h.get(&(*m, *g))).filter(|h| same(h.0, h.1)).map_or(0, |h| h.0)
             };
             let all = has.iter().map(of).min().unwrap_or(u32::MAX).min(asked);
@@ -2627,9 +2681,10 @@ impl Group {
         Some((group, best, last.map_or(known, |l| line[l]), self.boxes.get(&self.me)?.2))
     }
 
-    /// Whether somebody at the door has confirmed that we aren't in the group any more.
+    /// Whether somebody at the door has confirmed twice, a day apart, that we aren't in the group any more, and nothing has to be told to
+    /// those who don't know. After the first time another side of the list could still win, and only we can say again that we leave.
     pub fn is_over(&self) -> bool {
-        self.out.is_some_and(|o| o.1 > 0)
+        self.out.is_some_and(|o| o.1 > 1) && self.jobs.is_empty()
     }
 
     /// Whether whoever stands at the door can go.
