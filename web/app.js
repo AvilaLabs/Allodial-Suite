@@ -256,7 +256,7 @@ function marks(f) {
 
 // ---- the window ---------------------------------------------------------------------------------------
 
-const items = new Map();
+const items = new Map(); // the files that are drawn, each with its element
 const list = h('div', { id: 'list', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Files', tabindex: 0 });
 const page = h('div', { id: 'page' });
 const head = h('div', { id: 'head' });
@@ -355,15 +355,16 @@ const sorting = () => (S.view === 'app' ? S.sortApp : S.sort);
 
 const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 
-/** What is in each folder at the time that is shown, as [file, version]. While the list is drawn it is made once for all of it. */
-let within = null;
+/** What is in each folder at the time that is shown, as [file, version]. While the list is drawn it is made at most once for all of it. */
+let within = null, once = false;
 function contents() {
   if (within) return within;
   const all = new Map();
   for (const f of S.files.values()) { const v = at(f, S.time); if (!v || v.gone) continue; const l = all.get(v.parent); if (l) l.push([f, v]); else all.set(v.parent, [[f, v]]); }
+  if (once) within = all;
   return all;
 }
-function atOnce(f) { within = contents(); try { return f(); } finally { within = null; } }
+function atOnce(f) { once = true; try { return f(); } finally { once = false; within = null; } }
 
 function sizeOf(f, all) {
   if (!isFolder(f)) return at(f, S.time)?.size || 0;
@@ -384,15 +385,16 @@ function whenOf(f, v = at(f, S.time), all) {
 function render({ from = null, fresh = false } = {}) {
   const files = LISTS.includes(S.view);
   const want = files ? atOnce(shown) : [];
-  for (const id of [...S.picked]) if (!want.some((i) => i.f.id === id)) S.picked.delete(id);
+  there = want; places = new Map(want.map((i, n) => [i.f.id, n]));
+  for (const id of [...S.picked]) if (!places.has(id)) S.picked.delete(id);
 
   const before = new Map();
-  if (!fresh) for (const [id, el] of items) if (el.firstChild) before.set(id, [el.getBoundingClientRect(), el.firstChild.getBoundingClientRect()]);
-  const seen = new Set(want.map((i) => i.f.id)), scroll = $('#scroll');
+  if (!fresh) for (const [id, el] of items) before.set(id, [el.getBoundingClientRect(), el.firstChild.getBoundingClientRect()]);
+  const scroll = $('#scroll');
   const box = scroll.getBoundingClientRect();
   const near = (r) => r.bottom > box.top - 200 && r.top < box.bottom + 200;
 
-  for (const [id, el] of items) if (!seen.has(id)) {
+  for (const [id, el] of items) if (!places.has(id)) {
     const r = before.get(id)?.[0];
     if (r && near(r) && !still() && !el.dataset.taken) {
       const ghost = el.cloneNode(true);
@@ -411,21 +413,12 @@ function render({ from = null, fresh = false } = {}) {
   list.dataset.view = S.view;
   list.hidden = !files;
   document.body.classList.toggle('then', S.time !== Infinity);
-  // Of many only those that somebody can see have something in them. The others keep their place.
+  // Of many only those are drawn that somebody can see, and those close to them.
   many = want.length > MANY;
   list.classList.toggle('far', many);
-  let spot = list.firstElementChild;
-  atOnce(() => {
-    for (const i of want) {
-      let el = items.get(i.f.id);
-      if (!el) items.set(i.f.id, (el = h('div', { class: 'item', role: 'option', id: 'i-' + i.f.id, 'data-id': i.f.id })));
-      el.of = i;
-      if (!many || el.firstChild || i === want[0]) fill(el, i); else hollow(el);
-      if (spot === el) spot = spot.nextElementSibling; else list.insertBefore(el, spot);
-    }
-  });
+  if (many) measure(); else { grid = null; list.style.height = ''; atOnce(() => draw(want.map((_, n) => n), true)); }
   if (fresh) scroll.scrollTop = 0;
-  fillNear();
+  fillNear(true);
 
   if (fresh) {
     if (!still()) {
@@ -435,7 +428,7 @@ function render({ from = null, fresh = false } = {}) {
     }
   } else if (!still()) {
     // First all of them stop, then all are measured, and then they move. In turns the browser would lay out the page again for each.
-    const drawn = [...items].filter(([, el]) => el.firstChild), parts = new Set(drawn.flatMap(([, el]) => [el, el.firstChild]));
+    const drawn = [...items], parts = new Set(drawn.flatMap(([, el]) => [el, el.firstChild]));
     for (const a of list.getAnimations({ subtree: true })) if (parts.has(a.effect.target) && !a.effect.pseudoElement) a.cancel();
     const now = drawn.map(([id, el]) => [el, el.getBoundingClientRect(), el.firstChild.getBoundingClientRect(), before.get(id)]);
     for (const [el, b, tb, old] of now) {
@@ -481,40 +474,67 @@ function beginnings() {
 
 const newest = (f) => (contents().get(f.id) || []).filter(([c]) => !isFolder(c) && !unseen(c)).sort((a, b) => b[1].t - a[1].t).slice(0, 2).reverse();
 
-const MANY = 300, AROUND = 900; // so many files are drawn whole, and so far beyond the edge the others are ready, in pixels
-let many = false;
-/** The place of a file without anything in it. */
-function hollow(el) {
-  const { f, v } = el.of, picked = S.picked.has(f.id);
-  if (el.firstChild) el.replaceChildren();
-  delete el.dataset.key;
-  el.classList.remove('inside');
-  el.classList.toggle('picked', picked);
-  el.setAttribute('aria-selected', picked);
-  el.setAttribute('aria-label', v.name);
-}
-/** The item of a file, with everything in it. */
-function itemOf(id) { const el = items.get(id); if (el && !el.firstChild) fill(el, el.of); return el; }
-/** Fills what is in sight or close to it, and empties what is far away. */
-function fillNear() {
+const MANY = 300, AROUND = 900; // from so many files on only those near the screen are drawn, and that is how far beyond its edge they are ready, in pixels
+let there = [], places = new Map(), many = false; // every file of the list as { f, v }, and which one it is
+let grid = null, near = {}, slower = 0, carried = []; // how the files stand, which of them are drawn, and which are being dragged
+const order = () => there.map((i) => i.f.id);
+
+/** Measures how high a file is and how many are beside each other. Every place follows from that, also of those that aren't drawn. */
+function measure() {
   if (!many || list.hidden) return;
-  const all = list.children, tall = all[0].getBoundingClientRect().height; // the first always has something in it, and the others are as high
-  if (tall !== near.tall) list.style.setProperty('--tall', `${tall}px`);
-  const box = $('#scroll').getBoundingClientRect(), from = box.top - AROUND, to = box.bottom + AROUND;
-  let a = 0, b = all.length;
-  while (a < b) { const m = (a + b) >> 1; if (all[m].getBoundingClientRect().bottom < from) a = m + 1; else b = m; }
-  const now = [];
-  for (let el = all[a]; el && el.getBoundingClientRect().top < to; el = el.nextElementSibling) now.push(el);
-  if (tall === near.tall && now.length === near.size && now.every((el) => near.has(el) && el.firstChild)) return;
-  const keep = new Set(now);
-  for (const el of list.querySelectorAll('.item:not(:empty)')) if (!keep.has(el) && el !== all[0] && !el.contains(document.activeElement)) hollow(el);
-  atOnce(() => { for (const el of now) if (!el.firstChild) fill(el, el.of); });
-  near = Object.assign(keep, { tall });
+  if (!list.firstChild) atOnce(() => draw([0]));
+  const css = getComputedStyle(list), rows = css.display === 'grid', cols = rows ? css.gridTemplateColumns.split(' ').length : 1, gap = rows ? parseFloat(css.rowGap) || 0 : 0;
+  const tall = parseFloat(getComputedStyle(list.firstChild).height), step = tall + gap; // the first that is drawn is as high as what is in it, and the others are as high as that
+  grid = { cols, gap, step };
+  list.style.setProperty('--tall', `${tall}px`);
+  list.style.setProperty('--wide', `calc((100% - ${(cols - 1) * gap}px) / ${cols})`);
+  list.style.height = `${Math.ceil(there.length / cols) * step - gap}px`;
 }
-let near = new Set();
+/** Puts the file with the number `n` where it belongs. A screen reader hears which of how many it is. */
+function stand(el, n) {
+  el.style.top = grid ? `${Math.floor(n / grid.cols) * grid.step}px` : '';
+  el.style.left = grid ? `calc((100% + ${grid.gap}px) / ${grid.cols} * ${n % grid.cols})` : '';
+  for (const [name, value] of [['aria-posinset', n + 1], ['aria-setsize', there.length]]) many ? el.setAttribute(name, value) : el.removeAttribute(name);
+}
+/** Draws the files with these numbers, which go upwards, between those that are there. With `again` it also looks at what is in those. */
+function draw(numbers, again) {
+  let spot = list.firstElementChild;
+  for (const n of numbers) {
+    const i = there[n], id = i.f.id; let el = items.get(id); const is = !!el;
+    if (!is) items.set(id, (el = h('div', { class: 'item', role: 'option', id: 'i-' + id, 'data-id': id })));
+    el.of = i;
+    if (!is || again) { stand(el, n); fill(el, i); el.classList.toggle('away', carried.includes(id)); }
+    if (!again) while (spot && places.get(spot.dataset.id) < n) spot = spot.nextElementSibling;
+    if (spot === el) spot = spot.nextElementSibling; else list.insertBefore(el, spot);
+  }
+}
+/** The item of a file. It is drawn if it wasn't. */
+function itemOf(id) { if (!items.has(id) && places.has(id)) atOnce(() => draw([places.get(id)])); return items.get(id); }
+/** Scrolls so far that a file can be seen. */
+function reveal(id) { itemOf(id)?.scrollIntoView({ block: 'nearest' }); fillNear(); }
+/** Draws what is in sight or close to it, and lets go of what is far away. The one that was picked last stays, since a screen reader is at it, and so does one with the cursor in it. */
+function fillNear(again) {
+  if (!many || list.hidden) return;
+  const scroll = $('#scroll'), top = scroll.scrollTop - (list.offsetTop - (list.offsetParent === scroll ? 0 : scroll.offsetTop)), { cols, step } = grid;
+  // While the list flies past, only what the next moment shows is drawn. The rest follows when it is slower.
+  const by = top - near.top, flies = !again && Math.abs(by) > scroll.clientHeight / 4, up = flies ? Math.max(0, -by) : AROUND, down = flies ? Math.max(0, by) : AROUND;
+  const a = Math.max(0, Math.floor((top - Math.min(up, AROUND)) / step)) * cols, b = Math.min(there.length, Math.ceil((top + scroll.clientHeight + Math.min(down, AROUND)) / step) * cols);
+  clearTimeout(slower);
+  if (flies) slower = setTimeout(fillNear, 80);
+  near.top = top;
+  if (!again && a === near.a && b === near.b) return;
+  near = { a, b, top };
+  const numbers = [];
+  for (const [id, el] of items) {
+    const n = places.get(id);
+    if (n >= a && n < b) continue;
+    if (id === S.last || el.contains(document.activeElement)) numbers.push(n); else { el.remove(); items.delete(id); }
+  }
+  for (let n = a; n < b; n++) numbers.push(n);
+  atOnce(() => draw(numbers.sort((x, y) => x - y), again));
+}
 
 function fill(el, { f, v }) {
-  el.removeAttribute('aria-label');
   const then = S.time !== Infinity, key = `${f.v.indexOf(v)} ${v.name} ${v.parent} ${v.body?.n} ${f.type} ${S.view} ${then} ${f.clash ? 1 : 0} ${f.sync.state} ${S.online} ${S.query} ${v.body?.inside === undefined}`;
   const picked = S.picked.has(f.id);
   el.classList.toggle('picked', picked);
@@ -614,7 +634,7 @@ function show(f) {
   if (S.view !== 'files' || S.folder !== cur(f).parent || S.query) go('files', cur(f).parent);
   S.picked = new Set([f.id]);
   render();
-  items.get(f.id)?.scrollIntoView({ block: 'nearest' });
+  reveal(f.id);
 }
 
 // ---- the whole folder at another time --------------------------------------------------------------------
@@ -783,7 +803,7 @@ function view(f, history = false) {
   const box = h('dialog', { class: 'viewer', 'aria-label': cur(f).name }, bar, stage, low);
   box.app = PROGRAMS[f.type]?.app ?? 'drive';
   tint(box.app); // some of them read their colors before they are on the page
-  const around = [...items.keys()].map((id) => S.files.get(id)).filter((o) => !isFolder(o));
+  const around = there.map((i) => i.f).filter((o) => !isFolder(o));
 
   let program = null;
   const sheet = () => {
@@ -1811,7 +1831,6 @@ function rename(f) {
 
 // ---- picking, dragging and keys ------------------------------------------------------------------------------------
 
-const order = () => [...list.children].map((e) => e.dataset.id);
 function pick(id, e) {
   const all = order();
   if (e.shiftKey && S.last && all.includes(S.last)) {
@@ -1824,7 +1843,7 @@ function pick(id, e) {
 function picks() {
   for (const [id, el] of items) if (el.classList.contains('picked') !== S.picked.has(id)) { el.classList.toggle('picked'); el.setAttribute('aria-selected', S.picked.has(id)); }
   if (S.last) list.setAttribute('aria-activedescendant', 'i-' + S.last);
-  header(LISTS.includes(S.view) ? [...items.keys()] : []);
+  header(there);
 }
 
 const canDrag = () => S.time === Infinity && S.view !== 'deleted';
@@ -1842,7 +1861,7 @@ list.addEventListener('pointerdown', (e) => {
     ghost = h('div', { class: 'carried' }, ids.slice(0, 3).reverse().map((i) => S.files.get(i)).map((f) => thumb(f, cur(f))), ids.length > 1 && h('b', {}, String(ids.length)));
     document.body.append(ghost);
     document.body.classList.add('dragging');
-    ids.forEach((i) => items.get(i)?.classList.add('away'));
+    carried = ids; ids.forEach((i) => items.get(i)?.classList.add('away'));
     const follow = () => {
       const k = still() ? 1 : 0.38;
       gx += (x - gx) * k; gy += (y - gy) * k;
@@ -1870,8 +1889,8 @@ list.addEventListener('pointerdown', (e) => {
     document.body.classList.remove('dragging');
     const ids = [...S.picked], g = ghost, to = u.type === 'pointerup' ? target : null;
     target?.classList.remove('over');
-    const goal = (to || items.get(id) || el).getBoundingClientRect();
-    const end = () => { g.remove(); ids.forEach((i) => items.get(i)?.classList.remove('away')); };
+    const goal = (to || itemOf(id) || el).getBoundingClientRect();
+    const end = () => { g.remove(); carried = []; ids.forEach((i) => items.get(i)?.classList.remove('away')); };
     if (still()) end();
     else g.animate([{ transform: g.style.transform }, { transform: `translate(${goal.left + goal.width / 2 - 34}px,${goal.top + goal.height / 3 - 26}px) scale(${to ? 0.2 : 1})`, opacity: to ? 0 : 1 }], { duration: 190, easing: EASE }).onfinish = end;
     if (!to) return;
@@ -1928,7 +1947,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     const i = all.indexOf(S.last), n = i < 0 && d !== Infinity ? 0 : Math.max(0, Math.min(all.length - 1, i + d));
     if (e.shiftKey && i >= 0) { for (const id of Number.isFinite(d) ? [all[n]] : all.slice(Math.min(i, n), Math.max(i, n) + 1)) S.picked.add(id); S.last = all[n]; picks(); } else pick(all[n], {});
-    items.get(all[n]).scrollIntoView({ block: 'nearest' });
+    reveal(all[n]);
   } else if ((e.key === 'Enter' || (e.key === ' ' && !more)) && ids.length === 1) { e.preventDefault(); openFile(f); }
   else if (e.key === 'Delete' && ids.length && canDrag()) remove(ids);
   else if (e.key === 'F2' && ids.length === 1 && canDrag()) { e.preventDefault(); rename(f); }
@@ -1937,8 +1956,8 @@ addEventListener('keydown', (e) => {
   else if (e.key.length === 1 && (e.key !== ' ' || more) && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     typed = { t, s: (more || '') + e.key.toLowerCase() };
-    const to = all.find((id) => items.get(id).of.v.name.toLowerCase().startsWith(typed.s));
-    if (to) { pick(to, {}); items.get(to).scrollIntoView({ block: 'nearest' }); }
+    const to = all.find((id, n) => there[n].v.name.toLowerCase().startsWith(typed.s));
+    if (to) { pick(to, {}); reveal(to); }
   }
 });
 
@@ -1948,9 +1967,11 @@ addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files
 addEventListener('dragleave', () => { if (over && !--over) document.body.classList.remove('dropping'); });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); over = 0; document.body.classList.remove('dropping'); if (e.dataTransfer.files.length) addDropped(e.dataTransfer); });
-let sized = 0;
-addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.view === 'storage') storagePage(); fillNear(); }); });
-$('#scroll').addEventListener('scroll', fillNear, { passive: true });
+let sized = 0, wide = 0;
+const resized = () => { if (many) { measure(); fillNear(true); } };
+new ResizeObserver(([{ contentRect: { width } }]) => { if (width !== wide) { wide = width; requestAnimationFrame(resized); } }).observe(list);
+addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.view === 'storage') storagePage(); resized(); }); });
+$('#scroll').addEventListener('scroll', () => fillNear(), { passive: true });
 
 render({ fresh: true });
 list.focus({ preventScroll: true });

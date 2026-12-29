@@ -1,13 +1,19 @@
 // Everything drawn in code: the marks, the small pictures of files, and the made-up photos.
 'use strict';
 
+/** A drawing as elements. The same few are needed again and again, so each is read once and then copied. */
+const drawings = new Map();
+function drawing(html) {
+  if (!drawings.has(html)) { const t = document.createElement('template'); t.innerHTML = html; drawings.set(html, t.content); }
+  return document.importNode(drawings.get(html), true);
+}
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (k === 'class') e.className = v;
-    else if (k === 'html') e.innerHTML = v; // only ever our own drawings
+    else if (k === 'html') e.append(drawing(v)); // only ever our own drawings
     else e.setAttribute(k, v === true ? '' : v);
   }
   for (const c of kids.flat()) if (c != null && c !== false) e.append(c);

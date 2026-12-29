@@ -163,8 +163,8 @@ main { display: flex; flex-direction: column; min-height: 0; background: var(--m
 #begin button > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #list { outline: 0; user-select: none; position: relative; }
 .item { position: relative; border-radius: 14px; cursor: default; }
-/* Of many files only those in sight have something in them. All are as high as the first, so none of them moves the others. */
-.far > .item { contain: size layout style; }
+/* Of many files only those in sight are drawn. Each stands at its own place and is as high as the first of them, so none of them moves the others. */
+.far > .item { position: absolute; width: var(--wide); contain: size layout style; }
 .item.away { opacity: .35; }
 .name [class*=icon-app-] svg { width: 16px; height: 16px; }
 .name { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -176,7 +176,7 @@ main { display: flex; flex-direction: column; min-height: 0; background: var(--m
 [data-layout=pictures]#list { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 8px; }
 [data-layout=pictures] .item, .item.ghost[data-layout=pictures] { padding: 10px 10px 12px; min-width: 0; }
 [data-layout=pictures].far > .item { height: var(--tall); }
-[data-layout=pictures].far > .item:first-child { contain: none; height: auto; align-self: start; }
+[data-layout=pictures].far > .item:first-child { contain: none; height: auto; }
 .item:hover { background: var(--hover); }
 [data-layout=pictures] .item > .thumb, .ghost[data-layout=pictures] > .thumb { height: 116px; margin-bottom: 10px; }
 [data-layout=pictures] .size, [data-layout=pictures] .where, .ghost[data-layout=pictures] :is(.size, .where) { display: none; }
