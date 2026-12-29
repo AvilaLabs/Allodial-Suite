@@ -339,36 +339,49 @@ function shown() {
   }
   if (S.view === 'recent' && !q) return out;
   if (S.view === 'deleted') return out.sort((a, b) => b.v.t - a.v.t);
-  const by = { name: (a, b) => a.v.name.localeCompare(b.v.name, undefined, { numeric: true, sensitivity: 'base' }), when: (a, b) => whenOf(b.f) - whenOf(a.f), size: (a, b) => sizeOf(b.f) - sizeOf(a.f) }[sorting()];
+  const count = { when: whenOf, size: sizeOf }[sorting()], much = count && new Map(out.map((i) => [i, count(i.f)]));
+  const by = count ? (a, b) => much.get(b) - much.get(a) : (a, b) => inOrder(a.v.name, b.v.name);
   return out.sort((a, b) => isFolder(b.f) - isFolder(a.f) || (S.down ? -by(a, b) : by(a, b)) || by(a, b));
 }
 
 /** The page of a program begins with the newest, and a folder with A. Each keeps what somebody chose for it. */
 const sorting = () => (S.view === 'app' ? S.sortApp : S.sort);
 
-function sizeOf(f) {
+const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
+
+/** What is in each folder at the time that is shown, as [file, version]. While the list is drawn it is made once for all of it. */
+let within = null;
+function contents() {
+  if (within) return within;
+  const all = new Map();
+  for (const f of S.files.values()) { const v = at(f, S.time); if (!v || v.gone) continue; const l = all.get(v.parent); if (l) l.push([f, v]); else all.set(v.parent, [[f, v]]); }
+  return all;
+}
+function atOnce(f) { within = contents(); try { return f(); } finally { within = null; } }
+
+function sizeOf(f, all) {
   if (!isFolder(f)) return at(f, S.time)?.size || 0;
   let n = 0;
-  for (const c of S.files.values()) { const v = at(c, S.time); if (v && !v.gone && v.parent === f.id) n += sizeOf(c); }
+  for (const [c] of (all ??= contents()).get(f.id) || []) n += sizeOf(c, all);
   return n;
 }
 
 /** When something last changed. For a folder that is the newest change of anything in it. */
-function whenOf(f, v = at(f, S.time)) {
+function whenOf(f, v = at(f, S.time), all) {
   if (!isFolder(f) || v.gone) return v.t;
   let t = v.t;
-  for (const c of S.files.values()) { const w = at(c, S.time); if (w && !w.gone && w.parent === f.id) t = Math.max(t, whenOf(c, w)); }
+  for (const [c, w] of (all ??= contents()).get(f.id) || []) t = Math.max(t, whenOf(c, w, all));
   return t;
 }
 
 /** Draws what should be there, and lets everything glide from where it was. */
 function render({ from = null, fresh = false } = {}) {
   const files = LISTS.includes(S.view);
-  const want = files ? shown() : [];
+  const want = files ? atOnce(shown) : [];
   for (const id of [...S.picked]) if (!want.some((i) => i.f.id === id)) S.picked.delete(id);
 
   const before = new Map();
-  if (!fresh) for (const [id, el] of items) before.set(id, [el.getBoundingClientRect(), el.firstChild.getBoundingClientRect()]);
+  if (!fresh) for (const [id, el] of items) if (el.firstChild) before.set(id, [el.getBoundingClientRect(), el.firstChild.getBoundingClientRect()]);
   const seen = new Set(want.map((i) => i.f.id)), scroll = $('#scroll');
   const box = scroll.getBoundingClientRect();
   const near = (r) => r.bottom > box.top - 200 && r.top < box.bottom + 200;
@@ -392,21 +405,30 @@ function render({ from = null, fresh = false } = {}) {
   list.dataset.view = S.view;
   list.hidden = !files;
   document.body.classList.toggle('then', S.time !== Infinity);
-  want.forEach((i, n) => {
-    let el = items.get(i.f.id);
-    if (!el) items.set(i.f.id, (el = h('div', { class: 'item', role: 'option', id: 'i-' + i.f.id, 'data-id': i.f.id })));
-    fill(el, i);
-    if (list.children[n] !== el) list.insertBefore(el, list.children[n] || null);
+  // Of many only those that somebody can see have something in them. The others keep their place.
+  many = want.length > MANY;
+  list.classList.toggle('far', many);
+  let spot = list.firstElementChild;
+  atOnce(() => {
+    for (const i of want) {
+      let el = items.get(i.f.id);
+      if (!el) items.set(i.f.id, (el = h('div', { class: 'item', role: 'option', id: 'i-' + i.f.id, 'data-id': i.f.id })));
+      el.of = i;
+      if (!many || el.firstChild || i === want[0]) fill(el, i); else hollow(el);
+      if (spot === el) spot = spot.nextElementSibling; else list.insertBefore(el, spot);
+    }
   });
+  if (fresh) scroll.scrollTop = 0;
+  fillNear();
 
   if (fresh) {
-    scroll.scrollTop = 0;
     if (!still()) {
       const target = files ? list : page, b = target.getBoundingClientRect();
       const origin = from ? `${from.left + from.width / 2 - b.left}px ${from.top + from.height / 2 - b.top}px` : '50% 0';
       target.animate([{ opacity: 0, transform: from ? 'scale(.9)' : 'translateY(6px)', transformOrigin: origin }, { opacity: 1, transform: 'none', transformOrigin: origin }], { duration: 190, easing: EASE });
     }
   } else if (!still()) for (const [id, el] of items) {
+    if (!el.firstChild) continue;
     for (const a of [...el.getAnimations(), ...el.firstChild.getAnimations()]) a.cancel();
     const b = el.getBoundingClientRect(), old = before.get(id);
     if (!old) { if (near(b)) el.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE }); continue; }
@@ -446,10 +468,42 @@ function beginnings() {
     (p.of.starts || []).map((x) => card(x.name, x.what, x.look?.() || thumb({ type: kind }, { name: x.name, body: p.of.preview(x.make()) }), () => newFile(kind, x)))));
 }
 
-const newest = (f) => [...S.files.values()].map((c) => [c, at(c, S.time)]).filter(([c, w]) => w && !w.gone && w.parent === f.id && !isFolder(c) && !unseen(c))
-  .sort((a, b) => b[1].t - a[1].t).slice(0, 2).reverse();
+const newest = (f) => (contents().get(f.id) || []).filter(([c]) => !isFolder(c) && !unseen(c)).sort((a, b) => b[1].t - a[1].t).slice(0, 2).reverse();
+
+const MANY = 300, AROUND = 900; // so many files are drawn whole, and so far beyond the edge the others are ready, in pixels
+let many = false;
+/** The place of a file without anything in it. */
+function hollow(el) {
+  const { f, v } = el.of, picked = S.picked.has(f.id);
+  if (el.firstChild) el.replaceChildren();
+  delete el.dataset.key;
+  el.classList.remove('inside');
+  el.classList.toggle('picked', picked);
+  el.setAttribute('aria-selected', picked);
+  el.setAttribute('aria-label', v.name);
+}
+/** The item of a file, with everything in it. */
+function itemOf(id) { const el = items.get(id); if (el && !el.firstChild) fill(el, el.of); return el; }
+/** Fills what is in sight or close to it, and empties what is far away. */
+function fillNear() {
+  if (!many || list.hidden) return;
+  const all = list.children, tall = all[0].getBoundingClientRect().height; // the first always has something in it, and the others are as high
+  if (tall !== near.tall) list.style.setProperty('--tall', `${tall}px`);
+  const box = $('#scroll').getBoundingClientRect(), from = box.top - AROUND, to = box.bottom + AROUND;
+  let a = 0, b = all.length;
+  while (a < b) { const m = (a + b) >> 1; if (all[m].getBoundingClientRect().bottom < from) a = m + 1; else b = m; }
+  const now = [];
+  for (let el = all[a]; el && el.getBoundingClientRect().top < to; el = el.nextElementSibling) now.push(el);
+  if (tall === near.tall && now.length === near.size && now.every((el) => near.has(el) && el.firstChild)) return;
+  const keep = new Set(now);
+  for (const el of list.querySelectorAll('.item:not(:empty)')) if (!keep.has(el) && el !== all[0] && !el.contains(document.activeElement)) hollow(el);
+  atOnce(() => { for (const el of now) if (!el.firstChild) fill(el, el.of); });
+  near = Object.assign(keep, { tall });
+}
+let near = new Set();
 
 function fill(el, { f, v }) {
+  el.removeAttribute('aria-label');
   const then = S.time !== Infinity, key = `${f.v.indexOf(v)} ${v.name} ${v.parent} ${v.body?.n} ${f.type} ${S.view} ${then} ${f.clash ? 1 : 0} ${f.sync.state} ${S.online} ${S.query} ${v.body?.inside === undefined}`;
   const picked = S.picked.has(f.id);
   el.classList.toggle('picked', picked);
@@ -539,7 +593,7 @@ function status() {
   foot.replaceChildren(
     h('div', { class: 'state', role: 'status' }, h('span', { class: `mark ${line[0]}${line[0] === 'moving' ? ' spin' : ''}`, html: ICON[line[0]] }), h('span', {}, line[1])),
     key || '',
-    one(wrong, `${wrong.length} stuck`, () => { const f = wrong[0]; show(f); why(f, items.get(f.id)?.querySelector('.mark') || foot); }, 'stuck') || '',
+    one(wrong, `${wrong.length} stuck`, () => { const f = wrong[0]; show(f); why(f, itemOf(f.id)?.querySelector('.mark') || foot); }, 'stuck') || '',
     one(two, `${two.length} with two versions`, () => openClash(two[0]), 'two') || '',
     h('button', { class: 'back-in-time', 'aria-label': 'Go back in time', onclick: enterTime }, icon('time'), h('span', {}, 'Go back in time')));
 }
@@ -633,7 +687,7 @@ function putBack() {
 function openFile(f) {
   if (isFolder(f)) {
     if (S.view === 'deleted') return;
-    const r = items.get(f.id)?.firstChild.getBoundingClientRect();
+    const r = itemOf(f.id)?.firstChild.getBoundingClientRect();
     if (S.time !== Infinity) { S.folder = f.id; return render(); }
     return go('files', f.id, r);
   }
@@ -711,7 +765,7 @@ function paper(f, v, edit) {
 
 function view(f, history = false) {
   if (PROGRAMS[f.type]?.whole) return PROGRAMS[f.type].whole();
-  const from = items.get(f.id)?.firstChild.getBoundingClientRect();
+  const from = itemOf(f.id)?.firstChild.getBoundingClientRect();
   const past = S.time;
   let tape = null, t = past, sig = '';
   const stage = h('div', { class: 'stage' }), bar = h('div', { class: 'viewbar' }), low = h('div', { class: 'viewlow' });
@@ -831,7 +885,7 @@ function view(f, history = false) {
     if (program && !await put()) return closing = false;
     tape?.end();
     const end = () => { box.close(); box.remove(); };
-    const to = items.get(f.id)?.firstChild.getBoundingClientRect(), el = stage.firstChild;
+    const to = itemOf(f.id)?.firstChild.getBoundingClientRect(), el = stage.firstChild;
     render();
     if (fast || still() || !to || !el) { end(); return true; }
     const a = el.getBoundingClientRect();
@@ -1723,7 +1777,7 @@ function toast(text, button, act, stay) {
 }
 
 function rename(f) {
-  const name = items.get(f.id)?.querySelector('.name span:last-child');
+  const name = itemOf(f.id)?.querySelector('.name span:last-child');
   if (!name) return;
   const old = cur(f).name, input = h('input', { value: old, 'aria-label': 'New name', spellcheck: 'false' });
   let over = false;
@@ -1757,7 +1811,7 @@ function pick(id, e) {
   picks();
 }
 function picks() {
-  for (const [id, el] of items) { el.classList.toggle('picked', S.picked.has(id)); el.setAttribute('aria-selected', S.picked.has(id)); }
+  for (const [id, el] of items) if (el.classList.contains('picked') !== S.picked.has(id)) { el.classList.toggle('picked'); el.setAttribute('aria-selected', S.picked.has(id)); }
   if (S.last) list.setAttribute('aria-activedescendant', 'i-' + S.last);
   header(LISTS.includes(S.view) ? [...items.keys()] : []);
 }
@@ -1837,6 +1891,7 @@ list.addEventListener('contextmenu', (e) => {
     one && (S.view !== 'files' || S.query) && ['Show where it is', () => show(f)], ['Download', () => downloads(ids)], Servers.entry('Save to the cloud', 'file'), ['Delete', () => remove(ids)]]);
 });
 
+let typed = { t: -1e4, s: '' };
 addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape') {
@@ -1851,17 +1906,25 @@ addEventListener('keydown', (e) => {
   if (popped || (e.target !== list && e.target !== document.body && e.key !== 'ArrowDown')) return;
   const all = order(), ids = [...S.picked], f = S.files.get(S.last);
   const cols = S.layout === 'pictures' ? getComputedStyle(list).gridTemplateColumns.split(' ').length : 1;
-  const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+  // The first letters of a name go to it. Until somebody stops typing, a space is one of them.
+  const t = performance.now(), more = t - typed.t < 900 && typed.s;
+  const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols, Home: -Infinity, End: Infinity }[e.key];
   if (d && all.length) {
     e.preventDefault();
-    const i = all.indexOf(S.last), n = i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + d));
-    if (e.shiftKey && i >= 0) { S.picked.add(all[n]); S.last = all[n]; picks(); } else pick(all[n], {});
+    const i = all.indexOf(S.last), n = i < 0 && d !== Infinity ? 0 : Math.max(0, Math.min(all.length - 1, i + d));
+    if (e.shiftKey && i >= 0) { for (const id of Number.isFinite(d) ? [all[n]] : all.slice(Math.min(i, n), Math.max(i, n) + 1)) S.picked.add(id); S.last = all[n]; picks(); } else pick(all[n], {});
     items.get(all[n]).scrollIntoView({ block: 'nearest' });
-  } else if ((e.key === 'Enter' || e.key === ' ') && ids.length === 1) { e.preventDefault(); openFile(f); }
+  } else if ((e.key === 'Enter' || (e.key === ' ' && !more)) && ids.length === 1) { e.preventDefault(); openFile(f); }
   else if (e.key === 'Delete' && ids.length && canDrag()) remove(ids);
   else if (e.key === 'F2' && ids.length === 1 && canDrag()) { e.preventDefault(); rename(f); }
   else if (e.key === 'Backspace' && S.view === 'files' && S.folder) { e.preventDefault(); go('files', cur(S.files.get(S.folder)).parent); }
   else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); S.picked = new Set(all); picks(); }
+  else if (e.key.length === 1 && (e.key !== ' ' || more) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    typed = { t, s: (more || '') + e.key.toLowerCase() };
+    const to = all.find((id) => items.get(id).of.v.name.toLowerCase().startsWith(typed.s));
+    if (to) { pick(to, {}); items.get(to).scrollIntoView({ block: 'nearest' }); }
+  }
 });
 
 // Files can be dropped in. The made-up version keeps them in this page.
@@ -1871,7 +1934,8 @@ addEventListener('dragleave', () => { if (over && !--over) document.body.classLi
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); over = 0; document.body.classList.remove('dropping'); if (e.dataTransfer.files.length) addDropped(e.dataTransfer); });
 let sized = 0;
-addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => S.view === 'storage' && storagePage()); });
+addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(() => { if (S.view === 'storage') storagePage(); fillNear(); }); });
+$('#scroll').addEventListener('scroll', fillNear, { passive: true });
 
 render({ fresh: true });
 list.focus({ preventScroll: true });
@@ -1893,7 +1957,9 @@ function follow() {
     S.computers = view.computers.map(([id, name, seen, behind]) => ({ id, name, behind, seen: seen * 1000, here: id === view.me }))
       .sort((a, b) => b.here - a.here || b.seen - a.seen);
     [S.ready, S.keep] = [true, view.keep];
-    render({ fresh: first });
+    // Behind a program that covers everything nobody sees the list. It is drawn when the program closes.
+    if (first || !document.querySelector('dialog.viewer:is(.full, .almail-viewer)')) render({ fresh: first });
+    else status();
     if (first) { starting?.(); Phone?.ready(); Device.arrived(); bringDrafts().catch((e) => console.warn(e)); }
     if (S.query) lookInside();
     joinVersions();
