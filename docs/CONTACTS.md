@@ -17,12 +17,11 @@ and that includes pictures.
 | `book.js` | An open book, with undo, saving, and taking in what another computer wrote |
 | `find.js` `same.js` | Searching, order and numbers, and people who are in the book twice |
 | `vcard.js` `csv.js` `signature.js` | Files of other programs, and people found in a text that was pasted |
-| `qr.js` | QR codes |
 | `given.js` | What Drive and other programs ask for without opening a book |
 | `ui.js` `list.js` `person.js` `panels.js` `contacts.js` | What you see |
 | `sample.js` `page.js` `page.css` | A made-up book, and the page of its own |
 
-Everything down to `given.js` also loads in Node. A page loads `art.js` and then these in the order of the table, and `style.css` before
+Everything down to `given.js` also loads in Node. A page loads `art.js`, `scan.js`, which draws the QR code, and then these in the order of the table, and `style.css` before
 `contacts.css`.
 
 

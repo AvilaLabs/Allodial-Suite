@@ -112,9 +112,9 @@ function compare(app, group) {
 // ---- a QR code -----------------------------------------------------------------------------------------------------------------------------
 
 function qr(p) {
-  const { text, less } = C.given.forPhone(p), grid = C.qr.make(text, { level: C.qr.holds(6, 'M') > text.length + 2 ? 'M' : 'L' });
-  if (!grid) { toast('This is too much for a QR code'); return; }
-  const n = grid.length + 8, pic = h('div', { class: 'alc-qr', role: 'img', 'aria-label': `QR code with ${F.nameOf(p)}`, html: `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${n}v${n}H0z"/><path fill="#000" d="${C.qr.path(grid)}"/></svg>` }); // only numbers of our own
+  const { text, less } = C.given.forPhone(p), code = Scan.write(text, { level: Scan.parts.holds(6, 'M') > text.length + 2 ? 'M' : 'L', label: `QR code with ${F.nameOf(p)}` });
+  if (!code) { toast('This is too much for a QR code'); return; }
+  const pic = h('div', { class: 'alc-qr' }, code);
   const box = dialog(F.nameOf(p) || 'QR code', h('div', { class: 'alc-qrbox' }, pic, h('p', {}, `Point the camera of a phone at it to add ${F.nameOf(p) || 'them'} there. ${less ? 'Only the most important numbers and addresses are in it. ' : ''}Notes and pictures are not in it.`)), [button('Close', () => box.close(), 'solid')]);
 }
 

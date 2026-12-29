@@ -63,6 +63,7 @@ files! {
     "data.js" SCRIPT;
     "tape.js" SCRIPT;
     "zip.js" SCRIPT;
+    "scan.js" SCRIPT;
     "profile.js" SCRIPT;
     "programs.js" SCRIPT;
     "pdf/pdf.css" "text/css; charset=utf-8";
@@ -178,7 +179,6 @@ files! {
     "contacts/vcard.js" SCRIPT;
     "contacts/csv.js" SCRIPT;
     "contacts/signature.js" SCRIPT;
-    "contacts/qr.js" SCRIPT;
     "contacts/given.js" SCRIPT;
     "contacts/ui.js" SCRIPT;
     "contacts/list.js" SCRIPT;
