@@ -66,15 +66,23 @@ keys. People know whether they've used an app before. They may not know whether 
 > - **I've used Messages before.** Your contacts come back with your key
 > - **I want to invite somebody.** You need the code of a server for that
 
-**When another Allodial app on this phone has a key.** To click through. This page then comes before the others, and none of those about making a key do.
+**When another Allodial app is on this phone.** Built. These two ways then stand there in place of the others, in Messages after the names.
+
+> - **Use the key from Allodial Messages.** It's on this phone, and you don't type any words
+> - **Use another key**
+
+The other app can be there without having a key, and we don't let one app find out from the other before you press this. If you do, the other app asks you (section
+6), and then this one has the key.
 
 > *the drawing of the key, and the sign of Drive next to it*
 >
 > **Your Allodial Key opens this too**
-> It's on this phone already, in Allodial Messages. Drive gets its own part of it, and you don't type any words.
-> Use another key / **Open Drive**
+> It's the same key as in Messages. Drive got its own part of it, and nobody had to type the words.
+>
+> They're still only on your paper. Nobody from Avila Labs will ever ask you for them. Whoever does wants your key.
+> **Open Drive**
 
-The drawing comes from the other app, after both have checked who the other is (section 6). If it can't be had, the plain sign of Allodial Key stands there.
+If the other app has nothing to give, the page says why that can be, and leads to the words and to a new key.
 
 ### An account you own
 
@@ -422,12 +430,17 @@ Neither app has the words any more, and neither can work out the other's part. S
 Both also carry the mark of the seed, eight bytes by which two apps can tell if they have the same key. The words, the entropy and the root are never in
 it. What it can do is on the page where you allow it.
 
+The steps under the owner key of CHAT aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can work out the
+private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record. A test makes sure that a
+part has exactly the fields above and that nothing in it leads further up or into another branch.
+
 The part lies in the storage of the app, sealed with ChaCha20-Poly1305. The key for that takes a secret in Android's key store that only works after your
-fingerprint or your screen lock. Without a screen lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and
+fingerprint or your screen lock. The app makes this secret, uses it once and puts it there, so you aren't asked for anything while you make your key. Without a screen
+lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and
 can't read it back. It is deleted after it was handed over, or if you turn it off in the settings.
 
-**Another way for whoever wants one.** This is what happens if you do nothing. On the page "Nobody can reset it" and on "Type your words" there is
-one quiet line on a phone, "Advanced". It opens this.
+**Another way for whoever wants one.** This is what happens if you do nothing. Built. On the page "Nobody can reset it" and on
+"Type your words" there is one quiet line on a phone, "Advanced". It opens this.
 
 > **Messages and this key**
 > - **Keep a part for Messages.** If you install it, it opens with this key and asks for no words. *This is how it is if you choose nothing*
@@ -445,8 +458,8 @@ opens nothing or because the server has a newer address book. It then says so an
 
 ### How they talk
 
-1. The app that asks looks if the other one is installed, under its exact name, and if it is signed with the release key of these apps. It asks Android for
-   the certificate and compares its SHA-256. If it isn't the one, there is no page about it at all.
+1. The app that asks looks if the other one is installed, under its exact name, and if it is
+   signed with the same key as itself. It asks Android for both certificates and compares their SHA-256. If they differ, there is no page about it at all.
 2. It makes `t` and `T = t*G` for this one time, as the two codes do, and starts one activity of the other app by its full name, for a result. With it go a
    version and `T`.
 3. The other app asks Android who called, and checks the certificate the same way. It takes no name from the request. The package that called decides which

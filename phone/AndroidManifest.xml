@@ -4,6 +4,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.avilalabs.allodialsuite">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <!-- To read a code from another screen, and to take a photo. Android asks somebody the first time. The microphone is never asked for. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -64,6 +65,11 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
+        <!-- The other app asks here for its part of the key. Any app can open it, and it looks at who did. -->
+        <activity android:name=".Give" android:exported="true" android:theme="@style/App" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode" />
+        <activity android:name="org.avilalabs.allodialhandover.Ask" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode" />
         <!-- One for each program, for those who want its sign among their apps. They are off until somebody turns them on. -->
         <activity-alias android:name=".sign.Docs" android:targetActivity=".MainActivity" android:label="@string/docs" android:icon="@mipmap/docs"
             android:roundIcon="@mipmap/docs" android:exported="true" android:enabled="false">
@@ -109,6 +115,7 @@
         <provider android:name=".Shelf" android:authorities="org.avilalabs.allodialsuite.shelf" android:exported="false" android:grantUriPermissions="true" />
     </application>
     <queries>
+        <package android:name="org.avilalabs.allodialmessages" />
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
     </queries>
 </manifest>

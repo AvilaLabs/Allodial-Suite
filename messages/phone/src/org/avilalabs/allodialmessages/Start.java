@@ -22,6 +22,10 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.stream.IntStream;
+import org.avilalabs.allodialhandover.Ask;
+import org.avilalabs.allodialhandover.Kin;
+import org.avilalabs.allodialhandover.Part;
+import org.avilalabs.allodialhandover.Rust;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -51,6 +55,8 @@ final class Start extends Page {
     private static String words = "", drawing = "";
     /** Whether they were made here, and whether somebody has seen the drawing take shape. */
     private static boolean fresh, seen;
+    /** What Drive gave instead of words, or null. */
+    private static byte[] given;
 
     Start(MainActivity on) {
         super(on);
@@ -402,8 +408,63 @@ final class Start extends Page {
         title(c, "All you need now is a key", 28);
         text(c, draft.invitation ? "Take your time. The invitation waits here, also if you close the app." : "One key of your own opens every Allodial app.");
         Look.add(c, new View(on), 6);
+        if (Ask.can(on, Kin.DRIVE)) {
+            way(c, "Use the key from Allodial Drive", "It's on this phone, and you don't type any words", this::ask);
+            way(c, "Use another key", null, () -> go(this::ways));
+        } else ways(c);
+        ends(c, null, null);
+        return c;
+    }
+
+    private void ways(LinearLayout c) {
         way(c, "I've used an Allodial app before", "On this or any other device. Use the same key", () -> go(this::have));
         way(c, "This is my first one", "Get your Allodial Key. Have a pen and paper ready", () -> go(this::first));
+    }
+
+    private View ways() {
+        room(false);
+        LinearLayout c = page();
+        title(c, "Another key", 28);
+        Look.add(c, new View(on), 6);
+        ways(c);
+        ends(c, null, null);
+        return c;
+    }
+
+    // -- the key that Drive has already
+
+    private void ask() {
+        if (busy) return;
+        busy = true;
+        Ask.start(on, Give.RUST, Kin.DRIVE, new Ask.Then() {
+            @Override public void got(byte[] from, byte[] part) {
+                StringBuilder s = new StringBuilder();
+                for (byte b : from) s.append(String.format("%02x", b));
+                drawing = s.toString();
+                given = part;
+                begin();
+            }
+
+            @Override public void not(int why) {
+                busy = false;
+                if (why != Ask.NO) go(() -> none(why));
+            }
+        });
+    }
+
+    private View none(int why) {
+        room(false);
+        LinearLayout c = page();
+        boolean another = why == Ask.ANOTHER;
+        title(c, another ? "You wanted another key here" : why == Ask.WRONG ? "Drive's answer can't be read" : "Drive has nothing for Messages", 28);
+        text(c, another ? "That's what you chose in Drive. So Messages gets a key of its own, with its own sheet of paper."
+            : why == Ask.WRONG ? "Nothing was used of it. The 12 words on your paper open Messages too."
+            : "Maybe Drive isn't set up yet, or it has given Messages its part before. It also keeps none if the phone had no screen lock, or if you turned it off. "
+            + "The 12 words on your paper open Messages too.");
+        Look.add(c, new View(on), 6);
+        if (another) way(c, "Get another key", "Have a pen and paper ready", () -> go(this::first));
+        way(c, "Type my words", "From the paper of the key that you want to use here", this::typed);
+        if (!another) way(c, "I have no key yet", "Get your Allodial Key. Have a pen and paper ready", () -> go(this::first));
         ends(c, null, null);
         return c;
     }
@@ -437,6 +498,7 @@ final class Start extends Page {
         way(c, "On a signing device", "Separate hardware that's never on the internet", () -> go(this::signer));
         note(c, "What has to stay safe for many years needs a key that was made on a signing device. One that was made on a phone has been there, and copying its "
             + "words over later doesn't change that.");
+        advanced(c);
         ends(c, null, null);
         return c;
     }
@@ -453,8 +515,39 @@ final class Start extends Page {
         return c;
     }
 
+    /** One quiet line. Whoever doesn't press it has the part kept. */
+    private void advanced(LinearLayout c) {
+        TextView t = Look.add(c, Look.text(look, "Advanced", 13, R.color.dim), 2);
+        t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        t.setMinHeight(Look.dp(look, 48));
+        t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        t.setAccessibilityDelegate(Look.BUTTON);
+        t.setOnClickListener(v -> go(this::share));
+    }
+
+    private View share() {
+        room(true);
+        LinearLayout c = page();
+        title(c, ForDrive.TITLE, 28);
+        text(c, ForDrive.can(on) ? "Drive is another app from us. This is about what it gets if you install it." : ForDrive.LOCK);
+        Look.add(c, new View(look), 6);
+        for (int i = 0; i < 3; i++) {
+            int k = i;
+            way(c, ForDrive.NAMES[i], ForDrive.SAYS[i], () -> {
+                Part.choose(on, k);
+                back();
+            });
+            View w = c.getChildAt(c.getChildCount() - 1);
+            w.setSelected(Part.choice(on) == i);
+            if (w.isSelected()) ((GradientDrawable) ((android.graphics.drawable.RippleDrawable) w.getBackground()).getDrawable(0)).setStroke(Look.dp(look, 2), look.getColor(R.color.key));
+        }
+        ends(c, null, null);
+        return c;
+    }
+
     private void create() {
         if (busy) return;
+        given = null;
         if (fresh && !words.isEmpty()) {
             go(this::made);
             return;
@@ -600,7 +693,10 @@ final class Start extends Page {
         return c;
     }
 
-    private void typed() { Typing.ready(on, () -> go(this::type)); }
+    private void typed() {
+        given = null;
+        Typing.ready(on, () -> go(this::type));
+    }
 
     private View type() {
         room(true);
@@ -613,6 +709,7 @@ final class Start extends Page {
         TextView[] next = {null};
         t[0] = new Typing(look, null, () -> { if (next[0] != null) complete(t[0], says, next[0]); });
         whole(c, t[0]);
+        advanced(c);
         next[0] = ends(c, "Back", this::back, "Continue", () -> go(this::same));
         complete(t[0], says, next[0]);
         return c;
@@ -664,13 +761,15 @@ final class Start extends Page {
 
     // -- the end
 
-    /** The words are used here, once. */
+    /** The words are used here, once. Or it is the part that Drive gave. */
     private void begin() {
         busy = true;
         String w = words;
+        byte[] part = given;
         Draft d = draft;
         on.act(() -> attempt(() -> {
-            if (Core.json("begin", w, d.code, pace(), d.name).optBoolean("before")) return BEFORE;
+            if ((part != null ? Core.json("begin-part", part, d.code, pace(), d.name) : Core.json("begin", w, d.code, pace(), d.name)).optBoolean("before")) return BEFORE;
+            if (part == null) keep(w);
             return d.invitation ? Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n") : 0;
         }), r -> {
             if (r.n != BEFORE) {
@@ -680,6 +779,13 @@ final class Start extends Page {
             busy = false;
             go(this::before);
         });
+    }
+
+    /** What Drive needs, for when somebody installs it. It can only be made as long as the words are here. */
+    private void keep(String words) {
+        byte[] part = Give.RUST.run(Rust.DRIVE, words.getBytes(StandardCharsets.UTF_8), new byte[0]);
+        Part.keep(on, Give.RUST, part);
+        if (part != null) java.util.Arrays.fill(part, (byte) 0);
     }
 
     private View failed(String why) {
@@ -702,7 +808,13 @@ final class Start extends Page {
         title(c, "You've used Messages with this key", 28);
         text(c, "Your contacts are kept for it, and they can come to this phone. One phone at a time can use Messages, so the other one stops.");
         text(c, draft.invitation ? "Your invitation is answered right after." : "The messages themselves stay on the other phone.");
-        ends(c, "Move to this phone", () -> go(this::when));
+        // The part that Drive gave can't replace a phone. Whoever has only that can't lock somebody out.
+        if (given != null) text(c, "For this, Messages needs the words from your paper once.");
+        ends(c, given != null ? "Type my words" : "Move to this phone", given != null ? () -> {
+            given = null;
+            lost = true;
+            typed();
+        } : () -> go(this::when));
         return c;
     }
 
@@ -730,6 +842,7 @@ final class Start extends Page {
                 left = (k == 0 ? "The list is there, and nobody is in it." : k == 1 ? "One contact is back." : k + " contacts are back.")
                     + (out == null || out.length() == 0 ? "" : " " + out.length()
                     + " more didn't agree with what was written when you added them, and are left out.");
+                keep(w);
                 return x.invitation ? Core.json("accept", x.code, x.them, x.scanned && x.met ? 1 : 0).optInt("n") : 0;
             }), r -> ended(r, () -> {
                 on(go[0], true);
@@ -764,14 +877,15 @@ final class Start extends Page {
             }
             // An invitation can turn out to be used or too old. The rest is done then, and another one can be answered later.
             String of = drawing;
-            boolean made = fresh;
+            boolean made = fresh, from = given != null;
             words = drawing = "";
+            given = null;
             fresh = seen = false;
             Draft.drop(on);
             draft = new Draft();
             on.fresh(s);
             if (r.n > 0) on.push(new Person(on, r.n));
-            if (made) on.push(new Opened(on, of, r.wrong));
+            if (made || from) on.push(new Opened(on, of, r.wrong, from));
             else if (r.wrong != null) on.tell(r.wrong);
             else if (!left.isEmpty()) on.tell(left);
         });
@@ -780,9 +894,12 @@ final class Start extends Page {
     /** The key is in use by now, and nothing here has the words any more. It lies over the app, which is there when it goes. */
     private static final class Opened extends Page {
         private final String drawing, wrong;
+        /** Drive gave a part of the key, and nobody has seen the words here. */
+        private final boolean given;
 
-        Opened(MainActivity on, String drawing, String wrong) {
+        Opened(MainActivity on, String drawing, String wrong, boolean given) {
             super(on);
+            this.given = given;
             this.drawing = drawing;
             this.wrong = wrong;
         }
@@ -795,9 +912,11 @@ final class Start extends Page {
             p.topMargin = Look.dp(on, 14);
             c.addView(new KeyArt.Opened(on, drawing), p);
             boolean small = px < 760;
-            title(c, "Your key now opens Messages", 18, small);
-            text(c, "Use it in the next Allodial app too, and anywhere else that accepts it.", small);
-            text(c, "The app has forgotten the words, so they're only on your paper. Keep it with the papers that you can't replace. Nobody from Avila Labs will ever ask "
+            title(c, given ? "Your Allodial Key opens this too" : "Your key now opens Messages", 18, small);
+            text(c, given ? "It's the same key as in Drive. Messages got its own part of it, and nobody had to type the words."
+                : "Use it in the next Allodial app too, and anywhere else that accepts it.", small);
+            text(c, given ? "They're still only on your paper. Nobody from Avila Labs will ever ask you for them. Whoever does wants your key."
+                : "The app has forgotten the words, so they're only on your paper. Keep it with the papers that you can't replace. Nobody from Avila Labs will ever ask "
                 + "you for them. Whoever does wants your key.", small);
             if (wrong != null) text(c, "The invitation couldn't be answered, and your key is not affected. " + wrong, small);
             note(c, "If you lose this phone, the paper brings back your contacts for up to 90 days. Your messages are only on this phone. The app itself asks for the "
