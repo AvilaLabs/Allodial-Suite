@@ -75,8 +75,8 @@ async function type(s) {
     for (const t = Date.now(); Date.now() - t < 12000 && !screen().some((n) => n.says.includes(so) || so.includes('$$') && n.says.includes('₿'));) await sleep(200);
   }
 }
-/** Fingers on the keys of the app. A key is called as it is read aloud. */
-const key = (n) => board.find((k) => k.says.toLowerCase().replace('capital ', '') === n), middle = (k) => [(k.left + k.right) >> 1, (k.top + k.low) >> 1];
+/** Fingers on the keys of the app. A key is called as it is read aloud. The words over the keys come first, and "I" can be one of them. */
+const key = (n) => board.findLast((k) => k.says.toLowerCase().replace('capital ', '') === n), middle = (k) => [(k.left + k.right) >> 1, (k.top + k.low) >> 1];
 async function fingers(...names) {
   if (!keys()) return check('there are keys to press', false);
   for (const n of names) {
