@@ -26,13 +26,22 @@ struct Phone {
     out: Vec<Said>,
     /// Milliseconds, for the rounds against the clock.
     clock: u64,
+    /// Whether one of the two phones was replaced twice.
+    twice: bool,
 }
 
 const OWNS: [Key; 2] = [[11; 32], [22; 32]];
 
 fn two(kind: u8, begins: Begins, seed: u8) -> [Phone; 2] {
     let start = Start::new(kind, begins, &OWNS[0], [seed; 32]);
-    [0, 1].map(|side| Phone { play: Play::new(start, 0, 0), side, own: OWNS[side], out: vec![], clock: 5000 })
+    [0, 1].map(|side| Phone {
+        play: Play::new(start, 0, 0),
+        side,
+        own: OWNS[side],
+        out: vec![],
+        clock: 5000,
+        twice: false,
+    })
 }
 
 impl Phone {
@@ -51,11 +60,11 @@ impl Phone {
     fn hear(&mut self, s: Said, now: u64) {
         let lacks = match s {
             Said::Move(s) => self.play.take(1 - self.side, s) == Taken::Apart,
-            Said::Lanes(l) => self.play.merge(self.side, &l, &self.own).unwrap(),
+            Said::Lanes(l) => self.play.merge(self.side, &l, &self.own, self.twice).unwrap(),
         };
         self.answers();
         if lacks && self.play.may_sync(now) {
-            self.out.push(Said::Lanes(self.play.lanes.clone()));
+            self.out.push(Said::Lanes(self.play.all()));
         }
     }
 
@@ -265,11 +274,11 @@ fn somebody_cheats() {
         let mut q = mine.clone();
         let mut l = mine.lanes.clone();
         l[0].last_mut().unwrap().bytes.push(1);
-        assert_eq!(q.merge(0, &l, &OWNS[0]), None);
+        assert_eq!(q.merge(0, &l, &OWNS[0], false), None);
         assert!(q.lanes == mine.lanes);
         l[0].pop();
         l[1].iter_mut().for_each(|t| t.bytes = vec![0]);
-        assert_eq!(q.merge(0, &l, &OWNS[0]), Some(true), "they don't get to change theirs afterwards");
+        assert_eq!(q.merge(0, &l, &OWNS[0], false), Some(true), "they don't get to change theirs afterwards");
         assert_eq!(q.lanes, mine.lanes);
     }
 }
@@ -322,6 +331,67 @@ fn giving_up() {
     assert!(!p[0].play.bad && !p[1].play.bad && p[0].play.end().unwrap().won == Some(0));
 }
 
+/// Side 1 gets a third phone during a game, and side 0 still has the moves of the first.
+#[test]
+fn a_phone_replaced_twice() {
+    for kind in KINDS {
+        let mut d = Dice(u64::from(kind) + 40);
+        let mut p = two(kind, [Begins::Other, Begins::Coin][usize::from(kind) % 2], 3);
+        for _ in 0..3 {
+            p[1].act(&mut d);
+            talk(&mut p);
+            p[0].act(&mut d);
+            talk(&mut p);
+        }
+        assert!(p[0].play.end().is_none() && !p[0].play.lanes[1].is_empty(), "{kind}");
+        let (before, start) = (p[0].play.clone(), p[0].play.start);
+        let fresh = || Play::new(start, 0, 0);
+        (p[1].play, p[1].own) = (fresh(), [33; 32]);
+
+        // It could be a phone that was never replaced, and then such rows are a lie and change nothing.
+        let mut q = fresh();
+        assert_eq!(q.merge(1, &before.lanes, &[33; 32], false), None);
+        assert!(!q.apart && q.lanes == fresh().lanes);
+        let mut q = before.clone();
+        assert_eq!(q.merge(0, &apart(), &OWNS[0], false), Some(false));
+        assert!(!q.apart && q.end().is_none());
+
+        p.iter_mut().for_each(|p| p.twice = true);
+        let meet = |p: &mut [Phone; 2], now: u64| {
+            for x in p.iter_mut() {
+                x.answers();
+                x.out.push(Said::Lanes(x.play.all()));
+            }
+            for _ in 0..4 {
+                for i in 0..2 {
+                    for s in std::mem::take(&mut p[i].out) {
+                        p[1 - i].hear(s, now);
+                    }
+                }
+            }
+            assert!(p.iter().all(|p| p.out.is_empty()), "they don't go on about it");
+            let end = Some(End { won: None, why: "apart" });
+            assert_eq!([p[0].play.end(), p[1].play.end()], [end, end], "{kind}");
+        };
+        meet(&mut p, 100);
+        for x in &mut p {
+            assert!(!x.play.awaits(0) && !x.play.awaits(1) && !x.make(vec![]) && !x.play.bad);
+            let again = Play::read(start, &x.play.write()).unwrap();
+            assert!(again.apart && again.lanes == x.play.lanes && again.end() == x.play.end());
+        }
+        // Whoever loses their notes about it hears it again, also from somebody who has a new phone once more.
+        p[0].play = before.clone();
+        meet(&mut p, 200);
+        (p[1].play, p[1].own) = (fresh(), [44; 32]);
+        meet(&mut p, 300);
+        // It can't take back a game that somebody has won.
+        let mut q = before.clone();
+        assert!(q.make(0, vec![], &OWNS[0]).is_some());
+        assert_eq!(q.merge(0, &apart(), &OWNS[0], true), Some(false));
+        assert_eq!(q.end(), Some(End { won: Some(1), why: "gave-up" }));
+    }
+}
+
 #[test]
 fn a_game_from_later() {
     let start = Start { kind: 77, version: 1, begins: Begins::Other, dice: [0; 32] };
@@ -329,7 +399,7 @@ fn a_game_from_later() {
     assert!(p.make(0, vec![1], &OWNS[0]).is_none() && p.end().is_none() && !p.awaits(0) && !p.awaits(1));
     let t = Turn { bytes: vec![1], mark: [0; 8] };
     p.take(1, Sent { number: 0, seen: 0, known: known(&p.lanes, [0, 0]), turn: t.clone() });
-    assert_eq!(p.merge(0, &[vec![], vec![t]], &OWNS[0]), None);
+    assert_eq!(p.merge(0, &[vec![], vec![t]], &OWNS[0], false), None);
     assert!(p.lanes[1].is_empty());
 }
 

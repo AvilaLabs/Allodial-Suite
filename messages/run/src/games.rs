@@ -13,6 +13,7 @@ pub fn short(p: &Phone, n: u32, e: &Entry) -> String {
     let Some(play) = &e.play else { return String::new() };
     let what = name(play.start.kind).filter(|_| play.start.is_known()).unwrap_or("A new game");
     let how = match play.end() {
+        Some(_) if play.apart => "It couldn't be finished",
         Some(end) => match end.won {
             Some(w) if w == e.side() => "You won",
             Some(_) => "They won",

@@ -1336,7 +1336,7 @@ impl Phone {
         }
         let c = &mut self.contacts[i];
         let Some(p) = c.entry_mut(game).and_then(|e| e.play.as_mut()) else { return };
-        let count = p.end().map_or(0, |e| e.won.map_or(3, |w| 1 + u8::from(w == side)));
+        let count = p.end().filter(|_| !p.apart).map_or(0, |e| e.won.map_or(3, |w| 1 + u8::from(w == side)));
         let (kind, before) = (p.start.kind, std::mem::replace(&mut p.counted, count));
         if count != before {
             let s = c.score.entry(kind).or_default();
@@ -1434,9 +1434,9 @@ impl Phone {
     fn remind(&mut self, i: usize, now: u64, random: Random) {
         let log = self.contacts[i].log.values();
         let mut all: Vec<_> =
-            log.filter_map(|e| Some((e.id, e.play.as_ref().filter(|p| !p.order.is_empty())?))).collect();
+            log.filter_map(|e| Some((e.id, e.play.as_ref().filter(|p| p.apart || !p.order.is_empty())?))).collect();
         all.sort_by_key(|(_, p)| std::cmp::Reverse(p.clock));
-        let all: Vec<_> = all.into_iter().take(REMIND_MOST).map(|(id, p)| (id, p.lanes.clone())).collect();
+        let all: Vec<_> = all.into_iter().take(REMIND_MOST).map(|(id, p)| (id, p.all())).collect();
         for (id, lanes) in all {
             self.push_lanes(i, id, lanes, now, random);
         }
@@ -1450,25 +1450,30 @@ impl Phone {
             What::Lanes { lanes, .. } if !lanes[side].is_empty() => self.own_of(i, game, lanes[side].first()),
             _ => self.own(i, game),
         };
+        let twice = self.me.generation.max(self.contacts[i].their_generation) >= 2;
         let p = self.contacts[i].entry_mut(game)?.play.as_mut()?;
-        let steps = p.order.len();
+        let (steps, apart) = (p.order.len(), p.apart);
         let lacks = match &r.what {
             What::Move { sent, .. } => p.take(1 - side, Sent::clone(sent)) == Taken::Apart,
-            What::Lanes { lanes, .. } => p.merge(side, lanes, &own).unwrap_or(false),
+            What::Lanes { lanes, .. } => p.merge(side, lanes, &own, twice).unwrap_or(false),
             _ => false,
         };
-        let sync = (lacks && p.may_sync(now)).then(|| p.lanes.clone());
-        if p.order.len() != steps {
+        let sync = (lacks && p.may_sync(now)).then(|| p.all());
+        let parted = p.apart && !apart;
+        if p.order.len() != steps || parted {
             (p.at, p.clock) = (now.min(r.at.max(p.at)), r.clock.max(p.clock));
         }
         let done = p.end().is_some();
+        // The secret that goes with the row as it is now, whatever became of theirs.
+        let own = self.own(i, game);
         self.after_move(i, game, side, &own, now);
         if let Some(lanes) = sync {
             self.push_lanes(i, *game, lanes, now, random);
         }
         let p = self.contacts[i].entry(game)?.play.as_ref()?;
-        if p.order.len() > steps
-            && ((p.turn(side, &own) && !p.just_begun()) || (done && p.end().is_some() && p.counted > 0))
+        if parted
+            || p.order.len() > steps
+                && ((p.turn(side, &own) && !p.just_begun()) || (done && p.end().is_some() && p.counted > 0))
         {
             self.contacts[i].unread += 1;
         }

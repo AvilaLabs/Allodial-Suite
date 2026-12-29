@@ -235,6 +235,8 @@ pub struct Play {
     gave_up: Option<usize>,
     /// The other side's program sent something that the rules don't allow.
     pub bad: bool,
+    /// It can't be finished: the two phones have different moves, and one of them can't know its own any more.
+    pub apart: bool,
     /// How many moves the person here has watched.
     pub seen: usize,
     /// Where it stands in the conversation: with its last move.
@@ -296,6 +298,7 @@ impl Play {
             game: None,
             gave_up: None,
             bad: false,
+            apart: false,
             seen: 0,
             at,
             clock,
@@ -326,7 +329,7 @@ impl Play {
 
     /// Whether it is this side's move.
     pub fn awaits(&self, side: usize) -> bool {
-        if !self.start.is_known() || self.gave_up.is_some() {
+        if !self.start.is_known() || self.gave_up.is_some() || self.apart {
             return false;
         }
         match (&self.game, self.player(side)) {
@@ -337,6 +340,9 @@ impl Play {
     }
 
     pub fn end(&self) -> Option<End> {
+        if self.apart {
+            return Some(End { won: None, why: "apart" });
+        }
         // The winner is given as a side.
         if let Some(s) = self.gave_up {
             return Some(End { won: Some(1 - s), why: "gave-up" });
@@ -436,7 +442,7 @@ impl Play {
 
     /// A move of ours. Gives what goes to the other side, or nothing if it isn't allowed.
     pub fn make(&mut self, side: usize, bytes: Vec<u8>, own: &Key) -> Option<Sent> {
-        if self.gave_up.is_some() || (bytes.is_empty() && self.end().is_some()) {
+        if self.gave_up.is_some() || self.apart || (bytes.is_empty() && self.end().is_some()) {
             return None;
         }
         let (number, seen) = (self.lanes[side].len(), self.lanes[1 - side].len());
@@ -455,7 +461,7 @@ impl Play {
 
     fn words(&self, side: usize) -> Option<(&words::Words, usize)> {
         match &self.game {
-            Some(Game::Words(w)) if self.gave_up.is_none() => Some((w, self.player(side)?)),
+            Some(Game::Words(w)) if self.gave_up.is_none() && !self.apart => Some((w, self.player(side)?)),
             _ => None,
         }
     }
@@ -491,6 +497,9 @@ impl Play {
 
     /// A move of the other side.
     pub fn take(&mut self, side: usize, s: Sent) -> Taken {
+        if self.apart {
+            return Taken::Apart;
+        }
         let (number, seen, mine) = (usize::from(s.number), usize::from(s.seen), 1 - side);
         if let Some(t) = self.lanes[side].get(number) {
             return if *t == s.turn { Taken::Before } else { Taken::Apart };
@@ -537,12 +546,42 @@ impl Play {
         ok
     }
 
+    /// What the other side has to have: all moves, or that it can't be finished.
+    pub fn all(&self) -> Lanes {
+        if self.apart {
+            apart()
+        } else {
+            self.lanes.clone()
+        }
+    }
+
+    /// Ends it without a winner. What has come to an end already stays as it is.
+    fn part(&mut self) {
+        if self.end().is_none() {
+            // The other side hears of it at once.
+            (self.apart, self.round, self.synced) = (true, None, 0);
+        }
+    }
+
     /// The other side sent all it has. Of our moves, what they received first counts, if we made it. Of theirs, what we
     /// received first. Gives whether they lack something now.
-    pub fn merge(&mut self, side: usize, theirs: &Lanes, own: &Key) -> Option<bool> {
+    ///
+    /// A phone knows its own moves and those of the phone before it. So if one of the two was replaced `twice`, the other
+    /// one may have moves of ours that we can't know. They could be made up, and what they hid is lost. Then neither row can
+    /// give way, and the game ends on both sides.
+    pub fn merge(&mut self, side: usize, theirs: &Lanes, own: &Key, twice: bool) -> Option<bool> {
         let whole = |l: &Vec<Turn>| l.len() <= LANE_MOST && l.iter().all(|t| t.bytes.len() <= MOVE_MOST);
         if !self.start.is_known() || !theirs.iter().all(whole) {
             return None;
+        }
+        if *theirs == apart() {
+            if twice {
+                self.part();
+            }
+            return Some(false);
+        }
+        if self.apart {
+            return Some(true);
         }
         let begins = |a: &[Turn], b: &[Turn]| b.len() >= a.len() && b[..a.len()] == *a;
         let other = 1 - side;
@@ -550,7 +589,10 @@ impl Play {
         if !begins(&theirs[side], &lanes[side]) {
             let made = |(i, t): (usize, &Turn)| t.mark == mark(own, i, &t.bytes);
             if !theirs[side].iter().enumerate().all(made) {
-                return None;
+                if twice {
+                    self.part();
+                }
+                return self.apart.then_some(true);
             }
             lanes[side] = theirs[side].clone();
         }
@@ -622,7 +664,7 @@ impl Play {
     pub fn write(&self) -> Vec<u8> {
         let mut w = Writer::default();
         write_lanes(&self.lanes, &mut w);
-        w.byte(u8::from(self.bad) | self.counted << 1);
+        w.byte(u8::from(self.bad) | self.counted << 1 | u8::from(self.apart) << 3);
         [self.seen as u64, self.at, self.clock, self.synced].iter().for_each(|n| w.num(*n));
         let state = match &self.game {
             Some(Game::Eight(g)) => g.write(),
@@ -645,7 +687,8 @@ impl Play {
         let mut n = || r.num();
         let (seen, at, clock, synced) = (n()? as usize, n()?, n()?, n()?);
         let mut p = Play::new(start, at, clock);
-        (p.bad, p.counted, p.seen, p.synced) = (flags & 1 != 0, flags >> 1, seen, synced);
+        (p.bad, p.counted, p.seen, p.synced) = (flags & 1 != 0, flags >> 1 & 3, seen, synced);
+        let apart = flags & 8 != 0;
         let (state, order) = (r.bytes()?, r.bytes()?);
         p.lanes = lanes;
         if !state.is_empty() {
@@ -655,6 +698,7 @@ impl Play {
                 p.begins = p.begins.or(tossed);
                 (p.game, p.gave_up, p.order) = (Some(Game::Eight(Box::new(g))), gave_up, order.to_vec());
                 p.used = [p.lanes[0].len(), p.lanes[1].len()];
+                p.apart = apart;
                 return Some(p);
             }
         }
@@ -662,6 +706,8 @@ impl Play {
         if let (Some(began), Some(found)) = (r.num(), r.bytes()) {
             p.round = Some(Round { began, found: found.to_vec() });
         }
+        // Only after the rows are worked out, as nobody has a move from here on.
+        p.apart = apart;
         Some(p)
     }
 
@@ -672,6 +718,12 @@ impl Play {
         p.settle();
         p.begins
     }
+}
+
+/// What one phone tells the other when a game can't be finished. Nobody plays such rows, and an app that doesn't know them
+/// leaves them alone.
+pub fn apart() -> Lanes {
+    [0, 1].map(|_| vec![Turn { bytes: vec![], mark: [0; 8] }])
 }
 
 pub fn write_lanes(l: &Lanes, w: &mut Writer) {
