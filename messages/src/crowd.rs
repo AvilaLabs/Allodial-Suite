@@ -1043,11 +1043,6 @@ impl Phone {
                     let id = hash("group-gap", &[&by, &n])[..16].try_into().expect("16");
                     self.line(i, id, Note::Gap, by, now);
                 }
-                Do::Differs { by, generation, no } => {
-                    let n = [generation.to_be_bytes(), no.to_be_bytes()].concat();
-                    let id = hash("group-doubt", &[&by, &n])[..16].try_into().expect("16");
-                    self.line(i, id, Note::Doubt, by, now);
-                }
                 Do::Asks { .. } => self.contacts[i].unread += 1,
             }
             self.touch(i);

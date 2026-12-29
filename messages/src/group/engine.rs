@@ -46,9 +46,9 @@ const EPOCHS_TOLD: usize = 12;
 const NEWS_MOST: usize = ROOM - MARK_ROOM - 1 - 64 - 2;
 const TRIES: u8 = 6;
 /// When two phones find that the hashes over somebody's records differ, one asks at these times after that. If they still differ after
-/// a day, something is missing that neither can find, and it is said once.
+/// a day, neither can find any more what the other lacks, and they leave it at that.
 const ASKED: [u64; 4] = [0, 3600, 4 * 3600, 12 * 3600];
-/// So often one member can bring that up for each phone of somebody, because it can be a lie.
+/// So often one member can make others ask for each phone of somebody, because it can be a lie.
 const DOUBTS_MOST: usize = 3;
 /// Whoever got a record without its text goes on asking for it this long, because the one who said that it is gone may have lied. One
 /// that went out without its text because the list had changed is asked for as long as records are kept.
@@ -97,13 +97,6 @@ pub enum Do {
         generation: u32,
         from: u32,
         to: u32,
-    },
-    /// Somebody has other records of this phone than we do, up to this number, and nobody can say any more which. One of the two lacks
-    /// something.
-    Differs {
-        by: Mid,
-        generation: u32,
-        no: u32,
     },
     /// Somebody with the link asks to be let in. The point stands for this question.
     Asks {
@@ -644,7 +637,7 @@ pub struct Group {
     quiet_from: u64,
     /// Whose hash over which phone's records differs from ours, since when, and how often we asked.
     doubts: BTreeMap<(Mid, Mid, u32), (u64, u8)>,
-    /// Differences that were told. For each phone who had another hash, up to which number, and which one. It goes on with the records
+    /// Differences that nobody asks about any more. For each phone who had another hash, up to which number, and which one. It goes on with the records
     /// that come after, so that a new difference shows.
     differs: BTreeMap<(Mid, u32), Vec<(Mid, u32, Sum)>>,
     /// All others have that many of ours and we don't, and until when somebody could still give them to us.
@@ -2084,14 +2077,13 @@ impl Group {
         }
     }
 
-    /// Asks somebody who has other records of a phone than we do, a few times in a day. After that it is told once and left alone, and
-    /// what came after it can be cleared away again.
+    /// Asks somebody who has other records of a phone than we do, a few times in a day. After that it is left alone, and what came after
+    /// it can be cleared away again.
     fn doubt(&mut self, who: &Mid, (by, generation, no, theirs, from): (Mid, u32, u32, Sum, u32), now: u64) {
         let (since, asked) = self.doubts.entry((*who, by, generation)).or_insert((now, 0));
         if now > *since + DAY {
             self.doubts.remove(&(*who, by, generation));
             self.differs.entry((by, generation)).or_default().push((*who, no, theirs));
-            self.dos.push(Do::Differs { by, generation, no });
         } else if ASKED.get(usize::from(*asked)).is_some_and(|t| *since + t <= now) {
             *asked += 1;
             self.job(About::Sums(by, generation, from), None);

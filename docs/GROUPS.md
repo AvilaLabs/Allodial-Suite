@@ -73,8 +73,8 @@ hash over them. It names the last change it knows, which keys it has, and how fa
 in a slot that would otherwise carry random bytes.
 
 **If the hashes differ,** the two phones compare the last records one by one, and what one of them lacks is sent. Both may have cleared away by then what
-differs. After a day and up to four questions they stop asking, and the app says once that something from this person may be missing. It can't tell which of
-the two phones lacks something, so the line can also show up on a phone that has everything.
+differs. After a day and up to four questions they stop asking. The app doesn't tell you about this, because neither phone can say which of the two lacks
+something.
 
 **What is missing is sent again.** If somebody's news show a gap, a member who has the record sends it, after a random pause so that not all do. It
 doesn't have to be the one who wrote it. A record is only passed on under a key whose holders could all read it anyway. If there is none, it is sealed for the one
@@ -220,12 +220,12 @@ learn that there is a group, how large it is, who is in it, or who writes. Three
 - **A former admin with an altered app** can date a message back to when they were one. It is shown with the rights they had then. They can't change the group that way.
 - **An admin who removes somebody** says which of their records still count, and can leave out the last ones.
 - **A member who lies** can send two records with one number. Everybody sees both, up to 64 for one member. Beyond that phones can differ in what they show of that
-  member, and not in what others wrote. A lie also costs everybody a few blocks. By naming a wrong hash they can bring up the line that something may be missing,
+  member, and not in what others wrote. A lie also costs everybody a few blocks. By naming a wrong hash they can make the others ask for a day,
   three times for each phone of a person.
 - **Two copies of one phone.** If an old copy of the app's notes is put back, the phone can write two records with one number, and everybody sees both. When it
   hears that the others have something else under its numbers, it sends what it wrote again under new ones, for those who came into the group after the
   old number or have cleared it away. That can take until every member was heard. If the phone is replaced before that, somebody can end up without
-  one of the two. If another phone has it, the app says that something may be missing. If only the lost phone had it, nobody can tell.
+  one of the two, and the app doesn't show that anything is missing.
 - **The last message of somebody who was removed** can be lost on the way, because nobody sends it again. The others see that something is missing.
 - **A member can say that a message was deleted** to somebody who doesn't have it yet. That phone goes on asking the others for a day.
 - **Somebody who was removed** still knows the last door of the group for a while, where phones ask for the way back. There they can learn that a member got a new

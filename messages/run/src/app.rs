@@ -1185,16 +1185,10 @@ fn note(n: Note) -> &'static str {
         Note::Gap => "Something that was sent before this isn't here.",
         Note::Missed => "Something that was written here is missing. Nobody has it any more.",
         Note::Erased => "Something that was written here was deleted.",
-        Note::Doubt => "Something may be missing here.",
         Note::NewPhone => "They have a new phone. Their device signed for it.",
         Note::Restored => "This is a new phone. What came before is on the old one.",
         Note::Again => "The conversation began again here.",
     }
-}
-
-/// It can also be the other phone that lacks something, so it says no more than that.
-fn doubt(by: &str) -> String {
-    format!("Something from {by} may be missing here. If a conversation doesn't make sense, ask {by} to send it again.")
 }
 
 fn talk(p: &Phone, c: &Contact) -> String {
@@ -1281,11 +1275,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
         match &e.body {
             Body::Note(n) => {
                 j.put("kind", "note");
-                let by = e.among.as_ref().map(|a| p.name_of(c.n, &a.by).0).filter(|n| !n.is_empty());
-                match by.filter(|_| *n == Note::Doubt) {
-                    Some(by) => j.put("text", &doubt(&by)),
-                    None => j.put("text", note(*n)),
-                }
+                j.put("text", note(*n));
             }
             Body::Said(What::Text { text, reply: r, effect, gone }) => {
                 j.put("kind", "text");

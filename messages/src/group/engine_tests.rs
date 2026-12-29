@@ -61,8 +61,6 @@ struct Somebody {
     returned: u64,
     /// When somebody last told them at a door how the group is.
     told: u64,
-    /// Of whom something may be missing.
-    doubted: Vec<Mid>,
 }
 
 struct World {
@@ -162,7 +160,6 @@ impl Somebody {
                         println!("a stub of {:?} for {:?}", front.spot, &self.owner.point[..2]);
                     }
                 }
-                Do::Differs { by, .. } => self.doubted.push(by),
                 // One that only fills a number.
                 Do::Said { body: Some(b), .. } if b == [0] => {}
                 Do::Said { front, id, body: Some(b), twin, .. } => {
@@ -209,7 +206,6 @@ impl World {
                 phone: 0,
                 returned: 0,
                 told: 0,
-                doubted: vec![],
             })
             .collect();
         let a = &mut all[0];
@@ -1401,7 +1397,7 @@ fn what_differs_is_not_told_to_whoever_came_later() {
 
 /// Two phones have different hashes over what somebody wrote, and that is so long ago that nobody can say any more what differs.
 #[test]
-fn a_difference_that_nobody_can_explain_is_told_once() {
+fn a_difference_that_nobody_can_explain_is_left_alone() {
     let mut w = World::new(8, 4, 0);
     w.calm(100);
     for _ in 0..5 {
@@ -1434,22 +1430,23 @@ fn a_difference_that_nobody_can_explain_is_told_once() {
         w.lane.len() - start,
         [0, 1, 2, 3].map(|i| kept(&w, i))
     );
-    let told: Vec<usize> = w.all.iter().map(|p| p.doubted.len()).collect();
+    let left =
+        |w: &World| [0, 1, 2, 3].map(|i| w.all[i].group.as_ref().unwrap().differs.get(&(by, 0)).map_or(0, Vec::len));
+    let known = left(&w);
+    println!("known {known:?}");
     assert!(spy.asks <= 24, "each of the pairs asks four times from each side at most, not {}", spy.asks);
     assert!([0, 1, 2, 3].iter().all(|i| kept(&w, *i) < 5), "what was written after it is cleared away");
-    assert!(w.all.iter().all(|p| p.doubted.iter().all(|d| *d == by)));
-    assert_eq!((told[2], told[0] <= 1, told[3] <= 1), (1, true, true), "{told:?}");
-    println!("told {told:?}");
-    // It stays at that after a start. If one gets something new that the others lack, those are told, because its hash isn't the one
-    // they expect. It has nothing to miss itself.
+    // It stays at that after a start. If one gets something new that the others lack, those ask again, because its hash isn't the one
+    // they expect.
     let now = w.now;
     w.all[2].wake(now);
     let log = w.all[2].group.as_mut().unwrap().logs.get_mut(&(by, 0)).unwrap();
     log.base_sum[0] ^= 2;
     log.again_from(log.base + 1);
     w.quiet(3 * 144, 600);
-    let again: Vec<usize> = w.all.iter().map(|p| p.doubted.len()).collect();
-    assert_eq!(again, [told[0] + 1, told[1], told[2], told[3] + 1]);
+    let again = left(&w);
+    println!("known {again:?} after another one");
+    assert!(again[0] > known[0] && again[3] > known[3]);
 }
 
 /// The news of a group of 50 fit into a block, whatever is missing.
