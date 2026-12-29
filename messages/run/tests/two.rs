@@ -139,6 +139,26 @@ fn two_people_on_one_computer() {
     b.app = Some(App::open(&folder, [7; 32]).unwrap());
     assert!(b.call(&["state"]).unwrap().contains(draft));
 
+    // A round against the clock goes on while the program is stopped, with the words that were found.
+    a.call(&["game", "1", "10", "1"]).unwrap();
+    let game = a.id("game");
+    a.until(&["one", "1", &game], "\"turn\":true");
+    let letters = |s: &str| field(s, "letters").first().map(|l| l.to_string());
+    assert_eq!(letters(&a.call(&["one", "1", &game]).unwrap()), None);
+    a.call(&["round", "1", &game]).unwrap();
+    assert!(a.call(&["round", "1", &game]).is_err() && a.call(&["play", "1", &game, "01"]).is_err());
+    let s = a.call(&["one", "1", &game]).unwrap();
+    let word = field(&s, "words")[0].split(' ').next().unwrap().to_string();
+    assert!(a.call(&["found", "1", &game, &word]).unwrap().contains("true"));
+    assert!(a.call(&["found", "1", &game, "zzz"]).unwrap().contains("false"));
+    let folder = a.folder.clone();
+    a.app.take().unwrap().stop();
+    a.app = Some(App::open(&folder, [7; 32]).unwrap());
+    let again = a.call(&["one", "1", &game]).unwrap();
+    assert_eq!((letters(&again), field(&again, "found")), (letters(&s), vec![&word[..]]));
+    b.until(&["one", "1", &game], "\"other\":\"play\"");
+    assert_eq!(letters(&b.call(&["one", "1", &game]).unwrap()), None);
+
     // Prove it.
     a.call(&["ask", "1", "the new number"]).unwrap();
     let q = b.id("ask");
