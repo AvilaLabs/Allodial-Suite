@@ -115,6 +115,7 @@
     }
   }
 
+  const UNDO = (w, l) => !l.length || l[l.length - 1].session !== w.session;
   class Writer {
     /** `id` is a note on the board, or `fresh` is one that isn't there until something is in it. */
     constructor(app, { id, fresh, from, seek }) {
@@ -134,8 +135,10 @@
       const one = () => [this.id], shut = h('button', { type: 'button', class: 'quiet nt-shut', onclick: () => this.close() }, 'Close');
       this.foot = h('div', { class: 'nt-foot', role: 'toolbar', 'aria-label': 'Note' }, ro ? (n.gone && !app.readonly ? [h('button', { type: 'button', class: 'quiet edge', onclick: () => { app.back([this.id]); this.close(); } }, 'Put back'), h('button', { type: 'button', class: 'quiet', onclick: () => app.forGood([this.id]) }, 'Delete for good')] : []).concat(b('search', 'Find in this note', () => this.find(), 'Ctrl+F')) : [
         kind('check', 'check', 'Checklist', 'Ctrl+Shift+9'), b('text', 'Text', () => this.toggleFormat(), '', { 'aria-pressed': String(!!app.prefs.format) }), b('picture', 'Add a picture', () => app.choosePics((files) => this.addPics(files))), b('draw', 'Draw', () => this.draw()), h('i'),
-        b('remind', 'Remind me', (e) => app.remindMenu(one(), e.currentTarget), '', menu), b('colour', 'Color', (e) => app.colourMenu(one(), e.currentTarget), '', menu), b('label', 'Labels', (e) => app.labelMenu(one(), e.currentTarget), '', menu), b('more', 'More', (e) => app.noteMenu(one(), e.currentTarget, this), '', menu)], this.when, shut);
-      this.root = h('div', { class: 'nt-note', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Note' }, h('div', { class: 'nt-hold' }, this.scroll, this.format, this.foot));
+        D.touch() ? null : b('remind', 'Remind me', (e) => app.remindMenu(one(), e.currentTarget), '', menu), b('colour', 'Color', (e) => app.colourMenu(one(), e.currentTarget), '', menu), b('label', 'Labels', (e) => app.labelMenu(one(), e.currentTarget), '', menu), b('more', 'More', (e) => app.noteMenu(one(), e.currentTarget, this), '', menu)], this.when, D.touch() ? null : shut);
+      // With fingers the way back and what is done to the whole note stand on top, and what is done to the text stands at the bottom.
+      this.head = !D.touch() ? null : h('div', { class: 'nt-head', role: 'toolbar', 'aria-label': 'The whole note' }, b('leave', 'Close', () => this.close()), h('span', { class: 'gap' }), ro ? null : [b('undo', 'Undo', () => app.undo()), b('redo', 'Redo', () => app.redo()), b('pin', 'Pin', () => app.pin(one()), '', { 'aria-pressed': 'false' }), b('remind', 'Remind me', (e) => app.remindMenu(one(), e.currentTarget), '', menu), b('away', 'Archive', () => app.away(one(), 'away'))]);
+      this.root = h('div', { class: 'nt-note', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Note' }, h('div', { class: 'nt-hold' }, this.head, this.scroll, this.format, this.foot));
       this.scrim = h('div', { class: 'nt-scrim' });
       app.root.append(this.scrim, this.root);
       this.wire();
@@ -267,7 +270,7 @@
       const all = n.media.filter(D.seen);
       if (this.shownPics === n.media) return;
       this.shownPics = n.media;
-      this.pics.replaceChildren(...all.map((m) => h('div', { class: 'nt-one' }, h('button', { type: 'button', class: 'nt-see', 'aria-label': m.draw ? 'Open the drawing' : `Open the picture${m.alt ? `, ${m.alt}` : ''}`, onclick: () => (m.draw ? this.draw(m.draw) : this.app.seePic(this, m)) }, D.media(m, this.app.url)), this.readonly ? null : D.knob('close', m.draw ? 'Remove the drawing' : 'Remove the picture', () => { this.set({ media: this.note.media.filter((x) => F.thingId(x) !== F.thingId(m)) }); this.focus(); }))));
+      this.pics.replaceChildren(...all.map((m) => h('div', { class: 'nt-one' }, h('button', { type: 'button', class: 'nt-see', 'aria-label': m.draw ? 'Open the drawing' : `Open the picture${m.alt ? `, ${m.alt}` : ''}`, onclick: () => (m.draw ? this.draw(m.draw) : this.app.seePic(this, m)) }, D.media(m, this.app.url)), this.readonly ? null : D.knob('close', m.draw ? 'Remove the drawing' : 'Remove the picture', () => { this.set({ media: this.note.media.filter((x) => F.thingId(x) !== F.thingId(m)) }); this.goOn(); }))));
       this.pics.hidden = !all.length;
       this.pics.dataset.n = Math.min(all.length, 3);
     }
@@ -344,8 +347,11 @@
       const l = E.get(this.body, this.sel.h.id), a = { ...E.common(this.body, this.sel, this.folded), ...(this.pending || {}) }, set = (name, on) => { const b = this.root.querySelector(`[data-do=${name}]`); if (b && b.getAttribute('aria-pressed') !== String(!!on)) b.setAttribute('aria-pressed', String(!!on)); };
       set('bold', a.b); set('italic', a.i); set('underline', a.u); set('strike', a.s); set('link', a.link);
       for (const k of F.KINDS) set(k, l?.a.is === k);
+      if (this.head) { const n = this.note, put = (name, label) => { const x = this.head.querySelector(`[data-do=${name}]`); x.title = label; x.setAttribute('aria-label', label); return x; }; set('pin', n.pin); put('pin', n.pin ? 'Unpin' : 'Pin'); put('away', n.away ? 'Take out of the archive' : 'Archive'); put('undo', 'Undo').disabled = UNDO(this, this.app.undos); put('redo', 'Redo').disabled = UNDO(this, this.app.redos); }
     }
-    toggleFormat() { const on = this.format.hidden; this.format.hidden = !on; this.app.prefer('format', on); this.root.querySelector('[data-do=text]').setAttribute('aria-pressed', String(on)); this.focus(); }
+    toggleFormat() { const on = this.format.hidden; this.format.hidden = !on; this.app.prefer('format', on); this.root.querySelector('[data-do=text]').setAttribute('aria-pressed', String(on)); this.goOn(); }
+    /** Goes on writing. With fingers that is only so if somebody was writing, as the keyboard would come over what they look at. */
+    goOn() { if (!D.touch() || this.root.contains(document.activeElement) && document.activeElement.matches('textarea, [contenteditable=true]')) this.focus(); else { this.root.tabIndex = -1; this.root.focus({ preventScroll: true }); } }
 
     // ---- the cursor -----------------------------------------------------------------------------------------------------------------
 
@@ -418,6 +424,7 @@
       const { edit, title, root, app } = this;
       this.listen(this.scrim, 'pointerdown', (e) => { e.preventDefault(); this.close(); });
       this.listen(root, 'keydown', (e) => this.onKeys(e));
+      if (this.head) this.listen(this.head, 'pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
       this.listen(this.foot, 'pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // the text keeps the cursor
       if (this.format) this.listen(this.format, 'pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
       this.listen(edit, 'click', (e) => { const a = e.target.closest?.('a'); if (!a) return; e.preventDefault(); const p = this.where(a.firstChild, 0); if (e.ctrlKey || e.metaKey || this.readonly) this.follows(a.href); else if (p) this.linkBox(E.linkAt(this.body, { id: p.id, at: p.at + 1 }), p.id, a); });
@@ -677,7 +684,7 @@
       app.takePics(all);
       const had = new Set(this.note.media.map(F.thingId)), news = all.filter((p) => !had.has(p.id)).map((p) => F.thing({ pic: p.id, w: p.w, h: p.h, alt: '' }));
       if (news.length) this.set({ media: [...this.note.media, ...news] });
-      if (!this.app.popped) this.focus();
+      if (!this.app.popped) this.goOn();
     }
     draw(id) {
       if (this.readonly) return;

@@ -65,7 +65,7 @@ Mail.drive = (() => {
       run.el.style.height = '100%';
       el.replaceChildren(run.el);
       shown.calendar = run;
-      return { save: () => run.save(), get unsaved() { return run.unsaved; }, close: async () => { await run.close(); if (shown) shown.calendar = null; el.replaceChildren(); } };
+      return { save: () => run.save(), get unsaved() { return run.unsaved; }, back: () => run.back?.(), close: async () => { await run.close(); if (shown) shown.calendar = null; el.replaceChildren(); } };
     },
   };
 
@@ -99,7 +99,7 @@ Mail.drive = (() => {
     shown = { box, calendar: null, title: document.title, open: Mail.open(root, shelf) };
     document.title = 'Allodial Mail';
     // Drive asks for these two when the window goes away, as it does with every program.
-    box.program = { save: () => shown?.open.save().catch(() => {}), get unsaved() { return !!shown?.open.unsaved; } };
+    box.program = { save: () => shown?.open.save().catch(() => {}), get unsaved() { return !!shown?.open.unsaved; }, back: () => !!shown?.open.back() };
     box.fresh = () => { for (const f of hears) f(); shown?.calendar?.fresh(); };
   }
   async function hide() {

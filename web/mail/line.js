@@ -2,7 +2,7 @@
 // page only passes the scrambled bytes along. It gets the login for the mail and nothing else of Drive, and hands over mails as they
 // came, without looking into them.
 'use strict';
-if (location.host === 'allodial.invalid') importScripts('../phone/send.js'); // the app for phones
+if (globalThis.location?.host === 'allodial.invalid') importScripts('../phone/send.js'); // the app for phones
 importScripts('engine.js');
 
 const { call, both, piece } = Engine, sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-const C = globalThis.Contacts, { mark, avatar, marked, still } = C.ui, ROW = 56, HEAD = 34;
+const C = globalThis.Contacts, { mark, avatar, marked, still, touch } = C.ui, ROW = 56, HEAD = 34;
 let made = 0;
 
 class List {
@@ -18,9 +18,18 @@ class List {
     this.box.addEventListener('scroll', () => this.draw(), { passive: true });
     this.watch = new ResizeObserver(() => { this.letters(); this.draw(); });
     this.watch.observe(this.box);
-    this.space.addEventListener('click', (e) => { const r = e.target.closest('.alc-row'); if (r) this.on.click(r.dataset.id, { toggle: e.ctrlKey || e.metaKey || !!e.target.closest('.alc-pick'), range: e.shiftKey }); });
+    // A finger that stays on somebody chooses them, as on every phone.
+    this.space.addEventListener('pointerdown', (e) => {
+      const r = e.target.closest('.alc-row'); if (e.pointerType !== 'touch' || !e.isPrimary || !r) return;
+      const end = () => { clearTimeout(wait); for (const n of ['pointerup', 'pointercancel']) removeEventListener(n, end); removeEventListener('pointermove', move); setTimeout(() => { this.held = undefined; }, 60); }, move = (m) => { if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 9) clearTimeout(wait); };
+      this.held = false;
+      const wait = setTimeout(() => { this.held = true; if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); this.on.click(r.dataset.id, { toggle: true }); }, 420);
+      for (const n of ['pointerup', 'pointercancel']) addEventListener(n, end);
+      addEventListener('pointermove', move);
+    });
+    this.space.addEventListener('click', (e) => { const r = e.target.closest('.alc-row'); if (r && !this.held) this.on.click(r.dataset.id, { toggle: e.ctrlKey || e.metaKey || !!e.target.closest('.alc-pick'), range: e.shiftKey }); });
     this.space.addEventListener('pointerdown', (e) => { if (e.shiftKey) e.preventDefault(); });
-    this.space.addEventListener('contextmenu', (e) => { const r = e.target.closest('.alc-row'); if (r) { e.preventDefault(); this.on.menu(r.dataset.id, { x: e.clientX, y: e.clientY }); } });
+    this.space.addEventListener('contextmenu', (e) => { const r = e.target.closest('.alc-row'); if (r) { e.preventDefault(); if (this.held !== undefined || e.pointerType === 'touch') return; this.on.menu(r.dataset.id, { x: e.clientX, y: e.clientY }); } });
     const at = (e) => { const all = [...this.side.children]; let best = null; for (const s of all) { const r = s.getBoundingClientRect(); if (e.clientY >= r.top || !best) best = s; } if (best) this.jump(best.dataset.letter); };
     this.side.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); this.side.setPointerCapture(e.pointerId); this.sliding = true; at(e); });
     this.side.addEventListener('pointermove', (e) => { if (this.sliding) at(e); });
@@ -40,7 +49,7 @@ class List {
     this.letters(); this.draw();
   }
   letters() {
-    const room = Math.floor((this.box.clientHeight - 24) / 15), all = this.heads?.length > 3 ? this.heads.map((x) => x[0]) : [];
+    const room = Math.floor((this.box.clientHeight - (touch() ? 110 : 24)) / 15), all = this.heads?.length > 3 ? this.heads.map((x) => x[0]) : [];
     const some = all.length <= room ? all : all.filter((_, i) => i === 0 || i === all.length - 1 || Math.floor(i * room / all.length) !== Math.floor((i - 1) * room / all.length));
     if (this.shown === some.join(' ')) return;
     this.shown = some.join(' ');

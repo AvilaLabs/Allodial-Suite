@@ -3,7 +3,8 @@
 
 (() => {
 const { ui, read, write, join, meet, sameBytes, newId, pack, plural, NAMES, EMPTY } = Forms, E = Forms.edit;
-const { menu, dialog, toast, button, tool, area, toggle, chips, give, K, still } = ui;
+const { menu, dialog, toast, button, tool, area, toggle, chips, give, K, still, touch } = ui;
+const here = () => (touch() ? 'device' : 'computer');
 
 let styled = false;
 /** The style of the form itself is a part of the page that is sent, so it is in fill.js. */
@@ -30,7 +31,7 @@ class App {
     this.had.push(this.doc);
     this.builder = new Forms.Builder(this); this.results = new Forms.Results(this);
     this.draw();
-    if (!this.readonly && !Object.keys(this.doc.items).length && !this.doc.form.title) this.builder.focus('form:title');
+    if (!this.readonly && !Object.keys(this.doc.items).length && !this.doc.form.title && !touch()) this.builder.focus('form:title');
   }
 
   // ---- what you see ----------------------------------------------------------------------------------------------------------------------
@@ -55,6 +56,14 @@ class App {
     const tops = this.tops ??= {}; tops[this.tab] = this.stage.scrollTop; this.tab = tab; this.draw(false); this.stage.scrollTop = tops[tab] || 0;
     if (keys) this.bar.querySelector(`[data-k="chip:${tab}"]`)?.focus();
     if (!still()) this.stage.firstChild.animate([{ opacity: 0, transform: `translateX(${tab === 'got' ? 16 : -16}px)` }, { opacity: 1, transform: 'none' }], { duration: 160, easing: ui.EASE });
+  }
+  /** Closes what is open in here, one thing at a time, and says if there was anything. For Android's Back. */
+  goBack() {
+    if (this.dead || this.gone) return false;
+    if (ui.isOpen()) { ui.closePopup(true); return true; }
+    if (this.tab === 'got') { if (!this.results.goBack()) this.go('ask'); return true; }
+    if (this.builder.active) { this.builder.open(null); return true; }
+    return false;
   }
   say(text) { this.live.textContent = ''; setTimeout(() => { this.live.textContent = text; }, 30); }
   key(e) {
@@ -201,7 +210,7 @@ class App {
   fillHere() {
     if (this.doc.form.closed) { const box = dialog('It doesn’t take answers', h('p', {}, 'You have stopped taking answers for this form.'), [button('Leave it so', () => box.close()), button('Take answers again', () => { box.close(); this.apply(E.setForm(this.doc, { closed: null })); this.fillHere(); }, 'solid')]); return; }
     if (!Forms.listed(this.doc.items).some(([, o]) => Forms.asks(o))) { toast('There is no question in it yet'); return; }
-    const box = dialog('Fill it in on this computer', h('div', {}, h('p', {}, 'The form takes the whole screen. After each person it starts again, and nobody sees by accident what the others have answered.'), h('p', { class: 'alf-hint' }, 'It isn’t a lock. Whoever wants to can leave it and look at everything that is open here. So stay near, or lock the rest of the computer in another way.')), [button('Cancel', () => box.close()), button('Begin', async () => { box.close(); try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* it works in a window as well */ } this.kiosk = this.stand(); }, 'solid', { autofocus: true })]);
+    const box = dialog(`Fill it in on this ${here()}`, h('div', {}, h('p', {}, 'The form takes the whole screen. After each person it starts again, and nobody sees by accident what the others have answered.'), h('p', { class: 'alf-hint' }, 'It isn’t a lock. Whoever wants to can leave it and look at everything that is open here. So stay near, or lock the rest of the computer in another way.'.replace('computer', here()))), [button('Cancel', () => box.close()), button('Begin', async () => { box.close(); try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* it works in a window as well */ } this.kiosk = this.stand(); }, 'solid', { autofocus: true })]);
   }
   /** One person after another. What the last one wrote is gone from the screen before the next one comes. */
   stand() {
@@ -232,11 +241,11 @@ class App {
   // ---- answers from elsewhere --------------------------------------------------------------------------------------------------------------------------
 
   collect(near) {
-    menu(near, [['Fill it in on this computer', () => this.fillHere(), { icon: 'screen', about: 'One person after another' }], ['Save it as a page to send', () => this.givePage(), { icon: 'page', about: 'It opens in a browser on a computer, also without a connection' }], null, ['Take in files that came back', () => this.askAnswers(), { icon: 'take', about: 'Or drop them onto the form' }], ['Paste answers as text', () => this.pasteAnswers(), { icon: 'text' }]], { right: true, kind: 'alf-roomy' });
+    menu(near, [[`Fill it in on this ${here()}`, () => this.fillHere(), { icon: 'screen', about: 'One person after another' }], ['Save it as a page to send', () => this.givePage(), { icon: 'page', about: 'It opens in a browser on a computer, also without a connection' }], null, ['Take in files that came back', () => this.askAnswers(), { icon: 'take', about: touch() ? 'From people you have sent the page to' : 'Or drop them onto the form' }], ['Paste answers as text', () => this.pasteAnswers(), { icon: 'text' }]], { right: true, kind: 'alf-roomy' });
   }
   givePage() {
     if (!Forms.listed(this.doc.items).some(([, o]) => Forms.asks(o))) { toast('There is no question in it yet'); return; }
-    const box = dialog('A page to send', h('div', {}, h('p', {}, 'You get one file. Send it to whoever should fill it in. They open it in a browser on a computer, and it doesn’t need a connection.'), h('p', {}, 'On a phone it may not work. iPhones usually show only a preview of such a file.'), h('p', {}, 'At the end it gives them a small file with their answers, which they send back to you. Drop those files onto this form.'), h('p', { class: 'alf-hint' }, 'The files with answers aren’t encrypted. Whoever carries or stores them on the way can read them, so think about how they are sent. The page itself has your questions in it, and none of the answers you have so far.')), [button('Cancel', () => box.close()), button('Save the page', async () => { box.close(); try { const name = this.doc.form.title || this.file.name; give(new Blob([await Forms.pageToSend(this.doc, this.file.name)], { type: 'text/html;charset=utf-8' }), `${name.slice(0, 80)}.html`); toast('The page is with your downloads'); } catch (e) { toast(e.message); } }, 'solid', { autofocus: true })]);
+    const box = dialog('A page to send', h('div', {}, h('p', {}, 'You get one file. Send it to whoever should fill it in. They open it in a browser on a computer, and it doesn’t need a connection.'), h('p', {}, 'On a phone it may not work. iPhones usually show only a preview of such a file.'), h('p', {}, 'At the end it gives them a small file with their answers, which they send back to you. '.concat(touch() ? 'Take those files in here, with “Take in files that came back”.' : 'Drop those files onto this form.')), h('p', { class: 'alf-hint' }, 'The files with answers aren’t encrypted. Whoever carries or stores them on the way can read them, so think about how they are sent. The page itself has your questions in it, and none of the answers you have so far.')), [button('Cancel', () => box.close()), button('Save the page', async () => { box.close(); try { const name = this.doc.form.title || this.file.name; give(new Blob([await Forms.pageToSend(this.doc, this.file.name)], { type: 'text/html;charset=utf-8' }), `${name.slice(0, 80)}.html`); toast('The page is with your downloads'); } catch (e) { toast(e.message); } }, 'solid', { autofocus: true })]);
   }
   async giveTable(end) {
     const name = this.doc.form.title || this.file.name;
@@ -292,6 +301,7 @@ Forms.open = function open(element, file, options) {
     async changed(bytes) { await ready; app.changed(bytes); },
     async save() { await ready; await app.save(); },
     async close() { await ready; await app.close(); },
+    back: () => app.goBack(),
     get unsaved() { return !app.dead && !app.gone && !app.readonly && !!(app.dirty || app.saving); },
     /** The file as it is on the screen, for the draft. It isn't saved with that. */
     bytes: () => { if (app.dead || app.gone || app.readonly || !app.doc) return null; app.number(); return write(app.doc); },

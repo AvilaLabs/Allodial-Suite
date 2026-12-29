@@ -35,39 +35,75 @@ Mail.contents = (app, m) => {
   return c;
 };
 
-/** A frame with cleaned HTML in it, as high as what it shows. */
-Mail.frame = (part, { picture, onmail, title = 'The text of the mail' } = {}) => {
+/** A frame with cleaned HTML in it, as high as what it shows. On a phone a wide mail is made smaller until it fits, and `finger` hears of its page. */
+Mail.frame = (part, { picture, onmail, finger, title = 'The text of the mail' } = {}) => {
   const f = h('iframe', { class: 'almail-frame', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', title, referrerpolicy: 'no-referrer' }), card = part.colored, night = dark() && !card;
   const base = `html{color-scheme:${night ? 'dark' : 'light'};overflow:auto hidden}html,body{height:auto!important;min-height:0!important}body{display:flow-root;margin:0;padding:${card ? '14px' : '0 1px 1px'};font:14px/1.55 system-ui,sans-serif;color:${night ? '#ececec' : '#0d0d0d'};overflow-wrap:anywhere;${card ? 'background:#fff' : ''}}`
     + `a{color:${night ? '#63c2a8' : '#11604f'}}img{max-width:100%;height:auto}img:not([src]){display:none}pre{white-space:pre-wrap}table{max-width:100%}blockquote{margin:0 0 0 2px;padding-left:12px;border-left:2px solid ${night ? '#444' : '#ddd'}}.plain{white-space:pre-wrap}`
-    + `details.q{margin:8px 0}details.q>summary{display:inline-block;list-style:none;cursor:pointer;padding:0 8px;border-radius:9px;line-height:16px;font-size:11px;letter-spacing:1px;background:${night ? '#262626' : '#ececec'};color:${night ? '#b4b4b4' : '#5d5d5d'}}details.q>summary::-webkit-details-marker{display:none}`;
+    + `details.q{margin:8px 0}details.q>summary{display:inline-block;list-style:none;cursor:pointer;padding:0 8px;border-radius:9px;line-height:16px;font-size:11px;letter-spacing:1px;background:${night ? '#262626' : '#ececec'};color:${night ? '#b4b4b4' : '#5d5d5d'}}details.q>summary::-webkit-details-marker{display:none}@media (pointer:coarse){body{font-size:16px}details.q>summary{padding:8px 16px;border-radius:99px}}`;
   f.classList.toggle('card', card);
   f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${RULES}"><style>${base}</style><style>${part.sheet}</style></head><body>${part.html}</body></html>`;
   const urls = [];
-  let watch = null;
+  let watch = null, turned = null;
   const fit = () => {
     const d = f.contentDocument;
     if (!d?.body) return;
     const now = Math.ceil(Math.max(d.body.getBoundingClientRect().height, 1)) + (d.documentElement.scrollWidth > f.clientWidth + 1 ? 16 : 0);
     if (Math.abs(now - (f.high || 0)) > 1) { f.high = now; f.style.height = `${now}px`; }
+    if (f.k < 1) f.style.marginBottom = `${Math.round(now * (f.k - 1))}px`;
+  };
+  const narrow = () => {
+    const d = f.contentDocument, whole = f.parentElement?.clientWidth;
+    if (!d?.body || !whole || !Mail.ui.touch()) return;
+    Object.assign(f.style, { width: '', transform: '', marginBottom: '' }); f.k = 1;
+    const room = f.clientWidth, w = d.documentElement.scrollWidth;
+    if (w > room + 1) { f.k = Math.max(0.45, room / w); Object.assign(f.style, { width: `${Math.round(room / f.k)}px`, transform: `scale(${f.k})` }); }
+    fit();
   };
   f.addEventListener('load', () => {
     const d = f.contentDocument;
     if (!d?.body) return;
-    fit();
+    narrow(); fit();
     watch = new ResizeObserver(fit); watch.observe(d.body);
+    if (Mail.ui.touch() && f.parentElement) { let was = f.parentElement.clientWidth; turned = new ResizeObserver(([e]) => { const now = e.target.clientWidth; if (now && now !== was) { was = now; narrow(); } }); turned.observe(f.parentElement); }
+    finger?.(d, () => f.contentDocument.documentElement.scrollWidth > f.clientWidth + 1);
     // The scripts of the page may look in, and those of the mail can't run.
     d.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) f.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, shiftKey: e.shiftKey, bubbles: true, cancelable: true })); });
     d.addEventListener('click', (e) => { const a = e.target.closest?.('a[href^="mailto:" i]'); if (a && onmail) { e.preventDefault(); onmail(a.getAttribute('href')); } setTimeout(fit); });
     d.addEventListener('toggle', fit, true);
-    for (const i of d.querySelectorAll('img[data-picture]')) picture?.(part.pictures[+i.dataset.picture]).then((b) => { if (!b || !f.isConnected) return; const u = URL.createObjectURL(b); urls.push(u); i.addEventListener('load', fit); i.src = u; }, () => {});
+    for (const i of d.querySelectorAll('img[data-picture]')) picture?.(part.pictures[+i.dataset.picture]).then((b) => { if (!b || !f.isConnected) return; const u = URL.createObjectURL(b); urls.push(u); i.addEventListener('load', () => { narrow(); fit(); }); i.src = u; }, () => {});
   });
-  f.gone = () => { watch?.disconnect(); for (const u of urls) URL.revokeObjectURL(u); };
+  f.gone = () => { watch?.disconnect(); turned?.disconnect(); for (const u of urls) URL.revokeObjectURL(u); };
   return f;
+};
+
+/** The app for phones can only print its own page, so there the mails go into a part of it that is only seen on paper. The worker has cleaned
+ *  them, and here, outside of a frame, whatever could load or run is taken out once more. */
+const paper = async (app, mails) => {
+  document.querySelector('.almail-sheet')?.gone();
+  const people = (l) => (l || []).map(([a, n]) => (n ? `${n} <${a}>` : a)).join(', '), urls = [], title = document.title, line = (n, v) => (v ? h('div', {}, h('b', {}, n), ` ${v}`) : null);
+  const sheet = h('div', { class: 'almail-sheet' }, h('style', {}, '@page{margin:16mm}'));
+  for (const m of mails) {
+    const c = await Mail.contents(app, m), { about } = m, one = h('article', {}, h('h1', {}, about.s || 'No subject'), line('From', people(about.f)), line('To', people(about.t)), line('Cc', people(about.c)), line('Date', long(about.d)), line('Files', c.attached.map((f) => f.name || 'File').join(', ')), h('hr'));
+    for (const s of c.shown) {
+      const part = h('section', {}), body = new DOMParser().parseFromString(s.html, 'text/html').body;
+      for (const e of body.querySelectorAll('script,style,iframe,frame,object,embed,link,meta,base,form,template,video,audio')) e.remove();
+      for (const e of body.querySelectorAll('*')) for (const { name } of [...e.attributes]) if (/^on|^(src|srcset|srcdoc|poster|background|action|formaction|ping|href|xlink:href)$/i.test(name)) e.removeAttribute(name);
+      part.attachShadow({ mode: 'open' }).append(h('style', {}, ':host{display:block}img{max-width:100%;height:auto}img:not([src]){display:none}pre,.plain{white-space:pre-wrap}'), h('style', {}, s.sheet), ...body.childNodes);
+      await Promise.all([...part.shadowRoot.querySelectorAll('img[data-picture]')].map(async (i) => { try { const f = c.of(s.pictures[+i.dataset.picture]); if (!f || !PICTURE.test(f.kind)) return; const u = URL.createObjectURL(new Blob([await c.bytes(f)], { type: f.kind })); urls.push(u); i.src = u; await i.decode(); } catch { /* it prints without it */ } }));
+      one.append(part);
+    }
+    sheet.append(one);
+  }
+  sheet.gone = () => { removeEventListener('afterprint', sheet.gone); sheet.remove(); document.title = title; for (const u of urls) URL.revokeObjectURL(u); };
+  document.body.append(sheet); document.title = mails[0].about.s || 'Mail';
+  addEventListener('afterprint', sheet.gone);
+  globalThis.print();
 };
 
 /** Each part of a mail keeps its own rules for how it looks, so one can't change another one on the same paper. */
 Mail.print = async (app, mails) => {
+  if (document.documentElement.classList.contains('phone')) return paper(app, mails);
   const text = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), people = (l) => text((l || []).map(([a, n]) => (n ? `${n} <${a}>` : a)).join(', ')), pictures = [], urls = [];
   let all = '';
   for (const m of mails) {
@@ -153,7 +189,7 @@ Mail.Letter = class {
     if (remote) out.push(h('p', { class: 'almail-note' }, `This mail wanted to load ${remote === 1 ? 'something' : many(remote, 'thing')} from the internet. Mail didn’t, so the sender can’t see that you opened it.`));
     const dates = c.files.filter((f) => Mail.kindOf(f) === 'text/calendar' || f.kind === 'text/calendar'), cards = h('div', {});
     out.push(cards);
-    for (const s of c.shown) if (s.html.trim()) out.push(Mail.frame(s, { picture: async (id) => { const f = c.of(id); return f && PICTURE.test(f.kind) ? new Blob([await c.bytes(f)], { type: f.kind }) : null; }, onmail: (u) => app.mailto(u) }));
+    for (const s of c.shown) if (s.html.trim()) out.push(Mail.frame(s, { picture: async (id) => { const f = c.of(id); return f && PICTURE.test(f.kind) ? new Blob([await c.bytes(f)], { type: f.kind }) : null; }, onmail: (u) => app.mailto(u), finger: (d, wide) => app.sideways(d, wide) }));
     if (c.shown.some((s) => s.cut)) out.push(h('p', { class: 'almail-note' }, 'This mail is very long, and only the beginning is shown.'));
     if (!c.shown.some((s) => s.html.trim()) && !c.attached.length) out.push(h('p', { class: 'almail-none' }, 'There is no text in this mail.'));
     if (c.attached.length) out.push(this.files(c));
@@ -177,12 +213,13 @@ Mail.Letter = class {
   keepMenu(near, c, l) {
     const { app } = this;
     const each = async (f) => { try { for (const [x, name] of l) await f(await c.bytes(x), name); return true; } catch (e) { app.layer.toast(e.message); return false; } };
-    app.layer.menu(near, [app.shelf.keep ? ['Save to Drive', async () => { if (await each((b, name) => app.shelf.keep(name, b))) app.layer.toast(l.length === 1 ? `${l[0][1]} is in your files` : `${l.length} files are in your files`); }] : undefined, ['Save to this computer', () => each((b, name) => app.give(new Blob([b]), name))]]);
+    app.layer.menu(near, [app.shelf.keep ? ['Save to Drive', async () => { if (await each((b, name) => app.shelf.keep(name, b))) app.layer.toast(l.length === 1 ? `${l[0][1]} is in your files` : `${l.length} files are in your files`); }] : undefined, [`Save to ${Mail.ui.here()}`, () => each((b, name) => app.give(new Blob([b]), name))]]);
   }
   async show(c, f, name) {
     const { app } = this, kind = Mail.kindOf(f), save = button('Save', (e) => this.keepMenu(e.currentTarget, c, [[f, name]]), 'quiet edge');
-    if (!PICTURE.test(kind) && kind !== 'application/pdf' && !kind.startsWith('text/')) {
-      const box = app.layer.dialog(name, h('p', {}, 'Mail can’t show this kind of file. Save it only if you know who sent it and what it is.'), [save, button('Close', () => box.close(), 'solid')]);
+    const pdf = kind === 'application/pdf' && Mail.ui.touch() && navigator.pdfViewerEnabled === false; // most phones show none in a page
+    if (pdf || (!PICTURE.test(kind) && kind !== 'application/pdf' && !kind.startsWith('text/'))) {
+      const box = app.layer.dialog(name, h('p', {}, pdf ? `To read this PDF, save it to ${app.shelf.keep ? 'Drive and open it there' : Mail.ui.here()}.` : 'Mail can’t show this kind of file. Save it only if you know who sent it and what it is.'), [save, button('Close', () => box.close(), 'solid')]);
       return;
     }
     const holder = h('div', { class: 'almail-look' }, h('p', { class: 'almail-wait' }, 'Opening'));

@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-const C = globalThis.Contacts, F = C.format, S = C.finding, { mark, round, button, menu, dialog, toast, upper, still, EASE } = C.ui, { count, alive } = C.given, P = C.panels;
+const C = globalThis.Contacts, F = C.format, S = C.finding, { mark, round, button, menu, dialog, toast, upper, still, touch, EASE } = C.ui, { count, alive } = C.given, P = C.panels;
 const WIDE = 1060, THIN = 720, MAC = /Mac|iP(?:hone|ad)/.test(navigator.platform), CTRL = MAC ? '⌘' : 'Ctrl+', DAY = 864e5;
 
 class App {
@@ -16,7 +16,7 @@ class App {
     this.title = h('button', { type: 'button', class: 'alc-title', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, [...this.places().map((x) => (x ? [x.text, x.act, { icon: x.icon, on: x.on, num: x.n }] : null)), !this.book.readonly && ['New label', () => this.newLabel(), { icon: 'add' }]]) });
     this.tools = h('div', { class: 'alc-tools' });
     this.middle = h('section', { class: 'alc-middle', 'aria-label': 'List' },
-      h('div', { class: 'alc-find' }, h('label', { class: 'search' }, mark('search'), this.search, this.clear, h('kbd', { 'aria-hidden': 'true' }, '/')), !this.book.readonly && h('button', { type: 'button', class: 'round alc-new', 'aria-label': 'Add somebody', title: 'Add somebody (Alt+N)', onclick: () => this.add() }, mark('add'))),
+      h('div', { class: 'alc-find' }, h('label', { class: 'search' }, mark('search'), this.search, this.clear, h('kbd', { 'aria-hidden': 'true' }, '/')), !this.book.readonly && h('button', { type: 'button', class: 'round alc-new', 'aria-label': 'Add somebody', title: touch() ? 'Add somebody' : 'Add somebody (Alt+N)', onclick: () => this.add() }, mark('add'))),
       h('div', { class: 'alc-over' }, this.title, this.tools), this.list.el);
     this.bar = h('div', { class: 'alc-personbar' }); this.pane = h('div', { class: 'alc-pane' });
     this.right = h('section', { class: 'alc-right2', 'aria-label': 'Person' }, this.bar, this.pane);
@@ -73,7 +73,7 @@ class App {
     const title = kind === 'star' ? 'Favorites' : kind === 'label' ? this.book.doc.labels.get(label)?.name || 'Label' : 'Everybody';
     const out = []; let head;
     for (const x of all) { if (x.letter !== head && all.length > 12) out.push({ head: x.letter }); head = x.letter; out.push({ id: x.p.id, p: x.p, name: F.nameOf(x.p), sub: this.sub(x.p), right: star(x.p) }); }
-    return { rows: out, title, letters: true, empty: kind === 'star' ? 'No favorites yet. Click the star of somebody you often need.' : kind === 'label' ? 'Nobody has this label yet.' : null };
+    return { rows: out, title, letters: true, empty: kind === 'star' ? `No favorites yet. ${touch() ? 'Tap' : 'Click'} the star of somebody you often need.` : kind === 'label' ? 'Nobody has this label yet.' : null };
   }
   found() {
     const q = S.query(this.q), hits = S.search(this.everybody().map((x) => x.p), this.q);
@@ -92,7 +92,7 @@ class App {
   }
   welcome() {
     if (this.book.readonly) return 'Nobody is in this book yet.';
-    return h('div', {}, h('p', {}, 'Nobody is in this book yet.'), button('Add somebody', () => this.add(), 'solid'), button('Import a file', () => this.choose(), 'quiet edge'), h('small', {}, 'A vCard or CSV file from Google, Apple, Outlook or a phone. You can also drop it here.'));
+    return h('div', {}, h('p', {}, 'Nobody is in this book yet.'), button('Add somebody', () => this.add(), 'solid'), button('Import a file', () => this.choose(), 'quiet edge'), h('small', {}, 'A vCard or CSV file from Google, Apple, Outlook or a phone.' + (touch() ? '' : ' You can also drop it here.')));
   }
   places() {
     const { kind, label } = this.view, d = this.book.doc, n = (f) => { let k = 0; for (const p of d.people.values()) if (f(p)) k++; return k ? k.toLocaleString('en') : ''; }, at = (k, icon, text, num) => ({ kind: k, icon, text, n: num, on: !this.q && kind === k, act: () => this.go({ kind: k }) });
@@ -120,7 +120,7 @@ class App {
   }
   mainMenu() {
     const ro = this.book.readonly, b = this.book, shown = () => this.list.ids.map((id) => b.get(id)), some = this.list.ids.length > 0 && this.view.kind !== 'same';
-    return [!ro && ['Import a file', () => this.choose(), { icon: 'into' }], some && ['Export', () => this.export(shown(), this.titled), { icon: 'out' }], some && ['Print', () => this.print(), { icon: 'print', keys: `${CTRL}P` }], some && ['Choose all of them', () => this.pickAll(), { icon: 'check', keys: `${CTRL}A` }], !ro && this.view.kind === 'gone' && some && ['Delete all of them for good', () => this.erase([...this.list.ids]), { icon: 'bin', danger: true }], null, ...(!ro && !this.q && this.view.kind === 'label' && this.size !== 'wide' ? this.labelLines(b.doc.labels.get(this.view.label)) : []), null, 'In order of', ['First name', () => this.change({ sort: undefined }, { what: 'the order' }), { on: this.sort === 'first' }], ['Last name', () => this.change({ sort: 'last' }, { what: 'the order' }), { on: this.sort === 'last' }], null, !ro && ['Undo', () => this.undo(), { icon: 'undo', keys: `${CTRL}Z`, off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: MAC ? '⇧⌘Z' : 'Ctrl+Y', off: !b.redos.length }], ['Keyboard', () => this.help(), { icon: 'own' }]].filter((x) => x !== false);
+    return [!ro && ['Import a file', () => this.choose(), { icon: 'into' }], some && ['Export', () => this.export(shown(), this.titled), { icon: 'out' }], some && ['Print', () => this.print(), { icon: 'print', keys: `${CTRL}P` }], some && ['Choose all of them', () => this.pickAll(), { icon: 'check', keys: `${CTRL}A` }], !ro && this.view.kind === 'gone' && some && ['Delete all of them for good', () => this.erase([...this.list.ids]), { icon: 'bin', danger: true }], null, ...(!ro && !this.q && this.view.kind === 'label' && this.size !== 'wide' ? this.labelLines(b.doc.labels.get(this.view.label)) : []), null, 'In order of', ['First name', () => this.change({ sort: undefined }, { what: 'the order' }), { on: this.sort === 'first' }], ['Last name', () => this.change({ sort: 'last' }, { what: 'the order' }), { on: this.sort === 'last' }], null, !ro && ['Undo', () => this.undo(), { icon: 'undo', keys: `${CTRL}Z`, off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: MAC ? '⇧⌘Z' : 'Ctrl+Y', off: !b.redos.length }], !touch() && ['Keyboard', () => this.help(), { icon: 'own' }]].filter((x) => x !== false);
   }
   manyMenu(l) { const ro = this.book.readonly, all = l.map((id) => this.book.get(id)); return [!ro && l.length > 1 && l.length < 9 && ['Join them', () => this.beside({ people: all }), { icon: 'join' }], ['Export', () => this.export(all, 'Chosen people'), { icon: 'out' }], ['Print', () => P.print(this, all, 'Chosen people'), { icon: 'print' }], null, !ro && ['Delete', () => this.remove(l), { icon: 'bin', danger: true }]]; }
   rowMenu(id, at) { const p = this.book.get(id), ro = this.book.readonly; if (this.view.kind === 'same') return; if (p.gone) { menu(at, [!ro && ['Restore', () => this.restore([id])], !ro && ['Delete for good', () => this.erase([id]), { danger: true }]]); return; } menu(at, [['Open', () => this.open(id, true)], !ro && ['Edit', () => { this.open(id, true); this.edit(); }, { icon: 'edit' }], !ro && [p.star ? 'No favorite any more' : 'Favorite', () => this.star([id]), { icon: p.star ? 'starred' : 'star' }], ['QR code', () => P.qr(p), { icon: 'qr' }], ['Choose', () => this.click(id, { toggle: true }), { icon: 'check' }], null, !ro && ['Delete', () => this.remove([id]), { icon: 'bin', danger: true }]]); }
@@ -129,10 +129,10 @@ class App {
 
   drawBar() {
     const p = this.cur && this.book.get(this.cur), ro = this.book.readonly, back = this.size === 'thin' && round('back', 'Back to the list', () => this.back(), { keys: 'Esc' });
-    if (this.form) this.bar.replaceChildren(...[back, h('span', { class: 'alc-grow' }), button('Cancel', () => this.cancel()), h('button', { type: 'button', class: 'solid', title: `Done (${CTRL}Enter)`, onclick: () => this.done() }, 'Done')].filter(Boolean));
+    if (this.form) this.bar.replaceChildren(...[!touch() && back, h('span', { class: 'alc-grow' }), button('Cancel', () => this.cancel()), h('button', { type: 'button', class: 'solid', title: touch() ? 'Done' : `Done (${CTRL}Enter)`, onclick: () => this.done() }, 'Done')].filter(Boolean));
     else if (this.group) this.bar.replaceChildren(...[back].filter(Boolean));
     else if (!p) this.bar.replaceChildren(...[back].filter(Boolean));
-    else this.bar.replaceChildren(...[back, h('span', { class: 'alc-grow' }), !ro && !p.gone && round(p.star ? 'starred' : 'star', 'Favorite', () => this.star([p.id]), { on: !!p.star }), !ro && !p.gone && round('edit', 'Edit', () => this.edit(), { keys: 'F2' }), !p.gone && round('more', 'More', (e) => menu(e.currentTarget, [['QR code for a phone', () => P.qr(p), { icon: 'qr' }], ['Save as a vCard', () => this.export([p], F.nameOf(p), 'vcf'), { icon: 'out' }], ['Print', () => P.paper(this, [p], F.nameOf(p), 'cards'), { icon: 'print' }], null, ...(ro ? [] : ['Labels', ...this.labelEntries([p]), null, ['Delete', () => this.remove([p.id]), { icon: 'bin', danger: true, keys: 'Del' }]])], { right: true }), { menu: true })].filter(Boolean));
+    else this.bar.replaceChildren(...[back, h('span', { class: 'alc-grow' }), !ro && !p.gone && round(p.star ? 'starred' : 'star', 'Favorite', () => this.star([p.id]), { on: !!p.star }), !ro && !p.gone && round('edit', 'Edit', () => this.edit(), { keys: 'F2' }), !p.gone && round('more', 'More', (e) => menu(e.currentTarget, [[touch() ? 'QR code' : 'QR code for a phone', () => P.qr(p), { icon: 'qr' }], ['Save as a vCard', () => this.export([p], F.nameOf(p), 'vcf'), { icon: 'out' }], ['Print', () => P.paper(this, [p], F.nameOf(p), 'cards'), { icon: 'print' }], null, ...(ro ? [] : ['Labels', ...this.labelEntries([p]), null, ['Delete', () => this.remove([p.id]), { icon: 'bin', danger: true, keys: 'Del' }]])], { right: true }), { menu: true })].filter(Boolean));
   }
   drawPane(fade) {
     const p = this.cur && this.book.get(this.cur), top = fade ? 0 : this.pane.scrollTop;
@@ -182,7 +182,7 @@ class App {
     if (range) { this.range(this.anchor || this.cur || id, id); return; }
     if (toggle) { if (this.picked.has(id)) this.picked.delete(id); else this.picked.add(id); this.anchor = id; this.pickDrawn(); return; }
     this.anchor = id;
-    if (this.picked.size && this.size === 'thin') { this.click(id, { toggle: true }); return; } // as on every phone
+    if (this.picked.size && (this.size === 'thin' || touch())) { this.click(id, { toggle: true }); return; } // as on every phone
     this.picked.clear(); this.pickDrawn(); this.open(id, true);
   }
   range(a, b) { const { ids } = this.list, [i, j] = [ids.indexOf(a), ids.indexOf(b)].sort((x, y) => x - y); if (i < 0) return; this.picked = new Set(ids.slice(i, j + 1)); this.pickDrawn(); }
@@ -232,7 +232,8 @@ class App {
     this.form.names.get('first').addEventListener('blur', () => this.form?.split());
     this.form.names.get(name && parts.name ? 'last' : 'first').focus();
   }
-  edit() { const p = this.cur && this.book.get(this.cur); if (!p || p.gone || this.book.readonly || this.form) return; this.book.settle(); this.form = new C.person.Form(this, p, false); this.drawPane(true); (this.form.names.get('first') || this.form.el.querySelector('input'))?.focus(); }
+  edit() { const p = this.cur && this.book.get(this.cur); if (!p || p.gone || this.book.readonly || this.form) return; this.book.settle(); this.form = new C.person.Form(this, p, false); this.drawPane(true); if (touch()) { this.pane.tabIndex = -1; this.pane.focus({ preventScroll: true }); return; } // the keyboard comes when somebody taps a field
+    (this.form.names.get('first') || this.form.el.querySelector('input'))?.focus(); }
   /** The form goes. What was typed is in the book already. */
   done() {
     const f = this.form; if (!f) return;
@@ -259,7 +260,7 @@ class App {
     this.drawPane(true); this.side('list'); this.said(name ? `${name} was deleted` : `${count(l.length, 'person', 'people')} were deleted`);
   }
   restore(l) { this.picked.clear(); const next = this.next(l); this.cur = next; this.change({ people: l.map((id) => F.with(this.book.get(id), { gone: undefined, into: undefined })) }, { what: 'restoring' }); this.drawPane(true); if (!next) this.side('list'); this.said(l.length === 1 ? `${F.nameOf(this.book.get(l[0])) || 'It'} is back` : `${l.length} people are back`); }
-  erase(l) { const box = dialog(l.length === 1 ? 'Delete for good?' : `Delete ${l.length} people for good?`, h('p', {}, 'This also takes them out of the other computers that have this book. Older versions of the file in Drive still have them.'), [button('Keep', () => box.close()), button('Delete', () => { box.close(); this.picked.clear(); this.cur = this.next(l); this.change({ away: l }, { what: 'deleting for good' }); this.drawPane(true); if (!this.cur) this.side('list'); }, 'solid danger')]); }
+  erase(l) { const box = dialog(l.length === 1 ? 'Delete for good?' : `Delete ${l.length} people for good?`, h('p', {}, `This also takes them out of the other ${touch() ? 'devices' : 'computers'} that have this book. Older versions of the file in Drive still have them.`), [button('Keep', () => box.close()), button('Delete', () => { box.close(); this.picked.clear(); this.cur = this.next(l); this.change({ away: l }, { what: 'deleting for good' }); this.drawPane(true); if (!this.cur) this.side('list'); }, 'solid danger')]); }
   join(chosen, one) {
     const at = Date.now(), [first, ...others] = chosen, was = this.view.kind, group = this.group;
     this.picked.clear(); if (was !== 'same') { this.group = null; this.cur = first.id; }
@@ -350,6 +351,19 @@ class App {
     if (k === '?' && !mod) { yes(); this.help(); return; }
     if (free && !mod && !e.altKey && k.length === 1 && k !== ' ') { yes(); this.search.focus(); this.find(this.q + k); } // typing on the list searches
   }
+  /** For the back button of a phone. Says if there was something to go back from. */
+  goBack() {
+    const box = [...document.querySelectorAll('dialog.alc-box[open]')].at(-1);
+    if (document.querySelector('.alc-popup')) C.ui.closePopup(true);
+    else if (box) box.close();
+    else if (this.form) this.done();
+    else if (this.size === 'thin' && this.at === 'person') this.back();
+    else if (this.picked.size) this.pickNone();
+    else if (this.q) { this.find(''); this.list.box.focus({ preventScroll: true }); }
+    else if (this.view.kind !== 'all') this.go({ kind: 'all' });
+    else return false;
+    return true;
+  }
   help() { const row = (a, b) => h('div', {}, h('kbd', {}, a), h('span', {}, b)), box = dialog('Keyboard', h('div', { class: 'alc-keys' }, [['/', 'Search, or just type'], ['Alt+N', 'Add somebody'], ['↑ ↓', 'Go through the list'], ['Enter', 'Go to the person'], ['F2', 'Edit'], [`${CTRL}Enter`, 'Done with editing, and so does Esc'], ['Space', 'Choose'], ['Shift+↑ ↓', 'Choose several'], [`${CTRL}A`, 'Choose all of them'], ['Delete', 'Delete'], [`${CTRL}Z`, 'Undo'], [`${CTRL}P`, 'Print']].map((x) => row(...x))), [button('Close', () => box.close(), 'solid')]); }
 
   async close() {
@@ -367,6 +381,7 @@ function open(element, file, options = {}) {
   ready.catch((e) => { element.replaceChildren(h('div', { class: 'alc alc-broken' }, h('p', {}, e.message))); });
   const program = {
     ready, app: null,
+    back: () => !!app && !shut && app.goBack(),
     changed(bytes) { if (app) app.book.changed(bytes); else late = bytes; },
     async save() { await ready; await app?.book.save(); },
     get unsaved() { return !!app?.book.unsaved; },

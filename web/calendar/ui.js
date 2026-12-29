@@ -22,6 +22,9 @@ const ink = (c) => (!c ? 'var(--alcal-green)' : c[0] === '#' ? c : `var(--alcal-
 const button = (text, act, kind = 'quiet', more = {}) => h('button', { type: 'button', class: kind, onclick: act, ...more }, text);
 const round = (name, label, act, more = {}) => h('button', { type: 'button', class: 'round', 'aria-label': label, title: label, onclick: act, ...more }, mark(name));
 
+/** Whether fingers are what this is mostly used with. Then nothing is said about keys. */
+const touch = () => matchMedia('(pointer: coarse)').matches;
+
 // ---- small windows, inside of one element -----------------------------------------------------------------------------------------------------------------
 
 class Layer {
@@ -53,6 +56,9 @@ class Layer {
       if (at instanceof Element && !at.isConnected) return; // what it stood beside was drawn again, and jumping would only be in the way
       const R = this.root.getBoundingClientRect(), r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, right: at.x + (at.w || 0), top: at.y, bottom: at.y + (at.h || 0) }, w = box.offsetWidth, t = box.offsetHeight, W = R.width, H = R.height;
       let x, y, from = '16px 0';
+      // On a phone it lies at the bottom, right above the keyboard, and the days stay visible.
+      if (kind === 'alcal-pop' && touch() && this.root.matches('.alcal-narrow')) { box.classList.add('alcal-low'); Object.assign(box.style, { left: '0', top: `${H - t}px`, transformOrigin: '50% 100%' }); return; }
+      box.classList.remove('alcal-low');
       if (beside && W > 640) {
         x = r.right - R.left + 8; from = '0 20px';
         if (x + w > W - 8) { x = r.left - R.left - w - 8; from = '100% 20px'; }
@@ -66,7 +72,7 @@ class Layer {
       Object.assign(box.style, { left: `${x}px`, top: `${y}px`, transformOrigin: from });
     };
     me.put();
-    if (!still()) box.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
+    if (!still()) box.animate([box.matches('.alcal-low') ? { opacity: 0, transform: 'translateY(24px)' } : { opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
     if (focus) (box.querySelector('[data-first]') || box.querySelector('input, textarea, button:not(:disabled)'))?.focus({ preventScroll: true });
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(me); } });
     if (near instanceof Element) near.setAttribute('aria-expanded', 'true');
@@ -171,6 +177,13 @@ class SmallMonth {
 
 // ---- fields -------------------------------------------------------------------------------------------------------------------------------------------------------------
 
+/** With a finger one picks, and no keyboard comes over the list. A second tap on the field is for typing. */
+function picked(field, open) {
+  if (!touch()) return;
+  field.inputMode = 'none';
+  field.addEventListener('click', () => { if (!open() || field.inputMode !== 'none') return; field.inputMode = 'text'; field.blur(); field.focus(); });
+  field.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== field) field.inputMode = 'none'; }));
+}
 /** A day that can be typed or picked. `changed(day)` hears about it. */
 function dayField(app, day, label, changed) {
   let now = day, pop = null;
@@ -178,7 +191,7 @@ function dayField(app, day, label, changed) {
   const set = (d, tell) => { now = d; field.value = say(d); if (tell) changed(d); };
   const read = () => { const t = field.value.trim(); if (t === say(now)) return; const g = Calendar.fromWords(t, { today: app.today, now: app.nowWall }), d = g.dated && g.when ? Calendar.readDay(g.when.at.slice(0, 10)) : null; if (d === null) { field.value = say(now); if (t) app.layer.toast(`“${t.slice(0, 40)}” isn’t a day`); } else set(d, true); };
   const open = () => { if (pop) return; const m = new SmallMonth(now, { first: () => app.first, today: () => app.today, weeks: () => app.book.head.weeks, mark: true, pick: (d) => { set(d, true); pop?.close(); field.focus(); field.select(); } }); pop = app.layer.popup(field, m.el, { focus: false, inside: true, label, shut: () => { pop = null; } }); };
-  field.addEventListener('click', open); field.addEventListener('focus', () => field.select());
+  picked(field, () => pop); field.addEventListener('click', open); field.addEventListener('focus', () => { if (field.inputMode !== 'none') field.select(); });
   field.addEventListener('change', read); field.addEventListener('blur', read);
   field.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' && pop) { e.preventDefault(); pop.box.querySelector('[tabindex="0"]')?.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); read(); set(now + (e.key === 'ArrowUp' ? 1 : -1), true); } else if (e.key === 'Enter') { read(); pop?.close(true); } else if (e.key === 'Escape' && pop) { e.stopPropagation(); e.preventDefault(); pop.close(true); field.focus(); } else if (e.key === 'Tab') pop?.close(true);
@@ -199,7 +212,7 @@ function timeField(app, min, label, changed, from) {
     pop = app.layer.popup(field, list, { focus: false, inside: true, label, shut: () => { pop = null; } });
     const near = list.querySelector('[aria-selected]') || [...list.children].findLast((b) => +b.dataset.min <= now); if (near) list.scrollTop = near.offsetTop - 60;
   };
-  field.addEventListener('focus', () => field.select()); field.addEventListener('click', open); field.addEventListener('change', read); field.addEventListener('blur', () => setTimeout(() => { if (!pop || !pop.box.contains(document.activeElement)) { read(); if (document.activeElement !== field) pop?.close(true); } }, 120));
+  picked(field, () => pop); field.addEventListener('focus', () => { if (field.inputMode !== 'none') field.select(); }); field.addEventListener('click', open); field.addEventListener('change', read); field.addEventListener('blur', () => setTimeout(() => { if (!pop || !pop.box.contains(document.activeElement)) { read(); if (document.activeElement !== field) pop?.close(true); } }, 120));
   field.addEventListener('keydown', (e) => {
     const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
     if (step) { e.preventDefault(); read(); open(); const all = [...list.children], i = all.findIndex((b) => +b.dataset.min === now), n = all[i < 0 ? Math.max(0, all.findIndex((b) => +b.dataset.min > now)) : (i + step + all.length) % all.length]; all.forEach((b) => b.removeAttribute('aria-selected')); n.setAttribute('aria-selected', 'true'); n.scrollIntoView({ block: 'nearest' }); set(+n.dataset.min, true); field.select(); } else if (e.key === 'Enter') { read(); if (pop) { e.stopPropagation(); e.preventDefault(); } pop?.close(true); } else if (e.key === 'Escape' && pop) { e.stopPropagation(); e.preventDefault(); pop.close(true); field.focus(); } else if (e.key === 'Tab') { read(); pop?.close(true); }
@@ -253,5 +266,5 @@ function choice(options, now, label, changed) {
 }
 function tick(text, on, changed) { const i = h('input', { type: 'checkbox' }); i.checked = !!on; i.addEventListener('change', () => changed(i.checked)); return h('label', { class: 'alcal-tick' }, i, h('span', {}, text)); }
 
-Calendar.ui = { mark, ink, button, round, Layer, SmallMonth, dayField, timeField, readTime, long, colours, linked, link, choice, tick, still, EASE, DRAWN };
+Calendar.ui = { mark, ink, button, round, Layer, SmallMonth, dayField, timeField, readTime, long, colours, linked, link, choice, tick, still, touch, EASE, DRAWN };
 })();

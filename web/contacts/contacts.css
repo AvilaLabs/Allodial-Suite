@@ -308,3 +308,42 @@ select.alc-in :is(option, optgroup) { background: var(--main); color: var(--ink)
   .alc-print img { width: 30pt; height: 30pt; border-radius: 50%; }
   .alc-print section p { display: grid; grid-template-columns: 62pt 1fr; gap: 6pt; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+/* Fingers. Everything they press is about 44 px high or more, and who is needed most is near the thumb. */
+@media (pointer: coarse) {
+  .alc .round, .alc-box .round { width: 44px; height: 44px; flex: none; }
+  .alc :is(.quiet, .solid), .alc-box :is(.quiet, .solid) { min-height: 44px; } .alc .alc-with { padding-inline: 16px; }
+  .alc a.quiet.alc-with { display: inline-flex; align-items: center; }
+  .alc :is(input:not([type=checkbox]), select, textarea), .alc-box :is(input:not([type=checkbox], [type=range]), select, textarea), .alc-popup input { font-size: 16px; }
+  .alc kbd, .alc-popup kbd { display: none; }
+  .alc :is(.alc-scroll, .alc-pane, .alc-places), .alc-popup, .alc-box, .alc-some, .alc-found, .alc-table { overscroll-behavior: contain; }
+  .alc-popup .alc-menu button { min-height: 46px; } .alc-menu .alc-tick { width: 20px; height: 20px; } .menu.alc-menu .alc-tick .icon { margin: 0; }
+  .alc-toasts { width: max-content; max-width: calc(100vw - 24px); } .alc-toasts .toast { min-height: 48px; padding-block: 4px; } .alc-toasts .toast button { min-width: 44px; min-height: 44px; }
+
+  .alc-find .search { height: 46px; } .alc-clear { width: 44px; height: 44px; margin-right: -14px; }
+  .alc-title { min-height: 44px; align-items: center; } .alc-over { padding-right: 6px; }
+  .alc-row, .alc-head, .alc-pick { -webkit-touch-callout: none; } .alc-row:hover:not(.cur, .picked) { background: none; } .alc-row:active { background: var(--hover); }
+  .thin .alc-row.cur:not(.picked) { background: none; }
+  .picking .alc-row:not(.picked) .alc-check { opacity: 0; } .alc-pane { outline: 0; }
+  .alc-pick::before { content: ''; position: absolute; inset: -9px; }
+  .alc-space { box-sizing: content-box; padding-bottom: 84px; }
+  .alc-side { width: 32px; font-size: 11px; } .lettered .alc-row { right: 32px; } .alc-stuck { right: 32px; } .alc-bubble { right: 44px; }
+  .alc-place > button:first-child { min-height: 46px; } .alc-dots { width: 44px; height: 44px; opacity: 1; background: none; right: 0; } .alc-place:has(.alc-dots) > button:first-child { padding-right: 48px; }
+
+  /* The plus stands at the bottom, where a thumb is. */
+  .alc:is(.thin, .mid) .alc-middle { position: relative; }
+  .alc:is(.thin, .mid) .alc-new { position: absolute; right: 18px; bottom: 18px; z-index: 2; width: 56px; height: 56px; box-shadow: 0 6px 20px #0003; } .alc:is(.thin, .mid) .alc-middle:has(.lettered) .alc-new { right: 38px; }
+  .alc:is(.thin, .mid) .alc-new svg { width: 22px; height: 22px; }
+  .alc:is(.thin, .mid) .alc-middle:has(.picking) .alc-new { display: none; }
+  body:has(.alc:is(.thin, .mid)) .alc-toasts { bottom: 92px; }
+
+  .alc-chip, .thin .alc-chip { min-height: 44px; padding: 8px 16px; font-size: 14px; }
+  .alc-copy { width: 44px; height: 44px; margin: -12px -10px -12px 0; opacity: 1; } .alc-copy svg { width: 17px; height: 17px; }
+  .alc-field a { display: inline-block; padding: 12px 0; margin: -12px 0; }
+  .alc-link { min-height: 44px; } .alc-more summary { padding: 12px 0; }
+  .alc-in, .thin .alc-in { height: 46px; } textarea.alc-in, .thin textarea.alc-in { height: auto; min-height: 46px; padding: 13px 12px; } select.alc-in, .thin select.alc-in { background-position: calc(100% - 15px) 21px, calc(100% - 10px) 21px; }
+  .alc-line { grid-template-columns: 24px minmax(0, 1fr) 128px 44px; } .alc-form > .alc-line { grid-template-columns: 24px minmax(0, 1fr) 44px; } .thin .alc-line { grid-template-columns: minmax(0, 1fr) 104px 44px; gap: 6px; } .thin .alc-form > .alc-line { grid-template-columns: minmax(0, 1fr); }
+  .alc-line > .alc-i { height: 46px; } .alc-out, .thin .alc-out { margin-top: 1px; opacity: 1; }
+  .alc-camera { width: 34px; height: 34px; }
+  .alc-tickline { min-height: 44px; } .alc-tickline input, .alc-foundline input[type=checkbox] { width: 20px; height: 20px; } .alc-foundline { grid-template-columns: 20px 104px minmax(0, 1fr); } .alc-foundline small { display: none; }
+  .alc-cutbox input { height: 44px; } .alc-choice { min-height: 56px; }
+}

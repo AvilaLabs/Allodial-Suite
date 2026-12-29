@@ -4,6 +4,8 @@
 (() => {
 const C = globalThis.Contacts, F = C.format;
 const EASE = 'cubic-bezier(.2,.8,.2,1)', still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Whether fingers are what this is mostly used with. Then nothing is said about keys, and holding a row chooses it. */
+const touch = () => matchMedia('(pointer: coarse)').matches;
 
 // ---- icons, drawn like the ones in art.js -----------------------------------------------------------------------------------
 
@@ -21,7 +23,7 @@ const DRAWN = {
   into: p('M10 3.500V12M6.8 9l3.2 3.200L13.2 9M3.5 13v3.500h13V13'), out: p('M10 12V3.500M6.8 6.5 10 3.300l3.2 3.200M3.5 13v3.500h13V13'), undo: p('M7.5 4 4 7.5 7.5 11M4.3 7.500h7.200a4.2 4.2 0 0 1 0 8.400H8'), redo: p('M12.5 4 16 7.5 12.5 11M15.7 7.500H8.500a4.2 4.2 0 0 0 0 8.400H12'), paste: p('M6 4.500H4.500v12h11v-12H14M7 3.200h6v2.800H7zM7.5 9.500h5M7.5 12.500h3'), camera: p('M3 6.500h3.200L7.5 4.500h5l1.3 2H17v9H3zM10 13.300a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.200z'), join: p('M4 4.500c0 4 6 3.5 6 8v4M16 4.500c0 4-6 3.5-6 8M7.5 14l2.5 2.5 2.5-2.5'),
 };
 const mark = (name) => { const s = document.createElement('span'); s.className = `icon alc-i alc-i-${name}`; s.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">${DRAWN[name]}</svg>`; return s; }; // only ever our own drawings
-const round = (name, label, act, more = {}) => h('button', { type: 'button', class: `round ${more.kind || ''}`, 'aria-label': label, title: more.keys ? `${label} (${more.keys})` : label, 'aria-pressed': more.on === undefined ? null : String(!!more.on), 'aria-haspopup': more.menu ? 'menu' : null, disabled: more.off, onclick: act }, mark(name));
+const round = (name, label, act, more = {}) => h('button', { type: 'button', class: `round ${more.kind || ''}`, 'aria-label': label, title: more.keys && !touch() ? `${label} (${more.keys})` : label, 'aria-pressed': more.on === undefined ? null : String(!!more.on), 'aria-haspopup': more.menu ? 'menu' : null, disabled: more.off, onclick: act }, mark(name));
 const button = (text, act, kind = 'quiet', name) => h('button', { type: 'button', class: kind + (name ? ' alc-with' : ''), onclick: act }, name && mark(name), text);
 
 // ---- pictures and letters -----------------------------------------------------------------------------------------------------------
@@ -53,7 +55,7 @@ function popup(near, content, { right = false, back = near instanceof Element ? 
   const w = box.offsetWidth, t = box.offsetHeight, over = r.bottom + 6 + t > innerHeight - 8 && r.top - t - 6 > 8;
   Object.assign(box.style, { left: Math.max(8, Math.min(right ? r.right - w : r.left, innerWidth - w - 8)) + 'px', top: Math.max(8, Math.min(over ? r.top - t - 6 : r.bottom + 6, innerHeight - t - 8)) + 'px', transformOrigin: `${right ? 'calc(100% - 16px)' : '16px'} ${over ? '100%' : '0'}` });
   if (!still()) box.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
-  (box.querySelector('input, textarea, button:not(:disabled)'))?.focus({ preventScroll: true });
+  (box.querySelector(touch() ? 'button:not(:disabled)' : 'input, textarea, button:not(:disabled)'))?.focus({ preventScroll: true });
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); closePopup(); } });
   if (near instanceof Element) near.setAttribute('aria-expanded', 'true');
   open = { box, back, near };
@@ -66,7 +68,10 @@ function closePopup(quiet) {
   if (near instanceof Element) near.removeAttribute('aria-expanded');
   if (!quiet && had) back?.focus({ preventScroll: true });
 }
-addEventListener('pointerdown', (e) => { if (open && !open.box.contains(e.target)) { const again = open.near instanceof Element && open.near.contains(e.target); closePopup(true); if (again) e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true }); } }, true);
+addEventListener('pointerdown', (e) => { if (open && !open.box.contains(e.target)) { const again = open.near instanceof Element && open.near.contains(e.target); closePopup(true); if (again) e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true });
+  // A finger beside a small window only closes it. What lies there isn't pressed as well.
+  else if (e.pointerType === 'touch' && !e.target.closest('dialog.alc-box')) { const eat = (x) => { x.preventDefault(); x.stopImmediatePropagation(); }; addEventListener('click', eat, { once: true, capture: true }); addEventListener('pointerup', () => setTimeout(() => removeEventListener('click', eat, true), 60), { once: true }); addEventListener('pointercancel', () => removeEventListener('click', eat, true), { once: true }); }
+} }, true);
 
 /** `entries` are [text, act, { on, keys, icon, off, danger, check }], a string for a small heading, or null for a line. */
 function menu(near, entries, more = {}) {
@@ -76,7 +81,7 @@ function menu(near, entries, more = {}) {
     if (e === null) { if (box.lastElementChild && box.lastElementChild.tagName !== 'HR') box.append(h('hr')); continue; }
     if (typeof e === 'string') { box.append(h('p', {}, e)); continue; }
     const [text, act, o = {}] = e, tick = o.check !== undefined;
-    box.append(h('button', { type: 'button', role: tick ? 'menuitemcheckbox' : o.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': tick ? String(o.check === null ? 'mixed' : !!o.check) : o.on === undefined ? null : String(!!o.on), disabled: o.off, class: `${o.on ? 'on' : ''} ${o.danger ? 'danger' : ''}`, onclick: () => { closePopup(); act(); } }, tick ? h('span', { class: `alc-tick ${o.check === null ? 'some' : o.check ? 'on' : ''}` }, mark('check')) : o.icon && mark(o.icon), h('span', { class: 'alc-grow' }, text), o.num && h('small', {}, o.num), o.keys && h('kbd', {}, o.keys)));
+    box.append(h('button', { type: 'button', role: tick ? 'menuitemcheckbox' : o.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': tick ? String(o.check === null ? 'mixed' : !!o.check) : o.on === undefined ? null : String(!!o.on), disabled: o.off, class: `${o.on ? 'on' : ''} ${o.danger ? 'danger' : ''}`, onclick: () => { closePopup(); act(); } }, tick ? h('span', { class: `alc-tick ${o.check === null ? 'some' : o.check ? 'on' : ''}` }, mark('check')) : o.icon && mark(o.icon), h('span', { class: 'alc-grow' }, text), o.num && h('small', {}, o.num), o.keys && !touch() && h('kbd', {}, o.keys)));
   }
   if (box.lastElementChild?.tagName === 'HR') box.lastElementChild.remove();
   box.addEventListener('keydown', (e) => {
@@ -134,5 +139,5 @@ async function copy(text, what = 'Copied') { try { await navigator.clipboard.wri
 /** Hands somebody a file. */
 function give(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim() || 'contacts' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
-C.ui = { mark, round, button, avatar, urlOf, forget, home, popup, closePopup, menu, dialog, toast, upper, locale, dateSaid, phoneSaid, marked, copy, give, still, EASE };
+C.ui = { mark, round, button, avatar, urlOf, forget, home, popup, closePopup, menu, dialog, toast, upper, locale, dateSaid, phoneSaid, marked, copy, give, still, touch, EASE };
 })();

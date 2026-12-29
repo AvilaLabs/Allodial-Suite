@@ -298,3 +298,44 @@ button.nt-chip.due:hover:enabled { color: var(--main); }
 .nt-broken { grid-column: 1 / -1; align-self: center; text-align: center; padding: 24px; } .nt-broken p { color: var(--mid); margin-top: 6px; }
 .nt.dropping::after { content: ''; position: absolute; inset: 0; z-index: 14; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .nt *, .nt { transition: none !important; animation: none !important; } }
+/* ---- fingers ---- */
+/* Everything they press is about 44 px, an open note fills a small window, and no field makes the page jump. */
+.nt-head { display: flex; align-items: center; flex: none; padding: 4px 6px; }
+@media (pointer: coarse) {
+  .nt .nt-knob, .nt-find .nt-knob, .nt-one > .nt-knob { width: 44px; height: 44px; }
+  .nt :is(input:not([type=checkbox]), select, textarea):not(.nt-title) { font-size: 16px; }
+  .nt :is(.quiet, .solid) { min-height: 44px; }
+  .nt kbd { display: none; }
+  .nt :is(.nt-side, .nt-pop, .nt-ticks, .nt-edits) { overscroll-behavior: contain; }
+  .nt-card { touch-action: pan-y; } .nt-card:hover { box-shadow: inset 0 0 0 1px var(--edge); } .nt-card.picked:hover { box-shadow: inset 0 0 0 2px var(--ink); }
+  .nt-card .nt-box::before { content: ''; position: absolute; inset: -4px -8px; }
+
+  .nt-side button { padding-block: 12px; } .narrow .nt-side { width: min(300px, 84%); }
+  .nt-find { height: 46px; padding-right: 1px; } .narrow .nt-bar { padding: 0 6px; } .nt-bar, .nt-picks { height: 60px; }
+  .narrow .nt-bar :is([data-do=undo], [data-do=redo]) { display: none; }
+  .nt-few { gap: 8px; max-height: 118px; padding-top: 6px; overscroll-behavior: contain; } .nt-few .nt-chip { height: 44px; padding: 0 16px; font-size: 14px; } .nt-few .nt-chip .icon svg { width: 16px; height: 16px; }
+  .nt-few .nt-dot { width: 40px; height: 40px; margin: 2px; }
+  .nt .nt-write { height: 56px; padding: 0 6px 0 0; } .nt-new { font-size: 15px; } .narrow .nt-write { bottom: 12px; } .narrow .nt-scroll { padding-bottom: 88px; } .narrow .nt-says { bottom: 82px; }
+  .nt-says .toast { min-height: 48px; padding-block: 4px; } .nt-says .toast button { min-width: 44px; min-height: 44px; }
+  .nt-due { min-height: 52px; } .nt-due .name { min-height: 44px; }
+
+  .nt-full > .nt-note { left: 0; top: 0; width: 100%; height: 100%; max-height: none; border-radius: 0; box-shadow: none; }
+  .nt-full > .nt-note :is(.nt-in, .nt-pics) { border-radius: 0; } .nt-full > .nt-note .nt-hold { height: 100%; }
+  .nt-note .nt-title { padding-top: 6px; font-size: 21px; } .nt-head + .nt-in > .nt-pics { border-radius: 0; }
+  .nt-edit { font-size: 16px; padding-left: 38px; } .nt-edit:not(:has(.check)), .nt-edit[data-empty] { padding-left: 22px; }
+  .nt-edit .ln.check { min-height: 44px; padding-block: 10px; --step: 32px; padding-inline-start: calc(32px + var(--in) * 20px); }
+  .nt-mark { left: calc(14px + var(--in) * 20px); } .nt-mark .nt-box { left: 24px; top: 12px; width: 20px; height: 20px; border-radius: 6px; } .nt-mark .nt-box::before { inset: -12px -8px -12px -6px; }
+  .nt-mark .nt-box::after { left: 7px; top: 3.4px; width: 5px; height: 9.5px; } .nt-mark .nt-grip { left: -14px; top: 0; width: 32px; height: 44px; }
+  .nt-edit .ln.fold button { min-height: 44px; }
+  .nt-note .nt-chip { height: 36px; padding: 0 14px; font-size: 13px; position: relative; } .nt-note button.nt-chip::before { content: ''; position: absolute; inset: -4px 0; }
+  .nt-foot, .nt-format { padding-inline: 6px; } .nt-foot > i { display: none; } .nt-foot { justify-content: space-between; } .narrow > .nt-note .nt-foot { gap: 0; } .nt-foot .nt-when { flex: 0 1 auto; }
+  .nt-format { overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; }
+  .nt .nt-seek input { height: 44px; } .nt-hold > .nt-seek { order: 0; } .nt-hold > .nt-head { order: -1; }
+
+  .nt-pop:has(.nt-menu) { min-width: 220px; } :is(.nt-menu, .nt-ticks) button, .nt-line { min-height: 46px; }
+  .nt :is(.nt-labels, .nt-remind, .nt-link, .nt-edits, .new, .nt-look) :is(input, select) { height: 46px; } .nt-labels { width: 264px; } .nt-pop:has(.nt-remind) { width: 316px; } .nt-remind [type=time] { flex-basis: 132px; }
+  .nt-colours { gap: 8px; } .nt-colours .nt-dot { width: 44px; height: 44px; }
+
+  .nt-pens { gap: 2px; } .nt .nt-pens .nt-dot { position: relative; width: 42px; height: 44px; border-radius: 0; background: none; box-shadow: none; } .nt-pens .nt-dot::before { content: ''; position: absolute; left: 8px; top: 9px; width: 26px; height: 26px; border-radius: 50%; background: var(--c); }
+  .nt .nt-pens .nt-dot[aria-pressed=true]::before { box-shadow: 0 0 0 2px var(--main), 0 0 0 4px var(--ink); }
+}

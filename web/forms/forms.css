@@ -132,3 +132,29 @@
   .alf-alone > header { gap: 4px; padding: 0 8px 0 12px; } .alf-alone .actions .quiet { padding: 7px 9px; }
 }
 @media (hover: none) { .alf-one > .alf-small:last-child:enabled { opacity: 1; } .alf-shown > .alf-grip:not(.alf-small) { opacity: 1; } }
+
+/* A finger instead of a mouse. Everything is at least 44 pixels large, though much of it doesn't look it. */
+@media (pointer: coarse) {
+  .alf-stage, .alf-look, .alf-popup, .alf-box > :nth-child(2), .alf-wide { overscroll-behavior: contain; }
+  .alf-tool, .alf-tool:not(.alf-small), .alf-small { width: 44px; height: 44px; } .alf-group { gap: 0; }
+  .alf-tools .alf-right .solid { height: 44px; padding-inline: 18px; margin-left: 4px; white-space: nowrap; }
+  .alf-chips { padding: 0; } .alf-chips button { position: relative; min-height: 44px; padding: 0 18px; z-index: 0; }
+  .alf-chips [aria-checked=true] { background: none; box-shadow: none; } .alf-chips [aria-checked=true]::before { content: ''; position: absolute; inset: 4px; z-index: -1; border-radius: 99px; background: light-dark(#fff, #333); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+  .alf-tool:hover:enabled:not([aria-expanded=true]), .alf-kind:hover:not([aria-expanded=true]), .alf-ways button:hover { background: none; } .alf-edit:hover { box-shadow: none; } .alf-tool:active:enabled, .alf-ways button:active { background: var(--on); } .alf-edit:active { box-shadow: inset 0 0 0 1px var(--line); }
+  .alf .quiet, .alf .solid, .alf-box .quiet, .alf-box .solid, .alf-lookbar .quiet, .alf-toasts button { min-height: 44px; } .alf-leave { top: 4px; right: 6px; min-height: 44px; } .alf .alf-link { min-height: 44px; }
+  .alf-area.alf-sub { padding: 11px 0; margin-top: 0; font-size: 16px; } .alf-h1 + .alf-area.alf-sub { margin-top: 2px; } .alf-area.alf-h3 { padding: 10px 0; }
+  .alf-line { min-height: 44px; font-size: 16px; } .alf-select { height: 44px; font-size: 16px; } .alf-kind { height: 44px; } .alf-switch { min-height: 44px; } .alf-title { min-height: 44px; }
+  .alf-toppic { right: -10px; top: 0; } .alf-tick { width: 44px; height: 44px; } .alf-tick.on { background: none; color: var(--main); position: relative; z-index: 0; } .alf-tick.on::before { content: ''; position: absolute; inset: 8px; z-index: -1; border-radius: 50%; background: var(--accent); }
+  .alf-grip, .alf-grip:hover { opacity: 1; background: none; -webkit-user-select: none; user-select: none; } .alf-card > * > .alf-grip:not(.alf-small) { left: 0; top: 6px; width: 34px; height: 44px; }
+  .alf-one .alf-grip { display: grid; position: static; flex: none; width: 30px; height: 44px; margin-right: -8px; } .alf-one:not(.alf-otherline) { margin-left: -12px; } .alf-otherline { min-height: 44px; padding-left: 20px; }
+  .alf-adder button { min-height: 44px; } .alf-menu button, .alf-roomy .alf-menu button { min-height: 46px; } .alf-menu p { padding-top: 10px; }
+  .alf-all :is(th, td) { padding-block: 13px; } .alf-all tbody th .alf-tool { display: none; } .alf-all .alf-link { min-width: 44px; min-height: 0; text-align: left; } .alf-all tbody tr:hover > * { background: none; } .alf-all tbody tr:active > * { background: var(--hover); }
+  .alf-texts li > button:first-child { min-height: 44px; padding: 10px 0; } .alf-single { touch-action: pan-y; } .alf-nav .alf-num { width: 56px; }
+}
+@media (pointer: coarse) and (max-width: 760px) {
+  .alf-card > * > .alf-grip:not(.alf-small) { left: auto; right: 0; width: 44px; } .alf-shown .alf-ask { padding-right: 26px; }
+  .alf-toasts { bottom: 20px; }
+  .alf-popup { max-width: calc(100vw - 16px); } .alf-popup .menu button { white-space: normal; }
+}
+/* While somebody writes there is little room above the keyboard. */
+@media (pointer: coarse) and (max-width: 760px) and (max-height: 600px) { .alf:has(> .alf-stage :is(textarea, input:not([type=checkbox])):focus) > .alf-tools > .alf-chips { display: none; } }

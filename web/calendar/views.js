@@ -32,7 +32,7 @@ function eventButton(app, s, kind, more = {}) {
 function track(app, el, e, o) {
   const touch = e.pointerType === 'touch', x0 = e.clientX, y0 = e.clientY;
   let on = false, swipe = false, inside = false, x = x0, y = y0, frame = 0, hold = 0;
-  const begin = () => { if (!o.start || o.start() === false) { end(false); return; } on = true; app.root.classList.add('alcal-dragging'); try { el.setPointerCapture(e.pointerId); } catch { /* it is gone already */ } if (touch) navigator.vibrate?.(12); o.move(x, y); frame = requestAnimationFrame(roll); };
+  const begin = () => { if (!o.start || o.start() === false) { end(false); return; } on = true; app.root.classList.add('alcal-dragging'); try { el.setPointerCapture(e.pointerId); } catch { /* it is gone already */ } if (touch && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); o.move(x, y); frame = requestAnimationFrame(roll); };
   /** Near the edge of what scrolls, it scrolls along, but not when it has only just come in over that edge. */
   const roll = () => {
     const s = o.scroll;
@@ -324,7 +324,7 @@ class List extends View {
     const by = new Map(); for (const s of list) for (let d = Math.max(this.from, div(s.a / DAY)); d <= Math.min(this.to - 1, lastDay(s)); d++) { if (!by.has(d)) by.set(d, []); by.get(d).push(s); }
     if (app.today >= this.from && app.today < this.to && !by.has(app.today)) by.set(app.today, []);
     const top = this.scroll.scrollTop, out = [...by].sort((a, b) => a[0] - b[0]).map(([d, l]) => dayGroup(app, d, l, 'Nothing today'));
-    this.scroll.replaceChildren(h('button', { type: 'button', class: 'quiet alcal-earlier', onclick: () => app.turn(-1) }, 'Show earlier days'), ...out, h('p', { class: 'alcal-end' }, this.all ? (list.length ? `Nothing else until ${dayWords(this.to, { month: 'long', year: 'numeric' })}` : 'There is nothing here yet. Press New, or type c, to add an event.') : ''));
+    this.scroll.replaceChildren(h('button', { type: 'button', class: 'quiet alcal-earlier', onclick: () => app.turn(-1) }, 'Show earlier days'), ...out, h('p', { class: 'alcal-end' }, this.all ? (list.length ? `Nothing else until ${dayWords(this.to, { month: 'long', year: 'numeric' })}` : `There is nothing here yet. ${matchMedia('(pointer: coarse)').matches ? 'Tap the plus' : 'Press New, or type c,'} to add an event.`) : ''));
     this.scroll.scrollTop = top;
   }
   start() { this.scroll.scrollTop = 0; }

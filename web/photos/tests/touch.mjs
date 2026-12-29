@@ -1,0 +1,49 @@
+// A phone: everything is large enough for a finger, and pictures are chosen, swiped, pinched and put away with one.
+import { live, photos, sleep } from './live.mjs';
+
+await live('touch', 7475, async (w) => {
+  const p = await w.window(), t = photos(p), A = (e) => t.app(e);
+  const phone = (a, b) => p.size(a, b, true); await phone(412, 915); await p.c('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); await p.load(); await p.js('page.shown'); await t.settle();
+  const put = (type, pts) => t.touch(type, pts), finger = async (a, b, { hold = 0, n = 10, up = true, ms = 14 } = {}) => { await put('touchStart', [a]); if (hold) await sleep(hold); for (let i = 1; i <= n; i++) { await put('touchMove', [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]]); await sleep(ms); } if (up) { await put('touchEnd', []); await sleep(380); } };
+  const tap = async (q, wait = 380) => { const a = Array.isArray(q) ? q : await p.pos(q); if (!a) throw new Error('not there: ' + q); await put('touchStart', [a]); await sleep(20); await put('touchEnd', []); await sleep(wait); }, two = async (from, to, y = 450) => { for (let i = 0; i <= 10; i++) { const d = from + (to - from) * i / 10; await put(i ? 'touchMove' : 'touchStart', [[206 - d / 2, y], [206 + d / 2, y]]); await sleep(14); } await put('touchEnd', []); await sleep(400); };
+  const by = (name) => `([...document.querySelectorAll('button')].filter((b)=>b.getClientRects().length&&getComputedStyle(b).visibility!=='hidden').findLast((b)=>(b.getAttribute('aria-label')||b.textContent).trim()===${JSON.stringify(name)}))`;
+  /** What is smaller than a finger, by where a tap would really land. */
+  const small = (root = '.alp') => p.js(`(()=>{const out=[];for(const e of document.querySelectorAll('${root} :is(button,select,input:not([type=range]),textarea,summary)')){const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(!r.width||y<0||y>innerHeight||getComputedStyle(e).visibility==='hidden')continue;const at=(dx,dy)=>{const f=document.elementFromPoint(x+dx,y+dy);return f&&(e.contains(f)||f.closest('label')?.contains(e))};if(!at(0,0)||e.closest('.alp-head'))continue;let H=1,W=1;for(const s of [-1,1])for(let i=1;i<24&&at(0,s*i);i++)H++;for(const s of [-1,1])for(let i=1;i<24&&at(s*i,0);i++)W++;if(H<41||W<41)out.push((e.getAttribute('aria-label')||e.textContent||e.className)+' '+W+'x'+H)}return out})()`);
+  const fits = () => p.js(`[...document.querySelectorAll('.alp *')].filter((e)=>{const r=e.getBoundingClientRect();return r.width&&!e.closest('.alp-stage,.alp-frame,.alp-head')&&(r.right>innerWidth+1||r.left<-1)}).map((e)=>e.className).slice(0,5)`);
+
+  w.same('nothing is too small', await small(), []); w.same('nothing is too wide', await fits(), []); await p.shot('touch-photos');
+  w.same('no field makes the page jump', await p.js(`[...document.querySelectorAll('.alp :is(input:not([type=file]),textarea)')].every((e)=>parseFloat(getComputedStyle(e).fontSize)>=16)`), true);
+  // The places are at the bottom.
+  await tap(by('Albums')); w.same('the albums', await A('a.view'), 'albums'); await p.shot('touch-albums'); await tap('.alp-card[data-open]'); w.check('an album', await A('!!a.album')); w.same('back', [await p.js('page.now.program.back()'), await A('a.view')], [true, 'albums']); w.same('and back', [await p.js('page.now.program.back()'), await A('a.view'), await p.js('page.now.program.back()')], [true, 'photos', false]); await sleep(300);
+  await tap(by('Add')); const says = await p.js(`document.querySelector('.alp-menu').innerText`); w.check('nothing about dropping files', /Pictures/.test(says) && !/drop|folder/i.test(says), says); await p.shot('touch-add'); await tap([200, 300]); w.check('a tap beside closes it', !(await p.js(`document.querySelector('.alp-menu')`)));
+
+  // Scrolling, also at the right edge.
+  const top = () => A('a.grid.scroll.scrollTop'); await finger([402, 700], [402, 500]); const y1 = await top(); w.check('a thumb at the edge scrolls and doesn’t jump', y1 > 80 && y1 < 900, y1); await p.shot('touch-grip');
+  const g = await p.pos('.alp-strip b'), far = await A('a.grid.scroll.scrollHeight'); await finger(g, [g[0], 700], { up: false }); w.check('the grip goes through the years', await top() > far * 0.5, [await top(), far]); await p.shot('touch-years'); await put('touchEnd', []); await sleep(300); await A('a.grid.scroll.scrollTop=0'); await sleep(200);
+
+  // Choosing.
+  const at = (i) => p.pos(t.tile(i)); const a = await at(1), b = await at(4); await finger(a, b, { hold: 520, up: false }); await p.shot('touch-choose'); await put('touchEnd', []); await sleep(200);
+  w.same('hold and drag chooses all that is between', await A('a.order_().map((id)=>a.items.findIndex((i)=>i.id===id))'), [1, 2, 3, 4]); w.same('and opens no menu and no picture', [await p.js(`!!document.querySelector('.alp-menu')`), await A('!!a.viewer')], [false, false]); w.same('nothing is too small then', await small('.alp-main'), []);
+  await tap(await at(2)); w.same('a tap takes one out', await A('a.picked.size'), 3); await tap(by('Favorite')); w.same('favorites', await A('[1,3,4].every((i)=>a.items[i].star)'), true); w.same('back chooses none', [await p.js('page.now.program.back()'), await A('a.picked.size')], [true, 0]);
+  await finger(await at(3), await at(3), { hold: 520, n: 1 }); await finger([200, 500], [200, 400]); w.same('scrolling keeps what is chosen', await A('a.picked.size'), 1); await p.js('page.now.program.back()'); await A('a.grid.scroll.scrollTop=0');
+
+  // Two fingers change the size.
+  const l0 = await A('a.level'); await two(280, 130); w.check('together, they get smaller', await A('a.level') < l0, [l0, await A('a.level')]); const l1 = await A('a.level'); await p.shot('touch-smaller'); await two(110, 170); w.check('apart, they get larger', await A('a.level') > l1); w.same('that chose nothing', await A('[a.picked.size,!!a.viewer]'), [0, false]); await A(`a.zoom(${l0}-a.level)`); await sleep(300);
+
+  // One picture.
+  await A('a.grid.scroll.scrollTop=0'); await sleep(200); await tap(await at(1), 700); w.same('a tap opens it', await A('a.viewer?.at'), 1); w.same('nothing is too small there', await small('.alp-view'), []); w.same('it has the whole window', await p.js(`(()=>{const r=document.querySelector('.alp-view').getBoundingClientRect();return [r.top,r.height]})()`), [0, 915]); await p.shot('touch-one');
+  await w.until('it is there', () => p.js(`!!document.querySelector('.alp-shot').dataset.ready`)); await sleep(500);
+  await finger([330, 400], [200, 404], { up: false }); w.same('the next one comes along with the finger', await p.js(`document.querySelectorAll('.alp-shot').length`), 2); await p.shot('touch-between'); await put('touchEnd', []); await sleep(500); w.same('and stays', [await A('a.viewer.at'), await p.js(`document.querySelectorAll('.alp-shot').length`)], [2, 1]);
+  await finger([200, 400], [230, 402], { ms: 60 }); w.same('a little isn’t enough', await A('a.viewer.at'), 2); for (let i = 0; i < 3; i++) { await put('touchStart', [[320, 400]]); await put('touchMove', [[260, 400]]); await sleep(16); await put('touchMove', [[120, 400]]); await put('touchEnd', []); await sleep(40); } await sleep(500); w.same('quickly, three times', await A('a.viewer.at'), 5);
+  const wide = () => p.js(`document.querySelector('.alp-shot').getBoundingClientRect().width`), w0 = await wide(); await tap([200, 400], 60); await tap([200, 400], 500); w.check('two taps zoom', await wide() > w0 * 1.5, [w0, await wide()]); await tap([200, 400], 60); await tap([200, 400], 500); w.check('and back', Math.abs(await wide() - w0) < 3);
+  await tap([200, 400], 500); w.same('one tap leaves only the picture', await p.js(`getComputedStyle(document.querySelector('.alp-viewbar')).opacity`), '0'); await p.shot('touch-bare'); await tap([200, 400], 500); w.same('another brings the rest back', await p.js(`getComputedStyle(document.querySelector('.alp-viewbar')).opacity`), '1');
+  await finger([200, 500], [204, 340]); w.same('up shows the details', await A('a.viewer.info'), true); await p.shot('touch-details'); w.same('nothing is too small in them', await small('.alp-panel'), []); w.same('and nothing too wide', await fits(), []); await finger([200, 200], [204, 360]); w.same('down closes them', [await A('a.viewer.info'), await A('!!a.viewer')], [false, true]);
+  await finger([200, 300], [230, 520], { up: false }); await p.shot('touch-away'); await put('touchEnd', []); await sleep(500); w.same('further down closes it', await A('!!a.viewer'), false);
+
+  // Editing.
+  await A('a.grid.scroll.scrollTop=0'); await sleep(200); await tap(await at(1), 600); await tap(by('Edit'), 700); w.same('nothing is too small when editing', await small('.alp-view'), []); w.same('nor too wide', await fits(), []); await p.shot('touch-edit'); await tap(by('Turn right')); await p.js('page.now.program.back()'); await sleep(200); w.check('back asks first', await p.js(`!!document.querySelector('.alp-box[open]')`)); await tap(by('Leave')); await p.js('page.now.program.back()'); await sleep(400); w.same('and closes it', await A('!!a.viewer'), false);
+
+  // Other sizes: on its side, a small phone, and with the keyboard.
+  for (const [a_, b_, name] of [[915, 412, 'side'], [360, 640, 'little'], [412, 480, 'keys']]) { await phone(a_, b_); await sleep(400); w.same(`${name}: nothing too small`, await small(), []); w.same(`${name}: nothing too wide`, await fits(), []); w.check(`${name}: there is room for pictures`, await p.js(`document.querySelector('.alp-scroll').clientHeight`) > b_ * 0.4, await p.js(`document.querySelector('.alp-scroll').clientHeight`)); await p.shot(`touch-${name}`); }
+  await phone(915, 412); await sleep(400); await A('a.grid.scroll.scrollTop=0'); await sleep(200); await tap(await at(1), 700); await p.shot('touch-side-one'); w.same('one picture on its side', await small('.alp-view'), []);
+}, { size: '900,940' });

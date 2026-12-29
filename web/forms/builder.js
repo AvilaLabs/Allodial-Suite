@@ -3,7 +3,7 @@
 
 (() => {
 const { ui, listed, nameOf, titleOf, scaleOf, FAMILY, checkOf, canGo } = Forms, E = Forms.edit;
-const { mark, menu, toast, button, tool, area, toggle, select, sliding, still, EASE } = ui;
+const { mark, menu, toast, button, tool, area, toggle, select, sliding, still, touch, EASE } = ui;
 
 const KINDS = [['short', 'Short text'], ['long', 'Long text'], null, ['choice', 'One choice'], ['choices', 'Several choices'], ['dropdown', 'Dropdown'], null, ['scale', 'Scale'], ['rating', 'Stars'], ['grid', 'Grid'], null, ['number', 'Number'], ['email', 'Email address'], ['date', 'Date'], ['time', 'Time']];
 const NAME = Object.fromEntries([...KINDS.filter(Boolean), ['text', 'Text or picture'], ['section', 'Part']]);
@@ -14,8 +14,12 @@ class Builder {
     this.app = app; this.active = null; this.cards = new Map(); this.asked = new Set(); this.goes = new Set();
     this.list = h('div', { class: 'alf-list', role: 'list', 'aria-label': 'Questions' }); this.top = h('div', { class: 'alf-top' }); this.adder = this.addRow();
     this.el = h('div', { class: 'alf-build' }, h('div', { class: 'alf-sheet alf-fill' }, this.top, this.list, h('div', { class: 'alf-after' })));
-    this.el.addEventListener('pointerdown', (e) => { if (this.active && !e.target.closest('.alf-card, .alf-adder, button, input, textarea, select, a')) this.open(null); });
+    this.el.addEventListener(touch() ? 'click' : 'pointerdown', (e) => { if (this.active && !e.target.closest('.alf-card, .alf-adder, button, input, textarea, select, a')) this.open(null); });
     this.el.addEventListener('keydown', (e) => this.key(e));
+    // On a phone that is turned around the lines break somewhere else, so the boxes get another height.
+    let wide = 0; new ResizeObserver(() => { const w = this.el.clientWidth; if (w && w !== wide) { wide = w; for (const t of this.el.querySelectorAll('.alf-area')) t.tall(); } }).observe(this.el);
+    // And when the keyboard comes, what is written in stays above it.
+    if (touch()) { let high = 0; new ResizeObserver(() => { const t = this.app.stage.clientHeight, a = document.activeElement; if (t < high && this.el.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) this.see(a); high = t; }).observe(this.app.stage); }
     this.el.addEventListener('paste', (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f && this.active) { e.preventDefault(); this.putPicture(this.active, f); } });
   }
   get doc() { return this.app.doc; }
@@ -61,13 +65,16 @@ class Builder {
     if (from != null && now.setSelectionRange && now.value) try { now.setSelectionRange(Math.min(from, now.value.length), Math.min(to, now.value.length)); } catch { /* not a box for text */ }
   }
   find(k) { return this.el.querySelector(`[data-k="${CSS.escape(k)}"]`); }
+  /** For what doesn't have to be written in at once. With a finger the keyboard would only be in the way. */
+  point(k) { const e = this.find(k); if (e && touch() && /^(INPUT|TEXTAREA)$/.test(e.tagName)) this.see(e, true); else this.focus(k); }
   focus(k, end = true) { const e = this.find(k); if (!e) return; e.focus({ preventScroll: true }); if (end && (e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && e.type === 'text'))) e.setSelectionRange(e.value.length, e.value.length); this.see(e); }
-  /** Scrolls as little as it can to show something, with the whole question around it if there is room. */
-  see(e) {
+  /** Scrolls as little as it can to show something, with the whole question around it if there is room. With `top` a question that is too
+   *  large for the window begins at its upper edge. */
+  see(e, top = false) {
     // Where something is, whatever is still sliding there.
-    const box = this.app.stage, card = e.closest('.alf-card'), one = card && card.offsetHeight < box.clientHeight - 130 ? card : e; let top = 0;
-    for (let k = one; k && k !== box; k = k.offsetParent) top += k.offsetTop;
-    const from = box.scrollTop, bottom = top + one.offsetHeight + 90 - box.clientHeight, to = bottom > from ? bottom : top - 40 < from ? top - 40 : from;
+    const box = this.app.stage, card = e.closest('.alf-card'), fits = card && card.offsetHeight < box.clientHeight - 130, one = fits || (card && top) ? card : e; let y = 0;
+    for (let k = one; k && k !== box; k = k.offsetParent) y += k.offsetTop;
+    const from = box.scrollTop, bottom = y + one.offsetHeight + 90 - box.clientHeight, to = one === card && !fits ? y - 12 : bottom > from ? bottom : y - 40 < from ? y - 40 : from;
     box.scrollTop = to; const d = box.scrollTop - from;
     if (d && !still()) this.el.firstChild.animate([{ transform: `translateY(${Math.max(-600, Math.min(600, d))}px)` }, { transform: 'none' }], { duration: 200, easing: EASE });
   }
@@ -88,7 +95,7 @@ class Builder {
   hello(n) {
     const after = this.el.querySelector('.alf-after'), show = !n && !this.readonly;
     if (show === !!after.firstChild) return;
-    after.replaceChildren(...(show ? [h('p', { class: 'alf-hint' }, 'Or start with one of these'), h('div', { class: 'alf-starts' }, Forms.TEMPLATES.map((t) => h('button', { type: 'button', onclick: () => { const d = t.make(); this.app.apply({ ...this.doc, form: { ...d.form, ...this.doc.form }, items: d.items }, { how: null }); this.app.stage.scrollTo({ top: 0 }); this.focus('form:title'); } }, h('strong', {}, t.name), h('span', {}, t.about))))] : []));
+    after.replaceChildren(...(show ? [h('p', { class: 'alf-hint' }, 'Or start with one of these'), h('div', { class: 'alf-starts' }, Forms.TEMPLATES.map((t) => h('button', { type: 'button', onclick: () => { const d = t.make(); this.app.apply({ ...this.doc, form: { ...d.form, ...this.doc.form }, items: d.items }, { how: null }); this.app.stage.scrollTo({ top: 0 }); this.point('form:title'); } }, h('strong', {}, t.name), h('span', {}, t.about))))] : []));
   }
 
   // ---- a question ------------------------------------------------------------------------------------------------------------------------
@@ -119,7 +126,7 @@ class Builder {
     return h('div', { class: 'alf-shown' }, look, edit, o.kind !== 'section' && this.grip(id, what));
   }
   grip(id, what) {
-    const g = h('button', { type: 'button', class: 'alf-grip', 'aria-label': `Move ${what.toLowerCase()}. Use the arrow keys, or drag it`, title: 'Drag to move', 'data-k': `${id}:grip` }, mark('grip'));
+    const g = h('button', { type: 'button', class: 'alf-grip', 'aria-label': `Move ${what.toLowerCase()}. ${touch() ? 'Drag it' : 'Use the arrow keys, or drag it'}`, title: 'Drag to move', 'data-k': `${id}:grip` }, mark('grip'));
     g.addEventListener('keydown', (e) => { const by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (by) { e.preventDefault(); e.stopPropagation(); this.move(id, by); } });
     g.addEventListener('pointerdown', (e) => { if (e.button === 0) this.drag(e, () => this.cards.get(id).el, () => [...this.list.querySelectorAll('.alf-card')], (at) => this.edit(E.moveItem(this.doc, id, at)), () => this.cards.get(id)?.el, () => { if (this.active) this.open(null, null, false); }); });
     return g;
@@ -127,7 +134,7 @@ class Builder {
   open(id, k, slide = true) {
     if (this.readonly || (this.active === id && !k)) return;
     this.active = id; this.draw(slide);
-    if (id && k !== null) this.focus(k || `${id}:title`); else if (id) this.see(this.cards.get(id).el);
+    if (id && k !== null) this.point(k || `${id}:title`); else if (id) this.see(this.cards.get(id).el);
   }
 
   editor(c) {
@@ -176,7 +183,7 @@ class Builder {
       const g = h('button', { type: 'button', class: 'alf-grip alf-small', tabindex: '-1', 'aria-hidden': 'true', title: 'Drag to move' }, mark('grip')); g.addEventListener('pointerdown', (e) => { if (e.button === 0) this.drag(e, () => line, () => [...list.children], (to) => this.edit(E.moveIn(this.doc, id, what, k, to)), () => this.find(key)?.closest('.alf-one')); });
       const isRight = !!o.right?.includes(k), tick = quiz && h('button', { type: 'button', class: `alf-tick${isRight ? ' on' : ''}`, 'aria-pressed': String(isRight), 'aria-label': `Option ${i + 1} is right`, title: 'This one is right', 'data-k': `${key}:right`, onclick: () => { const l = o.kind === 'choices' ? (isRight ? o.right.filter((r) => r !== k) : [...(o.right || []), k]) : isRight ? [] : [k]; this.set(id, { right: l.length ? l : null, points: o.points || (l.length ? 1 : null) }); } }, mark('check'));
       const line = h('div', { class: 'alf-one' }, g, h('i', { class: `alf-dot alf-dot-${choice ? o.kind : 'none'}` }, choice && o.kind === 'dropdown' ? `${i + 1}.` : ''), t, tick, goes && select([['', 'Go on'], ...this.names.filter(([p]) => p !== this.partOf(id)).map(([p, s]) => [p, p === 'first' ? 'Back to the beginning' : s]), ['end', 'End the form']], this.names.some(([p]) => p === x.go) || x.go === 'end' ? x.go : '', (v) => this.edit(E.setIn(this.doc, id, what, k, { go: v })), { class: 'alf-select alf-go', 'aria-label': `After ${nameOf(o, what, k)}`, 'data-k': `${key}:go` }),
-        h('button', { type: 'button', class: 'alf-tool alf-small', 'aria-label': `Take out ${name} ${i + 1}`, title: 'Take it out', disabled: all.length < 2, onclick: () => { this.edit(E.removeIn(this.doc, id, what, k)); this.focus(`${id}:${what}:${(all[i + 1] || all[i - 1])[0]}`); } }, mark('close')));
+        h('button', { type: 'button', class: 'alf-tool alf-small', 'aria-label': `Take out ${name} ${i + 1}`, title: 'Take it out', disabled: all.length < 2, onclick: () => { this.edit(E.removeIn(this.doc, id, what, k)); this.point(`${id}:${what}:${(all[i + 1] || all[i - 1])[0]}`); } }, mark('close')));
       list.append(line);
     });
     if (choice && o.other) box.append(list, h('div', { class: 'alf-one alf-otherline' }, h('i', { class: `alf-dot alf-dot-${o.kind}` }, ''), h('span', { class: 'alf-faint' }, 'Other, in their own words'), h('button', { type: 'button', class: 'alf-tool alf-small', 'aria-label': 'Take out Other', title: 'Take it out', onclick: () => { this.set(id, { other: null }); this.focus(`${id}:${what}:add`); } }, mark('close')))); else box.append(list);
@@ -196,7 +203,7 @@ class Builder {
   limits(c) {
     const { id, item: o } = c, now = checkOf(o), text = o.kind === 'short' || o.kind === 'long', KIND = { number: 'range', choices: 'count', date: 'dates', time: 'times' }[o.kind];
     if (!text && !KIND) return null;
-    if (!now && !o.whole && !this.asked.has(id)) return h('div', { class: 'alf-addline' }, button('Set limits', () => { this.asked.add(id); this.cards.get(id).item = null; this.draw(); this.focus(`${id}:${text ? 'how' : 'min'}`); }, 'quiet', { 'data-k': `${id}:limits` }));
+    if (!now && !o.whole && !this.asked.has(id)) return h('div', { class: 'alf-addline' }, button('Set limits', () => { this.asked.add(id); this.cards.get(id).item = null; this.draw(); this.point(`${id}:${text ? 'how' : 'min'}`); }, 'quiet', { 'data-k': `${id}:limits` }));
     const put = (change, key) => { const is = checkOf(this.doc.items[id]) || { how: KIND }, next = { ...is, ...change }; for (const k of Object.keys(next)) if (next[k] === undefined || next[k] === '') delete next[k]; this.set(id, { check: Object.keys(next).length > 1 || text ? next : null }, key, key && c); };
     const type = o.kind === 'date' || o.kind === 'time' ? o.kind : 'text', whole = KIND !== 'range';
     const end = (k, label, name) => h('label', { class: 'alf-row' }, h('span', {}, label), h('input', { class: `alf-line alf-num`, type, inputmode: type === 'text' ? 'decimal' : null, value: now?.[k] ?? '', 'aria-label': name, 'data-k': `${id}:${k}`, oninput: (e) => { const s = e.target.value.trim(); let v; if (type !== 'text') v = s || undefined; else { v = s ? Forms.readNumber(s).value : undefined; if (whole && v !== undefined && !(Number.isInteger(v) && v >= 0)) v = undefined; } e.target.classList.toggle('bad', !!s && v === undefined); put({ [k]: v }, k); } }));
@@ -245,7 +252,7 @@ class Builder {
     if (r.id !== id) { this.active = r.id; toast('The old answers don’t fit this kind. They stay under Answers, with the question as it was'); }
     if (before.kind !== kind) this.edit(r.doc); this.focus(`${r.id}:kind`);
   }
-  copy(id) { const r = E.copyItem(this.doc, id); this.active = r.id; this.edit(r.doc); this.focus(`${r.id}:title`); }
+  copy(id) { const r = E.copyItem(this.doc, id); this.active = r.id; this.edit(r.doc); this.point(`${r.id}:title`); }
   add(kind) {
     const at = this.active ? E.placeOf(this.doc, this.active) + 1 : listed(this.doc.items).length, r = E.addItem(this.doc, E.fresh(kind), at);
     this.active = r.id; this.edit(r.doc); this.focus(`${r.id}:title`);
@@ -287,7 +294,7 @@ class Builder {
     } catch { toast('This picture can’t be read'); return; }
     if (id !== 'form' && !this.doc.items[id]) return;
     const r = E.addPicture(this.doc, type, data);
-    this.edit(id === 'form' ? E.setForm(r.doc, { pic: r.id }) : E.setItem(r.doc, id, { pic: r.id })); this.focus(`${id}:alt`);
+    this.edit(id === 'form' ? E.setForm(r.doc, { pic: r.id }) : E.setItem(r.doc, id, { pic: r.id })); this.point(`${id}:alt`);
   }
 
   // ---- keys and dragging ---------------------------------------------------------------------------------------------------------------------------
@@ -309,7 +316,7 @@ class Builder {
       const was = one().getBoundingClientRect().top; first?.(); el = one(); // an open question is closed first, so the others can be seen
       stage.scrollTop += el.getBoundingClientRect().top - was; scroll0 = stage.scrollTop;
       const l = all(); from = at = l.indexOf(el); tops = l.map((k) => k.getBoundingClientRect().top); heights = l.map((k) => k.getBoundingClientRect().height); this.moved = l;
-      el.classList.add('alf-held'); document.body.classList.add('dragging'); this.el.classList.add('alf-moving'); step();
+      el.classList.add('alf-held'); document.body.classList.add('dragging'); if (e.pointerType === 'touch' && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8); this.el.classList.add('alf-moving'); step();
     };
     const gap = () => (from + 1 < tops.length ? tops[from + 1] - tops[from] : from ? tops[from] - tops[from - 1] - heights[from - 1] + heights[from] : heights[from]);
     const put = () => {

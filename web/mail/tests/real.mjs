@@ -26,7 +26,8 @@ await live('real', 7970, async (w) => {
   // The same draft on two computers at the same time
   await b.js(`(()=>{const x=${app},d=x.box.all('drafts','d:').find(d=>d.subject==='From A');void x.write(d.id,d)})()`); await w.until('it opens there', () => b.js(`${app}.writer?.subject.value==='From A'`));
   await Promise.all([a.js(`(()=>{const x=${app}.writer;x.text.textContent='Written on A';x.changed()})()`), b.js(`(()=>{const x=${app}.writer;x.text.textContent='Written on B';x.changed()})()`)]);
-  await sleep(4000);
+  // On a busy computer it takes longer than the four seconds between two looks.
+  await w.until('both versions get there', () => a.js(`['Written on A','Written on B'].every(s=>${app}.box.all('drafts','d:').some(d=>(d.html||d.text).includes(s)))`), 30000);
   for (const [n, t] of [['A', a], ['B', b]]) w.check(`${n} still has its own words in front of it`, await t.js(`${app}.writer.text.textContent`) === `Written on ${n}`, await t.js(`${app}.writer.text.textContent`));
   const drafts = await a.js(`${app}.box.all('drafts','d:').map(d=>d.html||d.text)`); w.check('and neither is lost', ['Written on A', 'Written on B'].every((s) => drafts.some((d) => d.includes(s))), drafts);
   p.put(mail({ subject: 'For both' }));

@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-const C = globalThis.Contacts, F = C.format, { mark, round, button, avatar, menu, dialog, toast, upper, dateSaid, phoneSaid, marked, copy, still, EASE } = C.ui;
+const C = globalThis.Contacts, F = C.format, { mark, round, button, avatar, menu, dialog, toast, upper, dateSaid, phoneSaid, marked, copy, still, touch, EASE } = C.ui;
 const { KINDS, PARTS } = F;
 const TITLE = { tel: 'Phone', mail: 'Email', addr: 'Address', web: 'Website', chat: 'Message', date: 'Date', rel: 'Relation', work: 'Work', own: 'Own field' }, ICONS = { tel: 'phone', mail: 'mail', addr: 'home', web: 'web', chat: 'chat', date: 'date', rel: 'rel', work: 'work', own: 'own' };
 const NAMES = { prefix: 'Title', first: 'First name', middle: 'Middle name', last: 'Last name', suffix: 'After the name', nick: 'Nickname', firstSound: 'First name, how it sounds', middleSound: 'Middle name, how it sounds', lastSound: 'Last name, how it sounds', as: 'Show as' };
@@ -16,6 +16,7 @@ const LINK = {
   tel: (v) => (/\d{2}/.test(v) ? `tel:${digitsOf(v)}` : null),
   mail: (v) => (/^[^\s@?&:]+@[^\s@?&]+$/.test(v) ? `mailto:${encodeURI(v)}` : null),
   web: F.linkOf,
+  text: (v) => (/\d{2}/.test(v) ? `sms:${digitsOf(v)}` : null),
 };
 function link(kind, v, ...content) {
   const to = LINK[kind]?.(v);
@@ -39,9 +40,9 @@ function show(app, p) {
     p.labels.length > 0 && h('div', { class: 'alc-chips' }, p.labels.map((l) => h('button', { type: 'button', class: 'alc-chip', onclick: () => app.go({ kind: 'label', label: l }) }, names.get(l).name))))));
   const doing = [];
   if (!p.gone) { // the two things most people come for
-    const act = (kind, icon, text) => { const all = p[kind].filter((x) => LINK[kind](x.value)); if (!all.length) return; if (all.length === 1) doing.push(h('a', { class: 'quiet edge alc-with', href: LINK[kind](all[0].value) }, mark(icon), text)); else doing.push(h('button', { type: 'button', class: 'quiet edge alc-with', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, all.map((x) => [x.value + (x.label ? `, ${x.label}` : ''), () => { const a = h('a', { href: LINK[kind](x.value) }); a.click(); }])) }, mark(icon), text)); };
-    act('tel', 'phone', 'Call'); act('mail', 'mail', 'Write');
-    doing.push(h('button', { type: 'button', class: 'quiet edge alc-with', onclick: () => app.qr(p.id) }, mark('qr'), 'QR code'));
+    const act = (kind, icon, text, how = kind) => { const all = p[kind].filter((x) => LINK[how](x.value)); if (!all.length) return; if (all.length === 1) doing.push(h('a', { class: 'quiet edge alc-with', href: LINK[how](all[0].value) }, mark(icon), text)); else doing.push(h('button', { type: 'button', class: 'quiet edge alc-with', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, all.map((x) => [x.value + (x.label ? `, ${x.label}` : ''), () => { const a = h('a', { href: LINK[how](x.value) }); a.click(); }])) }, mark(icon), text)); };
+    act('tel', 'phone', 'Call'); if (touch()) act('tel', 'chat', 'Text', 'text'); act('mail', 'mail', 'Write');
+    if (!touch() || doing.length < 3) doing.push(h('button', { type: 'button', class: 'quiet edge alc-with', onclick: () => app.qr(p.id) }, mark('qr'), 'QR code'));
     box.append(h('div', { class: 'alc-doing' }, doing));
   }
   const fields = h('dl', { class: 'alc-fields' });
@@ -54,7 +55,7 @@ function show(app, p) {
   }
   if (p.note) field('note', 'Note', h('span', { class: 'alc-note' }, p.note), p.note);
   if (fields.children.length) box.append(fields);
-  for (const [k, v] of p.also) box.append(h('div', { class: 'alc-bar alc-also' }, h('span', {}, `Changed on two computers. ${NAMES[k]} could also be `, h('b', {}, v), '.'), !ro && h('span', { class: 'alc-bar-do' }, button('Use this', () => put({ name: { ...p.name, [k]: v }, also: p.also.filter((x) => !(x[0] === k && x[1] === v)) }, 'the name'), 'quiet edge'), button('Leave it out', () => put({ also: p.also.filter((x) => !(x[0] === k && x[1] === v)) }, 'the name')))));
+  for (const [k, v] of p.also) box.append(h('div', { class: 'alc-bar alc-also' }, h('span', {}, `Changed on two ${touch() ? 'devices' : 'computers'}. ${NAMES[k]} could also be `, h('b', {}, v), '.'), !ro && h('span', { class: 'alc-bar-do' }, button('Use this', () => put({ name: { ...p.name, [k]: v }, also: p.also.filter((x) => !(x[0] === k && x[1] === v)) }, 'the name'), 'quiet edge'), button('Leave it out', () => put({ also: p.also.filter((x) => !(x[0] === k && x[1] === v)) }, 'the name')))));
   if (p.vcard.length) box.append(h('details', { class: 'alc-more' }, h('summary', {}, `${C.given.count(p.vcard.length, 'field')} from another program`), h('p', {}, 'Contacts keeps them and writes them out again.'), h('pre', {}, p.vcard.map((s) => (s.length > 300 ? `${s.slice(0, 300)}…` : s)).join('\n'))));
   return box;
 }
@@ -99,7 +100,7 @@ class Form {
     const n = this.p.name, order = ['prefix', ...(F.familyFirst(n) ? ['last', 'first', 'middle'] : ['first', 'middle', 'last']), 'suffix', 'nick', 'as', 'firstSound', 'middleSound', 'lastSound'], focus = document.activeElement?.dataset?.name;
     this.names.clear();
     this.nameBox.replaceChildren(...order.filter((k) => this.names0.has(k)).map((k) => {
-      const i = h('input', { class: 'alc-in', value: n[k] || '', placeholder: NAMES[k], 'aria-label': NAMES[k], 'data-name': k, dir: 'auto', maxlength: '400', spellcheck: 'false' });
+      const i = h('input', { class: 'alc-in', value: n[k] || '', placeholder: NAMES[k], 'aria-label': NAMES[k], 'data-name': k, autocapitalize: k === 'as' ? 'sentences' : 'words', enterkeyhint: 'next', dir: 'auto', maxlength: '400', spellcheck: 'false' });
       i.shown = n[k] || '';
       i.addEventListener('input', () => { const p = this.p, was = p.name[k] || '', also = p.also.filter((x) => !(x[0] === k && x[1] === i.shown)); if (was && was !== i.shown) also.push([k, was]); i.shown = F.line(i.value); this.write({ name: { ...p.name, [k]: i.value }, also }); });
       this.names.set(k, i);
@@ -145,7 +146,7 @@ class Form {
       r.first = () => field.firstChild; r.set(x.value);
     } else {
       const type = { tel: 'tel', mail: 'email', web: 'url' }[kind]; let e;
-      field = e = h(kind === 'own' ? 'textarea' : 'input', { class: 'alc-in', type: 'text', inputmode: type, rows: kind === 'own' ? '1' : null, placeholder: { tel: 'Phone', mail: 'Email', web: 'Website', chat: 'Name or number there', rel: 'Name', own: 'Value' }[kind], 'aria-label': TITLE[kind], dir: ['tel', 'mail', 'web'].includes(kind) ? 'ltr' : 'auto', maxlength: '4000', spellcheck: 'false' });
+      field = e = h(kind === 'own' ? 'textarea' : 'input', { class: 'alc-in', type: 'text', inputmode: type, enterkeyhint: 'next', autocapitalize: ['mail', 'web', 'chat'].includes(kind) ? 'none' : kind === 'rel' ? 'words' : null, rows: kind === 'own' ? '1' : null, placeholder: { tel: 'Phone', mail: 'Email', web: 'Website', chat: 'Name or number there', rel: 'Name', own: 'Value' }[kind], 'aria-label': TITLE[kind], dir: ['tel', 'mail', 'web'].includes(kind) ? 'ltr' : 'auto', maxlength: '4000', spellcheck: 'false' });
       e.value = x.value; e.addEventListener('input', changed); r.set = (v) => { r.value = v; if (e.value !== v) e.value = v; }; r.get = () => e.value; r.first = () => e;
     }
     r.labels = this.label(kind, r, changed);

@@ -274,3 +274,123 @@ button.almail-file:hover { background: var(--hover); }
 .almail-paper { position: fixed; left: -10000px; top: 0; width: 800px; height: 1000px; border: 0; }
 .almail-later.on { color: inherit; }
 .almail.narrow :is(.almail-tabs button, .almail-low .almail-state) { min-height: 36px; }
+/* What is pulled down or pushed aside with a finger */
+.almail-under, .almail-pull { display: none; }
+.almail-sheet { display: none; }
+
+/* Fingers. Everything they press is at least 44 px high, and no field makes the page jump. */
+@media (pointer: coarse) {
+  .almail { -webkit-tap-highlight-color: transparent; }
+  .almail .round, .almail-popup .round { width: 44px; height: 44px; flex: none; }
+  .almail :is(.quiet, .solid) { min-height: 44px; }
+  .almail :is(input:not([type=checkbox]), select, textarea), .almail-text { font-size: 16px; }
+  .almail kbd { display: none; }
+  .almail :is(.almail-list, .almail-scroll, .almail-side nav, .almail-fields, .box) { overscroll-behavior: contain; }
+  .almail .menu button { min-height: 46px; }
+  .almail input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+
+  .almail-side { padding-top: 8px; }
+  .almail-head { min-height: 44px; margin-bottom: 8px; }
+  .almail.narrow :is(.almail-tabs button, .almail-low .almail-state) { min-height: 44px; }
+  .almail-new { min-height: 48px; padding: 8px 22px 8px 16px; }
+  .almail-place { min-height: 46px; padding-block: 4px; }
+  .almail-place b { font-size: 14px; }
+  .almail-low .almail-state { min-height: 44px; font-size: 13px; }
+
+  .almail-top .search { height: 46px; }
+  .almail-bar { min-height: 52px; }
+  .almail.narrow .almail-top { padding: 8px 12px 2px 4px; gap: 2px; }
+  .almail.narrow .almail-bar { padding: 2px 6px 2px 16px; }
+  .almail-bar .actions { gap: 0; }
+
+  .almail-item { height: 76px; grid-template: 24px 22px / 44px minmax(0, 1fr) auto; column-gap: 10px; }
+  .almail.narrow .almail-item { padding: 0 16px 0 10px; }
+  .almail-item::after { left: 64px; }
+  .almail-item:is(:hover):not(.picked, .shown) { background: none; }
+  .almail-item.pushed { background: var(--main); }
+  .almail-names { font-size: 16px; }
+  .almail-words { font-size: 14px; }
+  .almail-star { position: relative; opacity: 1; }
+  .almail-star::after { content: ''; position: absolute; inset: -8px -16px -14px -14px; }
+  .almail-marks { gap: 6px; }
+  .almail-marks svg { width: 16px; height: 16px; }
+  .almail-star svg { width: 20px; height: 20px; }
+  .almail .almail-item:not(.picked) .almail-tick::before { content: none; }
+  .almail-tick b { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--on); color: var(--mid); font-size: 17px; font-weight: 400; }
+  .almail-tick b .icon { position: static; color: var(--mid); }
+  .almail-tick b .icon svg { width: 20px; height: 20px; }
+  .almail-item.unread .almail-tick b { background: var(--accent); color: var(--main); }
+  .almail-item.picked .almail-tick::before, .almail-item.picked .almail-tick:hover::before { content: ''; width: 40px; height: 40px; background: var(--ink); border: 0; border-radius: 50%; }
+  .almail-tick > .icon svg { width: 20px; height: 20px; }
+  .almail-empty { padding-bottom: 12vh; }
+
+  .almail-under { position: absolute; inset: 0 0 auto; height: 76px; display: flex; align-items: center; padding: 0 26px; background: var(--on); color: var(--mid); transition: background .12s, color .12s; }
+  .almail-tobin { justify-content: flex-end; }
+  .almail-under .icon { transition: scale .12s; }
+  .almail-under .icon svg { width: 24px; height: 24px; }
+  .almail-under.go { background: var(--accent); color: var(--main); }
+  .almail-tobin.go { background: var(--red); }
+  .almail-under.go .icon { scale: 1.15; }
+  .almail-mid { position: relative; }
+  .almail-pull { position: absolute; top: 60px; left: calc(50% - 21px); z-index: 4; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--main); color: var(--dim); box-shadow: 0 0 0 1px var(--line), var(--shadow); pointer-events: none; opacity: 0; }
+  .almail-pull.go { color: var(--accent); }
+  .almail-pull.on .icon { animation: almail-round .8s linear infinite; }
+
+  .almail.narrow .almail-panebar { padding: 4px 6px; }
+  .almail-scroll { overflow-x: hidden; }
+  .almail.narrow .almail-scroll { padding: 4px 16px 30px; }
+  .almail-frame { transform-origin: 0 0; min-height: 0; }
+  .almail-line { min-height: 52px; align-items: center; }
+  .almail-mail > header { gap: 6px; }
+  .almail-who { min-height: 24px; font-size: 16px; }
+  .almail-to { position: relative; min-height: 22px; overflow: visible; }
+  .almail-to::after { content: ''; position: absolute; inset: -4px 0 -18px; }
+  .almail-acts { margin: -8px -10px 0 0; }
+  .almail-fold { min-height: 48px; }
+  .almail-reply .quiet { padding-inline: 18px; }
+  .almail-filebox .almail-file { min-height: 56px; }
+  .almail-people { font-size: 14px; }
+  .almail-people div { padding: 4px 0; }
+  .almail.narrow:not(.reading, .cal, .none) .almail-float { width: 56px; height: 56px; }
+  .almail-toasts .toast { width: max-content; max-width: calc(100vw - 28px); padding-block: 4px; min-height: 48px; }
+  .almail-toasts .toast button { min-width: 44px; min-height: 44px; }
+
+  .almail-writer > header { padding: 4px 10px 4px 4px; gap: 0; }
+  .almail-writer > header .solid { margin-left: 6px; }
+  .almail-titles { flex: 1; min-width: 0; display: grid; }
+  .almail-writer .almail-titles .almail-state { padding: 0; text-align: left; }
+  .almail-titles .almail-state:empty { display: none; }
+  .almail-row { min-height: 50px; margin: 0 16px; }
+  .almail-row :is(input, select), .almail-field input { height: 44px; }
+  .almail-field { padding: 2px 0; }
+  .almail-more button { min-width: 44px; min-height: 44px; }
+  .almail-piece { max-width: 100%; height: 36px; font-size: 14px; }
+  .almail-piece button { width: 40px; height: 44px; place-items: center; margin: -4px 0; }
+  .almail-text { padding: 14px 16px; }
+  .almail.narrow .almail-writer > footer { padding: 2px 6px; border-top: 1px solid var(--line); }
+  .almail-writer .almail-files { padding-inline: 16px; }
+  .almail-old:not(:empty) { padding-inline: 12px; }
+  .almail-oldbar { flex-wrap: wrap; }
+  .almail-oldbar > span { flex: 1 1 60%; }
+  .almail-dots { min-width: 44px; line-height: 32px; border-radius: 99px; }
+  .almail :is(.almail-link, .almail-pick, .almail-ask) :is(input, select), .almail-when { min-height: 46px; }
+  .almail-pick, .almail-popup { max-width: calc(100vw - 16px); }
+  .almail-later { min-height: 44px; }
+  .almail-setup summary { padding: 12px 0; margin-top: 4px; }
+  .almail .box { padding: 22px 20px 18px; }
+  .almail-choice { min-height: 130px; }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  .almail-writer:not(.small) { inset: 0; width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+  .almail-empty { padding: 8px 20px; }
+}
+@keyframes almail-round { to { transform: rotate(1turn); } }
+@media print {
+  body:has(> .almail-sheet) > :not(.almail-sheet) { display: none !important; }
+  html:has(.almail-sheet), body:has(> .almail-sheet) { height: auto; overflow: visible; background: #fff; }
+  .almail-sheet { display: block; color: #000; font: 11pt/1.45 system-ui, sans-serif; color-scheme: light; overflow-wrap: anywhere; }
+  .almail-sheet h1 { font-size: 15pt; margin: 0 0 8pt; }
+  .almail-sheet b { font-weight: 600; }
+  .almail-sheet hr { border: 0; border-top: 1px solid #bbb; margin: 8pt 0 12pt; }
+  .almail-sheet article + article { break-before: page; }
+}

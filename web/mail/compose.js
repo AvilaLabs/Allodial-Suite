@@ -57,7 +57,7 @@ class People {
     if (!this.found.length) return this.hide();
     const id = `almail-s${this.name}`;
     this.drop ??= h('div', { class: 'popup menu almail-suggest', role: 'listbox', id });
-    this.drop.replaceChildren(...this.found.map(([a, n], i) => h('button', { type: 'button', role: 'option', id: `${id}${i}`, tabindex: -1, onpointerdown: (e) => { e.preventDefault(); this.add([[a, n].filter(Boolean)]); } }, n || a, n ? h('small', {}, a) : null)));
+    this.drop.replaceChildren(...this.found.map(([a, n], i) => h('button', { type: 'button', role: 'option', id: `${id}${i}`, tabindex: -1, onpointerdown: (e) => { e.preventDefault(); if (e.pointerType !== 'touch') this.add([[a, n].filter(Boolean)]); }, onclick: () => { if (this.found) this.add([[a, n].filter(Boolean)]); } }, n || a, n ? h('small', {}, a) : null)));
     this.el.append(this.drop);
     this.input.setAttribute('aria-expanded', 'true'); this.input.setAttribute('aria-controls', id);
     this.mark();
@@ -81,13 +81,15 @@ Mail.Writer = class {
     this.list = h('div', { class: 'almail-files' }); this.old = h('div', { class: 'almail-old' }); this.state = h('span', { class: 'almail-state', role: 'status' });
     this.pick = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { this.attach([...this.pick.files]); this.pick.value = ''; } });
     // The text keeps the cursor while a button is pressed.
-    const stay = { onpointerdown: (e) => e.preventDefault() }, cmd = (n, name, c, k, v) => round(n, name, () => this.command(c, v), k, stay);
+    const finger = Mail.ui.touch(), stay = { onpointerdown: (e) => e.preventDefault() }, cmd = (n, name, c, k, v) => round(n, name, () => this.command(c, v), k, stay);
     this.tools = h('div', { class: 'almail-tools', role: 'toolbar', 'aria-label': 'Text' }, cmd('bold', 'Bold', 'bold', 'Ctrl+B'), cmd('italic', 'Italic', 'italic', 'Ctrl+I'), cmd('underline', 'Underlined', 'underline', 'Ctrl+U'), cmd('bullet', 'List', 'insertUnorderedList', 'Ctrl+Shift+8'), cmd('number', 'Numbered list', 'insertOrderedList', 'Ctrl+Shift+7'), cmd('quote', 'Quote', 'formatBlock', 'Ctrl+Shift+9', 'blockquote'), round('link', 'Link', (e) => this.link(e.currentTarget), 'Ctrl+K', stay), cmd('plain', 'Without formatting', 'removeFormat', 'Ctrl+\\'));
     this.title = h('span', { class: 'almail-title' }, this.name());
     this.el = h('section', { class: 'almail-writer', role: 'dialog', 'aria-label': 'Write a mail' },
-      h('header', { ondblclick: () => this.small() }, this.title, round('min', 'Make it small', () => this.small()), round('close', 'Close and keep as a draft', () => this.close(), 'Esc')),
+      // On a phone the keyboard covers the lower half, so what is needed is at the top.
+      finger ? h('header', {}, round('back', 'Close and keep as a draft', () => this.close()), h('span', { class: 'almail-titles' }, this.title, this.state), round('clip', 'Add files', (e) => this.files(e.currentTarget), '', stay), round('more', 'More', (e) => { const near = e.currentTarget; app.layer.menu(near, [['Send later', () => this.later(near)], ['Throw this draft away', () => this.discard()]], { focus: false }); }, '', stay), button('Send', () => this.send(), 'solid'))
+        : h('header', { ondblclick: () => this.small() }, this.title, round('min', 'Make it small', () => this.small()), round('close', 'Close and keep as a draft', () => this.close(), 'Esc')),
       h('div', { class: 'almail-fields' }, this.from ? h('div', { class: 'almail-row' }, h('span', { class: 'almail-rowname' }, 'From'), this.from) : null, this.to.el, this.cc.el, this.bcc.el, h('div', { class: 'almail-row' }, this.subject), this.text, this.old, this.list),
-      h('footer', {}, h('div', { class: 'almail-send' }, button('Send', () => this.send(), 'solid', { title: key('Ctrl+Enter') }), round('clock', 'Send later', (e) => this.later(e.currentTarget))), this.tools, round('clip', 'Add files', (e) => this.files(e.currentTarget)), this.state, round('trash', 'Throw this draft away', () => this.discard())), this.pick);
+      finger ? h('footer', {}, this.tools) : h('footer', {}, h('div', { class: 'almail-send' }, button('Send', () => this.send(), 'solid', { title: key('Ctrl+Enter') }), round('clock', 'Send later', (e) => this.later(e.currentTarget))), this.tools, round('clip', 'Add files', (e) => this.files(e.currentTarget)), this.state, round('trash', 'Throw this draft away', () => this.discard())), this.pick);
     this.text.append(R.into(this.d.html, (c) => this.picture(c)));
     if (!this.text.childNodes.length) this.text.append(h('div', {}, h('br')));
     this.el.addEventListener('keydown', (e) => this.keys(e));
@@ -156,7 +158,7 @@ Mail.Writer = class {
     const { shelf, layer } = this.app;
     if (!shelf.files) return this.pick.click();
     const drive = () => { const all = shelf.files(); layer.pick(near, 'Search your files', (q) => all.filter((f) => f.name.toLowerCase().includes(q.toLowerCase())).map((f) => [f.name, () => this.put({ name: f.name, size: f.size, kind: Mail.kindOf({ name: f.name, kind: 'application/octet-stream' }), drive: f.id }), { note: `${f.where}, ${size(f.size)}` }])); };
-    layer.menu(near, [['From this computer', () => this.pick.click()], ['From Drive', drive]], { above: true });
+    layer.menu(near, [[`From ${Mail.ui.here()}`, () => this.pick.click()], ['From Drive', drive]], { above: !Mail.ui.touch() });
   }
   get weight() { return this.d.files.reduce((n, f) => n + f.size, 0); }
   heavy() { if (this.weight > LARGEST) this.app.layer.toast(`These files are ${size(this.weight)} together. Most providers take about 18 MB in one mail.`); }
@@ -264,14 +266,14 @@ Mail.Writer = class {
   }
   later(near) {
     const { layer } = this.app, at = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.getTime(); }, monday = ((8 - new Date().getDay()) % 7) || 7;
-    const day = (t) => `${new Date(t).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}, ${Mail.ui.time(t)}`, must = 'Mail has to be open on this computer then. Otherwise it goes as soon as you open it again.';
+    const day = (t) => `${new Date(t).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}, ${Mail.ui.time(t)}`, must = `Mail has to be open on ${Mail.ui.here()} then. Otherwise it goes as soon as you open it again.`;
     const own = () => {
       const t = new Date(at(1, 9)), z = (n) => String(n).padStart(2, '0'), input = h('input', { type: 'datetime-local', class: 'almail-when', 'aria-label': 'When' });
       input.value = `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}T09:00`;
       const box = layer.dialog('When should it go?', [input, h('p', {}, must)], [button('Cancel', () => box.close()), button('Send then', () => { const n = new Date(input.value).getTime(); if (n > Date.now()) { box.close(); this.send(n); } }, 'solid')]);
     };
     const times = [...(new Date().getHours() < 16 ? [['This evening', at(0, 18)]] : []), ['Tomorrow morning', at(1, 8)], ['Monday morning', at(monday, 8)]];
-    layer.menu(near, [...times.map(([n, t]) => [n, () => this.send(t), { note: day(t) }]), ['Another time', own], null, [must, () => {}, { off: true }]], { above: true });
+    layer.menu(near, [...times.map(([n, t]) => [n, () => this.send(t), { note: day(t) }]), ['Another time', own], null, [must, () => {}, { off: true }]], { above: !Mail.ui.touch() });
   }
 };
 })();
