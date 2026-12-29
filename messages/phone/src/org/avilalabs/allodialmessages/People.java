@@ -32,7 +32,7 @@ import org.json.JSONObject;
 final class People extends Page {
     private LinearLayout list, empty;
     private Pins pins;
-    private TextView line, moves;
+    private TextView version, line, moves;
     /** Asked until somebody has chosen, once there is somebody to hear from. */
     private LinearLayout offer;
     private String shown = "";
@@ -50,8 +50,7 @@ final class People extends Page {
         c.setClipChildren(false);
         LinearLayout says = Look.column(on);
         says.setPadding(side, 0, side, 0);
-        Look.add(says, Look.text(on, on.state().optBoolean("own") ? "First version. Nobody outside has checked it yet." : "Test version with public keys. "
-            + "Write nothing private.", 14, R.color.dim), 0);
+        version = Look.add(says, Look.text(on, "", 14, R.color.dim), 0);
         line = Look.add(says, Look.text(on, "", 14, R.color.mid), 6);
         line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         line.setVisibility(View.GONE);
@@ -159,6 +158,9 @@ final class People extends Page {
     }
 
     @Override void update(JSONObject s) {
+        // After a start the list is there before the state is.
+        if (s.has("own")) version.setText(s.optBoolean("own") ? "First version. Nobody outside has checked it yet."
+            : "Test version with public keys. Write nothing private.");
         // A short gap isn't worth a word. The list would only move for it.
         boolean away = !s.optBoolean("online");
         if (away && offline == 0) {
@@ -635,7 +637,7 @@ final class People extends Page {
             case "answered" -> "Waiting for their phone";
             case "used" -> "Someone else used this invitation";
             case "expired" -> "The invitation has expired";
-            case "needs-device" -> "Your device has to sign first";
+            case "needs-device" -> "Your key has to sign first";
             case "copied" -> "Someone else is using your key";
             default -> p.optBoolean("second") ? "Two people answered your invitation"
                 : p.optBoolean("met") ? "Checked in person" : p.optBoolean("compared") ? "Checked by phone" : "Not checked yet";
@@ -706,13 +708,18 @@ final class People extends Page {
 
         @Override View make() {
             LinearLayout c = plain("What it doesn't do");
+            boolean own = on.state().optBoolean("own");
             for (String s : new String[] {
-                "It runs only while it is open. When you close it, nothing arrives, and the host sees that you are away.",
-                "Somebody who has broken into your phone reads what you read. Only what the device shows is safe from them.",
+                Stay.mode(on) == Stay.OFF
+                    ? "It runs only while it is open. When you close it, nothing arrives, and the host sees that you are away."
+                    : "Messages arrive while it is closed too. The host sees whenever your phone is connected to it.",
+                own ? "Somebody who has broken into your phone reads what you read. If you type the words of your key then, they get those too."
+                    : "Somebody who has broken into your phone reads what you read. Only what the signing device shows is safe from them.",
                 "The other person can show your messages to anybody. Those that disappear too, if they take a picture first.",
-                "The words behind this try-out are test words. Anybody who knows them can be you.",
+                own ? "Anybody who has the words of your key can be you. The app doesn't keep them."
+                    : "The words behind this try-out are test words. Anybody who knows them can be you.",
                 "The host doesn't learn who writes to whom, and it can see your address and when the app is open.",
-                "Messages are only on the two phones. If one is lost, its messages are gone, and the words of your device don't bring them back.",
+                "Messages are only on the two phones. If one is lost, its messages are gone, and the words of your key don't bring them back.",
                 "Nobody outside the project has reviewed any of this."})
                 say(c, s, 14);
             return Look.scroll(c);

@@ -497,7 +497,7 @@
       this.listen(edit, 'copy cut', (e) => this.onCopy(e));
       this.listen(edit, 'keydown', (e) => this.onKey(e));
       this.listen(edit, 'pointerdown', (e) => this.onPointer(e));
-      this.listen(edit, 'click', (e) => { if (e.target.closest?.('a')) e.preventDefault(); });
+      this.listen(edit, 'click', (e) => { if (e.target.closest?.('a')) e.preventDefault(); else this.below(e); });
       // Where a finger touched, the browser sets the cursor by itself, and the old place would keep it from doing that.
       let touched = 0;
       this.listen(edit, 'pointerdown', (e) => { touched = e.pointerType === 'touch' ? e.timeStamp : 0; }, { capture: true });
@@ -743,6 +743,16 @@
         this.closeGroup();
         this.show();
       }
+    }
+    /** The empty rest of a page belongs to the end of what stands over it. A phone would put the cursor at the start. */
+    below(e) {
+      if (e.detail > 1 || e.target.closest?.('.para, table, figure, .note, .toc') || this.sel.a.id !== this.sel.h.id || this.sel.a.at !== this.sel.h.at) return;
+      const leaf = e.target.closest?.('.docs-leaf') ?? this.edit, over = [...leaf.querySelectorAll('.flow .para')].filter((p) => p.b && !p.closest('table') && p.getBoundingClientRect().bottom <= e.clientY), p = over.at(-1);
+      if (!p || p.nextElementSibling && p.nextElementSibling.getBoundingClientRect().top <= e.clientY) return;
+      this.sel = E.caret(p.b.id, Math.min(p.to ?? Infinity, length(p.b.runs)));
+      this.closeGroup();
+      this.keyed();
+      this.show();
     }
     toRef(note) {
       for (const p of E.places(this.doc).all) {

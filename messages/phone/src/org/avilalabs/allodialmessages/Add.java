@@ -63,7 +63,7 @@ final class Add extends Page {
         EditText e = Look.add(s.in, Look.field(on, "Name", false), 14);
         e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         e.setSingleLine();
-        Look.add(s.in, Look.text(on, "Your device shows this name when it signs something for them, and they can see it.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "Your key signs under this name for them, and they can see it.", 14, R.color.dim), 8);
         Runnable done = () -> {
             String n = e.getText().toString().trim();
             if (n.isEmpty()) {
@@ -116,7 +116,7 @@ final class Add extends Page {
         });
         Look.add(s.in, f, 10);
         name.setSingleLine();
-        Look.add(s.in, Look.text(on, "Your device shows this name when it signs something for them, and they can see it.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "Your key signs under this name for them, and they can see it.", 14, R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Add", () -> {
             if (name.getText().toString().isBlank()) {
                 on.tell("Type a name first.");

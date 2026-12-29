@@ -94,7 +94,9 @@ try {
   const first = await js(`document.querySelector('dialog.start').innerText`);
   check('it offers no app with keys, since there is none on a phone', !/Allodial Key app|on this computer/i.test(first), first);
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I have/.test(b.textContent)).click()`);
-  await sleep(500);
+  await until('it asks where the key is', () => js(`!![...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent))`));
+  await js(`[...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent)).click()`);
+  await until('the words can be typed', () => js(`!!document.querySelector('dialog textarea')`));
   await js(`{ const f = document.querySelector('dialog textarea'); f.value = ${JSON.stringify(WORDS)}; f.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Continue').click(); }`);
   await ready('typed words open it');
 
@@ -104,9 +106,12 @@ try {
   await sleep(700);
   const top = Number(/top=(\d+)/.exec(sh('dumpsys window displays | grep -m1 -A3 "mStableInsets\\|stableInsets"'))?.[1] || 0) || 100;
   sh(`input tap ${Math.round(at[0])} ${Math.round(at[1] + top)}`);
-  await sleep(1500);
+  const tall = await js('innerHeight');
+  await until('the keyboard comes', async () => (await js('innerHeight')) < Math.min(tall, 700), 15000);
+  await sleep(800);
   const low = await js('innerHeight');
-  sh(`input text ${SECRET}`);
+  // A slow emulator throws away keys that had to wait.
+  for (let i = 0; i < SECRET.length; i += 4) { sh(`input text ${SECRET.slice(i, i + 4)}`); await sleep(600); }
   await until('it takes what is typed', () => js(`document.querySelector('.viewer').innerText.includes('${SECRET}')`));
   check('the keyboard makes the page smaller and covers nothing', low < 700, low);
   await settle();

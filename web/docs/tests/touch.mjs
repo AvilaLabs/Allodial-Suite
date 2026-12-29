@@ -30,6 +30,9 @@ await live('touch', 7470, async (w) => {
   await js(`document.querySelector('.docs-scroll').scrollTop=0`); await sleep(100);
   await tap(await js(`(()=>{const r=document.querySelectorAll('.docs-edit .para')[1].getBoundingClientRect();return [r.left+60,r.top+10]})()`)); check('a finger on the text writes', await writes());
   await t.type('X'); check('and it arrives', (await t.lines())[1].includes('X')); await tap('Undo'); check('undo', !(await t.lines())[1].includes('X')); check('the keyboard stays with it', await writes());
+  await js(`document.querySelector('.docs-scroll').scrollTop=1e7`); await sleep(200);
+  await tap(await js(`(()=>{const a=[...document.querySelectorAll('.docs-edit .para')].at(-1).getBoundingClientRect(),s=document.querySelector('.docs-scroll').getBoundingClientRect();return [a.left+90,Math.min(a.bottom+60,s.bottom-6)]})()`));
+  check('a finger under the text goes to its end', await js(`(()=>{const d=Docs.now(),p=Docs.edit.places(d.doc).all.filter((x)=>!x.story).at(-1),b=Docs.edit.blockAt(d.doc,p);return d.sel.h.id===p.id&&d.sel.h.at===b.runs.reduce((n,r)=>n+r.t.length,0)})()`), await js(`JSON.stringify(Docs.now().sel)`));
   await js(`Docs.now().go({id:Docs.edit.places(Docs.now().doc).all[20].id,at:0})`); await phone(412, 500);
   check('the line stays in sight when the keyboard comes', await js(`(()=>{const b=Docs.now().caretBox(),r=document.querySelector('.docs-scroll').getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom})()`));
   await phone(412, 915); await js(`document.querySelector('.docs-scroll').scrollTop=0`);
