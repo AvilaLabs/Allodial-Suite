@@ -707,6 +707,13 @@ fn replaced_twice_during_a_game() {
     }
 }
 
+/// Here somebody's notes were set back, and the stream from the other one no longer fitted to them. A message between two others
+/// was skipped, and the writer heard that it had arrived.
+#[test]
+fn nothing_is_skipped_after_an_old_copy() {
+    storm(272, true, ALL);
+}
+
 #[test]
 #[ignore = "for a long run: STORMS=from-to, and TOSS=1 for the first nine games with a toss"]
 fn many_storms() {

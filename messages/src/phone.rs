@@ -193,6 +193,8 @@ pub struct Contact {
     sent_no: u64,
     confirmed: u64,
     pub(crate) got_no: u64,
+    /// From where on we asked for everything again, because something was missing after it.
+    asked: Option<u64>,
     clock: u64,
     pub log: BTreeMap<(u64, Id), Entry>,
     find: HashMap<Id, u64>,
@@ -484,6 +486,7 @@ impl Contact {
             sent_no: 0,
             confirmed: 0,
             got_no: 0,
+            asked: None,
             clock: 0,
             log: BTreeMap::new(),
             find: HashMap::new(),
@@ -1791,6 +1794,20 @@ impl Phone {
             _ => {}
         }
         let (gap, first) = (r.before > c.got_no, c.got_no == 0);
+        // After our notes were set back, the stream of theirs may not fit to what we have of it, and a record in between is
+        // skipped. If the ones after it were taken, it would come too late when it is sent again, and they would hear that
+        // we have it. So we ask for everything from the last one that is certain. If it is missing then as well, they
+        // don't have it either.
+        if let Some(s) = c.session.as_mut().filter(|_| gap && c.asked != Some(c.got_no)) {
+            s.skewed = true;
+            c.asked = Some(c.got_no);
+            if c.hello.is_none() {
+                c.hello = Some((now, self.me.pace * 30));
+            }
+        }
+        if c.session.as_ref().is_some_and(|s| s.skewed) {
+            return;
+        }
         c.got_no = r.no;
         r.clock = r.clock.min(c.tick(now) + CLOCK_JUMP);
         c.clock = c.clock.max(r.clock);

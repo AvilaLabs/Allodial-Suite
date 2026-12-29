@@ -414,6 +414,8 @@ device. So nobody has yet felt the vibration, heard the sounds, or measured how 
 - A contact could end a conversation by claiming that an invitation was used. That only counts before it has begun.
 - A new phone that found an empty address book said nothing about it. Now it does, and each contact's page shows if they aren't in the book yet.
 - The time for disappearing messages was forgotten when Android rebuilt the screen, so somebody could think it was on. It is kept now.
+- After old notes were put back, a message could be skipped while the writer was told that it had arrived. A phone that notices a gap takes nothing more now and
+  asks for everything after the last message that it is sure of.
 - Whoever pasted an invitation at the first start was told that they had checked the other person face to face. Now that is only said if you scanned the code
   on their phone.
 
