@@ -407,7 +407,6 @@
       if (!ed.readonly) {
         for (const x of [b.left, b.colour, b.mark, b.number, b.check, b.link, b.comment]) x.classList.add('roomy');
         b.underline.classList.add('less'); b.bullet.classList.add('less');
-        this.rest = [...this.bar.children]; // they are still kept up to date, wherever they are
         this.bar.replaceChildren(b.undo, b.redo, b.bold, b.italic, b.underline, b.colour, b.mark, b.left, b.bullet, b.number, b.check, b.link, b.comment, b.table, looks, puts, b.more);
         this.b.format = looks;
       }

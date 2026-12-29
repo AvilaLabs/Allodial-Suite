@@ -123,5 +123,5 @@ await live('more', 7508, async (w) => {
   await n(`{const e=Docs.now(),b=e.doc.blocks[0];e.go({id:b.id,at:11},{id:b.id,at:12})}`); await sleep(150);
   check('a phone: the equation is selected', await n(`!!Docs.now().pic&&document.querySelector('.docs-edit').getBoundingClientRect().width<=390`));
   await tap('.docs-edit .para:nth-child(2)'); check('a phone: a tap somewhere else lets go of it', await n(`(()=>{const e=Docs.now();return !e.pic&&e.sel.h.id===e.doc.blocks[1].id&&!e.root.hasAttribute('data-thing')})()`));
-  await tap('.docs-bar [data-do=more]'); check('a phone: everything else is one tap away and on the screen', await n(`(()=>{const m=[...document.querySelectorAll('.docs-menu, .docs-sheetlet')].map(e=>e.getBoundingClientRect()).find(r=>r.width);return !!m&&m.left>=0&&m.right<=390&&m.top>=0&&m.bottom<=780&&document.documentElement.scrollWidth<=390})()`));
+  await tap('.docs-bar [data-do=more]'); check('a phone: everything else is one tap away and on the screen', await n(`(()=>{const m=[...document.querySelectorAll('.handsheet')].map(e=>e.getBoundingClientRect()).find(r=>r.width);return !!m&&m.left>=0&&m.right<=390&&m.top>=0&&m.bottom<=780&&document.documentElement.scrollWidth<=390})()`));
 });

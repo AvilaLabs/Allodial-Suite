@@ -46,7 +46,7 @@ class Sheet {
 
 class View {
   constructor(app) {
-    this.app = app; this.sheets = []; this.zoom = (!app.hand && app.prefs.zoom) || 'width'; this.k = 96 / 72; this.at = 0; this.sel = null;
+    this.app = app; this.sheets = []; this.zoom = (!app.phone && app.prefs.zoom) || 'width'; this.k = 96 / 72; this.at = 0; this.sel = null;
     this.stack = h('div', { class: 'alpdf-stack' }); this.el = h('div', { class: 'alpdf-view', tabindex: '0', role: 'document', 'aria-label': 'The pages' }, this.stack);
     let wait = 0; this.el.addEventListener('scroll', () => { wait ||= requestAnimationFrame(() => { wait = 0; this.look(); }); }, { passive: true });
     this.sizes = new ResizeObserver(() => { const w = this.el.clientWidth, t = this.el.clientHeight; if (!w || (w === this.wide && t === this.tall)) return; if (this.sheets.length) { this.layout(this.keep()); if (this.leans) this.reveal(...this.leans()); } }); this.sizes.observe(this.el);
@@ -85,7 +85,7 @@ class View {
     let k = this.zoom === 'width' ? Math.min((wide - 2 * side) / most, 1.35 * 96 / 72) : this.zoom === 'page' ? Math.min((wide - 2 * side) / most, (tall - 2 * GAP) / Math.max(...this.sheets.map((x) => x.h))) : this.zoom * 96 / 72;
     // Browsers can't show anything that is higher than some million dots.
     k = Math.max(0.05, Math.min(k, 8 * 96 / 72, 16e6 / all));
-    this.k = k; const w = Math.max(wide, Math.ceil(most * k - (this.app.hand ? 0.01 : 0)) + 2 * side); let top = GAP;
+    this.k = k; const w = Math.max(wide, Math.ceil(most * k - (this.app.phone ? 0.01 : 0)) + 2 * side); let top = GAP;
     this.stack.style.setProperty('--k', k); this.stack.style.width = `${w}px`;
     for (const x of this.sheets) { x.top = top; const pw = Math.round(x.w * k), ph = Math.round(x.h * k); Object.assign(x.el.style, { top: `${top}px`, left: `${Math.round((w - pw) / 2)}px`, width: `${pw}px`, height: `${ph}px` }); top += ph + GAP; }
     this.stack.style.height = `${top}px`;
@@ -93,12 +93,12 @@ class View {
   }
   zoomTo(z, at = null) {
     const to = this.keep(at || (() => { const r = this.el.getBoundingClientRect(); return [r.left + this.el.clientWidth / 2, r.top + this.el.clientHeight / 2]; })());
-    this.zoom = typeof z === 'number' ? Math.max(0.1, Math.min(8, z)) : z; if (!this.app.hand) this.app.keepPrefs({ zoom: typeof z === 'number' ? this.zoom : z }); this.layout(to);
+    this.zoom = typeof z === 'number' ? Math.max(0.1, Math.min(8, z)) : z; if (!this.app.phone) this.app.keepPrefs({ zoom: typeof z === 'number' ? this.zoom : z }); this.layout(to);
   }
   /** On a phone a page is as wide as the screen, and then nobody can read what they write on it. `at` tells the page, the box in it, and the
    *  size of the letters. Without it the pages go back to how they were, if nobody goes on writing somewhere else. */
   lean(at = null) {
-    if (!this.app.hand) return; clearTimeout(this.leaves); this.leans = at && (() => at().slice(0, 2));
+    if (!this.app.phone) return; clearTimeout(this.leaves); this.leans = at && (() => at().slice(0, 2));
     if (!at) { if (this.was) this.leaves = setTimeout(() => { const { was } = this; if (!was || this.dead) return; this.was = null; this.zoom = was; this.glide(() => this.layout(this.keep())); }, 250); return; }
     const k = 16 / Math.max(4, at()[2]); if (this.k < k * 0.9) { this.was ??= this.zoom; this.glide(() => { this.zoom = Math.min(8, k * 72 / 96); this.layout(); this.reveal(...this.leans()); }, at()[0]); } else this.reveal(...this.leans());
   }
@@ -132,7 +132,7 @@ class View {
   reveal(i, box) {
     const x = this.sheets[i]; if (!x) return; const r = Pdf.around(x.m, box).map((v) => v * this.k), top = x.top + r[1], end = x.top + r[3], a = this.el.scrollTop, t = this.el.clientHeight, left = x.el.offsetLeft + r[0], right = x.el.offsetLeft + r[2];
     if (top < a + 50 || end > a + t - 30) this.el.scrollTop = top - t * 0.35;
-    if (left < this.el.scrollLeft + 10 || right > this.el.scrollLeft + this.el.clientWidth - 10) this.el.scrollLeft = left - (this.app.hand ? Math.max(12, Math.min(60, (this.el.clientWidth - right + left) / 2)) : 60);
+    if (left < this.el.scrollLeft + 10 || right > this.el.scrollLeft + this.el.clientWidth - 10) this.el.scrollLeft = left - (this.app.phone ? Math.max(12, Math.min(60, (this.el.clientWidth - right + left) / 2)) : 60);
     this.look();
   }
 

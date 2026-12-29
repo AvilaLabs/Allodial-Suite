@@ -41,7 +41,7 @@ class Bars {
     this.scale = h('button', { type: 'button', class: 'quiet alpdf-scale', 'aria-label': 'Size', 'aria-haspopup': 'menu', onclick: () => { const { view } = app; menu(this.scale, [['As wide as the window', () => view.zoomTo('width'), { on: view.zoom === 'width' }], ['The whole page', () => view.zoomTo('page'), { on: view.zoom === 'page' }], null, ...[0.5, 0.75, 1, 1.25, 1.5, 2, 4].map((z) => [`${z * 100} %`, () => view.zoomTo(z), { on: view.zoom === z, keys: z === 1 ? 'Ctrl+0' : undefined }])]); } });
     this.panel = tool('panel', 'Pages, contents and notes', () => app.side.toggle(), { 'aria-pressed': 'false' });
     this.back = tool('undo', `Undo (${K('Ctrl+Z')})`, () => app.undo()); this.forth = tool('redo', `Redo (${K('Ctrl+Y')})`, () => app.redo());
-    this.el = app.hand ? this.handBar(T, edit) : h('div', { class: 'alpdf-bar', role: 'toolbar', 'aria-label': 'Tools' },
+    this.el = app.phone ? this.handBar(T, edit) : h('div', { class: 'alpdf-bar', role: 'toolbar', 'aria-label': 'Tools' },
       h('div', { class: 'alpdf-group' }, this.panel, h('span', { class: 'alpdf-where' }, this.page, this.of), h('span', { class: 'alpdf-zoom' }, tool('zoomout', `Smaller (${K('Ctrl+-')})`, () => app.view.zoomStep(-1)), this.scale, tool('zoomin', `Larger (${K('Ctrl++')})`, () => app.view.zoomStep(1)))),
       h('div', { class: 'alpdf-group alpdf-toolset' }, edit && [T('select'), G('mark', 'Highlight'), T('note'), T('text'), G('sign', 'Tick'), T('draw'), G('shape', 'Shapes'), T('picture'), T('black')]),
       h('div', { class: 'alpdf-group alpdf-end-group' }, edit && [this.back, this.forth], tool('search', `Find (${K('Ctrl+F')})`, () => app.search.show(app.search.el.hidden)), tool('more', 'More', (e) => this.more(e.currentTarget), { 'aria-haspopup': 'menu' })));
@@ -69,7 +69,7 @@ class Bars {
   }
   more(near) {
     const { app } = this, e = !app.readonly, fields = Pdf.fields(app.book.doc).filter((f) => ['text', 'choice', 'list', 'tick', 'radio'].includes(f.kind) && !f.fixed);
-    menu(near, [app.hand && app.book.next.length > 0 && ['Redo', () => app.redo(), { icon: 'redo' }], ['Print', () => app.print(), { icon: 'print', keys: 'Ctrl+P' }], ['Save the pages as pictures', () => app.asPictures(), { icon: 'picture' }], ['Save the text', () => app.asText(), { icon: 'text' }], null,
+    menu(near, [app.phone && app.book.next.length > 0 && ['Redo', () => app.redo(), { icon: 'redo' }], ['Print', () => app.print(), { icon: 'print', keys: 'Ctrl+P' }], ['Save the pages as pictures', () => app.asPictures(), { icon: 'picture' }], ['Save the text', () => app.asText(), { icon: 'text' }], null,
       e && ['Turn this page', () => app.turnPage(app.view.at, 90), { icon: 'turn' }], e && ['Crop', () => app.tools.choose('crop'), { icon: 'crop' }], e && ['Put pages in', () => app.pickFiles((f) => app.insert(f, app.view.at + 1)), { icon: 'add' }], e && ['Divide the file', () => app.divide(), { icon: 'pages' }], e && ['Page numbers', () => app.numbers(), { icon: 'number' }], null,
       e && fields.length > 0 && ['Empty the form', () => app.do('Empty the form', (t) => { for (const f of fields) Pdf.setField(t, f, Pdf.emptyField(f)); return true; }), { about: 'All fields as they were at the start' }], e && fields.length > 0 && ['Make the answers part of the page', () => app.do('Make the answers part of the page', (t) => { Pdf.fixFields(t); return true; }, { ink: true }), { about: 'Nobody can change them any more' }], null,
       ['Hidden things', () => app.hiddenThings(), { icon: 'eye' }], e && ['Make it smaller', () => app.smaller(), { icon: 'small' }], ['Dark pages', () => app.dark(!app.prefs.dark), { icon: 'moon', on: !!app.prefs.dark }], null,
@@ -104,8 +104,8 @@ class Bars {
 
 class App {
   constructor(el, file, options) {
-    this.file = file; this.name = options.name || ''; this.readonly = !!file.readonly; this.hand = Hand.on; this.prefs = stored(); this.last = this.base = this.lock = null; this.password = ''; this.dirty = this.failed = false;
-    this.el = h('div', { class: `alpdf ${this.hand ? 'alpdf-hand' : ''}`, tabindex: '-1' }, h('p', { class: 'alpdf-none', role: 'status' }, 'Opening')); el.append(this.el);
+    this.file = file; this.name = options.name || ''; this.readonly = !!file.readonly; this.phone = Hand.on; this.prefs = stored(); this.last = this.base = this.lock = null; this.password = ''; this.dirty = this.failed = false;
+    this.el = h('div', { class: `alpdf ${this.phone ? 'alpdf-hand' : ''}`, tabindex: '-1' }, h('p', { class: 'alpdf-none', role: 'status' }, 'Opening')); el.append(this.el);
   }
   async start() {
     const bytes = await this.file.read(); this.last = bytes;
@@ -136,7 +136,7 @@ class App {
     if (this.gone) return;
     this.engine = Pdf.engine(this.base); this.book.heard = (x) => this.heard(x); this.view = new Pdf.View(this); this.side = new Pdf.Side(this); this.tools = new Pdf.Tools(this); this.fill = new Pdf.Fill(this); this.search = new Pdf.Search(this); this.bars = new Bars(this);
     this.el.replaceChildren(this.bars.el, this.bars.notes, h('div', { class: 'alpdf-main' }, this.side.el, h('div', { class: 'alpdf-stage' }, this.view.el, this.bars.props, this.search.el)), (this.quietly = h('p', { class: 'alpdf-away', role: 'status' }))); this.dark(!!this.prefs.dark, true);
-    if (this.hand) { this.el.prepend(this.search.el); this.el.append(this.bars.props, this.bars.el); this.el.querySelector('.alpdf-stage').append(this.bars.pill); this.view.el.addEventListener('scroll', () => this.bars.moved(), { passive: true }); }
+    if (this.phone) { this.el.prepend(this.search.el); this.el.append(this.bars.props, this.bars.el); this.el.querySelector('.alpdf-stage').append(this.bars.pill); this.view.el.addEventListener('scroll', () => this.bars.moved(), { passive: true }); }
     this.el.addEventListener('keydown', (e) => this.key(e));
     // After a button went away the keys belong to nobody, and then they still are for this file.
     this.onkey = (e) => { if (!this.el.contains(e.target) && e.target.contains?.(this.el)) this.key(e, true); }; document.addEventListener('keydown', this.onkey); this.oncopy = (e) => { if (!this.view.sel || !this.el.isConnected || document.activeElement?.closest?.('input, textarea')) return; if (!this.el.contains(document.activeElement) && document.activeElement !== document.body) return; e.preventDefault(); e.clipboardData.setData('text/plain', this.view.copied()); if (this.lock?.limits.includes('copy')) toast(this.copied); }; document.addEventListener('copy', this.oncopy);
@@ -160,7 +160,7 @@ class App {
   /** What the Back of a phone closes. True if there was something. */
   handBack() {
     const { tools: t, view, side, search } = this, own = this.el.querySelector('.alpdf-browser'); if (own) { own.querySelector('button').click(); return true; } if (!this.book || !t) return false;
-    if (ui.isOpen()) closePopup(); else if (t.write) { t.write.done(); if (t.kind !== 'select') t.choose('select'); view.el.focus({ preventScroll: true }); } else if (document.activeElement?.classList.contains('alpdf-field')) this.fill.leave(); else if (side.open) { if (side.tab === 'pages' && side.chosen.size && this.hand) side.mark([]); else side.show(side.tab, false); } else if (!search.el.hidden) { search.show(false); view.select(null); } else return !!(t.on || t.crop || t.kind !== 'select' || view.sel) && t.key({ key: 'Escape' });
+    if (ui.isOpen()) closePopup(); else if (t.write) { t.write.done(); if (t.kind !== 'select') t.choose('select'); view.el.focus({ preventScroll: true }); } else if (document.activeElement?.classList.contains('alpdf-field')) this.fill.leave(); else if (side.open) { if (side.tab === 'pages' && side.chosen.size && this.phone) side.mark([]); else side.show(side.tab, false); } else if (!search.el.hidden) { search.show(false); view.select(null); } else return !!(t.on || t.crop || t.kind !== 'select' || view.sel) && t.key({ key: 'Escape' });
     return true;
   }
   async browserView() {

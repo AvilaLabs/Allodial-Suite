@@ -52,6 +52,10 @@ await live('touch', 7470, async (w) => {
   // Finding.
   await tap('More'); await tap('Find and replace'); l = await small('.docs-find'); check('finding can be touched', !l.length, l); await t.type('text'); await sleep(100); check('it finds', /1 of 40/.test(await js(`document.querySelector('.docs-find').textContent`)), await js(`document.querySelector('.docs-find').textContent`)); check('the letters are large enough that no phone zooms', await js(`[...document.querySelectorAll('.docs-find input')].every(e=>parseFloat(getComputedStyle(e).fontSize)>=16)`)); check('Back closes it', await back() && !await there('.docs-find') && !await writes());
 
+  // The writing mode.
+  await tap('More'); await tap('Writing mode'); await sleep(700); await word(2, 0, 0); await t.type('Calm '); await sleep(300); check('the writing mode takes letters', await js(`/^Calm /.test(Docs.now().doc.blocks[2].text)||document.querySelector('.docs-edit').textContent.includes('Calm ')`)); await t.shot('touch-writing');
+  check('Back leaves it', await back()); await sleep(500); check('and it is over', !await js(`Docs.now().root.dataset.write`)); await t.key('z', 2); await sleep(100);
+
   // A table, and what can be done in it.
   await js(`document.querySelector('.docs-scroll').scrollTop=0`); await sleep(100);
   await tap(`([...document.querySelectorAll('.docs-edit td')].find(e=>e.textContent==='c'))`); await tap('Table'); await tap('Row below'); check('a row more', await js(`document.querySelector('.docs-edit table').rows.length===3`)); check('no handles at it', !await js(`[...document.querySelectorAll('.docs-grip')].some(e=>e.offsetWidth)`));

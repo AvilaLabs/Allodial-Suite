@@ -23,7 +23,7 @@ class Tools {
     el.addEventListener('touchmove', (e) => {
       if (this.pinch && e.touches.length === 2) { if (e.cancelable) e.preventDefault(); const [a, b] = e.touches, p = this.pinch, x = (a.clientX + b.clientX) / 2, y = (a.clientY + b.clientY) / 2, z = p.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / p.d; cancelAnimationFrame(p.wait); p.wait = requestAnimationFrame(() => { if (Math.abs(z / app.view.scale - 1) > 0.01) app.view.zoomTo(z, [x, y]); el.scrollLeft -= x - p.x; el.scrollTop -= y - p.y; p.x = x; p.y = y; }); } else if (this.act) e.preventDefault();
     }, { passive: false });
-    el.addEventListener('touchend', (e) => { if (e.touches.length < 2 && this.pinch) { this.pinch = null; if (app.hand && app.view.k < app.view.fits) app.view.glide(() => { app.view.zoom = 'width'; app.view.layout(app.view.keep()); }); } });
+    el.addEventListener('touchend', (e) => { if (e.touches.length < 2 && this.pinch) { this.pinch = null; if (app.phone && app.view.k < app.view.fits) app.view.glide(() => { app.view.zoom = 'width'; app.view.layout(app.view.keep()); }); } });
   }
   get view() { return this.app.view; } get doc() { return this.app.book.doc; }
   style(kind) { return { ...START[kind], ...this.app.prefs.marks?.[kind] }; }
@@ -37,7 +37,7 @@ class Tools {
     if (kind === 'picture') { this.app.pickPicture(); return; }
     this.kind = kind; this.crop = null; this.view.el.dataset.tool = kind; this.pick(null); this.view.el.style.cursor = '';
     if (kind !== 'select') this.view.select(null);
-    if (this.app.hand && HINTS[kind]) toast(HINTS[kind]);
+    if (this.app.phone && HINTS[kind]) toast(HINTS[kind]);
     this.app.bars.tool();
   }
 
@@ -142,7 +142,7 @@ class Tools {
     if (e.pointerId !== act.id) return;
     const far = Math.hypot(e.clientX - act.x, e.clientY - act.y);
     if (act.kind === 'wait') {
-      if (far <= 10) return; const l = this.app.hand && TEXTUAL.has(this.kind) && Math.abs(e.clientX - act.x) > Math.abs(e.clientY - act.y) && view.letter(act.p.i, act.p.x, act.p.y);
+      if (far <= 10) return; const l = this.app.phone && TEXTUAL.has(this.kind) && Math.abs(e.clientX - act.x) > Math.abs(e.clientY - act.y) && view.letter(act.p.i, act.p.x, act.p.y);
       if (!l || l.far > 3) { this.stop(); return; }
       clearTimeout(act.timer); view.select(null); this.act = { ...act, kind: 'sel', from: { i: act.p.i, at: l.at }, moved: true, e }; this.extend(e); return;
     }
@@ -186,9 +186,9 @@ class Tools {
   up(e) {
     const { act, view } = this; if (!act || e.pointerId !== act.id) return;
     this.act = null; clearTimeout(act.timer); const { sheet: x } = act.p;
-    if (act.kind === 'wait') { const l = this.linkAt(act.p); if (act.had) { this.pick(act.had); if (act.had.m.kind === 'note' || (act.had.m.text && !(this.app.hand && act.had.m.kind === 'text'))) this.card(); } else if (l) this.follow(l); else {
+    if (act.kind === 'wait') { const l = this.linkAt(act.p); if (act.had) { this.pick(act.had); if (act.had.m.kind === 'note' || (act.had.m.text && !(this.app.phone && act.had.m.kind === 'text'))) this.card(); } else if (l) this.follow(l); else {
         const now = performance.now(), { tapped: t } = this, had = this.on || view.sel; this.tapped = { t: now, x: e.clientX, y: e.clientY }; this.pick(null); view.select(null);
-        if (this.app.hand && !had && t && now - t.t < 320 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 24) { this.tapped = null; view.twice(e.clientX, e.clientY); }
+        if (this.app.phone && !had && t && now - t.t < 320 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 24) { this.tapped = null; view.twice(e.clientX, e.clientY); }
       } return; }
     if (act.kind === 'sel') {
       if (!act.moved && !act.word && !view.sel) { const l = this.linkAt(act.p); if (act.had) { this.pick(act.had); if (act.had.m.text || act.had.m.replies) this.card(); } else if (l && this.kind === 'select') this.follow(l); } else if (view.sel && TEXTUAL.has(this.kind)) this.markText(this.kind);
@@ -200,11 +200,11 @@ class Tools {
       if (what === 'crop') { if (!small) { this.crop = { x, r }; this.drawCrop(); this.app.bars.tool(); } return; }
       if (what === 'black') { if (!small) this.addBlack([{ id: x.id, r }]); return; }
       if (what === 'text') { this.writeText(null, { x, p, r: small ? null : r }); return; }
-      if (small) { toast(this.app.hand ? HINTS[what] : 'Draw it with the button held down.'); return; }
+      if (small) { toast(this.app.phone ? HINTS[what] : 'Draw it with the button held down.'); return; }
       this.put(p.i, what === 'line' || what === 'arrow' ? { kind: what, points: [p.x, p.y, c, d] } : { kind: what, rect: r }, (o) => { this.choose('select'); this.pick(o); }); return;
     }
     const { o } = act;
-    if (!act.moved) { if (act.kind === 'mark' && (o.m.kind === 'note' || (o.m.kind === 'text' && this.app.hand) || (o.m.kind === 'text' && this.click?.num === o.num && performance.now() - this.click.t < 450))) { if (o.m.kind === 'note') this.card(); else this.writeText(o); } this.click = { t: performance.now(), x: e.clientX, y: e.clientY, n: 1, num: o.num }; return; }
+    if (!act.moved) { if (act.kind === 'mark' && (o.m.kind === 'note' || (o.m.kind === 'text' && this.app.phone) || (o.m.kind === 'text' && this.click?.num === o.num && performance.now() - this.click.t < 450))) { if (o.m.kind === 'note') this.card(); else this.writeText(o); } this.click = { t: performance.now(), x: e.clientX, y: e.clientY, n: 1, num: o.num }; return; }
     this.draft(x); if (this.box) this.box.style.visibility = '';
     const to = act.line || act.to; if (!to) return this.settle(o);
     this.app.do(act.kind === 'mark' ? 'Move a mark' : 'Another size', (t) => { if (act.line) { t.edit(o.m.ref, (q) => q.set('L', act.line.map((v) => +v.toFixed(3)))); Pdf.changeMark(t, o.m.ref, { width: o.m.d.dict('BS')?.num('W', 1) || 1 }); } else if (act.kind === 'size' && o.m.kind === 'text') Pdf.changeMark(t, o.m.ref, { rect: to }); else Pdf.moveMark(t, o.m.ref, to); });

@@ -12,7 +12,7 @@ class Side {
     this.body = h('div', { class: 'alpdf-sidebody' }); this.tabs = h('div', { class: 'alpdf-tabs', role: 'tablist', 'aria-label': 'Beside the pages' });
     this.el = h('aside', { class: 'alpdf-side', hidden: true, 'aria-label': 'Beside the pages' }, this.tabs, this.body);
     this.eyes = new IntersectionObserver((l) => { for (const e of l) { const id = e.target.dataset.id; if (e.isIntersecting) this.shown.add(id); else this.shown.delete(id); } this.app.view.pump(); if (this.app.view.quiet) this.draw(); }, { root: this.body, rootMargin: '300px' });
-    if (app.hand) this.body.addEventListener('click', (e) => { if (e.target.closest('.alpdf-entry, .alpdf-notes [data-num]')) this.show(this.tab, false); }); // it covered the page
+    if (app.phone) this.body.addEventListener('click', (e) => { if (e.target.closest('.alpdf-entry, .alpdf-notes [data-num]')) this.show(this.tab, false); }); // it covered the page
     // Files that are dropped here come in between the pages.
     this.el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files') && !app.readonly) { e.preventDefault(); e.stopPropagation(); } });
     this.el.addEventListener('drop', (e) => { const f = [...(e.dataTransfer?.files || [])]; if (!f.length || app.readonly) return; e.preventDefault(); e.stopPropagation(); const c = e.target.closest('.alpdf-small'); app.insert(f, c ? +c.dataset.i + 1 : app.book.doc.pages.length); });
@@ -24,7 +24,7 @@ class Side {
     if (!this.open) return;
     const { doc } = this.app.book, files = Pdf.attached(doc), list = [['pages', 'Pages', 'pages'], ['contents', 'Contents', 'list'], ['notes', 'Notes', 'note'], ...(files.length ? [['files', 'Files', 'clip']] : [])];
     if (!list.some(([k]) => k === this.tab)) this.tab = 'pages';
-    this.tabs.replaceChildren(...list.map(([k, t, i]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === this.tab), tabindex: k === this.tab ? '0' : '-1', 'aria-label': t, title: t, onclick: () => { this.tab = k; this.fill(); this.tabs.querySelector('[aria-selected=true]').focus(); } }, this.app.hand ? t : mark(i))), tool('close', 'Close this', () => { this.show(this.tab, false); this.app.view.el.focus(); }));
+    this.tabs.replaceChildren(...list.map(([k, t, i]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === this.tab), tabindex: k === this.tab ? '0' : '-1', 'aria-label': t, title: t, onclick: () => { this.tab = k; this.fill(); this.tabs.querySelector('[aria-selected=true]').focus(); } }, this.app.phone ? t : mark(i))), tool('close', 'Close this', () => { this.show(this.tab, false); this.app.view.el.focus(); }));
     this.tabs.onkeydown = (e) => { const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!by || e.target.getAttribute('role') !== 'tab') return; e.preventDefault(); e.stopPropagation(); const n = list.findIndex(([k]) => k === this.tab); this.tab = list[(n + by + list.length) % list.length][0]; this.fill(); this.tabs.querySelector('[aria-selected=true]').focus(); };
     this[this.tab === 'pages' ? 'pages' : this.tab === 'contents' ? 'contents' : this.tab === 'notes' ? 'notes' : 'files'](files);
   }
@@ -36,7 +36,7 @@ class Side {
     for (const k of this.small.keys()) if (!ids.has(k)) this.small.delete(k); this.chosen = new Set([...this.chosen].filter((k) => ids.has(k)));
     const kept = this.body.querySelector('.alpdf-smalls'), top = kept ? this.body.scrollTop : 0; this.eyes.disconnect(); this.shown.clear();
     const list = h('div', { class: 'alpdf-smalls', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Pages' }, view.sheets.map((x) => {
-      const id = String(x.id), had = this.small.get(id), c = had?.c || h('canvas', { 'aria-hidden': 'true' }), k = (this.app.hand ? 100 : 118) / Math.max(x.w, x.h * 0.78); if (!had) this.small.set(id, { c, v: -1 });
+      const id = String(x.id), had = this.small.get(id), c = had?.c || h('canvas', { 'aria-hidden': 'true' }), k = (this.app.phone ? 100 : 118) / Math.max(x.w, x.h * 0.78); if (!had) this.small.set(id, { c, v: -1 });
       c.style.width = `${Math.round(x.w * k)}px`; c.style.height = `${Math.round(x.h * k)}px`;
       return h('div', { class: 'alpdf-small', role: 'option', 'data-id': id, 'data-i': x.i, tabindex: x.i === view.at ? '0' : '-1', 'aria-selected': String(this.chosen.has(id)), 'aria-label': `Page ${view.names?.[x.i] || x.i + 1}` }, c, h('span', {}, view.names?.[x.i] || String(x.i + 1)));
     }));
@@ -47,7 +47,7 @@ class Side {
     for (const e of list.children) this.eyes.observe(e); this.turned(!kept);
     list.addEventListener('pointerdown', (e) => this.grab(e)); list.addEventListener('keydown', (e) => this.key(e));
   }
-  said() { if (!this.count) return; this.count.textContent = this.app.hand && !this.app.readonly ? (this.chosen.size ? `${many(this.chosen.size, 'page')} marked. Tap more, or hold and pull to move.` : 'Hold a page to turn, move or delete it.') : this.chosen.size > 1 ? `${many(this.chosen.size, 'page')} marked` : ''; this.el.classList.toggle('chosen', this.chosen.size > 0); }
+  said() { if (!this.count) return; this.count.textContent = this.app.phone && !this.app.readonly ? (this.chosen.size ? `${many(this.chosen.size, 'page')} marked. Tap more, or hold and pull to move.` : 'Hold a page to turn, move or delete it.') : this.chosen.size > 1 ? `${many(this.chosen.size, 'page')} marked` : ''; this.el.classList.toggle('chosen', this.chosen.size > 0); }
   picks() { const { view } = this.app, l = view.sheets.filter((x) => this.chosen.has(String(x.id))).map((x) => x.i); return l.length ? l : [view.at]; }
   mark(ids, focus) { this.chosen = new Set(ids); for (const e of this.list.children) e.setAttribute('aria-selected', String(this.chosen.has(e.dataset.id))); this.said(); if (focus) { for (const e of this.list.children) e.tabIndex = e === focus ? 0 : -1; focus.focus(); } }
   turned(first = false) {
@@ -76,7 +76,7 @@ class Side {
   /** A click chooses, pulling moves. */
   grab(e) {
     const c = e.target.closest('.alpdf-small'); if (!c || e.button !== 0) return; const id = c.dataset.id, all = [...this.list.children], { view } = this.app, touch = e.pointerType === 'touch';
-    let moving = false, at = null, line = null, hold = touch ? null : true; const timer = touch && setTimeout(() => { hold = true; this.mark(this.chosen.has(id) ? this.chosen : this.app.hand ? [...this.chosen, id] : [id]); navigator.vibrate?.(8); }, 380);
+    let moving = false, at = null, line = null, hold = touch ? null : true; const timer = touch && setTimeout(() => { hold = true; this.mark(this.chosen.has(id) ? this.chosen : this.app.phone ? [...this.chosen, id] : [id]); navigator.vibrate?.(8); }, 380);
     const move = (q) => {
       if (!moving && Math.hypot(q.clientX - e.clientX, q.clientY - e.clientY) < 5) return;
       if (!hold || this.app.readonly) { if (touch) end(); return; }
@@ -89,9 +89,9 @@ class Side {
     const still = (q) => { if (hold && touch && q.cancelable) q.preventDefault(); };
     const up = (q) => {
       end(); if (moving) { if (at !== null) this.moveTo(this.picks(), at); return; }
-      if (this.app.hand && touch && hold) return;
-      if (this.app.hand && touch && !this.chosen.size) { this.show('pages', false); this.app.view.go(+c.dataset.i); return; }
-      if (q.ctrlKey || q.metaKey || (this.app.hand && touch)) { const s = new Set(this.chosen); if (s.has(id)) s.delete(id); else s.add(id); this.mark(s, c); } else if (q.shiftKey) { const [a, b] = [view.at, +c.dataset.i].sort((x, y) => x - y); this.mark(all.slice(a, b + 1).map((n) => n.dataset.id), c); } else { this.mark([id], c); this.app.jump(+c.dataset.i); }
+      if (this.app.phone && touch && hold) return;
+      if (this.app.phone && touch && !this.chosen.size) { this.show('pages', false); this.app.view.go(+c.dataset.i); return; }
+      if (q.ctrlKey || q.metaKey || (this.app.phone && touch)) { const s = new Set(this.chosen); if (s.has(id)) s.delete(id); else s.add(id); this.mark(s, c); } else if (q.shiftKey) { const [a, b] = [view.at, +c.dataset.i].sort((x, y) => x - y); this.mark(all.slice(a, b + 1).map((n) => n.dataset.id), c); } else { this.mark([id], c); this.app.jump(+c.dataset.i); }
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', end); addEventListener('touchmove', still, { passive: false });
   }
@@ -141,7 +141,7 @@ class Search {
     this.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === this.input) { e.preventDefault(); this.step(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); this.show(false); } else if ((e.ctrlKey || e.metaKey) && 'fp'.includes(e.key.toLowerCase())) return; e.stopPropagation(); });
   }
   show(on = true) {
-    this.el.hidden = !on; if (on) { const m = this.app.view.sel && this.app.view.copied(); if (m && m.length < 80 && !m.includes('\n')) this.input.value = m; if (this.app.hand) this.app.view.select(null); this.input.focus(); this.input.select(); if (this.input.value) this.find(); return; }
+    this.el.hidden = !on; if (on) { const m = this.app.view.sel && this.app.view.copied(); if (m && m.length < 80 && !m.includes('\n')) this.input.value = m; if (this.app.phone) this.app.view.select(null); this.input.focus(); this.input.select(); if (this.input.value) this.find(); return; }
     // What was found last stays marked, so that something can be done with it.
     const f = this.hits[this.at]; this.run++; this.hits = []; this.by.clear(); this.at = -1; for (const x of this.app.view.sheets) this.paint(x); if (f) this.app.view.select({ i: f.i, at: f.a }, { i: f.i, at: f.z }); this.app.view.el.focus({ preventScroll: true });
   }
