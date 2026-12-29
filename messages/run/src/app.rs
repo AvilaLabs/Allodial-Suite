@@ -120,10 +120,6 @@ fn bytes(s: &str) -> Result<Vec<u8>, String> {
     b.map(|c| u8::from_str_radix(c?, 16).ok()).collect::<Option<_>>().ok_or_else(|| "This isn't a move.".into())
 }
 
-fn said(p: Problem) -> String {
-    p.to_string()
-}
-
 /// An invitation can have the code of the host behind it, so that somebody new needs nothing else. Letters aren't mixed up by
 /// this, as none of either contains an `o`.
 fn apart(s: &str) -> (String, Option<String>) {

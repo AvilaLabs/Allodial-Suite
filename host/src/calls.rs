@@ -52,8 +52,11 @@ pub struct Calls {
     port: u16,
     start: Instant,
     socket: UdpSocket,
-    streams: Mutex<(u16, HashMap<SocketAddr, SyncSender<Vec<u8>>>)>,
+    streams: Mutex<Streams>,
 }
+
+/// Connections with packets by the address that the relay knows them under, and the number of the last one.
+type Streams = (u16, HashMap<SocketAddr, SyncSender<Vec<u8>>>);
 
 /// What is known about one connection.
 #[derive(Default)]
@@ -66,9 +69,34 @@ fn random(b: &mut [u8]) {
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(b)).expect("no randomness from the system");
 }
 
+/// Asks Wi-Fi to send the packets of this socket before downloads and the like. A phone, a computer and most access points do so for
+/// packets that are marked as a video call (AF41 in RFC 4594 and RFC 8325). Networks further away mostly ignore it.
+/// It is only a wish, so nothing happens if it can't be set.
+pub fn before_downloads(socket: &UdpSocket) {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::ffi::{c_int, c_void};
+        use std::os::fd::AsRawFd;
+        extern "C" {
+            fn setsockopt(socket: c_int, level: c_int, name: c_int, value: *const c_void, len: u32) -> c_int;
+        }
+        let mark: c_int = 34 << 2;
+        // IP_TOS, which also counts for IPv4 on a socket for both, and IPV6_TCLASS.
+        for (level, name) in [(0, 1), (41, 67)] {
+            // SAFETY: the system only reads the number, which is as long as we say.
+            unsafe {
+                setsockopt(socket.as_raw_fd(), level, name, (&raw const mark).cast(), size_of::<c_int>() as u32);
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let _ = socket;
+}
+
 impl Calls {
     /// Passes packets on from now on, over this socket.
     pub fn open(socket: UdpSocket) -> Result<Arc<Calls>> {
+        before_downloads(&socket);
         let calls = Arc::new(Calls {
             relay: Mutex::new(Relay::new(RATE)),
             bells: Mutex::default(),

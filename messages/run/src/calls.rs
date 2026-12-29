@@ -11,7 +11,7 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use suite_calls::call::{Call, State, Way, Why};
-use suite_calls::ear::TICK;
+use suite_calls::ear::RATE;
 use suite_calls::keys::{Once, Ring};
 use suite_calls::note::{Can, Codec};
 use suite_calls::MS;
@@ -137,6 +137,7 @@ fn socket(host: &SocketAddr, at: Listen) -> Result<UdpSocket, String> {
     };
     let s = s.map_err(|e| format!("The network can't be used. {e}"))?;
     s.set_read_timeout(Some(Duration::from_millis(500))).map_err(|e| e.to_string())?;
+    suite_host::calls::before_downloads(&s);
     Ok(s)
 }
 
@@ -162,6 +163,18 @@ fn own_places(s: &UdpSocket, host: &SocketAddr) -> Vec<SocketAddr> {
         }
     }
     all
+}
+
+/// Sound from a decoder, or None if that isn't any.
+fn samples(b: &[u8]) -> Option<Vec<i16>> {
+    let fits = !b.is_empty() && b.len() <= 2 * 5760;
+    fits.then(|| b.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)).collect())
+}
+
+fn order(l: &mut Live, now: u64) -> Vec<u8> {
+    let o = l.call.order(now);
+    let first = [o.go.into(), o.whole.into()];
+    [&first[..], &o.bits.to_be_bytes(), &o.lines.to_be_bytes(), &[o.each, o.codec as u8]].concat()
 }
 
 fn mapped(s: &UdpSocket, a: SocketAddr) -> SocketAddr {
@@ -251,7 +264,7 @@ impl Calls {
     }
 
     /// Whether somebody has called, by the bell or in the conversation.
-    pub fn look(self: &Arc<Calls>, d: &Arc<Desk>) {
+    fn look(self: &Arc<Calls>, d: &Arc<Desk>) {
         let all = lock(&d.shared.phone).rang();
         for rang in all {
             self.incoming(d, rang);
@@ -473,7 +486,9 @@ impl Calls {
             while let Ok(all) = packets.read() {
                 let there = self.with(id, |l, now| {
                     let host = l.call.host().filter(|_| same(l));
-                    all.iter().for_each(|b| drop(host.map(|h| l.call.came(now, h, b))));
+                    if let Some(h) = host {
+                        all.iter().for_each(|b| l.call.came(now, h, b));
+                    }
                     host.is_some()
                 });
                 self.sight.notify_all();
@@ -564,11 +579,11 @@ impl Calls {
             "call-numbers" => self.live(|l, now| Ok(numbers(l, now).into_bytes())),
             // What this device can do in hardware: three numbers for each codec.
             "call-can" => {
-                let one = |c: &[u8]| {
+                let one = |c: &[u8; 5]| {
                     let two = |i| u16::from_be_bytes([c[i], c[i + 1]]);
                     Codec::from(c[0]).map(|codec| Can { codec, encode: two(1), decode: two(3) })
                 };
-                lock(&self.room).can = bytes(1).chunks_exact(5).filter_map(one).collect();
+                lock(&self.room).can = bytes(1).as_chunks().0.iter().filter_map(one).collect();
                 ok()
             }
             "call-settings" => {
@@ -623,62 +638,68 @@ impl Calls {
             }
             // One frame of the voice, and how many microseconds ago its first sample was recorded.
             "call-say" => {
-                let ago = num(2)?;
                 self.live(|l, now| {
-                    l.call.say(bytes(1), now.saturating_sub(ago));
+                    // Usually one, and several from a program that was held up: each with how long ago it was recorded.
+                    for i in (1..args.len()).step_by(2).take(10) {
+                        l.call.say(bytes(i), now.saturating_sub(num(i + 1)?));
+                    }
                     Ok(())
                 })?;
                 self.work.notify_all();
                 Ok(vec![])
             }
-            // The sound of the last frame if there was one. Back come up to so many times 10 ms of sound with a 0 before each. If the next frame has to be
-            // decoded first, it comes behind them with a 1 before it. The third argument is how long the speaker takes, in microseconds.
+            // The sound of the last frame if there was one. Back comes a 0 and 10 ms of sound, or a 1 and a frame that has to be decoded first.
+            // The third argument is how long the speaker takes, in microseconds.
             "call-hear" => {
                 let (kind, late) = (word(1), num(3)?);
-                let count = if args.len() > 4 { num(4)?.min(20) } else { 1 };
                 self.live(|l, now| {
                     l.call.speaker = late.min(500 * MS);
                     let e = &mut l.call.ear;
                     match kind {
-                        "sound" => {
-                            let s: Vec<i16> =
-                                bytes(2).chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-                            e.decoded(Some(&s).filter(|s| !s.is_empty() && s.len() <= 5760).map(|s| &s[..]));
-                        }
+                        "sound" => e.decoded(samples(bytes(2)).as_deref()),
                         "bad" => e.decoded(None),
                         _ => {}
                     }
-                    let mut out = vec![];
-                    for _ in 0..count {
-                        if let Some(f) = e.want(now) {
-                            out.push(1);
-                            out.extend(f);
-                            break;
-                        }
-                        let s: [i16; TICK] = e.play(now);
-                        out.push(0);
-                        out.extend(s.iter().flat_map(|s| s.to_le_bytes()));
+                    if let Some(f) = e.want(now) {
+                        return Ok([&[1][..], &f].concat());
+                    }
+                    Ok(std::iter::once(0).chain(e.play(now).iter().flat_map(|s| s.to_le_bytes())).collect())
+                })
+            }
+            // The same for a program that comes less often: how long the speaker takes, how many times 10 ms it can use, how much shall be decoded
+            // ahead in milliseconds, and the sound of each frame that it got. Back comes how many times 10 ms there are, those, and the next
+            // frames with their lengths.
+            "call-ear" => {
+                let (late, count, ahead) = (num(1)?, num(2)?.min(30), num(3)?.min(250));
+                self.live(|l, now| {
+                    l.call.speaker = late.min(500 * MS);
+                    let e = &mut l.call.ear;
+                    e.ahead = ahead as usize * RATE / 1000;
+                    args.iter().skip(4).take(20).for_each(|b| e.decoded(samples(b).as_deref()));
+                    let mut out = vec![0];
+                    while u64::from(out[0]) < count && e.is_ready() {
+                        out[0] += 1;
+                        out.extend(e.play(now).iter().flat_map(|s| s.to_le_bytes()));
+                    }
+                    while let Some(f) = e.want(now) {
+                        out.push(f.len() as u8);
+                        out.extend(f);
                     }
                     Ok(out)
                 })
             }
             // What the encoder shall do with the next picture.
-            "call-order" => self.live(|l, now| {
-                let o = l.call.order(now);
-                let bits = o.bits.to_be_bytes();
-                let lines = o.lines.to_be_bytes();
-                Ok([&[o.go.into(), o.whole.into()][..], &bits, &lines, &[o.each, o.codec as u8]].concat())
-            }),
-            // Codec, whole, spare, how long ago it was taken, and the picture.
+            "call-order" => self.live(|l, now| Ok(order(l, now))),
+            // Codec, whole, spare, how long ago it was taken, and the picture. Back comes the order for the next one.
             "call-paint" => {
                 let codec = Codec::from(num(1)? as u8).ok_or("There is no such codec.")?;
                 let ago = num(4)?;
-                self.live(|l, now| {
+                let next = self.live(|l, now| {
                     l.call.picture(codec, bytes(5), yes(2), yes(3), now.saturating_sub(ago), now);
-                    Ok(())
+                    Ok(order(l, now))
                 })?;
                 self.work.notify_all();
-                Ok(vec![])
+                Ok(next)
             }
             // Waits up to so many milliseconds for a picture: whether to show it, whether it is whole, its codec, how many microseconds it
             // should wait, its number, and the bytes. The last number is how long the screen takes.

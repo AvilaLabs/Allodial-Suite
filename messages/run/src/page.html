@@ -69,14 +69,23 @@ async function can() {
 }
 // -- the voice
 async function speak(from) {
-  let encoder, small, arrived = 0, busy = Promise.resolve();
+  let encoder, small, arrived = 0, busy = false, all = [];
+  // Whatever has piled up goes together.
+  const send = async () => {
+    if (busy) return;
+    busy = true;
+    while (all.length && !over) await run('call-say', ...all.splice(0, 5).flatMap(([b, at]) => [b, Math.max(0, performance.now() - at) * 1000 | 0])).catch(() => {});
+    busy = false;
+  };
   const fresh = () => {
     if (encoder && encoder.state !== 'closed') encoder.close();
     small = thrifty;
     encoder = new AudioEncoder({error: () => {}, output: c => {
-      const b = new Uint8Array(c.byteLength), ago = Math.max(0, performance.now() - arrived + 20) * 1000 | 0;
+      const b = new Uint8Array(c.byteLength);
       c.copyTo(b);
-      busy = busy.then(() => run('call-say', b, ago)).catch(() => {});
+      all.push([b, arrived - 20]);
+      if (all.length > 10) all.shift();
+      send();
     }});
     encoder.configure({codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: small ? 14800 : 30000, bitrateMode: 'constant',
       opus: {frameDuration: 20000, application: 'voip', signal: 'voice'}});
@@ -96,47 +105,50 @@ async function speak(from) {
   }
 }
 async function hear() {
-  let got, time = 0, waits = 0, owed = 0, wake = () => {};
-  const decoder = new AudioDecoder({error: () => got && got(null), output: d => {
+  let time = 0, asked = 0, done = [], sent = 0, eaten = 0, aim = 1440, slow = 0, wake = () => {};
+  let decoder;
+  const fresh = () => {
+    decoder = new AudioDecoder({output: got, error: () => { while (done.length < asked) done.push(new Uint8Array()); fresh(); wake(); }});
+    decoder.configure({codec: 'opus', sampleRate: 48000, numberOfChannels: 1});
+  };
+  const got = d => {
     const one = new Float32Array(d.numberOfFrames), b = new Int16Array(one.length);
     d.copyTo(one, {planeIndex: 0, format: 'f32-planar'});
     d.close();
     for (let i = 0; i < one.length; i++) b[i] = Math.max(-1, Math.min(1, one[i])) * 32767;
-    if (got) got(new Uint8Array(b.buffer));
-  }});
-  decoder.configure({codec: 'opus', sampleRate: 48000, numberOfChannels: 1});
-  // The sound card says how much it still has.
-  play.onmessage = e => {
-    if (e.data.beep) { postMessage({beep: e.data.beep}); return; }
-    waits = e.data.has;
-    owed = Math.max(0, Math.ceil((1440 - waits) / 480));
+    done.push(new Uint8Array(b.buffer));
     wake();
   };
-  let kind = '', sound = new Uint8Array();
+  fresh();
+  // The sound card says how much it has used.
+  play.onmessage = e => { if (e.data.beep) postMessage({beep: e.data.beep}); else { eaten = e.data.eaten; wake(); } };
+  const needs = () => Math.max(0, Math.ceil((aim - sent + eaten) / 480));
   while (!over) {
-    if (owed <= 0) await new Promise(r => { wake = r; });
-    const r = await run('call-hear', kind, sound, Math.round((waits / 48 + 25) * 1000), owed);
-    kind = '';
-    sound = new Uint8Array();
-    let at = 0;
-    for (; at < r.length && r[at] === 0; at += 961, owed--) {
-      const s = new Int16Array(r.slice(at + 1, at + 961).buffer), f = Float32Array.from(s, x => x / 32768);
+    // Either all is decoded that was asked for, or the card can use more of what is there.
+    if (!(done.length && done.length >= asked) && !needs()) { await new Promise(r => { wake = r; }); continue; }
+    const from = performance.now(), sounds = done.splice(0);
+    asked -= sounds.length;
+    const r = await run('call-ear', Math.round(((sent - eaten) / 48 + 25) * 1000), needs(), Math.round(aim / 48), ...sounds);
+    let at = 1 + r[0] * 960;
+    for (let i = 0; i < r[0]; i++) {
+      const f = Float32Array.from(new Int16Array(r.slice(1 + i * 960, 961 + i * 960).buffer), x => x / 32768);
       play.postMessage(f, [f.buffer]);
-      waits += 480;
+      sent += 480;
     }
-    if (at < r.length) {
-      const p = new Promise(a => { got = a; setTimeout(() => a(null), 60); });
-      decoder.decode(new EncodedAudioChunk({type: 'key', timestamp: time += 20000, data: r.subarray(at + 1)}));
-      const b = await p;
-      got = null;
-      kind = b ? 'sound' : 'bad';
-      if (b) sound = b;
+    while (at < r.length) {
+      decoder.decode(new EncodedAudioChunk({type: 'key', timestamp: time += 20000, data: r.slice(at + 1, at + 1 + r[at])}));
+      at += 1 + r[at];
+      asked++;
     }
+    // On a busy computer this takes longer, and then more has to be ready.
+    slow = Math.max(performance.now() - from, slow * .995);
+    aim = Math.min(7200, Math.max(1440, 960 + Math.round(slow * 1.5) * 48));
+    if (!r[0] && !sounds.length) await new Promise(r => { wake = r; setTimeout(r, 5); });
   }
 }
 // -- the pictures
 async function film(from) {
-  let encoder, is = '', last = 0, busy = Promise.resolve();
+  let encoder, is = '', last = 0, busy = Promise.resolve(), waiting = 0, order, told = 0;
   const at = new Map();
   const r = from.getReader();
   for (;;) {
@@ -144,19 +156,24 @@ async function film(from) {
     if (done || over) { if (f) f.close(); break; }
     const now = performance.now();
     try {
-      const o = await run('call-order'), v = new DataView(o.buffer, o.byteOffset);
+      // It comes along with the answer to the last picture, if there was one lately.
+      if (!order || now > told + 150) { order = await run('call-order'); told = performance.now(); }
+      const o = order, v = new DataView(o.buffer, o.byteOffset);
       const [go, whole, bits, lines, each, codec] = [o[0], o[1], v.getUint32(2), v.getUint16(6), o[8], o[9]];
-      if (!go || now - last < 1000 / each - 12) { f.close(); continue; }
+      if (!go) order = null;
+      if (!go || waiting > 1 || now - last < 1000 / each - 12) { f.close(); continue; }
       last = now;
       const kind = codec + ' ' + lines, rate = Math.round(bits / 5e4) * 5e4 || 5e4;
       let key = !!whole;
       if (!encoder || encoder.state === 'closed' || is.split(' ').slice(0, 2).join(' ') !== kind) {
         if (encoder && encoder.state !== 'closed') encoder.close();
         encoder = new VideoEncoder({error: e => console.log(e.message), output: c => {
-          const b = new Uint8Array(c.byteLength), ago = Math.max(0, performance.now() - (at.get(c.timestamp) || now)) * 1000 | 0;
+          const b = new Uint8Array(c.byteLength), taken = at.get(c.timestamp) || now;
           c.copyTo(b);
           at.delete(c.timestamp);
-          busy = busy.then(() => run('call-paint', codec, c.type === 'key' ? 1 : 0, 0, ago, b)).catch(() => {});
+          waiting++;
+          busy = busy.then(async () => { order = await run('call-paint', codec, c.type === 'key' ? 1 : 0, 0, Math.round((performance.now() - taken) * 1000), b); told = performance.now(); })
+            .catch(() => {}).then(() => { waiting--; });
         }});
         is = '';
         key = true;
@@ -231,7 +248,11 @@ onmessage = async e => {
 </script>
 <script id="card" type="text/worklet">
 registerProcessor('ear', class extends AudioWorkletProcessor {
-  constructor() { super(); this.all = []; this.at = 0; this.has = 0; this.quiet = 0; this.port.onmessage = e => { this.all.push(e.data); this.has += e.data.length; }; }
+  constructor() {
+    super();
+    this.all = []; this.at = this.eaten = this.told = this.quiet = 0;
+    this.port.onmessage = e => { this.all.push(e.data); };
+  }
   process(_, out) {
     const o = out[0][0];
     let loud = 0;
@@ -239,13 +260,13 @@ registerProcessor('ear', class extends AudioWorkletProcessor {
       if (!this.all.length) break;
       o[i] = this.all[0][this.at++];
       loud = Math.max(loud, Math.abs(o[i]));
-      this.has--;
+      this.eaten++;
       if (this.at >= this.all[0].length) { this.all.shift(); this.at = 0; }
     }
     // In a test there is a tone each second.
     if (loud > .1 && this.quiet > 60) this.port.postMessage({beep: currentTime});
     this.quiet = loud > .05 ? 0 : this.quiet + 1;
-    if (this.has < 1440) this.port.postMessage({has: this.has});
+    if (this.eaten >= this.told + 240 || !this.all.length) { this.told = this.eaten; this.port.postMessage({eaten: this.eaten}); }
     return true;
   }
 });
