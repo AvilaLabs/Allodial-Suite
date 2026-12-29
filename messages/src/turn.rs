@@ -34,7 +34,7 @@ impl Turn<'_> {
     }
 
     fn now(&self) -> Result<u64> {
-        let now = self.host.now()?;
+        let now = self.host.now().inspect_err(|_| self.lock().host_gone())?;
         if self.clock.is_some_and(|c| c.abs_diff(now) > WRONG) || now > 1 << 36 {
             return Err(Fail::Host("the host's clock and the one here are more than a day apart".into()));
         }
@@ -89,11 +89,27 @@ impl Turn<'_> {
         Err(Fail::Host("the host has no room for a block".into()))
     }
 
-    /// Pieces that were announced, files that were sent, and the address book. True if something was done.
+    /// Something about one piece didn't work. If the host still answers, only this piece is put aside, and everything else goes on.
+    /// Reading comes next, so that not one failure after the other holds up the messages.
+    fn aside(&self, e: Fail, put: impl FnOnce(&mut Phone, u64)) -> Result<bool> {
+        if e == Fail::Crash {
+            return Err(e);
+        }
+        let now = self.now()?;
+        let mut p = self.lock();
+        put(&mut p, now);
+        self.save(&mut p)?;
+        Ok(false)
+    }
+
+    /// Pieces that were announced, files that were sent, and the address book. True if there may be more to do right away.
     pub fn pieces(&self, random: Random) -> Result<bool> {
         let next = self.lock().next_piece();
         if let Some(name) = next {
-            let body = self.host.get_piece(name)?;
+            let body = match self.host.get_piece(name) {
+                Ok(body) => body,
+                Err(e) => return self.aside(e, |p, now| p.piece_waits(&name, now)),
+            };
             let mut p = self.lock();
             p.got_piece(&name, body);
             self.save(&mut p)?;

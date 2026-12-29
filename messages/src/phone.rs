@@ -28,6 +28,11 @@ pub const COMMON: usize = 4;
 /// How much is fetched in a day because somebody announced it.
 const COMMON_DAY: usize = 64 << 20;
 const SPARE: usize = 16;
+/// So many pieces that couldn't be fetched are kept in mind, how long it takes at most until one of them is asked for again, and when
+/// that ends.
+const LATE: usize = 64;
+const LATE_MOST: u64 = 3600;
+const LATE_ENDS: u64 = 3 * 86400;
 /// Of so many games the moves are sent again if the other side has lost something.
 const REMIND_MOST: usize = 12;
 /// The parts of a file under their names, as they are kept and as the host gets them.
@@ -222,6 +227,20 @@ pub struct Contact {
     pub score: BTreeMap<u8, [u64; 3]>,
 }
 
+/// Something that didn't work, since when, and when it is tried again. The longer it has gone on, the longer it waits.
+#[derive(Clone, Copy)]
+pub(crate) struct Trouble {
+    since: u64,
+    next: u64,
+}
+
+impl Trouble {
+    fn again(before: Option<&Trouble>, now: u64, most: u64) -> Trouble {
+        let since = before.map_or(now, |t| t.since).min(now);
+        Trouble { since, next: now + (now - since).clamp(2, most) }
+    }
+}
+
 struct Pending {
     tag: Tag,
     block: Vec<u8>,
@@ -237,6 +256,11 @@ pub struct Phone {
     /// Files whose record is on its way, to be announced when it is at the host.
     announce: Vec<(u32, u64, Vec<Name>)>,
     fetch: VecDeque<Name>,
+    /// Pieces that the host couldn't give. They are asked for again later, and hold up nothing meanwhile. After a restart it is right away.
+    /// Whether they are for us makes no difference, or the host could tell.
+    late: BTreeMap<Name, Trouble>,
+    /// The time at the host when it was last read.
+    clock: u64,
     fetched: (u64, usize),
     spare: VecDeque<(Name, Vec<u8>)>,
     /// The pieces that are on this phone.
@@ -858,6 +882,8 @@ impl Phone {
             loose: VecDeque::new(),
             announce: vec![],
             fetch: VecDeque::new(),
+            late: BTreeMap::new(),
+            clock: 0,
             fetched: (0, 0),
             spare: VecDeque::new(),
             pieces: HashSet::new(),
@@ -941,8 +967,8 @@ impl Phone {
                 w.num(names.len() as u64);
                 names.iter().for_each(|n| w.raw(n));
             }
-            w.num(self.fetch.len() as u64);
-            self.fetch.iter().for_each(|n| w.raw(n));
+            w.num((self.fetch.len() + self.late.len()) as u64);
+            self.fetch.iter().chain(self.late.keys()).for_each(|n| w.raw(n));
             self.changed.insert("me".into(), Some(w.0));
         }
         // Blocks that aren't for us change only the place. It is enough to write that down now and then.
@@ -1728,7 +1754,8 @@ impl Phone {
 
     /// Whether some of it is still being fetched.
     pub fn coming(&self, f: &File) -> bool {
-        f.parts.iter().any(|h| self.fetch.contains(&piece_name(&f.seal(), h)))
+        let mut names = f.parts.iter().map(|h| piece_name(&f.seal(), h));
+        names.any(|n| self.fetch.contains(&n) || self.late.contains_key(&n))
     }
 
     /// The names of a file's parts, if all of them are here.
@@ -1763,11 +1790,32 @@ impl Phone {
     }
 
     pub fn next_piece(&self) -> Option<Name> {
-        self.fetch.front().copied()
+        let late =
+            || self.late.iter().filter(|(_, t)| t.next <= self.clock).min_by_key(|(_, t)| t.next).map(|(n, _)| *n);
+        self.fetch.front().copied().or_else(late)
+    }
+
+    /// It couldn't be fetched, and that lies in this one piece. The others go on.
+    pub fn piece_waits(&mut self, name: &Name, now: u64) {
+        self.fetch.retain(|n| n != name);
+        self.late.insert(*name, Trouble::again(self.late.get(name), now, LATE_MOST));
+        self.late.retain(|_, t| now < t.since + LATE_ENDS);
+        if self.late.len() > LATE {
+            if let Some(oldest) = self.late.iter().min_by_key(|(_, t)| t.since).map(|(n, _)| *n) {
+                self.late.remove(&oldest);
+            }
+        }
+        self.me_dirty = true;
+    }
+
+    /// The host can't be reached. When it is back, everything is tried at once.
+    pub fn host_gone(&mut self) {
+        self.late.values_mut().for_each(|t| t.next = 0);
     }
 
     pub fn got_piece(&mut self, name: &Name, body: Option<Vec<u8>>) {
         self.fetch.retain(|n| n != name);
+        self.late.remove(name);
         self.me_dirty = true;
         let Some(body) = body.filter(|b| b.len() == PIECE_SMALL || b.len() == PIECE_LARGE) else { return };
         self.fetched.1 += body.len();
@@ -1815,6 +1863,7 @@ impl Phone {
 
     /// Goes through what the host gave. False if there is more to read right away.
     pub fn took(&mut self, now: u64, blocks: &Blocks, random: Random) -> bool {
+        self.clock = now;
         let mut pool = self.pool.clone();
         let all = pool.took(now, blocks, &mut |at, b| self.block(at, b, now, random));
         self.pool = pool;
