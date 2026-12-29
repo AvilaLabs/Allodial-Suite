@@ -7,8 +7,10 @@ use crate::bell::{millis, Bell};
 use crate::json::{object, Json};
 use crate::knock::Knocks;
 use crate::random;
+use crate::rough::Rough;
 use crate::runner::Shared;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -182,12 +184,24 @@ pub struct Calls {
     sight: Condvar,
     start: Instant,
     at: Mutex<Listen>,
+    rough: Mutex<Rough>,
+    /// The longest time that a packet had to wait for the room since somebody asked, in microseconds.
+    waited: AtomicU64,
 }
 
 impl Default for Calls {
     fn default() -> Calls {
         let (room, work, news, sight) = Default::default();
-        Calls { room, work, news, sight, start: Instant::now(), at: Default::default() }
+        Calls {
+            room,
+            work,
+            news,
+            sight,
+            start: Instant::now(),
+            at: Default::default(),
+            rough: Default::default(),
+            waited: Default::default(),
+        }
     }
 }
 
@@ -302,6 +316,16 @@ impl Calls {
     /// Uses this address and port for calls from now on, and nothing else. Without one, calls only go through the host.
     pub fn listen_at(&self, at: Option<SocketAddr>) {
         *lock(&self.at) = at.map_or(Listen::Host, Listen::At);
+    }
+
+    /// Makes the line worse on purpose (`rough`): so many of a thousand packets are lost, bits per second, and for how long nothing passes.
+    pub fn make_worse(&self, loss: u64, rate: u64, hold: u64) {
+        let now = self.now();
+        lock(&self.rough).set(now, loss, rate, hold);
+        let _ = self.live(|l, _| {
+            l.call.eye.log.add('h', &[now, loss, rate, hold]);
+            Ok(())
+        });
     }
 
     // ---- the host ---------------------------------------------------------------------------------------
@@ -677,8 +701,22 @@ impl Calls {
             go_first();
             let mut b = [0; 2048];
             loop {
-                let got = s.recv_from(&mut b);
+                let mut got = s.recv_from(&mut b);
+                if let Ok((len, _)) = got {
+                    let now = calls.now();
+                    let mut rough = lock(&calls.rough);
+                    if !rough.is_fine(now) {
+                        let at = rough.comes(now, len);
+                        drop(rough);
+                        match at {
+                            Some(at) => std::thread::sleep(Duration::from_micros(at.saturating_sub(now))),
+                            None => got = Err(std::io::ErrorKind::TimedOut.into()),
+                        }
+                    }
+                }
+                let came = calls.now();
                 let mut r = lock(&calls.room);
+                calls.waited.fetch_max(calls.now() - came, Ordering::Relaxed);
                 let Some(l) = r.find(&id) else { return };
                 if !l.socket.as_ref().is_some_and(|t| Arc::ptr_eq(t, &s)) {
                     return;
@@ -689,6 +727,7 @@ impl Calls {
                     }
                     continue;
                 };
+                l.call.eye.log.packet('i', came, len);
                 l.call.came(calls.now(), Way::At(from), &b[..len]);
                 if l.call.eye.front().is_some() {
                     calls.sight.notify_all();
@@ -742,7 +781,15 @@ impl Calls {
         loop {
             let now = self.now();
             let Some(l) = r.find(id) else { return };
-            let out = l.call.send(now, &mut random);
+            let mut out = l.call.send(now, &mut random);
+            let mut rough = lock(&self.rough);
+            let mut later = None;
+            if !rough.is_fine(now) {
+                out = rough.send(now, out);
+                later = rough.next();
+            }
+            drop(rough);
+            out.iter().for_each(|(_, b)| l.call.eye.log.packet('u', now, b.len()));
             let host = l.call.host();
             if let Some(s) = &l.socket {
                 for (to, b) in out {
@@ -783,7 +830,7 @@ impl Calls {
                 }
                 return;
             }
-            let next = l.call.next(now).saturating_sub(self.now());
+            let next = l.call.next(now).min(later.unwrap_or(u64::MAX)).saturating_sub(self.now());
             if now > shown + 50 * MS {
                 shown = now;
                 r.pace_files(now);
@@ -910,6 +957,8 @@ impl Calls {
                 let lines = num(1)?.min(4320) as u16;
                 self.first(|l, _| l.call.sees(lines))
             }
+            // Only to try something on a computer that is always too slow, where the pictures would be given up before it happens.
+            "call-steady" => self.first(|l, _| l.call.means.yields = false),
             "call-mute" => self.first(|l, _| l.call.mute(yes(1))),
             "call-thrifty" => self.first(|l, _| l.call.save_data(yes(1))),
             "call-picture" => {
@@ -1007,6 +1056,47 @@ impl Calls {
             // Waits up to so many milliseconds for a picture: whether to show it, whether it is whole, its codec, how many microseconds it
             // should wait, its number, and the bytes. The last number is how long the screen takes.
             "call-look" => self.picture(num(1)?.min(500), num(2)?),
+            // All that are there, each with its length in front. For a page, where asking takes longer than a picture may.
+            "call-looks" => {
+                let mut all = vec![];
+                let mut b = self.picture(num(1)?.min(500), num(2)?)?;
+                while !b.is_empty() {
+                    all.extend((b.len() as u32).to_be_bytes());
+                    all.append(&mut b);
+                    if all.len() < 1 << 20 {
+                        b = self.picture(0, num(2)?)?;
+                    }
+                }
+                Ok(all)
+            }
+            // What happened to each picture (`log`) since the last time, after a line with the present time and the longest wait for this
+            // state. 0 turns it off, 2 also notes each packet.
+            "call-log" => {
+                let how = num(1)?;
+                let waited = self.waited.swap(0, Ordering::Relaxed);
+                self.live(|l, now| {
+                    let log = &mut l.call.eye.log;
+                    (log.on, log.packets) = (how > 0, how > 1);
+                    Ok(format!("k {now} {waited}\n{}", log.take()).into_bytes())
+                })
+            }
+            // Somebody who sends pictures back says from which one the next is.
+            "call-mark" => {
+                let n = num(1)?;
+                self.live(|l, now| {
+                    l.call.eye.log.add('b', &[n, now]);
+                    Ok(vec![])
+                })
+            }
+            // The encoder for a codec fails again and again with so many lines.
+            "call-cannot" => {
+                let codec = Codec::from(num(1)? as u8).ok_or("There is no such codec.")?;
+                let lines = num(2)?.min(4320) as u16;
+                self.live(|l, _| {
+                    l.call.cannot(codec, lines);
+                    Ok(vec![])
+                })
+            }
             "call-broken" => self.live(|l, _| {
                 l.call.eye.broken();
                 Ok(vec![])
@@ -1047,7 +1137,7 @@ impl Calls {
         loop {
             let l = r.live.as_mut().ok_or("There is no call.")?;
             l.call.screen = screen.min(500 * MS);
-            if let Some((s, show, wait)) = l.call.look() {
+            if let Some((s, show, wait)) = l.call.look(self.now()) {
                 let head = [show.into(), s.key.into(), s.codec];
                 return Ok([&head[..], &(wait as u32).to_be_bytes(), &s.number.to_be_bytes(), &s.bytes].concat());
             }
@@ -1138,6 +1228,7 @@ impl Live {
         j.flag("weak", n.weak);
         // The phone has too much to do, and the pictures give way: 3 without ours, 4 without any.
         j.num("strain", self.call.strain());
+        j.flag("narrow", self.call.is_narrow());
         j.flag("their_weak", o.weak);
         j.flag("gone", n.gone);
         j.flag("held", self.call.is_held());
@@ -1187,5 +1278,9 @@ fn numbers(l: &Live, now: u64) -> String {
         j.num("voice_made", l.call.ear.made);
         j.num("waits", l.call.ear.aim() / MS);
         j.num("pictures", l.call.eye.taken);
+        let (most, changes) = l.call.strains();
+        j.num("strain", l.call.strain());
+        j.num("strain_most", most);
+        j.num("strain_changes", changes);
     })
 }

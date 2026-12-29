@@ -97,6 +97,12 @@ fn answer(app: &App, body: &[u8]) -> Vec<u8> {
         println!("result {}", args.get(1).map(|b| String::from_utf8_lossy(b)).unwrap_or_default());
         return vec![0];
     }
+    if args.first().is_some_and(|w| w == b"call-line") {
+        // How even the pictures were in a call that has ended. It comes from the page, so nothing in it may end the line.
+        let line = String::from_utf8_lossy(args.get(1).map_or(&[][..], |b| b));
+        println!("page: {}", line.chars().filter(|c| !c.is_control()).take(1000).collect::<String>());
+        return vec![0];
+    }
     let may = args.first().is_some_and(|w| w.starts_with(b"call-") || w == b"state");
     match if may { app.call(&args) } else { Err("There is no such command.".into()) } {
         Ok(b) => [&[0], &b[..]].concat(),

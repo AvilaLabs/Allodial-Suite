@@ -168,6 +168,42 @@ fn without_udp() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// Somebody who only sends back what comes: whoever calls sees and hears themselves, picture for picture.
+#[test]
+fn what_comes_goes_back() {
+    let root = std::env::temp_dir().join(format!("call-echo-{}", std::process::id()));
+    let (a, b) = two(&root, false);
+    suite_messages_run::echo::open(b.0.clone(), true, &[1]).unwrap();
+    a.call(&["call-start", "1", "1"]).unwrap();
+    a.call(&["call-picture", "1", "3"]).unwrap();
+    a.state("talking");
+    let stop = Arc::new(AtomicBool::new(false));
+    let one = live(a.0.clone(), stop.clone());
+    // It holds its phone as the other one does.
+    a.until(&["call-state", "0", "0"], "\"their_turn\":3");
+    std::thread::sleep(Duration::from_secs(6));
+    stop.store(true, Ordering::Relaxed);
+    let (heard, seen) = one.join().unwrap();
+    println!(
+        "{heard} frames of the voice and {seen} pictures came back in 6 s, {}",
+        a.call(&["call-numbers"]).unwrap()
+    );
+    assert!(heard > 200 && seen > 100, "{heard} {seen}");
+    a.call(&["call-end"]).unwrap();
+    a.state("over");
+    a.call(&["call-seen"]).unwrap();
+    // It is ready for the next one by itself.
+    std::thread::sleep(Duration::from_secs(1));
+    a.call(&["call-start", "1", "1"]).unwrap();
+    a.state("talking");
+    a.call(&["call-end"]).unwrap();
+    a.state("over");
+    std::thread::sleep(Duration::from_millis(500));
+    a.0.stop();
+    b.0.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn two_people_call_each_other() {
     let root = std::env::temp_dir().join(format!("call-{}", std::process::id()));
@@ -378,6 +414,8 @@ fn a_message_at_once() {
     a.call(&["write", "1", "Are you there?", "", "0", "0"]).unwrap();
     b.until(&["talk", "1"], "Are you there?");
     println!("it took {:?}", start.elapsed());
+    // They were heard a moment ago, so for ten seconds they may be awake and answer through the lane.
+    assert!(start.elapsed() < Duration::from_secs(15), "{:?}", start.elapsed());
     for i in 0..5 {
         a.call(&["write", "1", &format!("Number {i}"), "", "0", "0"]).unwrap();
         std::thread::sleep(Duration::from_millis(300));
@@ -391,6 +429,11 @@ fn a_message_at_once() {
     b.state("over");
     b.until(&["talk", "1"], "Number 4");
     // One for the first message, one for the others, and one for the call. The host may have rung for nobody meanwhile.
+    // Whoever listens here may hear the last one a moment after the phone that it is for.
+    let end = Instant::now() + Duration::from_secs(5);
+    while rung() < 3 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     assert!((3..=4).contains(&rung()), "{}", rung());
     assert_eq!(turns(), before);
     // A long one is only announced.

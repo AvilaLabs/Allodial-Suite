@@ -22,6 +22,10 @@ game|N|KIND|0 | play|N|ID|MOVE IN HEX | hide|N|ID|SHIPS IN HEX | game-at|N|ID|MO
 round|N|ID | found|N|ID|WORD | round-over
 code|LETTERS | scan|PICTURE.pgm
 calls|PORT|ADDRESS:PORT      a page for the browser of this computer, and where the other one can reach it directly if that may be
+echo|voice|CODEC            answers each call and sends back what comes, with the voice or `quiet`, and only with h264, hevc or av1 if it says so
+echo|said                   how even the pictures of the last calls were
+echo|log|PATH               writes down what happens to each picture and packet. Without a path it stops
+echo|line|LOSS|KBIT|HOLD    makes the line worse both ways: percent lost, room or 0 for all there is, and milliseconds in which nothing passes
 open-old | close-old | remove|N | go-on|N | wait|VERSION|MS | quit";
 
 fn main() {
@@ -135,6 +139,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
             ["code", letters] => code(letters),
             ["scan", path] => scan(path),
             ["calls", port, ref at @ ..] => calls(&app, port, at.first().copied()),
+            ["echo", ref how @ ..] => echo(&app, how),
             _ => run(&parts),
         };
         match out {
@@ -159,6 +164,33 @@ fn calls(app: &Arc<App>, port: &str, at: Option<&str>) -> Result<Vec<u8>, String
     }
     let link = suite_messages_run::page::open(app.clone(), port)?;
     Ok(format!("Open {link} in a browser on this computer. Whoever has this link can call as you.").into_bytes())
+}
+
+fn echo(app: &Arc<App>, how: &[&str]) -> Result<Vec<u8>, String> {
+    if how == ["said"] {
+        // There is nothing in them that would have to be written in another way.
+        let all: Vec<String> = suite_messages_run::echo::said().iter().map(|l| format!("\"{l}\"")).collect();
+        return Ok(format!("{{\"calls\":[{}]}}", all.join(",")).into_bytes());
+    }
+    match how {
+        ["log"] => return suite_messages_run::echo::log(None).map(|()| b"{}".to_vec()),
+        ["log", path] => return suite_messages_run::echo::log(Some(path)).map(|()| b"{}".to_vec()),
+        ["line", loss, kbit, hold] => {
+            let n = |s: &str| s.parse::<f64>().ok().filter(|n| *n >= 0.0).ok_or("This isn't a number.");
+            app.calls.make_worse((n(loss)? * 10.0) as u64, (n(kbit)? * 1000.0) as u64, (n(hold)? * 1000.0) as u64);
+            return Ok(b"{}".to_vec());
+        }
+        _ => {}
+    }
+    let codecs: &[u8] = match how.get(1).copied().unwrap_or("") {
+        "" => &[3, 2, 1],
+        "h264" => &[1],
+        "hevc" => &[2],
+        "av1" => &[3],
+        _ => return Err("The codec is h264, hevc or av1.".into()),
+    };
+    suite_messages_run::echo::open(app.clone(), how.first() == Some(&"voice"), codecs)?;
+    Ok(b"{\"echo\":true}".to_vec())
 }
 
 /// Two rows of the code in one line of text, light on dark.
