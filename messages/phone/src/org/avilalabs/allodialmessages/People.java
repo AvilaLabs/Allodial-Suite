@@ -723,11 +723,15 @@ final class People extends Page {
         Sheet h = new Sheet(on, "Use another server");
         Look.add(h.in, Look.text(on, "What is on the way at the old one stays there. The people you write to have to change too.", 15, R.color.mid), 8);
         EditText host = Look.add(h.in, Look.field(on, "Code of the server", true), 14);
-        Look.add(h.in, Look.pill(on, Look.FULL, "Use it", () -> on.act(() -> Core.json("host", host.getText()), r -> h.close())), 14);
+        var wrong = Look.wrong(h.in, host);
+        Look.add(h.in, Look.pill(on, Look.FULL, "Use it", () -> {
+            String all = host.getText().toString();
+            on.act(() -> Core.json("host", Draft.read(all).code), r -> h.close(), wrong);
+        }), 14);
         Look.add(h.in, Look.pill(on, Look.SOFT, "Scan the code", () -> {
             h.close();
-            on.camera(() -> on.push(new Scan(on, "Scan the code", "Point it at the code of the server", t -> on.act(() -> Core.json("host", t), r -> on.tell(
-                "This is your server now.")))));
+            on.camera(() -> on.push(new Scan<>(on, "Scan the code", "Point it at the code of the server", t -> Core.json("host", Draft.scanned(t).code), r -> on.tell(
+                "This is your server now."))));
         }), 8);
     }
 

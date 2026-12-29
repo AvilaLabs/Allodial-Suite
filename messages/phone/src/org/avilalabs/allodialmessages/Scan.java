@@ -28,10 +28,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** The camera, until it has seen a code. No picture is kept. */
-final class Scan extends Page implements SurfaceHolder.Callback {
+/** The camera, until it has seen a code that `use` can do something with. What is wrong with another one stands below it. No picture is kept. */
+final class Scan<T> extends Page implements SurfaceHolder.Callback {
     private final String title, where;
-    private final Consumer<String> then;
+    private final Use<T> use;
+    private final Consumer<T> then;
+    private TextView wrong;
+    /** The last one that was of no use, so it isn't tried again and again. */
+    private String bad = "";
+    private boolean busy;
     private SurfaceView screen;
     private FrameLayout frame;
     private HandlerThread thread;
@@ -39,11 +44,14 @@ final class Scan extends Page implements SurfaceHolder.Callback {
     private ImageReader pictures;
     private boolean ended;
 
+    interface Use<T> { T of(String code) throws Core.Problem; }
+
     /** `where` says how the other phone gets to the code. */
-    Scan(MainActivity on, String title, String where, Consumer<String> then) {
+    Scan(MainActivity on, String title, String where, Use<T> use, Consumer<T> then) {
         super(on);
         this.title = title;
         this.where = where;
+        this.use = use;
         this.then = then;
     }
 
@@ -60,6 +68,9 @@ final class Scan extends Page implements SurfaceHolder.Callback {
         frame.addView(new Corners(on));
         TextView t = say(c, where, 18);
         t.setGravity(Gravity.CENTER);
+        wrong = Look.add(c, Look.text(on, "", 15, R.color.red), 12);
+        wrong.setGravity(Gravity.CENTER);
+        wrong.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         c.setKeepScreenOn(true);
         return Look.scroll(c);
     }
@@ -200,16 +211,28 @@ final class Scan extends Page implements SurfaceHolder.Callback {
             byte[] got = Core.run("read", gray, w, h);
             if (got.length == 0) return;
             String s = new String(got, StandardCharsets.US_ASCII);
-            on.main.post(() -> {
-                if (ended) return;
-                ended = true;
-                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
-                on.pop();
-                then.accept(s);
-            });
+            on.main.post(() -> read(s));
         } catch (Core.Problem | RuntimeException e) {
             // This one couldn't be read, and there is another in a moment.
         }
+    }
+
+    /** One code at a time, and the camera goes on until one is right. */
+    void read(String s) {
+        if (ended || busy || s.equals(bad)) return;
+        busy = true;
+        on.act(() -> use.of(s), t -> {
+            busy = false;
+            if (ended) return;
+            ended = true;
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+            on.pop();
+            then.accept(t);
+        }, why -> {
+            busy = false;
+            bad = s;
+            wrong.setText(why);
+        });
     }
 
     @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int height) { }

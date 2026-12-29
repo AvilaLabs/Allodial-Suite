@@ -11,7 +11,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
-import { begin } from './begin.mjs';
+import { begin, PART } from './begin.mjs';
 
 const [serial, apk, program, shots] = process.argv.slice(2), APP = 'org.avilalabs.allodialmessages';
 const SDK = process.env.ANDROID_SDK || join(process.env.HOME, 'Android/Sdk');
@@ -53,6 +53,7 @@ function everything() {
 }
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
 const sees = (what, words, ms) => until(what, () => find(words), ms);
+const away = async (what, words) => { await sleep(500); check(what, !find(words), screen().map((x) => x.says).join(' / ')); };
 const touch = (n) => sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1}`);
 const taps = new Map(); // each button, how often it was pressed and how often that took another tap
 const tapped = (b, more) => { const t = taps.get(b) || [0, 0]; taps.set(b, [t[0] + 1, t[1] + (more > 0)]); if (more) console.log(`     tapped ${more + 1} times: ${b}`); };
@@ -193,7 +194,7 @@ try {
 
   console.log('\nThe first start');
   await start();
-  const { mine, asked } = await begin({ press, type, noKeys, screen, touch, sleep, sees, picture: (n) => picture(`1-${n}`) }, code, 'Ann');
+  const { mine, asked } = await begin({ gone: away, press, type, noKeys, screen, touch, sleep, sees, picture: (n) => picture(`1-${n}`) }, code, 'Ann');
   check('there are twelve words', mine.length === 12, mine.length);
   check('it asks for three of them', asked.length === 3 && new Set(asked).size === 3, asked.length);
   await sees('the list is empty and says what to do', /Add someone|invit/i);
@@ -205,7 +206,10 @@ try {
   await picture('2-add');
   await press('I got an invitation');
   await press('Name'); await type('Ben'); await noKeys();
-  await press('Letters of the invitation'); await type(letters); await noKeys();
+  await press('Letters of the invitation'); await type(letters.slice(0, 90)); await noKeys();
+  await press('Add', 1500);
+  await sees('half an invitation is told as such', PART); await picture('3-half');
+  await press(letters.slice(0, 90)); await type(letters.slice(90)); await away('the rest of it takes that away', PART); await noKeys();
   await press('Add', 1500);
   await sees('answering leads into the conversation', /^Message$/);
   await sees('with an offer to compare the words', 'Compare');

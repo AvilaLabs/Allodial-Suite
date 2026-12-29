@@ -587,6 +587,9 @@ We take the first, and maybe the second later. The message is written for somebo
 The app finds the letters in the whole message, also if they were broken into lines or something stands after them. Once people can get the app somewhere, the
 message has to say where.
 
+If only a part of it was copied, or a letter is wrong, what was pasted stays in the field, and the reason stands below it until the text changes. The app
+can't tell a missing letter from a wrong one, so it names both. The camera stays on when it reads a code of something else, and says so.
+
 **The order.** The invitation is read first, checked, and stored on the phone, sealed under a key in Android's key store. Then come the names, then the key.
 So you can go for a pen, and Android can close the app in the meantime. While it waits, "Invitation kept" is at the top of each page. It is deleted when it
 was answered, 14 days after it came, or when you say so. If it turns out to be used or too old, the last page says so, and that your key is not affected.

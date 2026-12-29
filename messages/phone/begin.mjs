@@ -1,7 +1,14 @@
 // The first start, as a finger does it. Both tests on the emulator begin with it, with their own ways to press and to look.
-export async function begin({ press, type, noKeys, screen, touch, sleep, sees, picture = async () => {} }, code, name, them) {
+export const PART = /^This is only a part of the code/;
+export async function begin({ gone = async () => {}, press, type, noKeys, screen, touch, sleep, sees, picture = async () => {} }, code, name, them) {
   await press(them ? 'Somebody invited me' : 'I want to invite somebody', 900);
-  await press(them ? 'Paste it' : 'Paste the code'); await press(/^The whole message/); await type(code); await press('Use it', 1500);
+  await press(them ? 'Paste it' : 'Paste the code'); await press(/^The whole message/);
+  // Half of it first. The field stays with what is in it, and says what is wrong until more comes.
+  const half = Math.floor(code.length / 2);
+  await type(code.slice(0, half)); await press('Use it', 1500);
+  await sees('half a code is told as such', PART); await sees('and is still in the field', code.slice(0, half)); await picture('half');
+  await type(code.slice(half)); await gone('the rest of it takes that away', PART);
+  await press('Use it', 1500);
   await press('Your name', 700, true); await type(name); await noKeys();
   if (them) { await press('Who invited you?', 700); await type(them); await noKeys(); }
   await picture('names');

@@ -96,8 +96,14 @@ final class Add extends Page {
 
     /** The camera first. Who it is can be typed after that, when the other phone isn't held up any more. */
     private void scan() {
-        on.camera(() -> on.push(new Scan(on, "Scan their code", "It's under Add someone, Show my code.", t -> name(on, "Who is it?", "Add", n ->
+        on.camera(() -> on.push(new Scan<>(on, "Scan their code", "It's under Add someone, Show my code.", Add::invitation, t -> name(on, "Who is it?", "Add", n ->
             on.act(() -> Core.json("accept", t, n, 1), r -> instead(new Person(on, r.optInt("n"), Person.NEAR)))))));
+    }
+
+    /** Whoever shows the code of their server by mistake is told so while the camera is still on. */
+    private static String invitation(String code) throws Core.Problem {
+        if (!code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1")) throw new Core.Problem("This isn't an invitation. Look for Show my code on their phone.");
+        return code;
     }
 
     private void letters() {
@@ -119,15 +125,16 @@ final class Add extends Page {
         Look.add(s.in, f, 10);
         name.setSingleLine();
         Look.add(s.in, Look.text(on, "Your key signs under this name for them, and they can see it.", 14, R.color.dim), 8);
+        var wrong = Look.wrong(s.in, l, name);
         Look.add(s.in, Look.pill(on, Look.FULL, "Add", () -> {
             if (name.getText().toString().isBlank()) {
-                on.tell("Type a name first.");
+                wrong.accept("Type a name first.");
                 return;
             }
             on.act(() -> Core.json("accept", Draft.read(l.getText().toString()).code, name.getText()), r -> {
                 s.close();
                 instead(new Talk(on, r.optInt("n")));
-            });
+            }, wrong);
         }), 16);
     }
 

@@ -95,20 +95,29 @@ final class Draft {
         return first < 0 ? new String[] {all.trim()} : new String[] {all.substring(first).replaceAll("\\s+", ""), best.replaceAll("\\s+", "")};
     }
 
+    private static final String PART = "This is only a part of the code, or a letter in it is wrong. Copy the whole message and paste it again.";
+
     /** What the other person gets, with the letters at the end. It is for somebody who has never heard of this. */
     static String message(String letters) {
         return "I'd like to write with you on Allodial Messages, where only the two of us can read along. In the app, choose “Somebody invited me” and paste this "
             + "whole message. It works once, for 14 days.\n\n" + letters;
     }
 
-    /** Looks for the code of a server in it, and for an invitation. */
+    /** An invitation has this many letters, and the code of its server comes after them. */
+    private static final int INVITATION = 167;
+
+    /** Looks for the code of a server in it, and for an invitation. What is thrown says what to do. */
     static Draft read(String all) throws Core.Problem {
+        if (all.isBlank()) throw new Core.Problem("Copy the code first, and then paste it here.");
+        boolean any = Pattern.compile("allo(host)?1[a-z0-9]", Pattern.CASE_INSENSITIVE).matcher(all).find();
+        // A server can also have an address, for trying things out.
+        if (!any && !all.trim().matches("[\\w.\\-\\[\\]:]+:\\d{1,5}")) throw new Core.Problem("There's no code in this. Copy the whole message that you got, and paste it again.");
         Core.Problem why = null;
         for (String code : letters(all)) try {
             boolean invited = Core.json("check-host", code).optBoolean("invitation");
             // Half of the letters can still be the code of a server.
             if (!invited && Pattern.compile("allo1[a-z0-9]", Pattern.CASE_INSENSITIVE).matcher(all).find())
-                throw new Core.Problem("Some letters of the invitation are missing. Copy the whole message.");
+                throw new Core.Problem(PART);
             Draft d = new Draft();
             d.code = code;
             d.invitation = invited;
@@ -116,6 +125,17 @@ final class Draft {
         } catch (Core.Problem e) {
             why = e;
         }
-        throw why;
+        // Only a whole invitation can come without a server. Anything else was cut off on the way, or has a wrong letter in it.
+        String code = letters(all)[1 % letters(all).length].toLowerCase(java.util.Locale.ROOT);
+        throw code.matches("allo1[a-z0-9]{" + (INVITATION - 5) + "}") ? why : new Core.Problem(PART);
+    }
+
+    /** The same for the camera, which reads a code as a whole or not at all, but maybe one of something else. */
+    static Draft scanned(String code) throws Core.Problem {
+        try {
+            return read(code);
+        } catch (Core.Problem e) {
+            throw code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1") ? e : new Core.Problem("This is a code of something else. Go on to the right one.");
+        }
     }
 }

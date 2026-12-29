@@ -69,7 +69,10 @@ final class Start extends Page {
         }
     }
 
-    @Override boolean secret() { return true; }
+    /** Only what shows words, or takes them or a code. The drawing of a key tells nothing about the key, and the other pages are the same for everybody. */
+    private boolean secret, code;
+
+    @Override boolean secret() { return secret || code; }
 
     @Override Layer layer() { return steps.size() > 1 ? layer : null; }
 
@@ -108,7 +111,9 @@ final class Start extends Page {
 
     private void show(float from) {
         on.hideKeys();
+        secret = false;
         ScrollView v = goesOn(Look.scroll(steps.peek().make()));
+        on.hide(); // before anything of it can be seen
         all.removeAllViews();
         all.addView(v, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         if (Look.moves()) {
@@ -341,32 +346,46 @@ final class Start extends Page {
         return c;
     }
 
-    private void scan(String where) { on.camera(() -> on.push(new Scan(on, "Scan the code", where, t -> got(t, true)))); }
+    private void scan(String where) { on.camera(() -> on.push(new Scan<>(on, "Scan the code", where, t -> bring(t, true), this::got))); }
 
     private void paste() {
         Sheet s = new Sheet(on, "Paste it here");
         EditText e = Look.add(s.in, Look.field(on, "The whole message, or only the letters", true), 14);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         e.setMaxLines(5);
+        // As long as there can be a code in it. The page that comes next decides for itself.
+        e.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { hidden(true); }
+            @Override public void onViewDetachedFromWindow(View v) { hidden(false); }
+            private void hidden(boolean is) {
+                code = is;
+                on.hide();
+            }
+        });
+        var wrong = Look.wrong(s.in, e);
         Look.add(s.in, Look.pill(on, Look.FULL, "Use it", () -> {
-            s.close();
-            got(e.getText().toString(), false);
+            String all = e.getText().toString();
+            on.act(() -> bring(all, false), d -> {
+                s.close();
+                got(d);
+            }, wrong);
         }), 14);
     }
 
-    private void got(String code, boolean camera) {
-        on.act(() -> {
-            Draft d = Draft.read(code);
-            d.scanned = camera;
-            if (lost) d.invitation = false;
-            else d.keep(on);
-            return d;
-        }, d -> {
-            d.name = draft.name;
-            draft = d;
-            if (lost) typed();
-            else go(this::names);
-        });
+    /** Reads what somebody brought and keeps it. */
+    private Draft bring(String code, boolean camera) throws Core.Problem {
+        Draft d = camera ? Draft.scanned(code) : Draft.read(code);
+        d.scanned = camera;
+        if (lost) d.invitation = false;
+        else d.keep(on);
+        return d;
+    }
+
+    private void got(Draft d) {
+        d.name = draft.name;
+        draft = d;
+        if (lost) typed();
+        else go(this::names);
     }
 
     /** The names come before the key, so that after it nothing is left to be done. */
@@ -617,6 +636,7 @@ final class Start extends Page {
 
     private View write() {
         room(true);
+        secret = true;
         LinearLayout c = page();
         title(c, "Write these words on paper", 28);
         text(c, "These 12 words are your key, for every app. If you lose them, nobody can give them back. Put “Allodial Key” at the top of the sheet, so you know "
@@ -640,6 +660,7 @@ final class Start extends Page {
     /** A few of them have to come back from the paper. */
     private View prove() {
         room(true);
+        secret = true;
         LinearLayout c = page();
         String[] w = words.split(" ");
         title(c, "Look at your paper", 28);
@@ -715,6 +736,7 @@ final class Start extends Page {
 
     private View type() {
         room(true);
+        secret = true;
         LinearLayout c = page();
         title(c, "Type your words", 18);
         text(c, "These keys belong to the app, so no other app sees the words." + (high() <= 700 ? "" : " If yours are for a signing device, leave them on paper. This app can't use one yet."));

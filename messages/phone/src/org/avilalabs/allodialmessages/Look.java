@@ -262,6 +262,22 @@ final class Look {
         return e;
     }
 
+    /** What is wrong with what stands in a field, under it, until the text changes. The field keeps what was put in. */
+    static java.util.function.Consumer<String> wrong(LinearLayout to, EditText... fields) {
+        TextView t = add(to, text(to.getContext(), "", 14.5f, R.color.red), 10);
+        t.setVisibility(View.GONE);
+        t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        for (EditText e : fields) e.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence x, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable x) { t.setVisibility(View.GONE); }
+        });
+        return why -> {
+            t.setText(why);
+            t.setVisibility(View.VISIBLE);
+        };
+    }
+
     /** Starts away from its place and goes there like on a spring. If it is still on its way when it is sent again, it goes on from there. */
     static void glide(View v, float dx, float dy) {
         if (!moves()) return;

@@ -144,7 +144,8 @@ unsent is erased on both phones, and a line says that something was there. The o
 Erasing works because the other program goes along with it, so it doesn't help against somebody whose program keeps everything.
 
 **The app lock** asks for your fingerprint or screen lock when you come back after a minute. It is off at first. It hides the app from somebody who holds your unlocked
-phone, and doesn't seal anything beyond what section 7 says. Screenshots are allowed unless you turn them off. Pages with the words of a key can't be captured in any case.
+phone, and doesn't seal anything beyond what section 7 says. Screenshots are allowed unless you turn them off. Pages with the words of a key can't be captured in any
+case, and neither can the field for a code or an invitation at the first start.
 
 **The keyboard** is part of the app and there from the first tap, with nothing to install or switch on. It is the one from [Allodial Keyboard](KEYBOARD.md), and it stands
 in the window of the app. As long as you use it, your phone's keyboard gets no connection to the fields and doesn't see what you write. Android's own check of the spelling is

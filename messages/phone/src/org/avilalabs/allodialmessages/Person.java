@@ -473,12 +473,12 @@ final class Person extends Page {
 
     private void scan() {
         String who = People.name(find(on.state(), n));
-        on.camera(() -> on.push(new Scan(on, "Scan " + who + "'s code", "It's on " + who + "'s phone, right after they scanned yours.", t ->
-            on.act(() -> Core.json("confirm", n, t), r -> {
+        on.camera(() -> on.push(new Scan<>(on, "Scan " + who + "'s code", "It's on " + who + "'s phone, right after they scanned yours.", t ->
+            Core.json("confirm", n, t), r -> {
                 way = NEAR;
                 if (!r.optBoolean("met")) on.tell("Got it. Waiting for " + who + "'s phone.");
                 update(on.state());
-            }))));
+            })));
     }
 
     private void rename(JSONObject p) {
