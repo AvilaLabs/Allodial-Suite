@@ -128,7 +128,7 @@ public final class MainActivity extends Activity {
 
     /** A keyboard in the page, which writes into this field. */
     Panel panel(LinearLayout below, EditText into) {
-        panel = new Panel(this, core);
+        panel = new Panel(this, core, () -> show(HOME), null);
         into.setShowSoftInputOnFocus(false);
         // Coming back from another app, Android would put its own keyboard over this one, and nothing here would hear of a touch.
         keep(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -145,13 +145,15 @@ public final class MainActivity extends Activity {
         LinearLayout c = Look.column(this);
         int side = Look.dp(this, 22);
         c.setPadding(side, Look.dp(this, 4), side, Look.dp(this, 28));
-        if (deep) {
-            View b = Look.button(this, R.drawable.i_back, getColor(R.color.ink), "Back", () -> show(HOME));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48));
-            p.leftMargin = -Look.dp(this, 14);
-            c.addView(b, p);
-        }
-        Look.add(c, Look.title(this, title), deep ? 4 : 28);
+        // From the first page it leads to whatever was there before, such as the app in which somebody held the comma.
+        View b = Look.button(this, R.drawable.i_back, getColor(R.color.ink), "Back", () -> {
+            if (deep) show(HOME);
+            else moveTaskToBack(true);
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48));
+        p.leftMargin = -Look.dp(this, 14);
+        c.addView(b, p);
+        Look.add(c, Look.title(this, title), 4);
         return c;
     }
 

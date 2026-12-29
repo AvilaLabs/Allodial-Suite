@@ -66,7 +66,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
     private final ImageView still;
     private final LinearLayout top, foot, modes, choice;
     /** What is written to it. */
-    private final android.widget.EditText words;
+    private final Field words;
     private final TextView said, photo, video;
     private final ImageView flash, flip, save;
     private final Shutter shutter;
@@ -142,7 +142,8 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         modes.addView(photo);
         modes.addView(video);
         Look.add(foot, modes, 6);
-        words = new android.widget.EditText(on);
+        words = new Field(on);
+        words.learns = () -> on.front() instanceof Talk t && t.timer() == 0;
         words.setHint("Add a message");
         words.setTextSize(16.5f);
         words.setTextColor(-1);

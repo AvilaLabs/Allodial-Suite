@@ -101,6 +101,8 @@ final class Panel {
     /** As high as the keyboard was the last time, without the bar of Android under it. */
     int high() {
         int all = on.getResources().getDisplayMetrics().heightPixels, h = on.number(lies() ? "keys-wide" : "keys", 0);
+        // The one of the app is known before it was ever there.
+        if (on.board.ours() && on.board.high() > 0) h = on.board.high() - on.bars().bottom;
         if (h == 0) h = Math.min(Look.dp(on, 290), Math.round(all * .42f));
         return Math.min(h, Math.round(all * .6f));
     }

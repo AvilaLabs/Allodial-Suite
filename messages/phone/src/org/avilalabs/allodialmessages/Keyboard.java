@@ -1,0 +1,156 @@
+package org.avilalabs.allodialmessages;
+
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.function.IntFunction;
+import org.avilalabs.allodialkeyboard.Inside;
+
+/** Which keyboard there is in this app, how it writes, and what it has learned. */
+final class Keyboard extends Page {
+    private FrameLayout all;
+
+    Keyboard(MainActivity on) { super(on); }
+
+    @Override String tag() { return "keyboard"; }
+
+    @Override View make() {
+        all = new FrameLayout(on);
+        fill();
+        return all;
+    }
+
+    private void fill() {
+        View was = all.getChildAt(0);
+        int y = was == null ? 0 : was.getScrollY();
+        all.removeAllViews();
+        LinearLayout c = plain("Keyboard");
+        View s = Look.scroll(c);
+        all.addView(s);
+        if (y > 0) s.post(() -> s.scrollTo(0, y));
+        boolean ours = on.board.ours();
+        LinearLayout k = Look.card(c, 18);
+        choice(k, "Allodial", "Only in Messages. Your phone's keyboard then doesn't see what you write here.", ours, Board.OURS);
+        choice(k, "The phone's own", "The one you have in other apps. It sees what you write here.", !ours, Board.PHONES);
+        String why = on.board.chosen() == Board.AUTO ? on.board.why() : null;
+        if (why != null) say(c, why, 12);
+        if (!ours) return;
+        TextView t = say(c, "Voice typing and GIFs are only in your phone's own. Hold the comma and slide to the small keyboard to have it once.", 14);
+        t.setTextSize(14);
+        t.setTextColor(on.getColor(R.color.dim));
+        t.setPadding(Look.dp(on, 4), 0, 0, 0);
+
+        Look.heading(c, "What it learns", 26);
+        k = Look.card(c, 0);
+        flip(k, "Learn from what you write", "Never where messages disappear, never numbers, and never words that could be a key.", "learn", true);
+        Look.line(k, 0, "What it has learned", "It stays on this phone, sealed. Look at it, or delete it.", Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> on.push(new Learned(on)));
+
+        Look.heading(c, "Writing", 26);
+        k = Look.card(c, 0);
+        turn(k, "Correct words", "correct", 2, new int[] {0, 1, 2}, i -> new String[] {"Never", "Only when it is nearly sure", "Yes"}[i]);
+        flip(k, "Glide over the letters", "Draw a line through the letters of a word.", "glide", true);
+        flip(k, "Offer words", "Three of them over the keys. A space takes the one in the middle.", "strip", true);
+        flip(k, "Capital letters by themselves", null, "caps", true);
+        flip(k, "Two spaces make a period", null, "period", true);
+
+        Look.heading(c, "Keys", 26);
+        k = Look.card(c, 0);
+        String[] grounds = Inside.grounds();
+        int[] each = new int[grounds.length];
+        for (int i = 0; i < each.length; i++) each[i] = i;
+        turn(k, "Color of the ground", "tint", 0, each, i -> grounds[Math.min(i, grounds.length - 1)]);
+        turn(k, "Height", "height", 100, new int[] {80, 90, 100, 110, 120, 130}, i -> i + " %");
+        turn(k, "Width", "hand", 0, new int[] {0, 1, 2}, i -> new String[] {"Full", "For the left hand", "For the right hand"}[i]);
+        flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
+        flip(k, "Show the key over the finger", null, "preview", true);
+        flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
+        turn(k, "Buzz", "buzz", -1, new int[] {-1, 0, 20, 40, 60, 80, 100}, i -> i < 0 ? "As the phone does" : i == 0 ? "None" : i + " %");
+        flip(k, "Sound", null, "sound", false);
+        turn(k, "Hold a key for", "hold", 300, new int[] {200, 250, 300, 400, 500}, i -> i + " ms");
+    }
+
+    private void choice(LinearLayout k, String words, String more, boolean is, int which) {
+        View r = Look.line(k, 0, words, more, is ? Look.small(on, R.drawable.i_check, R.color.accent) : null, () -> {
+            on.board.choose(which);
+            fill();
+        });
+        r.setSelected(is);
+    }
+
+    private void flip(LinearLayout k, String words, String more, String what, boolean or) {
+        Toggle.line(k, 0, words, more, Inside.is(on, what, or), is -> Inside.put(on, what, is));
+    }
+
+    /** Each press goes on to the next. */
+    private void turn(LinearLayout k, String words, String what, int or, int[] all, IntFunction<String> name) {
+        Look.line(k, 0, words, name.apply(Inside.number(on, what, or)), null, () -> {
+            int is = Inside.number(on, what, or), at = 0;
+            for (int i = 0; i < all.length; i++) if (all[i] == is) at = i + 1;
+            is = all[at % all.length];
+            Inside.put(on, what, is);
+            if (what.equals("buzz")) on.board.inside().buzz();
+            fill();
+        });
+    }
+
+    /** What the keyboard knows of this person. */
+    static final class Learned extends Page {
+        private FrameLayout all;
+
+        Learned(MainActivity on) { super(on); }
+
+        @Override View make() {
+            all = new FrameLayout(on);
+            fill();
+            return all;
+        }
+
+        private void fill() {
+            Inside b = on.board.inside();
+            // Opened before the file was read, it would say that there is nothing.
+            if (b.busy()) all.postDelayed(() -> { if (all.isAttachedToWindow()) fill(); }, 150);
+            all.removeAllViews();
+            LinearLayout c = plain("What it has learned");
+            all.addView(Look.scroll(c));
+            say(c, "All of this is in one sealed file in the storage of Messages. Only this phone's key store can work out the key to it.", 12);
+            if (!b.fine()) {
+                TextView t = say(c, "The file can't be used, so nothing is learned now. If you delete it, it begins anew.", 10);
+                t.setTextColor(on.getColor(R.color.red));
+            }
+            int touches = 0, pairs = 0, used = 0;
+            for (String l : b.all().split("\n")) {
+                if (l.startsWith("touch ")) touches += Math.round(Float.parseFloat(l.split(" ")[2]));
+                if (l.startsWith("pair ")) pairs++;
+                if (l.startsWith("used ")) used++;
+            }
+            LinearLayout k = Look.card(c, 18);
+            Look.line(k, 0, "Where your fingers land", touches == 0 ? "Nothing yet" : "From " + touches + " touches", null, null);
+            Look.line(k, 0, "Words you use", used + " of them, and " + pairs + " pairs of words that follow each other", null, null);
+            String[] own = b.words();
+            Look.heading(c, own.length == 0 ? "Words of your own" : "Words of your own, press one to forget it", 26);
+            k = Look.card(c, 0);
+            if (own.length == 0) Look.line(k, 0, "None yet", "A name or another word that the keyboard doesn't know is kept once you used it twice.", null, null);
+            for (String l : own) {
+                String[] t = l.split("\t");
+                boolean kept = t[0].startsWith("+");
+                int n = Math.round(Float.parseFloat(t[0].substring(kept ? 1 : 0)));
+                Look.line(k, 0, t[1], (n == 1 ? "Once" : n + " times") + (kept ? ", and you wanted it like this" : ""), null, () -> {
+                    b.forget(t[1]);
+                    fill();
+                });
+            }
+            Look.add(c, Look.pill(on, Look.SOFT, "Delete all of it", () -> {
+                Sheet s = new Sheet(on, "Delete what it has learned?");
+                Look.add(s.in, Look.text(on, "The keyboard begins anew, as on the first day. This can't be undone.", 15, R.color.mid), 8);
+                Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
+                    s.close();
+                    b.delete();
+                    fill();
+                }), 18);
+                Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+            }), 26);
+        }
+    }
+}

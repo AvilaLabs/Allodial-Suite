@@ -39,7 +39,8 @@ public final class Service extends InputMethodService {
         w.setNavigationBarContrastEnforced(false);
         if (!watched) Latency.watch(w);
         watched = true;
-        return panel = new Panel(this, core);
+        return panel = new Panel(this, core,
+            () -> startActivity(new android.content.Intent(this, MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)), null);
     }
 
     @Override public void onStartInputView(EditorInfo info, boolean again) {

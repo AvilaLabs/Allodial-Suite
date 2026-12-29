@@ -44,6 +44,7 @@ final class Find extends Page {
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_ACTION_SEARCH);
         field.setSingleLine();
+        ((Field) field).learns = () -> false;
         field.setOnEditorActionListener((v, a, e) -> {
             on.hideKeys();
             return true;

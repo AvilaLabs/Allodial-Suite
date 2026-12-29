@@ -9,7 +9,7 @@ final class Plan {
 
     /** What isn't a sign has a number below 0. */
     static final int SHIFT = -1, DELETE = -2, ENTER = -3, TO_SIGNS = -4, TO_MORE = -5, TO_LETTERS = -6, TO_EMOJI = -7, HAND = -8, SETTINGS = -9,
-        TO_DIGITS = -10;
+        TO_DIGITS = -10, PHONES = -11;
 
     static final class Key {
         final int code;
@@ -43,15 +43,19 @@ final class Plan {
     /** The row of digits over the letters counts as row -1. */
     final boolean digits;
     final int rows;
+    private final boolean phones;
 
     private static final String[] ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
     /** The signs that lie at the same places on the next page. */
     private static final String[] UNDER = {"1234567890", "@#₿_&-+()", "*\"':;!?"};
     private static final String[] ONE = {"1234567890", "@#₿_&-+()/", "*\"':;!?"}, TWO = {"~`|•√π÷×§∆", "£¢€¥^°={}\\", "%©®™✓[]"};
 
-    /** `kind` is what the field is for: 0 anything, 1 an address of a page, 2 one of a person. */
-    Plan(int page, boolean digits, int kind) {
+    Plan(int page, boolean digits, int kind) { this(page, digits, kind, false); }
+
+    /** `kind` is what the field is for: 0 anything, 1 an address of a page, 2 one of a person. `phones` adds the way to the phone's own keyboard. */
+    Plan(int page, boolean digits, int kind, boolean phones) {
         this.page = page;
+        this.phones = phones;
         this.digits = digits && page == LETTERS;
         rows = this.digits ? 5 : 4;
         switch (page) {
@@ -82,7 +86,8 @@ final class Plan {
 
     private void bottom(int to, String label, char left, boolean emoji) {
         add(to, 0, 3, 1.5f, "", label, null);
-        keys.add(new Key(left, 1.5f, 3, 1, new int[] {left == ',' ? '/' : ',', HAND, SETTINGS}, String.valueOf(left), null));
+        keys.add(new Key(left, 1.5f, 3, 1, phones ? new int[] {left == ',' ? '/' : ',', PHONES, HAND, SETTINGS}
+            : new int[] {left == ',' ? '/' : ',', HAND, SETTINGS}, String.valueOf(left), null));
         if (emoji) add(TO_EMOJI, 2.5f, 3, 1, "", null, null);
         else add(TO_DIGITS, 2.5f, 3, 1, "", "12\n34", null);
         add(' ', 3.5f, 3, 4, "", "", null);

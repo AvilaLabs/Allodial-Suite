@@ -30,15 +30,22 @@ async function until(what, f, ms = 25000) {
 
 // ---- what is on the screen, the way Android tells it to somebody who can't see it
 
+/** The keys of the app's own keyboard, as they were seen the last time. They are no part of the pages. */
+let board = [];
 const front = () => /topResumedActivity=.*?u0 ([^/]+)/.exec(sh('dumpsys activity activities'))?.[1];
 function screen() {
+  const all = everything();
+  board = all.filter((n) => n.key);
+  return all.filter((n) => !n.key);
+}
+function everything() {
   sh('rm -f /data/local/tmp/seen.xml; uiautomator dump /data/local/tmp/seen.xml');
   const words = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   return [...sh('cat /data/local/tmp/seen.xml').matchAll(/<node (?:"[^"]*"|'[^']*'|[^'">])*>/g)].map(([n]) => {
     // Words with quotes in them stand between single ones.
     const at = (k) => { const m = new RegExp(` ${k}=(?:"([^"]*)"|'([^']*)')`).exec(n); return words(m?.[1] ?? m?.[2] ?? ''); };
     const [a, b, c, d] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(n).slice(1).map(Number);
-    return { says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', left: a, top: b, right: c, low: d };
+    return { key: at('class').endsWith('Keyboard$Key'), says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', left: a, top: b, right: c, low: d };
   }).filter((n) => n.says && n.right > n.left && n.low > n.top);
 }
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
@@ -56,9 +63,11 @@ async function hold(words) {
   const n = await sees(`there is ${words}`, words);
   if (n) { const x = /(^|\. )You: /.test(n.says) ? n.right - 130 : n.right - n.left > 700 ? n.left + 130 : (n.left + n.right) >> 1, y = Math.round(n.top + (n.low - n.top) * (/^(Today|Yesterday)/.test(n.says) ? .7 : .5)); sh(`input swipe ${x} ${y} ${x} ${y} 800`); await sleep(900); }
 }
-const keys = () => /mInputShown=true/.test(sh('dumpsys input_method'));
+const theirs = () => /mInputShown=true/.test(sh('dumpsys input_method'));
+const keys = () => { screen(); return board.length > 20; };
 async function type(s) {
   if (front() !== APP) return check('the app is in front to be typed into', false, front());
+  if (theirs()) check('the keyboard of the phone stays away', false, s);
   // A slow emulator throws away keys that had to wait, so they go in short pieces, and each has to be there before the next.
   for (let at = 0; at < s.length; at += 16) {
     sh(`input text '${s.slice(at, at + 16).replace(/ /g, '%s')}'`);
