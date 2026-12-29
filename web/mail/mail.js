@@ -31,7 +31,7 @@ Mail.App = class {
     this.shell = h('div', { class: 'almail-shell' }, this.side, this.mid, this.pane, this.cal);
     this.shade = h('div', { class: 'almail-shade', onclick: () => this.root.classList.remove('side') });
     root.prepend(this.shell, this.shade, h('button', { type: 'button', class: 'almail-float', 'aria-label': 'Write a mail', onclick: () => this.write() }, pic('write')));
-    this.list.addEventListener('click', (e) => this.clicked(e));
+    this.list.addEventListener('click', (e) => this.clicked(e)); this.fingers();
     this.list.addEventListener('focus', () => { if (this.list.matches(':focus-visible') && this.at < 0 && this.items.length) { this.at = 0; this.drawRows(true); } });
     this.offs.push(this.box.on((w) => this.soon(w)));
     const listen = (t, n, f, o) => { t.addEventListener(n, f, o); this.offs.push(() => t.removeEventListener(n, f, o)); };
@@ -39,7 +39,8 @@ Mail.App = class {
     listen(document, 'keydown', (e) => { if (root.contains(e.target) || (e.target === document.body && [...document.querySelectorAll('dialog[open]')].every((d) => d.contains(root)))) this.key(e); });
     listen(globalThis, 'online', () => this.sync?.now()); listen(globalThis, 'offline', () => this.drawState());
     listen(document, 'visibilitychange', () => { if (document.hidden) this.save().catch(() => {}); else this.sync?.now(); });
-    const size = new ResizeObserver(() => { this.root.classList.toggle('narrow', root.clientWidth < 760); this.root.classList.toggle('middle', root.clientWidth >= 760 && root.clientWidth < 1080); this.drawRows(); });
+    const size = new ResizeObserver(() => { // A phone on its side is wide, and has no height for more than one thing.
+      const w = root.clientWidth, narrow = w < 760 || (w < 1000 && root.clientHeight < 460 && Mail.ui.touch()); this.root.classList.toggle('narrow', narrow); this.root.classList.toggle('middle', !narrow && w < 1080); this.drawBar(); this.drawRows(); });
     size.observe(root); this.offs.push(() => size.disconnect());
     const dark = matchMedia('(prefers-color-scheme: dark)'), again = () => { if (this.open) this.show(this.open, true); };
     listen(dark, 'change', again);
@@ -187,15 +188,17 @@ Mail.App = class {
     const none = !this.items.length, say = !box.ready ? 'Opening your mail' : this.query ? 'Nothing was found.' : this.sync && [...this.sync.accounts.values()].some((a) => a.state === 'connecting' || a.first) ? 'Looking for your mail' : { inbox: 'Nothing new. You have read everything.', trash: 'The bin is empty.', junk: 'No junk.', drafts: 'No drafts.' }[this.view] || 'Nothing is here.';
     this.note.hidden = !none; this.list.hidden = none; this.note.textContent = none && this.box.accounts.length ? say : '';
   }
-  static ROW = 66;
+  /** How high a row is, which mail.css has too. */
+  static get ROW() { return Mail.ui.touch() ? 76 : 66; }
   drawRows(all = false) {
     if (this.list.hidden) return;
     const R = Mail.App.ROW, from = Math.max(0, Math.floor(this.list.scrollTop / R) - 6), to = Math.min(this.items.length, Math.ceil((this.list.scrollTop + (this.list.clientHeight || 800)) / R) + 6), had = this.drawn ??= new Map(), now = new Map();
     for (let i = from; i < to; i++) {
       const x = this.items[i], sign = this.signOf(x, i);
       let e = had.get(x.id);
+      const was = e?.i;
       if (!e || e.sign !== sign) { const el = this.row(x, i); el.sign = sign; if (e) e.replaceWith(el); else this.rows.append(el); e = el; }
-      if (e.i !== i) { e.i = i; e.style.transform = `translateY(${i * R}px)`; }
+      if (e.i !== i) { e.i = i; e.style.transform = `translateY(${i * R}px)`; if (was >= 0 && was !== i && performance.now() < this.gliding) e.animate([{ translate: `0 ${(was - i) * R}px` }, { translate: '0 0' }], { duration: 180, easing: Mail.ui.EASE }); }
       now.set(x.id, e);
     }
     for (const [id, e] of had) if (!now.has(id)) e.remove();
@@ -209,17 +212,17 @@ Mail.App = class {
   signOf(x, i) { const l = this.mailsOf(x); return `${this.box.accounts.length} ${this.query ? 'q' : this.view} ${this.acct} ${x.last} ${i === this.at} ${this.picked.has(x.id)} ${this.open === x.id} ${x.d ? `${x.d.t} ${x.d.state}` : l.map((m) => `${m.id}${+m.seen}${+m.star}${+!!m.answered}${m.boxes.length}`).join()}`; }
   row(x, i) {
     const { pic, short, nameOf } = Mail.ui, picked = this.picked.has(x.id), id = `almail-r${(this.count = (this.count || 0) + 1)}`;
-    const make = (cls, from, date, subject, snip, extra = []) => h('div', { class: `almail-item ${cls}${picked ? ' picked' : ''}${i === this.at ? ' at' : ''}${this.open === x.id ? ' shown' : ''}`, role: 'option', id, 'aria-selected': String(picked || this.open === x.id), 'data-id': x.id },
-      h('span', { class: 'almail-tick', 'data-do': 'pick', title: 'Pick' }, picked ? pic('check') : null), h('span', { class: 'almail-names' }, from), h('time', {}, date), h('span', { class: 'almail-words' }, h('span', { class: 'almail-subject' }, subject), snip ? h('span', { class: 'almail-snip' }, snip) : null), h('span', { class: 'almail-marks' }, extra));
+    const make = (cls, from, date, subject, snip, extra = [], face = '') => h('div', { class: `almail-item ${cls}${picked ? ' picked' : ''}${i === this.at ? ' at' : ''}${this.open === x.id ? ' shown' : ''}`, role: 'option', id, 'aria-selected': String(picked || this.open === x.id), 'data-id': x.id },
+      h('span', { class: 'almail-tick', 'data-do': 'pick', title: 'Pick' }, picked ? pic('check') : Mail.ui.touch() ? h('b', {}, face) : null), h('span', { class: 'almail-names' }, from), h('time', {}, date), h('span', { class: 'almail-words' }, h('span', { class: 'almail-subject' }, subject), snip ? h('span', { class: 'almail-snip' }, snip) : null), h('span', { class: 'almail-marks' }, extra));
     if (x.d) {
       const d = x.d, to = [...d.to || [], ...d.cc || [], ...d.bcc || []].map(nameOf).join(', ') || 'To nobody yet', body = String(d.text || d.html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').slice(0, 160);
-      const say = x.out ? { waiting: d.why ? `${d.why} Mail tries again.` : d.by !== this.box.me ? 'It waits for the computer where it was written' : `Goes out ${d.when > Date.now() + 60e3 ? `on ${Mail.ui.long(d.when)}` : 'in a moment'}`, going: 'On its way', unsure: d.why, refused: d.why }[d.state] : body;
-      return make(x.out && ['unsure', 'refused'].includes(d.state) ? 'bad' : 'draft', x.out ? to : [h('em', {}, 'Draft '), to], short(d.t), d.subject || 'No subject', say);
+      const say = x.out ? { waiting: d.why ? `${d.why} Mail tries again.` : d.by !== this.box.me ? `It waits for the ${Mail.ui.touch() ? 'device' : 'computer'} where it was written` : `Goes out ${d.when > Date.now() + 60e3 ? `on ${Mail.ui.long(d.when)}` : 'in a moment'}`, going: 'On its way', unsure: d.why, refused: d.why }[d.state] : body;
+      return make(x.out && ['unsure', 'refused'].includes(d.state) ? 'bad' : 'draft', x.out ? to : [h('em', {}, 'Draft '), to], short(d.t), d.subject || 'No subject', say, [], pic(x.out ? 'clock' : 'drafts'));
     }
     const l = this.mailsOf(x), last = l.at(-1), inbox = l.filter((m) => !this.mine(m.about.f[0]?.[0])), unread = l.some((m) => !m.seen), names = [...new Set((this.view === 'sent' && !this.query ? l.flatMap((m) => m.about.t || []) : (inbox.length ? l : l).map((m) => m.about.f[0])).filter(Boolean).map((p) => this.nameFor(p)))];
     if (!last) return make('', '', '', '', '');
     const newest = inbox.at(-1) || last, star = l.some((m) => m.star), files = l.some((m) => m.about.a), date = l.some((m) => m.about.k), acct = this.box.accounts.length > 1 && !this.acct ? this.box.accounts.find((a) => a.id === last.acct)?.mail : '', tags = [...new Set(l.flatMap((m) => m.boxes))].filter((b) => b.startsWith('l:') && b !== this.view).map((b) => Mail.boxName(b)).slice(0, 2), first = names.length > 3 ? [names[0], '…', ...names.slice(-2)] : names;
-    return make(unread ? 'unread' : '', [first.map((n) => (names.length > 1 ? n.split(/[ @]/)[0] : n)).join(', ') || 'Nobody', l.length > 1 ? h('small', {}, String(l.length)) : null], short(x.last), [this.query ? h('i', {}, `${this.placeName(last)} `) : null, ...tags.map((t) => h('i', {}, t)), l[0].about.s || 'No subject'], newest.about.p, [acct ? h('small', { title: acct }, acct.split('@')[1]) : null, last.answered ? pic('reply') : null, date ? pic('calendar') : null, files ? pic('clip') : null, h('span', { class: `almail-star${star ? ' on' : ''}`, 'data-do': 'star', title: star ? 'Take the star away' : 'Star' }, pic(star ? 'starred' : 'star'))]);
+    return make(unread ? 'unread' : '', [first.map((n) => (names.length > 1 ? n.split(/[ @]/)[0] : n)).join(', ') || 'Nobody', l.length > 1 ? h('small', {}, String(l.length)) : null], short(x.last), [this.query ? h('i', {}, `${this.placeName(last)} `) : null, ...tags.map((t) => h('i', {}, t)), l[0].about.s || 'No subject'], newest.about.p, [acct ? h('small', { title: acct }, acct.split('@')[1]) : null, last.answered ? pic('reply') : null, date ? pic('calendar') : null, files ? pic('clip') : null, h('span', { class: `almail-star${star ? ' on' : ''}`, 'data-do': 'star', title: star ? 'Take the star away' : 'Star' }, pic(star ? 'starred' : 'star'))], (/[\p{L}\p{N}]/u.exec(names.find((n) => n !== 'You') || names[0] || '')?.[0] || '?').toUpperCase());
   }
   placeName(m) { const b = m.boxes.find((x) => x !== 'archive' && !x.startsWith('l:')) ?? m.boxes[0]; return b ? this.title(b, '') : ''; }
   clicked(e) {
@@ -315,15 +318,23 @@ Mail.App = class {
 
   drawBar() {
     const { round, button, many } = Mail.ui, n = this.picked.size, v = this.query ? '' : this.view, focus = this.bar.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null, own = !this.query && this.folders(null).find((f) => f.id === this.view);
-    const sign = JSON.stringify([n, v, this.query, this.items.length, this.title(), this.elsewhere]);
+    const sign = JSON.stringify([n, v, this.query, this.items.length, this.title(), this.elsewhere, this.slim]);
     if (sign === this.barSign) return;
     this.barSign = sign;
-    if (n) this.bar.replaceChildren(round('close', 'Pick none', () => { this.picked.clear(); this.redraw(); }, 'Esc'), h('strong', {}, `${n.toLocaleString('en')} picked`), h('span', { class: 'actions' }, ...(n < this.items.length ? [button('All', () => { for (const x of this.items) this.picked.add(x.id); this.redraw(); })] : []), ...(['drafts', 'outbox'].includes(v) ? [round('trash', 'Throw away', () => this.remove())] : this.tools())));
+    if (n) this.bar.replaceChildren(round('close', 'Pick none', () => { this.picked.clear(); this.redraw(); }, 'Esc'), h('strong', {}, `${n.toLocaleString('en')} picked`), h('span', { class: 'actions' }, ...(n < this.items.length && !this.slim ? [button('All', () => { for (const x of this.items) this.picked.add(x.id); this.redraw(); })] : []), ...(['drafts', 'outbox'].includes(v) ? [round('trash', 'Throw away', () => this.remove())] : this.tools())));
     else this.bar.replaceChildren(h('h1', {}, this.title()), h('small', {}, this.items.length ? this.query ? many(this.items.length, this.box.apart ? 'mail' : 'conversation') : this.items.length.toLocaleString('en') : ''), h('span', { class: 'actions' }, this.query && this.elsewhere ? button(`${this.elsewhere.toLocaleString('en')} more in the bin or junk`, () => { this.search.value = `${this.query} in:anywhere`; this.searched(); }) : null, own ? round('more', 'This folder', (e) => this.layer.menu(e.currentTarget, [['Rename', () => this.newFolder(own)], ['Delete', () => this.layer.ask(`Delete ${own.name}?`, own.f.label ? 'The label goes away. The mails that have it stay.' : 'Your provider deletes the folder with all mails in it.', 'Delete', () => { this.changeFolder(own.f.a, 'delete', own.f.name); this.go('inbox'); })]])) : null, v === 'trash' && this.items.length ? button('Empty', () => { this.picked = new Set(this.items.map((x) => x.id)); this.remove(this.items.filter((x) => x.th)); this.picked.clear(); }) : null));
     if (focus) this.bar.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus();
   }
+  /** On a phone there is room for the few that are used most, and the others are in a menu. */
+  get slim() { return Mail.ui.touch() && this.root.matches('.narrow'); }
+  rest(near) {
+    const v = this.query ? '' : this.view, open = !this.picked.size && this.open, i = open ? this.items.findIndex((x) => x.id === open) : -1;
+    this.layer.menu(near, [this.picked.size > 0 && this.picked.size < this.items.length && ['Pick all', () => { for (const x of this.items) this.picked.add(x.id); this.redraw(); }], v !== 'trash' && [v === 'junk' ? 'This isn’t junk' : 'Junk', () => this.junk()], ['Move', () => this.moveMenu(near)], this.box.accounts.some((a) => this.box.isGmail(a.id)) && ['Labels', () => this.labelMenu(near)], ['Print', () => this.print()],
+      ...(open ? [null, ['Newer', () => this.step(-1), { off: !this.items[i - 1]?.th }], ['Older', () => this.step(1), { off: !this.items[i + 1]?.th }]] : [])], { focus: false });
+  }
   tools() {
     const { round } = Mail.ui, v = this.query ? '' : this.view, back = ['trash', 'junk', 'archive'].includes(v);
+    if (this.slim) return [round(back ? 'inbox' : 'archive', back ? 'Move to the inbox' : 'Archive', () => this.archive()), round('trash', v === 'trash' ? 'Delete for good' : 'Move to the bin', () => this.remove()), round('unread', 'Read or unread', () => { const open = this.open; this.unread(); if (open && !this.picked.size && this.kept) this.shut(); }), round('more', 'More', (e) => this.rest(e.currentTarget))];
     return [round(back ? 'inbox' : 'archive', back ? 'Move to the inbox' : 'Archive', () => this.archive(), 'e'), round('trash', v === 'trash' ? 'Delete for good' : 'Move to the bin', () => this.remove(), '#'), v === 'trash' ? null : round('junk', v === 'junk' ? 'This isn’t junk' : 'Junk', () => this.junk(), '!'), round('unread', 'Read or unread', () => this.unread(), 'Shift+U'), round('move', 'Move', (e) => this.moveMenu(e.currentTarget), 'v'), this.box.accounts.some((a) => this.box.isGmail(a.id)) ? round('label', 'Labels', (e) => this.labelMenu(e.currentTarget), 'l') : null].filter(Boolean);
   }
 
@@ -348,7 +359,8 @@ Mail.App = class {
     const m = mails.findLast((x) => !this.mine(x.about.f[0]?.[0])) || mails[last], people = this.others(m).length > 1;
     body.append(h('div', { class: 'almail-reply' }, Mail.ui.button('Reply', () => this.answer(m, 'reply'), 'quiet edge'), people ? Mail.ui.button('Reply to all', () => this.answer(m, 'all'), 'quiet edge') : null, Mail.ui.button('Forward', () => this.answer(mails[last], 'forward'), 'quiet edge')));
     const scroll = this.scroll = h('div', { class: 'almail-scroll', tabindex: 0, 'aria-label': names }, body);
-    this.pane.replaceChildren(h('div', { class: 'almail-panebar' }, round('back', 'Back to the list', () => this.shut(), 'u'), ...this.tools(), h('span', { class: 'gap' }), round('back', 'Newer', () => this.step(-1), 'k'), round('next', 'Older', () => this.step(1), 'j')), scroll);
+    this.pane.replaceChildren(h('div', { class: 'almail-panebar' }, round('back', 'Back to the list', () => this.shut(), 'u'), ...(this.slim ? [h('span', { class: 'gap' }), ...this.tools()] : [...this.tools(), h('span', { class: 'gap' }), round('back', 'Newer', () => this.step(-1), 'k'), round('next', 'Older', () => this.step(1), 'j')])), scroll);
+    this.sideways(scroll);
     if (!again) {
       if (!Mail.ui.still()) body.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 120, easing: 'ease-out' });
       const to = this.letters.find((l) => l.open);
@@ -440,7 +452,7 @@ Mail.App = class {
   waiting(o) {
     const { button } = Mail.ui, away = o.by !== this.box.me && o.state === 'waiting', bad = ['unsure', 'refused'].includes(o.state);
     const again = () => { box.close(); const { id, t, tries, not, why, ...d } = o; this.box.keep('drafts', `o:${id}`, { ...d, by: this.box.me, state: 'waiting', when: Date.now() }); };
-    const box = this.layer.dialog(o.subject || 'No subject', [h('p', {}, `To ${Mail.everybody(o).join(', ')}`), h('p', {}, o.state === 'unsure' ? `${o.why} Look into Sent at your provider before you send it again.` : o.why || (away ? 'It waits for the computer where it was written. Mail has to be open there.' : `It goes out on ${Mail.ui.long(o.when)}, if Mail is open on this computer then.`))],
+    const box = this.layer.dialog(o.subject || 'No subject', [h('p', {}, `To ${Mail.everybody(o).join(', ')}`), h('p', {}, o.state === 'unsure' ? `${o.why} Look into Sent at your provider before you send it again.` : o.why || (away ? `It waits for the ${Mail.ui.touch() ? 'device' : 'computer'} where it was written. Mail has to be open there.` : `It goes out on ${Mail.ui.long(o.when)}, if Mail is open on ${Mail.ui.here()} then.`))],
       [o.draft ? button('Back to the drafts', () => { box.close(); this.takeBack(o); }) : button('Throw it away', () => { box.close(); this.box.keep('drafts', `o:${o.id}`, null); }), button(bad || away ? 'Send from here' : 'Send now', again, 'solid', { disabled: o.state === 'going' })]);
   }
 
@@ -472,6 +484,91 @@ Mail.App = class {
     } catch (e) { this.cal.replaceChildren(h('p', { class: 'almail-none' }, e.message)); }
   }
 
+  // ---- fingers ---------------------------------------------------------------------------------------------------------------------------------------------
+
+  /** A row goes aside to the archive or the bin, holding it picks it, and pulling the list down looks for new mail. */
+  fingers() {
+    const { push } = Mail.ui, down = (way, sign) => (way === 'y' && sign > 0 && this.list.scrollTop <= 0 && this.sync ? this.pull() : null);
+    push(this.list, (way, sign, target) => (way === 'x' ? this.aside(target.closest?.('.almail-item')) : down(way, sign)), (target) => {
+      const x = this.items.find((i) => i.id === target.closest?.('.almail-item')?.dataset.id);
+      if (!x) return false;
+      if (!this.picked.delete(x.id)) this.picked.add(x.id);
+      this.redraw(); return true;
+    });
+    push(this.note, down);
+  }
+  aside(el) {
+    const { pic, still, EASE } = Mail.ui, i = this.items.findIndex((y) => y.id === el?.dataset.id), x = this.items[i];
+    if (!x || x.out || this.picked.size) return null;
+    const v = this.query ? '' : this.view, back = ['trash', 'junk', 'archive'].includes(v), W = el.offsetWidth, under = h('div', { class: 'almail-under' });
+    const ways = { 1: x.th && [back ? 'inbox' : 'archive', () => this.archive([x])], '-1': ['trash', () => { if (x.d) this.at = i; this.remove(x.d ? [] : [x]); }] };
+    under.style.transform = el.style.transform; el.before(under); el.classList.add('pushed');
+    let to = 0;
+    const home = () => { under.remove(); el.classList.remove('pushed'); el.style.translate = el.style.visibility = ''; };
+    return {
+      move: (d) => {
+        const s = Math.sign(d) || 1, way = ways[s];
+        if (s !== to) { to = s; under.replaceChildren(way ? pic(way[0]) : ''); under.className = `almail-under${s < 0 ? ' almail-tobin' : ''}`; }
+        under.classList.toggle('go', !!way && Math.abs(d) > W * 0.3);
+        el.style.translate = `${way ? d : d / 6}px 0`;
+      },
+      end: (d, speed) => {
+        const s = Math.sign(d), way = ways[s], go = way && (Math.abs(d) > W * 0.3 || (Math.abs(d) > 40 && speed * s > 0.5)), asks = v === 'trash' && s < 0, from = el.style.translate || '0 0', then = go && !asks ? `${s * W}px 0` : '0 0';
+        const done = () => {
+          if (go && !asks) { el.style.translate = then; el.style.visibility = 'hidden'; this.gliding = performance.now() + 600; if (still()) under.remove(); else under.animate({ opacity: 0 }, { duration: 140 }).onfinish = () => under.remove(); setTimeout(home, 500); } else home();
+          if (go) way[1]();
+        };
+        if (still()) done(); else el.animate([{ translate: from }, { translate: then }], { duration: 150, easing: EASE }).onfinish = done;
+      },
+    };
+  }
+  pull() {
+    const { pic, still, EASE } = Mail.ui, el = h('div', { class: 'almail-pull', 'aria-hidden': 'true' }, pic('again')), y = (d) => Math.max(0, Math.min(84, d * 0.5));
+    if (this.mid.querySelector('.almail-pull')) return null;
+    this.mid.append(el);
+    const away = () => { if (still()) el.remove(); else el.animate({ opacity: 0, scale: 0.6 }, { duration: 140, easing: EASE }).onfinish = () => el.remove(); };
+    return {
+      move: (d) => { el.style.translate = `0 ${y(d)}px`; el.style.opacity = Math.min(1, y(d) / 40); el.firstChild.style.rotate = `${y(d) * 3}deg`; el.classList.toggle('go', y(d) > 56); },
+      end: (d) => { if (y(d) <= 56) return away(); el.style.translate = '0 56px'; el.classList.add('on'); this.look().then(away); },
+    };
+  }
+  /** Looks for new mail, and is done when all accounts have looked, or can't. */
+  async look() {
+    const t = this.box.now(), all = () => [...this.sync?.accounts.values() ?? []];
+    this.sync?.now();
+    for (let i = 0; i < 50 && !this.over; i++) { await new Promise((r) => { setTimeout(r, i ? 160 : 600); }); if (all().every((a) => a.checked >= t || (a.state !== 'on' && a.state !== 'connecting'))) break; }
+    if (!this.over && all().some((a) => ['wait', 'login'].includes(a.state))) this.layer.toast(this.state.textContent);
+  }
+  /** What is read goes aside for the next one. A mail that is wider than the screen moves itself. */
+  sideways(el, wide = () => false) {
+    const { push, still, EASE } = Mail.ui;
+    push(el, (way) => {
+      const body = this.scroll?.firstChild, i = this.items.findIndex((x) => x.id === this.open);
+      if (way !== 'x' || !this.slim || !body || i < 0 || wide()) return null;
+      const W = this.pane.clientWidth, next = (d) => this.items[i - Math.sign(d)]?.th;
+      return {
+        move: (d) => { body.style.translate = `${next(d) ? d : d / 6}px 0`; body.style.opacity = next(d) ? 1 - Math.min(0.7, Math.abs(d) / W) : ''; },
+        end: (d, speed) => {
+          const s = Math.sign(d), go = d && next(d) && (Math.abs(d) > W * 0.35 || (Math.abs(d) > 40 && speed * s > 0.5)), from = { translate: body.style.translate || '0 0', opacity: body.style.opacity || 1 };
+          const done = () => { body.style.translate = body.style.opacity = ''; if (!go || this.over) return; this.step(-s); if (!still()) this.scroll?.firstChild?.animate([{ translate: `${-s * 60}px 0`, opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 170, easing: EASE }); };
+          if (still()) done(); else body.animate([from, go ? { translate: `${s * W}px 0`, opacity: 0 } : { translate: '0 0', opacity: 1 }], { duration: 130, easing: EASE }).onfinish = done;
+        },
+      };
+    });
+  }
+  /** For the back button of a phone. Says if there was something to close. */
+  back() {
+    if (this.writer) this.writer.close();
+    else if (this.root.classList.contains('side')) this.root.classList.remove('side');
+    else if (!this.cal.hidden) { if (!this.calendar?.back?.()) this.tab('Mail'); }
+    else if (this.picked.size) { this.picked.clear(); this.redraw(); }
+    else if (this.open && this.single) this.shut();
+    else if (this.search.value) { this.search.value = ''; this.search.blur(); this.searched(); }
+    else if (this.view !== 'inbox' && !this.root.classList.contains('none')) this.go('inbox');
+    else return false;
+    return true;
+  }
+
   // ---- keys ------------------------------------------------------------------------------------------------------------------------------------------------------
 
   key(e) {
@@ -497,4 +594,4 @@ Mail.App = class {
   }
 };
 
-Mail.open = (element, shelf) => { const app = new Mail.App(element, shelf); return { app, ready: app.ready, save: () => app.save(), get unsaved() { return app.unsaved; }, close: () => app.close() }; };
+Mail.open = (element, shelf) => { const app = new Mail.App(element, shelf); return { app, ready: app.ready, save: () => app.save(), get unsaved() { return app.unsaved; }, back: () => app.back(), close: () => app.close() }; };

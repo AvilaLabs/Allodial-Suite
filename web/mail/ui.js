@@ -14,17 +14,59 @@ Mail.ui = (() => {
     reply: p('M8 4.500 3.500 9 8 13.500M3.800 9H11a5.500 5.500 0 0 1 5.500 5.500v1'), all: p('M6 4.500 1.800 9 6 13.500M10 4.500 5.800 9l4.200 4.500M6.200 9H12a5.500 5.500 0 0 1 5.500 5.500v1'), forward: p('M12 4.500 16.500 9 12 13.500M16.200 9H9a5.500 5.500 0 0 0-5.500 5.500v1'), clip: p('m15.800 9.500-6.300 6.200a3.800 3.800 0 0 1-5.400-5.400L10.600 4a2.500 2.500 0 0 1 3.600 3.600l-6.400 6.300a1.300 1.300 0 0 1-1.800-1.800l5.800-5.700'),
     calendar: p('M3.500 5h13v11.500h-13zM3.500 8.500h13M7 3v3.500M13 3v3.500'), mail: p('M3 5h14v10H3zM3.300 5.500 10 11l6.700-5.500'), settings: p('M3 6h7.500M14 6h3M3 14h3M9.500 14H17M12.200 7.800a1.800 1.800 0 1 0 0-3.600 1.800 1.800 0 0 0 0 3.600M7.800 15.800a1.800 1.800 0 1 0 0-3.600 1.800 1.800 0 0 0 0 3.600'),
     bold: p('M6 4h4.600a2.900 2.900 0 0 1 0 5.800H6zM6 9.800h5.400a3.100 3.100 0 0 1 0 6.200H6z'), italic: p('M8.500 4H14M6 16h5.500M11.400 4 8.600 16'), underline: p('M6 3.500v5.700a4 4 0 0 0 8 0V3.500M5 16.800h10'), bullet: p('M8 5h9M8 10h9M8 15h9', '<g fill="currentColor"><circle cx="4" cy="5" r="1.2"/><circle cx="4" cy="10" r="1.2"/><circle cx="4" cy="15" r="1.2"/></g>'), number: p('M9 5h8M9 10h8M9 15h8M3.400 4.400 4.600 3.600v3.600M3.200 12.600c.4-.9 2-.8 2 .3 0 1-2 1.600-2 2.700h2.200'),
-    quote: p('M4 4v12M8 6h9M8 10h9M8 14h5'), link: p('M8.600 11.400a3 3 0 0 0 4.300 0l2.600-2.600a3 3 0 0 0-4.300-4.300l-1 1M11.400 8.600a3 3 0 0 0-4.300 0l-2.600 2.600a3 3 0 0 0 4.300 4.300l1-1'), plain: p('M5 4.500h10M10 4.500V12M4 16 16 4M7.500 16h4'), undo: p('M7.500 4 4 7.500 7.500 11M4.300 7.500h7.200a4.200 4.200 0 0 1 0 8.400H8'), warn: p('M10 3.500 17.500 16h-15zM10 8.500v3.500M10 14v.1'), file: p('M5 3h6.500L15 6.500V17H5zM11.500 3v3.500H15'), save: p('M10 3.500V12M6.500 8.800 10 12.300l3.500-3.500M4 16h12'), menu: p('M3 5h14M3 10h14M3 15h14'), check: p('m4.500 10.500 3.500 3.500 7.500-8'), small: p('M4 14h12'), clock: p('M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14M10 6v4.200l2.800 1.700'), min: p('M4 15h12'),
+    quote: p('M4 4v12M8 6h9M8 10h9M8 14h5'), link: p('M8.600 11.400a3 3 0 0 0 4.300 0l2.600-2.600a3 3 0 0 0-4.300-4.300l-1 1M11.400 8.600a3 3 0 0 0-4.300 0l-2.600 2.600a3 3 0 0 0 4.300 4.300l1-1'), plain: p('M5 4.500h10M10 4.500V12M4 16 16 4M7.500 16h4'), undo: p('M7.500 4 4 7.500 7.500 11M4.300 7.500h7.200a4.200 4.200 0 0 1 0 8.400H8'), warn: p('M10 3.500 17.500 16h-15zM10 8.500v3.500M10 14v.1'), file: p('M5 3h6.500L15 6.500V17H5zM11.500 3v3.500H15'), save: p('M10 3.500V12M6.500 8.800 10 12.300l3.500-3.500M4 16h12'), menu: p('M3 5h14M3 10h14M3 15h14'), check: p('m4.500 10.500 3.500 3.500 7.500-8'), small: p('M4 14h12'), again: p('M15.800 8.500A6.200 6.200 0 1 0 16 12M16.200 4.500v4.200H12'), clock: p('M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14M10 6v4.200l2.800 1.700'), min: p('M4 15h12'),
   };
+  /** Whether fingers are what this is mostly used with. Then nothing is said about keys, and rows and mails can be pushed aside. */
+  const touch = () => matchMedia('(pointer: coarse)').matches, here = () => (!touch() ? 'this computer' : Math.min(screen.width, screen.height) < 600 ? 'this phone' : 'this tablet');
+  /** Follows one finger. As soon as it's clear where it goes, `begin(way, sign, target)` with the way 'x' or 'y' gives { move(d), end(d, speed) }, or nothing,
+   *  and then the page scrolls as always. `hold(target)` is for a finger that stays, and says if it did something. */
+  function push(el, begin, hold) {
+    let from = null, run = null, held = false, wait = 0;
+    const off = (way) => { clearTimeout(wait); const r = run; run = from = null; r?.end(way ? r.d : 0, way ? r.speed : 0); };
+    el.addEventListener('touchstart', (e) => {
+      off(); held = false;
+      if (e.touches.length > 1 || !touch()) return;
+      const t = e.touches[0];
+      from = { x: t.screenX, y: t.screenY, target: e.target };
+      // What is touched hears of the finger to the end, also when it was drawn again and isn't in the page any more.
+      for (const [n, f] of all) e.target.addEventListener(n, f, { passive: false });
+      if (hold) wait = setTimeout(() => { if (from && !run && hold(from.target)) { held = true; from = null; if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } }, 450);
+    }, { passive: true });
+    const move = (e) => {
+      if (held) { if (e.cancelable) e.preventDefault(); return; }
+      if (!from) return;
+      const t = e.touches[0], x = t.screenX - from.x, y = t.screenY - from.y;
+      if (!run) {
+        if (Math.hypot(x, y) < 8) return;
+        clearTimeout(wait);
+        const way = Math.abs(x) > Math.abs(y) * 1.3 ? 'x' : 'y', r = e.cancelable && begin(way, Math.sign(way === 'x' ? x : y), from.target);
+        if (!r) { from = null; return; }
+        run = { ...r, way, d: 0, speed: 0, t: e.timeStamp, zero: Math.sign(way === 'x' ? x : y) * 8 };
+      }
+      if (e.cancelable) e.preventDefault();
+      const d = (run.way === 'x' ? x : y) - run.zero, ms = Math.max(1, e.timeStamp - run.t);
+      run.speed = run.speed * 0.4 + ((d - run.d) / ms) * 0.6; run.d = d; run.t = e.timeStamp;
+      run.move(d);
+    };
+    const end = (e) => { if ((held || run) && e.cancelable) e.preventDefault(); if (run && e.timeStamp - run.t > 120) run.speed = 0; over(e, 1); }, over = (e, way = 0) => { held = false; for (const [n, f] of all) e.currentTarget.removeEventListener(n, f); off(way); }, all = [['touchmove', move], ['touchend', end], ['touchcancel', (e) => over(e)]];
+    el.addEventListener('contextmenu', (e) => { if (e.pointerType === 'touch' && hold) e.preventDefault(); });
+  }
   const pic = (n) => h('span', { class: `icon almail-i-${n}`, html: `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">${DRAWN[n] || ''}</svg>` });
   const key = (s) => (MAC ? s.replace('Ctrl+', '⌘').replace('Shift+', '⇧') : s);
   /** A round button with only a picture, and its name and key for everybody who asks. */
-  const round = (n, name, act, k = '', more = {}) => h('button', { type: 'button', class: 'round', 'aria-label': name, title: k ? `${name} (${key(k)})` : name, onclick: act, ...more }, pic(n));
+  const round = (n, name, act, k = '', more = {}) => h('button', { type: 'button', class: 'round', 'aria-label': name, title: k && !touch() ? `${name} (${key(k)})` : name, onclick: act, ...more }, pic(n));
   const button = (text, act, kind = 'quiet', more = {}) => h('button', { type: 'button', class: kind, onclick: act, ...more }, text);
 
   /** Everything that floats above belongs to the element of Mail, so it goes when Mail is closed. */
   class Layer {
-    constructor(root) { this.root = root; this.said = h('div', { class: 'almail-toasts', role: 'status' }); root.append(this.said); this.down = (e) => { if (this.up && !this.up.contains(e.target)) this.shut(false); }; addEventListener('pointerdown', this.down, true); }
+    constructor(root) { this.root = root; this.said = h('div', { class: 'almail-toasts', role: 'status' }); root.append(this.said); this.down = (e) => {
+      if (!this.up || this.up.contains(e.target)) return;
+      this.shut(false);
+      if (e.pointerType !== 'touch') return;
+      // The tap that closes a menu doesn't open what is under it as well.
+      const no = (x) => { x.stopPropagation(); x.preventDefault(); };
+      addEventListener('click', no, { once: true, capture: true }); addEventListener('pointerdown', () => removeEventListener('click', no, true), { once: true, capture: true });
+    }; addEventListener('pointerdown', this.down, true); }
     end() { removeEventListener('pointerdown', this.down, true); this.shut(false); for (const d of this.root.querySelectorAll('dialog')) d.close(); }
     shut(back = true) { const u = this.up; this.up = null; u?.remove(); if (u && back) u.back?.focus?.({ preventScroll: true }); u?.over?.(); }
     popup(near, content, { focus = true, above = false, wide = false, over } = {}) {
@@ -55,7 +97,7 @@ Mail.ui = (() => {
       input.addEventListener('input', show);
       box.addEventListener('keydown', (e) => { const all = [...list.children], i = all.indexOf(document.activeElement); if (e.key === 'Enter' && i < 0) { e.preventDefault(); all[0]?.click(); } if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = i + (e.key === 'ArrowDown' ? 1 : -1); (n < 0 ? input : all[Math.min(n, all.length - 1)])?.focus(); } e.stopPropagation(); if (e.key === 'Escape') this.shut(); });
       show();
-      return this.popup(near, box, o);
+      return this.popup(near, box, { focus: !touch(), ...o });
     }
     dialog(title, content, buttons = [], { wide = false, shut } = {}) {
       const box = h('dialog', { class: `box${wide ? ' wide' : ''}`, 'aria-label': title }, h('h2', {}, title), ...[content].flat(), buttons.length ? h('div', { class: 'actions end' }, buttons) : null), back = document.activeElement;
@@ -94,5 +136,5 @@ Mail.ui = (() => {
   const many = (n, one) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
   const nameOf = ([mail, name] = ['']) => (name || mail || 'Nobody').replace(/^["']|["']$/g, '');
   const token = (n = 12) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return { EASE, still, MAC, pic, key, round, button, Layer, time, midnight, short, long, size, many, nameOf, token };
+  return { EASE, still, touch, here, push, MAC, pic, key, round, button, Layer, time, midnight, short, long, size, many, nameOf, token };
 })();

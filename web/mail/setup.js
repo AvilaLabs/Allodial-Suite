@@ -13,7 +13,7 @@ Mail.Setup = {
       h('div', { class: 'almail-two' },
         h('button', { type: 'button', class: 'almail-choice', onclick: () => Mail.Setup.connect(app) }, pic('mail'), h('strong', {}, 'Connect your email'), h('span', {}, 'Gmail, iCloud, Yahoo or any other with IMAP. It stays at your provider, and you read and write it here.')),
         h('button', { type: 'button', class: 'almail-choice', disabled: true }, pic('inbox'), h('strong', {}, 'Create your own inbox'), h('span', {}, 'An address of your own, without another provider.'), h('em', {}, 'Coming later'))),
-      h('p', {}, 'Your computer talks to your provider itself. What is stored in Drive is encrypted with your key, so nobody else can read it there. Your provider still sees your mail, as it does now.')));
+      h('p', {}, `${Mail.ui.touch() ? 'Mail talks to your provider directly, with nobody in between.' : 'Your computer talks to your provider itself.'} What is stored in Drive is encrypted with your key, so nobody else can read it there. Your provider still sees your mail, as it does now.`)));
   },
 
   connect(app, had = null) {
@@ -53,8 +53,8 @@ Mail.Setup = {
         } catch (e) { said.className = 'almail-why'; said.textContent = e.message; go.disabled = false; }
       };
       holder.replaceChildren(h('ol', { class: 'almail-steps' }, p.steps.map((s) => h('li', {}, [s].flat().map((x) => (x.startsWith('https://') ? link(x) : x))))), p.note ? h('p', { class: 'dim' }, p.note) : '', h('form', { onsubmit: (e) => { e.preventDefault(); run(); } }, name.el, addr.el, pass.el, servers, said, h('div', { class: 'actions end' }, back, go), h('button', { type: 'submit', hidden: true })),
-        h('p', { class: 'dim' }, 'The password is stored encrypted in Drive, so your other computers have it too.'));
-      (addr.input.value ? pass : name).input.focus();
+        h('p', { class: 'dim' }, `The password is stored encrypted in Drive, so your other ${Mail.ui.touch() ? 'devices' : 'computers'} have it too.`));
+      if (!Mail.ui.touch()) (addr.input.value ? pass : name).input.focus(); // the steps are read first, and a keyboard would cover them
     };
     box = app.layer.dialog(had ? `Sign in to ${had.mail} again` : 'Connect your email', holder);
     box.classList.add('almail-setup');
