@@ -91,7 +91,7 @@ final class Games {
         if (over(e)) return switch (e.optString("end")) {
             case "won" -> "You won";
             case "lost" -> name + " won";
-            default -> "Nobody won";
+            default -> e.optString("why").equals("apart") ? "Couldn't be finished" : "Nobody won";
         };
         JSONObject v = e.optJSONObject("view");
         if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? "Mixing the letters" : switch (v.optString("phase")) {
@@ -113,6 +113,7 @@ final class Games {
         if (v == null) v = new JSONObject();
         boolean won = won(e);
         if (over(e)) return switch (e.optString("why")) {
+            case "apart" -> "A phone was replaced twice in between, and its moves are lost. This game doesn't count.";
             case "gave-up" -> won ? name + " gave up." : "You gave up.";
             case "mate" -> "Checkmate.";
             case "stalemate" -> "Stalemate. There is no move left, and no check.";

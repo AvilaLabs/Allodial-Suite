@@ -283,6 +283,10 @@ A move is a record like any other and fits into one block with a text. So the ho
 moves, and both phones work out the game from the two rows. They know the rules, and a move that breaks them is left out and shown as such. If
 one phone has lost something, the two give each other their rows.
 
+A phone knows its own moves again, and those of the phone it replaced. If you replace yours twice during a game, the new one can't tell whether the moves the other
+side has for you are real, and what they hid is lost. Then the game ends on both phones as one that couldn't be finished, and it doesn't count. A
+game that has ended already stays as it is for whoever saw the end.
+
 **Who begins** is up to the one who asks for the game. For a coin toss one phone sends the hash of a random number, the other sends a number of its
 own, and then the first shows what it had. Neither can choose what comes out.
 
