@@ -84,7 +84,8 @@ try {
   // The page that answers for him still runs.
   for (const [name, on, off] of [['dark', 'cmd uimode night yes', 'cmd uimode night no'], ['large', 'settings put system font_scale 2.0; wm density 280', 'settings put system font_scale 1.0; wm density 210']]) {
     console.log(`\nPages: ${name}`);
-    sh(on); await sleep(2500); await picture(`20-${name}-list`); sh('input keyevent HOME'); await sleep(800);
+    sh(on); await sleep(2500); await picture(`20-${name}-list`);
+    // The app stays open. What rings on top of the first page is only in the picture 14 of try_calls.mjs, since its window can't be read.
     await say('call-start|1|0'); await until('it rings', () => find('Answer'), 20000); await press('Answer', 500); await until('they talk', () => inCall('talking'), 20000);
     await say('call-picture|1|0'); await until('it is asked first', () => find('Watch'), 20000); await picture(`21-${name}-camera`); await say('call-picture|0|0'); await sleep(800);
     await cem('call-start|1|0'); await until('it knocks', () => find('Hold and answer'), 20000); await picture(`22-${name}-second`);

@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{sha256, Proof as Remover};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
+use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::device::{Answer, Request, SoftDevice};
@@ -98,17 +98,23 @@ impl Host for BadHost {
         self.through(|| self.real.now())
     }
     fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        self.hears(format_args!("put {lane:?} {secret:?} {number}"), block);
+        self.real.put_block(lane, secret, number, block)
+    }
+    fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
+        self.real.get_blocks(lanes)
+    }
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        self.hears(format_args!("put {sheet:?} {number}"), block);
         let (lose, t) = (self.trouble.lock().unwrap().lose, self.dice.lock().unwrap().next() % 100);
         if t < lose {
             return Ok(Put::Stored);
         }
-        self.through(|| self.real.put_block(lane, secret, number, block))
+        self.through(|| self.real.put_common(sheet, number, block))
     }
-    fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
-        self.hears(format_args!("get {lanes:?}"), &[]);
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        self.hears(format_args!("get {sheets:?}"), &[]);
         let t = *self.trouble.lock().unwrap();
-        let mut b = self.through(|| self.real.get_blocks(lanes))?;
+        let mut b = self.through(|| self.real.get_common(sheets))?;
         let mut d = self.dice.lock().unwrap();
         for l in &mut b.lanes {
             if d.chance(t.hide) && !l.is_empty() {
@@ -243,7 +249,14 @@ fn given(device: &SoftDevice, requests: &[Request], random: &mut dyn FnMut(&mut 
 
 fn give(a: Vec<Answer>, generation: u32, seal_generation: u32) -> Given {
     let [Answer::Watch(watch), Answer::Everyday(branch), Answer::Everyday(seal)] = &a[..] else { panic!() };
-    Given { watch: watch.clone(), branch: branch.clone(), generation, old: None, seal: seal.clone(), seal_generation }
+    Given {
+        watch: watch.clone(),
+        branch: branch.clone(),
+        generation,
+        old: None,
+        seal: Given::seal(seal),
+        seal_generation,
+    }
 }
 
 fn games_of(p: &Person, n: u32) -> HashMap<Id, Play> {

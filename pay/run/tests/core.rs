@@ -272,6 +272,46 @@ fn stuck_and_lost() {
     assert_eq!(t.a.purse.rail.balance(), have);
 }
 
+/// Ten small things on a tab, one payment for all of them, and a phone that is lost after that.
+#[test]
+#[ignore = "needs Bitcoin Core"]
+fn a_tab_through_bitcoin_core() {
+    let mut t = Try::new("tab", 7670);
+    t.fund(0, 100_000);
+    t.a.purse.person(1, [2; 32]);
+    t.b.purse.person(1, [1; 32]);
+    t.a.purse.tab_limit(1, 50_000, &mut random).unwrap();
+    t.b.purse.tab_limit(1, 50_000, &mut random).unwrap();
+    t.talk();
+    for n in 1..=10 {
+        t.b.purse.tab_line(1, true, n * 500, "Coffee", 0, &mut random).unwrap();
+    }
+    t.talk();
+    assert_eq!((t.a.purse.owed(1), t.b.purse.owed(1)), (Some(-27_500), Some(27_500)));
+    let q = t.a.purse.quote(&Want::Pay { who: 1, amount: 27_500 }, Some(2_000)).unwrap();
+    let id = t.a.purse.settle(1, 27_500, 11, &q, true, 0, &mut random).unwrap();
+    assert_eq!(t.a.send().unwrap(), 1);
+    t.talk();
+    assert!(t.pool().contains('"') && t.a.purse.owed(1) == Some(-27_500));
+    t.mine(1);
+    assert_eq!((t.a.purse.owed(1), t.b.purse.owed(1)), (Some(0), Some(0)));
+
+    let list = t.a.purse.listed()[0].1;
+    let root = t.root.join("a2");
+    let _ = std::fs::remove_dir_all(&root);
+    t.a = Person::restore(&seed(0), &root, [3; 32], &[t.core.node()]).unwrap();
+    t.a.purse.contact(1, true, &mut random);
+    t.a.purse.person(1, [2; 32]);
+    for _ in 0..3 {
+        t.look();
+    }
+    assert_eq!((t.a.purse.owed(1), t.b.purse.owed(1)), (Some(0), Some(0)));
+    assert_eq!((t.a.purse.whole(1, &list), t.a.purse.gave_wrong(1)), ([true, true], false));
+    assert_eq!(t.a.purse.payment(&id).unwrap().purpose, suite_pay::purse::Purpose::Tab(0));
+    t.a = Person::open(&root, [3; 32], &[t.core.node()]).unwrap();
+    assert_eq!(t.a.purse.owed(1), Some(0));
+}
+
 /// Bitcoin Core makes the same addresses from the words.
 #[test]
 #[ignore = "needs Bitcoin Core"]

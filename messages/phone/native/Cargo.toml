@@ -10,5 +10,6 @@ name = "messages_phone"
 crate-type = ["staticlib"]
 
 [dependencies]
+suite-core = { path = "../../../core" }
 suite-messages = { path = "../.." }
 suite-messages-run = { path = "../../run" }

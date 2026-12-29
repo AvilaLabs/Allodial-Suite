@@ -35,7 +35,7 @@ final class Add extends Page {
         LinearLayout k = Look.card(c, 0);
         Look.line(k, R.drawable.i_forward, "Send an invitation", "Through any app. Afterwards you compare four words on a call.", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> name(on, "Who is it for?", "Make the invitation", n -> invite(n, true)));
-        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the letters that somebody sent you.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
+        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message that somebody sent you.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
         return Look.scroll(c);
     }
 
@@ -96,8 +96,14 @@ final class Add extends Page {
 
     /** The camera first. Who it is can be typed after that, when the other phone isn't held up any more. */
     private void scan() {
-        on.camera(() -> on.push(new Scan(on, "Scan their code", "It's under Add someone, Show my code.", t -> name(on, "Who is it?", "Add", n ->
+        on.camera(() -> on.push(new Scan<>(on, "Scan their code", "It's under Add someone, Show my code.", Add::invitation, t -> name(on, "Who is it?", "Add", n ->
             on.act(() -> Core.json("accept", t, n, 1), r -> instead(new Person(on, r.optInt("n"), Person.NEAR)))))));
+    }
+
+    /** Whoever shows the code of their server by mistake is told so while the camera is still on. */
+    private static String invitation(String code) throws Core.Problem {
+        if (!code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1")) throw new Core.Problem("This isn't an invitation. Look for Show my code on their phone.");
+        return code;
     }
 
     private void letters() {
@@ -119,25 +125,24 @@ final class Add extends Page {
         Look.add(s.in, f, 10);
         name.setSingleLine();
         Look.add(s.in, Look.text(on, "Your key signs under this name for them, and they can see it.", 14, R.color.dim), 8);
+        var wrong = Look.wrong(s.in, l, name);
         Look.add(s.in, Look.pill(on, Look.FULL, "Add", () -> {
             if (name.getText().toString().isBlank()) {
-                on.tell("Type a name first.");
+                wrong.accept("Type a name first.");
                 return;
             }
-            on.act(() -> Core.json("accept", l.getText(), name.getText()), r -> {
+            on.act(() -> Core.json("accept", Draft.read(l.getText().toString()).code, name.getText()), r -> {
                 s.close();
                 instead(new Talk(on, r.optInt("n")));
-            });
+            }, wrong);
         }), 16);
     }
 
-    /** What was copied last. If words stand around the letters, they are left out. */
+    /** What was copied last. The words around the letters may stay, since they are looked for later. */
     private String pasted() {
         ClipData d = on.getSystemService(ClipboardManager.class).getPrimaryClip();
         CharSequence t = d == null || d.getItemCount() == 0 ? null : d.getItemAt(0).coerceToText(on);
-        String best = "";
-        for (String word : (t == null ? "" : t.toString()).split("\\s+")) if (word.length() > best.length()) best = word;
-        if (best.isEmpty()) on.tell("Copy the invitation first.");
-        return best;
+        if (t == null || t.toString().isBlank()) on.tell("Copy the invitation first.");
+        return t == null ? "" : t.toString().trim();
     }
 }

@@ -26,6 +26,7 @@ import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.system.ErrnoException;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.view.WindowInsets;
@@ -50,6 +51,9 @@ import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
+import org.avilalabs.allodialhandover.Ask;
+import org.avilalabs.allodialhandover.Kin;
+import org.avilalabs.allodialhandover.Part;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -374,6 +378,7 @@ public final class MainActivity extends Activity {
                     edges();
                 }
                 case "leave" -> moveTaskToBack(true);
+                case "tick" -> web.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                 case "print" -> print(Files.clean(m.getString("name")), m.optDouble("w", 210), m.optDouble("h", 297));
                 case "save" -> save(n, Files.clean(m.getString("name")));
                 case "camera" -> film(yes -> {
@@ -385,6 +390,23 @@ public final class MainActivity extends Activity {
                     if (why != null) o.put("why", why);
                     else o.put("on", lock.asks());
                 }));
+                // What Messages gets, or has. The page hands a part over and can't have it back.
+                case "both" -> reply(n, this::both);
+                case "choose" -> {
+                    Part.choose(this, m.getInt("choice"));
+                    reply(n, this::both);
+                }
+                case "keep" -> {
+                    byte[] part = Core.unhex(m.getString("part"));
+                    boolean kept = Part.keep(this, Give.RUST, part);
+                    java.util.Arrays.fill(part, (byte) 0);
+                    reply(n, o -> o.put("on", kept));
+                }
+                case "fetch" -> Ask.start(this, Give.RUST, Kin.MESSAGES, new Ask.Then() {
+                    @Override public void got(byte[] drawing, byte[] part) { reply(n, o -> o.put("drawing", Core.hex(drawing)).put("part", Core.hex(part))); }
+
+                    @Override public void not(int why) { reply(n, o -> o.put("not", why)); }
+                });
                 case "sign" -> {
                     String kind = m.getString("kind");
                     if (!KINDS.contains(kind)) return;
@@ -397,6 +419,10 @@ public final class MainActivity extends Activity {
         } catch (JSONException | IllegalArgumentException e) {
             // Not something the page says.
         }
+    }
+
+    private void both(JSONObject o) throws JSONException {
+        o.put("there", Kin.is(this, Kin.MESSAGES)).put("can", Part.can(this)).put("kept", Part.is(this)).put("choice", Part.choice(this));
     }
 
     private void flag(int flag, boolean on) {

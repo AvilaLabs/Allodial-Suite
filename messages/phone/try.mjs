@@ -3,13 +3,15 @@
 //   node messages/phone/try.mjs emulator-5554 messages.apk allodial-messages [FOLDER]
 //
 // The second file is the build for the emulator, the third the program from messages/run. With a folder it also puts a picture of
-// each page there, light and dark. It wants an emulator that `adb root` works in, and never touches anything else that is connected.
+// each page there, light and dark. With LOOKS=1 it leaves out what comes between writing and those pages. It wants an emulator that
+// `adb root` works in, and never touches anything else that is connected.
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
+import { begin, PART } from './begin.mjs';
 
 const [serial, apk, program, shots] = process.argv.slice(2), APP = 'org.avilalabs.allodialmessages';
 const SDK = process.env.ANDROID_SDK || join(process.env.HOME, 'Android/Sdk');
@@ -21,6 +23,7 @@ const dir = mkdtempSync(join(tmpdir(), 'messages-')), PLACE = 'Quillfeather';
 let bad = 0;
 const check = (what, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'BAD '} ${what}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 400)}`); return ok; };
 async function until(what, f, ms = 25000) {
+  ms *= process.env.PATIENCE || 1;
   const t = Date.now();
   let v, e;
   do { try { e = null; v = await f(); } catch (x) { v = null; e = x.message; } if (v) break; await sleep(200); } while (Date.now() - t < ms);
@@ -45,19 +48,32 @@ function everything() {
     // Words with quotes in them stand between single ones.
     const at = (k) => { const m = new RegExp(` ${k}=(?:"([^"]*)"|'([^']*)')`).exec(n); return words(m?.[1] ?? m?.[2] ?? ''); };
     const [a, b, c, d] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(n).slice(1).map(Number);
-    return { key: at('class').endsWith('Keyboard$Key'), says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', left: a, top: b, right: c, low: d };
+    return { key: at('class').endsWith('Keyboard$Key'), says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', on: [at('selected'), at('checked')].includes('true'), left: a, top: b, right: c, low: d };
   }).filter((n) => n.says && n.right > n.left && n.low > n.top);
 }
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
 const sees = (what, words, ms) => until(what, () => find(words), ms);
+const away = async (what, words) => { await sleep(500); check(what, !find(words), screen().map((x) => x.says).join(' / ')); };
 const touch = (n) => sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1}`);
+const taps = new Map(); // each button, how often it was pressed and how often that took another tap
+const tapped = (b, more) => { const t = taps.get(b) || [0, 0]; taps.set(b, [t[0] + 1, t[1] + (more > 0)]); if (more) console.log(`     tapped ${more + 1} times: ${b}`); };
+/** A lost tap happens to any button. One that never works at the first tap has something wrong with it. */
+function countTaps() {
+  const again = [...taps].filter(([, t]) => t[1]);
+  console.log(`     ${again.reduce((n, [, t]) => n + t[1], 0)} of ${[...taps.values()].reduce((n, t) => n + t[0], 0)} presses took another tap${again.length ? `: ${again.map(([b, t]) => `${b} (${t[1]} of ${t[0]})`).join(', ')}` : ''}`);
+  for (const [b, t] of again) if (t[0] > 1 && t[0] === t[1]) check(`${b} works at the first tap`, false, t);
+}
 async function press(words, rest = 700, last = false) {
   const t = Date.now();
   let n;
-  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 20000) await sleep(200);
+  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 20000 * (process.env.PATIENCE || 1)) await sleep(200);
   if (!n) { check(`there is ${words}`, false, screen().map((x) => x.says).join(' / ')); return; }
-  touch(n);
-  await sleep(rest);
+  // On a busy computer the finger comes up so late that Android takes it for a long press. Then it taps again, as anybody would.
+  const seen = () => JSON.stringify(screen().map((x) => [x.says, x.left, x.top, x.on]));
+  let i = 0;
+  // What is chosen already stays as it is, such as the photos when the panel opens.
+  for (const was = process.env.PATIENCE && !n.on && seen(); ; i++) { touch(n); await sleep(rest); if (!was || i > 2 || seen() !== was) break; }
+  tapped(n.says, i);
 }
 async function hold(words) {
   const n = await sees(`there is ${words}`, words);
@@ -72,7 +88,7 @@ async function type(s) {
   for (let at = 0; at < s.length; at += 16) {
     sh(`input text '${s.slice(at, at + 16).replace(/ /g, '%s')}'`);
     const so = s.slice(0, at + 16);
-    for (const t = Date.now(); Date.now() - t < 12000 && !screen().some((n) => n.says.includes(so) || so.includes('$$') && n.says.includes('₿'));) await sleep(200);
+    for (const t = Date.now(); Date.now() - t < 12000 * (process.env.PATIENCE || 1) && !screen().some((n) => n.says.includes(so) || so.includes('$$') && n.says.includes('₿'));) await sleep(200);
   }
 }
 /** Fingers on the keys of the app. A key is called as it is read aloud. The words over the keys come first, and "I" can be one of them. */
@@ -178,24 +194,9 @@ try {
 
   console.log('\nThe first start');
   await start();
-  await press('Paste a code'); await press(/^allo/); await type(code); await press('Use it', 1200);
-  await picture('1-key');
-  await press('Create a key', 1500);
-  await sees('it shows the words', 'I wrote them down');
-  // "Word 3, zebra"
-  const mine = screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean).map((m) => m[2]);
-  check('there are twelve', mine.length === 12, mine.length);
-  await press('I wrote them down', 1500);
-  const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]);
-  check('it asks for some of them', asked.length > 0 && asked.length < 12, asked.length);
-  const letters26 = screen().filter((n) => /^[a-z]$/.test(n.says));
-  for (const w of asked) {
-    for (const l of w.slice(0, 4)) { const k = letters26.find((n) => n.says === l); if (k) touch(k); }
-    await sleep(300);
-    await press(w, 500, true);
-  }
-  await press('Your name', 700, true); await type('Ann'); await noKeys();
-  await press('Begin', 2500);
+  const { mine, asked } = await begin({ gone: away, press, type, noKeys, screen, touch, sleep, sees, picture: (n) => picture(`1-${n}`) }, code, 'Ann');
+  check('there are twelve words', mine.length === 12, mine.length);
+  check('it asks for three of them', asked.length === 3 && new Set(asked).size === 3, asked.length);
   await sees('the list is empty and says what to do', /Add someone|invit/i);
   await picture('1-empty');
 
@@ -205,7 +206,10 @@ try {
   await picture('2-add');
   await press('I got an invitation');
   await press('Name'); await type('Ben'); await noKeys();
-  await press('Letters of the invitation'); await type(letters); await noKeys();
+  await press('Letters of the invitation'); await type(letters.slice(0, 90)); await noKeys();
+  await press('Add', 1500);
+  await sees('half an invitation is told as such', PART); await picture('3-half');
+  await press(letters.slice(0, 90)); await type(letters.slice(90)); await away('the rest of it takes that away', PART); await noKeys();
   await press('Add', 1500);
   await sees('answering leads into the conversation', /^Message$/);
   await sees('with an offer to compare the words', 'Compare');
@@ -294,6 +298,7 @@ try {
   await press('half a thought'); sh('input keyevent MOVE_END'); for (let i = 0; i < 14; i++) sh('input keyevent DEL');
   await noKeys();
 
+  if (!process.env.LOOKS) {
   console.log('\nA photo');
   // A picture with a place written into it, as cameras do.
   const png = raw('exec-out', 'screencap', '-p'), note = Buffer.from(`tEXtLocation\0${PLACE}`, 'latin1');
@@ -460,6 +465,8 @@ try {
   await until('what is for Ben arrives once the host is back', () => last((e) => e.text === 'Back again'), 60000);
   check('and nothing else did', (await talk()).length === before + 1, (await talk()).slice(before));
 
+  }
+
   console.log('\nEvery page, light and dark');
   await list();
   for (const dark of shots ? [true, false] : [false]) {
@@ -476,7 +483,7 @@ try {
     await hold(/See you at eight/); await p('held'); await back();
     await press('Ben', 1500); await p('person'); await back();
     await list();
-    await press(/^Note to self, /, 1200); await p('self'); await press('Note to self', 1500); await p('self-details'); await list();
+    if (!process.env.LOOKS) { await press(/^Note to self, /, 1200); await p('self'); await press('Note to self', 1500); await p('self-details'); await list(); }
     await press('Search', 900); await type('eight'); await p('search'); await list();
     await press('Settings', 1000); await p('settings');
     await press(/^Lock old messages/, 900); await p('lock-old'); await back();
@@ -519,5 +526,6 @@ try {
   for (const p of ours) p.kill();
   rmSync(dir, { recursive: true, force: true });
 }
+countTaps();
 console.log(bad ? `\n${bad} BAD` : '\nAll of it works.');
 process.exit(bad ? 1 : 0);

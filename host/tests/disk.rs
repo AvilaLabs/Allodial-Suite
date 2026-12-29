@@ -19,6 +19,8 @@ fn folder(name: &str) -> PathBuf {
 fn the_same_as_in_memory() {
     let dir = folder("same");
     let memory = MemoryHost::default();
+    let today = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() / 86_400;
+    *memory.time.lock().unwrap() = today * 86_400;
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let client = at(&l.local_addr().unwrap().to_string());
     let disk = Arc::new(DiskHost::open(&dir).unwrap());
@@ -31,7 +33,18 @@ fn the_same_as_in_memory() {
     };
     for _ in 0..3000 {
         let name = [dice(5) as u8; 32];
-        match dice(5) {
+        match dice(6) {
+            5 => {
+                // A common lane: near days and far ones, numbers in order, some that come again and some far ahead.
+                let sheet = (today - 2 + dice(5), [0, 1, 63, 64][dice(4) as usize]);
+                let last = memory.common.lock().unwrap().get(&sheet).and_then(|l| l.keys().last().copied());
+                let number = last.map_or(0, |l| l + 1) - u32::from(last.is_some() && dice(4) == 0)
+                    + if dice(5) == 0 { 4095 + dice(2) as u32 } else { 0 };
+                let block = vec![dice(3) as u8; BLOCK];
+                assert_eq!(memory.put_common(sheet, number, &block), client.put_common(sheet, number, &block));
+                let ask: Vec<_> = (0..5).map(|d| ((today - 2 + d, 1), dice(400) as u32)).collect();
+                assert_eq!(memory.get_common(&ask).unwrap(), client.get_common(&ask).unwrap());
+            }
             0 | 1 => {
                 // Blocks come in order. One that comes again gets the answer that fits what is there.
                 let last = memory.lanes.lock().unwrap().get(&name).and_then(|l| l.blocks.keys().last().copied());
@@ -124,6 +137,23 @@ fn a_piece_that_goes() {
     h.sweep(now + 3 * LEAVING).unwrap();
     assert_eq!(h.have(&names).unwrap(), [Have::Yes; 3]);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A host that doesn't know the common lanes yet.
+#[test]
+fn an_older_host_is_told_apart() {
+    struct Before;
+    impl suite_host::Carry for Before {
+        fn carry(&self, _: &[u8]) -> suite_core::Result<Vec<u8>> {
+            Err(suite_host::refusal(b"not a request this host knows"))
+        }
+    }
+    let far = suite_host::Far(Before);
+    let e =
+        [far.put_common((20_000, 0), 0, &[0; BLOCK]).unwrap_err(), far.get_common(&[((20_000, 0), 0)]).unwrap_err()];
+    assert!(e.iter().all(|e| e.to_string().contains("this server is older than the app")), "{e:?}");
+    // Anything else it refuses stays as it said it.
+    assert!(!far.get_blocks(&[]).unwrap_err().to_string().contains("older"));
 }
 
 #[test]

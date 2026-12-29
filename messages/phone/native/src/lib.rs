@@ -5,6 +5,7 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
+use suite_core::part;
 use suite_messages::qr;
 use suite_messages_run::app::App;
 
@@ -54,6 +55,12 @@ fn answer(args: &[Vec<u8>]) -> Result<Vec<u8>, String> {
         "read" => {
             let (w, h) = (word(2).parse().unwrap_or(0), word(3).parse().unwrap_or(0));
             Ok(args.get(1).and_then(|p| qr::read(p, w, h)).unwrap_or_default().into_bytes())
+        }
+        // What goes from one app to another on this phone (core/src/part.rs).
+        "part" => {
+            let raw = |i: usize| args.get(i).map(Vec::as_slice).unwrap_or_default();
+            let what = word(1).parse().map_err(|_| "This isn't a command.")?;
+            part::run(what, suite_messages_run::random, raw(2), raw(3)).ok_or_else(|| "This can't be read.".into())
         }
         _ => APP.get().ok_or("The notes aren't open.")?.call(args),
     }

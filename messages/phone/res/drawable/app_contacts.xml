@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by signs.mjs -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="28dp" android:height="28dp" android:viewportWidth="28" android:viewportHeight="28">
+    <path android:fillColor="#ffffff" android:fillAlpha=".26" android:pathData="M4.5 23.5C5 17.5 9 15.5 14 15.5S23 17.5 23.5 23.5z" />
+    <path android:strokeColor="#ffffff" android:strokeWidth="2" android:strokeLineJoin="round" android:strokeLineCap="butt" android:pathData="M4.5 23.5C5 17.5 9 15.5 14 15.5S23 17.5 23.5 23.5z" />
+    <path android:fillColor="#ffffff" android:fillAlpha=".26" android:pathData="M9.4,8 a4.6,4.6 0 1 1 9.2,0 a4.6,4.6 0 1 1 -9.2,0 Z" />
+    <path android:strokeColor="#ffffff" android:strokeWidth="2" android:strokeLineJoin="miter" android:strokeLineCap="butt" android:pathData="M9.4,8 a4.6,4.6 0 1 1 9.2,0 a4.6,4.6 0 1 1 -9.2,0 Z" />
+    <path android:fillColor="#ffffff" android:fillAlpha="1" android:pathData="M1.9,23.5 a2.6,2.6 0 1 1 5.2,0 a2.6,2.6 0 1 1 -5.2,0 Z" />
+    <path android:fillColor="#ffffff" android:fillAlpha="1" android:pathData="M20.9,23.5 a2.6,2.6 0 1 1 5.2,0 a2.6,2.6 0 1 1 -5.2,0 Z" />
+</vector>

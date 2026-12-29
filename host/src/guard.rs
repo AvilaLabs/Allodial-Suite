@@ -5,14 +5,14 @@
 
 use crate::calls::{Calls, Guest, Packets, STREAM};
 use crate::server::reply;
-use crate::{refusal, Carry, Far, LARGEST};
+use crate::{refusal, Carry, Far, LARGEST, PUT_COMMON};
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use suite_core::host::Host;
 use suite_core::tunnel::{answer, knock, Door, Ends, Way, HEAD, HELLO};
 use suite_core::{Fail, Result};
@@ -25,8 +25,12 @@ const KNOCKING: usize = 64;
 const FROM_ONE: usize = 8;
 const PATIENCE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_secs(60);
+/// Blocks a second for the common lane from one address, and how many can come at once. A program puts one a second at most, and large
+/// files don't go this way. Who sends more has to wait, so filling a day from one address takes almost four hours.
+const BLOCKS: f64 = 20.0;
+const BURST: f64 = 200.0;
 
-fn random(b: &mut [u8]) {
+pub fn random(b: &mut [u8]) {
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(b)).expect("no randomness from the system");
 }
 
@@ -61,6 +65,26 @@ struct Guests {
     inside: usize,
     knocking: usize,
     from: HashMap<IpAddr, usize>,
+    /// What each address may still send at once, and when that was worked out.
+    blocks: HashMap<IpAddr, (f64, Instant)>,
+}
+
+impl Guests {
+    /// How long a block for the common lane from there has to wait.
+    fn wait(&mut self, from: IpAddr, now: Instant) -> Duration {
+        // Somebody with IPv6 has a whole network of addresses.
+        let from = match from {
+            IpAddr::V6(a) if a.to_ipv4_mapped().is_none() => IpAddr::V6((u128::from(a) >> 64 << 64).into()),
+            a => a,
+        };
+        let full = |(left, at): (f64, Instant)| (left + BLOCKS * now.duration_since(at).as_secs_f64()).min(BURST);
+        if self.blocks.len() > 4096 {
+            self.blocks.retain(|_, b| full(*b) < BURST);
+        }
+        let b = self.blocks.entry(from).or_insert((BURST, now));
+        *b = (full(*b) - 1.0, now);
+        Duration::from_secs_f64((-b.0 / BLOCKS).max(0.0))
+    }
 }
 
 /// A place among those who knock, and then among those inside. It is free again when this is dropped.
@@ -89,6 +113,10 @@ impl Place {
                 g.from.remove(from);
             }
         }
+    }
+
+    fn wait(&self) -> Duration {
+        self.guests.lock().unwrap_or_else(|e| e.into_inner()).wait(self.from, Instant::now())
     }
 
     fn enter(&mut self) -> bool {
@@ -146,10 +174,10 @@ fn talk(
     s.set_write_timeout(Some(QUIET))?;
     let mut hello = [0; HELLO];
     // All of it has to be there in time, and not only the next byte.
-    let until = std::time::Instant::now() + PATIENCE;
+    let until = Instant::now() + PATIENCE;
     let mut have = 0;
     while have < HELLO {
-        let left = until.checked_duration_since(std::time::Instant::now()).filter(|d| !d.is_zero());
+        let left = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero());
         s.set_read_timeout(Some(left.ok_or(ErrorKind::TimedOut)?))?;
         match s.read(&mut hello[have..])? {
             0 => return Ok(()),
@@ -158,7 +186,7 @@ fn talk(
     }
     let Some((back, mut ends)) = answer(door, &hello, &mut random) else {
         // It looks the same from outside as a host that waits for more.
-        if let Some(left) = until.checked_duration_since(std::time::Instant::now()).filter(|d| !d.is_zero()) {
+        if let Some(left) = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
             std::thread::sleep(left);
         }
         return Ok(());
@@ -176,6 +204,9 @@ fn talk(
         if let (Some(c), [STREAM]) = (calls, &body[..]) {
             s.write_all(&ends.write(&[0]))?;
             return c.stream(s, ends);
+        }
+        if body.first() == Some(&PUT_COMMON) {
+            std::thread::sleep(place.wait());
         }
         let (how, body) = match calls.and_then(|c| c.reply(&mut guest, &body)) {
             Some(Ok(b)) => (0, b),
@@ -426,5 +457,34 @@ impl Carry for Line {
         let a = Self::once(&mut c, body).map_err(trouble)?;
         *open = Some((c.0, c.1, SystemTime::now()));
         judge(a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_phone_never_waits_and_who_fills_the_lane_does() {
+        let (mut g, start) = (Guests::default(), Instant::now());
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let (home, other): (IpAddr, IpAddr) = ("10.0.0.1".parse().unwrap(), "10.0.0.2".parse().unwrap());
+        // Ten phones behind one address, each with a block a second, for an hour.
+        for i in 0..36_000 {
+            assert_eq!(g.wait(home, at(i * 100)), Duration::ZERO);
+        }
+        // Somebody who sends as fast as they can over many connections.
+        let end = at(3_600_000);
+        let last = (0..10_000).map(|_| g.wait(home, end)).last().unwrap();
+        assert!((480..500).contains(&last.as_secs()), "{last:?}");
+        assert_eq!(g.wait(other, end), Duration::ZERO);
+        // The addresses of one network with IPv6 count as one.
+        let six = |n: u128| IpAddr::V6(((0x2001_0db8 << 96) + n).into());
+        assert!((0..300).map(|n| g.wait(six(n), end)).last().unwrap() > Duration::ZERO);
+        // What is full again needn't be remembered.
+        for n in 0..5000 {
+            g.wait(IpAddr::V6((n << 64).into()), at(9_000_000));
+        }
+        assert!(g.blocks.len() <= 5000);
     }
 }

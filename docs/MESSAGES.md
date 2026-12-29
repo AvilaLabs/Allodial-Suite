@@ -148,7 +148,8 @@ unsent is erased on both phones, and a line says that something was there. The o
 Erasing works because the other program goes along with it, so it doesn't help against somebody whose program keeps everything.
 
 **The app lock** asks for your fingerprint or screen lock when you come back after a minute. It is off at first. It hides the app from somebody who holds your unlocked
-phone, and doesn't seal anything beyond what section 7 says. Screenshots are allowed unless you turn them off. Pages with the words of a key can't be captured in any case.
+phone, and doesn't seal anything beyond what section 7 says. Screenshots are allowed unless you turn them off. Pages with the words of a key can't be captured in any
+case, and neither can the field for a code or an invitation at the first start.
 
 **The keyboard** is part of the app and there from the first tap, with nothing to install or switch on. It is the one from [Allodial Keyboard](KEYBOARD.md), and it stands
 in the window of the app. As long as you use it, your phone's keyboard gets no connection to the fields and doesn't see what you write. Android's own check of the spelling is
@@ -195,10 +196,9 @@ Android's key store, and a hacked phone can use that.
 the block is random bytes, and a real one looks the same. The time between two is drawn at random around a mean, ten seconds in real use, as in Loopix (Piotrowska and
 others, 2017). So the moment of a block says nothing, and neither do two blocks together.
 
-All programs on a host write into the same lane. It has a new name every day that anybody can work out. Every program reads all of
-it and keeps the blocks whose tags it knows. The host sees that everybody asks for the same thing, and learns nothing from that about who
-writes with whom. Bitcoin nodes get their
-blocks in the same way.
+All programs on a host write into the same lane, and there is one for each day. It belongs to nobody. The host keeps it apart from the lanes of Drive, which each
+have a writer, so nobody can take it for themselves by being the first to write there. Every program reads all of it and keeps the blocks whose tags it knows. The
+host sees that everybody asks for the same thing, and learns nothing from that about who writes with whom. Bitcoin nodes get their blocks in the same way.
 
 Lanes of their own for each pair of people would be cheaper to read. The host would then see one connection write a lane and another read
 it, and that is who knows whom. We don't offer that.
@@ -244,8 +244,9 @@ like that.
 **What is missing in the host.** All of this works over the requests that there are. Three things would make it better.
 
 - A request to add a block at the end of a common lane. Now a program asks for a number, and has to try again if somebody was faster.
-- Some limit on writing. Anybody who can reach the host can fill the lane with rubbish, or put a block under the last number there is so
-  that nobody can write after it. The programs then go on in a second lane, and there are 64 for a day. After that the messages of that day stop.
+- A better limit on writing. The host takes 20 blocks a second from one address and lets more of them wait. Anybody who was let in can fill the lane with rubbish.
+  The host takes blocks for yesterday, today and tomorrow only, and no number that is more than 4096 beyond the last one. So it takes at least 4096 blocks to close a
+  sheet, which is one part of the lane, and the programs then go on in the next. There are 64 for a day. After that the messages of that day stop.
 - A way to remove old days.
 
 **The connection** to a host that isn't on the same computer is protected. The host gives out a code with its address, its key and a pass. It follows the
@@ -533,7 +534,8 @@ moves on real hardware hasn't been measured, and it hasn't run with a real devic
 
 **What is still weak.**
 
-- Anybody who can reach the host can stop it for a day by filling the lanes.
+- Anybody who was let in to a host can stop it for a day by filling the lane. That takes about 262,000 blocks, which is almost four hours from one address and less
+  from several. No message is lost, they go out the day after. All guests of a host have the same pass, so the host can't tell who it was.
 - On a small host, somebody who watches for weeks when programs come and go can guess who belongs together.
 - The first meeting trusts the phone. If it is already hacked, it can give a wrong key for the device (section 11).
 - A contact can send so many messages that your phone gets full. You can remove the contact.

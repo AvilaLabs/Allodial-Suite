@@ -128,7 +128,10 @@ final class Tray extends FrameLayout {
     /** More is known about it. */
     private void ready(Pictures.Shot s) {
         int i = all.indexOf(s);
-        if (i < 0) return;
+        if (i < 0) {
+            Later.look();
+            return;
+        }
         if (s.bad) {
             waits = null;
             out(s);
@@ -158,12 +161,12 @@ final class Tray extends FrameLayout {
             }
         }
         // One that is just being written down doesn't have its number yet.
-        boolean waiting = busy > 0;
+        boolean waiting = busy > 0 || Later.comes(n);
         for (Pictures.Shot s : all) waiting |= !s.done();
         for (int i = 0; l != null && i < l.length() && !waiting; i++) {
             JSONObject o = l.optJSONObject(i);
             String id = o.optString("id");
-            boolean is = went.contains(id);
+            boolean is = went.contains(id) || Later.holds(id);
             for (Pictures.Shot s : all) is |= id.equals(s.id);
             if (is) continue;
             Pictures.Shot s = new Pictures.Shot(null, o.optBoolean("video"), !o.has("x"));
@@ -223,7 +226,10 @@ final class Tray extends FrameLayout {
         return true;
     }
 
-    /** Runs it as soon as everything is ready, unless something goes wrong or somebody goes away first. */
+    /** Whether it was sent and isn't ready yet. */
+    boolean waits() { return waits != null; }
+
+    /** Runs it as soon as everything is ready, unless something goes wrong. Whoever goes away first takes it along, see Later. */
     void when(Runnable r) {
         if (waits == r) return;
         waits = r;

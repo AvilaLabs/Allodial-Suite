@@ -45,6 +45,12 @@ pub trait Host: Send + Sync {
     fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put>;
     /// For each lane, its blocks from a number on, in order. A long answer comes in parts.
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks>;
+    /// Puts a block into a lane that everybody shares. It has a day and a sheet and no writer, so nobody can begin one with a secret
+    /// that the others don't have, and the host keeps these apart from the lanes with a name. It only takes blocks for days that are
+    /// near, and no number far beyond the last one, or a single block could close a sheet.
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put>;
+    /// As `get_blocks`, for those.
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks>;
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put>;
     /// The same for a piece that probably isn't needed for long, as when a document is saved every few seconds. It goes
     /// sooner after somebody asked for that, but only as long as nobody has taken that back or stored it as usual. After
@@ -56,6 +62,28 @@ pub trait Host: Send + Sync {
     fn have(&self, names: &[Name]) -> Result<Vec<Have>>;
     /// Lets pieces go, or says that they stay. Whoever stores one again says that as well.
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()>;
+}
+
+/// The day since 1970 and the sheet of it.
+pub type Sheet = (u64, u8);
+/// How many sheets a common lane has for a day.
+pub const SHEETS: u8 = 64;
+/// How far beyond the last number a block may be put. A host that was put back to an hour ago has fewer blocks than the programs have
+/// read, and they still have to be able to go on.
+pub const GAP: u32 = 4096;
+
+/// Why a block isn't taken into this sheet, if there is a reason. `next` is the number after the last one.
+pub fn common_refuses(now: u64, (day, sheet): Sheet, number: u32, next: u32) -> Option<Fail> {
+    let why = if sheet >= SHEETS {
+        "has no such sheet"
+    } else if (now / 86_400).abs_diff(day) > 1 {
+        "takes blocks for yesterday, today and tomorrow only"
+    } else if number >= next.saturating_add(GAP) {
+        "takes no number that is so far ahead"
+    } else {
+        return None;
+    };
+    Some(Fail::Host(why.into()))
 }
 
 #[derive(Default)]
@@ -70,6 +98,7 @@ pub struct MemoryHost {
     pub limit: usize,
     pub time: Mutex<u64>,
     pub lanes: Mutex<HashMap<Name, MemoryLane>>,
+    pub common: Mutex<BTreeMap<Sheet, BTreeMap<u32, Vec<u8>>>>,
     pub pieces: Mutex<HashMap<Name, Vec<u8>>>,
     /// The ones that go, and since when.
     pub leaving: Mutex<HashMap<Name, u64>>,
@@ -83,11 +112,43 @@ impl Default for MemoryHost {
             limit: 4096,
             time: Mutex::default(),
             lanes: Mutex::default(),
+            common: Mutex::default(),
             pieces: Mutex::default(),
             leaving: Mutex::default(),
             soon: Mutex::default(),
         }
     }
+}
+
+fn put_in(blocks: &mut BTreeMap<u32, Vec<u8>>, number: u32, block: &[u8]) -> Put {
+    match blocks.get(&number) {
+        Some(b) if b != block => Put::Taken,
+        Some(_) => Put::Stored,
+        None => {
+            blocks.insert(number, block.to_vec());
+            Put::Stored
+        }
+    }
+}
+
+fn some_of<'a>(lanes: impl Iterator<Item = (Option<&'a BTreeMap<u32, Vec<u8>>>, u32)>, mut room: usize) -> Blocks {
+    let mut out = Blocks::default();
+    for (lane, from) in lanes {
+        let mut blocks = vec![];
+        for (n, b) in lane.iter().flat_map(|l| l.range(from..)) {
+            if room == 0 {
+                out.more = true;
+                break;
+            }
+            room -= 1;
+            blocks.push((*n, b.clone()));
+        }
+        out.lanes.push(blocks);
+        if out.more {
+            break;
+        }
+    }
+    out
 }
 
 impl Host for MemoryHost {
@@ -112,35 +173,26 @@ impl Host for MemoryHost {
         if l.writer != writer {
             return Err(Fail::Host("not the writer of this lane".into()));
         }
-        match l.blocks.get(&number) {
-            Some(b) if b == block => Ok(Put::Stored),
-            Some(_) => Ok(Put::Taken),
-            None => {
-                l.blocks.insert(number, block.to_vec());
-                Ok(Put::Stored)
-            }
+        Ok(put_in(&mut l.blocks, number, block))
+    }
+
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        let (now, mut all) = (self.now()?, self.common.lock().unwrap());
+        let next = all.get(&sheet).and_then(|l| l.last_key_value()).map_or(0, |(n, _)| n.saturating_add(1));
+        match common_refuses(now, sheet, number, next) {
+            Some(why) => Err(why),
+            None => Ok(put_in(all.entry(sheet).or_default(), number, block)),
         }
+    }
+
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        let all = self.common.lock().unwrap();
+        Ok(some_of(sheets.iter().map(|(s, from)| (all.get(s), *from)), self.limit))
     }
 
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         let all = self.lanes.lock().unwrap();
-        let (mut out, mut room) = (Blocks::default(), self.limit);
-        for (name, from) in lanes {
-            let mut blocks = vec![];
-            for (n, b) in all.get(name).iter().flat_map(|l| l.blocks.range(from..)) {
-                if room == 0 {
-                    out.more = true;
-                    break;
-                }
-                room -= 1;
-                blocks.push((*n, b.clone()));
-            }
-            out.lanes.push(blocks);
-            if out.more {
-                break;
-            }
-        }
-        Ok(out)
+        Ok(some_of(lanes.iter().map(|(name, from)| (all.get(name).map(|l| &l.blocks), *from)), self.limit))
     }
 
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {

@@ -4,6 +4,20 @@ import { live, sleep, textOf } from './live.mjs';
 import { keyapp, everyday } from './keyapp.mjs';
 import { signing } from './signing.mjs';
 import { createServer, request } from 'node:http';
+import { createHash, createHmac, pbkdf2Sync } from 'node:crypto';
+/** The part for Drive from the words, as docs/WELCOME.md has it: a version, the mark, the number of the key and the key. Drive doesn't look at the mark. */
+function drivePart(words) {
+  const sha = (...b) => { const h = createHash('sha256'); b.forEach((x) => h.update(x)); return h.digest(); }, th = (tag, ...b) => sha(sha(tag), sha(tag), ...b);
+  const hmac = (key, ...b) => { const h = createHmac('sha512', key); b.forEach((x) => h.update(x)); return h.digest(); }, N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  let i = hmac('Bitcoin seed', pbkdf2Sync(words, 'mnemonic', 2048, 64, 'sha512'));
+  const context = th('authority/v0/context', 'program:allodial-suite'), path = [75698983, 0, 1, 0, 0, 4, 8, 12].map((n, k) => (k < 4 ? n : context.readUInt32BE(n)));
+  for (const step of path) {
+    const at = Buffer.alloc(4); at.writeUInt32BE((step | 0x80000000) >>> 0);
+    const key = i.subarray(0, 32), next = hmac(i.subarray(32), Buffer.from([0]), key, at), sum = (BigInt('0x' + next.subarray(0, 32).toString('hex')) + BigInt('0x' + key.toString('hex'))) % N;
+    i = Buffer.concat([Buffer.from(sum.toString(16).padStart(64, '0'), 'hex'), next.subarray(32)]);
+  }
+  return Buffer.concat([Buffer.from([1]), Buffer.alloc(8, 9), Buffer.alloc(4), th('authority/v0/encryption-key', i.subarray(0, 32))]).toString('hex');
+}
 await live('device-app', 7466, async (w) => {
   const { asked, reply, earlier, says, give, sure, start, opened } = keyapp(w), { lit, letters, opened: isOpen, eyes, window, is, press, begin, add, meet, choose, see, shown } = signing(w);
   const me = 'me', goOn = async (B, p, g) => { await p.js(`theNextKey(dialog(),null,()=>window.went=true)`); await p.js(`$('dialog.box').showModal()`); await give(B, p, 'Continue', me, g); await w.until('the new key is there', () => p.js('window.went')); await p.js(`($('dialog.box').shut(),window.went=false,real.nextKey(null))`); await w.until('and in use', () => p.js(`S.number===${g}&&!S.over`), 15000); };
@@ -33,15 +47,48 @@ await live('device-app', 7466, async (w) => {
   const door = createServer((q, r) => {
     if (q.url === '/lock') return r.end(Buffer.alloc(32, 7));
     if (q.url === '/phone/send.js') { r.setHeader('content-type', 'text/javascript'); return r.end(''); }
-    const there = `127.0.0.1:7466`, to = request({ host: '127.0.0.1', port: 7466, path: q.url, method: q.method, headers: { ...q.headers, host: there, ...(q.headers.origin && { origin: `http://${there}` }) } }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
+    const there = `127.0.0.1:${w.port}`, to = request({ host: '127.0.0.1', port: w.port, path: q.url, method: q.method, headers: { ...q.headers, host: there, ...(q.headers.origin && { origin: `http://${there}` }) } }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
     to.on('error', () => r.destroy()); r.on('close', () => to.destroy()); q.pipe(to);
   });
   await new Promise((ok) => door.listen(0, '127.0.0.1', ok));
-  const D = await w.browser(null, [`--host-resolver-rules=MAP allodial.invalid 127.0.0.1:${door.address().port}`, '--unsafely-treat-insecure-origin-as-secure=http://allodial.invalid']);
-  const d = await D.window('http://allodial.invalid/'); await d.c('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2, mobile: true });
-  await eyes(d); await d.js(`(()=>{const c=new MessageChannel();window.app=[];c.port2.onmessage=(e)=>app.push(JSON.parse(e.data));window.toPage=(m)=>c.port2.postMessage(JSON.stringify(m));dispatchEvent(new MessageEvent('message',{data:'allodial',ports:[c.port1]}));toPage({what:'hello',can:true,lock:false,signs:{}})})()`);
+  const hand = async (more = {}) => {
+    const B = await w.browser(null, [`--host-resolver-rules=MAP allodial.invalid 127.0.0.1:${door.address().port}`, '--unsafely-treat-insecure-origin-as-secure=http://allodial.invalid']);
+    const p = await B.window('http://allodial.invalid/'); await p.c('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2, mobile: true });
+    await eyes(p); await p.js(`(()=>{const c=new MessageChannel();window.app=[];window.kin={there:false,can:true,kept:false,choice:0,fetch:{not:0}};c.port2.onmessage=(e)=>{const m=JSON.parse(e.data),is=()=>({there:kin.there,can:kin.can,kept:kin.kept,choice:kin.choice});app.push(m);const r=m.what==='both'?is():m.what==='choose'?(kin.choice=m.choice,m.choice&&(kin.kept=false),is()):m.what==='keep'?{on:kin.kept=kin.can&&!kin.choice}:m.what==='fetch'?kin.fetch:null;if(r)toPage({n:m.n,...r})};window.toPage=(m)=>c.port2.postMessage(JSON.stringify(m));dispatchEvent(new MessageEvent('message',{data:'allodial',ports:[c.port1]}));Object.assign(kin,${JSON.stringify(more)});toPage({what:'hello',can:true,lock:false,signs:{}})})()`);
+    return [B, p];
+  };
+  // Somebody makes a key on it. The keyboard of the phone never comes up for the words, and there is no password.
+  const [, f] = await hand(), secret = () => f.js(`app.filter(m=>m.what==='secret').at(-1)?.on||false`), tap = (x) => f.js(`(()=>{for(const c of ${JSON.stringify(x)}){const b=[...document.querySelectorAll('.letters button')].find(b=>b.textContent===c);if(b.disabled)throw new Error('no '+c);b.click();if([...document.querySelectorAll('.now b')].every(b=>!b.textContent))return}const o=[...document.querySelectorAll('.offers button')].find(b=>b.textContent===${JSON.stringify(x)});o?.click()})()`);
+  await is(f, 'Your files, and only yours'); await f.shot('phone-start'); await press(f, 'This is my first one'); await is(f, 'An account you own'); await f.shot('phone-one'); await press(f, 'Next'); await f.shot('phone-reset'); await press(f, 'On a signing device'); await f.shot('phone-signer'); await press(f, 'Back'); await press(f, 'On this phone'); await is(f, 'This is your Allodial Key'); await w.until('it has settled', () => f.js(`!$('.waits')`)); w.check('the phone beats once', await f.js(`app.filter(m=>m.what==='tick').length`) === 1); await sleep(700); await f.shot('phone-made'); await press(f, 'Write it down'); await is(f, 'Write these words on paper'); await sleep(900); await f.shot('phone-write'); w.check('Android takes no pictures of the words', await secret());
+  const made = await f.js(`[...document.querySelectorAll('.words li')].map(l=>l.textContent)`); await press(f, 'They’re on my paper'); await is(f, 'Look at your paper'); w.check('nor of the page that asks for some', await secret()); w.check('there is no field that a keyboard comes up for', await f.js(`!document.querySelector('dialog.start :is(input,textarea)')`));
+  const three = await f.js(`[...document.querySelectorAll('.typed i')].map(e=>+e.textContent)`); await tap(made[three[0] - 1]); await tap(made[three[1] - 1].slice(0, 2)); await f.shot('phone-check'); await f.js(`document.querySelector('.pad').value=${JSON.stringify(`${made[three[0] - 1]} ${made[three[1] - 1]}`)}`); await tap(made[three[2] - 1]);
+  await is(f, 'Your key now opens Drive'); await sleep(900); await f.shot('phone-opens'); w.check('it says that the files are only here', await f.js(`/files are only on this phone/.test($('dialog.start').textContent)`)); w.check('and pictures are allowed again', !(await secret())); await press(f, 'Open Drive'); await w.until('Drive is open', isOpen(f));
+  // The same key on another phone, typed.
+  const [, g] = await hand(); await is(g, 'Your files, and only yours'); await press(g, 'I’ve used'); await press(g, 'On paper'); await is(g, 'Type your words'); await g.js(`(()=>{const p=document.querySelector('.pad');p.value=${JSON.stringify(made.slice(0, 7).join(' '))};p.dispatchEvent(new Event('input'))})()`); await g.shot('phone-typing');
+  await g.js(`(()=>{const p=document.querySelector('.pad');p.value=${JSON.stringify(made.join(' '))};p.dispatchEvent(new Event('input'))})()`); await press(g, 'Continue'); await w.until('the typed words open it', async () => await isOpen(g)() || /Your Allodial Key opens this too/.test(await says(g))); 
+  // Messages gets its part, which the page made while it had the words, and nothing of the words goes with it.
+  const kept = (p) => p.js(`app.filter(m=>m.what==='keep').map(m=>m.part)`), [part] = await kept(f);
+  w.check('there is a part for Messages', /^01[0-9a-f]{338}$/.test(part), part); w.check('typed words give the same one', (await kept(g)).join() === part);
+  // With Messages on the phone, it has the key already. The part is made up here from the words, in the way that Allodial Key has it.
+  const own = drivePart(made.join(' ')), drawing = 'c3'.repeat(16), [, m] = await hand({ there: true });
+  await is(m, 'Your files, and only yours'); await m.shot('phone-shared'); await press(m, 'Use the key from Allodial Messages'); await sleep(300); await is(m, 'Your files, and only yours'); w.check('a no changes nothing', !(await m.js('S.ready')));
+  for (const [why, title, name] of [[1, 'Messages has nothing for Drive', 'none'], [2, 'You wanted another key here', 'another'], [3, 'The answer of Messages can’t be read', 'wrong']]) {
+    await m.js(`kin.fetch={not:${why}}`); await press(m, 'Use the key from Allodial Messages'); await is(m, title); await m.shot('phone-shared-' + name); await press(m, 'Back'); await is(m, 'Your files, and only yours');
+  }
+  await m.js(`kin.fetch={drawing:'${drawing}',part:'00'}`); await press(m, 'Use the key from Allodial Messages'); await is(m, 'The answer of Messages can’t be read'); w.check('something else opens nothing', !(await m.js('S.ready'))); await press(m, 'Back');
+  await m.js(`kin.fetch={drawing:'${drawing}',part:'${own}'}`); await press(m, 'Use the key from Allodial Messages'); await is(m, 'Your Allodial Key opens this too'); await sleep(900); await m.shot('phone-shared-opens'); await press(m, 'Open Drive'); await w.until('it opens Drive without any words', isOpen(m));
+  w.check('it is the same key', await m.js('Me.string') === await f.js('Me.string')); w.check('and it has no words to make a part from', (await kept(m)).length === 0);
+  // Somebody wants it in another way.
+  const [, o] = await hand(); await is(o, 'Your files, and only yours'); await press(o, 'This is my first one'); await press(o, 'Next'); await press(o, 'Advanced'); await is(o, 'Messages and this key'); await sleep(400); await o.shot('phone-advanced');
+  await press(o, 'Another key for Messages'); await is(o, 'Nobody can reset it'); w.check('the app is told', await o.js('kin.choice') === 2); await press(o, 'Advanced'); await is(o, 'Messages and this key'); w.check('and it is still chosen', /Another key/.test(await o.js(`document.querySelector('.way[aria-pressed=true]').textContent`)));
+  await f.js(`$('dialog.start')&&[...document.querySelectorAll('dialog.start button')].at(-1).click()`); await f.js(`go('computers')`); await w.until('it can be changed later', () => f.js(`/There is a part for Messages/.test($('#page').textContent)`)); await f.js(`[...document.querySelectorAll('#page .way')].find(b=>/Keep nothing/.test(b.textContent)).scrollIntoView({block:'center'})`); await f.shot('phone-settings');
+  await f.js(`[...document.querySelectorAll('#page .way')].find(b=>/Keep nothing/.test(b.textContent)).click()`); await w.until('turning it off deletes it', () => f.js(`!kin.kept&&kin.choice===1&&/There is no part/.test($('#page').textContent)`));
+  const again = async (list) => { await f.js(`(()=>{const p=document.querySelector('dialog.box .pad');p.value=${JSON.stringify(list)};p.dispatchEvent(new Event('input'))})()`); await f.js(`$('dialog.box .solid').click()`); await sleep(500); };
+  await f.js(`[...document.querySelectorAll('#page .way')].find(b=>/Keep a part/.test(b.textContent)).click()`); await w.until('turning it on takes the words', () => f.js(`!!$('dialog.box .pad')`)); w.check('which no picture shows', await (async () => { await sleep(500); return secret(); })());
+  await again('legal winner thank year wave sausage worth useful legal winner thank yellow'); w.check('others don’t do', await f.js(`!kin.kept&&!!$('dialog.box')`)); await f.shot('phone-again'); await again(made.join(' ')); w.check('and the right ones do', await f.js(`kin.kept&&!$('dialog.box')`)); w.check('with the same part', (await kept(f)).at(-1) === part);
+  const [D, d] = await hand();
   const back = async () => { await d.js(`toPage({what:'back'})`); await sleep(400); }, left = () => d.js(`app.filter(m=>m.what==='leave').length`);
-  await eyes(c); await is(d, 'Your files, and only yours'); await press(d, 'I have an'); await is(d, 'Where is your key?'); await d.shot('phone-where'); w.check('the Allodial Key app isn’t offered on a phone', !(await d.js(`/Allodial Key app/.test($('dialog.start').textContent)`)));
+  await eyes(c); await is(d, 'Your files, and only yours'); await press(d, 'I’ve used'); await is(d, 'Where is your key?'); await d.shot('phone-where'); w.check('the Allodial Key app isn’t offered on a phone', !(await d.js(`/Allodial Key app/.test($('dialog.start').textContent)`)));
   await begin(d); await back(); await is(d, 'Where is your key?'); w.check('back goes back, and not out of the app', await left() === 0);
   await begin(d); await d.shot('phone-shows'); await add(c); await see(c, await shown(d)); await is(c, 'Do both show the same letters?'); await press(c, 'Yes, the same'); await is(c, 'Show this to the new device'); await press(d, 'Read its code'); await is(d, 'Read the code on the other one'); await see(d, await shown(c)); await is(d, 'Do both show the same letters?'); w.check('the letters are the same', await letters(c) === await letters(d));
   await back(); await is(d, 'Nothing was opened'); w.check('back is no, when it asks', await left() === 0 && !(await d.js('S.ready'))); await press(c, 'Done');

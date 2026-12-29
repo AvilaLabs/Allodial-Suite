@@ -101,7 +101,7 @@ pub fn reply(body: &[u8], host: &dyn Host) -> (&'static str, Vec<u8>) {
         Some(Err(Fail::Host(m))) => ("409 Conflict", m.into_bytes()),
         // What went wrong on this disk is nobody else's business.
         Some(Err(_)) => ("500 Internal Server Error", b"the host has trouble with its disk".to_vec()),
-        None => ("400 Bad Request", b"not a request this host knows".to_vec()),
+        None => ("400 Bad Request", crate::UNKNOWN.into()),
     }
 }
 
@@ -110,6 +110,8 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
         Ask::Now => host.now()?.to_be_bytes().to_vec(),
         Ask::PutBlock { lane, secret, number, block } => write_put(host.put_block(lane, secret, number, &block)?),
         Ask::GetBlocks(lanes) => write_blocks(&host.get_blocks(&lanes)?),
+        Ask::PutCommon { sheet, number, block } => write_put(host.put_common(sheet, number, &block)?),
+        Ask::GetCommon(sheets) => write_blocks(&host.get_common(&sheets)?),
         Ask::PutPiece { name, body, soon: false } => write_put(host.put_piece(name, &body)?),
         Ask::PutPiece { name, body, soon: true } => write_put(host.put_soon(name, &body)?),
         Ask::GetPiece(name) => match host.get_piece(name)? {

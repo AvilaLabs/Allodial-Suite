@@ -12,6 +12,7 @@ use suite_pay::keys::{signed, Account};
 use suite_pay::net::NET;
 use suite_pay::purse::{Purse, LIMIT};
 use suite_pay::rail::{Id, Notes, Rail, Want, Who, Why};
+use suite_pay::tab::{Entry, Nr, Tab};
 use suite_pay::tx::{sighash, Hash, In, Out, Point, Tx};
 use suite_pay::wallet::Wallet;
 
@@ -333,7 +334,8 @@ impl Person {
             words,
             purse: Purse::new(wallet, LIMIT),
             disk: Notes::new(),
-            dice: Dice(77 + words as u64),
+            // Another phone has other random numbers, also with the same words.
+            dice: Dice(77 + words as u64 + 1000 * u64::from(accounts)),
             keys,
         };
         p.write();
@@ -424,6 +426,40 @@ impl Person {
         self.act(Want::Pay { who, amount }, 2_000, None)
     }
 
+    /// Gets to know somebody by their words, which here stand for what stays the same for a person.
+    pub fn meet(&mut self, who: Who, words: usize, again: bool) {
+        let mut r = self.random();
+        self.purse.contact(who, again, &mut r);
+        self.purse.person(who, [words as u8 + 1; 32]);
+    }
+
+    pub fn limit(&mut self, who: Who, most: u64) -> Result<(), Why> {
+        let mut r = self.random();
+        self.purse.tab_limit(who, most, &mut r)
+    }
+
+    pub fn line(&mut self, who: Who, to_me: bool, amount: u64) -> Result<Nr, Why> {
+        let mut r = self.random();
+        self.purse.tab_line(who, to_me, amount, "Lunch", 1000, &mut r)
+    }
+
+    pub fn word(&mut self, who: Who, mine: bool, line: Nr, yes: bool) -> Result<(), Why> {
+        let mut r = self.random();
+        self.purse.tab_word(who, mine, line, yes, &mut r)
+    }
+
+    pub fn settle(&mut self, who: Who, amount: u64, rate: u64) -> Result<Id, Why> {
+        let q = self.purse.quote(&Want::Pay { who, amount }, Some(rate))?;
+        let seen = self.purse.tab(who).ok_or(Why::Unknown)?.ends()[1].0;
+        let mut r = self.random();
+        self.purse.settle(who, amount, seen, &q, true, 1000, &mut r)
+    }
+
+    pub fn next(&mut self, who: Who, left: i64) -> Result<(), Why> {
+        let mut r = self.random();
+        self.purse.tab_next(who, None, left, 50_000, &mut r)
+    }
+
     /// Writes its notes and gives the network what it has for it.
     pub fn send(&mut self, w: &mut World) {
         self.write();
@@ -445,8 +481,8 @@ impl Two {
         let w = World::new();
         let (mut a, mut b) = (Person::new("Ana", 0, &w), Person::new("Ben", 1, &w));
         for p in [&mut a, &mut b] {
+            p.meet(1, 1 - p.words, false);
             let mut r = p.random();
-            p.purse.contact(1, false, &mut r);
             p.purse.tend(&mut r);
         }
         let mut t = Two { w, a, b };
@@ -521,4 +557,52 @@ impl Two {
             }
         }
     }
+}
+
+/// What the lines come to, worked out another way than the program does it: every entry of both is looked at for each line.
+pub fn oracle(t: &Tab) -> Option<i64> {
+    let rows = [true, false].map(|m| t.entries(m).map(|(id, e)| (*id, e.clone())).collect::<Vec<_>>());
+    let mut sum = 0;
+    let befores = |s: usize| -> Vec<i64> {
+        let own = |e: &(Nr, Entry)| match e.1 {
+            Entry::Before { to_me, amount } => Some(if to_me == (s == 0) { amount as i64 } else { -(amount as i64) }),
+            _ => None,
+        };
+        rows[s].iter().filter_map(own).collect()
+    };
+    let (a, b) = (befores(0), befores(1));
+    if t.round > 0 {
+        // In the storms nobody changes their mind after both have agreed.
+        sum += *a.iter().find(|x| b.contains(x))?;
+    }
+    for side in 0..2 {
+        'line: for (n, (id, e)) in rows[side].iter().enumerate() {
+            let Entry::Line { to_me, amount, .. } = e else { continue };
+            for (by, words) in rows.iter().enumerate() {
+                let mut says = true;
+                for (k, (_, w)) in words.iter().enumerate() {
+                    let bound = |x: &(usize, &(Nr, Entry))| match x.1 .1 {
+                        Entry::Through(m) => {
+                            if by == side {
+                                x.0 > n
+                            } else {
+                                m as usize > n
+                            }
+                        }
+                        _ => false,
+                    };
+                    if let Entry::Word { mine, line, yes } = w {
+                        if *mine == (by == side) && line == id && !words.iter().enumerate().take(k).any(|x| bound(&x)) {
+                            says = *yes;
+                        }
+                    }
+                }
+                if !says {
+                    continue 'line;
+                }
+            }
+            sum += if *to_me == (side == 0) { *amount as i64 } else { -(*amount as i64) };
+        }
+    }
+    Some(sum)
 }

@@ -18,7 +18,7 @@ use crate::tree::{replace_hash, Branch, Watch, CHAT, SEAL};
 use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, RECORD_MOST, TEXT_MOST};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use suite_core::crypto::{open_piece, piece_name, seal_piece, BLOCK, PIECE_LARGE, PIECE_ROOM, PIECE_SMALL};
-use suite_core::host::{Blocks, Name, Put};
+use suite_core::host::{Blocks, Name, Put, Sheet};
 use suite_core::wire::{Reader, Writer};
 
 const INVITATION_DAYS: u64 = 14;
@@ -29,6 +29,13 @@ pub const COMMON: usize = 4;
 /// How much is fetched in a day because somebody announced it.
 const COMMON_DAY: usize = 64 << 20;
 const SPARE: usize = 16;
+/// So many pieces that couldn't be fetched are kept in mind, how long it takes at most until one of them is asked for again, and when
+/// that ends.
+const LATE: usize = 64;
+const LATE_MOST: u64 = 3600;
+const LATE_ENDS: u64 = 3 * 86400;
+/// How long it takes at most until a file that couldn't go is tried again.
+const HELD_MOST: u64 = 600;
 /// Of so many games the moves are sent again if the other side has lost something.
 const REMIND_MOST: usize = 12;
 /// The parts of a file under their names, as they are kept and as the host gets them.
@@ -223,6 +230,20 @@ pub struct Contact {
     pub score: BTreeMap<u8, [u64; 3]>,
 }
 
+/// Something that didn't work, since when, and when it is tried again. The longer it has gone on, the longer it waits.
+#[derive(Clone, Copy)]
+pub(crate) struct Trouble {
+    since: u64,
+    next: u64,
+}
+
+impl Trouble {
+    fn again(before: Option<&Trouble>, now: u64, most: u64) -> Trouble {
+        let since = before.map_or(now, |t| t.since).min(now);
+        Trouble { since, next: now + (now - since).clamp(2, most) }
+    }
+}
+
 struct Pending {
     tag: Tag,
     block: Vec<u8>,
@@ -238,6 +259,14 @@ pub struct Phone {
     /// Files whose record is on its way, to be announced when it is at the host.
     announce: Vec<(u32, u64, Vec<Name>)>,
     fetch: VecDeque<Name>,
+    /// Pieces that the host couldn't give. They are asked for again later, and hold up nothing meanwhile. After a restart it is right away.
+    /// Whether they are for us makes no difference, or the host could tell.
+    late: BTreeMap<Name, Trouble>,
+    /// Files that couldn't go to the host. The others go past them.
+    held: BTreeMap<Id, Trouble>,
+    pub(crate) book_late: Option<Trouble>,
+    /// The time at the host when it was last read.
+    clock: u64,
     fetched: (u64, usize),
     spare: VecDeque<(Name, Vec<u8>)>,
     /// The pieces that are on this phone.
@@ -813,11 +842,17 @@ pub struct Given {
     pub branch: Branch,
     pub generation: u32,
     pub old: Option<Branch>,
-    pub seal: Branch,
+    /// The public key that old messages are sealed for. The app has no use for the private one.
+    pub seal: Point,
     pub seal_generation: u32,
 }
 
 impl Given {
+    /// From a branch of SEAL, as a device gives it.
+    pub fn seal(branch: &Branch) -> Point {
+        branch.at(OLD_CONTEXT).point
+    }
+
     /// The requests for a first phone. The next ones are for a phone that replaces another.
     pub fn requests(generation: u32, seal_generation: u32) -> Vec<Request> {
         vec![
@@ -839,7 +874,7 @@ impl Phone {
             branch: given.branch,
             generation: given.generation,
             old: given.old,
-            seal: given.seal.at(OLD_CONTEXT).point,
+            seal: given.seal,
             seal_generation: given.seal_generation,
             pace,
             next_contact: 1,
@@ -860,6 +895,10 @@ impl Phone {
             loose: VecDeque::new(),
             announce: vec![],
             fetch: VecDeque::new(),
+            late: BTreeMap::new(),
+            held: BTreeMap::new(),
+            book_late: None,
+            clock: 0,
             fetched: (0, 0),
             spare: VecDeque::new(),
             pieces: HashSet::new(),
@@ -895,7 +934,7 @@ impl Phone {
             let (n, no, k) = (r.num()?.try_into().ok()?, r.num()?, r.num()?);
             announce.push((n, no, (0..k).map(|_| r.array()).collect::<Option<_>>()?));
         }
-        let mut p = Phone::with(me, Pool::read(&mut Reader(all.get("pool")?))?);
+        let mut p = Phone::with(me, Pool::read(&mut Reader(all.get("common")?))?);
         p.announce = announce;
         // What was announced is fetched after a restart too, whether or not it is for us. Otherwise the host could tell.
         p.fetch = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
@@ -946,8 +985,8 @@ impl Phone {
                 w.num(names.len() as u64);
                 names.iter().for_each(|n| w.raw(n));
             }
-            w.num(self.fetch.len() as u64);
-            self.fetch.iter().for_each(|n| w.raw(n));
+            w.num((self.fetch.len() + self.late.len()) as u64);
+            self.fetch.iter().chain(self.late.keys()).for_each(|n| w.raw(n));
             self.changed.insert("me".into(), Some(w.0));
         }
         // Blocks that aren't for us change only the place. It is enough to write that down now and then.
@@ -958,7 +997,7 @@ impl Phone {
         if others || at.saturating_sub(self.pool_kept) > 500 {
             let mut w = Writer::default();
             self.pool.write(&mut w);
-            self.changed.insert("pool".into(), Some(w.0));
+            self.changed.insert("common".into(), Some(w.0));
             self.pool_kept = at;
         }
         std::mem::take(&mut self.changed).into_iter().collect()
@@ -1405,16 +1444,48 @@ impl Phone {
     /// The parts of files that still have to be stored at the host.
     pub fn uploads(&self) -> Option<(u32, Id, Vec<Name>)> {
         self.contacts.iter().filter(|c| !c.is_alone()).find_map(|c| {
-            let e = c.log.values().find(|e| e.draft)?;
+            let e = c.log.values().find(|e| e.draft && self.held.get(&e.id).is_none_or(|t| t.next <= self.clock))?;
             let f = e.file()?;
             Some((c.n, e.id, f.parts.iter().map(|h| piece_name(&f.seal(), h)).collect()))
         })
+    }
+
+    /// A file that isn't at the host yet.
+    pub fn draft(&self, n: u32, id: &Id) -> Option<File> {
+        self.contact(n)?.entry(id).filter(|e| e.draft)?.file().cloned()
+    }
+
+    /// The host has something else under the name of one of its parts. It has a new key now, and so other names, and goes again.
+    pub fn sealed_anew(&mut self, n: u32, id: &Id, new: File, parts: Sealed) {
+        let Ok(i) = self.here(n) else { return };
+        let Some(e) = self.contacts[i].entry_mut(id).filter(|e| e.draft) else { return };
+        let Body::Said(What::File { file, .. }) = &mut e.body else { return };
+        let old = std::mem::replace(file, new.clone());
+        self.drop_parts(&old);
+        self.have(&new);
+        self.changed.extend(parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))));
+        self.keep(i, id);
+    }
+
+    /// A file couldn't go, and that lies in this one file.
+    pub fn upload_waits(&mut self, id: &Id, now: u64) {
+        self.held.insert(*id, Trouble::again(self.held.get(id), now, HELD_MOST));
+    }
+
+    /// The host didn't take the address book or couldn't show it.
+    pub fn book_waits(&mut self, now: u64) {
+        self.book_late = Some(Trouble::again(self.book_late.as_ref(), now, HELD_MOST));
+    }
+
+    pub fn book_is_due(&self, now: u64) -> bool {
+        self.book_late.is_none_or(|t| t.next <= now)
     }
 
     /// Its parts are at the host, so the message goes out. It keeps the place and the time at which it was sent, or it would jump under what
     /// was written while its parts were on their way.
     pub fn uploaded(&mut self, n: u32, id: &Id, now: u64) {
         let Ok(i) = self.at(n) else { return };
+        self.held.remove(id);
         let Some(e) = self.contacts[i].entry(id).filter(|e| e.draft).cloned() else { return };
         let (Some(file), Some(what)) = (e.file(), e.what().cloned()) else { return };
         let names: Vec<Name> = file.parts.iter().map(|h| piece_name(&file.seal(), h)).collect();
@@ -1716,6 +1787,7 @@ impl Phone {
 
     pub(crate) fn drop_file(&mut self, e: &Entry) {
         if let Some(f) = e.file() {
+            self.held.remove(&e.id);
             self.drop_parts(f);
         }
     }
@@ -1750,7 +1822,8 @@ impl Phone {
 
     /// Whether some of it is still being fetched.
     pub fn coming(&self, f: &File) -> bool {
-        f.parts.iter().any(|h| self.fetch.contains(&piece_name(&f.seal(), h)))
+        let mut names = f.parts.iter().map(|h| piece_name(&f.seal(), h));
+        names.any(|n| self.fetch.contains(&n) || self.late.contains_key(&n))
     }
 
     /// The names of a file's parts, if all of them are here.
@@ -1785,13 +1858,40 @@ impl Phone {
     }
 
     pub fn next_piece(&self) -> Option<Name> {
-        self.fetch.front().copied()
+        let late =
+            || self.late.iter().filter(|(_, t)| t.next <= self.clock).min_by_key(|(_, t)| t.next).map(|(n, _)| *n);
+        self.fetch.front().copied().or_else(late)
+    }
+
+    /// Whether it has the size of a piece. Everybody can see that, and only we whether the content is right. So a wrong size is asked for
+    /// again, and wrong content isn't, or the host would learn who it is for.
+    pub fn is_piece(body: &[u8]) -> bool {
+        body.len() == PIECE_SMALL || body.len() == PIECE_LARGE
+    }
+
+    /// It couldn't be fetched, and that lies in this one piece. The others go on.
+    pub fn piece_waits(&mut self, name: &Name, now: u64) {
+        self.fetch.retain(|n| n != name);
+        self.late.insert(*name, Trouble::again(self.late.get(name), now, LATE_MOST));
+        self.late.retain(|_, t| now < t.since + LATE_ENDS);
+        if self.late.len() > LATE {
+            if let Some(oldest) = self.late.iter().min_by_key(|(_, t)| t.since).map(|(n, _)| *n) {
+                self.late.remove(&oldest);
+            }
+        }
+        self.me_dirty = true;
+    }
+
+    /// The host can't be reached. When it is back, everything is tried at once.
+    pub fn host_gone(&mut self) {
+        self.late.values_mut().chain(self.held.values_mut()).chain(&mut self.book_late).for_each(|t| t.next = 0);
     }
 
     pub fn got_piece(&mut self, name: &Name, body: Option<Vec<u8>>) {
         self.fetch.retain(|n| n != name);
+        self.late.remove(name);
         self.me_dirty = true;
-        let Some(body) = body.filter(|b| b.len() == PIECE_SMALL || b.len() == PIECE_LARGE) else { return };
+        let Some(body) = body.filter(|b| Phone::is_piece(b)) else { return };
         self.fetched.1 += body.len();
         if self.is_wanted(name, &body) {
             self.pieces.insert(*name);
@@ -1831,12 +1931,13 @@ impl Phone {
 
     // ---- reading ----------------------------------------------------------------------------------------
 
-    pub fn ask(&mut self, now: u64) -> Vec<(Name, u32)> {
+    pub fn ask(&mut self, now: u64) -> Vec<(Sheet, u32)> {
         self.pool.ask(now)
     }
 
     /// Goes through what the host gave. False if there is more to read right away.
     pub fn took(&mut self, now: u64, blocks: &Blocks, random: Random) -> bool {
+        self.clock = now;
         let mut pool = self.pool.clone();
         let all = pool.took(now, blocks, &mut |at, b| self.block(at, b, now, random));
         self.pool = pool;
@@ -2287,13 +2388,13 @@ impl Phone {
 
     /// The next block and where it goes. There is always one, whether or not there is something to say.
     /// `changes` has to be written down before it is put.
-    pub fn putting(&mut self, now: u64, random: Random) -> (Name, Key, u32, Vec<u8>) {
+    pub fn putting(&mut self, now: u64, random: Random) -> (Sheet, u32, Vec<u8>) {
         if self.pending.is_none() {
             let (tag, block) = self.next_block(now, random);
             self.pending = Some(Pending { tag, block });
         }
-        let (lane, secret, n) = self.pool.end(now);
-        (lane, secret, n, self.pending.as_ref().expect("just made").block.clone())
+        let (sheet, n) = self.pool.end(now);
+        (sheet, n, self.pending.as_ref().expect("just made").block.clone())
     }
 
     /// What the host said. If it is stored, we have to find it there when we read next. If the place was taken or nobody

@@ -3,6 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { begin as start } from './begin.mjs';
 
 export const [serial, apk, program, browser, shots] = process.argv.slice(2), APP = 'org.avilalabs.allodialmessages';
 const SDK = process.env.ANDROID_SDK || join(process.env.HOME, 'Android/Sdk');
@@ -143,20 +144,7 @@ export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICAT
   sh('settings put secure accessibility_interactive_ui_timeout_ms 60000');
   console.log('\nThe first start');
   sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
-  await press('Paste a code'); await press(/^allo/); await type(theirs); await press('Use it', 1200);
-  await press('Create a key', 1500);
-  await until('it shows the words', () => find('I wrote them down'));
-  const mine = screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean).map((m) => m[2]);
-  await press('I wrote them down', 1500);
-  const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]);
-  const keys = screen().filter((n) => /^[a-z]$/.test(n.says));
-  for (const w of asked) {
-    for (const l of w.slice(0, 4)) { const k = keys.find((n) => n.says === l); if (k) touch(k); }
-    await sleep(300);
-    await press(w, 500, true);
-  }
-  await press('Your name', 700, true); await type('Ann'); await noKeys();
-  await press('Begin', 2500);
+  await start({ press, type, noKeys, screen, touch, sleep, sees: (what, t) => until(what, () => find(t)) }, theirs, 'Ann');
   await meets('Ben', say);
 }
 

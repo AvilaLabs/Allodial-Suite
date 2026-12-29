@@ -37,7 +37,7 @@ cd "$OUT/work"
 
 # the code
 javac --release 17 -Xlint:all,-serial,-options,-deprecation,-this-escape -XDsuppressNotes -Werror -cp "$PLATFORM" -d classes \
-    $(find gen "$HERE/src" -name '*.java') \
+    $(find gen "$HERE/src" "$HERE/../../handover/src" -name '*.java') \
     $(find "$KEYS/phone/src" -name '*.java' ! -name MainActivity.java ! -name Practice.java)
 "$TOOLS/d8" --release --min-api 30 --lib "$PLATFORM" --output dex $(find classes -name '*.class')
 

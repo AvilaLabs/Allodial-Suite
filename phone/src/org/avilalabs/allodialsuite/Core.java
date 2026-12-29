@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets;
 
 /** The program itself, which is written in Rust and has the page and the sealed files. */
 final class Core {
-    static final int OPEN = 0, FILE = 1, ASK = 2, MAIL = 3, WRAP = 4, UNWRAP = 5;
+    static final int OPEN = 0, FILE = 1, ASK = 2, MAIL = 3, WRAP = 4, UNWRAP = 5, PART = 6;
     static final byte[] NONE = {};
 
     static { System.loadLibrary("suite"); }
@@ -34,6 +34,18 @@ final class Core {
     static byte[] good(int what, byte[] a, byte[] b) {
         byte[] r = run(what, a, b);
         return r[0] == 0 ? java.util.Arrays.copyOfRange(r, 1, r.length) : null;
+    }
+
+    static String hex(byte[] b) {
+        StringBuilder s = new StringBuilder();
+        for (byte x : b) s.append(String.format("%02x", x));
+        return s.toString();
+    }
+
+    static byte[] unhex(String s) {
+        byte[] b = new byte[s.length() / 2];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
+        return b;
     }
 
     static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }

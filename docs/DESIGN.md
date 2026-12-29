@@ -18,8 +18,10 @@ a real folder that is kept the same on every computer.
 ## 2. The key
 
 Allodial Key opens everything, and nothing else does. There are no accounts. Somebody new makes an Allodial Key on the way in, with 12 words on paper and a
-password, and needs no other program for it. Whoever has the Allodial Key app or a signing device uses that. A key that began on a computer can move to a
-device later. A new device can also get the key from one where Drive is open, by a code that each reads from the screen of the other.
+password, and needs no other program for it. Whoever has the Allodial Key app or a signing device uses that. A key that began on a computer has been on that
+computer, and typing its words into a signing device later doesn't change that. A key that is made on the signing device never was. A new phone or computer
+can also get the key from one where Drive is open, by a code that each reads from the screen of the other. [WELCOME.md](WELCOME.md) has the pages of the
+first start and the reasons for them.
 
 The page comes from a program on your own computer, so nobody else decides what it does with your key.
 
