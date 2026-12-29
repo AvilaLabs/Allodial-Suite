@@ -104,6 +104,7 @@
       this.soon();
     }
     scrolled() {
+      if (!this.heads2) return; // nothing was shown yet, as there was no room
       const { scroller } = this, end = scroller.scrollTop + scroller.clientHeight;
       this.tall = scroller.clientHeight; this.rolled = performance.now();
       if (!this.sure && end + AHEAD / 2 > this.limit) { this.place(end + AHEAD); this.el.style.height = `${this.total}px`; }

@@ -7,7 +7,7 @@ await live('refused', 7429, async (w) => {
   const save = (n, x) => a.js(`(async()=>{const p=document.querySelector('dialog.viewer .program')?1:0;const g=${f(n)},b=new TextEncoder().encode(${JSON.stringify(x)});try{await window.file.save(b);return 'saved'}catch(e){return e.message}})()`);
   const has = (p, n) => p.js(`(async()=>{const g=${f(n)};return g&&cur(g).ver&&g.sync.state==='safe'?new TextDecoder().decode(await bytesOf(g,cur(g))):''})()`);
   // The real programs save through this, so the test does as well.
-  const start = (n) => a.js(`(()=>{const g=${f(n)},P=programOf(g),o=P.open;P.open=(el,file)=>{window.file=file;return {changed(){},async save(){},async close(){},unsaved:false}};window.run=runProgram(g,cur(g),()=>{});P.open=o})()`);
+  const start = (n) => a.js(`(async()=>{const g=${f(n)},P=programOf(g),o=P.open;window.file=null;P.open=(el,file)=>{window.file=file;return {changed(){},async save(){},async close(){},unsaved:false}};window.run=runProgram(g,cur(g),()=>{});while(!window.file)await new Promise((r)=>setTimeout(r,5));P.open=o})()`);
   const make = (n) => a.js(`(putBeside('note','${n}.alnotes',Notes.blank(),null),1)`);
 
   w.check('it can refuse', await refuse(true)); await make('One'); await w.until('the new file is stuck', () => stuck('One')); await start('One');
