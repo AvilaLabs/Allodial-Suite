@@ -359,3 +359,26 @@ fn something_else_under_that_name() {
         assert!(first.iter().all(|n| !notes.contains_key(&suite_messages::phone::piece_key(n))));
     }
 }
+
+/// The host says that a picture isn't there, and has it. It is asked again, by everybody in the same way.
+#[test]
+fn not_there_and_there_after_all() {
+    let mut w = World::new(3);
+    let id = w.file(0, 1, "a.jpg", SMALL);
+    let name = w.names(0, 1, &id)[0];
+    let body = loop {
+        w.turns(1);
+        if let Some(b) = w.real.pieces.lock().unwrap().remove(&name) {
+            break b;
+        }
+    };
+    w.turns(120);
+    assert_eq!(w.has_file(1, 1, "a.jpg", SMALL), 0);
+    let asked = |w: &World, i: usize| w.people[i].host.asked.lock().unwrap().get(&name).copied().unwrap_or(0);
+    assert!((2..12).contains(&asked(&w, 1)), "asked {} times", asked(&w, 1));
+    assert_eq!(asked(&w, 1), asked(&w, 2));
+    w.real.pieces.lock().unwrap().insert(name, body);
+    w.turns(240);
+    assert_eq!(w.has_file(1, 1, "a.jpg", SMALL), 1);
+    assert_eq!(asked(&w, 1), asked(&w, 2));
+}

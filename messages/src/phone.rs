@@ -1835,6 +1835,12 @@ impl Phone {
         self.fetch.front().copied().or_else(late)
     }
 
+    /// Whether it has the size of a piece. Everybody can see that, and only we whether the content is right. So a wrong size is asked for
+    /// again, and wrong content isn't, or the host would learn who it is for.
+    pub fn is_piece(body: &[u8]) -> bool {
+        body.len() == PIECE_SMALL || body.len() == PIECE_LARGE
+    }
+
     /// It couldn't be fetched, and that lies in this one piece. The others go on.
     pub fn piece_waits(&mut self, name: &Name, now: u64) {
         self.fetch.retain(|n| n != name);
@@ -1857,7 +1863,7 @@ impl Phone {
         self.fetch.retain(|n| n != name);
         self.late.remove(name);
         self.me_dirty = true;
-        let Some(body) = body.filter(|b| b.len() == PIECE_SMALL || b.len() == PIECE_LARGE) else { return };
+        let Some(body) = body.filter(|b| Phone::is_piece(b)) else { return };
         self.fetched.1 += body.len();
         if self.is_wanted(name, &body) {
             self.pieces.insert(*name);

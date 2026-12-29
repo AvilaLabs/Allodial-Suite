@@ -107,8 +107,11 @@ impl Turn<'_> {
     pub fn pieces(&self, random: Random) -> Result<bool> {
         let next = self.lock().next_piece();
         if let Some(name) = next {
-            let body = match self.host.get_piece(name) {
-                Ok(body) => body,
+            let there = |b: Option<Vec<u8>>| {
+                b.filter(|b| Phone::is_piece(b)).ok_or_else(|| Fail::Lost("a piece at the host".into()))
+            };
+            let body = match self.host.get_piece(name).and_then(there) {
+                Ok(body) => Some(body),
                 Err(e) => return self.aside(e, |p, now| p.piece_waits(&name, now)),
             };
             let mut p = self.lock();
