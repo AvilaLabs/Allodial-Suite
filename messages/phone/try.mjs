@@ -154,7 +154,7 @@ try {
     await sleep(300);
     await press(w, 500, true);
   }
-  await press(/^Your name|^Name/); await type('Ann'); await noKeys();
+  await press('Your name', 700, true); await type('Ann'); await noKeys();
   await press('Begin', 2500);
   await sees('the list is empty and says what to do', /Add someone|invit/i);
   await picture('1-empty');
