@@ -448,6 +448,7 @@ try {
   await start(); await list();
   await sees('they are in the list now, also after the app was killed', /^Note to self, /);
   await press(/^Ben/, 1200); await hold(/The key is under the mat/); await press('Forward', 1200);
+  await sees('there is a page with whom to forward to', 'Note to self');
   const all = screen(), first = find('Note to self', all), second = all.filter((n) => n.says === 'Ben').pop();
   check('forwarding offers them first', first && second && first.top < second.top, [first, second]);
   await press('Note to self', 1500); await list();
