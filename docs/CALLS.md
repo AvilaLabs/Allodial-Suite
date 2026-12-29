@@ -108,7 +108,8 @@ So a media packet carries nothing extra on the way through the host, and the hos
 2. **Then directly, if both want that.** Once the call was answered, both send the addresses at which they could be reached, sealed for each other. One is the address in their own network and one is what the host
    saw. Both send test packets to all of them. If one works in both directions the call moves there, and there is no gap, since each packet can come over any way. An address that never answers gets some thirty short packets and then one
    every two seconds, so a contact who names the address of somebody else can't flood them.
-3. **Back to the server** if the direct way stops working. A phone that hears nothing there for 200 ms tests it and sends over both ways. If no test is answered within another 250 ms, it stays with the server.
+3. **Back to the server** if the direct way stops working. The voice comes every 20 ms, so after 100 ms without it a phone sends over both ways, and the first packets carry the last eleven frames, so nothing that was said is lost.
+   It goes back to the server as soon as the voice arrives there and still not directly, and sends a new whole picture at once.
 
 **Who gets your address.** Direct means that the other person learns the internet address of your phone, and that says roughly where you are. So a call goes directly only if both of
 you have checked each other, by the four words or by scanning, and neither has turned on *Always use the server*. It is also never sent before you tap *Answer*. Otherwise a contact could look up where you are by
@@ -192,7 +193,9 @@ The receiver reports the arrival time of each packet. From those the sender know
 - **Loss alone isn't congestion.** On a radio link packets get lost without a queue. If the loss stays the same after sending less, it isn't ours, and the rate goes up again.
 - **Up again** fast while far from the last limit and slowly near it.
 - **The start.** While it rings and in the first second there are short, fast groups of packets. How far apart they arrive tells how much the network can take. So the picture is sharp in the first second and not after ten.
-- **Next to a download** that fills the queue by itself, sending less doesn't help. After noticing that, the call accepts a longer queue in order to keep its part.
+- **Next to a download** that fills the queue by itself, sending less doesn't help. After noticing that, the call accepts a longer queue in order to keep its part. The voice then waits as long as everything else in that queue, and no program at the
+  ends of a line can change that. Often the queue is in the Wi-Fi, though, and there something can be done. The packets of a call are marked as a video call (AF41 [22]), and phones, computers and most access points send those before downloads. The mark tells somebody who watches the
+  network what the steady stream shows anyway.
 
 The ideas are from Google Congestion Control [19], SCReAM [20], NADA [21], BBR and CoDel. The combination and the numbers are ours and come from the simulator.
 
@@ -217,7 +220,43 @@ The microphone and the camera are only on during a call, and never before you ta
 
 ## 12. What is built and measured
 
-Nothing yet. This part is filled in as the work goes on.
+| Part | State |
+|---|---|
+| The transport, the meeting point in the host, ringing through the lane | built, tested without a phone |
+| Calls between two programs and the page for a computer | built, tried on one computer with sound and pictures that the page makes itself |
+| The app: call page, camera, codecs, ringing, small window | built, not tried on a real phone |
+| Going directly | built, tried in the simulator only |
+| Going over the protected connection where UDP is blocked | built, tried between two programs |
+
+**The numbers below are from a simulator.** It has two phones, a host, and lines with a rate, a delay, losses and a queue of 300 ms. The camera, the codecs, the microphone and the speaker aren't in it. We count 35 ms for all that a phone adds to the voice, which is a guess until somebody
+measures it. `cargo test -p suite-calls --test network -- --nocapture` prints all of it.
+
+| | Goal | What came out |
+|---|---|---|
+| 1 | Voice in less than 150 ms on a 40 ms network | 121 ms, and 132 ms with video at 5 Mbit/s. At 1 Mbit/s with video it is 172 ms, which misses it |
+| 2 | Less than 1 % made up at 10 % loss | 0.03 % in a voice call, 0.53 % with video. If the losses come in pairs it is 2.9 %, which misses it |
+| 3 | Sound and picture together | always within the limits in the simulator, apart from one part in a hundred next to a download |
+| 4 | No freeze of 200 ms at 5 % loss | none at 1 %. One of 207 ms in a minute at 5 %, and three of up to 395 ms if the losses come in rows. Just missed |
+| 5 | Normal delay 2 seconds after the network fell to a sixth | about 4 seconds, with some 570 ms of the voice made up. Missed |
+| 6 | 720p within a second | the first picture after about half a second, with 1080 lines at 5 Mbit/s |
+| 7 | 75 % of the network used with less than 50 ms of queue | 78 to 93 %, and 6 to 14 ms on average. At 300 kbit/s it is 38 ms |
+| 8 | Less than half a second lost in another network | 50 ms |
+| 9 | 65 and 32 kbit/s for the voice | 62 and 31 kbit/s |
+| 10 | Rings within a second | after 10 to 45 ms between two programs on one computer. A phone in a pocket isn't measured |
+
+**Next to a download** in the same queue the voice took 377 to 415 ms, of which about 230 ms were the queue. That part can't be avoided from the ends of the line. If the line lets marked packets go first, as Wi-Fi can, it is 118 ms, the same as without the download.
+
+**When the direct way breaks,** about 220 ms of the voice are made up, and the picture stands still for half a second. The picture then goes on with 720 lines.
+
+**Compared with the usual means** in the same simulator: without copies of the voice 5.4 % of it is made up at 5 % loss instead of 0.8 %. If only new whole pictures repair a loss, there are 4 pictures a second instead of 28. A rate control like the one most
+programs use falls to 450 kbit/s at 5 % loss on a line for 3 Mbit/s, where ours uses 2.5 Mbit/s. On a steady line without loss it has the smaller delay, 121 ms instead of 159.
+
+**In two browsers** on a laptop that was busy with other work, the voice took about 470 ms from one page to the other and less than 1 % was made up. There were 13 pictures a second with 540 lines, encoded by the processor. That says that it holds up, and nothing about how good a call can be.
+
+**Nobody has tried yet** how it sounds and feels, whether there is an echo, how warm the phone gets, what it does to the battery, how the hardware codecs of real phones behave, and how it does on real Wi-Fi and mobile networks. There is no comparison with FaceTime or Signal on the same
+network, so we don't say that it is as good.
+
+**Known weaknesses.** Contacts that are muted still ring. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back.
 
 
 ## Sources
@@ -243,3 +282,4 @@ Nothing yet. This part is filled in as the work goes on.
 19. Carlucci and others, *Analysis and Design of the Google Congestion Control for WebRTC*, MMSys 2016, and draft-ietf-rmcat-gcc-02
 20. RFC 8298
 21. RFC 8698
+22. RFC 4594 names the marks, and RFC 8325 says what Wi-Fi does with them
