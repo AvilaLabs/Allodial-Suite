@@ -521,6 +521,7 @@ impl App {
                 i.asking = Some(Asking { why: Why::Open, requests, answers: vec![] });
                 Ok(state(&i).into_bytes())
             }
+            "storage" => Ok(storage(&lock(&s.phone)).into_bytes()),
             "close-old" => change(&s, |p, _| {
                 p.close_old();
                 Ok(())
@@ -778,7 +779,79 @@ fn state(i: &Inner) -> String {
                         j.flag("mine", e.mine && e.play.is_none());
                         j.put("last", &if e.play.is_some() { games::short(&p, c.n, e) } else { short(e) });
                         j.put("last_id", &hexed(&e.id));
+                        j.put("last_kind", kind(e));
+                        if e.mine && e.play.is_none() {
+                            j.put("last_state", reached(c.state(e)));
+                        }
                     }
+                });
+            }
+        });
+    })
+}
+
+/// What a message is, for the small sign in front of it.
+fn kind(e: &Entry) -> &'static str {
+    match &e.body {
+        Body::Note(_) => "note",
+        Body::Said(What::Text { .. }) => "text",
+        Body::Said(What::File { file, .. }) if file.voice.is_some() => "voice",
+        Body::Said(What::File { file, .. }) if video(file) => "video",
+        Body::Said(What::File { file, .. }) if file.picture.is_some() => "picture",
+        Body::Said(What::File { .. }) => "file",
+        Body::Said(What::Ask { .. }) => "ask",
+        Body::Said(What::Game(_)) => "game",
+        Body::Said(What::Taken) => "taken",
+        Body::Said(_) => "unknown",
+    }
+}
+
+fn reached(s: State) -> &'static str {
+    match s {
+        State::OnItsWay => "way",
+        State::AtHost => "host",
+        State::Arrived => "there",
+        State::Theirs => "",
+    }
+}
+
+/// A video is a file with the size and the small picture of its first moment. Versions before this one show that picture.
+fn video(f: &File) -> bool {
+    let name = f.name.to_ascii_lowercase();
+    f.picture.is_some() && [".mp4", ".webm", ".3gp", ".mkv", ".mov"].iter().any(|e| name.ends_with(e))
+}
+
+/// How much each conversation takes on this phone, and its files, the largest first.
+fn storage(p: &Phone) -> String {
+    object(|j| {
+        j.list("contacts", |j| {
+            for c in &p.contacts {
+                let mut files: Vec<(&Entry, &File)> = vec![];
+                for e in c.log.values() {
+                    files.extend(e.file().filter(|f| p.whole(f)).map(|f| (e, f)));
+                }
+                files.sort_by_key(|(_, f)| std::cmp::Reverse(f.size));
+                let words: usize = c.log.values().filter_map(Entry::text).map(str::len).sum();
+                j.object(|j| {
+                    j.num("n", c.n);
+                    j.num(
+                        "messages",
+                        c.log.values().filter(|e| matches!(e.body, Body::Said(_)) && !e.hidden()).count(),
+                    );
+                    j.num("bytes", files.iter().map(|(_, f)| f.size).sum::<u64>() + words as u64);
+                    j.num("files", files.len());
+                    j.list("largest", |j| {
+                        for (e, f) in files.iter().take(200) {
+                            j.object(|j| {
+                                j.put("id", &hexed(&e.id));
+                                j.put("kind", kind(e));
+                                j.put("name", &f.name);
+                                j.num("size", f.size);
+                                j.num("at", e.at);
+                                j.flag("mine", e.mine);
+                            });
+                        }
+                    });
                 });
             }
         });
@@ -796,9 +869,10 @@ fn short(e: &Entry) -> String {
                 e.text().unwrap_or_default().chars().take(120).collect()
             }
         }
-        Body::Said(What::Taken) => if e.mine { "You took back a message" } else { "They took back a message" }.into(),
+        Body::Said(What::Taken) => if e.mine { "You unsent a message" } else { "They unsent a message" }.into(),
         Body::Said(What::File { file, .. }) if file.voice.is_some() => "Voice message".into(),
-        Body::Said(What::File { file, .. }) if file.picture.is_some() => "Picture".into(),
+        Body::Said(What::File { file, .. }) if video(file) => "Video".into(),
+        Body::Said(What::File { file, .. }) if file.picture.is_some() => "Photo".into(),
         Body::Said(What::File { file, .. }) => file.name.clone(),
         Body::Said(What::Ask { .. }) => "Prove it".into(),
         Body::Said(What::Game(s)) => suite_messages::games::name(s.kind).unwrap_or("A game").into(),
@@ -859,15 +933,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
         }
         j.flag("opened", opened);
         let state = if opened { State::Arrived } else { c.state(e) };
-        j.put(
-            "state",
-            match state {
-                State::OnItsWay => "way",
-                State::AtHost => "host",
-                State::Arrived => "there",
-                State::Theirs => "",
-            },
-        );
+        j.put("state", reached(state));
         j.list("marks", |j| e.marks.iter().for_each(|m| j.text(m)));
         if let Some(g) = e.gone_at {
             j.num("gone_at", g);
@@ -921,6 +987,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 if let Some((x, y, _)) = &file.picture {
                     j.num("x", x);
                     j.num("y", y);
+                    j.flag("video", video(file));
                 }
                 reply(j, r);
             }
@@ -942,7 +1009,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
             Body::Said(What::Game(_)) => games::entry(j, p, c, e),
             Body::Said(What::Taken) => {
                 j.put("kind", "taken");
-                j.put("text", if e.mine { "You took back a message" } else { "They took back a message" });
+                j.put("text", if e.mine { "You unsent a message" } else { "They unsent a message" });
             }
             Body::Said(_) => {
                 j.put("kind", "unknown");

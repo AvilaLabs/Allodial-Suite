@@ -52,7 +52,7 @@ pub fn name(kind: u8) -> Option<&'static str> {
         SEA => "Sea battle",
         CHESS => "Chess",
         CUPS => "Cups",
-        DRAUGHTS => "Draughts",
+        DRAUGHTS => "Checkers",
         REVERSI => "Reversi",
         DOTS => "Dots and boxes",
         FIVE => "Five in a row",

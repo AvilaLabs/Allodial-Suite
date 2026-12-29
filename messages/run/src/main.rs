@@ -15,6 +15,7 @@ const HELP: &str = "\
 state | talk|N | invite|NAME | accept|LETTERS|NAME | confirm|N|CODE | compared|N|1
 write|N|TEXT||EFFECT|SECONDS | react|N|ID|MARK | delete|N|ID | send|N|PATH | save|N|ID|PATH
 edit|N|ID|TEXT | take-back|N|ID | rows|N|SINCE|MOST| | find|WORDS|N or 0 | forward|N|ID|TO
+file|N|NAME|@PATH|WIDTH|HEIGHT|@SMALL PATH||0|0 | voice|N|@PATH|MS|@WAVE PATH||0|0 | set-face|N|0|@PATH     @ stands for what is in a file
 ask|N|ABOUT | prove|N|ID|1 | approve | refuse
 game|N|KIND|0 | play|N|ID|MOVE IN HEX | hide|N|ID|SHIPS IN HEX | game-at|N|ID|MOVE | watched|N|ID
 code|LETTERS | scan|PICTURE.pgm
@@ -80,6 +81,14 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
             ["save", n, id, path] => run(&["whole", n, id])
                 .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
                 .map(|()| b"{}".to_vec()),
+            ["file" | "voice" | "set-face", ..] => parts
+                .iter()
+                .map(|p| match p.strip_prefix('@') {
+                    Some(path) => std::fs::read(path).map_err(|e| e.to_string()),
+                    None => Ok(p.as_bytes().to_vec()),
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .and_then(|a| app.call(&a)),
             ["code", letters] => code(letters),
             ["scan", path] => scan(path),
             _ => run(&parts),

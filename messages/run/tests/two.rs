@@ -96,7 +96,7 @@ fn two_people_on_one_computer() {
     let id = a.id("text");
     b.until(&["rows", "1", "0", "50", ""], "wrong person");
     a.call(&["take-back", "1", &id]).unwrap();
-    let s = b.until(&["rows", "1", "0", "50", ""], "They took back a message");
+    let s = b.until(&["rows", "1", "0", "50", ""], "They unsent a message");
     assert!(!s.contains("wrong person"));
     assert!(b.call(&["find", "BENJAMIN hello", "0"]).unwrap().contains("hello, Benjamin"));
     let version = field(&s, "version")[0].to_string();
@@ -104,6 +104,14 @@ fn two_people_on_one_computer() {
     let s = b.until(&["rows", "1", &version, "50", ""], "\"kind\":\"voice\"");
     assert!(!s.contains("Benjamin") && s.contains("\"wave\":\"616263\""), "{s}");
     b.until(&["rows", "1", "0", "50", ""], "\"whole\":true");
+    let s = b.call(&["storage"]).unwrap();
+    assert!(
+        s.contains("\"files\":1,\"largest\":[{\"id\":")
+            && s.contains("\"kind\":\"voice\",\"name\":\"voice.aac\",\"size\":5"),
+        "{s}"
+    );
+    let s = a.until(&["state"], "\"last_state\":\"there\"");
+    assert!(s.contains("\"last_kind\":\"voice\""), "{s}");
     b.call(&["forward", "1", &b.id("voice"), "1"]).unwrap();
     a.until(&["rows", "1", "0", "50", ""], "\"mine\":false,\"at\"");
     b.call(&["draft", "1", "I was going to", ""]).unwrap();
