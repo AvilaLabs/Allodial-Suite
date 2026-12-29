@@ -276,6 +276,7 @@ impl World {
             let t = relay.ticket(now, ring.room(), side == 1, 7640, &mut fill).unwrap();
             call.ticket(t, Way::At(host()));
             change(&mut call);
+            call.rings();
             let at = SocketAddr::from(([198, 51, 100, side + 1], 5000 + u16::from(side) * 10));
             side += 1;
             Phone {

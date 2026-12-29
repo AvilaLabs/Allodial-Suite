@@ -1,0 +1,116 @@
+// Whether the app in an emulator rings when nobody has touched the phone for a while. The app there is deleted first.
+//
+//   node messages/phone/try_sleep.mjs emulator-5554 messages.apk allodial-messages none [FOLDER]
+//
+// It takes the same files as try_calls.mjs and needs no browser. Android is told that the phone lies there unplugged and asleep, which cuts the
+// network of ordinary apps and holds back their alarms. The processor of an emulator never stops, though, so whether a packet wakes a real phone can only
+// be seen on one. It takes about half an hour.
+import { APP, adb, apk, begin, check, end, find, hostAgain, inCall, last, on, picture, press, say, screen, sh, sleep, state, talk, until } from './calls_setup.mjs';
+
+const doze = () => { sh('input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle deep'); };
+const wake = () => { sh('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard'); };
+const dozes = () => /mState=IDLE/.test(sh('dumpsys deviceidle | grep mState='));
+const rang = [];
+/** The other one calls, and gives up as soon as it rings here or the time is over. */
+async function call(what, most = 45000) {
+  const t = Date.now();
+  await say('call-start|1|0');
+  let is = '';
+  while (Date.now() - t < most && !['rings', 'over'].includes(is = (await last()).state)) await sleep(20);
+  const took = Date.now() - t, shown = /category=call/.test(sh(`dumpsys notification --noredact | grep -A25 "NotificationRecord.*${APP}"`));
+  if (is === 'rings') rang.push(took);
+  check(`${what}: it rings (${took} ms)`, is === 'rings' && shown, [is, shown, await last()]);
+  await say('call-end').catch(() => {});
+  await until('and that is over', async () => { await say('call-seen').catch(() => {}); return !(await on()); }, 10000);
+  await sleep(3200);
+  return is === 'rings';
+}
+const pid = () => sh(`pidof ${APP}`).trim();
+const mine = () => Number(/userId=(\d+)|appId=(\d+)/.exec(sh(`dumpsys package ${APP} | grep -m1 -E "userId=|appId="`))?.slice(1).find(Boolean));
+/** The connections of the app to the host, by the port on this end. */
+const ports = () => [...sh(`cat /proc/net/tcp /proc/net/tcp6`).matchAll(/:([0-9A-F]{4}) [0-9A-F]+:1DD8 01 .{8}:.{8} .{11} .{8}\s+(\d+)/g)].filter((m) => Number(m[2]) === mine()).map((m) => parseInt(m[1], 16));
+
+try {
+  await begin([]);
+  console.log('\nIt asks for what it needs');
+  sh('input keyevent BACK'); await sleep(1200);
+  await until('the list says so', () => find('Let calls and messages reach you')); await picture('50-list');
+  sh('input keyevent HOME'); await sleep(1500);
+  { const t = Date.now(); await say('call-start|1|0'); await until('the other phone is reached', async () => (await last()).reached);
+    await sleep(3000); const s = await last(); check('without notifications nobody claims that it rings', s.state === 'calling' && !s.rang, [s, Date.now() - t]);
+    await say('call-end'); await sleep(3000); await say('call-seen'); }
+  sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
+  await press('Let calls and messages reach you', 1500); await picture('51-asks'); await press('Allow', 1500); await picture('52-notifications');
+  await press(/^allow$/i, 1800); await picture('53-battery'); await press(/^allow$/i, 1800); await picture('54-done');
+  check('Android has exempted the app', sh('dumpsys deviceidle whitelist').includes(APP));
+  check('nothing is left to ask', !find('Let calls and messages reach you') && !find('Calls may not reach you'), screen().map((n) => n.says));
+
+  console.log('\nThe phone sleeps');
+  sh('input keyevent HOME'); doze(); await sleep(5000);
+  check('Android says that it sleeps', dozes(), sh('dumpsys deviceidle | grep mState='));
+  await call('right after');
+  for (const [name, a, b] of [['an app that is hardly used', `am set-standby-bucket ${APP} rare; am set-inactive ${APP} true`, `am set-standby-bucket ${APP} active; am set-inactive ${APP} false`],
+    ['battery saver', 'settings put global low_power 1', 'settings put global low_power 0'], ['data saver', 'cmd netpolicy set restrict-background true', 'cmd netpolicy set restrict-background false']]) {
+    sh(a); doze(); await sleep(4000); await call(name); sh(b);
+  }
+
+  console.log('\nA quiet connection dies without a word');
+  doze(); await sleep(3000);
+  { const old = ports(), t = Date.now(); console.log(`     its connections: ${old}`);
+    for (const p of old) for (const c of ['iptables', 'ip6tables']) sh(`${c} -A OUTPUT -p tcp --sport ${p} -j DROP; ${c} -A INPUT -p tcp --dport ${p} -j DROP`);
+    await until('the app has a new one', () => { const p = ports(); return p.length && p.some((x) => !old.includes(x)); }, 1000000);
+    console.log(`     after ${Math.round((Date.now() - t) / 1000)} s`); await sleep(1500); await call('over the new one');
+    sh('iptables -F; ip6tables -F'); }
+
+  console.log('\nWhat happens to a phone');
+  sh('svc wifi disable'); await sleep(6000); doze(); await call('without Wi-Fi, over mobile data');
+  sh('svc wifi enable'); await sleep(12000); doze(); await call('back in the Wi-Fi');
+  sh('svc wifi disable; svc data disable'); await sleep(4000);
+  { await say('call-start|1|0'); await until('no network: the caller is told', async () => { const s = await last(); return s.state === 'over' && s.why === 'failed' && !s.reached; }, 60000); await say('call-seen'); }
+  sh('svc wifi enable; svc data enable');
+  await until('the missed call is shown when it is back', () => /Missed call/.test(sh('dumpsys notification --noredact')), 900000); await sleep(3000);
+  doze(); await call('back in the network');
+  await hostAgain(20000); await sleep(3000); await until('the server was gone for a while, and the app is back', () => ports().length > 0, 200000); await sleep(1500);
+  await call('after that');
+  { const p = pid(); sh(`kill -9 ${p}`); await until('the system ended it, and it runs again', () => pid() && pid() !== p, 120000); await sleep(4000); doze(); await call('after its end'); }
+  check('a new version is put on it', /Success/.test(adb('install', '-r', apk))); await until('it runs', () => pid(), 60000); await sleep(5000); doze(); await call('with the new version');
+  adb('reboot'); await sleep(15000); adb('wait-for-device'); await until('the phone was started again', () => sh('getprop sys.boot_completed').trim() === '1', 240000);
+  adb('root'); await sleep(2000); adb('wait-for-device'); sh('input keyevent WAKEUP; wm dismiss-keyguard'); await until('it runs', () => pid(), 120000); await sleep(8000); doze(); await call('after that');
+
+  console.log('\nTen quiet minutes');
+  sh('dumpsys batterystats --reset; dumpsys batterystats enable full-wake-history'); doze();
+  { const t = Date.now(); while (Date.now() - t < 600000) await sleep(5000);
+    check('it still sleeps', dozes()); const s = sh(`dumpsys batterystats ${APP}`);
+    console.log([...s.matchAll(/^.*(?:Wake lock .*messages:\S+.*|Wi-?Fi .*(?:received|sent).*|Wakeup alarm.*|TOTAL wake.*)$/gmi)].map((m) => `     ${m[0].trim()}`).join('\n')); }
+  await call('after ten minutes');
+  await say('write|1|Good night||0|0'); await sleep(2000);
+  { const t = Date.now(); await until('a message is shown', () => /New message/.test(sh('dumpsys notification --noredact')), 1100000); console.log(`     ${Math.round((Date.now() - t) / 1000)} s after it was written`); }
+
+  console.log('\nSomebody has taken something away again');
+  wake(); sh(`dumpsys deviceidle whitelist -${APP}`); await talk(); sh('input keyevent BACK'); await sleep(2500);
+  await until('the app has noticed', () => find('Calls may not reach you')); await picture('55-broken');
+  sh(`dumpsys deviceidle whitelist +${APP}`); sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(3000);
+  check('and that it is right again', !find('Calls may not reach you'));
+
+  console.log('\nA call for trying');
+  sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
+  await press('Settings', 1500); await press('Calls', 1500, true); await press('Does this phone ring?', 1800); await picture('56-try'); await press('Call this phone', 1500); doze();
+  await until('it rings', () => /category=call/.test(sh(`dumpsys notification --noredact | grep -A25 "NotificationRecord.*${APP}"`)), 40000); await sleep(1500); await picture('57-test-call');
+  await press('Answer', 300); await picture('58-it-works'); await sleep(3000);
+
+  console.log('\nThe other one can\'t be reached');
+  wake(); await talk(); await say('quit').catch(() => {});
+  { const n = screen().find((x) => x.says === 'Call' && x.top < 200); sh(`pm grant ${APP} android.permission.RECORD_AUDIO`); if (n) sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1}`); }
+  await until('the app says so', () => find("Can't reach their phone"), 40000); await picture('59-not-reached');
+  await until('and offers a message', () => find('Voice message'), 70000); await picture('60-leave'); await press('Voice message', 2500); await picture('61-speaks');
+  check('it records', !!find('Send'), screen().map((n) => n.says));
+
+  console.log(`\n${rang.length} times it rang, after ${Math.min(...rang)} to ${Math.max(...rang)} ms`);
+  const crash = sh('logcat -d -b crash');
+  check('nothing crashed', !crash.includes(APP), crash.slice(0, 2000));
+} catch (e) {
+  check('it got to the end', false, e.stack);
+  await picture('error');
+}
+wake(); sh('iptables -F; ip6tables -F; settings put global low_power 0; svc wifi enable; svc data enable');
+await end();

@@ -129,7 +129,7 @@ pub fn serve_all(listener: TcpListener, host: Arc<dyn Host>, calls: Option<Arc<C
         let Some(place) = s.peer_addr().ok().and_then(|a| Place::new(&guests, a.ip())) else { continue };
         let (host, calls, door) = (host.clone(), calls.clone(), door.clone());
         std::thread::spawn(move || {
-            let _ = talk(s, &*host, calls.as_deref(), &door, place);
+            let _ = talk(s, &*host, calls.as_ref(), &door, place);
         });
     }
 }
@@ -137,7 +137,7 @@ pub fn serve_all(listener: TcpListener, host: Arc<dyn Host>, calls: Option<Arc<C
 fn talk(
     mut s: TcpStream,
     host: &dyn Host,
-    calls: Option<&Calls>,
+    calls: Option<&Arc<Calls>>,
     door: &Door,
     mut place: Place,
 ) -> std::io::Result<()> {
@@ -170,7 +170,7 @@ fn talk(
         return Ok(());
     }
     s.set_read_timeout(Some(QUIET))?;
-    let mut guest = Guest::default();
+    let mut guest = Guest::on(&s);
     while let Some(body) = first.take() {
         if let (Some(c), [STREAM]) = (calls, &body[..]) {
             s.write_all(&ends.write(&[0]))?;
@@ -313,19 +313,39 @@ impl Line {
         Ok((Packets::new(c.0, c.1, all).map_err(trouble)?, send))
     }
 
+    /// A question whose answer can take long. If the connection breaks, it isn't asked again, so whoever asks learns of it. `asked` is done as
+    /// soon as the question has gone out.
+    pub fn ask(&self, body: &[u8], patience: Duration, asked: impl FnOnce()) -> Result<Vec<u8>> {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = match open.take() {
+            Some(c) => c,
+            None => self.connect().map_err(trouble)?,
+        };
+        c.0.set_read_timeout(Some(patience)).map_err(trouble)?;
+        c.0.write_all(&c.1.write(body)).map_err(trouble)?;
+        asked();
+        let a = read(&mut c.0, &mut c.1, LONGEST).and_then(|a| a.ok_or_else(|| ErrorKind::UnexpectedEof.into()));
+        let a = a.map_err(trouble)?;
+        *open = Some(c);
+        judge(a)
+    }
+
     fn once((s, ends): &mut (TcpStream, Ends), body: &[u8]) -> std::io::Result<Vec<u8>> {
         s.write_all(&ends.write(body))?;
         read(s, ends, LONGEST)?.ok_or_else(|| ErrorKind::UnexpectedEof.into())
     }
 }
 
+fn judge(a: Vec<u8>) -> Result<Vec<u8>> {
+    match a.split_first() {
+        Some((0, rest)) => Ok(rest.to_vec()),
+        Some((_, rest)) => Err(refusal(rest)),
+        None => Err(Fail::Host("gave an answer that makes no sense".into())),
+    }
+}
+
 impl Carry for Line {
     fn carry(&self, body: &[u8]) -> Result<Vec<u8>> {
-        let judge = |a: Vec<u8>| match a.split_first() {
-            Some((0, rest)) => Ok(rest.to_vec()),
-            Some((_, rest)) => Err(refusal(rest)),
-            None => Err(Fail::Host("gave an answer that makes no sense".into())),
-        };
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         // The host may have closed a connection that was quiet for long. Everything can be asked twice.
         if let Some(mut c) = open.take() {

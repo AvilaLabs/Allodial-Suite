@@ -1,0 +1,162 @@
+// What try_calls.mjs and try_sleep.mjs have in common: an emulator with the app in it, a host, and a program and a browser as the other person.
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export const [serial, apk, program, browser, shots] = process.argv.slice(2), APP = 'org.avilalabs.allodialmessages';
+const SDK = process.env.ANDROID_SDK || join(process.env.HOME, 'Android/Sdk');
+if (!/^emulator-\d+$/.test(serial || '') || !browser) { console.log(`node ${process.argv[1]} emulator-5554 messages.apk allodial-messages brave-browser [FOLDER]`); process.exit(2); }
+export const raw = (...a) => execFileSync(join(SDK, 'platform-tools/adb'), ['-s', serial, ...a], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 });
+export const adb = (...a) => { try { return raw(...a).toString(); } catch (e) { return `${e.stdout || ''}${e.stderr || ''}`; } };
+export const sh = (s) => adb('shell', s), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const dir = mkdtempSync(join(tmpdir(), 'calls-'));
+let bad = 0;
+export const check = (what, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'BAD '} ${what}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 600)}`); return ok; };
+export async function until(what, f, ms = 25000) {
+  const t = Date.now();
+  let v, e;
+  do { try { e = null; v = await f(); } catch (x) { v = null; e = x.message; } if (v) break; await sleep(150); } while (Date.now() - t < ms);
+  check(`${what} (${Date.now() - t} ms)`, !!v, e || v);
+  return v;
+}
+
+export function screen() {
+  sh('rm -f /data/local/tmp/seen.xml; uiautomator dump /data/local/tmp/seen.xml');
+  const words = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  return [...sh('cat /data/local/tmp/seen.xml').matchAll(/<node (?:"[^"]*"|'[^']*'|[^'">])*>/g)].map(([n]) => {
+    const at = (k) => { const m = new RegExp(` ${k}=(?:"([^"]*)"|'([^']*)')`).exec(n); return words(m?.[1] ?? m?.[2] ?? ''); };
+    const [a, b, c, d] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(n).slice(1).map(Number);
+    return { says: at('text') || at('content-desc'), left: a, top: b, right: c, low: d };
+  }).filter((n) => n.says && n.right > n.left && n.low > n.top);
+}
+export const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
+export const touch = (n) => sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1}`);
+export async function press(words, rest = 700, last = false) {
+  const t = Date.now();
+  let n;
+  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 40000) {
+    // A slow emulator complains about its own parts.
+    const slow = find(/isn't responding/) && find('Wait');
+    if (slow) touch(slow);
+    await sleep(200);
+  }
+  if (!n) { check(`there is ${words}`, false, screen().map((x) => x.says).join(' / ')); return; }
+  touch(n);
+  await sleep(rest);
+}
+export async function type(s) {
+  for (let at = 0; at < s.length; at += 16) {
+    sh(`input text '${s.slice(at, at + 16)}'`);
+    const so = s.slice(0, at + 16);
+    for (const t = Date.now(); Date.now() - t < 12000 && !screen().some((n) => n.says.includes(so));) await sleep(200);
+  }
+}
+export const noKeys = async () => { if (/mInputShown=true/.test(sh('dumpsys input_method'))) { sh('input keyevent BACK'); await sleep(900); } };
+export const picture = async (name) => { if (shots) { await sleep(300); writeFileSync(join(shots, `${name}.png`), raw('exec-out', 'screencap', '-p')); } };
+
+const ours = [];
+function run(...a) { const p = spawn(program, a, { stdio: ['pipe', 'pipe', 'inherit'] }); ours.push(p); return p; }
+let server = null;
+/** Ends the host, and starts it again after some time. */
+export async function hostAgain(ms) { server.kill('SIGKILL'); await sleep(ms); await host('127.0.0.1'); }
+/** Starts the host and gives its code, which has the address in it. */
+async function host(address) {
+  let told = '';
+  const p = server = run('host', join(dir, 'host'), '7640', address, '127.0.0.1');
+  p.stdout.on('data', (d) => { told += d; });
+  return [p, await until(`the host tells its code for ${address}`, () => /^\s*(allohost1\S+)\s*$/m.exec(told)?.[1])];
+}
+let ben, rest = '', answer = null, begun = false;
+/** What the page in the browser said last about the call. */
+export let seen = null;
+export function say(line) {
+  return new Promise((ok, no) => {
+    const late = setTimeout(() => { answer = null; no(new Error(`no answer to ${line}`)); }, 20000);
+    answer = (s) => { clearTimeout(late); answer = null; if (s.startsWith('!')) no(new Error(s)); else ok(s); };
+    ben.stdin.write(`${line}\n`);
+  });
+}
+export const state = async () => JSON.parse(await say('state'));
+let open = null, how = '', opened = 0;
+/** The browser with the page. `to` is "answer" or "call1". */
+export async function page(link, to) {
+  if (how === to) return;
+  if (open) { const p = open; try { process.kill(-p.pid, 'SIGKILL'); } catch { /* it has ended */ } await sleep(1000); }
+  seen = null; open = null; how = to;
+  // Each time with a folder of its own. A browser that still runs with the same one would only open a second tab.
+  open = to && spawn(browser, ['--headless=new', `--user-data-dir=${join(dir, `browser${++opened}`)}`, '--no-first-run', '--disable-sync', '--disable-background-networking', '--disable-component-update',
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', `${link}:${to}`], { detached: true, stdio: 'ignore' });
+  if (to === 'answer') await sleep(6000);
+}
+
+export const last = async () => JSON.parse(await say('call-state|0|0'));
+export const inCall = async (what) => (await last()).state === what;
+/** To the conversation. The list has the last call in it, with the same words as the buttons. */
+export const talk = async () => { sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (!find('Check who it is')) await press('Ben', 1500, true); };
+export const on = async () => ['calling', 'rings', 'incoming', 'talking'].includes((await last()).state);
+export const none = () => until('there is no call left', async () => !(await on()) && !/CallPage/.test(sh('dumpsys activity activities | grep ResumedActivity')));
+
+/** A host, somebody on this computer, and the app from its first start until the two are connected. Without `allowed`, Android still has to be asked. */
+export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICATIONS']) {
+  if (shots) mkdirSync(shots, { recursive: true });
+  const [first, theirs] = await host('10.0.2.2');
+  first.kill(); await sleep(500);
+  const [, code] = await host('127.0.0.1');
+  ben = run('person', join(dir, 'ben'), code, '2', 'Ben', '1');
+  ben.stdout.on('data', (d) => {
+    const lines = (rest + d).split('\n');
+    rest = lines.pop();
+    for (const l of lines) {
+      if (l.startsWith('result ')) seen = JSON.parse(l.slice(7));
+      else if (l.startsWith('open-old')) begun = true;
+      else if (begun && l) answer?.(l);
+    }
+  });
+  await until('the other one is there', () => begun);
+  await sleep(500);
+
+  adb('root'); await sleep(1500); adb('wait-for-device');
+  sh(`pm uninstall ${APP}`);
+  check('it installs', /Success/.test(adb('install', apk)));
+  // A quarter of the points, since an emulator draws all of them with the processor.
+  sh('input keyevent WAKEUP; wm dismiss-keyguard; wm size 540x1200; wm density 210; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no; logcat -c');
+  for (const p of allowed) sh(`pm grant ${APP} android.permission.${p}`);
+
+  // Reading the screen takes longer here than the buttons of a call stay, so they stay longer.
+  sh('settings put secure accessibility_interactive_ui_timeout_ms 60000');
+  console.log('\nThe first start');
+  sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
+  await press('Paste a code'); await press(/^allo/); await type(theirs); await press('Use it', 1200);
+  await press('Create a key', 1500);
+  await until('it shows the words', () => find('I wrote them down'));
+  const mine = screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean).map((m) => m[2]);
+  await press('I wrote them down', 1500);
+  const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]);
+  const keys = screen().filter((n) => /^[a-z]$/.test(n.says));
+  for (const w of asked) {
+    for (const l of w.slice(0, 4)) { const k = keys.find((n) => n.says === l); if (k) touch(k); }
+    await sleep(300);
+    await press(w, 500, true);
+  }
+  await press('Your name', 700, true); await type('Ann'); await noKeys();
+  await press('Begin', 2500);
+  await say('invite|Ann');
+  const { letters } = (await state()).contacts.pop();
+  await press('Add someone'); await press('I got an invitation');
+  await press('Name'); await type('Ben'); await noKeys();
+  await press('Letters of the invitation'); await type(letters); await noKeys();
+  await press('Add', 1500);
+  await until('they are connected', async () => (await state()).contacts[0].standing === 'connected');
+}
+
+/** Leaves everything as it was, and says how it went. */
+export async function end() {
+  await page('', '');
+  sh('settings delete secure accessibility_interactive_ui_timeout_ms; wm size reset; wm density reset; settings put system font_scale 1.0; settings put system user_rotation 0; cmd uimode night no');
+  for (const p of ours.reverse()) p.kill();
+  await sleep(1000);
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  console.log(bad ? `\n${bad} went wrong` : '\nAll went well');
+  process.exit(bad ? 1 : 0);
+}

@@ -3,6 +3,7 @@
 //!
 //! A thread waits for the host to ring. Each call has one more that sends when it is time, and one that receives.
 
+use crate::bell::{millis, Bell};
 use crate::json::{object, Json};
 use crate::random;
 use crate::runner::Shared;
@@ -15,6 +16,7 @@ use suite_calls::ear::RATE;
 use suite_calls::keys::{Once, Ring};
 use suite_calls::note::{Can, Codec};
 use suite_calls::MS;
+use suite_core::crypto::{sha256, BLOCK};
 use suite_core::tunnel;
 use suite_host::calls as desk;
 use suite_host::guard::Line;
@@ -24,12 +26,14 @@ use suite_messages::what::Id;
 
 type Out = Result<Vec<u8>, String>;
 
-/// How long the host may take to say that nobody called. A connection that is quiet for longer is cut off by many networks.
-const WAIT: u8 = 100;
 const SETTINGS: &str = "calls";
 /// Always through the server, and saving data.
 const RELAYED: u8 = 1;
 const THRIFTY: u8 = 2;
+/// What is known about networks (`nap`).
+const NAPS: &str = "naps";
+/// How long a call for trying rings, in seconds.
+const TRIES: u64 = 30;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -39,10 +43,18 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Desk {
     way: tunnel::Way,
     shared: Arc<Shared>,
-    bell: Line,
+    bell: Arc<Bell>,
     line: Line,
-    over: Mutex<bool>,
-    stop: Condvar,
+}
+
+/// A call from the phone to itself, to see whether it rings. The host rings with this block after some time.
+struct Trial {
+    block: Vec<u8>,
+    /// When it is due, and how much later it came, in milliseconds.
+    due: u64,
+    late: u64,
+    state: &'static str,
+    why: &'static str,
 }
 
 #[derive(Default)]
@@ -64,6 +76,7 @@ struct Live {
     /// Whether they want to see each other from the beginning.
     video: bool,
     caller: bool,
+    muted: bool,
     /// There was nobody at the host to help, and why.
     trouble: String,
     /// It is written down how it ended.
@@ -77,6 +90,7 @@ struct Live {
 #[derive(Default)]
 struct Room {
     live: Option<Live>,
+    trial: Option<Trial>,
     desk: Option<Arc<Desk>>,
     can: Vec<Can>,
     flags: u8,
@@ -184,9 +198,11 @@ fn mapped(s: &UdpSocket, a: SocketAddr) -> SocketAddr {
     }
 }
 
-fn ended(why: Why, talked: bool, caller: bool) -> Ended {
+fn ended(why: Why, talked: bool, caller: bool, rang: bool) -> Ended {
     match why {
         _ if talked => Ended::Talked,
+        // Nobody there had a chance to answer.
+        Why::Ended | Why::NoAnswer if caller && !rang => Ended::Failed,
         Why::Ended if caller => Ended::Missed,
         Why::Ended | Why::Declined => Ended::Declined,
         Why::Busy => Ended::Busy,
@@ -213,53 +229,37 @@ impl Calls {
         self.close();
         let flags = shared.keep.get(SETTINGS).ok().flatten().and_then(|b| b.first().copied()).unwrap_or(0);
         let Some(way) = tunnel::Way::read(host) else { return };
-        let line = |s| Line::new(way.clone(), Duration::from_secs(s));
-        let d = Arc::new(Desk {
-            bell: line(u64::from(WAIT) + 20),
-            line: line(15),
-            way: way.clone(),
-            shared,
-            over: Mutex::new(false),
-            stop: Condvar::new(),
-        });
+        let naps = shared.keep.get(NAPS).ok().flatten().unwrap_or_default();
+        let s = shared.clone();
+        let keep = move |b| drop(s.keep.write(&[(NAPS.into(), Some(b))]));
+        let bell = Arc::new(Bell::new(way.clone(), &naps, Box::new(keep)));
+        let line = Line::new(way.clone(), Duration::from_secs(15));
+        let d = Arc::new(Desk { bell, line, way, shared });
         let mut r = lock(&self.room);
         (r.desk, r.flags) = (Some(d.clone()), flags);
         drop(r);
         let calls = Arc::downgrade(self);
         std::thread::spawn(move || {
-            // Only what rings after this, or within the last moments before it.
-            let (mut since, mut pause) = (0, 1);
-            while !*lock(&d.over) {
-                let got = desk::wait(&d.bell, since, WAIT);
+            d.bell.run(&|blocks| {
                 let Some(calls) = calls.upgrade() else { return };
-                match got {
-                    Ok((last, blocks)) => {
-                        (since, pause) = (last, 1);
-                        for b in blocks {
-                            let _ = d.shared.change(|p, now| {
-                                p.bell(&b, now, &mut random);
-                                Ok(())
-                            });
-                        }
-                        calls.look(&d);
+                for b in blocks {
+                    if calls.tried(&b) {
+                        continue;
                     }
-                    Err(_) => {
-                        drop(calls);
-                        let g = lock(&d.over);
-                        drop(d.stop.wait_timeout_while(g, Duration::from_secs(pause), |o| !*o));
-                        pause = (pause * 2).min(30);
-                    }
+                    let _ = d.shared.change(|p, now| {
+                        p.bell(&b, now, &mut random);
+                        Ok(())
+                    });
                 }
-            }
+                calls.look(&d);
+            });
         });
     }
 
     pub fn close(&self) {
         let d = lock(&self.room).desk.take();
         if let Some(d) = d {
-            *lock(&d.over) = true;
-            d.stop.notify_all();
-            d.bell.cut();
+            d.bell.close();
         }
     }
 
@@ -301,6 +301,7 @@ impl Calls {
             r.live = None;
             answer = true;
         }
+        r.trial = None;
         let name = lock(&d.shared.phone).contact(rang.n).map(|c| c.name.clone()).unwrap_or_default();
         let once = Once::new(&mut random);
         self.begin(r, d, rang.n, name, ring, once, rang.video, answer);
@@ -334,6 +335,65 @@ impl Calls {
         };
         let _ = go();
         let _ = d.shared.change(|p, _| p.ended(n, &ring.call, Ended::Missed, 0));
+    }
+
+    // ---- trying whether it rings --------------------------------------------------------------------------
+
+    fn try_out(self: &Arc<Calls>, after: u8) -> Result<(), String> {
+        let mut block = vec![0; BLOCK];
+        random(&mut block);
+        let d = {
+            let mut r = lock(&self.room);
+            if r.live.as_ref().is_some_and(|l| !matches!(l.call.state(), State::Over(_))) {
+                return Err("You are in a call already.".into());
+            }
+            r.live = None;
+            let due = millis() + u64::from(after) * 1000;
+            r.trial = Some(Trial { block: block.clone(), due, late: 0, state: "", why: "" });
+            self.changed(&mut r);
+            r.desk.clone().ok_or("This server can't connect calls.")?
+        };
+        desk::ring_later(&d.line, &block, after).map_err(|e| e.to_string())
+    }
+
+    /// Whether this is the block for trying. Then it rings.
+    fn tried(self: &Arc<Calls>, block: &[u8]) -> bool {
+        let mut r = lock(&self.room);
+        let Some(t) = r.trial.as_mut().filter(|t| t.block == block && t.state.is_empty()) else { return false };
+        (t.state, t.late) = ("incoming", millis().saturating_sub(t.due));
+        self.changed(&mut r);
+        let (calls, block) = (self.clone(), block.to_vec());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(TRIES));
+            let mut r = lock(&calls.room);
+            if let Some(t) = r.trial.as_mut().filter(|t| t.block == block && t.state == "incoming") {
+                (t.state, t.why) = ("over", "missed");
+                calls.changed(&mut r);
+            }
+        });
+        true
+    }
+
+    /// The buttons do the same as in a real call, as far as that makes sense.
+    fn try_ends(&self, what: &str) -> bool {
+        let mut r = lock(&self.room);
+        if r.live.is_some() {
+            return false;
+        }
+        let Some(t) = r.trial.as_mut().filter(|t| !t.state.is_empty()) else { return false };
+        match what {
+            "call-answer" | "call-end" => (t.state, t.why) = ("over", "talked"),
+            "call-seen" => r.trial = None,
+            _ => {}
+        }
+        self.changed(&mut r);
+        true
+    }
+
+    /// Whether nobody looks at this phone now.
+    pub fn asleep(&self, is: bool) {
+        let d = lock(&self.room).desk.clone();
+        d.iter().for_each(|d| d.bell.asleep(is));
     }
 
     // ---- one call -----------------------------------------------------------------------------------------
@@ -373,6 +433,7 @@ impl Calls {
     ) {
         // Somebody who wasn't checked doesn't learn where this device is.
         let checked = lock(&d.shared.phone).contact(n).is_some_and(|c| c.met || c.compared);
+        let muted = lock(&d.shared.phone).aside(n).muted;
         let caller = once.point == ring.point;
         let now = self.now();
         let mut call = Call::new(
@@ -395,6 +456,7 @@ impl Calls {
             name,
             video,
             caller,
+            muted,
             trouble,
             told: false,
             socket: None,
@@ -533,7 +595,7 @@ impl Calls {
             if let (State::Over(why), false) = (l.call.state(), l.told) {
                 l.told = true;
                 let long = l.call.talked().map_or(0, |t| (t / 1_000_000) as u32);
-                let (n, id, how) = (l.n, l.id, ended(why, l.call.began().is_some(), l.caller));
+                let (n, id, how) = (l.n, l.id, l.ended(why));
                 self.changed(&mut r);
                 drop(r);
                 let _ = d.shared.change(|p, _| p.ended(n, &id, how, long));
@@ -556,7 +618,8 @@ impl Calls {
 
     /// Tells the page if it would look different now.
     fn changed(&self, r: &mut Room) {
-        let s = r.live.as_ref().map(|l| l.show(self.now())).unwrap_or_default();
+        let tried = || r.trial.as_ref().map(|t| object(|j| t.tell(j)));
+        let s = r.live.as_ref().map(|l| l.show(self.now())).or_else(tried).unwrap_or_default();
         if s != r.last {
             r.last = s;
             r.version += 1;
@@ -573,6 +636,11 @@ impl Calls {
         let yes = |i: usize| word(i) == "1";
         let bytes = |i: usize| args.get(i).map(|b| &b[..]).unwrap_or_default();
         let ok = || Ok(b"{}".to_vec());
+        if let "call-answer" | "call-end" | "call-seen" | "call-rings" = word(0) {
+            if self.try_ends(word(0)) {
+                return ok();
+            }
+        }
         match word(0) {
             "call-start" => self.call(num(1)? as u32, yes(2)).and_then(|()| ok()),
             "call-state" => self.wait(num(1)?, num(2)?),
@@ -602,6 +670,20 @@ impl Calls {
                 })
                 .into_bytes())
             }
+            // The phone rings, and somebody could see or hear it.
+            "call-rings" => self.act(|l, _| l.call.rings()),
+            // Lets the host ring here after so many seconds.
+            "call-try" => self.try_out(num(1)?.min(120) as u8).and_then(|()| ok()),
+            // How it is with the connection that rings (`bell`), and looking after it.
+            "call-bell" => {
+                let d = lock(&self.room).desk.clone().ok_or("This server can't connect calls.")?;
+                Ok(d.bell.show(num(1)?, Duration::from_millis(num(2)?.min(3_600_000))).into_bytes())
+            }
+            "call-check" => {
+                let d = lock(&self.room).desk.clone();
+                d.iter().for_each(|d| d.bell.check());
+                ok()
+            }
             "call-answer" => self.act(|l, now| l.call.answer(now)),
             "call-end" => self.act(|l, now| l.call.end(now)),
             "call-seen" => {
@@ -618,6 +700,7 @@ impl Calls {
                 let turn = num(2)? as u8 % 4;
                 self.act(|l, _| l.call.show_picture(yes(1), turn))
             }
+            // What tells the new network from others may come with it. Only a part of its hash is kept.
             "call-moved" => {
                 let (d, live) = {
                     let r = lock(&self.room);
@@ -626,7 +709,7 @@ impl Calls {
                 };
                 if let Some(d) = d {
                     // The connection for the bell was in the old network.
-                    d.bell.cut();
+                    d.bell.moved(sha256(bytes(1))[..8].try_into().expect("8"));
                     d.line.cut();
                 }
                 if let Some((id, Some(Way::At(host)))) = live {
@@ -752,26 +835,46 @@ impl Calls {
         let r = self.news.wait_timeout_while(r, left, same).unwrap_or_else(|e| e.into_inner()).0;
         Ok(object(|j| {
             j.num("version", r.version);
-            if let Some(l) = &r.live {
-                l.tell(j, self.now());
+            match (&r.live, &r.trial) {
+                (Some(l), _) => l.tell(j, self.now()),
+                (_, Some(t)) => t.tell(j),
+                _ => {}
             }
         })
         .into_bytes())
     }
 }
 
+impl Trial {
+    fn tell(&self, j: &mut Json) {
+        if !self.state.is_empty() {
+            j.put("state", self.state);
+            j.put("why", self.why);
+            j.put("id", "trial");
+            j.flag("trial", true);
+            j.num("late", self.late);
+        }
+    }
+}
+
 impl Live {
+    fn ended(&self, why: Why) -> Ended {
+        ended(why, self.call.began().is_some(), self.caller, self.call.rang())
+    }
+
     fn tell(&self, j: &mut Json, now: u64) {
         let state = match self.call.state() {
             State::Calling => "calling",
             State::Rings => "rings",
+            // Only once something has come from the caller. If they are gone already, nobody should run to a phone that rings for no one.
+            State::Incoming if !self.call.is_heard() => "comes",
             State::Incoming => "incoming",
             State::Talking => "talking",
             State::Over(_) => "over",
         };
         j.put("state", state);
         if let State::Over(why) = self.call.state() {
-            let why = match ended(why, self.call.began().is_some(), self.caller) {
+            let why = match self.ended(why) {
                 Ended::Talked | Ended::Open => "talked",
                 Ended::Missed => "missed",
                 Ended::Declined => "declined",
@@ -785,6 +888,10 @@ impl Live {
         j.put("id", &self.id.iter().map(|b| format!("{b:02x}")).collect::<String>());
         j.put("name", &self.name);
         j.flag("caller", self.caller);
+        // The other program is there, and its phone rings.
+        j.flag("reached", self.call.is_heard());
+        j.flag("rang", self.call.rang());
+        j.flag("quiet", self.muted);
         j.flag("video", self.video);
         j.flag("muted", self.call.muted);
         j.flag("thrifty", self.call.is_thrifty());

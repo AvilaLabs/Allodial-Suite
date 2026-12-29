@@ -977,6 +977,19 @@ impl Phone {
         self.caught
     }
 
+    /// Something waits for its turn at the host, in one direction or the other. So this isn't the moment to rest.
+    pub fn is_busy(&self, now: u64) -> bool {
+        let waits = |c: &Contact| {
+            c.hello.is_some_and(|(at, _)| at <= now && c.theirs.is_some())
+                || c.session.as_ref().is_some_and(|s| s.sure && c.hello.is_none() && s.wants(&c.queue))
+        };
+        let able = |c: &&Contact| !c.copied && !c.needs_device && !c.used;
+        !self.caught
+            || !self.fetch.is_empty()
+            || self.uploads().is_some()
+            || self.contacts.iter().filter(able).any(waits)
+    }
+
     pub fn set_seal_days(&mut self, days: u32) {
         self.me.seal_days = days;
         self.me_dirty = true;

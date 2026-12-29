@@ -228,16 +228,20 @@ public final class MainActivity extends Activity {
     private void told(Intent i) {
         int n = i.getIntExtra("n", 0);
         i.removeExtra("n");
-        if (n == 0 || Person.find(state, n) == null || front() instanceof Talk t && t.n == n) return;
-        while (!layers.isEmpty()) layers.peek().back();
-        only(new People(this));
-        push(new Talk(this, n));
+        if (n == 0 || Person.find(state, n) == null) return;
+        if (!(front() instanceof Talk t && t.n == n)) {
+            while (!layers.isEmpty()) layers.peek().back();
+            only(new People(this));
+            push(new Talk(this, n));
+        }
+        if (Calls.speaks(n) && front() instanceof Talk t) main.postDelayed(() -> { if (front() == t) t.speak(); }, 400);
     }
 
     @Override protected void onResume() {
         super.onResume();
         Stay.front = true;
         Stay.begin(this);
+        Ask.back(this);
         if (left > 0) act(() -> {
             Talk.hands(this);
             return 0;

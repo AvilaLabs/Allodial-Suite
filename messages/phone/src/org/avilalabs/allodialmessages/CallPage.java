@@ -36,6 +36,8 @@ import org.json.JSONObject;
 /** The page of a call. The other person fills the screen, and you are in a small picture that can be put into any corner. */
 public final class CallPage extends Activity implements Calls.Seer {
     private static final int ANSWER = 1, PICTURE = 2;
+    /** A phone that sleeps answers within a few seconds. After this time the caller is told that it doesn't. */
+    private static final long PATIENCE = 12_000;
 
     private FrameLayout root;
     private TextureView theirs, own;
@@ -52,6 +54,9 @@ public final class CallPage extends Activity implements Calls.Seer {
     /** Somebody wants the camera to be on. */
     private boolean wants;
     private boolean decided, small, stopped, wasTalking;
+    /** What the buttons at the bottom are for, and since when it tries to reach them. */
+    private String asked = "";
+    private long tries;
     private int wide, tall, turn = -1, drawn;
     private long since;
 
@@ -314,7 +319,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         for (View v : new View[] {name, line, hint}) if (small) v.setVisibility(View.GONE);
         if (!small) name.setVisibility(View.VISIBLE);
         if (!small) line.setVisibility(View.VISIBLE);
-        name.setText(locked() ? "Somebody" : s.optString("name"));
+        name.setText(s.optBoolean("trial") ? "Test call" : locked() ? "Somebody" : s.optString("name"));
         says();
         View decor = getWindow().getDecorView();
         int light = dark ? 0 : android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -337,14 +342,20 @@ public final class CallPage extends Activity implements Calls.Seer {
         mute.setContentDescription(muted ? "Turn the microphone on" : "Turn the microphone off");
         lit(mute, muted, over);
 
-        asks.setVisibility(!small && incoming ? View.VISIBLE : View.GONE);
-        if (incoming && asks.getChildCount() == 0) {
-            ask(R.drawable.i_hang, "Decline", 0xffd23b2c, this::end);
-            if (s.optBoolean("video")) ask(R.drawable.i_call, "Voice only", 0xff11604f, () -> answer(false));
-            ask(s.optBoolean("video") ? R.drawable.i_video : R.drawable.i_call, "Answer", 0xff11604f, () -> answer(s.optBoolean("video")));
+        boolean leaves = ended && Calls.leaves(s);
+        asks.setVisibility(!small && (incoming || leaves) ? View.VISIBLE : View.GONE);
+        String kind2 = incoming ? "answer" + s.optBoolean("video") : leaves ? "leave" : asked;
+        if (!kind2.equals(asked)) {
+            asked = kind2;
+            asks.removeAllViews();
+            if (leaves) {
+                ask(R.drawable.i_close, "Close", 0xff6b6b6b, () -> Calls.command("call-seen"));
+                ask(R.drawable.i_mic, "Voice message", 0xff11604f, () -> Calls.speak(this, s));
+            } else ask(R.drawable.i_hang, "Decline", 0xffd23b2c, this::end);
+            if (incoming && s.optBoolean("video")) ask(R.drawable.i_call, "Voice only", 0xff11604f, () -> answer(false));
+            if (incoming) ask(s.optBoolean("video") ? R.drawable.i_video : R.drawable.i_call, "Answer", 0xff11604f, () -> answer(s.optBoolean("video")));
         }
         for (int i = 0; i < asks.getChildCount(); i++) ((TextView) ((LinearLayout) asks.getChildAt(i)).getChildAt(1)).setTextColor(ink);
-        if (!talking) root.removeCallbacks(clock);
         fit();
     }
 
@@ -373,8 +384,16 @@ public final class CallPage extends Activity implements Calls.Seer {
     private void says() {
         root.removeCallbacks(clock);
         String more = "";
+        boolean lost = false;
+        if (!Calls.is("calling")) tries = 0;
+        else {
+            if (tries == 0) tries = SystemClock.elapsedRealtime();
+            long left = PATIENCE - (SystemClock.elapsedRealtime() - tries);
+            lost = left <= 0;
+            if (!lost) root.postDelayed(clock, left);
+        }
         line.setText(switch (s.optString("state")) {
-            case "calling" -> "Calling";
+            case "calling" -> lost ? "Can't reach their phone" : "Calling";
             case "rings" -> "Ringing";
             case "incoming" -> s.optBoolean("video") ? "Video call" : "Voice call";
             case "talking" -> {
@@ -382,11 +401,11 @@ public final class CallPage extends Activity implements Calls.Seer {
                 root.postDelayed(clock, 1000 - (SystemClock.elapsedRealtime() - since) % 1000);
                 yield Voice.time((SystemClock.elapsedRealtime() - since) / 1000 * 1000);
             }
-            default -> switch (s.optString("why")) {
+            default -> s.optBoolean("trial") ? "It works" : switch (s.optString("why")) {
                 case "missed" -> s.optBoolean("caller") ? "No answer" : "Missed call";
                 case "declined" -> "Declined";
                 case "busy" -> "In another call";
-                case "failed" -> "Not connected";
+                case "failed" -> s.optBoolean("caller") ? "Couldn't reach their phone" : "Not connected";
                 default -> "Call ended";
             };
         });
@@ -395,7 +414,11 @@ public final class CallPage extends Activity implements Calls.Seer {
             if (sound != null && sound.failed) more = "The microphone or the speaker is in use by another app.";
             else if (s.optBoolean("weak")) more = "Weak connection";
             else if (s.optBoolean("their_muted")) more = "Their microphone is off";
-        } else if (Calls.is("over")) more = s.optString("trouble");
+        } else if (lost) more = "It may be off or without a network. This goes on trying.";
+        else if (Calls.is("over")) {
+            more = s.optString("trouble");
+            if (more.isEmpty() && Calls.leaves(s)) more = "They will see that you called.";
+        }
         if (!more.contentEquals(hint.getText())) hint.setText(more);
         hint.setVisibility(more.isEmpty() || small ? View.GONE : View.VISIBLE);
     }

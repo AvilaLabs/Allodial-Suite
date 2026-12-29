@@ -281,6 +281,7 @@ impl App {
             stop: Mutex::new(false),
             wake: Condvar::new(),
             news: Condvar::new(),
+            rest: Default::default(),
         });
         let (s, host) = (shared.clone(), line::at(&i.settings.host));
         i.shared = Some(shared);
@@ -315,6 +316,23 @@ impl App {
         let ok = |()| b"{}".to_vec();
         if what.starts_with("call-") {
             return self.calls.command(args);
+        }
+        // For a phone that nobody looks at: that it is so, one turn, and waiting until that is done.
+        if let "asleep" | "turn" | "rested" = what {
+            let s = lock(&self.inner).shared.clone();
+            let mut done = false;
+            if let Some(s) = s {
+                match what {
+                    "asleep" => {
+                        let is = a.num::<u8>()? == 1;
+                        s.asleep(is);
+                        self.calls.asleep(is);
+                    }
+                    "turn" => s.turn(),
+                    _ => done = s.rested(Duration::from_millis(a.num::<u64>()?.min(60_000))),
+                }
+            }
+            return Ok(object(|j| j.flag("done", done)).into_bytes());
         }
         if what == "wait" {
             return self.wait(a.num()?, a.num()?).map(String::into_bytes);
@@ -793,7 +811,11 @@ impl App {
                 continue;
             };
             let same = |p: &mut Phone| p.version == version;
-            drop(s.news.wait_timeout_while(lock(&s.phone), left.min(Duration::from_secs(5)), same));
+            drop(s.news.wait_timeout_while(
+                lock(&s.phone),
+                if s.is_asleep() { left } else { left.min(Duration::from_secs(5)) },
+                same,
+            ));
         }
     }
 

@@ -369,9 +369,11 @@ function key(name, kind, tap) {
   b.textContent = name; b.className = kind; b.onclick = tap;
   $('keys').append(b);
 }
-const ENDS = {missed: 'No answer', declined: 'Declined', busy: 'In another call', failed: 'Not connected', talked: 'Call ended'};
+const ENDS = {missed: 'No answer', declined: 'Declined', busy: 'In another call', failed: 'Not reached', talked: 'Call ended'};
 function show(s) {
   const was = now.state;
+  // Something of a call that doesn't ring here yet.
+  if (s.state === 'comes') s = {version: s.version};
   now = s;
   $('people').hidden = !!s.state; $('call').hidden = !s.state;
   if (!s.state) return;
@@ -396,6 +398,8 @@ function show(s) {
     }
   }
   if (s.state === 'over' && was !== 'over') { close(); setTimeout(() => does('call-seen'), test ? 200 : 2000); }
+  // Now somebody can see it, and the caller is told.
+  if (s.state === 'incoming' && was !== 'incoming') does('call-rings');
   if (test === 'answer' && s.state === 'incoming' && was !== 'incoming') answer(s.video);
 }
 async function people() {

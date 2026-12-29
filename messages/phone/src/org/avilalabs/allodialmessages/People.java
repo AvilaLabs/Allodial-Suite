@@ -39,6 +39,7 @@ final class People extends Page {
     private TextView version, line, moves;
     /** Asked until somebody has chosen, once there is somebody to hear from. */
     private LinearLayout offer;
+    private Reach.Need offered;
     private String shown = "";
     private final Map<Integer, Row> rows = new HashMap<>();
     /** The one whose buttons are open at the side. */
@@ -61,8 +62,6 @@ final class People extends Page {
         moves = Look.pill(on, Look.FULL, "", () -> on.act(() -> Core.json("move"), on::fresh));
         Look.add(says, moves, 14);
         offer = Look.add(says, Look.column(on), 14);
-        Look.line(Look.card(offer, 0), R.drawable.i_bell, "Get messages and calls while the app is closed?", "Now they only arrive while it is open.",
-            Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
         Look.add(c, says, 0);
         pins = Look.add(c, new Pins(), 12);
         list = Look.add(c, Look.column(on), 8);
@@ -177,7 +176,7 @@ final class People extends Page {
         moves.setText(m == 1 ? "Tell one contact about this phone" : "Tell " + m + " contacts about this phone");
         JSONArray all = s.optJSONArray("contacts");
         boolean others = all != null && all.length() > (Person.find(s, SELF) == null ? 0 : 1);
-        offer.setVisibility(others && !Stay.kept(on).contains("stay") ? View.VISIBLE : View.GONE);
+        offer(others ? Ask.tells(on) : null);
         String now = String.valueOf(all);
         if (all == null || now.equals(shown)) return;
         boolean first = shown.isEmpty();
@@ -737,6 +736,17 @@ final class People extends Page {
         b.putBoolean("android.content.extra.IS_SENSITIVE", true);
         d.getDescription().setExtras(b);
         on.getSystemService(ClipboardManager.class).setPrimaryClip(d);
+    }
+
+    /** Something stands in the way of calls and messages. At first it asks, and later it says so if something has changed. */
+    private void offer(Reach.Need n) {
+        offer.setVisibility(n == null ? View.GONE : View.VISIBLE);
+        if (n == null || n == offered) return;
+        offered = n;
+        offer.removeAllViews();
+        boolean again = Ask.asked(on);
+        Look.line(Look.card(offer, 0), R.drawable.i_bell, again ? "Calls may not reach you" : "Let calls and messages reach you",
+            again ? Reach.why(n) : "Android wants you to allow it first.", Look.small(on, R.drawable.i_next, R.color.dim), () -> Ask.show(on));
     }
 
     /** What nobody should have to find out by themselves. */

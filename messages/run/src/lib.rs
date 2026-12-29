@@ -2,11 +2,13 @@
 //! stops, and one set of commands. The phone app and the program in the terminal use the same commands.
 
 pub mod app;
+pub mod bell;
 pub mod calls;
 pub mod games;
 pub mod json;
 pub mod keep;
 pub mod line;
+pub mod nap;
 pub mod page;
 pub mod runner;
 

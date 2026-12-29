@@ -2,6 +2,7 @@
 
 use crate::keep::Folder;
 use crate::random;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suite_core::host::Host;
@@ -26,7 +27,22 @@ pub struct Shared {
     pub wake: Condvar,
     /// Something about the phone may have changed.
     pub news: Condvar,
+    pub rest: Rest,
 }
+
+/// For a phone that nobody looks at. The loop then stands still as soon as nothing is left to do, until somebody calls for one more turn. Without
+/// this it would keep the processor and the network busy whenever another app has woken the phone.
+#[derive(Default)]
+pub struct Rest {
+    asleep: AtomicBool,
+    /// A turn is asked for.
+    asked: AtomicBool,
+    /// The loop stands still.
+    is: AtomicBool,
+}
+
+/// The longest rest. The one who wakes the phone usually asks before that.
+const REST: Duration = Duration::from_secs(900);
 
 /// Seconds since 1970, by this computer's clock.
 pub fn clock() -> u64 {
@@ -50,8 +66,40 @@ fn pause(mean: f64) -> Duration {
 impl Shared {
     fn sleep(&self, d: Duration) -> bool {
         let g = self.stop.lock().unwrap_or_else(|e| e.into_inner());
-        let (g, _) = self.wake.wait_timeout_while(g, d, |s| !*s).unwrap_or_else(|e| e.into_inner());
+        let still = |s: &mut bool| !*s && !self.rest.asked.load(Ordering::Relaxed);
+        let (g, _) = self.wake.wait_timeout_while(g, d, still).unwrap_or_else(|e| e.into_inner());
+        self.rest.is.store(false, Ordering::Relaxed);
+        self.rest.asked.store(false, Ordering::Relaxed);
         *g
+    }
+
+    /// Whether nobody looks at this phone now.
+    pub fn asleep(&self, is: bool) {
+        self.rest.asleep.store(is, Ordering::Relaxed);
+        if !is {
+            self.turn();
+        }
+    }
+
+    pub fn is_asleep(&self) -> bool {
+        self.rest.asleep.load(Ordering::Relaxed)
+    }
+
+    /// One turn now, and more if there is something to do.
+    pub fn turn(&self) {
+        let g = self.stop.lock().unwrap_or_else(|e| e.into_inner());
+        self.rest.asked.store(true, Ordering::Relaxed);
+        self.rest.is.store(false, Ordering::Relaxed);
+        drop(g);
+        self.wake.notify_all();
+    }
+
+    /// Waits until all is done, or the time is over.
+    pub fn rested(&self, most: Duration) -> bool {
+        let busy = |_: &mut Phone| !self.rest.is.load(Ordering::Relaxed);
+        let p = self.phone.lock().unwrap_or_else(|e| e.into_inner());
+        drop(self.news.wait_timeout_while(p, most, busy).unwrap_or_else(|e| e.into_inner()));
+        self.rest.is.load(Ordering::Relaxed)
     }
 
     /// Changes the phone's state, and gives an answer only when that is written down.
@@ -113,10 +161,10 @@ impl Shared {
                         e => e.to_string(),
                     };
                     next = wait;
-                    wait = (wait * 2).min(Duration::from_secs(30));
+                    wait = (wait * 2).min(Duration::from_secs(if self.is_asleep() { 300 } else { 30 }));
                 }
             }
-            let changed = was != l.good;
+            let (changed, good) = (was != l.good, l.good);
             drop(l);
             let mut p = self.phone.lock().unwrap_or_else(|e| e.into_inner());
             if changed {
@@ -126,6 +174,10 @@ impl Shared {
             p.rounds_over(clock(), clock_ms(), false);
             p.tick_alone(clock(), &mut random);
             let _ = turn.save(&mut p);
+            if good && self.is_asleep() && !p.is_busy(clock()) && !self.rest.asked.load(Ordering::Relaxed) {
+                self.rest.is.store(true, Ordering::Relaxed);
+                next = REST;
+            }
             drop(p);
             self.news.notify_all();
             after();

@@ -200,6 +200,8 @@ pub struct Call {
     their_note: u32,
     owe_noted: bool,
     pub other: Other,
+    /// The phone that is called rings.
+    rings: bool,
     can: Vec<Can>,
     // What was sent.
     sent: VecDeque<Sent>,
@@ -304,6 +306,7 @@ impl Call {
             their_note: 0,
             owe_noted: false,
             other: Other::default(),
+            rings: false,
             can,
             sent: VecDeque::new(),
             sent_first: 0,
@@ -361,9 +364,6 @@ impl Call {
         };
         let can = c.can.clone();
         c.tell(Note::Can(can));
-        if !caller {
-            c.tell(Note::Rings);
-        }
         c
     }
 
@@ -381,6 +381,24 @@ impl Call {
     /// When they began to talk.
     pub fn began(&self) -> Option<Time> {
         self.began
+    }
+
+    /// The phone really rings now, and not only its program knows of the call. The caller is told, once.
+    pub fn rings(&mut self) {
+        if self.state == State::Incoming && !self.rings {
+            self.rings = true;
+            self.tell(Note::Rings);
+        }
+    }
+
+    /// Whether the other phone has said that it rings.
+    pub fn rang(&self) -> bool {
+        self.rings
+    }
+
+    /// Something has come from the other program, so it is there and has the keys of this call.
+    pub fn is_heard(&self) -> bool {
+        self.newest.is_some()
     }
 
     pub fn answer(&mut self, now: Time) {
@@ -779,7 +797,10 @@ impl Call {
 
     fn noted(&mut self, n: Note, now: Time) {
         match n {
-            Note::Rings if self.state == State::Calling => self.state = State::Rings,
+            // It rings for as long as it would have if they had been reached at once.
+            Note::Rings if self.state == State::Calling => {
+                (self.state, self.since, self.rings) = (State::Rings, now, true);
+            }
             Note::Answered if self.caller && self.began.is_none() && !matches!(self.state, State::Over(_)) => {
                 self.talk(now)
             }

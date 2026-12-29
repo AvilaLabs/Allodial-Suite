@@ -2,6 +2,7 @@ package org.avilalabs.allodialmessages;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -19,7 +20,7 @@ import android.media.RingtoneManager;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
-import android.net.Uri;
+import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
@@ -27,7 +28,6 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
-import android.provider.Settings;
 import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,7 +40,8 @@ import org.json.JSONObject;
 final class Calls {
     interface Seer { void call(JSONObject s); }
 
-    private static final String RING = "ring", TALK = "call", MISSED = "missed";
+    static final String RING = "ring";
+    private static final String TALK = "call", MISSED = "missed";
     static final int HERE = 2;
     private static final int RINGS = 3;
     static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -54,6 +55,10 @@ final class Calls {
     private static String id = "", state = "";
     private static CallSound sound;
     private static Ringtone tone;
+    /** The phone stays awake while it rings, and while the two programs find each other before that. */
+    private static PowerManager.WakeLock rings;
+    /** Whom the person wants to leave a message, since they didn't answer. */
+    private static int speaks;
     /** The page of the call is on the screen. */
     static boolean page;
 
@@ -72,6 +77,8 @@ final class Calls {
         ring.setVibrationPattern(new long[] {0, 900, 900, 900, 900});
         ring.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         for (NotificationChannel x : new NotificationChannel[] {ring, talk, missed}) m.createNotificationChannel(x);
+        rings = app.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "messages:ring");
+        rings.setReferenceCounted(false);
         new Thread(Calls::watch, "calls").start();
         network();
     }
@@ -90,6 +97,9 @@ final class Calls {
                 long v = s.optLong("version");
                 if (v == version) continue;
                 version = v;
+                // The packet that has woken the phone keeps it awake for a moment only.
+                String is = s.optString("state");
+                if (is.equals("comes") || is.equals("incoming")) rings.acquire(100_000);
                 MAIN.post(() -> changed(s));
             } catch (Core.Problem e) {
                 SystemClock.sleep(1000);
@@ -105,10 +115,29 @@ final class Calls {
 
             @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) {
                 String is = n + " " + p.getInterfaceName() + " " + p.getLinkAddresses();
-                if (was != null && !was.equals(is)) command("call-moved");
+                if (is.equals(was)) return;
                 was = is;
+                Stay.stir();
+                command("call-moved", place(m.getNetworkCapabilities(n), p));
+            }
+
+            @Override public void onBlockedStatusChanged(Network n, boolean blocked) {
+                if (blocked) return;
+                Stay.stir();
+                command("call-check");
             }
         });
+    }
+
+    /** What tells one network from another, for remembering how long a connection may be quiet in it. It never leaves the phone. */
+    private static String place(NetworkCapabilities c, LinkProperties p) {
+        StringBuilder s = new StringBuilder();
+        for (int k = 0; c != null && k < 9; k++) if (c.hasTransport(k)) s.append(k).append(' ');
+        // Each mobile network gives out other addresses each time, and is always the same one otherwise.
+        if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return s.append(p.getInterfaceName()).toString();
+        s.append(p.getDomains()).append(p.getDnsServers());
+        for (android.net.RouteInfo r : p.getRoutes()) if (r.isDefaultRoute()) s.append(r.getGateway());
+        return s.toString();
     }
 
     static void command(Object... args) { WORK.execute(() -> run(args)); }
@@ -140,6 +169,12 @@ final class Calls {
 
     private static void changed(JSONObject s) {
         if (s.optLong("version") < now.optLong("version")) return;
+        // Somebody calls, and nothing has come from them yet. Perhaps they are gone already.
+        if (s.optString("state").equals("comes")) {
+            now = new JSONObject();
+            id = state = "";
+            return;
+        }
         String before = state;
         boolean other = !s.optString("id").equals(id);
         now = s;
@@ -172,17 +207,42 @@ final class Calls {
         sound = null;
         // One that is only starting sees by itself that there is no call. Android ends the app if it is stopped before it has begun.
         if (CallStay.runs != null) CallStay.runs.stopSelf();
-        if (!is("over")) return;
+        if (!is("over")) {
+            rings.release();
+            return;
+        }
+        rings.acquire(3000);
+        if (s.optBoolean("trial") && s.optString("why").equals("missed")) command("call-seen");
         if (s.optString("why").equals("missed") && !s.optBoolean("caller")) missed(s);
-        // The page says for a moment how it ended.
+        // The page says for a moment how it ended, and for longer if there is something to choose.
         String of = id;
-        MAIN.postDelayed(() -> { if (id.equals(of)) command("call-seen"); }, 2200);
+        MAIN.postDelayed(() -> { if (id.equals(of) && is("over")) command("call-seen"); }, leaves(s) ? 20_000 : 2200);
+    }
+
+    /** Nobody answered, so the caller can leave a message. */
+    static boolean leaves(JSONObject s) {
+        String why = s.optString("why");
+        return s.optBoolean("caller") && (why.equals("missed") || why.equals("failed"));
+    }
+
+    static void speak(Activity from, JSONObject s) {
+        speaks = s.optInt("n");
+        from.startActivity(new Intent(from, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", speaks).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        command("call-seen");
+    }
+
+    /** Only once. The number doesn't come with the intent, since any app could start a recording with that. */
+    static boolean speaks(int n) {
+        boolean is = speaks == n;
+        speaks = 0;
+        return is;
     }
 
     // -- ringing
 
     /** Who it is, as far as a locked phone may tell. */
     static String who(JSONObject s) {
+        if (s.optBoolean("trial")) return "Test call";
         boolean says = !Stay.kept(app).getBoolean("lock", false) && Stay.kept(app).getInt("says", Stay.WHO) != Stay.THAT;
         String name = s.optString("name");
         return says && !name.isEmpty() ? name : "Somebody";
@@ -192,10 +252,13 @@ final class Calls {
         String kind = s.optBoolean("video") ? "Video call" : "Voice call", who = who(s);
         PendingIntent open = page(1, ""), no = PendingIntent.getForegroundService(app, 2, new Intent(app, CallStay.class).setAction("no"), FLAGS),
             yes = page(3, "answer");
-        Notification.Builder b = new Notification.Builder(app, RING).setSmallIcon(R.drawable.i_call).setColor(app.getColor(R.color.accent))
-            .setContentTitle(who).setContentText(kind).setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true)
-            .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PUBLIC);
-        if (Build.VERSION.SDK_INT >= 31) {
+        // Somebody whose conversation is muted is shown, and that is all. They aren't told, so for them it rings.
+        boolean quiet = s.optBoolean("quiet");
+        Notification.Builder b = new Notification.Builder(app, quiet ? TALK : RING).setSmallIcon(R.drawable.i_call).setColor(app.getColor(R.color.accent))
+            .setContentTitle(who).setContentText(kind).setContentIntent(open).setOngoing(true).setCategory(Notification.CATEGORY_CALL)
+            .setVisibility(Notification.VISIBILITY_PUBLIC);
+        if (!quiet) b.setFullScreenIntent(open, true);
+        if (Build.VERSION.SDK_INT >= 31 && !quiet) {
             b.setStyle(Notification.CallStyle.forIncomingCall(new Person.Builder().setName(who).setImportant(true).build(), no, yes)
                 .setIsVideo(s.optBoolean("video")));
         } else {
@@ -204,11 +267,13 @@ final class Calls {
         }
         Notification n = b.build();
         // It goes on until somebody does something.
-        n.flags |= Notification.FLAG_INSISTENT;
+        if (!quiet) n.flags |= Notification.FLAG_INSISTENT;
         NotificationManager m = app.getSystemService(NotificationManager.class);
         m.notify(RINGS, n);
-        if (Stay.front) app.startActivity(intent("").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        if (!m.areNotificationsEnabled() && Stay.front) {
+        if (Stay.front && !quiet) app.startActivity(intent("").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        // Only now the caller is told that it rings. If nobody here can notice it, they aren't.
+        if (Stay.front || Ask.shows(app, quiet ? TALK : RING)) command("call-rings");
+        if (!m.areNotificationsEnabled() && Stay.front && !quiet) {
             tone = RingtoneManager.getRingtone(app, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
             if (tone == null) return;
             tone.setAudioAttributes(attributes());
@@ -348,29 +413,11 @@ final class Calls {
                 is[1] = v;
                 keep.run();
             });
-            boolean rings = Stay.mode(on) == Stay.ALWAYS && awake(on);
-            Look.line(a, R.drawable.i_bell, "Ring while the phone sleeps", rings ? "On. You can change it under \"Receive messages\"." : "Off. Calls only "
-                + "ring while you use the phone. Android has to let the app stay connected, which takes some of the battery.", null, rings ? null : () -> {
+            Look.line(a, R.drawable.i_bell, "Does this phone ring?", "See whether something stands in the way, and try it.",
+                Look.small(on, R.drawable.i_next, R.color.dim), () -> {
                     x.close();
-                    sleepless(on);
+                    Ask.test(on);
                 });
         });
-    }
-
-    private static boolean awake(Context c) { return c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(c.getPackageName()); }
-
-    @SuppressLint("BatteryLife") private static void sleepless(MainActivity on) {
-        Runnable set = () -> {
-            Stay.set(on, Stay.ALWAYS);
-            on.fresh(on.state());
-            if (awake(on)) return;
-            try {
-                on.startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + on.getPackageName())));
-            } catch (android.content.ActivityNotFoundException e) {
-                on.tell("Allow the app to run in the background in Android's settings.");
-            }
-        };
-        if (Build.VERSION.SDK_INT < 33) set.run();
-        else on.allow(Manifest.permission.POST_NOTIFICATIONS, set, "Android doesn't let the app ring. You can allow notifications in Android's settings.");
     }
 }

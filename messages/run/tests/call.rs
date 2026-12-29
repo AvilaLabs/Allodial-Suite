@@ -42,6 +42,13 @@ impl One {
         }
     }
 
+    /// Waits for a call, and says that the phone rings.
+    fn rings(&self) -> String {
+        let s = self.state("incoming");
+        self.call(&["call-rings"]).unwrap();
+        s
+    }
+
     fn state(&self, what: &str) -> String {
         self.until(&["call-state", "0", "0"], &format!("\"state\":\"{what}\""))
     }
@@ -140,7 +147,7 @@ fn without_udp() {
     let root = std::env::temp_dir().join(format!("call-tcp-{}", std::process::id()));
     let (a, b) = two(&root, true);
     a.call(&["call-start", "1", "1"]).unwrap();
-    b.state("incoming");
+    b.rings();
     a.state("rings");
     b.call(&["call-picture", "1", "0"]).unwrap();
     b.call(&["call-answer"]).unwrap();
@@ -171,6 +178,10 @@ fn two_people_call_each_other() {
     let s = b.state("incoming");
     println!("rang after {:?}", start.elapsed());
     assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+    // Their program knows of the call, and as long as the phone doesn't say that it rings, nobody claims it.
+    let s2 = a.until(&["call-state", "0", "0"], "\"reached\":true");
+    assert!(s2.contains("\"state\":\"calling\"") && s2.contains("\"rang\":false"), "{s2}");
+    b.call(&["call-rings"]).unwrap();
     assert!(s.contains("\"video\":true") && s.contains("\"name\":\"Ana\""), "{s}");
     a.state("rings");
     let start = Instant::now();
@@ -215,8 +226,17 @@ fn two_people_call_each_other() {
     b.until(&["talk", "1"], "You declined their call");
     std::thread::sleep(Duration::from_secs(3));
     b.call(&["call-seen"]).unwrap();
+    // It didn't ring there, for whatever reason.
     a.call(&["call-start", "1", "0"]).unwrap();
     b.state("incoming");
+    a.call(&["call-end"]).unwrap();
+    a.until(&["talk", "1"], "The call didn't get through");
+    b.state("over");
+    std::thread::sleep(Duration::from_secs(3));
+    b.call(&["call-seen"]).unwrap();
+    a.call(&["call-start", "1", "0"]).unwrap();
+    b.rings();
+    a.state("rings");
     a.call(&["call-end"]).unwrap();
     assert!(b.state("over").contains("\"why\":\"missed\""));
     b.until(&["talk", "1"], "\"text\":\"Missed call\"");
@@ -240,6 +260,66 @@ fn two_people_call_each_other() {
     b.call(&["call-answer"]).unwrap();
     a.state("talking");
     std::thread::sleep(Duration::from_secs(1));
+    a.0.stop();
+    b.0.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The phone lets the host ring it, to see whether that works. Nobody else notices.
+#[test]
+fn trying_whether_it_rings() {
+    let root = std::env::temp_dir().join(format!("call-try-{}", std::process::id()));
+    let (a, b) = two(&root, false);
+    a.until(&["call-bell", "0", "0"], "\"hears\":true");
+    let start = Instant::now();
+    a.call(&["call-try", "2"]).unwrap();
+    assert!(!a.call(&["call-state", "0", "0"]).unwrap().contains("state"));
+    let s = a.state("incoming");
+    assert!(start.elapsed() > Duration::from_millis(1900) && s.contains("\"trial\":true"), "{s}");
+    a.call(&["call-rings"]).unwrap();
+    a.call(&["call-answer"]).unwrap();
+    assert!(a.state("over").contains("\"why\":\"talked\""));
+    a.call(&["call-seen"]).unwrap();
+    assert!(!a.call(&["call-state", "0", "0"]).unwrap().contains("state"));
+    assert!(!b.call(&["call-state", "0", "0"]).unwrap().contains("state"));
+
+    // A real one goes first.
+    std::thread::sleep(Duration::from_secs(2));
+    a.call(&["call-try", "1"]).unwrap();
+    a.state("incoming");
+    b.call(&["call-start", "1", "0"]).unwrap();
+    let s = a.until(&["call-state", "0", "0"], "\"name\":\"Ben\"");
+    assert!(!s.contains("trial"), "{s}");
+    a.0.stop();
+    b.0.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A phone that nobody looks at stands still, and does one turn when it is asked.
+#[test]
+fn a_phone_that_rests() {
+    let root = std::env::temp_dir().join(format!("call-rest-{}", std::process::id()));
+    let (a, b) = two(&root, false);
+    let turns = || field(&b.call(&["state"]).unwrap(), "turns")[0].parse::<u64>().unwrap();
+    b.call(&["asleep", "1"]).unwrap();
+    assert!(b.call(&["rested", "30000"]).unwrap().contains("true"));
+    let before = turns();
+    a.call(&["write", "1", "Are you there?", "", "0", "0"]).unwrap();
+    std::thread::sleep(Duration::from_secs(6));
+    assert_eq!(turns(), before);
+    assert!(!b.call(&["talk", "1"]).unwrap().contains("Are you there?"));
+    // It still rings.
+    a.call(&["call-start", "1", "0"]).unwrap();
+    b.rings();
+    b.call(&["call-end"]).unwrap();
+    b.call(&["turn"]).unwrap();
+    assert!(b.call(&["rested", "30000"]).unwrap().contains("true"));
+    assert!(b.call(&["talk", "1"]).unwrap().contains("Are you there?"));
+    // And when somebody looks, it goes on by itself.
+    b.call(&["asleep", "0"]).unwrap();
+    let before = turns();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(turns() > before + 2);
     a.0.stop();
     b.0.stop();
     std::fs::remove_dir_all(&root).unwrap();
