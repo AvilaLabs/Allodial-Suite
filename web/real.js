@@ -81,10 +81,24 @@ function makeReal() {
   }
   const save = async (f, v) => give(await blobOf(v.body), v.name);
 
-  // The small pictures are made when they come into sight.
-  const sight = new IntersectionObserver((list) => {
-    for (const { target, isIntersecting } of list) if (isIntersecting) { sight.unobserve(target); small(target); }
-  }, { rootMargin: '200px' });
+  // The small pictures are made when they come into sight, a few at a time, and those on the screen first. Nothing is made for what only flies past.
+  const FEW = 6, sight = new IntersectionObserver((list) => {
+    for (const { target, isIntersecting } of list) isIntersecting ? inSight.add(target) : inSight.delete(target);
+    makeSmall();
+  }, { rootMargin: '200px', scrollMargin: '200px' }), inSight = new Set();
+  let far = 0, wait = 0, making = 0, tops = new WeakMap();
+  addEventListener('scroll', ({ target: e }) => { if (e.scrollTop == null) return; far += Math.abs(e.scrollTop - (tops.get(e) ?? e.scrollTop)); tops.set(e, e.scrollTop); }, { capture: true, passive: true });
+  function makeSmall() {
+    if (wait || !inSight.size || making >= FEW) return;
+    const was = far;
+    wait = setTimeout(() => {
+      wait = 0;
+      if (far - was > innerHeight / 3) return makeSmall();
+      const now = [...inSight].map((el) => [el, el.getBoundingClientRect()]).sort(([, a], [, b]) => outside(a) - outside(b) || a.top - b.top || a.left - b.left);
+      for (const [el] of now.slice(0, FEW - making)) { inSight.delete(el); sight.unobserve(el); making++; small(el).finally(() => { making--; makeSmall(); }); }
+    }, making ? 0 : 50);
+  }
+  const outside = (r) => (r.bottom < 0 || r.top > innerHeight ? 1 : 0);
   const waiting = new WeakMap();
   const canBeSmall = (f, b) => (f.type === 'image' && b.size < 40e6) || (f.type === 'text' && b.size < 1e6) || (ours(f) && b.size < 2e7);
   function later(el, f, v) {
@@ -112,16 +126,18 @@ function makeReal() {
   }
   const THUMBS = 1000, thumbs = [];
   async function picture(f, v) {
-    const b = v.body, blob = await blobOf(b);
+    const b = v.body, blob = b.blob || (await b.coming), type = /\.jpe?g$/i.test(v.name) ? 'image/jpeg' : 'image/webp'; // WebP takes several times as long to write, but it can be transparent, and a JPEG never is
     try {
-      const whole = await createImageBitmap(blob), k = Math.min(1, 480 / Math.min(whole.width, whole.height));
-      const c = new OffscreenCanvas(Math.max(1, Math.round(whole.width * k)), Math.max(1, Math.round(whole.height * k)));
-      c.getContext('2d').drawImage(whole, 0, 0, c.width, c.height);
-      whole.close();
-      b.thumb = URL.createObjectURL(await c.convertToBlob({ type: 'image/webp', quality: 0.85 }));
+      b.thumb = URL.createObjectURL(await new Promise((ok, no) => {
+        asked.set(++next, { ok, no });
+        port.postMessage({ small: next, file: b.from?.[0], version: b.from?.[1], blob, type });
+      }));
       thumbs.push(b);
       if (thumbs.length > THUMBS) { const o = thumbs.shift(); URL.revokeObjectURL(o.thumb); o.thumb = o.making = null; } // it is made again when somebody comes back to it
-    } catch { b.thumb = (await open(f, v)).url; } // drawings, and what this browser can't scale
+    } catch (e) {
+      if (e.later) throw e;
+      b.thumb = (await open(f, v)).url; // drawings, and what this browser can't scale
+    }
   }
 
   // ---- what the engine says ---------------------------------------------------------------------------------

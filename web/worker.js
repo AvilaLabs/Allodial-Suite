@@ -261,6 +261,7 @@ function connect(port) {
     else if (m.draft) doDraft(port, m);
     else if (m.job) work(port, m);
     else if (m.get) fetchFile(port, m);
+    else if (m.small) smallPicture(port, m);
     else if (m.next) nextKey(port, m.next);
     else if (m.remove) removeForGood(port, m);
     else if (m.do) doKey(port, m);
@@ -370,20 +371,28 @@ async function doIt(port, job, changes, began) {
   } finally { for (const n of sent) call('forget', new Bytes().num(n)); }
 }
 
+const bringFile = (file, version, progress) => downloads(async () => {
+  const which = () => new Bytes().raw(unhex(file)).raw(unhex(version)), n = +words(call('count', which())), parts = [];
+  for (let i = 0; i < n; i++) {
+    const want = call('want', which().num(i));
+    const got = await post(want).catch((e) => { throw e instanceof Refused ? e : new Refused('No connection. It opens once there is one.', true); });
+    parts.push(new Blob([call('unseal', which().num(i).raw(got))]));
+    if (n > 4) progress?.((i + 1) / n);
+  }
+  return new Blob(parts);
+});
 async function fetchFile(port, { get, file, version }) {
+  try { port.postMessage({ got: get, blob: await bringFile(file, version, (p) => port.postMessage({ getting: get, p })) }); } catch (e) { port.postMessage({ got: get, why: e.message, later: !!e.later }); }
+}
+/** Makes a small picture of one, in here so that no window has to wait for it. `blob` is the whole one if the window has it. */
+async function smallPicture(port, { small, file, version, blob, type }) {
   try {
-    const blob = await downloads(async () => {
-      const which = () => new Bytes().raw(unhex(file)).raw(unhex(version)), n = +words(call('count', which())), parts = [];
-      for (let i = 0; i < n; i++) {
-        const want = call('want', which().num(i));
-        const got = await post(want).catch((e) => { throw e instanceof Refused ? e : new Refused('No connection. It opens once there is one.', true); });
-        parts.push(new Blob([call('unseal', which().num(i).raw(got))]));
-        if (n > 4) port.postMessage({ getting: get, p: (i + 1) / n });
-      }
-      return new Blob(parts);
-    });
-    port.postMessage({ got: get, blob });
-  } catch (e) { port.postMessage({ got: get, why: e.message, later: !!e.later }); }
+    const whole = await createImageBitmap(blob || (await bringFile(file, version))), k = Math.min(1, 480 / Math.min(whole.width, whole.height));
+    const c = new OffscreenCanvas(Math.max(1, Math.round(whole.width * k)), Math.max(1, Math.round(whole.height * k)));
+    c.getContext('2d').drawImage(whole, 0, 0, c.width, c.height);
+    whole.close();
+    port.postMessage({ got: small, blob: await c.convertToBlob({ type, quality: 0.85 }) });
+  } catch (e) { port.postMessage({ got: small, why: e.message, later: !!e.later }); }
 }
 
 /** Lets go of all that isn't in use in these files, or takes that back. What was asked for before comes first. */
