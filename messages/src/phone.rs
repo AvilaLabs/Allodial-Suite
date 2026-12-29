@@ -937,8 +937,7 @@ impl Phone {
         p.announce = announce;
         // What was announced is fetched after a restart too, whether or not it is for us. Otherwise the host could tell.
         p.fetch = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
-        // Versions before groups end here.
-        p.later = (0..r.num().unwrap_or(0)).map(|_| r.array()).collect::<Option<_>>()?;
+        p.later = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
         for (k, v) in &all {
             if k.starts_with("c/") {
                 p.contacts.push(Contact::read(v)?);
