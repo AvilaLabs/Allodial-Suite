@@ -91,9 +91,10 @@ final class Write extends LinearLayout {
         mic.setOnClickListener(v -> talk.speak());
         mic.setOnTouchListener(new Hold());
         send = round(R.drawable.i_up, ink.accent, ink.onAccent);
-        send.setContentDescription("Send. Hold for effects");
+        send.setContentDescription(sends());
         send.setOnClickListener(v -> talk.send(0));
         send.setOnLongClickListener(v -> {
+            if (talk.alone()) return false;
             Look.thump(v);
             if (edit == null) talk.effects();
             return true;
@@ -251,12 +252,14 @@ final class Write extends LinearLayout {
             edit = null;
             put(before);
             send.setImageDrawable(Look.icon(on, R.drawable.i_up, ink.onAccent));
-            send.setContentDescription("Send. Hold for effects");
+            send.setContentDescription(sends());
         }
         look();
         open.go(0);
         keep.run();
     }
+
+    private String sends() { return talk.alone() ? "Send" : "Send. Hold for effects"; }
 
     boolean busy() { return reply != null || edit != null || effect > 0; }
 

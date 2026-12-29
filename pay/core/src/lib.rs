@@ -32,7 +32,7 @@ pub(crate) mod tests {
 #[cfg(test)]
 extern crate self as suite_pay;
 #[cfg(test)]
+mod attacks;
+#[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod common;
-#[cfg(test)]
-mod attacks;

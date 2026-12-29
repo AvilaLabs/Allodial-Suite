@@ -70,7 +70,19 @@ final class Core {
     /** Across and down for each letter, in keys, then left, right and top of the space bar. */
     void keys(float[] k) { keys(at, k); }
 
-    void mode(int correct, boolean learn) { mode(at, correct, learn); }
+    /** Nothing can be kept, so nothing is learned either, whatever is chosen. */
+    private boolean deaf;
+    private int correct = NORMAL;
+
+    void mode(int correct, boolean learn) { mode(at, this.correct = correct, learn && !deaf); }
+
+    void deaf(boolean is) {
+        deaf = is;
+        if (is) {
+            mode(correct, false);
+            own("");
+        }
+    }
 
     /** The letter for a touch, at once. */
     char tap(float x, float y, boolean up) { return (char) tap(at, x, y, up, false); }

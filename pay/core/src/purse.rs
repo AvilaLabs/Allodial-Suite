@@ -22,6 +22,8 @@ const KEPT_MOST: usize = 2_000;
 pub const RECORD_MOST: usize = 40 * 1024;
 /// After so many blocks the wallet goes on without those who didn't say what they know.
 const PATIENCE: u32 = 144;
+/// How long it waits for an answer before it asks once more.
+const AGAIN: u32 = 36;
 /// How many payments somebody is told about whose notes are old.
 const TOLD_MOST: usize = 200;
 /// We suggest this as the most that should be in the wallet.
@@ -93,8 +95,8 @@ pub enum Asked {
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 struct Contact {
-    /// We have asked them what they know, and they haven't answered.
-    asked: Option<[u8; 16]>,
+    /// We have asked them what they know, and they haven't answered. With the time when we asked last.
+    asked: Option<([u8; 16], u32)>,
     /// How often they have asked us, and when.
     told: (u32, u32),
     /// What we give to pay to takes the place of what an earlier phone gave.
@@ -146,18 +148,47 @@ impl Note for Bad {
 /// What goes through the conversation.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Said {
-    Addresses { instead: bool, body: Vec<u8> },
-    Request { id: Id, amount: u64, note: String },
+    Addresses {
+        instead: bool,
+        body: Vec<u8>,
+    },
+    Request {
+        id: Id,
+        amount: u64,
+        note: String,
+    },
     /// A request, or a payment that nobody could take yet.
     Withdraw(Id),
     Decline(Id),
-    Wish { id: Id, amount: u64, note: String },
-    Payment { id: Id, request: Option<Id>, amount: u64, note: String, body: Vec<u8> },
-    More { id: Id, body: Vec<u8> },
-    Refusal { id: Id, why: Bad },
+    Wish {
+        id: Id,
+        amount: u64,
+        note: String,
+    },
+    Payment {
+        id: Id,
+        request: Option<Id>,
+        amount: u64,
+        note: String,
+        body: Vec<u8>,
+    },
+    More {
+        id: Id,
+        body: Vec<u8>,
+    },
+    Refusal {
+        id: Id,
+        why: Bad,
+    },
     Back(Id),
     WhatDoYouKnow([u8; 16]),
-    IKnow { id: Id, request: Option<Id>, amount: u64, note: String, body: Vec<u8> },
+    IKnow {
+        id: Id,
+        request: Option<Id>,
+        amount: u64,
+        note: String,
+        body: Vec<u8>,
+    },
     ThatsAll([u8; 16]),
 }
 
@@ -307,8 +338,18 @@ impl<R: Rail> Purse<R> {
 
     fn ask_what(&mut self, who: Who, random: Random) {
         let n = fresh(random);
-        self.contacts.entry(who).or_default().asked = Some(n);
-        self.say(who, Said::WhatDoYouKnow(n));
+        self.contacts.entry(who).or_default().asked = Some((n, 0));
+        self.ask_again(who);
+    }
+
+    /// Their phone may have been lost before it answered, or its notes may be from before that.
+    fn ask_again(&mut self, who: Who) {
+        let now = self.rail.time();
+        if let Some(a) = self.contacts.get_mut(&who).and_then(|c| c.asked.as_mut()) {
+            a.1 = now;
+            let n = a.0;
+            self.say(who, Said::WhatDoYouKnow(n));
+        }
     }
 
     /// The messenger has noticed that an old copy of the notes was put back, or that somebody else uses the same key. From now on nothing is
@@ -513,16 +554,18 @@ impl<R: Rail> Purse<R> {
             }
         }
         self.rail.make(id, q, sure, random)?;
-        let new = !matches!(want, Want::Raise(_)) || self.rail.state(&id).is_some();
-        if new {
-            self.payments.insert(id, p);
-        } else if let Want::Raise(r) = want {
-            let amount = self.rail.amount(r);
-            self.payments.get_mut(r).into_iter().for_each(|p| p.amount = amount.unwrap_or(p.amount));
+        match want {
+            // They belong to a payment that is there already, and what they cost is in the balance.
+            Want::Raise(r) => {
+                let amount = self.rail.amount(r);
+                self.payments.get_mut(r).into_iter().for_each(|p| p.amount = amount.unwrap_or(p.amount));
+            }
+            Want::TakeBack(_) => {}
+            _ => _ = self.payments.insert(id, p),
         }
         self.tend(random);
         Ok(match want {
-            Want::Raise(p) => *p,
+            Want::Raise(p) | Want::TakeBack(p) => *p,
             _ => id,
         })
     }
@@ -542,7 +585,13 @@ impl<R: Rail> Purse<R> {
 
     fn take(&mut self, who: Who, said: Said, at: u64) -> Result<(), Why> {
         match said {
-            Said::Addresses { instead, body } => self.rail.given(who, &body, instead),
+            Said::Addresses { instead, body } => {
+                self.rail.given(who, &body, instead)?;
+                if instead {
+                    self.ask_again(who);
+                }
+                Ok(())
+            }
             Said::Request { id, amount, note } => {
                 if self.requests.contains_key(&id) {
                     return Ok(());
@@ -593,8 +642,9 @@ impl<R: Rail> Purse<R> {
                     return Err(e);
                 }
                 if !was {
-                    // Only a request that we made to them can be paid by them.
-                    let request = request.filter(|r| self.requests.get(r).is_some_and(|q| q.mine && q.who == who));
+                    // Only a request that we made to them can be paid by them, and only with all of it.
+                    let pays = |q: &Request| q.mine && q.who == who && q.amount <= amount;
+                    let request = request.filter(|r| self.requests.get(r).is_some_and(pays));
                     let double = request.is_some_and(|r| self.paid(&r).any(|i| *i != id));
                     let new = Payment { request, double, ..Payment::new(Some(who), false, amount, note, at) };
                     self.payments.insert(id, new);
@@ -624,6 +674,8 @@ impl<R: Rail> Purse<R> {
                 }
                 self.tell_all(who);
                 self.say(who, Said::ThatsAll(n));
+                // Whoever asks has forgotten something, and maybe our question too.
+                self.ask_again(who);
                 Ok(())
             }
             Said::IKnow { id, request, amount, note, body } => {
@@ -638,7 +690,7 @@ impl<R: Rail> Purse<R> {
             }
             Said::ThatsAll(n) => {
                 let c = self.contacts.get_mut(&who).expect("checked before");
-                c.asked = c.asked.filter(|a| *a != n);
+                c.asked = c.asked.filter(|a| a.0 != n);
                 Ok(())
             }
         }
@@ -646,9 +698,8 @@ impl<R: Rail> Purse<R> {
 
     /// Whether there is room for one more payment that a contact has begun.
     fn room(&self, who: Who) -> Result<(), Why> {
-        let open = |(i, p): &(&Id, &Payment)| {
-            p.who == Some(who) && !p.mine && !self.rail.state(i).is_some_and(State::arrived)
-        };
+        let open =
+            |(i, p): &(&Id, &Payment)| p.who == Some(who) && !p.mine && !self.rail.state(i).is_some_and(State::arrived);
         if self.payments.iter().filter(open).count() >= 2 * OPEN_MOST {
             return Err(Why::Bad(Bad::TooMany));
         }
@@ -657,7 +708,8 @@ impl<R: Rail> Purse<R> {
 
     /// Everything that somebody needs whose phone has forgotten what it paid us.
     fn tell_all(&mut self, who: Who) {
-        let theirs = |(i, p): &(&Id, &Payment)| p.who == Some(who) && !p.mine && !p.found && self.rail.state(i).is_some();
+        let theirs =
+            |(i, p): &(&Id, &Payment)| p.who == Some(who) && !p.mine && !p.found && self.rail.state(i).is_some();
         let mut all: Vec<(&Id, &Payment)> = self.payments.iter().filter(theirs).collect();
         all.sort_by_key(|(_, p)| std::cmp::Reverse(p.at));
         let mut say = vec![];
@@ -666,7 +718,9 @@ impl<R: Rail> Purse<R> {
                 say.push(Said::IKnow { id: *id, request: p.request, amount: p.amount, note: p.note.clone(), body });
             }
         }
-        for (id, q) in self.requests.iter().filter(|(i, q)| q.who == who && q.mine && self.asked(i) == Some(Asked::Open)) {
+        for (id, q) in
+            self.requests.iter().filter(|(i, q)| q.who == who && q.mine && self.asked(i) == Some(Asked::Open))
+        {
             say.push(Said::Request { id: *id, amount: q.amount, note: q.note.clone() });
         }
         let body = self.rail.give_again(who);
@@ -687,6 +741,11 @@ impl<R: Rail> Purse<R> {
             if self.rail.caught_up() && (!waiting || long) {
                 self.unsure = None;
             }
+        }
+        let now = self.rail.time();
+        let late = |c: &Contact| c.asked.is_some_and(|a| now >= a.1.saturating_add(AGAIN));
+        for who in self.contacts.iter().filter(|(_, c)| late(c)).map(|c| *c.0).collect::<Vec<_>>() {
+            self.ask_again(who);
         }
         for (who, id, amount) in self.rail.found() {
             let p = Payment { found: true, ..Payment::new(who, false, amount, String::new(), 0) };
@@ -807,7 +866,11 @@ impl Payment {
 
 impl Purse<Wallet> {
     pub fn open(notes: &Notes) -> Option<Purse<Wallet>> {
-        let headers: Vec<Vec<u8>> = notes.range("pay/h/".to_string()..).take_while(|(k, _)| k.starts_with("pay/h/")).map(|(_, v)| v.clone()).collect();
+        let headers: Vec<Vec<u8>> = notes
+            .range("pay/h/".to_string()..)
+            .take_while(|(k, _)| k.starts_with("pay/h/"))
+            .map(|(_, v)| v.clone())
+            .collect();
         Purse::read(notes, Wallet::open(notes, Chain::open(&headers))?)
     }
 

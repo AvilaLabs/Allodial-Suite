@@ -168,7 +168,8 @@ fn payments_that_are_wrong() {
     // It can't be final for a long time.
     let tip = w.tip();
     for f in [
-        &(|t: &mut Tx| t.lock = tip + 100) as &dyn Fn(&mut Tx),
+        &(|t: &mut Tx| t.lock = tip + 1) as &dyn Fn(&mut Tx),
+        &|t| t.lock = 1,
         &|t| t.lock = 1_900_000_000,
         &|t| t.ins[0].sequence = 144,
         &|t| t.ins[0].sequence = 1 << 22 | 5,
@@ -214,7 +215,7 @@ fn one_payment_shown_as_two() {
     let (tx, from) = m.tx(&[c], vec![to(&mine[1], 40_000)], |_| ());
     try_it(1, 40_000, &tx, &from, Bad::Unrelated);
     // Somebody else can't touch it.
-    let (tx, from) = m.tx(&[c], vec![to(&mine[0], 40_000)], |t| t.lock = 1);
+    let (tx, from) = m.tx(&[c], vec![to(&mine[0], 40_000)], |t| t.ins[0].sequence -= 1);
     assert!(b.heard(2, &payment(6, [1; 16], None, 40_000, &body(&tx, &from))).is_err());
     let mut back = vec![9];
     back.extend([1; 16]);
@@ -320,6 +321,26 @@ fn addresses_do_not_run_out() {
         assert!(got < 50);
     }
     assert!(got <= 16, "{got}");
+}
+
+/// A payment says which request it is for. It has to be one that was made to them, and as much as was asked for.
+#[test]
+fn a_small_payment_for_a_large_request() {
+    let (_, mut b, mine, cleo) = ben();
+    let mut m = Mallory::new();
+    let request = b.ask(1, 20_000, "");
+    let mut pay = |b: &mut Person, id: u8, who: u32, key: &[u8; 32], amount: u64| {
+        let c = (m.nothing(), 50_000, 0);
+        let (tx, from) = m.tx(&[c], vec![to(key, amount)], |_| ());
+        b.heard(who, &payment(6, [id; 16], Some(request), amount, &body(&tx, &from))).unwrap();
+    };
+    pay(&mut b, 1, 1, &mine[0], 330);
+    pay(&mut b, 2, 2, &cleo[0], 20_000);
+    assert_eq!(b.purse.asked(&request), Some(Asked::Open));
+    pay(&mut b, 3, 1, &mine[1], 20_000);
+    assert_eq!(b.purse.asked(&request), Some(Asked::Paid([3; 16])));
+    pay(&mut b, 4, 1, &mine[2], 20_000);
+    assert!(b.purse.payment(&[4; 16]).unwrap().double && !b.purse.payment(&[3; 16]).unwrap().double);
 }
 
 /// Mallory says that Ben has paid.

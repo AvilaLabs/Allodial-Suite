@@ -38,6 +38,9 @@ pub const HIDDEN: u8 = 4;
 pub const TRAY_MOST: usize = 20;
 /// All of them have to fit into one book.
 pub(crate) const CONTACTS_MOST: usize = 140;
+/// The number of the notes to oneself. The others count up from 1 and never get there, and a contact keeps its number, so this alone
+/// says which kind it is. It fits into 31 bits, for the app.
+pub const SELF: u32 = 0x7fff_ffff;
 /// Lamport's clock counts 1024 for a second and starts from the host's time. So messages stay in order even if one side has
 /// lost what it counted. Somebody else's clock can't push ours further than a quarter of an hour.
 const CLOCK_SECOND: u32 = 10;
@@ -146,6 +149,8 @@ pub enum Standing {
     Connected,
     /// Somebody else writes with our key.
     Copied,
+    /// There is nobody else. These are the notes to oneself, which never leave the phone.
+    Alone,
 }
 
 pub struct Contact {
@@ -256,6 +261,7 @@ pub struct Phone {
     /// The version at which they were opened or closed.
     pub(crate) shown_since: u64,
     pub(crate) sealed_day: u64,
+    pub(crate) alone_day: u64,
     /// The hours of the last book that is there, and of the last one that somebody else had written.
     pub(crate) book_slot: u64,
     pub(crate) book_tried: u64,
@@ -519,8 +525,24 @@ impl Contact {
         }
     }
 
+    /// Notes to oneself. There are no keys, so there is nothing that anybody could answer, and nothing to say it with.
+    fn alone(now: u64) -> Contact {
+        Contact::new(SELF, "Note to self", String::new(), false, now)
+    }
+
+    pub fn is_alone(&self) -> bool {
+        self.n == SELF
+    }
+
+    /// Whether something was ever written here, also if it is gone by now.
+    pub fn begun(&self) -> bool {
+        self.clock > 0
+    }
+
     pub fn standing(&self) -> Standing {
-        if self.used {
+        if self.is_alone() {
+            Standing::Alone
+        } else if self.used {
             Standing::Used
         } else if self.copied {
             Standing::Copied
@@ -727,6 +749,10 @@ impl Contact {
         while let Some(kind) = r.byte() {
             c.score.insert(kind, [r.num()?, r.num()?, r.num()?]);
         }
+        if c.is_alone() {
+            // Whatever is written there, no key and no session comes back with it.
+            return Some(Contact { clock: c.clock, ..Contact::alone(c.since) });
+        }
         Some(c)
     }
 }
@@ -843,6 +869,7 @@ impl Phone {
             shown_since: 0,
             asides: BTreeMap::new(),
             sealed_day: 0,
+            alone_day: 0,
             book_slot: 0,
             book_tried: 0,
             rang: vec![],
@@ -890,6 +917,9 @@ impl Phone {
     }
 
     /// What has to be written down, all of it or nothing, before anything else goes to the host.
+    ///
+    /// The place up to which was read isn't written down for notes to oneself. After a restart the phone asks from there on, and
+    /// the host would see that something had happened. Parts of files never come alone.
     pub fn changes(&mut self) -> Vec<(String, Option<Vec<u8>>)> {
         for n in std::mem::take(&mut self.dirty) {
             if let Some(c) = self.contacts.iter().find(|c| c.n == n) {
@@ -911,7 +941,10 @@ impl Phone {
         }
         // Blocks that aren't for us change only the place. It is enough to write that down now and then.
         let at = self.pool.read_to();
-        if !self.changed.is_empty() || at.saturating_sub(self.pool_kept) > 500 {
+        let alone =
+            [contact_key(SELF), aside_key(SELF), format!("e/{SELF:08x}/"), format!("old/{SELF:08x}/"), "p/".into()];
+        let others = self.changed.keys().any(|k| !alone.iter().any(|a| k.starts_with(a)));
+        if others || at.saturating_sub(self.pool_kept) > 500 {
             let mut w = Writer::default();
             self.pool.write(&mut w);
             self.changed.insert("pool".into(), Some(w.0));
@@ -953,7 +986,16 @@ impl Phone {
         self.me.seal_days
     }
 
+    /// Where somebody else is. Everything that needs another person looks them up with this, so it is refused for notes to oneself.
     pub(crate) fn at(&self, n: u32) -> Result<usize, Problem> {
+        if n == SELF {
+            return Err("This takes another person.");
+        }
+        self.here(n)
+    }
+
+    /// Where a conversation is, for what also goes with notes to oneself.
+    pub(crate) fn here(&self, n: u32) -> Result<usize, Problem> {
         self.contacts.iter().position(|c| c.n == n).ok_or("There is no such contact.")
     }
 
@@ -975,8 +1017,12 @@ impl Phone {
         }
     }
 
-    pub(crate) fn insert(&mut self, i: usize, e: Entry) {
+    pub(crate) fn insert(&mut self, i: usize, mut e: Entry) {
         let (c, id) = (&mut self.contacts[i], e.id);
+        if c.is_alone() && e.gone_after() > 0 {
+            // It doesn't have to arrive anywhere first.
+            e.gone_at = Some(e.taken + u64::from(e.gone_after()));
+        }
         c.find.insert(id, e.clock);
         c.log.insert((e.clock, id), e);
         self.keep(i, &id);
@@ -994,7 +1040,7 @@ impl Phone {
     // ---- adding somebody --------------------------------------------------------------------------------
 
     fn add(&mut self, name: &str, first: bool, now: u64, random: Random) -> Result<usize, Problem> {
-        if self.contacts.len() >= CONTACTS_MOST {
+        if self.contacts.iter().filter(|c| !c.is_alone()).count() >= CONTACTS_MOST {
             return Err("There is room for 140 contacts in this version.");
         }
         let n = self.me.next_contact;
@@ -1005,6 +1051,16 @@ impl Phone {
         let i = self.contacts.len() - 1;
         self.touch(i);
         Ok(i)
+    }
+
+    /// The notes to oneself, which begin when they are asked for. This takes no key, no number of a contact and no room of one, and
+    /// what goes to the host isn't changed by it.
+    pub fn note_to_self(&mut self, now: u64) -> u32 {
+        if self.here(SELF).is_err() {
+            self.contacts.push(Contact::alone(now));
+            self.touch(self.contacts.len() - 1);
+        }
+        SELF
     }
 
     pub fn invite(&mut self, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
@@ -1090,7 +1146,7 @@ impl Phone {
 
     /// Takes the contact away, with all messages.
     pub fn remove(&mut self, n: u32) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.here(n)?;
         let ids: Vec<Id> = self.contacts[i].find.keys().copied().collect();
         ids.iter().for_each(|id| self.erase(i, id));
         let front = format!("old/{n:08x}/");
@@ -1107,7 +1163,8 @@ impl Phone {
         self.dirty.remove(&n);
         self.announce.retain(|a| a.0 != n);
         self.changed.insert(contact_key(n), None);
-        (self.tags_for, self.me_dirty) = (None, true);
+        self.tags_for = None;
+        self.me_dirty |= n != SELF;
         self.version += 1;
         Ok(())
     }
@@ -1143,9 +1200,15 @@ impl Phone {
         self.push_at(i, id, what, now, clock, now)
     }
 
-    /// With a place in the conversation and a time of its own.
+    /// With a place in the conversation and a time of its own. All that ever goes out comes through here, and notes to oneself go no
+    /// further. Their number is 0, up to which everything has arrived.
     fn push_at(&mut self, i: usize, id: Id, what: What, now: u64, clock: u64, at: u64) -> Record {
         let c = &mut self.contacts[i];
+        if c.is_alone() {
+            c.clock = c.clock.max(clock);
+            self.touch(i);
+            return Record { id, no: 0, before: 0, clock, at, what };
+        }
         let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock, at, what };
         (c.sent_no, c.clock) = (r.no, c.clock.max(r.clock));
         c.queue.push_back(Waiting::new(r.no, &r.write()));
@@ -1154,7 +1217,7 @@ impl Phone {
     }
 
     pub fn write(&mut self, n: u32, text: &str, how: How, now: u64, random: Random) -> Result<Id, Problem> {
-        let i = self.at(n)?;
+        let i = self.here(n)?;
         let text = clean(text.trim_end(), true);
         if text.is_empty() {
             return Err("There is nothing to send.");
@@ -1163,13 +1226,14 @@ impl Phone {
             return Err("This is too long for one message. Send it as a file.");
         }
         let How { reply, effect, gone } = how;
+        let effect = if n == SELF { 0 } else { effect };
         let r = self.push(i, What::Text { text, reply, effect, gone }, now, random);
         self.insert(i, Entry::new(&r, true, now));
         Ok(r.id)
     }
 
     pub fn react(&mut self, n: u32, to: Id, mark: &str, now: u64, random: Random) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.here(n)?;
         let mark: String = clean(mark, false).chars().take(8).collect();
         let e = self.contacts[i].entry_mut(&to).filter(|e| e.what() != Some(&What::Taken));
         e.ok_or("This message isn't here any more.")?.marks[0] = mark.clone();
@@ -1206,7 +1270,7 @@ impl Phone {
         now: u64,
         random: Random,
     ) -> Result<Id, Problem> {
-        self.at(n)?;
+        self.here(n)?;
         words(text)?;
         let (file, parts) = Phone::cut(like, bytes, random)?;
         self.changed.extend(parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))));
@@ -1234,7 +1298,7 @@ impl Phone {
         Ok((file, parts))
     }
 
-    /// Sends a file whose sealed parts are written down already, or in `changes`.
+    /// Sends a file whose sealed parts are written down already, or in `changes`. Notes to oneself keep it whole, and no host has it.
     pub fn send_cut(
         &mut self,
         n: u32,
@@ -1244,7 +1308,7 @@ impl Phone {
         now: u64,
         random: Random,
     ) -> Result<Id, Problem> {
-        let (i, text) = (self.at(n)?, words(text)?);
+        let (i, text) = (self.here(n)?, words(text)?);
         self.have(&file);
         let mut id = [0; 16];
         random(&mut id);
@@ -1260,9 +1324,10 @@ impl Phone {
         let c = &mut self.contacts[i];
         c.clock = c.tick(now);
         let text = if file.voice.is_none() { text } else { String::new() };
-        let what = What::File { file, reply: how.reply, gone: how.gone, text, effect: how.effect };
+        let (alone, effect) = (c.is_alone(), if c.is_alone() { 0 } else { how.effect });
+        let what = What::File { file, reply: how.reply, gone: how.gone, text, effect };
         let r = Record { id, no: 0, before: 0, clock: c.clock, at: now, what };
-        self.insert(i, Entry { draft: true, ..Entry::new(&r, true, now) });
+        self.insert(i, Entry { draft: !alone, ..Entry::new(&r, true, now) });
         self.touch(i);
     }
 
@@ -1289,7 +1354,7 @@ impl Phone {
     /// Sends what was put there, in this order, as one thing: all of it or nothing. The answer goes with the first, and the words and the
     /// effect with the last.
     pub fn send_tray(&mut self, n: u32, ids: &[Id], text: &str, how: How, now: u64) -> Result<(), Problem> {
-        let (i, text, mut tray) = (self.at(n)?, words(text)?, self.aside(n).tray);
+        let (i, text, mut tray) = (self.here(n)?, words(text)?, self.aside(n).tray);
         let mut files = vec![];
         for id in ids {
             let k = tray.iter().position(|t| t.id == *id).ok_or("This isn't attached any more.")?;
@@ -1311,7 +1376,7 @@ impl Phone {
 
     /// The parts of files that still have to be stored at the host.
     pub fn uploads(&self) -> Option<(u32, Id, Vec<Name>)> {
-        self.contacts.iter().find_map(|c| {
+        self.contacts.iter().filter(|c| !c.is_alone()).find_map(|c| {
             let e = c.log.values().find(|e| e.draft)?;
             let f = e.file()?;
             Some((c.n, e.id, f.parts.iter().map(|h| piece_name(&f.seal(), h)).collect()))
@@ -1593,7 +1658,7 @@ impl Phone {
 
     /// Only here. The other phone keeps it.
     pub fn delete(&mut self, n: u32, id: &Id) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.here(n)?;
         self.erase(i, id);
         Ok(())
     }
@@ -1636,7 +1701,7 @@ impl Phone {
 
     /// Somebody has the conversation open. What disappears begins to do so now, and not when it arrived, so nobody misses it.
     pub fn looked(&mut self, n: u32, now: u64) {
-        if let Ok(i) = self.at(n) {
+        if let Ok(i) = self.here(n) {
             let new: Vec<Id> = (self.contacts[i].log.values_mut())
                 .filter(|e| !e.mine && e.gone_at.is_none() && e.gone_after() > 0)
                 .map(|e| {
@@ -2256,11 +2321,8 @@ impl Phone {
 
     /// Deletes what disappears, ends old invitations, and seals old messages.
     pub fn tick(&mut self, now: u64, random: Random) {
-        for i in 0..self.contacts.len() {
-            let gone = self.contacts[i].log.values().filter(|e| e.gone_at.is_some_and(|g| g <= now));
-            for id in gone.map(|e| e.id).collect::<Vec<_>>() {
-                self.erase(i, &id);
-            }
+        for i in (0..self.contacts.len()).filter(|i| !self.contacts[*i].is_alone()).collect::<Vec<_>>() {
+            self.drop_gone(i, now);
             let c = &mut self.contacts[i];
             if c.mine.is_some() && now > c.since + INVITATION_DAYS * DAY {
                 c.mine = None;
@@ -2272,6 +2334,25 @@ impl Phone {
             self.close_old();
         }
         self.seal_old(now, random);
+    }
+
+    /// The same for notes to oneself, by the clock of this phone, since they have to go without a host too. No host's clock can touch
+    /// them.
+    pub fn tick_alone(&mut self, now: u64, random: Random) {
+        if let Ok(i) = self.here(SELF) {
+            self.drop_gone(i, now);
+            self.seal_alone(i, now, random);
+        }
+        if !self.shown.is_empty() && now >= self.shown_until {
+            self.close_old();
+        }
+    }
+
+    fn drop_gone(&mut self, i: usize, now: u64) {
+        let gone = self.contacts[i].log.values().filter(|e| e.gone_at.is_some_and(|g| g <= now));
+        for id in gone.map(|e| e.id).collect::<Vec<_>>() {
+            self.erase(i, &id);
+        }
     }
 
     // ---- a new phone ------------------------------------------------------------------------------------

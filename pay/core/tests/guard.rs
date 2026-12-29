@@ -4,6 +4,7 @@ mod common;
 use suite_pay::address::{parse, show};
 use suite_pay::chain::{Chain, Header};
 use suite_pay::net::NET;
+use suite_pay::peer;
 
 #[test]
 fn refuses_the_real_network() {
@@ -33,6 +34,11 @@ fn refuses_the_real_network() {
     assert_eq!(shown, "00000000839a8e6886ab5951d76f411475428afc90947ee320161bbf18eb6048");
     assert!(Chain::default().add(Header(h), 2_000_000_000).is_err());
 
+    // How messages begin on the real network and on the public ones for tests.
+    for m in [[0xf9, 0xbe, 0xb4, 0xd9], [0x0b, 0x11, 0x09, 0x07], [0x1c, 0x16, 0x3f, 0x28], [0x0a, 0x03, 0xcf, 0x40]] {
+        assert_eq!(peer::next(&mut m.to_vec()), Err(peer::Bad::Network));
+    }
+
     // What the network is made of.
     assert_eq!((NET.prefix, NET.coin, NET.magic, NET.start.0), ("bcrt", 1, [0xfa, 0xbf, 0xb5, 0xda], 0));
 }
@@ -51,7 +57,17 @@ fn there_is_nothing_to_switch_on() {
                 // The tests of a module are at its end, and they have official examples with addresses in them.
                 let s = std::fs::read_to_string(&p).unwrap();
                 let s = s.split("#[cfg(test)]\nmod tests").next().unwrap().to_lowercase().replace([' ', '_'], "");
-                for bad in ["0xf9,0xbe,0xb4,0xd9", "f9beb4d9", "d9b4bef9", "\"bc\"", "\"tb\"", "bc1", "8333", "18332", "mainnet"] {
+                for bad in [
+                    "0xf9,0xbe,0xb4,0xd9",
+                    "f9beb4d9",
+                    "d9b4bef9",
+                    "\"bc\"",
+                    "\"tb\"",
+                    "bc1",
+                    "8333",
+                    "18332",
+                    "mainnet",
+                ] {
                     assert!(!s.contains(bad), "{bad} in {}", p.display());
                 }
                 files += 1;

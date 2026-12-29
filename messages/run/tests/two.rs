@@ -332,3 +332,62 @@ fn own_words_and_a_host_with_a_code() {
     new.app.unwrap().stop();
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// Notes to oneself, with a host that isn't there. They are kept through a restart, and nobody else is ever in them.
+#[test]
+fn notes_to_oneself_without_a_host() {
+    let root = std::env::temp_dir().join(format!("self-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    // Nobody listens there any more.
+    let at = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let mut a = start(&root, "a");
+    a.call(&["setup", "0", &at, "1", "Ana"]).unwrap();
+    (0..3).for_each(|_| drop(a.call(&["approve"]).unwrap()));
+    let say = |o: &One, a: &[&str]| o.call(a).unwrap();
+    assert!(say(&a, &["state"]).contains("\"contacts\":[]"));
+    let n = field(&say(&a, &["self"]), "n")[0].to_string();
+    assert_eq!((&n[..], field(&say(&a, &["self"]), "n")[0]), ("2147483647", "2147483647"));
+    let s = say(&a, &["state"]);
+    assert!(s.contains("\"standing\":\"self\",\"begun\":false"), "{s}");
+
+    let milk = field(&say(&a, &["write", &n, "buy milk", "", "3", "0"]), "id")[0].to_string();
+    let plan = say(&a, &["file", &n, "plan.pdf", "12345", "0", "0", "", &milk, "0", "0", "the plan"]);
+    let plan = field(&plan, "id")[0].to_string();
+    say(&a, &["voice", &n, "sound", "1200", "abc", "", "0", "0"]);
+    say(&a, &["react", &n, &milk, "x"]);
+    say(&a, &["edit", &n, &milk, "buy bread"]);
+    let picture = field(&say(&a, &["attach", &n, "a.jpg", "123", "40", "30", "small"]), "id")[0].to_string();
+    say(&a, &["send-tray", &n, &picture, "a photo", "", "0", "0"]);
+    // It goes on to nobody else but them.
+    say(&a, &["forward", &n, &plan, &n]);
+    assert!(a.call(&["take-back", &n, &milk]).is_err() && a.call(&["game", &n, "1", "1"]).is_err());
+    assert!(a.call(&["ask", &n, "who"]).is_err() && a.call(&["rename", &n, "Ben"]).is_err());
+
+    let folder = a.folder.clone();
+    a.app.take().unwrap().stop();
+    a.app = Some(App::open(&folder, [7; 32]).unwrap());
+    let s = say(&a, &["state"]);
+    assert!(s.contains("\"begun\":true") && s.contains("\"unread\":0"), "{s}");
+    let s = say(&a, &["rows", &n, "0", "50", ""]);
+    assert_eq!(field(&s, "kind"), ["text", "file", "voice", "file", "file"], "{s}");
+    assert!(field(&s, "whole").iter().all(|w| *w == "true") && field(&s, "mine").iter().all(|m| *m == "true"));
+    assert!(s.contains("\"text\":\"buy bread\",\"before\":[{\"at\":") && s.contains("\"words\":\"the plan\""), "{s}");
+    // It can be changed at any time, and it was never sent, so there is nothing to unsend.
+    assert!(field(&s, "back_until").iter().all(|t| *t == "0"), "{s}");
+    assert!(field(&s, "until").iter().all(|t| t.parse::<u64>().unwrap() > 1 << 40), "{s}");
+    assert_eq!(say(&a, &["whole", &n, &plan]), "12345");
+    assert!(say(&a, &["find", "BREAD", "0"]).contains("buy bread"));
+    assert!(say(&a, &["storage"]).contains("\"files\":4"));
+
+    // The program ends what disappears by itself, also while no host answers.
+    say(&a, &["write", &n, "for a second", "", "0", "1"]);
+    let end = Instant::now() + Duration::from_secs(40);
+    while say(&a, &["rows", &n, "0", "50", ""]).contains("for a second") {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    say(&a, &["remove", &n]);
+    assert!(say(&a, &["state"]).contains("\"contacts\":[]"));
+    a.app.take().unwrap().stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
