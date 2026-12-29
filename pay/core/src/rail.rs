@@ -223,6 +223,8 @@ pub trait Rail {
     /// The sender says that they took it back.
     fn taken_back(&mut self, who: Who, id: &Id);
     fn state(&self, id: &Id) -> Option<State>;
+    /// What a payment moves now. It only changes for one that takes everything out, when its fee is raised.
+    fn amount(&self, id: &Id) -> Option<u64>;
 
     /// What should be told about payments: to whom, which one, and what.
     fn tell(&mut self) -> Vec<(Who, Id, Vec<u8>)>;

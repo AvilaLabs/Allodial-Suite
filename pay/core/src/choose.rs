@@ -55,8 +55,9 @@ pub struct Need {
     pub rate: u64,
     /// Weight and fee of transactions before this one that wait too, and that it has to pull along.
     pub carry: (u64, u64),
-    /// It replaces one that paid this much. The network takes it only if it pays that again, and a little for its own size.
-    pub over: Option<u64>,
+    /// It replaces one with this fee and this weight. The network takes it only if it pays that again and a little for its own size, and
+    /// if it pays more for each unit of size.
+    pub over: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,7 +71,10 @@ impl Need {
     fn fee(&self, weight: u64) -> u64 {
         let own = cost(weight, self.rate);
         let all = cost(weight + self.carry.0, self.rate).saturating_sub(self.carry.1);
-        let over = self.over.map_or(0, |o| o.saturating_add(cost(weight, MORE)));
+        let over = self.over.map_or(0, |(fee, had)| {
+            let rate = u64::try_from(u128::from(fee) * 4000 / u128::from(had.max(1))).unwrap_or(u64::MAX);
+            fee.saturating_add(cost(weight, MORE)).max(cost(weight, rate.saturating_add(MORE)))
+        });
         own.max(all).max(over)
     }
 
@@ -206,7 +210,7 @@ fn tidied(need: &Need, mut best: Choice, pool: &[Coin]) -> Choice {
         if best.coins.len() >= COINS_MOST {
             break;
         }
-        match need.with(&[&best.coins[..], &[c.clone()]].concat()) {
+        match need.with(&[&best.coins[..], std::slice::from_ref(c)].concat()) {
             Ok(b) if b.change > best.change => best = b,
             _ => {}
         }
@@ -298,9 +302,13 @@ mod tests {
 
     #[test]
     fn a_replacement_pays_more_than_before() {
-        let n = Need { over: Some(5_000), ..need(10_000, 1_000) };
+        let n = Need { over: Some((5_000, 616)), ..need(10_000, 1_000) };
         let c = choose(&n, &[coin(1, 20_000, &[])], &[]).unwrap();
         assert_eq!(c.fee, 5_000 + 154);
+        // With another coin it is larger, and still has to pay more for each unit.
+        let n = Need { amount: 25_000, ..n };
+        let c = choose(&n, &[coin(1, 20_000, &[])], &[coin(2, 90_000, &[])]).unwrap();
+        assert_eq!(c.fee, cost(846, 5_000 * 4000 / 616 + 1000));
         // One that waits before it is paid for too.
         let n = Need { carry: (616, 154), ..need(10_000, 10_000) };
         assert_eq!(choose(&n, &[], &[coin(1, 20_000, &[])]).unwrap().fee, 2 * 1540 - 154);

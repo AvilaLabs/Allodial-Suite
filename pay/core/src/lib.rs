@@ -9,6 +9,7 @@ pub mod filter;
 pub mod keys;
 pub mod net;
 mod note;
+pub mod purse;
 pub mod rail;
 pub mod tx;
 pub mod wallet;

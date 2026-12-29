@@ -51,7 +51,7 @@ fn sip(key: &[u8; 16], b: &[u8]) -> u64 {
 fn places<'a>(block: &Hash, n: usize, scripts: impl Iterator<Item = &'a [u8]>) -> Vec<u64> {
     let key: [u8; 16] = block[..16].try_into().expect("half");
     let room = n as u64 * M;
-    let mut v: Vec<u64> = scripts.map(|s| (u128::from(sip(&key, s)) * u128::from(room) >> 64) as u64).collect();
+    let mut v: Vec<u64> = scripts.map(|s| ((u128::from(sip(&key, s)) * u128::from(room)) >> 64) as u64).collect();
     v.sort_unstable();
     v
 }

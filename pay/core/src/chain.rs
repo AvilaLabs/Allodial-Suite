@@ -83,9 +83,9 @@ impl Big {
     fn scaled(self, times: u32, by: u32) -> Big {
         let mut wide = [0u64; 5];
         let mut carry = 0u128;
-        for i in 0..4 {
-            let v = u128::from(self.0[i]) * u128::from(times) + carry;
-            wide[i] = v as u64;
+        for (w, x) in wide.iter_mut().zip(self.0) {
+            let v = u128::from(x) * u128::from(times) + carry;
+            *w = v as u64;
             carry = v >> 64;
         }
         wide[4] = carry as u64;
@@ -174,7 +174,7 @@ pub const AHEAD: u64 = 7200;
 /// Headers beside the best chain are forgotten when they are this deep.
 const BESIDE: u32 = 1000;
 /// How many headers are in one note.
-pub(crate) const NOTE: u32 = 500;
+const NOTE: u32 = 500;
 
 pub struct Chain {
     net: Net,
@@ -246,7 +246,7 @@ impl Chain {
 
     fn next_bits(&self, last: &Known) -> Option<u32> {
         let every = self.net.every;
-        if every == 0 || (last.height + 1) % every != 0 {
+        if every == 0 || !(last.height + 1).is_multiple_of(every) {
             return Some(last.header.bits());
         }
         let mut first = last;
@@ -295,7 +295,7 @@ impl Chain {
         self.best.truncate((common - self.start() + 1) as usize);
         self.best.extend(way.iter().rev());
         self.changed = self.changed.min(common + 1);
-        if self.tip() % 100 == 0 {
+        if self.tip().is_multiple_of(100) {
             let old = self.tip().saturating_sub(BESIDE);
             let (start, best) = (self.start(), &self.best);
             self.all.retain(|h, k| k.height >= old || best[(k.height - start) as usize] == *h);
@@ -363,10 +363,6 @@ impl Trail {
     /// The last block that is still in the best chain.
     pub fn at(&self, c: &Chain) -> Option<u32> {
         self.0.iter().rev().find(|(h, id)| c.at(*h) == Some(*id)).map(|(h, _)| *h)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 
     /// Goes on to a block. Of the older ones fewer and fewer are kept.
