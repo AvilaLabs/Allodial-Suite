@@ -53,14 +53,17 @@ async function press(words, rest = 700) {
 }
 async function hold(words) {
   const n = await sees(`there is ${words}`, words);
-  if (n) { const x = (n.left + n.right) >> 1, y = (n.top + n.low) >> 1; sh(`input swipe ${x} ${y} ${x} ${y} 800`); await sleep(900); }
+  if (n) { const x = n.says.startsWith('You: ') ? n.right - 130 : n.right - n.left > 700 ? n.left + 130 : (n.left + n.right) >> 1, y = (n.top + n.low) >> 1; sh(`input swipe ${x} ${y} ${x} ${y} 800`); await sleep(900); }
 }
 const keys = () => /mInputShown=true/.test(sh('dumpsys input_method'));
 async function type(s) {
   if (front() !== APP) return check('the app is in front to be typed into', false, front());
-  // A slow emulator takes the keys one by one, and a while after they were sent.
-  sh(`input text '${s.replace(/ /g, '%s')}'`);
-  for (const t = Date.now(); Date.now() - t < 15000 && !screen().some((n) => n.says.includes(s) || s.includes('$$') && n.says.includes('₿'));) await sleep(200);
+  // A slow emulator throws away keys that had to wait, so they go in short pieces, and each has to be there before the next.
+  for (let at = 0; at < s.length; at += 16) {
+    sh(`input text '${s.slice(at, at + 16).replace(/ /g, '%s')}'`);
+    const so = s.slice(0, at + 16);
+    for (const t = Date.now(); Date.now() - t < 12000 && !screen().some((n) => n.says.includes(so) || so.includes('$$') && n.says.includes('₿'));) await sleep(200);
+  }
 }
 const SEND = 'Send. Hold for effects', plus = () => press('Photos, games and more', 900);
 const back = async (rest = 900) => { sh('input keyevent BACK'); await sleep(rest); };
@@ -221,6 +224,11 @@ try {
     if (find(who)) await press(who, 600);
     await press(/^Play$/, 2200);
   };
+  await plus(); await press('Games', 2500);
+  sh(`dumpsys gfxinfo ${APP} reset`); await sleep(2000);
+  const drawn = Number(/Total frames rendered: (\d+)/.exec(sh(`dumpsys gfxinfo ${APP}`))?.[1]);
+  check('nothing is drawn while the games only lie there', drawn < 10, drawn);
+  await press('Back to the keyboard', 1000); await noKeys();
   await play('Ben first');
   await sees('if the other one begins, it stays in the conversation', /^Message$/);
   const game = await until('the game arrives', () => last((e) => e.kind === 'game'));

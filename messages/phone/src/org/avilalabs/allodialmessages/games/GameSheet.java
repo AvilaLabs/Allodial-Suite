@@ -52,7 +52,7 @@ final class GameSheet extends FrameLayout {
             for (int k = i; k < Math.min(Games.ALL.length, i + count); k++) {
                 int kind = Games.ALL[k];
                 LinearLayout one = Look.column(on);
-                one.addView(frame(w, w, kind, 300 + 430 * k, Look.dp(on, 18)));
+                one.addView(frame(w, w, kind, -1, Look.dp(on, 18)));
                 TextView t = Look.text(on, Games.name(kind), 13.5f, R.color.ink);
                 t.setGravity(Gravity.CENTER);
                 t.setPadding(0, Look.dp(on, 6), 0, 0);
@@ -85,6 +85,7 @@ final class GameSheet extends FrameLayout {
         int bw = Math.round(high >= (float) h / w ? w : h / high), bh = Math.round(bw * high);
         f.addView(g, new FrameLayout.LayoutParams(bw, bh, bw > w ? Gravity.START : Gravity.CENTER));
         f.setLayoutParams(new LinearLayout.LayoutParams(w, h));
+        // Nine that move at once are too much, for the eye and for the battery. The one that is picked plays.
         demos.add(new Show.Demo(on, g, kind, wait));
         return f;
     }

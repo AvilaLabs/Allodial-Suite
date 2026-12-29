@@ -98,23 +98,25 @@ final class Show {
         private int k;
         private boolean stopped;
 
+        /** Without a time to wait it only shows how the game looks. */
         Demo(MainActivity on, GameView view, int kind, int wait) {
             this.on = on;
             this.view = view;
             pause = kind == Games.SEA ? 500 : 650;
+            boolean plays = wait >= 0 && Look.moves();
             on.act(() -> {
                 whole = Core.json("demo", kind);
                 JSONArray a = whole.optJSONArray("all");
                 int from = whole.optInt("from");
                 steps = new Step[a.length()];
-                boolean rolls = kind == Games.EIGHT || kind == Games.CUPS;
+                boolean rolls = plays && (kind == Games.EIGHT || kind == Games.CUPS);
                 for (int i = 0; i < steps.length; i++)
                     steps[i] = new Step(a.optJSONObject(i), rolls ? Core.run("demo-track", kind, from + i) : new byte[0]);
                 return whole;
             }, w -> {
                 if (steps.length == 0) return;
-                view.take(w, Look.moves() ? steps[0].before : w.optJSONObject("view"));
-                if (Look.moves()) view.postDelayed(this, wait);
+                view.take(w, plays ? steps[0].before : w.optJSONObject("view"));
+                if (plays) view.postDelayed(this, wait);
             });
         }
 
