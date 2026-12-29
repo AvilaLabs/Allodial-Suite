@@ -5,6 +5,7 @@
   const F = Slides.format, X = Slides.edit, T = Slides.themes, D = Slides.draw, G = Slides.forms, { el, sv } = D, { Writer, clip } = Slides, E = F.edit;
   const HANDLES = [['nw', -1, -1], ['n', 0, -1], ['ne', 1, -1], ['e', 1, 0], ['se', 1, 1], ['s', 0, 1], ['sw', -1, 1], ['w', -1, 0]], NAMES = { text: 'Text', shape: 'Shape', line: 'Line', pic: 'Picture', table: 'Table', other: 'Object' };
   const ROLES = { title: 'Title', subtitle: 'Subtitle', body: 'Text', body2: 'Second text', body3: 'Third text', body4: 'Fourth text', caption: 'Caption', picture: 'Picture', picture2: 'Second picture' };
+  const { quiet } = Slides.tools;
   const less = (v, a, b) => Math.max(a, Math.min(b, v));
   /** What an object is called, for people who listen and in lists. */
   const nameOf = (o) => { const words = F.wordsOf(o).trim().replace(/\s+/g, ' ').slice(0, 60); return o.a.name || o.a.alt || [ROLES[o.a.role] || (o.kind === 'shape' && G.FORMS[o.a.form]?.title) || NAMES[o.kind], words].filter(Boolean).join(', '); };
@@ -36,6 +37,8 @@
       on('dragover', (e) => { if (!desk.readonly && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
       on('drop', (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); if (!desk.readonly) this.addPics([...e.dataTransfer.files], this.at(e)); });
       on('scroll', () => desk.tell('scrolled'), { passive: true });
+      this.hand = Hand.on; this.adding = false;
+      if (this.hand) this.fingers(on);
     }
     get deck() { return this.desk.trial || this.desk.deck; }
     get slide() { return X.slideAt(this.deck, this.desk.now); }
@@ -43,14 +46,99 @@
     // ---- drawing ------------------------------------------------------------------------------------------------------------
 
     size() {
-      const { deck } = this.desk;
+      const { desk } = this, { deck } = desk;
       if (!deck || !this.area.clientWidth) return;
       const [W, H] = deck.size, edge = this.area.clientWidth < 620 ? 14 : 36, fit = Math.min((this.area.clientWidth - edge * 2) / W, (this.area.clientHeight - edge * 2) / H);
       this.fits = Math.max(0.1, fit);
+      if (this.hand && this.writer && !this.pinned) this.zoom = this.nearer(); // the room changes when the keyboard comes
       this.z = this.zoom || this.fits;
+      if (this.hand) this.area.classList.toggle('sl-whole', !this.zoom);
       this.page.style.width = `${W * this.z}px`; this.page.style.height = `${H * this.z}px`;
       this.face.style.transform = `scale(${this.z})`;
       this.mark();
+      if (this.hand && this.writer && !this.pinch) this.reveal(true);
+      desk.tell('sized');
+    }
+
+    // ---- fingers on a phone --------------------------------------------------------------------------------------------------
+
+    /** Two fingers zoom to where they are, and one that wipes over a slide that is all in sight goes to the next one. */
+    fingers(on) {
+      const { desk, area } = this, mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2], far = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+      let from = null;
+      on('touchstart', (e) => {
+        const t = e.touches;
+        from = null;
+        if (t.length === 2 && !this.tool) {
+          this.stop?.();
+          if (e.cancelable) e.preventDefault();
+          const [x, y] = mid(t);
+          this.pinch = { d: far(t), z: this.z, at: this.at({ clientX: x, clientY: y }) };
+        } else if (t.length === 1 && !this.zoom && !desk.writer && !this.crop && !this.tool && !e.target.closest('.held, .sl-hold, .sl-dot')) from = [t[0].clientX, t[0].clientY];
+      }, { passive: false });
+      on('touchmove', (e) => {
+        const p = this.pinch, t = e.touches;
+        if (!p || t.length < 2) return;
+        if (e.cancelable) e.preventDefault();
+        const [x, y] = mid(t), r = area.getBoundingClientRect();
+        this.zoom = less(p.z * far(t) / p.d, this.fits, Math.max(4, this.fits * 6)); this.pinned = true;
+        this.size();
+        const q = this.page.getBoundingClientRect();
+        area.scrollLeft += q.left + p.at[0] * this.z - Math.max(r.left, Math.min(r.right, x)); area.scrollTop += q.top + p.at[1] * this.z - Math.max(r.top, Math.min(r.bottom, y));
+      }, { passive: false });
+      const end = (e) => {
+        if (this.pinch) { if (e.touches.length < 2) { this.pinch = null; if (this.z < this.fits * 1.06) { this.zoom = 0; this.pinned = false; this.size(); } } return; }
+        const t = e.changedTouches[0], s = from;
+        from = null;
+        if (this.leaving) this.leave();
+        if (!s || e.type === 'touchcancel' || this.busy) return;
+        const dx = t.clientX - s[0], dy = t.clientY - s[1];
+        if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+        const was = desk.now, d = dx < 0 ? 1 : -1;
+        desk.tell('step', d);
+        if (desk.now !== was && !quiet.matches) this.page.animate([{ transform: `translateX(${d * 48}px)`, opacity: 0.3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      };
+      on('touchend', end); on('touchcancel', end);
+    }
+    /** How large the slide has to be, so that somebody who writes on it can read that. */
+    nearer() {
+      const o = this.desk.slide.objects.find((x) => x.id === this.writer.id), all = [...this.writer.host.querySelectorAll('.sl-p')].map((e) => parseFloat(getComputedStyle(e).fontSize)).filter(Boolean);
+      if (!o) return this.zoom;
+      const small = Math.min(...all, 40), room = (this.area.clientWidth - 24) / (this.boxOf(o)[2] + 10);
+      return Math.max(this.fits, Math.min(4, Math.max(Math.min(room, 24 / small), 12.5 / small)));
+    }
+    /** Brings the cursor into sight, and with `whole` what is written in as far as it fits. */
+    reveal(whole) {
+      const w = this.writer, s = getSelection(), a = this.area.getBoundingClientRect();
+      if (!w || !a.height) return;
+      const put = (r, edge) => {
+        const by = (lo, hi, from, to) => (hi - lo > to - from - 2 * edge ? lo - from - edge : hi > to - edge ? hi - to + edge : lo < from + edge ? lo - from - edge : 0);
+        this.area.scrollLeft += by(r.left, r.right, a.left, a.right); this.area.scrollTop += by(r.top, r.bottom, a.top, a.bottom);
+      };
+      if (whole) {
+        const r = w.host.closest('.sl-o').getBoundingClientRect(), mid = (lo, hi, from, to) => (hi - lo > to - from - 16 ? lo - from - 12 : (lo + hi - from - to) / 2);
+        this.area.scrollLeft += mid(r.left, r.right, a.left, a.right); this.area.scrollTop += mid(r.top, r.bottom, a.top, a.bottom);
+      }
+      if (!s.rangeCount || !w.host.contains(s.focusNode)) return;
+      const c = document.createRange(); c.setStart(s.focusNode, s.focusOffset);
+      const r = c.getClientRects()[0] || (s.focusNode.nodeType === 1 ? s.focusNode : s.focusNode.parentElement).getBoundingClientRect();
+      put({ left: r.left, right: Math.min(r.right, r.left + 2), top: r.top, bottom: r.bottom }, 14);
+    }
+    /** What was found has to be readable where the keyboard leaves little room. */
+    toFound(e) {
+      if (!e || this.pinned) return;
+      const low = this.area.clientHeight < 200, z = low ? Math.max(this.fits, 0.7) : 0;
+      if ((low || this.found) && this.zoom !== z) { this.found = low; this.zoom = z; this.size(); return; } // that comes back here
+      const r = e.getBoundingClientRect(), a = this.area.getBoundingClientRect();
+      if (r.left < a.left + 20 || r.right > a.right - 20 || r.top < a.top + 10 || r.bottom > a.bottom - 10) { this.area.scrollLeft += (r.left + r.right - a.left - a.right) / 2; this.area.scrollTop += (r.top + r.bottom - a.top - a.bottom) / 2; }
+    }
+    /** The whole slide is shown again after writing, but not under a finger that is still down. */
+    leave() { this.leaving = false; if (this.writer || this.pinned) return; this.zoom = 0; this.glide(() => this.size()); }
+    glide(f) {
+      const a = this.page.getBoundingClientRect(); f();
+      const b = this.page.getBoundingClientRect();
+      if (quiet.matches || !a.width || Math.abs(a.width - b.width) < 2) return;
+      this.page.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
     draw() {
       const { desk } = this, { deck } = this, s = this.slide;
@@ -83,7 +171,7 @@
             if (one.a.bend) kids.push(this.dot('mid', this.bendAt(one), 'Bend'));
             X.endsOf(one).forEach((p, i) => kids.push(this.dot('end' + i, p, i ? 'End' : 'Start')));
           } else {
-            const box = one ? this.boxOf(one) : X.boundsOf(this.deck, s, list), turn = one ? one.a.turn || 0 : 0, hold = place(el('div', 'sl-hold'), box, turn), room = coarse.matches ? 60 : 34, small = Math.min(box[2], box[3]) * z < room;
+            const box = one ? this.boxOf(one) : X.boundsOf(this.deck, s, list), turn = one ? one.a.turn || 0 : 0, hold = place(el('div', 'sl-hold'), box, turn), room = coarse.matches ? 60 : 34, small = Math.min(box[2], box[3]) * z < room; hold.classList.toggle('tight', small);
             for (const side of ['t', 'r', 'b', 'l']) { const g = el('div', 'sl-grip ' + side); g.dataset.grip = 'move'; hold.append(g); }
             const lone = one && one.kind !== 'line' && !one.a.lock;
             for (const [name, x, y] of HANDLES) {
@@ -143,11 +231,19 @@
       if (border) { e.preventDefault(); return this.lines(e, o, border); }
       if (this.writer && o?.id === this.writer.id) return; // the browser selects text here
       if (this.crop) { if (o?.id === this.crop) { e.preventDefault(); return this.cropDrag(e, p, 'pan'); } this.crop = null; }
+      if (this.hand && touch && !(o && this.unit(o).every((id) => desk.sel.includes(id)))) { // it may become a swipe, so only letting go means it
+        this.follow(e, { step: () => null, done: () => {}, tap: () => {
+          this.unwrite(); this.focus();
+          if (!o) { this.within = null; desk.select([]); return; }
+          const ids = this.unit(o); desk.select(this.adding ? [...new Set([...desk.sel, ...ids])] : ids);
+        } });
+        return;
+      }
       this.unwrite();
       if (!touch) e.preventDefault();
       this.focus();
-      if (!o) { this.within = null; if (e.target.closest?.('.sl-page') || !touch) this.band(e, p); else desk.select([]); return; }
-      const ids = this.unit(o), more = e.shiftKey || e.ctrlKey || e.metaKey, had = ids.every((id) => desk.sel.includes(id));
+      if (!o) { this.within = null; if (!this.hand && (e.target.closest?.('.sl-page') || !touch)) this.band(e, p); else desk.select([]); return; }
+      const ids = this.unit(o), more = e.shiftKey || e.ctrlKey || e.metaKey || this.adding, had = ids.every((id) => desk.sel.includes(id));
       if (more) { desk.select(had ? desk.sel.filter((id) => !ids.includes(id)) : [...new Set([...desk.sel, ...ids])]); if (had) return; } else if (!had) desk.select(ids);
       const still = () => {
         if (more || desk.readonly) return;
@@ -365,7 +461,8 @@
     }
     /** Puts one of the usual size somewhere, by default in the middle. */
     place(tool, at) {
-      const { desk } = this, { deck } = desk, [w, h] = this.usual(tool), [W, H] = deck.size, o = this.make(tool, [...(at || [(W - w) / 2, (H - h) / 2]).map((v, i) => F.round(less(v, 0, [W, H][i] - [w, h][i]))), w, h]);
+      this.unwrite();
+      const { desk } = this, { deck } = desk, [w, h] = this.usual(tool), [W, H] = deck.size, by = this.hand ? 24 * desk.slide.objects.filter((x) => x.box && !x.a.role && Math.abs(x.box[0] - x.box[1] - (W - w - H + h) / 2) < 1).length : 0, o = this.make(tool, [...(at || [(W - w) / 2 + by, (H - h) / 2 + by]).map((v, i) => F.round(less(v, 0, [W, H][i] - [w, h][i]))), w, h]);
       if (tool.kind === 'text') o.box[2] = Math.min(w, W - o.box[0]);
       desk.apply(X.add(deck, desk.now, o), { sel: [o.id] });
       if (tool.kind === 'text') this.write(o.id); else this.focus();
@@ -452,7 +549,7 @@
         text: o.text, table: o.table, label: nameOf(o),
         changed: (v, how) => desk.apply(X.change(desk.deck, desk.now, [id], (q) => ({ ...q, ...(o.table ? { table: v } : { text: v }) })), { how: how === 'edit' ? 'edit' : `${how} ${id}` }),
         redraw: () => { const f = this.element(id); if (f) { f.o = null; for (const h of f.querySelectorAll('.sl-w, td')) h.styleKey = ''; } this.draw(); },
-        moved: () => desk.tell('selection'), pause: () => desk.pause(), undo: () => desk.undo(), redo: () => desk.redo(),
+        moved: () => { desk.tell('selection'); if (this.hand && !this.pinch) this.reveal(); }, pause: () => desk.pause(), undo: () => desk.undo(), redo: () => desk.redo(),
         style: (p) => { const s = X.slideAt(desk.deck, desk.now), q = s.objects.find((v) => v.id === id); return q ? this.styleAt(s, q, p) : {}; },
         files: (data) => { const f = [...data.files].filter((v) => v.type.startsWith('image/')); if (f.length) { this.unwrite(); desk.select([]); this.addPics(f); } },
         key: (k, name, mod) => this.whileWriting(k, name, mod),
@@ -461,6 +558,7 @@
       desk.listen(host, 'compositionend', () => setTimeout(() => desk.late()));
       if (all) { w.focus(); w.selectAll(); } else w.at(x, y);
       if (type) w.type(type);
+      if (this.hand) { this.pinned = false; this.glide(() => { this.size(); this.reveal(true); }); }
       this.mark();
       desk.tell('selection');
     }
@@ -482,6 +580,7 @@
       this.desk.writer = null;
       const { desk } = this, e = this.element(w.id), s = X.slideAt(desk.deck, w.slide), o = s?.objects.find((q) => q.id === w.id);
       e?.classList.remove('writes');
+      if (this.hand) { this.leaving = true; setTimeout(() => { if (this.leaving && !this.desk.shut) this.leave(); }, 260); }
       if (getSelection().rangeCount) getSelection().removeAllRanges();
       desk.pause();
       if (o?.kind === 'text' && !o.a.role && !F.wordsOf(o) && !o.a.fill && !o.a.stroke && !desk.readonly) desk.apply(X.remove(desk.deck, w.slide, [w.id]), { sel: [] });

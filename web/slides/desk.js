@@ -246,6 +246,6 @@
         if (!desk.readonly && !matchMedia('(pointer: coarse)').matches) desk.around.stage.focus();
       } catch (e) { clearTimeout(slow); desk.broken = true; wait.className = 'sl-wait bad'; wait.textContent = e.message; }
     })();
-    return { editor: desk, ready: desk.ready, menus: () => (desk.shut || desk.broken || desk.readonly || !desk.around?.b ? [] : desk.around.menus()), changed: async (bytes) => { await desk.ready; if (!desk.broken) desk.changed(bytes); }, save: () => { if (desk.deck) return desk.save(); }, get unsaved() { return !!(desk.dirty || desk.saving); }, bytes: () => { if (!desk.deck || desk.readonly) return null; desk.number(); return F.write(desk.deck); }, close: async () => { await desk.ready; return desk.close(); } };
+    return { editor: desk, ready: desk.ready, back: () => !!desk.around?.hand && !!desk.deck && desk.around.handBack(), menus: () => (desk.shut || desk.broken || desk.readonly || !desk.around?.b ? [] : desk.around.menus()), changed: async (bytes) => { await desk.ready; if (!desk.broken) desk.changed(bytes); }, save: () => { if (desk.deck) return desk.save(); }, get unsaved() { return !!(desk.dirty || desk.saving); }, bytes: () => { if (!desk.deck || desk.readonly) return null; desk.number(); return F.write(desk.deck); }, close: async () => { await desk.ready; return desk.close(); } };
   };
 })();
