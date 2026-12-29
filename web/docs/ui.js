@@ -65,7 +65,7 @@
       ed.hidePrint = () => this.unprint();
       for (const f of Around.more) f.call(this, ed);
       ed.listen(document, 'pointerdown', (e) => { if (this.popped && !this.popped.contains(e.target) && !this.popped.from?.contains?.(e.target)) this.shut(); }, { capture: true });
-      ed.listen(ed.scroller, 'scroll', () => { if (this.popped?.floats) this.shut(); if (this.side) this.headSoon ||= requestAnimationFrame(() => { this.headSoon = 0; if (!ed.shut) this.nowHeading(); }); }, { passive: true });
+      ed.listen(ed.scroller, 'scroll', () => { if (this.popped?.floats && !Hand.on) this.shut(); if (this.side) this.headSoon ||= requestAnimationFrame(() => { this.headSoon = 0; if (!ed.shut) this.nowHeading(); }); }, { passive: true });
       ed.listen(ed.root, 'keydown', (e) => {
         if (e.key === 'Escape' && (this.popped || this.find)) { e.preventDefault(); e.stopPropagation(); if (this.popped) { this.shut(); ed.focus(); } else this.findShut(); return; }
         if (e.target.closest('.docs-edit, dialog')) return;
@@ -98,6 +98,7 @@
       }
       for (const e of this.bar.querySelectorAll('[data-do]')) this.b[e.dataset.do] = e;
       if (this.extra) this.fit = fitBar(this.bar, this.extra, this.b.add);
+      if (Hand.on) this.handy();
       this.roam(this.bar.querySelector('button'));
     }
     /** Tab enters the bar once, and the arrows move inside of it. */
@@ -175,6 +176,7 @@
       this.popped = e;
       this.ed.keepSel = true;
       this.ed.root.append(e);
+      if (Hand.on) { this.panel(e, focus); return e; }
       const w = e.offsetWidth, t = e.offsetHeight, up = r.bottom + 6 + t > innerHeight - 8 && r.top - t - 6 > 8;
       Object.assign(e.style, { left: `${Math.max(8, Math.min(end ? r.right - w : r.left, innerWidth - w - 8))}px`, top: `${Math.max(8, up ? r.top - t - 6 : Math.min(r.bottom + 6, innerHeight - t - 8))}px`, transformOrigin: `${end ? w - 16 : 16}px ${up ? '100%' : '0'}` });
       if (!still()) e.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
@@ -185,6 +187,7 @@
     /** Lines as [text, what to do, { on, keys, off, class }], or null for a line between. */
     menu(near, lines, o) {
       if (this.popped?.from === near && near.isConnected) { this.shut(); this.ed.focus(); return; }
+      if (Hand.on) lines = lines.filter((l) => !l?.[2]?.off).filter((l, i, all) => l || (i && all[i - 1] && i < all.length - 1)); // what can't be done now only takes room there
       const box = h('div', { class: 'docs-menu', role: 'menu' }, lines.map((l) => (l ? h('button', { type: 'button', role: 'menuitem', disabled: l[2]?.off, class: [l[2]?.class, l[2]?.on && 'on'].filter(Boolean).join(' ') || null, onclick: () => { this.shut(); if (!l[2]?.stays) this.ed.focus(); l[1](near); } }, l[2]?.icon && pic(l[2].icon), l[2]?.on ? h('span', {}, l[0]) : l[0], l[2]?.keys && h('small', {}, key(l[2].keys))) : h('hr'))));
       box.addEventListener('keydown', (e) => {
         const all = [...box.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement), n = all.length;
@@ -217,15 +220,21 @@
       let r = 3, c = 3;
       const cells = Array.from({ length: 48 }, () => h('b')), says = h('p', { 'aria-live': 'polite' }), show = () => { cells.forEach((b, i) => { b.className = i % 8 < c && Math.floor(i / 8) < r ? 'on' : ''; }); says.textContent = `${c} by ${r}`; };
       const put = () => { this.shut(); this.ed.focus(); this.ed.do('addTable', r, c); };
-      const grid = h('div', { tabindex: 0, role: 'application', 'aria-label': 'Columns and rows' }, cells), box = h('div', { class: 'docs-sizes' }, grid, says);
-      grid.addEventListener('pointermove', (e) => { const i = cells.indexOf(e.target); if (i >= 0) { c = i % 8 + 1; r = Math.floor(i / 8) + 1; show(); } });
-      grid.addEventListener('click', put);
+      const grid = h('div', { tabindex: 0, role: 'application', 'aria-label': 'Columns and rows' }, cells), box = h('div', { class: 'docs-sizes', 'data-drags': '' }, grid, says);
+      grid.addEventListener('pointermove', (e) => { if (e.pointerType === 'touch') return; const i = cells.indexOf(e.target); if (i >= 0) { c = i % 8 + 1; r = Math.floor(i / 8) + 1; show(); } });
+      grid.addEventListener('click', () => { if (!byFinger) put(); });
+      // A finger has nothing under it before it presses, so it picks while it is down.
+      let byFinger = false;
+      const at = (e) => { const i = cells.indexOf(document.elementFromPoint(e.clientX, e.clientY)); if (i >= 0) { c = i % 8 + 1; r = Math.floor(i / 8) + 1; show(); } return i >= 0; };
+      grid.addEventListener('pointerdown', (e) => { byFinger = e.pointerType === 'touch'; if (byFinger) { at(e); grid.addEventListener('pointermove', at); } });
+      grid.addEventListener('pointerup', (e) => { grid.removeEventListener('pointermove', at); if (byFinger && at(e)) put(); });
       grid.addEventListener('keydown', (e) => { const d = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key]; if (d) { e.preventDefault(); r = Math.max(1, Math.min(6, r + d[0])); c = Math.max(1, Math.min(8, c + d[1])); show(); } else if (e.key === 'Enter') { e.preventDefault(); put(); } });
       show();
       this.pop(near, box);
       grid.focus();
     }
     more(e) {
+      if (Hand.on) return this.handMore(e);
       const { ed } = this, settled = [...ed.doc.comments.values()].filter((c) => c.done).length;
       this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], settled && ed.readonly ? ['Settled comments', () => this.settled(), { stays: true }] : false, this.write ? ['Writing mode', () => this.write(), { on: this.writes, keys: 'Ctrl+Shift+F', off: ed.readonly }] : false, ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, off: ed.readonly }], ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the picture', () => this.describe(), { stays: true }] : false,
         ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as', () => this.downloads(e), { stays: true }], null,
@@ -246,6 +255,7 @@
       box.addEventListener('cancel', (e) => e.stopPropagation());
       box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); box.close(); } });
       box.addEventListener('pointerdown', (e) => { const r = box.getBoundingClientRect(); if (e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) box.close(); });
+      box.autofocus = Hand.on; // on a phone the first field would bring the keyboard
       box.showModal();
       return box;
     }
@@ -274,7 +284,7 @@
       const { ed } = this, { page, header, footer, first } = ed.doc;
       let size = page.size, wide = !!page.wide, columns = page.columns || 1;
       const pick = (all, now, act) => { const box = h('div', { class: 'docs-pick' }, all.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === now), onclick: (e) => { for (const b of box.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); act(v); } }, n))); return box; };
-      const m = ['Top', 'Right', 'Bottom', 'Left'].map((n, i) => h('input', { type: 'number', min: 0, max: 120, step: 1, value: page.margins[i], 'aria-label': `${n} margin in millimetres` }));
+      const m = ['Top', 'Right', 'Bottom', 'Left'].map((n, i) => h('input', { type: 'number', min: 0, max: 120, step: 1, value: page.margins[i], 'aria-label': `${n} margin in millimeters` }));
       const slots = (l, n) => l.map((t, i) => h('input', { value: t, maxlength: 500, 'aria-label': `${n}, ${['left', 'middle', 'right'][i]}`, placeholder: ['Left', 'Middle', 'Right'][i] })), top = slots(header, 'Header'), low = slots(footer, 'Footer'), skip = h('input', { type: 'checkbox', checked: !!first });
       const save = () => {
         const next = { ...page, size, wide: wide ? 1 : undefined, columns: columns > 1 ? columns : undefined, margins: m.map((e, i) => (e.value !== '' && +e.value >= 0 && +e.value <= 120 ? Math.round(e.value * 10) / 10 : page.margins[i])) };
@@ -285,7 +295,7 @@
       };
       const box = this.dialog('Page setup', h('form', { class: 'docs-setup', method: 'dialog', onsubmit: (e) => { e.preventDefault(); save(); } },
         h('div', { class: 'actions' }, pick([['a4', 'A4'], ['letter', 'Letter']], size, (v) => { size = v; }), pick([[false, 'Upright'], [true, 'Sideways']], wide, (v) => { wide = v; }), pick([[1, 'One column'], [2, 'Two'], [3, 'Three']], columns, (v) => { columns = v; })),
-        h('fieldset', {}, h('legend', {}, 'Margins in millimetres'), h('div', { class: 'four' }, m.map((e, i) => h('label', {}, ['Top', 'Right', 'Bottom', 'Left'][i], e)))),
+        h('fieldset', {}, h('legend', {}, 'Margins in millimeters'), h('div', { class: 'four' }, m.map((e, i) => h('label', {}, ['Top', 'Right', 'Bottom', 'Left'][i], e)))),
         h('fieldset', {}, h('legend', {}, 'Header'), h('div', { class: 'slots' }, top)),
         h('fieldset', {}, h('legend', {}, 'Footer'), h('div', { class: 'slots' }, low), h('p', {}, '{page} stands for the number of the page, {pages} for how many there are, {title} for the title and {date} for today.'), h('button', { type: 'button', class: 'quiet edge', style: 'justify-self:start', onclick: () => { low[1].value = 'Page {page} of {pages}'; } }, 'Number the pages')),
         h('label', { class: 'tick' }, skip, 'Leave them out on the first page'),
@@ -444,7 +454,7 @@
       if (sig === this.heads) { if (this.side.children.length) return; }
       this.heads = sig;
       const low = Math.min(...all.map((x) => x.level));
-      this.side.replaceChildren(h('h2', {}, 'Headings'), ...(all.length ? all.map((x) => h('button', { type: 'button', style: `--deep:${Math.min(4, x.level - low)}`, 'data-to': x.id, onclick: () => { if (this.dragged) return; ed.go({ id: x.id, at: 0 }); if (ed.flowing) this.outline(); }, onpointerdown: (e) => this.dragHead(e, x), onkeydown: (e) => { if (e.altKey && e.shiftKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); this.moveHead(x, e.key === 'ArrowUp' ? -1 : 1); } } }, x.text)) : [h('p', {}, 'Headings of the document are listed here.')]));
+      this.side.replaceChildren(h('h2', {}, 'Headings'), ...(all.length ? all.map((x) => h('button', { type: 'button', style: `--deep:${Math.min(4, x.level - low)}`, 'data-to': x.id, onclick: () => { if (this.dragged) return; ed.go({ id: x.id, at: 0 }); if (ed.flowing && this.side) this.outline(); }, onpointerdown: (e) => this.dragHead(e, x), onkeydown: (e) => { if (e.altKey && e.shiftKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); this.moveHead(x, e.key === 'ArrowUp' ? -1 : 1); } } }, x.text)) : [h('p', {}, 'Headings of the document are listed here.')]));
       this.nowHeading();
     }
     nowHeading() {
@@ -727,6 +737,7 @@
       /** The file as it is on the screen, for the draft. It isn't saved with that. */
       bytes: () => { if (!ready || ed.readonly) return null; ed.number(); return Docs.format.write(ed.doc); },
       menus: () => (ready && !ed.readonly ? ed.around.menus() : []),
+      back: () => ready && ed.around.back(),
       ready: opened,
       editor: ed,
     };

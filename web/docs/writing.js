@@ -151,7 +151,7 @@
     if (ed.readonly) return;
     const b = h('button', { type: 'button', 'aria-label': 'Writing mode', title: `Writing mode  ${key('Ctrl+Shift+F')}`, 'data-do': 'write', 'aria-pressed': 'false', tabindex: -1, onclick: () => this.write() }, pic('write'));
     this.b.write = b;
-    this.b.more.before(b);
+    if (!Hand.on) this.b.more.before(b); // on a phone it is one of the things behind the last button
     ed.on('selection', () => { if (this.writes) this.dim(); });
     ed.on('drawn', () => { if (this.writes && this.writeAs.dim) this.dim(); });
     let x = 0, y = 0;
