@@ -469,7 +469,9 @@ impl Engine {
             25 => {
                 *s = Signing::default();
                 if self.web.is_some() || self.locked.is_some() {
-                    return Err(no("This device already has a Drive. It can’t join another one yet, and nothing was changed."));
+                    return Err(no(
+                        "This device already has a Drive. It can’t join another one yet, and nothing was changed.",
+                    ));
                 }
                 let new = device::New::new(|b| unsafe { random(b.as_mut_ptr(), b.len()) }).map_err(Fail::Disk)?;
                 let out = [&new.code()[..], device::letters_one(&new.point()).as_bytes()].concat();
@@ -492,7 +494,9 @@ impl Engine {
             }
             28 => {
                 if self.web.is_some() || self.locked.is_some() {
-                    return Err(no("This device already has a Drive. It can’t join another one yet, and nothing was changed."));
+                    return Err(no(
+                        "This device already has a Drive. It can’t join another one yet, and nothing was changed.",
+                    ));
                 }
                 let key = s.brought.as_ref().filter(|b| b.2).ok_or_else(over)?.0;
                 self.given = Some((How::Device, vec![key]));
