@@ -37,7 +37,7 @@ final class Pictures {
     }
 
     /** What goes with the next message. For a photo: how large it is as it was taken and made smaller. */
-    static final class Shot {
+    static final class Shot implements Later.Piece {
         /** Where it was chosen. What was there before the app began anew has none, and what the camera of the app took has `taken`. */
         final Uri from;
         byte[] taken;
@@ -62,7 +62,11 @@ final class Pictures {
         boolean photo() { return !video && !file; }
 
         /** Whether it is with the draft as it should be. */
-        boolean done() { return id != null && jobs == 0; }
+        @Override public boolean done() { return id != null && jobs == 0; }
+
+        @Override public String id() { return id; }
+
+        @Override public boolean bad() { return bad; }
     }
 
     private static final String LARGE = "Videos and files can have up to 60 MB.";

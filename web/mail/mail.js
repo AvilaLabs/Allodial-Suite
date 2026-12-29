@@ -467,8 +467,8 @@ Mail.App = class {
 
   // ---- the calendar --------------------------------------------------------------------------------------------------------------------------------------------
 
-  /** The calendar is a program of its own. Here it is beside the mail, over the same file. */
-  async tab(name) {
+  /** The calendar is a program of its own. Here it is beside the mail, over the same file. With `show` it opens at that event. */
+  async tab(name, show) {
     const on = name === 'Calendar';
     if (on === !this.cal.hidden) return;
     this.cal.hidden = !on; this.root.classList.toggle('cal', on); this.root.classList.remove('side');
@@ -478,6 +478,7 @@ Mail.App = class {
     if (this.cal.hidden || this.calendar) return;
     try {
       this.calendar = await this.shelf.calendar.open(this.cal, {
+        show,
         me: this.box.accounts.map((a) => ({ mail: a.mail, name: a.name || '' })),
         send: ({ method, ics, to, subject, text }) => { this.write(null, { to: to.map((p) => (typeof p === 'string' ? [p] : [p.mail, p.name].filter(Boolean))), subject, html: Mail.rich.plain(text || ''), calendar: [method, ics] }); },
       });

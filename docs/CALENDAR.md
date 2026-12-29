@@ -206,7 +206,7 @@ doesn't count, such as the invitation itself.
 ```
 
 Without `send`, the calendar says that it can't write to guests itself, and offers the invitation as a file.
-What `open` gives back also has `show(uid)`, which goes to an event and opens it, and `goTo(milliseconds)`.
+What `open` gives back also has `show(uid)`, which goes to an event and opens it, and `goTo(milliseconds)`. With `show: uid` among the options it does that at once.
 
 
 ## Tests

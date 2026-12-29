@@ -184,8 +184,8 @@ public final class MainActivity extends Activity {
         was = ready();
         if (!was) {
             boolean listed = listed();
-            Look.add(c, Look.text(this, "This keyboard can't reach the internet. Android itself keeps it from that, since the app never asked to be "
-                + "allowed. So what you type stays on this phone.", 16, R.color.mid), 12);
+            Look.add(c, Look.text(this, "This keyboard can't go online. Android makes sure of that, since the app never asked for access to the internet.",
+                16, R.color.mid), 12);
             Look.add(c, Look.text(this, listed ? "Now choose it as the one you write with." : "Android first asks you to switch it on, and warns that a "
                 + "keyboard sees everything you type. That is true of every keyboard.", 16, R.color.mid), 10);
             Look.add(c, Look.pill(this, Look.FULL, listed ? "Choose the keyboard" : "Switch it on", () -> {

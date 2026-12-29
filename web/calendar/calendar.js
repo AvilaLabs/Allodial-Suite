@@ -507,7 +507,7 @@ class App {
 /** Shows a file in `element`. `file` and `options` are what docs/PROGRAMS.md and docs/CALENDAR.md describe. */
 Calendar.open = function open(element, file, options) {
   const a = new App(element, file, options), ready = a.start();
-  return {
+  const open = {
     ready,
     async changed(bytes) { await ready; if (!a.dead && !a.gone) await a.take(bytes); },
     async close() { await ready; await a.close(); },
@@ -521,6 +521,8 @@ Calendar.open = function open(element, file, options) {
     back: () => !a.dead && !a.gone && !!a.layer && a.goBack(),
     app: a, // for the tests
   };
+  if (options?.show) ready.then(() => open.show(options.show)).catch(() => {});
+  return open;
 };
 void track; void weekNumber; void weekday; void dayOf;
 })();

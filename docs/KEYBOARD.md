@@ -1,7 +1,8 @@
 # Allodial Keyboard
 
-This is a keyboard for Android. It has no permission to use the internet, so what you type can't leave the phone through it. Section 6 has what
-was measured and how, and section 7 has what is missing. Nobody outside the project has reviewed it.
+This is a keyboard for Android. It has no permission to use the internet, so Android doesn't let it open a connection. Android doesn't stop an app
+from handing something to another app, though. This one gives what you type only to the app that you type in, which its code shows. Section 6 has what was
+measured and how, and section 7 has what is missing. Nobody outside the project has reviewed it.
 
 
 ## 1. What a touch means

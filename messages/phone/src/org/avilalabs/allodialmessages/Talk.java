@@ -192,7 +192,7 @@ final class Talk extends Page {
         all.addView(jump, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END));
         write = new Write(this, ink, this::drafted);
         write.setBackground(new Edge(ink.main, false));
-        write.put(person.optString("draft"));
+        write.put(Later.waits(n, person.optString("draft")) ? "" : person.optString("draft"));
         write.tray.keep(person.optJSONArray("tray"));
         all.addView(write, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         top.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> room());
@@ -294,7 +294,7 @@ final class Talk extends Page {
         String st = p.optString("standing");
         String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
-            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : "";
+            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
         offer(p, st);
@@ -443,7 +443,7 @@ final class Talk extends Page {
         show();
         if (was) {
             first = false;
-            Note r = byId.get(person.optString("draft_reply"));
+            Note r = Later.waits(n, person.optString("draft")) ? null : byId.get(person.optString("draft_reply"));
             if (r != null) write.answer(r);
             if (!goal.isEmpty() && byId.containsKey(goal)) {
                 roll.toKey(goal, false);
@@ -739,6 +739,8 @@ final class Talk extends Page {
         String t = write.text(), r = write.reply == null ? "" : write.reply.id;
         JSONObject now = Person.find(on.state(), n);
         if (now == null || t.equals(now.optString("draft")) && r.equals(now.optString("draft_reply"))) return;
+        // The words of what still waits stay written down until it went out, in case the app ends before.
+        if (t.isEmpty() && Later.waits(n, now.optString("draft"))) return;
         on.command("draft", n, t, r);
     }
 
@@ -806,6 +808,7 @@ final class Talk extends Page {
     private void sendTray(String text, int effect) {
         Tray t = tray();
         if (!t.done()) {
+            late = effect;
             t.when(() -> send(effect));
             return;
         }
@@ -834,6 +837,56 @@ final class Talk extends Page {
             pull();
             roll.toEnd(true);
         });
+    }
+
+    private int late;
+
+    /** Send was tapped, some of it isn't ready yet, and this page turns to something else. It goes out by itself when it is. */
+    private void passOn() {
+        if (!tray().waits()) return;
+        String text = write.text().trim(), to = write.reply == null ? "" : write.reply.id;
+        int effect = late, gone = this.gone;
+        ArrayList<Pictures.Shot> l = tray().take();
+        Later.add(n, text, l, w -> {
+            StringBuilder ids = new StringBuilder();
+            for (Pictures.Shot s : l) ids.append(ids.length() == 0 ? "" : ",").append(s.id);
+            on.act(() -> {
+                boolean went = false;
+                try {
+                    Core.run("send-tray", n, ids.toString(), text, to, effect, gone);
+                    went = true;
+                    undraft(n, text);
+                    return null;
+                } finally {
+                    boolean out = went;
+                    on.main.post(() -> {
+                        w.over(out);
+                        passed(on, n, out ? "" : text);
+                    });
+                }
+            }, r -> { });
+        }, bad -> {
+            String why = ((Pictures.Shot) bad).why;
+            if (!on.isDestroyed()) on.tell(why.isEmpty() ? "It wasn't sent." : why + " Nothing was sent.");
+            passed(on, n, text);
+        });
+    }
+
+    /** The words were kept as a draft until they went out, in case the app ends before. Something new may stand there by now. */
+    private static void undraft(int n, String text) {
+        try {
+            JSONObject now = Person.find(Core.json("state"), n);
+            if (now != null && now.optString("draft").trim().equals(text)) Core.run("draft", n, "", "");
+        } catch (Core.Problem e) {
+            // The message went out. At worst its words are still there as a draft.
+        }
+    }
+
+    /** What waited went out, or its words are there again. */
+    private static void passed(MainActivity on, int n, String text) {
+        if (on.isDestroyed() || !(on.front() instanceof Talk t) || t.n != n) return;
+        if (!t.write.text().equals(text)) t.unsent(text);
+        t.update(on.state());
     }
 
     /** What goes with a file: the message it answers and when it disappears. */
@@ -1017,7 +1070,11 @@ final class Talk extends Page {
     }
 
     void change(Note x) {
-        tray().when(null);
+        if (tray().waits()) {
+            passOn();
+            write.put("");
+            write.leave();
+        }
         write.change(x);
     }
 
@@ -1276,7 +1333,7 @@ final class Talk extends Page {
 
     @Override void gone() {
         keepDraft();
-        tray().when(null);
+        passOn();
         write.quiet();
         Voice.quiet();
         Voice.after = null;

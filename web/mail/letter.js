@@ -262,6 +262,7 @@ Mail.Letter = class {
           draw();
         };
         const buttons = asks ? [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']].map(([k, n]) => button(n, say(k), had === k ? 'solid' : 'quiet edge', { 'aria-pressed': String(had === k) })) : plan?.bytes ? [button({ cancellation: 'Take it out of the calendar', answer: 'Write it into the calendar' }[inv.kind] || 'Add it to the calendar', say(null), 'quiet edge')] : [];
+        if (plan?.before) buttons.push(button('Show in the calendar', () => app.tab('Calendar', inv.uid), 'quiet'));
         const dim = (...t) => h('p', { class: 'dim' }, ...t);
         card.replaceChildren(h('div', { class: 'almail-datehead' }, pic('calendar'), KIND[inv.kind] || 'Event'), h('h3', {}, inv.title || 'Without a title'), h('p', {}, `${inv.when}${inv.repeats ? `. ${inv.repeats}` : ''}`),
           inv.place ? dim(inv.place) : '', inv.by ? dim(`From ${inv.by.name ? `${inv.by.name} (${inv.by.mail})` : inv.by.mail}${inv.guests.length > 1 ? `, ${many(inv.guests.length, 'guest')}` : ''}`) : '',
