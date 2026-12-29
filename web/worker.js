@@ -5,7 +5,7 @@ if (location.host === 'allodial.invalid') importScripts('phone/send.js'); // the
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32, drawing: 33 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -399,6 +399,7 @@ async function doKey(port, { do: what, id, value }) {
     if (what === 'newWords') got = words(call('newWords', new Bytes().raw(value)));
     else if (what === 'choose') call('password', new Bytes().raw(text(value.normalize('NFKD'))));
     else if (what === 'check') call('check', new Bytes().raw(text(value)));
+    else if (what === 'drawing') got = words(call('drawing', new Bytes().raw(text(value))));
     else if (what === 'askApp') got = words(call('askApp', new Bytes().byte(value ? 1 : 0)));
     else if (what === 'device') got = signStep(port, value);
     else if (what === 'roots') got = told('roots');

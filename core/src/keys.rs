@@ -82,20 +82,48 @@ pub fn from_password(password: &str, salt: &[u8; 16], rounds: u32) -> Key {
     pbkdf2(password.as_bytes(), salt, rounds)[..32].try_into().expect("half")
 }
 
-/// The everyday key for a context. Every step is hardened, so it only takes private keys.
-pub fn everyday(seed: &[u8; 64], identity: u32, generation: u32, context: &str) -> Key {
-    let h = th("authority/v0/context", &[context.as_bytes()]);
-    let words = h[..16].chunks(4).map(|c| u32::from_be_bytes(c.try_into().expect("four")) & !HARD);
+/// The private key at a path from the seed, as BIP32 has it.
+fn derive(seed: &[u8; 64], path: impl IntoIterator<Item = u32>) -> SecretKey {
     let i = hmac512(b"Bitcoin seed", &[seed]);
     let mut key = SecretKey::from_slice(&i[..32]).expect("fails once in 2^127");
     let mut chain: [u8; 32] = i[32..].try_into().expect("half");
-    for step in [PURPOSE, identity, 1, generation].into_iter().chain(words) {
-        let i = hmac512(&chain, &[&[0], &key.secret_bytes(), &(step | HARD).to_be_bytes()]);
+    for step in path {
+        let i = if step >= HARD {
+            hmac512(&chain, &[&[0], &key.secret_bytes(), &step.to_be_bytes()])
+        } else {
+            let public = key.public_key(&Secp256k1::signing_only()).serialize();
+            hmac512(&chain, &[&public, &step.to_be_bytes()])
+        };
         let add = Scalar::from_be_bytes(i[..32].try_into().expect("half")).expect("fails once in 2^127");
         key = key.add_tweak(&add).expect("fails once in 2^256");
         chain = i[32..].try_into().expect("half");
     }
-    key.secret_bytes()
+    key
+}
+
+/// The four steps that stand for a context.
+fn context_steps(context: &str) -> [u32; 4] {
+    let h = th("authority/v0/context", &[context.as_bytes()]);
+    std::array::from_fn(|i| u32::from_be_bytes(h[4 * i..4 * i + 4].try_into().expect("four")) & !HARD)
+}
+
+/// The everyday key for a context. Every step is hardened, so it only takes private keys.
+pub fn everyday(seed: &[u8; 64], identity: u32, generation: u32, context: &str) -> Key {
+    let path = [PURPOSE, identity, 1, generation].into_iter().chain(context_steps(context));
+    derive(seed, path.map(|s| s | HARD)).secret_bytes()
+}
+
+/// What Allodial Key calls the mark of a seed: the first 8 bytes of a public key of it that nothing else uses. It is no secret, and
+/// two apps can tell by it if they have the same key.
+pub fn mark(seed: &[u8; 64]) -> [u8; 8] {
+    let path = [PURPOSE | HARD, HARD, HARD].into_iter().chain(context_steps("allodial-key.mark"));
+    let key = derive(seed, path).x_only_public_key(&Secp256k1::signing_only()).0;
+    key.serialize()[..8].try_into().expect("eight")
+}
+
+/// What the drawing of a key is made from (web/keymark.js). It comes from the mark alone, so whoever has the mark can draw it.
+pub fn drawing(mark: &[u8; 8]) -> [u8; 16] {
+    th("allodial-suite/v0/drawing", &[mark])[..16].try_into().expect("half")
 }
 
 /// The keys from words, for each generation up to `newest`. The oldest is first.
@@ -187,6 +215,19 @@ mod tests {
         ] {
             let k = SecretKey::from_slice(&everyday(&s, identity, 0, "shop.example")).unwrap();
             assert_eq!(hex(&k.x_only_public_key(&secp).0.serialize()), want);
+        }
+    }
+
+    /// Against what Allodial Key's own code gives (host/authority/keys.py there).
+    #[test]
+    fn same_marks_as_allodial_key() {
+        let other = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+        for (words, want, drawn) in [
+            (ABOUT, "0b64ebfc287ba56f", "2e34986266b3855a7b297d6c5bfb2763"),
+            (other, "3b32e028bdeeb6c5", "194072edd49d7aaa9e1a9893e1633828"),
+        ] {
+            let m = mark(&seed(words).unwrap());
+            assert_eq!((hex(&m), hex(&drawing(&m))), (want.into(), drawn.into()));
         }
     }
 

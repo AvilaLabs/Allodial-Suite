@@ -60,6 +60,7 @@ macro_rules! read {
 files! {
     "index.html" "text/html; charset=utf-8";
     "style.css" "text/css; charset=utf-8";
+    "keymark.css" "text/css; charset=utf-8";
     "font/inter.woff2" "font/woff2";
     "engine.wasm" "application/wasm";
     "worker.js" SCRIPT;
@@ -67,6 +68,7 @@ files! {
     "art.js" SCRIPT;
     "typing.js" SCRIPT;
     "keywords.js" SCRIPT;
+    "keymark.js" SCRIPT;
     "data.js" SCRIPT;
     "tape.js" SCRIPT;
     "zip.js" SCRIPT;

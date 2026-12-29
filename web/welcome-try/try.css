@@ -26,7 +26,7 @@ button:disabled { opacity: .35; cursor: default; }
 #state { margin-left: auto; color: var(--dim); max-width: 74ch; }
 #stage { display: grid; place-items: center; min-height: 0; overflow: hidden; }
 
-#app { container-type: size; position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--main); }
+#app { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--main); }
 [data-size=phone] #app { width: min(392px, 100%); height: min(812px, 100%); }
 @media (min-width: 560px) and (min-height: 860px) { [data-size=phone] #app { border-radius: 34px; box-shadow: 0 0 0 1px var(--line); } }
 .brand { position: absolute; left: 32px; top: 24px; z-index: 1; display: flex; align-items: center; gap: 10px; font-weight: 500; }
@@ -153,48 +153,6 @@ h1 { font-size: 28px; font-weight: 400; letter-spacing: -.02em; line-height: 1.2
 @media (max-width: 760px) { #state { margin-left: 0; flex-basis: 100%; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; } }
 
-/* The pages of the key have the color of Allodial Key, and the app has its own again afterwards. */
-#app { --key: light-dark(#b45529, #e39468); }
-#app.key { --accent: var(--key); }
-.keymark, .mark { color: var(--key); }
-.mark { display: inline-block; width: 28px; height: 28px; }
-.mark svg { display: block; width: 100%; height: 100%; }
-.scene .draw { display: grid; place-items: center; }
-.scene .says { display: flex; flex-direction: column; gap: 10px; }
-.says > * { transition: opacity .5s var(--ease), transform .5s var(--ease); }
-.says.waits > * { opacity: 0; transform: translateY(6px); transition: none; }
-[data-size=computer] .card.scene { width: min(960px, calc(100% - 96px)); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: center; align-items: center; gap: 72px; }
-[data-size=computer] .scene h1 { font-size: 32px; }
-[data-size=phone] .scene .draw { height: 236px; margin: 2px 0 14px; }
-[data-size=phone] .scene .draw:has(.keymark) { height: 320px; margin: 0 0 6px; }
-[data-size=phone] .scene .draw:has(.sheet) { height: 196px; }
-[data-size=phone] .scene .says { flex: 1 0 auto; }
-
-.doors { display: flex; align-items: center; gap: 30px; }
-.doors .the svg { display: block; width: 92px; height: 92px; }
-.doors div { display: grid; grid-template-columns: repeat(4, 34px); gap: 20px 15px; }
-.doors div svg { display: block; width: 34px; height: 34px; filter: grayscale(1); opacity: .3; transform: scale(.86); transition: filter .4s var(--late), opacity .4s var(--late), transform .5s cubic-bezier(.3,1.5,.5,1) var(--late); }
-.doors.open div svg { filter: none; opacity: 1; transform: none; }
-[data-size=computer] .doors { gap: 40px; }
-[data-size=computer] .doors .the svg { width: 120px; height: 120px; }
-[data-size=computer] .doors div { grid-template-columns: repeat(4, 40px); gap: 26px 20px; }
-[data-size=computer] .doors div svg { width: 40px; height: 40px; }
-
-.sheet svg { display: block; width: 172px; }
-[data-size=computer] .sheet svg { width: 300px; }
-.sheet .page { fill: var(--side); stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
-.sheet .head { stroke: var(--dim); stroke-width: 3; stroke-linecap: round; opacity: .5; }
-.sheet .n { stroke: var(--dim); stroke-width: 2; stroke-linecap: round; opacity: .6; }
-.sheet .w { fill: none; stroke: var(--key); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 1; animation: written .3s var(--late) ease-out backwards; }
-@keyframes written { from { stroke-dashoffset: 1; opacity: 0; } to { stroke-dashoffset: 0; opacity: 1; } }
-
-.opened { display: flex; align-items: center; gap: 18px; }
-.opened .mark { width: 132px; height: 132px; }
-.opened i { width: 40px; border-top: 3px dotted var(--key); }
-.opened .sign svg { display: block; width: 76px; height: 76px; animation: opens .5s .35s cubic-bezier(.3,1.5,.5,1) backwards; }
-@keyframes opens { from { filter: grayscale(1); opacity: .3; transform: scale(.8); } }
-[data-size=phone] .scene .draw:has(.opened) { height: 196px; }
-
 /* From web/style.css: the fields and letters for words. */
 .askfor { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
 .askfor label { display: flex; align-items: center; border-radius: 99px; padding: 0 16px; box-shadow: inset 0 0 0 1px var(--line); cursor: text; }
@@ -226,28 +184,4 @@ h1 { font-size: 28px; font-weight: 400; letter-spacing: -.02em; line-height: 1.2
 @media (max-height: 700px) { .typed li { height: 26px; } .typed.few li { height: 34px; } .offers button { height: 34px; } .letters button { height: 38px; } }
 .pad .letters { margin: 0; font-family: inherit; letter-spacing: 0; }
 .card.scene, .card { overflow-x: clip; }
-@container (max-height: 790px) {
-  [data-size=phone] .scene .draw:has(.sheet) { height: 124px; margin: 0 0 8px; }
-  .sheet svg { width: 112px; }
-  [data-size=phone] .scene .says { gap: 8px; }
-  [data-size=phone] .scene p { line-height: 1.5; }
-  [data-size=phone] .scene .draw:has(.keymark) { height: 256px; }
-}
-@container (max-height: 700px) {
-  [data-size=phone] .card { padding-top: 58px; padding-bottom: 10px; }
-  [data-size=phone] .scene h1 { font-size: 24px; }
-  [data-size=phone] .scene .says { gap: 7px; }
-  [data-size=phone] .scene p { font-size: 14px; line-height: 1.5; }
-  [data-size=phone] .scene .note { font-size: 12.5px; line-height: 1.45; }
-  [data-size=phone] .scene .way { padding: 9px 16px; }
-  [data-size=phone] .scene .ask { margin-top: 4px; }
-  [data-size=phone] .scene .ways { margin-top: 2px; gap: 6px; }
-  [data-size=phone] .scene .actions { padding-top: 6px; }
-  [data-size=phone] .scene .draw:has(.keymark) { height: 200px; }
-  [data-size=phone] .scene .draw:has(.sheet) { height: 92px; margin: 0 0 6px; }
-  [data-size=phone] .scene .draw:has(.opened) { height: 140px; }
-  .sheet svg { width: 88px; }
-  .opened .mark { width: 104px; height: 104px; }
-}
-@media (prefers-reduced-motion: reduce) { .sheet .w, .opened .sign svg { animation: none; } .doors div svg, .says > * { transition: none; } }
 @container (max-width: 380px) { .land:not(.small) ol { transform: scale(.88); transform-origin: 50% 44%; } }

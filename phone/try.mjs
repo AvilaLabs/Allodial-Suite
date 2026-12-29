@@ -101,8 +101,10 @@ try {
   const button = (t) => `[...document.querySelectorAll('dialog.start button')].find((b) => b.textContent.startsWith(${JSON.stringify(t)}))`, keyboard = () => /mInputShown=true/.test(sh('dumpsys input_method'));
   const fits = () => js(`(() => { const d = document.querySelector('dialog.start'); return d.scrollHeight <= d.clientHeight + 1 && [...d.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return !r.width || r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }); })()`);
   await sleep(800); shot('start');
-  await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'A key instead of an account'); await sleep(300); shot('different'); check('it fits', await fits());
-  await touch(button('On this phone')); await until('there are words', async () => await title() === 'Write these words on paper'); check('it fits', await fits()); shot('words');
+  await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'An account you own'); await sleep(4500); shot('one'); check('it fits', await fits());
+  await touch(button('Next')); await until('it says that nobody can reset it', async () => await title() === 'Nobody can reset it'); await sleep(1500); shot('where'); check('it fits', await fits());
+  await touch(button('On this phone')); await until('the key takes shape', async () => await title() === 'This is your Allodial Key' && await js(`!document.querySelector('.waits')`)); await sleep(1500); shot('made'); check('it fits', await fits());
+  await touch(button('Write it down')); await until('there are words', async () => await title() === 'Write these words on paper'); check('it fits', await fits()); shot('words');
   const made = await js(`[...document.querySelectorAll('.words li')].map((l) => l.textContent)`);
   await touch(button('They’re on my paper')); await until('three are asked for', async () => await title() === 'Look at your paper'); check('it fits', await fits());
   for (const n of await js(`[...document.querySelectorAll('.typed i')].map((e) => +e.textContent)`)) {
@@ -112,7 +114,7 @@ try {
   }
   check('three words came from the finger', await js(`document.querySelector('.pad').value.split(' ').length === 3`), await js(`document.querySelector('.pad').value.split(' ').length`));
   check('and the keyboard of the phone never came up', !keyboard()); shot('three');
-  await touch(button('Continue')); await until('the words are forgotten', async () => await title() === 'Drive has forgotten your words'); await sleep(3000); shot('forgotten'); check('the land is there', await js(`(() => { const l = document.querySelector('.keyland'); return l && [...l.querySelectorAll('circle')].every((c) => c.getBoundingClientRect().width > 3) && l.getAnimations({ subtree: true }).every((a) => a.playState === 'finished'); })()`)); check('it fits', await fits());
+  await until('it goes on by itself, and the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
   await touch(button('Open Drive')); await ready('Drive opens with the new key'); await until('and its first page is gone', () => js(`!document.querySelector('dialog.start')`));
   await js(`real.keys.leave()`); await sleep(1500); await until('that key is thrown away', async () => { await attach(); return await title() === 'Your files, and only yours'; });
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I’ve used/.test(b.textContent)).click()`);
@@ -120,8 +122,8 @@ try {
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent)).click()`);
   await until('the words can be typed, with letters of the page', () => js(`!!document.querySelector('dialog .pad') && !document.querySelector('dialog textarea')`));
   await js(`{ const f = document.querySelector('dialog .pad'); f.value = ${JSON.stringify(WORDS)}; f.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Continue').click(); }`);
-  await until('it says that nothing is here yet', () => js(`/There are no files here yet/.test(document.querySelector('dialog.start')?.innerText)`));
-  await js(`[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Start here').click()`);
+  await until('it says that nothing is here yet', () => js(`/Your Allodial Key opens this too/.test(document.querySelector('dialog.start')?.innerText)`));
+  await js(`[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Open Drive').click()`);
   await ready('typed words open it');
 
   console.log('\nA document');

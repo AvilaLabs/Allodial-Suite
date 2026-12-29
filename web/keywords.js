@@ -15,10 +15,11 @@ const KeyWords = (() => {
     return out.sort((a, b) => a - b);
   }
 
-  /** A piece of land with a stone at each corner. The words lie in it, three to a corner, or it is empty and small. */
-  function land(words) {
-    const at = ['22 34', '378 12', '388 266', '36 278'], box = h('div', { class: `keyland${words ? '' : ' small'}` });
-    box.innerHTML = `<svg viewBox="0 0 400 290" aria-hidden="true"><path class="ground" d="M${at.join(' ')}z"/>${at.map((a, i) => `<path class="side" pathLength="1" d="M${a} ${at[(i + 1) % 4]}"/>`).join('')}${at.map((a) => `<circle r="${words ? 8 : 11}" cx="${a.split(' ')[0]}" cy="${a.split(' ')[1]}"/>`).join('')}</svg>`;
+  /** A piece of land with a stone at each corner. The words lie in it, three to a corner, or it is empty and small. `corners` are those of the drawing
+   *  of the key, and then it is that land. */
+  function land(words, corners = [[17, 19], [83, 17], [84, 83], [16, 82]]) {
+    const at = corners.map(([x, y], i) => `${[22, 376, 380, 22][i] + (x - [17, 83, 84, 16][i]) * 1.5} ${[22, 20, 270, 272][i] + (y - [19, 17, 83, 82][i]) * 1.5}`), box = h('div', { class: `keyland${words ? '' : ' small'}` });
+    box.innerHTML = `<svg viewBox="0 0 400 290" aria-hidden="true"><path class="ground" d="M${at.join(' ')}z"/>${at.map((a, i) => `<path class="side" pathLength="1" d="M${a} ${at[(i + 1) % 4]}"/>`).join('')}${at.map((a) => { const [x, y] = a.split(' '); return `<circle r="${words ? 8 : 11}" cx="${x}" cy="${y}"/>`; }).join('')}</svg>`;
     if (words) box.append(h('ol', { class: 'words' }, words.map((w, i) => h('li', { style: `grid-area:${i % 3 + (i > 5 ? 5 : 1)}/${Math.floor(i / 3) % 2 + 1}` }, w))));
     return box;
   }

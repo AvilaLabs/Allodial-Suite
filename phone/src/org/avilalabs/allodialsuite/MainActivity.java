@@ -26,6 +26,7 @@ import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.system.ErrnoException;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.view.WindowInsets;
@@ -374,6 +375,7 @@ public final class MainActivity extends Activity {
                     edges();
                 }
                 case "leave" -> moveTaskToBack(true);
+                case "tick" -> web.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                 case "print" -> print(Files.clean(m.getString("name")), m.optDouble("w", 210), m.optDouble("h", 297));
                 case "save" -> save(n, Files.clean(m.getString("name")));
                 case "camera" -> film(yes -> {

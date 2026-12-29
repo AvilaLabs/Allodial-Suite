@@ -27,8 +27,7 @@ const LOGO = {
 /** What the key gives away about itself, which is what its drawing is made of. This one is made up. */
 const MARK = KeyMark.read('5b1fd23a7be09c44617a9c02d3e84f16');
 /** Whoever is busy with their key is with Allodial Key, and the app comes back afterwards. */
-const OF_THE_KEY = new Set(['one', 'where', 'signer', 'made', 'write', 'prove', 'have', 'ask', 'connect', 'typed', 'unsure', 'nowhere', 'opens']);
-const KEY_LOGO = '<svg viewBox="0 0 96 96" aria-hidden="true"><path fill="var(--key)" d="M37 8H59L88 88H66.18L54 54.39A12 12 0 1 0 42 54.39L29.82 88H8Z"/></svg>';
+const OF_THE_KEY = new Set(['one', 'where', 'signer', 'made', 'write', 'prove', 'have', 'ask', 'connect', 'typed', 'unsure', 'nowhere', 'password']);
 
 let at = {}, fresh = WORDS, timers = [];
 const phone = () => document.body.dataset.size === 'phone', here = () => (phone() ? 'phone' : 'computer');
@@ -50,7 +49,7 @@ function show(name, today, ...kids) {
   const own = OF_THE_KEY.has(name), brand = own ? 'Allodial Key' : `Allodial ${at.app}`;
   $('#app').classList.toggle('key', own);
   if ($('.brand').textContent !== brand) {
-    $('.brand').innerHTML = own ? KEY_LOGO : `<svg viewBox="0 0 28 28" aria-hidden="true"><g fill="var(--accent)">${LOGO[at.app]}</g></svg>`;
+    $('.brand').innerHTML = own ? KeyMark.sign() : `<svg viewBox="0 0 28 28" aria-hidden="true"><g fill="var(--accent)">${LOGO[at.app]}</g></svg>`;
     $('.brand').append(brand);
     if (!still()) $('.brand').animate([{ opacity: 0 }, { opacity: 1 }], 320);
   }
@@ -68,7 +67,7 @@ const quiet = (t, to) => h('button', { class: 'quiet', onclick: to }, t), solid 
 const back = (to) => quiet('Back', to), actions = (...a) => h('div', { class: 'actions' }, a);
 const link = (t, to) => h('button', { class: 'link', onclick: to }, t);
 
-const BUILT = 'Built in Drive.', AS_NOW = 'As it is today.', WORDING = 'Built today in another form. This changes words and order only.', NEW = 'New. The suite can build this by itself.',
+const BUILT = 'Built.', AS_NOW = 'As it is today.', WORDING = 'Built today in another form. This changes words and order only.', NEW = 'New. The suite can build this by itself.',
   KEY = 'Not possible yet. It needs a change in the Allodial Key project first.';
 
 /** The land with its corner stones. `list` has twelve words, or fewer while somebody types them. */
@@ -102,19 +101,7 @@ function scene(name, today, drawing, ...kids) {
   show(name, today, h('div', { class: 'draw' }, drawing), h('div', { class: 'says' }, kids.flat().filter(Boolean)));
   $('.card').classList.add('scene');
 }
-const mark = (cls = '') => h('span', { class: `mark ${cls}`, role: 'img', 'aria-label': 'The drawing of your key', html: KeyMark.small(MARK) });
-/** All apps, and one key that opens them, the nearest first. */
-function doors() {
-  const box = h('div', { class: 'doors', role: 'img', 'aria-label': 'One key next to the twelve Allodial apps, which open one after the other' }, h('span', { class: 'the', html: KEY_LOGO }), h('div', {}, Object.values(APPS).map((a, i) => h('span', { style: `--late:${(i % 4) * 110 + Math.abs(Math.floor(i / 4) - 1) * 70}ms`, html: a.svg }))));
-  setTimeout(() => box.classList.add('open'), still() ? 0 : 450); // its page isn't there yet
-  return box;
-}
-/** The sheet on which the words will be. */
-function sheet() {
-  const line = (i) => { const x = i % 6 > -1 && i > 5 ? 128 : 44, y = 66 + (i % 6) * 24, w = [44, 30, 52, 38, 47, 33, 40, 54, 29, 45, 36, 50][i]; return `<path class="n" d="M${x - 14} ${y}h4"/><path class="w" pathLength="1" style="--late:${300 + i * 90}ms" d="M${x} ${y}c${w * 0.2}-7 ${w * 0.3} 6 ${w * 0.5} 0s${w * 0.3}-5 ${w * 0.5} 0"/>`; };
-  return h('div', { class: 'sheet', role: 'img', 'aria-label': 'A sheet of paper with twelve words written by hand', html: `<svg viewBox="0 0 220 230"><path class="page" d="M14 10H206V220H14z"/><path class="head" d="M30 36h62"/>${Array.from({ length: 12 }, (_, i) => line(i)).join('')}</svg>` });
-}
-const opened = (app) => h('div', { class: 'opened' }, mark(), h('i'), h('span', { class: 'sign', html: APPS[app.toLowerCase()].svg }));
+const opened = (app) => KeyMark.opened(MARK, APPS[app.toLowerCase()].svg);
 
 // ---- the start of Drive ----------------------------------------------------------------------------------------------
 
@@ -124,7 +111,7 @@ function start() {
   if (at.app === 'Messages') return hello();
   if (at.found) return found();
   show('start', BUILT, h1('Your files, and only yours'),
-    p('There is no account here. You have a key of your own, and one key opens every Allodial app.'),
+    p('You don’t sign up with anybody here. One key of your own opens every Allodial app.'),
     ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Get your Allodial Key. Have a pen and paper ready', one)), TRY());
 }
 function found() {
@@ -133,13 +120,15 @@ function found() {
 }
 const other = () => (at.app === 'Drive' ? 'Messages' : 'Drive');
 
-const PLAN = 'New. Not built into the apps yet.';
+const PLAN = 'Built in Drive and Messages.';
 function one() {
-  scene('one', PLAN, doors(), h1('One key for everything'), p('An Allodial Key isn’t an account. You get it once, and it opens every Allodial app. It also signs what you send, so others know that it comes from you.'),
-    p('It’s yours alone. There is no company behind it that could look inside, take it away or lock you out.'), actions(back(at.invited ? keyFor : start), solid('Next', where)));
+  scene('one', PLAN, KeyMark.map(APPS), h1('An account you own'), p('Your accounts belong to the companies behind them. They can lock one, lose it or hand it to somebody else. An Allodial Key belongs to you.'),
+    p('It opens every Allodial app today. Any site can accept it too, without asking us. Each one gets a key of its own, so the keys don’t tell them that you’re the same person.'),
+    note('The rest of the web doesn’t yet. You’re early.'), actions(back(at.invited ? keyFor : start), solid('Next', where)));
+  $('.card').classList.add('mapped');
 }
 function where() {
-  scene('where', PLAN, sheet(), h1('Nobody can reset it'), p('You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.'),
+  scene('where', PLAN, KeyMark.sheet(), h1('Nobody can reset it'), p('You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.'),
     h('p', { class: 'ask' }, 'Where do you want to make it?'),
     ways(way(`On this ${here()}`, 'The simple way, with a pen and paper', made), way('On a signing device', 'Separate hardware that’s never on the internet', signer)),
     note(`What has to stay safe for many years needs a key that was made on a signing device. One that was made on a ${here()} has been there, and copying its words over later doesn’t change that.`,
@@ -205,11 +194,11 @@ function password() {
 }
 function keep() {
   const alone = at.app === 'Drive' && phone();
-  scene('keep', PLAN, opened(at.app), h1(`Your key now opens ${at.app}`), p('Use it in the next Allodial app too. You never need another one.'),
+  scene('keep', PLAN, opened(at.app), h1(`Your key now opens ${at.app}`), p('Use it in the next Allodial app too, and anywhere else that accepts it.'),
     p(`The app has forgotten the words, so they’re only on your paper. Keep it with the papers that you can’t replace. Nobody from Avila Labs will ever ask you for them. Whoever does wants your key.`),
     alone && note('For now your files are only on this phone. The paper brings back the key and not the files, so keep another copy of them.'),
     at.app === 'Messages' && note('If you lose this phone, the paper brings back your contacts for up to 90 days. Your messages are only on this phone.'),
-    actions(at.app === 'Messages' ? solid('Continue', names) : solid('Open Drive', done)));
+    actions(solid(`Open ${at.app}`, at.app === 'Messages' ? compare : done)));
 }
 function done() { show('done', 'The end of this way. Choose another one at the top.', land({ small: true, whole: true }), h1(`${at.app} is open`), p('The rest is as it is now.')); }
 
@@ -291,7 +280,7 @@ function ask() {
 function connect() {
   show('connect', KEY, h1('Connect your signing device'), p(`The Allodial Key app opens and asks if ${at.app} may use your key. Plug the device into this phone when the app asks for it. If it has a camera, the two can read codes from each other instead.`),
     p('You see the question on the device too, and you say yes there.'), note('Never type the words of a signing device into a phone.'),
-    actions(back(have), solid('Open Allodial Key', at.app === 'Drive' ? done : names)));
+    actions(back(have), solid('Open Allodial Key', at.app === 'Drive' ? done : compare)));
 }
 function codes() {
   show('codes', AS_NOW, h1('Show this to your other device'), p('Open Drive there, press your picture at the top right and choose “Add a device”. Hold this code in front of its camera.'),
@@ -304,7 +293,7 @@ function typed() {
 /** Whoever typed their words sees by the drawing if they are the right ones. */
 function nothing() {
   scene('opens', PLAN, opened(at.app), h1('Your Allodial Key opens this too'), p('Is this the drawing that you know from your other apps? If it’s another one, you typed the words of another key.'),
-    at.app === 'Drive' && note('There are no files here yet. For now each phone and computer keeps its own.'), actions(quiet('Try another key', start), solid(`Open ${at.app}`, at.app === 'Messages' ? names : done)));
+    at.app === 'Drive' && note('There are no files here yet. For now each phone and computer keeps its own.'), actions(quiet('Try another key', start), solid(`Open ${at.app}`, at.app === 'Messages' ? compare : done)));
 }
 function unsure() {
   show('unsure', BUILT, h1('What to look for'), p('A sheet of paper with 12 or 24 words in a row, or a small device with a screen.'), p('Or an Allodial app that still opens, on any phone or computer that you’ve used. It can let this one in.'),
@@ -343,29 +332,29 @@ function two() {
 // ---- Messages ------------------------------------------------------------------------------------------------------------
 
 function hello() {
-  show('hello', 'Built today in another form.', h1('Messages that only the two of you can read'), p('There is no account and no phone number. You have a key of your own, and one key opens every Allodial app.'),
+  show('hello', BUILT, h1('Messages that only the two of you can read'), p('You don’t sign up with anybody here, and nobody needs your phone number. One key of your own opens every Allodial app.'),
     ways(way('Somebody invited me', 'Scan their code, or paste what they sent', bringIn), way('I’ve used Messages before', 'Your contacts come back with your key', before), way('I want to invite somebody', 'You need the code of a server for that', bringIn)),
     note('This is an early version that nobody outside the project has reviewed. You can also ', link('look around', () => {}), ' with test words.'));
 }
 function bringIn() {
-  show('bringIn', 'Built, as part of the first page.', h1('Bring in the invitation'), ways(way('Scan it', 'If you’re together, it’s on their phone', keyFor), way('Paste it', 'Copy the whole message that they sent you', keyFor)), actions(back(hello)));
+  show('bringIn', BUILT, h1('Bring in the invitation'), ways(way('Scan it', 'If you’re together, it’s on their phone', names), way('Paste it', 'Copy the whole message that they sent you', names)), actions(back(hello)));
 }
 function keyFor() {
   at.invited = true;
-  const text = 'It’s safe on this phone and good for 14 days from when it was made. All you need now is a key.';
-  if (at.found) return show('keyFor', NEW, h1('Your invitation is here'), p(text), ways(way('Use the key from Allodial Drive', 'It’s on this phone, and you don’t type any words', allow), way('Use another key', null, have)), actions(back(bringIn)));
-  show('keyFor', NEW, h1('Your invitation is here'), p(text), ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Get your Allodial Key. Have a pen and paper ready', one)), actions(back(bringIn)));
+  const text = 'Take your time. The invitation waits here, also if you close the app.';
+  if (at.found) return show('keyFor', NEW, h1('All you need now is a key'), p(text), ways(way('Use the key from Allodial Drive', 'It’s on this phone, and you don’t type any words', allow), way('Use another key', null, have)), actions(back(names)));
+  show('keyFor', NEW, h1('All you need now is a key'), p(text), ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Get your Allodial Key. Have a pen and paper ready', one)), actions(back(names)));
 }
 /** The server has an address book for this key already, so there is or was another phone. */
 function before() {
-  show('before', 'Being built. This has other words.', h1('You’ve used Messages with this key'), p('Your contacts are kept for it, and they can come to this phone. One phone at a time can use Messages, so the other one stops.'),
+  show('before', BUILT, h1('You’ve used Messages with this key'), p('Your contacts are kept for it, and they can come to this phone. One phone at a time can use Messages, so the other one stops.'),
     p(at.invited ? 'Your invitation is answered right after.' : 'The messages themselves stay on the other phone.'), actions(back(from), solid('Move to this phone', moved)));
 }
 function moved() { show('moved', AS_NOW, h1('When did you last have the other phone?'), p('If somebody else may have it, say how many days ago you lost it. Your contacts then come back as they were before that. If you still have it, leave this empty.'), h('input', { class: 'field', inputmode: 'numeric', placeholder: 'Days since then', 'aria-label': 'Days since then' }), actions(back(before), solid('Bring my contacts here', done))); }
 function names() {
   const mark = h('button', { class: 'tick', role: 'switch', 'aria-checked': 'false', onclick: () => mark.setAttribute('aria-checked', mark.getAttribute('aria-checked') !== 'true') }, h('span', {}, h('strong', {}, 'I scanned it on their phone'), h('small', {}, 'Leave this off if they sent it to you.')), h('i'));
-  show('names', AS_NOW, h1('Your name'), p('The person you write with sees it. The server doesn’t.'), h('input', { class: 'field', placeholder: 'Your name', 'aria-label': 'Your name', value: 'Ana' }),
-    p('Who invited you?'), h('input', { class: 'field', placeholder: 'What you call them', 'aria-label': 'What you call them', value: 'Ben' }), mark, actions(back(keyFor), solid('Begin', compare)));
+  show('names', BUILT, h1('Your invitation is here'), p('It’s safe on this phone and good for 14 days from when it was made. Who are the two of you?'), h('input', { class: 'field', placeholder: 'Your name', 'aria-label': 'Your name', value: 'Ana' }),
+    h('input', { class: 'field', placeholder: 'Who invited you?', 'aria-label': 'Who invited you?', value: 'Ben' }), note('The person you write with sees your name. The server sees neither.'), mark, actions(back(bringIn), solid('Next', keyFor)));
 }
 function compare() {
   at.invited = false;
@@ -379,8 +368,8 @@ function apart() {
 }
 function inviter() {
   Object.assign(at, { app: 'Messages', who: 'Ana' });
-  show('inviter', 'The letters are built. The text around them is new.', h1('Send this to Ana'), p('Use any app you like. Whoever gets to read it first could answer in Ana’s place, so you compare four words afterwards.'),
-    h('div', { class: 'letter' }, 'I’d like to write with you on Allodial Messages, where only the two of us can read along. Get the app from avilalabs.org, choose “Somebody invited me” and paste this whole message. It works once, for 14 days.', h('small', {}, LETTERS)),
+  show('inviter', BUILT, h1('Send this to Ana'), p('Use any app you like. Whoever gets to read it first could answer in Ana’s place, so you compare four words afterwards.'),
+    h('div', { class: 'letter' }, 'I’d like to write with you on Allodial Messages, where only the two of us can read along. In the app, choose “Somebody invited me” and paste this whole message. It works once, for 14 days.', h('small', {}, LETTERS)),
     actions(quiet('We’re together', () => {}), solid('Send', waits)));
 }
 function waits() {

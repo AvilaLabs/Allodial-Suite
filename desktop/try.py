@@ -218,9 +218,14 @@ def new_key(at: pathlib.Path):
     def made(a: App, name: str) -> str:
         a.until('it asks what somebody has', f"{h1}==='Your files, and only yours'")
         a.js(press % 'This is my first one')
-        check('it says that nobody can reset it', 'nobody can reset it' in a.js(page))
-        a.picture(f'{name}-different')
+        a.until('it says what a key is', f"{h1}==='An account you own'")
+        a.js(press % 'Next')
+        check('it says that nobody can reset it', 'Nobody can reset it' in a.js(page))
+        a.picture(f'{name}-where')
         a.js(press % 'On this computer')
+        a.until('the key takes shape', f"{h1}==='This is your Allodial Key'&&!document.querySelector('.waits')")
+        a.picture(f'{name}-made')
+        a.js(press % 'Write it down')
         a.until('there are words', f"{h1}==='Write these words on paper'")
         words = a.js("[...document.querySelectorAll('.words li')].map(l=>l.textContent)")
         check('twelve of them', len(words) == 12)
@@ -238,9 +243,9 @@ def new_key(at: pathlib.Path):
         return ' '.join(words)
 
     def forgotten(a: App, words: str, name: str):
-        a.until('it says that the words are forgotten', f"{h1}==='Drive has forgotten your words'")
+        a.until('the key opens Drive', f"{h1}==='Your key now opens Drive'")
         check('and shows none', not any(' '.join(words.split()[i:i + 2]) in a.js(page) for i in range(11)))
-        a.picture(f'{name}-forgotten')
+        a.picture(f'{name}-opens')
         a.js(press % 'Open Drive')
         a.until('Drive opens', "S.ready&&!document.querySelector('dialog.start')&&S.how==='words'")
 

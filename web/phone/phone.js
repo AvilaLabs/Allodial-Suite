@@ -298,5 +298,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
         h('div', { class: 'signs' }, OWN.map(([k, p]) => { const b = switch_(p.name, '', !!hello.signs?.[p.app], async (on) => { const r = await ask('sign', { kind: p.app, on }); if (r.on !== undefined) (hello.signs ??= {})[p.app] = r.on; return r; }); b.prepend(signOf(k)); return b; })))];
   }
 
-  return { ready, panel, camera, film, settings, save, look: watch, get lock() { return hello.lock; } };
+  /** One short beat under the finger, as when a key turns. */
+  const tick = () => say('tick');
+  return { ready, panel, camera, film, settings, save, tick, look: watch, get lock() { return hello.lock; } };
 })();

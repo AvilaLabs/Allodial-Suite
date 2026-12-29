@@ -451,6 +451,12 @@ impl Engine {
                 device::scrub();
                 out?
             }
+            33 => {
+                // What the drawing of a key is made from. The words are only looked at.
+                let words = std::str::from_utf8(r.0).map_err(|_| odd())?;
+                let seed = keys::seed(words).map_err(Fail::Disk)?;
+                hex(&keys::drawing(&keys::mark(&seed))).into()
+            }
             _ => return Err(odd()),
         })
     }
