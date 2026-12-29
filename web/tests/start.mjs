@@ -45,7 +45,7 @@ await live('start', 7414, async (w) => {
   await answer(a, right[0], odd, right[2]); await a.click(a.text('Continue', 'dialog')); w.check('a wrong one is noticed', (await hint()).includes(`isn’t word ${ask[1]}`), await hint()); await a.shot('start-wrong');
   await answer(a, right[1], right[0], right[2]); if (right[0] !== right[1]) { await a.click(a.text('Continue', 'dialog')); w.check('and so are two in the wrong order', (await hint()).includes(`isn’t word ${ask[0]}`), await hint()); }
   // With the keyboard, and only the first four letters.
-  await answer(a, '', '', ''); await a.click('.askfor input'); for (const [i, x] of right.entries()) { await a.type(x.slice(0, 4)); if (i < 2) { await a.key(' '); w.check('the letters become the word', (await a.js(`document.querySelectorAll('.askfor input')[${i}].value`)) === x); } } await a.key('Enter');
+  await answer(a, '', '', ''); await a.click('.askfor input'); for (const [i, x] of right.entries()) { await a.type(x.slice(0, 4)); if (!i) w.check('what was wrong is gone once somebody types', !(await hint()).trim(), await hint()); if (i < 2) { await a.key(' '); w.check('the letters become the word', (await a.js(`document.querySelectorAll('.askfor input')[${i}].value`)) === x); } } await a.key('Enter');
   await w.until('it asks for a password', async () => await h1() === 'Choose a password'); await a.shot('start-password');
   for (const [one, two, says] of [['short', 'short', /12 characters/], ['aaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaa', /easy to guess/], [pass, pass + '!', /aren’t the same/]]) { await fill(a, one, two); await a.click(a.text('Continue', 'dialog')); w.check(`not ${one}, ${two}`, says.test(await hint()), await hint()); }
   await fill(a, pass, pass); await a.click(a.text('Continue', 'dialog'));

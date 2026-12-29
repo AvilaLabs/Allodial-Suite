@@ -94,6 +94,27 @@ try {
   await until('the first question is there', async () => { if (!page) await attach(); return js(`!!document.querySelector('dialog.start[open] h1')`); }, 40000);
   const first = await js(`document.querySelector('dialog.start').innerText`);
   check('it offers no app with keys, since there is none on a phone', !/Allodial Key app|on this computer/i.test(first), first);
+  // Somebody makes a key, with a finger. The words that come here are thrown away afterwards. Android would take no pictures of them, but it
+  // does in this build, since a test has to see.
+  const PICS = process.env.SHOTS, shot = (n) => { if (PICS) writeFileSync(join(PICS, `phone-${n}.png`), raw('exec-out', 'screencap', '-p')); };
+  const title = () => js(`document.querySelector('dialog.start h1')?.textContent`), touch = async (e) => { const at = await js(`(() => { const r = (${e}).getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()`); sh(`input tap ${at.map(Math.round).join(' ')}`); await sleep(350); };
+  const button = (t) => `[...document.querySelectorAll('dialog.start button')].find((b) => b.textContent.startsWith(${JSON.stringify(t)}))`, keyboard = () => /mInputShown=true/.test(sh('dumpsys input_method'));
+  const fits = () => js(`(() => { const d = document.querySelector('dialog.start'); return d.scrollHeight <= d.clientHeight + 1 && [...d.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return !r.width || r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }); })()`);
+  await sleep(800); shot('start');
+  await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'A key instead of an account'); await sleep(300); shot('different'); check('it fits', await fits());
+  await touch(button('On this phone')); await until('there are words', async () => await title() === 'Write these words on paper'); check('it fits', await fits()); shot('words');
+  const made = await js(`[...document.querySelectorAll('.words li')].map((l) => l.textContent)`);
+  await touch(button('They’re on my paper')); await until('three are asked for', async () => await title() === 'Look at your paper'); check('it fits', await fits());
+  for (const n of await js(`[...document.querySelectorAll('.typed i')].map((e) => +e.textContent)`)) {
+    const w = made[n - 1];
+    for (const c of w.slice(0, 4)) await touch(`[...document.querySelectorAll('.letters button')].find((b) => b.textContent === '${c}')`);
+    if (await js(`![...document.querySelectorAll('.typed button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
+  }
+  check('three words came from the finger', await js(`document.querySelector('.pad').value.split(' ').length === 3`), await js(`document.querySelector('.pad').value.split(' ').length`));
+  check('and the keyboard of the phone never came up', !keyboard()); shot('three');
+  await touch(button('Continue')); await until('the words are forgotten', async () => await title() === 'Drive has forgotten your words'); await sleep(3000); shot('forgotten'); check('the land is there', await js(`(() => { const l = document.querySelector('.keyland'); return l && [...l.querySelectorAll('circle')].every((c) => c.getBoundingClientRect().width > 3) && l.getAnimations({ subtree: true }).every((a) => a.playState === 'finished'); })()`)); check('it fits', await fits());
+  await touch(button('Open Drive')); await ready('Drive opens with the new key'); await until('and its first page is gone', () => js(`!document.querySelector('dialog.start')`));
+  await js(`real.keys.leave()`); await sleep(1500); await until('that key is thrown away', async () => { await attach(); return await title() === 'Your files, and only yours'; });
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I’ve used/.test(b.textContent)).click()`);
   await until('it asks where the key is', () => js(`!![...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent))`));
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent)).click()`);

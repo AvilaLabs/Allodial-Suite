@@ -20,7 +20,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROGRAM = pathlib.Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')) / 'debug/allodial-drive-app'
 PICTURES = sys.argv[1:] and pathlib.Path(sys.argv[1]).resolve()
-PORT = 47118 if os.environ.get('INSIDE') == 'key' else 47119  # both run at once
+PARTS = ('app', 'key', 'new')  # they run at once
+PORT = int(os.environ.get('PORT', 47118)) + PARTS.index(os.environ.get('INSIDE', 'app'))
 FILE = "[...S.files.values()].find(f=>cur(f)?.name===%s)"
 
 
@@ -32,7 +33,7 @@ RING = ['sh', '-c', 'exec 3>&1 >/dev/null; exec dbus-run-session -- sh -c "$0" "
 WORDS = 'abandon ' * 11 + 'about'
 # Presses a button in a window of the page.
 # From the first page to the Allodial Key app.
-FIRST = "(['I have an Allodial Key','In the Allodial Key app'].forEach(t=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith(t)).click()),1)"
+FIRST = "(['I’ve used an Allodial app before','In the Allodial Key app'].forEach(t=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith(t)).click()),1)"
 BUTTON = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent==='%s').click(),1)"
 ROOT_KEY = bytes.fromhex('10f3a266dbd13f5a965b05cd8695ea13294cf8b82a8364f9af2c0a97aba7344b')
 
@@ -206,6 +207,74 @@ def own_key(at: pathlib.Path):
     a.js("Forms.exports.html(Forms.write(Forms.sample()),'x').then(b=>b.text()).then(t=>{window.sent=t})")
     a.until('a form can be made into a page to send', "/script-src 'sha256-/.test(window.sent)")
     a.close()
+
+
+def new_key(at: pathlib.Path):
+    """Somebody makes a key on the pages of the first start, with a keyring and then without one."""
+    h1, page = "document.querySelector('dialog.start h1')?.textContent", "document.querySelector('dialog.start')?.innerText"
+    press = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('%s')).click(),1)"
+    answer = "(document.querySelectorAll('.askfor input').forEach((f,i)=>{f.value=%s[i]}),1)"
+
+    def made(a: App, name: str) -> str:
+        a.until('it asks what somebody has', f"{h1}==='Your files, and only yours'")
+        a.js(press % 'This is my first one')
+        check('it says that nobody can reset it', 'nobody can reset it' in a.js(page))
+        a.picture(f'{name}-different')
+        a.js(press % 'On this computer')
+        a.until('there are words', f"{h1}==='Write these words on paper'")
+        words = a.js("[...document.querySelectorAll('.words li')].map(l=>l.textContent)")
+        check('twelve of them', len(words) == 12)
+        a.picture(f'{name}-words')
+        a.js(press % 'They’re on my paper')
+        numbers = a.js("[...document.querySelectorAll('.askfor i')].map(e=>+e.textContent)")
+        check('three are asked for', len(set(numbers)) == 3)
+        right = [words[n - 1] for n in numbers]
+        a.js(answer % json.dumps(['', *right[1:]]))
+        a.js(press % 'Continue')
+        check('one that is missing is noticed', 'is missing' in a.js(page))
+        a.js(answer % json.dumps(right))
+        a.picture(f'{name}-three')
+        a.js(press % 'Continue')
+        return ' '.join(words)
+
+    def forgotten(a: App, words: str, name: str):
+        a.until('it says that the words are forgotten', f"{h1}==='Drive has forgotten your words'")
+        check('and shows none', not any(' '.join(words.split()[i:i + 2]) in a.js(page) for i in range(11)))
+        a.picture(f'{name}-forgotten')
+        a.js(press % 'Open Drive')
+        a.until('Drive opens', "S.ready&&!document.querySelector('dialog.start')&&S.how==='words'")
+
+    def nowhere(words: str):
+        found = [str(p) for p in at.rglob('*') if p.is_file() and words.encode() in still_there(p)]
+        check('the words are in no file', not found, found)
+
+    a = App(at)
+    a.until('the keyring is there', "S.kept===true")
+    words = made(a, 'ring')
+    forgotten(a, words, 'ring')
+    check('no password was asked for, as the keyring keeps the key', a.js('S.kept&&!S.password'))
+    a.js("addReal([new File(['mine'],'Mine.txt')])")
+    a.until('a file is safe', 'S.safe&&S.files.size>0')
+    time.sleep(2)
+    a.close()
+    nowhere(words)
+    a = App(at)
+    a.until('it opens again without asking', f"S.ready&&!document.querySelector('dialog.start')&&!!{FILE % '`Mine.txt`'}")
+    a.close()
+    (at / 'bare').mkdir()
+    b = App(at / 'bare', ring=False)
+    words = made(b, 'bare')
+    b.until('without a keyring it asks for a password', f"{h1}==='Choose a password'")
+    b.picture('bare-password')
+    b.js("(document.querySelectorAll('dialog .secret').forEach(f=>{f.value='four quiet hedgehogs'}),1)")
+    b.js(press % 'Continue')
+    forgotten(b, words, 'bare')
+    time.sleep(2)
+    b.close()
+    nowhere(words)
+    b = App(at / 'bare', ring=False)
+    b.until('and for the same one the next time', f"{h1}==='Welcome back'")
+    b.close()
 
 
 def main(at: pathlib.Path):
@@ -383,11 +452,11 @@ def long_answers(a: App):
 if __name__ == '__main__':
     if 'INSIDE' not in os.environ:
         runs = [subprocess.Popen(['xvfb-run', '-a', '-s', '-screen 0 1240x820x24', sys.executable, __file__, *sys.argv[1:]],
-                                 env={**os.environ, 'INSIDE': part}) for part in ('app', 'key')]
+                                 env={**os.environ, 'INSIDE': part}) for part in PARTS]
         sys.exit(max([p.wait() for p in runs]))
     folder = pathlib.Path(tempfile.mkdtemp(prefix='allodial-app-'))
     try:
-        {'app': main, 'key': own_key}[os.environ['INSIDE']](folder)
+        {'app': main, 'key': own_key, 'new': new_key}[os.environ['INSIDE']](folder)
     except BaseException:
         print(*[p.read_text()[-1500:] for p in folder.rglob('log')], file=sys.stderr)
         raise

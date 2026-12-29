@@ -1411,6 +1411,7 @@ function firstStart(how, number) {
       hint.textContent = got[i] ? `“${got[i]}” isn’t word ${asked[i]}. Look at your paper, or go back to the words.` : `Word ${asked[i]} is missing, or it isn’t one that a key can have.`;
       f.wrong(i);
     } }, 'Continue');
+    f.addEventListener('input', () => { hint.textContent = '\u00a0'; });
     f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
     step(h('h1', {}, 'Look at your paper'), h('p', {}, `Type word ${asked[0]}, word ${asked[1]} and word ${asked[2]}. After this Drive forgets all 12, and nobody can show them to you again.`), f, hint, h('div', { class: 'actions' }, back(write), ok));
   }
