@@ -29,6 +29,9 @@ abstract class Page {
     /** How it is found again after Android has ended the app, or null. */
     String tag() { return null; }
 
+    /** Whether it shows the words of a key. Then no picture of the screen can be taken, whatever the settings say. */
+    boolean secret() { return this instanceof Start; }
+
     /** Where the system draws, and how high the keyboard stands. It is called for each step while the keyboard moves. */
     void fit(Insets bars, int keys) { view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keys)); }
 

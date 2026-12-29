@@ -2,6 +2,8 @@ package org.avilalabs.allodialmessages;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.graphics.Canvas;
+import android.graphics.RectF;
 import android.text.SpannableString;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
@@ -13,7 +15,6 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
 import android.view.ViewTreeObserver;
-import android.view.animation.OvershootInterpolator;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -41,53 +42,125 @@ final class People extends Page {
     People(MainActivity on) { super(on); }
 
     @Override View make() {
+        FrameLayout all = new FrameLayout(on);
         LinearLayout c = Look.column(on);
-        int side = Look.dp(on, 22), less = Look.dp(on, 10);
-        c.setPadding(0, Look.dp(on, 10), 0, side);
+        int side = Look.dp(on, 22), less = Look.dp(on, 6);
+        c.setPadding(0, Look.dp(on, 64), 0, side);
         c.setClipChildren(false);
-        LinearLayout top = Look.row(on);
-        top.setPadding(side, 0, less, 0);
-        Look.add(top, Look.title(on, "Messages"), 0, 0, 1);
-        int ink = on.getColor(R.color.ink);
-        LinearLayout.LayoutParams[] p = new LinearLayout.LayoutParams[3];
-        for (int i = 0; i < 3; i++) p[i] = new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 48));
-        top.addView(Look.button(on, R.drawable.i_search, ink, "Search all messages", () -> on.push(new Find(on, 0))), p[0]);
-        top.addView(Look.button(on, R.drawable.i_plus, ink, "Somebody new", this::add), p[1]);
-        top.addView(Look.button(on, R.drawable.i_more, ink, "More", this::more), p[2]);
-        Look.add(c, top, 0);
         LinearLayout says = Look.column(on);
         says.setPadding(side, 0, side, 0);
-        Look.add(says, Look.text(on, "A try-out with words that everybody knows. Write nothing private.", 14, R.color.dim), 2);
-        line = Look.add(says, Look.text(on, "", 14, R.color.red), 6);
+        Look.add(says, Look.text(on, "Test version with public keys. Write nothing private.", 14, R.color.dim), 0);
+        line = Look.add(says, Look.text(on, "", 14, R.color.mid), 6);
+        line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        line.setVisibility(View.GONE);
         moves = Look.pill(on, Look.FULL, "", () -> on.act(() -> Core.json("move"), on::fresh));
         Look.add(says, moves, 14);
         Look.add(c, says, 0);
-        pins = Look.add(c, new Pins(), 10);
+        pins = Look.add(c, new Pins(), 12);
         list = Look.add(c, Look.column(on), 8);
         list.setPadding(less, 0, less, 0);
+        list.setClipChildren(false);
         empty = Look.column(on);
         empty.setPadding(side, 0, side, 0);
-        say(empty, "There is nobody here yet. Invite somebody, or answer an invitation. If you meet, one phone scans the other, and then "
-            + "the other way round.", 10);
-        Look.add(empty, Look.pill(on, Look.FULL, "Invite", this::invite), 22);
-        Look.add(empty, Look.pill(on, Look.SOFT, "Answer an invitation", this::answer), 10);
+        empty.setGravity(Gravity.CENTER_HORIZONTAL);
+        empty.addView(new Two(on), new LinearLayout.LayoutParams(Look.dp(on, 220), Look.dp(on, 168)));
+        ((LinearLayout.LayoutParams) empty.getChildAt(0).getLayoutParams()).topMargin = Look.dp(on, 54);
+        TextView t = Look.title(on, "Who do you want to write to?");
+        t.setTextSize(24);
+        t.setGravity(Gravity.CENTER);
+        Look.add(empty, t, 26);
+        TextView m = say(empty, "It takes two phones side by side and a few seconds. If you're apart, send an invitation.", 10);
+        m.setGravity(Gravity.CENTER);
+        Look.add(empty, Look.pill(on, Look.FULL, "Add someone", () -> on.push(new Add(on))), 26);
         empty.setVisibility(View.GONE);
         Look.add(c, empty, 0);
-        return Look.scroll(c);
+        android.widget.ScrollView s = Look.scroll(c);
+        all.addView(s, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        // The title gets small when the list goes under it.
+        FrameLayout top = new FrameLayout(on);
+        top.setBackgroundColor(on.getColor(R.color.main));
+        top.setClickable(true);
+        View edge = new View(on);
+        edge.setBackgroundColor(on.getColor(R.color.line));
+        edge.setAlpha(0);
+        top.addView(edge, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, Math.max(1, Look.dp(on, .7f)), Gravity.BOTTOM));
+        TextView title = Look.title(on, "Messages");
+        title.setSingleLine();
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL);
+        p.leftMargin = side;
+        top.addView(title, p);
+        LinearLayout r = Look.row(on);
+        int ink = on.getColor(R.color.ink), one = Look.dp(on, 48);
+        r.addView(Look.button(on, R.drawable.i_search, ink, "Search", () -> on.push(new Find(on, 0))), new LinearLayout.LayoutParams(one, one));
+        r.addView(Look.button(on, R.drawable.i_more, ink, "Settings", () -> on.push(new Settings(on))), new LinearLayout.LayoutParams(one, one));
+        r.addView(Look.button(on, R.drawable.i_plus, ink, "Add someone", () -> on.push(new Add(on))), new LinearLayout.LayoutParams(one, one));
+        p = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.END);
+        p.rightMargin = Look.dp(on, 8);
+        top.addView(r, p);
+        all.addView(top, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, Look.dp(on, 60)));
+        title.setPivotX(0);
+        s.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            float f = Look.clamp(y / (float) Look.dp(on, 56), 0, 1), k = 1 - .33f * f;
+            title.setPivotY(title.getHeight() / 2f);
+            title.setScaleX(k);
+            title.setScaleY(k);
+            edge.setAlpha(Look.clamp(f * 2 - 1, 0, 1));
+            if (pulled != null && Math.abs(y - oldY) > 2) pulled.shut();
+        });
+        return all;
     }
 
-    private void add() {
-        Sheet s = new Sheet(on, null);
-        s.line(R.drawable.i_add, "Invite somebody", this::invite);
-        s.line(R.drawable.i_check, "Answer an invitation", this::answer);
+    /** Two bubbles that lean towards each other. */
+    private static final class Two extends View {
+        private final Ink ink;
+        private final Spring near = new Spring(0, .003f, v -> invalidate());
+
+        Two(MainActivity on) {
+            super(on);
+            ink = new Ink(on);
+            near.like(.7f, .72f);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            near.set(Look.moves() ? 0 : 1);
+            postDelayed(() -> near.go(1), 180);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float v = near.now(), w = getWidth(), h = getHeight(), a = Look.clamp(v * 1.6f, 0, 1), away = (1 - v) * w * .22f;
+            c.save();
+            c.scale(1.5f, 1.5f, w / 2, h / 2);
+            float l = w * .22f, r = w * .78f;
+            ink.fill.setColor(ink.on);
+            ink.fill.setAlpha(Math.round(255 * a));
+            ink.bubble(c, new RectF(l - away, h * .24f, l + w * .4f - away, h * .24f + 40 * ink.d), false, false, false, 1, ink.fill);
+            ink.fill.setColor(ink.accent);
+            ink.fill.setAlpha(Math.round(255 * a));
+            ink.bubble(c, new RectF(r - w * .34f + away, h * .53f, r + away, h * .53f + 40 * ink.d), true, false, false, 1, ink.fill);
+            ink.fill.setColor(ink.dim);
+            ink.fill.setAlpha(Math.round(200 * a));
+            for (int i = 0; i < 3; i++) c.drawCircle(l + w * .2f - away + (i - 1) * 11 * ink.d, h * .24f + 20 * ink.d, 3 * ink.d, ink.fill);
+            ink.fill.setAlpha(255);
+            ink.stroke.setColor(ink.onAccent);
+            ink.stroke.setStrokeWidth(2.6f * ink.d);
+            float x = r - w * .17f + away, y = h * .53f + 20 * ink.d, k = Look.clamp(v * 2 - 1, 0, 1);
+            c.drawLine(x - 7 * ink.d, y, x - 2 * ink.d, y + 5 * ink.d, ink.stroke);
+            if (k > 0) c.drawLine(x - 2 * ink.d, y + 5 * ink.d, x + (-2 + 10 * k) * ink.d, y + (5 - 11 * k) * ink.d, ink.stroke);
+            c.restore();
+        }
     }
 
     @Override void update(JSONObject s) {
-        String trouble = s.optString("trouble");
-        line.setVisibility(s.optBoolean("online") ? View.GONE : View.VISIBLE);
-        boolean soon = trouble.equals("not connected yet");
-        line.setTextColor(on.getColor(soon ? R.color.dim : R.color.red));
-        line.setText(soon ? "Connecting to the host" : "No connection to the host. " + trouble);
+        // A short gap isn't worth a word. The list would only move for it.
+        boolean away = !s.optBoolean("online");
+        if (away && offline == 0) {
+            offline = android.os.SystemClock.uptimeMillis();
+            on.main.postDelayed(this::said, 4100);
+        } else if (!away) offline = 0;
+        said();
         int m = s.optInt("moves");
         moves.setVisibility(m > 0 ? View.VISIBLE : View.GONE);
         moves.setText(m == 1 ? "Tell one contact about this phone" : "Tell " + m + " contacts about this phone");
@@ -126,14 +199,19 @@ final class People extends Page {
                     View v = list.getChildAt(i);
                     Integer old = was.get(v);
                     if (old == null) Look.rise(v, 10);
-                    else if (old != v.getTop()) {
-                        v.setTranslationY(old - v.getTop() + v.getTranslationY());
-                        v.animate().translationY(0).alpha(1).setDuration(280).setInterpolator(Look.EASE);
-                    }
+                    else if (old != v.getTop()) Look.glide(v, 0, old - v.getTop());
                 }
                 return true;
             }
         });
+    }
+
+    private long offline;
+
+    private void said() {
+        boolean show = offline > 0 && android.os.SystemClock.uptimeMillis() - offline > 4000;
+        if (show) line.setText("No connection. What you write is sent when it's back.");
+        line.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     @Override Layer layer() { return pulled == null ? null : () -> pulled.shut(); }
@@ -146,21 +224,40 @@ final class People extends Page {
             s.setSpan(new ForegroundColorSpan(on.getColor(R.color.accent)), 0, 6, 0);
             return s;
         }
-        boolean fine = p.optString("standing").equals("connected") && !p.optString("last").isEmpty();
-        return fine ? p.optString("last").replace('\n', ' ') : standing(p);
+        if (!talking(p)) return standing(p);
+        String last = p.optString("last").replace('\n', ' ').trim(), kind = p.optString("last_kind");
+        // Of an address, where it leads is enough.
+        int at = last.indexOf("https://");
+        if (at >= 0) last = last.replaceAll("https://(www\\.)?([^/ ]+)\\S*", "$2");
+        return p.optBoolean("mine") && kind.equals("text") ? "You: " + last : last;
+    }
+
+    private static boolean talking(JSONObject p) { return p.optString("standing").equals("connected") && !p.optString("last").isEmpty(); }
+
+    /** The small drawing in front of it, or 0. */
+    private static int sign(JSONObject p) {
+        if (!talking(p) || !p.optString("draft").trim().isEmpty()) return 0;
+        return switch (p.optString("last_kind")) {
+            case "picture" -> R.drawable.i_picture;
+            case "video" -> R.drawable.i_video;
+            case "voice" -> R.drawable.i_mic;
+            case "file" -> R.drawable.i_file;
+            case "game" -> R.drawable.i_game;
+            case "ask" -> R.drawable.i_shield;
+            default -> 0;
+        };
     }
 
     private void menu(JSONObject p) {
         int n = p.optInt("n");
         Sheet s = new Sheet(on, name(p));
         boolean pin = p.optInt("pin") > 0, muted = p.optBoolean("muted"), unread = p.optInt("unread") > 0;
-        s.line(R.drawable.i_pin, pin ? "Take it down from the top" : "Keep it at the top", () -> on.command("pin", n, pin ? 0 : 1));
-        s.line(muted ? R.drawable.i_bell : R.drawable.i_mute, muted ? "Say when something comes" : "Don't say when something comes",
-            () -> on.command("mute", n, muted ? 0 : 1));
-        if (p.optString("standing").equals("connected")) s.line(R.drawable.i_check, unread ? "Mark as read" : "Mark as unread",
+        if (p.optString("standing").equals("connected")) s.line(unread ? R.drawable.i_checks : R.drawable.i_chat, unread ? "Mark as read" : "Mark as unread",
             () -> on.command(unread ? "looked" : "unread", n));
-        s.line(R.drawable.i_smile, "Picture, words to compare, and more", () -> on.push(new Person(on, n)));
-        s.line(R.drawable.i_trash, "Remove, with all messages", () -> Person.remove(on, p)).setTextColor(on.getColor(R.color.red));
+        s.line(R.drawable.i_pin, pin ? "Unpin" : "Pin", () -> on.command("pin", n, pin ? 0 : 1));
+        s.line(muted ? R.drawable.i_bell : R.drawable.i_mute, muted ? "Unmute" : "Mute", () -> on.command("mute", n, muted ? 0 : 1));
+        s.line(R.drawable.i_info, "Details", () -> on.push(new Person(on, n)));
+        s.line(R.drawable.i_trash, "Delete", () -> Person.remove(on, p)).setTextColor(on.getColor(R.color.red));
     }
 
     /** Those at the top, with large faces. */
@@ -198,15 +295,8 @@ final class People extends Page {
                         View v = getChildAt(i);
                         int[] old = was.get(v);
                         if (old == null) {
-                            v.setScaleX(.5f);
-                            v.setScaleY(.5f);
-                            v.setAlpha(0);
-                            v.animate().scaleX(1).scaleY(1).alpha(1).setDuration(320).setInterpolator(new OvershootInterpolator(1.4f));
-                        } else if (old[0] != v.getLeft() || old[1] != v.getTop()) {
-                            v.setTranslationX(old[0] - v.getLeft());
-                            v.setTranslationY(old[1] - v.getTop());
-                            v.animate().translationX(0).translationY(0).setDuration(280).setInterpolator(Look.EASE);
-                        }
+                            Look.pop(v, .5f);
+                        } else if (old[0] != v.getLeft() || old[1] != v.getTop()) Look.glide(v, old[0] - v.getLeft(), old[1] - v.getTop());
                     }
                     return true;
                 }
@@ -241,7 +331,7 @@ final class People extends Page {
             count((TextView) f.getChildAt(1), p);
             ((TextView) c.getChildAt(1)).setText(name(p));
             ((TextView) c.getChildAt(2)).setText(under(p));
-            c.setContentDescription(aloud(p) + ", at the top");
+            c.setContentDescription(aloud(p) + ", pinned");
             Look.press(c, Look.round(0, Look.dp(on, 24)), Look.dp(on, 24), () -> open(on, p));
             c.setOnLongClickListener(v -> {
                 menu(p);
@@ -286,11 +376,7 @@ final class People extends Page {
         int k = p.optInt("unread");
         boolean was = dot.getVisibility() == View.VISIBLE && dot.length() > 0;
         String s = k > 99 ? "99+" : "" + k;
-        if (k > 0 && was && !s.contentEquals(dot.getText()) && Look.moves()) {
-            dot.setScaleX(1.35f);
-            dot.setScaleY(1.35f);
-            dot.animate().scaleX(1).scaleY(1).setDuration(260).setInterpolator(new OvershootInterpolator(2));
-        }
+        if (k > 0 && was && !s.contentEquals(dot.getText())) Look.pop(dot, 1.3f);
         dot.setText(s);
         dot.setVisibility(k > 0 ? View.VISIBLE : View.GONE);
         boolean muted = p.optBoolean("muted");
@@ -310,26 +396,34 @@ final class People extends Page {
         private final LinearLayout front = Look.row(on), back = Look.row(on);
         private final Face face = new Face(on);
         private final TextView name, last, time, dot = dot();
-        private final ImageView mute = new ImageView(on), pin, bell;
+        private final ImageView mute = new ImageView(on), sign = new ImageView(on), clock = new ImageView(on), pin, bell, read;
         private final Spring pull = new Spring(0, .4f, this::pulledTo);
         private final int slop = ViewConfiguration.get(on).getScaledTouchSlop(), room = Look.dp(on, 168);
         private JSONObject p = new JSONObject();
         private float downX, downY, from;
-        private boolean side;
+        private boolean side, far;
         private VelocityTracker pace;
 
         Row() {
             super(on);
+            read = new ImageView(on);
+            read.setScaleType(ImageView.ScaleType.CENTER);
+            read.setVisibility(INVISIBLE);
+            read.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LayoutParams rp = new LayoutParams(Look.dp(on, 46), Look.dp(on, 46), Gravity.CENTER_VERTICAL | Gravity.START);
+            rp.leftMargin = Look.dp(on, 14);
+            addView(read, rp);
             back.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-            pin = tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Keep it at the top", () -> on.command("pin", p.optInt("n"), 1));
-            bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Don't say when something comes",
+            pin = tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Pin", () -> on.command("pin", p.optInt("n"), 1));
+            bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Mute",
                 () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
-            tool(R.drawable.i_trash, R.color.on, R.color.red, "Remove, with all messages", () -> Person.remove(on, p));
+            tool(R.drawable.i_trash, R.color.on, R.color.red, "Delete", () -> Person.remove(on, p));
             back.setVisibility(INVISIBLE);
             addView(back, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
             int in = Look.dp(on, 12);
-            front.setPadding(in, Look.dp(on, 10), in, Look.dp(on, 10));
-            front.addView(face, new LinearLayout.LayoutParams(Look.dp(on, 52), Look.dp(on, 52)));
+            front.setPadding(Look.dp(on, 16), Look.dp(on, 9), Look.dp(on, 16), Look.dp(on, 9));
+            front.setMinimumHeight(Look.dp(on, 74));
+            front.addView(face, new LinearLayout.LayoutParams(Look.dp(on, 54), Look.dp(on, 54)));
             LinearLayout c = Look.column(on), t = Look.row(on), b = Look.row(on);
             name = Look.text(on, "", 17, R.color.ink);
             name.setSingleLine();
@@ -340,20 +434,28 @@ final class People extends Page {
             q.leftMargin = Look.dp(on, 5);
             t.addView(mute, q);
             t.addView(new View(on), new LinearLayout.LayoutParams(0, 1, 1));
+            clock.setImageDrawable(Look.icon(on, R.drawable.i_clock, on.getColor(R.color.dim)));
+            q = new LinearLayout.LayoutParams(Look.dp(on, 14), Look.dp(on, 14));
+            q.rightMargin = -Look.dp(on, 7);
+            q.leftMargin = in;
+            t.addView(clock, q);
             time = Look.text(on, "", 13, R.color.dim);
             q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             q.leftMargin = in;
             t.addView(time, q);
             c.addView(t);
             last = Look.text(on, "", 15, R.color.dim);
-            last.setMaxLines(2);
+            last.setSingleLine();
             last.setEllipsize(TextUtils.TruncateAt.END);
-            b.setGravity(Gravity.TOP);
-            Look.add(b, last, 1, 0, 1);
-            q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, Look.dp(on, 24));
+            q = new LinearLayout.LayoutParams(Look.dp(on, 17), Look.dp(on, 17));
+            q.rightMargin = Look.dp(on, 5);
+            b.addView(sign, q);
+            Look.add(b, last, 0, 0, 1);
+            q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, Look.dp(on, 22));
             q.leftMargin = in;
-            q.topMargin = Look.dp(on, 3);
             b.addView(dot, q);
+            // As high with a number as without one.
+            b.setMinimumHeight(Look.dp(on, 24));
             c.addView(b);
             LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
             w.leftMargin = Look.dp(on, 14);
@@ -381,9 +483,15 @@ final class People extends Page {
             Look.weight(name, unread ? 620 : 480);
             mute.setVisibility(muted ? VISIBLE : GONE);
             bell.setImageDrawable(Look.icon(on, muted ? R.drawable.i_bell : R.drawable.i_mute, on.getColor(R.color.ink)));
-            bell.setContentDescription(muted ? "Say when something comes" : "Don't say when something comes");
+            bell.setContentDescription(muted ? "Unmute" : "Mute");
             last.setText(under(p));
-            last.setTextColor(on.getColor(unread ? R.color.mid : R.color.dim));
+            last.setTextColor(on.getColor(unread ? R.color.ink : R.color.dim));
+            int s = sign(p);
+            sign.setVisibility(s == 0 ? GONE : VISIBLE);
+            if (s != 0) sign.setImageDrawable(Look.icon(on, s, on.getColor(unread ? R.color.ink : R.color.dim)));
+            clock.setVisibility(talking(p) && p.optBoolean("mine") && p.optString("last_state").equals("way") ? VISIBLE : GONE);
+            read.setImageDrawable(Look.icon(on, unread ? R.drawable.i_checks : R.drawable.i_chat, on.getColor(R.color.on_accent)));
+            read.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 23)));
             time.setText(p.has("at") ? Talk.when(on, p.optLong("at")) : "");
             time.setTextColor(on.getColor(unread && !muted ? R.color.accent : R.color.dim));
             count(dot, p);
@@ -409,6 +517,11 @@ final class People extends Page {
 
         private void pulledTo(float v) {
             front.setTranslationX(v);
+            float r = Look.clamp(v / Look.dp(on, 72), 0, 1);
+            read.setVisibility(v > 1 ? VISIBLE : INVISIBLE);
+            read.setAlpha(r);
+            read.setScaleX(.5f + .5f * r + (far && side ? .1f : 0));
+            read.setScaleY(.5f + .5f * r + (far && side ? .1f : 0));
             back.setVisibility(v < -1 ? VISIBLE : INVISIBLE);
             for (int i = 0; i < back.getChildCount(); i++) {
                 float s = Look.clamp((-v - (back.getChildCount() - 1 - i) * room / 3f * .7f) / (room / 3f), 0, 1);
@@ -428,7 +541,7 @@ final class People extends Page {
             }
             float dx = m.getX() - downX;
             if (m.getActionMasked() != MotionEvent.ACTION_MOVE || Math.abs(dx) < slop || Math.abs(dx) < 1.5f * Math.abs(m.getY() - downY)
-                || dx > 0 && from == 0) return false;
+                || dx > 0 && from == 0 && !p.optString("standing").equals("connected")) return false;
             side = true;
             downX = m.getX();
             pace = VelocityTracker.obtain();
@@ -441,12 +554,26 @@ final class People extends Page {
             pace.addMovement(m);
             float v = from + m.getX() - downX;
             switch (m.getActionMasked()) {
-                case MotionEvent.ACTION_MOVE -> pull.set(v > 0 ? Look.rubber(v, room / 4f) : v < -room ? -room + Look.rubber(v + room, room) : v);
+                case MotionEvent.ACTION_MOVE -> {
+                    boolean marks = from == 0 && v > 0;
+                    if (marks && v > Look.dp(on, 78) != far) {
+                        far = !far;
+                        Look.tick(this);
+                    }
+                    pull.set(marks ? v < Look.dp(on, 78) ? v : Look.dp(on, 78) + Look.rubber(v - Look.dp(on, 78), room / 2f)
+                        : v > 0 ? Look.rubber(v, room / 4f) : v < -room ? -room + Look.rubber(v + room, room) : v);
+                }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     pace.computeCurrentVelocity(1000);
                     float s = pace.getXVelocity();
                     pace.recycle();
                     side = false;
+                    if (pull.now() > 0) {
+                        if (far && m.getActionMasked() == MotionEvent.ACTION_UP) on.command(p.optInt("unread") > 0 ? "looked" : "unread", p.optInt("n"));
+                        far = false;
+                        pull.go(0, s, null);
+                        return true;
+                    }
                     boolean open = s < -400 || s < 400 && pull.now() < -room / 2f;
                     pull.go(open ? -room : 0, s, null);
                     pulled = open ? this : pulled == this ? null : pulled;
@@ -486,20 +613,20 @@ final class People extends Page {
 
     static String standing(JSONObject p) {
         return switch (p.optString("standing")) {
-            case "invited" -> "Invited, no answer yet";
+            case "invited" -> "Invited. No answer yet";
             case "answered" -> "Waiting for their phone";
-            case "used" -> "Somebody else used this invitation";
-            case "expired" -> "The invitation is over";
+            case "used" -> "Someone else used this invitation";
+            case "expired" -> "The invitation has expired";
             case "needs-device" -> "Your device has to sign first";
-            case "copied" -> "Somebody else writes with your key";
+            case "copied" -> "Someone else is using your key";
             default -> p.optBoolean("second") ? "Two people answered your invitation"
-                : p.optBoolean("met") ? "You have met" : p.optBoolean("compared") ? "You compared the words" : "Not compared yet";
+                : p.optBoolean("met") ? "Checked in person" : p.optBoolean("compared") ? "Checked by phone" : "Not checked yet";
         };
     }
 
     static String name(JSONObject p) {
         String n = p.optString("name");
-        return n.isEmpty() ? "Somebody" : n;
+        return n.isEmpty() ? "Someone" : n;
     }
 
     static void open(MainActivity on, JSONObject p) {
@@ -508,59 +635,7 @@ final class People extends Page {
             : new Talk(on, p.optInt("n")));
     }
 
-    private void invite() {
-        Sheet s = new Sheet(on, "Invite somebody");
-        EditText name = Look.add(s.in, Look.field(on, "What you call them", false), 14);
-        Look.add(s.in, Look.text(on, "Your device shows this name each time it signs something for them, and they see it then too.", 14,
-            R.color.dim), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Make the invitation", () -> on.act(() -> Core.json("invite", name.getText()), r -> {
-            s.close();
-            on.push(new Person(on, r.optInt("n")));
-        })), 16);
-    }
-
-    private void answer() {
-        Sheet s = new Sheet(on, "Answer an invitation");
-        EditText name = Look.add(s.in, Look.field(on, "What you call them", false), 14);
-        Look.add(s.in, Look.text(on, "Your device shows this name each time it signs something for them, and they see it then too.", 14,
-            R.color.dim), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Scan their code", () -> {
-            String n = name.getText().toString().trim();
-            if (n.isEmpty()) {
-                on.tell("Write what you call them. Your device shows that name.");
-                return;
-            }
-            s.close();
-            on.camera(() -> on.push(new Scan(on, "Point it at their phone", t -> accept(t, n))));
-        }), 14);
-        EditText letters = Look.add(s.in, Look.field(on, "Or paste the letters", true), 18);
-        Look.add(s.in, Look.pill(on, Look.SOFT, "Use the letters", () -> on.act(() ->
-            Core.json("accept", letters.getText(), name.getText()), r -> {
-                s.close();
-                on.push(new Person(on, r.optInt("n")));
-            })), 10);
-    }
-
-    private void accept(String letters, String name) {
-        on.act(() -> Core.json("accept", letters, name, 1), r -> on.push(new Person(on, r.optInt("n"))));
-    }
-
-    private void more() {
-        JSONObject s = on.state();
-        Sheet h = new Sheet(on, s.optString("name"));
-        int sealed = s.optInt("sealed"), shown = s.optInt("shown");
-        if (shown > 0) h.line("Close the old messages", () -> on.command("close-old"));
-        else if (sealed > 0) h.line("Open old messages with the device", () -> on.act(() -> Core.json("open-old"), on::fresh));
-        Look.add(h.in, Look.text(on, "Set of words " + (s.optInt("person") + 1) + ", " + switch (s.optInt("generation")) {
-            case 0 -> "never replaced";
-            case 1 -> "replaced once";
-            default -> "replaced " + s.optInt("generation") + " times";
-        } + ". A new phone will ask for both.", 14, R.color.dim), 6);
-        h.line("Address of the host", this::host);
-        h.line("What this app doesn't do", () -> on.push(new Limits(on)));
-    }
-
-    private void host() {
+    static void host(MainActivity on) {
         Sheet h = new Sheet(on, "Address of the host");
         EditText host = Look.add(h.in, Look.field(on, "Address", true), 14);
         host.setText(on.state().optString("host"));

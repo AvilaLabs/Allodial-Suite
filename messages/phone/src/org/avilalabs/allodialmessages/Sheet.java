@@ -41,8 +41,15 @@ class Sheet extends FrameLayout implements Layer {
         box.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, 30)));
         box.setClipToOutline(true);
         addView(box, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        View grip = new View(on);
+        grip.setBackground(Look.round(on.getColor(R.color.line), Look.dp(on, 2)));
+        LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(Look.dp(on, 36), Look.dp(on, 4));
+        g.gravity = Gravity.CENTER_HORIZONTAL;
+        g.topMargin = -Look.dp(on, 12);
+        g.bottomMargin = Look.dp(on, title == null ? 8 : 16);
+        in.addView(grip, g);
         if (title != null) {
-            TextView t = Look.weight(Look.text(on, title, 20, R.color.ink), 450);
+            TextView t = Look.weight(Look.text(on, title, 21, R.color.ink), 560);
             t.setAccessibilityHeading(true);
             Look.add(in, t, 0);
         }
@@ -137,6 +144,14 @@ class Sheet extends FrameLayout implements Layer {
         TextView t = line(words, tap);
         t.setCompoundDrawablesRelativeWithIntrinsicBounds(Look.icon(on, icon, on.getColor(R.color.mid)), null, null, null);
         t.setCompoundDrawablePadding(Look.dp(on, 14));
+        return t;
+    }
+
+    /** One of several, with a check at the one that counts now. */
+    TextView choice(String words, boolean is, Runnable tap) {
+        TextView t = line(words, tap);
+        if (is) t.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, Look.icon(on, R.drawable.i_check, on.getColor(R.color.accent)), null);
+        t.setSelected(is);
         return t;
     }
 

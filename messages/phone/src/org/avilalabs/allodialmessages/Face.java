@@ -21,6 +21,10 @@ final class Face extends View {
     private static final int[] HAIRS = {0xff2b2320, 0xff5b3a26, 0xffa8703a, 0xffd9b56c, 0xff8a8f94, 0xff16413a};
     private static final int INK = 0xff2a2624;
 
+    /** Behind a letter, and the letter itself. */
+    private static final int[] TINTS = {0xffd3e6df, 0xffd6e2f0, 0xffe0dcf1, 0xffeedae7, 0xffdde2e8, 0xffe4e7d0, 0xffd0e6ea, 0xfff2dcde},
+        LETTERS = {0xff11604f, 0xff28517f, 0xff52468c, 0xff7c3a68, 0xff46525f, 0xff55602a, 0xff1b5e6a, 0xff8a3a44};
+
     private final MainActivity on;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), photo = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint letter;
@@ -28,12 +32,13 @@ final class Face extends View {
     private final RectF r = new RectF();
     private int drawn;
     private String first = "", hash = "";
+    private int tint;
     private Bitmap bitmap;
 
     Face(MainActivity on) {
         super(on);
         this.on = on;
-        letter = Ink.pen(on, 18, on.getColor(R.color.mid), 420);
+        letter = Ink.pen(on, 18, on.getColor(R.color.mid), 520);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
@@ -41,8 +46,10 @@ final class Face extends View {
         String name = People.name(c), f = c.optString("face");
         String one = name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase();
         int d = c.optInt("drawn");
-        if (one.equals(first) && d == drawn && f.equals(hash)) return;
+        int t = Math.floorMod(name.hashCode() * 0x9e3779b1 >>> 12, TINTS.length);
+        if (one.equals(first) && t == tint && d == drawn && f.equals(hash)) return;
         first = one;
+        tint = t;
         drawn = d;
         if (!f.equals(hash)) {
             hash = f;
@@ -85,9 +92,11 @@ final class Face extends View {
             face(c, drawn - 1);
         } else {
             p.setStyle(Paint.Style.FILL);
-            p.setColor(on.getColor(R.color.on));
+            boolean light = Look.light(on);
+            p.setColor(light ? TINTS[tint] : Look.mix(0xff1c1c1c, LETTERS[tint], .62f));
             c.drawCircle(s / 2, s / 2, s / 2, p);
-            letter.setTextSize(s * .41f);
+            letter.setColor(light ? LETTERS[tint] : TINTS[tint]);
+            letter.setTextSize(s * .4f);
             c.drawText(first, s / 2 - letter.measureText(first) / 2, s / 2 - (letter.ascent() + letter.descent()) / 2, letter);
         }
         c.restore();
