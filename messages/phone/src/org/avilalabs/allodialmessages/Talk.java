@@ -135,8 +135,8 @@ final class Talk extends Page {
         who.setPadding(0, 0, dp(8), 0);
         Look.press(who, Look.round(0, dp(24)), dp(24), () -> on.push(new Person(on, n)));
         r.addView(who, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))),
-            new LinearLayout.LayoutParams(dp(48), dp(48)));
+        r.addView(Look.button(on, R.drawable.i_call, ink.ink, "Call", () -> Calls.start(on, n, false)), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        r.addView(Look.button(on, R.drawable.i_video, ink.ink, "Video call", () -> Calls.start(on, n, true)), new LinearLayout.LayoutParams(dp(48), dp(48)));
         r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Prove it", this::ask), new LinearLayout.LayoutParams(dp(48), dp(48)));
         top.addView(r);
         bar = Look.text(on, "", 14, R.color.red);
