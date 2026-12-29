@@ -30,13 +30,14 @@ Allodial Key is the only way to open Drive. If you don't have a key yet, Drive m
 asks you for three of them, and you choose a password. The words are the key. They work in the Allodial Key app too and give the same files there. Drive
 forgets them once it is open. From then on the password opens Drive in that browser, and if you forget it you type the words again.
 
-If you have a key already, there are two ways.
+If you have a key already, there are three ways.
 
 - **With the Allodial Key app.** This is also the way for a signing device. Drive makes a key pair that it uses once, and opens a page of the app with the
   public half in the link. The app asks you, and seals the encryption key for that public half. The browser carries the answer back behind a `#`, and that
   part of an address isn't sent to any server. Drive takes it out of the address bar at once, and only the program that asked can open it. The app has to
   be on the same computer. How it answers is in section 12 of its protocol. If you say no there, Drive hears of it and stops waiting.
 - **With your words.** You type them once and choose a password.
+- **With another device** where Drive is open. Each reads a code from the screen of the other. How that works is at the end of this section.
 
 **Where the words come from.** They are 128 random bits, which is as strong as the keys of Bitcoin are. Drive takes 512 bits from the random source of
 your system, by way of the browser, and hashes them together with when and where you moved the mouse or pressed a key. The first is enough on its own,
@@ -71,6 +72,67 @@ check depends on you. If somebody answers the very first time, and you say yes, 
 
 If nobody has used any of the keys in the answer, and there are numbers without a key, Drive asks whether you have used it before. Then it asks the app for
 the earlier ones, one at a time.
+
+### Signing in with another device
+
+If Drive is open on your laptop and you want it on your phone, or the other way round, the two can do that between them. Each reads a code from the screen
+of the other. Nothing goes over a network, and you don't type your words. This is what you do.
+
+1. On the new device you choose "Sign in with another device". It shows a code with 8 letters below it.
+2. On the open one you choose "Add a device" on the Computers page. It asks for what opens Drive there, which is the password or the Allodial Key app. The
+   desktop app with a keyring has neither, and it says that whoever sits there can add a device. Then it reads the code and shows the letters that belong
+   to it. You compare them with the ones on the new device and say if they are the same. If you say no, that is the end of it.
+3. The open one shows a code too, with 8 other letters. The new one reads it, and you compare again. After that you choose a password there, and Drive opens.
+
+**The protocol.** `TH(tag, data)` is the tagged hash of BIP340, which is `SHA256(SHA256(tag) || SHA256(tag) || data)`. `||` puts bytes one after the other. A
+point takes the 33 bytes of its compressed form, and numbers have their highest byte first.
+
+- **The new device** makes a secret `t` and its point `T = t*G`, for this one time. It asks the random source for 32 bytes twice, `r1` and `r2`, checks
+  them as it does for new words, and takes `t = TH("allodial-suite/v0/device-secret", r1 || r2)`.
+- **The first code** has 34 bytes, the version `00` and then `T`.
+- **The open device** refuses the code if its length or version is another one, or if `T` isn't a point on the curve. It makes `e` and `E = e*G` in the same way. It works out
+  `S = SHA256(e*T)`, with `e*T` as a compressed point, and `k = TH("allodial-suite/v0/device", S || T || E)`.
+- **The second code** has 86 to 126 bytes, the version `00`, then `E`, then what ChaCha20-Poly1305 gives under `k`, with a nonce of 12 zero bytes and no
+  further data. Encrypted are the number of the key in 4 bytes, the key that Drive uses now in 32, and the name of the open device in UTF-8. The name
+  is cut to 40 bytes at most, and never inside a character. The last 16 bytes are the tag.
+- **The new device** works out the same `k` from `S = SHA256(t*E)` and opens it.
+- **The letters** are the first 5 bytes of PBKDF2 with HMAC-SHA512 and 2^18 rounds, 5 bits to a letter, highest bits first, in the alphabet of Bitcoin's
+  addresses, `qpzry9x8gf2tvdw0s3jn54khce6mua7l`. For the first code, the password is its 34 bytes and the salt is `allodial-suite/v0/device-code-1`. For the
+  second, the password is `T` followed by all bytes of the second code, and the salt is `allodial-suite/v0/device-code-2`.
+
+An example with every value is in `core/src/device.rs`. `core/tests/device.py` works it out again without the code of the suite.
+
+The nonce can be zero because `k` is only used once. The second code only has the newest key, since the ones before it are at the host. It never has your
+words, so the new device can't make the next key from it.
+
+**When it is forgotten.** `e` is gone as soon as the second code is made, and `t` as soon as that code is opened. Both go when you leave the page or close
+the box, and after 3 minutes. You have 10 minutes to think of a password. The open device answers a first code once, and remembers that as long as its
+worker runs. Until you have said yes and Drive opens, the new device writes nothing down and sends nothing to the host.
+
+**What it protects from.**
+
+- **Somebody films both screens.** They have `T`, `E` and the encrypted key, and that doesn't open it without `t` or `e`. The letters don't help them either.
+- **Somebody holds up a code of their own to the open device.** The letters then differ from those on your new device. To get the same ones they would have to try about 2^40
+  key pairs, and each takes 2^18 rounds of PBKDF2. They could do that work ahead of time and keep a table for everybody, so it is a high cost and not an
+  impossible one. They would also have to get their code in front of your camera, and see the second code within minutes.
+- **Somebody holds up a code of their own to the new device.** It would open a Drive that they can read too. The letters of the second code depend on `T`, so nothing
+  can be prepared for that before your new device shows its code.
+
+**What it doesn't protect from.**
+
+- A computer that somebody else controls while Drive is open there. They have the key in any case.
+- A page or a program that only looks like Drive. If you add that as your new device, the letters are the same and it gets your key. Open Drive on the new device
+  yourself.
+- Saying yes without comparing.
+- The random source of a device that is broken in a way that the checks don't notice.
+- A curve that is broken one day. Somebody who kept a film of both screens could open it then.
+
+The key is then in two places, and each is as safe as the device it is on. If you lose one of them, that is the same as a stolen computer. Move to a new key, as section 9 has
+it. The device that was added this way needs the new key as well, from the app or from your words.
+
+**What comes with it.** The new device has the key and not the files. It shows them if it can reach the same host. So far only browsers on the same computer
+can. On a phone or another computer you have the same key and a separate Drive, and it says so. A device that has a Drive already can't sign in to another one,
+since nothing is there yet that would bring two together.
 
 
 ## 3. Saving a file
@@ -278,6 +340,8 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 - **The Allodial Key app has no release yet.** Until it has one, make your key in Drive. The program for the terminal only has the public test words.
 - **Drive notices a replaced key only when it asks the app.** In a browser that is at the next start. The desktop app with a keyring doesn't ask by itself.
 - **An Allodial Key app that is too old** shows its own error, and Drive goes on waiting.
+- **A device that you added with a code** doesn't get the next key from the one that added it. It needs the app or your words for that. The version byte
+  leaves room for another way, and for the address of a host.
 - **The lanes are never cleaned up.** That is mostly filler, about 9 MB a day for a computer that is always on. The program's own notes grow too.
 - **There is no limit** on how much somebody stores, and no way to pay.
 - **If the only copy is damaged, it is gone.** An old version is only at the host. So is what a computer said shortly before it was stolen, if no
@@ -321,9 +385,15 @@ locks out a stolen computer, makes a key and opens it with a password, opens Dri
 `desktop/try.py` uses the desktop app on a screen that nobody sees, with a folder beside it and a keyring of its own, and without one. With the folder of
 Allodial Key's repository in `ALLODIAL_KEY`, it and `web/tests` also open Drive with the real app.
 
+For signing in with another device, `core/src/device.rs` tries every value of every byte in both codes, codes that are cut or too long, a point that isn't on
+the curve, and a code for somebody else. `web/tests/device.mjs` and the three beside it take the codes from one browser to another by themselves. They say no on each side, close
+it in the middle, let the time run out, and then look for the secrets in the memory of the engine, in the notes and in what the page was told. No real camera is
+used there.
+
 No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
 
     cargo test                                                     # about two minutes
+    python3 core/tests/device.py                                   # the example for signing in, worked out a second time
     STORM_FROM=1000 STORM_RUNS=50 cargo test --test storm          # other seeds
     node web/tests/run.mjs                                         # the page. It needs Brave, Chromium or Chrome
 
