@@ -94,7 +94,7 @@ export async function page(link, to) {
   // Each time with a folder of its own. A browser that still runs with the same one would only open a second tab.
   open = to && spawn(browser, ['--headless=new', `--user-data-dir=${join(dir, `browser${++opened}`)}`, '--no-first-run', '--disable-sync', '--disable-background-networking', '--disable-component-update',
     '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', `${link}:${to}`], { detached: true, stdio: 'ignore' });
-  if (to === 'answer') await sleep(6000);
+  if (to) await sleep(6000);
 }
 
 export const last = async () => JSON.parse(await say('call-state|0|0'));

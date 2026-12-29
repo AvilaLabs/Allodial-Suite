@@ -110,10 +110,13 @@ try {
   await say('call-end'); await none(); sh('input keyevent WAKEUP; wm dismiss-keyguard'); await sleep(1000); await holds('Unmute');
 
   console.log('\nNobody answers, and somebody is slow');
-  // The page is closed, so it only rings there.
+  // Nobody there has the page open, so nobody would notice. Then it doesn't say that it rings.
+  await dial('Call'); await sleep(4000); check('it only says that it rings if somebody could notice', !find('Ringing') && !!find(/Calling|Can't reach their phone/)); await hangs(); await none();
+  // The page is open now, and doesn't answer.
+  await page(link, 'rings');
   await dial('Call'); await sleep(100);
-  await until('it says that it rings', () => find('Ringing'), 8000); await picture('16-ringing');
-  await hangs(); await none();
+  await until('it says that it rings', () => find('Ringing'), 20000); await picture('16-ringing');
+  await hangs(); await none(); await page(link, '');
 
   for (const [name, on, end] of [['dark', 'cmd uimode night yes', 'cmd uimode night no'], ['large', 'settings put system font_scale 2.0; wm density 280', 'settings put system font_scale 1.0; wm density 210']]) {
     console.log(`\nPages: ${name}`);
