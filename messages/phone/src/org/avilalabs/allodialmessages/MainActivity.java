@@ -119,6 +119,11 @@ public final class MainActivity extends Activity {
     /** The notes are opened while the first page is made. */
     private void begin(Bundle b) {
         String[] was = b == null ? null : b.getStringArray("pages");
+        // The names of the days and the like are read by the first one who asks. That can happen beside the rest.
+        PICTURES.execute(() -> {
+            Talk.hands(this);
+            for (long ago : new long[] {0, 86400, 3 * 86400, 30 * 86400}) Talk.when(this, System.currentTimeMillis() / 1000 - ago);
+        });
         act(() -> {
             Core.open(this);
             return Core.json("state");
@@ -135,6 +140,7 @@ public final class MainActivity extends Activity {
                 if (p != null) push(p);
             }
             finish(true);
+            reportFullyDrawn();
         });
     }
 
@@ -215,6 +221,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (left > 0) act(() -> {
+            Talk.hands(this);
+            return 0;
+        }, r -> { });
         hide();
         if (guard != null) main.post(() -> { if (guard != null) guard.ask(); });
         Thread t = new Thread(() -> {

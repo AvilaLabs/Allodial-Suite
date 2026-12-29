@@ -61,7 +61,7 @@ impl Folder {
 
     /// All notes that aren't pieces of files.
     pub fn all(&self) -> Result<BTreeMap<String, Vec<u8>>> {
-        let mut out = BTreeMap::new();
+        let mut paths = Vec::new();
         for e in fs::read_dir(self.root.join("n")).map_err(trouble)? {
             let path = e.map_err(trouble)?.path();
             if path.extension().is_some() {
@@ -69,13 +69,27 @@ impl Folder {
                 let _ = fs::remove_file(&path);
                 continue;
             }
-            let (name, body) = self.read(&path)?;
-            if self.path(&name) != path {
-                return Err(damaged());
-            }
-            out.insert(name, body);
+            paths.push(path);
         }
-        Ok(out)
+        // Each message is a file, and there can be many thousands. The app shows nothing before they are read, so all processors help.
+        let hands = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+        let part = paths.len().div_ceil(hands).max(64);
+        std::thread::scope(|s| {
+            let all: Vec<_> = paths.chunks(part).map(|c| s.spawn(move || self.some(c))).collect();
+            let mut out = BTreeMap::new();
+            for t in all {
+                out.extend(t.join().map_err(|_| damaged())??);
+            }
+            Ok(out)
+        })
+    }
+
+    fn some(&self, paths: &[PathBuf]) -> Result<Vec<(String, Vec<u8>)>> {
+        let one = |path: &PathBuf| {
+            let (name, body) = self.read(path)?;
+            (self.path(&name) == *path).then_some((name, body)).ok_or_else(damaged)
+        };
+        paths.iter().map(one).collect()
     }
 
     fn read(&self, path: &Path) -> Result<(String, Vec<u8>)> {

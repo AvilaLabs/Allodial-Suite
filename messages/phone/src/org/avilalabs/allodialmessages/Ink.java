@@ -45,11 +45,16 @@ final class Ink {
         stroke.setStrokeCap(Paint.Cap.ROUND);
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, Typeface> FACES = new java.util.concurrent.ConcurrentHashMap<>();
+
     static TextPaint pen(Context c, float sp, int color, int weight) {
         TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-        Typeface t = c.getResources().getFont(R.font.inter);
-        p.setTypeface(t);
-        if (weight != 400) p.setFontVariationSettings("'wght' " + weight);
+        Typeface t = FACES.get(weight);
+        p.setTypeface(t == null ? c.getResources().getFont(R.font.inter) : t);
+        if (t == null) {
+            if (weight != 400) p.setFontVariationSettings("'wght' " + weight);
+            FACES.put(weight, p.getTypeface());
+        }
         p.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, c.getResources().getDisplayMetrics()));
         p.setColor(color);
         return p;

@@ -1285,15 +1285,22 @@ final class Talk extends Page {
     // -- times
 
     static String when(MainActivity on, long at) {
-        Date d = new Date(at * 1000);
-        if (DateUtils.isToday(at * 1000)) return DateFormat.getTimeFormat(on).format(d);
+        if (DateUtils.isToday(at * 1000)) return clock(on, at);
         if (DateUtils.isToday(at * 1000 + DateUtils.DAY_IN_MILLIS)) return "Yesterday";
         long since = System.currentTimeMillis() - at * 1000;
         if (since > 0 && since < 6 * DateUtils.DAY_IN_MILLIS) return DateUtils.formatDateTime(on, at * 1000, DateUtils.FORMAT_SHOW_WEEKDAY);
         return DateUtils.formatDateTime(on, at * 1000, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
     }
 
-    static String clock(MainActivity on, long at) { return DateFormat.getTimeFormat(on).format(new Date(at * 1000)); }
+    /** Made once, since that takes longer than everything else about a row. It is made anew when somebody comes back from the settings of the phone. */
+    private static java.text.DateFormat hands;
+
+    static synchronized void hands(MainActivity on) { hands = DateFormat.getTimeFormat(on); }
+
+    static synchronized String clock(MainActivity on, long at) {
+        if (hands == null) hands(on);
+        return hands.format(new Date(at * 1000));
+    }
 
     static String full(MainActivity on, long at) {
         String time = clock(on, at);
