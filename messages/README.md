@@ -91,4 +91,12 @@ STORMS=1000-1400 cargo test --release -p suite-messages --test storm many -- --i
 `cargo test -p suite-calls --test network -- --nocapture` prints how calls do over made-up networks. `messages/tests/calls_page.py` lets two browsers without a
 window call each other, with sound and pictures that they make themselves.
 
+`messages/phone/try.mjs` goes through the app in an emulator, with a person in the terminal on the other side. It deletes the app there first and touches
+no other device. With a folder at the end it leaves a picture of each page, light and dark.
+
+```
+messages/phone/build.sh emulator
+node messages/phone/try.mjs emulator-5554 target/messages-phone/messages.apk target/release/allodial-messages FOLDER
+```
+
 `messages/tests/allodial_key.py` compares keys and signatures with the Allodial Key repository.

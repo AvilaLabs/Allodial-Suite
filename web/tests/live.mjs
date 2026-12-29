@@ -70,7 +70,7 @@ async function browser(w, procs, port, old, more = []) {
       for (const d of ['Page', 'Runtime', 'Log', 'DOM']) await c(d + '.enable');
       const js = async (e) => { const r = await c('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(e + ' → ' + r.exceptionDetails.exception?.description); return r.result.value; };
       // A word like this in the page is a mistake in the program, unless it is in somebody's file.
-      const odd = async () => { const s = await js(`(()=>{if(!document.body)return '';const l=document.createTreeWalker(document.body,4);for(let n;(n=l.nextNode());)if(/^(null|undefined|false|true|NaN)$|\\[object |\\bNaN\\b|\\bundefined\\b/.test(n.data.trim())&&!n.parentElement.closest('script,style,.docs-edit,.paper,.sheet,[contenteditable]'))return n.parentElement.outerHTML.slice(0,200);return ''})()`).catch(() => ''); if (s) note('a stray word: ' + s); };
+      const odd = async () => { const s = await js(`(()=>{if(!document.body)return '';const l=document.createTreeWalker(document.body,4);for(let n;(n=l.nextNode());)if(/^(null|undefined|false|true|NaN)$|\\[object |\\bNaN\\b|\\bundefined\\b/.test(n.data.trim())&&!n.parentElement.closest('script,style,ol.words,.docs-edit,.paper,.sheet,[contenteditable]'))return n.parentElement.outerHTML.slice(0,200);return ''})()`).catch(() => ''); if (s) note('a stray word: ' + s); };
       const mouse = (type, x, y, o = {}) => c('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o });
       const t = { c, js, B, mouse, id: targetId,
         close: () => raw('Target.closeTarget', { targetId }), unwatched: loaded,

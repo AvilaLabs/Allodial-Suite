@@ -1,11 +1,15 @@
 package org.avilalabs.allodialkeyboard;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
 import android.graphics.Insets;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewAnimationUtils;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -28,7 +32,7 @@ final class Panel extends LinearLayout implements Keys.Around {
     Panel(Context c, Core core) {
         super(c);
         setOrientation(VERTICAL);
-        setBackgroundColor(c.getColor(R.color.keys));
+        setBackgroundColor(Set.ground(c));
         // Two thumbs do two things at once only among the keys.
         setMotionEventSplittingEnabled(false);
         typist = new Typist(c, core);
@@ -50,6 +54,7 @@ final class Panel extends LinearLayout implements Keys.Around {
         closeSearch();
         if (!again) letters();
         typist.start(to, info, again);
+        setBackgroundColor(Set.ground(getContext()));
         keys.renew();
     }
 
@@ -59,11 +64,28 @@ final class Panel extends LinearLayout implements Keys.Around {
     }
 
     private void letters() {
-        if (emoji != null) {
-            place.removeView(emoji);
-            emoji = null;
-        }
         keys.setVisibility(VISIBLE);
+        if (emoji == null) return;
+        Emoji e = emoji;
+        emoji = null;
+        Animator a = opening(e, false, () -> place.removeView(e));
+        // The keys are there at once, under what still gets smaller.
+        e.leaving = true;
+        if (a != null) a.start();
+        else place.removeView(e);
+    }
+
+    /** The emoji grow out of their key, and go back into it. Null if nothing should move. */
+    private Animator opening(View v, boolean in, Runnable then) {
+        if (!Look.moves() || !keys.isAttachedToWindow() || !in && !v.isAttachedToWindow() || Set.look(getContext()) == Skin.PRESENT) return null;
+        int[] from = keys.smile();
+        float far = (float) Math.hypot(Math.max(from[0], getWidth() - from[0]), from[1]), near = Look.dp(getContext(), 18);
+        Animator a = ViewAnimationUtils.createCircularReveal(v, from[0], from[1], in ? near : far, in ? far : near);
+        a.setDuration(in ? 220 : 170).setInterpolator(Look.EASE);
+        a.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator x) { then.run(); }
+        });
+        return a;
     }
 
     @Override public void emoji() {
@@ -81,7 +103,20 @@ final class Panel extends LinearLayout implements Keys.Around {
         // As high as the keys, so that nothing moves
         place.addView(emoji, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, keys.getHeight()));
         emoji.bottom(keys.bottom());
-        keys.setVisibility(INVISIBLE);
+        Emoji e = emoji;
+        Runnable then = () -> {
+            if (emoji == e) keys.setVisibility(INVISIBLE);
+        };
+        // It can't grow before it has a size, and it has that right before it is drawn for the first time.
+        e.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                e.getViewTreeObserver().removeOnPreDrawListener(this);
+                Animator a = emoji == e ? opening(e, true, then) : null;
+                if (a != null) a.start();
+                else then.run();
+                return true;
+            }
+        });
     }
 
     /** A field for the name of an emoji, over the keys. What is typed goes there until one is taken. */
@@ -131,6 +166,7 @@ final class Panel extends LinearLayout implements Keys.Around {
         i.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         i.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
         i.initialSelStart = i.initialSelEnd = 0;
+        typist.quiet = true;
         typist.start(own, i, false);
         found.find("");
         asked.setGravity(Gravity.CENTER_VERTICAL);
@@ -139,6 +175,7 @@ final class Panel extends LinearLayout implements Keys.Around {
     boolean searching() { return search != null; }
 
     private void closeSearch() {
+        typist.quiet = false;
         if (search == null) return;
         removeView(search);
         removeView(found);

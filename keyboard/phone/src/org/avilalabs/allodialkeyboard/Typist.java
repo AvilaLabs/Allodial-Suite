@@ -52,9 +52,15 @@ final class Typist {
     boolean secret;
     /** 0 anything, 1 the address of a page, 2 one of a person */
     int kind;
+    /** It is the keyboard's own field, where nothing has to be said about that. */
+    boolean quiet;
+    /** A password is written here. */
+    boolean password;
     private boolean number, raw;
     /** The space before the cursor was put there by the keyboard. */
     private boolean spaced;
+    /** It was typed, right after a word. A mark that comes now belongs before it. */
+    private boolean loose, wasLoose;
     /** A sign was written on another page. The next space leads back to the letters. */
     private boolean signed;
     private long space;
@@ -87,7 +93,7 @@ final class Typist {
         this.info = info;
         int type = info.inputType, sort = type & InputType.TYPE_MASK_CLASS, kinds = type & InputType.TYPE_MASK_VARIATION;
         boolean text = sort == InputType.TYPE_CLASS_TEXT;
-        boolean password = text && (kinds == InputType.TYPE_TEXT_VARIATION_PASSWORD || kinds == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        password = text && (kinds == InputType.TYPE_TEXT_VARIATION_PASSWORD || kinds == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             || kinds == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD) || sort == InputType.TYPE_CLASS_NUMBER && kinds == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
         kind = !text ? 0 : kinds == InputType.TYPE_TEXT_VARIATION_URI ? 1
             : kinds == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || kinds == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ? 2 : 0;
@@ -126,7 +132,7 @@ final class Typist {
         before.setLength(0);
         if (t != null) before.append(t);
         word = "";
-        glided = spaced = false;
+        glided = spaced = loose = false;
         put = null;
         core.start(before);
     }
@@ -262,6 +268,8 @@ final class Typist {
         boolean up = shift != SMALL;
         if (to == null) return drawn;
         put = null;
+        wasLoose = loose;
+        loose = false;
         if (glided) {
             // The word that was glided over is done, and another one begins.
             close(" ");
@@ -302,6 +310,7 @@ final class Typist {
     void instead(String s) {
         if (!guess) {
             cut(1);
+            loose = wasLoose;
             sign(s);
             return;
         }
@@ -312,6 +321,7 @@ final class Typist {
             after();
         } else {
             takeBack();
+            loose = wasLoose;
             sign(s);
         }
     }
@@ -396,7 +406,7 @@ final class Typist {
             put = null;
             int n = before.length();
             char last = n > 0 ? before.charAt(n - 1) : 0, over = n > 1 ? before.charAt(n - 2) : 0;
-            if (spaced && !soon) {
+            if (spaced) {
                 // There is one already, from the keyboard itself.
             } else if (guess && soon && last == ' ' && (Character.isLetterOrDigit(over) || "\"')”’".indexOf(over) >= 0) && Set.period(on)) {
                 cut(1);
@@ -407,6 +417,8 @@ final class Typist {
             }
         }
         spaced = false;
+        int m = before.length();
+        loose = guess && m > 1 && before.charAt(m - 1) == ' ' && Character.isLetter(before.charAt(m - 2));
         if (signed && page != Plan.DIGITS) {
             page = Plan.LETTERS;
             signed = false;
@@ -428,6 +440,7 @@ final class Typist {
             show(word + s);
             if (page != Plan.DIGITS) page = Plan.LETTERS;
             to.endBatchEdit();
+            loose = false;
             after();
             return;
         }
@@ -443,13 +456,16 @@ final class Typist {
             to.commitText("", 1);
             marked = false;
         }
-        if (spaced && ends) {
+        // Not a colon after a space that was typed: that could be the eyes of a smile.
+        if (spaced && ends || loose && ".,!?".contains(s) && before.length() > 0 && before.charAt(before.length() - 1) == ' ') {
             cut(1);
             write(s + " ");
+            spaced = true;
         } else {
             write(s);
             spaced = false;
         }
+        loose = false;
         core.start(before);
         signed = page == Plan.SIGNS || page == Plan.MORE;
         if (signed && c == '\'') page = Plan.LETTERS;
@@ -468,6 +484,8 @@ final class Typist {
         write(core.pick(offered[at]) + " ");
         core.start(before);
         spaced = true;
+        loose = false;
+        space = 0;
         to.endBatchEdit();
         fresh();
     }
@@ -490,7 +508,7 @@ final class Typist {
             }
         }
         put = null;
-        spaced = false;
+        spaced = loose = false;
         if (marked) {
             to.commitText("", 1);
             marked = false;

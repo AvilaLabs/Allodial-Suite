@@ -27,10 +27,13 @@ final class GamePage extends Page {
     private Tones tones;
     private Grow root;
     private FrameLayout place;
-    private LinearLayout tools;
+    private LinearLayout tools, foot;
     private TextView title, score, status, more;
     private Party party;
     private boolean asking, again, first = true, leaving;
+    /** I have played, and whether I touched the screen after that. */
+    private boolean moved, stays;
+    private final Runnable home = this::home;
     /** What was cheered for already. */
     private String cheered = "";
 
@@ -74,6 +77,7 @@ final class GamePage extends Page {
         place.setClipChildren(false);
         board = Games.view(on, e.optInt("game"));
         board.live = true;
+        board.who = who;
         board.tones = tones = new Tones(on);
         board.out = this::play;
         board.changed = this::tools;
@@ -98,7 +102,8 @@ final class GamePage extends Page {
         tools.setMinimumHeight(Look.dp(on, 64));
         tools.setPadding(0, Look.dp(on, 10), 0, 0);
         foot.addView(tools);
-        c.addView(foot);
+        if (board.whole()) under(foot);
+        else c.addView(foot);
         root.addView(c);
         party = new Party(on);
         root.addView(party);
@@ -110,11 +115,36 @@ final class GamePage extends Page {
         board.hurry = () -> show.skip();
         board.setOnClickListener(v -> show.skip());
         root.setOnClickListener(v -> show.skip());
+        root.touched = () -> {
+            if (moved) stays = true;
+            root.removeCallbacks(home);
+        };
         return root;
+    }
+
+    /** Puts the words and buttons over the lower end of a board that takes all the room, or beside it if there is little height. */
+    private void under(LinearLayout foot) {
+        this.foot = foot;
+        place.addView(foot, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        foot.addOnLayoutChangeListener((v, a, t, r, b, oa, ot, or, ob) -> {
+            if (board.foot == b - t) return;
+            board.foot = b - t;
+            board.wake();
+        });
     }
 
     private void size(int w, int h) {
         if (w <= 0 || h <= 0) return;
+        if (foot != null) {
+            boolean lying = w > h * 1.15f;
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) foot.getLayoutParams();
+            int wide = lying ? Look.dp(on, 320) : LayoutParams.MATCH_PARENT;
+            if (p.width == wide) return;
+            p.width = wide;
+            p.gravity = lying ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.BOTTOM;
+            foot.post(foot::requestLayout);
+            return;
+        }
         float high = board.high();
         int bw = Math.round(Math.min(w - 2 * board.margin(), h / high)), bh = Math.round(bw * high);
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) board.getLayoutParams();
@@ -152,6 +182,7 @@ final class GamePage extends Page {
 
     @Override boolean leave(Runnable then) {
         leaving = true;
+        if (card == null && on.front() instanceof Talk t) card = t.shown(id());
         GameView small = small();
         if (small == null || !small.getGlobalVisibleRect(new Rect())) {
             root.whole();
@@ -173,6 +204,7 @@ final class GamePage extends Page {
         private final Path path = new Path();
         private final RectF from = new RectF(), now = new RectF();
         private final MainActivity on;
+        private Runnable touched = () -> { };
         private View small;
         private GameView board;
         private float at = 1;
@@ -182,6 +214,11 @@ final class GamePage extends Page {
             super(on);
             this.on = on;
             setClipChildren(false);
+        }
+
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent m) {
+            if (m.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) touched.run();
+            return super.dispatchTouchEvent(m);
         }
 
         void open(GameView small, GameView board, Runnable then) {
@@ -282,6 +319,8 @@ final class GamePage extends Page {
             android.view.ViewGroup c = (android.view.ViewGroup) getChildAt(0);
             for (int i = 0; i < c.getChildCount(); i++)
                 if (c.getChildAt(i) != board.getParent()) c.getChildAt(i).setAlpha(GameView.smooth(t * 2 - 1));
+            android.view.ViewGroup o = (android.view.ViewGroup) board.getParent();
+            for (int i = 0; i < o.getChildCount(); i++) if (o.getChildAt(i) != board) o.getChildAt(i).setAlpha(GameView.smooth(t * 2 - 1));
             invalidate();
         }
 
@@ -332,19 +371,38 @@ final class GamePage extends Page {
     }
 
     private void play(String move) {
+        String[] round = move.split("\\|");
+        if (round[0].equals("found")) {
+            on.command("found", n, id(), round[1]);
+            return;
+        }
         on.act(() -> {
             try {
+                if (round[0].equals("over")) return Core.run("round-over");
+                if (round[0].equals("round")) return Core.run("round", n, id());
                 return Core.run(move.startsWith("hide") ? "hide" : "play", n, id(), move.replace("hide", ""));
             } catch (Core.Problem x) {
                 on.main.post(show::refused);
                 throw x;
             }
-        }, r -> update(on.state()));
+        }, r -> {
+            moved = true;
+            stays = false;
+            update(on.state());
+        });
+    }
+
+    /** After my move there is nothing more to do here, so it goes back to the conversation, unless somebody touches the board. */
+    private void home() {
+        if (!moved || stays || leaving || show.busy() || Games.over(e) || e.optBoolean("turn") || on.front() != this) return;
+        on.back();
     }
 
     private void seen() {
         words();
         if (leaving) return;
+        root.removeCallbacks(home);
+        if (moved && !stays) root.postDelayed(home, 900);
         if (e.optInt("seen") < e.optInt("steps") || e.optInt("steps") == 0) on.command("watched", n, id());
         on.command("looked", n);
         if (Games.over(e) && !cheered.equals(id())) {
@@ -377,7 +435,7 @@ final class GamePage extends Page {
             tools.removeAllViews();
             more.setText("");
             if (show.theirs) status.setText(who + " plays");
-            else if (!Games.over(e)) status.setText("You play");
+            else status.setText("You play");
             status.setTextColor(on.getColor(R.color.ink));
             return;
         }
@@ -395,6 +453,7 @@ final class GamePage extends Page {
     /** The buttons under the board. */
     private void tools() {
         tools.removeAllViews();
+        if (foot != null) foot.setVisibility(board.alone() ? View.INVISIBLE : View.VISIBLE);
         if (show.busy()) return;
         if (Games.over(e)) {
             add(Look.pill(on, Look.FULL, "Rematch", this::rematch));
@@ -428,6 +487,12 @@ final class GamePage extends Page {
         });
     }
 
+    /** The board only opens if there is something to do on it. Otherwise the game is a message like any other. */
+    static void begun(MainActivity on, Talk talk, JSONObject e) {
+        if (e.optBoolean("turn")) on.push(new GamePage(on, talk.n, e, talk.name(), null));
+        else talk.newest();
+    }
+
     /** Starts one and gives what is known about it. */
     static void start(MainActivity on, int n, int kind, int begins, String who, java.util.function.Consumer<JSONObject> then) {
         on.act(() -> {
@@ -442,7 +507,7 @@ final class GamePage extends Page {
             Sheet h = new Sheet(on, Games.name(e.optInt("game")));
             for (String l : Games.how(e.optInt("game"))) Look.add(h.in, Look.text(on, l, 16, R.color.mid), 12);
         });
-        if (e.optInt("steps") > e.optInt("from") && !show.busy() && !e.optString("why").equals("gave-up")) s.line("Show the last move again", show::again);
+        if (e.optInt("steps") > e.optInt("from") && !Games.rounds(e.optInt("game")) && !show.busy() && !e.optString("why").equals("gave-up")) s.line("Show the last move again", show::again);
         var kept = on.getSharedPreferences("games", 0);
         s.line(sounds(on) ? "Turn sounds off" : "Turn sounds on", () -> kept.edit().putBoolean("sounds", !sounds(on)).apply());
         s.line(feels(on) ? "Turn vibration off" : "Turn vibration on", () -> kept.edit().putBoolean("feels", !feels(on)).apply());
@@ -453,7 +518,7 @@ final class GamePage extends Page {
                 g.close();
                 play("");
             }), 18);
-            Look.add(g.in, Look.pill(on, Look.PLAIN, "Go on playing", g::close), 6);
+            Look.add(g.in, Look.pill(on, Look.PLAIN, "Keep playing", g::close), 6);
         });
     }
 
@@ -462,6 +527,8 @@ final class GamePage extends Page {
     /** The board as it is, with who won, as a picture in the conversation. */
     private void picture() {
         int w = 1080, side = 90;
+        String name = on.state().optString("name");
+        board.picture(name.isEmpty() ? "I" : name);
         float high = board.high();
         int bw = Math.round(Math.min(w - 2f * side, 1250 / high)), bh = Math.round(bw * high), h = bh + side * 2 + 300;
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -471,6 +538,7 @@ final class GamePage extends Page {
         c.translate((w - bw) / 2f, side);
         c.scale((float) bw / board.getWidth(), (float) bw / board.getWidth());
         board.paint(c);
+        board.picture(null);
         c.restore();
         int[] s = Games.score(e);
         android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -481,7 +549,6 @@ final class GamePage extends Page {
         p.setTextSize(92);
         p.setLetterSpacing(-.02f);
         // Both see the same picture, so it says it for both.
-        String name = on.state().optString("name");
         c.drawText((name.isEmpty() ? "I" : name) + " won", w / 2f, bh + side + 170, p);
         p.setColor(on.getColor(R.color.dim));
         p.setTextSize(44);

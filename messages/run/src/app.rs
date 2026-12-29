@@ -5,7 +5,7 @@ use crate::calls::Calls;
 use crate::games;
 use crate::json::{object, Json};
 use crate::keep::Folder;
-use crate::runner::{clock, Line, Shared};
+use crate::runner::{clock, clock_ms, Line, Shared};
 use crate::{line, random};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -651,6 +651,21 @@ impl App {
                 let fleet = m[..].try_into().map_err(|_| "There are five ships.")?;
                 change(&s, |p, now| p.hide(n, id, fleet, now)).map(ok)
             }
+            // A round against the clock: its beginning, a word, and its end once the time is over.
+            "round" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, now| p.begin_round(n, id, now, clock_ms())).map(ok)
+            }
+            "found" => {
+                let (n, id, word) = (a.num()?, a.id()?, a.text()?);
+                let good = change(&s, |p, _| p.find_word(n, id, word, clock_ms()))?;
+                Ok(object(|j| j.flag("good", good)).into_bytes())
+            }
+            "round-over" => change(&s, |p, now| {
+                p.rounds_over(now, clock_ms(), true);
+                Ok(())
+            })
+            .map(ok),
             "watched" => {
                 let (n, id) = (a.num()?, a.id()?);
                 change(&s, |p, _| p.watched(n, &id)).map(ok)
@@ -1026,7 +1041,7 @@ fn short(e: &Entry) -> String {
         Body::Said(What::File { file, .. }) if video(file) => "Video".into(),
         Body::Said(What::File { file, .. }) if file.picture.is_some() => "Photo".into(),
         Body::Said(What::File { file, .. }) => file.name.clone(),
-        Body::Said(What::Ask { .. }) => "Prove it".into(),
+        Body::Said(What::Ask { .. }) => "Check who it is".into(),
         Body::Said(What::Call { video, ended, .. }) => called(e, *video, *ended).into(),
         Body::Said(What::Game(s)) => suite_messages::games::name(s.kind).unwrap_or("A game").into(),
         Body::Said(_) => "Something this version doesn't know".into(),

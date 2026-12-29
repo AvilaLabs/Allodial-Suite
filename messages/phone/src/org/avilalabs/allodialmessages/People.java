@@ -399,10 +399,14 @@ final class People extends Page {
 
     /** One of them in the list. Pulled to the side it shows what can be done with it. */
     private final class Row extends FrameLayout {
-        private final LinearLayout front = Look.row(on), back = Look.row(on);
+        /** What it says aloud is put together when somebody asks for it. */
+        private final LinearLayout front = new LinearLayout(on) {
+            @Override public CharSequence getContentDescription() { return p == null ? "" : aloud(p); }
+        }, back = Look.row(on);
         private final Face face = new Face(on);
         private final TextView name, last, time, dot = dot();
-        private final ImageView mute = new ImageView(on), sign = new ImageView(on), clock = new ImageView(on), pin, bell, read;
+        private final ImageView mute = new ImageView(on), sign = new ImageView(on), clock = new ImageView(on), read;
+        private ImageView bell;
         private final Spring pull = new Spring(0, .4f, this::pulledTo);
         private final int slop = ViewConfiguration.get(on).getScaledTouchSlop(), room = Look.dp(on, 168);
         private JSONObject p = new JSONObject();
@@ -420,13 +424,10 @@ final class People extends Page {
             rp.leftMargin = Look.dp(on, 14);
             addView(read, rp);
             back.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-            pin = tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Pin", () -> on.command("pin", p.optInt("n"), 1));
-            bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Mute",
-                () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
-            tool(R.drawable.i_trash, R.color.on, R.color.red, "Delete", () -> Person.remove(on, p));
             back.setVisibility(INVISIBLE);
             addView(back, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
             int in = Look.dp(on, 12);
+            front.setGravity(Gravity.CENTER_VERTICAL);
             front.setPadding(Look.dp(on, 16), Look.dp(on, 9), Look.dp(on, 16), Look.dp(on, 9));
             front.setMinimumHeight(Look.dp(on, 74));
             front.addView(face, new LinearLayout.LayoutParams(Look.dp(on, 54), Look.dp(on, 54)));
@@ -470,6 +471,20 @@ final class People extends Page {
             pull.like(.32f, .82f);
         }
 
+        /** What lies behind the row is only made when somebody pulls at it. */
+        private void tools() {
+            if (bell == null) {
+                tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Pin", () -> on.command("pin", p.optInt("n"), 1));
+                bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Mute", () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
+                tool(R.drawable.i_trash, R.color.on, R.color.red, "Delete", () -> Person.remove(on, p));
+                read.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 23)));
+            }
+            boolean muted = p.optBoolean("muted"), unread = p.optInt("unread") > 0;
+            bell.setImageDrawable(Look.icon(on, muted ? R.drawable.i_bell : R.drawable.i_mute, on.getColor(R.color.ink)));
+            bell.setContentDescription(muted ? "Unmute" : "Mute");
+            read.setImageDrawable(Look.icon(on, unread ? R.drawable.i_checks : R.drawable.i_chat, on.getColor(R.color.on_accent)));
+        }
+
         private ImageView tool(int icon, int color, int ink, String says, Runnable tap) {
             ImageView i = Look.button(on, icon, on.getColor(ink), says, () -> {
                 shut();
@@ -488,20 +503,16 @@ final class People extends Page {
             name.setText(name(p));
             Look.weight(name, unread ? 620 : 480);
             mute.setVisibility(muted ? VISIBLE : GONE);
-            bell.setImageDrawable(Look.icon(on, muted ? R.drawable.i_bell : R.drawable.i_mute, on.getColor(R.color.ink)));
-            bell.setContentDescription(muted ? "Unmute" : "Mute");
+            if (bell != null) tools();
             last.setText(under(p));
             last.setTextColor(on.getColor(unread ? R.color.ink : R.color.dim));
             int s = sign(p);
             sign.setVisibility(s == 0 ? GONE : VISIBLE);
             if (s != 0) sign.setImageDrawable(Look.icon(on, s, on.getColor(unread ? R.color.ink : R.color.dim)));
             clock.setVisibility(talking(p) && p.optBoolean("mine") && p.optString("last_state").equals("way") ? VISIBLE : GONE);
-            read.setImageDrawable(Look.icon(on, unread ? R.drawable.i_checks : R.drawable.i_chat, on.getColor(R.color.on_accent)));
-            read.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 23)));
             time.setText(p.has("at") ? Talk.when(on, p.optLong("at")) : "");
             time.setTextColor(on.getColor(unread && !muted ? R.color.accent : R.color.dim));
             count(dot, p);
-            front.setContentDescription(aloud(p));
             Look.press(front, Look.round(on.getColor(R.color.main), Look.dp(on, 20)), Look.dp(on, 20), () -> {
                 if (pull.now() < -1) shut();
                 else {
@@ -549,6 +560,7 @@ final class People extends Page {
             if (m.getActionMasked() != MotionEvent.ACTION_MOVE || Math.abs(dx) < slop || Math.abs(dx) < 1.5f * Math.abs(m.getY() - downY)
                 || dx > 0 && from == 0 && !p.optString("standing").equals("connected")) return false;
             side = true;
+            tools();
             downX = m.getX();
             pace = VelocityTracker.obtain();
             getParent().requestDisallowInterceptTouchEvent(true);

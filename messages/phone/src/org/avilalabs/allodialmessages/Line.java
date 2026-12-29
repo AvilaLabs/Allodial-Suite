@@ -125,13 +125,13 @@ final class Line extends ViewGroup {
         Note n = now.n;
         int w = talk.width(), wide = w - dp(48);
         head = now.head.isEmpty() ? null : centre(now.head, ink.smallMid, wide);
-        late = n.e.has("late") ? centre("Came late: " + Talk.full(on, n.e.optLong("late")), ink.small, wide) : null;
+        late = n.e.has("late") ? centre("Arrived late, written " + Talk.full(on, n.e.optLong("late")), ink.small, wide) : null;
         note = n.is("note") ? centre(n.text, ink.small, wide) : null;
         Note to = n.reply.isEmpty() ? null : talk.find(n.reply);
         quote = null;
         if (!n.reply.isEmpty()) {
             String s = to != null ? to.said() : n.e.optString("reply_text");
-            quote = Ink.lay((s.isEmpty() ? "A message that isn't here any more" : s).replace('\n', ' '), ink.quote, most() - dp(40), 2);
+            quote = Ink.lay((s.isEmpty() ? "This message was deleted" : s).replace('\n', ' '), ink.quote, most() - dp(40), 2);
             quoteMine = to != null ? to.mine : n.e.optBoolean("reply_mine");
         }
         View b = null;
@@ -190,9 +190,9 @@ final class Line extends ViewGroup {
         if (u.n.e.has("before")) s = "Edited";
         if (!u.last) return s;
         String state = switch (u.state) {
-            case Note.WAY -> "On its way";
-            case Note.HOST -> "At the host";
-            default -> "Arrived";
+            case Note.WAY -> "Sending";
+            case Note.HOST -> "Sent";
+            default -> "Delivered";
         };
         return s.isEmpty() ? state : s + ", " + state.toLowerCase();
     }
@@ -616,6 +616,7 @@ final class Line extends ViewGroup {
             String link = words.link(bx, by);
             if (words.covered()) words.rub(bx, by);
             else if (link != null) talk.link(link);
+            else if (u.n.long_()) talk.whole(u.n);
         } else if (body == wave) wave.tap(bx);
         else if (body == photos) talk.picture(this, photos, photos.at(bx, by));
         else if (body == game) game.open();
@@ -633,7 +634,7 @@ final class Line extends ViewGroup {
         Note n = u.n;
         if (n.is("note")) return s.append(n.text);
         s.append(mine() ? "You" : talk.name()).append(": ");
-        if (u.notes.length > 1) s.append(u.notes.length).append(" pictures");
+        if (u.notes.length > 1) s.append(u.notes.length).append(" photos");
         else if (n.is("voice")) s.append("Voice message, ").append(Voice.time(n.e.optLong("long")));
         else if (game != null && body == game) s.append(game.says());
         else s.append(n.said());
@@ -643,7 +644,7 @@ final class Line extends ViewGroup {
         if (!m.marks[1].isEmpty()) s.append(". ").append(talk.name()).append(" reacted with ").append(m.marks[1]);
         s.append(". ").append(Talk.clock(on, n.at));
         if (!said.isEmpty()) s.append(". ").append(said);
-        if (talk.selecting() && talk.chosen(u)) s.append(". Chosen");
+        if (talk.selecting() && talk.chosen(u)) s.append(". Selected");
         return s;
     }
 
@@ -662,7 +663,7 @@ final class Line extends ViewGroup {
         if (words != null && body == words && words.covered()) i.addAction(new AccessibilityAction(R.id.show, "Show it"));
         if (canSwipe()) i.addAction(new AccessibilityAction(R.id.reply, "Reply"));
         if (!u.n.reply.isEmpty()) i.addAction(new AccessibilityAction(R.id.jump, "Go to what it answers"));
-        if (u.n.e.has("before")) i.addAction(new AccessibilityAction(R.id.before, "What it said before"));
+        if (u.n.e.has("before")) i.addAction(new AccessibilityAction(R.id.before, "Earlier versions"));
     }
 
     @Override public boolean performAccessibilityAction(int a, Bundle b) {
@@ -708,39 +709,70 @@ final class Line extends ViewGroup {
         name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         Look.add(t, name, 0, LayoutParams.WRAP_CONTENT, 0);
         String size = android.text.format.Formatter.formatShortFileSize(on, u.n.e.optLong("size"));
-        String words = whole ? "Tap to save it" : u.n.coming() ? "On its way" : "Tap to fetch it";
-        Look.add(t, Look.text(on, size + ". " + words, 13, R.color.dim), 1, LayoutParams.WRAP_CONTENT, 0);
+        String words = whole ? "tap to save" : u.n.coming() ? "on its way" : "tap to download";
+        Look.add(t, Look.text(on, size + ", " + words, 13, R.color.dim), 1, LayoutParams.WRAP_CONTENT, 0);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         p.leftMargin = dp(12);
         c.addView(t, p);
         return c;
     }
 
+    /** The question whether it is really them, and what came of it. */
     private View ask() {
+        String proof = u.n.e.optString("proof"), at = Talk.full(on, u.n.e.optLong("proof_at")), id = u.n.id, who = talk.name();
+        boolean known = Prove.known(Person.find(on.state(), talk.n));
+        boolean mine = mine(), yes = proof.equals("proven"), no = proof.equals("no"), wrong = proof.equals("wrong"), open = !yes && !no && !wrong;
         LinearLayout c = card();
-        c.setMinimumWidth(Math.min(most(), dp(262)));
-        String proof = u.n.e.optString("proof"), at = Talk.full(on, u.n.e.optLong("proof_at")), id = u.n.id;
-        Look.add(c, Look.weight(Look.text(on, mine() ? "You asked them to prove it" : "Prove that it is you", 16, R.color.ink), 550), 0,
-            LayoutParams.WRAP_CONTENT, 0);
-        Look.add(c, Look.text(on, "\u201c" + u.n.text + "\u201d", 16, R.color.ink), 6, LayoutParams.WRAP_CONTENT, 0);
-        Look.add(c, Look.text(on, "Code " + u.n.e.optString("code"), 13.5f, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
-        String words = switch (proof) {
-            case "proven" -> mine() ? "\u2713  Proven. Their device signed this question. " + at : "\u2713  You proved it. " + at;
-            case "no" -> mine() ? "Their phone says no. Nobody has signed that, so it may be only the phone." : "You said no.";
-            case "wrong" -> "An answer came, and it isn't from their device. Don't go on.";
-            default -> mine() ? "Waiting for their device" : "";
-        };
-        if (!words.isEmpty()) {
-            TextView t = Look.weight(Look.text(on, words, 15, proof.equals("proven") ? R.color.accent : proof.equals("wrong")
-                ? R.color.red : R.color.mid), 500);
-            Look.add(c, t, 10, LayoutParams.WRAP_CONTENT, 0);
-        }
-        if (!mine() && proof.equals("open")) {
-            Look.add(c, Look.pill(on, Look.FULL, "Prove it with the device", () -> on.act(() ->
-                Core.json("prove", talk.n, id, 1), on::fresh)), 14);
-            Look.add(c, Look.pill(on, Look.SOFT, "Say no", () -> on.command("prove", talk.n, id, 0)), 8);
+        c.setMinimumWidth(Math.min(most(), dp(270)));
+        LinearLayout r = Look.row(on);
+        Seal s = new Seal(yes ? 1 : wrong ? 2 : 0, yes && System.currentTimeMillis() / 1000 - u.n.e.optLong("proof_at") < 20);
+        r.addView(s, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        String title = mine ? yes ? known ? "It's really " + who : "Confirmed with " + who + "'s key" : no ? "Not confirmed" : wrong ? "This isn't " + who + "'s key" : "Waiting for " + who
+            : yes ? "You confirmed it's you" : no ? "You didn't confirm" : who + " wants to be sure it's you";
+        TextView t = Look.weight(Look.text(on, title, 16.5f, wrong ? R.color.red : R.color.ink), 580);
+        t.setPadding(dp(11), 0, 0, 0);
+        Look.add(r, t, 0, 0, 1);
+        Look.add(c, r, 0, LayoutParams.MATCH_PARENT, 0);
+        if (!u.n.text.isBlank()) Look.add(c, Look.text(on, "\u201c" + u.n.text + "\u201d", 15.5f, R.color.ink), 10, LayoutParams.WRAP_CONTENT, 0);
+        String words = mine ? yes ? (known ? who + "'s key confirmed this question. " : "Compare the four words with " + who + " once, so you know whose key it is. ") + at + "." : no ? who + "'s phone answered \"Not now\". Anybody who holds the phone could do that, so "
+            + "check in another way if it matters." : wrong ? "An answer came, but not from " + who + "'s key. Don't share anything until you have talked." : who + " has to "
+            + "confirm it with the key." : yes ? at : no ? "You can still write as usual." : "Confirm it with your key. Only do it if you expected this question.";
+        Look.add(c, Look.text(on, words, 14.5f, R.color.mid), 8, LayoutParams.WRAP_CONTENT, 0);
+        if (open) Look.add(c, Look.text(on, "Code " + u.n.e.optString("code") + (mine ? "" : ". The same one is on your key."), 13, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
+        if (!mine && open) {
+            Look.add(c, Look.pill(on, Look.FULL, "Confirm it's me", () -> on.act(() -> Core.json("prove", talk.n, id, 1), on::fresh)), 14);
+            Look.add(c, Look.pill(on, Look.PLAIN, "Not now", () -> on.command("prove", talk.n, id, 0)), 2);
         }
         return c;
+    }
+
+    /** A check, a cross, or a question that is still open. */
+    private final class Seal extends View {
+        private final int what;
+        private final Spring at;
+
+        Seal(int what, boolean now) {
+            super(on);
+            this.what = what;
+            at = new Spring(now && Look.moves() ? 0 : 1, .003f, v -> invalidate());
+            at.like(.5f, .62f);
+            if (now) postDelayed(() -> at.go(1), 160);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float v = at.now(), x = getWidth() / 2f, y = getHeight() / 2f;
+            ink.fill.setColor(what == 1 ? ink.accent : what == 2 ? ink.red : ink.on);
+            c.drawCircle(x, y, x * Math.max(0, v), ink.fill);
+            if (what == 1) Prove.check(c, x, y, x * .5f, Look.clamp(v, 0, 1), ink.onAccent, ink);
+            else {
+                String s = what == 2 ? "!" : "?";
+                ink.bold.setTextSize(x);
+                ink.bold.setColor(what == 2 ? ink.main : ink.mid);
+                c.drawText(s, x - ink.bold.measureText(s) / 2, y + x * .36f, ink.bold);
+                ink.bold.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
+                ink.bold.setColor(ink.ink);
+            }
+        }
     }
 
     private View game() {

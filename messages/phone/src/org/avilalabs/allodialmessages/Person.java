@@ -46,12 +46,18 @@ final class Person extends Page {
     @Override void update(JSONObject s) {
         JSONObject p = find(s, n);
         if (p == null) return;
-        String key = p.optString("standing") + p.optString("words") + p.optBoolean("met") + p.optBoolean("compared")
+        String st = p.optString("standing");
+        if (way == FAR && was.equals("invited") && st.equals("connected") && on.front() == this) {
+            // They have answered. The conversation is what one was waiting for.
+            way = LOOK;
+            on.main.post(() -> { if (on.front() == this) on.swap(new Talk(on, n)); });
+            return;
+        }
+        String key = st + p.optString("words") + p.optBoolean("met") + p.optBoolean("compared")
             + p.optLong("kept_at") + p.optBoolean("second") + p.optString("name") + p.optString("letters") + p.optString("their_name")
             + p.optInt("drawn") + p.optString("face") + p.optBoolean("muted") + p.optInt("pin") + p.optInt("gone") + p.has("confirm") + way;
         if (key.equals(shown)) return;
         boolean again = !shown.isEmpty();
-        String st = p.optString("standing");
         // While both stand there, their answer is the moment to go on.
         if (again && way == NEAR && !st.equals(was) && st.equals("connected")) Look.thump(c);
         was = st;
@@ -356,7 +362,7 @@ final class Person extends Page {
     private void more(LinearLayout in, JSONObject p) {
         String who = People.name(p);
         LinearLayout k = Look.card(in, 12);
-        Look.line(k, R.drawable.i_spark, "Prove it", "Not sure it's " + who + "? Ask for a press of a button on the device that only " + who + " has.",
+        Look.line(k, R.drawable.i_spark, "Check that it's really " + who, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't.",
             Look.small(on, R.drawable.i_next, R.color.dim), () -> Prove.ask(on, n, who));
         int gone = p.optInt("gone");
         Look.line(k, R.drawable.i_clock, "Disappearing messages", gone == 0 ? "Off" : "After " + Talk.timeName(gone), Look.small(on, R.drawable.i_next, R.color.dim),

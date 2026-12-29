@@ -119,6 +119,11 @@ public final class MainActivity extends Activity {
     /** The notes are opened while the first page is made. */
     private void begin(Bundle b) {
         String[] was = b == null ? null : b.getStringArray("pages");
+        // The names of the days and the like are read by the first one who asks. That can happen beside the rest.
+        PICTURES.execute(() -> {
+            Talk.hands(this);
+            for (long ago : new long[] {0, 86400, 3 * 86400, 30 * 86400}) Talk.when(this, System.currentTimeMillis() / 1000 - ago);
+        });
         act(() -> {
             Core.open(this);
             return Core.json("state");
@@ -135,6 +140,7 @@ public final class MainActivity extends Activity {
                 if (p != null) push(p);
             }
             finish(true);
+            reportFullyDrawn();
         });
     }
 
@@ -171,6 +177,10 @@ public final class MainActivity extends Activity {
         kept.edit().putBoolean(what, is).apply();
         cover();
     }
+
+    int number(String what, int otherwise) { return kept.getInt(what, otherwise); }
+
+    void number(String what, int otherwise, int now) { if (kept.getInt(what, otherwise) != now) kept.edit().putInt(what, now).apply(); }
 
     /** The app lock, if somebody wants it, on the way in and after a minute away. Choosing a photo in between doesn't count. */
     private void guard() {
@@ -228,6 +238,10 @@ public final class MainActivity extends Activity {
         super.onResume();
         Stay.front = true;
         Stay.begin(this);
+        if (left > 0) act(() -> {
+            Talk.hands(this);
+            return 0;
+        }, r -> { });
         hide();
         if (guard != null) main.post(() -> { if (guard != null) guard.ask(); });
         Thread t = new Thread(() -> {
@@ -292,6 +306,10 @@ public final class MainActivity extends Activity {
             boolean open = false;
             Page x = pages.peek();
             open |= x instanceof Talk t && t.n == n || x instanceof GamePage g && g.shows(n, p.optString("last_id"));
+            if (pages.peek() instanceof People && banner != null) {
+                banner.close();
+                banner = null;
+            }
             if (open || pages.peek() instanceof People && layers.isEmpty() || device != null || guard != null) continue;
             if (banner != null && banner.say(p)) continue;
             if (banner != null) banner.close();
@@ -562,6 +580,15 @@ public final class MainActivity extends Activity {
         getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(f.getWindowToken(), 0);
     }
 
+    /** The keyboard goes, and the place where one writes stays where it is. */
+    void dropKeys() {
+        View f = getCurrentFocus();
+        if (f != null) getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(f.getWindowToken(), 0);
+    }
+
+    /** Whether the keyboard is on its way. */
+    boolean keysMove() { return keysMove; }
+
     void showKeys(View to) {
         to.requestFocus();
         getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(to, 0);
@@ -633,21 +660,26 @@ public final class MainActivity extends Activity {
         allow(android.Manifest.permission.CAMERA, then, "Without the camera, send an invitation instead.");
     }
 
-    void allow(String what, Runnable then, String without) {
-        if (checkSelfPermission(what) == PackageManager.PERMISSION_GRANTED) {
+    void allow(String what, Runnable then, String without) { allow(new String[] {what}, false, then, without); }
+
+    /** One of them is enough. `again` asks although it has one, since Android can give the app more of them. */
+    void allow(String[] what, boolean again, Runnable then, String without) {
+        if (!again) for (String s : what) if (checkSelfPermission(s) == PackageManager.PERMISSION_GRANTED) {
             then.run();
             return;
         }
         allowed = then;
         this.without = without;
-        requestPermissions(new String[] {what}, PICK);
+        requestPermissions(what, PICK);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
         super.onRequestPermissionsResult(request, names, results);
         Runnable then = allowed;
         allowed = null;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && then != null) then.run();
+        boolean one = false;
+        for (int r : results) one |= r == PackageManager.PERMISSION_GRANTED;
+        if (one && then != null) then.run();
         else tell(without);
     }
 }

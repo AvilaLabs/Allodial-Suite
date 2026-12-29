@@ -33,8 +33,8 @@ import org.json.JSONObject;
 
 /** A conversation. */
 final class Talk extends Page {
-    private static final int[] TIMES = {0, 60, 3600, 86400, 604800};
-    private static final String[] TIME_NAMES = {"Off", "1 minute", "1 hour", "1 day", "1 week"};
+    static final int[] TIMES = {0, 60, 3600, 86400, 604800};
+    static final String[] TIME_NAMES = {"Off", "1 minute", "1 hour", "1 day", "1 week"};
     /** How many are fetched at first, and then each time the top comes near. */
     private static final int FIRST = 60, MORE = 300;
 
@@ -44,8 +44,14 @@ final class Talk extends Page {
     private LinearLayout top;
     private Face face;
     private TextView name, under, bar, day;
+    /** Something that would be good to do, and that nobody has to. */
+    private LinearLayout offer;
+    private String offered = "";
     private Roll roll;
     private Write write;
+    private Panel panel;
+    /** Says where the effects are, the first few times. */
+    private TextView hint;
     private Sky sky;
     private Jump jump;
     private LinearLayout tools;
@@ -96,6 +102,14 @@ final class Talk extends Page {
         return c;
     }
 
+    /** Its card, if it is in sight. */
+    GameCard shown(String id) {
+        for (Line l : roll.lines()) if (l.body instanceof GameCard g && g.is(id)) return g;
+        return null;
+    }
+
+    void newest() { roll.toEnd(true); }
+
     private final java.util.LinkedHashMap<String, GameCard> cards = new java.util.LinkedHashMap<>(16, .75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, GameCard> e) { return size() > 12; }
     };
@@ -110,6 +124,7 @@ final class Talk extends Page {
         JSONObject p = Person.find(on.state(), n);
         if (p != null) person = p;
         all = new FrameLayout(on);
+        all.setClipChildren(false);
         roll = new Roll(this, ink);
         all.addView(roll);
         top = Look.column(on);
@@ -137,13 +152,20 @@ final class Talk extends Page {
         r.addView(who, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         r.addView(Look.button(on, R.drawable.i_call, ink.ink, "Call", () -> Calls.start(on, n, false)), new LinearLayout.LayoutParams(dp(48), dp(48)));
         r.addView(Look.button(on, R.drawable.i_video, ink.ink, "Video call", () -> Calls.start(on, n, true)), new LinearLayout.LayoutParams(dp(48), dp(48)));
-        r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Prove it", this::ask), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Check who it is", this::ask), new LinearLayout.LayoutParams(dp(48), dp(48)));
         top.addView(r);
         bar = Look.text(on, "", 14, R.color.red);
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(dp(16), dp(2), dp(16), dp(10));
         bar.setVisibility(View.GONE);
         top.addView(bar);
+        offer = Look.row(on);
+        offer.setPadding(dp(16), dp(6), dp(6), dp(6));
+        offer.setBackground(Look.round(on.getColor(R.color.side), dp(18)));
+        offer.setVisibility(View.GONE);
+        LinearLayout.LayoutParams o = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        o.setMargins(dp(12), 0, dp(12), dp(8));
+        top.addView(offer, o);
         top.setBackground(new Edge(ink.main, true));
         all.addView(top, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         day = Look.weight(Look.text(on, "", 12, R.color.mid), 550);
@@ -167,6 +189,17 @@ final class Talk extends Page {
             if (foot.now() == 0) foot.set(d - b);
             else foot.go(d - b);
         });
+        panel = new Panel(this, ink, this::room);
+        all.addView(panel.strip, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, panel.stripHigh(), Gravity.BOTTOM));
+        all.addView(panel.box, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, panel.high(), Gravity.BOTTOM));
+        hint = Look.weight(Look.text(on, "Hold for effects", 14, R.color.main), 500);
+        hint.setBackground(Look.round(ink.ink, dp(16)));
+        hint.setPadding(dp(14), dp(7), dp(14), dp(7));
+        hint.setVisibility(View.GONE);
+        hint.setOnClickListener(v -> effects());
+        FrameLayout.LayoutParams h = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+        h.rightMargin = dp(12);
+        all.addView(hint, h);
         sky = new Sky(on);
         all.addView(sky);
         return all;
@@ -185,17 +218,21 @@ final class Talk extends Page {
             p.rightMargin = bars.right;
             jump.setLayoutParams(p);
         }
+        panel.fit(bars, this.keys, on.keysMove());
         room();
     }
 
     /** The list reaches under the head and the foot, so that nothing is laid out anew while the keyboard moves. */
     private void room() {
-        if (roll == null || write == null) return;
-        write.setTranslationY(-keys);
-        if (tools != null) tools.setTranslationY(-keys);
-        jump.setTranslationY(-keys - foot.now() - dp(2));
+        if (roll == null || write == null || panel == null) return;
+        int lift = Math.max(keys, panel.lifts()), under = lift + Math.round(panel.stripHigh() * panel.strip(lift));
+        panel.put(lift);
+        write.setTranslationY(-under);
+        if (tools != null) tools.setTranslationY(-lift);
+        jump.setTranslationY(-under - foot.now() - dp(2));
+        hint.setTranslationY(-under - foot.now() - dp(2));
         day.setTranslationY(top.getHeight() + dp(8));
-        roll.room(top.getHeight(), Math.round(foot.now()) + keys + dp(6));
+        roll.room(top.getHeight(), Math.round(foot.now()) + under + dp(6));
     }
 
     /** What rows run under. It fades out at the edge and is solid behind the words. */
@@ -240,14 +277,39 @@ final class Talk extends Page {
         name.setText(People.name(p));
         name.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, p.optBoolean("muted") ? small(R.drawable.i_mute) : null, null);
         name.setCompoundDrawablePadding(dp(5));
-        under.setText(gone > 0 ? "New messages disappear after " + timeName(gone) : People.standing(p));
+        under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : People.standing(p));
         String st = p.optString("standing");
-        String trouble = !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection to the host. Nothing goes out."
-            : st.equals("copied") ? "Somebody else writes with your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
+        String trouble = !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
+            : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
+        offer(p, st);
         pull();
+    }
+
+    private void offer(JSONObject p, String st) {
+        String who = People.name(p), key = "offer" + n;
+        boolean waits = st.equals("answered"), check = st.equals("connected") && !p.optBoolean("met") && !p.optBoolean("compared")
+            && !p.optString("words").isEmpty() && !on.kept(key, false);
+        String words = waits ? "Waiting for " + who + "'s phone. You can write already." : check ? "Make sure it's really " + who + ". Compare four words on a call." : "";
+        if (words.equals(offered)) return;
+        offered = words;
+        offer.removeAllViews();
+        offer.setVisibility(words.isEmpty() ? View.GONE : View.VISIBLE);
+        if (words.isEmpty()) return;
+        TextView t = Look.text(on, words, 14, R.color.mid);
+        t.setPadding(0, dp(6), dp(8), dp(6));
+        Look.add(offer, t, 0, 0, 1);
+        if (!check) return;
+        TextView b = Look.pill(on, Look.PLAIN, "Compare", () -> on.push(new Person(on, n)));
+        b.setTextColor(ink.accent);
+        b.setTextSize(15);
+        Look.add(offer, b, 0, LayoutParams.WRAP_CONTENT, 0);
+        offer.addView(Look.button(on, R.drawable.i_close, ink.dim, "Not now", () -> {
+            on.keep(key, true);
+            offer(person, st);
+        }), new LinearLayout.LayoutParams(dp(44), dp(48)));
     }
 
     private android.graphics.drawable.Drawable small(int icon) {
@@ -541,7 +603,7 @@ final class Talk extends Page {
             there.go(roll.count() > 0 && !roll.atEnd() ? 1 : 0);
             if (count == missed) return;
             count = missed;
-            setContentDescription(count == 0 ? "To the newest" : count + " new. To the newest");
+            setContentDescription(count == 0 ? "Go to the newest" : count + " new. Go to the newest");
             invalidate();
         }
 
@@ -654,9 +716,20 @@ final class Talk extends Page {
             on.act(() -> Core.run("edit", n, e.id, text), r -> { });
             return;
         }
+        if (effect == 0) effect = write.effect();
+        ArrayList<Pictures.Shot> shots = tray().take();
+        if (!shots.isEmpty()) {
+            Object[] h = how();
+            for (Pictures.Shot p : shots) {
+                Pictures.send(on, n, p, h);
+                h = new Object[] {"", 0, gone};
+            }
+            roll.toEnd(true);
+        }
         if (text.isEmpty()) return;
+        int with = effect;
         String to = write.reply == null ? "" : write.reply.id, key = "new" + counter++ + System.nanoTime();
-        RectF from = write.where();
+        RectF from = this.write.where();
         StaticLayout words = Ink.lay(text, ink.theirs, write.field.getWidth() - write.field.getPaddingLeft() - write.field.getPaddingRight(), 0);
         write.put("");
         write.leave();
@@ -664,26 +737,26 @@ final class Talk extends Page {
         Note x;
         try {
             x = new Note(new JSONObject().put("id", key).put("key", key).put("kind", "text").put("text", text).put("mine", true)
-                .put("at", System.currentTimeMillis() / 1000).put("clock", Long.MAX_VALUE).put("no", Long.MAX_VALUE).put("effect", effect)
+                .put("at", System.currentTimeMillis() / 1000).put("clock", Long.MAX_VALUE).put("no", Long.MAX_VALUE).put("effect", with)
                 .put("reply", to).put("played", true));
         } catch (JSONException e) {
             return;
         }
         begun.put(key, x);
-        fly(key, from, words, effect);
+        fly(key, from, words, with);
         roll.stop();
         show();
         if (!roll.atEnd()) roll.toEnd(true);
-        on.act(() -> {
+        Runnable write = () -> on.act(() -> {
             try {
-                return Core.json("write", n, text, to, effect, gone).optString("id");
+                return Core.json("write", n, text, to, with, gone).optString("id");
             } catch (Core.Problem e) {
                 // It isn't lost. If something else was begun by now, that stays in front.
                 on.main.post(() -> {
                     begun.remove(key);
                     show();
-                    String now = write.text();
-                    write.put(now.isEmpty() ? text : now + "\n" + text);
+                    String now = this.write.text();
+                    this.write.put(now.isEmpty() ? text : now + "\n" + text);
                 });
                 throw e;
             }
@@ -691,6 +764,9 @@ final class Talk extends Page {
             alias.put(id, key);
             pull();
         });
+        // What it says about photos comes after them.
+        if (shots.isEmpty()) write.run();
+        else MainActivity.PICTURES.execute(write);
     }
 
     /** What goes with a file: the message it answers and when it disappears. */
@@ -701,7 +777,19 @@ final class Talk extends Page {
     }
 
     void speak() {
-        on.allow(android.Manifest.permission.RECORD_AUDIO, write::speak, "Without the microphone there are no spoken messages.");
+        on.allow(android.Manifest.permission.RECORD_AUDIO, write::speak, "Voice messages need the microphone.");
+    }
+
+    /** The one after this one, if it is spoken as well and right behind it. Whoever listens to several doesn't have to tap each of them. */
+    private void playOn(String id) {
+        Note x = byId.get(id);
+        int i = x == null ? -1 : notes.indexOf(x) + 1;
+        if (i < 1 || i >= notes.size() || on.front() != this) return;
+        Note y = notes.get(i);
+        if (y.is("voice") && y.mine == x.mine && y.e.optBoolean("whole")) Voice.press(on, n, y.id, -1, () -> {
+            Line l = roll.line(y.key);
+            if (l != null && l.body != null) l.body.invalidate();
+        });
     }
 
     void spoken(byte[] sound, long ms, byte[] waves) {
@@ -820,9 +908,15 @@ final class Talk extends Page {
 
     void effects() {
         String t = write.text().trim();
-        if (t.isEmpty()) return;
-        on.hideKeys();
-        new Effects(on, this, ink, t, this::send);
+        boolean wrote = keys > 0;
+        on.number("hints", 0, 3);
+        unhint();
+        on.dropKeys();
+        // Without a message it is kept for the next one.
+        new Effects(on, this, ink, t, k -> {
+            if (t.isEmpty()) write.with(k);
+            else send(k);
+        }, () -> { if ((wrote || t.isEmpty()) && !panel.open()) on.showKeys(write.field); });
     }
 
     // -- what can be done with a message
@@ -856,18 +950,17 @@ final class Talk extends Page {
     void change(Note x) { write.change(x); }
 
     void takeBack(Note x) {
-        Sheet s = new Sheet(on, "Take it back?");
-        Look.add(s.in, Look.text(on, "It goes from both phones, and both of you see that a message was taken back. If they have read it, they have "
-            + "read it.", 15, R.color.mid), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Take it back", () -> {
+        Sheet s = new Sheet(on, "Unsend this message?");
+        Look.add(s.in, Look.text(on, "It goes away on both phones, and a line says that something was there. " + name() + " may have seen it already.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Unsend", () -> {
             s.close();
             on.command("take-back", n, x.id);
         }), 18);
-        Look.add(s.in, Look.pill(on, Look.PLAIN, "Leave it", s::close), 4);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
     }
 
     void history(Note x) {
-        Sheet s = new Sheet(on, "What it said before");
+        Sheet s = new Sheet(on, "Earlier versions");
         JSONArray b = x.e.optJSONArray("before");
         for (int i = 0; b != null && i < b.length(); i++) {
             JSONObject o = b.optJSONObject(i);
@@ -877,14 +970,23 @@ final class Talk extends Page {
         }
     }
 
+    /** All of a long message, to read and to mark parts of it. */
+    void whole(Note x) {
+        Sheet s = new Sheet(on, x.mine ? "You" : name());
+        Look.add(s.in, Look.text(on, full(on, x.at), 13, R.color.dim), 2);
+        TextView t = Look.add(s.in, Look.text(on, x.text, 17, R.color.ink), 12);
+        t.setLineSpacing(0, 1.3f);
+        t.setTextIsSelectable(true);
+    }
+
     void link(String where) {
         // Nothing is opened before all of the address was shown.
-        Sheet s = new Sheet(on, "Open this address?");
+        Sheet s = new Sheet(on, "Open this link?");
         TextView t = Look.add(s.in, Look.text(on, where, 16, R.color.mid), 10);
         t.setTextIsSelectable(true);
         if (!where.contains("@")) Look.add(s.in, Look.text(on,
-            "This app hasn't looked at it. The other side sees your address on the internet when you open it.", 14, R.color.dim), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, where.contains("@") ? "Write to it" : "Open in the browser", () -> {
+            "The website will see your internet address when you open it.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, where.contains("@") ? "Write an email" : "Open in browser", () -> {
             s.close();
             Line.open(on, Note.address(where));
         }), 16);
@@ -926,14 +1028,19 @@ final class Talk extends Page {
             fetch(x);
             return;
         }
-        ArrayList<Note> all = new ArrayList<>();
-        for (Note p : notes) if (p.picture() && p.e.optBoolean("whole")) all.add(p);
-        new Viewer(on, this, all, all.indexOf(x), id -> {
+        java.util.function.Function<String, Viewer.Place> places = id -> {
             // Back to where it is now, if it is in sight.
             for (Line k : roll.lines()) for (int i = 0; i < k.u.notes.length; i++)
                 if (k.u.notes[i].id.equals(id) && k.body instanceof Photos p) return new Viewer.Place(p.place(i), p, Math.min(i, 3), p.bitmap(Math.min(i, 3)));
             return null;
-        });
+        };
+        if (x.e.optBoolean("video")) {
+            new Cinema(on, this, x, from.bitmap(Math.min(at, 3)), places);
+            return;
+        }
+        ArrayList<Note> all = new ArrayList<>();
+        for (Note p : notes) if (p.picture() && !p.e.optBoolean("video") && p.e.optBoolean("whole")) all.add(p);
+        new Viewer(on, this, all, all.indexOf(x), places);
     }
 
     void file(Note x) {
@@ -942,42 +1049,47 @@ final class Talk extends Page {
     }
 
     void save(Note x) {
-        on.pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(x.picture() ? "image/jpeg" : x.is("voice") ? "audio/aac" : "application/octet-stream")
+        on.pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(x.picture() ? type(x.text) : x.is("voice") ? "audio/aac" : "application/octet-stream")
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, x.is("voice") ? "voice.aac" : x.text), u ->
             Pictures.save(on, n, x.id, u));
     }
 
+    private static String type(String name) {
+        String t = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT));
+        return t == null ? "image/jpeg" : t;
+    }
+
     private void fetch(Note x) {
         if (x.mine || x.e.optBoolean("coming")) return;
-        Sheet s = new Sheet(on, "Fetch this now?");
-        Look.add(s.in, Look.text(on, "Smaller files are fetched by everybody on the host, so that nobody can tell whose they are. If you fetch this "
-            + "one now, the host sees that you want what the other one stored.", 15, R.color.mid), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Fetch it", () -> {
+        Sheet s = new Sheet(on, "Download this?");
+        Look.add(s.in, Look.text(on, "It's too large to come by itself. If you download it, the server can see that you want what " + name()
+            + " put there.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Download", () -> {
             s.close();
             on.command("want", n, x.id);
         }), 16);
     }
 
     void delete(java.util.Collection<Note> all) {
-        Sheet s = new Sheet(on, all.size() == 1 ? "Delete it here?" : "Delete " + all.size() + " messages here?");
-        Look.add(s.in, Look.text(on, "They go from this phone only. " + name() + " keeps theirs.", 15, R.color.mid), 8);
+        Sheet s = new Sheet(on, all.size() == 1 ? "Delete for you?" : "Delete " + all.size() + " messages for you?");
+        Look.add(s.in, Look.text(on, "Only this phone forgets " + (all.size() == 1 ? "it. " : "them. ") + name() + " keeps a copy.", 15, R.color.mid), 8);
         ArrayList<Note> l = new ArrayList<>(all);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
             s.close();
             choosing(null);
             for (Note x : l) on.command("delete", n, x.id);
         }), 18);
-        Look.add(s.in, Look.pill(on, Look.PLAIN, "Keep", s::close), 4);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
     }
 
     void forward(java.util.Collection<Note> all) {
         ArrayList<Note> l = new ArrayList<>(all);
         l.sort(Talk::order);
         for (Note x : l) if (!x.is("text") && !x.e.optBoolean("whole")) {
-            on.tell("Not all of it is here yet.");
+            on.tell("Not all of it has arrived yet.");
             return;
         }
-        People.choose(on, l.size() == 1 ? "Send it on to" : "Send " + l.size() + " messages on to", p -> {
+        People.choose(on, l.size() == 1 ? "Forward to" : "Forward " + l.size() + " messages to", p -> {
             choosing(null);
             int to = p.optInt("n");
             on.act(() -> {
@@ -1026,7 +1138,7 @@ final class Talk extends Page {
             on.arm();
             return;
         }
-        on.hideKeys();
+        lower();
         chosen = new LinkedHashMap<>();
         for (Note x : u.notes) chosen.put(x.id, x);
         if (tools != null) all.removeView(tools);
@@ -1046,8 +1158,8 @@ final class Talk extends Page {
     private void tooled() {
         tools.removeAllViews();
         int k = chosen.size();
-        tools.addView(Look.button(on, R.drawable.i_close, ink.ink, "End choosing", () -> choosing(null)), new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView t = Look.weight(Look.text(on, k == 0 ? "Choose messages" : k + " chosen", 16, R.color.ink), 500);
+        tools.addView(Look.button(on, R.drawable.i_close, ink.ink, "Cancel", () -> choosing(null)), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView t = Look.weight(Look.text(on, k == 0 ? "Select messages" : k + " selected", 16, R.color.ink), 500);
         t.setPadding(dp(6), 0, 0, 0);
         t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         tools.addView(t, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
@@ -1060,24 +1172,26 @@ final class Talk extends Page {
             for (Note x : l) s.append(s.length() == 0 ? "" : "\n").append(x.text);
             People.copy(on, s.toString());
             choosing(null);
-            on.tell("Copied.");
+            on.tell("Copied");
         }), new LinearLayout.LayoutParams(dp(48), dp(48)));
         boolean goes = k > 0;
         for (Note x : chosen.values()) goes &= x.is("text") || x.is("file") || x.is("voice");
-        if (goes) tools.addView(Look.button(on, R.drawable.i_forward, ink.ink, "Send on", () -> forward(chosen.values())),
+        if (goes) tools.addView(Look.button(on, R.drawable.i_forward, ink.ink, "Forward", () -> forward(chosen.values())),
             new LinearLayout.LayoutParams(dp(48), dp(48)));
-        if (k > 0) tools.addView(Look.button(on, R.drawable.i_trash, ink.ink, "Delete here", () -> delete(chosen.values())),
+        if (k > 0) tools.addView(Look.button(on, R.drawable.i_trash, ink.ink, "Delete for me", () -> delete(chosen.values())),
             new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
     @Override Layer layer() {
         if (chosen != null) return () -> choosing(null);
         if (write != null && write.speaking()) return write::quiet;
+        if (panel != null && panel.open()) return panel::close;
         if (write != null && write.busy()) return write::leave;
         return null;
     }
 
     @Override void settled() {
+        Voice.after = this::playOn;
         if (settled) return;
         settled = true;
         if (on.front() == this) effectsNow();
@@ -1087,34 +1201,74 @@ final class Talk extends Page {
         keepDraft();
         write.quiet();
         Voice.quiet();
+        Voice.after = null;
+        panel.clear();
         roll.stop();
     }
 
     // -- what else can be sent
 
+    int keys() { return keys; }
+
+    int timer() { return gone; }
+
+    /** The timer is set. It stands there at once, and the program says the same a moment later. */
+    void goneIn(int seconds) {
+        gone = seconds;
+        on.command("gone", n, seconds);
+    }
+
+    EditText field() { return write.field; }
+
+    Tray tray() { return write.tray; }
+
+    void turned(boolean open) { if (write != null) write.turned(open); }
+
+    /** The button with the plus: the panel, or back to the keyboard. */
     void more() {
-        Sheet s = new Sheet(on, null);
-        s.line(R.drawable.i_picture, "Pictures", this::pictures);
-        s.line(R.drawable.i_file, "File", () -> on.pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
-            .addCategory(Intent.CATEGORY_OPENABLE), u -> Pictures.sendFile(on, n, u, how())));
-        s.line(R.drawable.i_game, "Game", () -> new GameSheet(this));
-        s.line(R.drawable.i_shield, "Ask them to prove it", this::ask);
-        s.line(R.drawable.i_clock, "Let new messages disappear", this::times);
+        if (panel.open()) panel.keyboard();
+        else panel.open(Panel.PHOTOS);
     }
 
-    private void pictures() {
-        // Android shows the pictures itself, and the app gets those that were chosen and no others.
-        Intent i = android.os.Build.VERSION.SDK_INT >= 33 ? new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
-            .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 20) : new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
-            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        on.pickAll(i, l -> {
-            Object[] h = how();
-            for (int k = 0; k < Math.min(20, l.size()); k++) Pictures.send(on, n, l.get(k), k == 0 ? h : new Object[] {"", 0, h[2]});
-            roll.toEnd(true);
-        });
+    /** Somebody taps where they write. */
+    void writes() { panel.keyboard(); }
+
+    /** Keyboard and panel go. */
+    void lower() {
+        on.hideKeys();
+        panel.close();
     }
 
-    private void times() { times(on, n, gone); }
+    void files() {
+        on.pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), u -> Pictures.sendFile(on, n, u, how()));
+    }
+
+    void camera() {
+        boolean wrote = keys > 0;
+        on.allow(android.Manifest.permission.CAMERA, () -> {
+            on.dropKeys();
+            new Camera(on, (whole, look, video) -> {
+                Pictures.send(on, n, whole, look, video, how());
+                roll.toEnd(true);
+            }, () -> { if (wrote && !panel.open()) on.showKeys(write.field); });
+        }, "The camera needs your permission.");
+    }
+
+    /** Next to the button to send, the first few times that there is something to send. */
+    void hint() {
+        int k = on.number("hints", 0);
+        if (hint == null || k >= 3 || hint.getVisibility() == View.VISIBLE) return;
+        on.number("hints", 0, k + 1);
+        hint.setVisibility(View.VISIBLE);
+        hint.setAlpha(0);
+        hint.animate().alpha(1).setDuration(Look.moves() ? Look.SHORT : 0);
+        hint.postDelayed(this::unhint, 4500);
+    }
+
+    void unhint() {
+        if (hint == null || hint.getVisibility() != View.VISIBLE) return;
+        hint.animate().alpha(0).setDuration(Look.moves() ? Look.SHORT : 0).withEndAction(() -> hint.setVisibility(View.GONE));
+    }
 
     static void times(MainActivity on, int n, int gone) {
         Sheet s = new Sheet(on, "Disappearing messages");
@@ -1131,13 +1285,22 @@ final class Talk extends Page {
     // -- times
 
     static String when(MainActivity on, long at) {
-        Date d = new Date(at * 1000);
-        if (DateUtils.isToday(at * 1000)) return DateFormat.getTimeFormat(on).format(d);
+        if (DateUtils.isToday(at * 1000)) return clock(on, at);
         if (DateUtils.isToday(at * 1000 + DateUtils.DAY_IN_MILLIS)) return "Yesterday";
+        long since = System.currentTimeMillis() - at * 1000;
+        if (since > 0 && since < 6 * DateUtils.DAY_IN_MILLIS) return DateUtils.formatDateTime(on, at * 1000, DateUtils.FORMAT_SHOW_WEEKDAY);
         return DateUtils.formatDateTime(on, at * 1000, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
     }
 
-    static String clock(MainActivity on, long at) { return DateFormat.getTimeFormat(on).format(new Date(at * 1000)); }
+    /** Made once, since that takes longer than everything else about a row. It is made anew when somebody comes back from the settings of the phone. */
+    private static java.text.DateFormat hands;
+
+    static synchronized void hands(MainActivity on) { hands = DateFormat.getTimeFormat(on); }
+
+    static synchronized String clock(MainActivity on, long at) {
+        if (hands == null) hands(on);
+        return hands.format(new Date(at * 1000));
+    }
 
     static String full(MainActivity on, long at) {
         String time = clock(on, at);

@@ -1,0 +1,18 @@
+[package]
+name = "suite-pay-run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pay"
+path = "src/main.rs"
+
+[dependencies]
+suite-core = { path = "../../core" }
+suite-pay = { path = "../core" }
+
+[dev-dependencies]
+hmac = "0.12.1"
+sha2 = "0.10.9"

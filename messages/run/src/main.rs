@@ -18,6 +18,7 @@ edit|N|ID|TEXT | take-back|N|ID | rows|N|SINCE|MOST| | find|WORDS|N or 0 | forwa
 file|N|NAME|@PATH|WIDTH|HEIGHT|@SMALL PATH||0|0 | voice|N|@PATH|MS|@WAVE PATH||0|0 | set-face|N|0|@PATH     @ stands for what is in a file
 ask|N|ABOUT | prove|N|ID|1 | approve | refuse
 game|N|KIND|0 | play|N|ID|MOVE IN HEX | hide|N|ID|SHIPS IN HEX | game-at|N|ID|MOVE | watched|N|ID
+round|N|ID | found|N|ID|WORD | round-over
 code|LETTERS | scan|PICTURE.pgm
 calls|PORT|ADDRESS:PORT      a page for the browser of this computer, and where the other one can reach it directly if that may be
 open-old | close-old | remove|N | go-on|N | wait|VERSION|MS | quit";

@@ -41,14 +41,14 @@ impl Default for Glide {
     fn default() -> Self {
         Glide {
             tall: 1.35,
-            ends: 0.45,
-            pass: 0.4,
-            line: 0.45,
-            shape: 0.5,
+            ends: 0.37,
+            pass: 0.43,
+            line: 1.18,
+            shape: 0.63,
             length: 2.0,
             language: 1.0,
             letter: 0.0,
-            turn: 0.0,
+            turn: 4.43,
         }
     }
 }

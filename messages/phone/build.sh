@@ -54,6 +54,7 @@ done
 cp base.apk raw.apk
 cp dex/classes.dex apk/
 cp "$HERE/inter-LICENSE.txt" "$HERE/../../LICENSE" apk/licenses/
+cp "$HERE/../words/LICENSE.txt" apk/licenses/words-LICENSE.txt
 find apk -exec touch -t 202001010000 {} +
 (cd apk && find lib -type f | sort | zip -q -X -0 ../raw.apk -@ && find classes.dex licenses -type f | sort | zip -q -X -9 ../raw.apk -@)
 "$TOOLS/zipalign" -P 16 4 raw.apk aligned.apk

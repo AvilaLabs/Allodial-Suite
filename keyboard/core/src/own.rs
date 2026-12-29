@@ -232,7 +232,7 @@ impl Own {
             self.used.remove(&id);
             self.pairs.retain(|(a, b), _| *a != id && *b != id);
             if id & OWN != 0 {
-                let last = self.words.len() as u32 - 1 | OWN;
+                let last = (self.words.len() as u32 - 1) | OWN;
                 self.words.swap_remove((id & !OWN) as usize);
                 if last != id {
                     // The last one takes its place, and its number.
@@ -307,7 +307,7 @@ impl Own {
             match kind {
                 "word" | "kept" if o.exact(a).is_none() && o.words.len() < MOST_WORDS => {
                     o.words.push(Word { text: a.into(), count: n, kept: kind == "kept" });
-                    o.find.insert(a.to_lowercase(), o.words.len() as u32 - 1 | OWN);
+                    o.find.insert(a.to_lowercase(), (o.words.len() as u32 - 1) | OWN);
                 }
                 "used" => {
                     if let Some(i) = id(&o, a) {

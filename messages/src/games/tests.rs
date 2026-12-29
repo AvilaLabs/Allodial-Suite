@@ -24,13 +24,24 @@ struct Phone {
     side: usize,
     own: Key,
     out: Vec<Said>,
+    /// Milliseconds, for the rounds against the clock.
+    clock: u64,
+    /// Whether one of the two phones was replaced twice.
+    twice: bool,
 }
 
 const OWNS: [Key; 2] = [[11; 32], [22; 32]];
 
 fn two(kind: u8, begins: Begins, seed: u8) -> [Phone; 2] {
     let start = Start::new(kind, begins, &OWNS[0], [seed; 32]);
-    [0, 1].map(|side| Phone { play: Play::new(start, 0, 0), side, own: OWNS[side], out: vec![] })
+    [0, 1].map(|side| Phone {
+        play: Play::new(start, 0, 0),
+        side,
+        own: OWNS[side],
+        out: vec![],
+        clock: 5000,
+        twice: false,
+    })
 }
 
 impl Phone {
@@ -42,18 +53,18 @@ impl Phone {
 
     fn answers(&mut self) {
         while let Some(m) = self.play.answer(self.side, &self.own) {
-            assert!(self.make(m));
+            assert!(self.make(m.clone()), "{} {m:?} {:?}", self.play.start.kind, self.play);
         }
     }
 
     fn hear(&mut self, s: Said, now: u64) {
         let lacks = match s {
             Said::Move(s) => self.play.take(1 - self.side, s) == Taken::Apart,
-            Said::Lanes(l) => self.play.merge(self.side, &l, &self.own).unwrap(),
+            Said::Lanes(l) => self.play.merge(self.side, &l, &self.own, self.twice).unwrap(),
         };
         self.answers();
         if lacks && self.play.may_sync(now) {
-            self.out.push(Said::Lanes(self.play.lanes.clone()));
+            self.out.push(Said::Lanes(self.play.all()));
         }
     }
 
@@ -63,6 +74,9 @@ impl Phone {
             return;
         }
         let v = self.play.view(self.side, &self.own, None);
+        if has_rounds(self.play.start.kind) {
+            return self.round(d, &v);
+        }
         let hiding = v.iter().any(|(k, v)| *k == "phase" && v == "place");
         let m = if hiding {
             let f = || std::array::from_fn(|_| d.below(200) as u8);
@@ -74,13 +88,31 @@ impl Phone {
     }
 }
 
+impl Phone {
+    /// Begins a round, finds a word, or lets time pass.
+    fn round(&mut self, d: &mut Dice, v: &View) {
+        self.clock += 7000;
+        if v.contains(&("phase", "ready".into())) {
+            let s = self.play.begin_round(self.side, &self.own, self.clock).unwrap();
+            self.out.push(Said::Move(s));
+            return;
+        }
+        let words = &v.iter().find(|(k, _)| *k == "words").unwrap().1;
+        let words: Vec<&str> = words.split(' ').collect();
+        let _ = self.play.find(self.side, words[d.below(words.len())], self.clock);
+        if let Some(m) = self.play.round_over(self.side, &self.own, self.clock, 0) {
+            assert!(self.make(m));
+        }
+    }
+}
+
 fn same(p: &[Phone; 2]) {
     assert_eq!(p[0].play.lanes, p[1].play.lanes);
     assert_eq!((p[0].play.end(), p[0].play.first()), (p[1].play.end(), p[1].play.first()));
     assert_eq!(p[0].play.game, p[1].play.game);
 }
 
-const KINDS: std::ops::RangeInclusive<u8> = FOUR..=FIVE;
+const KINDS: std::ops::RangeInclusive<u8> = FOUR..=MANCALA;
 
 #[test]
 fn every_game_comes_to_an_end() {
@@ -135,8 +167,9 @@ fn every_game_comes_to_an_end() {
 /// Records come twice or not at all, and notes are set back. At the end both show the same.
 #[test]
 fn a_bad_line() {
-    for round in 0..240u64 {
-        let kind = [FOUR, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE][round as usize % 8];
+    for round in 0..std::env::var("ROUNDS").map_or(360, |n| n.parse().expect("a number")) {
+        let kinds = [FOUR, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS, MANCALA];
+        let kind = kinds[round as usize % kinds.len()];
         let mut d = Dice(round * 31 + 5);
         let mut p = two(kind, [Begins::Other, Begins::Sender, Begins::Coin][round as usize % 3], round as u8);
         let mut copies: [Vec<Play>; 2] = Default::default();
@@ -179,12 +212,17 @@ fn a_bad_line() {
                 }
             }
         }
-        for _ in 0..20 {
+        for k in 0..20 {
             for i in 0..2 {
                 p[i].answers();
+                if k == 10 {
+                    // A new session begins with the lanes.
+                    let l = p[i].play.lanes.clone();
+                    p[i].out.push(Said::Lanes(l));
+                }
                 let out = std::mem::take(&mut p[i].out);
                 for s in std::mem::take(&mut lines[i]).into_iter().chain(out) {
-                    p[1 - i].hear(s, 1 << 40);
+                    p[1 - i].hear(s, (1 << 40) + 100 * k);
                 }
             }
         }
@@ -236,11 +274,11 @@ fn somebody_cheats() {
         let mut q = mine.clone();
         let mut l = mine.lanes.clone();
         l[0].last_mut().unwrap().bytes.push(1);
-        assert_eq!(q.merge(0, &l, &OWNS[0]), None);
+        assert_eq!(q.merge(0, &l, &OWNS[0], false), None);
         assert!(q.lanes == mine.lanes);
         l[0].pop();
         l[1].iter_mut().for_each(|t| t.bytes = vec![0]);
-        assert_eq!(q.merge(0, &l, &OWNS[0]), Some(true), "they don't get to change theirs afterwards");
+        assert_eq!(q.merge(0, &l, &OWNS[0], false), Some(true), "they don't get to change theirs afterwards");
         assert_eq!(q.lanes, mine.lanes);
     }
 }
@@ -293,6 +331,67 @@ fn giving_up() {
     assert!(!p[0].play.bad && !p[1].play.bad && p[0].play.end().unwrap().won == Some(0));
 }
 
+/// Side 1 gets a third phone during a game, and side 0 still has the moves of the first.
+#[test]
+fn a_phone_replaced_twice() {
+    for kind in KINDS {
+        let mut d = Dice(u64::from(kind) + 40);
+        let mut p = two(kind, [Begins::Other, Begins::Coin][usize::from(kind) % 2], 3);
+        for _ in 0..3 {
+            p[1].act(&mut d);
+            talk(&mut p);
+            p[0].act(&mut d);
+            talk(&mut p);
+        }
+        assert!(p[0].play.end().is_none() && !p[0].play.lanes[1].is_empty(), "{kind}");
+        let (before, start) = (p[0].play.clone(), p[0].play.start);
+        let fresh = || Play::new(start, 0, 0);
+        (p[1].play, p[1].own) = (fresh(), [33; 32]);
+
+        // It could be a phone that was never replaced, and then such rows are a lie and change nothing.
+        let mut q = fresh();
+        assert_eq!(q.merge(1, &before.lanes, &[33; 32], false), None);
+        assert!(!q.apart && q.lanes == fresh().lanes);
+        let mut q = before.clone();
+        assert_eq!(q.merge(0, &apart(), &OWNS[0], false), Some(false));
+        assert!(!q.apart && q.end().is_none());
+
+        p.iter_mut().for_each(|p| p.twice = true);
+        let meet = |p: &mut [Phone; 2], now: u64| {
+            for x in p.iter_mut() {
+                x.answers();
+                x.out.push(Said::Lanes(x.play.all()));
+            }
+            for _ in 0..4 {
+                for i in 0..2 {
+                    for s in std::mem::take(&mut p[i].out) {
+                        p[1 - i].hear(s, now);
+                    }
+                }
+            }
+            assert!(p.iter().all(|p| p.out.is_empty()), "they don't go on about it");
+            let end = Some(End { won: None, why: "apart" });
+            assert_eq!([p[0].play.end(), p[1].play.end()], [end, end], "{kind}");
+        };
+        meet(&mut p, 100);
+        for x in &mut p {
+            assert!(!x.play.awaits(0) && !x.play.awaits(1) && !x.make(vec![]) && !x.play.bad);
+            let again = Play::read(start, &x.play.write()).unwrap();
+            assert!(again.apart && again.lanes == x.play.lanes && again.end() == x.play.end());
+        }
+        // Whoever loses their notes about it hears it again, also from somebody who has a new phone once more.
+        p[0].play = before.clone();
+        meet(&mut p, 200);
+        (p[1].play, p[1].own) = (fresh(), [44; 32]);
+        meet(&mut p, 300);
+        // It can't take back a game that somebody has won.
+        let mut q = before.clone();
+        assert!(q.make(0, vec![], &OWNS[0]).is_some());
+        assert_eq!(q.merge(0, &apart(), &OWNS[0], true), Some(false));
+        assert_eq!(q.end(), Some(End { won: Some(1), why: "gave-up" }));
+    }
+}
+
 #[test]
 fn a_game_from_later() {
     let start = Start { kind: 77, version: 1, begins: Begins::Other, dice: [0; 32] };
@@ -300,6 +399,196 @@ fn a_game_from_later() {
     assert!(p.make(0, vec![1], &OWNS[0]).is_none() && p.end().is_none() && !p.awaits(0) && !p.awaits(1));
     let t = Turn { bytes: vec![1], mark: [0; 8] };
     p.take(1, Sent { number: 0, seen: 0, known: known(&p.lanes, [0, 0]), turn: t.clone() });
-    assert_eq!(p.merge(0, &[vec![], vec![t]], &OWNS[0]), None);
+    assert_eq!(p.merge(0, &[vec![], vec![t]], &OWNS[0], false), None);
     assert!(p.lanes[1].is_empty());
+}
+
+// ---- rounds against the clock ---------------------------------------------------------------------------
+
+fn get<'a>(v: &'a View, k: &str) -> &'a str {
+    v.iter().find(|(n, _)| *n == k).map_or("", |(_, v)| v)
+}
+
+/// Two phones that have the letters.
+fn mixed(kind: u8, seed: u8) -> [Phone; 2] {
+    let mut p = two(kind, Begins::Sender, seed);
+    p[1].answers();
+    talk(&mut p);
+    assert!(p.iter().all(|p| !p.play.tossing() && p.play.turn(p.side, &p.own)));
+    p
+}
+
+fn talk(p: &mut [Phone; 2]) {
+    while p.iter().any(|p| !p.out.is_empty()) {
+        for i in 0..2 {
+            for s in std::mem::take(&mut p[i].out) {
+                p[1 - i].hear(s, 0);
+            }
+        }
+    }
+}
+
+impl Phone {
+    fn look(&self) -> View {
+        self.play.view(self.side, &self.own, None)
+    }
+
+    fn begin(&mut self, now: u64) {
+        let s = self.play.begin_round(self.side, &self.own, now).unwrap();
+        self.out.push(Said::Move(s));
+    }
+
+    fn end(&mut self, now: u64) {
+        let m = self.play.round_over(self.side, &self.own, now, 0).unwrap();
+        assert!(self.make(m));
+    }
+}
+
+#[test]
+fn a_round_of_words() {
+    for kind in SIX..=BLOCKS {
+        let mut p = mixed(kind, 1);
+        let long = if kind < HUNT { 60_000 } else { 80_000 };
+        // Nobody sees the letters before their clock runs.
+        assert_eq!((get(&p[0].look(), "phase"), get(&p[0].look(), "letters")), ("ready", ""));
+        assert!(!p[0].play.find(0, "cat", 1000), "it hasn't begun");
+        p[0].begin(1000);
+        assert!(p[0].play.begin_round(0, &OWNS[0], 2000).is_none(), "there is no second try");
+        let v = p[0].look();
+        assert_eq!((get(&v, "phase"), get(&v, "began")), ("play", "2200"));
+        let words: Vec<&str> = get(&v, "words").split(' ').collect();
+        let (first, last) = (words[0], words[words.len() - 1]);
+        assert!(p[0].play.find(0, last, 3000) && p[0].play.find(0, first, 4000) && p[0].play.find(0, first, 5000));
+        for bad in ["", "ca", "qqq", "zzzzzzzzzzzzzzzzzz", "CAT", "\u{e9}t\u{e9}"] {
+            assert!(!p[0].play.find(0, bad, 5000), "{bad}");
+        }
+        assert_eq!(get(&p[0].look(), "found"), format!("{first} {last}"), "each counts once");
+        // The time ends, also for somebody who sets the clock back to before it began.
+        assert!(!p[0].play.find(0, words[1], 999) && !p[0].play.find(0, words[1], 2200 + long + 1501));
+        assert!(p[0].play.round_over(0, &OWNS[0], 2199 + long, 0).is_none());
+        assert!(p[0].play.round_over(0, &OWNS[0], 999, 0).is_some());
+        // It is written down as it is, and goes on after the program was stopped.
+        p[0].play = Play::read(p[0].play.start, &p[0].play.write()).unwrap();
+        assert_eq!(get(&p[0].look(), "found"), format!("{first} {last}"));
+        p[0].end(2200 + long);
+        assert!(!p[0].play.find(0, words[1], 2201 + long) && !p[0].play.turn(0, &OWNS[0]));
+        // What the other phone has now doesn't change with the words, except for things that look like chance.
+        talk(&mut p);
+        let v = p[1].look();
+        assert_eq!((get(&v, "phase"), get(&v, "other")), ("ready", "done"));
+        assert!(p[1].play.turn(1, &OWNS[1]) && v.len() == 3, "{v:?}");
+        let Some((0, hidden)) = p[1].play.step(3) else { panic!() };
+        assert_eq!(hidden.len(), 32 + words.len().div_ceil(8));
+        let none = p[0].play.clone();
+        let none = none.after(3).round_over(0, &OWNS[0], 0, 0).unwrap();
+        assert!(none.len() == hidden.len() && none != hidden);
+        let mine = p[0].look();
+        assert_eq!((get(&mine, "phase"), get(&mine, "mine")), ("wait", &format!("{first} {last}")[..]));
+        // The other one has more.
+        p[1].begin(77_000);
+        for w in &words[..5] {
+            assert!(p[1].play.find(1, w, 80_000));
+        }
+        p[1].end(500_000);
+        talk(&mut p);
+        same(&p);
+        let (a, b) = (p[0].look(), p[1].look());
+        assert_eq!((get(&a, "phase"), get(&b, "phase")), ("over", "over"));
+        assert_eq!((get(&a, "mine"), get(&a, "theirs")), (get(&b, "theirs"), get(&b, "mine")));
+        assert_eq!((get(&a, "points"), get(&b, "left")), (get(&b, "their_points"), get(&a, "left")));
+        let points = |v: &View| get(v, "points").parse::<u32>().unwrap();
+        let won = if points(&a) == points(&b) { None } else { Some(usize::from(points(&b) > points(&a))) };
+        assert_eq!(p[0].play.end(), Some(End { won, why: "words" }));
+        assert!(get(&a, "left").split(' ').all(|w| words.contains(&w) && !get(&b, "mine").split(' ').any(|x| x == w)));
+        let worth: Vec<u32> = get(&a, "worth").split(' ').map(|n| n.parse().unwrap()).collect();
+        assert_eq!(points(&b), words[..5].iter().map(|w| worth[w.len() - 3]).sum::<u32>());
+    }
+}
+
+#[test]
+fn somebody_cheats_with_words() {
+    let hidden = |p: &Play, found: &[u8]| {
+        let Some(Game::Words(w)) = &p.game else { panic!() };
+        w.done(&OWNS[0], Some(&Round { began: 0, found: found.to_vec() }))
+    };
+    let done = |found: &dyn Fn(usize) -> Vec<u8>| {
+        let mut p = mixed(HUNT, 9);
+        p.iter_mut().for_each(|p| p.begin(0));
+        let v = p[1].look();
+        let first = get(&v, "words").split(' ').next().unwrap();
+        assert!(p[1].play.find(1, first, 5000));
+        let many = get(&v, "words").split(' ').count();
+        let m = hidden(&p[0].play, &found(many));
+        let s = p[0].play.clone().make(0, m, &OWNS[0]);
+        p[1].end(1 << 40);
+        (p, s, many)
+    };
+    // More words shown than were hidden: the hash doesn't fit, and whoever does that has lost.
+    let (mut p, s, many) = done(&|n| vec![0; n.div_ceil(8)]);
+    assert!(p[0].make(s.unwrap().turn.bytes));
+    p[0].out.clear();
+    let real = p[0].play.lanes[0].clone();
+    p[1].hear(Said::Lanes([real, p[1].play.lanes[1].clone()]), 0);
+    assert_eq!(get(&p[1].look(), "phase"), "show");
+    let Some(Game::Words(w)) = &p[1].play.game else { panic!() };
+    let mut game = w.clone();
+    let mut lie = vec![9; 16];
+    lie.extend(vec![255; many.div_ceil(8)]);
+    assert!(game.awaits()[0] && !game.play(0, &lie[1..]) && !game.play(0, &[]) && game.play(0, &lie));
+    assert!(!game.awaits()[0] && game.end().is_some_and(|e| e.won == Some(1) && e.why == "changed"));
+    // Words that aren't there, behind the last one.
+    let (mut p, s, many) = done(&|n| vec![255; n.div_ceil(8)]);
+    if many % 8 != 0 {
+        assert!(p[0].make(s.unwrap().turn.bytes));
+        talk(&mut p);
+        same(&p);
+        assert_eq!(p[1].play.end(), Some(End { won: Some(1), why: "changed" }));
+    }
+    // The wrong length, a second round, and a round that never began.
+    let (p, _, many) = done(&|n| vec![0; n.div_ceil(8)]);
+    for m in [vec![1], vec![2], vec![0; 32], vec![0; 33 + many.div_ceil(8)], vec![0; 31 + many.div_ceil(8)]] {
+        assert!(p[0].play.clone().make(0, m, &OWNS[0]).is_none());
+    }
+    assert!(mixed(SIX, 0)[0].play.make(0, vec![0; 40], &OWNS[0]).is_none());
+}
+
+/// Notes that are set back to before a round don't give another one, and those from the middle of it end it.
+#[test]
+fn no_second_round() {
+    let mut p = mixed(SEVEN, 4);
+    let fresh = p[0].play.clone();
+    p[0].begin(0);
+    let v = p[0].look();
+    let word = get(&v, "words").split(' ').next().unwrap();
+    assert!(p[0].play.find(0, word, 3000));
+    p[0].end(70_000);
+    talk(&mut p);
+    let there = p[1].play.lanes.clone();
+    // Before it hears from the other side, the program lets them play. What was sent first counts all the same.
+    p[0].play = fresh.clone();
+    p[0].begin(0);
+    p[0].end(70_000);
+    p[0].out.clear();
+    p[0].hear(Said::Lanes(there.clone()), 0);
+    assert_eq!(get(&p[0].look(), "mine"), word);
+    assert!(p[0].play.lanes == there);
+    // Only the beginning had arrived. The words are gone, and the round with them.
+    p[0].play = fresh;
+    p[0].hear(Said::Lanes([there[0][..2].to_vec(), there[1].clone()]), 0);
+    assert!(p[0].play.begin_round(0, &OWNS[0], 0).is_none());
+    p[0].end(0);
+    assert_eq!((get(&p[0].look(), "phase"), get(&p[0].look(), "mine")), ("wait", ""));
+}
+
+#[test]
+fn neither_chooses_the_letters() {
+    let mut p = two(HUNT, Begins::Other, 5);
+    assert!(p[0].play.tossing() && p[0].play.answer(0, &OWNS[0]).is_none(), "the other number comes first");
+    assert!(p[0].look().is_empty() && p[0].play.begin_round(0, &OWNS[0], 0).is_none());
+    p[1].answers();
+    let s = p[1].out.remove(0);
+    p[0].hear(s, 0);
+    let Said::Move(mut s) = p[0].out.remove(0) else { panic!() };
+    s.turn.bytes[3] ^= 1;
+    assert_eq!(p[1].play.take(0, s), Taken::Wrong);
 }

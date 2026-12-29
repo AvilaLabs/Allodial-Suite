@@ -17,7 +17,7 @@ use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::device::{Answer, Request, SoftDevice};
-use suite_messages::games::{Begins, Lanes};
+use suite_messages::games::{has_rounds, Begins, Play};
 use suite_messages::phone::{Body, Given, How, Note, Phone, Proof, Standing, State};
 use suite_messages::pool::DAY;
 use suite_messages::tree::CHAT;
@@ -203,6 +203,15 @@ struct World {
     /// Pairs in which a message was called arrived, and when that was seen.
     arrived: HashMap<String, u64>,
     count: usize,
+    games: Games,
+}
+
+/// Which games they play. A seed only means the same storm again as long as this stays the same.
+#[derive(Clone, Copy)]
+struct Games {
+    kinds: usize,
+    /// Every game begins with a toss.
+    toss: bool,
 }
 
 const PACE: u64 = 2;
@@ -216,12 +225,12 @@ fn give(a: Vec<Answer>, generation: u32, seal_generation: u32) -> Given {
     Given { watch: watch.clone(), branch: branch.clone(), generation, old: None, seal: seal.clone(), seal_generation }
 }
 
-fn games_of(p: &Person, n: u32) -> HashMap<Id, Lanes> {
+fn games_of(p: &Person, n: u32) -> HashMap<Id, Play> {
     let p = p.phone.lock().unwrap();
     let log = &p.contact(n).unwrap().log;
     let bad = log.values().find(|e| e.play.as_ref().is_some_and(|p| p.bad));
     assert!(bad.is_none(), "nobody cheated: {bad:?}");
-    log.values().filter_map(|e| Some((e.id, e.play.as_ref()?.lanes.clone()))).collect()
+    log.values().filter_map(|e| Some((e.id, Play::clone(e.play.as_ref()?)))).collect()
 }
 
 impl World {
@@ -256,7 +265,7 @@ impl World {
                 }
             })
             .collect();
-        World { real, trouble, people, sent: vec![], arrived: HashMap::new(), count: 0 }
+        World { real, trouble, people, sent: vec![], arrived: HashMap::new(), count: 0, games: ALL }
     }
 
     fn now(&self) -> u64 {
@@ -389,12 +398,24 @@ impl World {
             mine.map(|e| (e.id, e.play.as_ref().unwrap().start.kind, p.view(n, e, None))).collect()
         };
         if open.is_empty() || d.below(12) == 0 {
-            let begins = Begins::from(d.below(3) as u8).unwrap();
-            let kind = 1 + d.below(9) as u8;
+            let begins = Begins::from(d.below(3) as u8).filter(|_| !self.games.toss).unwrap_or(Begins::Coin);
+            let kind = 1 + d.below(self.games.kinds) as u8;
             self.with(a, |p, now, r| p.start_game(n, kind, begins, now, r).unwrap());
             return;
         }
         let (id, kind, view) = &open[d.below(open.len())];
+        if has_rounds(*kind) {
+            // The program ends a round by itself when the time is over, also if nobody looks at it.
+            return self.with(a, |p, now, _| {
+                p.rounds_over(now, now * 1000, false);
+                if view.contains(&("phase", "ready".into())) {
+                    return p.begin_round(n, *id, now, now * 1000).unwrap();
+                }
+                let words = &view.iter().find(|(k, _)| *k == "words").unwrap().1;
+                let words: Vec<&str> = words.split(' ').collect();
+                p.find_word(n, *id, words[d.below(words.len())], now * 1000).unwrap();
+            });
+        }
         self.with(a, |p, now, _| {
             if view.contains(&("phase", "place".into())) {
                 return p.hide(n, *id, [d.below(6) as u8, 10, 20, 30, 40 + d.below(9) as u8], now).unwrap();
@@ -404,24 +425,30 @@ impl World {
         });
     }
 
-    /// Both phones have the same moves of every game that both have.
-    fn compare_games(&self) -> usize {
-        let mut count = 0;
+    /// Both phones have the same moves of every game that both have, or it has ended on both. Gives how many are the same, and
+    /// how many ended because they couldn't be finished.
+    fn compare_games(&self) -> (usize, usize) {
+        let (mut same, mut apart) = (0, 0);
         for a in &self.people {
             let who = |b: &usize| a.who[b];
             for b in a.who.keys() {
                 let mine: HashMap<_, _> = games_of(a, who(b));
                 let me = self.people.iter().position(|p| std::ptr::eq(p, a)).unwrap();
                 let theirs = games_of(&self.people[*b], self.people[*b].who[&me]);
-                for (id, lanes) in &mine {
-                    if let Some(l) = theirs.get(id) {
-                        assert_eq!(l, lanes, "{me} and {b}");
-                        count += 1;
+                for (x, y) in mine.iter().filter_map(|(id, x)| Some((x, theirs.get(id)?))) {
+                    if x.apart || y.apart {
+                        assert!(x.end().is_some() && y.end().is_some(), "{me} and {b}: {x:?} {y:?}");
+                        let twice = |p: &Person| p.phone.lock().unwrap().generation() >= 2;
+                        assert!(twice(a) || twice(&self.people[*b]), "{me} and {b}: nobody was replaced twice");
+                        apart += 1;
+                    } else {
+                        assert_eq!(x.lanes, y.lanes, "{me} and {b}");
+                        same += 1;
                     }
                 }
             }
         }
-        count
+        (same, apart)
     }
 
     /// The device names a new phone, for all contacts.
@@ -590,8 +617,11 @@ impl World {
     }
 }
 
-fn storm(seed: u64, breaks: bool) {
-    let mut w = World::new(seed, 4);
+const ALL: Games = Games { kinds: 14, toss: false };
+
+/// Gives how many games couldn't be finished.
+fn storm(seed: u64, breaks: bool, games: Games) -> usize {
+    let mut w = World { games, ..World::new(seed, 4) };
     let mut d = Dice(seed ^ 0xabcdef);
     for (a, b) in [(0, 1), (0, 2), (1, 2), (3, 0)] {
         w.meet(a, b);
@@ -651,25 +681,46 @@ fn storm(seed: u64, breaks: bool) {
     }
     w.all_turn(200);
     w.check(seed);
-    println!("{seed}: {} games are the same on both sides", w.compare_games());
+    let (same, apart) = w.compare_games();
+    println!("{seed}: {same} games are the same on both sides, {apart} couldn't be finished");
+    apart
 }
 
 #[test]
 fn weather() {
-    (0..12).for_each(|s| storm(s, false));
+    let apart: usize = (0..12).map(|s| storm(s, false, ALL)).sum();
+    assert_eq!(apart, 0, "nobody has lost anything");
 }
 
 #[test]
 fn storms() {
-    (100..112).for_each(|s| storm(s, true));
+    (100..112).for_each(|s| _ = storm(s, true, ALL));
+}
+
+/// In each of these somebody got a second new phone while a game was on. The other one still has the moves of the first
+/// phone, which the third one can't know. Such a game stayed open for ever, with another board on each side.
+#[test]
+fn replaced_twice_during_a_game() {
+    let old = Games { kinds: 9, toss: true };
+    for (seed, games) in [(269, Games { kinds: 13, toss: false }), (1561, old), (1715, old), (2003, old)] {
+        assert!(storm(seed, true, games) > 0, "{seed}: this isn't the storm that it was");
+    }
+}
+
+/// Here somebody's notes were set back, and the stream from the other one no longer fitted to them. A message between two others
+/// was skipped, and the writer heard that it had arrived.
+#[test]
+fn nothing_is_skipped_after_an_old_copy() {
+    storm(272, true, ALL);
 }
 
 #[test]
-#[ignore = "for a long run: STORMS=from-to"]
+#[ignore = "for a long run: STORMS=from-to, and TOSS=1 for the first nine games with a toss"]
 fn many_storms() {
     let v = std::env::var("STORMS").expect("STORMS=from-to");
     let (a, b) = v.split_once('-').unwrap();
-    (a.parse().unwrap()..b.parse().unwrap()).for_each(|s| storm(s, s % 3 != 0));
+    let games = if std::env::var("TOSS").is_ok() { Games { kinds: 9, toss: true } } else { ALL };
+    (a.parse().unwrap()..b.parse().unwrap()).for_each(|s| _ = storm(s, s % 3 != 0, games));
 }
 
 /// The longest text arrives whole, also if it isn't English. One letter more is refused, and nothing of it is kept.

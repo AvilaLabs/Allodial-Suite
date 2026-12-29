@@ -12,7 +12,6 @@ import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
-import android.media.MediaDataSource;
 import android.media.MediaFormat;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
@@ -49,6 +48,8 @@ final class Voice {
     private static String now = "";
     private static float speed = 1;
     private static Runnable changed = () -> { };
+    /** Hears which one has ended. */
+    static Consumer<String> after;
     private static AudioFocusRequest focus;
     private static AudioManager sound;
 
@@ -102,16 +103,7 @@ final class Voice {
                 .setOnAudioFocusChangeListener(x -> { if (x < 0 && x != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) quiet(); }).build();
             sound.requestAudioFocus(focus);
             p.setAudioAttributes(a);
-            p.setDataSource(new MediaDataSource() {
-                @Override public int readAt(long at, byte[] to, int off, int size) {
-                    if (at >= b.length) return -1;
-                    int k = (int) Math.min(size, b.length - at);
-                    System.arraycopy(b, (int) at, to, off, k);
-                    return k;
-                }
-                @Override public long getSize() { return b.length; }
-                @Override public void close() { }
-            });
+            p.setDataSource(Film.source(b));
             p.prepare();
         } catch (IOException | RuntimeException e) {
             p.release();
@@ -121,7 +113,10 @@ final class Voice {
         player = p;
         now = id;
         changed = tells;
-        p.setOnCompletionListener(x -> quiet());
+        p.setOnCompletionListener(x -> {
+            quiet();
+            if (after != null) after.accept(id);
+        });
         if (from > 0) p.seekTo((int) (from * p.getDuration()));
         p.start();
         if (speed != 1) p.setPlaybackParams(p.getPlaybackParams().setSpeed(speed));
@@ -295,7 +290,7 @@ final class Voice {
                 on.tell("It is still on its way.");
                 return;
             }
-            if (x > right() && plays(u.n.id)) {
+            if (x > right() && Voice.at(u.n.id) >= 0) {
                 Voice.faster();
                 invalidate();
                 return;
@@ -336,9 +331,19 @@ final class Voice {
                 c.drawLine(x, cy - half, x, cy + half, ink.stroke);
             }
             long ms = u.n.e.optLong("long");
+            String t = time(shown < 0 ? ms : (long) (ms * (1 - shown)));
+            float end = getWidth() - 13 * ink.d, mid = end - words.measureText("0:00") / 2;
             words.setColor(front);
-            String t = plays && speed != 1 ? (speed == 2 ? "2x" : "1.5x") : time(shown < 0 ? ms : (long) (ms * (1 - shown)));
-            c.drawText(t, getWidth() - 13 * ink.d - words.measureText(t), cy + words.getTextSize() * .36f, words);
+            if (at < 0) c.drawText(t, end - words.measureText(t), cy + words.getTextSize() * .36f, words);
+            else {
+                // How fast it plays, to tap, and under it how much is left.
+                String f = speed == 1 ? "1\u00d7" : speed == 2 ? "2\u00d7" : "1.5\u00d7";
+                r.set(mid - 17 * ink.d, cy - 19 * ink.d, mid + 17 * ink.d, cy + 1 * ink.d);
+                ink.fill.setColor(Look.mix(mine ? ink.accent : ink.on, front, .18f));
+                c.drawRoundRect(r, 10 * ink.d, 10 * ink.d, ink.fill);
+                c.drawText(f, mid - words.measureText(f) / 2, r.centerY() + words.getTextSize() * .36f, words);
+                c.drawText(t, mid - words.measureText(t) / 2, cy + 16 * ink.d, words);
+            }
             if (plays) postInvalidateOnAnimation();
         }
     }

@@ -1,7 +1,9 @@
 //! The way from the phone app to the keyboard's core. shim.c calls these from Java.
 //!
 //! What has to be quick, a touch above all, goes over as plain numbers. Everything with words in it goes through `keyboard_ask`, as UTF-8.
-//! All of it is called from one thread.
+//! All of it is called from one thread, but for the two that seal and open the file, which know nothing of the rest.
+
+mod seal;
 
 use suite_keyboard::board::{Board, Correct};
 use suite_keyboard::glide::Point;
@@ -80,7 +82,7 @@ pub unsafe extern "C" fn keyboard_back(b: *mut Open) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn keyboard_glide(b: *mut Open, way: *const f32, n: usize, case: i32, tall: f32) -> bool {
     let v = std::slice::from_raw_parts(way, n * 3);
-    let way: Vec<Point> = v.chunks_exact(3).map(|p| Point { x: p[0], y: p[1], t: p[2] }).collect();
+    let way: Vec<Point> = v.as_chunks::<3>().0.iter().map(|&[x, y, t]| Point { x, y, t }).collect();
     (*b).gliding().tall = tall;
     (*b).glide(&way, case.clamp(0, 2) as u8)
 }
@@ -151,4 +153,43 @@ pub unsafe extern "C" fn keyboard_ask(b: *mut Open, what: i32, arg: *const u8, l
 #[no_mangle]
 pub unsafe extern "C" fn keyboard_free(p: *mut u8, len: usize) {
     drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, len)));
+}
+
+unsafe fn give(all: Option<Vec<u8>>, out: *mut usize) -> *mut u8 {
+    let Some(all) = all else { return std::ptr::null_mut() };
+    *out = all.len();
+    Box::into_raw(all.into_boxed_slice()).cast()
+}
+
+/// Null if the key isn't one.
+///
+/// # Safety
+/// All three have as many bytes as it says. The answer has `out` bytes and goes back to `keyboard_free`.
+#[no_mangle]
+pub unsafe extern "C" fn keyboard_seal(
+    key: *const u8,
+    key_len: usize,
+    nonce: *const u8,
+    nonce_len: usize,
+    plain: *const u8,
+    len: usize,
+    out: *mut usize,
+) -> *mut u8 {
+    let part = |p, n| std::slice::from_raw_parts(p, n);
+    give(seal::seal(part(key, key_len), part(nonce, nonce_len), part(plain, len)), out)
+}
+
+/// Null if it wasn't sealed with this key, or was changed since.
+///
+/// # Safety
+/// As above.
+#[no_mangle]
+pub unsafe extern "C" fn keyboard_unseal(
+    key: *const u8,
+    key_len: usize,
+    file: *const u8,
+    len: usize,
+    out: *mut usize,
+) -> *mut u8 {
+    give(seal::open(std::slice::from_raw_parts(key, key_len), std::slice::from_raw_parts(file, len)), out)
 }
