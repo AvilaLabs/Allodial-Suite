@@ -124,6 +124,7 @@ final class Talk extends Page {
         JSONObject p = Person.find(on.state(), n);
         if (p != null) person = p;
         all = new FrameLayout(on);
+        all.setClipChildren(false);
         roll = new Roll(this, ink);
         all.addView(roll);
         top = Look.column(on);

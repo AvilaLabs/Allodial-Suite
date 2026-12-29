@@ -112,6 +112,7 @@ final class Write extends LinearLayout {
         line = new FrameLayout(on);
         line.addView(row);
         line.setClipChildren(false);
+        setClipToPadding(false);
         setClipChildren(false);
         addView(line, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         ready.set(0);

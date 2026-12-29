@@ -84,7 +84,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
     private Size size;
     private int sensor, held, round;
     private float zoom = 1, zoomMost = 1;
-    private boolean front, lit, canLight, films, filming, begins, wants, sound, closing, looking, shut;
+    private boolean two, front, lit, canLight, films, filming, begins, wants, sound, closing, looking, shut;
     private long since;
     private byte[] got;
     private Bitmap look;
@@ -130,7 +130,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         flip = Look.button(on, R.drawable.i_flip, -1, "Switch to the other camera", this::other);
         flip.setBackground(Look.round(0x33ffffff, Look.dp(on, 24)));
         LayoutParams p = new LayoutParams(one, one, Gravity.CENTER);
-        p.leftMargin = Look.dp(on, 216);
+        p.leftMargin = Look.dp(on, 118);
         f.addView(flip, p);
         foot.addView(f, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         modes = Look.row(on);
@@ -244,7 +244,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         modes.setVisibility(looking ? GONE : filming ? INVISIBLE : VISIBLE);
         ((View) shutter.getParent()).setVisibility(looking ? GONE : VISIBLE);
         choice.setVisibility(looking ? VISIBLE : GONE);
-        flip.setVisibility(filming ? INVISIBLE : VISIBLE);
+        flip.setVisibility(filming || !two ? INVISIBLE : VISIBLE);
         flash.setVisibility(looking || !canLight ? GONE : VISIBLE);
         save.setVisibility(looking ? VISIBLE : GONE);
         flash.setImageDrawable(Look.icon(on, R.drawable.i_flash, lit ? 0xffffd35c : -1));
@@ -271,6 +271,12 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         CameraManager m = on.getSystemService(CameraManager.class);
         try {
             id = null;
+            boolean a = false, b = false;
+            for (String c : m.getCameraIdList()) {
+                a |= lens(m, c, CameraCharacteristics.LENS_FACING_BACK);
+                b |= lens(m, c, CameraCharacteristics.LENS_FACING_FRONT);
+            }
+            two = a && b;
             for (String c : m.getCameraIdList())
                 if (lens(m, c, front ? CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK)) {
                     id = c;
