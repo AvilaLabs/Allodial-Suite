@@ -387,6 +387,7 @@ the same laptop, so a real network adds its own delay.
 | The app was ended by the system, updated, or the phone was restarted | it runs again by itself, and rings |
 | Ten quiet minutes | the phone still slept, the app kept it awake four times for 3 s, and the call after that rang |
 | Without the permission for notifications | the caller never sees *Ringing* |
+| A message to a phone that sleeps | shown after 9.5 minutes, once |
 
 The processor of an emulator never stops, though. Whether a packet wakes a certain phone, how long that takes, and what a night costs has to be measured on a phone.
 
