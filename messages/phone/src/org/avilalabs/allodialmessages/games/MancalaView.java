@@ -87,23 +87,28 @@ final class MancalaView extends GameView {
     private static boolean isStore(int i) { return i % 7 == PITS; }
 
     /** The middle of a pit or a store. */
-    private float along(int i) {
-        boolean ours = i / 7 == me();
+    private float along(int i) { return along(i, me()); }
+
+    private float across(int i) { return across(i, me()); }
+
+    private static float along(int i, int me) {
         float a = isStore(i) ? LONG - EDGE - SA - .012f : FIRST + (i % 7 + .5f) * STEP;
-        return ours ? a : LONG - a;
+        return i / 7 == me ? a : LONG - a;
     }
 
-    private float across(int i) {
+    private static float across(int i, int me) {
         float b = isStore(i) ? EDGE + SB + .012f : EDGE + PB + .012f;
-        return i / 7 == me() ? b : 1 - b;
+        return i / 7 == me ? b : 1 - b;
     }
 
     private float x(float a, float b) { return (lying ? a : b) * s; }
 
     private float y(float a, float b) { return (lying ? 1 - b : a) * s; }
 
-    private RectF box(int i) {
-        float ra = isStore(i) ? SA : PA, rb = isStore(i) ? SB : PB, x = x(along(i), across(i)), y = y(along(i), across(i));
+    private RectF box(int i) { return box(i, me()); }
+
+    private RectF box(int i, int me) {
+        float ra = isStore(i) ? SA : PA, rb = isStore(i) ? SB : PB, x = x(along(i, me), across(i, me)), y = y(along(i, me), across(i, me));
         float rx = (lying ? ra : rb) * s, ry = (lying ? rb : ra) * s;
         return new RectF(x - rx, y - ry, x + rx, y + ry);
     }
@@ -126,11 +131,12 @@ final class MancalaView extends GameView {
         }
         // The pits are the same for both, so the board is too.
         board = Stuff.kept("mancala" + (int) w + "," + (int) h + dark + live, () -> carve((int) w, (int) h));
-        rims = new Path[ALL];
-        for (int i = 0; i < ALL; i++) rims[i] = rim(box(i));
+        // Ours are always at the same place, whoever we are.
+        rims = new Path[PITS];
+        for (int i = 0; i < PITS; i++) rims[i] = rim(box(i, 0));
     }
 
-    private static final float BEND = 2.6f;
+    private static final float BEND = 2.6f, GLOSS = .16f;
 
     private static Path rim(RectF o) {
         Path q = new Path();
@@ -147,63 +153,76 @@ final class MancalaView extends GameView {
 
     /** One piece of wood with fourteen hollows, dot by dot. */
     private Bitmap carve(int w, int h) {
-        float less = live ? 1.4f : 1;
+        float less = live ? 1.6f : 1;
         int ww = Math.max(8, (int) (w / less)), hh = Math.max(8, (int) (h / less));
         // The grain goes along the board.
         int color = dark ? 0xff6a4d39 : 0xffbf9062, gw = Math.min(ww, hh), gh = Math.max(ww, hh);
-        Bitmap wood = Stuff.wood(gw * 2, gh * 2, color, 17, d * 2 / less);
+        Bitmap wood = Bitmap.createScaledBitmap(Stuff.wood(gw, gh, color, 17, d / less), gw, gh, true);
         int[] grain = new int[wood.getWidth() * wood.getHeight()], px = new int[ww * hh];
         wood.getPixels(grain, 0, wood.getWidth(), 0, 0, wood.getWidth(), wood.getHeight());
         RectF[] o = new RectF[ALL];
         for (int i = 0; i < ALL; i++) {
-            o[i] = box(i);
+            o[i] = box(i, 0);
             o[i].set(o[i].left / less, o[i].top / less, o[i].right / less, o[i].bottom / less);
         }
         float one = s / less, round = live ? .075f * one : 0, soft = .024f * one;
+        int gs = wood.getWidth();
+        float[] flat = Stuff.level(GLOSS);
         for (int y = 0; y < hh; y++) {
             for (int x = 0; x < ww; x++) {
-                float nx = 0, ny = 0, dim = 1, a = 1;
-                float ex = Math.max(0, Math.abs(x + .5f - ww / 2f) - (ww / 2f - round)), ey = Math.max(0, Math.abs(y + .5f - hh / 2f) - (hh / 2f - round));
+                int at = grain[w > h ? x * gs + y : y * gs + x];
                 if (live) {
-                    float far = (float) Math.hypot(ex, ey), in = round - far;
-                    a = clamp(in + .5f, 0, 1);
-                    if (a == 0) continue;
-                    if (in < soft && far > 0) {
-                        float k = (float) Math.pow(1 - in / soft, 1.5) * 1.2f / far;
-                        nx = ex * k * Math.signum(x - ww / 2f);
-                        ny = ey * k * Math.signum(y - hh / 2f);
+                    float ex = Math.max(0, Math.abs(x + .5f - ww / 2f) - (ww / 2f - round)), ey = Math.max(0, Math.abs(y + .5f - hh / 2f) - (hh / 2f - round));
+                    if (ex > 0 || ey > 0) {
+                        float far = (float) Math.hypot(ex, ey), in = round - far, a = clamp(in + .5f, 0, 1);
+                        if (a == 0) continue;
+                        if (in < soft) {
+                            float k = (float) Math.pow(clamp(1 - in / soft, 0, 1), 1.5) * 1.2f / far;
+                            px[y * ww + x] = Stuff.lit(at, ex * k * Math.signum(x - ww / 2f), ey * k * Math.signum(y - hh / 2f), 1, GLOSS, 1, a);
+                            continue;
+                        }
                     }
                 }
-                for (RectF b : o) {
-                    float rx = b.width() / 2, ry = b.height() / 2, u = (x + .5f - b.centerX()) / rx, v = (y + .5f - b.centerY()) / ry;
-                    if (Math.abs(u) > 1.08f || Math.abs(v) > 1.08f) continue;
-                    float au = Math.abs(u), av = Math.abs(v), q = (float) Math.pow(Math.pow(au, BEND) + Math.pow(av, BEND), 1 / BEND);
-                    if (q > 1.05f || q < 1e-3f) continue;
-                    // Away from the middle, straight across the rim.
-                    float gx = (float) Math.pow(au, BEND - 1) / rx * Math.signum(u), gy = (float) Math.pow(av, BEND - 1) / ry * Math.signum(v);
-                    float g = Math.max(1e-6f, (float) Math.hypot(gx, gy));
-                    gx /= g;
-                    gy /= g;
-                    if (q > 1) {
-                        // The edge was rounded by hand.
-                        float k = (1 - (q - 1) / .05f) * .5f;
-                        nx = -gx * k;
-                        ny = -gy * k;
-                    } else {
-                        float k = 1.75f * (float) Math.pow(q, 2.4) * (1 - .55f * smooth((q - .9f) / .1f));
-                        nx = -gx * k;
-                        ny = -gy * k;
-                        // The wall next to the lamp keeps the light from the floor.
-                        float near = clamp(-(gx * .6f + gy * .78f) + .12f, 0, 1);
-                        dim = 1 - .24f * smooth((1 - q) / .3f) - .30f * near * smooth((q - .25f) / .6f) * smooth((1 - q) / .06f);
-                    }
-                    break;
-                }
-                int tx = Math.min(wood.getWidth() - 1, w > h ? y : x), ty = Math.min(wood.getHeight() - 1, w > h ? x : y);
-                px[y * ww + x] = Stuff.lit(grain[ty * wood.getWidth() + tx], nx, ny, 1, .16f, dim, a);
+                px[y * ww + x] = Stuff.dot(at, flat[0], flat[1], 1);
             }
         }
+        for (RectF b : o) hollow(px, grain, gs, ww, hh, w > h, b);
         return Stuff.of(px, ww, hh);
+    }
+
+    /** One hollow with its rim. Everything that only depends on the row or on the column is worked out once. */
+    private static void hollow(int[] px, int[] grain, int gs, int ww, int hh, boolean wide, RectF b) {
+        float rx = b.width() / 2, ry = b.height() / 2, mx = b.centerX(), my = b.centerY();
+        int left = Math.max(0, (int) (mx - rx * 1.06f)), right = Math.min(ww, (int) (mx + rx * 1.06f) + 1);
+        int top = Math.max(0, (int) (my - ry * 1.06f)), bottom = Math.min(hh, (int) (my + ry * 1.06f) + 1);
+        float[] slope = new float[right - left], sum = new float[right - left];
+        for (int x = left; x < right; x++) {
+            float u = (x + .5f - mx) / rx, k = (float) Math.pow(Math.abs(u), BEND - 1);
+            slope[x - left] = k / rx * Math.signum(u);
+            sum[x - left] = k * Math.abs(u);
+        }
+        for (int y = top; y < bottom; y++) {
+            float v = (y + .5f - my) / ry, l = (float) Math.pow(Math.abs(v), BEND - 1), down = l / ry * Math.signum(v), rest = l * Math.abs(v);
+            for (int x = left; x < right; x++) {
+                float all = sum[x - left] + rest;
+                if (all > 1.14f || all < 1e-6f) continue;
+                float q = (float) Math.pow(all, 1 / BEND);
+                if (q > 1.05f) continue;
+                // Away from the middle, straight across the rim.
+                float gx = slope[x - left], gy = down, g = Math.max(1e-6f, (float) Math.sqrt(gx * gx + gy * gy)), k, dim = 1;
+                gx /= g;
+                gy /= g;
+                // The edge was rounded by hand.
+                if (q > 1) k = (1 - (q - 1) / .05f) * .5f;
+                else {
+                    k = 1.75f * (float) Math.pow(q, 2.4) * (1 - .55f * smooth((q - .9f) / .1f));
+                    // The wall next to the lamp keeps the light from the floor.
+                    float near = clamp(-(gx * .6f + gy * .78f) + .12f, 0, 1);
+                    dim = 1 - .24f * smooth((1 - q) / .3f) - .30f * near * smooth((q - .25f) / .6f) * smooth((1 - q) / .06f);
+                }
+                px[y * ww + x] = Stuff.lit(grain[wide ? x * gs + y : y * gs + x], -gx * k, -gy * k, 1, GLOSS, dim, 1);
+            }
+        }
     }
 
     /** A flat drop of glass. The light goes in above on the left and comes out below on the right. */
@@ -509,7 +528,7 @@ final class MancalaView extends GameView {
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth((k == held ? 2.6f : 1.6f) * d);
             p.setColor(Stuff.clear(0xffffe2ae, k == held ? .95f : .5f));
-            c.drawPath(rims[k], p);
+            c.drawPath(rims[i], p);
             p.setStyle(Paint.Style.FILL);
         }
         for (int i = 0; i < ALL; i++)
@@ -599,6 +618,11 @@ final class MancalaView extends GameView {
 
     // -- for somebody who can't see it
 
+    private String held(int player) {
+        int n = pits.get(store(player)).size();
+        return n == 0 ? "nothing" : stones(n);
+    }
+
     private static String stones(int n) { return n == 0 ? "empty" : n == 1 ? "1 stone" : n + " stones"; }
 
     private final Nodes nodes = new Nodes(this, to -> {
@@ -620,6 +644,6 @@ final class MancalaView extends GameView {
     @Override protected boolean dispatchHoverEvent(MotionEvent m) { return live && nodes.hover(m) || super.dispatchHoverEvent(m); }
 
     @Override String say() {
-        return "You have " + stones(pits.get(store(me())).size()) + " in your store, they have " + stones(pits.get(store(1 - me())).size()) + ".";
+        return "You have " + held(me()) + " in your store, they have " + held(1 - me()) + ".";
     }
 }
