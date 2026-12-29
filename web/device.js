@@ -43,7 +43,7 @@ const Device = (() => {
 
   const step = (n) => h('p', { class: 'device-step' }, `Step ${n} of 3`);
   const letters = (s) => h('p', { class: 'device-letters', 'aria-label': [...s].join(' ') }, h('span', {}, s.slice(0, 4)), h('span', {}, s.slice(4)));
-  const code = (bytes) => h('div', { class: 'device-code', role: 'img', 'aria-label': 'A code for the camera of the other device' }, Scan.write(bytes));
+  const code = (bytes) => h('div', { class: 'device-code' }, Scan.write(bytes, { level: 'M', label: 'A code for the camera of the other device' }));
 
   /** Looks for a code. `use` throws if it isn't the right one, and then this goes on looking. */
   function look(me, { n, title, text, more, use, none, left }) {
@@ -57,10 +57,10 @@ const Device = (() => {
         hint.textContent = 'One moment';
         try { await use(bytes); } catch (e) { if (now === me) hint.textContent = e.message; } finally { busy = false; }
       },
-      onfail(why) { failed = why || ''; if (shown && now === me) none(failed); },
+      onfail(why, kind) { failed = [why, kind]; if (shown && now === me) none(...failed); },
     });
     me.eye = eye;
-    if (failed !== null) return none(failed);
+    if (failed) return none(...failed);
     me.show(title, [step(n), say(text), h('div', { class: 'device-eye' }, eye), hint, more && note(more)], [left]);
     shown = true;
   }
@@ -68,8 +68,13 @@ const Device = (() => {
 
   function compare(me, { n, s, text, no, yes }) {
     const right = button('Yes, the same', async () => { right.disabled = true; await yes(); }, true);
-    me.show('Do both show the same letters?', [step(n), letters(s), say(text)], [button('No', no), right]);
+    const never = button('No', no);
+    never.dataset.back = ''; // what the back button of a phone presses
+    me.show('Do both show the same letters?', [step(n), letters(s), say(text)], [never, right]);
   }
+
+  /** Android asks about the camera only so many times. After that it can only be allowed in the settings. */
+  const allow = (kind) => onPhone && kind === 'refused' && h('p', {}, h('button', { class: 'link', onclick: Phone.settings }, 'Open the settings'));
 
   // ---- the new device ------------------------------------------------------------------------------------------------
 
@@ -79,13 +84,13 @@ const Device = (() => {
     const again = () => signIn(at), back = () => button('Back', () => { over(); at.back(); });
     const trouble = (title, text) => { over(); me.show(title, [say(text)], [back(), button('Start again', again, true)]); };
     const late = () => trouble('That took too long', 'A code counts for three minutes. What was made for it is forgotten, and nothing was opened.');
-    const none = (why) => { over(); me.show('The camera can’t be used', [say(why || 'Drive found no camera on this device, and it needs one to read the code of the other.'), say('You can type your words instead.')], [back(), h('span', {}, why ? button('Try again', again) : null, button('Type my words', () => at.words(), true))]); };
+    const none = (why, kind) => { over(); me.show('The camera can’t be used', [say(why || 'Drive found no camera on this device, and it needs one to read the code of the other.'), allow(kind), say('You can type your words instead.')], [back(), h('span', {}, why ? button('Try again', again) : null, button('Type my words', () => at.words(), true))]); };
     if (!(await sees())) return now === me && none();
     let mine;
     try { mine = await tell('new'); } catch (e) { return now === me && trouble('That didn’t work', e.message); }
     if (now !== me) return;
     until(me, late);
-    me.show('Show this to your other device', [step(1), say('Open Drive there, go to Computers and choose “Add a device”. Hold this code in front of its camera until that one shows a code too.'), code(mine.code), letters(mine.letters)],
+    me.show('Show this to your other device', [step(1), say('Open Drive there, press the picture at the top right and choose “Add a device”. Hold this code in front of its camera until that one shows a code too.'), code(mine.code), letters(mine.letters)],
       [back(), button('Read its code', read, true)]);
 
     function read() {
@@ -122,6 +127,10 @@ const Device = (() => {
 
   // ---- the device where Drive is open ---------------------------------------------------------------------------------
 
+  /** What the page about the computers, or about the phone, says of this. */
+  const section = () => h('div', { class: 'conn' }, h('strong', {}, 'A new device'), h('p', {}, 'It gets your key from this one, and you don’t have to type your words. Each of the two reads a code from the screen of the other.'),
+    h('button', { class: 'quiet edge', onclick: add }, 'Add a device'));
+
   function add() {
     const box = dialog('device-box');
     box.addEventListener('close', over);
@@ -136,7 +145,7 @@ const Device = (() => {
     const again = () => start(box), cancel = (text = 'Cancel') => button(text, () => box.shut());
     const trouble = (title, text) => { over(); me.show(title, [say(text)], [cancel('Close'), button('Start again', again, true)]); };
     const late = () => trouble('That took too long', 'What was begun here counts for three minutes. No device was added.');
-    const none = (why) => { over(); me.show('The camera can’t be used', [say(why || 'Drive found no camera on this device, and it needs one to read the code of the new one.'), say('Without it, open Drive on the new device with your words or with the Allodial Key app.')], [cancel('Close'), why && button('Try again', again, true)].filter(Boolean)); };
+    const none = (why, kind) => { over(); me.show('The camera can’t be used', [say(why || 'Drive found no camera on this device, and it needs one to read the code of the new one.'), allow(kind), say('Without it, open Drive on the new device with your words or with the Allodial Key app.')], [cancel('Close'), why && button('Try again', again, true)].filter(Boolean)); };
     me.show('Add a device', [say('One moment')], [cancel()]);
     if (!(await sees())) return now === me && none();
     let needs;
@@ -145,7 +154,7 @@ const Device = (() => {
     until(me, late);
     if (needs === 'password') password();
     else if (needs === 'app') app();
-    else me.show('Add a device', [say(needs === 'try' ? 'This Drive is under test words that everybody knows, so anybody can open it. The new device opens the same one.' : 'Drive opens here without asking, so whoever sits here can add a device. It can then read and change all your files.')], [cancel(), button('Continue', read, true)]);
+    else me.show('Add a device', [say(needs === 'try' ? 'This Drive is under test words that everybody knows, so anybody can open it. The new device opens the same one.' : `${onPhone ? 'Whoever holds this phone while Drive is open can add a device.' : 'Drive opens here without asking, so whoever sits here can add a device.'} It can then read and change all your files.`)], [cancel(), button('Continue', read, true)]);
 
     function password() {
       const field = h('input', { type: 'password', class: 'secret', placeholder: 'Password', 'aria-label': 'Password', autofocus: true, autocomplete: 'current-password' }), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');
@@ -188,5 +197,5 @@ const Device = (() => {
     }
   }
 
-  return { add, signIn, arrived };
+  return { add, section, signIn, arrived };
 })();

@@ -1110,7 +1110,7 @@ function realComputers() {
   fill();
   page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening Drive with the same Allodial Key. A browser that has forgotten its storage counts as a new one.'),
     rows,
-    h('div', { class: 'conn' }, h('strong', {}, 'A new device'), h('p', {}, 'It gets your key from this one, and you don’t have to type your words. Each of the two reads a code from the screen of the other.'), h('button', { class: 'quiet edge', onclick: Device.add }, 'Add a device')),
+    Device.section(),
     ...(real.desktop ? [folderHere()] : []),
     h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')),
     h('div', { class: 'conn' }, h('strong', {}, HERE), h('p', {}, ['words', 'device'].includes(S.how) && !S.kept ? 'Your key is kept here, locked with your password, and Drive asks for that each time it starts. While it’s open, somebody else who can use it can read your files.' : S.kept ? 'The key to your files is in the keyring of this computer, which opens with your login. Somebody else who can use your computer after that can read them.' : 'It doesn’t keep the key to your files, so Drive asks for it each time it starts. While it’s open, somebody else who can use it can read them.'), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
@@ -1186,6 +1186,7 @@ function theNextKey(box, it, then, how = S.how) {
   if (how === 'try' || S.given) return then();
   const cancel = h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), only = it ? `, and those aren’t on ${it}` : '';
   // This one got its key from another device, so nobody knows yet where the words are.
+  if (how === 'device' && Phone) how = 'words'; // the app isn't there on a phone
   if (how === 'device') return void box.replaceChildren(h('h2', {}, 'Where is your key?'), h('p', {}, `The new key comes from your Allodial Key${only}.`), h('div', { class: 'ways' }, way('In the Allodial Key app', 'Also if you have a signing device', () => theNextKey(box, it, then, 'app')), way('On paper', 'Type your 12 or 24 words', () => theNextKey(box, it, then, 'words'))), h('div', { class: 'actions end' }, cancel));
   if (how === 'words') {
     const f = wordsField(async (w) => { await real.keys.words(w); then(); });
@@ -1312,7 +1313,7 @@ function firstStart(how, number) {
   function welcome() {
     step(h('h1', {}, 'Your files, and only yours'),
       h('p', {}, 'Your Allodial Key opens everything. There is no account, and nobody else has your key.'),
-      h('div', { class: 'ways' }, way('Create an Allodial Key', `12 words to write down${Phone ? ' on paper' : ', and a password'}`, create, true), Phone ? way('I have an Allodial Key', 'Type its 12 or 24 words', () => typed(back(welcome))) : way('I have an Allodial Key', 'In the app, on a signing device, or as words', have)),
+      h('div', { class: 'ways' }, way('Create an Allodial Key', `12 words to write down${Phone ? ' on paper' : ', and a password'}`, create, true), way('I have an Allodial Key', Phone ? 'On another device, or as words' : 'In the app, on a signing device, or as words', have)),
       real && h('p', { class: 'note' }, 'This is an early version, so keep another copy of what you put in. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'look around'), ' with test words that everybody knows.'));
   }
   async function create() {
@@ -1322,7 +1323,7 @@ function firstStart(how, number) {
     write();
   }
   function have() {
-    step(h('h1', {}, 'Where is your key?'), h('div', { class: 'ways' }, real && way('Sign in with another device', 'One where Drive is open. Each reads a code from the other', device, true), way('In the Allodial Key app', 'Also if you have a signing device. The app asks if Drive may open', key, !real), way('On paper', 'Type your 12 or 24 words', typed)), h('div', { class: 'actions' }, back(welcome)));
+    step(h('h1', {}, 'Where is your key?'), h('div', { class: 'ways' }, real && way('Sign in with another device', 'One where Drive is open. Each reads a code from the other', device, true), !Phone && way('In the Allodial Key app', 'Also if you have a signing device. The app asks if Drive may open', key, !real), way('On paper', 'Type your 12 or 24 words', typed)), h('div', { class: 'actions' }, back(welcome)));
   }
   const device = () => Device.signIn({ step, back: have, words: typed, choose });
   /** `now` says what it is for, and `but` goes on when the answer isn't enough, or gives a reason why nothing can. */
