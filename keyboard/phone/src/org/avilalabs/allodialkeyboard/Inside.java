@@ -86,6 +86,11 @@ public final class Inside {
 
     public static void put(Context c, String what, int is) { Set.put(c, what, is); }
 
+    /** The signs of money to choose from as "money", the first of them ₿. */
+    public static String[] money() { return Set.MONEY.split(""); }
+
+    public static boolean bitcoin(Context c) { return Set.money(c) == '₿'; }
+
     public static String[] grounds() { return Tone.names(); }
 
     public void buzz() { Buzz.press(panel); }

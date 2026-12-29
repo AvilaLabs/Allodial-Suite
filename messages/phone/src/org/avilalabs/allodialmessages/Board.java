@@ -23,7 +23,7 @@ final class Board implements Layer {
     private Inside inside;
     private Field to;
     private Insets bars = Insets.NONE;
-    private boolean ours = true, wanted, learns, asked, drags;
+    private boolean ours = true, wanted, learns, asked, drags, picks;
     /** The one of the phone was asked for this once, and had come already. */
     private boolean once, came;
     private float grip;
@@ -109,6 +109,29 @@ final class Board implements Layer {
         ask(f, 6);
     }
 
+    /** Android's list of the keyboards it allows. It shows that only to a window that takes its keyboard, so this one does until the list is there. */
+    void pick() {
+        picks = once = true;
+        look();
+        pick(8);
+    }
+
+    private void pick(int more) {
+        box.postDelayed(() -> {
+            if (!picks || !on.hasWindowFocus()) return;
+            if (more == 0) picked();
+            else {
+                on.getSystemService(InputMethodManager.class).showInputMethodPicker();
+                pick(more - 1);
+            }
+        }, 120);
+    }
+
+    private void picked() {
+        picks = once = false;
+        look();
+    }
+
     /** The window has a connection only after its next frame. */
     private void ask(Field f, int more) {
         f.postDelayed(() -> {
@@ -186,6 +209,7 @@ final class Board implements Layer {
 
     /** Something else is written to while another window is in front, maybe with the same keyboard. */
     void focus(boolean has) {
+        if (has && picks) picked();
         if (!wanted) return;
         if (has) begin();
         else inside.leave();

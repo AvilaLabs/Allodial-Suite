@@ -217,6 +217,7 @@ public final class MainActivity extends Activity {
         slide(k, "Height", Set.height(this), 80, 130, 5, i -> i + " %", i -> Set.put(this, "height", i));
         choose(k, "Width", Set.hand(this), new String[] {"Full", "For the left hand", "For the right hand"}, i -> Set.put(this, "hand", i));
         flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
+        choose(k, "Money sign", Set.MONEY.indexOf(Set.money(this)), Set.MONEY.split(""), i -> Set.put(this, "money", i));
         flip(k, "Show the key over the finger", null, "preview", true);
         flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
         choose(k, "Color of the ground", Math.min(Set.tint(this), Tone.names().length - 1), Tone.names(), i -> Set.put(this, "tint", i));

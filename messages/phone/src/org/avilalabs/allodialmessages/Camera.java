@@ -156,7 +156,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         words.setMinHeight(Look.dp(on, 48));
         words.setGravity(Gravity.CENTER_VERTICAL);
         words.setPadding(Look.dp(on, 17), Look.dp(on, 10), Look.dp(on, 17), Look.dp(on, 11));
-        words.addTextChangedListener(new Coin());
+        words.addTextChangedListener(new Coin(on));
         words.setVisibility(GONE);
         Look.add(foot, words, 0);
         LinearLayout.LayoutParams wide = (LinearLayout.LayoutParams) words.getLayoutParams();

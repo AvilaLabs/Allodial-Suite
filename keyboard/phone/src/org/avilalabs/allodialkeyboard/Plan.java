@@ -44,18 +44,21 @@ final class Plan {
     final boolean digits;
     final int rows;
     private final boolean phones;
+    /** The sign of money that is at hand. The others are behind it. */
+    private final char money;
 
     private static final String[] ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    /** The signs that lie at the same places on the next page. */
+    /** The signs that lie at the same places on the next page. Where the first one of money is, the chosen one is put. */
     private static final String[] UNDER = {"1234567890", "@#₿_&-+()", "*\"':;!?"};
     private static final String[] ONE = {"1234567890", "@#₿_&-+()/", "*\"':;!?"}, TWO = {"~`|•√π÷×§∆", "£¢€¥^°={}\\", "%©®™✓[]"};
 
-    Plan(int page, boolean digits, int kind) { this(page, digits, kind, false); }
+    Plan(int page, boolean digits, int kind) { this(page, digits, kind, false, '₿'); }
 
     /** `kind` is what the field is for: 0 anything, 1 an address of a page, 2 one of a person. `phones` adds the way to the phone's own keyboard. */
-    Plan(int page, boolean digits, int kind, boolean phones) {
+    Plan(int page, boolean digits, int kind, boolean phones, char money) {
         this.page = page;
         this.phones = phones;
+        this.money = money;
         this.digits = digits && page == LETTERS;
         rows = this.digits ? 5 : 4;
         switch (page) {
@@ -75,7 +78,7 @@ final class Plan {
             float left = r == 0 ? 0 : r == 1 ? .5f : 1.5f;
             for (int i = 0; i < ROWS[r].length(); i++) {
                 char c = ROWS[r].charAt(i);
-                String under = digits && r == 0 ? "" : String.valueOf(UNDER[r].charAt(i));
+                String under = digits && r == 0 ? "" : String.valueOf(is(UNDER[r].charAt(i)));
                 add(c, left + i, r, 1, under + accents(c), String.valueOf(c), under.isEmpty() ? null : under);
             }
         }
@@ -95,10 +98,16 @@ final class Plan {
         add(ENTER, 8.5f, 3, 1.5f, "", null, null);
     }
 
-    private void sign(char c, float x, float y) { add(c, x, y, 1, around(c), String.valueOf(c), null); }
+    private char is(char c) { return c == '₿' ? money : c; }
+
+    private void sign(char c, float x, float y) {
+        // On the next page, the same sign has nothing behind it.
+        String more = c == money && page == SIGNS ? "₿$€£¥¢₹₩".replace(String.valueOf(c), "") : around(c);
+        add(c, x, y, 1, more, String.valueOf(c), null);
+    }
 
     private void signs(String[] rows) {
-        for (int r = 0; r < 3; r++) for (int i = 0; i < rows[r].length(); i++) sign(rows[r].charAt(i), i + (r == 2 ? 1.5f : 0), r);
+        for (int r = 0; r < 3; r++) for (int i = 0; i < rows[r].length(); i++) sign(is(rows[r].charAt(i)), i + (r == 2 ? 1.5f : 0), r);
         add(page == SIGNS ? TO_MORE : TO_SIGNS, 0, 2, 1.5f, "", page == SIGNS ? "=\\<" : "?123", null);
         add(DELETE, 8.5f, 2, 1.5f, "", null, null);
         bottom(TO_LETTERS, "ABC", page == SIGNS ? ',' : '<', false);
@@ -142,7 +151,6 @@ final class Plan {
 
     private static String around(char c) {
         return switch (c) {
-            case '₿' -> "$€£¥¢₹₩";
             case '1' -> "¹½⅓¼⅛";
             case '2' -> "²⅔";
             case '3' -> "³¾⅜";

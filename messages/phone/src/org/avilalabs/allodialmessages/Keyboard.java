@@ -49,7 +49,9 @@ final class Keyboard extends Page {
         String why = on.board.chosen() == Board.AUTO ? on.board.why() : null;
         if (why != null) say(c, why, 12);
         if (!ours) {
-            learned(Look.card(c, 22));
+            k = Look.card(c, 22);
+            money(k);
+            learned(k);
             return;
         }
         TextView t = say(c, "Voice typing and GIFs are only in your phone's own. Hold the comma and slide to the small keyboard to have it once.", 14);
@@ -79,6 +81,7 @@ final class Keyboard extends Page {
         turn(k, "Height", "height", 100, new int[] {80, 90, 100, 110, 120, 130}, i -> i + " %");
         turn(k, "Width", "hand", 0, new int[] {0, 1, 2}, i -> new String[] {"Full", "For the left hand", "For the right hand"}[i]);
         flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
+        money(k);
         flip(k, "Show the key over the finger", null, "preview", true);
         flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
         turn(k, "Buzz", "buzz", -1, new int[] {-1, 0, 20, 40, 60, 80, 100}, i -> i < 0 ? "As the phone does" : i == 0 ? "None" : i + " %");
@@ -104,7 +107,7 @@ final class Keyboard extends Page {
 
     private void elsewhere() {
         if (spread() > 0) {
-            all().showInputMethodPicker();
+            on.board.pick();
             return;
         }
         Sheet s = new Sheet(on, "Use it in other apps too");
@@ -119,6 +122,14 @@ final class Keyboard extends Page {
             on.startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
         }), 18);
         Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    }
+
+    /** Two dollar signs are for those whose keyboard has no ₿, and nobody who chose another sign wants them changed. */
+    private void money(LinearLayout k) {
+        String[] all = Inside.money();
+        int[] each = new int[all.length];
+        for (int i = 0; i < each.length; i++) each[i] = i;
+        turn(k, "Money sign", "money", 0, each, i -> i == 0 ? all[0] + ". Two dollar signs in a row become it too." : all[i]);
     }
 
     private void learned(LinearLayout k) {

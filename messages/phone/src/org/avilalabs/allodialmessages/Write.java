@@ -118,7 +118,7 @@ final class Write extends LinearLayout {
         setClipChildren(false);
         addView(line, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         ready.set(0);
-        field.addTextChangedListener(new Coin());
+        field.addTextChangedListener(new Coin(on));
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }

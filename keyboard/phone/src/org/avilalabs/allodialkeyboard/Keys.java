@@ -187,7 +187,7 @@ final class Keys extends View {
     }
 
     private int planned() {
-        return typist.page * 100 + (digits() ? 50 : 0) + typist.kind * 10 + Set.hand(getContext());
+        return typist.page * 100 + (digits() ? 50 : 0) + typist.kind * 10 + Set.hand(getContext()) + Set.money(getContext()) * 1000;
     }
 
     private void plan() {
@@ -195,7 +195,7 @@ final class Keys extends View {
         if (is == made && plan != null || getWidth() == 0) return;
         made = is;
         stale = true;
-        plan = new Plan(typist.page, digits(), typist.kind, around.another());
+        plan = new Plan(typist.page, digits(), typist.kind, around.another(), Set.money(getContext()));
         int hand = flat() ? 0 : Set.hand(getContext());
         // A hand's width at most, on tablets and on phones that lie on their side
         float all = getWidth(), use = Math.min(all, flat() ? 700 * dp : 600 * dp);

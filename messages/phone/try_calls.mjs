@@ -27,13 +27,20 @@ async function until(what, f, ms = 25000) {
   return v;
 }
 
+/** The keys of the app's own keyboard, as they were seen the last time. They are no part of the pages. */
+let board = [];
 function screen() {
+  const all = everything();
+  board = all.filter((n) => n.key);
+  return all.filter((n) => !n.key);
+}
+function everything() {
   sh('rm -f /data/local/tmp/seen.xml; uiautomator dump /data/local/tmp/seen.xml');
   const words = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
   return [...sh('cat /data/local/tmp/seen.xml').matchAll(/<node (?:"[^"]*"|'[^']*'|[^'">])*>/g)].map(([n]) => {
     const at = (k) => { const m = new RegExp(` ${k}=(?:"([^"]*)"|'([^']*)')`).exec(n); return words(m?.[1] ?? m?.[2] ?? ''); };
     const [a, b, c, d] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(n).slice(1).map(Number);
-    return { says: at('text') || at('content-desc'), left: a, top: b, right: c, low: d };
+    return { key: at('class').endsWith('Keyboard$Key'), says: at('text') || at('content-desc'), left: a, top: b, right: c, low: d };
   }).filter((n) => n.says && n.right > n.left && n.low > n.top);
 }
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
@@ -58,7 +65,7 @@ async function type(s) {
     for (const t = Date.now(); Date.now() - t < 12000 && !screen().some((n) => n.says.includes(so));) await sleep(200);
   }
 }
-const noKeys = async () => { if (/mInputShown=true/.test(sh('dumpsys input_method'))) { sh('input keyevent BACK'); await sleep(900); } };
+const noKeys = async () => { screen(); if (board.length > 20 || /mInputShown=true/.test(sh('dumpsys input_method'))) { sh('input keyevent BACK'); await sleep(900); } };
 const picture = async (name) => { if (shots) { await sleep(300); writeFileSync(join(shots, `${name}.png`), raw('exec-out', 'screencap', '-p')); } };
 
 const ours = [];

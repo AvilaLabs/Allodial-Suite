@@ -45,6 +45,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Where Android leads to from its list of keyboards. -->
+        <activity-alias android:name=".KeyboardPage" android:targetActivity=".MainActivity" android:exported="true" />
         <activity
             android:name=".CallPage"
             android:theme="@style/Call"

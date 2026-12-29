@@ -246,8 +246,10 @@ public final class MainActivity extends Activity {
     }
 
     private void told(Intent i) {
-        if (i.getBooleanExtra("keyboard", false) && state.optBoolean("ready")) {
+        boolean listed = i.getComponent() != null && i.getComponent().getClassName().endsWith(".KeyboardPage");
+        if ((listed || i.getBooleanExtra("keyboard", false)) && state.optBoolean("ready")) {
             i.removeExtra("keyboard");
+            i.setClass(this, MainActivity.class);
             keyboard();
             if (front() instanceof Keyboard k) k.outside = true;
         }
