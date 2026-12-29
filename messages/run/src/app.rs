@@ -874,7 +874,7 @@ fn short(e: &Entry) -> String {
         Body::Said(What::File { file, .. }) if video(file) => "Video".into(),
         Body::Said(What::File { file, .. }) if file.picture.is_some() => "Photo".into(),
         Body::Said(What::File { file, .. }) => file.name.clone(),
-        Body::Said(What::Ask { .. }) => "Prove it".into(),
+        Body::Said(What::Ask { .. }) => "Check who it is".into(),
         Body::Said(What::Game(s)) => suite_messages::games::name(s.kind).unwrap_or("A game").into(),
         Body::Said(_) => "Something this version doesn't know".into(),
     }

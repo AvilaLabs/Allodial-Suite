@@ -9,16 +9,16 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Prove it: you ask, they press a button on their own device, and you know. */
+/** Whether it is really them: you ask, they confirm it on their own device, and you know. */
 final class Prove {
     private Prove() { }
 
     static void ask(MainActivity on, int n, String who) {
-        Sheet s = new Sheet(on, "Is it really " + who + "?");
+        Sheet s = new Sheet(on, "Check that it's really " + who);
         s.in.addView(new Way(on, who), 2, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(on, 132)));
         ((LinearLayout.LayoutParams) s.in.getChildAt(2).getLayoutParams()).topMargin = Look.dp(on, 14);
-        Look.add(s.in, Look.text(on, "Somebody who took " + who + "'s phone or copies " + who + "'s voice doesn't have the device, so they can't answer.", 15, R.color.mid), 12);
-        EditText e = Look.add(s.in, Look.field(on, "What is it about?", false), 16);
+        Look.add(s.in, Look.text(on, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't.", 15, R.color.mid), 12);
+        EditText e = Look.add(s.in, Look.field(on, "What is it about? For example, the new address", false), 16);
         TextView t = Look.add(s.in, Look.text(on, "", 14, R.color.dim), 8);
         t.setVisibility(View.GONE);
         e.addTextChangedListener(new TextWatcher() {
@@ -28,7 +28,7 @@ final class Prove {
                 String now = x.toString();
                 on.act(() -> Core.json("plain", now), r -> {
                     boolean same = r.optString("text").equals(now.trim());
-                    t.setText(same ? "" : "The device can only show it like this: " + r.optString("text"));
+                    t.setText(same ? "" : "Their key can only show it like this: " + r.optString("text"));
                     t.setVisibility(same ? View.GONE : View.VISIBLE);
                 });
             }
@@ -45,8 +45,8 @@ final class Prove {
         Way(MainActivity on, String who) {
             super(on);
             ink = new Ink(on);
-            says = new String[] {"You ask", (who.length() > 9 ? "They press" : who + " presses"), "You know"};
-            setContentDescription("You ask. " + who + " presses a button on their device. Then you know.");
+            says = new String[] {"You ask", (who.length() > 9 ? "They confirm" : who + " confirms"), "You know"};
+            setContentDescription("You ask. " + who + " confirms it with their key. Then you know.");
             for (int i = 0; i < 3; i++) (step[i] = new Spring(0, .003f, v -> invalidate())).like(.46f, .66f);
         }
 

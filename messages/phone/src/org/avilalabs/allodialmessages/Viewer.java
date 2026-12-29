@@ -74,7 +74,7 @@ final class Viewer extends FrameLayout implements Layer {
         top.addView(new View(on), new LinearLayout.LayoutParams(Look.dp(on, 48), 1));
         addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         foot = Look.row(on);
-        foot.addView(Look.button(on, R.drawable.i_forward, -1, "Send on", () -> {
+        foot.addView(Look.button(on, R.drawable.i_forward, -1, "Forward", () -> {
             Note n = now();
             close();
             talk.forward(java.util.List.of(n));

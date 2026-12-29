@@ -31,6 +31,9 @@ final class GamePage extends Page {
     private TextView title, score, status, more;
     private Party party;
     private boolean asking, again, first = true, leaving;
+    /** I have played, and whether I touched the screen after that. */
+    private boolean moved, stays;
+    private final Runnable home = this::home;
     /** What was cheered for already. */
     private String cheered = "";
 
@@ -110,6 +113,10 @@ final class GamePage extends Page {
         board.hurry = () -> show.skip();
         board.setOnClickListener(v -> show.skip());
         root.setOnClickListener(v -> show.skip());
+        root.touched = () -> {
+            if (moved) stays = true;
+            root.removeCallbacks(home);
+        };
         return root;
     }
 
@@ -152,6 +159,7 @@ final class GamePage extends Page {
 
     @Override boolean leave(Runnable then) {
         leaving = true;
+        if (card == null && on.front() instanceof Talk t) card = t.shown(id());
         GameView small = small();
         if (small == null || !small.getGlobalVisibleRect(new Rect())) {
             root.whole();
@@ -173,6 +181,7 @@ final class GamePage extends Page {
         private final Path path = new Path();
         private final RectF from = new RectF(), now = new RectF();
         private final MainActivity on;
+        private Runnable touched = () -> { };
         private View small;
         private GameView board;
         private float at = 1;
@@ -182,6 +191,11 @@ final class GamePage extends Page {
             super(on);
             this.on = on;
             setClipChildren(false);
+        }
+
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent m) {
+            if (m.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) touched.run();
+            return super.dispatchTouchEvent(m);
         }
 
         void open(GameView small, GameView board, Runnable then) {
@@ -339,12 +353,24 @@ final class GamePage extends Page {
                 on.main.post(show::refused);
                 throw x;
             }
-        }, r -> update(on.state()));
+        }, r -> {
+            moved = true;
+            stays = false;
+            update(on.state());
+        });
+    }
+
+    /** After my move there is nothing more to do here, so it goes back to the conversation, unless somebody touches the board. */
+    private void home() {
+        if (!moved || stays || leaving || show.busy() || Games.over(e) || e.optBoolean("turn") || on.front() != this) return;
+        on.back();
     }
 
     private void seen() {
         words();
         if (leaving) return;
+        root.removeCallbacks(home);
+        if (moved && !stays) root.postDelayed(home, 900);
         if (e.optInt("seen") < e.optInt("steps") || e.optInt("steps") == 0) on.command("watched", n, id());
         on.command("looked", n);
         if (Games.over(e) && !cheered.equals(id())) {
@@ -428,6 +454,12 @@ final class GamePage extends Page {
         });
     }
 
+    /** The board only opens if there is something to do on it. Otherwise the game is a message like any other. */
+    static void begun(MainActivity on, Talk talk, JSONObject e) {
+        if (e.optBoolean("turn")) on.push(new GamePage(on, talk.n, e, talk.name(), null));
+        else talk.newest();
+    }
+
     /** Starts one and gives what is known about it. */
     static void start(MainActivity on, int n, int kind, int begins, String who, java.util.function.Consumer<JSONObject> then) {
         on.act(() -> {
@@ -453,7 +485,7 @@ final class GamePage extends Page {
                 g.close();
                 play("");
             }), 18);
-            Look.add(g.in, Look.pill(on, Look.PLAIN, "Go on playing", g::close), 6);
+            Look.add(g.in, Look.pill(on, Look.PLAIN, "Keep playing", g::close), 6);
         });
     }
 

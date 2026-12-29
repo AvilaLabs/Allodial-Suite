@@ -97,6 +97,7 @@ final class Write extends LinearLayout {
         row.addView(box, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         addView(row);
         ready.set(0);
+        field.addTextChangedListener(new Coin());
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
@@ -178,7 +179,7 @@ final class Write extends LinearLayout {
         LayoutParams p = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
         p.leftMargin = Look.dp(on, 12);
         strip.addView(c, p);
-        strip.addView(Look.button(on, R.drawable.i_close, ink.dim, "Leave it", this::leave), new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
+        strip.addView(Look.button(on, R.drawable.i_close, ink.dim, "Cancel", this::leave), new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
         open.go(1);
     }
 
@@ -194,10 +195,10 @@ final class Write extends LinearLayout {
         if (edit == null) before = text();
         reply = null;
         edit = n;
-        strip(R.drawable.i_edit, "Change the message", n.text);
+        strip(R.drawable.i_edit, "Edit message", n.text);
         put(n.text);
         send.setImageDrawable(Look.icon(on, R.drawable.i_check, ink.onAccent));
-        send.setContentDescription("Change it");
+        send.setContentDescription("Save");
         look();
         on.showKeys(field);
     }
@@ -272,14 +273,14 @@ final class Write extends LinearLayout {
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(Look.dp(on, 6), Look.dp(on, 5), Look.dp(on, 10), Look.dp(on, 6));
             setBackgroundColor(ink.main);
-            addView(Look.button(on, R.drawable.i_trash, ink.mid, "Throw it away", () -> away(true)),
+            addView(Look.button(on, R.drawable.i_trash, ink.mid, "Delete", () -> away(true)),
                 new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
             loud = new Loud();
             addView(loud, new LayoutParams(0, Look.dp(on, 48), 1));
             stop = Look.button(on, R.drawable.i_pause, ink.mid, "Stop and listen", this::listen);
             addView(stop, new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
             ImageView go = round(R.drawable.i_up, ink.accent, ink.onAccent);
-            go.setContentDescription("Send it");
+            go.setContentDescription("Send");
             go.setAccessibilityDelegate(Look.BUTTON);
             go.setOnClickListener(v -> {
                 send = true;
@@ -293,7 +294,7 @@ final class Write extends LinearLayout {
                 ms = from().ms;
                 if (thrown) return;
                 if (b == null) {
-                    on.tell("The microphone doesn't work.");
+                    on.tell("The microphone isn't working.");
                     spoken(this);
                 } else if (send) sent();
                 else {
@@ -335,7 +336,7 @@ final class Write extends LinearLayout {
         private void sent() {
             Voice.quiet();
             if (ms < 600) {
-                on.tell("That was too short. Tap, speak, and tap the arrow.");
+                on.tell("That was too short.");
                 spoken(this);
                 return;
             }

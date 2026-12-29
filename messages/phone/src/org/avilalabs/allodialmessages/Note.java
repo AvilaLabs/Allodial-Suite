@@ -72,9 +72,9 @@ final class Note {
 
     String said() {
         return switch (kind) {
-            case "file" -> picture() ? "Picture" : text;
+            case "file" -> picture() ? e.optBoolean("video") ? "Video" : "Photo" : text;
             case "voice" -> "Voice message";
-            case "ask" -> "Prove it: " + text;
+            case "ask" -> "Check who it is: " + text;
             default -> hidden() ? "Hidden message" : text;
         };
     }

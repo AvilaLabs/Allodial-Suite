@@ -274,6 +274,10 @@ public final class MainActivity extends Activity {
             boolean open = false;
             Page x = pages.peek();
             open |= x instanceof Talk t && t.n == n || x instanceof GamePage g && g.shows(n, p.optString("last_id"));
+            if (pages.peek() instanceof People && banner != null) {
+                banner.close();
+                banner = null;
+            }
             if (open || pages.peek() instanceof People && layers.isEmpty() || device != null || guard != null) continue;
             if (banner != null && banner.say(p)) continue;
             if (banner != null) banner.close();

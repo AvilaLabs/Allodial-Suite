@@ -44,6 +44,9 @@ final class Talk extends Page {
     private LinearLayout top;
     private Face face;
     private TextView name, under, bar, day;
+    /** Something that would be good to do, and that nobody has to. */
+    private LinearLayout offer;
+    private String offered = "";
     private Roll roll;
     private Write write;
     private Sky sky;
@@ -96,6 +99,14 @@ final class Talk extends Page {
         return c;
     }
 
+    /** Its card, if it is in sight. */
+    GameCard shown(String id) {
+        for (Line l : roll.lines()) if (l.body instanceof GameCard g && g.is(id)) return g;
+        return null;
+    }
+
+    void newest() { roll.toEnd(true); }
+
     private final java.util.LinkedHashMap<String, GameCard> cards = new java.util.LinkedHashMap<>(16, .75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, GameCard> e) { return size() > 12; }
     };
@@ -137,13 +148,20 @@ final class Talk extends Page {
         r.addView(who, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))),
             new LinearLayout.LayoutParams(dp(48), dp(48)));
-        r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Prove it", this::ask), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Check who it is", this::ask), new LinearLayout.LayoutParams(dp(48), dp(48)));
         top.addView(r);
         bar = Look.text(on, "", 14, R.color.red);
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(dp(16), dp(2), dp(16), dp(10));
         bar.setVisibility(View.GONE);
         top.addView(bar);
+        offer = Look.row(on);
+        offer.setPadding(dp(16), dp(6), dp(6), dp(6));
+        offer.setBackground(Look.round(on.getColor(R.color.side), dp(18)));
+        offer.setVisibility(View.GONE);
+        LinearLayout.LayoutParams o = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        o.setMargins(dp(12), 0, dp(12), dp(8));
+        top.addView(offer, o);
         top.setBackground(new Edge(ink.main, true));
         all.addView(top, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         day = Look.weight(Look.text(on, "", 12, R.color.mid), 550);
@@ -240,14 +258,39 @@ final class Talk extends Page {
         name.setText(People.name(p));
         name.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, p.optBoolean("muted") ? small(R.drawable.i_mute) : null, null);
         name.setCompoundDrawablePadding(dp(5));
-        under.setText(gone > 0 ? "New messages disappear after " + timeName(gone) : People.standing(p));
+        under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : People.standing(p));
         String st = p.optString("standing");
-        String trouble = !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection to the host. Nothing goes out."
-            : st.equals("copied") ? "Somebody else writes with your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
+        String trouble = !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
+            : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
+        offer(p, st);
         pull();
+    }
+
+    private void offer(JSONObject p, String st) {
+        String who = People.name(p), key = "offer" + n;
+        boolean waits = st.equals("answered"), check = st.equals("connected") && !p.optBoolean("met") && !p.optBoolean("compared")
+            && !p.optString("words").isEmpty() && !on.kept(key, false);
+        String words = waits ? "Waiting for " + who + "'s phone. You can write already." : check ? "Make sure it's really " + who + ". Compare four words on a call." : "";
+        if (words.equals(offered)) return;
+        offered = words;
+        offer.removeAllViews();
+        offer.setVisibility(words.isEmpty() ? View.GONE : View.VISIBLE);
+        if (words.isEmpty()) return;
+        TextView t = Look.text(on, words, 14, R.color.mid);
+        t.setPadding(0, dp(6), dp(8), dp(6));
+        Look.add(offer, t, 0, 0, 1);
+        if (!check) return;
+        TextView b = Look.pill(on, Look.PLAIN, "Compare", () -> on.push(new Person(on, n)));
+        b.setTextColor(ink.accent);
+        b.setTextSize(15);
+        Look.add(offer, b, 0, LayoutParams.WRAP_CONTENT, 0);
+        offer.addView(Look.button(on, R.drawable.i_close, ink.dim, "Not now", () -> {
+            on.keep(key, true);
+            offer(person, st);
+        }), new LinearLayout.LayoutParams(dp(44), dp(48)));
     }
 
     private android.graphics.drawable.Drawable small(int icon) {
@@ -541,7 +584,7 @@ final class Talk extends Page {
             there.go(roll.count() > 0 && !roll.atEnd() ? 1 : 0);
             if (count == missed) return;
             count = missed;
-            setContentDescription(count == 0 ? "To the newest" : count + " new. To the newest");
+            setContentDescription(count == 0 ? "Go to the newest" : count + " new. Go to the newest");
             invalidate();
         }
 
@@ -701,7 +744,7 @@ final class Talk extends Page {
     }
 
     void speak() {
-        on.allow(android.Manifest.permission.RECORD_AUDIO, write::speak, "Without the microphone there are no spoken messages.");
+        on.allow(android.Manifest.permission.RECORD_AUDIO, write::speak, "Voice messages need the microphone.");
     }
 
     void spoken(byte[] sound, long ms, byte[] waves) {
@@ -856,18 +899,17 @@ final class Talk extends Page {
     void change(Note x) { write.change(x); }
 
     void takeBack(Note x) {
-        Sheet s = new Sheet(on, "Take it back?");
-        Look.add(s.in, Look.text(on, "It goes from both phones, and both of you see that a message was taken back. If they have read it, they have "
-            + "read it.", 15, R.color.mid), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Take it back", () -> {
+        Sheet s = new Sheet(on, "Unsend this message?");
+        Look.add(s.in, Look.text(on, "It goes away on both phones, and a line says that something was there. " + name() + " may have seen it already.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Unsend", () -> {
             s.close();
             on.command("take-back", n, x.id);
         }), 18);
-        Look.add(s.in, Look.pill(on, Look.PLAIN, "Leave it", s::close), 4);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
     }
 
     void history(Note x) {
-        Sheet s = new Sheet(on, "What it said before");
+        Sheet s = new Sheet(on, "Earlier versions");
         JSONArray b = x.e.optJSONArray("before");
         for (int i = 0; b != null && i < b.length(); i++) {
             JSONObject o = b.optJSONObject(i);
@@ -879,12 +921,12 @@ final class Talk extends Page {
 
     void link(String where) {
         // Nothing is opened before all of the address was shown.
-        Sheet s = new Sheet(on, "Open this address?");
+        Sheet s = new Sheet(on, "Open this link?");
         TextView t = Look.add(s.in, Look.text(on, where, 16, R.color.mid), 10);
         t.setTextIsSelectable(true);
         if (!where.contains("@")) Look.add(s.in, Look.text(on,
-            "This app hasn't looked at it. The other side sees your address on the internet when you open it.", 14, R.color.dim), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, where.contains("@") ? "Write to it" : "Open in the browser", () -> {
+            "The website will see your internet address when you open it.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, where.contains("@") ? "Write an email" : "Open in browser", () -> {
             s.close();
             Line.open(on, Note.address(where));
         }), 16);
@@ -949,35 +991,35 @@ final class Talk extends Page {
 
     private void fetch(Note x) {
         if (x.mine || x.e.optBoolean("coming")) return;
-        Sheet s = new Sheet(on, "Fetch this now?");
-        Look.add(s.in, Look.text(on, "Smaller files are fetched by everybody on the host, so that nobody can tell whose they are. If you fetch this "
-            + "one now, the host sees that you want what the other one stored.", 15, R.color.mid), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Fetch it", () -> {
+        Sheet s = new Sheet(on, "Download this?");
+        Look.add(s.in, Look.text(on, "It's too large to come by itself. If you download it, the server can see that you want what " + name()
+            + " put there.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Download", () -> {
             s.close();
             on.command("want", n, x.id);
         }), 16);
     }
 
     void delete(java.util.Collection<Note> all) {
-        Sheet s = new Sheet(on, all.size() == 1 ? "Delete it here?" : "Delete " + all.size() + " messages here?");
-        Look.add(s.in, Look.text(on, "They go from this phone only. " + name() + " keeps theirs.", 15, R.color.mid), 8);
+        Sheet s = new Sheet(on, all.size() == 1 ? "Delete for you?" : "Delete " + all.size() + " messages for you?");
+        Look.add(s.in, Look.text(on, "Only this phone forgets " + (all.size() == 1 ? "it. " : "them. ") + name() + " keeps a copy.", 15, R.color.mid), 8);
         ArrayList<Note> l = new ArrayList<>(all);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
             s.close();
             choosing(null);
             for (Note x : l) on.command("delete", n, x.id);
         }), 18);
-        Look.add(s.in, Look.pill(on, Look.PLAIN, "Keep", s::close), 4);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
     }
 
     void forward(java.util.Collection<Note> all) {
         ArrayList<Note> l = new ArrayList<>(all);
         l.sort(Talk::order);
         for (Note x : l) if (!x.is("text") && !x.e.optBoolean("whole")) {
-            on.tell("Not all of it is here yet.");
+            on.tell("Not all of it has arrived yet.");
             return;
         }
-        People.choose(on, l.size() == 1 ? "Send it on to" : "Send " + l.size() + " messages on to", p -> {
+        People.choose(on, l.size() == 1 ? "Forward to" : "Forward " + l.size() + " messages to", p -> {
             choosing(null);
             int to = p.optInt("n");
             on.act(() -> {
@@ -1046,8 +1088,8 @@ final class Talk extends Page {
     private void tooled() {
         tools.removeAllViews();
         int k = chosen.size();
-        tools.addView(Look.button(on, R.drawable.i_close, ink.ink, "End choosing", () -> choosing(null)), new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView t = Look.weight(Look.text(on, k == 0 ? "Choose messages" : k + " chosen", 16, R.color.ink), 500);
+        tools.addView(Look.button(on, R.drawable.i_close, ink.ink, "Cancel", () -> choosing(null)), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView t = Look.weight(Look.text(on, k == 0 ? "Select messages" : k + " selected", 16, R.color.ink), 500);
         t.setPadding(dp(6), 0, 0, 0);
         t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         tools.addView(t, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
@@ -1060,13 +1102,13 @@ final class Talk extends Page {
             for (Note x : l) s.append(s.length() == 0 ? "" : "\n").append(x.text);
             People.copy(on, s.toString());
             choosing(null);
-            on.tell("Copied.");
+            on.tell("Copied");
         }), new LinearLayout.LayoutParams(dp(48), dp(48)));
         boolean goes = k > 0;
         for (Note x : chosen.values()) goes &= x.is("text") || x.is("file") || x.is("voice");
-        if (goes) tools.addView(Look.button(on, R.drawable.i_forward, ink.ink, "Send on", () -> forward(chosen.values())),
+        if (goes) tools.addView(Look.button(on, R.drawable.i_forward, ink.ink, "Forward", () -> forward(chosen.values())),
             new LinearLayout.LayoutParams(dp(48), dp(48)));
-        if (k > 0) tools.addView(Look.button(on, R.drawable.i_trash, ink.ink, "Delete here", () -> delete(chosen.values())),
+        if (k > 0) tools.addView(Look.button(on, R.drawable.i_trash, ink.ink, "Delete for me", () -> delete(chosen.values())),
             new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
@@ -1134,6 +1176,8 @@ final class Talk extends Page {
         Date d = new Date(at * 1000);
         if (DateUtils.isToday(at * 1000)) return DateFormat.getTimeFormat(on).format(d);
         if (DateUtils.isToday(at * 1000 + DateUtils.DAY_IN_MILLIS)) return "Yesterday";
+        long since = System.currentTimeMillis() - at * 1000;
+        if (since > 0 && since < 6 * DateUtils.DAY_IN_MILLIS) return DateUtils.formatDateTime(on, at * 1000, DateUtils.FORMAT_SHOW_WEEKDAY);
         return DateUtils.formatDateTime(on, at * 1000, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
     }
 

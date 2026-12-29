@@ -104,7 +104,7 @@ final class Add extends Page {
             }
             on.act(() -> Core.json("accept", l.getText(), name.getText()), r -> {
                 s.close();
-                instead(new Person(on, r.optInt("n"), Person.FAR));
+                instead(new Talk(on, r.optInt("n")));
             });
         }), 16);
     }

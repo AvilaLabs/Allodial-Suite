@@ -115,7 +115,7 @@ final class GameSheet extends Sheet {
         Look.add(in, who, 18);
         Look.add(in, Look.pill(on, Look.FULL, "Play", () -> {
             close();
-            GamePage.start(on, talk.n, kind, begins, talk.name(), e -> on.push(new GamePage(on, talk.n, e, talk.name(), null)));
+            GamePage.start(on, talk.n, kind, begins, talk.name(), e -> GamePage.begun(on, talk, e));
         }), 12);
         Look.rise(in, 8);
     }
