@@ -8,6 +8,7 @@ const NAMES = { select: 'Select', highlight: 'Highlight', underline: 'Underline'
 const KEYS = { v: 'select', h: 'highlight', u: 'underline', s: 'strike', n: 'note', t: 'text', d: 'draw', r: 'box', o: 'oval', l: 'line', a: 'arrow', x: 'tick' };
 const COLORS = { Yellow: [1, 0.86, 0.25], Green: [0.45, 0.85, 0.45], Blue: [0.15, 0.4, 0.9], Pink: [0.96, 0.5, 0.72], Red: [0.8, 0.1, 0.1], Grey: [0.45, 0.45, 0.45], Black: [0, 0, 0] };
 const css = (c) => (c?.length === 3 ? `rgb(${c.map((v) => Math.round(v * 255)).join(' ')})` : c?.length === 1 ? `rgb(${Array(3).fill(Math.round(c[0] * 255)).join(' ')})` : '#000');
+const HINTS = { highlight: 'Wipe over the words.', underline: 'Wipe under the words.', strike: 'Wipe over the words.', note: 'Tap where the note goes.', text: 'Tap where the text goes.', tick: 'Tap where it goes.', cross: 'Tap where it goes.', dot: 'Tap where it goes.', box: 'Pull it over the page.', oval: 'Pull it over the page.', line: 'Pull it over the page.', arrow: 'Pull it to where it points.' }; // on a phone
 const TEXTUAL = new Set(['highlight', 'underline', 'strike']), SHAPES = new Set(['box', 'oval', 'line', 'arrow']), SIGNS = new Set(['tick', 'cross', 'dot']);
 const START = { highlight: { color: COLORS.Yellow }, underline: { color: COLORS.Green }, strike: { color: COLORS.Red }, note: { color: COLORS.Yellow }, text: { color: COLORS.Black, size: 12 }, draw: { color: COLORS.Blue, width: 2 }, box: { color: COLORS.Red, width: 2 }, oval: { color: COLORS.Red, width: 2 }, line: { color: COLORS.Red, width: 2 }, arrow: { color: COLORS.Red, width: 2 }, tick: { color: COLORS.Black, size: 14 }, cross: { color: COLORS.Black, size: 14 }, dot: { color: COLORS.Black, size: 14 } };
 const when = (d) => (d ? d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
@@ -18,11 +19,11 @@ class Tools {
     const { el } = app.view;
     el.addEventListener('pointerdown', (e) => this.down(e)); el.addEventListener('pointermove', (e) => this.move(e)); el.addEventListener('pointerup', (e) => this.up(e)); el.addEventListener('pointercancel', () => this.stop());
     el.addEventListener('contextmenu', (e) => this.context(e)); el.addEventListener('dblclick', (e) => e.preventDefault()); el.addEventListener('dragstart', (e) => e.preventDefault());
-    el.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { this.stop(); const [a, b] = e.touches; this.pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, z: app.view.scale, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; } }, { passive: true });
+    el.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { this.stop(); const [a, b] = e.touches; this.view.was = null; this.pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, z: app.view.scale, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; } }, { passive: true });
     el.addEventListener('touchmove', (e) => {
       if (this.pinch && e.touches.length === 2) { if (e.cancelable) e.preventDefault(); const [a, b] = e.touches, p = this.pinch, x = (a.clientX + b.clientX) / 2, y = (a.clientY + b.clientY) / 2, z = p.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / p.d; cancelAnimationFrame(p.wait); p.wait = requestAnimationFrame(() => { if (Math.abs(z / app.view.scale - 1) > 0.01) app.view.zoomTo(z, [x, y]); el.scrollLeft -= x - p.x; el.scrollTop -= y - p.y; p.x = x; p.y = y; }); } else if (this.act) e.preventDefault();
     }, { passive: false });
-    el.addEventListener('touchend', (e) => { if (e.touches.length < 2) this.pinch = null; });
+    el.addEventListener('touchend', (e) => { if (e.touches.length < 2 && this.pinch) { this.pinch = null; if (app.hand && app.view.k < app.view.fits) app.view.glide(() => { app.view.zoom = 'width'; app.view.layout(app.view.keep()); }); } });
   }
   get view() { return this.app.view; } get doc() { return this.app.book.doc; }
   style(kind) { return { ...START[kind], ...this.app.prefs.marks?.[kind] }; }
@@ -36,6 +37,7 @@ class Tools {
     if (kind === 'picture') { this.app.pickPicture(); return; }
     this.kind = kind; this.crop = null; this.view.el.dataset.tool = kind; this.pick(null); this.view.el.style.cursor = '';
     if (kind !== 'select') this.view.select(null);
+    if (this.app.hand && HINTS[kind]) toast(HINTS[kind]);
     this.app.bars.tool();
   }
 
@@ -73,7 +75,7 @@ class Tools {
     }
     Object.assign(this.box.style, this.view.spot(x, m.rect));
     if (ends && this.may(m)) [0, 2].forEach((k) => { const [a, b, c, d] = m.rect, [l, t, r, u] = Pdf.around(x.m, m.rect), [px, py] = Pdf.put(x.m, ends[k], ends[k + 1]), i = h('i', { 'data-grip': k ? 'end' : 'start' }); i.style.left = `${(px - l) / (r - l) * 100}%`; i.style.top = `${(py - t) / (u - t) * 100}%`; this.box.append(i); });
-    x.over.append(this.box);
+    x.over.append(this.box); this.box.classList.toggle('alpdf-slim', this.box.offsetWidth < 90); this.box.classList.toggle('alpdf-low', this.box.offsetHeight < 90);
   }
   /** Which marks the page is drawn without, as they are being moved or written. */
   lifted(x) { return [...this.held.values()].filter((o) => o.x === x && o.up).map((o) => o.num); }
@@ -139,7 +141,11 @@ class Tools {
     if (!act) { if (e.pointerType !== 'touch') this.hover(e); return; }
     if (e.pointerId !== act.id) return;
     const far = Math.hypot(e.clientX - act.x, e.clientY - act.y);
-    if (act.kind === 'wait') { if (far > 10) this.stop(); return; }
+    if (act.kind === 'wait') {
+      if (far <= 10) return; const l = this.app.hand && TEXTUAL.has(this.kind) && Math.abs(e.clientX - act.x) > Math.abs(e.clientY - act.y) && view.letter(act.p.i, act.p.x, act.p.y);
+      if (!l || l.far > 3) { this.stop(); return; }
+      clearTimeout(act.timer); view.select(null); this.act = { ...act, kind: 'sel', from: { i: act.p.i, at: l.at }, moved: true, e }; this.extend(e); return;
+    }
     if (!act.moved && far < 4) return;
     act.moved = true; act.e = e;
     if (act.kind === 'sel') { this.extend(e); this.edge(); return; }
@@ -180,7 +186,10 @@ class Tools {
   up(e) {
     const { act, view } = this; if (!act || e.pointerId !== act.id) return;
     this.act = null; clearTimeout(act.timer); const { sheet: x } = act.p;
-    if (act.kind === 'wait') { const l = this.linkAt(act.p); if (act.had) { this.pick(act.had); if (act.had.m.kind === 'note' || act.had.m.text) this.card(); } else if (l) this.follow(l); else { this.pick(null); view.select(null); } return; }
+    if (act.kind === 'wait') { const l = this.linkAt(act.p); if (act.had) { this.pick(act.had); if (act.had.m.kind === 'note' || (act.had.m.text && !(this.app.hand && act.had.m.kind === 'text'))) this.card(); } else if (l) this.follow(l); else {
+        const now = performance.now(), { tapped: t } = this, had = this.on || view.sel; this.tapped = { t: now, x: e.clientX, y: e.clientY }; this.pick(null); view.select(null);
+        if (this.app.hand && !had && t && now - t.t < 320 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 24) { this.tapped = null; view.twice(e.clientX, e.clientY); }
+      } return; }
     if (act.kind === 'sel') {
       if (!act.moved && !act.word && !view.sel) { const l = this.linkAt(act.p); if (act.had) { this.pick(act.had); if (act.had.m.text || act.had.m.replies) this.card(); } else if (l && this.kind === 'select') this.follow(l); } else if (view.sel && TEXTUAL.has(this.kind)) this.markText(this.kind);
       this.grips(e.pointerType === 'touch'); return;
@@ -191,11 +200,11 @@ class Tools {
       if (what === 'crop') { if (!small) { this.crop = { x, r }; this.drawCrop(); this.app.bars.tool(); } return; }
       if (what === 'black') { if (!small) this.addBlack([{ id: x.id, r }]); return; }
       if (what === 'text') { this.writeText(null, { x, p, r: small ? null : r }); return; }
-      if (small) { toast('Draw it with the button held down.'); return; }
+      if (small) { toast(this.app.hand ? HINTS[what] : 'Draw it with the button held down.'); return; }
       this.put(p.i, what === 'line' || what === 'arrow' ? { kind: what, points: [p.x, p.y, c, d] } : { kind: what, rect: r }, (o) => { this.choose('select'); this.pick(o); }); return;
     }
     const { o } = act;
-    if (!act.moved) { if (act.kind === 'mark' && (o.m.kind === 'note' || (o.m.kind === 'text' && this.click?.num === o.num && performance.now() - this.click.t < 450))) { if (o.m.kind === 'note') this.card(); else this.writeText(o); } this.click = { t: performance.now(), x: e.clientX, y: e.clientY, n: 1, num: o.num }; return; }
+    if (!act.moved) { if (act.kind === 'mark' && (o.m.kind === 'note' || (o.m.kind === 'text' && this.app.hand) || (o.m.kind === 'text' && this.click?.num === o.num && performance.now() - this.click.t < 450))) { if (o.m.kind === 'note') this.card(); else this.writeText(o); } this.click = { t: performance.now(), x: e.clientX, y: e.clientY, n: 1, num: o.num }; return; }
     this.draft(x); if (this.box) this.box.style.visibility = '';
     const to = act.line || act.to; if (!to) return this.settle(o);
     this.app.do(act.kind === 'mark' ? 'Move a mark' : 'Another size', (t) => { if (act.line) { t.edit(o.m.ref, (q) => q.set('L', act.line.map((v) => +v.toFixed(3)))); Pdf.changeMark(t, o.m.ref, { width: o.m.d.dict('BS')?.num('W', 1) || 1 }); } else if (act.kind === 'size' && o.m.kind === 'text') Pdf.changeMark(t, o.m.ref, { rect: to }); else Pdf.moveMark(t, o.m.ref, to); });
@@ -258,15 +267,15 @@ class Tools {
     };
     let timer = 0;
     this.write = { ...st, kept: o ? `${was} ${st.size} ${st.color} ${rect}` : '', keep, area, x, set: (c) => { Object.assign(this.write, c); look(); keep(); area.focus(); }, get ref() { return ref; }, done: () => {
-      clearTimeout(timer); const { write } = this; if (!write) return; write.keep(); this.write = null;
+      clearTimeout(timer); const { write } = this; if (!write) return; this.view.lean(); write.keep(); this.write = null;
       if (!area.value.trim() && ref && this.doc.get(ref)) this.app.do('Delete a mark', (t) => { Pdf.dropMarks(t, x.page.ref, [ref.num]); return true; }, { join: `write:${ref.num}` });
       const h0 = ref && this.held.get(ref.num); if (h0) { h0.up = false; h0.end = x.v; x.have = null; h0.el = area; area.readOnly = true; this.view.pump(); } else area.remove();
       this.app.bars.tool();
     } };
     area.addEventListener('input', () => { fit(); clearTimeout(timer); timer = setTimeout(keep, 500); });
     area.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); this.write.done(); this.choose('select'); this.view.el.focus({ preventScroll: true }); } else if ((e.ctrlKey || e.metaKey) && 'zyfps'.includes(e.key.toLowerCase())) { if (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y') return; this.write.done(); this.app.key(e); } });
-    area.addEventListener('blur', () => setTimeout(() => { if (this.write?.area === area && !this.app.el.contains(document.activeElement?.closest?.('.alpdf-props'))) this.write.done(); }, 0));
-    if (o) this.hold(o.num, x); this.pick(null); x.over.append(area); look(); area.focus({ preventScroll: true }); this.app.bars.tool();
+    area.addEventListener('blur', () => setTimeout(() => { if (this.write?.area === area && !this.app.el.contains(document.activeElement?.closest?.('.alpdf-props')) && !document.activeElement?.closest?.('.alpdf-dye')) this.write.done(); }, 0));
+    if (o) this.hold(o.num, x); this.pick(null); x.over.append(area); look(); area.focus({ preventScroll: true }); this.app.bars.tool(); this.view.lean(() => [x.i, rect, this.write?.size || 12]);
   }
   /** The page is drawn without this mark while it is written. */
   hold(num, x) { this.held.set(num, { num, x, up: true }); x.have = null; this.view.pump(); }
@@ -378,8 +387,8 @@ class Fill {
       e.addEventListener('input', () => { e.dataset.dirty = '1'; this.wait.add(keep); clearTimeout(timer); timer = setTimeout(keep, 500); }); e.addEventListener('blur', keep);
     }
     e.style.fontSize = `calc(var(--k) * ${(size || Math.max(4, Math.min(12, f.many ? 12 : tall * 0.66))).toFixed(2)}px)`;
-    e.addEventListener('focus', () => { this.app.tools.pick(null); if (!off && !this.app.may()) { e.blur(); return; } this.show(x, f, s, true); e.classList.add('open'); });
-    e.addEventListener('blur', () => { e.dataset.v = x.v; x.have = null; this.app.view.pump(); });
+    e.addEventListener('focus', () => { this.app.tools.pick(null); if (!off && !this.app.may()) { e.blur(); return; } this.show(x, f, s, true); e.classList.add('open'); if (!['tick', 'radio'].includes(f.kind) && e.tagName !== 'SELECT') this.app.view.lean(() => [x.i, r, size || Math.max(4, Math.min(12, f.many ? 12 : tall * 0.66))]); });
+    e.addEventListener('blur', () => { if (this.app.view.leans) this.app.view.lean(); e.dataset.v = x.v; x.have = null; this.app.view.pump(); });
     return e;
   }
   show(x, f, s, force = false) {

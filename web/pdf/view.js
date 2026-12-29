@@ -40,16 +40,16 @@ class Sheet {
   tell(notes) {
     if (!this.said || this.notes.join() === notes.join() && this.said.firstChild) return;
     this.notes = notes;
-    this.said.replaceChildren(...(notes.length ? [h('p', {}, notes.join(' '), ' ', ui.button('Open it with the browser’s own viewer', () => this.view.app.browserView(), 'alpdf-text'))] : []));
+    this.said.replaceChildren(...(notes.length ? [h('p', {}, notes.join(' '), ' ', !Pdf.inApp() && ui.button('Open it with the browser’s own viewer', () => this.view.app.browserView(), 'alpdf-text'))] : []));
   }
 }
 
 class View {
   constructor(app) {
-    this.app = app; this.sheets = []; this.zoom = app.prefs.zoom || 'width'; this.k = 96 / 72; this.at = 0; this.sel = null;
+    this.app = app; this.sheets = []; this.zoom = (!app.hand && app.prefs.zoom) || 'width'; this.k = 96 / 72; this.at = 0; this.sel = null;
     this.stack = h('div', { class: 'alpdf-stack' }); this.el = h('div', { class: 'alpdf-view', tabindex: '0', role: 'document', 'aria-label': 'The pages' }, this.stack);
     let wait = 0; this.el.addEventListener('scroll', () => { wait ||= requestAnimationFrame(() => { wait = 0; this.look(); }); }, { passive: true });
-    this.sizes = new ResizeObserver(() => { const w = this.el.clientWidth, t = this.el.clientHeight; if (!w || (w === this.wide && t === this.tall)) return; if (this.sheets.length) this.layout(this.keep()); }); this.sizes.observe(this.el);
+    this.sizes = new ResizeObserver(() => { const w = this.el.clientWidth, t = this.el.clientHeight; if (!w || (w === this.wide && t === this.tall)) return; if (this.sheets.length) { this.layout(this.keep()); if (this.leans) this.reveal(...this.leans()); } }); this.sizes.observe(this.el);
     this.el.addEventListener('wheel', (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); this.turn = (this.turn || 0) - e.deltaY * (e.deltaMode ? 20 : 1); this.zoomTo(this.scale * Math.exp(Math.max(-0.4, Math.min(0.4, -e.deltaY * (e.deltaMode ? 0.05 : 0.0025)))), [e.clientX, e.clientY]); }, { passive: false });
   }
   get doc() { return this.app.book.doc; }
@@ -77,13 +77,15 @@ class View {
     const x = this.sheets.find((q) => q.id === to.id) || this.sheets[Math.min(to.i, this.sheets.length - 1)]; if (!x) return;
     this.el.scrollTop = x.top + to.fy * x.h * this.k - to.cy; if (this.stack.offsetWidth > this.el.clientWidth) this.el.scrollLeft = x.el.offsetLeft + to.fx * x.w * this.k - to.cx;
   }
+  /** How large the pages are if they are as wide as the window. */
+  get fits() { const wide = this.el.clientWidth; return Math.min((wide - (wide < 700 ? 12 : 40)) / Math.max(...this.sheets.map((x) => x.w)), 1.35 * 96 / 72); }
   layout(to = null) {
     const wide = this.el.clientWidth, tall = this.el.clientHeight; if (!wide || !this.sheets.length) return; this.wide = wide; this.tall = tall;
     const side = wide < 700 ? 6 : 20, most = Math.max(...this.sheets.map((x) => x.w)), all = this.sheets.reduce((n, x) => n + x.h, 0);
     let k = this.zoom === 'width' ? Math.min((wide - 2 * side) / most, 1.35 * 96 / 72) : this.zoom === 'page' ? Math.min((wide - 2 * side) / most, (tall - 2 * GAP) / Math.max(...this.sheets.map((x) => x.h))) : this.zoom * 96 / 72;
     // Browsers can't show anything that is higher than some million dots.
     k = Math.max(0.05, Math.min(k, 8 * 96 / 72, 16e6 / all));
-    this.k = k; const w = Math.max(wide, Math.ceil(most * k) + 2 * side); let top = GAP;
+    this.k = k; const w = Math.max(wide, Math.ceil(most * k - (this.app.hand ? 0.01 : 0)) + 2 * side); let top = GAP;
     this.stack.style.setProperty('--k', k); this.stack.style.width = `${w}px`;
     for (const x of this.sheets) { x.top = top; const pw = Math.round(x.w * k), ph = Math.round(x.h * k); Object.assign(x.el.style, { top: `${top}px`, left: `${Math.round((w - pw) / 2)}px`, width: `${pw}px`, height: `${ph}px` }); top += ph + GAP; }
     this.stack.style.height = `${top}px`;
@@ -91,8 +93,22 @@ class View {
   }
   zoomTo(z, at = null) {
     const to = this.keep(at || (() => { const r = this.el.getBoundingClientRect(); return [r.left + this.el.clientWidth / 2, r.top + this.el.clientHeight / 2]; })());
-    this.zoom = typeof z === 'number' ? Math.max(0.1, Math.min(8, z)) : z; this.app.keepPrefs({ zoom: typeof z === 'number' ? this.zoom : z }); this.layout(to);
+    this.zoom = typeof z === 'number' ? Math.max(0.1, Math.min(8, z)) : z; if (!this.app.hand) this.app.keepPrefs({ zoom: typeof z === 'number' ? this.zoom : z }); this.layout(to);
   }
+  /** On a phone a page is as wide as the screen, and then nobody can read what they write on it. `at` tells the page, the box in it, and the
+   *  size of the letters. Without it the pages go back to how they were, if nobody goes on writing somewhere else. */
+  lean(at = null) {
+    if (!this.app.hand) return; clearTimeout(this.leaves); this.leans = at && (() => at().slice(0, 2));
+    if (!at) { if (this.was) this.leaves = setTimeout(() => { const { was } = this; if (!was || this.dead) return; this.was = null; this.zoom = was; this.glide(() => this.layout(this.keep())); }, 250); return; }
+    const k = 16 / Math.max(4, at()[2]); if (this.k < k * 0.9) { this.was ??= this.zoom; this.glide(() => { this.zoom = Math.min(8, k * 72 / 96); this.layout(); this.reveal(...this.leans()); }, at()[0]); } else this.reveal(...this.leans());
+  }
+  /** Goes to another size without a jump. */
+  glide(f, i = this.at) {
+    const x = this.sheets[i], a = x.el.getBoundingClientRect(); f(); const b = x.el.getBoundingClientRect(); if (ui.still() || !b.width || Math.abs(a.width - b.width) < 2) return;
+    x.el.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 180, easing: ui.EASE });
+  }
+  /** Twice on the same place shows it large, and twice again the whole width. */
+  twice(cx, cy) { const to = this.keep([cx, cy]); this.glide(() => { this.zoom = this.k > this.fits * 1.1 ? 'width' : Math.max(this.fits * 2.2, 1.5) * 72 / 96; this.layout(to); }); }
   zoomStep(by) { const z = this.scale; this.zoomTo(by > 0 ? STEPS.find((v) => v > z * 1.02) || 8 : [...STEPS].reverse().find((v) => v < z * 0.98) || 0.1); }
   /** The page at this height. */
   sheetAt(y) { let a = 0, z = this.sheets.length - 1; while (a < z) { const m = (a + z + 1) >> 1; if (this.sheets[m].top - GAP / 2 <= y) a = m; else z = m - 1; } return this.sheets[a]; }
@@ -116,7 +132,7 @@ class View {
   reveal(i, box) {
     const x = this.sheets[i]; if (!x) return; const r = Pdf.around(x.m, box).map((v) => v * this.k), top = x.top + r[1], end = x.top + r[3], a = this.el.scrollTop, t = this.el.clientHeight, left = x.el.offsetLeft + r[0], right = x.el.offsetLeft + r[2];
     if (top < a + 50 || end > a + t - 30) this.el.scrollTop = top - t * 0.35;
-    if (left < this.el.scrollLeft + 10 || right > this.el.scrollLeft + this.el.clientWidth - 10) this.el.scrollLeft = left - 60;
+    if (left < this.el.scrollLeft + 10 || right > this.el.scrollLeft + this.el.clientWidth - 10) this.el.scrollLeft = left - (this.app.hand ? Math.max(12, Math.min(60, (this.el.clientWidth - right + left) / 2)) : 60);
     this.look();
   }
 
