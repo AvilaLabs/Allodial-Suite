@@ -251,8 +251,15 @@ measures it. `cargo test -p suite-calls --test network -- --nocapture` prints al
 **Compared with the usual means** in the same simulator: without copies of the voice 5.4 % of it is made up at 5 % loss instead of 0.8 %. If only new whole pictures repair a loss, there are 4 pictures a second instead of 28. A rate control like the one most
 programs use falls to 450 kbit/s at 5 % loss on a line for 3 Mbit/s, where ours uses 2.5 Mbit/s. On a steady line without loss it has the smaller delay, 121 ms instead of 159.
 
-**In two browsers** on one laptop with 8 processors, all of them busy with other work (a load of 28), the voice took about 470 ms from one page to the other and less than 1 % was made up. There were 13 pictures a second with 540 lines, encoded by the processor. At a load of 40 it broke down, and only a third
-of the voice was played. A run on a quiet computer is still missing, so this says nothing yet about how good a call can be.
+**In two browsers** on one laptop with 8 processors, which was busy with other work at the same time. The load is how many things wanted to run at once.
+
+| Load | Voice, from one page to the other | Made up | Picture | Pictures a second, 540 lines |
+|---|---|---|---|---|
+| 11 to 19 | 366 to 381 ms | 0.3 % and less | 335 to 342 ms | 22 |
+| 28 | 461 to 484 ms | 0.7 % and less | 461 to 489 ms | 13 |
+| 36 to 43 | it broke down, about a third was played | | 761 to 875 ms | 9 |
+
+The pictures were encoded and decoded by the processor. The page can now keep more sound ready than in the two lower rows, and that wasn't tried at such a load again. A run on a quiet computer is still missing.
 
 **Nobody has tried yet** how it sounds and feels, whether there is an echo, how warm the phone gets, what it does to the battery, how the hardware codecs of real phones behave, and how it does on real Wi-Fi and mobile networks. There is no comparison with FaceTime or Signal on the same
 network, so we don't say that it is as good.
