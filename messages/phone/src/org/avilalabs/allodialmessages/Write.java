@@ -12,7 +12,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.view.inputmethod.EditorInfo;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -23,7 +22,7 @@ final class Write extends LinearLayout {
     private final Talk talk;
     private final MainActivity on;
     private final Ink ink;
-    final EditText field;
+    final Field field;
     private final LinearLayout strip, row;
     private final FrameLayout box, room, line;
     private final ImageView send, mic, plus;
@@ -68,7 +67,9 @@ final class Write extends LinearLayout {
         GradientDrawable shape = Look.round(on.getColor(R.color.main), Look.dp(on, 23));
         shape.setStroke(Look.dp(on, 1), ink.line);
         box.setBackground(shape);
-        field = new EditText(on);
+        field = new Field(on);
+        // Nothing that is to disappear stays behind in what the keyboard knows.
+        field.learns = () -> talk.timer() == 0;
         field.setHint("Message");
         field.setBackground(null);
         field.setTextSize(16.5f);
@@ -117,7 +118,7 @@ final class Write extends LinearLayout {
         setClipChildren(false);
         addView(line, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         ready.set(0);
-        field.addTextChangedListener(new Coin());
+        field.addTextChangedListener(new Coin(on));
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }

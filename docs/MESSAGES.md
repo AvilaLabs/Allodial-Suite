@@ -146,6 +146,16 @@ Erasing works because the other program goes along with it, so it doesn't help a
 **The app lock** asks for your fingerprint or screen lock when you come back after a minute. It is off at first. It hides the app from somebody who holds your unlocked
 phone, and doesn't seal anything beyond what section 7 says. Screenshots are allowed unless you turn them off. Pages with the words of a key can't be captured in any case.
 
+**The keyboard** is part of the app and there from the first tap, with nothing to install or switch on. It is the one from [Allodial Keyboard](KEYBOARD.md), and it stands
+in the window of the app. As long as you use it, your phone's keyboard gets no connection to the fields and doesn't see what you write. Android's own check of the spelling is
+off there too, because it hands the words to another app. What the keyboard learns lies in the storage of Messages, sealed as described there. You can look at it, switch it off
+and delete it in the settings. It learns nothing in a conversation with disappearing messages, in the search, or in fields for codes. The words of a key have
+their own letters as before.
+
+You can go back to your phone's keyboard in the settings under "Keyboard", or for once by holding the comma. That is also how you get to voice typing and GIFs, which ours
+doesn't have. If your phone isn't in English, or a screen reader is on, the phone's keyboard is the one you begin with. You can use ours in other apps too if you
+switch that on, and Android then asks you. Messages can use the internet, though, and the separate app Allodial Keyboard can't, so that one is the safer choice there.
+
 **Voice messages** begin when you tap the microphone, and you can listen to one before you send it. Or hold it while you speak, and let go to send. The app asks for the
 microphone the first time, and Android shows when it is in use. The sound goes to the host in the same way as a picture (section 6).
 

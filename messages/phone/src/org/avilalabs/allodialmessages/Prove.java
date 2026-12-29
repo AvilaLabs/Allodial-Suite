@@ -20,7 +20,11 @@ final class Prove {
         org.json.JSONObject p = Person.find(on.state(), n);
         Look.add(s.in, Look.text(on, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't."
             + (known(p) ? "" : " Compare the four words with " + who + " as well. Only that shows whose key it is."), 15, R.color.mid), 12);
-        EditText e = Look.add(s.in, Look.field(on, "Your question, like \"Is this your new number?\"", false), 16);
+        Look.add(s.in, Look.text(on, "Ask what you want to be sure of, like \"Is this your new number?\"", 15, R.color.mid), 10);
+        EditText e = Look.add(s.in, Look.field(on, "Your question", false), 14);
+        // A long question goes on in the next line, so that all of it can be read before it is asked.
+        e.setHorizontallyScrolling(false);
+        e.setMaxLines(4);
         TextView t = Look.add(s.in, Look.text(on, "", 14, R.color.dim), 8);
         t.setVisibility(View.GONE);
         e.addTextChangedListener(new TextWatcher() {
