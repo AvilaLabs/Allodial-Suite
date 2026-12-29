@@ -49,8 +49,8 @@ Mail.App = class {
   }
   async begin() {
     try { await this.box.open(); } catch (e) { this.box.ready = true; this.box.trouble(e); }
-    this.draw();
     if (this.over) return;
+    this.draw();
     // Only one window of a computer talks to the providers. The others follow through the files, as another computer would.
     const start = () => { if (!this.over) { this.sync = new Mail.Sync(this.box, this.workers, { online: () => navigator.onLine !== false }); this.offs.push(this.sync.on((m) => this.heard(m))); this.drawState(); } };
     if (!navigator.locks) return start();
