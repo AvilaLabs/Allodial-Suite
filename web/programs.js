@@ -55,13 +55,25 @@ async function partsOf(app) {
     : arrived(h('script', { src: path }), (e) => { e.async = false; document.body.append(e); })))); // they run in this order
   if (alone() && also.length) setTimeout(() => also.forEach((a) => loadApp(a).catch(() => {})), 500);
 }
+/** Eight at a time, which is more than the browser has connections. Hundreds at once can be too many for it when the computer is short of
+ *  memory. What doesn't come is asked for again, whatever somebody does in the meantime. */
 function askForAll() {
   if (here.size) return;
+  const line = [];
   for (const app of Object.keys(PARTS)) {
-    const p = Promise.all(files(app).map((path) => arrived(h('link', { rel: 'preload', as: path.endsWith('.css') ? 'style' : 'script', fetchpriority: 'low', href: path }), (e) => document.head.append(e))));
+    const p = Promise.all(files(app).map((path) => new Promise((ok, no) => line.push([path, ok, no]))));
     p.catch(() => {});
     here.set(app, p);
   }
+  const ask = async (path) => {
+    for (let n = 0; ; n++) {
+      const link = h('link', { rel: 'preload', as: path.endsWith('.css') ? 'style' : 'script', fetchpriority: 'low', href: path });
+      try { return await arrived(link, (e) => document.head.append(e)); } catch (e) { link.remove(); if (n === 3) throw e; }
+      await new Promise((r) => setTimeout(r, 300 * 3 ** n));
+    }
+  };
+  const next = async () => { for (let one; (one = line.shift()); ) await ask(one[0]).then(one[1], one[2]); };
+  for (let i = 0; i < 8; i++) next();
 }
 /** In a browser all of them get ready, one at a time, and what somebody opens goes first. */
 async function loadAll() {
