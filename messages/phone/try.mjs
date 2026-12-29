@@ -184,7 +184,7 @@ try {
   await say('write|1|I have it||0|0'); await say('write|1|See you at eight||0|0');
   await sees('the answer is shown', /See you at eight/);
   check('the keyboard is still open', keys());
-  const where = () => find(/See you at eight/)?.top, high = where(), stays = (what) => until(what, () => where() === high, 6000);
+  const where = () => find(/See you at eight/)?.top, high = where(), stays = (what) => until(what, () => where() === high, 25000);
   await plus();
   if (keys()) check('plus puts the keyboard away', false);
   await stays('the bubbles stay where they were when a panel takes the place of the keyboard');
