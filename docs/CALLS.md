@@ -257,11 +257,12 @@ programs use falls to 450 kbit/s at 5 % loss on a line for 3 Mbit/s, where ours 
 
 | Load | Voice, from one page to the other | Made up | Picture | Pictures a second, 540 lines |
 |---|---|---|---|---|
+| 5 to 7 | 176 to 183 ms | 0.3 % | 161 to 168 ms | 29 |
 | 11 to 19 | 366 to 381 ms | 0.3 % and less | 335 to 342 ms | 22 |
 | 28 | 461 to 484 ms | 0.7 % and less | 461 to 489 ms | 13 |
 | 36 to 43 | it broke down, about a third was played | | 761 to 875 ms | 9 |
 
-The pictures were encoded and decoded by the processor. The page can now keep more sound ready than in the two lower rows, and that wasn't tried at such a load again. A run on a quiet computer is still missing.
+The pictures were encoded and decoded by the processor. The first row is from a later version than the others. The page can now keep more sound ready than in the two lower rows, and that wasn't tried at such a load again.
 
 **The app in an emulator,** with 4 virtual processors on the same busy laptop, and a browser as the other person. `messages/phone/try_calls.mjs` goes through calls in both directions, the locked phone, the small window, a turned screen, dark pages, large text, refused permissions and an app that is
 killed in the middle of a call.
