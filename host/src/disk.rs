@@ -1,6 +1,7 @@
 //! Everything a host keeps, as files.
 //!
-//! A lane is one file: the hash of its writer's secret, then its blocks in order, all of the same size. A
+//! A lane is one file: the hash of its writer's secret, then its blocks in order, all of the same size. A sheet of a common lane is
+//! such a file in `common`, with zeros in the place of the hash, since it has no writer. A
 //! piece is one file too. Neither is ever changed. A piece that somebody lets go has a second file with the time of
 //! that, and both are deleted when it was long enough ago. One that was stored for a short time has an empty file in
 //! `soon` until somebody says that it stays.
@@ -12,10 +13,10 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{sha256, Proof, BLOCK};
+use suite_core::crypto::{sha256, th, Proof, BLOCK};
 use suite_core::disk::move_new;
 use suite_core::drive::hex;
-use suite_core::host::{Blocks, Have, Host, Name, Put, LEAVING, LEAVING_SOON};
+use suite_core::host::{common_refuses, Blocks, Have, Host, Name, Put, Sheet, LEAVING, LEAVING_SOON};
 use suite_core::{Fail, Result};
 
 const ENTRY: u64 = 4 + BLOCK as u64;
@@ -34,7 +35,7 @@ pub struct DiskHost {
 
 impl DiskHost {
     pub fn open(root: &Path) -> Result<DiskHost> {
-        for d in ["lanes", "pieces", "leaving", "soon", "tmp"] {
+        for d in ["lanes", "common", "pieces", "leaving", "soon", "tmp"] {
             fs::create_dir_all(root.join(d))?;
         }
         let alone = fs::File::create(root.join("lock"))?;
@@ -88,6 +89,81 @@ impl DiskHost {
             })?;
         }
         Ok(())
+    }
+
+    fn sheet(&self, (day, sheet): Sheet) -> PathBuf {
+        self.root.join("common").join(day.to_string()).join(sheet.to_string())
+    }
+
+    /// `refuses` gets the number after the last one.
+    fn put_at(
+        &self,
+        p: &Path,
+        writer: [u8; 32],
+        number: u32,
+        block: &[u8],
+        refuses: impl Fn(u32) -> Option<Fail>,
+    ) -> Result<Put> {
+        if block.len() != BLOCK {
+            return Err(Fail::Host("a block has one size only".into()));
+        }
+        let old = open_if_there(p)?;
+        let there = old.as_ref().map_or(Ok(0), count)?;
+        let next = match (&old, there) {
+            (Some(f), 1..) => number_at(f, there - 1)?.saturating_add(1),
+            _ => 0,
+        };
+        if let Some(why) = refuses(next) {
+            return Err(why);
+        }
+        drop(old);
+        Self::new_folder(p)?;
+        let mut f = fs::File::options().read(true).append(true).create(true).open(p)?;
+        if f.metadata()?.len() < 32 {
+            f.set_len(0)?;
+            f.write_all(&writer)?;
+            suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
+        } else {
+            let mut w = [0; 32];
+            f.read_exact_at(&mut w, 0)?;
+            if w != writer {
+                return Err(Fail::Host("not the writer of this lane".into()));
+            }
+        }
+        if there > 0 && number < next {
+            let i = find(&f, number)?;
+            let mut b = vec![0; BLOCK];
+            f.read_exact_at(&mut b, 32 + i * ENTRY + 4)?;
+            return Ok(if number_at(&f, i)? == number && b == block { Put::Stored } else { Put::Taken });
+        }
+        f.set_len(32 + there * ENTRY)?;
+        f.write_all(&[&number.to_be_bytes()[..], block].concat())?;
+        f.sync_data()?;
+        Ok(Put::Stored)
+    }
+
+    fn get_from(&self, lanes: impl Iterator<Item = (PathBuf, u32)>) -> Result<Blocks> {
+        let (mut out, mut room) = (Blocks::default(), LIMIT);
+        for (p, from) in lanes {
+            let mut lane = Vec::new();
+            if let Some(f) = open_if_there(&p)? {
+                let first = find(&f, from)?;
+                let all = (count(&f)? - first) as usize;
+                let n = all.min(room);
+                out.more = n < all;
+                room -= n;
+                let mut b = vec![0; n * ENTRY as usize];
+                f.read_exact_at(&mut b, 32 + first * ENTRY)?;
+                for e in b.as_chunks::<{ ENTRY as usize }>().0 {
+                    lane.push((u32::from_be_bytes(e[..4].try_into().expect("four")), e[4..].to_vec()));
+                }
+            }
+            out.lanes.push(lane);
+            if out.more {
+                break;
+            }
+        }
+        Ok(out)
     }
 
     fn mark(&self, name: &Name) -> PathBuf {
@@ -216,62 +292,22 @@ impl Host for DiskHost {
     }
 
     fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        if block.len() != BLOCK {
-            return Err(Fail::Host("a block has one size only".into()));
-        }
-        self.in_turn(&lane, || {
-            let p = self.path("lanes", &lane);
-            Self::new_folder(&p)?;
-            let mut f = fs::File::options().read(true).append(true).create(true).open(&p)?;
-            let writer = sha256(&secret);
-            let len = f.metadata()?.len();
-            if len < 32 {
-                f.set_len(0)?;
-                f.write_all(&writer)?;
-                suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
-            } else {
-                let mut w = [0; 32];
-                f.read_exact_at(&mut w, 0)?;
-                if w != writer {
-                    return Err(Fail::Host("not the writer of this lane".into()));
-                }
-            }
-            let there = count(&f)?;
-            if there > 0 && number <= number_at(&f, there - 1)? {
-                let i = find(&f, number)?;
-                let mut b = vec![0; BLOCK];
-                f.read_exact_at(&mut b, 32 + i * ENTRY + 4)?;
-                return Ok(if number_at(&f, i)? == number && b == block { Put::Stored } else { Put::Taken });
-            }
-            f.set_len(32 + there * ENTRY)?;
-            f.write_all(&[&number.to_be_bytes()[..], block].concat())?;
-            f.sync_data()?;
-            Ok(Put::Stored)
-        })
+        self.in_turn(&lane, || self.put_at(&self.path("lanes", &lane), sha256(&secret), number, block, |_| None))
     }
 
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
-        let (mut out, mut room) = (Blocks::default(), LIMIT);
-        for (name, from) in lanes {
-            let mut lane = Vec::new();
-            if let Some(f) = open_if_there(&self.path("lanes", name))? {
-                let first = find(&f, *from)?;
-                let all = (count(&f)? - first) as usize;
-                let n = all.min(room);
-                out.more = n < all;
-                room -= n;
-                let mut b = vec![0; n * ENTRY as usize];
-                f.read_exact_at(&mut b, 32 + first * ENTRY)?;
-                for e in b.as_chunks::<{ ENTRY as usize }>().0 {
-                    lane.push((u32::from_be_bytes(e[..4].try_into().expect("four")), e[4..].to_vec()));
-                }
-            }
-            out.lanes.push(lane);
-            if out.more {
-                break;
-            }
-        }
-        Ok(out)
+        self.get_from(lanes.iter().map(|(name, from)| (self.path("lanes", name), *from)))
+    }
+
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        let now = self.now()?;
+        self.in_turn(&th("allodial-suite/v0/common", &[&sheet.0.to_be_bytes(), &[sheet.1]]), || {
+            self.put_at(&self.sheet(sheet), [0; 32], number, block, |next| common_refuses(now, sheet, number, next))
+        })
+    }
+
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        self.get_from(sheets.iter().map(|(s, from)| (self.sheet(*s), *from)))
     }
 
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {

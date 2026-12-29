@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::Proof;
 use suite_core::drive::{Drive, Outside};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
+use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::model::{Content, State};
 use suite_core::{Fail, Result};
 
@@ -85,6 +85,12 @@ impl Host for BadHost {
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.through(|| self.real.get_blocks(lanes))
+    }
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        self.through(|| self.real.put_common(sheet, number, block))
+    }
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        self.through(|| self.real.get_common(sheets))
     }
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
         self.through(|| self.real.put_piece(name, body))

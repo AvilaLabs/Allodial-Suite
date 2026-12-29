@@ -485,7 +485,7 @@ fn old_notes_to_oneself_need_the_device() {
     assert!(p.shown.len() == 1 && p.shown[0].0 == SELF && p.shown[0].1.text() == Some("a very old secret"));
     p.tick_alone(now + 601, &mut |b| b.fill(3));
     assert!(p.shown.is_empty() && p.sealed() == 1);
-    assert!(h.lanes.lock().unwrap().is_empty() && h.pieces.lock().unwrap().is_empty());
+    assert!(h.common.lock().unwrap().is_empty() && h.pieces.lock().unwrap().is_empty());
 }
 
 /// Whatever is written down under the number of the notes to oneself, nothing goes out for it and nobody can answer it.
@@ -762,16 +762,45 @@ fn a_vandal_cant_stop_the_lane_and_announces_nothing_of_use() {
     turns(&mut [&mut a, &mut b], 20);
     for i in 0..40u32 {
         let now = h.now().unwrap();
-        let (lane, secret, number) = a.phone.lock().unwrap().pool.end(now);
+        let (sheet, number) = a.phone.lock().unwrap().pool.end(now);
         let mut junk = vec![0; if i % 5 == 0 { 7 } else { BLOCK }];
         dice(&mut (u64::from(i) + 1))(&mut junk);
-        // Every tenth block closes the sheet.
-        h.put_block(lane, secret, if i % 10 == 9 { u32::MAX - i } else { number }, &junk).unwrap();
+        // Every tenth one tries to close the sheet, and the host takes no number that is so far ahead.
+        if i % 10 == 9 {
+            assert!(h.put_common(sheet, u32::MAX - i, &junk).is_err());
+        } else {
+            h.put_common(sheet, number + i, &junk).unwrap();
+        }
         a.say(n, &format!("message {i}"));
         turns(&mut [&mut a, &mut b], 2);
     }
     turns(&mut [&mut a, &mut b], 20);
     assert_eq!(b.texts(k).len(), 40);
+}
+
+/// The host takes whoever writes the first block of a lane as its writer. The name of tomorrow's common lane was known to everybody, so a
+/// guest could begin it with another secret, and nobody else could write there. Now it has no name and no writer.
+#[test]
+fn nobody_can_take_the_common_lane_for_themselves() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    let today = h.now().unwrap() / 86_400;
+    let named = |what: &str, day: u64, sheet: u64| hash(what, &[&day.to_be_bytes(), &sheet.to_be_bytes()]);
+    for (day, sheet) in (0..10).flat_map(|d| (0..64).map(move |s| (today + d, s))) {
+        // What worked before. These lanes are there, and nobody looks at them.
+        h.put_block(named("pool", day, sheet), [9; 32], 0, &[7; BLOCK]).unwrap();
+        // And what somebody could try now: to close every sheet of every day, and to begin those that aren't there yet.
+        assert!(h.put_common((day, sheet as u8), u32::MAX, &[7; BLOCK]).is_err());
+        assert_eq!(h.put_common((day, sheet as u8), 0, &[7; BLOCK]).is_ok(), day <= today + 1);
+    }
+    assert!(h.put_common((today, 64), 0, &[7; BLOCK]).is_err());
+    for i in 0..5 {
+        a.say(n, &format!("day {i}"));
+        turns(&mut [&mut a, &mut b], 20);
+        assert_eq!(b.texts(k).len(), i + 1, "nothing gets through on day {i}");
+        *h.time.lock().unwrap() += 86_400;
+    }
 }
 
 /// Whether there is something to say or not, each one puts one block each time, and nothing repeats.
@@ -788,8 +817,8 @@ fn the_host_sees_the_same_either_way() {
             }
             turns(&mut [&mut a, &mut b], 1);
         }
-        let lanes = h.lanes.lock().unwrap();
-        let blocks: Vec<Vec<u8>> = lanes.values().flat_map(|l| l.blocks.values().cloned()).collect();
+        let lanes = h.common.lock().unwrap();
+        let blocks: Vec<Vec<u8>> = lanes.values().flat_map(|l| l.values().cloned()).collect();
         assert!(blocks.iter().all(|b| b.len() == BLOCK));
         assert_eq!(blocks.iter().map(|b| &b[..16]).collect::<HashSet<_>>().len(), blocks.len());
         // Each byte value about as often as any other.

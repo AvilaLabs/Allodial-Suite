@@ -12,12 +12,15 @@ pub mod guard;
 pub mod server;
 
 use suite_core::crypto::Proof;
-use suite_core::host::{Blocks, Have, Host, Name, Put};
+use suite_core::host::{Blocks, Have, Host, Name, Put, Sheet};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
 
 /// The largest request that is read. A piece is the largest thing there is.
 pub const LARGEST: usize = suite_core::crypto::PIECE_LARGE + 64 * 1024;
+
+/// The first byte of a block for the common lane. 8 to 11 are for calls (calls.rs).
+pub(crate) const PUT_COMMON: u8 = 12;
 
 pub enum Ask {
     Now,
@@ -28,6 +31,12 @@ pub enum Ask {
         block: Vec<u8>,
     },
     GetBlocks(Vec<(Name, u32)>),
+    PutCommon {
+        sheet: Sheet,
+        number: u32,
+        block: Vec<u8>,
+    },
+    GetCommon(Vec<(Sheet, u32)>),
     /// `soon` says that it probably isn't needed for long.
     PutPiece {
         name: Name,
@@ -55,6 +64,21 @@ impl Ask {
                 w.byte(2);
                 for (name, from) in lanes {
                     w.raw(name);
+                    w.raw(&from.to_be_bytes());
+                }
+            }
+            Ask::PutCommon { sheet, number, block } => {
+                w.byte(PUT_COMMON);
+                w.raw(&sheet.0.to_be_bytes());
+                w.byte(sheet.1);
+                w.raw(&number.to_be_bytes());
+                w.raw(block);
+            }
+            Ask::GetCommon(sheets) => {
+                w.byte(13);
+                for ((day, sheet), from) in sheets {
+                    w.raw(&day.to_be_bytes());
+                    w.byte(*sheet);
                     w.raw(&from.to_be_bytes());
                 }
             }
@@ -96,6 +120,18 @@ impl Ask {
                     lanes.push((r.array()?, u32::from_be_bytes(r.array()?)));
                 }
                 Ask::GetBlocks(lanes)
+            }
+            PUT_COMMON => Ask::PutCommon {
+                sheet: (u64::from_be_bytes(r.array()?), r.byte()?),
+                number: u32::from_be_bytes(r.array()?),
+                block: Some(r.0.to_vec()).filter(|b| b.len() == suite_core::crypto::BLOCK)?,
+            },
+            13 => {
+                let mut sheets = Vec::new();
+                while !r.is_empty() {
+                    sheets.push(((u64::from_be_bytes(r.array()?), r.byte()?), u32::from_be_bytes(r.array()?)));
+                }
+                Ask::GetCommon(sheets)
             }
             n @ (3 | 7) => Ask::PutPiece {
                 name: r.array()?,
@@ -180,6 +216,19 @@ fn sense<T>(t: Option<T>) -> Result<T> {
     t.ok_or_else(|| Fail::Host("gave an answer that makes no sense".into()))
 }
 
+/// What a host says to a request that came after its time.
+pub const UNKNOWN: &str = "not a request this host knows";
+
+/// Says that in words that help.
+fn older(e: Fail) -> Fail {
+    match e {
+        Fail::Host(m) if m == UNKNOWN => {
+            Fail::Host("this server is older than the app. Update the server to use messages".into())
+        }
+        e => e,
+    }
+}
+
 /// What a host says when it won't do something, fit to be shown.
 pub fn refusal(answer: &[u8]) -> Fail {
     let text = String::from_utf8_lossy(&answer[..answer.len().min(200)]).into_owned();
@@ -211,6 +260,15 @@ impl<C: Carry> Host for Far<C> {
 
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         sense(read_blocks(&self.ask(&Ask::GetBlocks(lanes.to_vec()))?))
+    }
+
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        let b = self.ask(&Ask::PutCommon { sheet, number, block: block.to_vec() }).map_err(older)?;
+        sense(read_put(&b))
+    }
+
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        sense(read_blocks(&self.ask(&Ask::GetCommon(sheets.to_vec())).map_err(older)?))
     }
 
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {

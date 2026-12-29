@@ -36,7 +36,7 @@ impl Turn<'_> {
     fn now(&self) -> Result<u64> {
         let now = self.host.now()?;
         if self.clock.is_some_and(|c| c.abs_diff(now) > WRONG) || now > 1 << 36 {
-            return Err(Fail::Host("the host's clock and the one here are more than a day apart".into()));
+            return Err(Fail::Host("the clock here and the one of the server are more than a day apart. Set the right date on this device. If it is right, the server has the wrong one".into()));
         }
         Ok(now)
     }
@@ -56,7 +56,7 @@ impl Turn<'_> {
         let now = self.now()?;
         loop {
             let ask = self.lock().ask(now);
-            let got = self.host.get_blocks(&ask)?;
+            let got = self.host.get_common(&ask)?;
             let mut p = self.lock();
             let all = p.took(now, &got, random);
             if all {
@@ -74,13 +74,13 @@ impl Turn<'_> {
         // Others put blocks as well, so the place may be taken a few times.
         for _ in 0..20 {
             let now = self.read(random)?;
-            let (lane, secret, number, block) = {
+            let (sheet, number, block) = {
                 let mut p = self.lock();
                 let b = p.putting(now, random);
                 self.save(&mut p)?;
                 b
             };
-            let put = self.host.put_block(lane, secret, number, &block);
+            let put = self.host.put_common(sheet, number, &block);
             self.lock().put_was(put.as_ref().ok().copied());
             if put? == Put::Stored {
                 return Ok(());

@@ -1,16 +1,14 @@
-//! The lane that everybody on a host shares. It has a new name each day, and anybody can work out the name and the
-//! secret for writing. Every program reads all of it.
+//! The lane that everybody on a host shares. It has a day and no writer, and the host keeps it apart from the lanes that somebody has
+//! for themselves. Every program reads all of it.
 //!
-//! The host takes no number below the last one, so somebody who writes a very high number would close the
-//! lane for the day. Then everybody goes on in the next sheet. There are 64 for a day.
+//! A sheet that is full is followed by the next. The host takes no number far beyond the last one, so it takes a great many blocks to
+//! fill one.
 
-use crate::seal::{hash, Key};
 use std::collections::BTreeMap;
-use suite_core::host::{Blocks, Name};
+use suite_core::host::{Blocks, Sheet, SHEETS};
 use suite_core::wire::{Reader, Writer};
 
 pub const DAY: u64 = 86_400;
-const SHEETS: u64 = 64;
 /// 1900 programs at the usual pace fill a sheet in a day.
 const FULL: u32 = 1 << 24;
 /// How long after midnight the old day is still read.
@@ -21,21 +19,12 @@ pub const BACK: u64 = 30;
 /// Where a block is: day, sheet and number in one, so that later ones are greater.
 pub type Place = u64;
 
-fn place(day: u64, sheet: u64, number: u32) -> Place {
-    day << 30 | sheet << 24 | u64::from(number.min(FULL - 1))
+fn place(day: u64, sheet: u8, number: u32) -> Place {
+    day << 30 | u64::from(sheet) << 24 | u64::from(number.min(FULL - 1))
 }
 
 pub fn day_of(p: Place) -> u64 {
     p >> 30
-}
-
-fn lane(day: u64, sheet: u64) -> Name {
-    hash("pool", &[&day.to_be_bytes(), &sheet.to_be_bytes()])
-}
-
-/// Everybody knows it. The host wants one for each lane.
-fn lane_secret(day: u64, sheet: u64) -> Key {
-    hash("pool-secret", &[&day.to_be_bytes(), &sheet.to_be_bytes()])
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +32,7 @@ pub struct Pool {
     /// Every day up to this one is read to its end.
     done: u64,
     /// For the days after it, the sheet and the next number.
-    next: BTreeMap<u64, (u64, u32)>,
+    next: BTreeMap<u64, (u8, u32)>,
 }
 
 impl Pool {
@@ -70,9 +59,9 @@ impl Pool {
         }
     }
 
-    pub fn ask(&mut self, now: u64) -> Vec<(Name, u32)> {
+    pub fn ask(&mut self, now: u64) -> Vec<(Sheet, u32)> {
         self.settle(now);
-        self.next.iter().map(|(d, (s, n))| (lane(*d, *s), *n)).collect()
+        self.next.iter().map(|(d, (s, n))| ((*d, *s), *n)).collect()
     }
 
     /// Goes through an answer to `ask`. True if everything there is has been read.
@@ -111,12 +100,12 @@ impl Pool {
         self.next.first_key_value().map_or(place(self.done + 1, 0, 0), |(d, (s, n))| place(*d, *s, *n))
     }
 
-    /// Where the next block goes: the lane, its secret and the number.
-    pub fn end(&mut self, now: u64) -> (Name, Key, u32) {
+    /// Where the next block goes.
+    pub fn end(&mut self, now: u64) -> (Sheet, u32) {
         self.settle(now);
         let d = now / DAY;
         let (s, n) = self.next[&d];
-        (lane(d, s), lane_secret(d, s), n)
+        ((d, s), n)
     }
 
     pub fn write(&self, w: &mut Writer) {
@@ -124,15 +113,18 @@ impl Pool {
         w.num(self.next.len() as u64);
         for (d, (s, n)) in &self.next {
             w.num(*d);
-            w.num(*s);
+            w.num((*s).into());
             w.num((*n).into());
         }
     }
 
     pub fn read(r: &mut Reader) -> Option<Pool> {
         let done = r.num()?;
-        let next =
-            (0..r.num()?).map(|_| Some((r.num()?, (r.num()?, r.num()?.try_into().ok()?)))).collect::<Option<_>>()?;
+        let mut next = BTreeMap::new();
+        for _ in 0..r.num()? {
+            let (day, s, n) = (r.num()?, u8::try_from(r.num()?).ok()?, r.num()?.try_into().ok()?);
+            next.insert(day, (s, n));
+        }
         Some(Pool { done, next })
     }
 }
@@ -146,36 +138,39 @@ mod tests {
         let mut out = vec![];
         loop {
             let ask = p.ask(now);
-            if p.took(now, &h.get_blocks(&ask).unwrap(), &mut |at, b| out.push((at, b[0]))) {
+            if p.took(now, &h.get_common(&ask).unwrap(), &mut |at, b| out.push((at, b[0]))) {
                 return out;
             }
         }
     }
 
     fn put(p: &mut Pool, h: &MemoryHost, now: u64, b: u8) -> Put {
-        let (lane, secret, n) = p.end(now);
-        h.put_block(lane, secret, n, &[b]).unwrap()
+        let (sheet, n) = p.end(now);
+        h.put_common(sheet, n, &[b]).unwrap()
     }
 
     #[test]
     fn everybody_reads_everything_over_midnight_and_past_a_vandal() {
         let h = MemoryHost { limit: 3, ..Default::default() };
         let mut now = 100 * DAY + 50;
+        *h.time.lock().unwrap() = now;
         let (mut a, mut b) = (Pool::new(now), Pool::new(now));
         let mut seen = vec![];
         for i in 0..100u8 {
             assert_eq!(put(&mut a, &h, now, i), Put::Stored);
             read(&mut a, &h, now);
             if i % 10 == 9 {
-                // Somebody closes the lane.
+                // Nobody can close a sheet with one block, so this one is full by itself.
                 let (d, (s, _)) = a.next.last_key_value().unwrap();
-                h.put_block(lane(*d, *s), lane_secret(*d, *s), u32::MAX, &[255]).unwrap();
+                assert!(h.put_common((*d, *s), u32::MAX, &[255]).is_err());
+                h.common.lock().unwrap().get_mut(&(*d, *s)).unwrap().insert(FULL, vec![255]);
                 read(&mut a, &h, now);
             }
             if i % 7 == 0 {
                 seen.extend(read(&mut b, &h, now));
             }
             now += 9000;
+            *h.time.lock().unwrap() = now;
         }
         seen.extend(read(&mut b, &h, now));
         assert_eq!(seen.iter().map(|s| s.1).collect::<Vec<_>>(), (0..100).collect::<Vec<_>>());
@@ -190,6 +185,7 @@ mod tests {
     fn a_clock_that_was_wrong_loses_nothing() {
         let h = MemoryHost::default();
         let now = 100 * DAY + 5000;
+        *h.time.lock().unwrap() = now;
         let (mut a, mut b) = (Pool::new(now), Pool::new(now));
         put(&mut a, &h, now, 1);
         assert_eq!(read(&mut b, &h, now + 400 * DAY).len(), 0);

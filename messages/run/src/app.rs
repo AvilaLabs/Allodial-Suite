@@ -267,6 +267,9 @@ impl App {
             let all = keep.all().map_err(|e| e.to_string())?;
             if let Some(s) = all.get("settings") {
                 let settings = Settings::read(s).ok_or("The settings can't be read.")?;
+                if !all.contains_key("common") {
+                    return Err("These notes are from an earlier test version, and this one can't open them. Delete the app and install it again.".into());
+                }
                 let mut phone = Phone::open(all, &|k| keep.there(k)).ok_or("The notes can't be read.")?;
                 // What disappeared while the app was closed isn't seen again. The loop writes it down.
                 phone.tick_alone(clock(), &mut random);

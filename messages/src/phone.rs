@@ -17,7 +17,7 @@ use crate::tree::{replace_hash, Branch, Watch, CHAT, SEAL};
 use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, RECORD_MOST, TEXT_MOST};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use suite_core::crypto::{open_piece, piece_name, seal_piece, BLOCK, PIECE_LARGE, PIECE_ROOM, PIECE_SMALL};
-use suite_core::host::{Blocks, Name, Put};
+use suite_core::host::{Blocks, Name, Put, Sheet};
 use suite_core::wire::{Reader, Writer};
 
 const INVITATION_DAYS: u64 = 14;
@@ -892,7 +892,7 @@ impl Phone {
             let (n, no, k) = (r.num()?.try_into().ok()?, r.num()?, r.num()?);
             announce.push((n, no, (0..k).map(|_| r.array()).collect::<Option<_>>()?));
         }
-        let mut p = Phone::with(me, Pool::read(&mut Reader(all.get("pool")?))?);
+        let mut p = Phone::with(me, Pool::read(&mut Reader(all.get("common")?))?);
         p.announce = announce;
         // What was announced is fetched after a restart too, whether or not it is for us. Otherwise the host could tell.
         p.fetch = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
@@ -953,7 +953,7 @@ impl Phone {
         if others || at.saturating_sub(self.pool_kept) > 500 {
             let mut w = Writer::default();
             self.pool.write(&mut w);
-            self.changed.insert("pool".into(), Some(w.0));
+            self.changed.insert("common".into(), Some(w.0));
             self.pool_kept = at;
         }
         std::mem::take(&mut self.changed).into_iter().collect()
@@ -1809,7 +1809,7 @@ impl Phone {
 
     // ---- reading ----------------------------------------------------------------------------------------
 
-    pub fn ask(&mut self, now: u64) -> Vec<(Name, u32)> {
+    pub fn ask(&mut self, now: u64) -> Vec<(Sheet, u32)> {
         self.pool.ask(now)
     }
 
@@ -2251,13 +2251,13 @@ impl Phone {
 
     /// The next block and where it goes. There is always one, whether or not there is something to say.
     /// `changes` has to be written down before it is put.
-    pub fn putting(&mut self, now: u64, random: Random) -> (Name, Key, u32, Vec<u8>) {
+    pub fn putting(&mut self, now: u64, random: Random) -> (Sheet, u32, Vec<u8>) {
         if self.pending.is_none() {
             let (tag, block) = self.next_block(now, random);
             self.pending = Some(Pending { tag, block });
         }
-        let (lane, secret, n) = self.pool.end(now);
-        (lane, secret, n, self.pending.as_ref().expect("just made").block.clone())
+        let (sheet, n) = self.pool.end(now);
+        (sheet, n, self.pending.as_ref().expect("just made").block.clone())
     }
 
     /// What the host said. If it is stored, we have to find it there when we read next. If the place was taken or nobody
