@@ -59,7 +59,7 @@ impl Pair {
             if self.now.is_multiple_of(10 * MS) {
                 self.call.ear.play(self.now);
             }
-            while self.call.look().is_some() {}
+            while self.call.look(self.now).is_some() {}
         }
         out
     }

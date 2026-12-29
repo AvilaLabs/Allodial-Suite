@@ -7,6 +7,8 @@ pub mod call;
 pub mod ear;
 pub mod eye;
 pub mod keys;
+pub mod lag;
+pub mod log;
 pub mod mend;
 pub mod note;
 pub mod rate;

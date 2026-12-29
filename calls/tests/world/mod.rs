@@ -149,6 +149,7 @@ pub struct Phone {
     pub begun: Time,
     /// Until when its processor has something to do, if it is a slow one, and the voice that wasn't fetched from the microphone yet.
     busy: Time,
+    looks: Time,
     mic: VecDeque<Time>,
     ticks: u64,
     /// How many times 10 ms the speaker got nothing.
@@ -212,6 +213,16 @@ pub struct Plan {
     /// From one time to another the first phone needs so many milliseconds of its processor for a picture with 1080 lines, and that work goes
     /// before the voice.
     pub slow: Option<(Time, Time, f64)>,
+    /// When the whole first phone stands still, and for how long.
+    pub stops: Vec<(Time, Time)>,
+    /// From when until when a phone takes only one picture in so many microseconds, though its processor is free.
+    pub slow_eyes: Vec<(Time, Time, Time)>,
+    /// A decoder that needs so many milliseconds for a picture with 1080 lines. A new size then begins with a whole picture, as on a phone.
+    pub decoder: Option<f64>,
+    /// The microphone of the first phone never gives anything.
+    pub deaf: bool,
+    /// What both phones can encode and decode.
+    pub codecs: Vec<Codec>,
 }
 
 impl Plan {
@@ -224,12 +235,17 @@ impl Plan {
             down: [wide.clone(), wide],
             direct: None,
             video: true,
-            layers: true,
+            layers: false,
             thrifty: false,
             load: None,
             first: false,
             moves: None,
             slow: None,
+            stops: vec![],
+            slow_eyes: vec![],
+            decoder: None,
+            deaf: false,
+            codecs: vec![Codec::Hevc],
         }
     }
 
@@ -279,7 +295,7 @@ impl World {
         let once = [Once::new(&mut fill), Once::new(&mut fill)];
         let ring = Ring::new(&once[0], &mut fill);
         let mut relay = Relay::new(200e6);
-        let can = vec![Can { codec: Codec::Hevc, encode: 1080, decode: 2160 }];
+        let can: Vec<Can> = plan.codecs.iter().map(|c| Can { codec: *c, encode: 1080, decode: 2160 }).collect();
         let mut side = 0;
         let phones = once.map(|o| {
             let mut call = Call::new(ring.clone(), o, plan.direct.is_some(), can.clone(), now);
@@ -300,6 +316,7 @@ impl World {
                 seen: Seen::default(),
                 begun: 0,
                 busy: 0,
+                looks: 0,
                 mic: VecDeque::new(),
                 ticks: 0,
                 holes: vec![],
@@ -434,6 +451,9 @@ impl World {
         }
         let t = now - p.begun;
         let slow = self.plan.slow.filter(|s| i == 0 && (s.0..s.1).contains(&t)).map(|s| s.2);
+        if let Some(s) = self.plan.stops.iter().find(|s| i == 0 && s.0 == t) {
+            p.busy = p.busy.max(now + s.1);
+        }
         // What a picture takes, if the processor hasn't too much to do already.
         let work = |busy: &mut Time, lines: u16| {
             let Some(each) = slow else { return true };
@@ -448,7 +468,9 @@ impl World {
             let mut f = p.voice.to_be_bytes().to_vec();
             f.resize(len, 7);
             p.voice += 1;
-            p.mic.push_back(now - 20 * MS);
+            if !(self.plan.deaf && i == 0) {
+                p.mic.push_back(now - 20 * MS);
+            }
             if p.busy <= now {
                 for at in p.mic.drain(..) {
                     p.call.say(&f, at, now);
@@ -463,11 +485,12 @@ impl World {
             if o.go && p.encoder.credit > 0.99 && work(&mut p.busy, o.lines) {
                 p.encoder.credit -= 1.0;
                 let even = f64::from(o.bits) / 8.0 / f64::from(o.each);
-                let key = o.whole;
+                let other = p.seen.lines.last().is_some_and(|l| l.1 != o.lines);
+                let key = o.whole || self.plan.decoder.is_some() && other;
                 let e = &mut p.encoder;
                 let wild = (self.dice.bell() * 0.2).exp();
                 let aim = (even - e.debt / 12.0).max(even * 0.3);
-                let len = (aim * wild * if key { 5.0 } else { 1.0 }).max(200.0);
+                let len = (aim * wild * if key { (1.0 + f64::from(o.each) * 0.4).min(5.0) } else { 1.0 }).max(200.0);
                 e.debt = (e.debt + len - even).max(-even * 5.0);
                 e.count += 1;
                 let spare = e.layers && !key && e.count.is_multiple_of(2);
@@ -507,7 +530,12 @@ impl World {
             p.seen.queue.push((now, n.queue));
             p.seen.rate.push((now, n.rate));
         }
-        while let Some((s, show, wait)) = p.call.look() {
+        // Somebody whose decoder is slow doesn't come for the next one before.
+        while now >= p.looks {
+            let Some((s, show, wait)) = p.call.look(now) else { break };
+            p.looks = now
+                + self.plan.slow_eyes.iter().find(|s| (s.0..s.1).contains(&t)).map_or(0, |s| s.2)
+                + self.plan.decoder.map_or(0, |d| (d * (f64::from(theirs) / 1080.0).powi(2) * 1000.0) as Time);
             let number = u32::from_be_bytes(s.bytes[..4].try_into().unwrap());
             assert!(s.bytes == paint(number, s.bytes.len()), "a picture was damaged");
             if work(&mut p.busy, theirs) && show {
@@ -517,7 +545,7 @@ impl World {
         while p.shown.peek().is_some_and(|s| s.0 .0 <= now) {
             let (_, _, time) = p.shown.pop().unwrap().0;
             let time = u64::from(time) * MS;
-            p.seen.pictures.push((now, now + p.call.screen - (zero + time)));
+            p.seen.pictures.push((now, (now + p.call.screen).saturating_sub(zero + time)));
             if let Some(v) = p.call.ear.position() {
                 p.seen.apart.push((now, v - p.call.speaker as i64 - (time as i64 - p.call.screen as i64)));
             }

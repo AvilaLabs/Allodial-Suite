@@ -3,6 +3,7 @@
 use crate::ear::{Ear, FRAME_TIME};
 use crate::eye::{Eye, Shown};
 use crate::keys::{Ends, Once, Ring, AROUND, JOIN};
+use crate::lag::Lag;
 use crate::mend;
 use crate::note::{is_fit, plain, Can, Codec, Note};
 use crate::rate::{Came, Control, Rate};
@@ -185,6 +186,15 @@ struct Burst {
 
 pub struct Call {
     strain: Strain,
+    lag: Lag,
+    /// There is no room for even the smallest picture, and since when it is the other way than this says.
+    narrow: (bool, Time),
+    /// How long there has to be room again until they come back. Longer each time that it was too early.
+    patience: Time,
+    /// When the last picture went out, or when none was wanted.
+    painted: Time,
+    /// When they came back the last time after there was no room for them.
+    back: Time,
     /// What the person here wants: to be seen, how it is turned, and how many lines of theirs somebody looks at.
     films: (bool, u8),
     looks: Option<u16>,
@@ -287,6 +297,8 @@ pub struct Call {
     asked_whole: Time,
     size: (u16, Time),
     late: f64,
+    /// When a picture was last worth showing.
+    showed: Time,
     /// How long sound takes from here to the ear, and a picture to the screen.
     pub speaker: Time,
     pub screen: Time,
@@ -390,10 +402,16 @@ impl Call {
             asked_whole: 0,
             size: (0, 0),
             late: 0.0,
+            showed: 0,
             speaker: 20 * MS,
             screen: 20 * MS,
             means: Means { copies: true, repairs: true, again: true, yields: true },
             strain: Strain::default(),
+            lag: Lag::default(),
+            narrow: (false, now),
+            patience: 2 * SECOND,
+            painted: now,
+            back: 0,
             films: (false, 0),
             looks: None,
             count: Numbers::default(),
@@ -554,6 +572,30 @@ impl Call {
         self.strain.step()
     }
 
+    /// The network has no room for a picture, so ours doesn't go out, and the other side knows it.
+    pub fn is_narrow(&self) -> bool {
+        self.narrow.0
+    }
+
+    /// The encoder for this codec doesn't work with so many lines, although the phone said that it would. The next codec is tried, and if there
+    /// is none, a smaller size.
+    pub fn cannot(&mut self, codec: Codec, lines: u16) {
+        let theirs = |c: Codec| self.other.can.iter().any(|x| x.codec == c && x.decode > 0);
+        let another = self.can.iter().any(|x| x.codec != codec && x.encode > 0 && theirs(x.codec));
+        let smaller = SIZES.iter().map(|s| s.0).find(|s| *s < lines).unwrap_or(180);
+        let most = if another { 0 } else { smaller };
+        match self.can.iter_mut().find(|x| x.codec == codec) {
+            Some(x) => x.encode = most,
+            None => self.can.push(Can { codec, encode: most, decode: 0 }),
+        }
+        self.whole = true;
+    }
+
+    /// The highest step so far, and how often it changed.
+    pub fn strains(&self) -> (u8, u32) {
+        self.strain.story()
+    }
+
     /// The speaker took so many times 10 ms.
     pub fn played(&mut self, now: Time, ticks: u64) {
         if ticks > 0 && !self.rests() {
@@ -571,20 +613,30 @@ impl Call {
         if self.rests() || !begun {
             self.strain.deaf();
         }
-        if self.strain.sent(now, pictures && begun && self.means.yields) {
+        self.strain.slack = self.ear.spare();
+        let less = if self.rests() || self.looks == Some(0) || !begun {
+            self.lag.quiet();
+            false
+        } else {
+            self.lag.look(now, self.eye.waiting())
+        };
+        if less {
+            self.eye.log.add('m', &[now, self.lag.lines().into()]);
+        }
+        if self.strain.sent(now, pictures && begun && self.means.yields) || less {
             self.yields();
         }
     }
 
     /// Tells the other side what is wanted now and possible.
     fn yields(&mut self) {
-        let most = self.strain.their_lines();
+        let most = self.strain.their_lines().min(self.lag.lines());
         let sees = if most == u16::MAX { self.looks } else { Some(self.looks.unwrap_or(most).min(most)) };
         if sees != self.sees {
             self.sees = sees;
             self.tell(Note::Sees(sees.unwrap_or(u16::MAX)));
         }
-        self.shows(self.films.0 && self.strain.lines() > 0, self.films.1);
+        self.shows(self.films.0 && self.strain.lines() > 0 && !self.narrow.0, self.films.1);
     }
 
     fn shows(&mut self, on: bool, turn: u8) {
@@ -904,7 +956,12 @@ impl Call {
             }
             Part::Whole(n) => {
                 let (last, at) = self.last_whole;
-                if last <= n || now > at + self.round + 300 * MS {
+                // One that is still on its way out would be cut off by the next, and so on, and none would ever arrive.
+                let goes = self.fresh.iter().any(|f| f.2 == last);
+                if last <= n || !goes && now > at + self.round + 300 * MS {
+                    if !self.whole {
+                        self.eye.log.why('w', &[now], 'o');
+                    }
                     self.whole = true;
                 }
             }
@@ -1126,6 +1183,7 @@ impl Call {
             .filter(|_| now >= self.asked_whole + self.round.max(150 * MS) && self.began.is_some())
         {
             self.asked_whole = now;
+            self.eye.log.why('w', &[now], 'u');
             parts.push(Part::Whole(n));
         }
         let pictures = now < self.much_comes + SECOND;
@@ -1273,7 +1331,8 @@ impl Call {
             return;
         }
         let each = if pairs { 2 } else { 1 };
-        let count = each * (1 + if self.means.copies { self.copies } else { 0 });
+        let copies = if self.means.copies { self.copies.min(self.room(size, each)) } else { 0 };
+        let count = each * (1 + copies);
         let count = if self.now < self.refill { KEPT } else { count };
         let frames: Vec<Vec<u8>> = self.said.iter().take(count).take_while(|s| s.len() == size).cloned().collect();
         self.voices.push_back(Part::Voice { no, frames });
@@ -1281,6 +1340,14 @@ impl Call {
         while self.voices.len() > 5 {
             self.voices.pop_front();
         }
+    }
+
+    /// How many copies of the voice the network has room for. If there is too little of it, the loss comes from what we send, and more copies would
+    /// only add to it. While a queue stands, it may be ours, whatever the rate says, so there has to be room for much more.
+    fn room(&self, size: usize, each: usize) -> usize {
+        let bits = |copies: usize| ((size * each * (1 + copies) + AROUND + OUTSIDE) * 8 * 50 / each) as f64;
+        let rate = self.control.rate() / if self.control.queue() > 150 * MS { 3.0 } else { 1.0 };
+        (1..=3).take_while(|c| bits(*c) < rate).count()
     }
 
     // ---- the picture ------------------------------------------------------------------------------------------
@@ -1311,6 +1378,10 @@ impl Call {
 
     /// What the encoder shall do with the next picture. Ask before each.
     pub fn order(&mut self, now: Time) -> Order {
+        // Pictures are put in time by the voice. A microphone that never gives anything must not take the picture along.
+        if self.zero.is_none() && self.state == State::Talking {
+            self.zero = self.began.filter(|b| now > b + 2 * SECOND).map(|b| b as f64);
+        }
         let (bytes, since) = self.beside_from;
         if now >= since + 500 * MS {
             let bits = (self.beside_bytes - bytes) as f64 * 8e6 / (now - since) as f64;
@@ -1338,14 +1409,39 @@ impl Call {
         if was == 0 || down < was || (up > was && (young || now > since + 3 * SECOND)) {
             self.size = (if was == 0 || up > was { up } else { down }, now);
         }
-        let enough = bits > 40_000.0 && !self.rests() && seen > 0;
+        // With so little room one a second is better than one that stands still, and with even less the other side is told that none comes.
+        let narrow = bits < if self.narrow.0 { 20_000.0 } else { 10_000.0 };
+        let begun = self.state == State::Talking && self.began.is_some_and(|b| now > b + 2 * SECOND);
+        // Around that limit it may come and go too fast for this, and still no picture goes out.
+        if !begun || !self.on || self.rests() || seen == 0 || self.zero.is_none() {
+            self.painted = now;
+        }
+        let stuck = now > self.painted + 3 * SECOND;
+        if narrow == self.narrow.0 || !begun || !self.films.0 || self.rests() {
+            self.narrow.1 = now;
+        }
+        let long = now >= self.narrow.1 + if self.narrow.0 { self.patience } else { 2 * SECOND };
+        if long || stuck && !self.narrow.0 {
+            self.patience = match self.narrow.0 {
+                true => self.patience,
+                false if self.back > 0 && now < self.back + 20 * SECOND => (self.patience * 2).min(30 * SECOND),
+                false => 2 * SECOND,
+            };
+            self.back = if self.narrow.0 { now } else { self.back };
+            self.narrow = (!self.narrow.0, now);
+            self.yields();
+        }
+        let enough = bits > 10_000.0 && !self.rests() && seen > 0;
         let go = self.on && self.state == State::Talking && enough && self.waits() < 70 * MS && self.zero.is_some();
         Order {
             go,
             whole: self.whole,
-            bits: bits as u32,
+            // Where there is so little, a mistake about it costs the voice more than the picture gains.
+            bits: (bits * if bits < 90_000.0 { 0.5 } else { 1.0 }) as u32,
             lines: self.size.0,
-            each: if bits < 90_000.0 {
+            each: if bits < 40_000.0 {
+                1
+            } else if bits < 90_000.0 {
                 10
             } else if bits < 160_000.0 || self.is_thrifty() {
                 20
@@ -1379,12 +1475,14 @@ impl Call {
             self.again.clear();
             (self.whole, self.last_whole) = (false, (number, now));
         }
+        self.painted = now;
         if !spare {
             self.base = Some(number);
         }
         // All that follows depends on this one, so it always gets a repair.
         self.owed = if key { self.owed.max(1.0) } else { self.owed };
         let time = ((taken as f64 - zero) / 1000.0).max(0.0) as u32;
+        self.eye.log.add('s', &[number.into(), bytes.len() as u64, key.into(), taken, now]);
         let size = bytes.len().div_ceil(count);
         for (i, b) in bytes.chunks(size).enumerate() {
             let p = Piece {
@@ -1478,6 +1576,10 @@ impl Call {
             }
             self.owed += self.repairs() * if spare { 0.5 } else { 1.0 };
             if self.fresh.front().is_none_or(|f| f.2 != number) {
+                self.eye.log.add('z', &[number.into(), now]);
+                if self.last_whole.0 == number {
+                    self.last_whole.1 = now;
+                }
                 self.end_of_picture();
             }
             return Some((Some(Part::Piece { id, bytes }), Some(id)));
@@ -1508,7 +1610,7 @@ impl Call {
     }
 
     /// The next picture for the decoder, whether it is worth showing, and how long it should wait to fit to the voice.
-    pub fn look(&mut self) -> Option<(Shown, bool, Time)> {
+    pub fn look(&mut self, now: Time) -> Option<(Shown, bool, Time)> {
         let s = self.eye.take()?;
         let early =
             self.ear.position().map_or(0, |p| i64::from(s.time) * 1000 - p + self.speaker as i64 - self.screen as i64);
@@ -1516,8 +1618,15 @@ impl Call {
             self.late += (-early as f64 - self.late) * 0.03;
             self.ear.hold = (self.late - 40_000.0).clamp(0.0, 40_000.0) as Time;
         }
-        let show = early > -120_000 || self.eye.waiting() == 0;
-        Some((s, show, early.clamp(0, 250_000) as Time))
+        // One that is far behind the voice is left out if a newer one is there already. But if they are all behind, and there is always a newer
+        // one, some have to be shown, or the picture would stand still.
+        let show = early > -120_000 || self.eye.waiting() == 0 || now >= self.showed + 90 * MS;
+        if show {
+            self.showed = now;
+        }
+        let wait = early.clamp(0, 250_000) as Time;
+        self.eye.log.add('l', &[s.number.into(), now, show.into(), wait]);
+        Some((s, show, wait))
     }
 
     pub fn numbers(&self, now: Time) -> Numbers {

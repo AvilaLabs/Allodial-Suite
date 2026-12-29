@@ -11,8 +11,10 @@ const STEPS: [(u16, u16, u8); 5] = [(u16::MAX, u16::MAX, 30), (540, 540, 15), (2
 /// So much of the time may be lost without a consequence.
 const FREE: f64 = 0.08;
 /// More than this is too much, and a single stop never counts for as much.
-const MUCH: Time = 250 * MS;
+const MUCH: Time = 350 * MS;
 const ONE: Time = 240 * MS;
+/// Another app that opens is over by then, and no reason to take anything away.
+const LASTS: Time = 2 * SECOND;
 /// A step needs some time until it helps.
 const SETTLES: Time = 700 * MS;
 /// After a step back up it is tried this much later again, and later each time that it was too early.
@@ -24,12 +26,17 @@ struct Late {
     /// How much there is of it, after what is free.
     much: Time,
     at: Time,
+    /// When it was last late.
+    last: Time,
 }
 
 impl Late {
     fn add(&mut self, now: Time, late: Time) {
         self.much = self.now(now) + late.min(ONE);
         self.at = now;
+        if late > 0 {
+            self.last = now;
+        }
     }
 
     fn now(&self, now: Time) -> Time {
@@ -38,11 +45,19 @@ impl Late {
 }
 
 pub struct Strain {
+    /// How much later than usual things may be. A program that keeps more sound ready can't come for it often, and nobody hears that.
+    pub slack: Time,
     step: usize,
+    /// The highest one so far, and how often it changed, for the page that shows how a call was.
+    most: usize,
+    changes: u32,
     since: Time,
     rest: Time,
-    /// When it last went back up.
+    /// When it last went back up, and whether that has been too early already. Several steps down after one try count once.
     rose: Time,
+    early: bool,
+    /// Since when it isn't as it should be, or 0.
+    bad: Time,
     voice: Late,
     ear: Late,
     out: Late,
@@ -56,23 +71,39 @@ impl Default for Strain {
     fn default() -> Strain {
         let late = Late::default;
         let (voice, ear, out) = (late(), late(), late());
-        Strain { step: 0, since: 0, rest: REST, rose: 0, voice, ear, out, said: None, due: None, sent: None }
+        Strain {
+            slack: 0,
+            step: 0,
+            most: 0,
+            changes: 0,
+            since: 0,
+            rest: REST,
+            rose: 0,
+            early: false,
+            bad: 0,
+            voice,
+            ear,
+            out,
+            said: None,
+            due: None,
+            sent: None,
+        }
     }
 }
 
 impl Strain {
     /// A frame came from the microphone.
     pub fn said(&mut self, now: Time, recorded: Time) {
-        let gap = self.said.replace(now).map_or(0, |s| now.saturating_sub(s + 60 * MS));
+        let gap = self.said.replace(now).map_or(0, |s| now.saturating_sub(s + 60 * MS + self.slack));
         // One that is old each time is as bad as one that is missing.
-        let old = if now.saturating_sub(recorded) > 120 * MS { 20 * MS } else { 0 };
+        let old = if now.saturating_sub(recorded) > 120 * MS + self.slack { 20 * MS } else { 0 };
         self.voice.add(now, gap.max(old));
     }
 
     /// The speaker took so many times 10 ms.
     pub fn played(&mut self, now: Time, ticks: u64) {
         let due = self.due.unwrap_or(now);
-        self.ear.add(now, now.saturating_sub(due + 60 * MS));
+        self.ear.add(now, now.saturating_sub(due + 60 * MS + self.slack));
         // What was missed doesn't come back.
         self.due = Some(due.max(now) + ticks * 10 * MS);
     }
@@ -89,22 +120,32 @@ impl Strain {
 
     /// Packets are sent now, which should happen every 10 ms. Gives whether the step is another one.
     pub fn sent(&mut self, now: Time, pictures: bool) -> bool {
-        let gap = self.sent.replace(now).map_or(0, |s| now.saturating_sub(s + 60 * MS));
+        let gap = self.sent.replace(now).map_or(0, |s| now.saturating_sub(s + 60 * MS + self.slack));
         self.out.add(now, gap);
         let was = self.step;
         let much = [&self.voice, &self.ear, &self.out].iter().map(|l| l.now(now)).max().unwrap_or(0);
-        // Going back up is only a try, and the voice pays for it if it was too early. After a step down the next one may be needed soon.
+        // Going back up is only a try, and the voice pays for it if it was too early. After a step down the next one may be needed soon. The
+        // ones that take a picture away altogether need more of a reason, which a single stop isn't.
         let near = |t: Time| t > 0 && now < t + 5 * SECOND;
         let tries = near(self.rose) || self.step > 0 && near(self.since);
+        let limit = match self.step {
+            _ if near(self.rose) => MUCH / 3,
+            1 if tries => MUCH / 3,
+            _ if tries => MUCH * 3 / 4,
+            _ => MUCH,
+        };
+        self.bad = if much < MUCH / 4 { 0 } else { Some(self.bad).filter(|b| *b > 0).unwrap_or(now) };
+        let last = [&self.voice, &self.ear, &self.out].iter().map(|l| l.last).max().unwrap_or(0);
+        let lasts = tries || now >= self.bad + LASTS && now < last + SECOND;
         if !pictures {
             // There is nothing that could give way.
             (self.step, self.rest) = (0, REST);
             self.clear();
         } else if now < self.since + SETTLES {
             self.clear();
-        } else if much > (if tries { MUCH / 3 } else { MUCH }) && self.step + 1 < STEPS.len() {
-            if self.rose > 0 && now < self.rose + self.rest {
-                self.rest = (self.rest * 2).min(REST_MOST);
+        } else if lasts && much > limit && self.step + 1 < STEPS.len() {
+            if self.rose > 0 && now < self.rose + self.rest && !self.early {
+                (self.rest, self.early) = ((self.rest * 2).min(REST_MOST), true);
             }
             (self.step, self.since) = (self.step + 1, now);
             self.clear();
@@ -112,8 +153,10 @@ impl Strain {
             // Not good enough for more.
             self.since = self.since.max(now.saturating_sub(self.rest / 2));
         } else if self.step > 0 && now > self.since + self.rest {
-            (self.step, self.since, self.rose) = (self.step - 1, now, now);
+            (self.step, self.since, self.rose, self.early) = (self.step - 1, now, now, false);
         }
+        self.most = self.most.max(self.step);
+        self.changes += u32::from(self.step != was);
         self.step != was
     }
 
@@ -124,6 +167,11 @@ impl Strain {
     /// 0 if all is well, and up to 4.
     pub fn step(&self) -> u8 {
         self.step as u8
+    }
+
+    /// The highest step so far, and how often it changed.
+    pub fn story(&self) -> (u8, u32) {
+        (self.most as u8, self.changes)
     }
 
     pub fn lines(&self) -> u16 {

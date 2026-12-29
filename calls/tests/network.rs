@@ -3,7 +3,8 @@
 mod world;
 
 use suite_calls::call::{Means, State, Why};
-use suite_calls::{MS, SECOND};
+use suite_calls::note::Codec;
+use suite_calls::{Time, MS, SECOND};
 use world::{Line, Plan, Sum, Usual, World};
 
 fn after(plan: Plan, seconds: u64) -> (World, Sum) {
@@ -40,7 +41,8 @@ fn a_video_call() {
     let good = |voice, made, freezes, lines| (voice, made, freezes, lines);
     for (name, plan, most) in [
         ("video, 5 Mbit/s, 40 ms", Plan::new(5e6, 40 * MS), good(150, 0.1, 0, 1080)),
-        ("video, 1 Mbit/s, 40 ms", Plan::new(1e6, 40 * MS), good(200, 0.2, 0, 540)),
+        // By chance it is 0.02 to 0.27 % here, with 20 seeds in `by_chance`, and the same to the digit without the pictures giving way.
+        ("video, 1 Mbit/s, 40 ms", Plan::new(1e6, 40 * MS), good(200, 0.3, 0, 540)),
         ("video, 300 kbit/s, 60 ms", Plan::new(3e5, 60 * MS), good(300, 1.0, 1, 180)),
         ("video, 3 Mbit/s, 1 % lost", Plan::new(3e6, 40 * MS).lossy(0.01, 1.0), good(200, 0.5, 1, 720)),
         ("video, 3 Mbit/s, 5 % lost", Plan::new(3e6, 40 * MS).lossy(0.05, 1.0), good(210, 1.0, 3, 720)),
@@ -54,6 +56,27 @@ fn a_video_call() {
         println!("{}   first after {first} ms", s.row(name));
         assert!(s.voice <= most.0 && s.made <= most.1 && s.freezes <= most.2 && s.lines >= most.3, "{name}: {s:?}");
         assert!(first > 0 && first < 1000 && s.each > 25.0 || most.3 == 180, "{name}: {s:?}");
+    }
+}
+
+/// How much of the voice is made up at 1 Mbit/s by chance alone, with and without layers, and whether a phone gave its pictures up meanwhile.
+/// Nothing but the first moments differs between the seeds. For the limit in `a_video_call`.
+#[test]
+#[ignore = "only for choosing a limit"]
+fn by_chance() {
+    for (layers, yields) in [(true, true), (false, true), (false, false)] {
+        let mut all = vec![];
+        for seed in 1..=20 {
+            let mut w = World::with(Plan { seed, layers, ..Plan::new(1e6, 40 * MS) }, |c| c.means.yields = yields);
+            w.talk(60 * SECOND);
+            let s = w.sum(5 * SECOND, 60 * SECOND);
+            all.push((s.made, w.phones.iter().map(|p| p.call.strains().0).max()));
+        }
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        println!(
+            "layers {layers}, gives way {yields}: {:.2} to {:.2} %, in the middle {:.2} %: {all:.2?}",
+            all[0].0, all[19].0, all[10].0
+        );
     }
 }
 
@@ -363,5 +386,181 @@ fn a_phone_that_cannot_keep_up() {
         println!("{}", after.row("     and when it is over"));
         assert!(with.made < 5.0 && holes < 5.0, "{with:?} {holes}");
         assert!(after.lines >= 540 && after.each > 25.0, "{after:?}");
+    }
+}
+
+/// Each time the step changed, in milliseconds of the talk, and what it was then.
+fn steps(plan: Plan, seconds: u64) -> (World, Vec<(u64, u8)>) {
+    let mut w = World::new(plan);
+    let mut all = vec![(0, 0)];
+    for t in 1..=seconds * 20 {
+        w.talk(t * 50 * MS);
+        let step = w.phones[0].call.strain();
+        if step != all[all.len() - 1].1 {
+            all.push((t * 50, step));
+        }
+    }
+    (w, all)
+}
+
+/// A good phone that stands still for a moment keeps its picture.
+#[test]
+fn a_short_hitch_costs_no_picture() {
+    let good = |stops: Vec<(Time, Time)>| Plan { stops, ..Plan::new(5e6, 40 * MS) };
+    let at = |s: f64, ms: u64| ((s * 1000.0) as u64 * MS, ms * MS);
+    println!("{}", Sum::HEAD);
+    for (name, stops, most) in [
+        ("200 ms once", vec![at(20.0, 200)], 0),
+        ("200 ms, every 5 s", (2..12).map(|k| at(k as f64 * 5.0, 200)).collect(), 0),
+        ("400, 200, 100 ms in 1.5 s", vec![at(20.0, 400), at(20.8, 200), at(21.4, 100)], 0),
+        ("one second", vec![at(20.0, 1000)], 0),
+        ("40 ms, ten times a second", (200..600).map(|k| at(k as f64 / 10.0, 40)).collect(), 0),
+        ("300 ms, every second for 5 s", (0..5).map(|k| at(20.0 + k as f64, 300)).collect(), 2),
+    ] {
+        let (w, all) = steps(good(stops), 70);
+        println!("{}   steps {all:?}", w.sum(10 * SECOND, 70 * SECOND).row(name));
+        assert!(all.iter().all(|s| s.1 <= most), "{name}: {all:?}");
+    }
+}
+
+/// Pictures that are all late are still shown, though not each of them. A rule that left out every late one as long as a newer one was waiting made
+/// the picture stand still until the phone had caught up, or for good if it never did.
+#[test]
+fn late_pictures_are_shown() {
+    let from = 20 * SECOND;
+    let mut bad = vec![];
+    println!("{}", Sum::HEAD);
+    for (name, slow_eyes, most, least) in [
+        // It comes 400 ms late once, and is just fast enough afterward, so there is always a newer one.
+        ("always late", vec![(from, from + 40 * MS, 400 * MS), (from, Time::MAX, 33 * MS)], 450, 9.0),
+        ("slow for 2 s", vec![(from, from + 2 * SECOND, 100 * MS)], 250, 28.0),
+        ("a bit slow for 5 s", vec![(from, from + 5 * SECOND, 45 * MS)], 250, 26.0),
+    ] {
+        let (w, s) = after(Plan { slow_eyes, ..Plan::new(5e6, 40 * MS) }, 60);
+        println!("{}", s.row(name));
+        if s.longest > most || s.each < least {
+            bad.push(format!("{name}: {s:?}"));
+        }
+        // Afterward it is as if nothing had happened.
+        let end = w.sum(30 * SECOND, 60 * SECOND);
+        if end.longest > 200 || name != "always late" && end.each < 29.0 {
+            bad.push(format!("{name}, afterward: {end:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// A decoder that is too slow gets smaller pictures. Otherwise they come later and later, until all that wait are thrown away.
+#[test]
+fn a_slow_decoder_gets_smaller_pictures() {
+    println!("{}", Sum::HEAD);
+    for each in [40.0, 60.0, 200.0] {
+        let (w, s) = after(Plan { decoder: Some(each), ..Plan::new(5e6, 40 * MS) }, 60);
+        println!("{}", s.row(&format!("{each} ms for a picture with 1080 lines")));
+        let sum = w.sum(10 * SECOND, 60 * SECOND);
+        assert!(sum.longest < 700 && sum.each > 22.0 && sum.picture < 600, "{each}: {sum:?}");
+    }
+}
+
+/// With hardly any room there is one picture a second, and with none the other side is told, instead of a picture that stands still.
+#[test]
+fn a_very_slow_network() {
+    let mut bad: Vec<String> = vec![];
+    println!("{}", Sum::HEAD);
+    for rate in [160e3, 130e3, 110e3, 100e3] {
+        for seed in 1..=3 {
+            let mut w = World::new(Plan { seed, ..Plan::new(rate, 60 * MS) });
+            // The longest time without a picture that the other side wasn't told about, and how often it was told something else.
+            let (mut worst, mut since, mut told, mut was) = (0, 0, 0, true);
+            for t in 1..=900 {
+                w.talk(t * 100 * MS);
+                let comes = w.phones[1].call.other.picture;
+                told += u32::from(comes != was);
+                let last = w.phones[1].seen.pictures.last().map_or(0, |p| p.0);
+                since = if comes && was { since.max(last) } else { w.now };
+                was = comes;
+                worst = if t > 100 { worst.max(w.now - since) } else { 0 };
+            }
+            let s = w.sum(10 * SECOND, 90 * SECOND);
+            let name = format!("video, {:.0} kbit/s", rate / 1000.0);
+            println!("{}   {} ms without a picture or a word, told {told} times", s.row(&name), worst / MS);
+            bad.extend(
+                (worst > 5 * SECOND || told > 12 || s.made > 4.0)
+                    .then(|| format!("{rate} {seed}: {worst} {told} {s:?}")),
+            );
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+    // Hardly enough for the voice for half a minute, and back by itself.
+    let mut p = Plan::new(5e6, 60 * MS);
+    p.up[0].rate = vec![(0, 5e6), (20 * SECOND, 60e3), (50 * SECOND, 5e6)];
+    let mut w = World::new(p);
+    w.talk(45 * SECOND);
+    let n = [&w.phones[0], &w.phones[1]].map(|p| (p.call.is_narrow(), p.call.other.picture));
+    assert!(n[0].0 && !n[1].1, "{n:?}");
+    w.talk(90 * SECOND);
+    let n = [&w.phones[0], &w.phones[1]].map(|p| (p.call.is_narrow(), p.call.other.picture));
+    let s = w.sum(80 * SECOND, 90 * SECOND);
+    assert!(!n[0].0 && n[1].1 && s.each > 20.0, "{n:?} {s:?}");
+}
+
+/// A microphone that never gives anything doesn't take the picture along.
+#[test]
+fn pictures_without_a_voice() {
+    let mut w = World::new(Plan { deaf: true, ..Plan::new(5e6, 40 * MS) });
+    w.talk(10 * SECOND);
+    let n = w.phones[1].seen.pictures.len();
+    println!("{n} pictures in 10 s");
+    assert!(n > 200);
+}
+
+/// An encoder that fails gives way to another codec, and the last one to a smaller size.
+#[test]
+fn an_encoder_that_fails() {
+    let mut w = World::new(Plan { codecs: vec![Codec::Hevc, Codec::H264], ..Plan::new(5e6, 40 * MS) });
+    w.talk(5 * SECOND);
+    let now = w.now;
+    let c = &mut w.phones[0].call;
+    let mut asks = |fails: Option<(Codec, u16)>| {
+        fails.into_iter().for_each(|(k, lines)| c.cannot(k, lines));
+        let o = c.order(now);
+        (o.codec, o.lines)
+    };
+    assert_eq!(asks(None), (Codec::Hevc, 1080));
+    assert_eq!(asks(Some((Codec::Hevc, 1080))), (Codec::H264, 1080));
+    for lines in [720, 540, 360, 270, 180, 180] {
+        let last = asks(None).1;
+        assert_eq!(asks(Some((Codec::H264, last))), (Codec::H264, lines));
+    }
+}
+
+/// When the phone has recovered, the picture comes back by itself, and while it hasn't, the picture doesn't come and go.
+#[test]
+fn the_picture_comes_back() {
+    for each in [30.0, 80.0, 200.0, 400.0] {
+        let plan = Plan { slow: Some((10 * SECOND, 40 * SECOND, each)), ..Plan::new(5e6, 40 * MS) };
+        let (w, all) = steps(plan, 200);
+        let back =
+            |step: u8| all.iter().rev().take_while(|s| s.1 <= step).last().map_or(0, |s| s.0.saturating_sub(40_000));
+        println!(
+            "{each} ms a picture for 30 s: a picture again after {} ms, all of it after {} ms, {all:?}",
+            back(2),
+            back(0)
+        );
+        assert!(all[all.len() - 1].1 == 0 && back(2) < 40_000 && back(0) < 120_000, "{all:?}");
+        assert!(w.sum(190 * SECOND, 200 * SECOND).lines == 1080);
+    }
+    // Slow for ten minutes.
+    for each in [30.0, 80.0, 200.0, 400.0] {
+        let plan = Plan { slow: Some((10 * SECOND, 610 * SECOND, each)), ..Plan::new(5e6, 40 * MS) };
+        let (w, all) = steps(plan, 600);
+        let ups: Vec<u64> = all.windows(2).filter(|s| s[1].1 < s[0].1).map(|s| s[1].0 / 1000).collect();
+        let s = w.sum(20 * SECOND, 600 * SECOND);
+        println!(
+            "{each} ms a picture for 10 minutes: {} changes, back up at {ups:?} s, {:.2} % made up",
+            all.len() - 1,
+            s.made
+        );
+        assert!(ups.windows(2).all(|u| u[1] - u[0] >= 14) && ups.len() < 12 && s.made < 2.0, "{all:?} {s:?}");
     }
 }

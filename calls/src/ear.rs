@@ -204,13 +204,15 @@ impl Ear {
         now as i64 - from - self.position().unwrap_or(0)
     }
 
+    /// How much more than usual is decoded ahead of time.
+    pub fn spare(&self) -> Time {
+        (self.ahead.saturating_sub(AHEAD) * 1000 / 48) as Time
+    }
+
     /// How long frames should wait.
     pub fn aim(&self) -> Time {
         // When it has become calm there is no need to wait for long as before.
-        self.late.best().min(self.lately.best() + 50 * MS)
-            + 10 * MS
-            + self.hold
-            + (self.ahead.saturating_sub(AHEAD) * 1000 / 48) as Time
+        self.late.best().min(self.lately.best() + 50 * MS) + 10 * MS + self.hold + self.spare()
     }
 
     /// The next frame to decode, if one is needed now.
