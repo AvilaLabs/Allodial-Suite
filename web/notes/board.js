@@ -266,12 +266,15 @@
       const id = c.dataset.id, at = [e.clientX, e.clientY], end = new AbortController(), o = { signal: end.signal }, touch = this.touched;
       if (e.target.closest('button') && !touch) return;
       const over = () => { end.abort(); clearTimeout(hold); this.lifted = false; };
-      const hold = touch ? setTimeout(() => { this.lifted = true; c.classList.add('lifted'); navigator.vibrate?.(8); }, 380) : 0;
+      let aside = 0; // how far the finger has pulled the card to the side, to the archive or out of it
+      const settle = (gone) => { const x = aside; aside = 0; if (!x) return; this.quiet = true; c.style.translate = c.style.opacity = ''; if (gone) this.app.away([id], 'away'); else if (!this.app.still()) c.animate([{ translate: `${x}px 0` }, { translate: '0 0' }], { duration: 180, easing: EASE }); };
+      const hold = touch ? setTimeout(() => { this.lifted = true; c.classList.add('lifted'); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8); }, 380) : 0;
       addEventListener('pointermove', (m) => {
         if (m.pointerId !== e.pointerId) return;
         const far = Math.hypot(m.clientX - at[0], m.clientY - at[1]);
         if (this.drag) return this.carry(m);
-        if (touch && !this.lifted) { if (far > 9) over(); return; }
+        if (aside) { aside = m.clientX - at[0] || 1; c.style.translate = `${aside}px 0`; c.style.opacity = String(Math.max(0.3, 1 - Math.abs(aside) / (this.w * 1.2))); return; }
+        if (touch && !this.lifted) { if (far > 9) { const across = Math.abs(m.clientX - at[0]) > 1.6 * Math.abs(m.clientY - at[1]); if (across && !this.app.readonly && !this.app.picked.size && this.app.look.view !== 'gone') { clearTimeout(hold); aside = m.clientX - at[0]; } else over(); } return; }
         if (far > (touch ? 8 : 5)) { if (!this.canMove()) { if (!touch) over(); return; } c.classList.remove('lifted'); this.take(id, m, at); }
       }, o);
       addEventListener('pointerup', (m) => {
@@ -279,9 +282,10 @@
         const { lifted } = this;
         c.classList.remove('lifted');
         over();
+        if (aside) { settle(Math.abs(aside) > Math.min(110, this.w * 0.45)); return; }
         if (this.drag) { this.quiet = true; this.drop(true); } else if (lifted) { this.quiet = true; this.app.pick([id]); }
       }, o);
-      addEventListener('pointercancel', () => { c.classList.remove('lifted'); over(); if (this.drag) this.drop(false); }, o);
+      addEventListener('pointercancel', () => { c.classList.remove('lifted'); over(); settle(false); if (this.drag) this.drop(false); }, o);
       addEventListener('keydown', (k) => { if (k.key === 'Escape' && this.drag) { k.preventDefault(); k.stopPropagation(); this.quiet = true; over(); this.drop(false); } }, { ...o, capture: true });
     }
     take(id, e, at) {

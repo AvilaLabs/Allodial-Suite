@@ -13,12 +13,14 @@
     bold: svg(20, `<path ${thick} d="M6.3 4.3h4.2a2.7 2.7 0 0 1 0 5.4H6.3zM6.3 9.7h4.9a3 3 0 0 1 0 6H6.3z"/>`), italic: p('M8.6 4.4h5M6.4 15.6h5M11.6 4.4l-3.2 11.2'), underline: p('M6 3.8v5.4a4 4 0 0 0 8 0V3.8M5 16.6h10'), strike: p('M4 10h12M13.4 6.4c-.4-1.6-1.7-2.4-3.4-2.4-2 0-3.4 1-3.4 2.6 0 .7.2 1.2.6 1.7M6.4 13.2c.3 1.8 1.7 2.8 3.6 2.8 2.1 0 3.6-1 3.6-2.8 0-.5-.1-.9-.3-1.3'),
     link: p('M8.6 11.4a3 3 0 0 0 4.3 0l2.6-2.6a3 3 0 0 0-4.3-4.3l-1 1M11.4 8.6a3 3 0 0 0-4.3 0l-2.6 2.6a3 3 0 0 0 4.3 4.3l1-1'), h1: p('M3.4 4.6v10.8M10 4.6v10.8M3.4 10H10M13.4 8.2l2.2-1.4v8.6'), h2: p('M3.4 4.6v10.8M9.4 4.6v10.8M3.4 10h6M12.6 8.6c.2-2.4 3.9-2.2 3.9.2 0 2-3.9 4-3.9 6.6h4.1'),
     bullet: p('M8 5h9M8 10h9M8 15h9', dots([4, 5], [4, 10], [4, 15])), number: p('M9 5h8M9 10h8M9 15h8M3.4 4.4 4.6 3.6v3.6M3.2 12.4c.4-.9 2-.8 2 .3 0 1-2 1.6-2 2.7h2.2'), undo: p('M4 8h8a4 4 0 0 1 0 8H8M4 8l3.5-3.5M4 8l3.5 3.5'), redo: p('M16 8H8a4 4 0 0 0 0 8h4M16 8l-3.5-3.5M16 8l-3.5 3.5'),
-    back: p('M4 8h8a4 4 0 0 1 0 8H7M4 8l3.5-3.5M4 8l3.5 3.5'), few: p('M3.5 6h13M6 10h8M8.5 14h3'), columns: p('M3 3h5.6v8H3zM11.4 3H17v4.4h-5.6zM3 13.6h5.6V17H3zM11.4 10H17v7h-5.6z'), grip: svg(20, dots([8, 5.5], [12, 5.5], [8, 10], [12, 10], [8, 14.5], [12, 14.5])), tick: p('m4.5 10.5 3.6 3.6 7.4-8'), down: p('m5.5 7.8 4.5 4.6 4.5-4.6'), up: p('m5.5 12.4 4.5-4.6 4.5 4.6'),
+    leave: p('M12 5 7 10l5 5'), back: p('M4 8h8a4 4 0 0 1 0 8H7M4 8l3.5-3.5M4 8l3.5 3.5'), few: p('M3.5 6h13M6 10h8M8.5 14h3'), columns: p('M3 3h5.6v8H3zM11.4 3H17v4.4h-5.6zM3 13.6h5.6V17H3zM11.4 10H17v7h-5.6z'), grip: svg(20, dots([8, 5.5], [12, 5.5], [8, 10], [12, 10], [8, 14.5], [12, 14.5])), tick: p('m4.5 10.5 3.6 3.6 7.4-8'), down: p('m5.5 7.8 4.5 4.6 4.5-4.6'), up: p('m5.5 12.4 4.5-4.6 4.5 4.6'),
     pen: p('M5 15.4 4.4 16l.4-2.4 8-8 2 2-8 8zM11.4 7l2 2'), rub: p('m8.4 15.6-4-4a1 1 0 0 1 0-1.4l5.8-5.8a1 1 0 0 1 1.4 0l4 4a1 1 0 0 1 0 1.4l-5.8 5.8zM7.2 7.4l5.4 5.4M8 15.6h8'), menu: p('M3.5 5.5h13M3.5 10h13M3.5 14.5h13'), doc: p('M5 3h7l3.5 3.5V17H5zM12 3v3.5h3.5M7.6 10h5M7.6 13h5'), copy: p('M7 7h9.5v9.5H7zM13 7V3.5H3.5V13H7'),
   };
   const pic = (name) => h('span', { class: 'icon', html: DRAW[name] || ICON[name] });
   /** A round button with a drawing in it. */
-  const knob = (name, label, act, o = {}) => h('button', { type: 'button', class: 'nt-knob', 'aria-label': label, title: o.keys ? `${label}  ${o.keys}` : label, onclick: act, ...o.more }, pic(name));
+  /** Whether fingers are what this is mostly used with. Then nothing is said about keys, and the keyboard only comes when somebody wants to type. */
+  const touch = () => matchMedia('(pointer: coarse)').matches;
+  const knob = (name, label, act, o = {}) => h('button', { type: 'button', class: 'nt-knob', 'aria-label': label, title: o.keys && !touch() ? `${label}  ${o.keys}` : label, onclick: act, ...o.more }, pic(name));
 
   // ---- letters ---------------------------------------------------------------------------------------------------------------
 
@@ -135,5 +137,5 @@
     return e;
   }
 
-  N.draw = { DRAW, pic, knob, letters, kindOf, stroke, drawing, media, seen, hour, daySays, timeSays, remindSays, EVERY, startOf, chips, card };
+  N.draw = { DRAW, touch, pic, knob, letters, kindOf, stroke, drawing, media, seen, hour, daySays, timeSays, remindSays, EVERY, startOf, chips, card };
 })();

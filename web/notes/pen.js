@@ -112,7 +112,7 @@
       this.writer.pen = null;
       const done = () => this.root.remove();
       if (this.app.still()) done(); else this.root.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.98)' }], { duration: 130, easing: 'ease-in', fill: 'forwards' }).finished.then(done, done);
-      if (!this.writer.shut) this.writer.focus();
+      if (!this.writer.shut) this.writer.goOn();
     }
   }
   N.Pen = Pen;
