@@ -264,6 +264,46 @@ Section 4 says when the phone rings. Somebody whose conversation you have muted 
 The microphone and the camera are only on during a call, and never before you tapped *Call* or *Answer*. While it rings the other side gets nothing, not even that a picture could be sent.
 
 
+### What people expect from a call
+
+This is what one is used to from FaceTime, WhatsApp, Signal and the dialer of the phone. *Next* means that it is being built, and *open* that nobody has begun.
+
+| | State |
+|---|---|
+| **Where the sound goes** | |
+| Earpiece, loudspeaker, wired and USB headphones | there |
+| Bluetooth headsets, hearing aids, car, watch | headsets and hearing aids are taken when they connect, but nobody has tried it with one. The rest is next |
+| A choice when there is more than one, by name | next |
+| Back to the ear and never to the loudspeaker when headphones go away | next. Now a video call goes to the loudspeaker |
+| The buttons of a headset answer, hang up and mute | next, on Android 14 and later |
+| **Next to other calls** | |
+| An ordinary call during this one, and the other way round | next. Now the two don't know of each other |
+| A second call of ours, hold and switch | the second caller is told that you are in a call. Hold is next |
+| **During a call** | |
+| Mute, seen by both | there |
+| Camera on and off, front and back | there |
+| Zoom | open |
+| From voice to video | each turns on their own camera, and nobody can turn on the one of the other |
+| The screen goes dark at the ear | there |
+| The volume keys, a small window, rotating | there |
+| Writing in the chat during a call | there, next to the small window |
+| Music of other apps stops, and goes on afterward | there |
+| **Around a call** | |
+| Ringtone and vibration of the phone, Do Not Disturb | there, as Android has them set for this app |
+| Silencing with the volume key | open |
+| Declining with a message, calling back from the missed call | open |
+| Leaving a voice message | there |
+| A list of calls | open. Each conversation shows its own |
+| Muted contacts don't ring | there |
+| Files don't compete with a call | open |
+| A weak connection is shown | there, to the one who notices it |
+| Going on after a lost network, from Wi-Fi to mobile data and back | there |
+| **For everybody** | |
+| Screen reader, large text, contrast | large text was looked at in pictures. Nobody has made a call with a screen reader |
+| **Left out** | |
+| Calls in the history of the phone's dialer | other apps can read that history |
+
+
 ## 11. What can't be done
 
 - The host can refuse to connect calls, delay them or cut them off.
