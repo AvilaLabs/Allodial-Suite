@@ -121,6 +121,7 @@ final class CallCamera {
         on.post(() -> {
             close();
             near = 1;
+            if (rests) return;
             try {
                 open();
             } catch (CameraAccessException | RuntimeException e) {
@@ -162,6 +163,27 @@ final class CallCamera {
             // The view is gone already.
         }
     }
+
+    /** The phone has too much to do, so the camera is off until the voice has room again. Nobody else gets to see anything of it meanwhile. */
+    void rests(boolean is) {
+        if (rests == is) return;
+        rests = is;
+        on.post(() -> {
+            if (over) return;
+            close();
+            if (is) {
+                fresh(null);
+                return;
+            }
+            try {
+                open();
+            } catch (CameraAccessException | RuntimeException e) {
+                fails();
+            }
+        });
+    }
+
+    private volatile boolean rests;
 
     void end() {
         if (over) return;
@@ -234,7 +256,7 @@ final class CallCamera {
         Range<Integer> pace = pace(paces);
         all.openCamera(best, new CameraDevice.StateCallback() {
             @Override public void onOpened(CameraDevice d) {
-                if (over) {
+                if (over || rests) {
                     d.close();
                     return;
                 }

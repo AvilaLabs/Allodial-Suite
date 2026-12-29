@@ -11,6 +11,7 @@ pub mod mend;
 pub mod note;
 pub mod rate;
 pub mod relay;
+pub mod strain;
 pub mod wire;
 
 /// Microseconds.

@@ -379,7 +379,7 @@ function show(s) {
   $('people').hidden = !!s.state; $('call').hidden = !s.state;
   if (!s.state) return;
   $('name').textContent = s.name;
-  $('state').textContent = {calling: 'Calling', rings: 'Ringing', incoming: s.video ? 'Video call' : 'Voice call', talking: s.held ? 'On hold' : s.their_held ? 'They put the call on hold' : s.gone ? 'Reconnecting' : s.weak ? 'Weak connection'
+  $('state').textContent = {calling: 'Calling', rings: 'Ringing', incoming: s.video ? 'Video call' : 'Voice call', talking: s.held ? 'On hold' : s.their_held ? 'They put the call on hold' : s.gone ? 'Reconnecting' : s.strain > 2 ? 'This computer has too much to do, and the pictures wait' : s.weak ? 'Weak connection'
     : s.their_weak ? 'Their connection is weak' : s.their_muted ? 'Their microphone is off' : '', over: ENDS[s.why] + (s.trouble ? '. ' + s.trouble : '')}[s.state];
   works.forEach(w => w.postMessage({thrifty: s.thrifty, turn: s.their_turn}));
   if (s.state === 'talking' && !began && media) begin();

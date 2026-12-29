@@ -336,7 +336,12 @@ public final class CallPage extends Activity implements Calls.Seer {
             fill();
         }
         offers();
-        if (camera != null) camera.little = talking && sees;
+        if (camera != null) {
+            camera.little = talking && sees;
+            camera.rests(s.optInt("strain") >= 3);
+            // It stands still then, and nobody else sees it.
+            ownBox.setAlpha(s.optInt("strain") >= 3 ? .35f : 1);
+        }
         settle.go(talking && theirs.getVisibility() == View.VISIBLE ? 1 : 0);
         paint();
         show(true);
@@ -630,6 +635,8 @@ public final class CallPage extends Activity implements Calls.Seer {
             else if (s.optBoolean("held")) more = "They hear and see nothing of you.";
             else if (s.optBoolean("their_held")) more = Calls.short_(s) + " will be back.";
             else if (s.optBoolean("gone")) more = "Nothing comes through. It goes on by itself.";
+            else if (s.optInt("strain") >= 3 && (camera != null || s.optBoolean("their_picture"))) more = "This phone has too much to do. "
+                + (camera == null ? "Their picture waits" : s.optInt("strain") == 3 ? "Your picture waits" : "The pictures wait") + ", so that the voice goes on.";
             else if (s.optBoolean("weak")) more = "Weak connection";
             else if (s.optBoolean("their_weak")) more = "Their connection is weak";
             else if (sound != null && sound.lost()) more = "Hold the phone to your ear, or turn on the speaker.";

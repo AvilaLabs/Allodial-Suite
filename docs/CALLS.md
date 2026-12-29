@@ -265,6 +265,21 @@ every phone and computer can do that.
 **Softer, not frozen.** The size follows the rate, from 1920 by 1080 down to 320 by 180, with some distance between going down and up so that it doesn't jump back and forth. Below that there are fewer pictures per second. At the very end the picture
 stops, the page says that the connection is weak, and the voice goes on.
 
+**The phone itself may be the slow part,** because it is old, hot, or busy with something else. Then the voice would have holes although the network is fine, since the pictures take the processor away from it. Two things stand against that.
+
+- The threads for the microphone, the speaker and the packets run before those for the pictures and the pages. Android gives them the priority that it has for sound.
+- The app watches three things that happen at even times if all is well: a frame comes from the microphone, the speaker takes some sound, packets are sent. If too much of that comes late, the pictures give way one step at a time, both our own and the ones that we ask the other side for.
+
+| Step | Ours | Theirs |
+|---|---|---|
+| 1 | 540 lines, 15 a second | 540 lines |
+| 2 | 270 lines, 10 a second | 270 lines |
+| 3 | none, and the camera is closed | 180 lines |
+| 4 | none | none |
+
+A single stop of the phone changes nothing. After 15 seconds without trouble it goes one step back up. If that was too early, it waits twice as long before the next try, up to two minutes. From step 3 on the page says that the phone has too much to do and that the picture waits. The other person
+only sees that the picture is off. An older app understands it as well, since the note about how many lines somebody looks at was there before.
+
 **Together with the voice.** Both carry the time at which they were recorded. The picture waits if it is early. If it is late, the voice waits up to 40 ms for it and no more.
 
 

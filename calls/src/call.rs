@@ -7,6 +7,7 @@ use crate::mend;
 use crate::note::{is_fit, plain, Can, Codec, Note};
 use crate::rate::{Came, Control, Rate};
 use crate::relay::{seen, show, Mood, Ticket, SEEN};
+use crate::strain::Strain;
 use crate::wire::{Part, Piece, Report, BODY, OUTSIDE, PIECE, PIECES, STEP, TOLD, TOLD_SHORT};
 use crate::{Random, Time, MS, SECOND};
 use std::collections::{BTreeMap, VecDeque};
@@ -121,6 +122,8 @@ pub struct Means {
     pub copies: bool,
     pub repairs: bool,
     pub again: bool,
+    /// The pictures give way when this phone can't keep up.
+    pub yields: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -181,6 +184,10 @@ struct Burst {
 }
 
 pub struct Call {
+    strain: Strain,
+    /// What the person here wants: to be seen, how it is turned, and how many lines of theirs somebody looks at.
+    films: (bool, u8),
+    looks: Option<u16>,
     ring: Ring,
     once: Once,
     caller: bool,
@@ -385,7 +392,10 @@ impl Call {
             late: 0.0,
             speaker: 20 * MS,
             screen: 20 * MS,
-            means: Means { copies: true, repairs: true, again: true },
+            means: Means { copies: true, repairs: true, again: true, yields: true },
+            strain: Strain::default(),
+            films: (false, 0),
+            looks: None,
             count: Numbers::default(),
         };
         let can = c.can.clone();
@@ -529,13 +539,55 @@ impl Call {
 
     /// How many lines of their picture somebody here looks at. They needn't film and send what nobody sees.
     pub fn sees(&mut self, lines: u16) {
-        if self.sees != Some(lines) {
-            self.sees = Some(lines);
-            self.tell(Note::Sees(lines));
-        }
+        self.looks = Some(lines);
+        self.yields();
     }
 
     pub fn show_picture(&mut self, on: bool, turn: u8) {
+        self.films = (on, turn);
+        self.yields();
+    }
+
+    /// How much the pictures give way here, because the phone has too much to do: from 0 for not at all to 4 for no pictures. From 3 on ours
+    /// don't go out.
+    pub fn strain(&self) -> u8 {
+        self.strain.step()
+    }
+
+    /// The speaker took so many times 10 ms.
+    pub fn played(&mut self, now: Time, ticks: u64) {
+        if ticks > 0 && !self.rests() {
+            self.strain.played(now, ticks);
+        }
+    }
+
+    /// Looks whether this phone keeps up, once it had some time to begin.
+    fn keep_up(&mut self, now: Time) {
+        let pictures = self.films.0 || self.other.picture;
+        let begun = self.state == State::Talking && self.began.is_some_and(|b| now > b + 2 * SECOND);
+        if self.is_silent() || !begun {
+            self.strain.quiet();
+        }
+        if self.rests() || !begun {
+            self.strain.deaf();
+        }
+        if self.strain.sent(now, pictures && begun && self.means.yields) {
+            self.yields();
+        }
+    }
+
+    /// Tells the other side what is wanted now and possible.
+    fn yields(&mut self) {
+        let most = self.strain.their_lines();
+        let sees = if most == u16::MAX { self.looks } else { Some(self.looks.unwrap_or(most).min(most)) };
+        if sees != self.sees {
+            self.sees = sees;
+            self.tell(Note::Sees(sees.unwrap_or(u16::MAX)));
+        }
+        self.shows(self.films.0 && self.strain.lines() > 0, self.films.1);
+    }
+
+    fn shows(&mut self, on: bool, turn: u8) {
         if (self.on, self.turn) != (on, turn) {
             self.whole |= on && !self.on;
             // What the encoder makes in the meantime goes nowhere, and the next pictures would build on it.
@@ -1034,6 +1086,7 @@ impl Call {
         self.now = now;
         self.age(now);
         self.be_silent(now);
+        self.keep_up(now);
         self.judge(now);
         self.look_around(now, &mut out, random);
         if self.paths.is_empty() {
@@ -1154,8 +1207,9 @@ impl Call {
 
     /// A frame from the encoder, and when its sound was recorded. There is one every 20 ms. While the microphone is off or the call waits,
     /// none is taken from outside.
-    pub fn say(&mut self, frame: &[u8], recorded: Time) {
+    pub fn say(&mut self, frame: &[u8], recorded: Time, now: Time) {
         if self.state == State::Talking && !self.is_silent() {
+            self.strain.said(now, recorded);
             self.speak(frame, recorded);
         }
     }
@@ -1276,7 +1330,7 @@ impl Call {
         let limit = most(&self.can, &|x| x.encode).min(most(&self.other.can, &|x| x.decode));
         // No more than they look at. In a small window half of it is enough.
         let seen = self.other.sees.unwrap_or(u16::MAX);
-        let limit = limit.min(SIZES.iter().rev().find(|s| s.0 >= seen).map_or(1080, |s| s.0));
+        let limit = limit.min(SIZES.iter().rev().find(|s| s.0 >= seen).map_or(1080, |s| s.0)).min(self.strain.lines());
         let fits = |f: f64| SIZES.iter().find(|s| s.0 <= limit.max(180) && bits >= s.1 * need * f).map_or(180, |s| s.0);
         let (was, since) = self.size;
         let young = self.began.is_some_and(|b| now < b + 3 * SECOND);
@@ -1297,7 +1351,8 @@ impl Call {
                 20
             } else {
                 30
-            },
+            }
+            .min(self.strain.each().max(1)),
             codec,
         }
     }

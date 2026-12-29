@@ -10,7 +10,7 @@ use crate::random;
 use crate::runner::Shared;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::mpsc::SyncSender;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use suite_calls::call::{Call, State, Way, Why};
 use suite_calls::ear::RATE;
@@ -85,6 +85,8 @@ struct Live {
     trouble: String,
     /// It is written down how it ended.
     told: bool,
+    /// The person has seen how it ended.
+    seen: bool,
     socket: Option<Arc<UdpSocket>>,
     /// When the host was first shown a ticket in this network, and the connection that is used if no UDP comes through.
     asked: u64,
@@ -255,6 +257,19 @@ fn mapped(s: &UdpSocket, a: SocketAddr) -> SocketAddr {
     match (s.local_addr(), a.ip()) {
         (Ok(SocketAddr::V6(_)), IpAddr::V4(v)) => SocketAddr::new(v.to_ipv6_mapped().into(), a.port()),
         _ => a,
+    }
+}
+
+/// What lets a thread go before others, where a program may do that.
+static FIRST: OnceLock<fn()> = OnceLock::new();
+
+pub fn first(f: fn()) {
+    let _ = FIRST.set(f);
+}
+
+fn go_first() {
+    if let Some(f) = FIRST.get() {
+        f();
     }
 }
 
@@ -606,6 +621,7 @@ impl Calls {
             muted,
             trouble,
             told: false,
+            seen: false,
             socket: None,
             asked: 0,
             stream: Stream::No,
@@ -658,6 +674,7 @@ impl Calls {
         }
         let (calls, id) = (self.clone(), *id);
         std::thread::spawn(move || {
+            go_first();
             let mut b = [0; 2048];
             loop {
                 let got = s.recv_from(&mut b);
@@ -685,6 +702,7 @@ impl Calls {
 
     /// The same packets over a protected connection to the host, until it breaks or the network changes.
     fn over_a_connection(&self, d: &Desk, id: &Id, asked: u64) {
+        go_first();
         let same = |l: &Live| l.asked == asked && !l.told;
         if let Ok((packets, send)) = Line::new(d.way.clone(), Duration::from_secs(5)).packets() {
             self.with(id, |l, _| {
@@ -718,6 +736,7 @@ impl Calls {
 
     /// Sends what is due until the call is over, and then writes down how it ended.
     fn pace(self: &Arc<Calls>, d: &Arc<Desk>, id: &Id) {
+        go_first();
         let mut r = lock(&self.room);
         let mut shown = 0;
         loop {
@@ -750,6 +769,10 @@ impl Calls {
                 let _ = d.shared.change(|p, _| p.ended(n, &id, how, long));
                 self.sight.notify_all();
                 r = lock(&self.room);
+                if r.live.as_ref().is_some_and(|l| l.id == id && l.seen) {
+                    r.next();
+                    self.changed(&mut r);
+                }
                 continue;
             }
             if l.call.done(now) {
@@ -849,6 +872,10 @@ impl Calls {
             // How it ended was seen. The second call goes on in its place, if there is one.
             "call-seen" => {
                 let mut r = lock(&self.room);
+                // If it isn't written down yet, that comes first.
+                if let Some(l) = r.live.as_mut().filter(|l| l.is_over()) {
+                    l.seen = true;
+                }
                 if r.live.as_ref().is_some_and(|l| l.told) {
                     r.next();
                     self.changed(&mut r);
@@ -914,7 +941,7 @@ impl Calls {
                 self.live(|l, now| {
                     // Usually one, and several from a program that was held up: each with how long ago it was recorded.
                     for i in (1..args.len()).step_by(2).take(10) {
-                        l.call.say(bytes(i), now.saturating_sub(num(i + 1)?));
+                        l.call.say(bytes(i), now.saturating_sub(num(i + 1)?), now);
                     }
                     Ok(())
                 })?;
@@ -936,7 +963,9 @@ impl Calls {
                     if let Some(f) = e.want(now) {
                         return Ok([&[1][..], &f].concat());
                     }
-                    Ok(std::iter::once(0).chain(e.play(now).iter().flat_map(|s| s.to_le_bytes())).collect())
+                    let sound = e.play(now);
+                    l.call.played(now, 1);
+                    Ok(std::iter::once(0).chain(sound.iter().flat_map(|s| s.to_le_bytes())).collect())
                 })
             }
             // The same for a program that comes less often: how long the speaker takes, how many times 10 ms it can use, how much shall be decoded
@@ -958,6 +987,7 @@ impl Calls {
                         out.push(f.len() as u8);
                         out.extend(f);
                     }
+                    l.call.played(now, out[0].into());
                     Ok(out)
                 })
             }
@@ -1106,6 +1136,8 @@ impl Live {
         let n = self.call.numbers(now);
         j.flag("direct", n.direct);
         j.flag("weak", n.weak);
+        // The phone has too much to do, and the pictures give way: 3 without ours, 4 without any.
+        j.num("strain", self.call.strain());
         j.flag("their_weak", o.weak);
         j.flag("gone", n.gone);
         j.flag("held", self.call.is_held());

@@ -147,6 +147,12 @@ pub struct Phone {
     shown: BinaryHeap<std::cmp::Reverse<(Time, u32, u32)>>,
     pub seen: Seen,
     pub begun: Time,
+    /// Until when its processor has something to do, if it is a slow one, and the voice that wasn't fetched from the microphone yet.
+    busy: Time,
+    mic: VecDeque<Time>,
+    ticks: u64,
+    /// How many times 10 ms the speaker got nothing.
+    pub holes: Vec<Time>,
 }
 
 /// What a person at this phone gets.
@@ -203,6 +209,9 @@ pub struct Plan {
     pub first: bool,
     /// The first phone goes to another network.
     pub moves: Option<Time>,
+    /// From one time to another the first phone needs so many milliseconds of its processor for a picture with 1080 lines, and that work goes
+    /// before the voice.
+    pub slow: Option<(Time, Time, f64)>,
 }
 
 impl Plan {
@@ -220,6 +229,7 @@ impl Plan {
             load: None,
             first: false,
             moves: None,
+            slow: None,
         }
     }
 
@@ -289,6 +299,10 @@ impl World {
                 shown: BinaryHeap::new(),
                 seen: Seen::default(),
                 begun: 0,
+                busy: 0,
+                mic: VecDeque::new(),
+                ticks: 0,
+                holes: vec![],
             }
         });
         let mut pipes = HashMap::new();
@@ -365,6 +379,9 @@ impl World {
         }
         for i in 0..2 {
             self.live(i);
+            if self.phones[i].busy > now {
+                continue;
+            }
             let dice = &mut self.dice;
             let out = self.phones[i].call.send(now, &mut |b| dice.fill(b));
             let at = self.phones[i].at;
@@ -407,6 +424,7 @@ impl World {
         let now = self.now;
         // When the other one's first frame was recorded.
         let zero = self.phones[1 - i].begun;
+        let theirs = self.phones[1 - i].seen.lines.last().map_or(0, |l| l.1);
         let p = &mut self.phones[i];
         if p.call.state() != State::Talking {
             return;
@@ -415,17 +433,34 @@ impl World {
             p.begun = now;
         }
         let t = now - p.begun;
+        let slow = self.plan.slow.filter(|s| i == 0 && (s.0..s.1).contains(&t)).map(|s| s.2);
+        // What a picture takes, if the processor hasn't too much to do already.
+        let work = |busy: &mut Time, lines: u16| {
+            let Some(each) = slow else { return true };
+            if *busy > now + 200 * MS {
+                return false;
+            }
+            *busy = (*busy).max(now) + (each * (f64::from(lines) / 1080.0).powi(2) * 1000.0) as Time + MS;
+            true
+        };
         if t > 0 && t.is_multiple_of(20 * MS) {
             let len = if p.call.is_thrifty() { 40 } else { 80 };
             let mut f = p.voice.to_be_bytes().to_vec();
             f.resize(len, 7);
-            p.call.say(&f, now - 20 * MS);
             p.voice += 1;
+            p.mic.push_back(now - 20 * MS);
+            if p.busy <= now {
+                for at in p.mic.drain(..) {
+                    p.call.say(&f, at, now);
+                }
+            } else if p.mic.len() > 4 {
+                p.mic.pop_front();
+            }
         }
         if self.plan.video && (t % 33_000) < MS && t > 200 * MS {
             let o = p.call.order(now);
             p.encoder.credit = (p.encoder.credit + f64::from(o.each) / 30.0).min(1.0);
-            if o.go && p.encoder.credit > 0.99 {
+            if o.go && p.encoder.credit > 0.99 && work(&mut p.busy, o.lines) {
                 p.encoder.credit -= 1.0;
                 let even = f64::from(o.bits) / 8.0 / f64::from(o.each);
                 let key = o.whole;
@@ -445,17 +480,25 @@ impl World {
             let (_, taken, b, key, spare) = p.encoded.pop_front().unwrap();
             p.call.picture(Codec::Hevc, &b, key, spare, taken, now);
         }
-        while let Some(f) = p.call.ear.want(now) {
+        while let Some(f) = (p.busy <= now).then_some(&mut p.call.ear).and_then(|e| e.want(now)) {
             // One that the other side made itself, since nobody speaks there.
             let n = f.first_chunk().map(|n| u32::from_be_bytes(*n));
             p.call.ear.decoded(Some(&n.map_or(vec![0; 960], tone)));
         }
-        if t.is_multiple_of(10 * MS) {
+        // The speaker has sound for 40 ms, and after that nothing comes out of it.
+        p.ticks += u64::from(t.is_multiple_of(10 * MS));
+        if p.ticks > 4 {
+            p.ticks = 4;
+            p.holes.push(t);
+        }
+        while p.ticks > 0 && p.busy <= now {
+            p.ticks -= 1;
             if let Some(at) = p.call.ear.position().filter(|_| zero > 0) {
                 p.seen.voice.push((now, (now as i64 - zero as i64 - at).max(0) as Time + DEVICES));
             }
             let out: [i16; TICK] = p.call.ear.play(now);
             assert!(out.len() == RATE / 100);
+            p.call.played(now, 1);
         }
         if t.is_multiple_of(100 * MS) {
             p.seen.made.push((now, p.call.ear.made, p.call.ear.played));
@@ -467,7 +510,7 @@ impl World {
         while let Some((s, show, wait)) = p.call.look() {
             let number = u32::from_be_bytes(s.bytes[..4].try_into().unwrap());
             assert!(s.bytes == paint(number, s.bytes.len()), "a picture was damaged");
-            if show {
+            if work(&mut p.busy, theirs) && show {
                 p.shown.push(std::cmp::Reverse((now + wait.max(10 * MS), number, s.time)));
             }
         }

@@ -118,7 +118,7 @@ fn a_network_that_changes() {
 /// The same networks with the means that others use, one after the other.
 #[test]
 fn compared_with_the_usual() {
-    let means = |copies, repairs, again| Means { copies, repairs, again };
+    let means = |copies, repairs, again| Means { copies, repairs, again, yields: true };
     type Change = fn(&mut suite_calls::call::Call);
     let all: [(&str, Means, Change); 5] = [
         ("all of ours", means(true, true, true), |_| {}),
@@ -335,4 +335,33 @@ fn one() {
     let (w, s) = after(p, of("UNTIL", 30.0) as u64);
     w.trace(of("FROM", 0.0) as u64 * SECOND, of("UNTIL", 30.0) as u64 * SECOND);
     println!("{}\n{}", Sum::HEAD, s.row("one"));
+}
+
+/// The first phone has too much to do. Its processor does the pictures first, so without steps against it there are holes in the voice.
+#[test]
+fn a_phone_that_cannot_keep_up() {
+    let slow = |each| Plan { slow: Some((10 * SECOND, 50 * SECOND, each)), ..Plan::new(5e6, 40 * MS) };
+    let run = |each: f64, yields: bool| {
+        let mut w = World::with(slow(each), |c| c.means.yields = yields);
+        let mut most = 0;
+        for s in 1..=150 {
+            w.talk(s * SECOND);
+            most = most.max(w.phones[0].call.strain());
+        }
+        // From seven seconds after it began, and how it is after the end.
+        let holes = |a: u64, b: u64| {
+            w.phones[0].holes.iter().filter(|h| (a * SECOND..b * SECOND).contains(h)).count() as f64 / (b - a) as f64
+        };
+        (w.sum(17 * SECOND, 50 * SECOND), holes(17, 50), w.sum(140 * SECOND, 150 * SECOND), most)
+    };
+    println!("{}", Sum::HEAD);
+    for each in [30.0, 80.0, 200.0, 400.0] {
+        let (without, holes_without, ..) = run(each, false);
+        let (with, holes, after, most) = run(each, true);
+        println!("{}   {holes_without:.1} % of what they say", without.row(&format!("{each} ms a picture, as before")));
+        println!("{}   {holes:.1} %, up to step {most}", with.row(&format!("{each} ms a picture, giving way")));
+        println!("{}", after.row("     and when it is over"));
+        assert!(with.made < 5.0 && holes < 5.0, "{with:?} {holes}");
+        assert!(after.lines >= 540 && after.each > 25.0, "{after:?}");
+    }
 }
