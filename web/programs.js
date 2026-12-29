@@ -38,8 +38,9 @@ const alone = () => !real || !!Phone || !!real.desktop, VERSION = document.docum
 const coming = new Map(), here = new Map();
 const files = (app) => [`${app}/${app}.css`, ...PARTS[app].parts.split(' ').map((p) => `${app}/${p}.js`)].map((path) => (alone() || !VERSION ? path : `version-${VERSION}/${path}`));
 const arrived = (e, where) => new Promise((ok, no) => {
-  e.addEventListener('load', ok);
-  e.addEventListener('error', () => no(new Error('This program can’t be loaded. Load the page again once there is a connection.')));
+  const end = (f) => () => { e.onload = e.onerror = null; f(); };
+  e.onload = end(ok);
+  e.onerror = end(() => no(new Error('This program can’t be loaded. Load the page again once there is a connection.')));
   where(e);
 });
 /** Loads the parts of an app, once. Its styles go in front of those for phones, which change some of them. */
