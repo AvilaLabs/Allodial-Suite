@@ -1025,6 +1025,15 @@ fn state(i: &Inner) -> String {
                         j.flag("begun", c.begun());
                     }
                     j.num("unread", c.unread);
+                    // How many of them are calls that rang here.
+                    if c.unread > 0 {
+                        let mut theirs: Vec<_> = c.log.values().filter(|e| !e.mine && !e.hidden()).collect();
+                        theirs.sort_by_key(|e| std::cmp::Reverse(e.place()));
+                        let rang = |e: &&&suite_messages::phone::Entry| {
+                            matches!(e.body, Body::Said(What::Call { ended: Ended::Missed, .. }))
+                        };
+                        j.num("unread_calls", theirs.iter().take(c.unread as usize).filter(rang).count());
+                    }
                     let a = p.aside(c.n);
                     j.num("pin", a.pin);
                     j.flag("muted", a.muted);

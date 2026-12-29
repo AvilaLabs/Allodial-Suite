@@ -181,7 +181,7 @@ public final class Stay extends Service {
 
     /** Looks after the connection that rings. Each time the server has said something, the time for the alarm begins again. */
     private void bell() {
-        long version = -1;
+        long version = -1, gaps = 0;
         while (bell == Thread.currentThread()) {
             JSONObject s;
             try {
@@ -198,7 +198,9 @@ public final class Stay extends Service {
             // Without a network this waits longer each time, and a new network begins at once by itself.
             long next = hears ? s.optLong("due") * 1000 : Math.min(15, 1L << Math.min(4, s.optInt("tries"))) * MINUTE;
             Ask.alarm(this, Ask.exempt(this) ? next : Math.min(next, REST), wake());
-            if (hears && asleep && SystemClock.elapsedRealtime() - read > READS) read();
+            // After a time without the server, there may be a call that was missed.
+            if (hears && asleep && (s.optLong("gaps") != gaps || SystemClock.elapsedRealtime() - read > READS)) read();
+            if (hears) gaps = s.optLong("gaps");
         }
     }
 
@@ -254,7 +256,10 @@ public final class Stay extends Service {
 
     private Notification says(JSONObject p, int unread, boolean quiet) {
         int says = kept(this).getBoolean("lock", false) ? THAT : kept(this).getInt("says", WHO);
-        String much = unread == 1 ? p.optString("missed").equals("late") ? p.optString("last") : "New message" : unread + " new messages";
+        int calls = Math.min(unread, p.optInt("unread_calls")), words = unread - calls;
+        String much = words == 0 ? "" : words > 1 ? words + " new messages" : p.optString("missed").equals("late") ? p.optString("last") : "New message",
+            rang = calls == 0 ? "" : calls == 1 ? "Missed call" : calls + " missed calls";
+        much = much.isEmpty() || rang.isEmpty() ? much + rang : much + ", " + rang.toLowerCase(java.util.Locale.ROOT);
         Notification bare = build("Messages", much, p, quiet).build();
         if (says == THAT) return bare;
         return build(People.name(p), says == ALL ? p.optString("last") : much, p, quiet).setVisibility(Notification.VISIBILITY_PRIVATE)

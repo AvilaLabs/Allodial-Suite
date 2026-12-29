@@ -40,6 +40,7 @@ final class People extends Page {
     /** Asked until somebody has chosen, once there is somebody to hear from. */
     private LinearLayout offer;
     private Reach.Need offered;
+    private boolean offers;
     private String shown = "";
     private final Map<Integer, Row> rows = new HashMap<>();
     /** The one whose buttons are open at the side. */
@@ -741,10 +742,11 @@ final class People extends Page {
     /** Something stands in the way of calls and messages. At first it asks, and later it says so if something has changed. */
     private void offer(Reach.Need n) {
         offer.setVisibility(n == null ? View.GONE : View.VISIBLE);
-        if (n == null || n == offered) return;
-        offered = n;
-        offer.removeAllViews();
         boolean again = Ask.asked(on);
+        if (n == null || n == offered && again == offers) return;
+        offered = n;
+        offers = again;
+        offer.removeAllViews();
         Look.line(Look.card(offer, 0), R.drawable.i_bell, again ? "Calls may not reach you" : "Let calls and messages reach you",
             again ? Reach.why(n) : "Android wants you to allow it first.", Look.small(on, R.drawable.i_next, R.color.dim), () -> Ask.show(on));
     }

@@ -65,6 +65,8 @@ struct Inner {
     /// Goes up whenever the host has a new question, or doesn't answer.
     version: u64,
     hears: bool,
+    /// How often it was without the host. Afterward there may be something to read.
+    gaps: u64,
     asked: u64,
     nap: u16,
     trouble: String,
@@ -105,6 +107,7 @@ impl Bell {
             over: false,
             version: 0,
             hears: false,
+            gaps: 0,
             asked: 0,
             nap: 0,
             trouble: String::new(),
@@ -178,6 +181,7 @@ impl Bell {
             if late {
                 i.suspect = Some((i.place, nap));
             }
+            i.gaps += u64::from(i.hears);
             i.hears = false;
             if i.over || late || i.cut == Cut::Moved {
                 continue;
@@ -289,6 +293,7 @@ impl Bell {
         object(|j| {
             j.num("version", i.version);
             j.flag("hears", i.hears);
+            j.num("gaps", i.gaps);
             j.num("nap", i.nap);
             // From then on `check` says that it is overdue.
             j.num("due", (i.asked + u64::from(i.nap) + self.late + 1).saturating_sub(now));

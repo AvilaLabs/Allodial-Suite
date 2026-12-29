@@ -47,6 +47,18 @@ try {
   check('Android has exempted the app', sh('dumpsys deviceidle whitelist').includes(APP));
   check('nothing is left to ask', !find('Let calls and messages reach you') && !find('Calls may not reach you'), screen().map((n) => n.says));
 
+  console.log('\nSomebody has taken something away again');
+  wake(); sh(`dumpsys deviceidle whitelist -${APP}`); await talk(); sh('input keyevent BACK'); await sleep(2500);
+  await until('the app has noticed', () => find('Calls may not reach you')); await picture('55-broken');
+  sh(`dumpsys deviceidle whitelist +${APP}`); sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(3000);
+  check('and that it is right again', !find('Calls may not reach you'));
+
+  console.log('\nA call for trying');
+  sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
+  await press('Settings', 1500); await press('Calls', 1500, true); await press('Does this phone ring?', 1800); await picture('56-try'); await press('Call this phone', 1500); doze();
+  await until('it rings', () => /category=call/.test(sh(`dumpsys notification --noredact | grep -A25 "NotificationRecord.*${APP}"`)), 40000); await sleep(1500); await picture('57-test-call');
+  await press('Answer', 300); await picture('58-it-works'); await sleep(3000);
+
   console.log('\nThe phone sleeps');
   sh('input keyevent HOME'); doze(); await sleep(5000);
   check('Android says that it sleeps', dozes(), sh('dumpsys deviceidle | grep mState='));
@@ -71,7 +83,7 @@ try {
   const before = missed();
   { await say('call-start|1|0'); await until('no network: the caller is told', async () => { const s = await last(); return s.state === 'over' && s.why === 'failed' && !s.reached; }, 60000); await say('call-seen'); }
   sh('svc wifi enable; svc data enable');
-  await until('the missed call is shown when it is back', () => missed() > before, 900000); await sleep(3000);
+  await until('the missed call is shown when it is back', () => missed() > before, 60000); await sleep(3000);
   doze(); await call('back in the network');
   await hostAgain(20000); await sleep(3000); await until('the server was gone for a while, and the app is back', () => ports().length > 0, 200000); await sleep(1500);
   await call('after that');
@@ -88,18 +100,6 @@ try {
   await call('after ten minutes');
   await say('write|1|Good night||0|0'); await sleep(2000);
   { const t = Date.now(); await until('a message is shown', () => /New message/.test(sh('dumpsys notification --noredact')), 1100000); console.log(`     ${Math.round((Date.now() - t) / 1000)} s after it was written`); }
-
-  console.log('\nSomebody has taken something away again');
-  wake(); sh(`dumpsys deviceidle whitelist -${APP}`); await talk(); sh('input keyevent BACK'); await sleep(2500);
-  await until('the app has noticed', () => find('Calls may not reach you')); await picture('55-broken');
-  sh(`dumpsys deviceidle whitelist +${APP}`); sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(3000);
-  check('and that it is right again', !find('Calls may not reach you'));
-
-  console.log('\nA call for trying');
-  sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
-  await press('Settings', 1500); await press('Calls', 1500, true); await press('Does this phone ring?', 1800); await picture('56-try'); await press('Call this phone', 1500); doze();
-  await until('it rings', () => /category=call/.test(sh(`dumpsys notification --noredact | grep -A25 "NotificationRecord.*${APP}"`)), 40000); await sleep(1500); await picture('57-test-call');
-  await press('Answer', 300); await picture('58-it-works'); await sleep(3000);
 
   console.log('\nThe other one can\'t be reached');
   wake(); await talk(); await say('quit').catch(() => {});

@@ -44,6 +44,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     private FrameLayout ownBox;
     private View shade;
     private Face face;
+    private JSONObject them;
     private LinearLayout top, knobs, asks;
     private TextView name, line, hint;
     private Knob speaker, picture, flip, mute;
@@ -292,7 +293,10 @@ public final class CallPage extends Activity implements Calls.Seer {
                 JSONArray all = Core.json("state").optJSONArray("contacts");
                 for (int i = 0; all != null && i < all.length(); i++) {
                     JSONObject p = all.optJSONObject(i);
-                    if (p.optInt("n") == drawn) Calls.MAIN.post(() -> { if (!locked()) face.set(p); });
+                    if (p.optInt("n") == drawn) Calls.MAIN.post(() -> {
+                        them = p;
+                        if (!locked()) face.set(p);
+                    });
                 }
             } catch (Core.Problem e) {
                 // Then there is no picture.
@@ -316,6 +320,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         hint.setTextColor(over ? 0xccffffff : getColor(R.color.dim));
         name.setTextSize(over ? 20 : 27);
         face.setVisibility(over && !small ? View.GONE : View.VISIBLE);
+        if (s.optBoolean("trial") || locked()) face.sign(R.drawable.i_call);
+        else if (them != null && them.optInt("n") == s.optInt("n")) face.set(them);
         for (View v : new View[] {name, line, hint}) if (small) v.setVisibility(View.GONE);
         if (!small) name.setVisibility(View.VISIBLE);
         if (!small) line.setVisibility(View.VISIBLE);
@@ -395,7 +401,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         line.setText(switch (s.optString("state")) {
             case "calling" -> lost ? "Can't reach their phone" : "Calling";
             case "rings" -> "Ringing";
-            case "incoming" -> s.optBoolean("video") ? "Video call" : "Voice call";
+            case "incoming" -> s.optBoolean("trial") ? "This phone rings" : s.optBoolean("video") ? "Video call" : "Voice call";
             case "talking" -> {
                 if (since == 0) since = SystemClock.elapsedRealtime() - s.optLong("seconds") * 1000;
                 root.postDelayed(clock, 1000 - (SystemClock.elapsedRealtime() - since) % 1000);
@@ -417,6 +423,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         } else if (lost) more = "It may be off or without a network. This goes on trying.";
         else if (Calls.is("over")) {
             more = s.optString("trouble");
+            // It came from the server and not from this phone, so it took the way of a real one.
+            if (s.optBoolean("trial")) more = s.optLong("late") < 5000 ? "A call would ring like this." : "But it came " + s.optLong("late") / 1000 + " seconds late.";
             if (more.isEmpty() && Calls.leaves(s)) more = "They will see that you called.";
         }
         if (!more.contentEquals(hint.getText())) hint.setText(more);

@@ -45,6 +45,13 @@ final class Face extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
+    /** A sign in place of a face, as long as nobody may see who it is. */
+    void sign(int icon) {
+        if (note != null) return;
+        note = Look.icon(on, icon, on.getColor(R.color.accent));
+        invalidate();
+    }
+
     void set(JSONObject c) {
         if (People.alone(c)) {
             if (note != null) return;
@@ -52,6 +59,7 @@ final class Face extends View {
             invalidate();
             return;
         }
+        if (note != null) invalidate();
         note = null;
         String name = People.name(c), f = c.optString("face");
         String one = name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase();
