@@ -112,9 +112,10 @@ async function picture(name) {
 try {
   const port = await new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => ok(p)); }); });
   if (shots) mkdirSync(shots, { recursive: true });
-  run('host', join(dir, 'host'), String(port));
-  await sleep(500);
-  ben = run('person', join(dir, 'ben'), `127.0.0.1:${port}`, '2', 'Ben', '1');
+  let told = '';
+  run('host', join(dir, 'host'), String(port), '127.0.0.1').stdout.on('data', (d) => { told += d; });
+  const code = await until('the host tells its code', () => /^\s*(allohost1\S+)\s*$/m.exec(told)?.[1]);
+  ben = run('person', join(dir, 'ben'), code, '2', 'Ben', '1');
   let begun = false;
   ben.stdout.on('data', (d) => {
     const lines = (rest + d).split('\n');
@@ -126,7 +127,7 @@ try {
   adb('root'); await sleep(1500); adb('wait-for-device');
   sh(`pm uninstall ${APP}`);
   check('it installs', /Success/.test(adb('install', apk)));
-  adb('reverse', 'tcp:7600', `tcp:${port}`);
+  adb('reverse', `tcp:${port}`, `tcp:${port}`);
   sh('settings put secure show_ime_with_hard_keyboard 1; settings put system font_scale 1.0; settings put system accelerometer_rotation 0; settings put system user_rotation 0; wm size reset; wm density reset');
   night(false);
   const uid = /(?:appId|userId)=(\d+)/.exec(sh(`dumpsys package ${APP}`))[1];
@@ -137,9 +138,24 @@ try {
 
   console.log('\nThe first start');
   await start();
-  await press(/^Your name/); await type('Ann'); await noKeys();
-  await press('Begin', 2000);
-  for (let i = 0; i < 3; i++) if (find('Approve')) await press('Approve', 900);
+  await press('Paste a code'); await press(/^allo/); await type(code); await press('Use it', 1200);
+  await picture('1-key');
+  await press('Create a key', 1500);
+  await sees('it shows the words', 'I wrote them down');
+  // "Word 3, zebra"
+  const mine = screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean).map((m) => m[2]);
+  check('there are twelve', mine.length === 12, mine.length);
+  await press('I wrote them down', 1500);
+  const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]);
+  check('it asks for some of them', asked.length > 0 && asked.length < 12, asked.length);
+  const letters26 = screen().filter((n) => /^[a-z]$/.test(n.says));
+  for (const w of asked) {
+    for (const l of w.slice(0, 4)) { const k = letters26.find((n) => n.says === l); if (k) touch(k); }
+    await sleep(300);
+    await press(w, 500, true);
+  }
+  await press(/^Your name|^Name/); await type('Ann'); await noKeys();
+  await press('Begin', 2500);
   await sees('the list is empty and says what to do', /Add someone|invit/i);
   await picture('1-empty');
 
