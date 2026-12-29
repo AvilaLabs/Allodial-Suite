@@ -26,6 +26,9 @@ final class Photos extends View {
     private final Matrix m = new Matrix();
     private Unit u;
     private int most;
+    /** How much of the bubble is below, where the words stand. */
+    int more;
+    private boolean with;
     /** The one that is shown large at the moment, so its place here is empty. */
     private int away = -1;
 
@@ -65,6 +68,9 @@ final class Photos extends View {
         invalidate();
     }
 
+    /** Words need some room beside each other, also under a narrow picture. */
+    void with(boolean words) { with = words; }
+
     void away(int i) {
         away = i;
         invalidate();
@@ -86,7 +92,7 @@ final class Photos extends View {
         int n = count();
         if (n == 1) {
             float x = u.n.e.optInt("x"), y = u.n.e.optInt("y"), f = y / Math.max(1, x);
-            if (f > 1.25f) w = Math.max(150 * ink.d, Math.min(w, 330 * ink.d / f));
+            if (f > 1.25f) w = Math.max((with ? 216 : 150) * ink.d, Math.min(w, 330 * ink.d / f));
             h = Look.clamp(w * f, 96 * ink.d, 330 * ink.d);
             cells[0].set(0, 0, w, h);
         } else if (n == 2) {
@@ -111,7 +117,7 @@ final class Photos extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        ink.shape(path, new RectF(0, 0, getWidth(), getHeight()), u.n.mine, u.above, u.below, 0);
+        ink.shape(path, new RectF(0, 0, getWidth(), getHeight() + more), u.n.mine, u.above, u.below, 0);
         c.save();
         c.clipPath(path);
         c.drawColor(ink.on);

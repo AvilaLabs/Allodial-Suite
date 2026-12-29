@@ -227,6 +227,7 @@ final class People extends Page {
     /** What a row says under the name. */
     private CharSequence under(JSONObject p) {
         String draft = p.optString("draft").trim();
+        if (draft.isEmpty()) draft = Tray.named(p.optJSONArray("tray"));
         if (!draft.isEmpty()) {
             SpannableString s = new SpannableString("Draft: " + draft.replace('\n', ' '));
             s.setSpan(new ForegroundColorSpan(on.getColor(R.color.accent)), 0, 6, 0);
@@ -244,7 +245,7 @@ final class People extends Page {
 
     /** The small drawing in front of it, or 0. */
     private static int sign(JSONObject p) {
-        if (!talking(p) || !p.optString("draft").trim().isEmpty()) return 0;
+        if (!talking(p) || !p.optString("draft").trim().isEmpty() || !Tray.named(p.optJSONArray("tray")).isEmpty()) return 0;
         return switch (p.optString("last_kind")) {
             case "picture" -> R.drawable.i_picture;
             case "video" -> R.drawable.i_video;

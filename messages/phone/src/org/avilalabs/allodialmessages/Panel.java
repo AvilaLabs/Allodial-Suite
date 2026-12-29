@@ -231,7 +231,7 @@ final class Panel {
         Intent i = android.os.Build.VERSION.SDK_INT >= 33 ? new Intent(MediaStore.ACTION_PICK_IMAGES).putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, Tray.MOST)
             : new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"})
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        on.pickAll(i, l -> l.forEach(u -> talk.tray().add(u)));
+        on.pickAll(i, l -> l.forEach(u -> talk.tray().add(u, false)));
     }
 
     /** When messages disappear. */

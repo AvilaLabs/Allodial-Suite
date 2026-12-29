@@ -1,8 +1,8 @@
 //! What happens to a message after it was sent: another text, or taking it back. And what only this phone notes about a person.
 
-use crate::phone::{Contact, Entry, Phone, Problem};
+use crate::phone::{Body, Contact, Entry, Phone, Problem};
 use crate::seal::Random;
-use crate::what::{clean, Id, What, CHANGE_TIME, TAKE_TIME, TEXT_MOST};
+use crate::what::{clean, File, Id, What, CHANGE_TIME, TAKE_TIME, TEXT_MOST};
 use suite_core::wire::{Reader, Writer};
 
 /// A text can be changed this many times.
@@ -26,6 +26,14 @@ pub struct Aside {
     pub drawn: u32,
     /// A picture that was chosen for them.
     pub face: Vec<u8>,
+    /// Files that go with the next message, in this order. Their parts are here, sealed, and nobody else has heard of them.
+    pub tray: Vec<Attached>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attached {
+    pub id: Id,
+    pub file: File,
 }
 
 pub(crate) fn aside_key(n: u32) -> String {
@@ -42,12 +50,16 @@ impl Aside {
         w.bytes(self.reply.as_ref().map_or(&[], |r| &r[..]));
         w.num(self.drawn.into());
         w.bytes(&self.face);
+        for t in &self.tray {
+            w.raw(&t.id);
+            t.file.write(&mut w);
+        }
         w.0
     }
 
     pub(crate) fn read(b: &[u8]) -> Option<Aside> {
         let mut r = Reader(b);
-        Some(Aside {
+        let mut a = Aside {
             pin: r.num()?.try_into().ok()?,
             muted: r.byte()? == 1,
             gone: r.num()?.try_into().ok()?,
@@ -55,16 +67,33 @@ impl Aside {
             reply: r.bytes()?.try_into().ok(),
             drawn: r.num()?.try_into().ok()?,
             face: r.bytes()?.to_vec(),
-        })
+            tray: vec![],
+        };
+        // Notes of the versions before end here.
+        while !r.is_empty() {
+            a.tray.push(Attached { id: r.array()?, file: File::read(&mut r)? });
+        }
+        Some(a)
     }
 }
 
 impl Entry {
-    /// What it says now.
+    /// What it says now. A file only says something if somebody wrote to it.
     pub fn text(&self) -> Option<&str> {
-        match self.what() {
-            Some(What::Text { text, .. }) => Some(self.edits.last().map_or(text, |e| &e.1)),
+        let now = |text| self.edits.last().map_or(text, |e: &(u64, String)| &e.1[..]);
+        match self.what()? {
+            What::Text { text, .. } => Some(now(text)),
+            What::File { text, .. } => Some(now(text)).filter(|t| !t.is_empty()),
             _ => None,
+        }
+    }
+
+    /// Whether it can get another text. That of a file can also be taken away, or be the first one.
+    fn takes(&self, text: &str) -> bool {
+        match self.what() {
+            Some(What::Text { .. }) => !text.is_empty(),
+            Some(What::File { file, .. }) => file.voice.is_none(),
+            _ => false,
         }
     }
 
@@ -94,16 +123,25 @@ impl Phone {
     pub fn edit(&mut self, n: u32, id: &Id, text: &str, now: u64, random: Random) -> Result<(), Problem> {
         let i = self.at(n)?;
         let text = clean(text.trim_end(), true);
-        if text.is_empty() {
-            return Err("There is nothing left of it. Take it back if you don't want it.");
-        }
         if text.len() > TEXT_MOST {
             return Err("This is too long for one message.");
         }
         let c = &mut self.contacts[i];
         let clock = c.tick(now);
-        let e = c.entry_mut(id).filter(|e| e.mine && e.text().is_some()).ok_or("This message can't be changed.")?;
-        if e.text() == Some(&text) {
+        let e = c.entry_mut(id).filter(|e| e.mine).ok_or("This message can't be changed.")?;
+        if !e.takes(&text) {
+            return Err(match e.what() {
+                Some(What::Text { .. }) => "There is nothing left of it. Take it back if you don't want it.",
+                _ => "This message can't be changed.",
+            });
+        }
+        if e.text().unwrap_or_default() == text {
+            return Ok(());
+        }
+        if let (true, Body::Said(What::File { text: first, .. })) = (e.draft, &mut e.body) {
+            // Nobody has heard of it yet, so it goes out like this.
+            *first = text;
+            self.keep(i, id);
             return Ok(());
         }
         if !in_time(e, clock, CHANGE_TIME) {
@@ -148,7 +186,7 @@ impl Phone {
             self.drop_edits(i, id);
         }
         if let Some(e) = self.contacts[i].entry_mut(id) {
-            e.body = crate::phone::Body::Said(What::Taken);
+            e.body = Body::Said(What::Taken);
             (e.edits, e.marks, e.wanted) = (vec![], Default::default(), false);
         }
         self.keep(i, id);
@@ -156,11 +194,10 @@ impl Phone {
 
     /// The other one has changed a message of theirs.
     pub(crate) fn edited(&mut self, i: usize, to: &Id, text: String, clock: u64, at: u64) {
-        let good = |e: &&mut Entry| {
-            !e.mine && e.text().is_some() && e.edits.len() < EDITS_MOST && in_time(e, clock, CHANGE_TIME)
-        };
+        let good =
+            |e: &&mut Entry| !e.mine && e.takes(&text) && e.edits.len() < EDITS_MOST && in_time(e, clock, CHANGE_TIME);
         if let Some(e) = self.contacts[i].entry_mut(to).filter(good) {
-            if !text.is_empty() && e.text() != Some(&text) {
+            if e.text().unwrap_or_default() != text {
                 e.edits.push((at, text));
                 self.keep(i, to);
             }
@@ -248,11 +285,9 @@ impl Phone {
         let fits = |e: &Entry| {
             let file = e.file().filter(|f| f.picture.is_none() && f.voice.is_none()).map(|f| &f.name[..]);
             // What is hidden until somebody rubs it isn't given away here either.
-            let covered = !e.mine && !e.played && matches!(e.what(), Some(What::Text { effect: 4, .. }));
-            e.text().or(file).filter(|_| !covered).is_some_and(|t| {
-                let t = t.to_lowercase();
-                words.iter().all(|w| t.contains(w))
-            })
+            let hides = matches!(e.what(), Some(What::Text { effect: 4, .. } | What::File { effect: 4, .. }));
+            let all = [e.text(), file].iter().flatten().map(|t| t.to_lowercase()).collect::<Vec<_>>().join("\n");
+            (e.mine || e.played || !hides) && words.iter().all(|w| all.contains(w))
         };
         let of = |c: &Contact| only.is_none_or(|n| n == c.n);
         let mut out: Vec<(u32, &Entry)> = (self.contacts.iter().filter(|c| of(c)))
@@ -310,5 +345,38 @@ impl Phone {
         all.truncate(all.partition_point(|x| x.place() < e));
         let entries = all.split_off(all.len().saturating_sub(most));
         Some(Rows { all: false, entries, lifted: vec![], more: !all.is_empty() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a version before attachments wrote down.
+    #[test]
+    fn a_draft_from_before_is_read() {
+        let mut w = Writer::default();
+        w.num(2);
+        w.byte(1);
+        w.num(3600);
+        w.bytes(b"begun");
+        w.bytes(&[8; 16]);
+        w.num(12);
+        w.bytes(b"face");
+        let old = Aside {
+            pin: 2,
+            muted: true,
+            gone: 3600,
+            draft: "begun".into(),
+            reply: Some([8; 16]),
+            drawn: 12,
+            face: b"face".to_vec(),
+            tray: vec![],
+        };
+        assert_eq!((old.write(), Aside::read(&w.0)), (w.0.clone(), Some(old.clone())));
+        let file = File { name: "a".into(), size: 1, parts: vec![[2; 32]], ..Default::default() };
+        let new =
+            Aside { tray: vec![Attached { id: [1; 16], file: file.clone() }, Attached { id: [2; 16], file }], ..old };
+        assert_eq!(Aside::read(&new.write()), Some(new));
     }
 }
