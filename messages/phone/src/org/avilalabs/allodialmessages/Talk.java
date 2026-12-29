@@ -154,16 +154,22 @@ final class Talk extends Page {
         who.setPadding(0, 0, dp(8), 0);
         Look.press(who, Look.round(0, dp(24)), dp(24), () -> on.push(new Person(on, n)));
         r.addView(who, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))),
-            new LinearLayout.LayoutParams(dp(48), dp(48)));
-        if (!alone()) r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Check who it is", this::ask), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams one = new LinearLayout.LayoutParams(dp(48), dp(48)), two = new LinearLayout.LayoutParams(dp(48), dp(48)), three = new LinearLayout.LayoutParams(dp(48), dp(48));
+        // Three buttons are all that a narrow screen has room for next to a name. The search is on the person's page as well.
+        if (alone()) r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))), one);
+        else {
+            r.addView(Look.button(on, R.drawable.i_call, ink.ink, "Call", () -> Calls.start(on, n, false)), one);
+            r.addView(Look.button(on, R.drawable.i_video, ink.ink, "Video call", () -> Calls.start(on, n, true)), two);
+            r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Check who it is", this::ask), three);
+        }
         top.addView(r);
         bar = Look.text(on, "", 14, R.color.red);
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(dp(16), dp(2), dp(16), dp(10));
         bar.setVisibility(View.GONE);
         top.addView(bar);
-        offer = Look.row(on);
+        offer = new LinearLayout(on);
+        offer.setOrientation(LinearLayout.VERTICAL);
         offer.setPadding(dp(16), dp(6), dp(6), dp(6));
         offer.setBackground(Look.round(on.getColor(R.color.side), dp(18)));
         offer.setVisibility(View.GONE);
@@ -308,15 +314,19 @@ final class Talk extends Page {
         if (words.isEmpty()) return;
         TextView t = Look.text(on, words, 14, R.color.mid);
         t.setPadding(0, dp(6), dp(8), dp(6));
-        Look.add(offer, t, 0, 0, 1);
+        LinearLayout line = Look.row(on);
+        offer.addView(line);
+        Look.add(line, t, 0, 0, 1);
         if (!check && !only) return;
         if (check) {
             TextView b = Look.pill(on, Look.PLAIN, "Compare", () -> on.push(new Person(on, n)));
             b.setTextColor(ink.accent);
             b.setTextSize(15);
-            Look.add(offer, b, 0, LayoutParams.WRAP_CONTENT, 0);
+            // Beside large text, the words would have no room.
+            boolean large = on.getResources().getConfiguration().fontScale >= 1.35f;
+            Look.add(large ? offer : line, b, 0, LayoutParams.WRAP_CONTENT, 0);
         }
-        offer.addView(Look.button(on, R.drawable.i_close, ink.dim, only ? "Got it" : "Not now", () -> {
+        line.addView(Look.button(on, R.drawable.i_close, ink.dim, only ? "Got it" : "Not now", () -> {
             on.keep(key, true);
             offer(person, st);
         }), new LinearLayout.LayoutParams(dp(44), dp(48)));

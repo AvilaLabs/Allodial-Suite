@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The internet is for the host, the camera for the codes of people you meet, and the microphone for voice messages, asked for when the first one is spoken. The app lock asks for a finger. The newest
+<!-- The internet is for the host, the camera for the codes of people you meet, and the microphone for voice messages and calls, asked for when it is first needed. A call rings on a locked phone, and goes on over another network. The app lock asks for a finger. The newest
      photos are shown under the field if somebody allows it, and without that Android's own picker opens. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.avilalabs.allodialmessages">
     <uses-permission android:name="android.permission.INTERNET" />
@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -39,6 +45,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".CallPage"
+            android:theme="@style/Call"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="org.avilalabs.allodialmessages.call"
+            android:excludeFromRecents="true"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:enableOnBackInvokedCallback="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
+        <service android:name=".Calls$CallStay" android:exported="false" android:foregroundServiceType="microphone|camera|specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Ends a call that the person has declined" />
+        </service>
         <!-- Only runs for those who want to receive while the app is closed. -->
         <service android:name=".Stay" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Receives messages from a server that the person chose, without a push service that would learn when something arrives" />

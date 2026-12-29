@@ -3,6 +3,7 @@
 //! A request goes over it as it is, without HTTP, and the answer is a byte that says how it went and what `server::reply` gives.
 //! There are no pages here.
 
+use crate::calls::{Calls, Guest, Packets, STREAM};
 use crate::server::reply;
 use crate::{refusal, Carry, Far, LARGEST};
 use std::collections::HashMap;
@@ -18,7 +19,7 @@ use suite_core::{Fail, Result};
 /// More than any answer can be, so a host can't fill the memory of a program.
 const LONGEST: usize = 8 << 20;
 /// Connections of those who have the pass, and of those who haven't shown it yet, in all and from one address.
-const AT_ONCE: usize = 256;
+const AT_ONCE: usize = 512;
 const KNOCKING: usize = 64;
 const FROM_ONE: usize = 8;
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -114,6 +115,11 @@ impl Drop for Place {
 
 /// Answers everybody who has the pass. Nobody else hears anything.
 pub fn serve(listener: TcpListener, host: Arc<dyn Host>, door: Door) {
+    serve_all(listener, host, None, door);
+}
+
+/// The same with calls.
+pub fn serve_all(listener: TcpListener, host: Arc<dyn Host>, calls: Option<Arc<Calls>>, door: Door) {
     let (guests, door) = (Arc::new(Mutex::new(Guests::default())), Arc::new(door));
     for s in listener.incoming() {
         let Ok(s) = s else {
@@ -121,14 +127,20 @@ pub fn serve(listener: TcpListener, host: Arc<dyn Host>, door: Door) {
             continue;
         };
         let Some(place) = s.peer_addr().ok().and_then(|a| Place::new(&guests, a.ip())) else { continue };
-        let (host, door) = (host.clone(), door.clone());
+        let (host, calls, door) = (host.clone(), calls.clone(), door.clone());
         std::thread::spawn(move || {
-            let _ = talk(s, &*host, &door, place);
+            let _ = talk(s, &*host, calls.as_deref(), &door, place);
         });
     }
 }
 
-fn talk(mut s: TcpStream, host: &dyn Host, door: &Door, mut place: Place) -> std::io::Result<()> {
+fn talk(
+    mut s: TcpStream,
+    host: &dyn Host,
+    calls: Option<&Calls>,
+    door: &Door,
+    mut place: Place,
+) -> std::io::Result<()> {
     s.set_nodelay(true)?;
     s.set_write_timeout(Some(QUIET))?;
     let mut hello = [0; HELLO];
@@ -158,13 +170,25 @@ fn talk(mut s: TcpStream, host: &dyn Host, door: &Door, mut place: Place) -> std
         return Ok(());
     }
     s.set_read_timeout(Some(QUIET))?;
+    let mut guest = Guest::default();
     while let Some(body) = first.take() {
-        let (status, body) = reply(&body, host);
-        let how = match &status[..3] {
-            "200" => 0,
-            "409" => 1,
-            "500" => 2,
-            _ => 3,
+        if let (Some(c), [STREAM]) = (calls, &body[..]) {
+            s.write_all(&ends.write(&[0]))?;
+            return c.stream(s, ends);
+        }
+        let (how, body) = match calls.and_then(|c| c.reply(&mut guest, &body)) {
+            Some(Ok(b)) => (0, b),
+            Some(Err(e)) => (1, e.into()),
+            None => {
+                let (status, body) = reply(&body, host);
+                let how = match &status[..3] {
+                    "200" => 0,
+                    "409" => 1,
+                    "500" => 2,
+                    _ => 3,
+                };
+                (how, body)
+            }
         };
         s.write_all(&ends.write(&[&[how], &body[..]].concat()))?;
         if how == 3 {
@@ -189,17 +213,37 @@ fn read(s: &mut TcpStream, ends: &mut Ends, most: usize) -> std::io::Result<Opti
     ends.body(&coming, &sealed).map(Some).ok_or_else(bad)
 }
 
+/// The same while somebody else writes with the same keys. They only wait for each other while something is opened or sealed.
+pub(crate) fn read_shared(s: &mut TcpStream, ends: &Mutex<Ends>, most: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let bad = || std::io::Error::other("a message was changed on the way");
+    let keys = || ends.lock().unwrap_or_else(|e| e.into_inner());
+    let mut head = [0; HEAD];
+    if s.read(&mut head[..1])? == 0 {
+        return Ok(None);
+    }
+    s.read_exact(&mut head[1..])?;
+    let coming = keys().head(&head, most).ok_or_else(bad)?;
+    let mut sealed = Vec::new();
+    s.take(coming.sealed as u64).read_to_end(&mut sealed)?;
+    let b = keys().body(&coming, &sealed);
+    b.map(Some).ok_or_else(bad)
+}
+
 // ---- the program's end --------------------------------------------------------------------------------
 
 pub type Client = Far<Line>;
 
 pub fn at(way: Way) -> Client {
-    Far(Line { way, open: Mutex::new(None) })
+    Far(Line::new(way, QUIET))
 }
 
 pub struct Line {
     way: Way,
     open: Mutex<Option<(TcpStream, Ends)>>,
+    /// How long an answer can take.
+    patience: Duration,
+    /// The same connection once more, to end it while somebody waits for an answer.
+    end: Mutex<Option<TcpStream>>,
 }
 
 fn trouble(e: std::io::Error) -> Fail {
@@ -211,6 +255,21 @@ fn trouble(e: std::io::Error) -> Fail {
 }
 
 impl Line {
+    pub fn new(way: Way, patience: Duration) -> Line {
+        Line { way, open: Mutex::new(None), patience, end: Mutex::new(None) }
+    }
+
+    /// Ends the connection, since the network under it is gone. The next question makes a new one.
+    pub fn cut(&self) {
+        if let Some(s) = self.end.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    pub fn way(&self) -> &Way {
+        &self.way
+    }
+
     fn connect(&self) -> std::io::Result<(TcpStream, Ends)> {
         let mut last = std::io::Error::other("there is no such address");
         for a in self.way.address.to_socket_addrs().map_err(|_| std::io::Error::other("there is no such address"))? {
@@ -238,8 +297,20 @@ impl Line {
             _ => e,
         })?;
         let ends = k.enter(&back).ok_or_else(|| std::io::Error::other("isn't the one this device knows"))?;
-        s.set_read_timeout(Some(QUIET))?;
+        s.set_read_timeout(Some(self.patience))?;
+        *self.end.lock().unwrap_or_else(|e| e.into_inner()) = s.try_clone().ok();
         Ok((s, ends))
+    }
+
+    /// A new connection that only carries the packets of a call, for networks that let no UDP through. What is put into the queue is sent.
+    pub fn packets(&self) -> Result<(Packets, std::sync::mpsc::SyncSender<Vec<u8>>)> {
+        let mut c = self.connect().map_err(trouble)?;
+        match Self::once(&mut c, &[STREAM]).map_err(trouble)?[..] {
+            [0] => {}
+            _ => return Err(Fail::Host("can't carry calls this way".into())),
+        }
+        let (send, all) = std::sync::mpsc::sync_channel(32);
+        Ok((Packets::new(c.0, c.1, all).map_err(trouble)?, send))
     }
 
     fn once((s, ends): &mut (TcpStream, Ends), body: &[u8]) -> std::io::Result<Vec<u8>> {

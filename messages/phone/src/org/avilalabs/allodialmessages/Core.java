@@ -64,6 +64,7 @@ final class Core {
         File folder = new File(c.getNoBackupFilesDir(), "messages");
         if (!folder.isDirectory() && !folder.mkdirs()) throw new Problem("There is no place for the notes.");
         run("open", folder.getPath(), key());
+        Calls.begin(c);
     }
 
     /**

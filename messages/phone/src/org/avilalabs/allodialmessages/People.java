@@ -61,7 +61,7 @@ final class People extends Page {
         moves = Look.pill(on, Look.FULL, "", () -> on.act(() -> Core.json("move"), on::fresh));
         Look.add(says, moves, 14);
         offer = Look.add(says, Look.column(on), 14);
-        Look.line(Look.card(offer, 0), R.drawable.i_bell, "Get messages while the app is closed?", "Now they only arrive while it is open.",
+        Look.line(Look.card(offer, 0), R.drawable.i_bell, "Get messages and calls while the app is closed?", "Now they only arrive while it is open.",
             Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
         Look.add(c, says, 0);
         pins = Look.add(c, new Pins(), 12);
