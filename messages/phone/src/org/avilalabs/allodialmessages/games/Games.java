@@ -7,9 +7,9 @@ import org.json.JSONObject;
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
         SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13;
-    static final int ARCHERY = 17, DARTS = 18, BASKET = 19, GOLF = 20;
+    static final int ARCHERY = 17, DARTS = 18, BASKET = 19, GOLF = 20, CROKINOLE = 21;
     static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
-        ARCHERY, DARTS, BASKET, GOLF};
+        ARCHERY, DARTS, BASKET, GOLF, CROKINOLE};
 
     private Games() { }
 
@@ -17,7 +17,7 @@ final class Games {
     static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS || kind == BASKET; }
 
     /** Whether something flies or rolls as soon as the finger lets go. */
-    static boolean flies(int kind) { return kind >= ARCHERY && kind <= GOLF; }
+    static boolean flies(int kind) { return kind >= ARCHERY && kind <= CROKINOLE; }
 
     /** Whether there is something to watch in a move that the rules work out. */
     static boolean rolls(int kind) { return kind == EIGHT || kind == CUPS || flies(kind); }
@@ -43,6 +43,7 @@ final class Games {
             case DARTS -> "Darts";
             case BASKET -> "Basketball";
             case GOLF -> "Mini golf";
+            case CROKINOLE -> "Crokinole";
             default -> "A new game";
         };
     }
@@ -87,6 +88,9 @@ final class Games {
             case GOLF -> new String[] {"Pull back anywhere and let go. The farther you pull, the harder the shot.",
                 "Four holes, and both play the same ones. Sand is slow, arrows show where it goes down, and water costs one stroke more.",
                 "A hole ends after seven strokes and then counts eight. Fewest strokes win."};
+            case CROKINOLE -> new String[] {"Pull a disc back and let go. Drag along the line to start from another place.",
+                "If the other one has discs on the board, you have to touch one of them, or your disc comes off.",
+                "The hole counts 20, and the rings count 15, 10 and 5 at the end. You have eight discs each."};
             default -> new String[0];
         };
     }
@@ -108,6 +112,7 @@ final class Games {
             case DARTS -> new DartsView(on);
             case BASKET -> new BasketView(on);
             case GOLF -> new GolfView(on);
+            case CROKINOLE -> new CrokinoleView(on);
             default -> new FiveView(on);
         };
     }
@@ -164,7 +169,7 @@ final class Games {
             case "words" -> points(v);
             case "points" -> hits(v);
             case "zero" -> won ? "You got to zero first." : name + " got to zero first.";
-            case "baskets", "strokes" -> tally(e, v);
+            case "baskets", "strokes", "discs" -> tally(e, v);
             case "changed" -> e.optInt("game") >= ARCHERY ? won ? name + "'s phone showed something else than it sent first." : "This phone showed something else than it sent first."
                 : won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
             default -> "";
@@ -256,7 +261,11 @@ final class Games {
                 int h = v.optInt("hole");
                 return h < pars.length ? "Hole " + (h + 1) + " of " + pars.length + ", par " + pars[h] + "." : "";
             }
-            default -> { return ""; }
+            default -> {
+                if (!turn || v.optString("discs").isEmpty()) return "";
+                for (String d : v.optString("discs").split(" ")) if (Integer.parseInt(d.substring(0, d.indexOf(','))) / 8 != v.optInt("side")) return "You have to touch one of theirs.";
+                return "Their side is empty, so aim for the middle.";
+            }
         }
     }
 

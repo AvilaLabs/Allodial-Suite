@@ -39,6 +39,10 @@ fn script(kind: u8) -> (Vec<Vec<u8>>, usize) {
             let dart = |side: i16, fast: u16| [side.to_be_bytes(), fast.to_be_bytes()].concat();
             (vec![dart(30, 31_500), dart(-20, 30_250), dart(-300, 30_000)], 0)
         }
+        CROKINOLE => {
+            let flick = |n: [i16; 3]| n.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<_>>();
+            (vec![flick([300, -60, 560]), flick([-500, 90, 640]), flick([0, 0, 1300])], 0)
+        }
         _ => (vec![], 0),
     }
 }
@@ -184,7 +188,7 @@ mod tests {
 
     #[test]
     fn all_are_there() {
-        for kind in (FOUR..=BLOCKS).chain(ARCHERY..=GOLF) {
+        for kind in (FOUR..=BLOCKS).chain(ARCHERY..=CROKINOLE) {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());

@@ -55,6 +55,23 @@ pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut
             let (angle, power, phase) = (below(65_536), 300 + below(3000), below(get("turn").parse().ok()?));
             Some([angle, power, phase].iter().flat_map(|n| (*n as u16).to_be_bytes()).collect())
         }
+        21 => {
+            // Not on top of another one.
+            let side = if get("side") == "0" { 1.0 } else { -1.0 };
+            let on: Vec<Vec<f64>> = get("discs").split_whitespace().map(|d| d.split(',').map(|n| n.parse().unwrap()).collect()).collect();
+            let mut tries = 0;
+            let place = loop {
+                tries += 1;
+                let p = below(15_000) as i16 - 7500;
+                let a = f64::from(p) / 65_536.0 * std::f64::consts::TAU;
+                let (x, y) = (305.0 * a.sin() * side, -305.0 * a.cos() * side);
+                if on.iter().all(|d| (d[1] / 64.0 - x).hypot(d[2] / 64.0 - y) > 41.0) || tries > 999 {
+                    break p;
+                }
+            };
+            let (aim, power) = (below(3000) as i16 - 1500, 500 + below(2400) as i16);
+            Some([place, aim, power].iter().flat_map(|n| n.to_be_bytes()).collect())
+        }
         17 => Some((0..2).flat_map(|_| (below(3200) as i16 - 1600).to_be_bytes()).collect()),
         _ => None,
     }

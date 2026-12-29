@@ -13,6 +13,7 @@ mod basket;
 mod board;
 mod chess;
 mod cover;
+mod crokinole;
 mod cups;
 mod darts;
 mod demo;
@@ -56,6 +57,7 @@ pub const ARCHERY: u8 = 17;
 pub const DARTS: u8 = 18;
 pub const BASKET: u8 = 19;
 pub const GOLF: u8 = 20;
+pub const CROKINOLE: u8 = 21;
 /// Goes up if a rule, the physics of any game or the list of words changes.
 pub const VERSION: u8 = 1;
 
@@ -83,6 +85,7 @@ pub fn name(kind: u8) -> Option<&'static str> {
         DARTS => "Darts",
         BASKET => "Basketball",
         GOLF => "Mini golf",
+        CROKINOLE => "Crokinole",
         _ => return None,
     })
 }
@@ -184,7 +187,8 @@ games!(
     Archery(archery::Archery),
     Darts(darts::Darts),
     Basket(Box<basket::Basket>),
-    Golf(golf::Golf)
+    Golf(golf::Golf),
+    Crokinole(crokinole::Crokinole)
 );
 
 /// What a round against the clock needs. Times are in milliseconds, by the clock of this phone.
@@ -247,6 +251,7 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         DARTS => Game::Darts(Default::default()),
         BASKET => Game::Basket(Box::new(basket::Basket::new(seed))),
         GOLF => Game::Golf(golf::Golf::new(seed)),
+        CROKINOLE => Game::Crokinole(Default::default()),
         _ => return None,
     })
 }

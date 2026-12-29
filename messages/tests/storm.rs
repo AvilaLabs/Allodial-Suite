@@ -390,7 +390,7 @@ impl World {
         };
         if open.is_empty() || d.below(12) == 0 {
             let begins = Begins::from(d.below(3) as u8).unwrap();
-            let kind = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18, 19, 20][d.below(17)];
+            let kind = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18, 19, 20, 21][d.below(18)];
             self.with(a, |p, now, r| p.start_game(n, kind, begins, now, r).unwrap());
             return;
         }
