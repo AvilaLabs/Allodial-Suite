@@ -4,7 +4,7 @@
 
 (() => {
 const { DAY, MS, dayOf, dateOf, weekday, weekStart, weekNumber, dayWords, clock, clocks, habits, facts, shown, cleanEvent, forDays, forTimes, toWall, toUtc, isLate, whenWords, sameValue: same, tag, mod, NAMES, Book, several } = Calendar;
-const { mark, ink, button, round, Layer, SmallMonth, timeField, colours, choice, tick, still, EASE, Form, card, composer, zoneField, remindWords, REMIND, long } = Calendar.ui;
+const { mark, ink, button, round, Layer, SmallMonth, timeField, colours, choice, tick, still, touch, EASE, Form, card, composer, zoneField, remindWords, REMIND, long } = Calendar.ui;
 const { Days, Month, List, Found, track, above, lastDay, keyOfShown } = Calendar.views;
 const div = Math.floor, MODES = [['day', 'Day', 'd'], ['week', 'Week', 'w'], ['month', 'Month', 'm'], ['list', 'List', 'a']], MAC = /Mac|iP/.test(navigator.platform || ''), K = (s) => (MAC ? s.replace('Ctrl+', '⌘').replace('Shift+', '⇧').replace('Alt+', '⌥') : s);
 /** What belongs to this computer and not to the file: which view was open, and which reminders were put away. */
@@ -58,12 +58,12 @@ class App {
 
   // ---- the frame
   build() {
-    const seg = h('div', { class: 'alcal-modes', role: 'radiogroup', 'aria-label': 'View' }, MODES.map(([m, name, key]) => h('button', { type: 'button', role: 'radio', 'data-mode': m, title: `${name} (${key})`, onclick: () => this.setMode(m) }, name)));
+    const seg = h('div', { class: 'alcal-modes', role: 'radiogroup', 'aria-label': 'View' }, MODES.map(([m, name, key]) => h('button', { type: 'button', role: 'radio', 'data-mode': m, title: touch() ? name : `${name} (${key})`, onclick: () => this.setMode(m) }, name)));
     this.modes = seg; this.title = h('button', { type: 'button', class: 'alcal-title', onclick: (e) => this.jump(e.currentTarget) }); this.live = h('div', { class: 'alcal-sr', 'aria-live': 'polite' });
     this.find = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search events', autocomplete: 'off', spellcheck: 'false' });
     this.find.addEventListener('input', () => this.search(this.find.value)); this.find.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); this.find.value = ''; this.search(''); this.root.focus({ preventScroll: true }); } else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); this.view.el.querySelector('.alcal-ev')?.focus(); } });
-    this.adder = h('button', { type: 'button', class: 'solid alcal-new', title: 'New event (c)', onclick: () => this.quick() }, mark('add'), h('span', {}, 'New'));
-    this.bar = h('div', { class: 'alcal-bar' }, round('menu', 'Calendars', () => this.sideShow(), { class: 'round alcal-b-side' }), h('button', { type: 'button', class: 'quiet edge alcal-b-today', title: 'Today (t)', onclick: () => this.toToday() }, 'Today'), h('div', { class: 'alcal-turns' }, round('back', 'Before', () => this.turn(-1)), round('next', 'After', () => this.turn(1))), this.title, h('span', { class: 'alcal-gap' }), h('label', { class: 'alcal-search' }, mark('search'), this.find, h('button', { type: 'button', 'aria-label': 'Close the search', onclick: (e) => { e.preventDefault(); this.find.value = ''; this.search(''); this.root.focus(); } }, mark('close'))), seg, round('more', 'More', (e) => this.menu(e.currentTarget), { class: 'round alcal-b-more' }), !this.readonly && this.adder);
+    this.adder = h('button', { type: 'button', class: 'solid alcal-new', title: touch() ? 'New event' : 'New event (c)', onclick: () => this.quick() }, mark('add'), h('span', {}, 'New'));
+    this.bar = h('div', { class: 'alcal-bar' }, round('menu', 'Calendars', () => this.sideShow(), { class: 'round alcal-b-side' }), h('button', { type: 'button', class: 'quiet edge alcal-b-today', title: touch() ? 'Today' : 'Today (t)', onclick: () => this.toToday() }, 'Today'), h('div', { class: 'alcal-turns' }, round('back', 'Before', () => this.turn(-1)), round('next', 'After', () => this.turn(1))), this.title, h('span', { class: 'alcal-gap' }), h('label', { class: 'alcal-search' }, mark('search'), this.find, h('button', { type: 'button', 'aria-label': 'Close the search', onclick: (e) => { e.preventDefault(); this.find.value = ''; this.search(''); this.root.focus(); } }, mark('close'))), seg, round('more', 'More', (e) => this.menu(e.currentTarget), { class: 'round alcal-b-more' }), !this.readonly && this.adder);
     this.side = h('div', { class: 'alcal-side' }); this.stage = h('div', { class: 'alcal-stage' }); this.panel = h('div', { class: 'alcal-panel', hidden: true }); this.veil = h('div', { class: 'alcal-veil', onclick: () => this.sideShow(false) }); this.ringer = h('div', { class: 'alcal-bells', role: 'alert' });
     this.stage.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); } }); this.stage.addEventListener('drop', (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.length && !this.readonly) { e.preventDefault(); e.stopPropagation(); this.importing(f); } });
     this.root.append(this.bar, h('div', { class: 'alcal-body' }, this.side, this.veil, this.stage, this.panel), this.ringer, this.live);
@@ -106,7 +106,7 @@ class App {
     const v = this.view, how = this.narrow ? 'short' : 'long', my = (d) => dayWords(d, { month: how, year: 'numeric' });
     this.root.classList.toggle('alcal-searching', !!this.query);
     let t;
-    if (this.query) t = 'Search'; else if (this.mode === 'day') t = dayWords(this.day, { weekday: this.narrow ? 'short' : 'long', day: 'numeric', month: how, year: 'numeric' }); else if (v instanceof Days) { const a = v.from, b = v.to - 1, [y1, m1] = dateOf(a), [y2, m2] = dateOf(b); t = y1 === y2 && m1 === m2 ? my(a) : `${dayWords(a, { month: 'short', ...(y1 !== y2 && { year: 'numeric' }) })} – ${dayWords(b, { month: 'short', year: 'numeric' })}`; } else t = my(this.day);
+    if (this.query) t = 'Search'; else if (this.mode === 'day') t = dayWords(this.day, { weekday: !this.narrow ? 'long' : touch() ? undefined : 'short', day: 'numeric', month: how, year: 'numeric' }); else if (v instanceof Days) { const a = v.from, b = v.to - 1, [y1, m1] = dateOf(a), [y2, m2] = dateOf(b); t = y1 === y2 && m1 === m2 ? my(a) : `${dayWords(a, { month: 'short', ...(y1 !== y2 && { year: 'numeric' }) })} – ${dayWords(b, { month: 'short', year: 'numeric' })}`; } else t = my(this.day);
     this.title.textContent = t; this.title.setAttribute('aria-label', `${t}. Go to a day`);
     for (const b of this.modes.children) { const on = b.dataset.mode === this.mode && !this.query; b.setAttribute('aria-checked', String(on)); b.tabIndex = on || (this.query && b === this.modes.firstChild) ? 0 : -1; }
     this.small?.show(this.day);
@@ -134,17 +134,29 @@ class App {
   }
   pick(day) { if (this.mode !== 'month' || dateOf(day)[1] === this.view.month) { this.day = day; this.view.draw(); this.small?.show(day); } else this.go(day); this.say(dayWords(day, Calendar.LONG)); }
   toToday() { const v = this.view; if (!this.query && this.today >= v.from && this.today < v.to && this.mode !== 'month' && this.mode !== 'list') { this.day = this.today; v.start(); this.heading(); } else this.go(this.today); }
+  dayAfter(n) { const { mode } = this; return mode === 'month' || mode === 'list' ? Calendar.laterMonth(this.day, n) : this.day + n * (mode === 'day' ? 1 : this.narrow ? 3 : 7); }
   turn(n, slide) {
     if (this.query) return;
     this.layer.closeAll();
-    const { mode } = this; this.day = mode === 'month' || mode === 'list' ? Calendar.laterMonth(this.day, n) : this.day + n * (mode === 'day' ? 1 : this.narrow ? 3 : 7);
+    this.day = this.dayAfter(n);
     this.show({ way: n, slide }); this.say(this.title.textContent);
   }
   /** A finger pulls the days to the side. */
   swipe(dx, done) {
     const el = this.view.el;
     if (this.query) return;
-    if (!done) { el.style.transform = `translateX(${dx}px)`; return; }
+    const n = dx < 0 ? 1 : -1, was = this.beside;
+    if (was && (done || was.n !== n)) { was.view.end(); was.view.el.remove(); this.beside = null; }
+    if (!done) {
+      this.settleDown?.();
+      // The days that come next are there already while the finger pulls.
+      if (!this.beside && dx && !this.query) {
+        const { day } = this; this.day = this.dayAfter(n);
+        try { const view = this.make(); view.el.inert = true; view.el.setAttribute('aria-hidden', 'true'); view.el.classList.add('alcal-beside'); this.stage.append(view.el); view.draw(); view.start?.(this.view.scroll?.scrollTop); this.beside = { n, view }; } finally { this.day = day; }
+      }
+      el.style.transform = `translateX(${dx}px)`; if (this.beside) this.beside.view.el.style.transform = `translateX(${dx + n * this.stage.clientWidth}px)`;
+      return;
+    }
     el.style.transform = '';
     if (Math.abs(dx) > 60) this.turn(dx < 0 ? 1 : -1, dx); else if (!still()) el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 160, easing: EASE });
   }
@@ -192,7 +204,8 @@ class App {
     const f = (this.panelForm = new Form(this, at, event)); this.panel.replaceChildren(f.el); this.panel.hidden = false; this.root.classList.add('alcal-editing');
     this.view.draw(); f.show();
     if (!still()) this.panel.animate([{ transform: this.narrow ? 'translateY(24px)' : 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: EASE });
-    const t = f.el.querySelector('[data-first]'); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
+    const t = f.el.querySelector('[data-first]'); if (at && touch()) { this.root.focus({ preventScroll: true }); return; } // the keyboard comes when somebody taps a field
+    t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
   }
   closeForm(quiet) {
     if (!this.panelForm) return;
@@ -282,6 +295,18 @@ class App {
   /** After every change: draws it and writes it down soon. */
   kept() { if (!document.activeElement || document.activeElement === document.body) this.root.focus({ preventScroll: true }); this.clockNow(); this.refresh(); this.sideDraw(true); this.save(); }
 
+  /** For the back button of a phone. Says if there was something to close. */
+  goBack() {
+    const top = this.layer.open.at(-1), c = this.root.classList;
+    if (this.stopDrag) this.stopDrag();
+    else if (top) top.close();
+    else if (this.panelForm) this.panelForm.leave();
+    else if (c.contains('alcal-side-open')) this.sideShow(false);
+    else if (this.query || this.root.contains(document.activeElement) && document.activeElement === this.find) { this.find.value = ''; this.search(''); this.root.focus({ preventScroll: true }); }
+    else return false;
+    return true;
+  }
+
   // ---- keys
   keys(e) {
     const t = e.target, typing = t.matches?.('input:not([type=checkbox]), textarea, select'), k = e.key, ctrl = e.ctrlKey || e.metaKey, inLayer = this.layer.el.contains(t), low = k.toLowerCase(), done = () => { e.preventDefault(); e.stopPropagation(); };
@@ -348,7 +373,7 @@ class App {
   // ---- the menu, settings and files
   menu(near) {
     const b = this.book, ro = this.readonly;
-    this.layer.menu(near, [!ro && ['Undo', () => this.undo(), { icon: 'undo', keys: K('Ctrl+Z'), off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: K('Ctrl+Shift+Z'), off: !b.redos.length }], null, !ro && ['Take in a file', () => this.pickFile(), { icon: 'add' }], ['Save all as files', () => this.giveAll(), { icon: 'down' }], ['Print', () => this.print(), { icon: 'notes', keys: K('Ctrl+P') }], null, !ro && ['Settings', () => this.settings(), { icon: 'gear' }], ['Keys', () => this.keysHelp(), { icon: 'more', keys: '?' }]], { right: true });
+    this.layer.menu(near, [!ro && ['Undo', () => this.undo(), { icon: 'undo', keys: K('Ctrl+Z'), off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: K('Ctrl+Shift+Z'), off: !b.redos.length }], null, !ro && ['Take in a file', () => this.pickFile(), { icon: 'add' }], ['Save all as files', () => this.giveAll(), { icon: 'down' }], ['Print', () => this.print(), { icon: 'notes', keys: K('Ctrl+P') }], null, !ro && ['Settings', () => this.settings(), { icon: 'gear' }], !touch() && ['Keys', () => this.keysHelp(), { icon: 'more', keys: '?' }]], { right: true });
   }
   give(data, name) { const a = h('a', { href: URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'text/calendar' })), download: name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').slice(0, 150) }); this.root.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   async giveAll() { const l = this.book.calsInOrder(); if (l.length === 1) this.give(Calendar.calendarIcs(this.book.data, l[0]), `${l[0].name || 'Calendar'}.ics`); else this.give(await Calendar.exports.zip(this.book.bytes(), this.file.name || 'Calendars'), `${this.file.name || 'Calendars'}.zip`); }
@@ -380,7 +405,7 @@ class App {
         row('Clock', choice([['', `${clock(870, habits.clock)}, as usual here`], [24, '14:30'], [12, '2:30 pm']], x.clock ?? '', 'Clock', (v) => put({ clock: v === '' ? undefined : +v }))),
         row('A new event takes', choice([15, 20, 25, 30, 45, 50, 60, 90, 120].map((n) => [n, long(n)]), this.long, 'A new event takes', (v) => put({ long: +v === 60 ? undefined : +v }))),
         row('Reminder for new events', choice([['', 'None'], ...REMIND.slice(0, 8).map((m) => [m, remindWords(m, false, this.clock)])], x.remind?.[0] ?? '', 'Reminder for new events', (v) => put({ remind: v === '' ? undefined : [+v] }))),
-        row('Time zone', zoneField(this, x.zone, 'Time zone', (z) => put({ zone: z }), 'The one of this computer')),
+        row('Time zone', zoneField(this, x.zone, 'Time zone', (z) => put({ zone: z }), touch() ? 'The one of this device' : 'The one of this computer')),
         row('A second time zone', zoneField(this, x.beside, 'A second time zone', (z) => put({ beside: z }), 'None')),
         row('', tick('Show the numbers of the weeks', x.weeks, (v) => put({ weeks: v || undefined }))),
         row('', tick('Show when you work', work, (v) => { put({ work: v ? [540, 1020] : undefined }); draw(); })),
@@ -493,6 +518,7 @@ Calendar.open = function open(element, file, options) {
     /** Goes to an event and opens it. */
     async show(uid) { await ready; if (a.dead || a.gone) return false; const e = a.book.find(uid); if (!e) return false; const s = Calendar.nextDate(e, a.now, a.zone) || Calendar.lastDate(e, a.now, a.zone) || a.book.shown(e.id); a.go(div(s.a / DAY)); a.settleDown?.(); a.view.see?.(s); const el = a.view.el.querySelector(`[data-k="${CSS.escape(keyOfShown(s))}"]`); a.card(s, el || a.title); return true; },
     async goTo(ms) { await ready; if (!a.dead && !a.gone) a.go(div(toWall(a.zone, ms / MS) / DAY)); },
+    back: () => !a.dead && !a.gone && !!a.layer && a.goBack(),
     app: a, // for the tests
   };
 };
