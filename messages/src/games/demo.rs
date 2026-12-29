@@ -102,13 +102,28 @@ pub fn demo(kind: u8) -> Option<(Play, usize)> {
 
 /// A round in which a few words are found, that are long and that everybody knows.
 fn round(kind: u8) -> Option<(Play, usize)> {
-    let secret = [DEMO[usize::from(kind - SIX)]; 32];
+    let secret = [DEMO.get(usize::from(kind - SIX)).copied().unwrap_or(1); 32];
     let mut p = Play::new(Start::new(kind, Begins::Sender, &secret, secret), 0, 0);
     p.make(1, p.answer(1, &B)?, &B)?;
     p.make(0, p.answer(0, &secret)?, &secret)?;
     p.begin_round(1, &B, 0)?;
     p.make(1, p.round_over(1, &B, 1 << 20, 0)?, &B)?;
     p.begin_round(0, &secret, 0)?;
+    if kind == BASKET {
+        // The third is thrown from the side.
+        let place: i32 =
+            p.view(0, &secret, None).iter().find(|v| v.0 == "places")?.1.split(' ').nth(2)?.parse().ok()?;
+        for (k, (side, power)) in [(256, 461), (258, 440), (256 - place * 2 / 9, 461)].into_iter().enumerate() {
+            let shot = (128 * k as u32) << 19 | (side as u32) << 10 | power;
+            p.find(0, &format!("{shot:08x}"), 3000 + 1000 * k as u64);
+        }
+        p.make(0, p.round_over(0, &secret, 1 << 20, 0)?, &secret)?;
+        p.make(1, p.answer(1, &B)?, &B)?;
+        p.make(0, p.answer(0, &secret)?, &secret)?;
+        p.seen = p.order.len();
+        let from = p.order.len() - 1;
+        return Some((p, from));
+    }
     let mut words: Vec<String> = {
         let Some(Game::Words(w)) = &p.game else { return None };
         w.known().filter(|w| (4..=6).contains(&w.len())).collect()
@@ -160,11 +175,11 @@ mod tests {
 
     #[test]
     fn all_are_there() {
-        for kind in (FOUR..=BLOCKS).chain([ARCHERY, DARTS]) {
+        for kind in (FOUR..=BLOCKS).chain(ARCHERY..=BASKET) {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());
-            if has_rounds(kind) {
+            if (SIX..=BLOCKS).contains(&kind) {
                 let v = p.view(0, &[DEMO[usize::from(kind - SIX)]; 32], None);
                 let of = |k| &v.iter().find(|(n, _)| *n == k).unwrap().1;
                 println!("{} {}", of("letters"), of("mine"));

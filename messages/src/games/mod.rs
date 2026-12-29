@@ -9,6 +9,7 @@
 //! a move into somebody else's lane.
 
 mod archery;
+mod basket;
 mod board;
 mod chess;
 mod cover;
@@ -51,6 +52,7 @@ pub const HUNT: u8 = 12;
 pub const BLOCKS: u8 = 13;
 pub const ARCHERY: u8 = 17;
 pub const DARTS: u8 = 18;
+pub const BASKET: u8 = 19;
 /// Goes up if a rule, the physics of any game or the list of words changes.
 pub const VERSION: u8 = 1;
 
@@ -76,13 +78,14 @@ pub fn name(kind: u8) -> Option<&'static str> {
         BLOCKS => "Letter blocks",
         ARCHERY => "Archery",
         DARTS => "Darts",
+        BASKET => "Basketball",
         _ => return None,
     })
 }
 
 /// The games in which each plays a round against the clock.
 pub fn has_rounds(kind: u8) -> bool {
-    (SIX..=BLOCKS).contains(&kind)
+    (SIX..=BLOCKS).contains(&kind) || kind == BASKET
 }
 
 /// The games in which both do the same thing, each when it suits, with what the numbers of both phones have chosen.
@@ -143,6 +146,10 @@ trait Rules {
     fn track(&self, _who: usize, _m: &[u8]) -> Option<Track> {
         None
     }
+    /// For a game in which each plays a round against the clock.
+    fn timed(&self) -> Option<&dyn Timed> {
+        None
+    }
     /// What is needed to draw it for `me`.
     fn view(&self, me: usize, own: &Key) -> View;
 }
@@ -171,8 +178,23 @@ games!(
     Five(four::Five),
     Words(words::Words),
     Archery(archery::Archery),
-    Darts(darts::Darts)
+    Darts(darts::Darts),
+    Basket(Box<basket::Basket>)
 );
+
+/// What a round against the clock needs. Times are in milliseconds, by the clock of this phone.
+trait Timed {
+    fn round(&self, now: u64) -> Round;
+    fn is_fresh(&self, who: usize) -> bool;
+    fn is_on(&self, who: usize) -> bool;
+    fn is_over(&self, r: &Round, now: u64, more: u64) -> bool;
+    fn note(&self, r: &mut Round, what: &str, now: u64) -> bool;
+    fn done(&self, own: &Key, r: Option<&Round>) -> Vec<u8>;
+    /// The round so far.
+    fn told(&self, r: &Round) -> String;
+    /// How long it takes until the clock runs.
+    fn lead(&self) -> u64;
+}
 
 impl<T: Rules> Rules for Box<T> {
     fn awaits(&self) -> [bool; 2] {
@@ -192,6 +214,9 @@ impl<T: Rules> Rules for Box<T> {
     }
     fn track(&self, who: usize, m: &[u8]) -> Option<Track> {
         (**self).track(who, m)
+    }
+    fn timed(&self) -> Option<&dyn Timed> {
+        (**self).timed()
     }
     fn view(&self, me: usize, own: &Key) -> View {
         (**self).view(me, own)
@@ -215,6 +240,7 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         BLOCKS => Game::Words(words::Words::new(Shape::Tiles, seed)),
         ARCHERY => Game::Archery(archery::Archery::new(seed)),
         DARTS => Game::Darts(Default::default()),
+        BASKET => Game::Basket(Box::new(basket::Basket::new(seed))),
         _ => return None,
     })
 }
@@ -483,25 +509,23 @@ impl Play {
 
     // ---- rounds against the clock ------------------------------------------------------------------------
 
-    fn words(&self, side: usize) -> Option<(&words::Words, usize)> {
-        match &self.game {
-            Some(Game::Words(w)) if self.gave_up.is_none() => Some((w, self.player(side)?)),
-            _ => None,
-        }
+    fn timed(&self, side: usize) -> Option<(&dyn Timed, usize)> {
+        let g = self.game.as_ref().filter(|_| self.gave_up.is_none())?;
+        Some((g.rules().timed()?, self.player(side)?))
     }
 
     /// Begins our round, at `now` in milliseconds by our clock. Gives what goes to the other side.
     pub fn begin_round(&mut self, side: usize, own: &Key, now: u64) -> Option<Sent> {
-        let round = self.words(side).filter(|(w, p)| w.is_fresh(*p))?.0.round(now);
+        let round = self.timed(side).filter(|(w, p)| w.is_fresh(*p))?.0.round(now);
         let sent = self.make(side, vec![1], own)?;
         self.round = Some(round);
         Some(sent)
     }
 
-    /// Notes a word of ours. False if it doesn't count, or the time is over.
+    /// Notes a word or a throw of ours. False if it doesn't count, or the time is over.
     pub fn find(&mut self, side: usize, word: &str, now: u64) -> bool {
         let Some(mut r) = self.round.take() else { return false };
-        let good = self.words(side).is_some_and(|(w, p)| w.is_on(p) && w.find(&mut r, word, now));
+        let good = self.timed(side).is_some_and(|(w, p)| w.is_on(p) && w.note(&mut r, word, now));
         self.round = Some(r);
         good
     }
@@ -509,7 +533,7 @@ impl Play {
     /// The move that ends our round, once its time has been over for `more` milliseconds. If the notes about it are lost, the words are lost too. There is no
     /// second try.
     pub fn round_over(&self, side: usize, own: &Key, now: u64, more: u64) -> Option<Vec<u8>> {
-        let (w, _) = self.words(side).filter(|(w, p)| w.is_on(*p))?;
+        let (w, _) = self.timed(side).filter(|(w, p)| w.is_on(*p))?;
         self.round.as_ref().is_none_or(|r| w.is_over(r, now, more)).then(|| w.done(own, self.round.as_ref()))
     }
 
@@ -627,9 +651,9 @@ impl Play {
         match (&p.game, p.player(side)) {
             (Some(g), Some(me)) => {
                 let mut v = g.rules().view(me, own);
-                if let (Some(r), Some((w, _))) = (&self.round, self.words(side).filter(|(w, p)| w.is_on(*p))) {
-                    v.push(("began", (r.began + words::LEAD).to_string()));
-                    v.push(("found", w.names(r)));
+                if let (Some(r), Some((w, _))) = (&self.round, self.timed(side).filter(|(w, p)| w.is_on(*p))) {
+                    v.push(("began", (r.began + w.lead()).to_string()));
+                    v.push(("found", w.told(r)));
                 }
                 v
             }

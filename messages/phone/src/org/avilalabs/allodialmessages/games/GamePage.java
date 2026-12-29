@@ -362,6 +362,15 @@ final class GamePage extends Page {
             on.command("found", n, id(), round[1]);
             return;
         }
+        if (round[0].equals("shot")) {
+            // It flies first. Whether it is noted in time is for the rules.
+            on.act(() -> {
+                Step.Track t = new Step.Track(Core.run("try", n, id(), round[1] + round[2]));
+                on.main.post(() -> board.fly(t));
+                return Core.run("found", n, id(), round[2]);
+            }, r -> { });
+            return;
+        }
         on.act(() -> {
             try {
                 if (round[0].equals("over")) return Core.run("round-over");

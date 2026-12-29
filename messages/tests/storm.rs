@@ -390,7 +390,7 @@ impl World {
         };
         if open.is_empty() || d.below(12) == 0 {
             let begins = Begins::from(d.below(3) as u8).unwrap();
-            let kind = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18][d.below(15)];
+            let kind = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18, 19][d.below(16)];
             self.with(a, |p, now, r| p.start_game(n, kind, begins, now, r).unwrap());
             return;
         }
@@ -402,9 +402,8 @@ impl World {
                 if view.contains(&("phase", "ready".into())) {
                     return p.begin_round(n, *id, now, now * 1000).unwrap();
                 }
-                let words = &view.iter().find(|(k, _)| *k == "words").unwrap().1;
-                let words: Vec<&str> = words.split(' ').collect();
-                p.find_word(n, *id, words[d.below(words.len())], now * 1000).unwrap();
+                let what = any_find(view, now * 1000, &mut |n| d.below(n));
+                p.find_word(n, *id, &what, now * 1000).unwrap();
             });
         }
         self.with(a, |p, now, _| {

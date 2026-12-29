@@ -7,17 +7,17 @@ import org.json.JSONObject;
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
         SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13;
-    static final int ARCHERY = 17, DARTS = 18;
+    static final int ARCHERY = 17, DARTS = 18, BASKET = 19;
     static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
-        ARCHERY, DARTS};
+        ARCHERY, DARTS, BASKET};
 
     private Games() { }
 
     /** Whether each plays a round of their own, whenever they want. */
-    static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS; }
+    static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS || kind == BASKET; }
 
     /** Whether something flies or rolls as soon as the finger lets go. */
-    static boolean flies(int kind) { return kind == ARCHERY || kind == DARTS; }
+    static boolean flies(int kind) { return kind >= ARCHERY && kind <= BASKET; }
 
     /** Whether there is something to watch in a move that the rules work out. */
     static boolean rolls(int kind) { return kind == EIGHT || kind == CUPS || flies(kind); }
@@ -41,6 +41,7 @@ final class Games {
             case BLOCKS -> "Letter blocks";
             case ARCHERY -> "Archery";
             case DARTS -> "Darts";
+            case BASKET -> "Basketball";
             default -> "A new game";
         };
     }
@@ -79,6 +80,9 @@ final class Games {
             case DARTS -> new String[] {"Flick up to throw. How fast you flick decides how high the dart lands.",
                 "You both start with 301, and each turn has three darts. The narrow outer ring counts double, the inner one three times.",
                 "You have to end at exactly zero. If you throw too much, the turn doesn't count."};
+            case BASKET -> new String[] {"Flick the ball at the hoop. You have 45 seconds, and there is always another ball.",
+                "After 15 seconds the hoop begins to move, and later it gets faster.",
+                "Each of you plays when it suits. The hoop moves the same way for both, and you see the result when both have played."};
             default -> new String[0];
         };
     }
@@ -98,6 +102,7 @@ final class Games {
             case BLOCKS -> new BlocksView(on);
             case ARCHERY -> new ArcheryView(on);
             case DARTS -> new DartsView(on);
+            case BASKET -> new BasketView(on);
             default -> new FiveView(on);
         };
     }
@@ -115,10 +120,10 @@ final class Games {
             default -> "Nobody won";
         };
         JSONObject v = e.optJSONObject("view");
-        if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? "Mixing the letters" : switch (v.optString("phase")) {
+        if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? e.optInt("game") == BASKET ? "Getting ready" : "Mixing the letters" : switch (v.optString("phase")) {
             case "ready" -> "Your turn";
             case "play" -> "Your clock is running";
-            case "show" -> "Comparing the words";
+            case "show" -> e.optInt("game") == BASKET ? "Comparing the throws" : "Comparing the words";
             default -> v.optString("other").equals("play") ? name + " is playing" : name + "'s turn";
         };
         if (e.optBoolean("tossing")) return e.optInt("begins") == 2 ? "Tossing a coin" : "Getting ready";
@@ -154,18 +159,19 @@ final class Games {
             case "words" -> points(v);
             case "points" -> hits(v);
             case "zero" -> won ? "You got to zero first." : name + " got to zero first.";
+            case "baskets" -> tally(e, v);
             case "changed" -> e.optInt("game") >= ARCHERY ? won ? name + "'s phone showed something else than it sent first." : "This phone showed something else than it sent first."
                 : won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
             default -> "";
         };
         if (rounds(e.optInt("game")) && !e.optBoolean("tossing")) return switch (v.optString("phase")) {
             case "ready" -> (v.optString("other").equals("done") ? name + " has played. " : "") + "The clock starts with the button, and it doesn't stop.";
-            case "wait" -> "You see both lists when " + name + " has played too.";
+            case "wait" -> e.optInt("game") == BASKET ? "You see the result when " + name + " has played too." : "You see both lists when " + name + " has played too.";
             case "show" -> "It goes on when " + name + "'s phone has answered.";
             default -> "";
         };
         if (e.optInt("game") == ARCHERY && !e.optBoolean("tossing")) return archery(v, name);
-        if (e.optInt("game") == DARTS && !e.optBoolean("tossing")) return darts(e.optBoolean("turn"), v, name);
+        if (e.optInt("game") >= DARTS && !e.optBoolean("tossing")) return flick(e, v, name);
         if (e.optBoolean("tossing")) return "It goes on when " + name + "'s phone has answered.";
         if (e.optInt("game") == CHESS && v.optString("offered").equals("1"))
             return e.optBoolean("turn") ? name + " offers a draw." : "You offered a draw.";
@@ -231,11 +237,27 @@ final class Games {
         };
     }
 
-    /** What there is to know before the next dart. */
-    private static String darts(boolean turn, JSONObject v, String name) {
-        int left = v.optInt("left");
-        if (left == 3 && v.optString(turn ? "their-last" : "last").equals("bust")) return turn ? name + " threw too much. That turn didn't count." : "That was too much. The turn didn't count.";
-        return !turn ? "" : left == 3 ? "Three darts." : left == 2 ? "Two darts left." : "One dart left.";
+    /** What there is to know before the next throw or stroke. */
+    private static String flick(JSONObject e, JSONObject v, String name) {
+        boolean turn = e.optBoolean("turn");
+        switch (e.optInt("game")) {
+            case DARTS -> {
+                int left = v.optInt("left");
+                if (left == 3 && v.optString(turn ? "their-last" : "last").equals("bust")) return turn ? name + " threw too much. That turn didn't count." : "That was too much. The turn didn't count.";
+                return !turn ? "" : left == 3 ? "Three darts." : left == 2 ? "Two darts left." : "One dart left.";
+            }
+            default -> { return ""; }
+        }
+    }
+
+    /** The result of the games that are counted at the end. */
+    private static String tally(JSONObject e, JSONObject v) {
+        int[] n = {0, 0};
+        for (int i = 0; i < 2; i++) {
+            for (String one : v.optString(i == 0 ? "mine" : "theirs").split(" "))
+                if (!one.isEmpty()) n[i] += Integer.parseInt(one.substring(one.lastIndexOf(',') + 1));
+        }
+        return n[0] + " to " + n[1] + " points.";
     }
 
     /** All that was shot, for both. */

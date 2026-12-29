@@ -89,9 +89,8 @@ impl Phone {
             self.out.push(Said::Move(s));
             return;
         }
-        let words = &v.iter().find(|(k, _)| *k == "words").unwrap().1;
-        let words: Vec<&str> = words.split(' ').collect();
-        let _ = self.play.find(self.side, words[d.below(words.len())], self.clock);
+        let what = any_find(v, self.clock, &mut |n| d.below(n));
+        let _ = self.play.find(self.side, &what, self.clock);
         if let Some(m) = self.play.round_over(self.side, &self.own, self.clock, 0) {
             assert!(self.make(m));
         }
@@ -105,10 +104,11 @@ fn same(p: &[Phone; 2]) {
 }
 
 #[rustfmt::skip]
-const KINDS: [u8; 15] = [
+const KINDS: [u8; 16] = [
     FOUR, EIGHT, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS,
     ARCHERY,
     DARTS,
+    BASKET,
 ];
 
 #[test]
@@ -154,7 +154,8 @@ fn every_game_comes_to_an_end() {
                 assert!(k < q.from() || !v.is_empty());
                 let m = q.step(k).unwrap().1;
                 let rolls = (matches!(kind, EIGHT | CUPS | DARTS) && k >= q.from() && !m.is_empty())
-                    || (kind == ARCHERY && m.len() == 60);
+                    || (kind == ARCHERY && m.len() == 60)
+                    || (kind == BASKET && m.len() == 224);
                 assert_eq!(q.track(k).is_some(), rolls);
             }
         }

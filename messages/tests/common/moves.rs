@@ -55,3 +55,14 @@ pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut
         _ => None,
     }
 }
+
+/// Something that can be noted in a round against the clock: a word, or a throw right now. `ms` is the time in milliseconds.
+pub fn any_find(view: &[(&'static str, String)], ms: u64, below: &mut dyn FnMut(usize) -> usize) -> String {
+    let get = |k: &str| view.iter().find(|(n, _)| *n == k).map_or("", |(_, v)| v);
+    let words: Vec<&str> = get("words").split_whitespace().collect();
+    if !words.is_empty() {
+        return words[below(words.len())].into();
+    }
+    let at = ms.saturating_sub(get("began").parse().unwrap()) * 128 / 1000;
+    format!("{:08x}", (at.min(5759) as u32) << 19 | (200 + below(112) as u32) << 10 | (300 + below(300) as u32))
+}
