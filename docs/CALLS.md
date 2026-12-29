@@ -205,6 +205,8 @@ The ideas are from Google Congestion Control [19], SCReAM [20], NADA [21], BBR a
 The call page follows what people know. The other person fills the screen, your own picture is small and can be moved to any corner, and the buttons fade away after some seconds.
 Leaving the page makes the call a small window. A call that rings is shown over the lock screen, with the name only if notifications may show who wrote.
 
+The phone rings right away if *Receive messages* is set to *Right away*. With *Every few minutes* a call that comes while the phone sleeps can be over before the app looks, and is then told as a missed one. With *Only while it is open* nothing rings once the app is closed.
+
 The microphone and the camera are only on during a call, and never before you tapped *Call* or *Answer*. While it rings the other side gets nothing, not even that a picture could be sent.
 
 
@@ -224,7 +226,7 @@ The microphone and the camera are only on during a call, and never before you ta
 |---|---|
 | The transport, the meeting point in the host, ringing through the lane | built, tested without a phone |
 | Calls between two programs and the page for a computer | built, tried on one computer with sound and pictures that the page makes itself |
-| The app: call page, camera, codecs, ringing, small window | built, not tried on a real phone |
+| The app: call page, camera, codecs, ringing, small window | built, tried in an emulator, not on a real phone |
 | Going directly | built, tried in the simulator only |
 | Going over the protected connection where UDP is blocked | built, tried between two programs |
 
@@ -261,10 +263,22 @@ programs use falls to 450 kbit/s at 5 % loss on a line for 3 Mbit/s, where ours 
 
 The pictures were encoded and decoded by the processor. The page can now keep more sound ready than in the two lower rows, and that wasn't tried at such a load again. A run on a quiet computer is still missing.
 
+**The app in an emulator,** with 4 virtual processors on the same busy laptop, and a browser as the other person. `messages/phone/try_calls.mjs` goes through calls in both directions, the locked phone, the small window, a turned screen, dark pages, large text, refused permissions and an app that is
+killed in the middle of a call.
+
+| | Load of the laptop | What came out |
+|---|---|---|
+| Voice call | 13 to 16 | 50 packets with voice a second, 0.3 to 0.9 % made up, in three runs |
+| Video call | 17 to 22 | 4 to 5 pictures a second, 61 to 70 % of the voice made up, in three runs |
+| The screen of a locked phone goes on, without a code to unlock it | not noted at that moment | 0.8 to 1.0 s after the other one called |
+| The other side notices that the app was killed | not noted at that moment | after 20 s |
+
+The emulator has no chip for video, so its processors encode, decode and draw everything and can't keep up. The app then takes fewer pictures, which isn't enough there. So the row for video says nothing good or bad about a phone, and it is the first thing to measure on a real one.
+
 **Nobody has tried yet** how it sounds and feels, whether there is an echo, how warm the phone gets, what it does to the battery, how the hardware codecs of real phones behave, and how it does on real Wi-Fi and mobile networks. There is no comparison with FaceTime or Signal on the same
 network, so we don't say that it is as good.
 
-**Known weaknesses.** Contacts that are muted still ring. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back.
+**Known weaknesses.** Contacts that are muted still ring. If the app is open when a call comes in, Android shows its own notification on top of the call page for as long as it rings. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back.
 
 
 ## Sources

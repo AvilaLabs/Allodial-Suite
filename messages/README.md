@@ -94,6 +94,9 @@ window call each other, with sound and pictures that they make themselves.
 `messages/phone/try.mjs` goes through the app in an emulator, with a person in the terminal on the other side. It deletes the app there first and touches
 no other device. With a folder at the end it leaves a picture of each page, light and dark.
 
+`messages/phone/try_calls.mjs` does the same for calls, with a browser without a window as the other person. It also makes the screen of the emulator smaller
+until it is done, so that a slow computer keeps up.
+
 ```
 messages/phone/build.sh emulator
 node messages/phone/try.mjs emulator-5554 target/messages-phone/messages.apk target/release/allodial-messages FOLDER
