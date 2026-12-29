@@ -1,5 +1,6 @@
 //! What people send each other. All of it is written by somebody else's program, so it is read with suspicion.
 
+use crate::bell::{Ended, Ring};
 use crate::games::{read_lanes, write_lanes, Begins, Lanes, Sent, Start, Turn, MOVE_MOST};
 use crate::seal::Point;
 use suite_core::crypto::Seal;
@@ -102,6 +103,13 @@ pub enum What {
     },
     /// What is left of a message that was taken back.
     Taken,
+    /// A call. The keys are only there on the way. How it ended is what this phone wrote down, and the other one has its own words for it.
+    Call {
+        ring: Option<Box<Ring>>,
+        video: bool,
+        ended: Ended,
+        seconds: u32,
+    },
     /// Something a later version sends.
     Unknown(u8),
 }
@@ -269,6 +277,11 @@ impl What {
                 w.raw(to);
             }
             What::Taken => w.byte(42),
+            What::Call { ring, video, ended, seconds } => {
+                w.raw(&[43, (*video).into(), *ended as u8]);
+                w.num((*seconds).into());
+                put_maybe(w, ring.as_ref().map(|r| &r[..]));
+            }
             What::Unknown(k) => w.byte(*k),
         }
     }
@@ -315,6 +328,12 @@ impl What {
             40 => What::Edit { to: r.array()?, text: text(r, TEXT_MOST, true)? },
             41 => What::TakeBack { to: r.array()? },
             42 => What::Taken,
+            43 => What::Call {
+                video: r.byte()? == 1,
+                ended: Ended::from(r.byte()?),
+                seconds: r.num()?.try_into().ok()?,
+                ring: maybe(r)?.map(Box::new),
+            },
             k => {
                 r.0 = &[];
                 What::Unknown(k)

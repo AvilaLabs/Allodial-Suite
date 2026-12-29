@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calls</title>
+<style>
+:root{color-scheme:light dark;--main:#fff;--ink:#0d0d0d;--mid:#5d5d5d;--on:#ececec;--accent:#11604f;--onaccent:#fff;--red:#d23b2c}
+@media(prefers-color-scheme:dark){:root{--main:#171717;--ink:#ececec;--mid:#b4b4b4;--on:#262626;--accent:#63c2a8;--onaccent:#0d0d0d}}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;background:var(--main);color:var(--ink);font:16px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+#live{position:fixed;inset:0 0 auto 0;padding:7px;text-align:center;background:var(--red);color:#fff;z-index:3;font-size:14px}
+#people{max-width:460px;margin:12vh auto 0;padding:0 24px}
+#people h1{font-weight:350;font-size:30px;letter-spacing:-.02em}
+.who{display:flex;align-items:center;gap:10px;padding:12px 0}.who span{flex:1}
+button{font:inherit;font-weight:550;border:0;border-radius:25px;min-height:46px;padding:0 20px;background:var(--on);color:var(--ink);cursor:pointer}
+button.go{background:var(--accent);color:var(--onaccent)}button.no{background:var(--red);color:#fff}
+#call{position:fixed;inset:0}
+#theirs{width:100%;height:100%;object-fit:contain;background:#000;display:block}
+#own{position:absolute;right:18px;top:48px;width:19vw;max-width:260px;border-radius:16px;transform:scaleX(-1);background:#222}
+#says{position:absolute;left:0;right:0;top:52px;text-align:center;pointer-events:none}
+#says b{display:block;font-weight:450;font-size:22px}
+.seen #says{color:#fff;text-shadow:0 1px 6px #000a}
+#keys{position:absolute;left:0;right:0;bottom:30px;display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+#numbers{position:absolute;left:14px;bottom:14px;margin:0;font:12px/1.45 ui-monospace,monospace;color:var(--mid);white-space:pre}
+[hidden]{display:none!important}
+</style>
+<div id="live" role="status" hidden></div>
+<main id="people"><h1>Calls</h1><div id="list"></div><p id="problem" role="alert"></p></main>
+<section id="call" hidden>
+  <canvas id="theirs" width="1280" height="720" hidden></canvas>
+  <video id="own" muted playsinline autoplay hidden></video>
+  <div id="says"><b id="name"></b><span id="state"></span></div>
+  <pre id="numbers"></pre>
+  <div id="keys"></div>
+</section>
+<script id="work" type="text/worker">
+'use strict';
+let secret, base, screen, pen, play, over = false, thrifty = false, turn = 0, tests = false;
+const text = new TextEncoder(), words = new TextDecoder();
+async function run(...args) {
+  const all = args.map(a => a instanceof Uint8Array ? a : text.encode(String(a)));
+  const b = new Uint8Array(all.reduce((n, a) => n + 4 + a.length, 0)), v = new DataView(b.buffer);
+  let at = 0;
+  for (const a of all) { v.setUint32(at, a.length); b.set(a, at + 4); at += 4 + a.length; }
+  const r = new Uint8Array(await (await fetch(base + '/do', {method: 'POST', headers: {'x-secret': secret}, body: b})).arrayBuffer());
+  if (r[0] !== 0) throw new Error(words.decode(r.subarray(1)));
+  return r.subarray(1);
+}
+const NAMES = {1: 'avc1.4d0028', 2: 'hev1.1.6.L120.B0', 3: 'av01.0.08M.08'};
+const EXTRA = {1: {avc: {format: 'annexb'}}, 2: {hevc: {format: 'annexb'}}, 3: {}};
+const wide = lines => Math.floor((lines * 16 / 9 + 8) / 16) * 16;
+const how = (codec, lines, bits, hard) => ({codec: NAMES[codec], width: wide(lines), height: lines, bitrate: bits, framerate: 30,
+  latencyMode: 'realtime', bitrateMode: 'variable', hardwareAcceleration: hard, ...EXTRA[codec]});
+const hard = {};
+// What the graphics chip can do, and otherwise what the processor manages.
+async function can() {
+  const out = [];
+  for (const codec of [3, 2, 1]) {
+    let to = 0, from = 0;
+    for (const [kind, sizes] of [['prefer-hardware', [1080, 720]], ['no-preference', [720, 540]]]) for (const lines of sizes) {
+      if (!to && (await VideoEncoder.isConfigSupported(how(codec, lines, 1e6, kind)).catch(() => ({}))).supported) { to = lines; hard[codec] = kind; }
+      if (!from && (await VideoDecoder.isConfigSupported({codec: NAMES[codec], codedWidth: wide(lines), codedHeight: lines, hardwareAcceleration: kind})
+        .catch(() => ({}))).supported) from = 1080;
+    }
+    if (to && from) out.push(codec, to >> 8, to & 255, from >> 8, from & 255);
+  }
+  await run('call-can', new Uint8Array(out));
+}
+// -- the voice
+async function speak(from) {
+  let encoder, small, arrived = 0, busy = Promise.resolve();
+  const fresh = () => {
+    if (encoder && encoder.state !== 'closed') encoder.close();
+    small = thrifty;
+    encoder = new AudioEncoder({error: () => {}, output: c => {
+      const b = new Uint8Array(c.byteLength), ago = Math.max(0, performance.now() - arrived + 20) * 1000 | 0;
+      c.copyTo(b);
+      busy = busy.then(() => run('call-say', b, ago)).catch(() => {});
+    }});
+    encoder.configure({codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: small ? 14800 : 30000, bitrateMode: 'constant',
+      opus: {frameDuration: 20000, application: 'voip', signal: 'voice'}});
+  };
+  fresh();
+  const r = from.getReader();
+  for (let time = 0;;) {
+    const {value: d, done} = await r.read();
+    if (done || over) { if (d) d.close(); break; }
+    arrived = performance.now();
+    const one = new Float32Array(d.numberOfFrames);
+    d.copyTo(one, {planeIndex: 0, format: 'f32-planar'});
+    if (small !== thrifty) fresh();
+    encoder.encode(new AudioData({format: 'f32-planar', sampleRate: d.sampleRate, numberOfFrames: one.length, numberOfChannels: 1, timestamp: time, data: one}));
+    time += one.length / d.sampleRate * 1e6;
+    d.close();
+  }
+}
+async function hear() {
+  let got, time = 0, waits = 0, owed = 0, wake = () => {};
+  const decoder = new AudioDecoder({error: () => got && got(null), output: d => {
+    const one = new Float32Array(d.numberOfFrames), b = new Int16Array(one.length);
+    d.copyTo(one, {planeIndex: 0, format: 'f32-planar'});
+    d.close();
+    for (let i = 0; i < one.length; i++) b[i] = Math.max(-1, Math.min(1, one[i])) * 32767;
+    if (got) got(new Uint8Array(b.buffer));
+  }});
+  decoder.configure({codec: 'opus', sampleRate: 48000, numberOfChannels: 1});
+  // The sound card says how much it still has.
+  play.onmessage = e => {
+    if (e.data.beep) { postMessage({beep: e.data.beep}); return; }
+    waits = e.data.has;
+    owed = Math.max(0, Math.ceil((1440 - waits) / 480));
+    wake();
+  };
+  let kind = '', sound = new Uint8Array();
+  while (!over) {
+    if (owed <= 0) await new Promise(r => { wake = r; });
+    const r = await run('call-hear', kind, sound, Math.round((waits / 48 + 25) * 1000), owed);
+    kind = '';
+    sound = new Uint8Array();
+    let at = 0;
+    for (; at < r.length && r[at] === 0; at += 961, owed--) {
+      const s = new Int16Array(r.slice(at + 1, at + 961).buffer), f = Float32Array.from(s, x => x / 32768);
+      play.postMessage(f, [f.buffer]);
+      waits += 480;
+    }
+    if (at < r.length) {
+      const p = new Promise(a => { got = a; setTimeout(() => a(null), 60); });
+      decoder.decode(new EncodedAudioChunk({type: 'key', timestamp: time += 20000, data: r.subarray(at + 1)}));
+      const b = await p;
+      got = null;
+      kind = b ? 'sound' : 'bad';
+      if (b) sound = b;
+    }
+  }
+}
+// -- the pictures
+async function film(from) {
+  let encoder, is = '', last = 0, busy = Promise.resolve();
+  const at = new Map();
+  const r = from.getReader();
+  for (;;) {
+    const {value: f, done} = await r.read();
+    if (done || over) { if (f) f.close(); break; }
+    const now = performance.now();
+    try {
+      const o = await run('call-order'), v = new DataView(o.buffer, o.byteOffset);
+      const [go, whole, bits, lines, each, codec] = [o[0], o[1], v.getUint32(2), v.getUint16(6), o[8], o[9]];
+      if (!go || now - last < 1000 / each - 12) { f.close(); continue; }
+      last = now;
+      const kind = codec + ' ' + lines, rate = Math.round(bits / 5e4) * 5e4 || 5e4;
+      let key = !!whole;
+      if (!encoder || encoder.state === 'closed' || is.split(' ').slice(0, 2).join(' ') !== kind) {
+        if (encoder && encoder.state !== 'closed') encoder.close();
+        encoder = new VideoEncoder({error: e => console.log(e.message), output: c => {
+          const b = new Uint8Array(c.byteLength), ago = Math.max(0, performance.now() - (at.get(c.timestamp) || now)) * 1000 | 0;
+          c.copyTo(b);
+          at.delete(c.timestamp);
+          busy = busy.then(() => run('call-paint', codec, c.type === 'key' ? 1 : 0, 0, ago, b)).catch(() => {});
+        }});
+        is = '';
+        key = true;
+      }
+      if (is !== kind + ' ' + rate) encoder.configure(how(codec, lines, rate, hard[codec]));
+      is = kind + ' ' + rate;
+      if (encoder.encodeQueueSize < 3) {
+        at.set(f.timestamp, now);
+        encoder.encode(f, {keyFrame: key});
+      }
+    } catch (e) { /* the call is over, or there is no such codec */ }
+    f.close();
+  }
+}
+async function look() {
+  let decoder, codec = 0, no = 0, takes = 20000;
+  const due = new Map();
+  const show = f => {
+    const d = due.get(f.timestamp);
+    due.delete(f.timestamp);
+    if (!d || !d.show) { f.close(); return; }
+    const now = performance.now(), wait = d.at + d.wait - now;
+    takes += ((now - d.at) * 1000 + 8000 - takes) / 16;
+    const paint = () => {
+      const [w, h] = [f.displayWidth, f.displayHeight], across = turn % 2;
+      if (screen.width !== (across ? h : w)) screen.width = across ? h : w;
+      if (screen.height !== (across ? w : h)) screen.height = across ? w : h;
+      pen.setTransform(1, 0, 0, 1, screen.width / 2, screen.height / 2);
+      pen.rotate(turn * Math.PI / 2);
+      pen.drawImage(f, -w / 2, -h / 2, w, h);
+      f.close();
+      if (tests) stamp();
+    };
+    if (wait > 4) setTimeout(paint, wait); else paint();
+  };
+  while (!over) {
+    try {
+      const b = await run('call-look', 200, Math.round(takes));
+      if (b.length < 12) continue;
+      const v = new DataView(b.buffer, b.byteOffset), key = b[1] === 1;
+      if (key && (!decoder || decoder.state === 'closed' || codec !== b[2])) {
+        if (decoder && decoder.state !== 'closed') decoder.close();
+        codec = b[2];
+        decoder = new VideoDecoder({error: () => {}, output: show});
+        decoder.configure({codec: NAMES[codec], optimizeForLatency: true});
+        due.clear();
+      }
+      if (!decoder || decoder.state === 'closed') { await run('call-broken'); continue; }
+      due.set(no += 33000, {show: b[0] === 1, at: performance.now(), wait: v.getUint32(3) / 1000});
+      decoder.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: no, data: b.subarray(11)}));
+    } catch (e) { await new Promise(r => setTimeout(r, 100)); }
+  }
+}
+// In a test the picture has the time in it as 24 fields that are black or white, and this reads it.
+function stamp() {
+  const [w, h] = [screen.width, screen.height], d = pen.getImageData(0, Math.floor(h * .05), w, 1).data;
+  let t = 0;
+  for (let i = 0; i < 24; i++) t = t * 2 + (d[4 * Math.floor((i + .5) * w / 24)] > 128 ? 1 : 0);
+  const now = Math.floor(performance.timeOrigin + performance.now()) % (1 << 24);
+  postMessage({picture: (now - t + (1 << 24)) % (1 << 24), lines: Math.min(w, h)});
+}
+onmessage = async e => {
+  const m = e.data;
+  if (m.secret) { ({secret, base, tests} = m); await can(); postMessage({ready: true}); }
+  if (m.play) { play = m.play; screen = m.screen; pen = screen.getContext('2d', {willReadFrequently: tests}); hear().catch(() => {}); look(); }
+  if (m.voice) speak(m.voice).catch(() => {});
+  if (m.pictures) film(m.pictures);
+  if ('thrifty' in m) { thrifty = m.thrifty; turn = m.turn; }
+  if (m.over) over = true;
+};
+</script>
+<script id="card" type="text/worklet">
+registerProcessor('ear', class extends AudioWorkletProcessor {
+  constructor() { super(); this.all = []; this.at = 0; this.has = 0; this.quiet = 0; this.port.onmessage = e => { this.all.push(e.data); this.has += e.data.length; }; }
+  process(_, out) {
+    const o = out[0][0];
+    let loud = 0;
+    for (let i = 0; i < o.length; i++) {
+      if (!this.all.length) break;
+      o[i] = this.all[0][this.at++];
+      loud = Math.max(loud, Math.abs(o[i]));
+      this.has--;
+      if (this.at >= this.all[0].length) { this.all.shift(); this.at = 0; }
+    }
+    // In a test there is a tone each second.
+    if (loud > .1 && this.quiet > 60) this.port.postMessage({beep: currentTime});
+    this.quiet = loud > .05 ? 0 : this.quiet + 1;
+    if (this.has < 1440) this.port.postMessage({has: this.has});
+    return true;
+  }
+});
+</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), blob = id => URL.createObjectURL(new Blob([$(id).textContent], {type: 'text/javascript'}));
+const [secret, test] = location.hash.slice(1).split(':');
+const text = new TextEncoder(), words = new TextDecoder();
+async function run(...args) {
+  const all = args.map(a => text.encode(String(a))), b = new Uint8Array(all.reduce((n, a) => n + 4 + a.length, 0)), v = new DataView(b.buffer);
+  let at = 0;
+  for (const a of all) { v.setUint32(at, a.length); b.set(a, at + 4); at += 4 + a.length; }
+  const r = new Uint8Array(await (await fetch('/do', {method: 'POST', headers: {'x-secret': secret}, body: b})).arrayBuffer());
+  if (r[0] !== 0) throw new Error(words.decode(r.subarray(1)));
+  return words.decode(r.subarray(1));
+}
+const does = (...a) => run(...a).catch(e => { $('problem').textContent = e.message; });
+let work, sound, media, now = {}, began = false, shown = '', results = {pictures: [], beeps: [], lines: 0};
+function worker() {
+  work = new Worker(blob('work'));
+  work.postMessage({secret, base: location.origin, tests: !!test});
+  work.onmessage = e => {
+    if (e.data.beep) results.beeps.push((performance.timeOrigin + sound.getOutputTimestamp().performanceTime + (e.data.beep - sound.getOutputTimestamp().contextTime) * 1000) % 1000);
+    if (e.data.picture !== undefined) { results.pictures.push([Math.round(performance.now()), e.data.picture]); results.lines = e.data.lines; }
+  };
+}
+// Sound and pictures that are made here, for tests. Nothing real is used then.
+async function made() {
+  const c = document.createElement('canvas'), p = c.getContext('2d');
+  c.width = 1280; c.height = 720;
+  setInterval(() => {
+    const t = Math.floor(performance.timeOrigin + performance.now()) % (1 << 24);
+    p.fillStyle = '#4a7'; p.fillRect(0, 72, 1280, 648);
+    p.fillStyle = '#fc9'; p.beginPath(); p.arc(640 + 300 * Math.sin(t / 700), 420, 160, 0, 7); p.fill();
+    for (let i = 0; i < 24; i++) { p.fillStyle = t >> (23 - i) & 1 ? '#fff' : '#000'; p.fillRect(i * 1280 / 24, 0, 1280 / 24 + 1, 72); }
+  }, 33);
+  const to = sound.createMediaStreamDestination(), osc = sound.createOscillator(), gain = sound.createGain();
+  osc.frequency.value = 440; gain.gain.value = 0; osc.connect(gain).connect(to); osc.start();
+  // At the beginning of each second of the clock, for a tenth.
+  const next = () => {
+    const wall = performance.timeOrigin + performance.now(), at = sound.currentTime + (1000 - wall % 1000) / 1000;
+    gain.gain.setValueAtTime(.5, at); gain.gain.setValueAtTime(0, at + .1);
+    setTimeout(next, 1000 - wall % 1000 + 300);
+  };
+  next();
+  return new MediaStream([...c.captureStream(30).getVideoTracks(), ...to.stream.getAudioTracks()]);
+}
+async function open(video) {
+  sound = new AudioContext({sampleRate: 48000, latencyHint: 'interactive'});
+  await sound.audioWorklet.addModule(blob('card'));
+  // Only after somebody pressed something here, and the red line stays as long as they are on.
+  media = test ? await made() : await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1},
+    video: video && {width: 1280, height: 720, frameRate: 30}});
+  $('live').hidden = false;
+  $('live').textContent = test ? 'A test with made up sound and pictures' : video ? 'Your microphone and camera are on' : 'Your microphone is on';
+}
+function begin() {
+  began = true;
+  const ear = new AudioWorkletNode(sound, 'ear', {numberOfInputs: 0, outputChannelCount: [1]});
+  ear.connect(sound.destination);
+  const old = $('theirs'), c = old.cloneNode();
+  old.replaceWith(c);
+  const screen = c.transferControlToOffscreen();
+  work.postMessage({play: ear.port, screen}, [ear.port, screen]);
+  for (const t of media.getTracks()) {
+    const {readable} = new MediaStreamTrackProcessor({track: t, maxBufferSize: t.kind === 'video' ? 1 : 10});
+    work.postMessage({[t.kind === 'video' ? 'pictures' : 'voice']: readable}, [readable]);
+  }
+  if (media.getVideoTracks().length) { $('own').srcObject = media; $('own').hidden = false; does('call-picture', 1, 0); }
+}
+function close() {
+  if (work) work.postMessage({over: true});
+  const [w, a, m] = [work, sound, media];
+  if (m) m.getTracks().forEach(t => t.stop());
+  setTimeout(() => { if (w) w.terminate(); if (a) a.close(); }, 500);
+  $('live').hidden = $('own').hidden = true;
+  $('own').srcObject = null;
+  began = false; media = sound = null;
+  worker();
+}
+async function call(n, video) {
+  try { await open(video); await run('call-start', n, video ? 1 : 0); } catch (e) { $('problem').textContent = e.message; close(); }
+}
+async function answer(video) {
+  try { await open(video); await run('call-answer'); } catch (e) { $('problem').textContent = e.message; close(); }
+}
+function key(name, kind, tap) {
+  const b = document.createElement('button');
+  b.textContent = name; b.className = kind; b.onclick = tap;
+  $('keys').append(b);
+}
+const ENDS = {missed: 'No answer', declined: 'Declined', busy: 'In another call', failed: 'Not connected', talked: 'Call ended'};
+function show(s) {
+  const was = now.state;
+  now = s;
+  $('people').hidden = !!s.state; $('call').hidden = !s.state;
+  if (!s.state) return;
+  $('name').textContent = s.name;
+  $('state').textContent = {calling: 'Calling', rings: 'Ringing', incoming: s.video ? 'Video call' : 'Voice call', talking: s.weak ? 'Weak connection' : s.their_muted
+    ? 'Their microphone is off' : '', over: ENDS[s.why] + (s.trouble ? '. ' + s.trouble : '')}[s.state];
+  work.postMessage({thrifty: s.thrifty, turn: s.their_turn});
+  if (s.state === 'talking' && !began && media) begin();
+  $('theirs').hidden = !(s.state === 'talking' && s.their_picture);
+  $('call').className = $('theirs').hidden ? '' : 'seen';
+  const kind = s.state + s.muted + s.video;
+  if (kind !== shown) {
+    shown = kind;
+    $('keys').replaceChildren();
+    if (s.state === 'incoming') {
+      key('Decline', 'no', () => does('call-end'));
+      if (s.video) key('Answer without camera', 'go', () => answer(false));
+      key('Answer', 'go', () => answer(s.video));
+    } else if (s.state !== 'over') {
+      key(s.muted ? 'Microphone on' : 'Microphone off', '', () => does('call-mute', s.muted ? 0 : 1));
+      key('Hang up', 'no', () => does('call-end'));
+    }
+  }
+  if (s.state === 'over' && was !== 'over') { close(); setTimeout(() => does('call-seen'), test ? 200 : 2000); }
+  if (test === 'answer' && s.state === 'incoming' && was !== 'incoming') answer(s.video);
+}
+async function people() {
+  const all = JSON.parse(await run('state')).contacts || [];
+  $('list').replaceChildren(...all.filter(p => p.standing === 'connected').map(p => {
+    const d = document.createElement('div'), n = document.createElement('span');
+    d.className = 'who'; n.textContent = p.name || p.their_name;
+    d.append(n, ...[['Call', false], ['Video call', true]].map(([w, v]) => { const b = document.createElement('button'); b.textContent = w; b.className = v ? 'go' : ''; b.onclick = () => call(p.n, v); return b; }));
+    return d;
+  }));
+}
+(async () => {
+  worker();
+  people().catch(e => { $('problem').textContent = e.message; });
+  setInterval(() => { if (!now.state) people().catch(() => {}); }, 3000);
+  setInterval(async () => {
+    if (now.state !== 'talking') { $('numbers').textContent = ''; return; }
+    try {
+      const n = JSON.parse(await run('call-numbers'));
+      $('numbers').textContent = `${n.direct ? 'direct' : 'through the server'}\nround trip ${n.round} ms, queue ${n.queue} ms\nup to ${n.rate / 1000 | 0} kbit/s, ${n.loss / 10} % lost`
+        + `\nvoice waits ${n.waits} ms, ${n.voice_made} of ${n.voice_played} made up`;
+      if (test) { document.title = 'r'; await run('call-result', JSON.stringify({...results, numbers: n})); }
+    } catch (e) { /* it has just ended */ }
+  }, 1000);
+  if (test && test.startsWith('call')) setTimeout(() => call(Number(test.slice(4)), true), 1500);
+  for (let v = 0;;) {
+    try { const s = JSON.parse(await run('call-state', v, 25000)); if (s.version !== v) { v = s.version; show(s); } } catch (e) { await new Promise(r => setTimeout(r, 1000)); }
+  }
+})();
+</script>
+</html>

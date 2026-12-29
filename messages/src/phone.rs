@@ -1,6 +1,7 @@
 //! Everything one phone knows, and what it does with what it reads. There is no network and no disk in here. The
 //! program around it asks what to read and what to put, and writes `changes` down before anything goes out.
 
+use crate::bell::{is_fresh, Rang};
 use crate::change::{aside_key, Aside};
 use crate::device::{Answer, Request};
 use crate::games::{self, Begins, Play, Sent, Start, Taken};
@@ -188,7 +189,7 @@ pub struct Contact {
     moved: Option<[u8; 64]>,
     needs_device: bool,
     hellos: Vec<Tag>,
-    session: Option<Session>,
+    pub(crate) session: Option<Session>,
     queue: VecDeque<Waiting>,
     sent_no: u64,
     confirmed: u64,
@@ -250,6 +251,10 @@ pub struct Phone {
     /// The hours of the last book that is there, and of the last one that somebody else had written.
     pub(crate) book_slot: u64,
     pub(crate) book_tried: u64,
+    /// Who called and wasn't told to the program yet.
+    pub(crate) rang: Vec<Rang>,
+    /// The last calls that came in.
+    pub(crate) rung: std::collections::VecDeque<Id>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -822,6 +827,8 @@ impl Phone {
             sealed_day: 0,
             book_slot: 0,
             book_tried: 0,
+            rang: vec![],
+            rung: Default::default(),
         }
     }
 
@@ -1111,7 +1118,7 @@ impl Phone {
         self.push_as(i, id, what, now)
     }
 
-    fn push_as(&mut self, i: usize, id: Id, what: What, now: u64) -> Record {
+    pub(crate) fn push_as(&mut self, i: usize, id: Id, what: What, now: u64) -> Record {
         let c = &mut self.contacts[i];
         let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock: c.tick(now), at: now, what };
         (c.sent_no, c.clock) = (r.no, r.clock);
@@ -1681,7 +1688,7 @@ impl Phone {
     }
 
     /// A block of the session.
-    fn heard(&mut self, i: usize, block: &[u8], now: u64, random: Random) {
+    pub(crate) fn heard(&mut self, i: usize, block: &[u8], now: u64, random: Random) {
         let c = &mut self.contacts[i];
         let Some(s) = &mut c.session else { return };
         let was_sure = s.sure;
@@ -1705,6 +1712,9 @@ impl Phone {
             ids.iter().for_each(|id| self.keep(i, id));
         }
         self.touch(i);
+        if let Some(b) = &b.bell {
+            self.rings(i, b, now);
+        }
         for r in &b.records {
             if let Some(r) = Record::read(r) {
                 self.record(i, r, now, random);
@@ -1808,6 +1818,10 @@ impl Phone {
             What::TakeBack { to } => {
                 let to = *to;
                 self.took_back(i, &to, r.clock);
+            }
+            What::Call { .. } => {
+                let fresh = is_fresh(&r, now);
+                self.called(i, r, fresh, now);
             }
             What::Ask { .. } | What::Taken | What::Unknown(_) => {
                 c.unread += 1;

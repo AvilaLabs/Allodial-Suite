@@ -1,11 +1,11 @@
 //! allodial-messages person FOLDER HOST NUMBER NAME [PACE]
-//! allodial-messages host FOLDER PORT [ADDRESS]
+//! allodial-messages host FOLDER PORT [ADDRESS [LISTEN]]
 //!
 //! The first is the messenger in a terminal, as one of four made-up people whose seeds everybody knows. It is there to try things out
 //! and to be the other one while the app is tested. Each line is a command, with | between its parts.
 
 use std::io::{BufRead, Read, Write};
-use std::net::TcpListener;
+use std::net::{IpAddr, TcpListener};
 use std::path::Path;
 use std::sync::Arc;
 use suite_messages::qr;
@@ -19,18 +19,20 @@ file|N|NAME|@PATH|WIDTH|HEIGHT|@SMALL PATH||0|0 | voice|N|@PATH|MS|@WAVE PATH||0
 ask|N|ABOUT | prove|N|ID|1 | approve | refuse
 game|N|KIND|0 | play|N|ID|MOVE IN HEX | hide|N|ID|SHIPS IN HEX | game-at|N|ID|MOVE | watched|N|ID
 code|LETTERS | scan|PICTURE.pgm
+calls|PORT|ADDRESS:PORT      a page for the browser of this computer, and where the other one can reach it directly if that may be
 open-old | close-old | remove|N | go-on|N | wait|VERSION|MS | quit";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let r = match args[..] {
-        ["host", folder, port] => host(folder, port, None),
-        ["host", folder, port, address] => host(folder, port, Some(address)),
+        ["host", folder, port] => host(folder, port, None, None),
+        ["host", folder, port, address] => host(folder, port, Some(address), None),
+        ["host", folder, port, address, listen] => host(folder, port, Some(address), Some(listen)),
         ["person", folder, host, n, name] => person(folder, host, n, name, "1"),
         ["person", folder, host, n, name, pace] => person(folder, host, n, name, pace),
         _ => Err("allodial-messages person FOLDER HOST NUMBER NAME [PACE]\n\
-                  allodial-messages host FOLDER PORT [ADDRESS]"
+                  allodial-messages host FOLDER PORT [ADDRESS [LISTEN]]"
             .into()),
     };
     if let Err(e) = r {
@@ -40,15 +42,17 @@ fn main() {
 }
 
 /// The host of the suite. With an address, other devices can reach it there, over a protected connection and with the code that is
-/// printed. Without one it is only for this computer.
-fn host(folder: &str, port: &str, address: Option<&str>) -> Result<(), String> {
+/// printed. Without one it is only for this computer. LISTEN is the address to listen on if it is another one.
+fn host(folder: &str, port: &str, address: Option<&str>, listen: Option<&str>) -> Result<(), String> {
     let port: u16 = port.parse().map_err(|_| "This isn't a port.")?;
     let h = Arc::new(suite_host::disk::DiskHost::open(folder.as_ref()).map_err(|e| e.to_string())?);
-    // An address of this computer itself is for a phone at the cable, and nobody else needs to reach the host then.
-    let away = address.is_some_and(|a| !a.starts_with("127.") && !a.starts_with("localhost"));
-    let at = if away { "0.0.0.0" } else { "127.0.0.1" };
-    let l = TcpListener::bind((at, port)).map_err(|e| e.to_string())?;
-    println!("Keeping everything in {folder}, on port {port}. Stop it with Ctrl-C.");
+    let at = match (listen, address) {
+        (Some(l), _) => l.parse().map_err(|_| "Write where to listen like 192.168.1.20.")?,
+        (None, Some(a)) => listen_at(a)?,
+        (None, None) => IpAddr::from([127, 0, 0, 1]),
+    };
+    let l = TcpListener::bind((at, port)).map_err(|e| format!("{at}:{port}: {e}"))?;
+    println!("Keeping everything in {folder}, on {at} and port {port}. Stop it with Ctrl-C.");
     let Some(address) = address else {
         suite_host::server::serve(l, h, None);
         return Ok(());
@@ -60,13 +64,36 @@ fn host(folder: &str, port: &str, address: Option<&str>) -> Result<(), String> {
     }
     println!("This is its code. Whoever has it can use this host, so only give it to them.\n\n{way}\n");
     println!("{}", String::from_utf8_lossy(&code(&way)?));
-    suite_host::guard::serve(l, h, door);
+    // Calls use the same port, but UDP.
+    let calls = std::net::UdpSocket::bind((at, port)).map_err(|e| format!("{at}:{port} (UDP): {e}"))?;
+    let calls = suite_host::calls::Calls::open(calls).map_err(|e| e.to_string())?;
+    suite_host::guard::serve_all(l, h, Some(calls), door);
     Ok(())
+}
+
+/// Where to listen, for an address that other devices use. If it is one of this computer, only there. A name, or the address of a router
+/// that passes everything on, says nothing about where it comes in, so then it is everywhere.
+fn listen_at(address: &str) -> Result<IpAddr, String> {
+    let ip = address.parse().or_else(|_| address.parse().map(|a: std::net::SocketAddr| a.ip()));
+    let Ok(ip) = ip else {
+        let own = address.starts_with("localhost");
+        return Ok(IpAddr::from(if own { [127, 0, 0, 1] } else { [0; 4] }));
+    };
+    let near = match ip {
+        IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local(),
+        IpAddr::V6(v) => v.is_loopback(),
+    };
+    match std::net::UdpSocket::bind((ip, 0)) {
+        Ok(_) => Ok(ip),
+        Err(_) if near => Err(format!("This computer doesn't have the address {ip}.")),
+        Err(_) => Ok(IpAddr::from([0; 4])),
+    }
 }
 
 fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    let app = App::open(Path::new(folder), key(Path::new(folder))?)?;
+    let app = Arc::new(App::open(Path::new(folder), key(Path::new(folder))?)?);
+    app.calls.listen_at(None);
     let run = |a: &[&str]| app.call(&a.iter().map(|s| s.as_bytes().to_vec()).collect::<Vec<_>>());
     if !String::from_utf8_lossy(&run(&["state"])?).contains("\"ready\":true") {
         let n: usize = n.parse().ok().filter(|n| (1..=4).contains(n)).ok_or("The number is from 1 to 4.")?;
@@ -103,6 +130,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
                 .and_then(|a| app.call(&a)),
             ["code", letters] => code(letters),
             ["scan", path] => scan(path),
+            ["calls", port, ref at @ ..] => calls(&app, port, at.first().copied()),
             _ => run(&parts),
         };
         match out {
@@ -113,6 +141,20 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
     }
     app.stop();
     Ok(())
+}
+
+/// The page for calls. Without an address this computer isn't told to others, and calls go through the host.
+fn calls(app: &Arc<App>, port: &str, at: Option<&str>) -> Result<Vec<u8>, String> {
+    let port = port.parse().map_err(|_| "This isn't a port.")?;
+    if let Some(at) = at.filter(|a| !a.is_empty()) {
+        let at: std::net::SocketAddr = at.parse().map_err(|_| "Write it like 192.168.1.20:7641.")?;
+        if at.ip().is_unspecified() {
+            return Err("Write the one address that the others should use.".into());
+        }
+        app.calls.listen_at(Some(at));
+    }
+    let link = suite_messages_run::page::open(app.clone(), port)?;
+    Ok(format!("Open {link} in a browser on this computer. Whoever has this link can call as you.").into_bytes())
 }
 
 /// Two rows of the code in one line of text, light on dark.

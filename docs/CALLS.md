@@ -106,8 +106,9 @@ So a media packet carries nothing extra on the way through the host, and the hos
 
 1. **Through the server first.** The room is open while the phone still rings. So ringing, answering and declining take one trip to the host and back, and there is sound right after the tap.
 2. **Then directly, if both want that.** Once the call was answered, both send the addresses at which they could be reached, sealed for each other. One is the address in their own network and one is what the host
-   saw. Both send test packets to all of them. If one works in both directions the call moves there, and there is no gap, since each packet can come over any way.
-3. **Back to the server** if the direct way stops working. A phone that hears nothing for 300 ms shows its ticket to the host again and sends over both ways until one works.
+   saw. Both send test packets to all of them. If one works in both directions the call moves there, and there is no gap, since each packet can come over any way. An address that never answers gets some thirty short packets and then one
+   every two seconds, so a contact who names the address of somebody else can't flood them.
+3. **Back to the server** if the direct way stops working. A phone that hears nothing there for 200 ms tests it and sends over both ways. If no test is answered within another 250 ms, it stays with the server.
 
 **Who gets your address.** Direct means that the other person learns the internet address of your phone, and that says roughly where you are. So a call goes directly only if both of
 you have checked each other, by the four words or by scanning, and neither has turned on *Always use the server*. It is also never sent before you tap *Answer*. Otherwise a contact could look up where you are by
@@ -137,7 +138,7 @@ Nobody of them can hear or see anything, or tell who the two people are by name.
 
 **Voice has no pattern.** If each packet is as long as its sound needs, the lengths alone give away the language and even parts of what is said [12], [13]. So every packet of a voice call has the same length and there is one
 every 20 ms, whether you speak, listen or have muted yourself. The lengths only change when the network does, which RFC 6562 finds acceptable [14]. In a video call that holds for the voice packets
-too.
+too. What the two programs tell each other, such as that a microphone was turned off, goes in a packet of its own, always of one length. So somebody who watches can see that there was something to tell, but not what.
 
 **A picture has one.** More bytes are needed when more moves. Sending the full rate all the time would hide that and cost two or three times the data and battery. We don't do that, and say so here. The packets are spread evenly over the time between two pictures, so single pictures
 don't stand out much.
@@ -148,9 +149,9 @@ don't stand out much.
 Opus at 32 kbit/s, one frame for each 20 ms, with Android's own encoder and decoder. Opus is made for speech and music and is free to use [15].
 
 - **Constant length.** Android's encoder can be set to a constant rate in newer versions. In older ones the length varies a little. All are filled up to 80 bytes, and a frame that is longer is left out and made up at the other end.
-- **Loss.** Android's encoder has no error correction turned on. So a packet carries its own frame and, if packets are being lost, one or two earlier ones again. When one is lost its frame is in the next, 20 or 40 ms later. How many copies there are depends on what the other
-  side reports.
-- **Uneven arrival.** Frames wait in a buffer that is as short as it can be while 97 % come in time. If it has to become shorter or longer, the sound is stretched or pressed together by single periods of the voice, which
+- **Loss.** Android's encoder has no error correction turned on. So a packet carries its own frame and, if packets are being lost, one to three earlier ones again. When one is lost its frame is in the next, 20 ms later. How many copies there are depends on how many
+  voice packets got lost in a row, by the reports of the other side.
+- **Uneven arrival.** Frames wait in a buffer. Each possible length has a price, which is its delay and 15 ms for each percent of the frames that would come too late, and the cheapest one is used. If it has to become shorter or longer, the sound is stretched or pressed together by single periods of the voice, which
   keeps the pitch. The same evens out that no two clocks run equally fast.
 - **What is still missing** is made up from the last period of the voice, and fades out within 60 ms.
 - **Echo, noise and volume** are handled by the phone, by opening the microphone for communication.
@@ -165,15 +166,15 @@ When saving data, Opus runs at 16 kbit/s and two frames share a packet.
 **Which codec.** Each phone tells what it can encode and decode in hardware, and at which size. The first of these that both can do is used: AV1, HEVC, H.264. A codec that would run on the processor isn't offered, except for H.264 when there is nothing else, since
 every phone and computer can do that.
 
-**No waiting.** The encoder may not hold back or reorder pictures. If it offers two temporal layers, every second picture isn't needed by any other, so a lost one costs a thirtieth of a second and no repair.
+**No waiting.** The encoder may not hold back or reorder pictures. The transport also knows pictures that no other one builds on, which cost a thirtieth of a second and no repair when they are lost. The app doesn't use that yet, since phones offer it in different ways.
 
-**Packets** have up to 1200 bytes and leave evenly spread, at two and a half times the average rate at most.
+**Packets** have up to 1200 bytes and leave evenly spread, at 1.3 times the average rate. When the network has little room they are shorter, so that the voice never waits long behind one.
 
 **Repair,** in this order.
 
 1. *Repair packets sent ahead.* Each is a mix of all recent packets that the other side hasn't confirmed yet, computed in GF(256), as in RFC 8681 [16]. Any one of them can replace any lost one. A window that slides over several pictures stands up to a row of losses better than
    repair within each picture [17]. How many there are depends on the loss and on how long asking again would take. Without loss there are none.
-2. *Asking again.* The receiver says what came and when, 25 times a second and at once when something is missing. What is missing is sent again if it can still be of use.
+2. *Asking again.* The receiver says what came and when, 25 times a second and at once when something is missing. That goes along with the voice and takes no packets of its own. What is missing is sent again if it can still be of use.
 3. *A late picture is still decoded* and not shown, so the ones that build on it are whole.
 4. *A new whole picture* is asked for when something is missing for longer than 400 ms or three round trips. It is large, so it is the last resort.
 
@@ -190,7 +191,7 @@ The receiver reports the arrival time of each packet. From those the sender know
 - **The queue decides.** We look at the *smallest* delay within the last round trip or 100 ms, as CoDel does [18]. Wi-Fi and mobile networks deliver in bursts, which makes single packets late. Only if even the fastest one waits is there a queue. Then the rate goes to 85 % of what arrives [19].
 - **Loss alone isn't congestion.** On a radio link packets get lost without a queue. If the loss stays the same after sending less, it isn't ours, and the rate goes up again.
 - **Up again** fast while far from the last limit and slowly near it.
-- **The start.** The first second sends short, fast groups of packets. How far apart they arrive tells how much the network can take. So the picture is sharp in the first second and not after ten.
+- **The start.** While it rings and in the first second there are short, fast groups of packets. How far apart they arrive tells how much the network can take. So the picture is sharp in the first second and not after ten.
 - **Next to a download** that fills the queue by itself, sending less doesn't help. After noticing that, the call accepts a longer queue in order to keep its part.
 
 The ideas are from Google Congestion Control [19], SCReAM [20], NADA [21], BBR and CoDel. The combination and the numbers are ours and come from the simulator.
