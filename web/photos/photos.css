@@ -223,8 +223,8 @@
 .alp-frame > i:nth-child(3) { top: 33.33%; left: 0; right: 0; height: 1px; } .alp-frame > i:nth-child(4) { top: 66.66%; left: 0; right: 0; height: 1px; }
 .alp-grip { position: absolute; width: 28px; height: 28px; translate: -50% -50%; touch-action: none; }
 .alp-grip::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 3px rgb(0 0 0 / .5); }
-.nw { left: 0; top: 0; cursor: nwse-resize; } .n { left: 50%; top: 0; cursor: ns-resize; } .ne { left: 100%; top: 0; cursor: nesw-resize; } .w { left: 0; top: 50%; cursor: ew-resize; } .e { left: 100%; top: 50%; cursor: ew-resize; } .sw { left: 0; top: 100%; cursor: nesw-resize; } .s { left: 50%; top: 100%; cursor: ns-resize; } .se { left: 100%; top: 100%; cursor: nwse-resize; }
-:is(.n, .s, .w, .e)::after { inset: 9px; }
+.alp-grip.nw { left: 0; top: 0; cursor: nwse-resize; } .alp-grip.n { left: 50%; top: 0; cursor: ns-resize; } .alp-grip.ne { left: 100%; top: 0; cursor: nesw-resize; } .alp-grip.w { left: 0; top: 50%; cursor: ew-resize; } .alp-grip.e { left: 100%; top: 50%; cursor: ew-resize; } .alp-grip.sw { left: 0; top: 100%; cursor: nesw-resize; } .alp-grip.s { left: 50%; top: 100%; cursor: ns-resize; } .alp-grip.se { left: 100%; top: 100%; cursor: nwse-resize; }
+.alp-grip:is(.n, .s, .w, .e)::after { inset: 9px; }
 .alp-tools { display: flex; flex-direction: column; min-height: 100%; padding: 14px 18px 20px; }
 .alp-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 18px; }
 .alp-tabs button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px; border-radius: 12px; color: var(--mid); font-size: 13px; }

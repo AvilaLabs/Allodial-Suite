@@ -17,6 +17,10 @@ for (const [, path] of page.matchAll(/<script src="([^"]+)"/g)) {
   if (/^\(\(\) => \{/m.test(js)) continue; // what is in there stays in there
   for (const [, name] of js.matchAll(/^(?:async )?(?:function\*?|const|let|class) (\w+)/gm)) put(`${name}()`, path);
 }
+// A name of one or two letters is sure to be used by somebody else as well, so it needs the program's own beside it.
+// What a program begins all its names with is fine.
+const short = [...has.keys()].filter((name) => /^\.\w{1,2}$/.test(name) && ![...has.get(name)].includes('Drive') && ![...has.keys()].some((o) => o.startsWith(name + '-')));
 const twice = [...has].filter(([, who]) => who.size > 1).map(([name, who]) => `${name} in ${[...who].join(' and ')}`);
 console.log(twice.length ? `BAD ${twice.length} names are there twice\n  ${twice.join('\n  ')}` : `ok, ${has.size} names and none twice`);
-if (twice.length || has.size < 500) process.exitCode = 1;
+if (short.length) console.log(`BAD too short to stand alone: ${short.join(' ')}`);
+if (twice.length || short.length || has.size < 500) process.exitCode = 1;
