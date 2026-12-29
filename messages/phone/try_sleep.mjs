@@ -4,7 +4,7 @@
 //
 // It takes the same files as try_calls.mjs and needs no browser. Android is told that the phone lies there unplugged and asleep, which cuts the
 // network of ordinary apps and holds back their alarms. The processor of an emulator never stops, though, so whether a packet wakes a real phone can only
-// be seen on one. It takes about half an hour.
+// be seen on one. It takes about 40 minutes.
 import { APP, adb, apk, begin, check, end, find, hostAgain, inCall, last, on, picture, press, say, screen, sh, sleep, state, talk, until } from './calls_setup.mjs';
 
 const doze = () => { sh('input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle deep'); };
@@ -57,7 +57,7 @@ try {
   sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
   await press('Settings', 1500); await press('Calls', 1500, true); await press('Does this phone ring?', 1800); await picture('56-try'); await press('Call this phone', 1500); doze();
   await until('it rings', () => /category=call/.test(sh(`dumpsys notification --noredact | grep -A25 "NotificationRecord.*${APP}"`)), 40000); await sleep(1500); await picture('57-test-call');
-  await press('Answer', 300); await picture('58-it-works'); await sleep(3000);
+  await press('Answer', 1000); await picture('58-it-works'); await sleep(3000);
 
   console.log('\nThe phone sleeps');
   sh('input keyevent HOME'); doze(); await sleep(5000);
@@ -98,7 +98,8 @@ try {
     check('it still sleeps', dozes()); const s = sh(`dumpsys batterystats ${APP}`);
     console.log([...s.matchAll(/^.*(?:Wake lock .*messages:\S+.*|Wi-?Fi .*(?:received|sent).*|Wakeup alarm.*|TOTAL wake.*)$/gmi)].map((m) => `     ${m[0].trim()}`).join('\n')); }
   await call('after ten minutes');
-  await say('write|1|Good night||0|0'); await sleep(2000);
+  // Long enough for the phone to be asleep again.
+  await sleep(90000); await say('write|1|Good night||0|0'); await sleep(2000);
   { const t = Date.now(); await until('a message is shown', () => /New message/.test(sh('dumpsys notification --noredact')), 1100000); console.log(`     ${Math.round((Date.now() - t) / 1000)} s after it was written`); }
 
   console.log('\nThe other one can\'t be reached');
