@@ -228,7 +228,7 @@
     resize() {
       const wide = this.scroller.clientWidth || 800, talk = this.wantsTalk() && wide > 1000 ? 292 : 0;
       this.wide = wide;
-      this.flowing = !!this.writing || wide < NARROW;
+      this.flowing = !!this.writing || wide < NARROW || Hand.on;
       this.root.toggleAttribute('data-flow', this.flowing);
       this.layout.set(this.doc, { flow: this.flowing ? this.flowWidth() : 0 });
       const { W } = this.layout.g, room = wide - talk - 40;
@@ -438,7 +438,9 @@
       if (!this.composing) this.sel = E.inside(this.doc, this.sel);
       return true;
     }
-    focus() { this.edit.focus({ preventScroll: true }); this.showSel(); }
+    /** On a phone the keyboard only comes back if it was there, since it takes half of the screen. A finger on the text always brings it. */
+    keyed() { if (!Hand.on || !this.around || this.around.wrote || this.around.format) this.edit.focus({ preventScroll: true }); }
+    focus() { this.keyed(); this.showSel(); }
     /** Where a place is on the screen. */
     boxOf(p) {
       const d = this.dom(p);
@@ -479,7 +481,7 @@
       this.sel = E.inside(this.doc, { a: p, h });
       this.pending = null;
       this.closeGroup();
-      this.edit.focus({ preventScroll: true });
+      this.keyed();
       this.reveal(this.sel.a, true);
       this.show();
     }
@@ -489,14 +491,17 @@
     wire() {
       const { edit } = this;
       this.listen(this.scroller, 'scroll', () => { if (!this.drawing) this.drawing = requestAnimationFrame(() => { this.drawing = 0; if (this.shut || this.composing) return; this.draw(this.range()); this.showKept(); }); }, { passive: true });
-      this.watch = new ResizeObserver(() => { if (this.scroller.clientWidth !== this.wide && this.scroller.clientWidth) { const top = this.anchor(); this.resize(); this.show({ top }); } });
+      this.watch = new ResizeObserver(() => { const low = this.scroller.clientHeight, less = low < this.low; this.low = low; if (less && Hand.on && !this.composing && document.activeElement === edit) this.reveal(); if (this.scroller.clientWidth !== this.wide && this.scroller.clientWidth) { const top = this.anchor(); this.resize(); this.show({ top }); } });
       this.watch.observe(this.scroller);
       this.listen(document, 'selectionchange', () => { if (!this.shut) this.moved(); });
       this.listen(edit, 'copy cut', (e) => this.onCopy(e));
       this.listen(edit, 'keydown', (e) => this.onKey(e));
       this.listen(edit, 'pointerdown', (e) => this.onPointer(e));
       this.listen(edit, 'click', (e) => { if (e.target.closest?.('a')) e.preventDefault(); });
-      this.listen(edit, 'focus', () => this.showSel());
+      // Where a finger touched, the browser sets the cursor by itself, and the old place would keep it from doing that.
+      let touched = 0;
+      this.listen(edit, 'pointerdown', (e) => { touched = e.pointerType === 'touch' ? e.timeStamp : 0; }, { capture: true });
+      this.listen(edit, 'focus', (e) => { if (!touched || e.timeStamp - touched > 1000) this.showSel(); });
       this.listen(edit, 'dragstart', (e) => { if (e.target.closest?.('a, img')) e.preventDefault(); else if (e.dataTransfer) this.toClipboard(e.dataTransfer); });
       this.listen(window, 'pagehide', () => this.save());
       this.listen(document, 'visibilitychange', () => { if (document.hidden) this.save(); });
@@ -714,7 +719,7 @@
       this.free = false;
       if (para?.b?.a.list === 'check' && !this.readonly && !para.from) {
         const r = para.getBoundingClientRect(), pad = parseFloat(getComputedStyle(para).paddingLeft) * this.scale;
-        if (e.clientX < r.left + pad && e.clientX > r.left + pad - 32 * this.scale && e.clientY < r.top + 26 * this.scale) { e.preventDefault(); this.check(para.b.id); return; }
+        if (e.clientX < r.left + pad && e.clientX > r.left + pad - (e.pointerType === 'touch' ? 48 : 32) * this.scale && e.clientY < r.top + (e.pointerType === 'touch' ? 36 : 26) * this.scale) { e.preventDefault(); this.check(para.b.id); return; }
       }
       const to = t.closest?.('.toc a');
       if (to) { e.preventDefault(); this.go({ id: to.dataset.to, at: 0 }); return; }

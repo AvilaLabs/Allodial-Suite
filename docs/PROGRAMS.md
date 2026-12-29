@@ -59,6 +59,9 @@ Photos shows files of Drive that aren't its own. A program that needs this has a
 On a phone the back button first closes what is open inside of a program. If `open` gives a `back()`, Drive calls it, and it says with true that it closed
 something. Without one the program gets the key Escape, as on a computer.
 
+`Hand` in web/typing.js knows a phone in somebody's hand. `Hand.on` is true there, and not on a tablet or on a laptop with a touch screen, and `<html>` has the
+class `hand`. `Hand.sheet(e, shut)` shows a menu or a small window at the lower edge of the screen, and calls `shut` when it is pulled down.
+
 `bytes()` gives the file as it is on the screen without saving it, or null. While something isn't saved yet, Drive asks for it every few seconds and keeps it as a
 draft on this computer, encrypted. After a crash Drive makes a version out of the draft, as if the program had saved it. So the bytes have to be as good
 as saved ones, and if `merge` goes by numbers of what everybody has seen, by a number that a save didn't have.

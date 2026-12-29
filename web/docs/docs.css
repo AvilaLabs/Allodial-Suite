@@ -410,6 +410,66 @@ dialog.box:has(.docs-looks) { width: 640px; max-width: calc(100vw - 24px); }
 
 @media (hover: none) { .docs-menu button small { display: none; } }
 
+/* With a finger the same things are larger to touch. */
+@media (pointer: coarse) {
+  .docs-bar button { min-width: 44px; height: 44px; }
+  .docs-menu button { min-height: 46px; } .docs-side button { min-height: 44px; }
+  :is(.docs-palette, .docs-slash) button { min-height: 46px; }
+  .docs-mini button { min-width: 44px; height: 44px; }
+  .docs-card .row button { min-height: 44px; padding: 3px 14px; font-size: 14px; } .docs-card textarea { font-size: 16px; min-height: 44px; padding: 9px 12px; }
+  .docs-starts button { min-height: 44px; padding: 5px 18px; font-size: 14px; } .docs-offer { min-height: 44px; padding: 6px 18px; font-size: 14px; }
+  .docs-colours { grid-template-columns: repeat(7, 40px); } .docs-colours button { width: 40px; height: 40px; } .docs-colours .none { height: 44px; }
+  .docs-pick button, .docs-writes .docs-pick button { min-height: 40px; padding: 6px 14px; } .docs-steps button, .docs-strip button { width: 44px; height: 44px; }
+  .docs-ask { padding: 6px 8px 6px 16px; } .docs-ask :is(input, a) { font-size: 16px; min-height: 44px; } .docs-ask a { display: flex; align-items: center; } .docs-ask button { min-height: 44px; }
+  .docs-find { width: 420px; } .docs-find input { font-size: 16px; min-height: 44px; } .docs-find button { min-width: 44px; min-height: 44px; text-align: center; } .docs-find button.round { width: 44px; height: 44px; }
+  :is(.docs-setup, .docs-looks, .docs-goal, .docs-size) input:not([type=checkbox]) { font-size: 16px; min-height: 44px; } .docs-setup .tick { min-height: 44px; } .docs-setup .tick input, .docs-writes input { width: 20px; height: 20px; }
+  .docs-looks .names button { min-height: 44px; } .docs-settled button { min-height: 44px; }
+  .docs-eq textarea { font-size: 16px; } .docs-eq .keys button { height: 44px; }
+  .docs-frame b { width: 16px; height: 16px; } .docs-frame b::after { inset: -15px; } .docs-cut b::after { inset: -18px; }
+  .docs-note :is(.knob, .grip) { width: 36px; height: 36px; } .docs-note .top { height: 36px; } .docs-note textarea { font-size: 16px; } .docs-note .pens button { width: 38px; height: 38px; } .docs-note .corner { width: 32px; height: 32px; }
+  .docs-sign { width: 20px; height: 20px; } .docs-sign::after { inset: -12px; }
+}
+
+/* On a phone: one bar above the keyboard, and whatever opens comes up from the lower edge. */
+.docs.docs-hand { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+.docs-hand .docs-scroll { grid-area: 1 / 1; background: var(--main); overflow-x: hidden; }
+.docs-hand .docs-state { display: none; }
+.docs-hand > .docs-bar { grid-area: 2 / 1; gap: 0; min-height: 0; padding: 2px 4px; border: 0; border-top: 1px solid var(--line); overflow: hidden; justify-content: space-between; container-type: inline-size; }
+.docs-hand > .docs-bar button { flex: 1 1 0; min-width: 0; max-width: 72px; height: 46px; padding: 0; border-radius: 12px; background: none; }
+.docs-hand > .docs-bar button:is([aria-pressed=true], [aria-expanded=true]) { background: var(--on); color: var(--accent); }
+.docs-hand > .docs-bar .down { display: none; } .docs-hand > .docs-bar button[data-do=more] { position: static; width: auto; box-shadow: none; }
+@container (max-width: 699px) { .docs-hand > .docs-bar .roomy { display: none; } }
+@container (max-width: 390px) { .docs-hand > .docs-bar .less[data-do=underline], .docs-hand > .docs-bar:has([data-do=table]:not([hidden])) .less { display: none; } }
+.docs-hand[data-flow] :is(.docs-edit, .docs-measure:not(.paper)) .toc a { height: 44px; align-items: center; } .docs-hand[data-flow] .toc .dots { visibility: hidden; }
+.docs-hand .docs-grip { display: none; }
+.docs-hand > .docs-mini[data-kind] { inset: auto 0 51px !important; max-width: none; justify-content: space-around; padding: 2px 4px; border-radius: 0; box-shadow: 0 -1px 0 var(--line); } .docs-hand > .docs-mini[data-kind] button { flex: 1 1 0; max-width: 88px; height: 46px; border-radius: 12px; } .docs-hand > .docs-mini[data-kind] i { display: none; }
+.docs-hand > .docs-mini .word { height: 44px; font-size: 14px; }
+.docs-hand .docs-says { bottom: 64px; max-width: calc(100% - 24px); width: max-content; } .docs-hand .docs-says .toast { white-space: normal; border-radius: 22px; }
+.docs-hand .docs-sheetlet { inset: auto 0 51px; } .docs-hand .docs-sheetlet .docs-card { width: auto; border-radius: 20px 20px 0 0; padding: 14px 18px 8px; max-height: 50dvh; font-size: 15px; box-shadow: 0 -1px 0 var(--line), var(--shadow); }
+.docs-hand .docs-find { inset: 0 0 auto; width: auto; max-width: none; padding: 4px; border-radius: 0; box-shadow: 0 1px 0 var(--line); } .docs-hand .docs-find:has(> div + div:not([hidden])) { padding-bottom: 6px; }
+.docs-hand .docs-side { position: absolute; inset: 0 auto 0 0; grid-area: 1 / 1; z-index: 4; width: min(320px, 84vw); background: var(--main); box-shadow: 0 0 0 1px var(--line), var(--shadow); } .docs-hand .docs-side { box-shadow: 0 0 0 100vmax rgb(0 0 0 / .3); } .docs-hand .docs-side button { font-size: 15px; }
+.docs-hand dialog.box .actions.end { position: sticky; bottom: -24px; margin: 12px -30px -24px; padding: 10px 22px 14px; background: var(--main); }
+.docs-hand:has(> :is(.docs-find, .docs-pop)) .docs-sheetlet { display: none; }
+.docs-hand > .docs-pop.docs-slash { position: fixed; }
+.docs-pop.handsheet { font-size: 16px; background: var(--main); }
+.docs-pop.handsheet .docs-menu, .docs-pop.handsheet .docs-menu.narrow { width: auto; padding: 0 8px; } .docs-pop.handsheet .docs-menu button { min-height: 50px; gap: 16px; padding: 6px 14px; max-width: none; white-space: normal; }
+html:not(.keys) .docs-pop.handsheet button:focus-visible { background: none; outline: 0; }
+.docs-pop.handsheet .docs-menu.inner button { display: flex; }
+.docs-pop.handsheet .docs-menu .icon { color: var(--mid); }
+.docs-pop.handsheet .docs-colours { grid-template-columns: repeat(7, 1fr); justify-items: center; gap: 8px; padding: 6px 14px 8px; } .docs-pop.handsheet .docs-colours .none { width: 100%; text-align: center; }
+.docs-pop.handsheet .docs-sizes { padding: 4px 16px 8px; touch-action: none; } .docs-pop.handsheet .docs-sizes > div { grid-template-columns: repeat(8, 1fr); gap: 5px; max-width: 360px; margin: 0 auto; } .docs-pop.handsheet .docs-sizes b { width: auto; height: auto; aspect-ratio: 1; border-radius: 7px; }
+.docs-pop.handsheet .docs-ask input { flex: 1; width: auto; min-width: 0; } .docs-pop.handsheet .docs-ask a { flex: 1; max-width: none; min-width: 0; }
+.docs-pop.handsheet .docs-eq { width: auto; max-width: none; padding: 4px 12px; } .docs-pop.handsheet .docs-writes { width: auto; max-width: none; padding: 4px 18px 10px; }
+.docs-format { grid-area: 3 / 1; display: grid; grid-template-rows: auto minmax(0, 1fr); height: min(316px, 44dvh); background: var(--main); border-top: 1px solid var(--line); font-size: 15px; }
+.docs-format header { display: flex; gap: 4px; padding: 4px 8px; } .docs-format [role=tab] { min-height: 44px; padding: 0 16px; border-radius: 99px; color: var(--mid); } .docs-format [role=tab][aria-selected=true] { color: var(--ink); background: var(--on); }
+.docs-format .shut { display: grid; place-items: center; width: 44px; height: 44px; margin-left: auto; color: var(--mid); }
+.docs-format .body { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
+.docs-format .line { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 0 12px; } .docs-format .line > span:first-child { flex: 1; }
+.docs-format .goes .v { color: var(--mid); } .docs-format .goes .icon { color: var(--dim); rotate: -90deg; } .docs-format .goes .icon svg { width: 14px; height: 14px; } .docs-format .v.ink { width: 24px; height: 24px; border-radius: 50%; background: var(--with); box-shadow: inset 0 0 0 1px rgb(128 128 128 / .3); }
+.docs-format .keys { display: flex; flex: 1; gap: 4px; } .docs-format .line > span + .keys { flex: none; } .docs-format .keys button { flex: 1; display: grid; place-items: center; min-width: 48px; height: 44px; border-radius: 12px; background: var(--hover); color: var(--mid); } .docs-format .keys button[aria-pressed=true] { background: var(--on); color: var(--accent); }
+.docs-format .step { display: flex; align-items: center; gap: 4px; } .docs-format .step button { display: grid; place-items: center; min-width: 48px; height: 44px; border-radius: 12px; background: var(--hover); color: var(--mid); } .docs-format .step b { font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-height: 500px) { .docs-hand .docs-format { height: 46dvh; } .docs-format .body { display: grid; grid-template-columns: 1fr 1fr; align-content: start; } }
+
 /* On paper. The pages are the same ones as on the screen, each of them exactly one sheet. */
 .docs-print { display: none; }
 @media print {

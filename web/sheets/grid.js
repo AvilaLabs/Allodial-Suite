@@ -20,7 +20,7 @@ class Grid {
     this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.x = 0; this.y = 0; this.w = 0; this.h = 0; this.top = 0; this.reach = [0, 0]; this.looks = new Map(); this.widths = new Map(); this.asked = 0; this.places = new Map(); this.zoom = 1;
     this.scroller.addEventListener('scroll', () => this.scrolled(), { passive: true });
-    this.watch = new ResizeObserver(() => this.resize());
+    this.watch = new ResizeObserver(() => { const was = this.h; this.resize(); if (Hand.on && this.h < was && this.sheet) { const e = view.editing?.sheet === this.sheet ? view.editing : view.at; this.see(e.r, e.c); } }); // the keyboard or a panel takes some of the room
     this.watch.observe(this.el);
     this.theme = matchMedia('(prefers-color-scheme: dark)');
     this.recolour = () => { this.colours(); this.ask(); view.redraw?.(); };
@@ -433,7 +433,7 @@ class Grid {
       if (this.dressed(act.r1, act.c1)[0].fill) line(act, 5, col.main); // on a coloured cell the frame needs something to stand on
       line(act, 2, col.accent);
       const a = view.ranges.at(-1);
-      if (!many && !view.file.readonly && !view.drag?.fill) { const [x, y, z, t] = rect(a), big = view.touch ? 6 : 3.5; if (a.r2 < ROWS - 1 && a.c2 < COLS - 1) { const hx = x + z - 1, hy = y + t - 1; ctx.fillStyle = col.main; ctx.beginPath(); if (view.touch) ctx.arc(hx, hy, big + 2, 0, 7); else ctx.rect(hx - big - 1, hy - big - 1, 2 * big + 2, 2 * big + 2); ctx.fill(); ctx.fillStyle = col.accent; ctx.beginPath(); if (view.touch) ctx.arc(hx, hy, big, 0, 7); else ctx.rect(hx - big, hy - big, 2 * big, 2 * big); ctx.fill(); } }
+      if (!many && !view.file.readonly && !view.drag?.fill) { const [x, y, z, t] = rect(a), big = view.touch ? 6 : 3.5; if (a.r2 < ROWS - 1 && a.c2 < COLS - 1) { const hx = x + z - 1, hy = y + t - 1; ctx.fillStyle = col.main; ctx.beginPath(); if (view.touch) ctx.arc(hx, hy, big + 2, 0, 7); else ctx.rect(hx - big - 1, hy - big - 1, 2 * big + 2, 2 * big + 2); ctx.fill(); ctx.fillStyle = col.accent; ctx.beginPath(); if (view.touch) ctx.arc(hx, hy, big, 0, 7); else ctx.rect(hx - big, hy - big, 2 * big, 2 * big); ctx.fill(); if (view.touch && x > this.headW - 6 && y > this.headH - 6) { ctx.fillStyle = col.main; ctx.beginPath(); ctx.arc(x, y, big + 2, 0, 7); ctx.fill(); ctx.fillStyle = col.accent; ctx.beginPath(); ctx.arc(x, y, big, 0, 7); ctx.fill(); } } }
       else if (a.r2 === ROWS - 1 || a.c2 === COLS - 1) { /* whole rows and columns have no corner to pull */ }
     }
     const x = view.sheet.cell(view.at.r, view.at.c), src = x?.from || (x?.arr ? x : null);
@@ -470,6 +470,8 @@ class Grid {
     if (gw) for (const g of rows) { ctx.save(); ctx.beginPath(); ctx.rect(0, g.a, gw, g.b - g.a); ctx.clip(); this.groups(s.R, g.list, false); ctx.restore(); }
     if (gh) for (const g of cols) { ctx.save(); ctx.beginPath(); ctx.rect(g.a, 0, g.b - g.a, gh); ctx.clip(); this.groups(s.C, g.list, true); ctx.restore(); }
     ctx.fillStyle = col.main; ctx.fillRect(0, 0, hw - 1, HEAD - 1);
+    const one = view.touch && !view.file.readonly && view.ranges.length === 1 && view.ranges[0], down = one && wholeR(one); // two short lines at the edge that a finger can pull
+    if (one && down !== wholeC(one)) { const b = this.box(one), m = down ? hw / 2 : HEAD / 2, n = down ? b.y + b.h : b.x + b.w, put = (o) => (down ? ctx.fillRect(m - 7, n + o, 14, 1.5) : ctx.fillRect(n + o, m - 7, 1.5, 14)); if (n > (down ? HEAD : hw)) { ctx.fillStyle = col.accent; ctx.beginPath(); ctx.roundRect(...(down ? [m - 12, n - 6, 24, 12] : [n - 6, m - 11, 12, 22]), 6); ctx.fill(); ctx.fillStyle = col.main; put(-2.5); put(1); } }
     if (view.drag?.line) { ctx.fillStyle = col.accent; const { x, y } = view.drag.line; if (x !== undefined) ctx.fillRect(x - 1, 0, 2, H); else ctx.fillRect(0, y - 1, W, 2); }
   }
   /** Lines beside the headings for rows that belong together, with a button behind the last one. */

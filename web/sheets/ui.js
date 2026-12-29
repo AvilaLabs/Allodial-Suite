@@ -10,6 +10,7 @@ const EASE = 'cubic-bezier(.2,.8,.2,1)', still = () => matchMedia('(prefers-redu
 const p = (d, more = '') => `<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="${d}"/>${more}`;
 const DRAWN = {
   undo: p('M7.5 4 4 7.5 7.5 11M4.3 7.5h7.2a4.2 4.2 0 0 1 0 8.4H8'), redo: p('M12.5 4 16 7.5 12.5 11M15.7 7.5H8.5a4.2 4.2 0 0 0 0 8.4H12'),
+  look: p('m3 15.500 4-11 4 11M4.300 12h5.400M13.500 6.500h4M13.500 11h4M13.500 15.500h4'),
   bold: p('M6 4h4.6a2.9 2.9 0 0 1 0 5.8H6zM6 9.8h5.4a3.1 3.1 0 0 1 0 6.2H6z'), italic: p('M8.5 4H14M6 16h5.5M11.4 4 8.6 16'), underline: p('M6 3.5v5.7a4 4 0 0 0 8 0V3.5M5 16.8h10'), strike: p('M13.8 6.2C13.2 4.7 11.8 4 10 4 7.9 4 6.3 5 6.3 6.9c0 3.9 7.7 2.3 7.7 6.2 0 1.9-1.7 2.9-4 2.9-2 0-3.5-.8-4-2.4M3.5 10h13'),
   ink: p('m5.8 12.5 4.2-9 4.2 9M7.3 9.6h5.4', '<path class="als-tint" d="M4 16.5h12" stroke-width="2.6" stroke-linecap="round" fill="none"/>'), fill: p('m9 3.5 6 6-5.2 5.2a1.5 1.5 0 0 1-2.1 0L4.3 11.3a1.5 1.5 0 0 1 0-2.1zM3.9 10.2h10.4', '<path class="als-tint" d="M17 12.5s1.4 1.8 1.4 2.8a1.4 1.4 0 0 1-2.8 0c0-1 1.4-2.8 1.4-2.8z" fill="currentColor" stroke="none"/>'),
   edges: p('M3.5 3.5h13v13h-13zM10 3.5v13M3.5 10h13'), join: p('M3.5 4.5h13v11h-13zM6 10h3M14 10h-3M7.7 8.3 9.4 10l-1.7 1.7M12.3 8.3 10.6 10l1.7 1.7'),
@@ -38,9 +39,10 @@ function popup(near, content, { up = false, right = false, back = null, focus = 
   const box = h('div', { class: `popup als-popup ${kind}` }, content), me = { box, back, near, shut };
   home().append(box);
   const w = box.offsetWidth, t = box.offsetHeight, over = up || (r.bottom + 6 + t > innerHeight - 8 && r.top - t - 6 > 8);
-  Object.assign(box.style, { left: Math.max(8, Math.min(right ? r.right - w : r.left, innerWidth - w - 8)) + 'px', top: Math.max(8, Math.min(over ? r.top - t - 6 : r.bottom + 6, innerHeight - t - 8)) + 'px', transformOrigin: over ? '16px 100%' : '16px 0' });
-  if (!still()) box.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
-  if (focus) (box.querySelector('[autofocus]') || box.querySelector('input:not([type=color]), textarea, button:not(:disabled)'))?.focus({ preventScroll: true });
+  if (Hand.on) Hand.sheet(box, () => closePopup());
+  else Object.assign(box.style, { left: Math.max(8, Math.min(right ? r.right - w : r.left, innerWidth - w - 8)) + 'px', top: Math.max(8, Math.min(over ? r.top - t - 6 : r.bottom + 6, innerHeight - t - 8)) + 'px', transformOrigin: over ? '16px 100%' : '16px 0' });
+  if (!still() && !Hand.on) box.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
+  if (focus) (box.querySelector(Hand.on ? 'textarea' : '[autofocus]') || box.querySelector(Hand.on ? 'button:not(:disabled)' : 'input:not([type=color]), textarea, button:not(:disabled)'))?.focus({ preventScroll: true });
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePopup(); } });
   if (near instanceof Element) near.setAttribute('aria-expanded', 'true');
   open = me;
@@ -56,7 +58,7 @@ function closePopup(quiet) {
   shut?.();
   if (!quiet && had) back?.focus({ preventScroll: true });
 }
-addEventListener('pointerdown', (e) => { if (open && !open.box.contains(e.target)) { const again = open.near instanceof Element && open.near.contains(e.target); closePopup(true); if (again) e.target.closest('button')?.addEventListener('click', (x) => { x.stopImmediatePropagation(); }, { once: true, capture: true }); } }, true);
+addEventListener('pointerdown', (e) => { if (open && !open.box.contains(e.target)) { const again = open.near instanceof Element && open.near.contains(e.target); closePopup(true); if (Hand.on && e.target.closest('.als-grid')) { const no = (x) => { x.stopPropagation(); x.preventDefault(); }; addEventListener('click', no, { capture: true, once: true }); setTimeout(() => removeEventListener('click', no, true), 400); }  if (again) e.target.closest('button')?.addEventListener('click', (x) => { x.stopImmediatePropagation(); }, { once: true, capture: true }); } }, true);
 
 /** `entries` are [text, act, { on, keys, icon, off, danger }], a string for a small heading, or null for a gap. */
 function menu(near, entries, more = {}) {

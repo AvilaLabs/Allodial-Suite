@@ -24,11 +24,12 @@ class View {
   constructor(file, options) {
     this.file = file; this.options = options || {};
     this.at = { r: 0, c: 0 }; this.end = { r: 0, c: 0 }; this.ranges = [{ r1: 0, c1: 0, r2: 0, c2: 0 }];
-    this.undos = []; this.redos = []; this.spots = new Map(); this.editing = null; this.clip = null; this.drag = null; this.touch = false; this.tab = null; this.open = new Set(); this.adding = false; // guarded areas that were opened, and whether a click adds to what is selected
+    this.undos = []; this.redos = []; this.spots = new Map(); this.editing = null; this.clip = null; this.drag = null; this.touch = Hand.on; this.tab = null; this.open = new Set(); this.adding = false; // guarded areas that were opened, and whether a click adds to what is selected
     this.cell = new Field('Cell', { input: (e) => this.typed(this.cell, e), keydown: (e) => this.key(e, this.cell), keyup: () => this.moved(this.cell), select: () => this.moved(this.cell), pointerup: () => this.moved(this.cell), blur: () => this.blurred(), copy: (e) => this.copy(e), cut: (e) => this.copy(e, true), paste: (e) => this.paste(e) });
     this.bar = new Field('Formula', { input: (e) => this.typed(this.bar, e), keydown: (e) => this.key(e, this.bar), keyup: () => this.moved(this.bar), select: () => this.moved(this.bar), pointerup: () => this.moved(this.bar), focus: () => { if (!this.editing) this.begin({ field: this.bar, mode: 'edit' }); } });
     this.grid = new Sheets.Grid(this);
     this.cell.el.classList.add('als-cell');
+    if (Hand.on) { this.cell.box.inputMode = 'none'; this.bar.box.enterKeyHint = 'next'; } // on a phone you type into the line above the keyboard, and selecting a cell doesn't bring it
     this.grid.layer.append(this.cell.el);
     this.pointers();
   }
@@ -285,11 +286,12 @@ class View {
     if (this.file.readonly) return;
     const { r, c } = this.at;
     if (text === undefined && field === this.cell) { const k = Sheets.checkAt(this.sheet, r, c); if (k?.type === 'box') { this.tick(); return; } }
+    if (Hand.on) field = this.bar;
     const t = text ?? this.editable(r, c);
     this.editing = { sheet: this.sheet, r, c, text: t, mode, field, point: null, was: this.editable(r, c), warned: null };
     this.grid.see(r, c);
     this.fields(t);
-    if (field === this.cell) { this.cell.focus(); if (select) this.cell.box.select(); else this.cell.caret(t.length); }
+    if (field === this.cell) { this.cell.focus(); if (select) this.cell.box.select(); else this.cell.caret(t.length); } else if (Hand.on) { this.bar.focus(); this.bar.caret(t.length); }
     this.told?.('editing'); this.grid.draw(); this.helped();
   }
   /** Shows the text in both boxes, with the colours of its references. */
@@ -509,7 +511,7 @@ class View {
       if (key === 'Escape') { did(); this.cancel(); return; }
       if (key === 'Enter' && (alt || (ctrl && MAC && alt))) { did(); const b = field.box; this.splice(b.selectionStart, b.selectionEnd, '\n', field); return; }
       if (key === 'Enter' && ctrl) { did(); this.commit({ all: true }); return; }
-      if (key === 'Enter') { did(); if (this.commit()) this.advance(shift ? -1 : 1, 0); return; }
+      if (key === 'Enter') { did(); if (!this.commit()) return; this.advance(shift ? -1 : 1, 0); if (Hand.on && field === this.bar && Sheets.checkAt(this.sheet, this.at.r, this.at.c)?.type !== 'box') this.begin(); return; } // on a phone the keyboard stays for the next cell
       if (key === 'Tab') { did(); if (this.commit()) this.advance(0, shift ? -1 : 1); return; }
       if (key === 'F4' && e.text[0] === '=') { did(); this.dollar(field); return; }
       if (key === 'F2') { did(); e.mode = e.mode === 'type' ? 'edit' : 'type'; return; }
@@ -670,7 +672,18 @@ class View {
     const { grid: g } = this, el = g.scroller, xy = (e) => { const b = el.getBoundingClientRect(); return [(e.clientX - b.left) / g.zoom, (e.clientY - b.top) / g.zoom]; };
     let last = 0, was = null, turn = 0;
     this.grid.el.addEventListener('keydown', () => { last = 0; }, true); // two clicks with a key in between aren't a double click
-    const handle = (x, y) => { if (this.ranges.length > 1 || this.file.readonly || this.editing) return false; const b = g.box(this.range), n = this.touch ? 14 : 6; return Math.abs(x - (b.x + b.w - 1)) <= n && Math.abs(y - (b.y + b.h - 1)) <= n && this.range.r2 < ROWS - 1 && this.range.c2 < COLS - 1; };
+    const handle = (x, y) => { if (this.ranges.length > 1 || this.file.readonly || this.editing || this.touch) return false; const b = g.box(this.range), n = 6; return Math.abs(x - (b.x + b.w - 1)) <= n && Math.abs(y - (b.y + b.h - 1)) <= n && this.range.r2 < ROWS - 1 && this.range.c2 < COLS - 1; };
+    /** The round handle under a finger, as the corner that stays where it is and how far the finger is from the one that moves. */
+    const knob = (x, y) => {
+      const a = this.range; if (this.ranges.length > 1 || this.file.readonly || this.editing || a.r2 >= ROWS - 1 || a.c2 >= COLS - 1) return null;
+      const b = g.box(a), l = [[b.x, b.y, a.r2, a.c2, 3], [b.x + b.w - 1, b.y + b.h - 1, a.r1, a.c1, -3]].map(([kx, ky, r, c, in2]) => ({ d: Math.hypot(x - kx, y - ky), stay: { r, c }, off: [x - kx - in2, y - ky - in2], kx, ky })).filter((k) => k.kx > g.headW - 2 && k.ky > g.headH - 2).sort((p, q) => p.d - q.d)[0];
+      return l && l.d <= (x < g.headW || y < g.headH ? 10 : 22) / Math.max(1, g.zoom) && !button(x, y) ? l : null;
+    };
+    /** With a whole column or row selected, a finger can pull the edge of its heading. */
+    const pull = (x, y) => {
+      const a = this.range, b = g.box(a); if (this.ranges.length > 1 || this.file.readonly || this.editing || wholeCols(a) === wholeRows(a)) return null;
+      return wholeCols(a) ? (y < g.headH && Math.abs(x - b.x - b.w) <= 20 ? ['cols', a.c2, x] : null) : x < g.headW && Math.abs(y - b.y - b.h) <= 14 ? ['rows', a.r2, y] : null;
+    };
     const rim = (x, y) => { if (this.ranges.length > 1 || this.file.readonly || this.editing || this.touch) return false; const b = g.box(this.range), n = 3; return x > b.x - n && x < b.x + b.w + n && y > b.y - n && y < b.y + b.h + n && (Math.abs(x - b.x) < n || Math.abs(x - b.x - b.w) < n || Math.abs(y - b.y) < n || Math.abs(y - b.y - b.h) < n) && !wholeCols(this.range) && !wholeRows(this.range); };
     const button = (x, y) => (this.opens && !this.editing ? [this.opens] : []).concat(g.buttons || []).find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
     const box = (t) => t.what === 'cell' && !this.file.readonly && Sheets.checkAt(this.sheet, t.r, t.c)?.type === 'box' && !this.sheet.cell(t.r, t.c)?.f, onBox = (t, x) => { const a = this.whole(t.r, t.c), b = g.box(a), al = styleOf(this.sheet.styleId(a.r1, a.c1)).align, m = al === 'left' ? b.x + 13 : al === 'right' ? b.x + b.w - 14 : b.x + b.w / 2; return Math.abs(x - m) < 12; };
@@ -681,7 +694,13 @@ class View {
       this.touch = e.pointerType === 'touch';
       if (x * g.zoom >= el.clientWidth || y * g.zoom >= el.clientHeight) return;
       const t = g.hit(x, y), many = (MAC ? e.metaKey : e.ctrlKey) || this.adding === 'more', stretch = e.shiftKey || this.adding === 'stretch';
-      if (this.touch) { if (handle(x, y)) { e.preventDefault(); el.setPointerCapture(e.pointerId); start({ grow: true }, e); return; } press = setTimeout(() => { held = performance.now(); swallow(); openMenu(e.clientX, e.clientY); }, 520); from = [x, y]; return; } // the finger scrolls, a tap selects, and staying on a cell opens its menu
+      if (this.touch) {
+        lift(); if (!e.isPrimary) return; // the second finger
+        const p = pull(x, y), k = !p && knob(x, y); from = [x, y];
+        if (p) { const A = p[0] === 'cols' ? this.sheet.C : this.sheet.R; e.preventDefault(); start({ size: p[0], p: p[1], at: p[2], was: A.sizeAt(p[1]), line: p[0] === 'cols' ? { x: g.colX(p[1]) + A.sizeAt(p[1]) } : { y: g.rowY(p[1]) + A.sizeAt(p[1]) } }, e); return; }
+        if (k) { e.preventDefault(); start({ grow: k.stay, off: k.off, from }, e); }
+        press = setTimeout(() => { this.drag = null; held = performance.now(); swallow(); openMenu(e.clientX, e.clientY); }, 520); return;
+      } // the finger scrolls, a tap selects, and staying on a cell opens its menu
       e.preventDefault();
       if (e.button === 1) return;
       const part = handle(x, y) ? 'handle' : t.what, twice = e.timeStamp - last < 420 && was && was.part === part && was.r === t.r && was.c === t.c; last = twice ? 0 : e.timeStamp; was = { part, r: t.r, c: t.c };
@@ -712,7 +731,7 @@ class View {
     });
     let press = 0, from = null, held = -1e9;
     // The finger is still down when the menu comes, and lifting it isn't a tap on what lies under it.
-    const swallow = () => { const stop = (e) => { e.stopPropagation(); e.preventDefault(); }, end = () => { removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true); setTimeout(() => removeEventListener('click', stop, true), 60); }; addEventListener('click', stop, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true); };
+    const swallow = () => { const stop = (e) => { e.stopPropagation(); e.preventDefault(); }, end = () => { removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true); setTimeout(() => { removeEventListener('click', stop, true); held = -1e9; }, 60); }; addEventListener('click', stop, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true); };
     const lift = () => { clearTimeout(press); press = 0; };
     const openMenu = (cx, cy) => { const b = el.getBoundingClientRect(), t = g.hit((cx - b.left) / g.zoom, (cy - b.top) / g.zoom); if (this.editing && !this.commit()) return; if (!this.has(t)) this.pickAt(t); this.told?.('menu', { x: cx, y: cy, what: t.what }); };
     for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, lift);
@@ -722,13 +741,15 @@ class View {
     const drag = () => {
       const d = this.drag;
       if (!d) return;
-      const [x, y] = d.xy, W = g.w, H = g.h;
+      let [x, y] = d.xy; const W = g.w, H = g.h;
+      if (d.grow) { if (!d.far && Math.hypot(x - d.from[0], y - d.from[1]) < 7) return; d.far = true; x -= d.off[0]; y -= d.off[1]; }
       // Near the edge the sheet comes along.
       const speed = (v, a, b) => (v < a ? Math.max(-40, (v - a) / 3) : v > b ? Math.min(40, (v - b) / 3) : 0), [fy, fx] = g.frozen(), dx = d.heads === 'rows' || d.carry === 'rows' ? 0 : speed(x, g.headW + (g.x > 0 ? fx : 0), W - 4), dy = d.heads === 'cols' || d.carry === 'cols' ? 0 : speed(y, g.headH + (g.y > 0 ? fy : 0), H - 4);
       if (!d.size && (dx || dy)) { g.scrollBy(dx, dy); if (!turn) { const again = () => { turn = 0; if (this.drag === d) drag(); }; turn = requestAnimationFrame(again); } }
       const r = g.rowAt(Math.max(g.headH, Math.min(H - 2, y))), c = g.colAt(Math.max(g.headW, Math.min(W - 2, x)));
       if (d.point) { this.point(d.whole === 'cols' ? { r: 0, c: d.point.c } : d.point, d.whole === 'cols' ? { r: 0, c } : d.whole === 'rows' ? { r, c: 0 } : { r, c }, d.whole); return; }
-      if (d.select || d.grow) { if (this.end.r !== r || this.end.c !== c) this.stretch(r, c, false); return; }
+      if (d.grow) { const a = this.grown(area(d.grow, { r, c })), now = this.range; if (a.r1 !== now.r1 || a.c1 !== now.c1 || a.r2 !== now.r2 || a.c2 !== now.c2) this.choose(a, inArea(a, this.at.r, this.at.c) ? this.at : undefined); return; }
+      if (d.select) { if (this.end.r !== r || this.end.c !== c) this.stretch(r, c, false); return; }
       if (d.heads) { this.end = d.heads === 'cols' ? { r: ROWS - 1, c } : { r, c: COLS - 1 }; const a = area(d.heads === 'cols' ? { r: 0, c: this.at.c } : { r: this.at.r, c: 0 }, this.end); this.ranges[this.ranges.length - 1] = a; this.chosen(); return; }
       if (d.size) { const v = Math.max(d.size === 'cols' ? 16 : 14, Math.min(1500, d.was + (d.size === 'cols' ? x : y) - d.at)); d.now = Math.round(v); const edge = d.size === 'cols' ? g.colX(d.p) : g.rowY(d.p); d.line = d.size === 'cols' ? { x: edge + v } : { y: edge + v }; g.ask(); return; }
       if (d.carry) { const cols = d.carry === 'cols', p = cols ? c : r, A = cols ? this.sheet.C : this.sheet.R, at = cols ? g.colX(p) : g.rowY(p), after = (cols ? x : y) > at + A.sizeAt(p) / 2, a = d.area; if (d.to === undefined && Math.abs(cols ? x - d.first?.[0] : y - d.first?.[1]) < 5) return; d.first ??= [x, y]; d.to = p + (after ? 1 : 0); const [p1, p2] = cols ? [a.c1, a.c2] : [a.r1, a.r2]; d.line = d.to >= p1 && d.to <= p2 + 1 ? null : cols ? { x: g.colX(d.to) } : { y: g.rowY(d.to) }; g.ask(); return; }
@@ -742,6 +763,7 @@ class View {
       if (!d) return;
       if (!no) { d.xy = xy(e); drag(); }
       this.drag = null;
+      if (d.grow && !d.far && !no) { if (press || performance.now() - held > 1500) tap(...d.from, e.timeStamp); return; } // only touched
       const ctrl = MAC ? e.metaKey : e.ctrlKey;
       if (!no) {
         if (d.carry) { if (d.line) this.carry(d.carry, d.area, d.to); else if (d.to === undefined) this.pickAt(d.t); el.style.cursor = this.cursorIs = 'default'; } else if (d.size && d.now !== undefined && d.now !== d.was) this.resize(d.size, d.p, d.now);
@@ -756,16 +778,26 @@ class View {
     // A finger: one tap selects, and one more on the same cell opens it.
     el.addEventListener('click', (e) => {
       if (!this.touch || performance.now() - held < 1500) return;
-      const [x, y] = xy(e), t = g.hit(x, y), b = button(x, y);
+      tap(...xy(e), e.timeStamp);
+    });
+    const tap = (x, y, stamp) => {
+      const t = g.hit(x, y), b = button(x, y);
       if (b) { if (b.list) this.told?.('list'); else this.told?.('filter', b); return; }
       if (t.group) { this.fold(t.what, t.what === 'rows' ? t.r : t.c, t.group); return; }
       if (box(t) && onBox(t, x) && !this.editing) { this.pick(t.r, t.c, { see: false }); this.tick(); return; }
       const two = !this.editing && this.clashAt(x, y, t);
       if (two) { this.pick(two.r1, two.c1); this.told?.('clash', two); return; }
       if (this.editing) { if (this.points() && t.what === 'cell') { this.point({ r: t.r, c: t.c }, { r: t.r, c: t.c }); return; } if (!this.commit()) return; }
-      if (t.what === 'cell' && t.r === this.at.r && t.c === this.at.c && e.timeStamp - last > 250) this.begin(); else if (t.what === 'corner') this.all(); else this.pickAt(t);
-      last = e.timeStamp;
-    });
+      const m = this.whole(this.at.r, this.at.c), a = this.range, alone = this.ranges.length === 1 && a.r1 === m.r1 && a.r2 === m.r2 && a.c1 === m.c1 && a.c2 === m.c2; // more than one is selected, and then this cell alone
+      if (t.what === 'cell' && alone && t.r === this.at.r && t.c === this.at.c && stamp - last > 250) this.begin(); else { if (Hand.on) this.cell.focus(); if (t.what === 'corner') this.all(); else this.pickAt(t); }
+      last = stamp;
+    };
+    // Two fingers make the cells larger or smaller, and move them.
+    let two = null;
+    const mid = (e) => { const [a, b] = e.touches, o = el.getBoundingClientRect(); return { d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), x: (a.clientX + b.clientX) / 2 - o.left, y: (a.clientY + b.clientY) / 2 - o.top }; };
+    el.addEventListener('touchstart', (e) => { two = null; if (e.touches.length !== 2 || !e.cancelable) return; e.preventDefault(); lift(); this.drag = null; two = { ...mid(e), z: g.zoom }; two.from = two.d; }, { passive: false });
+    el.addEventListener('touchmove', (e) => { if (!two || e.touches.length !== 2) return; const m = mid(e); g.scrollBy((two.x - m.x) / g.zoom, (two.y - m.y) / g.zoom); g.setZoom(two.z * m.d / two.from, [m.x / g.zoom, m.y / g.zoom]); Object.assign(two, m); }, { passive: true });
+    for (const n of ['touchend', 'touchcancel']) el.addEventListener(n, () => { two = null; });
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); lift(); if (performance.now() - held > 1500) { if (this.touch) { held = performance.now(); swallow(); } openMenu(e.clientX, e.clientY); } });
     el.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); g.setZoom(g.zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) / 400), xy(e)); }, { passive: false });
     // Over a chart or the open cell the wheel moves the sheet too.

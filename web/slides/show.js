@@ -5,6 +5,7 @@
   const F = Slides.format, X = Slides.edit, T = Slides.themes, D = Slides.draw, { Around, tools } = Slides, { EASE, prefs, prefer } = tools, { pic, still } = Slides.ui;
   const NOTE = { size: 20, weight: 400, face: 'sans', ink: 'ink', dot: 'ink', align: 'left', line: 1.5, track: 0, above: 0, below: 6, pad: [0, 0, 0, 0], fit: 'none' };
   const finger = () => !matchMedia('(any-pointer: fine)').matches && matchMedia('(any-pointer: coarse)').matches;
+  const inApp = () => typeof Phone !== 'undefined' && !!Phone; // the app hides the bars of the phone by itself
   const clock = (ms) => { const s = Math.floor(ms / 1000), m = Math.floor(s / 60); return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`; };
 
   // ---- what can be seen after some clicks -------------------------------------------------------------------------------------
@@ -50,8 +51,8 @@
       on(this.box, 'touchend', (e) => { const t = e.changedTouches[0], s = this.touch; this.touch = null; if (!s) return; const dx = t.clientX - s[0], dy = t.clientY - s[1]; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { this.swiped = Date.now(); this.go(dx < 0 ? 1 : -1); } });
       on(window, 'resize', () => this.size());
       on(window, 'pagehide', () => this.other?.close());
-      on(document, 'fullscreenchange', () => { this.fuller.hidden = !!document.fullscreenElement; if (document.fullscreenElement === this.box) this.full = true; else if (this.full) { this.full = false; if (Date.now() - (this.opened || 0) > 1500) this.close(); } });
-      this.fuller.hidden = !document.fullscreenEnabled;
+      on(document, 'fullscreenchange', () => { this.fuller.hidden = inApp() || !!document.fullscreenElement; if (document.fullscreenElement === this.box) this.full = true; else if (this.full) { this.full = false; if (Date.now() - (this.opened || 0) > 1500) this.close(); } });
+      this.fuller.hidden = inApp() || !document.fullscreenEnabled;
       desk.on('close', () => this.close());
       if (speaker) this.speak(); else this.fullScreen();
       this.size();
@@ -59,7 +60,7 @@
       this.moved();
       this.box.tabIndex = -1; this.box.focus();
     }
-    fullScreen() { if (document.fullscreenElement) document.exitFullscreen?.(); else this.box.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {}); }
+    fullScreen() { if (inApp()) return; if (document.fullscreenElement) document.exitFullscreen?.(); else this.box.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {}); }
     get slide() { return this.slides[this.i]; }
     size() {
       const [W, H] = this.deck.size, w = this.page.clientWidth, k = this.page.clientHeight;
@@ -196,7 +197,7 @@
     moved(e) {
       this.box.classList.remove('idle');
       clearTimeout(this.idle);
-      if (!this.bar.matches(':hover')) this.idle = setTimeout(() => this.box.classList.add('idle'), 2400);
+      if (finger() || !this.bar.matches(':hover')) this.idle = setTimeout(() => this.box.classList.add('idle'), 2400);
       if (e && this.points) this.lase(e.clientX, e.clientY);
     }
     lase(x, y) { this.dot.hidden = x === null; if (x !== null) this.dot.style.transform = `translate(${x}px, ${y}px)`; }

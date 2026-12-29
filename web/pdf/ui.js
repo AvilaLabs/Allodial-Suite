@@ -28,13 +28,14 @@ function popup(near, content, { right = false, back = near, kind = '' } = {}) {
   closePopup(true);
   const r = near.getBoundingClientRect(), box = h('div', { class: `popup alpdf-popup ${kind}` }, content);
   home().append(box);
-  const w = box.offsetWidth, t = box.offsetHeight, over = r.bottom + 6 + t > innerHeight - 8 && r.top - t - 6 > 8;
-  Object.assign(box.style, { left: `${Math.max(8, Math.min(right ? r.right - w : r.left, innerWidth - w - 8))}px`, top: `${Math.max(8, Math.min(over ? r.top - t - 6 : r.bottom + 6, innerHeight - t - 8))}px`, transformOrigin: `${right ? 'calc(100% - 16px)' : '16px'} ${over ? '100%' : '0'}` });
-  if (!still()) box.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
-  (box.querySelector('[aria-checked=true]') || box.querySelector('button:not(:disabled), input, textarea'))?.focus({ preventScroll: true });
-  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') e.preventDefault(); e.stopPropagation(); closePopup(); } });
   near.setAttribute('aria-expanded', 'true');
   open = { box, back, near };
+  if (Hand.on) Hand.sheet(box, () => { if (open?.box === box) closePopup(); });
+  const w = box.offsetWidth, t = box.offsetHeight, over = r.bottom + 6 + t > innerHeight - 8 && r.top - t - 6 > 8;
+  Object.assign(box.style, { left: `${Math.max(8, Math.min(right ? r.right - w : r.left, innerWidth - w - 8))}px`, top: `${Math.max(8, Math.min(over ? r.top - t - 6 : r.bottom + 6, innerHeight - t - 8))}px`, transformOrigin: `${right ? 'calc(100% - 16px)' : '16px'} ${over ? '100%' : '0'}` });
+  if (!still() && !Hand.on) box.animate([{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
+  (box.querySelector('[aria-checked=true]') || box.querySelector(Hand.on ? 'button:not(:disabled)' : 'button:not(:disabled), input, textarea'))?.focus({ preventScroll: true });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') e.preventDefault(); e.stopPropagation(); closePopup(); } });
   return box;
 }
 function closePopup(quiet) {
@@ -43,7 +44,7 @@ function closePopup(quiet) {
   open = null; box.remove(); near.removeAttribute('aria-expanded');
   if (!quiet && had) back?.focus({ preventScroll: true });
 }
-addEventListener('pointerdown', (e) => { if (!open || open.box.contains(e.target)) return; const again = open.near.contains(e.target); closePopup(true); if (again) e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true }); }, true);
+addEventListener('pointerdown', (e) => { if (!open || open.box.contains(e.target)) return; const again = open.near.contains(e.target); closePopup(true); if (Hand.on && e.target.closest('.alpdf-view')) { e.stopPropagation(); e.preventDefault(); return; } if (again) e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true }); }, true);
 
 /** `entries` are [text, act, { on, keys, icon, off, about }], a text for a small heading, or null for a gap. */
 function menu(near, entries, more = {}) {
@@ -52,7 +53,7 @@ function menu(near, entries, more = {}) {
     if (e === undefined || e === false) continue;
     if (e === null) { if (box.lastElementChild && box.lastElementChild.tagName !== 'HR') box.append(h('hr')); continue; }
     if (typeof e === 'string') { box.append(h('p', {}, e)); continue; }
-    const [text, act, o = {}] = e;
+    const [text, act, o = {}] = e; if (Hand.on && o.off) continue;
     box.append(h('button', { type: 'button', role: o.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': o.on === undefined ? null : String(!!o.on), disabled: o.off, class: o.on ? 'on' : null, onclick: () => { closePopup(); act(); } }, o.icon && mark(o.icon), h('span', {}, text, o.about && h('small', {}, o.about)), o.keys && h('kbd', {}, K(o.keys))));
   }
   if (box.lastElementChild?.tagName === 'HR') box.lastElementChild.remove();
@@ -79,13 +80,13 @@ function toast(text, button, act) {
   const t = h('div', { class: 'toast' }, h('span', {}, text), button && h('button', { type: 'button', onclick: () => { end(); act(); } }, button));
   all.replaceChildren(t);
   if (!still()) t.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
-  setTimeout(end, button ? 7000 : 4200);
+  setTimeout(end, button ? 7000 : 4200); if (Hand.on && !button) setTimeout(() => addEventListener('pointerdown', end, { once: true, capture: true }));
 }
 
 // ---- small parts that come up again and again ---------------------------------------------------------------------------------------
 
 const button = (text, act, cls = 'quiet', more = {}) => h('button', { type: 'button', class: cls, onclick: act, ...more }, text);
-const tool = (icon, label, act, more = {}) => h('button', { type: 'button', class: 'alpdf-tool', 'aria-label': label, title: label, onclick: act, ...more }, mark(icon));
+const tool = (icon, name, act, more = {}, label = Hand.on ? name.replace(/ \([^)]+\)$/, '') : name) => h('button', { type: 'button', class: 'alpdf-tool', 'aria-label': label, title: label, onclick: act, ...more }, mark(icon));
 /** A text box that is as high as its text. With `single` there are no lines in it. */
 function area(value, oninput, { single = false, cls = '', ...props } = {}) {
   const t = h('textarea', { rows: '1', class: `alpdf-area ${cls}`, spellcheck: 'true', autocomplete: 'off', ...props });

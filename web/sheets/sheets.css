@@ -352,6 +352,45 @@
   .als-hello { bottom: 14px; } .als-styles { min-width: 260px; }
 }
 
+/* For fingers. The first part is for every touch screen, and what begins with .als-hand only for a phone. */
+@media (pointer: coarse) {
+  .als-tool, .als-press { min-width: 44px; height: 44px; } .als-where, .als-bar-field, .als-fx { height: 44px; } .als-fx { min-width: 40px; } .als-bar-field { border-radius: 22px; } .als-line .als-bar-field > * { padding: 11px 16px; font-size: 16px; line-height: 21px; } .als-name { font-size: 16px; height: 44px; }
+  .als-small { min-width: 44px; width: 44px; height: 44px; } .als-line > .als-small { margin-top: 0; }
+  .als-foot { height: 48px; } .als-tab, .als-sums, .als-zoom, .als-state.press { height: 44px; } .als-tab { min-width: 52px; } .als-tab[style*='--tab']::after { bottom: 5px; }
+  .als-menu button, .als-choices button, .als-item, .als-found button, .als-palette .als-long button { min-height: 44px; } .als-menu kbd, .als-palette kbd { display: none; }
+  .als-days { grid-template-columns: repeat(7, 44px); } .als-days button { height: 44px; }
+  .als-side :is(select, input:not([type=checkbox], [type=color])), .als-popup :is(select, input:not([type=checkbox], [type=color])), .als-box :is(select, input:not([type=checkbox])), .als-find input:not([type=checkbox]), .als-strip input { height: 44px; font-size: 16px; }
+  :is(.als-side, .als-popup, .als-talks) textarea { font-size: 16px; } :is(.als-side, .als-popup, .als-box, .als-find) input[type=checkbox] { width: 20px; height: 20px; } .als-check, .als-values label { min-height: 44px; }
+  :is(.als-side, .als-popup, .als-box, .als-find, .als-strip, .als-hello) .quiet, .als-box .solid, .als-popup .solid { min-height: 44px; } .als-chip, .als-side summary { min-height: 40px; } .als-list .als-small { opacity: 1; } .als-list button:not(.als-colour) { min-height: 44px; } .als-list .als-colour { position: relative; } .als-list .als-colour::before { content: ''; position: absolute; inset: -12px; }
+  .als-side input[type=color], .als-edge-line input { width: 44px; height: 44px; } .als-field-chip button { height: 44px; } .als-looks .als-look, .als-styles .als-look { height: 44px; } .als-scales button { height: 44px; }
+  .als-chart-more { opacity: 1; min-width: 44px; height: 44px; right: 2px; top: 2px; } .als-grip::before { content: ''; position: absolute; inset: -15px; }
+}
+.als-hand .als-body { order: 1; border-top: 0; flex-direction: column; } .als-hand .als-strip { order: 2; padding-top: 4px; border-top: 1px solid var(--als-line); } .als-hand .als-hello { order: 3; } .als-hand .als-foot { order: 4; } .als-hand .als-line { order: 5; } .als-hand .als-tools { order: 6; }
+.als-hand .als-foot { padding: 0 4px; gap: 0; } .als-hand .als-zoom { display: none; } .als-hand .als-sums { padding: 0 10px; } .als-hand .als-pill { height: 36px; margin-right: 6px; position: relative; } .als-hand .als-pill::before { content: ''; position: absolute; inset: -4px 0; }
+.als-hand .als-line { padding: 2px 8px 4px; gap: 4px; } .als-hand .als-where { width: 74px; padding: 0; box-shadow: none; background: var(--hover); } .als-hand .als-name { padding: 0 6px; text-align: center; text-overflow: ellipsis; } .als-hand .als-where .als-small { display: none; }
+.als-hand .als-line > [aria-label^=Keep] { order: 9; color: var(--accent); } .als-hand.als-editing .als-where { display: none; } .als-hand .als-line .als-small[hidden] { display: none; }
+.als-hand .als-tools { padding: 0 4px 4px; gap: 0; } .als-hand .als-tools > .als-tool { flex: 1 1 44px; max-width: 72px; border-radius: 14px; }
+.als-hand.als-editing :is(.als-tools, .als-foot, .als-hello), .als-hand:has(.als-side:not([hidden])) :is(.als-foot, .als-line, .als-hello), .als-hand:has(.als-find) :is(.als-foot, .als-line, .als-hello, .als-tools) { display: none; }
+.als-hand .als-hello { position: static; transform: none; width: auto; max-width: none; flex-wrap: nowrap; padding: 4px 8px; box-shadow: none; border-radius: 0; border-top: 1px solid var(--als-line); }
+.als-hand .als-side { position: static; width: auto; max-height: 56%; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; } .als-hand .als-side > header { padding: 4px 6px 0 18px; } .als-hand .als-side-body { padding-bottom: 16px; }
+.als-hand .als-find { position: static; order: 0; flex: none; width: auto; border-radius: 0; box-shadow: 0 1px 0 var(--line); padding: 4px 8px; gap: 4px; } .als-hand .als-help { max-height: 40vh; overflow: auto; font-size: 15px; } .als-hand .als-toasts, dialog:has(.als-hand) > .als-toasts { bottom: 156px; }
+.als-hand .als-chart { cursor: default; } .als-hand .als-chart:not(:focus) .als-grip { display: none; } .als-hand .als-chart.als-lifted { box-shadow: 0 0 0 1.5px var(--accent), var(--shadow); }
+.als-presses { display: flex; align-items: center; gap: 6px; } .als-presses > .als-press { flex: 1; } .als-presses b { min-width: 34px; text-align: center; font-weight: 400; }
+.als-press { display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--hover); color: var(--mid); font-size: 20px; } .als-press[aria-pressed=true] { background: var(--on); color: var(--accent); }
+.als-goes { padding: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; text-align: left; font-size: 15px; } .als-goes > span:first-child { flex: 1; } .als-goes small { color: var(--dim); font-size: 14px; } .als-goes > .icon { color: var(--dim); } .als-goes .als-press { flex: 0 0 48px; } .als-now { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line); }
+.als-popup.handsheet { padding: 20px 8px 12px; } .als-popup.handsheet > :not(.menu) { width: auto; max-width: none; min-width: 0; } .als-popup.handsheet .als-menu { padding: 0; box-shadow: none; background: none; min-width: 0; } .als-popup.handsheet .als-menu button { min-height: 48px; font-size: 16px; padding: 0 14px; gap: 14px; }
+.als-popup.handsheet .als-menu .als-sizes button { padding: 0; } .als-popup.handsheet .als-menu .als-styles button { padding: 0; } .als-popup.handsheet .als-colours > div { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; justify-items: center; } .als-popup.handsheet .als-colour { width: 40px; height: 40px; max-width: 100%; }
+.als-popup.handsheet .als-edge-grid { grid-template-columns: repeat(5, 1fr); gap: 6px; } .als-popup.handsheet .als-edge-grid .als-tool { width: auto; height: 48px; background: var(--hover); } .als-popup.handsheet .als-choices, .als-popup.handsheet .als-values { max-height: none; } .als-popup.handsheet .als-long { height: auto; max-height: none; } .als-popup.handsheet .als-note textarea { width: 100%; } .als-popup.handsheet .als-calendar { justify-items: center; } .als-popup.handsheet .als-totals { font-size: 16px; gap: 14px; }
+@media (max-width: 599.9px) { .als-hand .als-roomy { display: none; } }
+@media (max-height: 300px) { .als-hand .als-options { display: none; } }
+@media (max-height: 520px) { .als-hand.als-editing.als-ref .als-foot { display: none; } }
+@media (min-height: 520px) { .als-hand.als-editing.als-ref .als-foot { display: flex; } }
+/* On its side there is no room for three lines below the cells. */
+@media (max-height: 500px) and (min-width: 600px) {
+  .als-hand { display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 5fr) minmax(0, 7fr); } .als-hand > :is(.als-body, .als-strip, .als-tools, .als-hello) { grid-column: 1 / -1; } .als-hand .als-line { order: 4; padding: 2px 8px; border-top: 1px solid var(--als-line); } .als-hand.als-editing .als-line { grid-column: 1 / -1; }
+  .als-hand:has(> .als-find) { display: flex; } .als-hand .als-body { flex-direction: row; } .als-hand .als-side { width: 46%; max-height: none; border: 0; border-left: 1px solid var(--line); }
+}
+
 /* The page of its own */
 .als-page { height: 100%; display: flex; flex-direction: column; }
 .als-page header { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px 8px 20px; }

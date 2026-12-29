@@ -50,6 +50,47 @@ const Coin = (() => {
   return { SIGN, makes, get on() { return on; }, set on(v) { on = !!v; try { localStorage.setItem(KEY, on ? 'yes' : 'no'); } catch {} } };
 })();
 
+/** A phone in somebody's hand, where a finger does everything and the keyboard takes half of the screen. Docs, Sheets, Slides and PDF look different there,
+ *  and their styles go by the class `hand` of the page. It goes by the screen and not by the window, as that gets smaller with the keyboard. */
+const Hand = (() => {
+  // Some browsers don't tell scripts the true size of the screen, but their styles know it.
+  const finger = matchMedia('(pointer: coarse)'), little = matchMedia('(max-device-width: 599.9px), (max-device-height: 599.9px)'), calm = matchMedia('(prefers-reduced-motion: reduce)'), EASY = 'cubic-bezier(.2,.8,.2,1)';
+  let on = false;
+  const look = () => { on = finger.matches && little.matches; document.documentElement.classList.toggle('hand', on); };
+  look();
+  finger.addEventListener('change', look); little.addEventListener('change', look);
+  /** Makes `e` a panel at the lower edge. It comes up from there, and goes when somebody pulls it down. `shut` takes it out of the page. */
+  function sheet(e, shut, { still } = {}) {
+    e.classList.add('handsheet');
+    if (!still && !calm.matches) e.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 200, easing: EASY });
+    let from = null, by = 0, pulls = false, t = 0, last = 0;
+    const inner = (x) => { for (; x && x !== e; x = x.parentElement) if (x.scrollTop > 0) return true; return e.scrollTop > 0; };
+    e.addEventListener('touchstart', (v) => { const o = v.touches[0]; from = v.touches.length === 1 && !inner(v.target) && !v.target.closest('input, textarea, select, [data-drags]') ? [o.clientX, o.clientY] : null; by = 0; pulls = false; }, { passive: true });
+    e.addEventListener('touchmove', (v) => {
+      if (!from) return;
+      const o = v.touches[0], dx = o.clientX - from[0], dy = o.clientY - from[1];
+      if (!pulls) { if (Math.abs(dx) > 8 || dy < -4) { from = null; return; } if (dy < 6) return; pulls = true; }
+      if (v.cancelable) v.preventDefault();
+      last = (dy - by) / Math.max(1, v.timeStamp - t); t = v.timeStamp;
+      by = Math.max(0, dy);
+      e.style.transform = `translateY(${by}px)`;
+    }, { passive: false });
+    const end = () => {
+      if (!pulls) return;
+      const go = by > Math.min(110, e.offsetHeight * 0.4) || last > 0.6;
+      from = null; pulls = false;
+      e.style.transform = '';
+      const down = `translateY(${by}px)`;
+      if (calm.matches) { if (go) shut(); return; }
+      const a = e.animate([{ transform: down }, { transform: go ? 'translateY(100%)' : 'none' }], { duration: go ? 150 : 180, easing: EASY, fill: go ? 'forwards' : 'none' });
+      if (go) a.onfinish = shut;
+    };
+    e.addEventListener('touchend', end); e.addEventListener('touchcancel', end);
+    return e;
+  }
+  return { get on() { return on; }, get finger() { return finger.matches; }, sheet };
+})();
+
 /** Shows the buttons `extra` in a bar as far as there is room. `rest` opens a list with all of them, and goes when none is missing.
  *  Gives a function that looks again, for when something else in the bar came or went. */
 function fitBar(bar, extra, rest) {

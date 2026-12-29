@@ -6,7 +6,7 @@
   const DRAW = {
     undo: p('M4 8h8a4 4 0 0 1 0 8H8M4 8l3.5-3.5M4 8l3.5 3.5'), redo: p('M16 8H8a4 4 0 0 0 0 8h4M16 8l-3.5-3.5M16 8l-3.5 3.5'), down: p('m5.5 7.8 4.5 4.6 4.5-4.6'),
     text: p('M4.5 6V4.2h11V6M10 4.2v11.6M7.8 15.8h4.4'), picture: p('M3 4h14v12H3zM3 13.6l4-4 3.4 3.4 2-2L17 15.2', '<circle cx="12.8" cy="7.6" r="1.3" fill="currentColor"/>'), shape: p('M3.4 7.6h8v8.8h-8z', `<circle ${line} cx="12.6" cy="7.4" r="4.2"/>`), line: p('M4 16 15.4 4.6M10.6 4.4h5v5'), table: p('M3 4h14v12H3zM3 8h14M8 4v12M12.6 4v12'),
-    fill: p('M8.6 3.4 3.8 8.2a1 1 0 0 0 0 1.4l3.8 3.8a1 1 0 0 0 1.4 0l5-5zM4 9h8.8M16.2 11.4c1 1.4 1.4 2 1.4 2.7a1.4 1.4 0 0 1-2.8 0c0-.7.4-1.3 1.4-2.7Z', '<path class="with" fill="none" stroke-width="2.4" stroke-linecap="round" d="M4 17.4h9"/>'), stroke: p('m5 12.6 8.2-8.2 2.4 2.4-8.2 8.2-3 .6z', '<path class="with" fill="none" stroke-width="2.4" stroke-linecap="round" d="M4 17.6h12"/>'), weight: p('M3.5 4.6h13', '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M4 9.4h12"/><path fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" d="M4.6 15h10.8"/>'),
+    fill: p('M8.6 3.4 3.8 8.2a1 1 0 0 0 0 1.4l3.8 3.8a1 1 0 0 0 1.4 0l5-5zM4 9h8.8M16.2 11.4c1 1.4 1.4 2 1.4 2.7a1.4 1.4 0 0 1-2.8 0c0-.7.4-1.3 1.4-2.7Z', '<path class="with" fill="none" stroke-width="2.4" stroke-linecap="round" d="M4 17.4h9"/>'), stroke: p('m5 12.6 8.2-8.2 2.4 2.4-8.2 8.2-3 .6z', '<path class="with" fill="none" stroke-width="2.4" stroke-linecap="round" d="M4 17.6h12"/>'), look: p('m3 15.500 4-11 4 11M4.300 12h5.400M13.500 6.500h4M13.500 11h4M13.500 15.500h4'), goes: p('m8 5.500 4.500 4.500L8 14.500'), indent: p('M3.500 5h13M9 10h7.500M3.500 15h13M3.500 8l2.200 2-2.200 2'), outdent: p('M3.500 5h13M9 10h7.500M3.500 15h13M5.700 8 3.500 10l2.200 2'), weight: p('M3.5 4.6h13', '<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M4 9.4h12"/><path fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" d="M4.6 15h10.8"/>'),
     bold: svg(20, `<path ${thick} d="M6.3 4.3h4.2a2.7 2.7 0 0 1 0 5.4H6.3zM6.3 9.7h4.9a3 3 0 0 1 0 6H6.3z"/>`), slant: p('M8.6 4.4h5M6.4 15.6h5M11.6 4.4l-3.2 11.2'), underline: p('M6 3.8v5.4a4 4 0 0 0 8 0V3.8M5 16.6h10'), ink: p('M6.4 12.4 10 3.6l3.6 8.8M7.6 9.6h4.8', '<path class="with" fill="none" stroke-width="2.4" stroke-linecap="round" d="M5 16.6h10"/>'),
     link: p('M8.6 11.4a3 3 0 0 0 4.3 0l2.6-2.6a3 3 0 0 0-4.3-4.3l-1 1M11.4 8.6a3 3 0 0 0-4.3 0l-2.6 2.6a3 3 0 0 0 4.3 4.3l1-1'),
     left: p('M3.5 5h13M3.5 8.4h8M3.5 11.8h13M3.5 15.2h8'), center: p('M3.5 5h13M6 8.4h8M3.5 11.8h13M6 15.2h8'), right: p('M3.5 5h13M8.5 8.4h8M3.5 11.8h13M8.5 15.2h8'), justify: p('M3.5 5h13M3.5 8.4h13M3.5 11.8h13M3.5 15.2h13'),
@@ -26,14 +26,14 @@
     static more = [];
     constructor(desk) {
       Object.assign(this, { desk, ui: tools });
-      desk.around = this;
+      desk.around = this; this.hand = Hand.on;
       const stage = this.stage = new Stage(desk);
       this.bar = h('div', { class: 'sl-bar', role: 'toolbar', 'aria-label': 'Slide' });
       this.main = h('div', { class: 'sl-main' });
       this.main.append(stage.area);
       this.spoken = h('div', { class: 'sl-aside', 'aria-live': 'polite' });
       desk.root.append(this.bar, this.main, this.spoken);
-      desk.root.classList.toggle('readonly', desk.readonly);
+      desk.root.classList.toggle('readonly', desk.readonly); desk.root.classList.toggle('sl-hand', this.hand);
       this.build();
       this.bar.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // the text keeps the cursor
       this.bar.addEventListener('keydown', (e) => {
@@ -50,7 +50,7 @@
       desk.on('close', () => { this.shut(); this.observer?.disconnect(); });
       desk.on('changed', () => this.left());
       desk.keys = (e, k, mod, writing) => this.keyed(e, k, mod, writing);
-      desk.listen(document, 'pointerdown', (e) => { if (this.popped && !this.popped.contains(e.target) && !this.popped.from?.contains?.(e.target)) this.shut(); }, { capture: true });
+      desk.listen(document, 'pointerdown', (e) => { if (this.popped && !this.popped.contains(e.target) && !this.popped.from?.contains?.(e.target)) { this.shut(); if (this.hand && desk.root.contains(e.target)) this.only(e); } }, { capture: true });
       desk.listen(desk.root, 'keydown', (e) => {
         if (e.key === 'Escape' && (this.popped || this.find)) { e.preventDefault(); e.stopPropagation(); if (this.popped) { this.shut(); this.back(); } else this.findShut(); return; }
         if (e.target.closest('dialog') || e.isComposing) return;
@@ -60,6 +60,7 @@
       });
       for (const n of ['beforecopy', 'beforecut', 'beforepaste']) desk.listen(desk.root, n, (e) => { if (!e.target.closest('input, textarea, .sl-writes')) e.preventDefault(); });
       desk.listen(document, 'copy cut paste', (e) => this.clipboard(e));
+      desk.on('sized', () => { if (this.find) this.hits(); });
       for (const f of Around.more) f.call(this, desk);
     }
     listing() { return !!document.activeElement?.closest?.('.sl-list'); }
@@ -69,6 +70,7 @@
     // ---- the bar ----------------------------------------------------------------------------------------------------------------
 
     build() {
+      if (this.hand) { this.handBar(); return; }
       const { desk } = this, b = (name, label, act, k, o = {}) => h('button', { type: 'button', 'aria-label': label, title: k ? `${label}  ${key(k)}` : label, 'data-do': name, tabindex: -1, onclick: (e) => act(e.currentTarget, e), ...o }, pic(o.draw || name));
       const list = (name, label, act, k, o) => { const e = b(name, label, act, k, { 'aria-haspopup': 'true', 'aria-expanded': 'false', ...o }); e.append(h('span', { class: 'icon down', html: DRAW.down })); return e; };
       const words = (name, label, act, o) => h('button', { type: 'button', class: 'worded', 'data-do': name, tabindex: -1, onclick: (e) => act(e.currentTarget), ...o }, label);
@@ -94,6 +96,7 @@
     roam(e, focus) { for (const o of this.bar.querySelectorAll('[tabindex="0"]')) o.tabIndex = -1; e.tabIndex = 0; if (focus) { e.focus(); e.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } }
     soon() { this.waits ||= requestAnimationFrame(() => { this.waits = 0; if (!this.desk.shut) this.refresh(); }); }
     refresh() {
+      if (this.hand) { this.handRefresh(); this.tell('refresh'); return; }
       const { desk, b, stage } = this, list = desk.objects, kinds = new Set(list.map((o) => o.kind)), one = list.length === 1 && list[0], put = (e, v) => { if (e.textContent !== v) e.textContent = v; }, press = (n, v) => b[n]?.setAttribute('aria-pressed', String(!!v));
       if (!desk.readonly) {
         const worded = list.some((o) => o.text || o.table), { parts } = this;
@@ -138,6 +141,7 @@
       if (e.from?.hasAttribute?.('aria-haspopup')) e.from.setAttribute('aria-expanded', 'true');
       this.popped = e;
       this.desk.root.append(e);
+      if (this.hand) { e.floats = false; Hand.sheet(e, () => { if (this.popped === e) { this.shut(); this.back(); } }); if (focus) (e.querySelector('.sl-ask input') || e.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true }); return e; }
       const w = e.offsetWidth, t = e.offsetHeight, up = r.bottom + 6 + t > innerHeight - 8 && r.top - t - 6 > 8;
       Object.assign(e.style, { left: `${Math.max(8, Math.min(end ? r.right - w : r.left, innerWidth - w - 8))}px`, top: `${Math.max(8, up ? r.top - t - 6 : Math.min(r.bottom + 6, innerHeight - t - 8))}px`, transformOrigin: `${end ? w - 16 : 16}px ${up ? '100%' : '0'}` });
       if (!still()) e.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: EASE });
@@ -149,7 +153,7 @@
     /** Lines as [text, what to do, { on, keys, off, stays }], or null for a line between. */
     menu(near, lines, o) {
       if (this.twice(near)) return;
-      const box = h('div', { class: 'sl-menu', role: 'menu' }, lines.filter((l) => l !== false).map((l) => (l ? h('button', { type: 'button', role: 'menuitem', disabled: l[2]?.off, class: [l[2]?.class, l[2]?.on && 'on'].filter(Boolean).join(' ') || null, style: l[2]?.style, onclick: () => { this.shut(); if (!l[2]?.stays) this.back(); l[1](near); } }, l[2]?.icon && pic(l[2].icon), l[2]?.on ? h('span', {}, l[0]) : l[0], l[2]?.keys && h('small', {}, key(l[2].keys))) : h('hr'))));
+      const box = h('div', { class: 'sl-menu', role: 'menu' }, lines.filter((l) => l !== false && !(this.hand && l?.[2]?.off)).map((l) => (l ? h('button', { type: 'button', role: 'menuitem', disabled: l[2]?.off, class: [l[2]?.class, l[2]?.on && 'on'].filter(Boolean).join(' ') || null, style: l[2]?.style, onclick: () => { this.shut(); if (!l[2]?.stays) this.back(); l[1](near); } }, l[2]?.icon && pic(l[2].icon), l[2]?.on ? h('span', {}, l[0]) : l[0], !this.hand && l[2]?.keys && h('small', {}, key(l[2].keys))) : h('hr'))));
       box.addEventListener('keydown', (e) => {
         const all = [...box.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement), n = all.length;
         const to = { ArrowDown: i + 1, ArrowUp: i - 1 + n, Home: 0, End: n - 1 }[e.key] ?? (e.key.length === 1 && !e.ctrlKey && !e.metaKey ? all.findIndex((_, k) => all[(i + 1 + k) % n].textContent.toLowerCase().startsWith(e.key.toLowerCase())) + i + 1 : undefined);
@@ -194,7 +198,7 @@
       if (first && !matchMedia('(pointer: coarse)').matches) desk.select([first.id]);
     }
     /** With the keyboard it goes right to the middle, and with the mouse you draw it. */
-    tool(t, e) { if (this.stage.tool?.kind === t.kind && !t.form) { this.stage.take(null); return; } if (e && e.detail === 0) this.stage.place(t); else this.stage.take(t); }
+    tool(t, e) { if (this.hand) { this.stage.place(t); return; } if (this.stage.tool?.kind === t.kind && !t.form) { this.stage.take(null); return; } if (e && e.detail === 0) this.stage.place(t); else this.stage.take(t); }
     pickPic() { const { desk } = this, i = h('input', { type: 'file', accept: 'image/*', multiple: desk.objects.length === 1 ? null : true, onchange: () => { this.stage.focus(); this.stage.addPics([...i.files]); } }); i.click(); }
     shapes(near) {
       if (this.twice(near)) return;
@@ -223,7 +227,7 @@
     /** The layouts as small slides, drawn with the theme of the deck. */
     layouts(near, act, now) {
       if (this.twice(near)) return;
-      const { desk } = this, { deck } = desk, box = this.grid(h('div', { class: 'sl-layouts' }), 3), wide = innerWidth < 440 ? 96 : 116;
+      const { desk } = this, { deck } = desk, box = this.grid(h('div', { class: 'sl-layouts' }), 3), wide = this.hand ? (innerHeight < 500 ? 136 : Math.floor((Math.min(innerWidth, 640) - 76) / 3)) : innerWidth < 440 ? 96 : 116;
       for (const [id, name] of T.layoutsOf(deck)) {
         const thumb = h('div', { class: 'mini', style: `width:${wide}px;height:${Math.round(wide * deck.size[1] / deck.size[0])}px` }), s = X.newSlide(deck, id);
         box.append(h('button', { type: 'button', 'aria-label': name, 'aria-pressed': String(id === now), onclick: () => { this.shut(); this.back(); act(id); } }, thumb, h('span', {}, name)));
@@ -402,7 +406,8 @@
     context(near, at) {
       const { desk, stage } = this, list = desk.objects, s = desk.slide, ro = desk.readonly, one = list.length === 1 && list[0], order = (how) => () => desk.apply(X.stack(desk.deck, s.id, desk.sel, how));
       if (ro) return;
-      if (!list.length) { this.menu(near, [['Paste', () => this.pasteAgain(at), { off: !this.held, keys: 'Ctrl+V' }], ['Select all', () => desk.select(s.objects.map((o) => o.id)), { keys: 'Ctrl+A' }], null, ['Text box here', () => stage.place({ kind: 'text' }, at), { stays: true }], ['Background', () => this.ground(this.b.ground.offsetParent ? this.b.ground : near), { stays: true }], ['Theme', () => this.panel('theme'), { stays: true }]]); return; }
+      if (this.hand) { this.handMenu(near, at); return; }
+      if (!list.length) { this.menu(near, [['Paste', () => this.pasteAgain(at), { off: !this.held, keys: 'Ctrl+V' }], ['Select all', () => desk.select(s.objects.map((o) => o.id)), { keys: 'Ctrl+A' }], null, ['Text box here', () => stage.place({ kind: 'text' }, at), { stays: true }], ['Background', () => this.ground(this.b.ground?.offsetParent ? this.b.ground : near), { stays: true }], ['Theme', () => this.panel('theme'), { stays: true }]]); return; }
       this.menu(near, [['Cut', () => this.hold(true), { keys: 'Ctrl+X' }], ['Copy', () => this.hold(), { keys: 'Ctrl+C' }], ['Paste', () => this.pasteAgain(at), { off: !this.held, keys: 'Ctrl+V' }], ['Duplicate', () => this.double(), { keys: 'Ctrl+D' }], ['Delete', () => desk.apply(stage.removed(desk.sel), { sel: [] }), { keys: 'Del' }], null,
         one?.kind === 'pic' && one.a.pic && ['Crop', () => stage.cropOn(one.id)], one?.kind === 'pic' && one.a.pic && one.a.crop && ['Whole picture', () => this.uncrop(one)], one?.kind === 'pic' && ['Replace picture', () => this.pickPic()],
         ['To the front', order('front'), { keys: 'Ctrl+Shift+↑' }], ['Forward', order('up'), { keys: 'Ctrl+↑' }], ['Backward', order('down'), { keys: 'Ctrl+↓' }], ['To the back', order('back'), { keys: 'Ctrl+Shift+↓' }], null,
@@ -499,12 +504,12 @@
         if (!still()) this.find.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 150, easing: EASE });
       }
       desk.tell('unwrite');
-      this.find.row.hidden = !more;
+      this.find.row.hidden = !more && !this.hand;
       if (picked && picked.length < 200) this.find.words.value = picked;
       this.find.words.focus(); this.find.words.select();
       this.search(true);
     }
-    findShut() { this.find?.remove(); this.find = null; this.hits(); this.stage.focus(); }
+    findShut() { this.find?.remove(); this.find = null; if (this.hand && this.stage.found) { this.stage.found = false; this.stage.zoom = 0; this.stage.size(); } this.hits(); this.stage.focus(); }
     /** Looks again. With `jump` it goes to the first one from the slide on that is shown. */
     search(jump) {
       const { find: f, desk } = this;
@@ -542,6 +547,7 @@
       });
       stage.page.append(box);
       this.marked = box;
+      if (this.hand) this.stage.toFound(box.querySelector('.now'));
     }
   }
   const lineIcon = ({ bend, start, end, dash }) => `<svg viewBox="0 0 24 24"><path ${line} ${dash ? `stroke-dasharray="${dash}"` : ''} d="${bend === 'elbow' ? 'M4 18h8V6h8' : bend === 'curve' ? 'M4 18c9 0 7-12 16-12' : 'M4 18 20 6'}"/>${[[start, 4, 18, bend ? 180 : 143], [end, 20, 6, bend ? 0 : -37]].map(([k, x, y, t]) => (k === 'arrow' ? `<path ${line} transform="translate(${x} ${y}) rotate(${t})" d="M-5-4 0 0l-5 4"/>` : k === 'dot' ? `<circle cx="${x}" cy="${y}" r="2.6" fill="currentColor"/>` : '')).join('')}</svg>`;

@@ -2,13 +2,20 @@
 // what somebody suggested, and how the styles look.
 'use strict';
 (() => {
-  const D = Docs, F = D.format, E = D.edit, M = D.merging, { Around, ui: { p, pic, key, num, many, still, when, EASE, STYLES, COLOURS, MARKS, DRAW }, tools: { quiet, prefs } } = D;
+  const D = Docs, F = D.format, E = D.edit, M = D.merging, { Around, ui: { p, pic, key, num, many, still, when, EASE, STYLES, COLOURS, MARKS, DRAW }, tools: { quiet, prefs, prefer } } = D;
   const box = (d) => `<rect x="3" y="6" width="7" height="7" rx="1.2" ${line}/><path ${line} d="${d}"/>`;
   Object.assign(DRAW, {
     aside: svg(20, `<rect x="3" y="5.6" width="6.4" height="6.4" rx="1.2" ${line}/><path ${line} d="M12.5 6.2h4.5M12.5 9h4.5M12.5 11.8h4.5M3 15.2h14"/>`), beside: svg(20, `<rect x="10.6" y="5.6" width="6.4" height="6.4" rx="1.2" ${line}/><path ${line} d="M3 6.2h4.5M3 9h4.5M3 11.8h4.5M3 15.2h14"/>`), inline: svg(20, `<rect x="6.6" y="7" width="6.8" height="6" rx="1.2" ${line}/><path ${line} d="M3 3.8h14M3 13h.8M16.2 13h.8M3 16.4h14"/>`),
     crop: p('M6 2.8V14h11.2M2.8 6H14v11.2'), caption: p('M3.5 3.5h13v8.6h-13zM5.5 16h9'), describe: p('M2.6 10S5.4 5.2 10 5.2 17.4 10 17.4 10 14.6 14.8 10 14.8 2.6 10 2.6 10Z', `<circle cx="10" cy="10" r="2.1" ${line}/>`), bin: p('M3.5 5.5h13M8 5.3V3.5h4v1.8M5.2 5.8l.7 10.7h8.2l.7-10.7'),
     join: p('M3 4h14v12H3zM6 10h2.6M14 10h-2.6M7.4 8.6 8.8 10l-1.4 1.4M12.6 8.6 11.2 10l1.4 1.4'), fill: p('m8.6 3.4 6 6-5 5a1.5 1.5 0 0 1-2.1 0L3.6 10.500a1.5 1.5 0 0 1 0-2.100zM4 9.600h10.400M16.4 12.600s1.3 1.7 1.3 2.600a1.3 1.3 0 0 1-2.6 0c0-.9 1.3-2.6 1.3-2.600Z'), dots: `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><g fill="currentColor"><circle cx="5" cy="10" r="1.3"/><circle cx="10" cy="10" r="1.3"/><circle cx="15" cy="10" r="1.3"/></g></svg>`,
     yes: p('m4.5 10.5 3.6 3.6 7.4-8.2'), equation: p('M14.5 4.500h-8l4.2 5.5-4.2 5.500h8M14.5 4.500v1.600M14.5 15.500v-1.6'), rule: p('M3 10h14'), breaks: p('M5 3v4h10V3M5 17v-4h10v4M3 10h2M7.5 10h1.700M11 10h1.700M15 10h2'), contents: p('M3.5 5h8M14.5 5h2M3.5 10h8M14.5 10h2M3.5 15h8M14.5 15h2'), note: p('M3.5 5h9M3.5 9h13M3.5 13h7M15.5 3.200v3.6'), heading: p('M5 4v12M14 4v12M5 10h9'), quote: p('M4 4.500v11M8 6h8.500M8 10h8.500M8 14h5'), code: p('m7 6-4 4 4 4M13 6l4 4-4 4'), date: p('M3.5 5h13v11.500h-13zM3.5 8.500h13M7 3.200V6M13 3.200V6'),
+  });
+
+  Object.assign(DRAW, {
+    format: p('M2.500 14.500 6.500 5l4 9.500M3.900 11.300h5.200M13.200 6h4.300M13.200 10h4.300M13.200 14h4.300'), strike: p('M3.500 10h13M13.600 6.400C13 5 11.700 4.300 10 4.300c-2 0-3.500 1-3.500 2.700 0 .9.400 1.600 1.200 2.100M6.200 13.400c.500 1.500 1.900 2.300 3.800 2.300 2.200 0 3.700-1 3.700-2.800 0-.5-.1-.9-.3-1.300'),
+    raise: p('m3.500 7 6 8.500M9.500 7l-6 8.500M13 5.200c.3-1.600 3-1.500 3 .1 0 1.200-3 2-3 3.400h3.200'), lower: p('m3.500 4.500 6 8.500M9.500 4.500l-6 8.500M13 12.700c.3-1.600 3-1.500 3 .1 0 1.200-3 2-3 3.400h3.200'), minus: p('M4.500 10h11'),
+    indent: p('M3.500 4.500h13M9.500 8.200h7M9.500 11.800h7M3.500 15.500h13M3.500 7.800l2.500 2.200-2.500 2.200'), outdent: p('M3.500 4.500h13M9.500 8.200h7M9.500 11.800h7M3.500 15.500h13M6 7.800 3.500 10 6 12.200'),
+    download: p('M10 3.500v9M6.200 9l3.800 3.800L13.800 9M4 16.500h12'), print: p('M6 7V3.500h8V7M6 14H3.500V7h13v7H14M6 11.500h8v5H6z'), clear: p('M5 4.500h10M10 4.500l-1.500 7M4 16.500h6M12.500 11.500l4 4M16.500 11.500l-4 4'), coin: p('M7 5h4.200a2.400 2.400 0 0 1 0 4.800H7zM7 9.800h4.900a2.600 2.600 0 0 1 0 5.200H7zM8.600 5V3M11 5V3M8.600 17v-2M11 17v-2'), spelling: p('m3 11.500 3-7.500 3 7.500M4 9h4M11.500 11.500l2 2 4-4.500M3.500 16c1-1 2-1 3 0s2 1 3 0 2-1 3 0'),
   });
 
   const thin = (n) => parseFloat(n.toFixed(2));
@@ -23,7 +30,7 @@
       if (E.shut(ed.sel)) return '';
       const s = ed.sel.a.id !== ed.sel.h.id && E.span(ed.doc, ed.sel);
       if (s?.table) return 'cells';
-      return this.byHand && prefs.mini && !ed.writing && document.activeElement === ed.edit ? 'text' : '';
+      return this.byHand && prefs.mini && !Hand.on && !ed.writing && document.activeElement === ed.edit ? 'text' : '';
     },
     float() {
       const kind = this.kindOf(), { ed } = this;
@@ -43,6 +50,7 @@
       if (kind === 'pic') { const o = E.thingAt(ed.doc, ed.pic), al = E.get(ed.doc, ed.pic.id).a.align || 'left'; for (const n of ['left', 'center', 'right']) set(n, !o.side && al === n); set('aside', o.side === 'left'); set('beside', o.side === 'right'); set('crop', o.crop); set('describe', o.alt); }
     },
     placeMini() {
+      if (Hand.on) return; // there it lies above the bar
       const { ed, mini } = this, root = ed.root.getBoundingClientRect(), view = ed.scroller.getBoundingClientRect();
       let r;
       if (mini.kind === 'pic') r = this.box?.getBoundingClientRect(); else if (mini.kind === 'cells') { const all = [...ed.edit.querySelectorAll('td.in')].map((e) => e.getBoundingClientRect()); if (all.length) r = { left: Math.min(...all.map((q) => q.left)), right: Math.max(...all.map((q) => q.right)), top: Math.min(...all.map((q) => q.top)), bottom: Math.max(...all.map((q) => q.bottom)) }; } else {
@@ -62,6 +70,7 @@
     },
     picBar() {
       const { ed } = this, b = this.mb.bind(this), thing = (o) => { const { pic: spot } = ed; ed.apply({ doc: E.setThing(ed.doc, spot, o).doc, sel: ed.sel }, 'edit', { follow: false }); ed.focus(); };
+      if (Hand.on) return this.handPic(thing);
       const align = (a) => () => { const { pic: spot } = ed; let { doc } = ed; doc = E.setThing(doc, spot, { side: undefined }).doc; ed.apply({ ...E.paras(doc, ed.sel, () => ({ align: a })), sel: ed.sel }, 'edit', { follow: false }); ed.focus(); };
       return [b('left', 'On the left', align(undefined)), b('center', 'In the middle', align('center')), b('right', 'On the right', align('right')), h('i'), b('aside', 'Text to the right of it', () => thing({ side: 'left' })), b('beside', 'Text to the left of it', () => thing({ side: 'right' })), h('i'),
         b('crop', 'Cut off the edges', () => this.cut()), b('caption', 'Caption', () => { ed.apply(E.addCaption(ed.doc, ed.pic)); ed.focus(); }), b('describe', 'Describe it for people who can’t see it', () => this.describe()), h('i'), b('bin', 'Delete', () => { ed.apply(E.remove(ed.doc, ed.sel)); ed.focus(); })];
@@ -384,6 +393,125 @@
       if (ed.readonly || ed.flowing || e.target.closest('.para, table, .note')) return;
       const { g } = ed.layout, d = ed.desk.getBoundingClientRect(), y = (e.clientY - d.top) / ed.scale, n = Math.max(0, Math.floor((y - ed.topOf(0)) / (g.H + 20))) * g.cols, at = y - ed.topOf(n);
       if (at > 0 && at < g.top - 4) this.margin(n, true); else if (at > g.H - g.bottom + 4 && at < g.H) this.margin(n, false);
+    },
+
+    // ---- on a phone ----------------------------------------------------------------------------------------------------------------------------------------
+
+    /** The bar lies right above the keyboard and has what people use most. How the text looks is behind one button, what can be put in behind another, and
+     *  the rest behind the third. */
+    handy() {
+      const { ed, b } = this, one = (name, label, act, o = {}) => h('button', { type: 'button', 'aria-label': label, 'data-do': name, tabindex: -1, onclick: (e) => act(e.currentTarget), ...o }, pic(o.draw || name));
+      const looks = one('format', 'How the text looks', () => this.tray(), { 'aria-expanded': 'false' }), puts = one('put', 'Insert', (e) => this.handInsert(e), { draw: 'add', 'aria-haspopup': 'menu' });
+      ed.root.classList.add('docs-hand');
+      this.wrote = false;
+      if (!ed.readonly) {
+        for (const x of [b.left, b.colour, b.mark, b.number, b.check, b.link, b.comment]) x.classList.add('roomy');
+        b.underline.classList.add('less'); b.bullet.classList.add('less');
+        this.bar.replaceChildren(b.undo, b.redo, b.bold, b.italic, b.underline, b.colour, b.mark, b.left, b.bullet, b.number, b.check, b.link, b.comment, b.table, looks, puts, b.more);
+        this.b.format = looks;
+      }
+      // Whether somebody writes. It's asked before a button or a panel takes the cursor away.
+      ed.listen(ed.root, 'pointerdown', (e) => { if (!this.popped && !this.find && !e.target.closest('dialog, .docs-card')) this.wrote = document.activeElement === ed.edit && ed.edit.inputMode !== 'none'; }, { capture: true });
+      ed.listen(ed.edit, 'click', () => { if (this.format) this.trayShut(true); });
+      ed.listen(ed.scroller, 'click', () => { if (this.side) this.outline(); });
+      ed.on('selection', () => this.format?.draw());
+    },
+    /** Whatever opens on a computer beside its button comes up from the lower edge here. */
+    panel(e, focus) {
+      Hand.sheet(e, () => { this.shut(); this.ed.focus(); });
+      const input = e.querySelector('input:not([type=checkbox]), textarea');
+      if (focus && !e.querySelector('.docs-size')) (input || e.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+      e.querySelector('button.on, [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+      this.ed.showKept();
+    },
+    /** What the button for Back closes. */
+    back() {
+      const { ed } = this, { wrote } = this;
+      this.wrote = false; // the keyboard doesn't come up because something was closed
+      const did = () => {
+        if (this.popped) { this.shut(); this.wrote = wrote; ed.focus(); return true; } // unless it was there before
+        if (this.find) { this.findShut(); return true; }
+        if (this.format) { this.trayShut(); return true; }
+        if (this.side && ed.flowing) { this.outline(); return true; }
+        if (this.draft) { this.draftCard?.querySelector('.row button:last-child').click(); return true; }
+        if (this.sheetlet) { ed.edit.blur(); document.activeElement?.closest?.('.docs-card') && document.activeElement.blur(); this.talking = null; ed.sel = E.caret(ed.sel.h.id, ed.sel.h.at); this.sheetlet.remove(); this.sheetlet = null; this.have?.clear(); return true; }
+        if (this.mini && !this.cutting && !E.shut(ed.sel)) { ed.sel = E.caret(ed.sel.h.id, ed.sel.h.at); ed.show(); this.refresh(); return true; }
+        if (this.writes) { this.write(false); return true; }
+        return false;
+      };
+      if (did()) return true;
+      this.wrote = wrote;
+      return false;
+    },
+    handInsert(e) {
+      const { ed } = this, story = !!E.placeOf(ed.doc, ed.sel.h.id).story, flat = story || !!E.tableAt(ed.doc, ed.sel.h.id), stays = true;
+      this.menu(e, [['Picture', () => this.pickPic(), { icon: 'picture', stays }], ['Table', () => this.sizesOf(e), { icon: 'table', off: flat, stays }], ['Link', () => this.link(), { icon: 'link', stays }], ['Comment', () => this.comment(), { icon: 'comment', stays }], ['Checklist', () => ed.do('toggleList', 'check'), { icon: 'check' }], null,
+        ['Line across', () => ed.do('addRule'), { icon: 'rule', off: flat }], ['Page break', () => ed.do('addBreak'), { icon: 'breaks', off: flat }], ['Table of contents', () => ed.do('addToc'), { icon: 'contents', off: flat }], ['Footnote', () => this.note(), { icon: 'note', off: story }], ['Equation', () => this.equation(), { icon: 'equation', stays }],
+        this.addCard && ['Note beside the text', () => this.addCard(), { icon: 'pin', stays }], ['Header, footer and page numbers', () => this.setup(), { icon: 'margins', stays }]].filter((l) => l !== undefined));
+    },
+    handMore(e) {
+      const { ed } = this, stays = true, w = !ed.readonly, turn = (k) => () => prefer(k, !prefs[k]);
+      this.menu(e, [w ? ['Find and replace', () => this.findOpen(true), { icon: 'search', stays }] : ['Find', () => this.findOpen(), { icon: 'search', stays }], ['Headings', () => { if (!this.side) this.outline(); }, { icon: 'outline', stays }], ['Word count', () => this.count(), { icon: 'list', stays }], w && ['Suggestions and comments', () => this.reviews(e), { icon: 'review', stays }], null,
+        w && ['Page setup', () => this.setup(), { icon: 'margins', stays }], ['Print or save as PDF', () => this.print(), { icon: 'print', stays }], ['Download as', () => this.downloads(e), { icon: 'download', stays }], w && null,
+        w && this.write && ['Writing mode', () => this.write(), { icon: 'write' }], w && ['Clear formatting', () => ed.plain(), { icon: 'clear' }], w && ['Smart quotes and dashes', turn('smart'), { icon: 'quote', on: prefs.smart, stays }], w && ['$$ becomes ₿', () => { Coin.on = !Coin.on; }, { icon: 'coin', on: Coin.on, stays }], w && ['Mark spelling', () => { turn('spelling')(); ed.spell(); }, { icon: 'spelling', on: prefs.spelling, stays }]].filter((l) => l !== false && l !== undefined));
+    },
+    /** A picture has five things that can be done with it. */
+    handPic(thing) {
+      const { ed } = this, b = this.mb.bind(this);
+      const place = (near) => {
+        const o = E.thingAt(ed.doc, ed.pic), al = E.get(ed.doc, ed.pic.id).a.align || 'left', set = (a) => () => { const doc = E.setThing(ed.doc, ed.pic, { side: undefined }).doc; ed.apply({ ...E.paras(doc, ed.sel, () => ({ align: a })), sel: ed.sel }, 'edit', { follow: false }); };
+        this.menu(near, [['On the left', set(undefined), { icon: 'left', on: !o.side && al === 'left' }], ['In the middle', set('center'), { icon: 'center', on: !o.side && al === 'center' }], ['On the right', set('right'), { icon: 'right', on: !o.side && al === 'right' }], null, ['Text to the right of it', () => thing({ side: 'left' }), { icon: 'aside', on: o.side === 'left' }], ['Text to the left of it', () => thing({ side: 'right' }), { icon: 'beside', on: o.side === 'right' }]]);
+      };
+      return [b('left', 'Where it is', place, '', { 'aria-haspopup': 'menu' }), b('crop', 'Cut off the edges', () => this.cut()), b('caption', 'Caption', () => { ed.apply(E.addCaption(ed.doc, ed.pic)); ed.focus(); }), b('describe', 'Describe it for people who can’t see it', () => this.describe()), b('bin', 'Delete', () => { ed.apply(E.remove(ed.doc, ed.sel)); ed.focus(); })];
+    },
+    /** How the text and the paragraph look, where the keyboard was. What is selected stays in sight above it. */
+    tray() {
+      if (this.format) return this.trayShut(true);
+      const { ed } = this, wrote = document.activeElement === ed.edit;
+      let part = this.trayAt || 'text';
+      this.shut();
+      ed.edit.inputMode = 'none'; // the cursor stays and the keyboard goes
+      if (wrote) { ed.edit.blur(); ed.edit.focus({ preventScroll: true }); ed.showSel(); }
+      const b = (name, label, is, act, draw) => { const e = h('button', { type: 'button', 'aria-label': label, 'aria-pressed': 'false', onclick: () => { act(); f.draw(); } }, pic(draw || name)); e.is = is; return e; };
+      const row = (label, ...kids) => h('div', { class: 'line' }, label && h('span', {}, label), kids), goes = (label, says, act) => { const v = h('span', { class: 'v' }), e = h('button', { type: 'button', class: 'line goes', onclick: (x) => act(x.currentTarget) }, h('span', {}, label), v, pic('below')); e.lastChild.innerHTML = DRAW.down; e.says = () => says(v); return e; };
+      const look = (k, v = 1) => () => ed.look(k, v), now = () => ed.now(), para = () => E.get(ed.doc, ed.sel.h.id).a, lay = (o) => () => ed.paras(() => o), swatch = (k, none) => (v) => { const c = now()[k]; v.textContent = c ? '' : none; v.classList.toggle('ink', !!c); v.style.setProperty('--with', c ? D.draw[k === 'mark' ? 'wash' : 'ink'](c) : ''); };
+      const size = h('b', {}), step = (d) => () => { const i = this.sizeNow(), n = Math.max(4, Math.min(400, Math.round(i) + d)); ed.look('size', n === this.usual() ? null : n); };
+      const parts = {
+        text: [goes('Style', (v) => { v.textContent = STYLES.find(([s]) => s === para().style)[1]; }, (e) => this.styles(e)),
+          row('', h('div', { class: 'keys' }, b('bold', 'Bold', () => now().b, look('b')), b('italic', 'Italic', () => now().i, look('i')), b('underline', 'Underline', () => now().u, look('u')), b('strike', 'Strike through', () => now().s, look('s')), b('raise', 'Raised', () => now().up === 'super', look('up', 'super')), b('lower', 'Lowered', () => now().up === 'sub', look('up', 'sub')))),
+          row('Size', h('div', { class: 'step' }, b('minus', 'Smaller', null, step(-1)), h('button', { type: 'button', class: 'size', 'aria-label': 'Text size', onclick: (e) => this.sizes(e.currentTarget) }, size), b('add', 'Larger', null, step(1)))),
+          goes('Text color', swatch('color', 'Usual'), (e) => this.colours(e, 'color', COLOURS)), goes('Highlight', swatch('mark', 'None'), (e) => this.colours(e, 'mark', MARKS)),
+          goes('Letters', (v) => { v.textContent = { serif: 'With serifs', mono: 'Typewriter' }[now().font] || 'Plain'; }, (e) => this.menu(e, [['Plain', null], ['With serifs', 'serif'], ['Typewriter', 'mono']].map(([n, v]) => [n, () => ed.look('font', v), { on: (now().font || null) === v }]))),
+          h('button', { type: 'button', class: 'line', onclick: () => ed.plain() }, 'Clear formatting')],
+        para: [row('', h('div', { class: 'keys' }, [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justified']].map(([v, n]) => b(v, n, () => (para().align || 'left') === v, lay({ align: v === 'left' ? undefined : v }))))),
+          row('', h('div', { class: 'keys' }, [['bullet', 'Bulleted list'], ['number', 'Numbered list'], ['check', 'Checklist']].map(([v, n]) => b(v, n, () => para().list === v, () => ed.do('toggleList', v))), b('outdent', 'Less indent', null, () => ed.do('indent', -1)), b('indent', 'More indent', null, () => ed.do('indent', 1)))),
+          goes('Space between lines', (v) => { v.textContent = { 1.15: 'Tight', 1.8: 'Wide', 2.2: 'Double' }[para().line] || (para().line ? String(para().line) : 'Usual'); }, (e) => this.menu(e, [['Usual', undefined], ['Tight', 1.15], ['Wide', 1.8], ['Double', 2.2]].map(([n, v]) => [n, lay({ line: v }), { on: para().line === v }]))),
+          row('Move the paragraph', h('div', { class: 'keys' }, b('up', 'Up', null, () => ed.do('shift', -1)), b('below', 'Down', null, () => ed.do('shift', 1)))), goes('Change how styles look', () => {}, () => { this.trayShut(); this.looks(); })],
+      };
+      const body = h('div', { class: 'body' }), tabs = [['text', 'Text'], ['para', 'Paragraph']].map(([k, n]) => h('button', { type: 'button', role: 'tab', 'data-part': k, onclick: () => { part = this.trayAt = k; body.replaceChildren(...parts[k]); body.scrollTop = 0; f.draw(); } }, n));
+      const f = this.format = h('div', { class: 'docs-format', role: 'group', 'aria-label': 'How the text looks' }, h('header', { role: 'tablist' }, tabs, h('button', { type: 'button', class: 'shut', 'aria-label': 'Close', onclick: () => this.trayShut(true) }, pic('close'))), body);
+      f.draw = () => {
+        for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.part === part));
+        size.textContent = String(this.sizeNow());
+        for (const e of body.querySelectorAll('button')) { if (e.is) e.setAttribute('aria-pressed', String(!!e.is())); else e.removeAttribute('aria-pressed'); e.says?.(); }
+      };
+      f.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // the text keeps the cursor
+      body.replaceChildren(...parts[part]);
+      this.b.format.setAttribute('aria-expanded', 'true');
+      ed.root.append(f);
+      f.draw();
+      if (!still()) f.animate([{ transform: 'translateY(40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 160, easing: EASE });
+      requestAnimationFrame(() => { if (!ed.shut && this.format === f) ed.reveal(); });
+    },
+    /** With `write` the keyboard comes back. */
+    trayShut(write) {
+      const { ed } = this;
+      if (!this.format) return;
+      this.format.remove(); this.format = null;
+      this.b.format.setAttribute('aria-expanded', 'false');
+      ed.edit.inputMode = '';
+      ed.edit.blur(); // a field that has the cursor already doesn't ask for the keyboard
+      if (write) { ed.edit.focus({ preventScroll: true }); ed.showSel(); }
     },
 
     // ---- after pasting ----------------------------------------------------------------------------------------------------------------------------------
