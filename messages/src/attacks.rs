@@ -520,6 +520,8 @@ fn a_hostile_contact_breaks_nothing() {
             file: File { name: "../../etc/x".into(), size: 10, parts: vec![[1; 32]], ..Default::default() },
             reply: None,
             gone: 0,
+            text: "words\u{202e}".into(),
+            effect: 200,
         },
     ];
     let mut s = 4242u64;

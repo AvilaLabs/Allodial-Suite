@@ -18,9 +18,11 @@ use suite_messages::bell::Ended;
 use suite_messages::change::Rows;
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::games::Begins;
-use suite_messages::phone::{Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State};
+use suite_messages::phone::{
+    piece_key, Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State,
+};
 use suite_messages::tree::{Branch, CHAT, GENERATIONS};
-use suite_messages::turn::Keep;
+use suite_messages::turn::{Change, Keep};
 use suite_messages::what::{File, Id, What};
 use suite_messages::{old, prove};
 
@@ -120,6 +122,10 @@ fn bytes(s: &str) -> Result<Vec<u8>, String> {
     b.map(|c| u8::from_str_radix(c?, 16).ok()).collect::<Option<_>>().ok_or_else(|| "This isn't a move.".into())
 }
 
+fn said(p: Problem) -> String {
+    p.to_string()
+}
+
 /// An invitation can have the code of the host behind it, so that somebody new needs nothing else. Letters aren't mixed up by
 /// this, as none of either contains an `o`.
 fn apart(s: &str) -> (String, Option<String>) {
@@ -194,6 +200,43 @@ impl Inner {
 
 fn change<T>(s: &Shared, f: impl FnOnce(&mut Phone, u64) -> Result<T, Problem>) -> Result<T, String> {
     s.change(f)
+}
+
+/// Seals a file and writes its parts down before anybody has to wait for it, and then `f` says what it is for.
+fn with_file<T>(
+    s: &Shared,
+    like: File,
+    bytes: &[u8],
+    f: impl FnOnce(&mut Phone, File, u64) -> Result<T, Problem>,
+) -> Result<T, String> {
+    let (file, parts) = Phone::cut(like, bytes, &mut random).map_err(said)?;
+    let parts: Vec<Change> = parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))).collect();
+    let r = (s.keep.write(&parts).map_err(|e| format!("This couldn't be written down. {e}")))
+        .and_then(|()| change(s, |p, now| f(p, file, now)));
+    if r.is_err() {
+        // Nothing names them, so they would lie there for ever.
+        let _ = s.keep.write(&parts.into_iter().map(|(k, _)| (k, None)).collect::<Vec<_>>());
+    }
+    r
+}
+
+/// The name of a file, what is in it, and for a picture its size and a small one.
+fn picked<'a>(a: &mut Args<'a>) -> Result<(File, &'a [u8]), String> {
+    let (name, bytes) = (a.text()?, a.bytes()?);
+    let (x, y, small) = (a.num::<u32>()?, a.num::<u32>()?, a.bytes()?);
+    if small.len() > suite_messages::what::SMALL_MOST {
+        return Err("The small picture is too large.".into());
+    }
+    let picture = (x > 0 && y > 0).then(|| (x, y, small.to_vec()));
+    Ok((File { name: name.into(), picture, ..Default::default() }, bytes))
+}
+
+/// A file of a message, of one that was opened again, or of what is attached.
+fn file_of(p: &Phone, n: u32, id: &Id) -> Option<File> {
+    let shown = p.shown.iter().find(|(k, e)| *k == n && e.id == *id).map(|(_, e)| e);
+    let e = p.contact(n).and_then(|c| c.entry(id)).or(shown);
+    let there = || p.aside(n).tray.into_iter().find(|t| t.id == *id).map(|t| t.file);
+    e.and_then(Entry::file).cloned().or_else(there)
 }
 
 impl App {
@@ -335,6 +378,14 @@ impl App {
                     if i.settings.name.is_empty() {
                         return Err("Write the name that others will see.".into());
                     }
+                    // Two phones with the same words would write over each other's address book, and the empty one could win.
+                    if let Some((f, _)) = self.last(&i, &device, None)? {
+                        return Ok(object(|j| {
+                            j.flag("before", true);
+                            j.num("contacts", f.contacts());
+                        })
+                        .into_bytes());
+                    }
                     let g = given(&answers(&device, &Given::requests(0, 0))?, 0, 0)?;
                     let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
                     self.settle(&mut i, phone)?;
@@ -414,7 +465,7 @@ impl App {
                             j.put("id", &hexed(&e.id));
                             j.num("at", e.at);
                             j.flag("mine", e.mine);
-                            j.put("text", e.text().unwrap_or(&short(e)));
+                            j.put("text", &line(e));
                         });
                     }
                 };
@@ -461,7 +512,7 @@ impl App {
             "voice" => {
                 let (n, bytes, long, wave, how) = (a.num()?, a.bytes()?, a.num()?, a.bytes()?.to_vec(), a.how()?);
                 let like = File { name: "voice.aac".into(), voice: Some((long, wave)), ..Default::default() };
-                let id = change(&s, |p, now| p.send_as(n, like, bytes, how, now, r))?;
+                let id = with_file(&s, like, bytes, |p, f, now| p.send_cut(n, f, "", how, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
             "forward" => {
@@ -478,14 +529,15 @@ impl App {
                     Some(f) => Phone::join(f, &mut |k| s.keep.get(k).ok()?).ok_or("The file isn't all here yet.")?,
                     None => vec![],
                 };
-                let id = change(&s, |p, now| {
-                    let how = How { gone: p.aside(to).gone, ..Default::default() };
-                    match (&text, file) {
-                        (_, Some(f)) => p.send_as(to, f, &whole, how, now, r),
-                        (Some(t), _) => p.write(to, t, how, now, r),
-                        _ => Err("This can't be sent on."),
+                let how = How { gone: lock(&s.phone).aside(to).gone, ..Default::default() };
+                let id = match (&text, file) {
+                    (_, Some(f)) => {
+                        let text = text.as_deref().unwrap_or_default();
+                        with_file(&s, f, &whole, |p, f, now| p.send_cut(to, f, text, how, now, r))?
                     }
-                })?;
+                    (Some(t), _) => change(&s, |p, now| p.write(to, t, how, now, r))?,
+                    _ => return Err("This can't be sent on.".into()),
+                };
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
             // For somebody who shall use the same host. Whoever has it can use it.
@@ -561,23 +613,29 @@ impl App {
                 change(&s, |p, now| p.react(n, to, mark, now, r)).map(ok)
             }
             "file" => {
-                let (n, name, bytes) = (a.num()?, a.text()?, a.bytes()?);
-                let (x, y, small, how) = (a.num::<u32>()?, a.num::<u32>()?, a.bytes()?, a.how()?);
-                if small.len() > suite_messages::what::SMALL_MOST {
-                    return Err("The small picture is too large.".into());
-                }
-                let picture = (x > 0 && y > 0).then(|| (x, y, small.to_vec()));
-                let id = change(&s, |p, now| p.send_file(n, name, bytes, picture, how, now, r))?;
+                let (n, (like, bytes), how) = (a.num()?, picked(&mut a)?, a.how()?);
+                let text = a.text().unwrap_or_default();
+                let id = with_file(&s, like, bytes, |p, f, now| p.send_cut(n, f, text, how, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            // Files for the next message. They are kept with the draft, and nothing goes out before they are sent.
+            "attach" => {
+                let (n, (like, bytes)) = (a.num()?, picked(&mut a)?);
+                let id = with_file(&s, like, bytes, |p, f, _| p.attach(n, f, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            "detach" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, _| p.detach(n, &id)).map(ok)
+            }
+            "send-tray" => {
+                let (n, ids, text, how) = (a.num()?, a.text()?, a.text()?, a.how()?);
+                let ids = ids.split(',').map(id).collect::<Result<Vec<_>, _>>()?;
+                change(&s, |p, now| p.send_tray(n, &ids, text, how, now)).map(ok)
             }
             "small" | "whole" => {
                 let (n, id) = (a.num()?, a.id()?);
-                let f = {
-                    let p = lock(&s.phone);
-                    let shown = p.shown.iter().find(|(k, e)| *k == n && e.id == id).map(|(_, e)| e);
-                    let e = p.contact(n).and_then(|c| c.entry(&id)).or(shown);
-                    e.and_then(Entry::file).cloned().ok_or("This file isn't here any more.")?
-                };
+                let f = file_of(&lock(&s.phone), n, &id).ok_or("This file isn't here any more.")?;
                 if what == "small" {
                     return Ok(f.picture.map(|p| p.2).unwrap_or_default());
                 }
@@ -766,8 +824,8 @@ impl App {
         }
     }
 
-    /// A new phone for somebody who has their words. The newest address book there is belongs to the phone they had last.
-    fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
+    /// The address book of the phone that somebody had last, and which phone of theirs that was.
+    fn last(&self, i: &Inner, device: &SoftDevice, lost: Option<u64>) -> Result<Option<(Found, u32)>, String> {
         let host = line::at(&i.settings.host);
         let (mut found, mut generation) = (None, 0);
         for g in 0..GENERATIONS {
@@ -780,8 +838,14 @@ impl App {
                 None => {}
             }
         }
-        let found =
-            found.ok_or("This server has no address book for these words. Is it the server that you used before?")?;
+        Ok(found.map(|f| (f, generation)))
+    }
+
+    /// A new phone for somebody who has their words.
+    fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
+        let (found, generation) = self
+            .last(i, device, lost)?
+            .ok_or("This server has no address book for these words. Is it the server that you used before?")?;
         let (contacts, left_out) = (found.contacts(), found.left_out.clone());
         let g = given(&answers(device, &found.requests(generation + 1))?, generation + 1, found.book.seal_generation)?;
         let phone = found.phone(g, clock(), &mut random).map_err(|e| e.to_string())?;
@@ -918,6 +982,20 @@ fn state(i: &Inner) -> String {
                     j.put("draft", &a.draft);
                     j.put("draft_reply", &a.reply.map(|r| hexed(&r)).unwrap_or_default());
                     j.num("drawn", a.drawn);
+                    j.list("tray", |j| {
+                        for t in &a.tray {
+                            j.object(|j| {
+                                j.put("id", &hexed(&t.id));
+                                j.put("name", &t.file.name);
+                                j.num("size", t.file.size);
+                                if let Some((x, y, _)) = t.file.picture {
+                                    j.num("x", x);
+                                    j.num("y", y);
+                                }
+                                j.flag("video", video(&t.file));
+                            });
+                        }
+                    });
                     if !a.face.is_empty() {
                         j.put("face", &hexed(&suite_core::crypto::sha256(&a.face)[..8]));
                     }
@@ -1021,17 +1099,21 @@ fn storage(p: &Phone) -> String {
     })
 }
 
+/// A message that was looked for. A file can be found by its name and by what was written to it.
+fn line(e: &Entry) -> String {
+    match (e.file().filter(|f| f.picture.is_none() && f.voice.is_none()), e.text()) {
+        (Some(f), Some(t)) => format!("{}: {t}", f.name),
+        (_, Some(t)) => t.into(),
+        _ => short(e),
+    }
+}
+
 fn short(e: &Entry) -> String {
     match &e.body {
         Body::Note(n) => note(*n).into(),
-        Body::Said(What::Text { effect, .. }) => {
-            // Something hidden stays hidden in the list too.
-            if *effect == 4 {
-                "Hidden message".into()
-            } else {
-                e.text().unwrap_or_default().chars().take(120).collect()
-            }
-        }
+        // Something hidden stays hidden in the list too.
+        Body::Said(What::Text { effect: 4, .. } | What::File { effect: 4, .. }) => "Hidden message".into(),
+        Body::Said(_) if e.text().is_some() => e.text().unwrap_or_default().chars().take(120).collect(),
         Body::Said(What::Taken) => if e.mine { "You unsent a message" } else { "They unsent a message" }.into(),
         Body::Said(What::File { file, .. }) if file.voice.is_some() => "Voice message".into(),
         Body::Said(What::File { file, .. }) if video(file) => "Video".into(),
@@ -1100,6 +1182,22 @@ fn rows(p: &Phone, c: &Contact, r: &Rows) -> String {
     })
 }
 
+/// All that it said before, the first one first.
+fn before(j: &mut Json, e: &Entry, first: &str) {
+    if e.edits.is_empty() {
+        return;
+    }
+    j.list("before", |j| {
+        let was = std::iter::once((e.at, first)).chain(e.edits.iter().map(|(at, t)| (*at, &t[..])));
+        was.take(e.edits.len()).for_each(|(at, t)| {
+            j.object(|j| {
+                j.num("at", at);
+                j.put("text", t);
+            });
+        });
+    });
+}
+
 fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
     j.object(|j| {
         j.put("id", &hexed(&e.id));
@@ -1134,18 +1232,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
             Body::Said(What::Text { text, reply: r, effect, gone }) => {
                 j.put("kind", "text");
                 j.put("text", e.text().unwrap_or(text));
-                if !e.edits.is_empty() {
-                    // All that it said before, the first one first.
-                    j.list("before", |j| {
-                        let was = std::iter::once((e.at, text)).chain(e.edits.iter().map(|(at, t)| (*at, t)));
-                        was.take(e.edits.len()).for_each(|(at, t)| {
-                            j.object(|j| {
-                                j.num("at", at);
-                                j.put("text", t);
-                            });
-                        });
-                    });
-                }
+                before(j, e, text);
                 let until = if e.mine { e.open_until() } else { [0; 2] };
                 j.num("until", until[0]);
                 j.num("back_until", until[1]);
@@ -1153,7 +1240,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 j.num("gone", gone);
                 reply(j, r);
             }
-            Body::Said(What::File { file, reply: r, gone }) => {
+            Body::Said(What::File { file, reply: r, gone, text, effect }) => {
                 j.put("kind", if file.voice.is_some() { "voice" } else { "file" });
                 let until = if e.mine { e.open_until() } else { [0; 2] };
                 j.num("until", until[0]);
@@ -1162,6 +1249,10 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                     j.num("long", long);
                     j.put("wave", &hexed(wave));
                 }
+                // Its name, and apart from that what was written to it.
+                j.put("words", e.text().unwrap_or_default());
+                before(j, e, text);
+                j.num("effect", effect);
                 j.put("text", &file.name);
                 j.num("size", file.size);
                 j.num("gone", gone);

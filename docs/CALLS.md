@@ -82,7 +82,7 @@ blocks in the lane, and one of them rings. Nobody asks for a bell of their own, 
   which ones are real.
 - *Bounds.* A connection may ring once in three seconds and the whole host sixty times a minute. The last sixteen are kept for 45 seconds, so a phone that had just lost its connection still rings.
 
-A line about the call also goes through the conversation as a record like any other. It is what shows *Missed call* later, and it rings by itself if it comes within 45 seconds and the bell didn't.
+A line about the call also goes through the conversation as a record like any other, of kind 44. It is what shows *Missed call* later, and it rings by itself if it comes within 45 seconds and the bell didn't.
 
 **A phone that is asleep.** Android stops the network of an app some time after the phone was put down [11]. There are three cases.
 

@@ -13,9 +13,10 @@ use suite_messages_run::app::{App, PEOPLE};
 
 const HELP: &str = "\
 state | talk|N | invite|NAME | accept|LETTERS|NAME | confirm|N|CODE | compared|N|1
-write|N|TEXT||EFFECT|SECONDS | react|N|ID|MARK | delete|N|ID | send|N|PATH | save|N|ID|PATH
+write|N|TEXT||EFFECT|SECONDS | react|N|ID|MARK | delete|N|ID | save|N|ID|PATH
 edit|N|ID|TEXT | take-back|N|ID | rows|N|SINCE|MOST| | find|WORDS|N or 0 | forward|N|ID|TO
-file|N|NAME|@PATH|WIDTH|HEIGHT|@SMALL PATH||0|0 | voice|N|@PATH|MS|@WAVE PATH||0|0 | set-face|N|0|@PATH     @ stands for what is in a file
+file|N|NAME|@PATH|WIDTH|HEIGHT|@SMALL PATH||0|0|TEXT | voice|N|@PATH|MS|@WAVE PATH||0|0 | set-face|N|0|@PATH     @ stands for what is in a file
+attach|N|NAME|@PATH|WIDTH|HEIGHT|@SMALL PATH | detach|N|ID | send-tray|N|ID,ID|TEXT||EFFECT|SECONDS | send|N|PATH|TEXT
 ask|N|ABOUT | prove|N|ID|1 | approve | refuse
 game|N|KIND|0 | play|N|ID|MOVE IN HEX | hide|N|ID|SHIPS IN HEX | game-at|N|ID|MOVE | watched|N|ID
 round|N|ID | found|N|ID|WORD | round-over
@@ -111,17 +112,19 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
         let out = match parts[..] {
             [""] => continue,
             ["quit"] => break,
-            ["send", n, path] => std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| {
+            ["send", n, path] | ["send", n, path, _] => std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| {
                 let name = path.rsplit('/').next().unwrap_or(path);
                 let mut a: Vec<Vec<u8>> = ["file", n, name].iter().map(|s| s.as_bytes().to_vec()).collect();
                 a.push(b);
-                a.extend(["0", "0", "", "", "0", "0"].iter().map(|s| s.as_bytes().to_vec()));
+                a.extend(
+                    ["0", "0", "", "", "0", "0", parts.get(3).unwrap_or(&"")].iter().map(|s| s.as_bytes().to_vec()),
+                );
                 app.call(&a)
             }),
             ["save", n, id, path] => run(&["whole", n, id])
                 .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
                 .map(|()| b"{}".to_vec()),
-            ["file" | "voice" | "set-face", ..] => parts
+            ["file" | "attach" | "voice" | "set-face", ..] => parts
                 .iter()
                 .map(|p| match p.strip_prefix('@') {
                     Some(path) => std::fs::read(path).map_err(|e| e.to_string()),

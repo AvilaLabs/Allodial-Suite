@@ -4,6 +4,8 @@ package org.avilalabs.allodialmessages;
 final class Unit {
     final Note[] notes;
     final Note n;
+    /** The one with the words: of several pictures it is the last. */
+    final Note w;
     final String key;
     /** The one above and the one below are from the same person, right before and after it. */
     boolean above, below;
@@ -18,6 +20,7 @@ final class Unit {
     Unit(Note[] notes) {
         this.notes = notes;
         n = notes[0];
+        w = notes[notes.length - 1];
         key = n.key;
     }
 

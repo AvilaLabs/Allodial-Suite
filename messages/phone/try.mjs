@@ -214,16 +214,48 @@ try {
   await plus();
   await press('Photos and videos', 1500);
   await picture('5-photos');
+  const files = async () => (await talk()).filter((e) => e.kind === 'file' && !e.mine);
   await press(/^Photo, /, 1200);
-  await picture('6-tray');
+  await sees('it is with the message that is being written', 'Photo. Tap to remove');
   await press(/^Smaller, /, 900);
+  await press('Add a message', 1200); await type('Look at this');
+  await picture('6-tray');
+  await sleep(4000);
+  check('choosing a photo and writing to it sends nothing', !(await files()).length, await files());
+  await noKeys();
   await press(SEND, 2500);
-  const photo = await until('it arrives in its original size', () => last((e) => e.kind === 'file' && !e.mine));
+  const photo = await until('it arrives with its words', () => last((e) => e.kind === 'file' && !e.mine && e.words === 'Look at this'));
+  check('as one message', (await files()).length === 1 && !(await talk()).some((e) => e.text === 'Look at this'), await files());
+  await sees('and stands here as one', /^You: Photo\. Look at this/);
   if (photo) {
     await until('all of it', () => say(`save|1|${photo.id}|${join(dir, 'got')}`).then(() => true));
     const got = readFileSync(join(dir, 'got'));
     check('it is the picture', got.length > png.length * 0.5, [got.length, png.length]);
     check('without the place', !got.includes(PLACE));
+  }
+  await picture('6-with-words');
+
+  console.log('\nA file');
+  writeFileSync(join(dir, 'plan.txt'), 'At eight, by the bridge.\n');
+  adb('push', join(dir, 'plan.txt'), '/sdcard/Download/plan.txt');
+  sh('content call --uri content://media --method scan_volume --arg external_primary');
+  await plus();
+  await press('File', 2500);
+  await press(/^plan\.txt/, 2500);
+  await sees('a file waits like a photo, with its name and its size', /^plan\.txt, 25 B\. Tap to remove/);
+  await press('Add a message', 1200); await type('For tonight'); await sleep(1500);
+  sh(`am force-stop ${APP}`);
+  await start();
+  await press(/^Ben/, 1200);
+  await sees('it is still there after the app was killed', /^plan\.txt, 25 B\. Tap to remove/);
+  await sees('and so is what was written to it', 'For tonight');
+  check('and nothing was sent', (await files()).length === 1, await files());
+  await press(SEND, 2500);
+  const file = await until('it arrives with its words', () => last((e) => e.kind === 'file' && e.text === 'plan.txt' && e.words === 'For tonight'));
+  check('as one message too', (await files()).length === 2 && !(await talk()).some((e) => e.text === 'For tonight'), await files());
+  if (file) {
+    await until('all of the file', () => say(`save|1|${file.id}|${join(dir, 'plan')}`).then(() => true));
+    check('it is the file', readFileSync(join(dir, 'plan')).equals(readFileSync(join(dir, 'plan.txt'))));
   }
 
   console.log('\nUnsending');
@@ -326,7 +358,7 @@ try {
 } catch (e) {
   check('it went through', false, e.stack);
 } finally {
-  sh('settings put system font_scale 1.0; settings put system user_rotation 0; wm size reset; wm density reset; cmd uimode night no; rm -f /sdcard/Pictures/place.png /data/local/tmp/seen.xml');
+  sh('settings put system font_scale 1.0; settings put system user_rotation 0; wm size reset; wm density reset; cmd uimode night no; rm -f /sdcard/Pictures/place.png /sdcard/Download/plan.txt /data/local/tmp/seen.xml');
   for (const p of ours) p.kill();
   rmSync(dir, { recursive: true, force: true });
 }

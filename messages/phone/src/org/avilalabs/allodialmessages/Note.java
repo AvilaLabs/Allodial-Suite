@@ -24,6 +24,8 @@ final class Note {
 
     final JSONObject e;
     final String id, kind, text, reply;
+    /** What somebody wrote: all of a text, and what goes with a photo or a file, whose name is in `text`. */
+    final String words;
     /** Under this one its row is found. It stays the same when a message that was written here gets its real number. */
     String key;
     final String[] marks = {"", ""};
@@ -44,6 +46,7 @@ final class Note {
         key = e.optString("key", opened ? id + "o" : id);
         kind = e.optString("kind");
         text = e.optString("text");
+        words = kind.equals("text") ? text : e.optString("words");
         reply = e.optString("reply");
         mine = e.optBoolean("mine");
         played = e.optBoolean("played");
@@ -70,9 +73,12 @@ final class Note {
 
     boolean hidden() { return effect == Sky.HIDDEN && !played && (!mine || e.optBoolean("show")); }
 
+    /** What it is, without what was written to it. */
+    String what() { return picture() ? e.optBoolean("video") ? "Video" : "Photo" : text; }
+
     String said() {
         return switch (kind) {
-            case "file" -> picture() ? e.optBoolean("video") ? "Video" : "Photo" : text;
+            case "file" -> hidden() ? "Hidden message" : words.isEmpty() ? what() : words;
             case "voice" -> "Voice message";
             case "ask" -> "Check who it is: " + text;
             default -> hidden() ? "Hidden message" : text;
@@ -82,7 +88,7 @@ final class Note {
     /** It can be asked for by the screen, and by a job that does it beforehand. */
     synchronized StaticLayout lay(Ink ink, int most) {
         if (layout != null && width == most) return layout;
-        String text = this.text;
+        String text = words;
         // One that is longer than a screen is shown in part, and a tap opens all of it.
         if (long_()) {
             int end = Math.min(text.length(), LONG), line = 0;
@@ -127,9 +133,9 @@ final class Note {
 
     private static final int LONG = 1100, LINES = 22;
 
-    boolean long_() { return is("text") && (text.length() > LONG + 300 || text.length() > LINES && text.chars().filter(c -> c == '\n').count() > LINES + 4); }
+    boolean long_() { return words.length() > LONG + 300 || words.length() > LINES && words.chars().filter(c -> c == '\n').count() > LINES + 4; }
 
-    String link(int i) { return text.substring(links[i], links[i + 1]); }
+    String link(int i) { return words.substring(links[i], links[i + 1]); }
 
     /** What the browser gets. */
     static String address(String link) {
