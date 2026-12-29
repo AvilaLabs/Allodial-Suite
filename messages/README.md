@@ -59,15 +59,43 @@ cargo run --release -p suite-messages-run -- person FOLDER 127.0.0.1:7600 2 Ben
 The number is one of the four sets of test words. It prints what you can write when it starts.
 
 
+## Calls
+
+A host with a code also connects calls. It uses the same port for them, but with UDP, so a firewall has to let both through. If UDP is blocked somewhere, calls
+go over the protected connection like everything else and are a little worse.
+
+A person in the terminal can call from a browser on the same computer. We tried Brave, and any browser built on Chromium should do. Write
+
+```
+calls|7642
+```
+
+and open the link that it prints. The page is only there for this computer and for whoever has the link. The browser asks for the microphone and the
+camera when you call or answer, and a red line stays at the top as long as they are on.
+
+Calls go through the host unless you say where this computer can be reached in your network. Then those whom you have checked can also connect directly, over
+that one address and UDP port. Both only while a call lasts.
+
+```
+calls|7642|192.168.1.20:7641
+```
+
+
 ## Tests
 
 ```
-cargo test -p suite-messages -p suite-messages-run
+cargo test -p suite-calls -p suite-host -p suite-messages -p suite-messages-run
 STORMS=1000-1400 cargo test --release -p suite-messages --test storm many -- --include-ignored
 ```
 
+`cargo test -p suite-calls --test network -- --nocapture` prints how calls do over made-up networks. `messages/tests/calls_page.py` lets two browsers without a
+window call each other, with sound and pictures that they make themselves.
+
 `messages/phone/try.mjs` goes through the app in an emulator, with a person in the terminal on the other side. It deletes the app there first and touches
 no other device. With a folder at the end it leaves a picture of each page, light and dark.
+
+`messages/phone/try_calls.mjs` does the same for calls, with a browser without a window as the other person. It also makes the screen of the emulator smaller
+until it is done, so that a slow computer keeps up.
 
 ```
 messages/phone/build.sh emulator

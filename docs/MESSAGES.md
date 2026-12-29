@@ -132,7 +132,13 @@ off is refused.
 **What you see** under a message is one of three things. It is on its way. It is at the host, which means that your phone read it back from there. Or
 it arrived, which means that the other phone has written it down. It doesn't say whether the person has looked at it.
 
-**Changing a message.** For an hour you can give a text other words, up to ten times, and for a day you can unsend a text, a picture or a file. The other
+**Photos, videos and files** go with the message that you are writing. You choose up to 20 of them, look at them over the field, take some out again, and
+write to them. Nothing leaves the phone before you tap Send. Until then they are kept with the draft, sealed like the messages, and they are still there if the
+app was closed in between. The words belong to the last of them and arrive in one bubble with it. A version of the app from before this shows a photo with words
+as a message that it can't read, so both phones need the new one.
+
+**Changing a message.** For an hour you can give a text other words, up to ten times. The words of a photo or a file change in the same way, and you can add
+some later or take them away. For a day you can unsend a text, a picture or a file. The other
 phone puts the new text in place and keeps what it said before, so nobody can change what you agreed to without you seeing it. What is
 unsent is erased on both phones, and a line says that something was there. The other person may have seen it before. The time is counted by the clock of the messages.
 Erasing works because the other program goes along with it, so it doesn't help against somebody whose program keeps everything.
@@ -146,8 +152,15 @@ microphone the first time, and Android shows when it is in use. The sound goes t
 **Links** are never fetched to show what is behind them, since that would tell the other end that you got the message. Tapping one shows the
 whole address first.
 
-**What only your phone knows.** The pictures you give people, a name that you change later, who is pinned or muted, and drafts are in the
+**What only your phone knows.** The pictures you give people, a name that you change later, who is pinned or muted, and drafts with what is attached to them are in the
 sealed notes on the phone and go nowhere else. Searching happens on the phone too, and what you look for isn't kept.
+
+**Note to self** is a conversation with yourself. You find it under the plus, and in the list once there is something in it. It takes text, photos, videos, voice
+messages and files. None of it goes to the host. There are no keys for it and no session, so the program has nothing to send it with, and it isn't in the address book of
+section 8. The program asks the host for the same things whether you write notes or not. So it also works without a network, and before you have added anybody. Photos and files
+are kept whole on the phone, sealed like the messages, and the hidden data comes out of pictures as section 6 says. You can change a note at any time, and the
+first version stays with the last ten. Notes can disappear, and old ones are sealed as in section 7. If you lose the phone, the notes are gone, and the
+words of your key don't bring them back. The app says that when you open them for the first time.
 
 **A copied phone.** If an old copy of the notes is put back, or a second copy runs somewhere, the program sees blocks at the host that carry its own tags and
 that it didn't write. If this happens while it catches up, it begins a new session, and the last one to do so counts. If it happens later, it stops
@@ -195,7 +208,7 @@ says so before you tap.
 
 **What is taken out of pictures.** Photos are made smaller, to 2048 pixels, unless you choose the original size. The hidden data, such as the place where they
 were taken, comes out either way. The same goes for a picture or a video that you send as a file. If the app doesn't know the format well enough to
-do that, it asks before it sends. A photo or video from the camera in the app isn't stored among the photos of the phone unless you save it there. A video can
+do that, it asks when you choose it. A photo or video from the camera in the app isn't stored among the photos of the phone unless you save it there. A video can
 have 60 MB, and the camera stops after two minutes.
 
 What the host learns:
@@ -205,7 +218,9 @@ What the host learns:
 - that each program stores a piece of 64 KB every hour, and in the app every six minutes for now (section 8), and when somebody fetches one, which is a new phone,
 - which programs are around whenever a certain other one is. On a host with few people that says a lot after a while.
 
-It doesn't learn who writes with whom, when somebody writes, how much, or how many contacts anybody has.
+A call is different. The host connects it, so it learns which two of its connections talk, when and for how long. [Calls](CALLS.md) says who learns what.
+
+Apart from calls it doesn't learn who writes with whom, when somebody writes, how much, or how many contacts anybody has.
 
 What a dishonest host can do is hold things back. It can lose every block or only those of one phone. The writer notices if its block isn't
 there when it reads the lane. If the host shows different things to different people, a message just doesn't arrive, and it is shown
@@ -253,6 +268,9 @@ in your place as in section 8.
 
 If the phone is lost or stolen, you take the device to a new one.
 
+If you type words that Messages already knows on this server, a new phone doesn't begin. It would write an empty address book over the real one. The app
+says that the key is in use and offers to move your contacts over.
+
 Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch. The app does it every six
 minutes for now, since it also sends ten times as often. It has your
 contacts, their public keys and the secret you share with each. It has no messages. It is written whether or not anything changed, because
@@ -287,7 +305,8 @@ and have to invite again.
 
 ## 9. Games
 
-There are thirteen: eight ball, sea battle, chess, four in a row, cups, checkers, reversi, dots and boxes, five in a row, mancala, and three with words. A game is a
+There are twenty: eight ball, sea battle, chess, four in a row, cups, checkers, reversi, dots and boxes, five in a row, mancala, liar's dice, draw and
+guess, three with words, archery, darts, basketball, mini golf and crokinole. A game is a
 card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. If the other one begins, you
 stay in the conversation until it is your turn. You see the moves that were made while you
 were away, one after another.
@@ -314,6 +333,37 @@ answered wrong has lost.
 **Balls.** In eight ball and cups a phone sends how you aimed and how hard you played, and not what came of it. Both work out the
 rest with whole numbers, so every phone gets exactly the same shot. A changed program can't invent a result, but it can aim perfectly. In the same way
 nothing stops anybody from asking a chess program.
+
+**Dice under a cup.** In liar's dice the dice come from both phones. Before the first round each makes a row of numbers in which every one is the hash of
+the next, and sends the first. When the cups are lifted each phone shows its next number, and the other one checks it. Your dice are a hash of your next
+number, which only your phone knows, and of the one the other side showed last. So nobody can choose their dice, change them after a bid, or work out what
+the other one has. A changed program can only refuse to lift its cup, and then the game stays open.
+
+**Drawings.** In draw and guess the word goes along with the drawing, so that a guess is answered at once and nobody waits for the other phone.
+The screen gets the word only when it was found or the five guesses are used up. A changed program could show it earlier.
+
+**Archery.** Both shoot at the same targets in the same wind, which comes from a number of each phone, and each of you shoots when it suits. The app
+sways the sight, and a phone sends where the sight was when the string was let go. Both work out the flight. An arrow is sent as a hash with a
+random number in it and a copy that only your own phone can read, and what is in it follows when both have shot their three. So you can't see
+how the other one did before it is your turn. A changed program can hold the sight still and correct for the wind.
+
+**Darts.** Both begin with 301 and throw three darts a turn. Whoever gets to exactly zero first has won, and the last dart needs no double. A phone
+sends how far to the side and how fast a dart was thrown, and both work out where it hits.
+
+**Basketball.** Each of you has 45 seconds, when it suits. The hoop moves in the later part, the same way for both, and the places to throw from are the
+same too. They come from a number of each phone. A phone notes every throw with its time and sends all of them at the end, first as a hash and then
+open, as in the word games. The clock doesn't stop when the app is left, and there is no second round. Both work out how the ball bounces off the
+rim and the board. One that goes in without touching anything counts three, and any other two.
+
+**Mini golf.** Four holes out of ten, some of them mirrored. The numbers of both phones choose them. One of you plays a hole to its end, then the other
+one plays it and the next, so you take turns at going first. A stroke is an angle, a strength, and where the moving parts were at that moment. Water
+costs one stroke more, and a hole ends after seven and then counts eight.
+
+**Crokinole.** Eight discs each, flicked from your side of a round board. If the other one has discs on the board, your shot has
+to touch one of them, directly or with another disc of yours. Otherwise your disc comes off, and those of yours that it touched. A disc in the hole
+counts 20, and at the end the rings count 15, 10 and 5.
+
+In all of these a changed program can aim better than a hand, as with the pool cue.
 
 **Words.** Anagrams, word hunt and letter blocks are played in rounds against the clock. You both get the same letters, and each of you plays
 when it suits. The letters come from a number of each phone, as in a coin toss, so neither of you can choose them, and they are there once the other
@@ -386,9 +436,11 @@ them. You can also look around with public test words. Everybody who knows those
 | A key of your own, and a protected connection to a host anywhere | built |
 | Text, replies, reactions, effects, photos, videos, a camera, files, disappearing messages | built |
 | Editing and unsending, voice messages, search, forwarding, pinned and muted people | built |
+| Notes to yourself | built. They are only on the phone, and nothing copies them to another one |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
-| Twelve games | built. Eight ball, cups and letter blocks can't be played with a screen reader |
+| Voice and video calls | built. [Calls](CALLS.md) says what was measured and what nobody has tried yet |
+| Twenty games | built. Eight ball, cups, letter blocks, draw and guess, archery, darts, basketball, mini golf and crokinole can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |
 | Messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |
@@ -406,7 +458,8 @@ in them is not what most people use, so tests by others don't cover it. These ar
 
 **How it was tested.** A simulator lets four people write, react, delete, send files, play and replace their phones, on a host that
 loses, repeats and holds back blocks, while programs stop in the middle of writing their notes, go offline for days, or get an old copy of them
-back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. The last long run had 3900
+back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. Some of these worlds are run twice, once with
+people who also write notes to themselves, and the host has to be asked for exactly the same both times. The last long run had 3900
 such worlds. Other tests take the part of the thief, the host, somebody in the middle and a hostile contact. 200 keys and signatures were
 compared with the Python in the Allodial Key repository, and they agree. The app was tried on two emulators with Android 15 that chatted, scanned
 each other's codes with the emulated camera, played a game, and replaced one of the two phones. An earlier version was tried by hand on a phone. How smoothly it

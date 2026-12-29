@@ -159,13 +159,15 @@ public final class Stay extends Service {
             // After a start, what nobody has looked at yet is told once more, without a sound.
             boolean more = was != null ? now > was : !first;
             if (front || p.optBoolean("muted") || p.optBoolean("mine") || !more && !first) continue;
+            // A missed call that rang here has a notification of its own.
+            if (p.optString("missed").equals("rang") && now == (was == null ? 0 : was) + 1) continue;
             m.notify(NEWS, n, says(p, now, !more));
         }
     }
 
     private Notification says(JSONObject p, int unread, boolean quiet) {
         int says = kept(this).getBoolean("lock", false) ? THAT : kept(this).getInt("says", WHO);
-        String much = unread == 1 ? "New message" : unread + " new messages";
+        String much = unread == 1 ? p.optString("missed").equals("late") ? p.optString("last") : "New message" : unread + " new messages";
         Notification bare = build("Messages", much, p, quiet).build();
         if (says == THAT) return bare;
         return build(People.name(p), says == ALL ? p.optString("last") : much, p, quiet).setVisibility(Notification.VISIBILITY_PRIVATE)

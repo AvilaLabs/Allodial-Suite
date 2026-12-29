@@ -255,7 +255,11 @@ fn stuck_and_lost() {
     assert!(t.a.purse.sure());
     let b = t.a.purse.rail.balance();
     assert_eq!((b.have, b.old, t.a.purse.rail.generation()), (had, had, Some(1)));
-    assert_eq!(t.a.purse.payments().filter(|p| p.1.mine).count(), 1, "Ben has told what was paid");
+    assert_eq!(
+        t.a.purse.payments().filter(|p| p.1.mine).count(),
+        2,
+        "Ben has told what was paid and what was taken back"
+    );
     t.act(Want::Move { all: true }, 1_000).unwrap();
     assert_eq!(t.a.send().unwrap(), 1);
     t.mine(1);

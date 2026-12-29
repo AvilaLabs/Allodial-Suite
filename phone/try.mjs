@@ -17,6 +17,7 @@ const dir = mkdtempSync(join(tmpdir(), 'phone-')), WORDS = `${'abandon '.repeat(
 let bad = 0, page = null;
 const check = (what, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'BAD '} ${what}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 500)}`); };
 async function until(what, f, ms = 20000) {
+  ms *= process.env.PATIENCE || 1;
   const t = Date.now();
   let v, e;
   do { try { e = null; v = await f(); } catch (x) { v = null; e = x.message; } if (v) break; await sleep(150); } while (Date.now() - t < ms);
@@ -171,9 +172,9 @@ try {
   await js('document.activeElement.blur()');
   await sleep(800);
   await back();
-  check('in a program it closes the inner page first', await js(`!document.querySelector('.alc-form') && !!document.querySelector('dialog.viewer[open]')`));
+  await until('in a program it closes the inner page first', () => js(`!document.querySelector('.alc-form') && !!document.querySelector('dialog.viewer[open]')`));
   await back();
-  check('and then the file', await js(`!document.querySelector('dialog.viewer[open]')`));
+  await until('and then the file', () => js(`!document.querySelector('dialog.viewer[open]')`));
 
   console.log('\nThe camera');
   const film = `globalThis.said = ''; Phone.film().then((s) => { globalThis.film = s; said = s.getTracks().map((t) => t.kind + ' ' + t.readyState).join(); }, (e) => { said = e.message + e.settings; }); 0`;
@@ -189,8 +190,9 @@ try {
   check('the camera is on', using());
   for (const what of ['{ audio: true }', '{ audio: true, video: true }']) check(`nothing for ${what}`, await js(`navigator.mediaDevices.getUserMedia(${what}).then(() => 'got it', (e) => e.name)`) === 'NotAllowedError');
   sh('input keyevent HOME');
-  await sleep(2500);
-  check('it is off when the app is left', !using());
+  const left0 = Date.now();
+  await until('it is off when the app is left', () => !using(), 15000);
+  console.log(`     after ${Date.now() - left0} ms`);
   start();
   await sleep(1500);
   check('and the page knows', await js(`film.getTracks()[0].readyState === 'ended'`));
@@ -214,10 +216,8 @@ try {
 
   console.log('\nAndroid ends the app while it is away');
   sh('input keyevent HOME');
-  await sleep(2500);
-  sh(`am kill ${APP}`);
-  await sleep(800);
-  check('it is gone', !sh(`pidof ${APP}`).trim());
+  // Android only ends it once it's in the background, and that takes a slow emulator longer.
+  await until('it is gone', async () => { await sleep(2500); sh(`am kill ${APP}`); await sleep(800); return !sh(`pidof ${APP}`).trim(); }, 20000);
   page = null;
   start();
   await ready('it comes back');

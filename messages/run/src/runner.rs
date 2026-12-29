@@ -6,8 +6,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suite_core::host::Host;
 use suite_core::Fail;
-use suite_messages::phone::Phone;
-use suite_messages::turn::Turn;
+use suite_messages::phone::{Phone, Problem};
+use suite_messages::turn::{Keep, Turn};
 
 #[derive(Default, Clone)]
 pub struct Line {
@@ -54,8 +54,34 @@ impl Shared {
         *g
     }
 
-    /// Until `stop` is set.
-    pub fn run(self: &Arc<Shared>, host: &dyn Host) {
+    /// Changes the phone's state, and gives an answer only when that is written down.
+    pub fn change<T>(&self, f: impl FnOnce(&mut Phone, u64) -> Result<T, Problem>) -> Result<T, String> {
+        let mut p = self.phone.lock().unwrap_or_else(|e| e.into_inner());
+        let out = f(&mut p, clock()).map_err(|p| p.to_string())?;
+        let c = p.changes();
+        if !c.is_empty() {
+            if let Err(e) = self.keep.write(&c) {
+                p.not_written(c);
+                return Err(format!("This couldn't be written down. {e}"));
+            }
+        }
+        drop(p);
+        self.news.notify_all();
+        Ok(out)
+    }
+
+    /// What time does to the notes to oneself. It writes only if there is something to write.
+    pub fn alone(&self) {
+        let mut p = self.phone.lock().unwrap_or_else(|e| e.into_inner());
+        p.tick_alone(clock(), &mut random);
+        let c = p.changes();
+        if !c.is_empty() && suite_messages::turn::Keep::write(&self.keep, &c).is_err() {
+            p.not_written(c);
+        }
+    }
+
+    /// Until `stop` is set. `after` is done after each turn.
+    pub fn run(self: &Arc<Shared>, host: &dyn Host, after: &dyn Fn()) {
         let mean = self.phone.lock().unwrap_or_else(|e| e.into_inner()).pace().max(1) as f64;
         // Reading more often than writing gives nothing away, since everybody reads all of it at this rhythm.
         let rest = Duration::from_secs_f64((mean / 2.0).min(5.0));
@@ -98,9 +124,11 @@ impl Shared {
             }
             // A round goes on without a host and without its page. Its end is written down with the next change if that fails now.
             p.rounds_over(clock(), clock_ms(), false);
+            p.tick_alone(clock(), &mut random);
             let _ = turn.save(&mut p);
             drop(p);
             self.news.notify_all();
+            after();
             if self.sleep(next) {
                 return;
             }

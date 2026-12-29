@@ -110,6 +110,9 @@ final class Store {
             if (plain == null) {
                 // It stays where it is, and nothing is written over it until somebody deletes it.
                 is = SHUT;
+                main.post(() -> {
+                    if (now == round) core.deaf(true);
+                });
                 return;
             }
             String own = new String(plain, StandardCharsets.UTF_8);
@@ -127,6 +130,9 @@ final class Store {
 
     /** False if there is something that can't be opened, for example after the key store was emptied. */
     static boolean fine() { return is != SHUT; }
+
+    /** True for the moment in which the file is being read or deleted. */
+    static boolean busy() { return is == READING; }
 
     static void write(Context c, Core core) {
         if (is != READY || !open(c)) return;
@@ -160,6 +166,7 @@ final class Store {
     static void delete(Context c, Core core) {
         Set.put(c, "falls", 0);
         core.leave();
+        core.deaf(false);
         core.own("");
         recent.clear();
         last = "\n" + core.own();

@@ -62,7 +62,7 @@ final class Show {
         busy = true;
         int k = at, turn = ++turnOf;
         String id = e.optString("id");
-        boolean rolls = e.optInt("game") == Games.EIGHT || e.optInt("game") == Games.CUPS;
+        boolean rolls = Games.rolls(e.optInt("game"));
         on.act(() -> new Step(Core.json("game-at", n, id, k), rolls ? Core.run("track", n, id, k) : new byte[0]), s -> {
             if (turn != turnOf) return;
             // An answer to a shot belongs to whoever shot.
@@ -109,7 +109,7 @@ final class Show {
                 JSONArray a = whole.optJSONArray("all");
                 int from = whole.optInt("from");
                 steps = new Step[a.length()];
-                boolean rolls = plays && (kind == Games.EIGHT || kind == Games.CUPS);
+                boolean rolls = plays && Games.rolls(kind);
                 for (int i = 0; i < steps.length; i++)
                     steps[i] = new Step(a.optJSONObject(i), rolls ? Core.run("demo-track", kind, from + i) : new byte[0]);
                 return whole;

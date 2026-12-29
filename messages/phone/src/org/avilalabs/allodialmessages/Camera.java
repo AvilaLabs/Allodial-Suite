@@ -57,7 +57,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
     private static final int BITS = 3_700_000, LONGEST = 120_000;
     private static final long FILE = 59L << 20;
 
-    interface Taken { void send(byte[] whole, Bitmap look, boolean video); }
+    interface Taken { void send(byte[] whole, String words, boolean video); }
 
     private final MainActivity on;
     private final Taken taken;
@@ -65,6 +65,8 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
     private final TextureView live;
     private final ImageView still;
     private final LinearLayout top, foot, modes, choice;
+    /** What is written to it. */
+    private final android.widget.EditText words;
     private final TextView said, photo, video;
     private final ImageView flash, flip, save;
     private final Shutter shutter;
@@ -140,6 +142,24 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         modes.addView(photo);
         modes.addView(video);
         Look.add(foot, modes, 6);
+        words = new android.widget.EditText(on);
+        words.setHint("Add a message");
+        words.setTextSize(16.5f);
+        words.setTextColor(-1);
+        words.setHintTextColor(0xb3ffffff);
+        words.setBackground(Look.round(0x99202020, Look.dp(on, 23)));
+        words.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            | android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        words.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        words.setMaxLines(4);
+        words.setMinHeight(Look.dp(on, 48));
+        words.setGravity(Gravity.CENTER_VERTICAL);
+        words.setPadding(Look.dp(on, 17), Look.dp(on, 10), Look.dp(on, 17), Look.dp(on, 11));
+        words.addTextChangedListener(new Coin());
+        words.setVisibility(GONE);
+        Look.add(foot, words, 0);
+        LinearLayout.LayoutParams wide = (LinearLayout.LayoutParams) words.getLayoutParams();
+        wide.setMargins(Look.dp(on, 20), 0, Look.dp(on, 20), Look.dp(on, 12));
         choice = Look.row(on);
         choice.setPadding(Look.dp(on, 20), 0, Look.dp(on, 20), 0);
         choice.setVisibility(GONE);
@@ -193,7 +213,8 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
     @Override public void fit(Insets b, int keys) {
         int s = Look.dp(on, 4);
         top.setPadding(b.left + s, b.top + s, b.right + s, 0);
-        foot.setPadding(b.left, 0, b.right, b.bottom + Look.dp(on, 10));
+        // Only the foot goes up with the keyboard, so the picture stays where it is.
+        foot.setPadding(b.left, 0, b.right, Math.max(b.bottom, keys) + Look.dp(on, 10));
     }
 
     @Override public void back() {
@@ -217,7 +238,8 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
     @Override public boolean dispatchTouchEvent(MotionEvent m) { return !closing && super.dispatchTouchEvent(m); }
 
     @SuppressLint("ClickableViewAccessibility") @Override public boolean onTouchEvent(MotionEvent m) {
-        if (!looking) pinch.onTouchEvent(m);
+        if (looking && m.getActionMasked() == MotionEvent.ACTION_UP && words.hasFocus()) on.hideKeys();
+        else if (!looking) pinch.onTouchEvent(m);
         else if (film != null && m.getActionMasked() == MotionEvent.ACTION_UP) {
             if (film.at() >= film.length() - 80) film.to(0);
             film.press();
@@ -244,6 +266,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         modes.setVisibility(looking ? GONE : filming ? INVISIBLE : VISIBLE);
         ((View) shutter.getParent()).setVisibility(looking ? GONE : VISIBLE);
         choice.setVisibility(looking ? VISIBLE : GONE);
+        words.setVisibility(looking ? VISIBLE : GONE);
         flip.setVisibility(filming || !two ? INVISIBLE : VISIBLE);
         flash.setVisibility(looking || !canLight ? GONE : VISIBLE);
         save.setVisibility(looking ? VISIBLE : GONE);
@@ -649,6 +672,8 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
     // -- what becomes of it
 
     private void retake() {
+        // What was written stays for the next one.
+        on.hideKeys();
         looking = wants = begins = false;
         got = null;
         look = null;
@@ -670,7 +695,8 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
             wants = true; // it is still being read
             return;
         }
-        taken.send(got, look, film != null);
+        on.hideKeys();
+        taken.send(got, words.getText().toString().trim(), film != null);
         close();
     }
 

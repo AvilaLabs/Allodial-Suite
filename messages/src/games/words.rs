@@ -11,12 +11,12 @@
 //! the time is over, and is kept in `Round`.
 
 use super::list::{board, Board, Shape};
-use super::{End, Rules, View};
+use super::{End, Rules, Timed, View};
 use crate::seal::{hash, Key};
 use std::sync::Arc;
 
 /// The letters turn over before the clock runs, and a word that was on its way still counts. In milliseconds.
-pub const LEAD: u64 = 1200;
+const LEAD: u64 = 1200;
 pub const GRACE: u64 = 1500;
 
 /// A round that is going on here.
@@ -96,44 +96,6 @@ impl Words {
         b.words.iter().enumerate().filter(|(i, _)| has(found, *i)).map(|(_, w)| self.worth(w.text.len())).sum()
     }
 
-    /// A round that is just beginning.
-    pub fn round(&self, now: u64) -> Round {
-        Round { began: now, found: vec![0; self.board().words.len().div_ceil(8)] }
-    }
-
-    pub fn is_fresh(&self, who: usize) -> bool {
-        !self.sides[who].began
-    }
-
-    /// Whether this side has begun and isn't done.
-    pub fn is_on(&self, who: usize) -> bool {
-        self.sides[who].began && self.sides[who].hidden.is_none()
-    }
-
-    /// Whether the clock has run out, `more` milliseconds ago. If it was set back to before the beginning, it has too.
-    pub fn is_over(&self, r: &Round, now: u64, more: u64) -> bool {
-        now < r.began || now >= r.began + LEAD + self.time() + more
-    }
-
-    /// Notes a word, if it is one that can be made and there is time.
-    pub fn find(&self, r: &mut Round, word: &str, now: u64) -> bool {
-        if now < r.began || now > r.began + LEAD + self.time() + GRACE {
-            return false;
-        }
-        let b = self.board();
-        let Ok(i) = b.words.binary_search_by(|w| w.text.as_str().cmp(word)) else { return false };
-        let Some(byte) = r.found.get_mut(i / 8) else { return false };
-        *byte |= 1 << (i % 8);
-        true
-    }
-
-    /// The move that says what was found, without telling it. Without a round nothing was.
-    pub fn done(&self, own: &Key, r: Option<&Round>) -> Vec<u8> {
-        let found = r.map_or_else(|| self.round(0).found, |r| r.found.clone());
-        let h = hide(&found, &salt(own, &found));
-        [&h[..], &mask(own, &h, &found)].concat()
-    }
-
     /// The words that most people know.
     pub fn known(&self) -> impl Iterator<Item = String> {
         let b = self.board();
@@ -142,13 +104,6 @@ impl Words {
             .map(|i| b.words[i].text.clone())
             .collect::<Vec<_>>()
             .into_iter()
-    }
-
-    /// The words of a round so far.
-    pub fn names(&self, r: &Round) -> String {
-        let b = self.board();
-        let found = b.words.iter().enumerate().filter(|(i, _)| has(&r.found, *i));
-        found.map(|(_, w)| &w.text[..]).collect::<Vec<_>>().join(" ")
     }
 
     /// Our own words, from the copy that only we can read.
@@ -164,6 +119,57 @@ impl Words {
 
     fn both_done(&self) -> bool {
         self.sides.iter().all(|s| s.hidden.is_some())
+    }
+}
+
+impl Timed for Words {
+    /// A round that is just beginning.
+    fn round(&self, now: u64) -> Round {
+        Round { began: now, found: vec![0; self.board().words.len().div_ceil(8)] }
+    }
+
+    fn is_fresh(&self, who: usize) -> bool {
+        !self.sides[who].began
+    }
+
+    /// Whether this side has begun and isn't done.
+    fn is_on(&self, who: usize) -> bool {
+        self.sides[who].began && self.sides[who].hidden.is_none()
+    }
+
+    /// Whether the clock has run out, `more` milliseconds ago. If it was set back to before the beginning, it has too.
+    fn is_over(&self, r: &Round, now: u64, more: u64) -> bool {
+        now < r.began || now >= r.began + LEAD + self.time() + more
+    }
+
+    /// Notes a word, if it is one that can be made and there is time.
+    fn note(&self, r: &mut Round, word: &str, now: u64) -> bool {
+        if now < r.began || now > r.began + LEAD + self.time() + GRACE {
+            return false;
+        }
+        let b = self.board();
+        let Ok(i) = b.words.binary_search_by(|w| w.text.as_str().cmp(word)) else { return false };
+        let Some(byte) = r.found.get_mut(i / 8) else { return false };
+        *byte |= 1 << (i % 8);
+        true
+    }
+
+    /// The move that says what was found, without telling it. Without a round nothing was.
+    fn done(&self, own: &Key, r: Option<&Round>) -> Vec<u8> {
+        let found = r.map_or_else(|| self.round(0).found, |r| r.found.clone());
+        let h = hide(&found, &salt(own, &found));
+        [&h[..], &mask(own, &h, &found)].concat()
+    }
+
+    /// The words of a round so far.
+    fn told(&self, r: &Round) -> String {
+        let b = self.board();
+        let found = b.words.iter().enumerate().filter(|(i, _)| has(&r.found, *i));
+        found.map(|(_, w)| &w.text[..]).collect::<Vec<_>>().join(" ")
+    }
+
+    fn lead(&self) -> u64 {
+        LEAD
     }
 }
 
@@ -207,6 +213,10 @@ impl Rules for Words {
             [true, true] => End { won: None, why: "changed" },
             [a, _] => End { won: Some(usize::from(a)), why: "changed" },
         })
+    }
+
+    fn timed(&self) -> Option<&dyn Timed> {
+        Some(self)
     }
 
     fn answer(&self, who: usize, own: &Key) -> Option<Vec<u8>> {

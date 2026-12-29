@@ -32,7 +32,7 @@ final class Panel extends LinearLayout implements Keys.Around {
     Panel(Context c, Core core) {
         super(c);
         setOrientation(VERTICAL);
-        setBackgroundColor(Set.ground(c));
+        setBackgroundColor(Tone.of(c).ground);
         // Two thumbs do two things at once only among the keys.
         setMotionEventSplittingEnabled(false);
         typist = new Typist(c, core);
@@ -41,11 +41,21 @@ final class Panel extends LinearLayout implements Keys.Around {
         place.addView(keys);
         addView(place);
         setOnApplyWindowInsetsListener((v, in) -> {
-            Insets b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
-            keys.bottom(b.bottom);
-            setPadding(b.left, 0, b.right, 0);
+            bars(in);
             return in;
         });
+    }
+
+    private void bars(WindowInsets in) {
+        Insets b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+        if (b.bottom != keys.bottom()) {
+            keys.bottom(b.bottom);
+            // This often comes in the middle of the very first layout. What is around the keys then keeps the height it had before, and the
+            // lowest row would stay under the bar.
+            for (android.view.ViewParent p = keys.getParent(); p instanceof View v; p = v.getParent()) v.forceLayout();
+            post(keys::requestLayout);
+        }
+        setPadding(b.left, 0, b.right, 0);
     }
 
     void start(InputConnection to, EditorInfo info, boolean again) {
@@ -54,8 +64,9 @@ final class Panel extends LinearLayout implements Keys.Around {
         closeSearch();
         if (!again) letters();
         typist.start(to, info, again);
-        setBackgroundColor(Set.ground(getContext()));
         keys.renew();
+        if (!again) keys.fresh();
+        setBackgroundColor(keys.tone.ground);
     }
 
     void leave() {
@@ -77,7 +88,7 @@ final class Panel extends LinearLayout implements Keys.Around {
 
     /** The emoji grow out of their key, and go back into it. Null if nothing should move. */
     private Animator opening(View v, boolean in, Runnable then) {
-        if (!Look.moves() || !keys.isAttachedToWindow() || !in && !v.isAttachedToWindow() || Set.look(getContext()) == Skin.PRESENT) return null;
+        if (!Look.moves() || !keys.isAttachedToWindow() || !in && !v.isAttachedToWindow()) return null;
         int[] from = keys.smile();
         float far = (float) Math.hypot(Math.max(from[0], getWidth() - from[0]), from[1]), near = Look.dp(getContext(), 18);
         Animator a = ViewAnimationUtils.createCircularReveal(v, from[0], from[1], in ? near : far, in ? far : near);
@@ -127,7 +138,7 @@ final class Panel extends LinearLayout implements Keys.Around {
         search.setMinimumHeight(Look.dp(c, 50));
         asked = Look.field(c, "Search emoji", true);
         asked.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        asked.setBackground(Look.round(c.getColor(R.color.cap), Look.dp(c, 12)));
+        asked.setBackground(Look.round(keys.tone.foot, Look.dp(c, 20)));
         asked.setPadding(Look.dp(c, 14), Look.dp(c, 6), Look.dp(c, 14), Look.dp(c, 6));
         asked.setMinHeight(Look.dp(c, 40));
         asked.setShowSoftInputOnFocus(false);

@@ -107,6 +107,7 @@ public final class MainActivity extends Activity {
         if (panel != null) core.leave();
         panel = null;
         practice = null;
+        keep(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED);
         root.removeAllViews();
         View v = switch (to) {
             case TRY -> {
@@ -123,10 +124,14 @@ public final class MainActivity extends Activity {
         root.requestApplyInsets();
     }
 
+    private void keep(int state) { getWindow().setSoftInputMode(state | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); }
+
     /** A keyboard in the page, which writes into this field. */
     Panel panel(LinearLayout below, EditText into) {
         panel = new Panel(this, core);
         into.setShowSoftInputOnFocus(false);
+        // Coming back from another app, Android would put its own keyboard over this one, and nothing here would hear of a touch.
+        keep(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         below.addView(panel, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         return panel;
     }
@@ -205,10 +210,8 @@ public final class MainActivity extends Activity {
         choose(k, "Width", Set.hand(this), new String[] {"Full", "For the left hand", "For the right hand"}, i -> Set.put(this, "hand", i));
         flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
         flip(k, "Show the key over the finger", null, "preview", true);
-        if (Set.tries(this)) {
-            flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
-            choose(k, "Look", Set.look(this), new String[] {"As it was", "Sheet", "Stones"}, i -> Set.put(this, "look", i));
-        }
+        flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
+        choose(k, "Color of the ground", Math.min(Set.tint(this), Tone.names().length - 1), Tone.names(), i -> Set.put(this, "tint", i));
         slide(k, "Buzz", Set.buzz(this) < 0 ? -10 : Set.buzz(this), -10, 100, 10, i -> i < 0 ? "As the phone does" : i == 0 ? "None" : i + " %", i -> {
             Set.put(this, "buzz", i < 0 ? -1 : i);
             Buzz.press(root);
@@ -264,7 +267,11 @@ public final class MainActivity extends Activity {
 
     private View learned() {
         LinearLayout c = column("What it has learned", true);
-        Look.add(c, Look.text(this, "All of this is in one sealed file on this phone. The key to it is in the phone's key store and never leaves it.", 16,
+        // Opened before the file was read, it would say that there is nothing.
+        if (Store.busy()) c.postDelayed(() -> {
+            if (c.isAttachedToWindow()) show(LEARNED);
+        }, 150);
+        Look.add(c, Look.text(this, "All of this is in one sealed file on this phone. Only this phone's key store can work out the key to it.", 16,
             R.color.mid), 12);
         if (!Store.fine()) Look.add(c, Look.text(this, "The file can't be opened, so nothing is learned now. If you delete it, it begins anew.", 16, R.color.red), 10);
         if (Set.all(this).getInt("falls", 0) > 3) Look.add(c, Look.text(this, "The keyboard stopped several times in a row, so it goes on without this. "

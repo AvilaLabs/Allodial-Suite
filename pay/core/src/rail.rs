@@ -58,6 +58,8 @@ pub enum Why {
     FeeTooHigh,
     /// It is over already, one way or the other.
     Over,
+    /// No coins that could go. They may still wait for a block.
+    Nothing,
     /// There is no such thing.
     Unknown,
     /// Taking back is for payments that are stuck.
@@ -78,7 +80,7 @@ pub enum Bad {
     Address = 2,
     Amount = 3,
     Signature = 4,
-    /// It can't go into the next block.
+    /// It has a lock, so it may have to wait for something.
     Later = 5,
     Fee = 6,
     /// Its coins are in another payment of theirs.
@@ -125,6 +127,7 @@ impl std::fmt::Display for Why {
             Why::Unsure => f.write_str("Your phone has to catch up first. It may not know everything that you paid."),
             Why::FeeTooHigh => f.write_str("The fee is more than a quarter of the amount."),
             Why::Over => f.write_str("This is over already."),
+            Why::Nothing => f.write_str("There is nothing to move now."),
             Why::Unknown => f.write_str("There is no such payment."),
             Why::NotStuck => f.write_str("This payment isn't stuck."),
             Why::Used => f.write_str("A later payment uses what came back from this one."),
@@ -132,6 +135,8 @@ impl std::fmt::Display for Why {
         }
     }
 }
+
+impl std::error::Error for Why {}
 
 /// What somebody wants to do with money.
 #[derive(Clone, PartialEq, Eq, Debug)]

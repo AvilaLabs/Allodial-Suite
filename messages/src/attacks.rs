@@ -465,6 +465,64 @@ fn old_messages_need_the_device() {
     assert_eq!(Phone::join(f, &mut |k| a.notes.get(k).unwrap()).unwrap(), b"what the file says");
 }
 
+/// Notes to oneself are sealed for the device too, and that goes on without a host.
+#[test]
+fn old_notes_to_oneself_need_the_device() {
+    let h = host();
+    let mut a = One::new(1, &h);
+    let n = a.with(|p, now, _| p.note_to_self(now));
+    a.say(n, "a very old secret");
+    let find = |o: &One, s: &[u8]| o.notes.lock().unwrap().values().any(|v| v.windows(s.len()).any(|w| w == s));
+    a.with(|p, now, r| p.tick_alone(now, r));
+    assert!(find(&a, b"a very old secret"));
+    *h.time.lock().unwrap() += 32 * DAY;
+    a.with(|p, now, r| p.tick_alone(now, r));
+    assert!(!find(&a, b"a very old secret") && a.texts(n).is_empty());
+    let ask = |g| a.device.answer(&Request::Everyday { wallet: SEAL, generation: g }, &mut |b| b.fill(1)).unwrap();
+    let mut p = a.phone.lock().unwrap();
+    let now = h.now().unwrap();
+    p.open_old(&ask(0), &ask(1), now, &mut |b| b.fill(3)).unwrap();
+    assert!(p.shown.len() == 1 && p.shown[0].0 == SELF && p.shown[0].1.text() == Some("a very old secret"));
+    p.tick_alone(now + 601, &mut |b| b.fill(3));
+    assert!(p.shown.is_empty() && p.sealed() == 1);
+    assert!(h.lanes.lock().unwrap().is_empty() && h.pieces.lock().unwrap().is_empty());
+}
+
+/// Whatever is written down under the number of the notes to oneself, nothing goes out for it and nobody can answer it.
+#[test]
+fn notes_to_oneself_never_get_a_session() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    a.say(n, "still on its way");
+    let forged = {
+        let mut p = a.phone.lock().unwrap();
+        let c = p.contacts.iter_mut().find(|c| c.n == n).unwrap();
+        assert!(c.session.is_some() && !c.queue.is_empty());
+        c.n = SELF;
+        let forged = c.write();
+        c.n = n;
+        forged
+    };
+    a.notes.lock().unwrap().insert(contact_key(SELF), forged);
+    let mut a = a.stolen(5);
+    {
+        let p = a.phone.lock().unwrap();
+        let c = p.contact(SELF).unwrap();
+        assert!(c.is_alone() && c.standing() == Standing::Alone && c.name != "them");
+        assert!(c.session.is_none() && c.queue.is_empty() && c.theirs.is_none() && c.mine.is_none());
+        assert!(c.owner.is_none() && c.hello.is_none() && c.answering.is_none() && c.hellos.is_empty());
+        assert_eq!(p.known().len(), 1);
+    }
+    a.say(SELF, "for nobody");
+    turns(&mut [&mut a, &mut b], 30);
+    assert_eq!(b.texts(k), [(false, "still on its way".into())]);
+    let p = a.phone.lock().unwrap();
+    let c = p.contact(SELF).unwrap();
+    assert!(c.session.is_none() && c.queue.is_empty() && c.log.len() == 1);
+}
+
 #[test]
 fn disappearing_messages_go_on_both_sides() {
     let h = host();
@@ -520,6 +578,8 @@ fn a_hostile_contact_breaks_nothing() {
             file: File { name: "../../etc/x".into(), size: 10, parts: vec![[1; 32]], ..Default::default() },
             reply: None,
             gone: 0,
+            text: "words\u{202e}".into(),
+            effect: 200,
         },
     ];
     let mut s = 4242u64;

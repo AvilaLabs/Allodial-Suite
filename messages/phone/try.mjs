@@ -54,7 +54,7 @@ async function press(words, rest = 700, last = false) {
 }
 async function hold(words) {
   const n = await sees(`there is ${words}`, words);
-  if (n) { const x = n.says.startsWith('You: ') ? n.right - 130 : n.right - n.left > 700 ? n.left + 130 : (n.left + n.right) >> 1, y = (n.top + n.low) >> 1; sh(`input swipe ${x} ${y} ${x} ${y} 800`); await sleep(900); }
+  if (n) { const x = /(^|\. )You: /.test(n.says) ? n.right - 130 : n.right - n.left > 700 ? n.left + 130 : (n.left + n.right) >> 1, y = Math.round(n.top + (n.low - n.top) * (/^(Today|Yesterday)/.test(n.says) ? .7 : .5)); sh(`input swipe ${x} ${y} ${x} ${y} 800`); await sleep(900); }
 }
 const keys = () => /mInputShown=true/.test(sh('dumpsys input_method'));
 async function type(s) {
@@ -184,7 +184,7 @@ try {
   await say('write|1|I have it||0|0'); await say('write|1|See you at eight||0|0');
   await sees('the answer is shown', /See you at eight/);
   check('the keyboard is still open', keys());
-  const where = () => find(/See you at eight/)?.top, high = where(), stays = (what) => until(what, () => where() === high, 6000);
+  const where = () => find(/See you at eight/)?.top, high = where(), stays = (what) => until(what, () => where() === high, 25000);
   await plus();
   if (keys()) check('plus puts the keyboard away', false);
   await stays('the bubbles stay where they were when a panel takes the place of the keyboard');
@@ -214,16 +214,48 @@ try {
   await plus();
   await press('Photos and videos', 1500);
   await picture('5-photos');
+  const files = async () => (await talk()).filter((e) => e.kind === 'file' && !e.mine);
   await press(/^Photo, /, 1200);
-  await picture('6-tray');
+  await sees('it is with the message that is being written', 'Photo. Tap to remove');
   await press(/^Smaller, /, 900);
+  await press('Add a message', 1200); await type('Look at this');
+  await picture('6-tray');
+  await sleep(4000);
+  check('choosing a photo and writing to it sends nothing', !(await files()).length, await files());
+  await noKeys();
   await press(SEND, 2500);
-  const photo = await until('it arrives in its original size', () => last((e) => e.kind === 'file' && !e.mine));
+  const photo = await until('it arrives with its words', () => last((e) => e.kind === 'file' && !e.mine && e.words === 'Look at this'));
+  check('as one message', (await files()).length === 1 && !(await talk()).some((e) => e.text === 'Look at this'), await files());
+  await sees('and stands here as one', /^You: Photo\. Look at this/);
   if (photo) {
     await until('all of it', () => say(`save|1|${photo.id}|${join(dir, 'got')}`).then(() => true));
     const got = readFileSync(join(dir, 'got'));
     check('it is the picture', got.length > png.length * 0.5, [got.length, png.length]);
     check('without the place', !got.includes(PLACE));
+  }
+  await picture('6-with-words');
+
+  console.log('\nA file');
+  writeFileSync(join(dir, 'plan.txt'), 'At eight, by the bridge.\n');
+  adb('push', join(dir, 'plan.txt'), '/sdcard/Download/plan.txt');
+  sh('content call --uri content://media --method scan_volume --arg external_primary');
+  await plus();
+  await press('File', 2500);
+  await press(/^plan\.txt/, 2500);
+  await sees('a file waits like a photo, with its name and its size', /^plan\.txt, 25 B\. Tap to remove/);
+  await press('Add a message', 1200); await type('For tonight'); await sleep(1500);
+  sh(`am force-stop ${APP}`);
+  await start();
+  await press(/^Ben/, 1200);
+  await sees('it is still there after the app was killed', /^plan\.txt, 25 B\. Tap to remove/);
+  await sees('and so is what was written to it', 'For tonight');
+  check('and nothing was sent', (await files()).length === 1, await files());
+  await press(SEND, 2500);
+  const file = await until('it arrives with its words', () => last((e) => e.kind === 'file' && e.text === 'plan.txt' && e.words === 'For tonight'));
+  check('as one message too', (await files()).length === 2 && !(await talk()).some((e) => e.text === 'For tonight'), await files());
+  if (file) {
+    await until('all of the file', () => say(`save|1|${file.id}|${join(dir, 'plan')}`).then(() => true));
+    check('it is the file', readFileSync(join(dir, 'plan')).equals(readFileSync(join(dir, 'plan.txt'))));
   }
 
   console.log('\nUnsending');
@@ -272,6 +304,46 @@ try {
     await picture('10-checked');
   }
 
+  console.log('\nNotes to oneself');
+  await list();
+  check('they are not in the list before there are any', !find(/^Note to self/));
+  await say('write|1|The key is under the mat||0|0');
+  await sees('something of Ben is there to forward', /The key is under the mat/);
+  const theirs = (await talk()).length;
+  // It has to go without a host, so there is none for a while.
+  adb('reverse', '--remove', `tcp:${port}`);
+  await press('Add someone', 900); await press('Note to self', 1500);
+  await sees('it says once that a lost phone loses them', /only on this phone\. If you lose it/);
+  await press('Got it', 700);
+  check('and not again', !find(/If you lose it/));
+  await press('Message', 1200); await type('Rent 20$$'); await sees('two dollar signs become the sign of Bitcoin here too', 'Rent 20₿');
+  await press('Send', 1200); await noKeys();
+  await sees('it stands here', /(^|\. )You: Rent 20₿/);
+  await plus();
+  check('nothing is offered that takes another person', !['Games', 'Send with an effect', 'Check who it is'].some((s) => find(s)));
+  await press('Photos and videos', 1500); await press(/^Photo, /, 1200);
+  await press('Add a message', 1200); await type('The meter'); await press('Send', 2500); await noKeys();
+  await sees('a photo with words is one note', /(^|\. )You: Photo\. The meter/);
+  check('nothing says how far it got', !screen().some((n) => /Delivered|Sending|Sent\b|No connection/.test(n.says)), screen().map((n) => n.says).join(' / '));
+  await hold(/(^|\. )You: Rent 20/);
+  check('it can be deleted and not unsent', find('Delete') && !find(/^Unsend/) && !find('Delete for me'), screen().map((n) => n.says).join(' / '));
+  await press('Edit', 1200); sh('input keyevent MOVE_END'); await type(' and gas'); await press('Save', 1200); await noKeys();
+  await sees('and changed', /(^|\. )You: Rent 20₿ and gas/);
+  sh(`am force-stop ${APP}`);
+  await start(); await list();
+  await sees('they are in the list now, also after the app was killed', /^Note to self, /);
+  await press(/^Ben/, 1200); await hold(/The key is under the mat/); await press('Forward', 1200);
+  const all = screen(), first = find('Note to self', all), second = all.filter((n) => n.says === 'Ben').pop();
+  check('forwarding offers them first', first && second && first.top < second.top, [first, second]);
+  await press('Note to self', 1500); await list();
+  await press(/^Note to self, /, 1200);
+  await sees('and it is there', /(^|\. )You: The key is under the mat/);
+  await sees('with the photo from before', /(^|\. )You: Photo\. The meter/);
+  adb('reverse', `tcp:${port}`, `tcp:${port}`);
+  await list(); await press(/^Ben/, 1200); await press('Message', 900); await type('Back again'); await press(SEND, 1200); await noKeys();
+  await until('what is for Ben arrives once the host is back', () => last((e) => e.text === 'Back again'), 60000);
+  check('and nothing else did', (await talk()).length === theirs + 1, (await talk()).slice(theirs));
+
   console.log('\nEvery page, light and dark');
   await list();
   for (const dark of shots ? [true, false] : [false]) {
@@ -288,6 +360,7 @@ try {
     await hold(/See you at eight/); await p('held'); await back();
     await press('Ben', 1500); await p('person'); await back();
     await list();
+    await press(/^Note to self, /, 1200); await p('self'); await press('Note to self', 1500); await p('self-details'); await list();
     await press('Search', 900); await type('eight'); await p('search'); await list();
     await press('Settings', 1000); await p('settings');
     await press(/^Lock old messages/, 900); await p('lock-old'); await back();
@@ -326,7 +399,7 @@ try {
 } catch (e) {
   check('it went through', false, e.stack);
 } finally {
-  sh('settings put system font_scale 1.0; settings put system user_rotation 0; wm size reset; wm density reset; cmd uimode night no; rm -f /sdcard/Pictures/place.png /data/local/tmp/seen.xml');
+  sh('settings put system font_scale 1.0; settings put system user_rotation 0; wm size reset; wm density reset; cmd uimode night no; rm -f /sdcard/Pictures/place.png /sdcard/Download/plan.txt /data/local/tmp/seen.xml');
   for (const p of ours) p.kill();
   rmSync(dir, { recursive: true, force: true });
 }

@@ -83,7 +83,10 @@ final class GamePage extends Page {
         board.changed = this::tools;
         place.addView(board);
         place.addOnLayoutChangeListener((v, a, t, r, b, oa, ot, or, ob) -> size(r - a, b - t));
-        c.addView(place, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout body = Look.column(on);
+        body.setClipChildren(false);
+        body.addView(place, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        c.addView(body, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         LinearLayout foot = Look.column(on);
         int side = Look.dp(on, 20);
         foot.setPadding(side, Look.dp(on, 4), side, Look.dp(on, 14));
@@ -103,7 +106,10 @@ final class GamePage extends Page {
         tools.setPadding(0, Look.dp(on, 10), 0, 0);
         foot.addView(tools);
         if (board.whole()) under(foot);
-        else c.addView(foot);
+        else {
+            body.addView(foot);
+            body.addOnLayoutChangeListener((v, a, t, r, b, oa, ot, or, ob) -> turn(body, foot, r - a, b - t));
+        }
         root.addView(c);
         party = new Party(on);
         root.addView(party);
@@ -133,6 +139,24 @@ final class GamePage extends Page {
         });
     }
 
+    /** A phone that lies on its side has little height, so the words and buttons stand beside the board. */
+    private void turn(LinearLayout body, View foot, int w, int h) {
+        boolean lying = w > h * 1.15f;
+        if (w <= 0 || h <= 0 || lying == (body.getOrientation() == LinearLayout.HORIZONTAL)) return;
+        body.setOrientation(lying ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        place.setLayoutParams(new LinearLayout.LayoutParams(lying ? 0 : LayoutParams.MATCH_PARENT, lying ? LayoutParams.MATCH_PARENT : 0, 1));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(lying ? Look.dp(on, 320) : LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        p.gravity = lying ? Gravity.CENTER_VERTICAL : Gravity.TOP;
+        foot.setLayoutParams(p);
+        sides(foot, lying);
+        body.post(body::requestLayout);
+    }
+
+    private void sides(View foot, boolean lying) {
+        int side = Look.dp(on, lying ? 8 : 20);
+        foot.setPadding(side, foot.getPaddingTop(), side, foot.getPaddingBottom());
+    }
+
     private void size(int w, int h) {
         if (w <= 0 || h <= 0) return;
         if (foot != null) {
@@ -142,6 +166,7 @@ final class GamePage extends Page {
             if (p.width == wide) return;
             p.width = wide;
             p.gravity = lying ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.BOTTOM;
+            sides(foot, lying);
             foot.post(foot::requestLayout);
             return;
         }
@@ -376,10 +401,23 @@ final class GamePage extends Page {
             on.command("found", n, id(), round[1]);
             return;
         }
+        if (round[0].equals("shot")) {
+            // It flies first. Whether it is noted in time is for the rules.
+            on.act(() -> {
+                Step.Track t = new Step.Track(Core.run("try", n, id(), round[1] + round[2]));
+                on.main.post(() -> board.fly(t));
+                return Core.run("found", n, id(), round[2]);
+            }, r -> { });
+            return;
+        }
         on.act(() -> {
             try {
                 if (round[0].equals("over")) return Core.run("round-over");
                 if (round[0].equals("round")) return Core.run("round", n, id());
+                if (!move.isEmpty() && Games.flies(e.optInt("game"))) {
+                    Step.Track t = new Step.Track(Core.run("try", n, id(), move));
+                    on.main.post(() -> board.fly(t));
+                }
                 return Core.run(move.startsWith("hide") ? "hide" : "play", n, id(), move.replace("hide", ""));
             } catch (Core.Problem x) {
                 on.main.post(show::refused);
@@ -402,7 +440,7 @@ final class GamePage extends Page {
         words();
         if (leaving) return;
         root.removeCallbacks(home);
-        if (moved && !stays) root.postDelayed(home, 900);
+        if (moved && !stays) root.postDelayed(home, Look.moves() && board.note().isEmpty() ? 900 : 2400);
         if (e.optInt("seen") < e.optInt("steps") || e.optInt("steps") == 0) on.command("watched", n, id());
         on.command("looked", n);
         if (Games.over(e) && !cheered.equals(id())) {
@@ -440,6 +478,7 @@ final class GamePage extends Page {
             return;
         }
         String now = Games.status(e, who), why = Games.more(e, who);
+        if (why.isEmpty()) why = board.note();
         if (!now.contentEquals(status.getText())) {
             status.setText(now);
             Look.rise(status, 6);

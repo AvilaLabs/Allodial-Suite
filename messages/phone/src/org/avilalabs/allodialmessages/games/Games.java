@@ -7,14 +7,25 @@ import org.json.JSONObject;
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
         SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13,
-        MANCALA = 14;
+        MANCALA = 14, LIAR = 15, SKETCH = 16;
+    static final int ARCHERY = 17, DARTS = 18, BASKET = 19, GOLF = 20, CROKINOLE = 21;
     static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
-        MANCALA};
+        MANCALA, LIAR, SKETCH,
+        ARCHERY, DARTS, BASKET, GOLF, CROKINOLE};
 
     private Games() { }
 
     /** Whether each plays a round of their own, whenever they want. */
-    static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS; }
+    static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS || kind == BASKET; }
+
+    /** Whether something flies or rolls as soon as the finger lets go. */
+    static boolean flies(int kind) { return kind >= ARCHERY && kind <= CROKINOLE; }
+
+    /** Whether there is something to watch in a move that the rules work out. */
+    static boolean rolls(int kind) { return kind == EIGHT || kind == CUPS || flies(kind); }
+
+    /** Whether both do the same thing, each when it suits, after both phones have mixed it. Then nobody begins. */
+    static boolean shared(int kind) { return rounds(kind) || kind == ARCHERY || kind == GOLF; }
 
     static String name(int kind) {
         return switch (kind) {
@@ -31,6 +42,13 @@ final class Games {
             case HUNT -> "Word hunt";
             case BLOCKS -> "Letter blocks";
             case MANCALA -> "Mancala";
+            case LIAR -> "Liar's dice";
+            case SKETCH -> "Draw and guess";
+            case ARCHERY -> "Archery";
+            case DARTS -> "Darts";
+            case BASKET -> "Basketball";
+            case GOLF -> "Mini golf";
+            case CROKINOLE -> "Crokinole";
             default -> "A new game";
         };
     }
@@ -66,6 +84,27 @@ final class Games {
             case MANCALA -> new String[] {"Take all stones out of one of your pits. They fall one by one along the board, and into your store on the way.",
                 "If the last one falls into your store, you go again. If it falls into an empty pit of yours, you get it and all stones across from it.",
                 "When one side is empty, the other one keeps what is left there. Most stones win."};
+            case LIAR -> new String[] {"Each of you has five dice under a cup. Lift yours to look at them. The other one never sees them.",
+                "Say how many of a number lie under both cups together. Each bid has to be higher: more dice, or as many of a higher number.",
+                "Ones count as every number, so nobody bids on them.",
+                "If you don't believe a bid, say \"Liar!\" and both cups are lifted. Whoever was wrong loses a die. Without dice you have lost."};
+            case SKETCH -> new String[] {"Pick one of three things and draw it. The other one watches how it came to be and puts the word together from twelve letters.",
+                "Then it is the other way around. There are five guesses for each drawing, and whoever needs fewer wins."};
+            case ARCHERY -> new String[] {"Pull the string down, move the sight, and let go before your arm gets tired.",
+                "Aim against the wind. You both get the same one, and it changes with every arrow.",
+                "Three rounds of three arrows, each farther away. You see each other's arrows after every round."};
+            case DARTS -> new String[] {"Flick up to throw. How fast you flick decides how high the dart lands.",
+                "You both start with 301, and each turn has three darts. The narrow outer ring counts double, the inner one three times.",
+                "You have to end at exactly zero. If you throw too much, the turn doesn't count."};
+            case BASKET -> new String[] {"Flick the ball at the hoop. You have 45 seconds, and there is always another ball.",
+                "After 15 seconds the hoop begins to move, and later it gets faster.",
+                "Each of you plays when it suits. The hoop moves the same way for both, and you see the result when both have played."};
+            case GOLF -> new String[] {"Pull back anywhere and let go. The farther you pull, the harder the shot.",
+                "Four holes, and both play the same ones. Sand is slow, arrows show where it goes down, and water costs one stroke more.",
+                "A hole ends after seven strokes and then counts eight. Fewest strokes win."};
+            case CROKINOLE -> new String[] {"Pull a disc back and let go. Drag along the line to start from another place.",
+                "If the other one has discs on the board, you have to touch one of them, or your disc comes off.",
+                "The hole counts 20, and the rings count 15, 10 and 5 at the end. You have eight discs each."};
             default -> new String[0];
         };
     }
@@ -84,6 +123,13 @@ final class Games {
             case HUNT -> new HuntView(on);
             case BLOCKS -> new BlocksView(on);
             case MANCALA -> new MancalaView(on);
+            case LIAR -> new LiarView(on);
+            case SKETCH -> new SketchView(on);
+            case ARCHERY -> new ArcheryView(on);
+            case DARTS -> new DartsView(on);
+            case BASKET -> new BasketView(on);
+            case GOLF -> new GolfView(on);
+            case CROKINOLE -> new CrokinoleView(on);
             default -> new FiveView(on);
         };
     }
@@ -101,16 +147,19 @@ final class Games {
             default -> e.optString("why").equals("apart") ? "Couldn't be finished" : "Nobody won";
         };
         JSONObject v = e.optJSONObject("view");
-        if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? "Mixing the letters" : switch (v.optString("phase")) {
+        if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? e.optInt("game") == BASKET ? "Getting ready" : "Mixing the letters" : switch (v.optString("phase")) {
             case "ready" -> "Your turn";
             case "play" -> "Your clock is running";
-            case "show" -> "Comparing the words";
+            case "show" -> e.optInt("game") == BASKET ? "Comparing the throws" : "Comparing the words";
             default -> v.optString("other").equals("play") ? name + " is playing" : name + "'s turn";
         };
         if (e.optBoolean("tossing")) return e.optInt("begins") == 2 ? "Tossing a coin" : "Getting ready";
+        if (e.optInt("game") == ARCHERY && !e.optBoolean("turn")) return v != null && v.optString("phase").equals("show") ? "Comparing the arrows" : name + "'s turn";
         if (e.optBoolean("turn")) return v != null && v.optString("phase").equals("place") ? "Hide your ships" : "Your turn";
         if (v != null && v.optString("phase").equals("wait")) return name + " hides the ships";
         if (v != null && !v.optString("flying").isEmpty()) return "Waiting for the answer";
+        if (e.optInt("game") == LIAR && v != null && !v.optString("phase").equals("bid"))
+            return v.optString("phase").equals("show") ? "Lifting the cups" : "Shaking the dice";
         return name + "'s turn";
     }
 
@@ -139,15 +188,23 @@ final class Games {
             case "stones", "boxes" -> count(e, v);
             case "words" -> points(v);
             case "stores" -> stores(e, v);
-            case "changed" -> won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
+            case "dice" -> LiarView.told(v, name);
+            case "sketch" -> SketchView.over(v, name);
+            case "points" -> hits(v);
+            case "zero" -> won ? "You got to zero first." : name + " got to zero first.";
+            case "baskets", "strokes", "discs" -> tally(e, v);
+            case "changed" -> e.optInt("game") >= ARCHERY ? won ? name + "'s phone showed something else than it sent first." : "This phone showed something else than it sent first."
+                : won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
             default -> "";
         };
         if (rounds(e.optInt("game")) && !e.optBoolean("tossing")) return switch (v.optString("phase")) {
             case "ready" -> (v.optString("other").equals("done") ? name + " has played. " : "") + "The clock starts with the button, and it doesn't stop.";
-            case "wait" -> "You see both lists when " + name + " has played too.";
+            case "wait" -> e.optInt("game") == BASKET ? "You see the result when " + name + " has played too." : "You see both lists when " + name + " has played too.";
             case "show" -> "It goes on when " + name + "'s phone has answered.";
             default -> "";
         };
+        if (e.optInt("game") == ARCHERY && !e.optBoolean("tossing")) return archery(v, name);
+        if (e.optInt("game") >= DARTS && !e.optBoolean("tossing")) return flick(e, v, name);
         if (e.optBoolean("tossing")) return "It goes on when " + name + "'s phone has answered.";
         if (e.optInt("game") == CHESS && v.optString("offered").equals("1"))
             return e.optBoolean("turn") ? name + " offers a draw." : "You offered a draw.";
@@ -155,8 +212,16 @@ final class Games {
         if (v.optString("passed").equals("1")) return e.optBoolean("turn") ? name + " had no move." : "You had no move.";
         if (v.optString("phase").equals("place") && e.optBoolean("turn")) return "Drag a ship to move it, tap it to turn it.";
         if (e.optInt("game") == EIGHT) return pool(e, v, name);
+        if (e.optInt("game") == SKETCH) return SketchView.more(e, v, name);
+        if (e.optInt("game") == LIAR) return v.optString("phase").equals("show") ? "Both phones are needed for that, so it goes on when " + name + "'s is reached."
+            : !v.optString("bids").isEmpty() ? ""
+            : v.optString("round").equals("1") && e.optBoolean("turn") ? "Tap your cup to see your dice, then bid how many lie under both cups." : LiarView.told(v, name);
         if (v.optString("again").equals("1")) return (e.optBoolean("turn") ? "Into your store, so you go" : "Into the store, so " + name + " goes") + " again.";
         if (v.optString("last").equals("1") && e.optInt("game") == CUPS) return "The last two throws.";
+        if (e.optInt("game") == MANCALA && e.optBoolean("turn")) {
+            String[] pits = v.optString("pits").split(",", -1);
+            if (pits.length > 6 && pits[6].isEmpty()) return "Tap one of your pits. They have the light rims.";
+        }
         return "";
     }
 
@@ -210,6 +275,60 @@ final class Games {
     private static String points(JSONObject v) {
         int n = Math.abs(v.optInt("points") - v.optInt("their_points"));
         return n == 0 ? "You have the same points." : "By " + WordView.number(n) + " points.";
+    }
+
+    /** The rounds of archery: what there is to do now. */
+    private static String archery(JSONObject v, String name) {
+        String[] far = v.optString("far").split(" "), mine = v.optString("mine").split(";");
+        int r = v.optInt("round"), shot = mine.length > r && !mine[r].isEmpty() ? mine[r].split(" ").length : 0;
+        return switch (v.optString("phase")) {
+            case "shoot" -> "Round " + (r + 1) + " of 3, " + far[Math.min(r, far.length - 1)] + " meters. " + (shot == 0 ? "Three arrows." : shot == 1 ? "Two arrows left." : "One arrow left.");
+            case "wait" -> "You see all the arrows when " + name + " has shot too.";
+            default -> "It goes on when " + name + "'s phone has answered.";
+        };
+    }
+
+    /** What there is to know before the next throw or stroke. */
+    private static String flick(JSONObject e, JSONObject v, String name) {
+        boolean turn = e.optBoolean("turn");
+        switch (e.optInt("game")) {
+            case DARTS -> {
+                int left = v.optInt("left");
+                if (left == 3 && v.optString(turn ? "their-last" : "last").equals("bust")) return turn ? name + " threw too much. That turn didn't count." : "That was too much. The turn didn't count.";
+                return !turn ? "" : left == 3 ? "Three darts." : left == 2 ? "Two darts left." : "One dart left.";
+            }
+            case GOLF -> {
+                int[] pars = numbers(v.optString("pars"));
+                int h = v.optInt("hole");
+                return h < pars.length ? "Hole " + (h + 1) + " of " + pars.length + ", par " + pars[h] + "." : "";
+            }
+            default -> {
+                if (!turn) return "";
+                for (String d : v.optString("discs").split(" ")) if (!d.isEmpty() && Integer.parseInt(d.substring(0, d.indexOf(','))) / 8 != v.optInt("side")) return "You have to touch one of theirs.";
+                return "None of theirs is on the board, so aim for the middle.";
+            }
+        }
+    }
+
+    /** The result of the games that are counted at the end. */
+    private static String tally(JSONObject e, JSONObject v) {
+        int[] n = {0, 0};
+        for (int i = 0; i < 2; i++) {
+            String s = v.optString(i == 0 ? "mine" : "theirs");
+            if (e.optInt("game") == BASKET) {
+                for (String one : s.split(" ")) if (!one.isEmpty()) n[i] += Integer.parseInt(one.substring(one.lastIndexOf(',') + 1));
+            } else for (int x : numbers(s)) n[i] += x;
+        }
+        return n[0] + " to " + n[1] + (e.optInt("game") == GOLF ? " strokes." : " points.");
+    }
+
+    /** All that was shot, for both. */
+    private static String hits(JSONObject v) {
+        int[] n = new int[2];
+        for (int i = 0; i < 2; i++)
+            for (String a : v.optString(i == 0 ? "mine" : "theirs").split("[ ;]"))
+                if (!a.isEmpty()) n[i] += Math.max(0, Integer.parseInt(a.substring(a.lastIndexOf(',') + 1)));
+        return n[0] == n[1] ? n[0] + " to " + n[1] + ", and the tens decided." : n[0] + " to " + n[1] + ".";
     }
 
     /** They won, we won, nobody. */

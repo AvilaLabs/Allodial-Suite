@@ -8,19 +8,28 @@
 //! set back, the two sides hand each other their lanes. What the other one received first counts, and nobody can put
 //! a move into somebody else's lane.
 
+mod archery;
+mod basket;
 mod board;
 mod chess;
+mod cover;
+mod crokinole;
 mod cups;
+mod darts;
 mod demo;
 mod dots;
 mod draughts;
 mod eight;
 mod fixed;
 mod four;
+mod golf;
+mod holes;
+mod liar;
 mod list;
 mod mancala;
 mod reversi;
 mod sea;
+mod sketch;
 mod words;
 
 use crate::seal::{hash, Key};
@@ -48,6 +57,13 @@ pub const SEVEN: u8 = 11;
 pub const HUNT: u8 = 12;
 pub const BLOCKS: u8 = 13;
 pub const MANCALA: u8 = 14;
+pub const LIAR: u8 = 15;
+pub const SKETCH: u8 = 16;
+pub const ARCHERY: u8 = 17;
+pub const DARTS: u8 = 18;
+pub const BASKET: u8 = 19;
+pub const GOLF: u8 = 20;
+pub const CROKINOLE: u8 = 21;
 /// Goes up if a rule, the physics of any game or the list of words changes.
 pub const VERSION: u8 = 1;
 
@@ -72,13 +88,25 @@ pub fn name(kind: u8) -> Option<&'static str> {
         HUNT => "Word hunt",
         BLOCKS => "Letter blocks",
         MANCALA => "Mancala",
+        LIAR => "Liar's dice",
+        SKETCH => "Draw and guess",
+        ARCHERY => "Archery",
+        DARTS => "Darts",
+        BASKET => "Basketball",
+        GOLF => "Mini golf",
+        CROKINOLE => "Crokinole",
         _ => return None,
     })
 }
 
 /// The games in which each plays a round against the clock.
 pub fn has_rounds(kind: u8) -> bool {
-    (SIX..=BLOCKS).contains(&kind)
+    (SIX..=BLOCKS).contains(&kind) || kind == BASKET
+}
+
+/// The games in which both do the same thing, each when it suits, with what the numbers of both phones have chosen.
+fn is_shared(kind: u8) -> bool {
+    has_rounds(kind) || kind == ARCHERY || kind == GOLF
 }
 
 /// Who makes the first move.
@@ -126,6 +154,18 @@ trait Rules {
     fn answer(&self, _who: usize, _own: &Key) -> Option<Vec<u8>> {
         None
     }
+    /// What is sent of a move that a person made, if the other side may not see it yet.
+    fn cover(&self, _who: usize, _own: &Key, m: &[u8]) -> Vec<u8> {
+        m.to_vec()
+    }
+    /// What is to be seen while this move is made.
+    fn track(&self, _who: usize, _m: &[u8]) -> Option<Track> {
+        None
+    }
+    /// For a game in which each plays a round against the clock.
+    fn timed(&self) -> Option<&dyn Timed> {
+        None
+    }
     /// What is needed to draw it for `me`.
     fn view(&self, me: usize, own: &Key) -> View;
 }
@@ -153,8 +193,29 @@ games!(
     Dots(dots::Dots),
     Five(four::Five),
     Words(words::Words),
-    Mancala(mancala::Mancala)
+    Mancala(mancala::Mancala),
+    Liar(liar::Liar),
+    Sketch(sketch::Sketch),
+    Archery(archery::Archery),
+    Darts(darts::Darts),
+    Basket(Box<basket::Basket>),
+    Golf(golf::Golf),
+    Crokinole(crokinole::Crokinole)
 );
+
+/// What a round against the clock needs. Times are in milliseconds, by the clock of this phone.
+trait Timed {
+    fn round(&self, now: u64) -> Round;
+    fn is_fresh(&self, who: usize) -> bool;
+    fn is_on(&self, who: usize) -> bool;
+    fn is_over(&self, r: &Round, now: u64, more: u64) -> bool;
+    fn note(&self, r: &mut Round, what: &str, now: u64) -> bool;
+    fn done(&self, own: &Key, r: Option<&Round>) -> Vec<u8>;
+    /// The round so far.
+    fn told(&self, r: &Round) -> String;
+    /// How long it takes until the clock runs.
+    fn lead(&self) -> u64;
+}
 
 impl<T: Rules> Rules for Box<T> {
     fn awaits(&self) -> [bool; 2] {
@@ -168,6 +229,15 @@ impl<T: Rules> Rules for Box<T> {
     }
     fn answer(&self, who: usize, own: &Key) -> Option<Vec<u8>> {
         (**self).answer(who, own)
+    }
+    fn cover(&self, who: usize, own: &Key, m: &[u8]) -> Vec<u8> {
+        (**self).cover(who, own, m)
+    }
+    fn track(&self, who: usize, m: &[u8]) -> Option<Track> {
+        (**self).track(who, m)
+    }
+    fn timed(&self) -> Option<&dyn Timed> {
+        (**self).timed()
     }
     fn view(&self, me: usize, own: &Key) -> View {
         (**self).view(me, own)
@@ -190,6 +260,13 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         HUNT => Game::Words(words::Words::new(Shape::Grid, seed)),
         BLOCKS => Game::Words(words::Words::new(Shape::Tiles, seed)),
         MANCALA => Game::Mancala(Default::default()),
+        LIAR => Game::Liar(Default::default()),
+        SKETCH => Game::Sketch(Default::default()),
+        ARCHERY => Game::Archery(archery::Archery::new(seed)),
+        DARTS => Game::Darts(Default::default()),
+        BASKET => Game::Basket(Box::new(basket::Basket::new(seed))),
+        GOLF => Game::Golf(golf::Golf::new(seed)),
+        CROKINOLE => Game::Crokinole(Default::default()),
         _ => return None,
     })
 }
@@ -288,7 +365,7 @@ impl Start {
     /// Whether both have to add a number before it begins. Otherwise only one side has a say in the chance, and it is the
     /// one who doesn't begin. Where both play with the same letters, neither may have it.
     fn tossed(&self) -> bool {
-        has_rounds(self.kind) || self.begins == Begins::Coin || (self.begins == Begins::Sender && self.kind == EIGHT)
+        is_shared(self.kind) || self.begins == Begins::Coin || (self.begins == Begins::Sender && self.kind == EIGHT)
     }
 }
 
@@ -387,7 +464,9 @@ impl Play {
             let theirs = &self.lanes[1][0].bytes;
             let seed = hash("game-seed", &[&n, theirs]);
             let coin = usize::from(seed[31] & 1);
-            self.begin(seed, if self.start.begins == Begins::Coin { coin } else { 0 });
+            // In golf the one who was asked goes first, because they are the one who opens it.
+            let other = usize::from(self.start.kind == GOLF);
+            self.begin(seed, if self.start.begins == Begins::Coin { coin } else { other });
         }
         true
     }
@@ -464,25 +543,23 @@ impl Play {
 
     // ---- rounds against the clock ------------------------------------------------------------------------
 
-    fn words(&self, side: usize) -> Option<(&words::Words, usize)> {
-        match &self.game {
-            Some(Game::Words(w)) if self.gave_up.is_none() && !self.apart => Some((w, self.player(side)?)),
-            _ => None,
-        }
+    fn timed(&self, side: usize) -> Option<(&dyn Timed, usize)> {
+        let g = self.game.as_ref().filter(|_| self.gave_up.is_none() && !self.apart)?;
+        Some((g.rules().timed()?, self.player(side)?))
     }
 
     /// Begins our round, at `now` in milliseconds by our clock. Gives what goes to the other side.
     pub fn begin_round(&mut self, side: usize, own: &Key, now: u64) -> Option<Sent> {
-        let round = self.words(side).filter(|(w, p)| w.is_fresh(*p))?.0.round(now);
+        let round = self.timed(side).filter(|(w, p)| w.is_fresh(*p))?.0.round(now);
         let sent = self.make(side, vec![1], own)?;
         self.round = Some(round);
         Some(sent)
     }
 
-    /// Notes a word of ours. False if it doesn't count, or the time is over.
+    /// Notes a word or a throw of ours. False if it doesn't count, or the time is over.
     pub fn find(&mut self, side: usize, word: &str, now: u64) -> bool {
         let Some(mut r) = self.round.take() else { return false };
-        let good = self.words(side).is_some_and(|(w, p)| w.is_on(p) && w.find(&mut r, word, now));
+        let good = self.timed(side).is_some_and(|(w, p)| w.is_on(p) && w.note(&mut r, word, now));
         self.round = Some(r);
         good
     }
@@ -490,7 +567,7 @@ impl Play {
     /// The move that ends our round, once its time has been over for `more` milliseconds. If the notes about it are lost, the words are lost too. There is no
     /// second try.
     pub fn round_over(&self, side: usize, own: &Key, now: u64, more: u64) -> Option<Vec<u8>> {
-        let (w, _) = self.words(side).filter(|(w, p)| w.is_on(*p))?;
+        let (w, _) = self.timed(side).filter(|(w, p)| w.is_on(*p))?;
         self.round.as_ref().is_none_or(|r| w.is_over(r, now, more)).then(|| w.done(own, self.round.as_ref()))
     }
 
@@ -644,9 +721,9 @@ impl Play {
         match (&p.game, p.player(side)) {
             (Some(g), Some(me)) => {
                 let mut v = g.rules().view(me, own);
-                if let (Some(r), Some((w, _))) = (&self.round, self.words(side).filter(|(w, p)| w.is_on(*p))) {
-                    v.push(("began", (r.began + words::LEAD).to_string()));
-                    v.push(("found", w.names(r)));
+                if let (Some(r), Some((w, _))) = (&self.round, self.timed(side).filter(|(w, p)| w.is_on(*p))) {
+                    v.push(("began", (r.began + w.lead()).to_string()));
+                    v.push(("found", w.told(r)));
                 }
                 v
             }
@@ -656,11 +733,24 @@ impl Play {
 
     /// What was to be seen while a move was made, for the games where things roll and fly.
     pub fn track(&self, k: usize) -> Option<Track> {
-        let (_, m) = self.step(k)?;
-        match self.after(k).game? {
-            Game::Eight(g) => g.track(m),
+        let (side, m) = self.step(k)?;
+        self.after(k).attempt(side, m)
+    }
+
+    /// The same for a move that isn't made yet, so that it is seen the moment the finger lets go.
+    pub fn attempt(&self, side: usize, m: &[u8]) -> Option<Track> {
+        match self.game.as_ref()? {
+            Game::Eight(g) => (**g).track(m),
             Game::Cups(g) => g.track(m),
-            _ => None,
+            g => g.rules().track(self.player(side)?, m),
+        }
+    }
+
+    /// What is sent of a move that a person made here.
+    pub fn cover(&self, side: usize, own: &Key, m: Vec<u8>) -> Vec<u8> {
+        match (&self.game, self.player(side)) {
+            (Some(g), Some(p)) if self.awaits(side) => g.rules().cover(p, own, &m),
+            _ => m,
         }
     }
 

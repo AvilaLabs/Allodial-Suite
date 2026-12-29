@@ -64,6 +64,8 @@ for b in boards:
     adb("shell", "ime", "set", ime)
     said = adb("shell", "am", "instrument", "-w", "-e", "file", "/data/local/tmp/do.txt", "org.avilalabs.fingers/.Fingers")
     answers = [l.split("\t")[0] for l in adb("shell", "cat", "/sdcard/Android/data/org.avilalabs.fingers/files/answers.txt").splitlines()]
+    if ime not in adb("shell", "settings", "get", "secure", "default_input_method"):
+        sys.exit(name + ": Android went back to another keyboard on the way, so this says nothing")
     if len(answers) != len(sentences):
         sys.exit("only %d of %d answers: %s" % (len(answers), len(sentences), said))
     if sum(not a.strip() for a in answers) > 1:

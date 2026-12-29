@@ -42,6 +42,8 @@ const RELAY: u64 = 100;
 pub const RATE_LEAST: u64 = 1_000;
 pub const RATE_MOST: u64 = 1_000_000;
 /// A transaction may be locked to a block that the other phone knows already and this one doesn't.
+/// About a day, in blocks.
+const DAY: u32 = 144;
 const LATE: u32 = 12;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -179,6 +181,12 @@ pub struct Wallet {
     early: Vec<(Who, Id, Vec<u8>)>,
     rates: BTreeMap<Hash, u64>,
     trail: Trail,
+    /// Addresses that may have been given to somebody before older notes were put back, from one number to another.
+    forgotten: (u32, u32),
+    /// An address for coins from outside of any conversation. It stays the same until somebody has paid it.
+    outside: Option<[u8; 32]>,
+    /// Up to this height every block is looked at, since what this phone has forgotten can still get into one.
+    wary: u32,
     strange: bool,
     found: Vec<(Option<Who>, Id, u64)>,
     pub chain: Chain,
@@ -276,7 +284,7 @@ fn read_body(b: &[u8]) -> Option<(Tx, Vec<Out>)> {
 
 /// Whether this could go into the next block, if its coins are what they are said to be. Our own payments go through this as well as those of others.
 /// Gives the fee.
-fn sound(tx: &Tx, coins: &[Out], tip: u32) -> Result<u64, Bad> {
+fn sound(tx: &Tx, coins: &[Out]) -> Result<u64, Bad> {
     let simple = |i: &In| i.script.is_empty() && i.witness.len() == 1 && i.witness[0].len() == 64;
     if tx.version != 2
         || tx.ins.len() > COINS_MOST
@@ -286,8 +294,9 @@ fn sound(tx: &Tx, coins: &[Out], tip: u32) -> Result<u64, Bad> {
     {
         return Err(Bad::Form);
     }
-    // Neither the whole of it nor one of its coins may have to wait for something.
-    if tx.lock >= 500_000_000 || tx.lock > tip.saturating_add(LATE) || tx.ins.iter().any(|i| i.sequence >> 31 == 0) {
+    // Neither the whole of it nor one of its coins may have to wait for something. A lock to a block that has passed would do no harm, but a phone
+    // that was off can't know whether it has. So there are no locks at all.
+    if tx.lock != 0 || tx.ins.iter().any(|i| i.sequence >> 31 == 0) {
         return Err(Bad::Later);
     }
     for (n, (i, c)) in tx.ins.iter().zip(coins).enumerate() {
@@ -467,6 +476,9 @@ impl Wallet {
             early: vec![],
             rates: BTreeMap::new(),
             trail,
+            forgotten: (0, 0),
+            outside: None,
+            wary: 0,
             strange: false,
             found: vec![],
             chain,
@@ -571,7 +583,9 @@ impl Wallet {
                     State::OnItsWay { .. } | State::TakingBack | State::TakenBack { finally: false }
                 )
         };
-        let look = all || self.restoring || tip - at >= 144 || self.parts.values().any(waits);
+        // An earlier phone may have paid something that isn't in a block yet.
+        let wary = tip <= self.wary || v.coins().iter().any(|c| c.0.old);
+        let look = all || wary || self.restoring || tip - at >= DAY || self.parts.values().any(waits);
         let block = self.need.filter(|b| self.chain.at(at + 1) == Some(*b));
         let newest = (tip.saturating_sub(2).max(self.chain.start() + 1)..=tip).filter_map(|h| self.chain.at(h));
         Asks {
@@ -737,6 +751,7 @@ impl Wallet {
             self.mine.retain(|_, p| (first..=now).contains(&p.generation));
             self.now = Some(now);
             self.restoring = false;
+            self.wary = self.chain.tip() + DAY;
             self.spread();
         }
     }
@@ -770,6 +785,34 @@ impl Wallet {
             left = later;
         }
         out
+    }
+
+    /// Where somebody can send coins from another wallet. None while the wallet is brought back, or if too many addresses wait to be paid.
+    pub fn outside(&mut self) -> Option<[u8; 32]> {
+        let now = self.now.filter(|_| !self.restoring)?;
+        let paid = |k: &[u8; 32]| self.txs.values().any(|t| t.tx.outs.iter().any(|o| key_of(&o.script) == Some(*k)));
+        let old = |k: &[u8; 32]| self.mine.get(k).is_none_or(|p| p.generation != now);
+        if let Some(k) = self.outside.filter(|k| !paid(k) && !old(k)) {
+            return Some(k);
+        }
+        let last = self.settled(&self.view(), now);
+        let next = &mut Wallet::numbers(&mut self.next, now)[0];
+        if *next >= last + AHEAD[0] {
+            return None;
+        }
+        let number = *next;
+        *next += 1;
+        self.spread();
+        self.outside = Some(self.account(now).address(false, number));
+        self.outside
+    }
+
+    /// One more than the last address that a settled payment went to. Only that counts for how far ahead addresses may be, since the rest can still
+    /// go away.
+    fn settled(&self, v: &View, now: u32) -> u32 {
+        let deep = self.txs.iter().filter(|(id, _)| v.depth(id) >= SETTLED).flat_map(|(_, k)| &k.tx.outs);
+        let places = deep.filter_map(|o| self.mine.get(&key_of(&o.script)?));
+        places.filter(|p| p.generation == now && !p.change).map(|p| p.number + 1).max().unwrap_or(0)
     }
 
     /// Whether what is left in old accounts should move now without being asked, because it costs little.
@@ -966,7 +1009,7 @@ impl Wallet {
         coins.sort_by_key(|c| (std::cmp::Reverse(c.value), c.at));
         coins.truncate(COINS_MOST);
         if coins.is_empty() {
-            return Err(Why::Over);
+            return Err(Why::Nothing);
         }
         let sum: u64 = coins.iter().map(|c| c.value).sum();
         let out = to.as_ref().map(|s| weight_of(&Out { value: 0, script: s.clone() }));
@@ -1012,15 +1055,15 @@ impl Wallet {
         };
         let from = q.choice.coins.iter().map(find).collect::<Option<Vec<_>>>().ok_or(Why::Changed)?;
         let coins: Vec<Out> = from.iter().map(|f| f.0.clone()).collect();
-        // As Bitcoin Core does it: any of them can be replaced, and no miner gains from going back a block for it.
+        // Any of them can be replaced by one with a higher fee.
         let input = |c: &Coin| In { from: c.at, script: vec![], sequence: 0xffff_fffd, witness: vec![] };
-        let mut tx = Tx { version: 2, ins: q.choice.coins.iter().map(input).collect(), outs, lock: self.chain.tip() };
+        let mut tx = Tx { version: 2, ins: q.choice.coins.iter().map(input).collect(), outs, lock: 0 };
         for (n, (_, p)) in from.iter().enumerate() {
             let hash = sighash(&tx, &coins, n, 0).ok_or(Why::Changed)?;
             tx.ins[n].witness = vec![self.account(p.generation).sign(p.change, p.number, &hash, random).to_vec()];
         }
         // The same check that the other phone makes, and that it costs what was shown.
-        let fee = sound(&tx, &coins, self.chain.tip()).map_err(Why::Bad)?;
+        let fee = sound(&tx, &coins).map_err(Why::Bad)?;
         if fee != q.choice.fee || q.to.iter().any(|o| !tx.outs.contains(o)) {
             return Err(Why::Changed);
         }
@@ -1048,6 +1091,9 @@ impl Wallet {
         self.early.put(&mut w);
         self.rates.put(&mut w);
         self.trail.put(&mut w);
+        self.wary.put(&mut w);
+        self.outside.put(&mut w);
+        self.forgotten.put(&mut w);
         self.strange.put(&mut w);
         self.found.put(&mut w);
         (self.txs.len() as u64).put(&mut w);
@@ -1075,6 +1121,9 @@ impl Wallet {
         w.early = Note::get(&mut r)?;
         w.rates = Note::get(&mut r)?;
         w.trail = Note::get(&mut r)?;
+        w.wary = Note::get(&mut r)?;
+        w.outside = Note::get(&mut r)?;
+        w.forgotten = Note::get(&mut r)?;
         w.strange = Note::get(&mut r)?;
         w.found = Note::get(&mut r)?;
         let (txs, parts): (u64, u64) = Note::get(&mut r)?;
@@ -1130,10 +1179,7 @@ impl Rail for Wallet {
             self.given.iter().filter(|(k, w)| **w == who && self.mine[*k].generation == now).map(|g| g.0).collect();
         let free = theirs.iter().filter(|k| !touched.contains_key(**k)).count();
         let open = theirs.iter().filter(|k| touched.get(**k).is_none_or(|d| *d == 0)).count();
-        // Only what is settled counts for how far ahead it may be, since the rest can still go away.
-        let settled =
-            |k: &[u8; 32], p: &Place| p.generation == now && !p.change && touched.get(k).is_some_and(|d| *d >= SETTLED);
-        let last = self.mine.iter().filter(|(k, p)| settled(k, p)).map(|(_, p)| p.number + 1).max().unwrap_or(0);
+        let last = self.settled(&v, now);
         let next = Wallet::numbers(&mut self.next, now)[0];
         let room = (last + AHEAD[0]).saturating_sub(next) as usize;
         let n = IN_HAND.saturating_sub(free).min(OPEN_MOST.saturating_sub(open)).min(room) as u32;
@@ -1270,7 +1316,7 @@ impl Rail for Wallet {
                 return Ok(());
             }
         }
-        sound(&tx, &coins, self.chain.tip()).map_err(Why::Bad)?;
+        sound(&tx, &coins).map_err(Why::Bad)?;
         let own: Vec<(&Out, [u8; 32], Place)> = tx
             .outs
             .iter()
@@ -1280,24 +1326,28 @@ impl Rail for Wallet {
         let [(out, key, place)] = own[..] else { return bad(Bad::Address) };
         let theirs = match self.given.get(&key) {
             Some(w) => *w == who,
-            // An address that an earlier phone of ours gave out. Nobody wrote down to whom.
-            None => !place.change && Some(place.generation) != self.now,
+            // An address that an earlier phone of ours gave out, or this one before older notes were put back. Nobody knows to whom.
+            None => {
+                let forgotten = (self.forgotten.0..self.forgotten.1).contains(&place.number);
+                !place.change && (Some(place.generation) != self.now || forgotten)
+            }
         };
         // One that was found in the chain before anybody told us about it.
         // It may be another version of this one.
         let shares = |t: &Hash| self.txs[t].tx.ins.iter().any(|i| tx.ins.iter().any(|j| i.from == j.from));
         let was_found = |(i, p): &(&Id, &Part)| {
-            let [t] = p.txs[..] else { return false };
-            let outs = 0..self.txs[&t].tx.outs.len() as u32;
-            p.kind == Kind::Came && p.script == out.script && shares(&t) && outs.into_iter().any(|n| **i == found_id(&t, n))
+            let t = p.txs[0];
+            let mut outs = 0..self.txs[&t].tx.outs.len() as u32;
+            let same = p.kind == Kind::Came && p.script == out.script && p.txs.iter().all(shares);
+            same && outs.any(|n| **i == found_id(&t, n))
         };
-        let found = self.parts.iter().find(was_found).map(|(i, p)| (*i, p.txs[0], p.amount));
-        let found_id = found.map(|f| f.0);
+        let found = self.parts.iter().find(was_found).map(|(i, p)| (*i, p.txs.clone(), p.amount));
+        let found_id = found.as_ref().map(|f| f.0);
         let used = |(i, p): (&Id, &Part)| p.script == out.script && *i != id && Some(*i) != found_id;
         if !theirs || self.parts.iter().any(used) {
             return bad(Bad::Address);
         }
-        if out.value != amount || amount < DUST || found.is_some_and(|f| f.2 != amount) {
+        if out.value != amount || amount < DUST || found.as_ref().is_some_and(|f| f.2 != amount) {
             return bad(Bad::Amount);
         }
         let v = self.view();
@@ -1331,9 +1381,10 @@ impl Rail for Wallet {
             None => _ = self.txs.insert(txid, k),
         }
         let mut txs = vec![txid];
-        if let Some((f, first, _)) = found {
-            if first != txid {
-                txs.insert(0, first);
+        if let Some((f, before, _)) = found {
+            txs = before;
+            if !txs.contains(&txid) {
+                txs.push(txid);
             }
             self.parts.remove(&f);
             self.found.retain(|x| x.1 != f);
@@ -1372,7 +1423,7 @@ impl Rail for Wallet {
         if self.parts.contains_key(&id) {
             return Ok(());
         }
-        sound(&tx, &coins, u32::MAX - LATE).map_err(Why::Bad)?;
+        sound(&tx, &coins).map_err(Why::Bad)?;
         let own = |o: &Out| key_of(&o.script).is_some_and(|k| self.mine.contains_key(&k));
         // Only we could have signed for our own coins, so nobody can invent this.
         if !coins.iter().all(own) {
@@ -1579,12 +1630,16 @@ impl Rail for Wallet {
         if let Some(now) = self.now {
             let paid = self.paid.get(&now).copied().unwrap_or_default();
             let next = Wallet::numbers(&mut self.next, now);
+            let before = next[0];
             for i in 0..2 {
                 next[i] = (next[i] + 40).min(paid[i] + AHEAD[i] - 1).max(next[i]);
             }
+            let from = if self.forgotten.1 == 0 { before } else { self.forgotten.0.min(before) };
+            self.forgotten = (from, next[0]);
             self.spread();
         }
         (self.strange, self.newest) = (false, false);
+        self.wary = self.chain.tip() + DAY;
     }
 
     fn forget(&mut self, who: Who) {

@@ -3,8 +3,6 @@ package org.avilalabs.allodialkeyboard;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.RenderNode;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
@@ -12,8 +10,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.text.TextPaint;
-import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -64,29 +60,18 @@ final class Keys extends View {
     private final Around around;
     private final Handler later = new Handler(Looper.getMainLooper());
     final Finger[] fingers = new Finger[MOST];
-    private final TextPaint letters = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG),
-        words = new TextPaint(Paint.ANTI_ALIAS_FLAG), big = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), trail = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RenderNode base = new RenderNode("keys");
     private boolean stale = true;
     Plan plan;
     private int made = -1;
-    int back, cap, soft, press, ink, mid, dim, rule, accent, onAccent;
-    boolean light;
-    /** Null for the look there was first. */
+    Tone tone;
     private Skin skin;
-    private int kind = -1;
-    Drawable shiftOff, shiftOn, shiftLock, delete, smile, lock, gear, left, right, wide, go, send, find, done, next;
+    private int tint;
+    Drawable delete, smile, lock, gear, left, right, wide, go, send, find, done, next;
 
     /** The corner of the first letter, and the size of a key. */
     float x0, y0, w, h, dp;
     int strip;
     private int bottom;
-
-    /** Keys that were just let go, which fade. */
-    private final Plan.Key[] gone = new Plan.Key[6];
-    private final long[] goneAt = new long[6];
-    private int goneNext;
 
     // The row that a long press opens
     Plan.Key held;
@@ -96,7 +81,6 @@ final class Keys extends View {
     // The way of a finger over the letters: across, down and time, and the same in pixels for the trail
     final float[] way = new float[WAY * 3];
     int ways;
-    private final android.graphics.Path line = new android.graphics.Path();
     private float length;
     private long wayFrom, looked, rest = 80;
     long wayEnd;
@@ -107,7 +91,7 @@ final class Keys extends View {
     private boolean shiftUsed;
     private final AudioManager audio;
     private final AccessibilityManager access;
-    private Typeface plainFace, boldFace;
+    Typeface face;
     /** The time a touch came in, for the page that measures. */
     static long touched;
 
@@ -127,32 +111,13 @@ final class Keys extends View {
     private void look() {
         Context c = getContext();
         dp = getResources().getDisplayMetrics().density;
-        light = Look.light(c);
-        back = c.getColor(R.color.keys);
-        cap = c.getColor(R.color.cap);
-        soft = c.getColor(R.color.cap_soft);
-        press = c.getColor(R.color.cap_press);
-        ink = c.getColor(R.color.ink);
-        mid = c.getColor(R.color.mid);
-        dim = c.getColor(R.color.dim);
-        rule = c.getColor(R.color.line);
-        accent = c.getColor(R.color.accent);
-        onAccent = c.getColor(R.color.on_accent);
-        plainFace = getResources().getFont(R.font.inter);
-        for (TextPaint p : new TextPaint[] {letters, small, words, big}) p.setTypeface(plainFace);
-        words.setFontVariationSettings("'wght' 600");
-        boldFace = words.getTypeface();
-        letters.setTextAlign(Paint.Align.CENTER);
-        big.setTextAlign(Paint.Align.CENTER);
-        small.setTextAlign(Paint.Align.CENTER);
-        words.setTextAlign(Paint.Align.CENTER);
-        trail.setColor(accent);
-        shiftOff = icon(R.drawable.k_shift, ink);
-        shiftOn = icon(R.drawable.k_shift_on, ink);
-        shiftLock = icon(R.drawable.k_shift_lock, ink);
-        delete = icon(R.drawable.k_delete, ink);
-        smile = icon(R.drawable.i_smile, mid);
-        lock = icon(R.drawable.i_lock, dim);
+        tint = Set.tint(c);
+        tone = Tone.of(c);
+        int ink = tone.ink, onAccent = tone.onAccent;
+        face = getResources().getFont(R.font.inter);
+        delete = icon(R.drawable.k_delete, tone.mid);
+        smile = icon(R.drawable.i_smile, tone.mid);
+        lock = icon(R.drawable.i_lock, tone.dim);
         gear = icon(R.drawable.k_gear, ink);
         left = icon(R.drawable.k_left, ink);
         right = icon(R.drawable.k_right, ink);
@@ -162,13 +127,10 @@ final class Keys extends View {
         find = icon(R.drawable.i_search, onAccent);
         done = icon(R.drawable.i_check, onAccent);
         next = icon(R.drawable.i_next, onAccent);
-        kind = Set.look(c);
-        skin = kind == Skin.PRESENT ? null : new Skin(this, kind);
+        skin = new Skin(this);
         stale = true;
         made = -1;
     }
-
-    Typeface face() { return plainFace; }
 
     private Drawable icon(int id, int color) { return Look.icon(getContext(), id, color); }
 
@@ -193,8 +155,10 @@ final class Keys extends View {
     }
 
     /** After a setting or the field has changed. */
+    void fresh() { skin.fresh(); }
+
     void renew() {
-        if (kind != Set.look(getContext())) look();
+        if (tint != Set.tint(getContext())) look();
         made = -1;
         requestLayout();
         changed();
@@ -260,10 +224,6 @@ final class Keys extends View {
             }
             typist.core.keys(at);
         }
-        letters.setTextSize(Math.min(h * .43f, 25 * dp));
-        small.setTextSize(Math.min(h * .2f, 11 * dp));
-        big.setTextSize(Math.min(h * .62f, 34 * dp));
-        words.setTextSize(Math.min(strip * .38f, 17 * dp));
         setSystemGestureExclusionRects(java.util.List.of(new android.graphics.Rect(0, strip, getWidth(), getHeight() - bottom)));
     }
 
@@ -336,7 +296,7 @@ final class Keys extends View {
                     f.id = -1;
                 }
                 held = null;
-                if (skin != null) skin.none();
+                skin.none();
                 later.removeCallbacksAndMessages(null);
                 invalidate();
             }
@@ -350,7 +310,7 @@ final class Keys extends View {
         for (Finger f : fingers) {
             if (f.id < 0) continue;
             if (f.is == WAIT || f.is == SPACE || f.is == HOLD || f.is == GLIDE) up(f, e.getEventTime());
-            if (skin != null && (f.is == LETTER || f.is == DELETE)) skin.up(f.key);
+            if (f.is == LETTER || f.is == DELETE) skin.up(f.key);
             if (f.is == LETTER) f.is = DONE;
             if (f.is == DELETE) f.is = DONE;
             if (f.is == SHIFT) shiftUsed = true;
@@ -383,18 +343,16 @@ final class Keys extends View {
         }
         buzz(k);
         if (heard != null && !k.letter()) heard.other(k.code, f.at);
-        if (skin != null && !k.letter()) skin.down(k, false);
+        if (!k.letter()) skin.down(k, false);
         lettered = k.letter() ? f.at : 0;
         if (k.letter()) {
             f.is = LETTER;
             for (Finger o : fingers) if (o.id >= 0 && o.is == SHIFT && typist.shift == Typist.SMALL) typist.shift = Typist.ONCE;
             // What the other app draws comes later anyway, so this view is drawn first.
             boolean first = typist.shift != Typist.SMALL;
-            if (skin != null) skin.down(k, first);
+            skin.down(k, first);
             invalidate();
-            long from = Latency.on ? System.nanoTime() : 0;
             char c = typist.letter((char) k.code, (f.x - x0) / w, (f.y - y0) / h);
-            if (Latency.on) Latency.thought(System.nanoTime() - from);
             if (heard != null) heard.letter((char) k.code, (f.x - x0) / w, (f.y - y0) / h, f.at);
             large = first;
             if (Character.toLowerCase(c) != k.code) go(f, key(Character.toLowerCase(c), k));
@@ -435,7 +393,7 @@ final class Keys extends View {
 
     /** The finger is on another key now. */
     private void go(Finger f, Plan.Key k) {
-        if (skin != null && k != f.key) {
+        if (k != f.key) {
             skin.up(f.key);
             skin.down(k, large);
         }
@@ -469,7 +427,7 @@ final class Keys extends View {
 
     private void open(Finger f) {
         held = f.key;
-        if (skin != null) skin.open();
+        skin.open();
         f.is = HOLD;
         int n = held.more.length;
         heldW = Math.min(Math.max(w, 38 * dp), (getWidth() - 12 * dp) / n);
@@ -611,7 +569,13 @@ final class Keys extends View {
     private void up(Finger f, long t) {
         later.removeCallbacksAndMessages(null);
         Plan.Key k = f.key;
-        if (skin != null) skin.up(k);
+        skin.up(k);
+        // On a busy phone, the wait for a long press can end before a finger that left in time is heard of.
+        if (t - f.at < Set.hold(getContext()) && !f.moved && (f.is == HOLD || f.is == CURSOR)) {
+            f.is = f.is == CURSOR ? SPACE : held.letter() ? LETTER : WAIT;
+            held = null;
+            back0 = typist.page;
+        }
         switch (f.is) {
             case LETTER -> { }
             case WAIT -> {
@@ -647,7 +611,7 @@ final class Keys extends View {
                     typist.glide(way, ways, h / w, large);
                 }
             }
-            case SPACE -> typist.space();
+            case SPACE -> typist.space(t);
             case CURSOR -> {
                 typist.stay();
                 stale = true;
@@ -669,7 +633,6 @@ final class Keys extends View {
             }
             default -> { }
         }
-        if (k != null && k.plain || f.is == LETTER) let(k);
         f.is = DONE;
         invalidate();
     }
@@ -682,13 +645,6 @@ final class Keys extends View {
             case Plan.HAND -> around.hand(Set.hand(getContext()) == 0 ? 2 : 0);
             default -> { }
         }
-    }
-
-    private void let(Plan.Key k) {
-        if (k == null) return;
-        gone[goneNext] = k;
-        goneAt[goneNext] = SystemClock.uptimeMillis();
-        goneNext = (goneNext + 1) % gone.length;
     }
 
     private int place(float x) {
@@ -719,90 +675,16 @@ final class Keys extends View {
         if (plan == null) return;
         Latency.drawing(touched);
         touched = 0;
-        if (skin != null) {
-            skin.draw(c, stale);
-            stale = false;
-            for (Finger f : fingers) {
-                if (f.id < 0 || f.is != STRIP) continue;
-                int i = place(f.x);
-                if (i >= 0 && typist.offer[i] != null) skin.offer(c, i);
-            }
-            return;
-        }
-        if (c.isHardwareAccelerated()) {
-            if (stale || !base.hasDisplayList()) {
-                base.setPosition(0, 0, getWidth(), getHeight());
-                Canvas b = base.beginRecording();
-                all(b);
-                base.endRecording();
-                stale = false;
-            }
-            c.drawRenderNode(base);
-        } else {
-            all(c);
-        }
+        skin.draw(c, stale);
+        stale = false;
         for (Finger f : fingers) {
-            if (f.id < 0 || f.is == DONE) continue;
-            if (f.is == STRIP) {
-                int i = place(f.x);
-                if (i >= 0 && typist.offer[i] != null) {
-                    float part = (getWidth() - 2 * edge()) / 3;
-                    fill.setColor(press);
-                    c.drawRoundRect(edge() + i * part, 4 * dp, edge() + (i + 1) * part, strip - 2 * dp, 8 * dp, 8 * dp, fill);
-                    offer(c, i);
-                }
-            } else if (f.key != null && f.is != HOLD && f.is != CURSOR) {
-                cap(c, f.key, press);
-                if (f.key.plain && preview(f.key)) bubble(c, f.key, 255);
-            }
+            if (f.id < 0 || f.is != STRIP) continue;
+            int i = place(f.x);
+            if (i >= 0 && typist.offer[i] != null) skin.offer(c, i);
         }
-        long now = SystemClock.uptimeMillis();
-        boolean more = false;
-        for (int i = 0; i < gone.length; i++) {
-            if (gone[i] == null) continue;
-            long t = now - goneAt[i];
-            if (t > 130 || !plan.keys.contains(gone[i])) {
-                gone[i] = null;
-                continue;
-            }
-            more = true;
-            if (preview(gone[i])) bubble(c, gone[i], t < 60 ? 255 : (int) (255 * (130 - t) / 70));
-        }
-        more |= trail(c, now);
-        if (held != null) popup(c);
-        if (more) postInvalidateOnAnimation();
     }
 
     boolean preview(Plan.Key k) { return Set.preview(getContext()) && !flat() && plan.page != Plan.DIGITS && k.w < 1.6f; }
-
-    private void all(Canvas c) {
-        c.drawColor(back);
-        boolean cursor = false, gliding = false;
-        for (Finger f : fingers) {
-            cursor |= f.id >= 0 && f.is == CURSOR;
-            gliding |= f.id >= 0 && f.is == GLIDE;
-        }
-        for (int i = 0; i < plan.keys.size(); i++) {
-            Plan.Key k = plan.keys.get(i);
-            cap(c, k, k.code == Plan.ENTER ? accent : k.plain && k.y < 3 || k.code == ' ' || plan.page == Plan.DIGITS && k.plain ? cap : soft);
-        }
-        if (cursor) {
-            // The keys step back while the space bar moves the cursor.
-            fill.setColor(back & 0xffffff | 0xb0000000);
-            c.drawRect(0, strip, getWidth(), getHeight(), fill);
-        }
-        if (typist.secret && typist.offer[1] == null && !typist.quiet) {
-            float s = 18 * dp;
-            draw(c, lock, getWidth() / 2f, strip / 2f + dp, s);
-        }
-        for (int i = 0; i < 3; i++) offer(c, i);
-        if (typist.offer[0] != null || typist.offer[2] != null) {
-            fill.setColor(rule);
-            float part = (getWidth() - 2 * edge()) / 3;
-            for (int i = 1; i < 3; i++) c.drawRect(edge() + i * part - dp / 2, strip * .32f, edge() + i * part + dp / 2, strip * .74f, fill);
-        }
-        beside(c);
-    }
 
     /** Where the emoji come from. */
     int[] smile() {
@@ -817,56 +699,6 @@ final class Keys extends View {
             float at = hand == 1 ? getWidth() - (getWidth() - 10 * w) / 2 : (getWidth() - 10 * w) / 2;
             draw(c, wide, at, y0 + h, 24 * dp);
             draw(c, hand == 1 ? right : left, at, y0 + 2.4f * h, 24 * dp);
-        }
-    }
-
-    private void offer(Canvas c, int i) {
-        String s = typist.offer[i];
-        if (s == null) return;
-        float part = (getWidth() - 2 * edge()) / 3, room = part - 14 * dp;
-        boolean sure = i == 1 && typist.auto;
-        words.setTypeface(sure ? boldFace : plainFace);
-        words.setColor(i == 1 ? ink : mid);
-        if (i == 0 && typist.auto) s = "“" + s + "”";
-        float wide = words.measureText(s);
-        words.setTextScaleX(wide > room ? Math.max(.75f, room / wide) : 1);
-        if (wide * .75f > room) s = TextUtils.ellipsize(s, words, room, TextUtils.TruncateAt.START).toString();
-        c.drawText(s, edge() + (i + .5f) * part, strip / 2f + dp + words.getTextSize() * .35f, words);
-        words.setTextScaleX(1);
-    }
-
-    private void cap(Canvas c, Plan.Key k, int color) {
-        float gx = 2.6f * dp, gy = Math.min(4.6f * dp, h * .09f), r = 7 * dp;
-        fill.setColor(color);
-        c.drawRoundRect(k.left + gx, k.top + gy, k.right - gx, k.bottom - gy, r, r, fill);
-        float x = (k.left + k.right) / 2, y = (k.top + k.bottom) / 2;
-        float s = Math.min(24 * dp, h * .5f);
-        switch (k.code) {
-            case Plan.SHIFT -> draw(c, typist.shift == Typist.LOCKED ? shiftLock : typist.shift == Typist.ONCE ? shiftOn : shiftOff, x, y, s);
-            case Plan.DELETE -> draw(c, delete, x, y, s);
-            case Plan.TO_EMOJI -> draw(c, smile, x, y, s);
-            case Plan.ENTER -> draw(c, color == press ? go : enter(), x, y, s);
-            case ' ' -> { }
-            default -> {
-                boolean word = k.code < 0;
-                TextPaint p = letters;
-                float size = p.getTextSize();
-                if (word) p.setTextSize(size * .66f);
-                p.setColor(word ? mid : ink);
-                if (k.code == Plan.TO_DIGITS) {
-                    p.setTextSize(size * .5f);
-                    c.drawText("12", x, y - size * .05f, p);
-                    c.drawText("34", x, y + size * .45f, p);
-                } else {
-                    String l = k.letter() && typist.shift != Typist.SMALL ? up(k) : k.label;
-                    c.drawText(l, x, y + p.getTextSize() * (k.letter() && typist.shift == Typist.SMALL ? .32f : .36f), p);
-                }
-                p.setTextSize(size);
-                if (k.hint != null && !flat()) {
-                    small.setColor(dim);
-                    c.drawText(k.hint, k.right - gx - 7 * dp, k.top + gy + small.getTextSize() + 1.5f * dp, small);
-                }
-            }
         }
     }
 
@@ -891,85 +723,12 @@ final class Keys extends View {
         d.draw(c);
     }
 
-    private void bubble(Canvas c, Plan.Key k, int alpha) {
-        float wide = Math.max(k.right - k.left, 40 * dp) + 6 * dp, x = (k.left + k.right) / 2, high = h * 1.02f, gy = 3 * dp;
-        float left = Math.max(2 * dp, Math.min(x - wide / 2, getWidth() - 2 * dp - wide));
-        float top = Math.max(dp, k.top - high + gy);
-        fill.setColor(light ? 0x1c000000 : 0x60000000);
-        fill.setAlpha(fill.getAlpha() * alpha / 255);
-        c.drawRoundRect(left - dp, top + dp, left + wide + dp, top + high + 2 * dp, 11 * dp, 11 * dp, fill);
-        fill.setColor(light ? cap : press);
-        fill.setAlpha(alpha);
-        c.drawRoundRect(left, top, left + wide, top + high, 10 * dp, 10 * dp, fill);
-        big.setColor(ink);
-        big.setAlpha(alpha);
-        c.drawText(k.letter() && large ? up(k) : k.label, left + wide / 2, top + high / 2 + big.getTextSize() * .35f, big);
-        big.setAlpha(255);
-        fill.setAlpha(255);
-    }
-
-    private void popup(Canvas c) {
-        int n = held.more.length;
-        float high = h * .98f, pad = 4 * dp;
-        fill.setColor(light ? 0x22000000 : 0x70000000);
-        c.drawRoundRect(heldLeft - pad - dp, heldTop, heldLeft + heldW * n + pad + dp, heldTop + high + 2 * dp, 13 * dp, 13 * dp, fill);
-        fill.setColor(light ? cap : press);
-        c.drawRoundRect(heldLeft - pad, heldTop, heldLeft + heldW * n + pad, heldTop + high, 12 * dp, 12 * dp, fill);
-        for (int i = 0; i < n; i++) {
-            float x = heldLeft + (slot(i) + .5f) * heldW, y = heldTop + high / 2;
-            boolean on = i == heldAt;
-            if (on) {
-                fill.setColor(accent);
-                c.drawRoundRect(x - heldW / 2 + dp, heldTop + pad, x + heldW / 2 - dp, heldTop + high - pad, 9 * dp, 9 * dp, fill);
-            }
-            int code = held.more[i];
-            if (code < 0) {
-                Drawable d = code == Plan.SETTINGS ? gear : Set.hand(getContext()) == 0 ? right : wide;
-                d.setTint(on ? onAccent : ink);
-                draw(c, d, x, y, 24 * dp);
-                d.setTint(ink);
-                continue;
-            }
-            letters.setColor(on ? onAccent : ink);
-            String s = sign(code);
-            c.drawText(held.letter() && large ? s.toUpperCase(java.util.Locale.ROOT) : s, x, y + letters.getTextSize() * .35f, letters);
-        }
-    }
-
     private static final android.util.SparseArray<String> SIGNS = new android.util.SparseArray<>();
 
     static String sign(int code) {
         String s = SIGNS.get(code);
         if (s == null) SIGNS.put(code, s = new String(Character.toChars(code)));
         return s;
-    }
-
-    /** What the finger has drawn in the last moment, thinner the longer ago it was. True if it isn't gone yet. */
-    private boolean trail(Canvas c, long now) {
-        boolean on = false;
-        for (Finger f : fingers) on |= f.id >= 0 && f.is == GLIDE;
-        if (!on && now - wayEnd > 180 || ways < 2) return false;
-        float last = way[ways * 3 - 1], fade = on ? 1 : 1 - (now - wayEnd) / 180f, most = 4.6f * dp * fade;
-        int from = ways - 1;
-        while (from > 0 && last - way[from * 3 - 1] < 420) from--;
-        if (ways - from < 2) return true;
-        // One shape, so that nothing shows twice where the pieces meet: along one side, and back along the other.
-        line.rewind();
-        for (int side = 1; side >= -1; side -= 2) {
-            for (int k = from; k < ways; k++) {
-                int i = side > 0 ? k : from + ways - 1 - k, a = Math.max(from, i - 2), b = Math.min(ways - 1, i + 2);
-                float dx = (way[b * 3] - way[a * 3]) * w, dy = (way[b * 3 + 1] - way[a * 3 + 1]) * h, d = (float) Math.hypot(dx, dy);
-                float wide = d < .01f ? 0 : side * most * (1 - (last - way[i * 3 + 2]) / 460) / d;
-                float x = x0 + way[i * 3] * w - dy * wide, y = y0 + way[i * 3 + 1] * h + dx * wide;
-                if (k == from && side > 0) line.moveTo(x, y);
-                else line.lineTo(x, y);
-            }
-        }
-        line.close();
-        trail.setAlpha((int) (200 * fade));
-        c.drawPath(line, trail);
-        c.drawCircle(x0 + way[ways * 3 - 3] * w, y0 + way[ways * 3 - 2] * h, most, trail);
-        return true;
     }
 
     // -- for whoever can't see it: a finger looks for a key, hears it, and writes it by leaving
@@ -1048,7 +807,7 @@ final class Keys extends View {
             typist.sign(k.label);
         } else {
             switch (k.code) {
-                case ' ' -> typist.space();
+                case ' ' -> typist.space(SystemClock.uptimeMillis());
                 case Plan.DELETE -> typist.back(0);
                 case Plan.SHIFT -> typist.shift((typist.shift + 1) % 3);
                 case Plan.TO_SIGNS -> typist.turn(Plan.SIGNS);

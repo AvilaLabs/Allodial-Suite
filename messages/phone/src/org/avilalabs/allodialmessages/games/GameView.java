@@ -56,6 +56,9 @@ abstract class GameView extends View {
     /** True if it wants all the room there is, and lays everything out in it by itself. The buttons then lie over its lower end. */
     boolean whole() { return false; }
 
+    /** What has to be said about the last move, if the rules have nothing to say. */
+    String note() { return ""; }
+
     /** A picture of it is made for both, so it calls us by our name. Null when that is done. */
     void picture(String me) { }
 
@@ -98,6 +101,9 @@ abstract class GameView extends View {
 
     /** For somebody who can't see it. */
     abstract String say();
+
+    /** What a move that was just made looks like. It comes before the move is written down. */
+    void fly(Step.Track t) { }
 
     /** Whether this move was already shown while the finger did it. */
     boolean shown(Step s) { return false; }
@@ -168,7 +174,7 @@ abstract class GameView extends View {
     // -- the clock
 
     /** Wood, cloth and pieces take a while to work out, so that happens beside everything else. */
-    private static final ExecutorService MAKERS = Executors.newFixedThreadPool(3, r -> {
+    static final ExecutorService MAKERS = Executors.newFixedThreadPool(3, r -> {
         Thread t = new Thread(r, "boards");
         t.setDaemon(true);
         t.setPriority(Thread.NORM_PRIORITY - 1);
@@ -180,9 +186,12 @@ abstract class GameView extends View {
     /** What is seen until then: the picture of the card. */
     private Bitmap cover;
 
+    /** Whether the picture of the card looks right in the place of the board. */
+    boolean covers() { return true; }
+
     /** Takes the look of a smaller one until this one is ready. */
     final void coverWith(GameView small) {
-        if (!small.ready || small.getWidth() == 0) return;
+        if (!small.ready || small.getWidth() == 0 || !covers()) return;
         cover = Bitmap.createBitmap(small.getWidth(), small.getHeight(), Bitmap.Config.ARGB_8888);
         small.paint(new Canvas(cover));
     }
@@ -243,7 +252,11 @@ abstract class GameView extends View {
 
     // -- numbers
 
+    /** What lies behind the picture of the card while the board is being made. */
+    void ground(Canvas c) { }
+
     private void cover(Canvas c) {
+        if (live) ground(c);
         if (cover == null) return;
         RectF o = new RectF(0, getHeight() - getWidth() * cardHigh(), getWidth(), getHeight());
         c.save();

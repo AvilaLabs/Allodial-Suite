@@ -37,6 +37,16 @@ fn script(kind: u8) -> (Vec<Vec<u8>>, usize) {
         }
         // Another turn, and then a full pit is taken.
         MANCALA => (ones(&[2, 4, 0, 0]), 0),
+        LIAR => ([[2, 4], [3, 4], [4, 5]].iter().map(|b| b.to_vec()).chain([vec![0]]).collect(), 4),
+        SKETCH => (sketch::demo(), 0),
+        DARTS => {
+            let dart = |side: i16, fast: u16| [side.to_be_bytes(), fast.to_be_bytes()].concat();
+            (vec![dart(30, 31_500), dart(-20, 30_250), dart(-300, 30_000)], 0)
+        }
+        CROKINOLE => {
+            let flick = |n: [i16; 3]| n.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<_>>();
+            (vec![flick([300, -60, 560]), flick([-500, 90, 640]), flick([0, 0, 1300])], 0)
+        }
         _ => (vec![], 0),
     }
 }
@@ -47,6 +57,9 @@ pub fn demo(kind: u8) -> Option<(Play, usize)> {
     let start = if kind == EIGHT { Start { begins: Begins::Other, ..start } } else { start };
     if has_rounds(kind) {
         return round(kind);
+    }
+    if is_shared(kind) {
+        return shared(kind);
     }
     let mut p = Play::new(start, 0, 0);
     let owns = [&A, &B];
@@ -71,6 +84,11 @@ pub fn demo(kind: u8) -> Option<(Play, usize)> {
         }
         Some(())
     };
+    if kind == LIAR {
+        while let Some((s, m)) = (0..2).find_map(|s| Some((s, p.answer(s, owns[s])?))) {
+            p.make(s, m, owns[s])?;
+        }
+    }
     for m in moves {
         put(&mut p, m)?;
     }
@@ -97,13 +115,28 @@ pub fn demo(kind: u8) -> Option<(Play, usize)> {
 
 /// A round in which a few words are found, that are long and that everybody knows.
 fn round(kind: u8) -> Option<(Play, usize)> {
-    let secret = [DEMO[usize::from(kind - SIX)]; 32];
+    let secret = [DEMO.get(usize::from(kind - SIX)).copied().unwrap_or(1); 32];
     let mut p = Play::new(Start::new(kind, Begins::Sender, &secret, secret), 0, 0);
     p.make(1, p.answer(1, &B)?, &B)?;
     p.make(0, p.answer(0, &secret)?, &secret)?;
     p.begin_round(1, &B, 0)?;
     p.make(1, p.round_over(1, &B, 1 << 20, 0)?, &B)?;
     p.begin_round(0, &secret, 0)?;
+    if kind == BASKET {
+        // The third is thrown from the side.
+        let place: i32 =
+            p.view(0, &secret, None).iter().find(|v| v.0 == "places")?.1.split(' ').nth(2)?.parse().ok()?;
+        for (k, (side, power)) in [(256, 461), (258, 440), (256 - place * 2 / 9, 461)].into_iter().enumerate() {
+            let shot = (128 * k as u32) << 19 | (side as u32) << 10 | power;
+            p.find(0, &format!("{shot:08x}"), 3000 + 1000 * k as u64);
+        }
+        p.make(0, p.round_over(0, &secret, 1 << 20, 0)?, &secret)?;
+        p.make(1, p.answer(1, &B)?, &B)?;
+        p.make(0, p.answer(0, &secret)?, &secret)?;
+        p.seen = p.order.len();
+        let from = p.order.len() - 1;
+        return Some((p, from));
+    }
     let mut words: Vec<String> = {
         let Some(Game::Words(w)) = &p.game else { return None };
         w.known().filter(|w| (4..=6).contains(&w.len())).collect()
@@ -125,6 +158,36 @@ fn round(kind: u8) -> Option<(Play, usize)> {
     Some((p, from))
 }
 
+/// Both have done their part, and what the other one did is shown last.
+fn shared(kind: u8) -> Option<(Play, usize)> {
+    let mut p = Play::new(Start::new(kind, Begins::Sender, &A, A), 0, 0);
+    let owns = [&A, &B];
+    p.make(1, p.answer(1, &B)?, &B)?;
+    p.make(0, p.answer(0, &A)?, &A)?;
+    if kind == GOLF {
+        // Around the corner and in.
+        for m in [[0xaa, 0xa0, 0x09, 0xc4, 0, 32]; 2] {
+            let s = (0..2).find(|s| p.turn(*s, owns[*s]))?;
+            p.make(s, m.to_vec(), owns[s])?;
+        }
+        p.seen = p.order.len();
+        return Some((p, 2));
+    }
+    let arrows = [[(150, -60), (-500, 330), (40, 420)], [(-260, -330), (330, -180), (-90, 60)]];
+    for (s, all) in arrows.iter().enumerate() {
+        for (x, z) in all {
+            let m = [i16::to_be_bytes(*x), i16::to_be_bytes(*z)].concat();
+            p.make(s, p.cover(s, owns[s], m), owns[s])?;
+        }
+    }
+    for (s, own) in owns.into_iter().enumerate() {
+        p.make(s, p.answer(s, own)?, own)?;
+    }
+    p.seen = p.order.len();
+    let from = p.order.len() - 1;
+    Some((p, from))
+}
+
 /// Seeds with letters that look good in a small drawing.
 const DEMO: [u8; 4] = [1; 4];
 
@@ -134,11 +197,14 @@ mod tests {
 
     #[test]
     fn all_are_there() {
-        for kind in FOUR..=MANCALA {
+        for kind in FOUR..=CROKINOLE {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());
-            if has_rounds(kind) {
+            if kind == LIAR {
+                println!("{:?}\n{:?}", p.view(0, &A, Some(4)), p.view(0, &A, None));
+            }
+            if (SIX..=BLOCKS).contains(&kind) {
                 let v = p.view(0, &[DEMO[usize::from(kind - SIX)]; 32], None);
                 let of = |k| &v.iter().find(|(n, _)| *n == k).unwrap().1;
                 println!("{} {}", of("letters"), of("mine"));

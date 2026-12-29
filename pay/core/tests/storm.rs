@@ -39,6 +39,8 @@ struct Storm {
     off: [u32; 3],
     /// What is on its way from one to another, in order.
     mail: BTreeMap<(usize, usize), Vec<Vec<u8>>>,
+    /// What somebody has read and not written down yet. The messenger keeps it until then.
+    read: [Vec<(usize, Vec<u8>)>; 3],
     /// An old copy of somebody's notes.
     copy: Vec<Option<Notes>>,
     generation: [u32; 3],
@@ -64,10 +66,22 @@ impl Storm {
                 w.fund(&k, 40_000 + 30_000 * u64::from(number - 9));
             }
         }
-        w.mine(1);
+        // Deep enough that no storm takes away where the coins came from.
+        w.mine(9);
         let copy = vec![None, None, None];
         let (mail, made) = (BTreeMap::new(), HashMap::new());
-        let mut s = Storm { w, p, off: [0; 3], mail, copy, generation: [0; 3], made, d: Dice(n), c: Count::default() };
+        let mut s = Storm {
+            w,
+            p,
+            off: [0; 3],
+            mail,
+            read: Default::default(),
+            copy,
+            generation: [0; 3],
+            made,
+            d: Dice(n),
+            c: Count::default(),
+        };
         for i in 0..3 {
             s.p[i].sync(&s.w);
             s.flush(i, 0);
@@ -91,6 +105,7 @@ impl Storm {
             return self.stop(i);
         }
         self.p[i].write();
+        self.read[i].clear();
         self.remember(i);
         if self.d.chance(stop) {
             return self.stop(i);
@@ -114,6 +129,9 @@ impl Storm {
 
     fn stop(&mut self, i: usize) {
         self.c.stops += 1;
+        for (j, b) in std::mem::take(&mut self.read[i]).into_iter().rev() {
+            self.mail.entry((j, i)).or_default().insert(0, b);
+        }
         self.p[i].restart();
     }
 
@@ -139,6 +157,7 @@ impl Storm {
                 if self.d.chance(10) {
                     let _ = self.p[i].heard(j as u32, &b);
                 }
+                self.read[i].push((j, b));
             }
         }
     }
@@ -205,6 +224,8 @@ impl Storm {
                         self.p[i].restart();
                         let mut r = self.p[i].random();
                         self.p[i].purse.old_notes(&mut r);
+                        // The messenger says so again at each start until this is written down.
+                        self.p[i].write();
                     }
                 }
                 19 if self.generation[i] < 3 && self.d.chance(12) => self.lose(i),
@@ -218,7 +239,7 @@ impl Storm {
             6 if self.d.chance(40) => {
                 self.c.changed += 1;
                 let (back, lose) = (1 + self.d.below(4) as u32, self.d.chance(30));
-                self.w.reorganize(back, |t| lose && t.lock > 0);
+                self.w.reorganize(back, |t| lose && t.ins[0].sequence < u32::MAX);
             }
             _ => {}
         }
@@ -232,7 +253,8 @@ impl Storm {
         let known = self.d.chance(70).then_some(self.generation[i]);
         let wallet = Wallet::restore(&seed(i), known, Chain::default());
         let (dice, keys) = (self.p[i].dice.clone(), self.p[i].keys.clone());
-        let mut n = Person { purse: Purse::new(wallet, 200_000), disk: Notes::new(), name: NAMES[i], words: i, dice, keys };
+        let mut n =
+            Person { purse: Purse::new(wallet, 200_000), disk: Notes::new(), name: NAMES[i], words: i, dice, keys };
         let mut r = n.random();
         for j in (0..3).filter(|j| *j != i) {
             n.purse.contact(j as u32, true, &mut r);
@@ -244,7 +266,14 @@ impl Storm {
     /// Calm at last. Everything that can still get into a block does.
     fn calm(&mut self) {
         self.w.floor = 0;
-        for _ in 0..12 {
+        for n in 0..24 {
+            if n == 12 {
+                if self.p.iter().all(|p| p.purse.sure()) {
+                    break;
+                }
+                // Somebody answered a phone whose notes were replaced by older ones after that. Later it asks again.
+                self.w.mine(40);
+            }
             for i in 0..3 {
                 self.sync(i, true);
                 self.read(i, true);
@@ -262,7 +291,7 @@ impl Storm {
         for p in &self.p {
             let b = p.purse.rail.balance();
             assert_eq!((b.have, b.coming), (p.truth(&self.w), 0), "{}", p.name);
-            assert!(p.purse.sure(), "{}", p.name);
+            assert!(p.purse.sure(), "{} still waits for {:?}", p.name, p.purse.silent());
         }
         let (mut payments, mut requests, mut keys) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for t in self.w.all_txs() {
@@ -284,7 +313,11 @@ impl Storm {
                 match other.payment(id) {
                     Some(o) => {
                         assert_eq!((o.who, o.amount), (Some(i as u32), y.amount));
-                        assert!(other.status(id) == Some(state) || s != State::Settled, "{:?} {state:?}", other.status(id));
+                        assert!(
+                            other.status(id) == Some(state) || s != State::Settled,
+                            "{:?} {state:?}",
+                            other.status(id)
+                        );
                     }
                     // The other phone was replaced, or its notes are from before.
                     None => assert!(self.c.lost + self.c.old > 0),

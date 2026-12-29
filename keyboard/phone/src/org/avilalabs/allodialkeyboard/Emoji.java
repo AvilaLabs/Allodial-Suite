@@ -55,6 +55,7 @@ final class Emoji extends View {
 
     /** It is on its way out, and a touch is for the keys under it. */
     boolean leaving;
+    private final Tone tones;
     private final boolean one;
     private final Then then;
     private final boolean keep;
@@ -93,7 +94,8 @@ final class Emoji extends View {
         find = Look.icon(c, R.drawable.i_search, c.getColor(R.color.mid));
         recent = Look.icon(c, R.drawable.k_recent, c.getColor(R.color.mid));
         delete = Look.icon(c, R.drawable.k_delete, c.getColor(R.color.ink));
-        setBackgroundColor(Set.ground(c));
+        tones = Tone.of(c);
+        setBackgroundColor(tones.ground);
         read(c);
     }
 
@@ -406,7 +408,7 @@ final class Emoji extends View {
         for (int g = 0; g < GROUPS.length; g++) {
             float x = from + (g + 1.5f) * each;
             if (g == now) {
-                fill.setColor(getContext().getColor(R.color.cap_press));
+                fill.setColor(tones.soft);
                 c.drawRoundRect(x - each / 2, y - 16 * dp, x + each / 2, y + 16 * dp, 9 * dp, 9 * dp, fill);
             }
             if (g == 0) draw(c, recent, x, y);
@@ -415,7 +417,7 @@ final class Emoji extends View {
         signs.setTextSize(size);
         draw(c, delete, getWidth() - 27 * dp, y);
         if (toned != null) {
-            fill.setColor(getContext().getColor(R.color.cap));
+            fill.setColor(tones.liftedTop);
             c.drawRoundRect(tonedX - 4 * dp, tonedY, tonedX + cell * 6 + 4 * dp, tonedY + cell, 12 * dp, 12 * dp, fill);
             for (int i = 0; i < 6; i++) {
                 if (i == tone) {
@@ -429,7 +431,7 @@ final class Emoji extends View {
 
     private void sign(Canvas c, One o, float x, float y, boolean on, float base) {
         if (on) {
-            fill.setColor(getContext().getColor(R.color.cap_press));
+            fill.setColor(tones.soft);
             c.drawRoundRect(x + 2 * dp, y + 2 * dp, x + cell - 2 * dp, y + cell - 2 * dp, 9 * dp, 9 * dp, fill);
         }
         c.drawText(o.sign, x + cell / 2, y + cell / 2 + base, signs);

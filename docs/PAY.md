@@ -9,7 +9,7 @@ where coins are worth nothing. It has no way to read an address, a block or a me
 
 ## 1. What it is for
 
-You owe somebody in a conversation 20,000 satoshis. You tap plus, type the amount, tap *Send*, and put your finger on the sensor. The other
+You owe somebody in a conversation 20,000 satoshis. You tap the ₿ button, type the amount, tap *Pay*, and put your finger on the sensor. The other
 phone shows the money at once, and says how certain it is.
 
 It holds spending money and no savings. You set how much the wallet should hold at most, and it tells you when it holds more. Whoever has the unlocked phone,
@@ -109,7 +109,7 @@ Every record is short and goes like any other message, so the host can't tell a 
 
 | Record | What is in it |
 |---|---|
-| Addresses | up to eight output keys of 32 bytes |
+| Addresses | up to twelve output keys of 32 bytes |
 | Request | an id, an amount in satoshis, a note |
 | Withdraw, Decline | the id of a request |
 | Wish | "I'd like to send you this much", to somebody who has given no addresses |
@@ -131,7 +131,7 @@ payment is taken back.
 - The bytes are one transaction and nothing after it, at most 20 KB, version 2, with all the usual limits on amounts.
 - Exactly one output pays an address that this phone gave to this contact, and the amount is the one that is claimed.
 - Every coin it spends is a taproot coin spent with one signature, and each signature is right for the amounts and scripts that were claimed for the coins.
-- It is final: it can go into the next block and isn't locked to a later one.
+- It is final. It has no lock of any kind. A lock to a block that has passed would do no harm, but a phone that was off for two days can't know whether it has.
 - The fee is at least what the network passes on.
 - If it replaces an earlier version of the payment, it spends at least one of the same coins. So at most one of them can ever count.
 
@@ -157,6 +157,7 @@ reads as two hashes, and hang an invented transaction under it. The first transa
 | Sender | proves a payment with a block they made up | the header has to be in the chain with the most work that this phone knows |
 | Sender | shows a payment to Ben as theirs | the address was given to Ben, so it is refused |
 | Sender | sends the same payment twice as two | the second has the same coins and the same address, so it is refused |
+| Sender | pays 330 satoshis and says that it is for your request of 20,000 | the request stays open |
 | Receiver | says that nothing came | the sender has the transaction and the proof. A block doesn't lie |
 | Receiver | gives an address that isn't theirs | the money goes there, and they have none. They can only cheat themselves. If it is one that somebody else gave you, or your own, it is dropped |
 | Receiver | asks again for what was paid | it is a new request with its own id. The page of the contact lists what you paid, and the person has to notice |
@@ -223,12 +224,14 @@ from then on the wallet pays nothing until two things have happened.
 
 1. It has read the filters from where the notes end up to the newest block. So it knows every coin that it spent in a block.
 2. Every contact it can pay has said which payments it knows of from this phone, with the transactions that aren't in a block yet. If somebody doesn't answer, it goes on without them after 144 blocks, about a day. By then what was paid is in a block or
-   stuck.
+   stuck. What they had asked for stays closed until they do answer, and the phone asks them again every 36 blocks.
 
 The wallet can also notice by itself. If it finds a payment in the chain that was made with its key and that it doesn't know, it does the same.
 
-If an old copy is put back and nobody notices, there is still a way to pay twice: the request is paid again within the minutes before the first payment is in a block. The receiver's phone sees two payments for one request then, and says so
-to both.
+If an old copy is put back and nobody notices, there is still a way to pay twice: the request is paid again within the minutes before the first payment is in a block. The receiver's phone sees two payments for one request then, and says so.
+
+**A new phone** brought back from the words is in the same place, and does the same. A payment that the old phone signed can still get into a block later. So the new one reads the filter of every block for a day, and for as long as there is money left
+in the old account.
 
 **Two phones with the same words** have different accounts when they come one after the other. If somebody forces two to run on one account, they can spend the same coin twice, and only one of the two payments counts. The other is shown as taken back. No money is lost by it, and both phones say that
 another one is using the account.
@@ -270,7 +273,7 @@ We expect 300 to be normal one day. So a coin below about 17,000 satoshis may on
 **What the rate should be.** Asking a server for it would be simple, but then it can make everybody pay too much. The phone takes the newest three blocks. What the miner got above the new coins, divided by the size of the block, is the average rate that people paid. The middle one of the three is suggested, never less than 1 and never
 more than 1,000. The person can choose another. If it was too low, it can be raised.
 
-**What it won't do.** The fee is never more than the person confirmed. The program signs exactly what was shown on the screen, and if something has changed since, it asks again. Before a transaction is written down it goes through the same checks as one from somebody else.
+**What it won't do.** The fee is never more than the person confirmed. The program signs exactly what was shown on the screen, and if something has changed since, it signs nothing and shows it again. Before a transaction is written down it goes through the same checks as one from somebody else.
 
 
 ## 11. Other ways to move the money
@@ -291,7 +294,44 @@ For something that should feel like handing over cash, Lightning is the better w
 
 ## 12. What is built
 
-Nothing yet. This is the design only.
+| Folder | What is in it |
+|---|---|
+| `pay/core` | the wallet and the payments: keys, transactions, headers, proofs, filters, coin choice, the records of section 4, and the messages of Bitcoin's network. It opens no file and no connection |
+| `pay/run` | a folder for the notes that survives a stop at any moment, connections to nodes on this computer, and a program for the terminal |
+| `pay/look` | drawings of the screens, light and dark, and the script that makes them |
+
+No app uses it yet.
+
+**Try it.** This starts Bitcoin Core with a chain of its own and shows a few days of two people who pay each other. It needs a folder with `bitcoind` and `bitcoin-cli`. With `-` at the end it takes commands from you.
+
+    cargo run -p suite-pay-run --bin pay -- /path/to/bitcoin/bin
+
+**How it was tested.**
+
+- *Official examples:* the test vectors of BIP32, BIP86, BIP158, BIP340, BIP341 and BIP350.
+- *Against Bitcoin Core 32.1* on regtest: it accepts the payments, a higher fee in place of a lower one, the coin that pulls a payment along, and the one that takes it back. It derives the same addresses from the words, and with the two descriptors of section 3 it finds the same money.
+  Blocks were replaced by others, and a wallet was brought back from its words alone.
+- *Section 6:* most of its rows, as somebody hostile would try them, and thousands of damaged records. Several peers that disagree were only tried without a network.
+- *Storms:* three people pay, ask, decline, raise and take back in random order. Meanwhile programs stop between any two steps, records come late or twice, fees change, blocks are replaced, old copies of the notes are put back and phones are lost. At the end every
+  balance has to be what is on the chain, no request may be paid twice, no address may be used twice, and both sides have to say the same. One run had 200 storms with 3,172 payments, 5,055 stops, 291 lost phones, 185 old copies and 1,063 times when blocks were replaced. Earlier runs found
+  several errors, which are fixed.
+- *A stop at each step of writing:* afterwards all changes are there or none.
+- *The real network:* its addresses, its headers and its messages are refused.
+
+    cargo test -p suite-pay -p suite-pay-run
+    PAY_CORE=/path/to/bitcoin/bin cargo test -p suite-pay-run --test core -- --include-ignored --test-threads=1
+
+**What isn't there, and what we know is weak.**
+
+- Nobody outside the project has looked at it, and it hasn't run on a phone.
+- There is no Tor. The peer that gets a payment first sees an internet address.
+- Finding peers on the real network, and choosing honest ones among them, isn't written. It speaks only to nodes on this computer.
+- The phone doesn't say yet that it hasn't heard of a new block for two hours, or that its clock could be wrong.
+- The random wait before a payment is given to the network isn't written. The program around the wallet has to add it.
+- The key of the account is in the memory of the program while it runs, and in its sealed notes. Whoever controls the phone can take it.
+- The rule for the difficulty of the real network is written and was tried only with a few cases, since regtest never changes its own.
+- The newest blocks are fetched in full to see what is paid now. On the real network that would be a few megabytes each hour, so it should only happen when somebody is about to pay.
+- An old copy of the notes that nobody notices can still pay a request twice within the minutes before the first payment is in a block (section 8).
 
 
 ## 13. What Allodial Key would need

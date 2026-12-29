@@ -40,7 +40,7 @@ final class Find extends Page {
         top.addView(Look.button(on, R.drawable.i_back, on.getColor(R.color.ink), "Back", on::back),
             new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
         JSONObject p = n > 0 ? Person.find(on.state(), n) : null;
-        field = Look.field(on, p == null ? "Search all messages" : "Search with " + People.name(p), false);
+        field = Look.field(on, p == null ? "Search all messages" : n == People.SELF ? "Search your notes" : "Search with " + People.name(p), false);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_ACTION_SEARCH);
         field.setSingleLine();
@@ -115,7 +115,7 @@ final class Find extends Page {
         }
         LinearLayout c = Look.column(on);
         LinearLayout t = Look.row(on);
-        TextView name = Look.weight(Look.text(on, m.optBoolean("mine") ? n == 0 ? "You to " + who : "You" : who, 14, R.color.mid), 550);
+        TextView name = Look.weight(Look.text(on, p != null && People.alone(p) ? who : m.optBoolean("mine") ? n == 0 ? "You to " + who : "You" : who, 14, R.color.mid), 550);
         name.setSingleLine();
         name.setEllipsize(TextUtils.TruncateAt.END);
         Look.add(t, name, 0, 0, 1);

@@ -104,9 +104,9 @@ final class GameSheet extends FrameLayout {
         t.setAccessibilityHeading(true);
         t.setPadding(Look.dp(on, 4), 0, Look.dp(on, 8), 0);
         Look.add(top, t, 0, 0, 1);
-        // Where each plays a round of their own nobody begins. The letters come from both phones, so there is nothing to see until
-        // the other one has answered.
-        boolean rounds = Games.rounds(kind);
+        // Where each plays a round of their own nobody begins, and where the course comes from both phones there is nothing to see
+        // until the other one has answered.
+        boolean rounds = Games.shared(kind);
         Look.add(top, Look.pill(on, Look.FULL, rounds ? "Send" : "Play", () -> {
             if (rounds) on.command("game", talk.n, kind + begins, 0);
             else GamePage.start(on, talk.n, kind, begins, talk.name(), e -> GamePage.begun(on, talk, e));

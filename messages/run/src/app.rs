@@ -1,6 +1,7 @@
 //! One program for one person, as a set of commands. Each takes a few byte strings and gives back JSON, or the bytes of a
 //! file. The phone app calls them over JNI, and the program in the terminal calls them for each line that is typed.
 
+use crate::calls::Calls;
 use crate::games;
 use crate::json::{object, Json};
 use crate::keep::Folder;
@@ -13,12 +14,15 @@ use suite_core::crypto::Key;
 use suite_core::tunnel::Way;
 use suite_core::wire::{Reader, Writer};
 use suite_messages::away::{self, Found};
+use suite_messages::bell::Ended;
 use suite_messages::change::Rows;
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::games::Begins;
-use suite_messages::phone::{Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State};
+use suite_messages::phone::{
+    piece_key, Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State, SELF,
+};
 use suite_messages::tree::{Branch, CHAT, GENERATIONS};
-use suite_messages::turn::Keep;
+use suite_messages::turn::{Change, Keep};
 use suite_messages::what::{File, Id, What};
 use suite_messages::{old, prove};
 
@@ -78,6 +82,7 @@ pub struct App {
     root: PathBuf,
     key: Key,
     inner: Mutex<Inner>,
+    pub calls: Arc<Calls>,
 }
 
 impl Settings {
@@ -193,20 +198,46 @@ impl Inner {
     }
 }
 
-/// Changes the phone's state, and gives an answer only when that is written down.
 fn change<T>(s: &Shared, f: impl FnOnce(&mut Phone, u64) -> Result<T, Problem>) -> Result<T, String> {
-    let mut p = lock(&s.phone);
-    let out = f(&mut p, clock()).map_err(said)?;
-    let c = p.changes();
-    if !c.is_empty() {
-        if let Err(e) = s.keep.write(&c) {
-            p.not_written(c);
-            return Err(format!("This couldn't be written down. {e}"));
-        }
+    s.change(f)
+}
+
+/// Seals a file and writes its parts down before anybody has to wait for it, and then `f` says what it is for. The loop goes on
+/// meanwhile, so a host can't tell from a late block that a large note to oneself was made.
+fn with_file<T>(
+    s: &Shared,
+    like: File,
+    bytes: &[u8],
+    f: impl FnOnce(&mut Phone, File, u64) -> Result<T, Problem>,
+) -> Result<T, String> {
+    let (file, parts) = Phone::cut(like, bytes, &mut random).map_err(said)?;
+    let parts: Vec<Change> = parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))).collect();
+    let r = (s.keep.write(&parts).map_err(|e| format!("This couldn't be written down. {e}")))
+        .and_then(|()| change(s, |p, now| f(p, file, now)));
+    if r.is_err() {
+        // Nothing names them, so they would lie there for ever.
+        let _ = s.keep.write(&parts.into_iter().map(|(k, _)| (k, None)).collect::<Vec<_>>());
     }
-    drop(p);
-    s.news.notify_all();
-    Ok(out)
+    r
+}
+
+/// The name of a file, what is in it, and for a picture its size and a small one.
+fn picked<'a>(a: &mut Args<'a>) -> Result<(File, &'a [u8]), String> {
+    let (name, bytes) = (a.text()?, a.bytes()?);
+    let (x, y, small) = (a.num::<u32>()?, a.num::<u32>()?, a.bytes()?);
+    if small.len() > suite_messages::what::SMALL_MOST {
+        return Err("The small picture is too large.".into());
+    }
+    let picture = (x > 0 && y > 0).then(|| (x, y, small.to_vec()));
+    Ok((File { name: name.into(), picture, ..Default::default() }, bytes))
+}
+
+/// A file of a message, of one that was opened again, or of what is attached.
+fn file_of(p: &Phone, n: u32, id: &Id) -> Option<File> {
+    let shown = p.shown.iter().find(|(k, e)| *k == n && e.id == *id).map(|(_, e)| e);
+    let e = p.contact(n).and_then(|c| c.entry(id)).or(shown);
+    let there = || p.aside(n).tray.into_iter().find(|t| t.id == *id).map(|t| t.file);
+    e.and_then(Entry::file).cloned().or_else(there)
 }
 
 impl App {
@@ -224,13 +255,16 @@ impl App {
                 lost: None,
                 found: None,
             }),
+            calls: Arc::default(),
         };
         if root.join("n").exists() {
             let keep = Folder::open(root, key).map_err(|e| e.to_string())?;
             let all = keep.all().map_err(|e| e.to_string())?;
             if let Some(s) = all.get("settings") {
                 let settings = Settings::read(s).ok_or("The settings can't be read.")?;
-                let phone = Phone::open(all, &|k| keep.there(k)).ok_or("The notes can't be read.")?;
+                let mut phone = Phone::open(all, &|k| keep.there(k)).ok_or("The notes can't be read.")?;
+                // What disappeared while the app was closed isn't seen again. The loop writes it down.
+                phone.tick_alone(clock(), &mut random);
                 let mut i = lock(&app.inner);
                 i.settings = settings;
                 app.start(&mut i, phone, keep);
@@ -249,12 +283,19 @@ impl App {
             news: Condvar::new(),
         });
         let (s, host) = (shared.clone(), line::at(&i.settings.host));
-        i.thread = Some(std::thread::spawn(move || s.run(&host)));
         i.shared = Some(shared);
+        self.run(i, s, host);
+    }
+
+    fn run(&self, i: &mut Inner, s: Arc<Shared>, host: suite_host::Far<line::End>) {
+        self.calls.open(s.clone(), &i.settings.host);
+        let calls = self.calls.clone();
+        i.thread = Some(std::thread::spawn(move || s.run(&host, &|| calls.after_turn())));
     }
 
     /// Stops the loop and waits for it.
     pub fn stop(&self) {
+        self.calls.close();
         let (shared, thread) = {
             let mut i = lock(&self.inner);
             (i.shared.take(), i.thread.take())
@@ -272,6 +313,9 @@ impl App {
         let mut a = Args(args.iter());
         let what = a.text()?;
         let ok = |()| b"{}".to_vec();
+        if what.starts_with("call-") {
+            return self.calls.command(args);
+        }
         if what == "wait" {
             return self.wait(a.num()?, a.num()?).map(String::into_bytes);
         }
@@ -337,6 +381,14 @@ impl App {
                     if i.settings.name.is_empty() {
                         return Err("Write the name that others will see.".into());
                     }
+                    // Two phones with the same words would write over each other's address book, and the empty one could win.
+                    if let Some((f, _)) = self.last(&i, &device, None)? {
+                        return Ok(object(|j| {
+                            j.flag("before", true);
+                            j.num("contacts", f.contacts());
+                        })
+                        .into_bytes());
+                    }
                     let g = given(&answers(&device, &Given::requests(0, 0))?, 0, 0)?;
                     let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
                     self.settle(&mut i, phone)?;
@@ -371,7 +423,7 @@ impl App {
                 }
                 *lock(&s.stop) = false;
                 let h = line::at(&i.settings.host);
-                i.thread = Some(std::thread::spawn(move || s.run(&h)));
+                self.run(&mut i, s, h);
                 return Ok(ok(()));
             }
             _ => {}
@@ -416,7 +468,7 @@ impl App {
                             j.put("id", &hexed(&e.id));
                             j.num("at", e.at);
                             j.flag("mine", e.mine);
-                            j.put("text", e.text().unwrap_or(&short(e)));
+                            j.put("text", &line(e));
                         });
                     }
                 };
@@ -463,7 +515,7 @@ impl App {
             "voice" => {
                 let (n, bytes, long, wave, how) = (a.num()?, a.bytes()?, a.num()?, a.bytes()?.to_vec(), a.how()?);
                 let like = File { name: "voice.aac".into(), voice: Some((long, wave)), ..Default::default() };
-                let id = change(&s, |p, now| p.send_as(n, like, bytes, how, now, r))?;
+                let id = with_file(&s, like, bytes, |p, f, now| p.send_cut(n, f, "", how, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
             "forward" => {
@@ -480,14 +532,18 @@ impl App {
                     Some(f) => Phone::join(f, &mut |k| s.keep.get(k).ok()?).ok_or("The file isn't all here yet.")?,
                     None => vec![],
                 };
-                let id = change(&s, |p, now| {
-                    let how = How { gone: p.aside(to).gone, ..Default::default() };
-                    match (&text, file) {
-                        (_, Some(f)) => p.send_as(to, f, &whole, how, now, r),
-                        (Some(t), _) => p.write(to, t, how, now, r),
-                        _ => Err("This can't be sent on."),
+                if to == SELF {
+                    change(&s, |p, now| Ok(p.note_to_self(now)))?;
+                }
+                let how = How { gone: lock(&s.phone).aside(to).gone, ..Default::default() };
+                let id = match (&text, file) {
+                    (_, Some(f)) => {
+                        let text = text.as_deref().unwrap_or_default();
+                        with_file(&s, f, &whole, |p, f, now| p.send_cut(to, f, text, how, now, r))?
                     }
-                })?;
+                    (Some(t), _) => change(&s, |p, now| p.write(to, t, how, now, r))?,
+                    _ => return Err("This can't be sent on.".into()),
+                };
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
             // For somebody who shall use the same host. Whoever has it can use it.
@@ -502,6 +558,11 @@ impl App {
                     Ok(())
                 })
                 .map(ok)
+            }
+            // The notes to oneself, which begin with this.
+            "self" => {
+                let n = change(&s, |p, now| Ok(p.note_to_self(now)))?;
+                Ok(object(|j| j.num("n", n)).into_bytes())
             }
             "invite" => {
                 let name = a.text()?;
@@ -563,23 +624,29 @@ impl App {
                 change(&s, |p, now| p.react(n, to, mark, now, r)).map(ok)
             }
             "file" => {
-                let (n, name, bytes) = (a.num()?, a.text()?, a.bytes()?);
-                let (x, y, small, how) = (a.num::<u32>()?, a.num::<u32>()?, a.bytes()?, a.how()?);
-                if small.len() > suite_messages::what::SMALL_MOST {
-                    return Err("The small picture is too large.".into());
-                }
-                let picture = (x > 0 && y > 0).then(|| (x, y, small.to_vec()));
-                let id = change(&s, |p, now| p.send_file(n, name, bytes, picture, how, now, r))?;
+                let (n, (like, bytes), how) = (a.num()?, picked(&mut a)?, a.how()?);
+                let text = a.text().unwrap_or_default();
+                let id = with_file(&s, like, bytes, |p, f, now| p.send_cut(n, f, text, how, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            // Files for the next message. They are kept with the draft, and nothing goes out before they are sent.
+            "attach" => {
+                let (n, (like, bytes)) = (a.num()?, picked(&mut a)?);
+                let id = with_file(&s, like, bytes, |p, f, _| p.attach(n, f, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            "detach" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, _| p.detach(n, &id)).map(ok)
+            }
+            "send-tray" => {
+                let (n, ids, text, how) = (a.num()?, a.text()?, a.text()?, a.how()?);
+                let ids = ids.split(',').map(id).collect::<Result<Vec<_>, _>>()?;
+                change(&s, |p, now| p.send_tray(n, &ids, text, how, now)).map(ok)
             }
             "small" | "whole" => {
                 let (n, id) = (a.num()?, a.id()?);
-                let f = {
-                    let p = lock(&s.phone);
-                    let shown = p.shown.iter().find(|(k, e)| *k == n && e.id == id).map(|(_, e)| e);
-                    let e = p.contact(n).and_then(|c| c.entry(&id)).or(shown);
-                    e.and_then(Entry::file).cloned().ok_or("This file isn't here any more.")?
-                };
+                let f = file_of(&lock(&s.phone), n, &id).ok_or("This file isn't here any more.")?;
                 if what == "small" {
                     return Ok(f.picture.map(|p| p.2).unwrap_or_default());
                 }
@@ -644,6 +711,17 @@ impl App {
                 let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
                 change(&s, |p, now| p.play(n, id, &m, now)).map(ok)
             }
+            // What a move would look like that is about to be made.
+            "try" => {
+                let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
+                let p = lock(&s.phone);
+                let e = p.contact(n).and_then(|c| c.entry(&id)).ok_or("This game isn't here any more.")?;
+                let (side, play) = (e.side(), e.play.clone().ok_or("This game isn't here any more.")?);
+                drop(p);
+                drop(i);
+                let none = "The rules don't allow this now.";
+                Ok(play.attempt(side, &m).filter(|_| play.awaits(side)).ok_or(none)?.bytes())
+            }
             "hide" => {
                 let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
                 let fleet = m[..].try_into().map_err(|_| "There are five ships.")?;
@@ -700,6 +778,8 @@ impl App {
         loop {
             let i = lock(&self.inner);
             let shared = i.shared.clone();
+            // Without a network the loop may hang for a while, and what disappears has to go in front of somebody's eyes.
+            shared.iter().for_each(|s| s.alone());
             let now = shared.as_ref().map_or(0, |s| lock(&s.phone).version);
             let left = end.saturating_duration_since(Instant::now());
             if now != version || left.is_zero() {
@@ -768,8 +848,8 @@ impl App {
         }
     }
 
-    /// A new phone for somebody who has their words. The newest address book there is belongs to the phone they had last.
-    fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
+    /// The address book of the phone that somebody had last, and which phone of theirs that was.
+    fn last(&self, i: &Inner, device: &SoftDevice, lost: Option<u64>) -> Result<Option<(Found, u32)>, String> {
         let host = line::at(&i.settings.host);
         let (mut found, mut generation) = (None, 0);
         for g in 0..GENERATIONS {
@@ -782,8 +862,14 @@ impl App {
                 None => {}
             }
         }
-        let found =
-            found.ok_or("This server has no address book for these words. Is it the server that you used before?")?;
+        Ok(found.map(|f| (f, generation)))
+    }
+
+    /// A new phone for somebody who has their words.
+    fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
+        let (found, generation) = self
+            .last(i, device, lost)?
+            .ok_or("This server has no address book for these words. Is it the server that you used before?")?;
         let (contacts, left_out) = (found.contacts(), found.left_out.clone());
         let g = given(&answers(device, &found.requests(generation + 1))?, generation + 1, found.book.seal_generation)?;
         let phone = found.phone(g, clock(), &mut random).map_err(|e| e.to_string())?;
@@ -843,6 +929,7 @@ fn standing(c: &Contact) -> &'static str {
         Standing::NeedsDevice => "needs-device",
         Standing::Connected => "connected",
         Standing::Copied => "copied",
+        Standing::Alone => "self",
     }
 }
 
@@ -912,6 +999,9 @@ fn state(i: &Inner) -> String {
                     j.put("their_name", &c.their_name);
                     j.put("context", &c.context);
                     j.put("standing", standing(c));
+                    if c.is_alone() {
+                        j.flag("begun", c.begun());
+                    }
                     j.num("unread", c.unread);
                     let a = p.aside(c.n);
                     j.num("pin", a.pin);
@@ -920,6 +1010,20 @@ fn state(i: &Inner) -> String {
                     j.put("draft", &a.draft);
                     j.put("draft_reply", &a.reply.map(|r| hexed(&r)).unwrap_or_default());
                     j.num("drawn", a.drawn);
+                    j.list("tray", |j| {
+                        for t in &a.tray {
+                            j.object(|j| {
+                                j.put("id", &hexed(&t.id));
+                                j.put("name", &t.file.name);
+                                j.num("size", t.file.size);
+                                if let Some((x, y, _)) = t.file.picture {
+                                    j.num("x", x);
+                                    j.num("y", y);
+                                }
+                                j.flag("video", video(&t.file));
+                            });
+                        }
+                    });
                     if !a.face.is_empty() {
                         j.put("face", &hexed(&suite_core::crypto::sha256(&a.face)[..8]));
                     }
@@ -941,6 +1045,12 @@ fn state(i: &Inner) -> String {
                     if let Some(e) = said.max_by_key(|e| e.place()).or(c.log.values().last()) {
                         j.num("at", e.play.as_ref().map_or(e.at, |p| p.at.max(e.at)));
                         j.flag("mine", e.mine && e.play.is_none());
+                        // One that rang has said so itself. The other came too late to ring.
+                        if let (Body::Said(What::Call { ended: how @ (Ended::Missed | Ended::Open), .. }), false) =
+                            (&e.body, e.mine)
+                        {
+                            j.put("missed", if *how == Ended::Missed { "rang" } else { "late" });
+                        }
                         j.put("last", &if e.play.is_some() { games::short(&p, c.n, e) } else { short(e) });
                         j.put("last_id", &hexed(&e.id));
                         j.put("last_kind", kind(e));
@@ -966,6 +1076,7 @@ fn kind(e: &Entry) -> &'static str {
         Body::Said(What::Ask { .. }) => "ask",
         Body::Said(What::Game(_)) => "game",
         Body::Said(What::Taken) => "taken",
+        Body::Said(What::Call { .. }) => "call",
         Body::Said(_) => "unknown",
     }
 }
@@ -1022,25 +1133,47 @@ fn storage(p: &Phone) -> String {
     })
 }
 
+/// A message that was looked for. A file can be found by its name and by what was written to it.
+fn line(e: &Entry) -> String {
+    match (e.file().filter(|f| f.picture.is_none() && f.voice.is_none()), e.text()) {
+        (Some(f), Some(t)) => format!("{}: {t}", f.name),
+        (_, Some(t)) => t.into(),
+        _ => short(e),
+    }
+}
+
 fn short(e: &Entry) -> String {
     match &e.body {
         Body::Note(n) => note(*n).into(),
-        Body::Said(What::Text { effect, .. }) => {
-            // Something hidden stays hidden in the list too.
-            if *effect == 4 {
-                "Hidden message".into()
-            } else {
-                e.text().unwrap_or_default().chars().take(120).collect()
-            }
-        }
+        // Something hidden stays hidden in the list too.
+        Body::Said(What::Text { effect: 4, .. } | What::File { effect: 4, .. }) => "Hidden message".into(),
+        Body::Said(_) if e.text().is_some() => e.text().unwrap_or_default().chars().take(120).collect(),
         Body::Said(What::Taken) => if e.mine { "You unsent a message" } else { "They unsent a message" }.into(),
         Body::Said(What::File { file, .. }) if file.voice.is_some() => "Voice message".into(),
         Body::Said(What::File { file, .. }) if video(file) => "Video".into(),
         Body::Said(What::File { file, .. }) if file.picture.is_some() => "Photo".into(),
         Body::Said(What::File { file, .. }) => file.name.clone(),
         Body::Said(What::Ask { .. }) => "Check who it is".into(),
+        Body::Said(What::Call { video, ended, .. }) => called(e, *video, *ended).into(),
         Body::Said(What::Game(s)) => suite_messages::games::name(s.kind).unwrap_or("A game").into(),
         Body::Said(_) => "Something this version doesn't know".into(),
+    }
+}
+
+/// The line for a call. One that nobody wrote an end for was cut off, or came while this phone was off.
+fn called(e: &Entry, video: bool, ended: Ended) -> &'static str {
+    match (ended, e.mine, video) {
+        (Ended::Talked, _, true) => "Video call",
+        (Ended::Talked, _, false) => "Voice call",
+        (Ended::Open, true, true) => "Video call",
+        (Ended::Open, true, false) => "Voice call",
+        (Ended::Missed | Ended::Open, false, true) => "Missed video call",
+        (Ended::Missed | Ended::Open, false, false) => "Missed call",
+        (Ended::Missed, true, _) => "No answer",
+        (Ended::Declined, true, _) => "They declined your call",
+        (Ended::Declined, false, _) => "You declined their call",
+        (Ended::Busy, ..) => "They were in another call",
+        (Ended::Failed, ..) => "The call didn't get through",
     }
 }
 
@@ -1083,6 +1216,31 @@ fn rows(p: &Phone, c: &Contact, r: &Rows) -> String {
     })
 }
 
+/// All that it said before, the first one first.
+fn before(j: &mut Json, e: &Entry, first: &str) {
+    if e.edits.is_empty() {
+        return;
+    }
+    j.list("before", |j| {
+        let was = std::iter::once((e.at, first)).chain(e.edits.iter().map(|(at, t)| (*at, &t[..])));
+        was.take(e.edits.len()).for_each(|(at, t)| {
+            j.object(|j| {
+                j.num("at", at);
+                j.put("text", t);
+            });
+        });
+    });
+}
+
+/// Until when it can be changed, and until when it can be unsent. A note to oneself can always be changed, and it was never sent.
+fn until(c: &Contact, e: &Entry) -> [u64; 2] {
+    match () {
+        _ if c.is_alone() => [u64::MAX >> 12, 0],
+        _ if e.mine => e.open_until(),
+        _ => [0; 2],
+    }
+}
+
 fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
     j.object(|j| {
         j.put("id", &hexed(&e.id));
@@ -1117,34 +1275,27 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
             Body::Said(What::Text { text, reply: r, effect, gone }) => {
                 j.put("kind", "text");
                 j.put("text", e.text().unwrap_or(text));
-                if !e.edits.is_empty() {
-                    // All that it said before, the first one first.
-                    j.list("before", |j| {
-                        let was = std::iter::once((e.at, text)).chain(e.edits.iter().map(|(at, t)| (*at, t)));
-                        was.take(e.edits.len()).for_each(|(at, t)| {
-                            j.object(|j| {
-                                j.num("at", at);
-                                j.put("text", t);
-                            });
-                        });
-                    });
-                }
-                let until = if e.mine { e.open_until() } else { [0; 2] };
+                before(j, e, text);
+                let until = until(c, e);
                 j.num("until", until[0]);
                 j.num("back_until", until[1]);
                 j.num("effect", effect);
                 j.num("gone", gone);
                 reply(j, r);
             }
-            Body::Said(What::File { file, reply: r, gone }) => {
+            Body::Said(What::File { file, reply: r, gone, text, effect }) => {
                 j.put("kind", if file.voice.is_some() { "voice" } else { "file" });
-                let until = if e.mine { e.open_until() } else { [0; 2] };
+                let until = until(c, e);
                 j.num("until", until[0]);
                 j.num("back_until", until[1]);
                 if let Some((long, wave)) = &file.voice {
                     j.num("long", long);
                     j.put("wave", &hexed(wave));
                 }
+                // Its name, and apart from that what was written to it.
+                j.put("words", e.text().unwrap_or_default());
+                before(j, e, text);
+                j.num("effect", effect);
                 j.put("text", &file.name);
                 j.num("size", file.size);
                 j.num("gone", gone);
@@ -1175,6 +1326,16 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 j.num("proof_at", e.proof_at);
             }
             Body::Said(What::Game(_)) => games::entry(j, p, c, e),
+            Body::Said(What::Call { video, ended, seconds, .. }) => {
+                // It looks like the other lines that nobody wrote.
+                let long = if *seconds > 0 { format!(", {}:{:02}", seconds / 60, seconds % 60) } else { String::new() };
+                j.put("kind", "note");
+                j.put("text", &format!("{}{long}", called(e, *video, *ended)));
+                j.flag("call", true);
+                j.flag("video", *video);
+                j.flag("missed", !e.mine && matches!(ended, Ended::Missed | Ended::Open));
+                j.num("seconds", seconds);
+            }
             Body::Said(What::Taken) => {
                 j.put("kind", "taken");
                 j.put("text", if e.mine { "You unsent a message" } else { "They unsent a message" });

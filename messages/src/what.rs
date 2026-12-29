@@ -1,5 +1,6 @@
 //! What people send each other. All of it is written by somebody else's program, so it is read with suspicion.
 
+use crate::bell::{Ended, Ring};
 use crate::games::{read_lanes, write_lanes, Begins, Lanes, Sent, Start, Turn, MOVE_MOST};
 use crate::seal::Point;
 use suite_core::crypto::Seal;
@@ -60,6 +61,9 @@ pub enum What {
         file: File,
         reply: Option<Id>,
         gone: u32,
+        /// What was written to it. Something spoken has none.
+        text: String,
+        effect: u8,
     },
     /// An empty one takes it back.
     React {
@@ -102,6 +106,13 @@ pub enum What {
     },
     /// What is left of a message that was taken back.
     Taken,
+    /// A call. The keys are only there on the way. How it ended is what this phone wrote down, and the other one has its own words for it.
+    Call {
+        ring: Option<Box<Ring>>,
+        video: bool,
+        ended: Ended,
+        seconds: u32,
+    },
     /// Something a later version sends.
     Unknown(u8),
 }
@@ -149,7 +160,7 @@ fn put_maybe(w: &mut Writer, v: Option<&[u8]>) {
 }
 
 impl File {
-    fn write(&self, w: &mut Writer) {
+    pub(crate) fn write(&self, w: &mut Writer) {
         w.bytes(self.name.as_bytes());
         w.num(self.size);
         w.raw(&self.key);
@@ -169,7 +180,7 @@ impl File {
         }
     }
 
-    fn read(r: &mut Reader) -> Option<File> {
+    pub(crate) fn read(r: &mut Reader) -> Option<File> {
         let name = text(r, 255, false)?.replace(['/', '\\'], "_");
         let (size, key, n) = (r.num()?, r.array()?, r.num()? as usize);
         if n == 0 || n > PARTS_MOST || size > (n * suite_core::crypto::PIECE_ROOM) as u64 {
@@ -214,11 +225,17 @@ impl What {
                 w.byte(*effect);
                 w.num((*gone).into());
             }
-            What::File { file, reply, gone } => {
-                w.byte(3);
+            What::File { file, reply, gone, text, effect } => {
+                // Without words it is what it always was, so versions before this one can read it.
+                let more = !text.is_empty() || *effect > 0;
+                w.byte(if more { 43 } else { 3 });
                 file.write(w);
                 put_maybe(w, reply.as_ref().map(|n| &n[..]));
                 w.num((*gone).into());
+                if more {
+                    w.bytes(text.as_bytes());
+                    w.byte(*effect);
+                }
             }
             What::React { to, mark } => {
                 w.byte(4);
@@ -269,6 +286,11 @@ impl What {
                 w.raw(to);
             }
             What::Taken => w.byte(42),
+            What::Call { ring, video, ended, seconds } => {
+                w.raw(&[44, (*video).into(), *ended as u8]);
+                w.num((*seconds).into());
+                put_maybe(w, ring.as_ref().map(|r| &r[..]));
+            }
             What::Unknown(k) => w.byte(*k),
         }
     }
@@ -287,7 +309,14 @@ impl What {
                 effect: r.byte()?,
                 gone: r.num()?.try_into().ok()?,
             },
-            3 => What::File { file: File::read(r)?, reply: maybe(r)?, gone: r.num()?.try_into().ok()? },
+            k @ (3 | 43) => {
+                let (file, reply, gone) = (File::read(r)?, maybe(r)?, r.num()?.try_into().ok()?);
+                let (text, effect) = if k == 43 { (text(r, TEXT_MOST, true)?, r.byte()?) } else { (String::new(), 0) };
+                if file.voice.is_some() && !text.is_empty() {
+                    return None;
+                }
+                What::File { file, reply, gone, text, effect }
+            }
             4 => What::React { to: r.array()?, mark: text(r, 32, false)? },
             5 => What::Ask { about: text(r, 200, false).filter(|a| crate::prove::plain(a) == *a)?, code: r.array()? },
             6 => What::Proof { ask: r.array()?, signature: maybe(r)? },
@@ -315,6 +344,13 @@ impl What {
             40 => What::Edit { to: r.array()?, text: text(r, TEXT_MOST, true)? },
             41 => What::TakeBack { to: r.array()? },
             42 => What::Taken,
+            // 43 is a file with words, and 50 to 63 are left for groups.
+            44 => What::Call {
+                video: r.byte()? == 1,
+                ended: Ended::from(r.byte()?),
+                seconds: r.num()?.try_into().ok()?,
+                ring: maybe(r)?.map(Box::new),
+            },
             k => {
                 r.0 = &[];
                 What::Unknown(k)
@@ -338,5 +374,64 @@ impl Record {
         let (id, no, before, clock, at) = (r.array()?, r.num()?, r.num()?, r.num()?, r.num()?);
         let what = What::read(&mut r).filter(|_| r.is_empty()).unwrap_or(What::Unknown(0));
         Some(Record { id, no, before, clock, at, what })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A call has a number of its own, next to a file with words.
+    #[test]
+    fn a_call_is_kind_44() {
+        let front = Record { id: [4; 16], no: 7, before: 6, clock: 5, at: 9, what: What::Unknown(44) }.write();
+        for ring in [None, Some(Box::new([3; 80]))] {
+            let what = What::Call { ring, video: true, ended: Ended::Talked, seconds: 61 };
+            let r = Record { id: [4; 16], no: 7, before: 6, clock: 5, at: 9, what };
+            assert!(r.write().starts_with(&front));
+            assert_eq!(Record::read(&r.write()), Some(r));
+        }
+    }
+
+    /// Without words a file is written like in the versions before, byte for byte, and what they wrote is read.
+    #[test]
+    fn a_file_without_words_is_what_it_was() {
+        let id = [4; 16];
+        let mut w = Writer::default();
+        w.raw(&id);
+        [7, 6, 5, 1_800_000_000].iter().for_each(|n| w.num(*n));
+        w.byte(3);
+        w.bytes(b"a.jpg");
+        w.num(9);
+        w.raw(&[1; 32]);
+        w.num(1);
+        w.raw(&[2; 32]);
+        w.byte(1);
+        w.num(40);
+        w.num(30);
+        w.bytes(b"small");
+        put_maybe(&mut w, Some(&[8; 16]));
+        w.num(3600);
+        let picture = Some((40, 30, b"small".to_vec()));
+        let file = File { name: "a.jpg".into(), size: 9, key: [1; 32], parts: vec![[2; 32]], picture, voice: None };
+        let with = |text: &str, effect, voice| {
+            let mut file = file.clone();
+            if voice {
+                (file.picture, file.voice) = (None, Some((1000, vec![1])));
+            }
+            let what = What::File { file, reply: Some([8; 16]), gone: 3600, text: text.into(), effect };
+            Record { id, no: 7, before: 6, clock: 5, at: 1_800_000_000, what }
+        };
+        assert_eq!(with("", 0, false).write(), w.0);
+        assert_eq!(Record::read(&w.0), Some(with("", 0, false)));
+        for r in [with("Look at this", 0, false), with("", 2, false), with("both", 2, false), with("", 0, true)] {
+            assert_eq!(Record::read(&r.write()), Some(r));
+        }
+        // Something spoken has no words, and nothing is longer than a message.
+        let long = "x".repeat(TEXT_MOST);
+        assert_eq!(Record::read(&with(&long, 0, false).write()), Some(with(&long, 0, false)));
+        for r in [with("words", 0, true), with(&(long + "x"), 0, false)] {
+            assert_eq!(Record::read(&r.write()).unwrap().what, What::Unknown(0));
+        }
     }
 }

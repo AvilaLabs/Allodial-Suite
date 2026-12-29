@@ -95,6 +95,9 @@ final class Talk extends Page {
 
     String name() { return People.name(person); }
 
+    /** These are notes to oneself, and nobody else is there. */
+    boolean alone() { return n == People.SELF; }
+
     /** The card of a game. Those that were shown last are kept, so their boards aren't painted again when one scrolls. */
     GameCard card(String id) {
         GameCard c = cards.computeIfAbsent(id, k -> new GameCard(this));
@@ -123,6 +126,7 @@ final class Talk extends Page {
     @Override View make() {
         JSONObject p = Person.find(on.state(), n);
         if (p != null) person = p;
+        else if (alone()) person = People.self();
         all = new FrameLayout(on);
         all.setClipChildren(false);
         roll = new Roll(this, ink);
@@ -150,16 +154,23 @@ final class Talk extends Page {
         who.setPadding(0, 0, dp(8), 0);
         Look.press(who, Look.round(0, dp(24)), dp(24), () -> on.push(new Person(on, n)));
         r.addView(who, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))),
-            new LinearLayout.LayoutParams(dp(48), dp(48)));
-        r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Check who it is", this::ask), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams one = new LinearLayout.LayoutParams(dp(48), dp(48)), two = new LinearLayout.LayoutParams(dp(48), dp(48)), three = new LinearLayout.LayoutParams(dp(48), dp(48));
+        // Three buttons are all that a narrow screen has room for next to a name. The search is on the person's page as well.
+        if (alone()) r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))), one);
+        else {
+            r.addView(Look.button(on, R.drawable.i_call, ink.ink, "Call", () -> Calls.start(on, n, false)), one);
+            r.addView(Look.button(on, R.drawable.i_video, ink.ink, "Video call", () -> Calls.start(on, n, true)), two);
+            // With large text the name needs its place. The person's page, behind the name, offers the same.
+            if (on.getResources().getConfiguration().fontScale < 1.35f) r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Check who it is", this::ask), three);
+        }
         top.addView(r);
         bar = Look.text(on, "", 14, R.color.red);
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(dp(16), dp(2), dp(16), dp(10));
         bar.setVisibility(View.GONE);
         top.addView(bar);
-        offer = Look.row(on);
+        offer = new LinearLayout(on);
+        offer.setOrientation(LinearLayout.VERTICAL);
         offer.setPadding(dp(16), dp(6), dp(6), dp(6));
         offer.setBackground(Look.round(on.getColor(R.color.side), dp(18)));
         offer.setVisibility(View.GONE);
@@ -182,6 +193,7 @@ final class Talk extends Page {
         write = new Write(this, ink, this::drafted);
         write.setBackground(new Edge(ink.main, false));
         write.put(person.optString("draft"));
+        write.tray.keep(person.optJSONArray("tray"));
         all.addView(write, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         top.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> room());
         write.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> {
@@ -279,12 +291,13 @@ final class Talk extends Page {
         name.setCompoundDrawablePadding(dp(5));
         under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : People.standing(p));
         String st = p.optString("standing");
-        String trouble = !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
+        String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
         offer(p, st);
+        write.tray.keep(p.optJSONArray("tray"));
         pull();
     }
 
@@ -292,7 +305,9 @@ final class Talk extends Page {
         String who = People.name(p), key = "offer" + n;
         boolean waits = st.equals("answered"), check = st.equals("connected") && !p.optBoolean("met") && !p.optBoolean("compared")
             && !p.optString("words").isEmpty() && !on.kept(key, false);
-        String words = waits ? "Waiting for " + who + "'s phone. You can write already." : check ? "Make sure it's really " + who + ". Compare four words on a call." : "";
+        // Said until somebody has read it, and before the first note is lost.
+        boolean only = alone() && !on.kept(key, false);
+        String words = only ? "Notes are only on this phone. If you lose it, they're gone." : waits ? "Waiting for " + who + "'s phone. You can write already." : check ? "Make sure it's really " + who + ". Compare four words on a call." : "";
         if (words.equals(offered)) return;
         offered = words;
         offer.removeAllViews();
@@ -300,13 +315,19 @@ final class Talk extends Page {
         if (words.isEmpty()) return;
         TextView t = Look.text(on, words, 14, R.color.mid);
         t.setPadding(0, dp(6), dp(8), dp(6));
-        Look.add(offer, t, 0, 0, 1);
-        if (!check) return;
-        TextView b = Look.pill(on, Look.PLAIN, "Compare", () -> on.push(new Person(on, n)));
-        b.setTextColor(ink.accent);
-        b.setTextSize(15);
-        Look.add(offer, b, 0, LayoutParams.WRAP_CONTENT, 0);
-        offer.addView(Look.button(on, R.drawable.i_close, ink.dim, "Not now", () -> {
+        LinearLayout line = Look.row(on);
+        offer.addView(line);
+        Look.add(line, t, 0, 0, 1);
+        if (!check && !only) return;
+        if (check) {
+            TextView b = Look.pill(on, Look.PLAIN, "Compare", () -> on.push(new Person(on, n)));
+            b.setTextColor(ink.accent);
+            b.setTextSize(15);
+            // Beside large text, the words would have no room.
+            boolean large = on.getResources().getConfiguration().fontScale >= 1.35f;
+            Look.add(large ? offer : line, b, 0, LayoutParams.WRAP_CONTENT, 0);
+        }
+        line.addView(Look.button(on, R.drawable.i_close, ink.dim, only ? "Got it" : "Not now", () -> {
             on.keep(key, true);
             offer(person, st);
         }), new LinearLayout.LayoutParams(dp(44), dp(48)));
@@ -432,7 +453,15 @@ final class Talk extends Page {
             }
         }
         effectsNow();
+        // What was sent with an effect plays once it stands there.
+        for (Note x : g.notes) if (due.containsKey(x.id)) {
+            int effect = due.remove(x.id);
+            all.post(() -> play(x.key, effect, true));
+        }
     }
+
+    /** With a photo or a file it is played when that has come back from the program. */
+    private final Map<String, Integer> due = new HashMap<>();
 
     /** The top comes near. */
     void scrolled() {
@@ -525,6 +554,8 @@ final class Talk extends Page {
         boolean quiet = first || !settled;
         roll.set(new Roll.Rows(u.toArray(new Unit[0]), where), first, line -> {
             if (flying(line.u.key)) return;
+            // It comes in its own way.
+            for (Note x : line.u.notes) if (due.containsKey(x.id)) return;
             if (!quiet && (line.u.n.effect == 0 || line.u.n.effect == Sky.HIDDEN || line.u.n.mine)) line.enter();
         });
         write.setVisibility(chosen == null ? View.VISIBLE : View.INVISIBLE);
@@ -545,7 +576,8 @@ final class Talk extends Page {
     }
 
     private static boolean together(Note a, Note b) {
-        return b.picture() && a.mine == b.mine && a.opened == b.opened && Math.abs(b.at - a.at) < 60 && b.reply.isEmpty();
+        // Words belong to what was sent together with them, and end it.
+        return b.picture() && a.words.isEmpty() && (b.words.isEmpty() || a.at == b.at) && a.effect == Sky.HIDDEN == (b.effect == Sky.HIDDEN) && a.mine == b.mine && a.opened == b.opened && Math.abs(b.at - a.at) < 60 && b.reply.isEmpty();
     }
 
     private static long dayOf(TimeZone z, long at) { return Math.floorDiv(at * 1000 + z.getOffset(at * 1000), 86_400_000L); }
@@ -711,20 +743,15 @@ final class Talk extends Page {
         String text = write.text().trim();
         if (write.edit != null) {
             Note e = write.edit;
-            if (text.isEmpty()) return;
+            if (text.isEmpty() && !e.is("file")) return;
             write.leave();
             on.act(() -> Core.run("edit", n, e.id, text), r -> { });
             return;
         }
         if (effect == 0) effect = write.effect();
-        ArrayList<Pictures.Shot> shots = tray().take();
-        if (!shots.isEmpty()) {
-            Object[] h = how();
-            for (Pictures.Shot p : shots) {
-                Pictures.send(on, n, p, h);
-                h = new Object[] {"", 0, gone};
-            }
-            roll.toEnd(true);
+        if (!tray().isEmpty()) {
+            sendTray(text, effect);
+            return;
         }
         if (text.isEmpty()) return;
         int with = effect;
@@ -747,7 +774,7 @@ final class Talk extends Page {
         roll.stop();
         show();
         if (!roll.atEnd()) roll.toEnd(true);
-        Runnable write = () -> on.act(() -> {
+        on.act(() -> {
             try {
                 return Core.json("write", n, text, to, with, gone).optString("id");
             } catch (Core.Problem e) {
@@ -755,8 +782,7 @@ final class Talk extends Page {
                 on.main.post(() -> {
                     begun.remove(key);
                     show();
-                    String now = this.write.text();
-                    this.write.put(now.isEmpty() ? text : now + "\n" + text);
+                    unsent(text);
                 });
                 throw e;
             }
@@ -764,9 +790,47 @@ final class Talk extends Page {
             alias.put(id, key);
             pull();
         });
-        // What it says about photos comes after them.
-        if (shots.isEmpty()) write.run();
-        else MainActivity.PICTURES.execute(write);
+    }
+
+    private void unsent(String text) {
+        if (text.isEmpty()) return;
+        String now = write.text();
+        write.put(now.isEmpty() ? text : now + "\n" + text);
+        drafted();
+    }
+
+    /** What is attached and what was written to it go out together, or not at all. */
+    private void sendTray(String text, int effect) {
+        Tray t = tray();
+        if (!t.done()) {
+            t.when(() -> send(effect));
+            return;
+        }
+        ArrayList<Pictures.Shot> l = t.take();
+        StringBuilder ids = new StringBuilder();
+        for (Pictures.Shot s : l) ids.append(ids.length() == 0 ? "" : ",").append(s.id);
+        String last = l.get(l.size() - 1).id;
+        Note to = write.reply;
+        write.put("");
+        write.leave();
+        roll.stop();
+        if (effect > 0 && effect != Sky.HIDDEN) due.put(last, effect);
+        on.act(() -> {
+            try {
+                return Core.run("send-tray", n, ids.toString(), text, to == null ? "" : to.id, effect, gone);
+            } catch (Core.Problem e) {
+                on.main.post(() -> {
+                    due.remove(last);
+                    t.back(l);
+                    if (to != null && write.reply == null) write.answer(to);
+                    unsent(text);
+                });
+                throw e;
+            }
+        }, r -> {
+            pull();
+            roll.toEnd(true);
+        });
     }
 
     /** What goes with a file: the message it answers and when it disappears. */
@@ -907,16 +971,18 @@ final class Talk extends Page {
     void played(Note x) { on.command("played", n, x.id); }
 
     void effects() {
+        if (alone()) return;
         String t = write.text().trim();
         boolean wrote = keys > 0;
         on.number("hints", 0, 3);
         unhint();
         on.dropKeys();
         // Without a message it is kept for the next one.
-        new Effects(on, this, ink, t, k -> {
-            if (t.isEmpty()) write.with(k);
+        boolean later = t.isEmpty() && tray().isEmpty();
+        new Effects(on, this, ink, t, tray(), k -> {
+            if (later) write.with(k);
             else send(k);
-        }, () -> { if ((wrote || t.isEmpty()) && !panel.open()) on.showKeys(write.field); });
+        }, () -> { if ((wrote || later) && !panel.open()) on.showKeys(write.field); });
     }
 
     // -- what can be done with a message
@@ -947,7 +1013,10 @@ final class Talk extends Page {
         return true;
     }
 
-    void change(Note x) { write.change(x); }
+    void change(Note x) {
+        tray().when(null);
+        write.change(x);
+    }
 
     void takeBack(Note x) {
         Sheet s = new Sheet(on, "Unsend this message?");
@@ -974,7 +1043,7 @@ final class Talk extends Page {
     void whole(Note x) {
         Sheet s = new Sheet(on, x.mine ? "You" : name());
         Look.add(s.in, Look.text(on, full(on, x.at), 13, R.color.dim), 2);
-        TextView t = Look.add(s.in, Look.text(on, x.text, 17, R.color.ink), 12);
+        TextView t = Look.add(s.in, Look.text(on, x.words, 17, R.color.ink), 12);
         t.setLineSpacing(0, 1.3f);
         t.setTextIsSelectable(true);
     }
@@ -1030,8 +1099,11 @@ final class Talk extends Page {
         }
         java.util.function.Function<String, Viewer.Place> places = id -> {
             // Back to where it is now, if it is in sight.
-            for (Line k : roll.lines()) for (int i = 0; i < k.u.notes.length; i++)
-                if (k.u.notes[i].id.equals(id) && k.body instanceof Photos p) return new Viewer.Place(p.place(i), p, Math.min(i, 3), p.bitmap(Math.min(i, 3)));
+            for (Line k : roll.lines()) {
+                Photos p = k.seen();
+                for (int i = 0; p != null && i < k.u.notes.length; i++)
+                    if (k.u.notes[i].id.equals(id)) return new Viewer.Place(p.place(i), p, Math.min(i, 3), p.bitmap(Math.min(i, 3)));
+            }
             return null;
         };
         if (x.e.optBoolean("video")) {
@@ -1071,8 +1143,8 @@ final class Talk extends Page {
     }
 
     void delete(java.util.Collection<Note> all) {
-        Sheet s = new Sheet(on, all.size() == 1 ? "Delete for you?" : "Delete " + all.size() + " messages for you?");
-        Look.add(s.in, Look.text(on, "Only this phone forgets " + (all.size() == 1 ? "it. " : "them. ") + name() + " keeps a copy.", 15, R.color.mid), 8);
+        Sheet s = new Sheet(on, all.size() == 1 ? alone() ? "Delete this note?" : "Delete for you?" : "Delete " + all.size() + (alone() ? " notes?" : " messages for you?"));
+        Look.add(s.in, Look.text(on, alone() ? "There is no other copy." : "Only this phone forgets " + (all.size() == 1 ? "it. " : "them. ") + name() + " keeps a copy.", 15, R.color.mid), 8);
         ArrayList<Note> l = new ArrayList<>(all);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
             s.close();
@@ -1095,7 +1167,7 @@ final class Talk extends Page {
             on.act(() -> {
                 for (Note x : l) Core.run("forward", n, x.id, to);
                 return 0;
-            }, r -> { if (to != n) on.tell("Sent to " + People.name(p) + "."); });
+            }, r -> { if (to != n) on.tell(to == People.SELF ? "Added to your notes." : "Sent to " + People.name(p) + "."); });
         });
     }
 
@@ -1164,12 +1236,14 @@ final class Talk extends Page {
         t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         tools.addView(t, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         boolean words = k > 0;
-        for (Note x : chosen.values()) words &= x.is("text");
+        // What a photo or a file says is copied, and of those that say nothing there is nothing to copy.
+        for (Note x : chosen.values()) words &= x.is("text") || x.is("file");
+        words &= chosen.values().stream().anyMatch(x -> !x.words.isEmpty());
         if (words) tools.addView(Look.button(on, R.drawable.i_copy, ink.ink, "Copy", () -> {
             StringBuilder s = new StringBuilder();
             ArrayList<Note> l = new ArrayList<>(chosen.values());
             l.sort(Talk::order);
-            for (Note x : l) s.append(s.length() == 0 ? "" : "\n").append(x.text);
+            for (Note x : l) if (!x.words.isEmpty()) s.append(s.length() == 0 ? "" : "\n").append(x.words);
             People.copy(on, s.toString());
             choosing(null);
             on.tell("Copied");
@@ -1178,7 +1252,7 @@ final class Talk extends Page {
         for (Note x : chosen.values()) goes &= x.is("text") || x.is("file") || x.is("voice");
         if (goes) tools.addView(Look.button(on, R.drawable.i_forward, ink.ink, "Forward", () -> forward(chosen.values())),
             new LinearLayout.LayoutParams(dp(48), dp(48)));
-        if (k > 0) tools.addView(Look.button(on, R.drawable.i_trash, ink.ink, "Delete for me", () -> delete(chosen.values())),
+        if (k > 0) tools.addView(Look.button(on, R.drawable.i_trash, ink.ink, alone() ? "Delete" : "Delete for me", () -> delete(chosen.values())),
             new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
@@ -1199,6 +1273,7 @@ final class Talk extends Page {
 
     @Override void gone() {
         keepDraft();
+        tray().when(null);
         write.quiet();
         Voice.quiet();
         Voice.after = null;
@@ -1240,22 +1315,64 @@ final class Talk extends Page {
     }
 
     void files() {
-        on.pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), u -> Pictures.sendFile(on, n, u, how()));
+        on.pickAll(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+            l -> l.forEach(u -> tray().add(u, true)));
     }
 
     void camera() {
         boolean wrote = keys > 0;
         on.allow(android.Manifest.permission.CAMERA, () -> {
             on.dropKeys();
-            new Camera(on, (whole, look, video) -> {
-                Pictures.send(on, n, whole, look, video, how());
-                roll.toEnd(true);
-            }, () -> { if (wrote && !panel.open()) on.showKeys(write.field); });
+            new Camera(on, this::taken, () -> { if (wrote && !panel.open()) on.showKeys(write.field); });
         }, "The camera needs your permission.");
+    }
+
+    /** From the camera it goes out right away, with what was written there and without what is attached here. If that fails, it is attached. */
+    private void taken(byte[] whole, String words, boolean video) {
+        Pictures.Shot s = new Pictures.Shot(null, video, false);
+        s.taken = whole;
+        int effect = write.effect();
+        Object[] h = how();
+        if (effect > 0) write.leave();
+        write.tray.busy(1);
+        Pictures.attach(on, n, s, new Runnable() {
+            private boolean over;
+
+            @Override public void run() {
+                if (over || !s.bad && !s.done()) return;
+                over = true;
+                if (s.bad) {
+                    write.tray.busy(-1);
+                    on.tell(s.why);
+                    unsent(words);
+                    return;
+                }
+                if (effect > 0 && effect != Sky.HIDDEN) due.put(s.id, effect);
+                on.act(() -> {
+                    try {
+                        return Core.run("send-tray", n, s.id, words, h[0], effect, h[2]);
+                    } catch (Core.Problem e) {
+                        on.main.post(() -> {
+                            due.remove(s.id);
+                            write.tray.busy(-1);
+                            write.tray.back(new ArrayList<>(java.util.List.of(s)));
+                            unsent(words);
+                        });
+                        throw e;
+                    }
+                }, r -> {
+                    write.tray.sent(s);
+                    write.tray.busy(-1);
+                    pull();
+                    roll.toEnd(true);
+                });
+            }
+        });
     }
 
     /** Next to the button to send, the first few times that there is something to send. */
     void hint() {
+        if (alone()) return;
         int k = on.number("hints", 0);
         if (hint == null || k >= 3 || hint.getVisibility() == View.VISIBLE) return;
         on.number("hints", 0, k + 1);
@@ -1272,7 +1389,7 @@ final class Talk extends Page {
 
     static void times(MainActivity on, int n, int gone) {
         Sheet s = new Sheet(on, "Disappearing messages");
-        Look.add(s.in, Look.text(on, "New messages are deleted from both phones this long after they arrive. Nothing stops anybody from taking a picture of the "
+        Look.add(s.in, Look.text(on, n == People.SELF ? "New notes are deleted this long after you write them." : "New messages are deleted from both phones this long after they arrive. Nothing stops anybody from taking a picture of the "
             + "screen first.", 15, R.color.mid), 6);
         for (int i = 0; i < TIMES.length; i++) {
             int t = TIMES[i];

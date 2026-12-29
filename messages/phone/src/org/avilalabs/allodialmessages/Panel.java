@@ -49,6 +49,8 @@ final class Panel {
         boolean names = on.getResources().getConfiguration().fontScale < 1.35f;
         for (int i = 1; i < NAMES.length; i++) {
             int k = i;
+            // They take another person.
+            if (talk.alone() && (i == GAMES || i == EFFECTS)) continue;
             LinearLayout one = Look.column(on);
             one.setGravity(Gravity.CENTER);
             round[i] = new ImageView(on);
@@ -83,7 +85,7 @@ final class Panel {
     }
 
     private void looks() {
-        for (int i = 1; i < round.length; i++) {
+        for (int i = 1; i < round.length; i++) if (round[i] != null) {
             boolean is = i == what && !yields;
             round[i].setBackground(Look.round(is ? ink.accent : ink.on, Look.dp(on, 20)));
             round[i].setImageDrawable(Look.icon(on, ICONS[i], is ? ink.onAccent : ink.ink));
@@ -231,7 +233,7 @@ final class Panel {
         Intent i = android.os.Build.VERSION.SDK_INT >= 33 ? new Intent(MediaStore.ACTION_PICK_IMAGES).putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, Tray.MOST)
             : new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"})
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        on.pickAll(i, l -> l.forEach(u -> talk.tray().add(u)));
+        on.pickAll(i, l -> l.forEach(u -> talk.tray().add(u, false)));
     }
 
     /** When messages disappear. */
@@ -242,7 +244,8 @@ final class Panel {
         TextView t = Look.weight(Look.text(on, "Disappearing messages", 17, R.color.ink), 560);
         t.setAccessibilityHeading(true);
         Look.add(c, t, 0);
-        Look.add(c, Look.text(on, "New messages are deleted from both phones this long after they arrive.", 14, R.color.dim), 3);
+        Look.add(c, Look.text(on, talk.alone() ? "New notes are deleted this long after you write them."
+            : "New messages are deleted from both phones this long after they arrive.", 14, R.color.dim), 3);
         LinearLayout all = Look.card(c, 12);
         all.setBackground(Look.round(ink.main, Look.dp(on, 22)));
         for (int i = 0; i < Talk.TIMES.length; i++) {

@@ -141,11 +141,12 @@ final class Lift extends FrameLayout implements Layer {
         long now = System.currentTimeMillis() / 1000;
         boolean own = n.mine && !n.opened, whole = n.e.optBoolean("whole"), sent = n.is("file") || n.is("voice");
         if (!n.is("taken") && !n.opened) item(R.drawable.i_reply, "Reply", () -> talk.answer(n), false);
-        if (n.is("text")) item(R.drawable.i_copy, "Copy", () -> {
-            People.copy(on, n.text);
+        boolean said = !n.words.isEmpty();
+        if (said) item(R.drawable.i_copy, "Copy", () -> {
+            People.copy(on, n.words);
             on.tell("Copied");
         }, false);
-        if (n.is("text") && own && n.e.optLong("until") > now) item(R.drawable.i_edit, "Edit", () -> talk.change(n), false);
+        if ((said || n.is("file")) && own && n.e.optLong("until") > now) item(R.drawable.i_edit, n.is("file") && !said ? "Add a text" : "Edit", () -> talk.change(n), false);
         if (n.is("text") || sent && whole) item(R.drawable.i_forward, "Forward", () -> talk.forward(java.util.List.of(n)), false);
         if (sent && whole) item(R.drawable.i_save, "Save", () -> talk.save(n), false);
         if (n.effect > 0 && n.effect != Sky.HIDDEN) item(R.drawable.i_spark, "Play again", () -> talk.play(n.key, n.effect, true), false);
@@ -156,7 +157,7 @@ final class Lift extends FrameLayout implements Layer {
             item(R.drawable.i_undo, "Unsend", "Removes it from both phones", () -> talk.takeBack(n), true);
         }
         gap();
-        item(R.drawable.i_trash, "Delete for me", () -> talk.delete(java.util.List.of(n)), true);
+        item(R.drawable.i_trash, talk.alone() ? "Delete" : "Delete for me", () -> talk.delete(java.util.List.of(n)), true);
     }
 
     private void gap() {

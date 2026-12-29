@@ -1,0 +1,246 @@
+//! Two whole programs, a real host and real sockets, all on this computer. One calls the other, and made-up sound and pictures go both ways.
+
+use std::net::{TcpListener, UdpSocket};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use suite_messages_run::app::App;
+
+fn field<'a>(json: &'a str, key: &str) -> Vec<&'a str> {
+    let k = format!("\"{key}\":");
+    let ends = |s: &'a str| match s.strip_prefix('"') {
+        Some(s) => &s[..s.find('"').unwrap()],
+        None => &s[..s.find([',', '}', ']']).unwrap()],
+    };
+    json.match_indices(&k).map(|(i, _)| ends(&json[i + k.len()..])).collect()
+}
+
+struct One(Arc<App>);
+
+impl One {
+    fn new(root: &Path, name: &str) -> One {
+        let folder = root.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        One(Arc::new(App::open(&folder, [7; 32]).unwrap()))
+    }
+
+    fn call(&self, a: &[&str]) -> Result<String, String> {
+        let a: Vec<Vec<u8>> = a.iter().map(|s| s.as_bytes().to_vec()).collect();
+        self.0.call(&a).map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+
+    fn until(&self, a: &[&str], what: &str) -> String {
+        let end = Instant::now() + Duration::from_secs(40);
+        loop {
+            let s = self.call(a).unwrap();
+            if s.contains(what) {
+                return s;
+            }
+            assert!(Instant::now() < end, "waited for {what} in {s}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn state(&self, what: &str) -> String {
+        self.until(&["call-state", "0", "0"], &format!("\"state\":\"{what}\""))
+    }
+}
+
+/// Something that speaks, listens, films and watches until it is told to stop. It gives how many frames of the voice came, and pictures.
+fn live(app: Arc<App>, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<(u32, u32)> {
+    std::thread::spawn(move || {
+        let call = |a: &[&[u8]]| app.call(&a.iter().map(|a| a.to_vec()).collect::<Vec<_>>());
+        let (start, mut said, mut taken) = (Instant::now(), 0u32, 0u32);
+        let (mut heard, mut seen) = (0, 0);
+        for tick in 0u32.. {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let at = Duration::from_millis(10) * tick;
+            std::thread::sleep(at.saturating_sub(start.elapsed()));
+            if tick % 2 == 0 {
+                let _ = call(&[b"call-say", &[said as u8; 60], b"20000"]);
+                said += 1;
+            }
+            let mut a = call(&[b"call-hear", b"", b"", b"20000"]);
+            while let Ok(b) = &a {
+                if b[0] == 0 {
+                    assert_eq!(b.len(), 961);
+                    break;
+                }
+                assert_eq!(b.len(), 61);
+                heard += 1;
+                a = call(&[b"call-hear", b"sound", &[1; 1920], b"20000"]);
+            }
+            if tick % 3 == 0 {
+                if let Ok(o) = call(&[b"call-order"]) {
+                    if o[0] == 1 {
+                        let whole: &[u8] = if o[1] == 1 { b"1" } else { b"0" };
+                        let picture = vec![taken as u8; 3000 + 9000 * usize::from(o[1])];
+                        let _ = call(&[b"call-paint", b"1", whole, b"0", b"1000", &picture]);
+                        taken += 1;
+                    }
+                }
+            }
+            while let Ok(p) = call(&[b"call-look", b"0", b"20000"]) {
+                if p.is_empty() {
+                    break;
+                }
+                assert!(p[11..].iter().all(|b| *b == p[11]) && p[2] == 1);
+                seen += 1;
+            }
+        }
+        (heard, seen)
+    })
+}
+
+fn host(root: &Path, no_udp: bool) -> String {
+    // The two sockets of a host have one port.
+    let bound =
+        (7640..7650).find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok().zip(UdpSocket::bind(("127.0.0.1", p)).ok()));
+    let (l, u) = bound.expect("a free port");
+    if no_udp {
+        // Now it only hears packets that come from there.
+        u.connect(("127.0.0.1", 9)).unwrap();
+    }
+    let disk = suite_host::disk::DiskHost::open(&root.join("host")).unwrap();
+    let door = suite_host::guard::door(&root.join("host")).unwrap();
+    let code = door.way(&l.local_addr().unwrap().to_string()).letters();
+    let calls = suite_host::calls::Calls::open(u).unwrap();
+    std::thread::spawn(move || suite_host::guard::serve_all(l, Arc::new(disk), Some(calls), door));
+    code
+}
+
+fn two(root: &Path, no_udp: bool) -> (One, One) {
+    let _ = std::fs::remove_dir_all(root);
+    let code = host(root, no_udp);
+    let (a, b) = (One::new(root, "a"), One::new(root, "b"));
+    for (one, person, name) in [(&a, "0", "Ana"), (&b, "1", "Ben")] {
+        one.call(&["setup", person, &code, "1", name]).unwrap();
+        for _ in 0..3 {
+            one.call(&["approve"]).unwrap();
+        }
+        one.0.call(&[b"call-can".to_vec(), vec![1, 4, 56, 4, 56]]).unwrap();
+    }
+    a.call(&["invite", "Ben"]).unwrap();
+    let letters = field(&a.call(&["state"]).unwrap(), "letters")[0].to_string();
+    b.call(&["accept", &letters, "Ana"]).unwrap();
+    for o in [&a, &b] {
+        o.until(&["state"], "\"standing\":\"connected\",");
+    }
+    a.until(&["state"], "\"their_name\":\"Ben\"");
+    b.until(&["state"], "\"their_name\":\"Ana\"");
+    (a, b)
+}
+
+/// Where no UDP comes through, a call takes a moment longer to begin and goes over a connection like all else.
+#[test]
+fn without_udp() {
+    let root = std::env::temp_dir().join(format!("call-tcp-{}", std::process::id()));
+    let (a, b) = two(&root, true);
+    a.call(&["call-start", "1", "1"]).unwrap();
+    b.state("incoming");
+    a.state("rings");
+    b.call(&["call-picture", "1", "0"]).unwrap();
+    b.call(&["call-answer"]).unwrap();
+    a.state("talking");
+    let stop = Arc::new(AtomicBool::new(false));
+    let both = [&a, &b].map(|o| live(o.0.clone(), stop.clone()));
+    std::thread::sleep(Duration::from_secs(3));
+    stop.store(true, Ordering::Relaxed);
+    let [x, y] = both.map(|l| l.join().unwrap());
+    println!("{x:?} and {y:?} frames of the voice and pictures in 3 s, {}", a.call(&["call-numbers"]).unwrap());
+    assert!(x.0 > 120 && y.0 > 120 && x.1 > 50 && y.1 == 0);
+    b.call(&["call-end"]).unwrap();
+    a.state("over");
+    a.0.stop();
+    b.0.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn two_people_call_each_other() {
+    let root = std::env::temp_dir().join(format!("call-{}", std::process::id()));
+    let (a, b) = two(&root, false);
+
+    // A call is answered, and both hear and see each other.
+    let start = Instant::now();
+    a.call(&["call-start", "1", "1"]).unwrap();
+    assert!(a.call(&["call-start", "1", "1"]).is_err());
+    let s = b.state("incoming");
+    println!("rang after {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+    assert!(s.contains("\"video\":true") && s.contains("\"name\":\"Ana\""), "{s}");
+    a.state("rings");
+    let start = Instant::now();
+    for o in [&a, &b] {
+        o.call(&["call-picture", "1", "1"]).unwrap();
+    }
+    b.call(&["call-answer"]).unwrap();
+    a.state("talking");
+    println!("answered after {:?}", start.elapsed());
+    let stop = Arc::new(AtomicBool::new(false));
+    let both = [&a, &b].map(|o| live(o.0.clone(), stop.clone()));
+    std::thread::sleep(Duration::from_secs(3));
+    b.call(&["call-mute", "1"]).unwrap();
+    // Another network under it, which on this computer is only another socket.
+    a.call(&["call-moved"]).unwrap();
+    let s = a.until(&["call-state", "0", "0"], "\"their_muted\":true");
+    assert!(s.contains("\"their_picture\":true") && s.contains("\"their_turn\":1"), "{s}");
+    // Nobody has checked the other one, so it stays with the host.
+    assert!(s.contains("\"direct\":false"), "{s}");
+    std::thread::sleep(Duration::from_secs(2));
+    println!("{}", a.call(&["call-numbers"]).unwrap());
+    stop.store(true, Ordering::Relaxed);
+    for l in both {
+        let (heard, seen) = l.join().unwrap();
+        println!("{heard} frames of the voice and {seen} pictures in 5 s");
+        assert!(heard > 180 && seen > 60, "{heard} {seen}");
+    }
+    a.call(&["call-end"]).unwrap();
+    assert!(b.state("over").contains("\"why\":\"talked\""));
+    for o in [&a, &b] {
+        o.until(&["talk", "1"], "\"text\":\"Video call, 0:0");
+        o.call(&["call-seen"]).unwrap();
+        assert!(!o.call(&["call-state", "0", "0"]).unwrap().contains("state"));
+    }
+
+    // Declined, given up, and both at once.
+    a.call(&["call-start", "1", "0"]).unwrap();
+    b.state("incoming");
+    b.call(&["call-end"]).unwrap();
+    assert!(a.state("over").contains("\"why\":\"declined\""));
+    a.until(&["talk", "1"], "They declined your call");
+    b.until(&["talk", "1"], "You declined their call");
+    std::thread::sleep(Duration::from_secs(3));
+    b.call(&["call-seen"]).unwrap();
+    a.call(&["call-start", "1", "0"]).unwrap();
+    b.state("incoming");
+    a.call(&["call-end"]).unwrap();
+    assert!(b.state("over").contains("\"why\":\"missed\""));
+    b.until(&["talk", "1"], "\"text\":\"Missed call\"");
+    a.until(&["talk", "1"], "\"text\":\"No answer\"");
+    std::thread::sleep(Duration::from_secs(3));
+    b.call(&["call-seen"]).unwrap();
+    a.call(&["call-start", "1", "0"]).unwrap();
+    b.call(&["call-start", "1", "0"]).unwrap();
+    a.state("talking");
+    b.state("talking");
+    assert_eq!(field(&a.state("talking"), "id"), field(&b.state("talking"), "id"));
+    b.call(&["call-end"]).unwrap();
+    a.state("over");
+
+    // Both have checked each other and would go directly, but this computer's own address is none for that. So the call stays with the host.
+    a.call(&["compared", "1", "1"]).unwrap();
+    b.call(&["compared", "1", "1"]).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    a.call(&["call-start", "1", "0"]).unwrap();
+    b.state("incoming");
+    b.call(&["call-answer"]).unwrap();
+    a.state("talking");
+    std::thread::sleep(Duration::from_secs(1));
+    a.0.stop();
+    b.0.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}

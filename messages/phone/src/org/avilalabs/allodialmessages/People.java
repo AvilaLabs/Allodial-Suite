@@ -30,6 +30,10 @@ import org.json.JSONObject;
 
 /** Everybody you write with. */
 final class People extends Page {
+    /** The conversation with oneself. The program knows it by this number. */
+    static final int SELF = Integer.MAX_VALUE;
+    static final String SELF_NAME = "Note to self";
+
     private LinearLayout list, empty;
     private Pins pins;
     private TextView version, line, moves;
@@ -57,7 +61,7 @@ final class People extends Page {
         moves = Look.pill(on, Look.FULL, "", () -> on.act(() -> Core.json("move"), on::fresh));
         Look.add(says, moves, 14);
         offer = Look.add(says, Look.column(on), 14);
-        Look.line(Look.card(offer, 0), R.drawable.i_bell, "Get messages while the app is closed?", "Now they only arrive while it is open.",
+        Look.line(Look.card(offer, 0), R.drawable.i_bell, "Get messages and calls while the app is closed?", "Now they only arrive while it is open.",
             Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
         Look.add(c, says, 0);
         pins = Look.add(c, new Pins(), 12);
@@ -172,14 +176,19 @@ final class People extends Page {
         moves.setVisibility(m > 0 ? View.VISIBLE : View.GONE);
         moves.setText(m == 1 ? "Tell one contact about this phone" : "Tell " + m + " contacts about this phone");
         JSONArray all = s.optJSONArray("contacts");
-        offer.setVisibility(all != null && all.length() > 0 && !Stay.kept(on).contains("stay") ? View.VISIBLE : View.GONE);
+        boolean others = all != null && all.length() > (Person.find(s, SELF) == null ? 0 : 1);
+        offer.setVisibility(others && !Stay.kept(on).contains("stay") ? View.VISIBLE : View.GONE);
         String now = String.valueOf(all);
         if (all == null || now.equals(shown)) return;
         boolean first = shown.isEmpty();
         shown = now;
-        empty.setVisibility(all.length() == 0 ? View.VISIBLE : View.GONE);
         ArrayList<JSONObject> up = new ArrayList<>(), rest = new ArrayList<>();
-        for (int i = 0; i < all.length(); i++) (all.optJSONObject(i).optInt("pin") > 0 ? up : rest).add(all.optJSONObject(i));
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject p = all.optJSONObject(i);
+            // The notes to oneself aren't here before the first one was written.
+            if (!alone(p) || p.optBoolean("begun") || !draft(p).isEmpty()) (p.optInt("pin") > 0 ? up : rest).add(p);
+        }
+        empty.setVisibility(up.isEmpty() && rest.isEmpty() ? View.VISIBLE : View.GONE);
         up.sort((a, b) -> a.optInt("pin") - b.optInt("pin"));
         rest.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
         pins.set(up, first);
@@ -226,7 +235,7 @@ final class People extends Page {
 
     /** What a row says under the name. */
     private CharSequence under(JSONObject p) {
-        String draft = p.optString("draft").trim();
+        String draft = draft(p);
         if (!draft.isEmpty()) {
             SpannableString s = new SpannableString("Draft: " + draft.replace('\n', ' '));
             s.setSpan(new ForegroundColorSpan(on.getColor(R.color.accent)), 0, 6, 0);
@@ -237,14 +246,34 @@ final class People extends Page {
         // Of an address, where it leads is enough.
         int at = last.indexOf("https://");
         if (at >= 0) last = last.replaceAll("https://(www\\.)?([^/ ]+)\\S*", "$2");
-        return p.optBoolean("mine") && kind.equals("text") ? "You: " + last : last;
+        return p.optBoolean("mine") && kind.equals("text") && !alone(p) ? "You: " + last : last;
     }
 
-    private static boolean talking(JSONObject p) { return p.optString("standing").equals("connected") && !p.optString("last").isEmpty(); }
+    /** What was begun and not sent, in a word or two, or nothing. */
+    private static String draft(JSONObject p) {
+        String s = p.optString("draft").trim();
+        return s.isEmpty() ? Tray.named(p.optJSONArray("tray")) : s;
+    }
+
+    static boolean alone(JSONObject p) { return p.optInt("n") == SELF; }
+
+    /** What the program says about the notes to oneself before there are any. */
+    static JSONObject self() {
+        try {
+            return new JSONObject().put("n", SELF).put("name", SELF_NAME).put("standing", "self");
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Begins the notes to oneself, if that isn't done yet. */
+    static void self(MainActivity on, Runnable then) { on.act(() -> Core.run("self"), r -> then.run()); }
+
+    private static boolean talking(JSONObject p) { return (alone(p) || p.optString("standing").equals("connected")) && !p.optString("last").isEmpty(); }
 
     /** The small drawing in front of it, or 0. */
     private static int sign(JSONObject p) {
-        if (!talking(p) || !p.optString("draft").trim().isEmpty()) return 0;
+        if (!talking(p) || !draft(p).isEmpty()) return 0;
         return switch (p.optString("last_kind")) {
             case "picture" -> R.drawable.i_picture;
             case "video" -> R.drawable.i_video;
@@ -263,7 +292,7 @@ final class People extends Page {
         if (p.optString("standing").equals("connected")) s.line(unread ? R.drawable.i_checks : R.drawable.i_chat, unread ? "Mark as read" : "Mark as unread",
             () -> on.command(unread ? "looked" : "unread", n));
         s.line(R.drawable.i_pin, pin ? "Unpin" : "Pin", () -> on.command("pin", n, pin ? 0 : 1));
-        s.line(muted ? R.drawable.i_bell : R.drawable.i_mute, muted ? "Unmute" : "Mute", () -> on.command("mute", n, muted ? 0 : 1));
+        if (!alone(p)) s.line(muted ? R.drawable.i_bell : R.drawable.i_mute, muted ? "Unmute" : "Mute", () -> on.command("mute", n, muted ? 0 : 1));
         s.line(R.drawable.i_info, "Details", () -> on.push(new Person(on, n)));
         s.line(R.drawable.i_trash, "Delete", () -> Person.remove(on, p)).setTextColor(on.getColor(R.color.red));
     }
@@ -410,9 +439,11 @@ final class People extends Page {
         private final ImageView mute = new ImageView(on), sign = new ImageView(on), clock = new ImageView(on), read;
         private ImageView bell;
         private final Spring pull = new Spring(0, .4f, this::pulledTo);
-        private final int slop = ViewConfiguration.get(on).getScaledTouchSlop(), room = Look.dp(on, 168);
+        private final int slop = ViewConfiguration.get(on).getScaledTouchSlop(), one = Look.dp(on, 56);
         private JSONObject p = new JSONObject();
         private float downX, downY, from;
+        /** How far it can be pulled, for as many buttons as there are behind it. */
+        private int room;
         private boolean side, far;
         private VelocityTracker pace;
 
@@ -475,12 +506,15 @@ final class People extends Page {
 
         /** What lies behind the row is only made when somebody pulls at it. */
         private void tools() {
-            if (bell == null) {
+            boolean alone = alone(p);
+            if (back.getChildCount() == 0) {
+                room = one * (alone ? 2 : 3);
                 tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Pin", () -> on.command("pin", p.optInt("n"), 1));
-                bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Mute", () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
+                if (!alone) bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Mute", () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
                 tool(R.drawable.i_trash, R.color.on, R.color.red, "Delete", () -> Person.remove(on, p));
                 read.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 23)));
             }
+            if (alone) return;
             boolean muted = p.optBoolean("muted"), unread = p.optInt("unread") > 0;
             bell.setImageDrawable(Look.icon(on, muted ? R.drawable.i_bell : R.drawable.i_mute, on.getColor(R.color.ink)));
             bell.setContentDescription(muted ? "Unmute" : "Mute");
@@ -543,7 +577,7 @@ final class People extends Page {
             read.setScaleY(.5f + .5f * r + (far && side ? .1f : 0));
             back.setVisibility(v < -1 ? VISIBLE : INVISIBLE);
             for (int i = 0; i < back.getChildCount(); i++) {
-                float s = Look.clamp((-v - (back.getChildCount() - 1 - i) * room / 3f * .7f) / (room / 3f), 0, 1);
+                float s = Look.clamp((-v - (back.getChildCount() - 1 - i) * one * .7f) / one, 0, 1);
                 back.getChildAt(i).setScaleX(.5f + .5f * s);
                 back.getChildAt(i).setScaleY(.5f + .5f * s);
                 back.getChildAt(i).setAlpha(s);
@@ -605,13 +639,14 @@ final class People extends Page {
         }
     }
 
-    /** Asks for one of them. */
+    /** Asks for one of them. The notes to oneself come first, and begin with this if they have to. */
     static void choose(MainActivity on, String title, Consumer<JSONObject> then) {
         Sheet s = new Sheet(on, title);
         JSONArray all = on.state().optJSONArray("contacts");
         ArrayList<JSONObject> l = new ArrayList<>();
         for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i).optString("standing").equals("connected")) l.add(all.optJSONObject(i));
         l.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
+        l.add(0, self());
         for (JSONObject p : l) {
             LinearLayout r = Look.row(on);
             r.setPadding(Look.dp(on, 6), Look.dp(on, 7), Look.dp(on, 6), Look.dp(on, 7));
@@ -625,7 +660,8 @@ final class People extends Page {
             r.setAccessibilityDelegate(Look.BUTTON);
             Look.press(r, Look.round(0, Look.dp(on, 18)), Look.dp(on, 18), () -> {
                 s.close();
-                then.accept(p);
+                if (alone(p)) self(on, () -> then.accept(p));
+                else then.accept(p);
             });
             Look.add(s.in, r, l.get(0) == p ? 8 : 0);
         }
@@ -639,6 +675,7 @@ final class People extends Page {
             case "expired" -> "The invitation has expired";
             case "needs-device" -> "Your key has to sign first";
             case "copied" -> "Someone else is using your key";
+            case "self" -> "Only on this phone";
             default -> p.optBoolean("second") ? "Two people answered your invitation"
                 : p.optBoolean("met") ? "Checked in person" : p.optBoolean("compared") ? "Checked by phone" : "Not checked yet";
         };

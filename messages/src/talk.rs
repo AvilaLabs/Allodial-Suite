@@ -85,6 +85,8 @@ pub struct Brought {
     pub confirmed: Option<u64>,
     /// They have something else than we sent. There was another copy of our notes, and this session is of no use any more.
     pub split: bool,
+    /// Somebody calls. This isn't part of the row.
+    pub bell: Option<Vec<u8>>,
 }
 
 impl Session {
@@ -225,6 +227,10 @@ impl Session {
         let mut out = Brought::default();
         // It is really from them. If it makes no sense, their program is broken, and there is nothing to do about it.
         self.sure = true;
+        if let Some(b) = plain.strip_prefix(&crate::bell::MARK) {
+            out.bell = Some(b.to_vec());
+            return Some(out);
+        }
         let _ = self.take(&plain, queue, &mut out);
         Some(out)
     }

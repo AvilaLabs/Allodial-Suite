@@ -36,6 +36,7 @@ final class Line extends ViewGroup {
     View body;
     private Words words;
     private Photos photos;
+    private Both both;
     private Voice.Wave wave;
     private GameCard game;
     private Note card;
@@ -88,8 +89,8 @@ final class Line extends ViewGroup {
             }
 
             @Override public boolean onDoubleTap(MotionEvent m) {
-                if (taken || !touches(m) || !u.plain() || talk.selecting() || u.n.opened) return false;
-                talk.quick(u.n);
+                if (taken || !touches(m) || !u.plain() && !low(m.getY()) || talk.selecting() || u.n.opened) return false;
+                talk.quick(u.w);
                 return true;
             }
 
@@ -136,7 +137,7 @@ final class Line extends ViewGroup {
         }
         View b = null;
         if (note == null) b = switch (n.kind) {
-            case "file" -> n.picture() ? photos() : file();
+            case "file" -> n.picture() ? photos(now) : both(now, file());
             case "voice" -> voice();
             case "ask" -> n == card ? body : ask();
             case "game" -> n == card && body.getParent() == this ? body : game();
@@ -147,6 +148,7 @@ final class Line extends ViewGroup {
             if (body != null) removeViewInLayout(body);
             body = b;
             if (b != null) {
+                if (b.getParent() instanceof Both o) o.empty();
                 b.setScaleX(1);
                 b.setScaleY(1);
                 b.setTranslationX(0);
@@ -155,7 +157,6 @@ final class Line extends ViewGroup {
             }
         }
         if (b == words && b != null) words.set(now, most());
-        else if (b == photos && b != null) photos.set(now, most());
         else if (b == wave && b != null) wave.set(now);
         String label = label();
         if (!label.equals(said)) {
@@ -187,8 +188,10 @@ final class Line extends ViewGroup {
 
     private String label() {
         String s = "";
-        if (u.n.e.has("before")) s = "Edited";
+        if (u.w.e.has("before")) s = "Edited";
         if (!u.last) return s;
+        // A note goes nowhere, so there is only the time.
+        if (talk.alone()) return (s.isEmpty() ? "" : s + ", ") + Talk.clock(on, u.w.at);
         String state = switch (u.state) {
             case Note.WAY -> "Sending";
             case Note.HOST -> "Sent";
@@ -207,10 +210,32 @@ final class Line extends ViewGroup {
         return words;
     }
 
-    private View photos() {
+    private View photos(Unit u) {
         if (photos == null) photos = new Photos(this, ink, talk.n);
-        return photos;
+        photos.more = 0;
+        photos.with(!u.w.words.isEmpty());
+        photos.set(u, most());
+        return both(u, photos);
     }
+
+    /** With what was written to it, if there is something. */
+    private View both(Unit u, View top) {
+        if (!Both.is(u)) return top;
+        if (both == null) both = new Both(this, ink);
+        both.set(u, top, most());
+        return both;
+    }
+
+    /** The photos of this row, alone or with words, or null. */
+    Photos seen() { return body == photos || body != null && body == both && both.top == photos ? photos : null; }
+
+    /** The words that can be read here, or null. */
+    private Words read() { return body == null ? null : body == words ? words : body == both ? both.words : null; }
+
+    private boolean covered() { return read() != null && read().covered(); }
+
+    /** Whether this height is that of the words under something else. */
+    private boolean low(float y) { return body != null && body == both && y - body.getY() >= both.split(); }
 
     private View voice() {
         if (wave == null) wave = new Voice.Wave(this, ink, talk.n);
@@ -312,7 +337,7 @@ final class Line extends ViewGroup {
     /** Something inside follows the finger to the side, so the list keeps out of it. */
     boolean drags(float x, float y) {
         if (body == null || talk.selecting() || !inside(x, y, 0)) return false;
-        return body == words && words.covered() || body == wave && wave.drags(x - body.getX());
+        return covered() || body == wave && wave.drags(x - body.getX());
     }
 
     void enter() {
@@ -381,7 +406,7 @@ final class Line extends ViewGroup {
         press.like(.4f, .5f).go(1, 0, () -> press.like(.24f, 1));
     }
 
-    void uncovered() { if (!preview) talk.played(u.n); }
+    void uncovered() { if (!preview) for (Note n : u.notes) if (n.effect == Sky.HIDDEN) talk.played(n); }
 
     /** A heart grows out of it. */
     void beat() {
@@ -392,13 +417,14 @@ final class Line extends ViewGroup {
     /** Shows how dust is rubbed off, as if a finger went over it. */
     void rubbed() {
         View b = body;
-        if (b != words || !Look.moves()) return;
+        Words w = read();
+        if (w == null || !Look.moves()) return;
         android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0, 1);
         a.setDuration(1700);
         a.setStartDelay(900);
         a.addUpdateListener(v -> {
             float t = (float) v.getAnimatedValue();
-            if (words.covered()) words.rub(b.getWidth() * (.5f - .46f * (float) Math.cos(t * 3 * Math.PI)), b.getHeight() * (.2f + .6f * t));
+            if (w.covered()) w.rub(b.getWidth() * (.5f - .46f * (float) Math.cos(t * 3 * Math.PI)), b.getHeight() * (.2f + .6f * t));
         });
         a.start();
     }
@@ -532,14 +558,17 @@ final class Line extends ViewGroup {
 
     private boolean touches(MotionEvent m) { return inside(m.getX(), m.getY(), dp(6)); }
 
+    /** The one that stands for all of them: the one with the words, if there are any. */
+    Note whole() { return u.w.words.isEmpty() ? u.n : u.w; }
+
     private Note noteAt(MotionEvent m) {
-        return body == photos && photos != null ? u.notes[photos.at(m.getX() - body.getX(), m.getY() - body.getY())] : u.n;
+        return low(m.getY()) ? u.w : seen() != null ? u.notes[photos.at(m.getX() - body.getX(), m.getY() - body.getY())] : u.n;
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent m) {
         if (m.getActionMasked() == MotionEvent.ACTION_DOWN) swallow = taken = false;
         if (preview) {
-            if (body == words && words.covered()) words.rub(m.getX() - body.getX(), m.getY() - body.getY());
+            if (covered()) read().rub(m.getX() - body.getX(), m.getY() - body.getY());
             return true;
         }
         if (talk.selecting()) {
@@ -588,7 +617,7 @@ final class Line extends ViewGroup {
         // Rubbing dust away, or moving along something that was spoken. The list has let go of it by then.
         if (m.getActionMasked() == MotionEvent.ACTION_MOVE && body != null) {
             float x = m.getX() - body.getX(), y = m.getY() - body.getY();
-            if (body == words && words.covered()) words.rub(x, y);
+            if (covered()) read().rub(x, y);
             else if (body == wave && wave != null && wave.drags(x)) wave.drag(x);
         }
         return true;
@@ -603,8 +632,8 @@ final class Line extends ViewGroup {
             talk.jump(u.n.reply);
             return;
         }
-        if (u.n.e.has("before") && y > bodyY + (body == null ? 0 : body.getHeight()) && !said.isEmpty()) {
-            talk.history(u.n);
+        if (u.w.e.has("before") && y > bodyY + (body == null ? 0 : body.getHeight()) && !said.isEmpty()) {
+            talk.history(u.w);
             return;
         }
         if (!inside(x, y, 0)) {
@@ -612,13 +641,13 @@ final class Line extends ViewGroup {
             return;
         }
         float bx = x - body.getX(), by = y - body.getY();
-        if (body == words) {
-            String link = words.link(bx, by);
-            if (words.covered()) words.rub(bx, by);
-            else if (link != null) talk.link(link);
-            else if (u.n.long_()) talk.whole(u.n);
+        if (covered()) read().rub(bx, by);
+        else if (body == words || low(y)) {
+            String link = read().link(bx, by);
+            if (link != null) talk.link(link);
+            else if (u.w.long_()) talk.whole(u.w);
         } else if (body == wave) wave.tap(bx);
-        else if (body == photos) talk.picture(this, photos, photos.at(bx, by));
+        else if (seen() != null) talk.picture(this, photos, photos.at(bx, by));
         else if (body == game) game.open();
         else if (u.n.is("file")) talk.file(u.n);
     }
@@ -637,13 +666,15 @@ final class Line extends ViewGroup {
         if (u.notes.length > 1) s.append(u.notes.length).append(" photos");
         else if (n.is("voice")) s.append("Voice message, ").append(Voice.time(n.e.optLong("long")));
         else if (game != null && body == game) s.append(game.says());
+        else if (n.is("file") && !n.hidden()) s.append(n.what());
         else s.append(n.said());
+        if (n.is("file") && !u.w.words.isEmpty() && !u.w.hidden()) s.append(". ").append(u.w.words);
         if (!n.reply.isEmpty() && quote != null) s.append(". Reply to ").append(quote.getText());
         Note m = mark(u);
         if (!m.marks[0].isEmpty()) s.append(". You reacted with ").append(m.marks[0]);
         if (!m.marks[1].isEmpty()) s.append(". ").append(talk.name()).append(" reacted with ").append(m.marks[1]);
         s.append(". ").append(Talk.clock(on, n.at));
-        if (!said.isEmpty()) s.append(". ").append(said);
+        if (!said.isEmpty() && (!talk.alone() || u.w.e.has("before"))) s.append(". ").append(talk.alone() ? "Edited" : said);
         if (talk.selecting() && talk.chosen(u)) s.append(". Selected");
         return s;
     }
@@ -659,23 +690,24 @@ final class Line extends ViewGroup {
         i.setLongClickable(true);
         i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
         i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Reactions and more"));
-        if (u.n.links.length > 0) i.addAction(new AccessibilityAction(R.id.link, "Open the link"));
-        if (words != null && body == words && words.covered()) i.addAction(new AccessibilityAction(R.id.show, "Show it"));
+        if (u.w.links.length > 0) i.addAction(new AccessibilityAction(R.id.link, "Open the link"));
+        if (covered()) i.addAction(new AccessibilityAction(R.id.show, "Show it"));
         if (canSwipe()) i.addAction(new AccessibilityAction(R.id.reply, "Reply"));
         if (!u.n.reply.isEmpty()) i.addAction(new AccessibilityAction(R.id.jump, "Go to what it answers"));
-        if (u.n.e.has("before")) i.addAction(new AccessibilityAction(R.id.before, "Earlier versions"));
+        if (u.w.e.has("before")) i.addAction(new AccessibilityAction(R.id.before, "Earlier versions"));
     }
 
     @Override public boolean performAccessibilityAction(int a, Bundle b) {
         if (u == null) return false;
         if (a == AccessibilityNodeInfo.ACTION_CLICK) {
-            if (body != null) tap(body.getX() + body.getWidth() / 2f, body.getY() + body.getHeight() / 2f);
-        } else if (a == AccessibilityNodeInfo.ACTION_LONG_CLICK) talk.hold(this, u.n);
-        else if (a == R.id.link) talk.link(u.n.link(0));
-        else if (a == R.id.show) words.uncover();
-        else if (a == R.id.reply) talk.answer(u.n);
+            // Of a photo with words, that is the photo.
+            if (body != null) tap(body.getX() + body.getWidth() / 2f, body.getY() + (body == both ? both.split() : body.getHeight()) / 2f);
+        } else if (a == AccessibilityNodeInfo.ACTION_LONG_CLICK) talk.hold(this, whole());
+        else if (a == R.id.link) talk.link(u.w.link(0));
+        else if (a == R.id.show) read().uncover();
+        else if (a == R.id.reply) talk.answer(whole());
         else if (a == R.id.jump) talk.jump(u.n.reply);
-        else if (a == R.id.before) talk.history(u.n);
+        else if (a == R.id.before) talk.history(u.w);
         else return super.performAccessibilityAction(a, b);
         return true;
     }

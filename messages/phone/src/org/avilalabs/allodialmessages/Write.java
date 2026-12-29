@@ -56,7 +56,7 @@ final class Write extends LinearLayout {
         room.addView(strip, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, Look.dp(on, 50)));
         room.setVisibility(GONE);
         addView(room, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        tray = new Tray(on, ink, this::look);
+        tray = new Tray(on, talk.n, ink, this::look);
         addView(tray, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         row = Look.row(on);
         row.setGravity(Gravity.BOTTOM);
@@ -91,9 +91,10 @@ final class Write extends LinearLayout {
         mic.setOnClickListener(v -> talk.speak());
         mic.setOnTouchListener(new Hold());
         send = round(R.drawable.i_up, ink.accent, ink.onAccent);
-        send.setContentDescription("Send. Hold for effects");
+        send.setContentDescription(sends());
         send.setOnClickListener(v -> talk.send(0));
         send.setOnLongClickListener(v -> {
+            if (talk.alone()) return false;
             Look.thump(v);
             if (edit == null) talk.effects();
             return true;
@@ -156,6 +157,7 @@ final class Write extends LinearLayout {
         send.animate().cancel();
         mic.animate().cancel();
         boolean is = edit != null || !text().isBlank() || !tray.isEmpty();
+        field.setHint(edit == null && !tray.isEmpty() ? "Add a message" : "Message");
         if (is && ready.now() == 0 && edit == null && !quiet) talk.hint();
         if (!is) talk.unhint();
         ready.go(is ? 1 : 0);
@@ -234,8 +236,8 @@ final class Write extends LinearLayout {
         if (edit == null) before = text();
         reply = null;
         edit = n;
-        strip(R.drawable.i_edit, "Edit message", n.text);
-        put(n.text);
+        strip(R.drawable.i_edit, "Edit message", n.said());
+        put(n.words);
         send.setImageDrawable(Look.icon(on, R.drawable.i_check, ink.onAccent));
         send.setContentDescription("Save");
         look();
@@ -250,12 +252,14 @@ final class Write extends LinearLayout {
             edit = null;
             put(before);
             send.setImageDrawable(Look.icon(on, R.drawable.i_up, ink.onAccent));
-            send.setContentDescription("Send. Hold for effects");
+            send.setContentDescription(sends());
         }
         look();
         open.go(0);
         keep.run();
     }
+
+    private String sends() { return talk.alone() ? "Send" : "Send. Hold for effects"; }
 
     boolean busy() { return reply != null || edit != null || effect > 0; }
 

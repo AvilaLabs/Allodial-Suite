@@ -1,5 +1,6 @@
 package org.avilalabs.allodialmessages;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
@@ -25,7 +26,7 @@ final class Face extends View {
     private static final int[] TINTS = {0xffd3e6df, 0xffd6e2f0, 0xffe0dcf1, 0xffeedae7, 0xffdde2e8, 0xffe4e7d0, 0xffd0e6ea, 0xfff2dcde},
         LETTERS = {0xff11604f, 0xff28517f, 0xff52468c, 0xff7c3a68, 0xff46525f, 0xff55602a, 0xff1b5e6a, 0xff8a3a44};
 
-    private final MainActivity on;
+    private final Context on;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), photo = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint letter;
     private final Path path = new Path();
@@ -34,8 +35,10 @@ final class Face extends View {
     private String first = "", hash = "";
     private int tint;
     private Bitmap bitmap;
+    /** The sign of the notes to oneself. */
+    private android.graphics.drawable.Drawable note;
 
-    Face(MainActivity on) {
+    Face(Context on) {
         super(on);
         this.on = on;
         letter = Ink.pen(on, 18, on.getColor(R.color.mid), 520);
@@ -43,6 +46,13 @@ final class Face extends View {
     }
 
     void set(JSONObject c) {
+        if (People.alone(c)) {
+            if (note != null) return;
+            note = Look.icon(on, R.drawable.i_note, on.getColor(R.color.accent));
+            invalidate();
+            return;
+        }
+        note = null;
         String name = People.name(c), f = c.optString("face");
         String one = name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase();
         int d = c.optInt("drawn");
@@ -76,7 +86,14 @@ final class Face extends View {
         float s = Math.min(getWidth(), getHeight());
         c.save();
         c.translate((getWidth() - s) / 2f, (getHeight() - s) / 2f);
-        if (bitmap != null) {
+        if (note != null) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Look.mix(on.getColor(R.color.main), on.getColor(R.color.accent), .16f));
+            c.drawCircle(s / 2, s / 2, s / 2, p);
+            int in = Math.round(s * .22f), out = Math.round(s) - in;
+            note.setBounds(in, in, out, out);
+            note.draw(c);
+        } else if (bitmap != null) {
             if (photo.getShader() == null) {
                 BitmapShader b = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 Matrix m = new Matrix();

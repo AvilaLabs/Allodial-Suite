@@ -84,6 +84,7 @@ impl Phone {
         } else {
             any_move(self.play.start.kind, &v, &mut |n| d.below(n)).unwrap()
         };
+        let m = self.play.cover(self.side, &self.own, m);
         assert!(self.make(m.clone()), "{} {m:?} {v:?}", self.play.start.kind);
     }
 }
@@ -97,9 +98,8 @@ impl Phone {
             self.out.push(Said::Move(s));
             return;
         }
-        let words = &v.iter().find(|(k, _)| *k == "words").unwrap().1;
-        let words: Vec<&str> = words.split(' ').collect();
-        let _ = self.play.find(self.side, words[d.below(words.len())], self.clock);
+        let what = any_find(v, self.clock, &mut |n| d.below(n));
+        let _ = self.play.find(self.side, &what, self.clock);
         if let Some(m) = self.play.round_over(self.side, &self.own, self.clock, 0) {
             assert!(self.make(m));
         }
@@ -112,7 +112,7 @@ fn same(p: &[Phone; 2]) {
     assert_eq!(p[0].play.game, p[1].play.game);
 }
 
-const KINDS: std::ops::RangeInclusive<u8> = FOUR..=MANCALA;
+const KINDS: std::ops::RangeInclusive<u8> = FOUR..=CROKINOLE;
 
 #[test]
 fn every_game_comes_to_an_end() {
@@ -155,7 +155,10 @@ fn every_game_comes_to_an_end() {
             for k in [0, q.order.len() / 2, q.order.len() - 1] {
                 let v = q.view(0, &OWNS[0], Some(k));
                 assert!(k < q.from() || !v.is_empty());
-                let rolls = matches!(kind, EIGHT | CUPS) && k >= q.from() && !q.step(k).unwrap().1.is_empty();
+                let m = q.step(k).unwrap().1;
+                let rolls = (matches!(kind, EIGHT | CUPS | DARTS | GOLF | CROKINOLE) && k >= q.from() && !m.is_empty())
+                    || (kind == ARCHERY && m.len() == 60)
+                    || (kind == BASKET && m.len() == 224);
                 assert_eq!(q.track(k).is_some(), rolls);
             }
         }
@@ -168,7 +171,7 @@ fn every_game_comes_to_an_end() {
 #[test]
 fn a_bad_line() {
     for round in 0..std::env::var("ROUNDS").map_or(360, |n| n.parse().expect("a number")) {
-        let kinds = [FOUR, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS, MANCALA];
+        let kinds: Vec<u8> = KINDS.filter(|k| *k != EIGHT).collect();
         let kind = kinds[round as usize % kinds.len()];
         let mut d = Dice(round * 31 + 5);
         let mut p = two(kind, [Begins::Other, Begins::Sender, Begins::Coin][round as usize % 3], round as u8);

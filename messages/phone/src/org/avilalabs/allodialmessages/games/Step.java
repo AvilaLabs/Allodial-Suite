@@ -7,6 +7,8 @@ import org.json.JSONObject;
 final class Step {
     /** The game before it. */
     final JSONObject before;
+    /** And after it, for the games in which a move alone doesn't tell that. */
+    final JSONObject after;
     /** The move itself. */
     final int[] move;
     final boolean mine, first;
@@ -16,6 +18,8 @@ final class Step {
     Step(JSONObject at, byte[] track) {
         JSONObject v = at.optJSONObject("view");
         before = v == null ? new JSONObject() : v;
+        v = at.optJSONObject("after");
+        after = v == null ? new JSONObject() : v;
         String m = at.optString("move");
         move = new int[m.length() / 2];
         for (int i = 0; i < move.length; i++) move[i] = Integer.parseInt(m.substring(2 * i, 2 * i + 2), 16);
@@ -27,6 +31,7 @@ final class Step {
     /** Every 128th of a second, and what happened in between. */
     static final class Track {
         static final int BALL = 0, CUSHION = 1, POCKET = 2, CUP = 3, TABLE = 4, IN = 5;
+        static final int STICK = 6, MISS = 7;
         static final short NOWHERE = Short.MIN_VALUE;
         /** When, what, which, the other one, and how hard up to 255. */
         final int[][] events;
