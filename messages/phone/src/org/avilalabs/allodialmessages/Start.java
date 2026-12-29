@@ -14,6 +14,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -107,7 +108,7 @@ final class Start extends Page {
 
     private void show(float from) {
         on.hideKeys();
-        View v = Look.scroll(steps.peek().make());
+        ScrollView v = goesOn(Look.scroll(steps.peek().make()));
         all.removeAllViews();
         all.addView(v, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         if (Look.moves()) {
@@ -116,6 +117,13 @@ final class Start extends Page {
             v.animate().alpha(1).translationX(0).setDuration(220).setInterpolator(Look.EASE);
         }
         on.arm();
+    }
+
+    /** Where a page goes on below the edge there is a shade, so that anybody can see it. */
+    static ScrollView goesOn(ScrollView s) {
+        s.setVerticalFadingEdgeEnabled(true);
+        s.setFadingEdgeLength(Look.dp(s.getContext(), 56));
+        return s;
     }
 
     /** Whoever is busy with their key is with Allodial Key, and it is dark there. The app and its light come back afterwards. */
@@ -213,6 +221,9 @@ final class Start extends Page {
         c.addView(v, p);
     }
 
+    /** Its height is fixed, since a bare view would take all the room that is left on the page. */
+    private void gap(LinearLayout c) { c.addView(new View(on), new LinearLayout.LayoutParams(1, Look.dp(on, 6))); }
+
     /** One of several ways to go on. */
     private void way(LinearLayout c, String words, String more, Runnable tap) {
         LinearLayout w = Look.column(look);
@@ -260,9 +271,9 @@ final class Start extends Page {
         pill.setAlpha(is ? 1 : .4f);
     }
 
-    /** The words and the letters take all the room there is. */
+    /** The words and the letters have the room that they need, and nearly all that is left. */
     static void whole(LinearLayout c, Typing t) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 9);
         p.topMargin = Look.dp(t.getContext(), 14);
         c.addView(t, p);
     }
@@ -275,7 +286,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "Messages that only the two of you can read", 28);
         text(c, "You don't sign up with anybody here, and nobody needs your phone number. One key of your own opens every Allodial app.");
-        Look.add(c, new View(on), 6);
+        gap(c);
         way(c, "Somebody invited me", "Scan their code, or paste what they sent", () -> go(this::bring));
         way(c, "I've used Messages before", "Your contacts come back with your key", () -> {
             lost = true;
@@ -298,7 +309,7 @@ final class Start extends Page {
         room(false);
         LinearLayout c = page();
         title(c, "Bring in the invitation", 28);
-        Look.add(c, new View(on), 6);
+        gap(c);
         way(c, "Scan it", "If you're together, it's on their phone", () -> scan("Point it at the code on their phone"));
         way(c, "Paste it", "Copy the whole message that they sent you", this::paste);
         ends(c, null, null);
@@ -310,7 +321,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "Which server?", 28);
         text(c, "It passes your messages on and can't read them. Whoever runs one gives you its code.");
-        Look.add(c, new View(on), 6);
+        gap(c);
         way(c, "Scan the code", null, () -> scan("Point it at the code of the server"));
         way(c, "Paste the code", null, this::paste);
         ends(c, null, null);
@@ -323,7 +334,7 @@ final class Start extends Page {
         title(c, "Which server?", 28);
         text(c, "Your contacts are kept there, sealed. Scan or paste the code of the server that you used before. Everybody on it finds the code in the settings "
             + "of the app.");
-        Look.add(c, new View(on), 6);
+        gap(c);
         way(c, "Scan the code", null, () -> scan("Point it at the code of the server"));
         way(c, "Paste the code", null, this::paste);
         ends(c, null, null);
@@ -407,7 +418,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "All you need now is a key", 28);
         text(c, draft.invitation ? "Take your time. The invitation waits here, also if you close the app." : "One key of your own opens every Allodial app.");
-        Look.add(c, new View(on), 6);
+        gap(c);
         if (Ask.can(on, Kin.DRIVE)) {
             way(c, "Use the key from Allodial Drive", "It's on this phone, and you don't type any words", this::ask);
             way(c, "Use another key", null, () -> go(this::ways));
@@ -425,7 +436,7 @@ final class Start extends Page {
         room(false);
         LinearLayout c = page();
         title(c, "Another key", 28);
-        Look.add(c, new View(on), 6);
+        gap(c);
         ways(c);
         ends(c, null, null);
         return c;
@@ -461,7 +472,7 @@ final class Start extends Page {
             : why == Ask.WRONG ? "Nothing was used of it. The 12 words on your paper open Messages too."
             : "Maybe Drive isn't set up yet, or it has given Messages its part before. It also keeps none if the phone had no screen lock, or if you turned it off. "
             + "The 12 words on your paper open Messages too.");
-        Look.add(c, new View(on), 6);
+        gap(c);
         if (another) way(c, "Get another key", "Have a pen and paper ready", () -> go(this::first));
         way(c, "Type my words", "From the paper of the key that you want to use here", this::typed);
         if (!another) way(c, "I have no key yet", "Get your Allodial Key. Have a pen and paper ready", () -> go(this::first));
@@ -490,7 +501,8 @@ final class Start extends Page {
     private View reset() {
         room(true);
         LinearLayout c = page();
-        picture(c, new KeyArt.Paper(look), room(190, 116, 88));
+        // All of this page has to be on the screen, so on a small phone it goes without the drawing.
+        if (high() > 700) picture(c, new KeyArt.Paper(look), room(190, 88, 0));
         title(c, "Nobody can reset it", 18);
         text(c, "You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.");
         Look.add(c, Look.text(look, "Where do you want to make it?", 15.5f, R.color.ink), room(16, 12, 8));
@@ -498,8 +510,8 @@ final class Start extends Page {
         way(c, "On a signing device", "Separate hardware that's never on the internet", () -> go(this::signer));
         note(c, "What has to stay safe for many years needs a key that was made on a signing device. One that was made on a phone has been there, and copying its "
             + "words over later doesn't change that.");
-        advanced(c);
         ends(c, null, null);
+        ((LinearLayout) c.getChildAt(c.getChildCount() - 1)).addView(quiet());
         return c;
     }
 
@@ -516,13 +528,16 @@ final class Start extends Page {
     }
 
     /** One quiet line. Whoever doesn't press it has the part kept. */
-    private void advanced(LinearLayout c) {
-        TextView t = Look.add(c, Look.text(look, "Advanced", 13, R.color.dim), 2);
+    private void advanced(LinearLayout c) { Look.add(c, quiet(), 2); }
+
+    private TextView quiet() {
+        TextView t = Look.text(look, "Advanced", 13, R.color.dim);
         t.setGravity(android.view.Gravity.CENTER_VERTICAL);
         t.setMinHeight(Look.dp(look, 48));
         t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         t.setAccessibilityDelegate(Look.BUTTON);
         t.setOnClickListener(v -> go(this::share));
+        return t;
     }
 
     private View share() {
@@ -530,7 +545,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, ForDrive.TITLE, 28);
         text(c, ForDrive.can(on) ? "Drive is another app from us. This is about what it gets if you install it." : ForDrive.LOCK);
-        Look.add(c, new View(look), 6);
+        gap(c);
         for (int i = 0; i < 3; i++) {
             int k = i;
             way(c, ForDrive.NAMES[i], ForDrive.SAYS[i], () -> {
@@ -663,7 +678,7 @@ final class Start extends Page {
         room(true);
         LinearLayout c = page();
         title(c, "Where is your key?", 28);
-        Look.add(c, new View(look), 6);
+        gap(c);
         way(c, "On paper", "Type the 12 or 24 words", this::typed);
         way(c, "I'm not sure", "What to look for", () -> go(this::unsure));
         note(c, "Is it on a signing device? Messages can't use one yet. Leave its words on paper, and make another key for Messages.");
@@ -676,7 +691,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "What to look for", 28);
         text(c, "A sheet of paper with 12 or 24 words in a row. It's the same sheet for every Allodial app.");
-        Look.add(c, new View(look), 6);
+        gap(c);
         way(c, "I found it", null, this::typed);
         way(c, "There is nothing anywhere", null, () -> go(this::nowhere));
         ends(c, null, null);
@@ -702,7 +717,7 @@ final class Start extends Page {
         room(true);
         LinearLayout c = page();
         title(c, "Type your words", 18);
-        text(c, "These keys belong to the app, so no other app sees the words. If yours are for a signing device, leave them on paper. This app can't use one yet.");
+        text(c, "These keys belong to the app, so no other app sees the words." + (high() <= 700 ? "" : " If yours are for a signing device, leave them on paper. This app can't use one yet."));
         TextView says = Look.add(c, Look.text(look, "", 14, R.color.dim), 6);
         says.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Typing[] t = {null};
@@ -712,6 +727,8 @@ final class Start extends Page {
         advanced(c);
         next[0] = ends(c, "Back", this::back, "Continue", () -> go(this::same));
         complete(t[0], says, next[0]);
+        // If the letters don't all fit, they come up by themselves, and what was read goes out at the top.
+        c.postDelayed(() -> { if (c.getParent() instanceof ScrollView s && c.getHeight() > s.getHeight()) s.smoothScrollTo(0, c.getHeight()); }, 700);
         return c;
     }
 
@@ -922,7 +939,7 @@ final class Start extends Page {
             note(c, "If you lose this phone, the paper brings back your contacts for up to 90 days. Your messages are only on this phone. The app itself asks for the "
                 + "words only when you prove that a message is from you, or open messages that are locked.");
             ends(c, null, null, "Open Messages", on::pop);
-            all.addView(Look.scroll(c));
+            all.addView(goesOn(Look.scroll(c)));
             return all;
         }
 

@@ -22,6 +22,7 @@ const dir = mkdtempSync(join(tmpdir(), 'messages-')), PLACE = 'Quillfeather';
 let bad = 0;
 const check = (what, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'BAD '} ${what}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 400)}`); return ok; };
 async function until(what, f, ms = 25000) {
+  ms *= process.env.PATIENCE || 1;
   const t = Date.now();
   let v, e;
   do { try { e = null; v = await f(); } catch (x) { v = null; e = x.message; } if (v) break; await sleep(200); } while (Date.now() - t < ms);
@@ -52,13 +53,24 @@ function everything() {
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
 const sees = (what, words, ms) => until(what, () => find(words), ms);
 const touch = (n) => sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1}`);
+const taps = new Map(); // each button, how often it was pressed and how often that took another tap
+const tapped = (b, more) => { const t = taps.get(b) || [0, 0]; taps.set(b, [t[0] + 1, t[1] + (more > 0)]); if (more) console.log(`     tapped ${more + 1} times: ${b}`); };
+/** A lost tap happens to any button. One that never works at the first tap has something wrong with it. */
+function countTaps() {
+  const again = [...taps].filter(([, t]) => t[1]);
+  console.log(`     ${again.reduce((n, [, t]) => n + t[1], 0)} of ${[...taps.values()].reduce((n, t) => n + t[0], 0)} presses took another tap${again.length ? `: ${again.map(([b, t]) => `${b} (${t[1]} of ${t[0]})`).join(', ')}` : ''}`);
+  for (const [b, t] of again) if (t[0] > 1 && t[0] === t[1]) check(`${b} works at the first tap`, false, t);
+}
 async function press(words, rest = 700, last = false) {
   const t = Date.now();
   let n;
-  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 20000) await sleep(200);
+  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 20000 * (process.env.PATIENCE || 1)) await sleep(200);
   if (!n) { check(`there is ${words}`, false, screen().map((x) => x.says).join(' / ')); return; }
-  touch(n);
-  await sleep(rest);
+  // On a busy computer the finger comes up so late that Android takes it for a long press. Then it taps again, as anybody would.
+  const seen = () => JSON.stringify(screen().map((x) => [x.says, x.left, x.top]));
+  let i = 0;
+  for (const was = process.env.PATIENCE && seen(); ; i++) { touch(n); await sleep(rest); if (!was || i > 2 || seen() !== was) break; }
+  tapped(n.says, i);
 }
 async function hold(words) {
   const n = await sees(`there is ${words}`, words);
@@ -73,7 +85,7 @@ async function type(s) {
   for (let at = 0; at < s.length; at += 16) {
     sh(`input text '${s.slice(at, at + 16).replace(/ /g, '%s')}'`);
     const so = s.slice(0, at + 16);
-    for (const t = Date.now(); Date.now() - t < 12000 && !screen().some((n) => n.says.includes(so) || so.includes('$$') && n.says.includes('₿'));) await sleep(200);
+    for (const t = Date.now(); Date.now() - t < 12000 * (process.env.PATIENCE || 1) && !screen().some((n) => n.says.includes(so) || so.includes('$$') && n.says.includes('₿'));) await sleep(200);
   }
 }
 /** Fingers on the keys of the app. A key is called as it is read aloud. The words over the keys come first, and "I" can be one of them. */
@@ -504,5 +516,6 @@ try {
   for (const p of ours) p.kill();
   rmSync(dir, { recursive: true, force: true });
 }
+countTaps();
 console.log(bad ? `\n${bad} BAD` : '\nAll of it works.');
 process.exit(bad ? 1 : 0);

@@ -460,6 +460,9 @@ final class KeyArt {
             setMeasuredDimension(MeasureSpec.getSize(width), Math.max(h, Math.round(need * 6 / .69f)));
         }
 
+        /** They are read aloud from 1 to 12, and not as they lie on the sheet. */
+        @Override public void addChildrenForAccessibility(java.util.ArrayList<View> out) { for (int i = 0; i < getChildCount(); i++) out.add(getChildAt(i)); }
+
         private float left() { return (getWidth() - wide()) / 2; }
 
         private float wide() { return Math.min(getWidth(), Look.dp(getContext(), 400)); }

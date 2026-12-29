@@ -22,6 +22,7 @@ const dir = mkdtempSync(join(tmpdir(), 'handover-'));
 let bad = 0;
 const check = (what, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'BAD '} ${what}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 400)}`); return ok; };
 async function until(what, f, ms = 25000) {
+  ms *= process.env.PATIENCE || 1;
   const t = Date.now();
   let v, e;
   do { try { e = null; v = await f(); } catch (x) { v = null; e = x.message; } if (v) break; await sleep(250); } while (Date.now() - t < ms);
@@ -44,16 +45,28 @@ function screen() {
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words || n.says.startsWith(`${words} `) || n.says.startsWith(`${words}\n`) : words.test(n.says));
 const all = () => screen().map((n) => n.says).join(' / ');
 async function sees(what, words, ms = 25000) {
+  ms *= process.env.PATIENCE || 1;
   const t = Date.now();
   let n;
   while (!(n = find(words)) && Date.now() - t < ms) await sleep(250);
   check(what, !!n, all());
   return n;
 }
+const taps = new Map(); // each button, how often it was pressed and how often that took another tap
+const tapped = (b, more) => { const t = taps.get(b) || [0, 0]; taps.set(b, [t[0] + 1, t[1] + (more > 0)]); if (more) console.log(`     tapped ${more + 1} times: ${b}`); };
+/** A lost tap happens to any button. One that never works at the first tap has something wrong with it. */
+function countTaps() {
+  const again = [...taps].filter(([, t]) => t[1]);
+  console.log(`     ${again.reduce((n, [, t]) => n + t[1], 0)} of ${[...taps.values()].reduce((n, t) => n + t[0], 0)} presses took another tap${again.length ? `: ${again.map(([b, t]) => `${b} (${t[1]} of ${t[0]})`).join(', ')}` : ''}`);
+  for (const [b, t] of again) if (t[0] > 1 && t[0] === t[1]) check(`${b} works at the first tap`, false, t);
+}
 async function press(words, rest = 900) {
   const n = await sees(`there is ${words}`, words);
-  if (n) sh(`input tap ${n.x} ${n.y}`);
-  await sleep(rest);
+  if (!n) return;
+  // On a busy computer the finger comes up so late that Android takes it for a long press. Then it taps again, as anybody would.
+  let i = 0;
+  for (const was = process.env.PATIENCE && all(); ; i++) { sh(`input tap ${n.x} ${n.y}`); await sleep(rest); if (!was || i > 2 || all() !== was) break; }
+  tapped(n.says.split('\n')[0], i);
 }
 async function picture(name) {
   if (!shots) return;
@@ -154,7 +167,7 @@ try {
   const toKey = async () => {
     await startMessages(); await press('I want to invite somebody'); await press('Paste the code'); await press(/^The whole message/);
     for (let i = 0; i < code.length; i += 100) sh(`input text '${code.slice(i, i + 100)}'`);
-    await press('Use it', 1500); await press(/^(Your name|Ana)$/); if (!find('Ana')) sh('input text Ana'); await sleep(600);
+    await press('Use it', 1500); const field = await sees('there is a field for the name', /^(Your name|Ana)$/); sh(`input tap ${field.x} ${field.y}`); await sleep(700); if (!find('Ana')) sh('input text Ana'); await sleep(600);
     if (!find('Next')) await back();
     await press('Next', 1500); await sees('it needs a key', 'All you need now is a key');
   };
@@ -188,7 +201,7 @@ try {
 
   console.log('-- a key that was used before');
   clear(MESSAGES);
-  await startDrive(); await drive(`go('computers')`); await sleep(800);
+  await startDrive(); await until('Drive opens', () => drive('S.ready'));
   await drive(`(async()=>{await Phone.both.choose(0);return Phone.both.keep(await real.keys.forMessages(${JSON.stringify(WORDS)}))})()`); check('there is a part again', kept(DRIVE) > 0);
   await toKey(); await press('Use the key from Allodial Drive', 2000); await press('Allow'); await pin();
   await sees('it notices, and doesn\'t begin again', "You've used Messages with this key"); await sees('and asks for the paper', /needs the words from your paper/); await picture('messages-before');
@@ -242,5 +255,6 @@ try {
   for (const p of ours) p.kill();
   rmSync(dir, { recursive: true, force: true });
 }
+countTaps();
 console.log(bad ? `${bad} bad` : 'all good');
 process.exit(bad ? 1 : 0);

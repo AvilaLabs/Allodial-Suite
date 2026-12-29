@@ -10,7 +10,8 @@ export async function begin({ press, type, noKeys, screen, touch, sleep, sees, p
   await press('Next', 2500); await sees('and that nobody can reset it', 'Nobody can reset it'); await picture('reset');
   await press('On this phone', 4500); await sees('the key is there', 'This is your Allodial Key'); await picture('made');
   await press('Write it down', 2000); await picture('write');
-  const mine = screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean).map((m) => m[2]);
+  const mine = [];
+  for (const m of screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean)) mine[m[1] - 1] = m[2];
   await press('They\'re on my paper', 1500); await picture('prove');
   const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]), letters = screen().filter((n) => /^[a-z]$/.test(n.says));
   for (const w of asked) {

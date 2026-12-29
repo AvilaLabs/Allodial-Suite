@@ -5,6 +5,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.Space;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -43,8 +44,8 @@ final class Typing extends LinearLayout {
         this.changed = changed;
         setOrientation(VERTICAL);
         grid = Look.add(this, Look.column(on), 0);
-        // The letters are where the thumbs are, and the words above.
-        addView(new View(on), new LayoutParams(1, 0, 1));
+        // The letters are where the thumbs are, and the words above. A bare view would take all the room here, before anybody knows how much there is.
+        addView(new Space(on), new LayoutParams(1, 0, 1));
         LinearLayout r = Look.row(on);
         for (int i = 0; i < 3; i++) {
             TextView t = offers[i] = Look.pill(on, Look.SOFT, "", () -> { });
@@ -80,8 +81,11 @@ final class Typing extends LinearLayout {
         show();
     }
 
+    /** On a small phone everything here is lower, so that the words and the letters are on the screen together. */
+    private static boolean low(Context on) { return on.getResources().getConfiguration().screenHeightDp <= 700; }
+
     private LayoutParams cell(float weight) {
-        LayoutParams p = new LayoutParams(0, Look.dp(on, 50), weight);
+        LayoutParams p = new LayoutParams(0, Look.dp(on, low(on) ? 44 : 50), weight);
         p.leftMargin = p.rightMargin = Look.dp(on, 2);
         return p;
     }
@@ -179,7 +183,7 @@ final class Typing extends LinearLayout {
     /** Numbered words, three in a row. The one at `here` is being written. */
     static void fill(Context on, LinearLayout grid, int[] numbers, Cells words, int here) {
         grid.removeAllViews();
-        boolean small = numbers.length > 12;
+        boolean small = numbers.length > 12 || low(on) && numbers.length > 3;
         LinearLayout r = null;
         for (int i = 0; i < numbers.length; i++) {
             if (i % 3 == 0) r = Look.add(grid, Look.row(on), i == 0 ? 0 : 6);

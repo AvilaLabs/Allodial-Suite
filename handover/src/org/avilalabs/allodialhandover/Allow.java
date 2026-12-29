@@ -161,6 +161,9 @@ public abstract class Allow extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(s);
+        // It is dark here, also on a phone that is light.
+        var bars = getWindow().getInsetsController();
+        if (bars != null) bars.setSystemBarsAppearance(0, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         return c;
     }
 

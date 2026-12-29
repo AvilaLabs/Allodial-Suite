@@ -25,6 +25,15 @@ async function until(what, f, ms = 20000) {
   return v;
 }
 
+const taps = new Map(); // each button, how often it was pressed and how often that took another tap
+const tapped = (b, more) => { const t = taps.get(b) || [0, 0]; taps.set(b, [t[0] + 1, t[1] + (more > 0)]); if (more) console.log(`     tapped ${more + 1} times: ${b}`); };
+/** A lost tap happens to any button. One that never works at the first tap has something wrong with it. */
+function countTaps() {
+  const again = [...taps].filter(([, t]) => t[1]);
+  console.log(`     ${again.reduce((n, [, t]) => n + t[1], 0)} of ${[...taps.values()].reduce((n, t) => n + t[0], 0)} presses took another tap${again.length ? `: ${again.map(([b, t]) => `${b} (${t[1]} of ${t[0]})`).join(', ')}` : ''}`);
+  for (const [b, t] of again) if (t[0] > 1 && t[0] === t[1]) check(`${b} works at the first tap`, false, t);
+}
+
 // ---- the page, as the tools for developers show it. Only the build for the emulator lets them in.
 
 const errors = [];
@@ -97,12 +106,18 @@ try {
   // Somebody makes a key, with a finger. The words that come here are thrown away afterwards. Android would take no pictures of them, but it
   // does in this build, since a test has to see.
   const PICS = process.env.SHOTS, shot = (n) => { if (PICS) writeFileSync(join(PICS, `phone-${n}.png`), raw('exec-out', 'screencap', '-p')); };
-  const title = () => js(`document.querySelector('dialog.start h1')?.textContent`), touch = async (e) => { const at = await js(`(() => { const r = (${e}).getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()`); sh(`input tap ${at.map(Math.round).join(' ')}`); await sleep(350); };
+  const title = () => js(`document.querySelector('dialog.start h1')?.textContent`), touch = async (e) => { const name = await js(`(${e})?.textContent?.slice(0, 40)`) || e; const at = await js(`(() => { const r = (${e}).getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()`); await js(`window.clicks === undefined && (window.clicks = 0, addEventListener('click', () => window.clicks++, true)), window.clicks = 0`);
+    // On a busy computer the finger comes up so late that Android takes it for a long press. Then it taps again, as anybody would.
+    let i = 0;
+    for (; i < 4 && !await js('window.clicks'); i++) { sh(`input tap ${at.map(Math.round).join(' ')}`); for (let k = 0; k < 20 && !await js('window.clicks'); k++) await sleep(150); }
+    tapped(name, i - 1);
+    await sleep(350);
+  };
   const button = (t) => `[...document.querySelectorAll('dialog.start button')].find((b) => b.textContent.startsWith(${JSON.stringify(t)}))`, keyboard = () => /mInputShown=true/.test(sh('dumpsys input_method'));
   const fits = () => js(`(() => { const d = document.querySelector('dialog.start'); return d.scrollHeight <= d.clientHeight + 1 && [...d.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return !r.width || r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }); })()`);
   await sleep(800); shot('start');
   await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'An account you own'); await sleep(4500); shot('one'); check('it fits', await fits());
-  await touch(button('Next')); await until('it says that nobody can reset it', async () => await title() === 'Nobody can reset it'); await sleep(1500); shot('where'); check('it fits', await fits());
+  await touch(button('Next')); await until('it says that nobody can reset it', async () => await title() === 'Nobody can reset it'); await sleep(1500); shot('where'); check('it fits', await fits(), await js(`(() => { const d = document.querySelector('dialog.start'); return [d.scrollHeight, d.clientHeight, innerHeight, ...[...d.querySelectorAll('button')].map((b) => [b.textContent.slice(0, 12), Math.round(b.getBoundingClientRect().bottom)])]; })()`));
   await touch(button('On this phone')); await until('the key takes shape', async () => await title() === 'This is your Allodial Key' && await js(`!document.querySelector('.waits')`)); await sleep(1500); shot('made'); check('it fits', await fits());
   await touch(button('Write it down')); await until('there are words', async () => await title() === 'Write these words on paper'); check('it fits', await fits()); shot('words');
   const made = await js(`[...document.querySelectorAll('.words li')].map((l) => l.textContent)`);
@@ -112,7 +127,8 @@ try {
     for (const c of w.slice(0, 4)) await touch(`[...document.querySelectorAll('.letters button')].find((b) => b.textContent === '${c}')`);
     if (await js(`![...document.querySelectorAll('.typed button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
   }
-  check('three words came from the finger', await js(`document.querySelector('.pad').value.split(' ').length === 3`), await js(`document.querySelector('.pad').value.split(' ').length`));
+  // The page goes on by itself after the third right word, and that can be sooner than this looks.
+  const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'Your key now opens Drive', typed);
   check('and the keyboard of the phone never came up', !keyboard()); shot('three');
   await until('it goes on by itself, and the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
   await touch(button('Open Drive')); await ready('Drive opens with the new key'); await until('and its first page is gone', () => js(`!document.querySelector('dialog.start')`));
@@ -296,5 +312,6 @@ try {
 check('the page had no errors', !errors.filter((e) => !/example\.com|10\.0\.2\.2|1\.1\.1\.1/.test(e)).length, errors);
 page?.ws.close();
 rmSync(dir, { recursive: true });
+countTaps();
 console.log(bad ? `\n${bad} bad` : '\nall fine');
 process.exit(bad ? 1 : 0);

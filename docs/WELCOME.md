@@ -1,7 +1,7 @@
 # The first start
 
 This is a design for the first start of every Allodial app. Drive and Messages have these pages. The way from one app to another
-(section 6) is written, but it hasn't run on Android yet. "To click through" below means that a page is only in
+(section 6) was tried in an emulator, and not yet on a phone. "To click through" below means that a page is only in
 [web/welcome-try](../web/welcome-try/index.html). Open that file in a browser. It makes no key.
 
 Most people have only known accounts. Somebody who starts here has to learn one new thing, which is that they hold the key and nobody else does. The rest
@@ -668,8 +668,8 @@ it accepts. `authority_swap` and `authority_move` do this for accounts at sites,
 1. **Drive, its pages.** Built.
 2. **The letters of the app** for typing words in Drive on a phone. Built.
 3. **Messages, the same pages** and the same drawing. With them the stored invitation and pasting a whole message. Built.
-4. **One key for both apps**, with the page "Advanced". The code is there and its pages were tried in a browser, but not yet on Android. It works only between
-   two apps that are signed with the same key.
+4. **One key for both apps**, with the page "Advanced". Built, and tried in an emulator with `handover/try.mjs`. It works only between two apps
+   that are signed with the same key.
 5. **Drive moves to a new key.** Then the question about the paper after a month, and the page about two keys.
 6. **The signing device on a phone.** As soon as K1 is there, then K2.
 

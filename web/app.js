@@ -1385,7 +1385,7 @@ function firstStart(how, number) {
       h('p', { class: 'ask' }, 'Where do you want to make it?'),
       h('div', { class: 'ways' }, way(`On this ${it}`, 'The simple way, with a pen and paper', create), way('On a signing device', 'Separate hardware that’s never on the internet', signer)),
       h('p', { class: 'note' }, `What has to stay safe for many years needs a key that was made on a signing device. One that was made on a ${it} has been there, and copying its words over later doesn’t change that.`),
-      advanced(where), h('div', { class: 'actions' }, back(first)));
+      h('div', { class: 'actions' }, back(first), advanced(where)));
   }
   function signer() {
     step(h('h1', {}, 'What a signing device is'),
@@ -1568,7 +1568,7 @@ function firstStart(how, number) {
   function typed(left) {
     const to = left instanceof Node ? left : back(have);
     const f = wordsField(async (list) => { if (real) { await real.keys.check(list); mark = KeyMark.read(await real.keys.drawing(list)); } choose(list, () => typed(left)); });
-    step(h('h1', {}, 'Type your words'), h('p', {}, Phone ? 'These keys belong to the app, so no other app sees the words. If yours are for a signing device, leave them on paper. This app can’t use one yet.' : 'The 12 or 24 words of your key. If they are for a signing device, use the Allodial Key app and leave the words on paper.'), f.area, f.hint, !how && advanced(() => typed(left)), h('div', { class: 'actions' }, to, f.ok));
+    step(h('h1', {}, 'Type your words'), h('p', {}, Phone ? 'These keys belong to the app, so no other app sees the words. If yours are for a signing device, leave them on paper. This app can’t use one yet.' : 'The 12 or 24 words of your key. If they are for a signing device, use the Allodial Key app and leave the words on paper.'), f.area, f.hint, h('div', { class: 'actions' }, to, !how && advanced(() => typed(left)), f.ok));
   }
   function opening() {
     room(false);
