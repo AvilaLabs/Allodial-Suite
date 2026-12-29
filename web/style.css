@@ -466,6 +466,17 @@ video.photo { height: auto; }
   .viewbar.menued .title .menus, .viewbar .apps, .viewbar.menued .actions > * { display: none; }
   .viewbar.menued .actions > .dots { display: grid; }
 }
+/* A phone in somebody's hand, see `Hand` in typing.js. Lying on its side it has the bar of a phone too, and with the keyboard up there is only room for the program. */
+.handsheet { position: fixed !important; inset: auto 0 0 !important; width: 100% !important; max-width: 640px !important; margin: 0 auto !important; max-height: min(72dvh, 620px) !important; padding: 0 0 max(8px, env(safe-area-inset-bottom)) !important; border-radius: 20px 20px 0 0 !important; overflow: hidden auto !important; overscroll-behavior: contain; }
+.handsheet::before { content: ''; display: block; width: 32px; height: 4px; margin: 9px auto 7px; border-radius: 9px; background: var(--line); }
+.hand kbd { display: none; }
+@media (max-height: 500px) {
+  .hand .viewer.full { grid-template-rows: 52px minmax(0, 1fr) auto; }
+  .hand .viewbar.menued .title { display: block; }
+  .hand .viewbar.menued .title .menus, .hand .viewbar .apps, .hand .viewbar.menued .actions > * { display: none; }
+  .hand .viewbar.menued .actions > .dots { display: grid; }
+}
+@media (max-height: 300px) { .hand .viewer.full:not(:has(.viewbar input)) { grid-template-rows: 0 minmax(0, 1fr) auto; } .hand .viewer.full:not(:has(.viewbar input)) .viewbar { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { transition: none !important; animation: none !important; } }
 .left { margin: 4px 0 18px; padding-left: 20px; max-height: 45vh; overflow: auto; }
 .left li { margin: 5px 0; }
