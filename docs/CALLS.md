@@ -1,0 +1,308 @@
+# Calls
+
+This is the design of voice and video calls between two people in [Allodial Messages](MESSAGES.md). Section 12 says what is built and what was measured. Nobody
+outside the project has reviewed it.
+
+
+## 1. What a good call is
+
+FaceTime is what people compare with, so we looked for what it does and for what people miss elsewhere.
+
+**What is known about FaceTime.** Apple says that a call begins over its relay and moves to a direct connection if there is one [1]. A study from 2014 [2] is the
+best public measurement that we found. It is old, and Apple has changed a lot since. FaceTime began at 700 kbit/s while the others in the study began at 300 to 400. When the network got slower it was
+the most careful of the three and always left some of it free, so it didn't cause losses by itself. It sent repair packets as soon as packets were lost, and it cut small
+pictures into more packets so that the repair packets had something to work with. It threw away pictures that came too late, where Skype played them faster and fell up to 14 seconds behind. The study found it the smoothest of the three on a
+weak mobile network. Its voice took 325 ms on Wi-Fi and 555 ms on mobile data, which is slow. For video apps in general, Apple recommends an encoder without waiting pictures, layers that can be dropped, and repair without a whole new picture [3].
+
+**What people say about Signal.** The reports on its public tracker speak of a picture that is blocky and soft on fast networks with new phones, next to FaceTime, WhatsApp or Telegram on the same phones [4]. In
+its source, a call is limited to 2 Mbit/s for sound and picture together, and to 300 kbit/s in the mode that saves data [5]. The camera is read at 1280 by 720. Hardware HEVC on
+Android was added to its library in November 2026 [6]. Other reports are about calls that never rang and only show up as missed [7], and about echo on the speaker.
+
+So these are the goals. Each can be measured, and section 12 has what we got.
+
+| | Goal | Why this number |
+|---|---|---|
+| 1 | Voice from mouth to ear in less than 150 ms when the network itself takes up to 40 ms | below 150 ms most people notice nothing [8] |
+| 2 | Less than 1 % of the voice made up at 10 % loss, and the same with and without video | our choice |
+| 3 | Sound at most 45 ms before the picture and 125 ms after it | outside of that people begin to notice [9] |
+| 4 | No picture stands still for 200 ms or more with up to 5 % loss | our choice |
+| 5 | When the network falls to a sixth of its speed, back to normal delay within 2 seconds | our choice |
+| 6 | 720p within 1 second of answering if the network has room | "blurry at first" is a common complaint |
+| 7 | At least 75 % of a steady network used, with less than 50 ms of waiting in its queue | a full queue is delay for everybody at home |
+| 8 | Less than half a second without voice when the phone moves to another network | our choice |
+| 9 | A voice call below 65 kbit/s with everything around it, and below 32 kbit/s when saving data | our choice |
+| 10 | Rings within 1 second if the other phone is awake | our choice |
+
+
+## 2. The parts
+
+```
+ camera ─ GPU ─ encoder ┐                                       ┌ decoder ─ screen
+                        ├ transport ═ relay or direct ═ transport ┤
+ microphone ─ Opus ─────┘                                       └ Opus ─ stretch ─ speaker
+```
+
+The transport is a crate of its own, `calls/`. It has no sockets, threads or clock in it. It is told what time it is and which bytes came, and says which bytes to send and when
+to ask again. So the same code runs in the app, in the caller on a computer, and in a simulator where an hour takes seconds. It has no code from others except the cryptography that the suite uses already.
+
+The camera draws into a texture of the graphics chip, and from there into the encoder and onto the screen. The pictures never pass through the
+processor. One pass of the graphics chip is needed because the encoder gets other sizes when the network changes, and restarting the camera
+for that would make a gap.
+
+
+## 3. Keys
+
+Each call has fresh keys that come out of the conversation's own ratchet.
+
+1. The caller makes a random secret of 32 bytes, a number for the call, and a key pair on secp256k1 for this call. They go to the other phone in one block, sealed by the Double Ratchet
+   of the conversation (section 4).
+2. The phone that rings makes a pair of its own and sends its public half, sealed with a key from that secret.
+3. Both mix the secret and the shared point of the two pairs with HMAC-SHA512 cut in halves, as everywhere in the suite. Out come a row of keys for each direction.
+
+Only somebody who can open the conversation gets the secret, so the other end is the contact. The two pairs exist only in memory and are gone with the call. Whoever gets the notes of a phone later, with the ratchet in them,
+can't open a recorded call. This is the pattern NNpsk0 of Noise, with the ratchet as the source of the shared key.
+
+**Packets** are sealed with ChaCha20-Poly1305. The number of the packet is the nonce and is never used twice under one key. After 4096 packets, or some seconds of video, the next key of the row takes over and the old one is erased.
+The number is sent in 4 bytes that are covered by a hash of the seal behind them, as QUIC does it [10]. So a packet looks like random bytes from the first to the last. A packet that comes twice is dropped.
+
+
+## 4. Ringing
+
+A message waits for its turn in the common lane. With the pace of one second in the app now, that takes 1 s on average until it is sent and up to 0.5 s until it is read, and about one in twenty
+takes more than 3.5 s. With the ten seconds that are planned it would be 10 s and 5 s, and one in twenty would take over half a minute. Nobody would wait for that. So a call needs something else.
+
+**A call can't be hidden from the host.** Two devices send each other a steady stream for minutes, and either it goes through the host or the host helps them to find each other. So the host learns
+that these two connections are in a call, whatever we do about ringing. That is why the ring doesn't have to hide in the lane. It only mustn't tell anything more.
+
+**The bell.** The host has one bell for everybody. The caller gives it one block of 1 KB that looks random, and the host passes it on right away to every program that is connected. Each looks whether it knows the tag in front, as it does with the
+blocks in the lane, and one of them rings. Nobody asks for a bell of their own, so the bell doesn't tell the host whom it is for.
+
+- *How long it takes.* The caller connects, and the block goes out on connections that are open already. That is three to four trips to the host and back, or some tenths of a second.
+- *The others on the host* get the block too, and could learn that somebody is being called. So the host rings with random bytes as well, ten minutes apart on average and at random times. Only the host knows
+  which ones are real.
+- *Bounds.* A connection may ring once in three seconds and the whole host sixty times a minute. The last sixteen are kept for 45 seconds, so a phone that had just lost its connection still rings.
+
+A line about the call also goes through the conversation as a record like any other, of kind 44. It is what shows *Missed call* later, and it rings by itself if it comes within 45 seconds and the bell didn't.
+
+**A phone that is asleep.** Android stops the network of an app some time after the phone was put down [11]. There are three cases.
+
+| How the app receives | What happens |
+|---|---|
+| Right away | It rings at once. The phone doesn't sleep, which costs battery |
+| Every few minutes | The connection for the bell stays open while the phone sleeps, and a packet on it wakes the phone. For this the person has to exempt the app from battery optimization, and Android's rules allow asking for it when a messenger doesn't use Google's push service [11]. Without the exemption it rings only if the phone happens to be awake, and shows *Missed call* otherwise |
+| Only while open | It doesn't ring. The caller is told that the phone doesn't answer |
+
+Conversations, a messenger for Android that uses XMPP, has worked like the second one for years. We have only tried it on an emulator, and how reliably a certain phone wakes up has to be tested on that phone.
+
+If both call each other at the same moment, they are connected without ringing.
+
+
+## 5. How the two find each other
+
+Both work out the same name for a *room* from the call's secret. Each asks the host for a place in that room over its protected connection and gets a ticket, which is 8 bytes to
+show and a key. From then on everything goes over UDP. The phone shows its ticket in a small sealed packet, and the host remembers the address that it came from. Whatever comes from one address of a room goes to the other one as it is.
+
+So a media packet carries nothing extra on the way through the host, and the host has nothing to open. If the address of a phone changes, it shows its ticket again.
+
+1. **Through the server first.** The room is open while the phone still rings. So ringing, answering and declining take one trip to the host and back, and there is sound right after the tap.
+2. **Then directly, if both want that.** Once the call was answered, both send the addresses at which they could be reached, sealed for each other. One is the address in their own network and one is what the host
+   saw. Both send test packets to all of them. If one works in both directions the call moves there, and there is no gap, since each packet can come over any way. An address that never answers gets some thirty short packets and then one
+   every two seconds, so a contact who names the address of somebody else can't flood them.
+3. **Back to the server** if the direct way stops working. The voice comes every 20 ms, so after 100 ms without it a phone sends over both ways, and the first packets carry the last eleven frames, so nothing that was said is lost.
+   It goes back to the server as soon as the voice arrives there and still not directly, and sends a new whole picture at once.
+
+**Who gets your address.** Direct means that the other person learns the internet address of your phone, and that says roughly where you are. So a call goes directly only if both of
+you have checked each other, by the four words or by scanning, and neither has turned on *Always use the server*. It is also never sent before you tap *Answer*. Otherwise a contact could look up where you are by
+calling and hanging up.
+
+**Another network.** When the phone goes from Wi-Fi to mobile data, the program opens a new socket at once, shows its ticket there, and sends the voice over both for two seconds. The keys and the call stay the same.
+
+**Where UDP is blocked** the same packets go through the protected connection to the host. That works everywhere the messenger works, and it is worse when packets are lost, since TCP holds everything back until the lost one was sent
+again.
+
+**The relay is bounded.** 256 rooms with two places each, 8 Mbit/s in each direction of a room with a short burst above it, and a limit for all of them together. It keeps no packet: each goes on at once or is dropped. A ticket is given only over the
+protected connection, so nobody without the host's pass gets one, and a packet from an address without a ticket gets no answer. The answer to a ticket is never longer than the question, so it can't be used to flood somebody. A room that nobody
+uses for a minute is closed, unless its call went on directly.
+
+
+## 6. Who learns what
+
+| | Through the server | Directly |
+|---|---|---|
+| **The host** | that two of its connections are in a call, their addresses, when it began and ended, whether there is a picture, and how much moves in it, from the amount of data | that two connections met in a room, their addresses and when. Not how long they talked, unless one of them changed its network or the direct way failed |
+| **The other person** | not your address | your address |
+| **Somebody who watches your network** | that you exchange a steady stream with the host, how much and how long. They will see that it is a call | the same, and the address of the other person |
+| **Somebody who watches the host's network** | which two addresses exchange the same stream | that two addresses showed up at about the same time |
+| **Other people on the host** | nothing for certain (section 4) | the same |
+
+Nobody of them can hear or see anything, or tell who the two people are by name. An address often says it, though, to somebody who can ask the provider.
+
+**Voice has no pattern.** If each packet is as long as its sound needs, the lengths alone give away the language and even parts of what is said [12], [13]. So every packet of a voice call has the same length and there is one
+every 20 ms, whether you speak, listen or have muted yourself. The lengths only change when the network does, which RFC 6562 finds acceptable [14]. In a video call that holds for the voice packets
+too. What the two programs tell each other, such as that a microphone was turned off, goes in a packet of its own, always of one length. So somebody who watches can see that there was something to tell, but not what.
+
+**A picture has one.** More bytes are needed when more moves. Sending the full rate all the time would hide that and cost two or three times the data and battery. We don't do that, and say so here. The packets are spread evenly over the time between two pictures, so single pictures
+don't stand out much.
+
+
+## 7. Voice
+
+Opus at 32 kbit/s, one frame for each 20 ms, with Android's own encoder and decoder. Opus is made for speech and music and is free to use [15].
+
+- **Constant length.** Android's encoder can be set to a constant rate in newer versions. In older ones the length varies a little. All are filled up to 80 bytes, and a frame that is longer is left out and made up at the other end.
+- **Loss.** Android's encoder has no error correction turned on. So a packet carries its own frame and, if packets are being lost, one to three earlier ones again. When one is lost its frame is in the next, 20 ms later. How many copies there are depends on how many
+  voice packets got lost in a row, by the reports of the other side.
+- **Uneven arrival.** Frames wait in a buffer. Each possible length has a price, which is its delay and 15 ms for each percent of the frames that would come too late, and the cheapest one is used. If it has to become shorter or longer, the sound is stretched or pressed together by single periods of the voice, which
+  keeps the pitch. The same evens out that no two clocks run equally fast.
+- **What is still missing** is made up from the last period of the voice, and fades out within 60 ms.
+- **Echo, noise and volume** are handled by the phone, by opening the microphone for communication.
+
+The voice goes before everything else. It doesn't wait behind the picture, its packets aren't dropped when the network gets slow, and the picture gives up its data first.
+
+When saving data, Opus runs at 16 kbit/s and two frames share a packet.
+
+
+## 8. The picture
+
+**Which codec.** Each phone tells what it can encode and decode in hardware, and at which size. The first of these that both can do is used: AV1, HEVC, H.264. A codec that would run on the processor isn't offered, except for H.264 when there is nothing else, since
+every phone and computer can do that.
+
+**No waiting.** The encoder may not hold back or reorder pictures. The transport also knows pictures that no other one builds on, which cost a thirtieth of a second and no repair when they are lost. The app doesn't use that yet, since phones offer it in different ways.
+
+**Packets** have up to 1200 bytes and leave evenly spread, at 1.3 times the average rate. When the network has little room they are shorter, so that the voice never waits long behind one.
+
+**Repair,** in this order.
+
+1. *Repair packets sent ahead.* Each is a mix of all recent packets that the other side hasn't confirmed yet, computed in GF(256), as in RFC 8681 [16]. Any one of them can replace any lost one. A window that slides over several pictures stands up to a row of losses better than
+   repair within each picture [17]. How many there are depends on the loss and on how long asking again would take. Without loss there are none.
+2. *Asking again.* The receiver says what came and when, 25 times a second and at once when something is missing. That goes along with the voice and takes no packets of its own. What is missing is sent again if it can still be of use.
+3. *A late picture is still decoded* and not shown, so the ones that build on it are whole.
+4. *A new whole picture* is asked for when something is missing for longer than 400 ms or three round trips. It is large, so it is the last resort.
+
+**Softer, not frozen.** The size follows the rate, from 1920 by 1080 down to 320 by 180, with some distance between going down and up so that it doesn't jump back and forth. Below that there are fewer pictures per second. At the very end the picture
+stops, the page says that the connection is weak, and the voice goes on.
+
+**Together with the voice.** Both carry the time at which they were recorded. The picture waits if it is early. If it is late, the voice waits up to 40 ms for it and no more.
+
+
+## 9. How fast to send
+
+The receiver reports the arrival time of each packet. From those the sender knows how long packets take beyond the fastest of the last seconds, which is the time they spend in a queue, and how much really arrives.
+
+- **The queue decides.** We look at the *smallest* delay within the last round trip or 100 ms, as CoDel does [18]. Wi-Fi and mobile networks deliver in bursts, which makes single packets late. Only if even the fastest one waits is there a queue. Then the rate goes to 85 % of what arrives [19].
+- **Loss alone isn't congestion.** On a radio link packets get lost without a queue. If the loss stays the same after sending less, it isn't ours, and the rate goes up again.
+- **Up again** fast while far from the last limit and slowly near it.
+- **The start.** While it rings and in the first second there are short, fast groups of packets. How far apart they arrive tells how much the network can take. So the picture is sharp in the first second and not after ten.
+- **Next to a download** that fills the queue by itself, sending less doesn't help. After noticing that, the call accepts a longer queue in order to keep its part. The voice then waits as long as everything else in that queue, and no program at the
+  ends of a line can change that. Often the queue is in the Wi-Fi, though, and there something can be done. The packets of a call are marked as a video call (AF41 [22]), and phones, computers and most access points send those before downloads. The mark tells somebody who watches the
+  network what the steady stream shows anyway.
+
+The ideas are from Google Congestion Control [19], SCReAM [20], NADA [21], BBR and CoDel. The combination and the numbers are ours and come from the simulator.
+
+
+## 10. The app
+
+The call page follows what people know. The other person fills the screen, your own picture is small and can be moved to any corner, and the buttons fade away after some seconds.
+Leaving the page makes the call a small window. A call that rings is shown over the lock screen, with the name only if notifications may show who wrote.
+
+The phone rings right away if *Receive messages* is set to *Right away*. With *Every few minutes* a call that comes while the phone sleeps can be over before the app looks, and is then told as a missed one. With *Only while it is open* nothing rings once the app is closed.
+
+The microphone and the camera are only on during a call, and never before you tapped *Call* or *Answer*. While it rings the other side gets nothing, not even that a picture could be sent.
+
+
+## 11. What can't be done
+
+- The host can refuse to connect calls, delay them or cut them off.
+- The host and whoever watches the networks learn that there is a call (section 6). Only constant traffic between everybody could hide that, and phones can't afford it.
+- A hacked phone hears and sees everything.
+- The other person can record the call.
+- A phone that sleeps, from an app that Android restricts, doesn't ring. Some makers are stricter than Android itself.
+- Behind two networks that give every connection another port, the direct way doesn't work and the call stays on the server.
+
+
+## 12. What is built and measured
+
+| Part | State |
+|---|---|
+| The transport, the meeting point in the host, ringing through the lane | built, tested without a phone |
+| Calls between two programs and the page for a computer | built, tried on one computer with sound and pictures that the page makes itself |
+| The app: call page, camera, codecs, ringing, small window | built, tried in an emulator, not on a real phone |
+| Going directly | built, tried in the simulator only |
+| Going over the protected connection where UDP is blocked | built, tried between two programs |
+
+**The numbers below are from a simulator.** It has two phones, a host, and lines with a rate, a delay, losses and a queue of 300 ms. The camera, the codecs, the microphone and the speaker aren't in it. We count 35 ms for all that a phone adds to the voice, which is a guess until somebody
+measures it. `cargo test -p suite-calls --test network -- --nocapture` prints all of it.
+
+| | Goal | What came out |
+|---|---|---|
+| 1 | Voice in less than 150 ms on a 40 ms network | 121 ms, and 132 ms with video at 5 Mbit/s. At 1 Mbit/s with video it is 172 ms, which misses it |
+| 2 | Less than 1 % made up at 10 % loss | 0.03 % in a voice call, 0.53 % with video. If the losses come in pairs it is 2.9 %, which misses it |
+| 3 | Sound and picture together | always within the limits in the simulator, apart from one part in a hundred next to a download |
+| 4 | No freeze of 200 ms at 5 % loss | none at 1 %. One of 207 ms in a minute at 5 %, and three of up to 395 ms if the losses come in rows. Just missed |
+| 5 | Normal delay 2 seconds after the network fell to a sixth | after about 1 second. In that second some 550 ms of the voice are made up and the picture stands still for 0.6 s |
+| 6 | 720p within a second | the first picture after about half a second, with 1080 lines at 5 Mbit/s |
+| 7 | 75 % of the network used with less than 50 ms of queue | 78 to 93 %, and 6 to 14 ms on average. At 300 kbit/s it is 38 ms |
+| 8 | Less than half a second lost in another network | 50 ms |
+| 9 | 65 and 32 kbit/s for the voice | 62 and 31 kbit/s |
+| 10 | Rings within a second | after 10 to 45 ms between two programs on one computer. A phone in a pocket isn't measured |
+
+**Next to a download** in the same queue the voice took 377 to 415 ms, of which about 230 ms were the queue. That part can't be avoided from the ends of the line. If the line lets marked packets go first, as Wi-Fi can, it is 118 ms, the same as without the download.
+
+**When the direct way breaks,** about 220 ms of the voice are made up, and the picture stands still for half a second. The picture then goes on with 720 lines.
+
+**Compared with the usual means** in the same simulator: without copies of the voice 5.4 % of it is made up at 5 % loss instead of 0.8 %. If only new whole pictures repair a loss, there are 4 pictures a second instead of 28. A rate control like the one most
+programs use falls to 450 kbit/s at 5 % loss on a line for 3 Mbit/s, where ours uses 2.5 Mbit/s. On a steady line without loss it has the smaller delay, 121 ms instead of 159.
+
+**In two browsers** on one laptop with 8 processors, which was busy with other work at the same time. The load is how many things wanted to run at once.
+
+| Load | Voice, from one page to the other | Made up | Picture | Pictures a second, 540 lines |
+|---|---|---|---|---|
+| 5 to 7 | 176 to 183 ms | 0.3 % | 161 to 168 ms | 29 |
+| 11 to 19 | 366 to 381 ms | 0.3 % and less | 335 to 342 ms | 22 |
+| 28 | 461 to 484 ms | 0.7 % and less | 461 to 489 ms | 13 |
+| 36 to 43 | it broke down, about a third was played | | 761 to 875 ms | 9 |
+
+The pictures were encoded and decoded by the processor. The first row is from a later version than the others. The page can now keep more sound ready than in the two lower rows, and that wasn't tried at such a load again.
+
+**The app in an emulator,** with 4 virtual processors on the same busy laptop, and a browser as the other person. `messages/phone/try_calls.mjs` goes through calls in both directions, the locked phone, the small window, a turned screen, dark pages, large text, refused permissions and an app that is
+killed in the middle of a call.
+
+| | Load of the laptop | What came out |
+|---|---|---|
+| Voice call | 13 to 16 | 50 packets with voice a second, 0.3 to 0.9 % made up, in three runs |
+| Video call | 17 to 22 | 4 to 5 pictures a second, 61 to 70 % of the voice made up, in three runs |
+| The screen of a locked phone goes on, without a code to unlock it | not noted at that moment | 0.8 to 1.0 s after the other one called |
+| The other side notices that the app was killed | not noted at that moment | after 20 s |
+
+The emulator has no chip for video, so its processors encode, decode and draw everything and can't keep up. The app then takes fewer pictures, which isn't enough there. So the row for video says nothing good or bad about a phone, and it is the first thing to measure on a real one.
+
+**Nobody has tried yet** how it sounds and feels, whether there is an echo, how warm the phone gets, what it does to the battery, how the hardware codecs of real phones behave, and how it does on real Wi-Fi and mobile networks. There is no comparison with FaceTime or Signal on the same
+network, so we don't say that it is as good.
+
+**Known weaknesses.** Contacts that are muted still ring. If the app is open when a call comes in, Android shows its own notification on top of the call page for as long as it rings. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back.
+
+
+## Sources
+
+1. Apple, Platform Security, *FaceTime security*, support.apple.com/guide/security/facetime-security-seca331c55cd/web
+2. Yu, Xu, Liu and Liu, *"Can you SEE me now?" A Measurement Study of Mobile Video Calls*, INFOCOM 2014
+3. Apple, *Explore low-latency video encoding with VideoToolbox*, WWDC 2021, session 10158. It doesn't mention FaceTime
+4. github.com/signalapp/Signal-iOS, issues 5560 and 6054, read in December 2026. They are what single people wrote, and not measurements
+5. github.com/signalapp/ringrtc, `DataMode::max_bitrate` in `src/rust/src/common/mod.rs`, read in December 2026
+6. github.com/signalapp/ringrtc, commit c57cb490 of 11 November 2026
+7. github.com/signalapp/Signal-Android, issue 7733
+8. ITU-T G.114 (05/2003). It also says that 400 ms should not be exceeded
+9. ITU-R BT.1359-1 (1998), the thresholds at which people detect it
+10. RFC 9001, section 5.4
+11. Android developers, *Optimize for Doze and App Standby*, with the table of acceptable use cases
+12. Wright, Ballard, Monrose and Masson, *Language Identification of Encrypted VoIP Traffic*, USENIX Security 2007
+13. White, Matthews, Snow and Monrose, *Phonotactic Reconstruction of Encrypted VoIP Conversations*, IEEE S&P 2011
+14. RFC 6562, *Guidelines for the Use of Variable Bit Rate Audio with Secure RTP*
+15. RFC 6716
+16. RFC 8681, *Sliding Window Random Linear Code Forward Erasure Correction Schemes for FECFRAME*
+17. Rudow and others, *Tambur: Efficient loss recovery for videoconferencing via streaming codes*, NSDI 2023. In calls recorded at Microsoft Teams, losses came in bursts, and codes over several pictures repaired 26 % more with 35 % less
+18. RFC 8289
+19. Carlucci and others, *Analysis and Design of the Google Congestion Control for WebRTC*, MMSys 2016, and draft-ietf-rmcat-gcc-02
+20. RFC 8298
+21. RFC 8698
+22. RFC 4594 names the marks, and RFC 8325 says what Wi-Fi does with them

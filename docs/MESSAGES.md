@@ -218,7 +218,9 @@ What the host learns:
 - that each program stores a piece of 64 KB every hour, and in the app every six minutes for now (section 8), and when somebody fetches one, which is a new phone,
 - which programs are around whenever a certain other one is. On a host with few people that says a lot after a while.
 
-It doesn't learn who writes with whom, when somebody writes, how much, or how many contacts anybody has.
+A call is different. The host connects it, so it learns which two of its connections talk, when and for how long. [Calls](CALLS.md) says who learns what.
+
+Apart from calls it doesn't learn who writes with whom, when somebody writes, how much, or how many contacts anybody has.
 
 What a dishonest host can do is hold things back. It can lose every block or only those of one phone. The writer notices if its block isn't
 there when it reads the lane. If the host shows different things to different people, a message just doesn't arrive, and it is shown
@@ -405,6 +407,7 @@ them. You can also look around with public test words. Everybody who knows those
 | Notes to yourself | built. They are only on the phone, and nothing copies them to another one |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
+| Voice and video calls | built. [Calls](CALLS.md) says what was measured and what nobody has tried yet |
 | Twelve games | built. Eight ball, cups and letter blocks can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |

@@ -1,6 +1,7 @@
 //! One program for one person, as a set of commands. Each takes a few byte strings and gives back JSON, or the bytes of a
 //! file. The phone app calls them over JNI, and the program in the terminal calls them for each line that is typed.
 
+use crate::calls::Calls;
 use crate::games;
 use crate::json::{object, Json};
 use crate::keep::Folder;
@@ -13,6 +14,7 @@ use suite_core::crypto::Key;
 use suite_core::tunnel::Way;
 use suite_core::wire::{Reader, Writer};
 use suite_messages::away::{self, Found};
+use suite_messages::bell::Ended;
 use suite_messages::change::Rows;
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::games::Begins;
@@ -80,6 +82,7 @@ pub struct App {
     root: PathBuf,
     key: Key,
     inner: Mutex<Inner>,
+    pub calls: Arc<Calls>,
 }
 
 impl Settings {
@@ -195,20 +198,8 @@ impl Inner {
     }
 }
 
-/// Changes the phone's state, and gives an answer only when that is written down.
 fn change<T>(s: &Shared, f: impl FnOnce(&mut Phone, u64) -> Result<T, Problem>) -> Result<T, String> {
-    let mut p = lock(&s.phone);
-    let out = f(&mut p, clock()).map_err(said)?;
-    let c = p.changes();
-    if !c.is_empty() {
-        if let Err(e) = s.keep.write(&c) {
-            p.not_written(c);
-            return Err(format!("This couldn't be written down. {e}"));
-        }
-    }
-    drop(p);
-    s.news.notify_all();
-    Ok(out)
+    s.change(f)
 }
 
 /// Seals a file and writes its parts down before anybody has to wait for it, and then `f` says what it is for. The loop goes on
@@ -264,6 +255,7 @@ impl App {
                 lost: None,
                 found: None,
             }),
+            calls: Arc::default(),
         };
         if root.join("n").exists() {
             let keep = Folder::open(root, key).map_err(|e| e.to_string())?;
@@ -291,12 +283,19 @@ impl App {
             news: Condvar::new(),
         });
         let (s, host) = (shared.clone(), line::at(&i.settings.host));
-        i.thread = Some(std::thread::spawn(move || s.run(&host)));
         i.shared = Some(shared);
+        self.run(i, s, host);
+    }
+
+    fn run(&self, i: &mut Inner, s: Arc<Shared>, host: suite_host::Far<line::End>) {
+        self.calls.open(s.clone(), &i.settings.host);
+        let calls = self.calls.clone();
+        i.thread = Some(std::thread::spawn(move || s.run(&host, &|| calls.after_turn())));
     }
 
     /// Stops the loop and waits for it.
     pub fn stop(&self) {
+        self.calls.close();
         let (shared, thread) = {
             let mut i = lock(&self.inner);
             (i.shared.take(), i.thread.take())
@@ -314,6 +313,9 @@ impl App {
         let mut a = Args(args.iter());
         let what = a.text()?;
         let ok = |()| b"{}".to_vec();
+        if what.starts_with("call-") {
+            return self.calls.command(args);
+        }
         if what == "wait" {
             return self.wait(a.num()?, a.num()?).map(String::into_bytes);
         }
@@ -421,7 +423,7 @@ impl App {
                 }
                 *lock(&s.stop) = false;
                 let h = line::at(&i.settings.host);
-                i.thread = Some(std::thread::spawn(move || s.run(&h)));
+                self.run(&mut i, s, h);
                 return Ok(ok(()));
             }
             _ => {}
@@ -1032,6 +1034,12 @@ fn state(i: &Inner) -> String {
                     if let Some(e) = said.max_by_key(|e| e.place()).or(c.log.values().last()) {
                         j.num("at", e.play.as_ref().map_or(e.at, |p| p.at.max(e.at)));
                         j.flag("mine", e.mine && e.play.is_none());
+                        // One that rang has said so itself. The other came too late to ring.
+                        if let (Body::Said(What::Call { ended: how @ (Ended::Missed | Ended::Open), .. }), false) =
+                            (&e.body, e.mine)
+                        {
+                            j.put("missed", if *how == Ended::Missed { "rang" } else { "late" });
+                        }
                         j.put("last", &if e.play.is_some() { games::short(&p, c.n, e) } else { short(e) });
                         j.put("last_id", &hexed(&e.id));
                         j.put("last_kind", kind(e));
@@ -1057,6 +1065,7 @@ fn kind(e: &Entry) -> &'static str {
         Body::Said(What::Ask { .. }) => "ask",
         Body::Said(What::Game(_)) => "game",
         Body::Said(What::Taken) => "taken",
+        Body::Said(What::Call { .. }) => "call",
         Body::Said(_) => "unknown",
     }
 }
@@ -1134,8 +1143,26 @@ fn short(e: &Entry) -> String {
         Body::Said(What::File { file, .. }) if file.picture.is_some() => "Photo".into(),
         Body::Said(What::File { file, .. }) => file.name.clone(),
         Body::Said(What::Ask { .. }) => "Check who it is".into(),
+        Body::Said(What::Call { video, ended, .. }) => called(e, *video, *ended).into(),
         Body::Said(What::Game(s)) => suite_messages::games::name(s.kind).unwrap_or("A game").into(),
         Body::Said(_) => "Something this version doesn't know".into(),
+    }
+}
+
+/// The line for a call. One that nobody wrote an end for was cut off, or came while this phone was off.
+fn called(e: &Entry, video: bool, ended: Ended) -> &'static str {
+    match (ended, e.mine, video) {
+        (Ended::Talked, _, true) => "Video call",
+        (Ended::Talked, _, false) => "Voice call",
+        (Ended::Open, true, true) => "Video call",
+        (Ended::Open, true, false) => "Voice call",
+        (Ended::Missed | Ended::Open, false, true) => "Missed video call",
+        (Ended::Missed | Ended::Open, false, false) => "Missed call",
+        (Ended::Missed, true, _) => "No answer",
+        (Ended::Declined, true, _) => "They declined your call",
+        (Ended::Declined, false, _) => "You declined their call",
+        (Ended::Busy, ..) => "They were in another call",
+        (Ended::Failed, ..) => "The call didn't get through",
     }
 }
 
@@ -1288,6 +1315,16 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 j.num("proof_at", e.proof_at);
             }
             Body::Said(What::Game(_)) => games::entry(j, p, c, e),
+            Body::Said(What::Call { video, ended, seconds, .. }) => {
+                // It looks like the other lines that nobody wrote.
+                let long = if *seconds > 0 { format!(", {}:{:02}", seconds / 60, seconds % 60) } else { String::new() };
+                j.put("kind", "note");
+                j.put("text", &format!("{}{long}", called(e, *video, *ended)));
+                j.flag("call", true);
+                j.flag("video", *video);
+                j.flag("missed", !e.mine && matches!(ended, Ended::Missed | Ended::Open));
+                j.num("seconds", seconds);
+            }
             Body::Said(What::Taken) => {
                 j.put("kind", "taken");
                 j.put("text", if e.mine { "You unsent a message" } else { "They unsent a message" });

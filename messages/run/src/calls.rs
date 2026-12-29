@@ -1,0 +1,829 @@
+//! Calls in a real program: sockets, threads and clocks around `suite_calls`, and the commands for them. They don't go through the lock of
+//! the other commands, since a voice can't wait for a message to be sealed.
+//!
+//! A thread waits for the host to ring. Each call has one more that sends when it is time, and one that receives.
+
+use crate::json::{object, Json};
+use crate::random;
+use crate::runner::Shared;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::mpsc::SyncSender;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use suite_calls::call::{Call, State, Way, Why};
+use suite_calls::ear::RATE;
+use suite_calls::keys::{Once, Ring};
+use suite_calls::note::{Can, Codec};
+use suite_calls::MS;
+use suite_core::tunnel;
+use suite_host::calls as desk;
+use suite_host::guard::Line;
+use suite_messages::bell::{Ended, Rang};
+use suite_messages::turn::Keep;
+use suite_messages::what::Id;
+
+type Out = Result<Vec<u8>, String>;
+
+/// How long the host may take to say that nobody called. A connection that is quiet for longer is cut off by many networks.
+const WAIT: u8 = 100;
+const SETTINGS: &str = "calls";
+/// Always through the server, and saving data.
+const RELAYED: u8 = 1;
+const THRIFTY: u8 = 2;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What a program does with a connection to the host.
+struct Desk {
+    way: tunnel::Way,
+    shared: Arc<Shared>,
+    bell: Line,
+    line: Line,
+    over: Mutex<bool>,
+    stop: Condvar,
+}
+
+#[derive(Default)]
+enum Stream {
+    #[default]
+    No,
+    Opens,
+    Is(SyncSender<Vec<u8>>),
+}
+
+/// How long the host may take to answer over UDP before a connection is opened beside it.
+const NO_UDP: u64 = 1500 * MS;
+
+struct Live {
+    call: Call,
+    n: u32,
+    id: Id,
+    name: String,
+    /// Whether they want to see each other from the beginning.
+    video: bool,
+    caller: bool,
+    /// There was nobody at the host to help, and why.
+    trouble: String,
+    /// It is written down how it ended.
+    told: bool,
+    socket: Option<Arc<UdpSocket>>,
+    /// When the host was first shown a ticket in this network, and the connection that is used if no UDP comes through.
+    asked: u64,
+    stream: Stream,
+}
+
+#[derive(Default)]
+struct Room {
+    live: Option<Live>,
+    desk: Option<Arc<Desk>>,
+    can: Vec<Can>,
+    flags: u8,
+    /// Goes up when something changes that can be seen.
+    version: u64,
+    last: String,
+}
+
+/// Where packets of a call may come in.
+#[derive(Clone, Copy, Default)]
+enum Listen {
+    /// Over any network the device is in, which suits a phone.
+    #[default]
+    Anywhere,
+    /// Only where the host answers, and nobody is told an address.
+    Host,
+    /// Only at this address, which others are told if they may know it.
+    At(SocketAddr),
+}
+
+pub struct Calls {
+    room: Mutex<Room>,
+    /// Something is to be sent.
+    work: Condvar,
+    news: Condvar,
+    /// A picture has come.
+    sight: Condvar,
+    start: Instant,
+    at: Mutex<Listen>,
+}
+
+impl Default for Calls {
+    fn default() -> Calls {
+        let (room, work, news, sight) = Default::default();
+        Calls { room, work, news, sight, start: Instant::now(), at: Default::default() }
+    }
+}
+
+fn host_at(way: &tunnel::Way, port: u16) -> Result<SocketAddr, String> {
+    let mut all = way.address.to_socket_addrs().map_err(|_| "There is no such server.")?;
+    let a = all.next().ok_or("There is no such server.")?;
+    Ok(SocketAddr::new(a.ip(), port))
+}
+
+/// One socket for IPv4 and IPv6, or for this computer alone if the host is on it.
+fn socket(host: &SocketAddr, at: Listen) -> Result<UdpSocket, String> {
+    let s = if let Listen::At(at) = at {
+        UdpSocket::bind(at)
+    } else if let Listen::Host = at {
+        let any = if host.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
+        // Which address is used to get there. Nothing is sent for this.
+        let own = UdpSocket::bind(any).and_then(|s| s.connect(host).and_then(|()| s.local_addr()));
+        own.and_then(|a| UdpSocket::bind((a.ip(), 0)))
+    } else if host.ip().is_loopback() {
+        UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+    } else {
+        UdpSocket::bind("[::]:0").or_else(|_| UdpSocket::bind("0.0.0.0:0"))
+    };
+    let s = s.map_err(|e| format!("The network can't be used. {e}"))?;
+    s.set_read_timeout(Some(Duration::from_millis(500))).map_err(|e| e.to_string())?;
+    suite_host::calls::before_downloads(&s);
+    Ok(s)
+}
+
+/// The addresses of this device in its own networks. Nothing is sent for this.
+fn own_places(s: &UdpSocket, host: &SocketAddr) -> Vec<SocketAddr> {
+    let Ok(at) = s.local_addr() else { return vec![] };
+    if !at.ip().is_unspecified() {
+        return vec![at];
+    }
+    let mut all = vec![];
+    // Which address would be used to get there. The second one is only for documentation, and nobody has it.
+    for (from, to) in [
+        ("0.0.0.0:0", *host),
+        ("0.0.0.0:0", ([198, 51, 100, 1], 9).into()),
+        ("[::]:0", SocketAddr::new(IpAddr::from([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]), 9)),
+    ] {
+        let ip = UdpSocket::bind(from).and_then(|s| s.connect(to).and_then(|()| s.local_addr())).map(|a| a.ip());
+        if let Ok(ip) = ip {
+            let a = SocketAddr::new(suite_calls::note::plain(ip), at.port());
+            if !all.contains(&a) {
+                all.push(a);
+            }
+        }
+    }
+    all
+}
+
+/// Sound from a decoder, or None if that isn't any.
+fn samples(b: &[u8]) -> Option<Vec<i16>> {
+    let fits = !b.is_empty() && b.len() <= 2 * 5760;
+    fits.then(|| b.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)).collect())
+}
+
+fn order(l: &mut Live, now: u64) -> Vec<u8> {
+    let o = l.call.order(now);
+    let first = [o.go.into(), o.whole.into()];
+    [&first[..], &o.bits.to_be_bytes(), &o.lines.to_be_bytes(), &[o.each, o.codec as u8]].concat()
+}
+
+fn mapped(s: &UdpSocket, a: SocketAddr) -> SocketAddr {
+    match (s.local_addr(), a.ip()) {
+        (Ok(SocketAddr::V6(_)), IpAddr::V4(v)) => SocketAddr::new(v.to_ipv6_mapped().into(), a.port()),
+        _ => a,
+    }
+}
+
+fn ended(why: Why, talked: bool, caller: bool) -> Ended {
+    match why {
+        _ if talked => Ended::Talked,
+        Why::Ended if caller => Ended::Missed,
+        Why::Ended | Why::Declined => Ended::Declined,
+        Why::Busy => Ended::Busy,
+        Why::NoAnswer => Ended::Missed,
+        Why::Lost => Ended::Failed,
+    }
+}
+
+impl Calls {
+    fn now(&self) -> u64 {
+        // It never is 0, since that stands for never.
+        self.start.elapsed().as_micros() as u64 + 1_000_000
+    }
+
+    /// Uses this address and port for calls from now on, and nothing else. Without one, calls only go through the host.
+    pub fn listen_at(&self, at: Option<SocketAddr>) {
+        *lock(&self.at) = at.map_or(Listen::Host, Listen::At);
+    }
+
+    // ---- the host ---------------------------------------------------------------------------------------
+
+    /// From now on calls can come in. A host without a code is on this computer and has no calls.
+    pub fn open(self: &Arc<Calls>, shared: Arc<Shared>, host: &str) {
+        self.close();
+        let flags = shared.keep.get(SETTINGS).ok().flatten().and_then(|b| b.first().copied()).unwrap_or(0);
+        let Some(way) = tunnel::Way::read(host) else { return };
+        let line = |s| Line::new(way.clone(), Duration::from_secs(s));
+        let d = Arc::new(Desk {
+            bell: line(u64::from(WAIT) + 20),
+            line: line(15),
+            way: way.clone(),
+            shared,
+            over: Mutex::new(false),
+            stop: Condvar::new(),
+        });
+        let mut r = lock(&self.room);
+        (r.desk, r.flags) = (Some(d.clone()), flags);
+        drop(r);
+        let calls = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            // Only what rings after this, or within the last moments before it.
+            let (mut since, mut pause) = (0, 1);
+            while !*lock(&d.over) {
+                let got = desk::wait(&d.bell, since, WAIT);
+                let Some(calls) = calls.upgrade() else { return };
+                match got {
+                    Ok((last, blocks)) => {
+                        (since, pause) = (last, 1);
+                        for b in blocks {
+                            let _ = d.shared.change(|p, now| {
+                                p.bell(&b, now, &mut random);
+                                Ok(())
+                            });
+                        }
+                        calls.look(&d);
+                    }
+                    Err(_) => {
+                        drop(calls);
+                        let g = lock(&d.over);
+                        drop(d.stop.wait_timeout_while(g, Duration::from_secs(pause), |o| !*o));
+                        pause = (pause * 2).min(30);
+                    }
+                }
+            }
+        });
+    }
+
+    pub fn close(&self) {
+        let d = lock(&self.room).desk.take();
+        if let Some(d) = d {
+            *lock(&d.over) = true;
+            d.stop.notify_all();
+            d.bell.cut();
+        }
+    }
+
+    /// Whether somebody has called, by the bell or in the conversation.
+    fn look(self: &Arc<Calls>, d: &Arc<Desk>) {
+        let all = lock(&d.shared.phone).rang();
+        for rang in all {
+            self.incoming(d, rang);
+        }
+    }
+
+    /// After the conversation was read.
+    pub fn after_turn(self: &Arc<Calls>) {
+        let d = lock(&self.room).desk.clone();
+        if let Some(d) = d {
+            self.look(&d);
+        }
+    }
+
+    fn incoming(self: &Arc<Calls>, d: &Arc<Desk>, rang: Rang) {
+        let ring = Ring::read(&rang.ring);
+        let mut r = lock(&self.room);
+        let mut answer = false;
+        if let Some(l) = r.live.as_ref().filter(|l| !matches!(l.call.state(), State::Over(_))) {
+            let waits = l.caller && matches!(l.call.state(), State::Calling | State::Rings);
+            if l.n != rang.n || !waits {
+                drop(r);
+                let (calls, d) = (self.clone(), d.clone());
+                std::thread::spawn(move || calls.refuse(&d, &ring, rang.n));
+                return;
+            }
+            // Both call each other. The call with the smaller name is the one that counts, and nobody has to answer it.
+            let (n, ours, theirs) = (l.n, l.id, ring.call);
+            let lost = if ours < theirs { theirs } else { ours };
+            let _ = d.shared.change(|p, _| p.delete(n, &lost));
+            if ours < theirs {
+                return;
+            }
+            r.live = None;
+            answer = true;
+        }
+        let name = lock(&d.shared.phone).contact(rang.n).map(|c| c.name.clone()).unwrap_or_default();
+        let once = Once::new(&mut random);
+        self.begin(r, d, rang.n, name, ring, once, rang.video, answer);
+    }
+
+    /// Tells somebody else that we are in a call.
+    fn refuse(&self, d: &Desk, ring: &Ring, n: u32) {
+        let go = || -> Result<(), String> {
+            let t = desk::meet(&d.line, &ring.room(), true).map_err(|e| e.to_string())?;
+            let host = host_at(&d.way, t.port)?;
+            let s = socket(
+                &host,
+                if matches!(*lock(&self.at), Listen::Anywhere) { Listen::Anywhere } else { Listen::Host },
+            )?;
+            s.set_read_timeout(Some(Duration::from_millis(20))).map_err(|e| e.to_string())?;
+            let mut c = Call::new(ring.clone(), Once::new(&mut random), false, vec![], self.now());
+            c.ticket(t, Way::At(host));
+            c.busy(self.now());
+            let (end, mut b) = (Instant::now() + Duration::from_secs(4), [0; 2048]);
+            while Instant::now() < end && !c.settled() {
+                for (to, b) in c.send(self.now(), &mut random) {
+                    if let Way::At(to) = to {
+                        let _ = s.send_to(&b, mapped(&s, to));
+                    }
+                }
+                if let Ok((len, from)) = s.recv_from(&mut b) {
+                    c.came(self.now(), Way::At(from), &b[..len]);
+                }
+            }
+            Ok(())
+        };
+        let _ = go();
+        let _ = d.shared.change(|p, _| p.ended(n, &ring.call, Ended::Missed, 0));
+    }
+
+    // ---- one call -----------------------------------------------------------------------------------------
+
+    fn call(self: &Arc<Calls>, n: u32, video: bool) -> Result<(), String> {
+        let r = lock(&self.room);
+        if r.live.as_ref().is_some_and(|l| !matches!(l.call.state(), State::Over(_))) {
+            return Err("You are in a call already.".into());
+        }
+        let d = r.desk.clone().ok_or("This server can't connect calls.")?;
+        let once = Once::new(&mut random);
+        let ring = Ring::new(&once, &mut random);
+        // It is written down before anything is sent, like all that uses the keys of the conversation.
+        let (_, block) = d.shared.change(|p, now| p.ring(n, &ring.write(), video, now, &mut random))?;
+        let name = lock(&d.shared.phone).contact(n).map(|c| c.name.clone()).unwrap_or_default();
+        self.begin(r, &d, n, name, ring.clone(), once, video, false);
+        let (calls, id) = (self.clone(), ring.call);
+        std::thread::spawn(move || {
+            if let Err(e) = desk::ring(&d.line, &block) {
+                calls.failed(&id, &e.to_string());
+            }
+        });
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn begin(
+        self: &Arc<Calls>,
+        mut r: MutexGuard<Room>,
+        d: &Arc<Desk>,
+        n: u32,
+        name: String,
+        ring: Ring,
+        once: Once,
+        video: bool,
+        answer: bool,
+    ) {
+        // Somebody who wasn't checked doesn't learn where this device is.
+        let checked = lock(&d.shared.phone).contact(n).is_some_and(|c| c.met || c.compared);
+        let caller = once.point == ring.point;
+        let now = self.now();
+        let mut call = Call::new(
+            ring.clone(),
+            once,
+            checked && r.flags & RELAYED == 0 && !matches!(*lock(&self.at), Listen::Host),
+            r.can.clone(),
+            now,
+        );
+        call.save_data(r.flags & THRIFTY != 0);
+        if answer {
+            call.answer(now);
+        }
+        let id = ring.call;
+        let trouble = String::new();
+        r.live = Some(Live {
+            call,
+            n,
+            id,
+            name,
+            video,
+            caller,
+            trouble,
+            told: false,
+            socket: None,
+            asked: 0,
+            stream: Stream::No,
+        });
+        self.changed(&mut r);
+        drop(r);
+        let (calls, d) = (self.clone(), d.clone());
+        std::thread::spawn(move || {
+            if let Err(e) = calls.meet(&d, &ring) {
+                calls.failed(&id, &e);
+            }
+            calls.pace(&d, &id);
+        });
+    }
+
+    fn with<T>(&self, id: &Id, f: impl FnOnce(&mut Live, u64) -> T) -> Option<T> {
+        let mut r = lock(&self.room);
+        r.live.as_mut().filter(|l| l.id == *id).map(|l| f(l, self.now()))
+    }
+
+    fn failed(&self, id: &Id, why: &str) {
+        self.with(id, |l, now| {
+            l.trouble = why.into();
+            l.call.end(now);
+        });
+        self.work.notify_all();
+    }
+
+    /// Gets a place at the host, and begins to listen.
+    fn meet(self: &Arc<Calls>, d: &Desk, ring: &Ring) -> Result<(), String> {
+        let caller = self.with(&ring.call, |l, _| l.caller).unwrap_or_default();
+        let t = desk::meet(&d.line, &ring.room(), !caller).map_err(|e| e.to_string())?;
+        let host = host_at(&d.way, t.port)?;
+        self.with(&ring.call, |l, _| l.call.ticket(t, Way::At(host)));
+        self.listen(&ring.call, &host)
+    }
+
+    /// Opens a socket, at first and whenever the network has changed.
+    fn listen(self: &Arc<Calls>, id: &Id, host: &SocketAddr) -> Result<(), String> {
+        let s = Arc::new(socket(host, *lock(&self.at))?);
+        let places = if matches!(*lock(&self.at), Listen::Host) { vec![] } else { own_places(&s, host) };
+        let known = self.with(id, |l, now| {
+            l.socket = Some(s.clone());
+            (l.asked, l.stream) = (now, Stream::No);
+            l.call.places(places);
+        });
+        if known.is_none() {
+            return Ok(());
+        }
+        let (calls, id) = (self.clone(), *id);
+        std::thread::spawn(move || {
+            let mut b = [0; 2048];
+            loop {
+                let got = s.recv_from(&mut b);
+                let mut r = lock(&calls.room);
+                let Some(l) = r.live.as_mut().filter(|l| l.id == id) else { return };
+                if !l.socket.as_ref().is_some_and(|t| Arc::ptr_eq(t, &s)) {
+                    return;
+                }
+                let Ok((len, from)) = got else {
+                    if l.call.done(calls.now()) {
+                        return;
+                    }
+                    continue;
+                };
+                l.call.came(calls.now(), Way::At(from), &b[..len]);
+                if l.call.eye.front().is_some() {
+                    calls.sight.notify_all();
+                }
+                drop(r);
+                calls.work.notify_all();
+            }
+        });
+        Ok(())
+    }
+
+    /// The same packets over a protected connection to the host, until it breaks or the network changes.
+    fn over_a_connection(&self, d: &Desk, id: &Id, asked: u64) {
+        let same = |l: &Live| l.asked == asked && !l.told;
+        if let Ok((packets, send)) = Line::new(d.way.clone(), Duration::from_secs(5)).packets() {
+            self.with(id, |l, _| {
+                if same(l) {
+                    l.stream = Stream::Is(send)
+                }
+            });
+            self.work.notify_all();
+            while let Ok(all) = packets.read() {
+                let there = self.with(id, |l, now| {
+                    let host = l.call.host().filter(|_| same(l));
+                    if let Some(h) = host {
+                        all.iter().for_each(|b| l.call.came(now, h, b));
+                    }
+                    host.is_some()
+                });
+                self.sight.notify_all();
+                self.work.notify_all();
+                if there != Some(true) {
+                    return;
+                }
+            }
+        }
+        // Once more after a while.
+        self.with(id, |l, now| {
+            if same(l) {
+                (l.asked, l.stream) = (now, Stream::No)
+            }
+        });
+    }
+
+    /// Sends what is due until the call is over, and then writes down how it ended.
+    fn pace(self: &Arc<Calls>, d: &Arc<Desk>, id: &Id) {
+        let mut r = lock(&self.room);
+        let mut shown = 0;
+        loop {
+            let now = self.now();
+            let Some(l) = r.live.as_mut().filter(|l| l.id == *id) else { return };
+            let out = l.call.send(now, &mut random);
+            let host = l.call.host();
+            if let Some(s) = &l.socket {
+                for (to, b) in out {
+                    if let (Stream::Is(q), true) = (&l.stream, Some(to) == host) {
+                        let _ = q.try_send(b);
+                    } else if let Way::At(to) = to {
+                        // If the network is full or gone, the packet is lost like any other.
+                        let _ = s.send_to(&b, mapped(s, to));
+                    }
+                }
+            }
+            if matches!(l.stream, Stream::No) && l.socket.is_some() && !l.call.is_met() && now > l.asked + NO_UDP {
+                l.stream = Stream::Opens;
+                let (calls, d, id, asked) = (self.clone(), d.clone(), *id, l.asked);
+                std::thread::spawn(move || calls.over_a_connection(&d, &id, asked));
+            }
+            if let (State::Over(why), false) = (l.call.state(), l.told) {
+                l.told = true;
+                let long = l.call.talked().map_or(0, |t| (t / 1_000_000) as u32);
+                let (n, id, how) = (l.n, l.id, ended(why, l.call.began().is_some(), l.caller));
+                self.changed(&mut r);
+                drop(r);
+                let _ = d.shared.change(|p, _| p.ended(n, &id, how, long));
+                self.sight.notify_all();
+                r = lock(&self.room);
+                continue;
+            }
+            if l.call.done(now) {
+                (l.socket, l.stream) = (None, Stream::No);
+                return;
+            }
+            let next = l.call.next(now).saturating_sub(self.now());
+            if now > shown + 50 * MS {
+                shown = now;
+                self.changed(&mut r);
+            }
+            r = self.work.wait_timeout(r, Duration::from_micros(next)).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+
+    /// Tells the page if it would look different now.
+    fn changed(&self, r: &mut Room) {
+        let s = r.live.as_ref().map(|l| l.show(self.now())).unwrap_or_default();
+        if s != r.last {
+            r.last = s;
+            r.version += 1;
+            self.news.notify_all();
+        }
+    }
+
+    // ---- the commands ---------------------------------------------------------------------------------------
+
+    /// All commands that begin with `call-`.
+    pub fn command(self: &Arc<Calls>, args: &[Vec<u8>]) -> Out {
+        let word = |i: usize| args.get(i).and_then(|b| std::str::from_utf8(b).ok()).unwrap_or_default();
+        let num = |i: usize| word(i).parse::<u64>().map_err(|_| "This isn't a number.".to_string());
+        let yes = |i: usize| word(i) == "1";
+        let bytes = |i: usize| args.get(i).map(|b| &b[..]).unwrap_or_default();
+        let ok = || Ok(b"{}".to_vec());
+        match word(0) {
+            "call-start" => self.call(num(1)? as u32, yes(2)).and_then(|()| ok()),
+            "call-state" => self.wait(num(1)?, num(2)?),
+            "call-numbers" => self.live(|l, now| Ok(numbers(l, now).into_bytes())),
+            // What this device can do in hardware: three numbers for each codec.
+            "call-can" => {
+                let one = |c: &[u8; 5]| {
+                    let two = |i| u16::from_be_bytes([c[i], c[i + 1]]);
+                    Codec::from(c[0]).map(|codec| Can { codec, encode: two(1), decode: two(3) })
+                };
+                lock(&self.room).can = bytes(1).as_chunks().0.iter().filter_map(one).collect();
+                ok()
+            }
+            "call-settings" => {
+                let mut r = lock(&self.room);
+                if args.len() > 2 {
+                    let d = r.desk.clone().ok_or("This server can't connect calls.")?;
+                    let flags = if yes(1) { RELAYED } else { 0 } | if yes(2) { THRIFTY } else { 0 };
+                    d.shared.keep.write(&[(SETTINGS.into(), Some(vec![flags]))]).map_err(|e| e.to_string())?;
+                    r.flags = flags;
+                }
+                let (f, able) = (r.flags, r.desk.is_some());
+                Ok(object(|j| {
+                    j.flag("able", able);
+                    j.flag("relayed", f & RELAYED != 0);
+                    j.flag("thrifty", f & THRIFTY != 0);
+                })
+                .into_bytes())
+            }
+            "call-answer" => self.act(|l, now| l.call.answer(now)),
+            "call-end" => self.act(|l, now| l.call.end(now)),
+            "call-seen" => {
+                let mut r = lock(&self.room);
+                if r.live.as_ref().is_some_and(|l| l.told) {
+                    r.live = None;
+                    self.changed(&mut r);
+                }
+                ok()
+            }
+            "call-mute" => self.act(|l, _| l.call.mute(yes(1))),
+            "call-thrifty" => self.act(|l, _| l.call.save_data(yes(1))),
+            "call-picture" => {
+                let turn = num(2)? as u8 % 4;
+                self.act(|l, _| l.call.show_picture(yes(1), turn))
+            }
+            "call-moved" => {
+                let (d, live) = {
+                    let r = lock(&self.room);
+                    let live = r.live.as_ref().filter(|l| !matches!(l.call.state(), State::Over(_)));
+                    (r.desk.clone(), live.map(|l| (l.id, l.call.host())))
+                };
+                if let Some(d) = d {
+                    // The connection for the bell was in the old network.
+                    d.bell.cut();
+                    d.line.cut();
+                }
+                if let Some((id, Some(Way::At(host)))) = live {
+                    self.listen(&id, &host)?;
+                    self.with(&id, |l, now| l.call.moved(now));
+                    self.work.notify_all();
+                }
+                ok()
+            }
+            // One frame of the voice, and how many microseconds ago its first sample was recorded.
+            "call-say" => {
+                self.live(|l, now| {
+                    // Usually one, and several from a program that was held up: each with how long ago it was recorded.
+                    for i in (1..args.len()).step_by(2).take(10) {
+                        l.call.say(bytes(i), now.saturating_sub(num(i + 1)?));
+                    }
+                    Ok(())
+                })?;
+                self.work.notify_all();
+                Ok(vec![])
+            }
+            // The sound of the last frame if there was one. Back comes a 0 and 10 ms of sound, or a 1 and a frame that has to be decoded first.
+            // The third argument is how long the speaker takes, in microseconds.
+            "call-hear" => {
+                let (kind, late) = (word(1), num(3)?);
+                self.live(|l, now| {
+                    l.call.speaker = late.min(500 * MS);
+                    let e = &mut l.call.ear;
+                    match kind {
+                        "sound" => e.decoded(samples(bytes(2)).as_deref()),
+                        "bad" => e.decoded(None),
+                        _ => {}
+                    }
+                    if let Some(f) = e.want(now) {
+                        return Ok([&[1][..], &f].concat());
+                    }
+                    Ok(std::iter::once(0).chain(e.play(now).iter().flat_map(|s| s.to_le_bytes())).collect())
+                })
+            }
+            // The same for a program that comes less often: how long the speaker takes, how many times 10 ms it can use, how much shall be decoded
+            // ahead in milliseconds, and the sound of each frame that it got. Back comes how many times 10 ms there are, those, and the next
+            // frames with their lengths.
+            "call-ear" => {
+                let (late, count, ahead) = (num(1)?, num(2)?.min(30), num(3)?.min(300));
+                self.live(|l, now| {
+                    l.call.speaker = late.min(500 * MS);
+                    let e = &mut l.call.ear;
+                    e.ahead = ahead as usize * RATE / 1000;
+                    args.iter().skip(4).take(20).for_each(|b| e.decoded(samples(b).as_deref()));
+                    let mut out = vec![0];
+                    while u64::from(out[0]) < count && e.is_ready() {
+                        out[0] += 1;
+                        out.extend(e.play(now).iter().flat_map(|s| s.to_le_bytes()));
+                    }
+                    while let Some(f) = e.want(now) {
+                        out.push(f.len() as u8);
+                        out.extend(f);
+                    }
+                    Ok(out)
+                })
+            }
+            // What the encoder shall do with the next picture.
+            "call-order" => self.live(|l, now| Ok(order(l, now))),
+            // Codec, whole, spare, how long ago it was taken, and the picture. Back comes the order for the next one.
+            "call-paint" => {
+                let codec = Codec::from(num(1)? as u8).ok_or("There is no such codec.")?;
+                let ago = num(4)?;
+                let next = self.live(|l, now| {
+                    l.call.picture(codec, bytes(5), yes(2), yes(3), now.saturating_sub(ago), now);
+                    Ok(order(l, now))
+                })?;
+                self.work.notify_all();
+                Ok(next)
+            }
+            // Waits up to so many milliseconds for a picture: whether to show it, whether it is whole, its codec, how many microseconds it
+            // should wait, its number, and the bytes. The last number is how long the screen takes.
+            "call-look" => self.picture(num(1)?.min(500), num(2)?),
+            "call-broken" => self.live(|l, _| {
+                l.call.eye.broken();
+                Ok(vec![])
+            }),
+            _ => Err("There is no such command.".into()),
+        }
+    }
+
+    fn live<T>(&self, f: impl FnOnce(&mut Live, u64) -> Result<T, String>) -> Result<T, String> {
+        let mut r = lock(&self.room);
+        f(r.live.as_mut().ok_or("There is no call.")?, self.now())
+    }
+
+    fn act(&self, f: impl FnOnce(&mut Live, u64)) -> Out {
+        self.live(|l, now| {
+            f(l, now);
+            Ok(())
+        })?;
+        self.changed(&mut lock(&self.room));
+        self.work.notify_all();
+        Ok(b"{}".to_vec())
+    }
+
+    fn picture(&self, ms: u64, screen: u64) -> Out {
+        let end = Instant::now() + Duration::from_millis(ms);
+        let mut r = lock(&self.room);
+        loop {
+            let l = r.live.as_mut().ok_or("There is no call.")?;
+            l.call.screen = screen.min(500 * MS);
+            if let Some((s, show, wait)) = l.call.look() {
+                let head = [show.into(), s.key.into(), s.codec];
+                return Ok([&head[..], &(wait as u32).to_be_bytes(), &s.number.to_be_bytes(), &s.bytes].concat());
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() || l.told {
+                return Ok(vec![]);
+            }
+            r = self.sight.wait_timeout(r, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+
+    fn wait(&self, version: u64, ms: u64) -> Out {
+        let left = Duration::from_millis(ms.min(60_000));
+        let r = lock(&self.room);
+        let same = |r: &mut Room| r.version == version;
+        let r = self.news.wait_timeout_while(r, left, same).unwrap_or_else(|e| e.into_inner()).0;
+        Ok(object(|j| {
+            j.num("version", r.version);
+            if let Some(l) = &r.live {
+                l.tell(j, self.now());
+            }
+        })
+        .into_bytes())
+    }
+}
+
+impl Live {
+    fn tell(&self, j: &mut Json, now: u64) {
+        let state = match self.call.state() {
+            State::Calling => "calling",
+            State::Rings => "rings",
+            State::Incoming => "incoming",
+            State::Talking => "talking",
+            State::Over(_) => "over",
+        };
+        j.put("state", state);
+        if let State::Over(why) = self.call.state() {
+            let why = match ended(why, self.call.began().is_some(), self.caller) {
+                Ended::Talked | Ended::Open => "talked",
+                Ended::Missed => "missed",
+                Ended::Declined => "declined",
+                Ended::Busy => "busy",
+                Ended::Failed => "failed",
+            };
+            j.put("why", why);
+            j.put("trouble", &self.trouble);
+        }
+        j.num("n", self.n);
+        j.put("id", &self.id.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        j.put("name", &self.name);
+        j.flag("caller", self.caller);
+        j.flag("video", self.video);
+        j.flag("muted", self.call.muted);
+        j.flag("thrifty", self.call.is_thrifty());
+        let o = &self.call.other;
+        j.flag("their_picture", o.picture);
+        j.num("their_turn", o.turn);
+        j.flag("their_muted", o.muted);
+        let n = self.call.numbers(now);
+        j.flag("direct", n.direct);
+        j.flag("weak", n.weak);
+        j.flag("sound", self.call.ear.heard > 0);
+        j.num("seconds", self.call.talked().map_or(0, |t| t / 1_000_000));
+    }
+
+    /// Without what changes all the time.
+    fn show(&self, now: u64) -> String {
+        let all = object(|j| self.tell(j, now));
+        all.split(",\"seconds\"").next().unwrap_or_default().to_string()
+    }
+}
+
+/// For a page that shows how good the call is.
+fn numbers(l: &Live, now: u64) -> String {
+    let n = l.call.numbers(now);
+    object(|j| {
+        j.num("round", n.round / MS);
+        j.num("queue", n.queue / MS);
+        j.num("rate", n.rate as u64);
+        j.num("loss", (n.loss * 1000.0) as u64);
+        j.num("sent", n.sent);
+        j.num("heard", n.heard);
+        j.flag("direct", n.direct);
+        j.num("again", n.again);
+        j.num("repairs", n.repairs);
+        j.num("mended", n.mended);
+        j.num("voice_heard", l.call.ear.heard);
+        j.num("voice_played", l.call.ear.played);
+        j.num("voice_made", l.call.ear.made);
+        j.num("waits", l.call.ear.aim() / MS);
+        j.num("pictures", l.call.eye.taken);
+    })
+}

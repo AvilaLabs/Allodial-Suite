@@ -1,5 +1,6 @@
 //! What people send each other. All of it is written by somebody else's program, so it is read with suspicion.
 
+use crate::bell::{Ended, Ring};
 use crate::games::{read_lanes, write_lanes, Begins, Lanes, Sent, Start, Turn, MOVE_MOST};
 use crate::seal::Point;
 use suite_core::crypto::Seal;
@@ -105,6 +106,13 @@ pub enum What {
     },
     /// What is left of a message that was taken back.
     Taken,
+    /// A call. The keys are only there on the way. How it ended is what this phone wrote down, and the other one has its own words for it.
+    Call {
+        ring: Option<Box<Ring>>,
+        video: bool,
+        ended: Ended,
+        seconds: u32,
+    },
     /// Something a later version sends.
     Unknown(u8),
 }
@@ -278,6 +286,11 @@ impl What {
                 w.raw(to);
             }
             What::Taken => w.byte(42),
+            What::Call { ring, video, ended, seconds } => {
+                w.raw(&[44, (*video).into(), *ended as u8]);
+                w.num((*seconds).into());
+                put_maybe(w, ring.as_ref().map(|r| &r[..]));
+            }
             What::Unknown(k) => w.byte(*k),
         }
     }
@@ -331,6 +344,13 @@ impl What {
             40 => What::Edit { to: r.array()?, text: text(r, TEXT_MOST, true)? },
             41 => What::TakeBack { to: r.array()? },
             42 => What::Taken,
+            // 43 is a file with words, and 50 to 63 are left for groups.
+            44 => What::Call {
+                video: r.byte()? == 1,
+                ended: Ended::from(r.byte()?),
+                seconds: r.num()?.try_into().ok()?,
+                ring: maybe(r)?.map(Box::new),
+            },
             k => {
                 r.0 = &[];
                 What::Unknown(k)
@@ -360,6 +380,18 @@ impl Record {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A call has a number of its own, next to a file with words.
+    #[test]
+    fn a_call_is_kind_44() {
+        let front = Record { id: [4; 16], no: 7, before: 6, clock: 5, at: 9, what: What::Unknown(44) }.write();
+        for ring in [None, Some(Box::new([3; 80]))] {
+            let what = What::Call { ring, video: true, ended: Ended::Talked, seconds: 61 };
+            let r = Record { id: [4; 16], no: 7, before: 6, clock: 5, at: 9, what };
+            assert!(r.write().starts_with(&front));
+            assert_eq!(Record::read(&r.write()), Some(r));
+        }
+    }
 
     /// Without words a file is written like in the versions before, byte for byte, and what they wrote is read.
     #[test]

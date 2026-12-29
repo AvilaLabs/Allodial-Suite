@@ -20,6 +20,11 @@
         <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowSplashScreenBackground">@color/icon_back</item>
     </style>
+    <!-- The page of a call opens in a task of its own, and shouldn't begin with the green of the icon. -->
+    <style name="Call" parent="App">
+        <item name="android:windowSplashScreenBackground">@color/main</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
     <style name="Words" parent="android:Widget.Material.TextView">
         <item name="android:fontFamily">@font/inter</item>
     </style>

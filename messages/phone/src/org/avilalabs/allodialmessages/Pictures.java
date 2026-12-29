@@ -1,5 +1,6 @@
 package org.avilalabs.allodialmessages;
 
+import android.content.Context;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -334,7 +335,7 @@ final class Pictures {
     }
 
     /** The photo of a person. */
-    static void face(MainActivity on, int n, String hash, Consumer<Bitmap> to) {
+    static void face(Context on, int n, String hash, Consumer<Bitmap> to) {
         Bitmap b = SEEN.get("f" + hash);
         if (b != null) {
             to.accept(b);
@@ -344,7 +345,7 @@ final class Pictures {
             try {
                 Bitmap got = decode(ImageDecoder.createSource(ByteBuffer.wrap(Core.run("face", n))), 480);
                 SEEN.put("f" + hash, got);
-                on.main.post(() -> to.accept(got));
+                on.getMainExecutor().execute(() -> to.accept(got));
             } catch (IOException | RuntimeException | Core.Problem e) {
                 // Then the letter stays.
             }

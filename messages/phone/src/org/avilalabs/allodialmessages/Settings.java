@@ -58,6 +58,8 @@ final class Settings extends Page {
         Look.line(b, R.drawable.i_bell, "Receive messages", Stay.name(Stay.mode(on)), Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
         if (Stay.mode(on) != Stay.OFF) Look.line(b, R.drawable.i_chat, "Notifications show", Stay.says(on), Look.small(on, R.drawable.i_next, R.color.dim),
             () -> Stay.show(on));
+        Look.line(b, R.drawable.i_call, "Calls", "How they are connected, and when they ring", Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> Calls.choose(on));
         Look.line(b, R.drawable.i_storage, "Storage", "What each conversation takes", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Storage(on, 0)));
         Look.line(b, R.drawable.i_server, "Server", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
