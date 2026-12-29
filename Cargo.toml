@@ -1,7 +1,7 @@
 [workspace]
-members = ["core", "host", "drive", "desktop", "web/engine", "mail", "messages", "messages/run", "messages/phone/native", "phone/native", "keyboard/core", "keyboard/phone/native"]
+members = ["core", "host", "calls", "drive", "desktop", "web/engine", "mail", "messages", "messages/run", "messages/phone/native", "phone/native", "keyboard/core", "keyboard/phone/native"]
 # The desktop app needs GTK and WebKit to be built, the page its engine, and the phone's part the tools for Android.
-default-members = ["core", "host", "drive", "web/engine", "mail", "messages", "messages/run", "keyboard/core"]
+default-members = ["core", "host", "calls", "drive", "web/engine", "mail", "messages", "messages/run", "keyboard/core"]
 resolver = "2"
 
 [workspace.package]
