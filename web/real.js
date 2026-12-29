@@ -140,7 +140,7 @@ function makeReal() {
   }
   function start(on) {
     ({ view: onview, state: onstate, sync: onsync } = on);
-    port = program ? new Worker('worker.js') : new SharedWorker('worker.js').port;
+    port = program || Phone ? new Worker('worker.js') : new SharedWorker('worker.js').port;
     port.onmessage = hear;
     addEventListener('pagehide', () => port.postMessage({ bye: true }));
     addEventListener('pageshow', () => port.postMessage({ hello: WIN }));

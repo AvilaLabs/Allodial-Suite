@@ -149,7 +149,7 @@ function runProgram(f, v, live, more = {}) {
     await busy;
   }
   return {
-    el, fresh, bytes: () => open?.bytes?.(), menus: () => open?.menus?.(),
+    el, fresh, bytes: () => open?.bytes?.(), menus: () => open?.menus?.(), back: () => open?.back?.(),
     save: () => open?.save?.(),
     get unsaved() { return !!open?.unsaved; },
     async close() { await busy; await open?.close(); over = true; draft?.end(); },

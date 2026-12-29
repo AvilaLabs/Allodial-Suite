@@ -6,7 +6,7 @@ const quietMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const still = () => quietMotion.matches;
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 
-const HERE = real?.desktop ? 'This app' : 'This browser';
+const HERE = Phone ? 'This phone' : real?.desktop ? 'This app' : 'This browser';
 const S = {
   files: real ? new Map() : madeUpFiles(),
   computers: real ? [] : COMPUTERS.map((c) => ({ ...c })),
@@ -291,7 +291,7 @@ const side = h('aside', {},
   h('button', { class: 'add', onclick: (e) => adding(e.currentTarget) }, icon('add'), h('span', {}, 'Add')),
   nav, own,
   h('div', { class: 'low' },
-    h('button', { 'data-go': 'computers', onclick: () => go('computers') }, icon('computers'), h('span', {}, 'Computers')),
+    h('button', { 'data-go': 'computers', onclick: () => go('computers') }, icon('computers'), h('span', {}, Phone ? 'Phone' : 'Computers')),
     !real && h('button', { class: 'demo', onclick: (e) => menu(e.currentTarget, [
       ['Show the first start', () => firstStart()],
       [S.online ? 'Lose the connection' : 'Connect again', () => { S.online = !S.online; render(); }],
@@ -472,7 +472,7 @@ function emptiness() {
     : S.time !== Infinity ? ['Nothing was here yet', 'Pull the tape to a later day.']
     : S.view === 'recent' ? ['Nothing yet', 'Files you add or change show up here.']
     : S.view === 'app' ? ['Nothing here yet', `Everything you make with ${PROGRAMS[S.kind].name} shows up here, whichever folder it is in.`]
-    : ['This folder is empty', 'Drop files here, or use Add.'];
+    : ['This folder is empty', Phone ? 'The button with the plus adds something.' : 'Drop files here, or use Add.'];
   return h('div', {}, h('h2', {}, big), h('p', {}, small));
 }
 
@@ -486,7 +486,7 @@ function header(want) {
     const crumb = (id, name, last) => last ? h('h1', {}, name) : [h('button', { 'data-drop': id || 'top', onclick: () => (then ? (S.folder = id, render()) : go('files', id)) }, name), h('i', {}, '/')];
     left = h('div', { class: 'title path' }, crumb(null, 'Files', !path.length), path.map((p, i) => crumb(p.f.id, p.v.name, i === path.length - 1)));
   } else if (S.view === 'app' && !S.query) left = h('div', { class: 'title of' }, signOf(S.kind), h('h1', {}, PROGRAMS[S.kind].name));
-  else left = h('div', { class: 'title' }, h('h1', {}, S.query ? words.count(want.length, 'match', 'matches') : { recent: 'Recent', deleted: 'Deleted', storage: 'Storage', computers: 'Computers' }[S.view]), S.query && looks.left && want.length ? h('span', { class: 'many' }, `Looking inside ${words.count(looks.left, 'more file')}`) : '');
+  else left = h('div', { class: 'title' }, h('h1', {}, S.query ? words.count(want.length, 'match', 'matches') : { recent: 'Recent', deleted: 'Deleted', storage: 'Storage', computers: Phone ? 'This phone' : 'Computers' }[S.view]), S.query && looks.left && want.length ? h('span', { class: 'many' }, `Looking inside ${words.count(looks.left, 'more file')}`) : '');
   if (picked.length && !then) {
     const one = picked.length === 1 && picked[0], ids = picked.map((f) => f.id);
     right = S.view === 'deleted'
@@ -698,7 +698,7 @@ function paper(f, v, edit) {
     } }, `Open in ${p.name}`);
     return h('div', { class: 'paper none' }, thumb(f, v), h('h2', {}, v.name), says, h('div', { class: 'actions' }, h('button', { class: 'quiet edge', onclick: () => download(f, v) }, 'Download'), make));
   }
-  const says = f.type === 'video' ? 'It isn’t completely stored yet, so it can’t play here.' : 'This kind of file opens in a program on your computer.';
+  const says = f.type === 'video' ? 'It isn’t completely stored yet, so it can’t play here.' : Phone ? 'This kind of file opens in another app.' : 'This kind of file opens in a program on your computer.';
   return h('div', { class: 'paper none' }, thumb(f, v), h('h2', {}, v.name), h('p', {}, says), h('button', { class: 'solid', onclick: () => download(f, v) }, 'Download'));
 }
 
@@ -759,7 +759,7 @@ function view(f, history = false) {
   name.addEventListener('click', () => { if (row.children.length) retitle(); });
   bar.append(h('button', { class: 'round', 'aria-label': 'Close', onclick: () => close() }, icon('close')), PROGRAMS[f.type]?.new
     ? h('button', { class: 'sign', 'aria-label': `All of ${PROGRAMS[f.type].name}`, title: `All of ${PROGRAMS[f.type].name}`, onclick: async () => { if (await close(true)) goApp(f.type); } }, signOf(f.type)) : signOf(f.type) ?? '', h('div', { class: 'title' }, name, h('div', {}, about, state), row), actions, programsButton(() => close(true)));
-  const SAYS = { owed: 'Not saved yet', kept: 'Draft kept on this computer', safe: 'Saved' };
+  const SAYS = { owed: 'Not saved yet', kept: Phone ? 'Draft kept' : 'Draft kept on this computer', safe: 'Saved' };
   topbar.says = (s) => { state.textContent = SAYS[s]; state.dataset.is = s; };
   function topbar() {
     const v = shown(), other = real && f.type === 'text' && !history && importer(f, v);
@@ -831,6 +831,8 @@ function view(f, history = false) {
     return true;
   }
   box.leave = close;
+  box.file = f.id;
+  box.back = () => (history ? versions.click() : close());
   const fit = (a, b) => `translate(${b.left + b.width / 2 - a.left - a.width / 2}px,${b.top + b.height / 2 - a.top - a.height / 2}px) scale(${Math.max(0.05, b.width / a.width)})`;
   box.addEventListener('cancel', (e) => { if (e.target !== box) return; e.preventDefault(); if (!program || history) close(); });
   // A browser may also close it by itself, when Escape is pressed twice without a click in between.
@@ -1096,6 +1098,7 @@ function computersPage() {
 }
 
 function realComputers() {
+  if (Phone) return page.replaceChildren(...Phone.panel());
   const day = (t) => { const d = Math.round((new Date(now()).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
   const row = (c) => h('div', { class: 'row' }, icon('computers'),
     h('div', {}, h('strong', {}, c.name), h('span', {}, c.here ? HERE : c.id === real.desktop?.folder?.id ? 'The folder on this computer' : `Number ${c.id % 256}`)),
@@ -1309,7 +1312,7 @@ function firstStart(how, number) {
   function welcome() {
     step(h('h1', {}, 'Your files, and only yours'),
       h('p', {}, 'Your Allodial Key opens everything. There is no account, and nobody else has your key.'),
-      h('div', { class: 'ways' }, way('Create an Allodial Key', '12 words to write down, and a password', create, true), way('I have an Allodial Key', 'In the app, on a signing device, or as words', have)),
+      h('div', { class: 'ways' }, way('Create an Allodial Key', `12 words to write down${Phone ? ' on paper' : ', and a password'}`, create, true), Phone ? way('I have an Allodial Key', 'Type its 12 or 24 words', () => typed(back(welcome))) : way('I have an Allodial Key', 'In the app, on a signing device, or as words', have)),
       real && h('p', { class: 'note' }, 'This is an early version, so keep another copy of what you put in. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'look around'), ' with test words that everybody knows.'));
   }
   async function create() {
@@ -1370,7 +1373,7 @@ function firstStart(how, number) {
   function write() {
     step(h('h1', {}, 'Write these down, on paper'), h('p', {}, h('strong', {}, 'These words are your Allodial Key. '), 'If you lose them nobody can give them back, and whoever reads them can open everything.'),
       h('ol', { class: 'words' }, fresh.map((w) => h('li', {}, w))),
-      h('p', { class: 'note' }, `${real ? '' : 'These are example words, the same for everybody. '}They work in the Allodial Key app too. A signing device keeps a key safer than a computer can, and you can move to one later.`),
+      h('p', { class: 'note' }, `${real ? '' : 'These are example words, the same for everybody. '}They work in the Allodial Key app too. A signing device keeps a key safer than a ${Phone ? 'phone' : 'computer'} can, and you can move to one later.`),
       h('div', { class: 'actions' }, back(welcome), h('button', { class: 'solid', onclick: () => prove(real ? shuffled([...Array(12).keys()]).slice(0, 3).map((i) => i + 1).sort((a, b) => a - b) : [3, 7, 11]) }, 'I wrote them down')));
   }
   function prove(which) {
@@ -1423,11 +1426,11 @@ function firstStart(how, number) {
   function typed(left) {
     const to = left instanceof Node ? left : back(have);
     const f = wordsField(async (list) => { if (real) await real.keys.check(list); choose(list, () => typed(left)); });
-    step(h('h1', {}, 'Type your words'), h('p', {}, 'The 12 or 24 words of your Allodial Key. If they are on a signing device, leave them there and use the app.'), f.area, f.hint, h('div', { class: 'actions' }, to, f.ok));
+    step(h('h1', {}, 'Type your words'), h('p', {}, `The 12 or 24 words of your Allodial Key. If they are on a signing device, leave them there${Phone ? '. This app can\'t use one yet.' : ' and use the app.'}`), f.area, f.hint, h('div', { class: 'actions' }, to, f.ok));
   }
   function opening() {
     starting = done;
-    step(h('h1', {}, 'Opening your files'), waitingFor('Looking for them at the server'));
+    step(h('h1', {}, 'Opening your files'), waitingFor(Phone ? 'One moment' : 'Looking for them at the server'));
   }
   function server() {
     const own = h('input', { type: 'text', placeholder: 'drive.example.org', 'aria-label': 'Address of your server', spellcheck: 'false' });
@@ -1695,7 +1698,7 @@ function follow() {
       .sort((a, b) => b.here - a.here || b.seen - a.seen);
     [S.ready, S.keep] = [true, view.keep];
     render({ fresh: first });
-    if (first) { starting?.(); Device.arrived(); bringDrafts().catch((e) => console.warn(e)); }
+    if (first) { starting?.(); Phone?.ready(); Device.arrived(); bringDrafts().catch((e) => console.warn(e)); }
     if (S.query) lookInside();
     joinVersions();
     for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();

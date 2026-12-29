@@ -1,6 +1,7 @@
 // The part that talks to the host. It runs once for all the windows of a browser, holds the engine, and is
 // the only thing here that can connect to anything.
 'use strict';
+if (location.host === 'allodial.invalid') importScripts('phone/send.js'); // the app for phones
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
@@ -463,10 +464,11 @@ function browser(computer) {
   return where ? `${what} on ${where}` : what;
 }
 
-/** The desktop app has a key for the notes in the keyring of the system, if there is one. A browser has nothing like it,
+/** The desktop app has a key for the notes in the keyring of the system, if there is one, and the app for phones has one in the
+ *  key store. A browser has nothing like it,
  *  and then the key of Drive isn't kept anywhere. */
 async function ownLock() {
-  if (location.protocol !== 'allodial:') return new Uint8Array();
+  if (location.protocol !== 'allodial:' && location.host !== 'allodial.invalid') return new Uint8Array();
   return new Uint8Array(await (await fetch('/lock')).arrayBuffer());
 }
 

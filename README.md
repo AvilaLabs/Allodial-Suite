@@ -69,6 +69,8 @@ The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are cal
 
     desktop/linux/install.sh
 
+There is an early app for Android too, and [Phone](docs/PHONE.md) says how to build it. Its files stay on the phone for now.
+
 
 ## What's missing
 

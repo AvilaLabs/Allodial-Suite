@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What is there until somebody has shown who they are. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center" android:background="@color/main" android:clickable="true" android:focusable="false">
+    <ImageView android:layout_width="72dp" android:layout_height="72dp" android:src="@mipmap/drive" android:importantForAccessibility="no" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp"
+        android:text="@string/closed" android:textSize="22sp" android:textColor="@color/ink" />
+    <TextView android:id="@+id/why" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_margin="8dp"
+        android:gravity="center" android:maxWidth="300dp" android:textSize="14sp" android:textColor="@color/mid" android:accessibilityLiveRegion="polite" />
+    <Button android:id="@+id/open" android:layout_width="wrap_content" android:layout_height="48dp" android:paddingStart="32dp" android:paddingEnd="32dp"
+        android:text="@string/open" android:textAllCaps="false" android:textSize="16sp" android:textColor="@color/main" android:background="@drawable/pill" android:stateListAnimator="@null" />
+</LinearLayout>
