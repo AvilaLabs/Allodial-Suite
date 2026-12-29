@@ -305,15 +305,14 @@ fn version() -> &'static str {
     })
 }
 
-/// Finds a file by its path, which begins with a slash. With a version behind it there is nothing if this program has another one,
+/// Finds a file by its path, which begins with a slash. If it begins with a version, there is nothing if this program has another one,
 /// so a page never gets parts of two.
 pub fn find(path: &str) -> Option<Given> {
-    let path = match path.split_once('?') {
-        Some((path, asked)) if path == "/" || asked == version() => path,
-        Some(_) => return None,
-        None => path,
-    };
     let name = if path == "/" { "index.html" } else { path.strip_prefix('/')? };
+    let name = match name.strip_prefix("version-") {
+        Some(rest) => rest.strip_prefix(version())?.strip_prefix('/')?,
+        None => name,
+    };
     let (kind, mut body) = body(name)?;
     if name == "index.html" {
         let told = format!("<html lang=\"en\" data-version=\"{}\">", version());
@@ -343,10 +342,9 @@ mod tests {
     fn a_page_gets_no_parts_of_another_version() {
         let index = String::from_utf8(find("/").unwrap().body).unwrap();
         assert!(index.contains(&format!("data-version=\"{}\"", version())));
-        assert!(find("/?anything").is_some());
         assert!(find("/docs/format.js").is_some());
-        assert!(find(&format!("/docs/format.js?{}", version())).is_some());
-        assert!(find("/docs/format.js?0123456789abcdef").is_none());
+        assert!(find(&format!("/version-{}/docs/format.js", version())).is_some());
+        assert!(find("/version-0123456789abcdef/docs/format.js").is_none());
     }
 
     #[test]

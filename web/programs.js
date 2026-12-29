@@ -43,7 +43,7 @@ function loadApp(app) {
   return coming.get(app);
 }
 async function partsOf(app) {
-  const { needs = [], with: also = [], parts } = PARTS[app], first = document.querySelector('link[href="device.css"]'), at = (path) => (alone() || !VERSION ? path : `${path}?${VERSION}`);
+  const { needs = [], with: also = [], parts } = PARTS[app], first = document.querySelector('link[href="device.css"]'), at = (path) => (alone() || !VERSION ? path : `version-${VERSION}/${path}`);
   if (alone()) await Promise.all(needs.map(loadApp));
   const all = [h('link', { rel: 'stylesheet', href: at(`${app}/${app}.css`) }), ...parts.split(' ').map((p) => h('script', { src: at(`${app}/${p}.js`) }))];
   await Promise.all(all.map((e) => new Promise((ok, no) => {
