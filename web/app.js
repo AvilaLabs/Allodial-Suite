@@ -1957,6 +1957,7 @@ else if (location.hash === '#start') firstStart();
 /** Shows what comes from the engine as it comes. */
 function follow() {
   let view = null, wait = 0, next = 0, frame = 0;
+  if (!alone()) askForAll();
   const take = () => {
     clearTimeout(wait);
     // Nothing moves away under somebody who is naming, pressing or dragging something.

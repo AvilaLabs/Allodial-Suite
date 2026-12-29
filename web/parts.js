@@ -10,7 +10,7 @@ const PARTS = {
   contacts: { parts: 'format merge book find same vcard csv signature given ui list person panels contacts sample' },
   calendar: { parts: 'time repeat file ics post words book ui views form calendar sample' },
   notes: { with: ['docs'], parts: 'format merge edit find convert draw board writer pen ui' },
-  slides: { with: ['docs'], parts: 'format themes merge edit forms convert pptx-read pptx-write draw write clip desk stage ui side show' },
+  slides: { needs: ['docs'], parts: 'format themes merge edit forms convert pptx-read pptx-write draw write clip desk stage ui side show' },
   photos: { parts: 'format merge book read dates towns learnt find write edit layout given plan unzip takeout ui library known grid editor viewer albums show bring photos drive' },
   mail: { needs: ['contacts', 'calendar'], parts: 'words files workers box sync ui signs rich providers letter compose setup mail drive' },
   pdf: { parts: 'base names parse write filters color jpeg jpegwrite jbig2 glyphs fonts content pictures draw text looks engine edit fields marks pages blackout hidden merge take sample ui view tools panels pdf' },

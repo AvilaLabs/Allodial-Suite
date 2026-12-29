@@ -39,7 +39,8 @@ there. What Drive needs before that, such as the ending of its files, is in the 
 `needs` if it can't open without it and under `with` if only some of its commands use it.
 
 In the desktop app and on a phone, a program is loaded when you open it or when Drive draws the small picture of one of its files. In a browser that would tell the host which program
-you use. So a browser loads all of them after the first files are shown, one after the other in the order of `parts.js`, and what you open waits for its turn.
+you use. So a browser asks for the parts of all of them at once when the page begins, always in the order of `parts.js`. What you open runs as soon as
+its parts are there, and the others run one after the other when nothing else goes on. The host sees only the first of these.
 The address of each part carries the version of the page, and a host with another version gives nothing. A page never mixes parts of two versions
 that way, and it says that it has to be loaded again.
 

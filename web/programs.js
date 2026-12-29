@@ -31,35 +31,45 @@ const programOf = (f) => PROGRAMS[f.type]?.of();
 const programFor = (name) => { const e = extension(name); return Object.keys(PROGRAMS).find((k) => PROGRAMS[k].ending === e); };
 
 // Opened from a folder or in an app, the parts are on this device, and a program comes when it is used. A host could tell from that which
-// program somebody opens and when. So a browser always asks for all of them, one after the other in the order of the table, right after
-// the first files are shown. What is opened before its turn waits for it. The address has the version of the page in it, and a host that
-// was replaced in between has another one and gives nothing.
+// program somebody opens and when. So a browser asks for the parts of all of them at once, always in the order of the table, before
+// there is anything to open. They run when they are used or when nothing else goes on, and the host sees none of that, since a part only
+// runs after it is here. The address has the version of the page in it, and a host that was replaced in between has another one and gives nothing.
 const alone = () => !real || !!Phone || !!real.desktop, VERSION = document.documentElement.dataset.version;
-const coming = new Map();
+const coming = new Map(), here = new Map();
+const files = (app) => [`${app}/${app}.css`, ...PARTS[app].parts.split(' ').map((p) => `${app}/${p}.js`)].map((path) => (alone() || !VERSION ? path : `version-${VERSION}/${path}`));
+const arrived = (e, where) => new Promise((ok, no) => {
+  e.addEventListener('load', ok);
+  e.addEventListener('error', () => no(new Error('This program can’t be loaded. Load the page again once there is a connection.')));
+  where(e);
+});
 /** Loads the parts of an app, once. Its styles go in front of those for phones, which change some of them. */
 function loadApp(app) {
-  if (!alone() && !coming.has(app)) loadAll();
+  if (!alone()) askForAll();
   if (!coming.has(app)) coming.set(app, partsOf(app).catch((e) => { coming.delete(app); throw e; }));
   return coming.get(app);
 }
 async function partsOf(app) {
-  const { needs = [], with: also = [], parts } = PARTS[app], first = document.querySelector('link[href="device.css"]'), at = (path) => (alone() || !VERSION ? path : `version-${VERSION}/${path}`);
-  if (alone()) await Promise.all(needs.map(loadApp));
-  const all = [h('link', { rel: 'stylesheet', href: at(`${app}/${app}.css`) }), ...parts.split(' ').map((p) => h('script', { src: at(`${app}/${p}.js`) }))];
-  await Promise.all(all.map((e) => new Promise((ok, no) => {
-    e.addEventListener('load', ok);
-    e.addEventListener('error', () => no(new Error('This program can’t be loaded. Load the page again once there is a connection.')));
-    if (e.tagName === 'LINK') first.before(e); else { e.async = false; document.body.append(e); } // they run in this order
-  })));
+  const { needs = [], with: also = [] } = PARTS[app], first = document.querySelector('link[href="device.css"]');
+  await Promise.all([here.get(app), ...needs.map(loadApp)]);
+  await Promise.all(files(app).map((path) => (path.endsWith('.css') ? arrived(h('link', { rel: 'stylesheet', href: path }), (e) => first.before(e))
+    : arrived(h('script', { src: path }), (e) => { e.async = false; document.body.append(e); })))); // they run in this order
   if (alone() && also.length) setTimeout(() => also.forEach((a) => loadApp(a).catch(() => {})), 500);
 }
-/** In a browser each waits for the one before it, whatever somebody opens in the meantime. */
-function loadAll() {
-  let before = Promise.resolve();
-  for (const app of Object.keys(PARTS)) if (!coming.has(app)) {
-    const p = before.catch(() => {}).then(() => partsOf(app));
+function askForAll() {
+  if (here.size) return;
+  for (const app of Object.keys(PARTS)) {
+    const p = Promise.all(files(app).map((path) => arrived(h('link', { rel: 'preload', as: path.endsWith('.css') ? 'style' : 'script', fetchpriority: 'low', href: path }), (e) => document.head.append(e))));
     p.catch(() => {});
-    coming.set(app, p); before = p;
+    here.set(app, p);
+  }
+}
+/** In a browser all of them get ready, one at a time, and what somebody opens goes first. */
+async function loadAll() {
+  askForAll();
+  for (const app of Object.keys(PARTS)) {
+    await Promise.allSettled(coming.values());
+    await new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(r, { timeout: 1000 }) : setTimeout(r, 50)));
+    await loadApp(app).catch(() => {});
   }
 }
 /** The program for a kind of file, as soon as it is there. */
