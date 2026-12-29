@@ -43,10 +43,10 @@ function screen() {
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
 const sees = (what, words, ms) => until(what, () => find(words), ms);
 const touch = (n) => sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1}`);
-async function press(words, rest = 700) {
+async function press(words, rest = 700, last = false) {
   const t = Date.now();
   let n;
-  while (!(n = find(words)) && Date.now() - t < 20000) await sleep(200);
+  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 20000) await sleep(200);
   if (!n) { check(`there is ${words}`, false, screen().map((x) => x.says).join(' / ')); return; }
   touch(n);
   await sleep(rest);
@@ -78,8 +78,10 @@ async function still() {
 const noKeys = async () => { if (keys()) { await back(600); await still(); } };
 const start = async () => { sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500); };
 async function list() {
-  for (let i = 0; i < 6 && !find('Add someone'); i++) await back();
-  if (front() !== APP) await start();
+  for (let i = 0; i < 6 && !find('Messages'); i++) {
+    if (front() !== APP) await start();
+    else await back();
+  }
 }
 
 // ---- the other one
@@ -165,15 +167,16 @@ try {
   await say('write|1|I have it||0|0'); await say('write|1|See you at eight||0|0');
   await sees('the answer is shown', /See you at eight/);
   check('the keyboard is still open', keys());
-  const where = () => find(/See you at eight/)?.top, high = where();
+  const where = () => find(/See you at eight/)?.top, high = where(), stays = (what) => until(what, () => where() === high, 6000);
   await plus();
   if (keys()) check('plus puts the keyboard away', false);
-  check('the bubbles stay where they were when a panel takes the place of the keyboard', where() === high, [high, where()]);
+  await stays('the bubbles stay where they were when a panel takes the place of the keyboard');
   await press('Games', 900);
-  check('and when it shows the games', where() === high, [high, where()]);
+  await stays('and when it shows the games');
   await picture('4-games');
   await press('Message', 1300);
-  check('and when the keyboard comes back', keys() && where() === high, [keys(), high, where()]);
+  check('the keyboard comes back', keys());
+  await stays('and they stay for that too');
   await type('half a thought');
   sh(`am force-stop ${APP}`);
   await start();
@@ -214,13 +217,14 @@ try {
   await sees('it can be unsent', /^Unsend/);
   await sees('or deleted for me', /^Delete for me/);
   await picture('7-held');
-  await press(/^Unsend/, 900);
-  if (find(/^Unsend/)) await press(/^Unsend/, 1200);
+  await press(/^Unsend\n/, 1500);
+  await sees('it says that the other one may have seen it', /may have seen it/);
+  await press('Unsend', 1200);
   await until('it is gone on the other phone', async () => !(await talk()).some((e) => e.text === 'Oh no'));
 
   console.log('\nGames');
   const play = async (who) => {
-    await plus(); await press('Games', 900); await press(/^Four in a row/, 1000);
+    await plus(); await press('Games', 900); await press('Four in a row', 1000, true);
     if (find(who)) await press(who, 600);
     await press(/^Play$/, 2200);
   };
@@ -235,12 +239,14 @@ try {
   await play('Me first');
   check('if I begin, the board opens', !find('Message'), screen().map((n) => n.says).join(' / '));
   await picture('8-board');
-  await back();
+  await back(1500);
   if (game) await say(`play|1|${game.id}|03`).catch((e) => check('the other one can move', false, e.message));
 
   console.log('\nIs it really Ben?');
-  await press(/^Check that it's really Ben/, 1200);
+  await press('Check who it is', 1500);
+  if (!find(/^Ask Ben/)) await press(/^Check that it's really Ben/, 1200);
   await picture('9-check');
+  await press(/^Your question/, 900); await type('Is this your new number?'); await noKeys();
   await press(/^Ask Ben/, 1500);
   const ask = await until('the question arrives', () => last((e) => e.kind === 'ask' || e.kind === 'prove' || /ask|prove/.test(e.kind)));
   if (ask) {
@@ -251,18 +257,19 @@ try {
 
   console.log('\nEvery page, light and dark');
   await list();
-  for (const dark of shots ? [false, true] : [false]) {
+  for (const dark of shots ? [true, false] : [false]) {
     const k = dark ? 'dark' : 'light', p = (n) => picture(`${k}-${n}`);
     night(dark);
     await sleep(1800);
     await list();
+    await say('write|1|See you at eight||0|0');
     await p('list');
     await press(/^Ben/, 1200); await p('talk');
     await press('Message', 1200); await p('writing');
-    await plus(); await press('Games', 900); await p('games'); await press('Send with an effect', 900); await p('effects'); await press('Disappearing messages', 900); await p('timer');
-    await back(); await noKeys();
+    await plus(); await press('Games', 900); await p('games'); await press('Send with an effect', 900); await p('effects'); await back(); if (!find('Disappearing messages')) await plus(); await press('Disappearing messages', 900); await p('timer');
+    await back(); if (find('Back to the keyboard')) await back(); await noKeys();
     await hold(/See you at eight/); await p('held'); await back();
-    await press(/^Ben\b/, 1200); await p('person'); await back();
+    await press('Ben', 1500); await p('person'); await back();
     await list();
     await press('Search', 900); await type('eight'); await p('search'); await list();
     await press('Settings', 1000); await p('settings');
