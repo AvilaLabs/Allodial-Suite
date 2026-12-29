@@ -27,7 +27,7 @@ await live('device-look', 7465, async (w) => {
   // the new one is a phone, and then a laptop
   for (const [kind, fresh, old] of [['phone', ['phone', 'small'], ['laptop', 'low']], ['laptop', ['laptop', 'low'], ['phone', 'small']]]) {
     const B = await w.browser(), b = await window(B), at = `new-${kind}`;
-    await is(b, 'Your files, and only yours'); await press(b, 'I have an'); await is(b, 'Where is your key?'); await look(b, `${at}-0-where`, fresh);
+    await is(b, 'Your files, and only yours'); await press(b, 'I’ve used'); await is(b, 'Where is your key?'); await look(b, `${at}-0-where`, fresh);
     await begin(b); await look(b, `${at}-1-shows`, fresh);
     await add(a, null); await w.until('it asks', () => a.js(`!!$('dialog.device-box .secret')`)); await look(a, `${at}-old-0-password`, old); await press(a, 'Cancel'); await add(a); await look(a, `${at}-old-1-reads`, old);
     await see(a, await shown(b)); await is(a, 'Do both show the same letters?'); await look(a, `${at}-old-2-same`, old); await press(a, 'Yes, the same'); await is(a, 'Show this to the new device'); await look(a, `${at}-old-3-shows`, old);
@@ -36,7 +36,7 @@ await live('device-look', 7465, async (w) => {
     await w.until('there is nothing from the other one, and it says why', () => b.js(`/nothing from there is here/.test($('dialog.box')?.textContent)`)); await look(b, `${at}-5-nothing`, fresh); await press(b, 'Continue'); await press(a, 'Done');
   }
   // without a camera
-  const N = await w.browser(), n = await window(N, false); await is(n, 'Your files, and only yours'); await press(n, 'I have an'); await press(n, 'Sign in with another device'); await is(n, 'The camera can’t be used'); await look(n, 'none-new', ['phone', 'laptop']);
+  const N = await w.browser(), n = await window(N, false); await is(n, 'Your files, and only yours'); await press(n, 'I’ve used'); await press(n, 'In Drive on another device'); await is(n, 'The camera can’t be used'); await look(n, 'none-new', ['phone', 'laptop']);
   await press(n, 'Type my words'); await is(n, 'Type your words');
   await eyes(a, false); await add(a, null); await is(a, 'The camera can’t be used'); await look(a, 'none-old', ['phone', 'laptop']); await press(a, 'Close');
   // there is one, and it isn't allowed

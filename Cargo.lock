@@ -363,6 +363,7 @@ dependencies = [
 name = "suite-messages-phone"
 version = "0.0.1"
 dependencies = [
+ "suite-core",
  "suite-messages",
  "suite-messages-run",
 ]

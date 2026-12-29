@@ -5,7 +5,7 @@
 //! so somebody with a stolen phone can add books and can't change those that are there.
 
 use crate::device::Request;
-use crate::phone::{Contact, Given, Known, Me, Phone, CONTACTS_MOST, OLD_CONTEXT};
+use crate::phone::{Contact, Given, Known, Me, Phone, CONTACTS_MOST};
 use crate::seal::{hash, open, pad_large, seal, signed, unpad_large, Key, Random};
 use crate::tree::{replace_hash, Branch, CHAT, SEAL};
 use crate::what::{clean, NAME_MOST};
@@ -245,7 +245,7 @@ impl Found {
             branch: given.branch,
             generation: given.generation,
             old: Some(self.old),
-            seal: given.seal.at(OLD_CONTEXT).point,
+            seal: given.seal,
             seal_generation: given.seal_generation,
             pace: self.book.pace,
             next_contact: 1,

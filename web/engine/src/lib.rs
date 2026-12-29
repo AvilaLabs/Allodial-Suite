@@ -14,7 +14,7 @@ use suite_core::model::{FileData, Id};
 use suite_core::rows::{hex, in_use, known_keys, note_keys, Keep, Outside};
 use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
-use suite_core::{keys, Fail, Result};
+use suite_core::{keys, part, Fail, Result};
 use suite_host::{read_piece, refusal, Ask, Carry, Far};
 
 /// The words everybody knows, for looking around.
@@ -451,6 +451,19 @@ impl Engine {
                 device::scrub();
                 out?
             }
+            33 => {
+                // What the drawing of a key is made from. The words are only looked at.
+                let words = std::str::from_utf8(r.0).map_err(|_| odd())?;
+                let seed = keys::seed(words).map_err(Fail::Disk)?;
+                hex(&keys::drawing(&keys::mark(&seed))).into()
+            }
+            34 => {
+                // The part of the key that Messages needs. The app keeps it sealed, and the page can't get it back.
+                let words = std::str::from_utf8(r.0).map_err(|_| odd())?;
+                let part = part::for_messages(&keys::seed(words).map_err(Fail::Disk)?);
+                device::scrub();
+                part
+            }
             _ => return Err(odd()),
         })
     }
@@ -651,6 +664,11 @@ impl Engine {
                 let password = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
                 let number = self.locked.as_ref().ok_or_else(odd)?.1;
                 (How::Words, vec![(number, self.with_password(&password)?)])
+            }
+            // What another app of ours handed over on this phone. The app has checked who it was.
+            5 => {
+                let (_, key) = part::drive(r.0).ok_or_else(|| Fail::Disk("this part of a key can't be read".into()))?;
+                (How::Words, vec![key])
             }
             _ => self.offered.take().ok_or_else(odd)?, // the same ones again, as something may have changed at the host
         };

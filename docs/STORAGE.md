@@ -27,7 +27,7 @@ other key in here is a hash of that one, with a different label for each use. No
 your words.
 
 Allodial Key is the only way to open Drive. If you don't have a key yet, Drive makes one with you, as a Bitcoin wallet does. You write down 12 words, it
-asks you for three of them, and you choose a password. The words are the key. They work in the Allodial Key app too and give the same files there. Drive
+asks you to type three of them, and you choose a password. The words are the key. They work in the Allodial Key app too and give the same files there. Drive
 forgets them once it is open. From then on the password opens Drive in that browser, and if you forget it you type the words again.
 
 If you have a key already, there are three ways.
@@ -78,7 +78,7 @@ the earlier ones, one at a time.
 If Drive is open on your laptop and you want it on your phone, or the other way round, the two can do that between them. Each reads a code from the screen
 of the other. Nothing goes over a network, and you don't type your words. This is what you do.
 
-1. On the new device you choose "Sign in with another device". It shows a code with 8 letters below it.
+1. On the new device you choose "I've used an Allodial app before" and "In Drive on another device". It shows a code with 8 letters below it.
 2. On the open one you press your picture at the top right and choose "Add a device". It asks for what opens Drive there, which is the password or the Allodial Key app. The
    desktop app with a keyring has neither, and neither has a phone. There it says that whoever has the device in front of them can add another. Then it reads the code and shows the letters that belong
    to it. You compare them with the ones on the new device and say if they are the same. If you say no, that is the end of it.

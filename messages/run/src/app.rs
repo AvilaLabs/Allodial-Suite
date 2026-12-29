@@ -21,7 +21,7 @@ use suite_messages::games::Begins;
 use suite_messages::phone::{
     piece_key, Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State, SELF,
 };
-use suite_messages::tree::{Branch, CHAT, GENERATIONS};
+use suite_messages::tree::{Branch, Watch, CHAT, GENERATIONS};
 use suite_messages::turn::{Change, Keep};
 use suite_messages::what::{File, Id, What};
 use suite_messages::{old, prove};
@@ -106,6 +106,11 @@ impl Settings {
 
 fn hexed(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// What the drawing of a key is made from (docs/WELCOME.md). It is no secret.
+fn drawn(words: &str) -> Result<String, String> {
+    Ok(hexed(&suite_core::keys::drawing(&suite_core::keys::mark(&suite_core::keys::seed(words)?))))
 }
 
 fn id(s: &str) -> Result<Id, String> {
@@ -352,9 +357,15 @@ impl App {
             }
             "new-words" => {
                 let words = suite_core::keys::fresh_words(random, a.bytes()?)?;
-                return Ok(object(|j| j.put("words", &words)).into_bytes());
+                let drawing = drawn(&words)?;
+                return Ok(object(|j| {
+                    j.put("words", &words);
+                    j.put("drawing", &drawing);
+                })
+                .into_bytes());
             }
             "word-list" => return Ok(suite_core::keys::list().into()),
+            "drawing" => return Ok(drawn(a.text()?)?.into()),
             "check-words" => return suite_core::keys::seed(a.text()?).map(|_| ok(())),
             "check-host" => {
                 let s = a.text()?;
@@ -397,6 +408,42 @@ impl App {
                 let days: f64 = a.num()?;
                 let lost = (days > 0.0).then(|| clock().saturating_sub((days * 86_400.0) as u64));
                 return self.back(&mut i, &device, lost);
+            }
+            // Drive has given its part of the key, so nobody has typed any words (docs/WELCOME.md section 6).
+            "begin-part" => {
+                if i.shared.is_some() {
+                    return Err("The app is set up already.".into());
+                }
+                let (_, p) = suite_core::part::messages(a.bytes()?).ok_or("This part of a key can't be read.")?;
+                i.settings = Settings {
+                    person: OWN,
+                    host: host_in(a.text()?)?,
+                    pace: a.num::<u64>()?.clamp(1, 60),
+                    name: a.text()?.trim().into(),
+                };
+                if i.settings.name.is_empty() {
+                    return Err("Write the name that others will see.".into());
+                }
+                let branch = Branch { key: p.branch.0, chain: p.branch.1 };
+                // A phone that uses this key began with the same branch. Taking its place needs the next one, and so the words.
+                let there = away::find(&branch, i.settings.pace, &line::at(&i.settings.host), clock(), None);
+                if let Some(f) = there.map_err(|e| e.to_string())? {
+                    return Ok(object(|j| {
+                        j.flag("before", true);
+                        j.num("contacts", f.contacts());
+                    })
+                    .into_bytes());
+                }
+                let watch = Watch { key: p.watch.0, chain: p.watch.1 };
+                let g = Given { watch, branch, generation: 0, old: None, seal: p.seal, seal_generation: 0 };
+                let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
+                self.settle(&mut i, phone)?;
+                return Ok(state(&i).into_bytes());
+            }
+            // Whether these are the words of the key that this phone uses.
+            "mine" => {
+                i.shared()?;
+                return i.device(Some(a.text()?)).map(|_| ok(()));
             }
             "approve" => {
                 let words = a.text().ok();
@@ -903,9 +950,14 @@ fn answers(device: &SoftDevice, requests: &[Request]) -> Result<Vec<Answer>, Str
 
 fn given(a: &[Answer], generation: u32, seal_generation: u32) -> Result<Given, String> {
     match a {
-        [Answer::Watch(w), Answer::Everyday(b), Answer::Everyday(s)] => {
-            Ok(Given { watch: w.clone(), branch: b.clone(), generation, old: None, seal: s.clone(), seal_generation })
-        }
+        [Answer::Watch(w), Answer::Everyday(b), Answer::Everyday(s)] => Ok(Given {
+            watch: w.clone(),
+            branch: b.clone(),
+            generation,
+            old: None,
+            seal: Given::seal(s),
+            seal_generation,
+        }),
         _ => Err("This isn't what the device was asked for.".to_string()),
     }
 }

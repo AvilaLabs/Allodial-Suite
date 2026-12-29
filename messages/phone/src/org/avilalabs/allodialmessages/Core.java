@@ -63,15 +63,15 @@ final class Core {
     static synchronized void open(Context c) throws Problem {
         File folder = new File(c.getNoBackupFilesDir(), "messages");
         if (!folder.isDirectory() && !folder.mkdirs()) throw new Problem("There is no place for the notes.");
-        run("open", folder.getPath(), key());
+        run("open", folder.getPath(), key("notes"));
         Calls.begin(c);
     }
 
     /**
-     * The key for the notes. The phone's key store holds another one that never leaves it, and works this one out from it. So
-     * the files alone are of no use to somebody who copies them.
+     * The key for the notes, or for something else that is kept. The phone's key store holds another one that never leaves it, and works this one out
+     * from it. So the files alone are of no use to somebody who copies them.
      */
-    private static byte[] key() throws Problem {
+    static byte[] key(String what) throws Problem {
         try {
             KeyStore s = KeyStore.getInstance("AndroidKeyStore");
             s.load(null);
@@ -83,7 +83,7 @@ final class Core {
             }
             Mac m = Mac.getInstance("HmacSHA256");
             m.init(k);
-            return m.doFinal("allodial-suite/v0/messages/notes".getBytes(StandardCharsets.US_ASCII));
+            return m.doFinal(("allodial-suite/v0/messages/" + what).getBytes(StandardCharsets.US_ASCII));
         } catch (GeneralSecurityException | java.io.IOException e) {
             throw new Problem("The phone's key store doesn't work.");
         }

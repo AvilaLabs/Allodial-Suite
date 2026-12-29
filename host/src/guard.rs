@@ -25,7 +25,7 @@ const FROM_ONE: usize = 8;
 const PATIENCE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_secs(60);
 
-fn random(b: &mut [u8]) {
+pub fn random(b: &mut [u8]) {
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(b)).expect("no randomness from the system");
 }
 

@@ -8,6 +8,7 @@ use allodial_drive::pass::Pass;
 use std::path::Path;
 use std::sync::OnceLock;
 use suite_core::crypto::{open, seal, th, Key};
+use suite_core::part;
 use suite_host::disk::DiskHost;
 use suite_host::server;
 
@@ -60,6 +61,11 @@ fn answer(what: u8, a: &[u8], b: &[u8]) -> Answer {
         3 => PASS.get_or_init(Pass::default).answer(b).map_err(|e| (REFUSED, e)),
         4 => wrap(a, b).ok_or((TROUBLE, "this can't be sealed".into())),
         5 => unwrap(a, b).ok_or((REFUSED, "this isn't sealed with that key".into())),
+        // What goes from one app to another on this phone (core/src/part.rs). The first byte says what of it.
+        6 => {
+            let (what, a) = a.split_first().ok_or((ODD, "nothing was asked".into()))?;
+            part::run(*what, suite_host::guard::random, a, b).ok_or((REFUSED, "this can't be read".into()))
+        }
         _ => Err((ODD, "not something this knows".into())),
     }
 }

@@ -53,7 +53,7 @@ fn given(d: &SoftDevice, generation: u32, seal_generation: u32) -> Given {
     else {
         panic!()
     };
-    Given { watch, branch, generation, old: None, seal, seal_generation }
+    Given { watch, branch, generation, old: None, seal: Given::seal(&seal), seal_generation }
 }
 
 impl One {

@@ -22,7 +22,7 @@ final class Settings extends Page {
     @Override void update(JSONObject s) {
         String now = s.optInt("sealed") + " " + s.optInt("shown") + " " + s.optInt("seal_days") + " " + s.optString("host") + s.optString("name")
             + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true) + Stay.name(Stay.mode(on)) + Stay.says(on)
-            + on.board.ours();
+            + on.board.ours() + ForDrive.now(on);
         if (now.equals(shown)) return;
         shown = now;
         c.removeAllViews();
@@ -67,6 +67,7 @@ final class Settings extends Page {
             () -> on.push(new Storage(on, 0)));
         Look.line(b, R.drawable.i_server, "Server", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
             Look.small(on, R.drawable.i_next, R.color.dim), () -> People.host(on));
+        if (s.optBoolean("own")) Look.line(b, R.drawable.key, ForDrive.TITLE, ForDrive.now(on), Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new ForDrive(on)));
         Look.line(b, R.drawable.i_info, "What this app doesn't do", null, Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new People.Limits(on)));
 

@@ -26,7 +26,11 @@ fn field<'a>(json: &'a str, key: &str) -> Vec<&'a str> {
 
 impl One {
     fn call(&self, a: &[&str]) -> Result<String, String> {
-        let a: Vec<Vec<u8>> = a.iter().map(|s| s.as_bytes().to_vec()).collect();
+        self.raw(&a.iter().map(|s| s.as_bytes()).collect::<Vec<_>>())
+    }
+
+    fn raw(&self, a: &[&[u8]]) -> Result<String, String> {
+        let a: Vec<Vec<u8>> = a.iter().map(|s| s.to_vec()).collect();
         self.app.as_ref().unwrap().call(&a).map(|b| String::from_utf8_lossy(&b).into_owned())
     }
 
@@ -260,7 +264,17 @@ fn own_words_and_a_host_with_a_code() {
     a.call(&["invite", "Ben"]).unwrap();
     let letters = field(&a.call(&["state"]).unwrap(), "letters")[0].to_string();
     assert!(b.call(&["check-host", &letters]).unwrap().contains("\"invitation\":true"));
-    b.call(&["begin", &wb, &letters, "1", "Ben"]).unwrap();
+    // Ben has Drive on his phone, which gives its part of his key. The words are only typed for the proof below, and they fit it.
+    let part = suite_core::part::for_messages(&suite_core::keys::seed(&wb).unwrap());
+    let begin = |o: &One, part: &[u8], name: &[u8]| o.raw(&[b"begin-part", part, letters.as_bytes(), b"1", name]);
+    for bad in [&part[1..], &[], &suite_core::part::for_drive(&suite_core::keys::seed(&wb).unwrap())] {
+        assert!(begin(&b, bad, b"Ben").is_err());
+    }
+    assert!(begin(&b, &part, b" ").is_err());
+    let s = begin(&b, &part, b"Ben").unwrap();
+    assert!(s.contains("\"own\":true") && s.contains("\"ready\":true"), "{s}");
+    assert!(b.call(&["mine", &wa]).is_err());
+    b.call(&["mine", &wb]).unwrap();
     b.call(&["accept", &letters, "Ana"]).unwrap();
     a.until(&["state"], "\"standing\":\"connected\",");
     b.until(&["state"], "\"standing\":\"connected\",");
@@ -294,6 +308,9 @@ fn own_words_and_a_host_with_a_code() {
     // The same words on another phone don't begin again, since its empty address book could take the place of the real one.
     let late = start(&root, "late");
     let s = late.call(&["begin", &wb, &code, "1", "Ben"]).unwrap();
+    assert!(s.contains("\"before\":true"), "{s}");
+    assert!(late.call(&["state"]).unwrap().contains("\"ready\":false"));
+    let s = begin(&late, &part, b"Ben").unwrap();
     assert!(s.contains("\"before\":true"), "{s}");
     assert!(late.call(&["state"]).unwrap().contains("\"ready\":false"));
     late.app.unwrap().stop();

@@ -1,0 +1,144 @@
+/* The pages on which somebody gets their Allodial Key, in every app: its color, its dark, its drawings and where they stand.
+   The page is `.start`, or `#app` in the click-through, and both are containers, so everything here goes by their size. */
+:root { --key: light-dark(#b45529, #e39468); }
+/* The light goes out where the key begins, also for somebody who has everything light, and comes back when an app is open. */
+:is(.start, #app) { container-type: size; color: var(--ink); transition: background-color .7s var(--ease), color .7s var(--ease); }
+:is(.start, #app).key { color-scheme: dark; --main: #0f0d0c; --side: #171412; --on: #2a2522; --line: #3a332f; --ink: #f2efed; --mid: #c2bab5; --dim: #9a918b; --accent: var(--key); }
+
+.keymark, .mark { color: var(--key); }
+.mark { display: inline-block; width: 28px; height: 28px; }
+.mark svg { display: block; width: 100%; height: 100%; }
+
+/* How the pages stand in an app. */
+.start .card { width: min(504px, calc(100% - 48px)); padding: 76px 0 28px; text-wrap: pretty; }
+.start[open] { overflow-x: hidden; }
+.start .card > * { flex: none; }
+.start .card p { line-height: 1.6; }
+.start .card .note { line-height: 1.55; }
+.start .ways { gap: 8px; margin-top: 10px; }
+.start .way { width: 100%; margin: 0; padding: 14px 18px; border-radius: 16px; background: var(--side); box-shadow: inset 0 0 0 1px var(--line); }
+.start .way:is(:hover, .main), .start .ways:hover .way.main { background: var(--on); }
+.start .way strong { font-weight: 500; }
+.start .way span { color: var(--mid); }
+.conn .ways { gap: 8px; }
+.conn .way { width: 100%; margin: 0; padding: 12px 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.box .pad ~ .hint { min-height: 1.5em; margin-block: 8px 12px; }
+.way[aria-pressed=true], .start .way[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--key); }
+.start .advanced { min-height: 48px; margin-top: 2px; align-self: flex-start; color: var(--dim); font-size: 13px; }
+.start .actions .advanced { margin: 0 0 0 auto; align-self: center; }
+.start .way[role=radio] { padding-left: 46px; }
+.start .actions { margin-left: 0; }
+.start .actions .quiet:first-child { margin-left: -14px; }
+.start .actions .solid { margin-left: auto; padding-inline: 20px; font-weight: 500; }
+@container (max-width: 560px) {
+  .start .brand { position: absolute; left: 22px; top: 20px; }
+  .start .card { width: calc(100% - 44px); min-height: 100%; padding: 72px 0 22px; justify-content: flex-start; }
+  .start .card h1 { font-size: 27px; }
+  .start .card .actions { margin-top: auto; padding-top: 16px; }
+  .start :is(.quiet, .solid) { min-height: 48px; font-size: 15px; }
+  .start .solid { padding-inline: 26px; }
+  .start .keyland.small { margin: 14px auto 10px; }
+}
+@container (max-width: 340px) { .scene .draw:has(.sheet) { display: none; } }
+@container (max-width: 380px) { .start .keyland ol { transform: scale(.88); transform-origin: 50% 44%; } }
+
+/* One drawing with the words beside it, or below it where it is narrow. */
+.scene .draw { display: grid; place-items: center; }
+.scene .says { display: flex; flex-direction: column; gap: 10px; }
+.scene .ask { margin-top: 12px; color: var(--ink); }
+.says > * { transition: opacity .5s var(--ease), transform .5s var(--ease); }
+.says.waits > * { opacity: 0; transform: translateY(6px); transition: none; }
+@container (min-width: 561px) {
+  .card.scene { width: min(960px, calc(100% - 96px)); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: center; align-items: center; gap: 72px; }
+  .card.scene h1 { font-size: 32px; }
+}
+@container (max-width: 560px) {
+  .scene .draw { height: 236px; margin: 2px 0 14px; }
+  .scene .draw:has(.keymark) { height: 320px; margin: 0 0 6px; }
+  .scene .draw:has(.sheet) { height: 196px; }
+  .scene .draw:has(.opened) { height: 196px; }
+  .scene .says { flex: 1 0 auto; }
+}
+
+/* A sheet with twelve words written by hand. */
+.sheet svg { display: block; width: 300px; }
+.sheet .page { fill: var(--side); stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
+.sheet .head { stroke: var(--dim); stroke-width: 3; stroke-linecap: round; opacity: .5; }
+.sheet .n { stroke: var(--dim); stroke-width: 2; stroke-linecap: round; opacity: .6; }
+.sheet .w { fill: none; stroke: var(--key); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 1; animation: written .3s var(--late) ease-out backwards; }
+@keyframes written { from { stroke-dashoffset: 1; opacity: 0; } to { stroke-dashoffset: 0; opacity: 1; } }
+@container (max-width: 560px) { .sheet svg { width: 172px; } }
+
+/* The key, and the app that it opens. */
+.opened { display: flex; align-items: center; gap: 18px; }
+.opened .mark { width: 132px; height: 132px; }
+.opened i { width: 40px; border-top: 3px dotted var(--key); }
+.opened .sign svg { display: block; width: 76px; height: 76px; animation: opens .5s .35s cubic-bezier(.3,1.5,.5,1) backwards; }
+@keyframes opens { from { filter: grayscale(1); opacity: .3; transform: scale(.8); } }
+
+/* The map lies behind the name at the top and runs off the page. The camera begins at the key and the apps and draws back once. */
+.keymap { position: relative; width: 100%; height: 100%; overflow: hidden; --near: 1.35; --away: .72; mask-image: linear-gradient(90deg, #000 72%, #0000); }
+.keymap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.keymap .camera { transform: scale(var(--near)); transition: transform 1.7s cubic-bezier(.65, 0, .2, 1); }
+.keymap.wide .camera { transform: scale(var(--away)); }
+.keymap :is(.lines, .ground) { vector-effect: non-scaling-stroke; }
+.keymap .lines { fill: none; stroke: #4d4039; stroke-width: 1; }
+.keymap .dots { fill: #6d5a4e; }
+.keymap .shade { fill: #fff; opacity: .018; }
+.keymap .mine { fill: var(--key); }
+.keymap .mine .ground { fill: rgb(227 148 104 / .13); stroke: var(--key); stroke-width: 1.6; }
+.keymap .app { opacity: .3; filter: grayscale(1); transition: opacity .4s var(--late), filter .4s var(--late); }
+.keymap .app .ground { fill: currentColor; fill-opacity: .13; stroke: currentColor; stroke-width: 1.2; }
+.keymap .app g { fill: currentColor; }
+.keymap.lit .app { opacity: 1; filter: none; }
+.keymap .far { fill: var(--key); opacity: 0; }
+.keymap.wide .far { animation: far 1.1s calc(1.8s + var(--late)) linear 1; }
+@keyframes far { 0%, 100% { opacity: 0; } 12% { opacity: .2; } 20% { opacity: .04; } 34% { opacity: .15; } 46% { opacity: 0; } 58% { opacity: .1; } }
+@container (min-width: 561px) {
+  .card.mapped { position: relative; height: 100%; overflow: visible; }
+  .mapped .draw { position: absolute; left: calc((100cqw - 100%) / -2); top: 0; width: 54cqw; height: 100%; }
+  .mapped .says { grid-column: 2; }
+}
+@container (max-width: 560px) {
+  .card.mapped { overflow: visible; }
+  .scene .draw:has(.keymap) { display: block; height: 338px; margin: -72px -22px 6px; }
+  .keymap { --near: 2.62; --away: 1.16; mask-image: linear-gradient(#0000, #000 30%, #000 80%, #0000); }
+}
+
+/* Phones that aren't as high. */
+@container (max-width: 560px) and (max-height: 790px) {
+  .scene .draw:has(.keymap) { height: 262px; }
+  .scene .draw:has(.keymark) { height: 256px; }
+  .scene .draw:has(.sheet) { height: 124px; margin: 0 0 8px; }
+  .sheet svg { width: 112px; }
+  .scene .says { gap: 8px; }
+  .card.scene p { line-height: 1.5; }
+}
+@container (max-width: 560px) and (max-height: 700px) {
+  .start .card, #app .card { padding-top: 58px; padding-bottom: 10px; }
+  .card.scene h1 { font-size: 24px; }
+  .start .card h1 { font-size: 25px; }
+  .start .keyland:not(.small) { width: min(310px, 100%); margin: 4px auto 0; }
+  .start .card:not(.scene) p { line-height: 1.5; }
+  .scene .says { gap: 7px; }
+  .card.scene p { font-size: 14px; }
+  .card.scene .note { font-size: 12.5px; line-height: 1.45; }
+  .card.scene .way { padding: 9px 16px; }
+  .card.scene .ask { margin-top: 4px; }
+  .card.scene .ways { margin-top: 2px; gap: 6px; }
+  .card.scene .actions { padding-top: 6px; }
+  .scene .draw:has(.keymap) { height: 210px; margin-top: -58px; }
+  .keymap { --near: 2.05; --away: 1; }
+  .scene .draw:has(.keymark) { height: 200px; }
+  .scene .draw:has(.sheet) { height: 92px; margin: 0 0 6px; }
+  .scene .draw:has(.opened) { height: 140px; }
+  .sheet svg { width: 88px; }
+  .opened .mark { width: 104px; height: 104px; }
+}
+/* "Nobody can reset it" has to be on the screen as a whole, so on a small phone it goes without the drawing. */
+@container (max-width: 560px) and (max-height: 620px) {
+  .scene .draw:has(.sheet) { display: none; }
+  .start .card:not(.scene) { padding-top: 50px; }
+  .start .card:not(.scene) .way { padding: 9px 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .sheet .w, .opened .sign svg, .keymap.wide .far { animation: none; } .keymap *, .says > *, .start, #app { transition: none !important; } }
