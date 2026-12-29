@@ -31,6 +31,25 @@ function makeReal() {
     return b;
   }
 
+  // What was opened or saved stays here, so that nobody has to fetch it again. A program that saves every few seconds would fill the
+  // memory with that, so the oldest versions go again when it is much. The host has them.
+  const MUCH = 32e6, SOON = 60e3, old = new Map();
+  function outdated(b) { if (b?.blob && b.from && !old.has(b)) old.set(b, performance.now()); }
+  function letOld(files) {
+    let n = 0;
+    for (const b of old.keys()) n += b.blob?.size || 0;
+    if (n < MUCH) return;
+    const now = new Set([...files.values()].map((f) => f.v[f.v.length - 1]?.body));
+    for (const [b, since] of old) {
+      if (n < MUCH || performance.now() - since < SOON) break;
+      n -= b.blob?.size || 0;
+      old.delete(b);
+      if (now.has(b)) continue;
+      if (b.url) URL.revokeObjectURL(b.url);
+      b.blob = b.url = b.text = null;
+    }
+  }
+
   const asked = new Map();
   let next = 0;
   function blobOf(b, progress) {
@@ -39,7 +58,7 @@ function makeReal() {
       b.coming = new Promise((ok, no) => {
         asked.set(++next, { ok, no, progress: (p) => b.watching?.(p) });
         port.postMessage({ get: next, file: b.from[0], version: b.from[1] });
-      }).finally(() => { b.coming = null; });
+      }).finally(() => { b.coming = b.watching = null; });
     }
     b.watching = progress;
     return b.coming;
@@ -91,6 +110,7 @@ function makeReal() {
     const [bytes, P] = await Promise.all([bytesOf(f, v), loaded(f.type)]);
     try { Object.assign(v.body, P.preview(bytes)); } catch { v.body.title = ''; v.body.broken = true; }
   }
+  const THUMBS = 1000, thumbs = [];
   async function picture(f, v) {
     const b = v.body, blob = await blobOf(b);
     try {
@@ -99,6 +119,8 @@ function makeReal() {
       c.getContext('2d').drawImage(whole, 0, 0, c.width, c.height);
       whole.close();
       b.thumb = URL.createObjectURL(await c.convertToBlob({ type: 'image/webp', quality: 0.85 }));
+      thumbs.push(b);
+      if (thumbs.length > THUMBS) { const o = thumbs.shift(); URL.revokeObjectURL(o.thumb); o.thumb = o.making = null; } // it is made again when somebody comes back to it
     } catch { b.thumb = (await open(f, v)).url; } // drawings, and what this browser can't scale
   }
 
@@ -179,6 +201,7 @@ function makeReal() {
       const mine = f.v[f.v.length - 1], theirs = e.life[e.life.length - 1], own = mine?.made && e.life.find((l) => l[6] === mine.made);
       if (own && mine.body?.blob && !bodies.has(own[8])) bodies.set(own[8], mine.body);
       f.v = e.life.map(([t, by, act, name, parent, gone, ver, size, hash]) => ({ t, by: who(by), act, name, parent, gone, ver, size, body: e.folder ? undefined : known(e.id, ver, size, hash) }));
+      for (const v of f.v.slice(0, -1)) outdated(v.body);
       f.type = e.folder ? 'folder' : typeOf(theirs[3]);
       f.head = e.head;
       f.apart = e.apart;
@@ -195,6 +218,7 @@ function makeReal() {
       if (!f || !other || f.waiting || other.waiting) continue;
       f.clash = { ...other.v[0], file: other, base: e.base && (f.v.find((v) => v.ver === e.base) || { ver: e.base, body: body({ from: [f.id, e.base] }) }) };
     }
+    letOld(files);
   }
 
   /** Goes on with the next key, and with a moment also puts everything back to how it was then. */
@@ -308,6 +332,7 @@ function makeReal() {
       else if (f.type === 'folder') c.content = !was || back ? ['folder'] : null;
       else if (patch.ver && (back || patch.ver !== was?.ver)) c.content = ['like', patch.of || f.id, patch.ver];
       else if (back && is.ver) c.content = ['like', f.id, is.ver];
+      else if (was && patch.body && patch.body !== was.body && !is.body.blob && is.body.from) c.content = ['like', ...is.body.from]; // an old one that this window has let go of
       else if (!was || back || patch.body && patch.body !== was.body) {
         c.content = ['blob', is.body.blob, is.body.blob.lastModified || Date.now()];
         c.side = patch.with;
