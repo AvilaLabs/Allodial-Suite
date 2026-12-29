@@ -1878,7 +1878,11 @@ list.addEventListener('pointerdown', (e) => {
   addEventListener('keydown', esc, true);
 });
 list.addEventListener('dragstart', (e) => e.preventDefault());
-list.addEventListener('dblclick', (e) => { const el = e.target.closest('.item'); if (el && !e.target.closest('.mark')) openFile(S.files.get(el.dataset.id)); });
+// Something may come from elsewhere in between and move all of them. Then the file that was pressed first is the one that is meant.
+let meant = null, apart = -1e4;
+list.addEventListener('mousedown', (e) => { if (e.detail === 1) meant = e.target.closest('.item')?.dataset.id; });
+list.addEventListener('mouseup', () => { apart = performance.now(); });
+list.addEventListener('dblclick', (e) => { const f = S.files.get(meant || e.target.closest('.item')?.dataset.id); if (f && !e.target.closest('.mark')) openFile(f); });
 list.addEventListener('click', (e) => { const el = e.target.closest('.item'); if (el && e.pointerType === 'touch') openFile(S.files.get(el.dataset.id)); });
 $('#scroll').addEventListener('pointerdown', (e) => { if (!e.target.closest('.item, #page, button') && S.picked.size) { S.picked.clear(); picks(); } });
 list.addEventListener('contextmenu', (e) => {
@@ -1951,6 +1955,7 @@ function follow() {
     clearTimeout(wait);
     // Nothing moves away under somebody who is naming, pressing or dragging something.
     if (pressed) return void (wait = setTimeout(take, 50));
+    if (performance.now() - apart < 500) return void (wait = setTimeout(take, 100)); // a second press may follow
     if (list.querySelector('input') || document.body.classList.contains('dragging')) return void (wait = setTimeout(take, 300));
     const t = performance.now();
     if (t < next) return void (wait = setTimeout(take, next - t));

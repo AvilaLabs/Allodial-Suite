@@ -49,8 +49,13 @@ await live('long', 7712, async (w) => {
   // The name is changed where it stands, also when it was out of sight a moment before.
   // A file is opened from the middle, and the list stands where it was.
   const at = await a.js(`(()=>{const b=$('#scroll').getBoundingClientRect();return ${full}.find((e)=>e.getBoundingClientRect().top>b.top+20).querySelector('.name').textContent})()`);
-  await a.click(a.item(at), { times: 2 }); await w.until('a file opens from the middle', () => a.js(`!!document.querySelector('dialog.viewer')`)); await a.key('Escape'); await sleep(600);
+  const isOpen = (name) => a.js(`document.querySelector('dialog.viewer h1')?.textContent===${JSON.stringify(name)}`), still = () => w.until('nothing moves any more', () => a.js(`!list.getAnimations({subtree:true}).some((x)=>x.playState==='running')`));
+  await still(); await a.click(a.item(at), { times: 2 }); check('a file opens from the middle', await isOpen(at)); await a.key('Escape'); await sleep(600);
   check('and the list stands where it was', await a.js(`$('#scroll').scrollTop`) === 30000 && await inSight(at) && await seen());
+  // Between the two presses a change comes in that moves all files by one.
+  { await still(); const p = await a.pos(a.item(at)), press = async (n) => { await a.mouse('mousePressed', ...p, { clickCount: n }); await a.mouse('mouseReleased', ...p, { clickCount: n }); }; await a.mouse('mouseMoved', ...p, { button: 'none' }); await press(1);
+    await a.js(`{const f=[...S.files.values()].find((f)=>cur(f).name==='note 2901.txt');change([[f,{name:'note 0000 second.txt'}]],'renamed');render()}`); await press(2); await sleep(300);
+    check('and also when the files move between the two presses', await isOpen(at), await a.js(`document.querySelector('dialog.viewer h1')?.textContent`)); await a.key('Escape'); await sleep(600); }
   await a.js(`$('#scroll').scrollTop=0`); await sleep(200); await key('End'); await a.key('F2'); await sleep(200); await a.c('Input.insertText', { text: 'zz last' }); await a.key('Enter'); await sleep(500); check('F2 works on the last', (await a.js(`[...S.files.values()].some((f)=>cur(f).name.startsWith('zz last'))`)));
   // Dragging: some are carried into the folder at the top.
   await a.js(`$('#scroll').scrollTop=0`); await sleep(300); await a.click(a.item('note 0004.txt')); await a.drag(a.item('note 0004.txt'), a.item('Aside')); await sleep(600);
