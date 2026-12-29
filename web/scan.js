@@ -457,7 +457,7 @@ function decode(tone, v, guess) {
   const { size, order, format } = layout(v);
   const near = FORMATS.map(([level, mask, bits]) => { let s = 0; for (const copy of format) copy.forEach((at, i) => { const t = Math.max(-1, Math.min(1, tone[at])); s += (bits >> i) & 1 ? t : -t; }); return [s, level, mask]; }).sort((a, b) => b[0] - a[0]);
   for (const [s, level, mask] of near.slice(0, 2)) {
-    if (s < 8 || s < near[0][0] - 8) break;
+    if (s < 12 || s < near[0][0] - 8) break;
     const total = room(v), blocks = BLOCKS[level][v - 1], extra = EXTRA[level][v - 1], short = blocks - (total % blocks), base = Math.floor(total / blocks) - extra, wrong = MASKS[mask];
     const parts = Array.from({ length: blocks }, (_, b) => new Uint8Array(base + (b < short ? 0 : 1) + extra)), sure = parts.map((q) => new Float32Array(q.length));
     for (let c = 0, b = 0, col = 0; c < total; c++) {
@@ -494,7 +494,7 @@ function solve(sizes, bits, p, three) {
   for (let v = 1; v <= MOST; v++) {
     const n = v * 4 + 10; if (Math.abs(n - three.cells) > Math.max(3.9, three.cells * 0.13)) continue;
     const laid = lie(fine, corners, n, sign, lean), s = dotted(fine, laid.H, v * 4 + 17, sign);
-    if (s > 0.3) could.push([s - (0.5 * Math.abs(n - three.cells)) / three.cells, v, laid]);
+    if (s > 0.55) could.push([s - (0.5 * Math.abs(n - three.cells)) / three.cells, v, laid]);
   }
   for (const [, v, laid] of could.sort((a, b) => b[0] - a[0]).slice(0, 2)) {
     const cells = measure(fine, settle(fine, laid, v, sign), v, sign), { size } = layout(v), t = SHARP.map(() => null);
