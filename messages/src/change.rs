@@ -1,6 +1,6 @@
 //! What happens to a message after it was sent: another text, or taking it back. And what only this phone notes about a person.
 
-use crate::phone::{Body, Contact, Entry, Phone, Problem};
+use crate::phone::{Body, Contact, Entry, Phone, Problem, SELF};
 use crate::seal::Random;
 use crate::what::{clean, File, Id, What, CHANGE_TIME, TAKE_TIME, TEXT_MOST};
 use suite_core::wire::{Reader, Writer};
@@ -120,8 +120,9 @@ fn in_time(e: &Entry, clock: u64, most: u64) -> bool {
 }
 
 impl Phone {
+    /// Notes to oneself can always be changed. The first text of one stays, with the last few.
     pub fn edit(&mut self, n: u32, id: &Id, text: &str, now: u64, random: Random) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.here(n)?;
         let text = clean(text.trim_end(), true);
         if text.len() > TEXT_MOST {
             return Err("This is too long for one message.");
@@ -141,6 +142,14 @@ impl Phone {
         if let (true, Body::Said(What::File { text: first, .. })) = (e.draft, &mut e.body) {
             // Nobody has heard of it yet, so it goes out like this.
             *first = text;
+            self.keep(i, id);
+            return Ok(());
+        }
+        if n == SELF {
+            if e.edits.len() >= EDITS_MOST {
+                e.edits.remove(0);
+            }
+            e.edits.push((now, text));
             self.keep(i, id);
             return Ok(());
         }
@@ -252,9 +261,10 @@ impl Phone {
     }
 
     pub fn set_aside(&mut self, n: u32, f: impl FnOnce(&mut Aside)) -> Result<(), Problem> {
-        self.at(n)?;
+        self.here(n)?;
         let mut a = self.aside(n);
         f(&mut a);
+        a.muted &= n != SELF;
         if a.face.len() > FACE_MOST || a.draft.len() > 4 * TEXT_MOST {
             return Err("This is too large to keep.");
         }

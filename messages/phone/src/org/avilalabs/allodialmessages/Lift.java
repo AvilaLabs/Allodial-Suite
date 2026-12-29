@@ -157,7 +157,7 @@ final class Lift extends FrameLayout implements Layer {
             item(R.drawable.i_undo, "Unsend", "Removes it from both phones", () -> talk.takeBack(n), true);
         }
         gap();
-        item(R.drawable.i_trash, "Delete for me", () -> talk.delete(java.util.List.of(n)), true);
+        item(R.drawable.i_trash, talk.alone() ? "Delete" : "Delete for me", () -> talk.delete(java.util.List.of(n)), true);
     }
 
     private void gap() {

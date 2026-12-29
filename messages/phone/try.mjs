@@ -304,6 +304,44 @@ try {
     await picture('10-checked');
   }
 
+  console.log('\nNotes to oneself');
+  await list();
+  check('they are not in the list before there are any', !find(/^Note to self/));
+  const theirs = (await talk()).length;
+  // It has to go without a host, so there is none for a while.
+  adb('reverse', '--remove', `tcp:${port}`);
+  await press('Add someone', 900); await press('Note to self', 1500);
+  await sees('it says once that a lost phone loses them', /only on this phone\. If you lose it/);
+  await press('Got it', 700);
+  check('and not again', !find(/If you lose it/));
+  await press('Message', 1200); await type('Rent 20$$'); await sees('two dollar signs become the sign of Bitcoin here too', 'Rent 20₿');
+  await press('Send', 1200); await noKeys();
+  await sees('it stands here', /^You: Rent 20₿/);
+  await plus();
+  check('nothing is offered that takes another person', !['Games', 'Send with an effect', 'Check who it is'].some((s) => find(s)));
+  await press('Photos and videos', 1500); await press(/^Photo, /, 1200);
+  await press('Add a message', 1200); await type('The meter'); await press('Send', 2500); await noKeys();
+  await sees('a photo with words is one note', /^You: Photo\. The meter/);
+  check('nothing says how far it got', !screen().some((n) => /Delivered|Sending|Sent\b|No connection/.test(n.says)), screen().map((n) => n.says).join(' / '));
+  await hold(/^You: Rent 20/);
+  check('it can be deleted and not unsent', find('Delete') && !find(/^Unsend/) && !find('Delete for me'), screen().map((n) => n.says).join(' / '));
+  await press('Edit', 1200); sh('input keyevent MOVE_END'); await type(' and gas'); await press('Save', 1200); await noKeys();
+  await sees('and changed', /^You: Rent 20₿ and gas/);
+  sh(`am force-stop ${APP}`);
+  await start(); await list();
+  await sees('they are in the list now, also after the app was killed', /^Note to self, /);
+  await press(/^Ben/, 1200); await hold(/See you at eight/); await press('Forward', 1200);
+  const first = find('Note to self'), second = find('Ben');
+  check('forwarding offers them first', first && second && first.top < second.top, [first, second]);
+  await press('Note to self', 1500); await list();
+  await press(/^Note to self, /, 1200);
+  await sees('and it is there', /^You: See you at eight/);
+  await sees('with the photo from before', /^You: Photo\. The meter/);
+  adb('reverse', `tcp:${port}`, `tcp:${port}`);
+  await list(); await press(/^Ben/, 1200); await press('Message', 900); await type('Back again'); await press(SEND, 1200); await noKeys();
+  await until('what is for Ben arrives once the host is back', () => last((e) => e.text === 'Back again'), 60000);
+  check('and nothing else did', (await talk()).length === theirs + 1, (await talk()).slice(theirs));
+
   console.log('\nEvery page, light and dark');
   await list();
   for (const dark of shots ? [true, false] : [false]) {
@@ -320,6 +358,7 @@ try {
     await hold(/See you at eight/); await p('held'); await back();
     await press('Ben', 1500); await p('person'); await back();
     await list();
+    await press(/^Note to self, /, 1200); await p('self'); await press('Note to self', 1500); await p('self-details'); await list();
     await press('Search', 900); await type('eight'); await p('search'); await list();
     await press('Settings', 1000); await p('settings');
     await press(/^Lock old messages/, 900); await p('lock-old'); await back();

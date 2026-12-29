@@ -22,6 +22,8 @@ final class Add extends Page {
 
     @Override View make() {
         LinearLayout c = plain("Add someone");
+        Look.line(Look.card(c, 18), R.drawable.i_note, People.SELF_NAME, null, Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> People.self(on, () -> instead(new Talk(on, People.SELF))));
         Look.heading(c, "You're together", 22);
         LinearLayout r = Look.row(on);
         r.setGravity(android.view.Gravity.FILL_VERTICAL);

@@ -155,6 +155,13 @@ whole address first.
 **What only your phone knows.** The pictures you give people, a name that you change later, who is pinned or muted, and drafts with what is attached to them are in the
 sealed notes on the phone and go nowhere else. Searching happens on the phone too, and what you look for isn't kept.
 
+**Note to self** is a conversation with yourself. You find it under the plus, and in the list once there is something in it. It takes text, photos, videos, voice
+messages and files. None of it goes to the host. There are no keys for it and no session, so the program has nothing to send it with, and it isn't in the address book of
+section 8. The program asks the host for the same things whether you write notes or not. So it also works without a network, and before you have added anybody. Photos and files
+are kept whole on the phone, sealed like the messages, and the hidden data comes out of pictures as section 6 says. You can change a note at any time, and the
+first version stays with the last ten. Notes can disappear, and old ones are sealed as in section 7. If you lose the phone, the notes are gone, and the
+words of your key don't bring them back. The app says that when you open them for the first time.
+
 **A copied phone.** If an old copy of the notes is put back, or a second copy runs somewhere, the program sees blocks at the host that carry its own tags and
 that it didn't write. If this happens while it catches up, it begins a new session, and the last one to do so counts. If it happens later, it stops
 writing and says that somebody else is using your key. The phone of the contact knows those tags as well, so it could cause the same. If the host hides those blocks, nothing is confirmed any more, and after some hours without a
@@ -395,6 +402,7 @@ them. You can also look around with public test words. Everybody who knows those
 | A key of your own, and a protected connection to a host anywhere | built |
 | Text, replies, reactions, effects, photos, videos, a camera, files, disappearing messages | built |
 | Editing and unsending, voice messages, search, forwarding, pinned and muted people | built |
+| Notes to yourself | built. They are only on the phone, and nothing copies them to another one |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
 | Twelve games | built. Eight ball, cups and letter blocks can't be played with a screen reader |
@@ -415,7 +423,8 @@ in them is not what most people use, so tests by others don't cover it. These ar
 
 **How it was tested.** A simulator lets four people write, react, delete, send files, play and replace their phones, on a host that
 loses, repeats and holds back blocks, while programs stop in the middle of writing their notes, go offline for days, or get an old copy of them
-back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. The last long run had 3900
+back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. Some of these worlds are run twice, once with
+people who also write notes to themselves, and the host has to be asked for exactly the same both times. The last long run had 3900
 such worlds. Other tests take the part of the thief, the host, somebody in the middle and a hostile contact. 200 keys and signatures were
 compared with the Python in the Allodial Key repository, and they agree. The app was tried on two emulators with Android 15 that chatted, scanned
 each other's codes with the emulated camera, played a game, and replaced one of the two phones. An earlier version was tried by hand on a phone. How smoothly it

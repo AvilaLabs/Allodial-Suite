@@ -12,7 +12,7 @@ use suite_messages::qr;
 use suite_messages_run::app::{App, PEOPLE};
 
 const HELP: &str = "\
-state | talk|N | invite|NAME | accept|LETTERS|NAME | confirm|N|CODE | compared|N|1
+state | talk|N | self | invite|NAME | accept|LETTERS|NAME | confirm|N|CODE | compared|N|1
 write|N|TEXT||EFFECT|SECONDS | react|N|ID|MARK | delete|N|ID | save|N|ID|PATH
 edit|N|ID|TEXT | take-back|N|ID | rows|N|SINCE|MOST| | find|WORDS|N or 0 | forward|N|ID|TO
 file|N|NAME|@PATH|WIDTH|HEIGHT|@SMALL PATH||0|0|TEXT | voice|N|@PATH|MS|@WAVE PATH||0|0 | set-face|N|0|@PATH     @ stands for what is in a file
