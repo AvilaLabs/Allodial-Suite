@@ -149,7 +149,7 @@ await live('speed', PORT, async (w) => {
   for (const large of [false, true]) {
     const sizes = PARTS.filter((s) => (s === 'large') === large), at = `${keep}/${large ? 'large' : 'small'}`;
     if (!sizes.length) continue;
-    const host = async (program) => { await w.stop(); await w.start(['web', at, String(PORT)], program); };
+    const host = async (program) => { await w.stop(); await w.start(['web', at, String(w.port)], program); };
     if (!existsSync(at)) { await host(own); const b = await w.browser(), t = await b.window(); await t.ready(); const t0 = Date.now(); await fill(t, large, (s) => console.error(`${((Date.now() - t0) / 1e3).toFixed(0)} s ${s}`)); if (kinds.includes('photos')) { // so that they are known already, as on any day but the first
       await t.js(`openApp('photos')`); await sleep(8000); await w.until('Photos has seen every picture', () => t.js(`document.querySelectorAll('.alp-tile.there').length>8&&!/Reading [\\d,]+ picture/.test(document.querySelector('dialog.viewer').textContent)`), 1800e3); await sleep(8000); await t.js(`document.querySelector('dialog.viewer').leave()`); await sleep(6000); } await b.quit(); w.pages.length = 0; }
     for (let i = 0; i < ROUNDS; i++) for (const which of OTHER ? (kept().filter((x) => x.kind === kinds[0] && x.size === sizes.at(-1)).length % 4 < 2 ? ['before', 'now'] : ['now', 'before']) : ['now']) {
