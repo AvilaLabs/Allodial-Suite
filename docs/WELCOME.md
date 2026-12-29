@@ -1,7 +1,7 @@
 # The first start
 
-This is a design for the first start of every Allodial app. Drive and Messages have these pages. What goes
-from one app to another isn't there yet. "To click through" below means that a page is only in
+This is a design for the first start of every Allodial app. Drive and Messages have these pages. The way from one app to another
+(section 6) is written, but it hasn't run on Android yet. "To click through" below means that a page is only in
 [web/welcome-try](../web/welcome-try/index.html). Open that file in a browser. It makes no key.
 
 Most people have only known accounts. Somebody who starts here has to learn one new thing, which is that they hold the key and nobody else does. The rest
@@ -10,9 +10,9 @@ follows from that, the good and the bad.
 So the key comes first and the app second. While you get your key the pages have the name and the color of Allodial Key at the top, and no app. The app comes
 back when your key opens it. Otherwise it looks like one more account for one more app. Drive and Messages have the same pages, words and motion for this.
 
-The pages of the key are dark for everybody, also if your phone is set to light. The light goes out in 0.7 seconds when the first of them comes, and it comes
-back with the app at the end. The words have a contrast of 14 to 1 there, and the smallest notes one of 6 to 1. `web/keymark.css` has the colors, and Messages has the
-same ones in `res/values-mcc999`.
+The pages of the key are dark for everybody, also if your phone is set to light. The light goes out in 0.7 seconds when the first of them comes, and it
+comes back with the app at the end. The words have a contrast of 14 to 1 there, and the smallest notes one of 6 to 1. `web/keymark.css` has the colors, and
+Messages has the same ones in `res/values-mcc999`.
 
 
 ## 1. What it has to do
@@ -71,8 +71,8 @@ keys. People know whether they've used an app before. They may not know whether 
 > - **Use the key from Allodial Messages.** It's on this phone, and you don't type any words
 > - **Use another key**
 
-The other app can be there without having a key, and we don't let one app find out from the other before you press this. If you do, the other app asks you (section
-6), and then this one has the key.
+The other app can be there without having a key, and we don't let one app find out from the other before you press this. If you do, the other app asks you
+(section 6), and then this one has the key.
 
 > *the drawing of the key, and the sign of Drive next to it*
 >
@@ -307,8 +307,8 @@ Somebody without an invitation gives only a name there. Then the key comes.
 > - *With Drive on this phone.* **Use another key**
 > - *Without.* The two ways of the first page of Drive
 
-The names come first, so that the page "Your key now opens Messages" is the last one. The words are used at once after the third one is typed, and that page can
-say truthfully that they're forgotten.
+The names come first, so that the page "Your key now opens Messages" is the last one. The words are used at once after the third one is typed, and that page
+can say truthfully that they're forgotten.
 
 > **You've used Messages with this key**
 > Your contacts are kept for it, and they can come to this phone. One phone at a time can use Messages, so the other one stops.
@@ -430,14 +430,14 @@ Neither app has the words any more, and neither can work out the other's part. S
 Both also carry the mark of the seed, eight bytes by which two apps can tell if they have the same key. The words, the entropy and the root are never in
 it. What it can do is on the page where you allow it.
 
-The steps under the owner key of CHAT aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can work out the
-private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record. A test makes sure that a
-part has exactly the fields above and that nothing in it leads further up or into another branch.
+The steps under the owner key of CHAT aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can
+work out the private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record.
+A test makes sure that a part has exactly the fields above and that nothing in it leads further up or into another branch.
 
 The part lies in the storage of the app, sealed with ChaCha20-Poly1305. The key for that takes a secret in Android's key store that only works after your
-fingerprint or your screen lock. The app makes this secret, uses it once and puts it there, so you aren't asked for anything while you make your key. Without a screen
-lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and
-can't read it back. It is deleted after it was handed over, or if you turn it off in the settings.
+fingerprint or your screen lock. The app makes this secret, uses it once and puts it there, so you aren't asked for anything while you make your key.
+Without a screen lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and can't read it back. It is deleted
+after it was handed over, or if you turn it off in the settings.
 
 **Another way for whoever wants one.** This is what happens if you do nothing. Built. On the page "Nobody can reset it" and on
 "Type your words" there is one quiet line on a phone, "Advanced". It opens this.
@@ -540,8 +540,9 @@ keeps the words and what replaces a stolen phone. The page about it promises onl
 
 ### From a key on a phone to a device later
 
-Drive used to say "A signing device keeps a key safer than a phone can, and you can move to one later". That leads people to type their old words into the new device. It works, and it helps little. Whoever copied the words while they were on the phone still has them. The
-makers of hardware wallets say the same about words from a program [7]. So Drive doesn't say it any more, and offers a device before a key is made.
+Drive used to say "A signing device keeps a key safer than a phone can, and you can move to one later". That leads people to type their old words into the
+new device. It works, and it helps little. Whoever copied the words while they were on the phone still has them. The makers of hardware wallets say the same
+about words from a program [7]. So Drive doesn't say it any more, and offers a device before a key is made.
 
 To change, you make a **new** key on the device and take your things along.
 
@@ -586,8 +587,9 @@ We take the first, and maybe the second later. The message is written for somebo
 The app finds the letters in the whole message, also if they were broken into lines or something stands after them. Once people can get the app somewhere, the
 message has to say where.
 
-**The order.** The invitation is read first, checked, and stored on the phone, sealed under a key in Android's key store. Then come the names, then the key. So you can go for a pen, and Android can close the app in
-the meantime. While it waits, "Invitation kept" is at the top of each page. It is deleted when it was answered, 14 days after it came, or when you say so. If it turns out to be used or too old, the last page says so, and that your key is not affected.
+**The order.** The invitation is read first, checked, and stored on the phone, sealed under a key in Android's key store. Then come the names, then the key.
+So you can go for a pen, and Android can close the app in the meantime. While it waits, "Invitation kept" is at the top of each page. It is deleted when it
+was answered, 14 days after it came, or when you say so. If it turns out to be used or too old, the last page says so, and that your key is not affected.
 
 We thought about letting people write at once with a key for the time being and making a real one later. We're against it. The contact would be tied to a
 key that nobody has written down, and moving to another one isn't possible.
@@ -666,7 +668,8 @@ it accepts. `authority_swap` and `authority_move` do this for accounts at sites,
 1. **Drive, its pages.** Built.
 2. **The letters of the app** for typing words in Drive on a phone. Built.
 3. **Messages, the same pages** and the same drawing. With them the stored invitation and pasting a whole message. Built.
-4. **One key for both apps**, with the page "Advanced". It works between two apps that are signed with the same key, so with test builds at first.
+4. **One key for both apps**, with the page "Advanced". The code is there and its pages were tried in a browser, but not yet on Android. It works only between
+   two apps that are signed with the same key.
 5. **Drive moves to a new key.** Then the question about the paper after a month, and the page about two keys.
 6. **The signing device on a phone.** As soon as K1 is there, then K2.
 
@@ -696,5 +699,5 @@ wrong, the page is at fault.
 7. Ledger Academy, on words that were made in a program.
 
 The Bitcoin Design Guide also advises to explain the words before they are shown (<https://bitcoin.design>). It warns that writing them down at the start
-can put new people off, and that is the price of section 5. Trezor lets you check your backup on the device itself, and Blockstream tells you never to
-enter the words of a Jade in its app.
+can put new people off, and that is the price of section 5. Trezor lets you check your backup on the device itself, and Blockstream tells you never to enter
+the words of a Jade in its app.
