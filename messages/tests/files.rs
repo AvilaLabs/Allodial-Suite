@@ -334,3 +334,28 @@ fn back_from_a_tunnel() {
     w.turns(40);
     assert_eq!(w.has_file(1, 1, "a.jpg", SMALL), 1);
 }
+
+/// The host says that something else is stored under the name of a part. The file goes under other names, and it isn't called there before.
+#[test]
+fn something_else_under_that_name() {
+    for size in [SMALL, 3_000_000] {
+        let mut w = World::new(3);
+        let id = w.file(0, 1, "a.jpg", size);
+        let first = w.names(0, 1, &id);
+        w.sick.lock().unwrap().taken = 2;
+        for _ in 0..200 {
+            w.turns(1);
+            let there = w.names(0, 1, &id).iter().all(|n| w.real.pieces.lock().unwrap().contains_key(n));
+            assert!(there || w.state(0, 1, &id) == State::OnItsWay);
+        }
+        assert_eq!(w.state(0, 1, &id), State::Arrived);
+        assert!(w.names(0, 1, &id).iter().all(|n| !first.contains(n)));
+        assert_eq!(w.has_file(1, 1, "a.jpg", size), 1);
+        let p = w.people[0].phone.lock().unwrap();
+        let e = p.contact(1).unwrap().entry(&id).unwrap().clone();
+        assert!(p.whole(e.file().unwrap()), "the sender can still open it");
+        // Nothing of the first try is left on the phone.
+        let notes = w.people[0].notes.0.lock().unwrap();
+        assert!(first.iter().all(|n| !notes.contains_key(&suite_messages::phone::piece_key(n))));
+    }
+}

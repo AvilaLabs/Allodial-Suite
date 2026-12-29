@@ -3,6 +3,7 @@
 
 use crate::phone::{piece_key, Phone};
 use crate::seal::Random;
+use crate::what::Id;
 use std::sync::{Mutex, MutexGuard};
 use suite_core::host::{Have, Host, Name, Put};
 use suite_core::{Fail, Result};
@@ -117,8 +118,11 @@ impl Turn<'_> {
         }
         let next = self.lock().uploads();
         if let Some((n, id, names)) = next {
-            if let Err(e) = names.iter().try_for_each(|name| self.store(name)) {
-                return self.aside(e, |p, now| p.upload_waits(&id, now));
+            for name in &names {
+                let stored = self.store(name).and_then(|ours| if ours { Ok(()) } else { self.anew(n, &id, random) });
+                if let Err(e) = stored {
+                    return self.aside(e, |p, now| p.upload_waits(&id, now));
+                }
             }
             let now = self.now()?;
             let mut p = self.lock();
@@ -152,11 +156,24 @@ impl Turn<'_> {
         Ok(false)
     }
 
-    fn store(&self, name: &Name) -> Result<()> {
+    /// Seals a file with a new key. What was at the host in its place isn't ours, or is damaged.
+    fn anew(&self, n: u32, id: &Id, random: Random) -> Result<()> {
+        let Some(old) = self.lock().draft(n, id) else { return Ok(()) };
+        let bytes = Phone::join(&old, &mut |key| self.keep.get(key).ok().flatten());
+        let bytes = bytes.ok_or_else(|| Fail::Lost("a part of a file".into()))?;
+        let (new, parts) = Phone::cut(old, &bytes, random).map_err(|e| Fail::Lost(e.into()))?;
+        let mut p = self.lock();
+        p.sealed_anew(n, id, new, parts);
+        self.save(&mut p)?;
+        Err(Fail::Host("has something else under the name of this file".into()))
+    }
+
+    /// False if something else is there under this name.
+    fn store(&self, name: &Name) -> Result<bool> {
         if self.host.have(&[*name])? != [Have::Yes] {
             let body = self.keep.get(&piece_key(name))?.ok_or_else(|| Fail::Lost("a part of a file".into()))?;
-            self.host.put_piece(*name, &body)?;
+            return Ok(self.host.put_piece(*name, &body)? == Put::Stored);
         }
-        Ok(())
+        Ok(true)
     }
 }

@@ -1422,6 +1422,23 @@ impl Phone {
         })
     }
 
+    /// A file that isn't at the host yet.
+    pub fn draft(&self, n: u32, id: &Id) -> Option<File> {
+        self.contact(n)?.entry(id).filter(|e| e.draft)?.file().cloned()
+    }
+
+    /// The host has something else under the name of one of its parts. It has a new key now, and so other names, and goes again.
+    pub fn sealed_anew(&mut self, n: u32, id: &Id, new: File, parts: Sealed) {
+        let Ok(i) = self.here(n) else { return };
+        let Some(e) = self.contacts[i].entry_mut(id).filter(|e| e.draft) else { return };
+        let Body::Said(What::File { file, .. }) = &mut e.body else { return };
+        let old = std::mem::replace(file, new.clone());
+        self.drop_parts(&old);
+        self.have(&new);
+        self.changed.extend(parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))));
+        self.keep(i, id);
+    }
+
     /// A file couldn't go, and that lies in this one file.
     pub fn upload_waits(&mut self, id: &Id, now: u64) {
         self.held.insert(*id, Trouble::again(self.held.get(id), now, HELD_MOST));
