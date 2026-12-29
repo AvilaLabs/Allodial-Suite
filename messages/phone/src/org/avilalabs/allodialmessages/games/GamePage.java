@@ -440,7 +440,7 @@ final class GamePage extends Page {
         words();
         if (leaving) return;
         root.removeCallbacks(home);
-        if (moved && !stays) root.postDelayed(home, 900);
+        if (moved && !stays) root.postDelayed(home, Look.moves() && board.note().isEmpty() ? 900 : 2400);
         if (e.optInt("seen") < e.optInt("steps") || e.optInt("steps") == 0) on.command("watched", n, id());
         on.command("looked", n);
         if (Games.over(e) && !cheered.equals(id())) {
@@ -478,6 +478,7 @@ final class GamePage extends Page {
             return;
         }
         String now = Games.status(e, who), why = Games.more(e, who);
+        if (why.isEmpty()) why = board.note();
         if (!now.contentEquals(status.getText())) {
             status.setText(now);
             Look.rise(status, 6);

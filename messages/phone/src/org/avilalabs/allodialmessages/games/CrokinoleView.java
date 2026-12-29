@@ -24,6 +24,7 @@ final class CrokinoleView extends FlickView {
     /** x, y and points of every disc on the board, or nothing. Ours are turned to us. */
     private float[][] discs = new float[2 * EACH][];
     /** How long ago a disc was taken off, and where it was: 1 taken off, 2 in the hole, 3 over the edge. */
+    private String note = "";
     private final float[][] gone = new float[2 * EACH][];
 
     private Bitmap board, cloth;
@@ -197,11 +198,16 @@ final class CrokinoleView extends FlickView {
 
     @Override float linger() { return .45f; }
 
+    @Override String note() { return turn() ? "" : note; }
+
     @Override void launch(Step s) {
         if (s != null) read(s.before);
         for (int i = 0; i < gone.length; i++) gone[i] = null;
         up.set(0);
         aiming = sliding = false;
+        note = "";
+        if (ours) for (int[] one : track.events) if (one[1] == Step.Track.TABLE && ours(one[2]))
+            note = one[3] == 1 ? "It has to touch one of theirs, so it came off." : "It lay on the outer line, so it came off.";
         sound(Tones.CLACK, .3f, .8f);
         if (ours) feel(false);
     }
@@ -470,7 +476,8 @@ final class CrokinoleView extends FlickView {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(2 * d);
                 p.setColor(color(R.color.accent));
-                c.drawRoundRect(x + d, top + d, x + w - d, top + high - d, 15 * d, 15 * d, p);
+                float in = lying() ? d : 4 * d; // On the cloth, a ring at the very edge would melt into it.
+                c.drawRoundRect(x + in, top + in, x + w - in, top + high - in, 16 * d - in, 16 * d - in, p);
                 p.setStyle(Paint.Style.FILL);
             }
             font(13 * sp, 550, color(R.color.ink), Paint.Align.LEFT);

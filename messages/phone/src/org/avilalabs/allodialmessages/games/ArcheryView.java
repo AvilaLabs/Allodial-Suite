@@ -385,6 +385,9 @@ final class ArcheryView extends FlickView {
                 near = Math.max(near, (float) (Math.log(left / far) / Math.log(NEAR / far)));
             }
             if (event >= track.events.length) flying = false;
+        } else if (phase == AFTER) {
+            // Without motion nobody went along with the arrow.
+            if (!Look.moves()) near = 1;
         } else if (phase == REST) {
             more |= back.tick(dt);
             near = back.at;

@@ -218,6 +218,10 @@ final class Games {
             : v.optString("round").equals("1") && e.optBoolean("turn") ? "Tap your cup to see your dice, then bid how many lie under both cups." : LiarView.told(v, name);
         if (v.optString("again").equals("1")) return (e.optBoolean("turn") ? "Into your store, so you go" : "Into the store, so " + name + " goes") + " again.";
         if (v.optString("last").equals("1") && e.optInt("game") == CUPS) return "The last two throws.";
+        if (e.optInt("game") == MANCALA && e.optBoolean("turn")) {
+            String[] pits = v.optString("pits").split(",", -1);
+            if (pits.length > 6 && pits[6].isEmpty()) return "Tap one of your pits. They have the light rims.";
+        }
         return "";
     }
 
@@ -299,9 +303,9 @@ final class Games {
                 return h < pars.length ? "Hole " + (h + 1) + " of " + pars.length + ", par " + pars[h] + "." : "";
             }
             default -> {
-                if (!turn || v.optString("discs").isEmpty()) return "";
-                for (String d : v.optString("discs").split(" ")) if (Integer.parseInt(d.substring(0, d.indexOf(','))) / 8 != v.optInt("side")) return "You have to touch one of theirs.";
-                return "Their side is empty, so aim for the middle.";
+                if (!turn) return "";
+                for (String d : v.optString("discs").split(" ")) if (!d.isEmpty() && Integer.parseInt(d.substring(0, d.indexOf(','))) / 8 != v.optInt("side")) return "You have to touch one of theirs.";
+                return "None of theirs is on the board, so aim for the middle.";
             }
         }
     }

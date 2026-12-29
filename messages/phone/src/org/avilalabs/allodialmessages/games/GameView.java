@@ -56,6 +56,9 @@ abstract class GameView extends View {
     /** True if it wants all the room there is, and lays everything out in it by itself. The buttons then lie over its lower end. */
     boolean whole() { return false; }
 
+    /** What has to be said about the last move, if the rules have nothing to say. */
+    String note() { return ""; }
+
     /** A picture of it is made for both, so it calls us by our name. Null when that is done. */
     void picture(String me) { }
 

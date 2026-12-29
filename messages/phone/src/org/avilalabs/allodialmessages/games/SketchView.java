@@ -600,7 +600,7 @@ final class SketchView extends GameView {
             }));
         } else if (guesses()) {
             to.accept(Look.pill(on, Look.SOFT, "Watch again", this::watch));
-            to.accept(Look.pill(on, Look.SOFT, "Give up", () -> {
+            to.accept(Look.pill(on, Look.SOFT, "Show the word", () -> {
                 if (!guesses()) return;
                 row.clear();
                 aim();

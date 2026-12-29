@@ -191,7 +191,7 @@ abstract class FlickView extends GameView {
             return true;
         }
         if (phase == AFTER) {
-            wait -= dt;
+            wait -= real; // Without motion too, how it ended is there to be seen.
             if (wait > 0) return true;
             // How it ended stays there until the next move, or the game as it is now, has come.
             if (done) return more;
