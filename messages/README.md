@@ -1,6 +1,6 @@
 # Trying out Allodial Messages
 
-Everything here uses test words that everybody knows. Write nothing private. How it works and what it doesn't do is in
+This is a first version that nobody outside has checked, so write nothing that has to stay private. How it works and what it doesn't do is in
 [docs/MESSAGES.md](../docs/MESSAGES.md).
 
 You need a host, which is a program on your computer, and two people. A person is the app on a phone or a program in the terminal.
@@ -12,8 +12,14 @@ You need a host, which is a program on your computer, and two people. A person i
 cargo run --release -p suite-messages-run -- host FOLDER 7600
 ```
 
-Your messages are kept in the folder, sealed. Only programs on the same computer can connect. With `near` at the end, everybody in your own
-network can too, and the connection isn't protected.
+Your messages are kept in the folder, sealed. Only programs on the same computer can connect.
+
+To let phones reach it, write the address of the computer at the end, such as `192.168.1.20` or `home.example`. The host prints a code then, as letters and as a
+picture to scan. The connection is protected, and only somebody with the code gets an answer. Your firewall has to let the port through.
+
+```
+cargo run --release -p suite-messages-run -- host FOLDER 7600 192.168.1.20
+```
 
 
 ## The app
@@ -33,18 +39,15 @@ adb -s SERIAL install target/messages-phone/messages.apk
 adb -s SERIAL reverse tcp:7600 tcp:7600
 ```
 
-The last line lets the phone reach the host through the cable, and has to be repeated each time you plug it in. Then `127.0.0.1:7600` in the
-app is right. Do the same with the second phone, and take another number there.
+The last line is only for a phone that reaches the host through the cable. Start the host with the address `127.0.0.1` for that, and repeat the line each time
+you plug the phone in.
 
-Without the cable, start the host with `near`, write the address of the computer in your network with `:7600` behind it, and tick the box
-under it. Your firewall has to let the port through.
+1. When the app starts, scan the code that the host printed, or paste its letters. Then create a key, or type the words of one that you have.
+2. On the first phone tap the plus and *Show my code*.
+3. On the second tap the plus and *Scan their code*. If it is new, scan that code at its first start.
 
-1. On the first phone tap *Invite*, write a name and make the invitation.
-2. On the second tap *Answer an invitation*, write a name and scan the code.
-3. The second phone shows a code now. On the first, tap *Scan their code after that*.
-
-The build is signed with a key that is made on the spot and is only good for this. It can be debugged, so somebody with a cable and an unlocked phone can
-read its notes.
+The build is signed with a key that is made on the spot and is only good for this. A build for the emulator can be debugged, which means that
+somebody with a cable can read its notes. One for a phone can't.
 
 
 ## A person in the terminal

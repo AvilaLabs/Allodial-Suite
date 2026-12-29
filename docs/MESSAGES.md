@@ -129,9 +129,9 @@ off is refused.
 **What you see** under a message is one of three things. It is on its way. It is at the host, which means that your phone read it back from there. Or
 it arrived, which means that the other phone has written it down. It doesn't say whether the person has looked at it.
 
-**Changing a message.** For an hour you can give a text other words, up to ten times, or take back a text, a picture or a file. The other
+**Changing a message.** For an hour you can give a text other words, up to ten times, and for a day you can unsend a text, a picture or a file. The other
 phone puts the new text in place and keeps what it said before, so nobody can change what you agreed to without you seeing it. What is
-taken back is erased on both phones, and a line says that something was there. The hour is counted by the clock of the messages.
+unsent is erased on both phones, and a line says that something was there. The time is counted by the clock of the messages.
 Erasing works because the other program goes along with it, so it doesn't help against somebody whose program keeps everything.
 
 **Voice messages** begin when you tap the microphone, and you can listen to one before you send it. The app asks for the
@@ -200,14 +200,27 @@ What a dishonest host can do is hold things back. It can lose every block or onl
 there when it reads the lane. If the host shows different things to different people, a message just doesn't arrive, and it is shown
 like that.
 
-**What is missing in the host.** All of this works over the requests that there are. Four things would make it better.
+**What is missing in the host.** All of this works over the requests that there are. Three things would make it better.
 
 - A request to add a block at the end of a common lane. Now a program asks for a number, and has to try again if somebody was faster.
 - Some limit on writing. Anybody who can reach the host can fill the lane with rubbish, or put a block under the last number there is so
   that nobody can write after it. The programs then go on in a second lane, and there are 64 for a day. After that the messages of that day stop.
 - A way to remove old days.
-- Protection for the connection. In this version the host has to be on the same computer, on the other end of a USB cable, or in your own network,
-  and whoever runs that network sees what the host sees.
+
+**The connection** to a host that isn't on the same computer is protected. The host gives out a code with its address, its key and a pass. It follows the
+pattern NKpsk0 of Noise, with secp256k1 and the hashes that Bitcoin uses. Whoever watches the network sees bytes that look random, how many there are, and
+when. Without the pass the host doesn't answer at all, and nobody else can pose as the host. Everybody on a host has the same pass, so it doesn't say who
+you are. An invitation carries the code of the host too, so whoever gets one can use the host.
+
+
+**While the app is closed** it goes on reading by itself, if you want that. Other messengers have Google wake the phone, and then Google learns when somebody gets a
+message. Here nobody is asked. You can choose between two ways, and until you do, messages only come while the app is open.
+
+- *Right away* keeps the phone from sleeping.
+- *Every few minutes* lets it sleep. Android wakes the app about every ten minutes, and less often when the phone has been lying still for long.
+
+Both take part in the common lane as if the app were open. With the second one the host can see the gaps, and so when your phone is asleep. A
+notification says who wrote and not what, and you can make it say more or less. We haven't measured yet what this does to the battery.
 
 
 ## 7. Old messages
@@ -309,8 +322,8 @@ Nothing has to change for what is described here. Three changes would make it be
 
 The Allodial Key app on the phone has the cable, and Messages doesn't. For the two to work together the app needs an intent that takes one request of the
 table in its DESIGN.md section 7 from Messages, passes it to the device, and gives the answer back. It should take only `authority_get_watchonly`, `authority_get_everyday`
-and `authority_replace` for the wallets CHAT and SEAL, and `authority_sign` for contexts that begin with `chat/`. Until then the program has a device made of software in
-it, with public test words, and says so.
+and `authority_replace` for the wallets CHAT and SEAL, and `authority_sign` for contexts that begin with `chat/`. Until then you type the words of your key into
+the app when it needs them.
 
 
 ## 12. Room for later
@@ -325,13 +338,15 @@ Every record has a kind, and a program that doesn't know one says so in its plac
 
 ## 13. What is built
 
-This is a first version for trying out. It takes only four public sets of test words, and a page of the app stands in for the device. So
-everybody who knows the words can read what you write. [How to run it](../messages/README.md) is described next to the code.
+This is a first version, and nobody outside has checked it. You create a key in the app or type the words of one that you have. The app forgets the words after
+that, and asks for them again when you prove a message or open old ones. You type them on keys that belong to the app, so no other keyboard sees
+them. You can also look around with public test words. Everybody who knows those can read what you write with them. [How to run it](../messages/README.md) is described next to the code.
 
 | Part | State |
 |---|---|
 | Invitations, scanning both ways, four words | built |
-| Prove it | built, with a device in software |
+| Prove it | built. You type your words for it |
+| A key of your own, and a protected connection to a host anywhere | built |
 | Text, replies, reactions, effects, pictures, files, disappearing messages | built |
 | Changing and taking back, voice messages, search, forwarding, pinned and muted people | built |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
@@ -339,7 +354,7 @@ everybody who knows the words can read what you write. [How to run it](../messag
 | Nine games | built. Eight ball and cups can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |
-| Messages while the app is closed | not built. The app works while it is open |
+| Messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |
 
 **Which parts follow something known.** The Double Ratchet with sealed headers, the Noise patterns IX and IK, commitments before a short
 comparison, sending at random times as in Loopix, BIP32, BIP39, BIP340 and Bech32m are other people's work. Our choice of curve and hash
@@ -347,6 +362,7 @@ in them is not what most people use, so tests by others don't cover it. These ar
 
 - The common lane, how a second one is chosen when somebody fills it, and the public notices for pictures.
 - The random bytes and the tag in front of each block.
+- The exact form of the protected connection.
 - What happens after an old copy of the notes is put back.
 - The address book, and the check of each contact against the day they were added.
 - Sealing old messages, and a new key each time they are opened.
@@ -378,6 +394,8 @@ device. So nobody has yet felt the vibration, heard the sounds, or measured how 
 - A contact could end a conversation by claiming that an invitation was used. That only counts before it has begun.
 - A new phone that found an empty address book said nothing about it. Now it does, and each contact's page shows if they aren't in the book yet.
 - The time for disappearing messages was forgotten when Android rebuilt the screen, so somebody could think it was on. It is kept now.
+- Whoever pasted an invitation at the first start was told that they had checked the other person face to face. Now that is only said if you scanned the code
+  on their phone.
 
 **What is still weak.**
 
@@ -385,7 +403,7 @@ device. So nobody has yet felt the vibration, heard the sounds, or measured how 
 - On a small host, somebody who watches for weeks when programs come and go can guess who belongs together.
 - The first meeting trusts the phone. If it is already hacked, it can give a wrong key for the device (section 11).
 - A contact can send so many messages that your phone gets full. You can remove the contact.
-- The connection to the host has no protection of its own yet.
+- Typing your words into a phone is as safe as the phone is. A device that keeps them away from it isn't connected yet.
 - A conversation that wasn't compared can still be used. The app says so under the name.
 
 Some limits are 140 contacts, 60 MB for a file, and 30 days that the host is read back. Whoever is away for longer misses what was written before that,

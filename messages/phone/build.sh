@@ -4,6 +4,7 @@
 #   build.sh [phone|emulator]     both kinds of processor if nothing is given
 #
 # The app is signed with a key that is made here and is only good for trying it out. OUT says where everything goes.
+# Only a build for the emulator alone can be debugged. With such a one on a real phone, a cable would be enough to read the notes.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK="${ANDROID_SDK:-$HOME/Android/Sdk}"
@@ -14,9 +15,10 @@ export JAVA_HOME="${JDK:-$HOME/Android/jdk21}"
 export PATH="$JAVA_HOME/bin:$PATH"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/../../target}"
 OUT="${OUT:-$CARGO_TARGET_DIR/messages-phone}"
+debug=()
 case "${1:-both}" in
     phone) kinds="arm64-v8a:aarch64-linux-android" ;;
-    emulator) kinds="x86_64:x86_64-linux-android" ;;
+    emulator) kinds="x86_64:x86_64-linux-android" debug=(--debug-mode) ;;
     both) kinds="arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android" ;;
     *) echo "build.sh [phone|emulator]"; exit 1 ;;
 esac
@@ -26,7 +28,7 @@ cd "$OUT/work"
 
 # the resources, and R.java
 "$TOOLS/aapt2" compile --dir "$HERE/res" -o res.zip
-"$TOOLS/aapt2" link -o base.apk -I "$PLATFORM" --manifest "$HERE/AndroidManifest.xml" --java gen --debug-mode \
+"$TOOLS/aapt2" link -o base.apk -I "$PLATFORM" --manifest "$HERE/AndroidManifest.xml" --java gen "${debug[@]}" \
     --min-sdk-version 30 --target-sdk-version 36 --version-code 1 --version-name 0.0.1 res.zip
 
 # the code

@@ -511,7 +511,8 @@ public final class MainActivity extends Activity {
     /** To the browser, or to what writes mails. */
     void outside(Uri to) {
         String s = to.getScheme();
-        if (!"https".equals(s) && !"http".equals(s) && !"mailto".equals(s)) return;
+        // The phone and the messages only open with the number in them. Nothing is called or sent before somebody presses it there.
+        if (s == null || !java.util.Set.of("https", "http", "mailto", "tel", "sms").contains(s)) return;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, to).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException e) {
