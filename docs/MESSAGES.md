@@ -239,14 +239,17 @@ when. Without the pass the host doesn't answer at all, and nobody else can pose 
 you are. An invitation carries the code of the host too, so whoever gets one can use the host.
 
 
-**While the app is closed** it goes on reading by itself, if you want that. Other messengers have Google wake the phone, and then Google learns when somebody gets a
-message. Here nobody is asked. You can choose between two ways, and until you do, messages only come while the app is open.
+**While the app is closed** it goes on receiving. Other messengers have Google wake the phone, and then Google learns when somebody gets a
+message. Here nobody is asked. You can choose between three ways.
 
-- *Right away* keeps the phone from sleeping.
-- *Every few minutes* lets it sleep. Android wakes the app about every ten minutes, and less often when the phone has been lying still for long.
+- *Calls right away, messages every few minutes* is how a new app begins. The phone sleeps, and a quiet connection to the host stays open that
+  rings when somebody calls. Messages are read about every ten to fifteen minutes. [Calls](CALLS.md) describes it in section 4.
+- *Everything right away* keeps the phone from sleeping, which takes more of the battery.
+- *Only while it is open* ends all of it when you close the app.
 
-Both take part in the common lane as if the app were open. With the second one the host can see the gaps, and so when your phone is asleep. A
-notification says who wrote and not what, and you can make it say more or less. We haven't measured yet what this does to the battery.
+Android asks you to agree that the app may stay connected, and the app says so after your first contact. While the phone is awake the app takes part
+in the common lane as if it were open. With the first way the host can see the gaps, and so when your phone is asleep. A notification says who wrote
+and not what, and you can make it say more or less. We haven't measured yet what this does to the battery.
 
 
 ## 7. Old messages
@@ -443,7 +446,7 @@ them. You can also look around with public test words. Everybody who knows those
 | Twenty games | built. Eight ball, cups, letter blocks, draw and guess, archery, darts, basketball, mini golf and crokinole can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |
-| Messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |
+| Calls and messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |
 
 **Which parts follow something known.** The Double Ratchet with sealed headers, the Noise patterns IX and IK, commitments before a short
 comparison, sending at random times as in Loopix, BIP32, BIP39, BIP340 and Bech32m are other people's work. Our choice of curve and hash

@@ -78,23 +78,77 @@ that these two connections are in a call, whatever we do about ringing. That is 
 blocks in the lane, and one of them rings. Nobody asks for a bell of their own, so the bell doesn't tell the host whom it is for.
 
 - *How long it takes.* The caller connects, and the block goes out on connections that are open already. That is three to four trips to the host and back, or some tenths of a second.
-- *The others on the host* get the block too, and could learn that somebody is being called. So the host rings with random bytes as well, ten minutes apart on average and at random times. Only the host knows
-  which ones are real.
+- *The others on the host* get the block too, and could learn that somebody is being called. So the host rings with random bytes as well, twenty minutes apart on average and at random times. Only the host knows
+  which ones are real. Each of them wakes every sleeping phone for a moment, which is why there aren't more.
 - *Bounds.* A connection may ring once in three seconds and the whole host sixty times a minute. The last sixteen are kept for 45 seconds, so a phone that had just lost its connection still rings.
 
 A line about the call also goes through the conversation as a record like any other, of kind 44. It is what shows *Missed call* later, and it rings by itself if it comes within 45 seconds and the bell didn't.
 
-**A phone that is asleep.** Android stops the network of an app some time after the phone was put down [11]. There are three cases.
-
-| How the app receives | What happens |
-|---|---|
-| Right away | It rings at once. The phone doesn't sleep, which costs battery |
-| Every few minutes | The connection for the bell stays open while the phone sleeps, and a packet on it wakes the phone. For this the person has to exempt the app from battery optimization, and Android's rules allow asking for it when a messenger doesn't use Google's push service [11]. Without the exemption it rings only if the phone happens to be awake, and shows *Missed call* otherwise |
-| Only while open | It doesn't ring. The caller is told that the phone doesn't answer |
-
-Conversations, a messenger for Android that uses XMPP, has worked like the second one for years. We have only tried it on an emulator, and how reliably a certain phone wakes up has to be tested on that phone.
+**"Ringing" means that it rings.** The caller sees *Calling* until the other phone has said that it shows the call, and the app says so only after Android has taken the notification and may show it. After 12 seconds without that the page says *Can't reach their phone* and goes on trying. If nothing
+comes of it, the caller can leave a voice message with one button, and the other side finds the missed call when their phone is back. If the other phone is on silent, on Do Not Disturb, or has muted you, you still see *Ringing*, so nobody finds that out by calling. A phone shows a call only after
+it has heard something from the caller, so it never rings for a call that is over.
 
 If both call each other at the same moment, they are connected without ringing.
+
+### Why other messengers miss calls
+
+We read what people and developers wrote in the public issues of Signal for Android, and Android's own rules.
+
+| What happens | Where it is described | What we do about it |
+|---|---|---|
+| Android or the maker of the phone holds back the push message from Google because of battery optimization | Signal's developers name this as the most common cause [23], and it is one of the causes in [24] | No push message. The app asks for the exemption from battery optimization and notices when it is gone |
+| The message about the call comes more than a minute late, and is then shown as a missed call | [24] | The ring has a way of its own, and doesn't wait behind messages |
+| The clocks of the two phones are minutes apart, so a new call looks like an old one | [7] | The time in a ring isn't compared with the phone's clock. The host keeps a ring for 45 seconds, and that is what counts |
+| The connection is dead and nobody notices, once or twice a day until the network changes | [25], on phones without Google's services | The host has to say something at an agreed time. If it doesn't, the app connects again |
+| It rings, but nothing is on the screen, or it is on the screen and makes no sound | [26], [27] | The app looks whether Android would show and sound a call, and says what is wrong |
+| The maker ends apps by rules of its own | [28] has a list by maker. Samsung, Xiaomi, OnePlus and Huawei do it most, and Google's own phones don't | The app can't see it. On phones of these makers it says where to look |
+
+### A phone that is asleep
+
+Android stops the network of an app some time after the phone was put down, and wakes it only every now and then. An app that the person exempts from battery optimization may keep its network, and Android accepts asking for that from a messenger that doesn't use Google's push service [11].
+
+**How it stays reachable.** The app has one open connection to its host, on which nothing is sent. The phone sleeps. When the host sends something on it, the radio wakes the phone, the app gets some seconds, and it rings.
+
+**How long it can be quiet.** Networks in between forget a connection on which nothing happens. Of 73 mobile networks in a study from 2011, 11 did so within ten minutes, and 48 kept it for more than half an hour [29]. So the app finds out for each network what it allows. It begins with 100 seconds and tries 4, 9 and 15 minutes
+on a second connection, while the first one goes on with what is known to work. No call is missed for finding out. At the agreed time the host answers on its own, so its answer wakes the phone and no alarm is needed.
+
+**What brings it back.**
+
+- If the answer doesn't come, an alarm wakes the phone shortly after, and the app connects again.
+- Another network, the end of the time in which Android held the network back, and turning on the screen make it look right away.
+- Android starts it again after it was ended, after an update and after a restart of the phone.
+
+**What it costs.** With 15 minutes and the random rings that is some 140 short wakeups a day by our count. Nobody has measured what that does to a battery.
+
+**Three ways to receive.**
+
+| *Receive messages* | While the phone sleeps |
+|---|---|
+| Calls right away, messages every few minutes | This is how a new app begins. Calls ring at once, and messages come within about a quarter of an hour. Ringing the bell for messages too would show the host when somebody writes one |
+| Everything right away | The phone doesn't sleep, which takes much more of the battery |
+| Only while it is open | Nothing comes, and callers are told that the phone can't be reached |
+
+**The app checks itself.** After the first contact it asks once for what Android wants to have allowed. Later it only speaks up when something that worked is gone, with one button that leads to the right page. *Settings, Calls, Does this phone ring?* lists everything that stands in the way, also Do Not Disturb and silent mode, and
+lets the host call the phone after 20 seconds to try it.
+
+### What can't be promised
+
+- A phone that is off or without a network doesn't ring.
+- After a restart the app can't read its key until you have unlocked the phone once. Some phones restart at night for an update.
+- If you force the app to stop in Android's settings, Android doesn't let it start until you open it.
+- If the host loses its power without a word, the app finds out at the next agreed time, after 15 minutes at most and a little more. The same is true for a network that forgets a connection earlier than it used to.
+- Without the exemption from battery optimization the phone rings only when it happens to be awake.
+- The rules that some makers add can end the app in spite of all this.
+
+### What Google's push service would add
+
+Phones with Google's services keep a connection to Google anyway, and Google can wake the phone over it. A host could ask for that as a second bell. It would help on phones on which the exemption is refused, or on which the maker ends our app but leaves Google's services alone. It isn't a cure, since Signal uses it and has the
+problems above. Android may also deliver such messages late if they don't lead to a notification [30].
+
+Google would learn from which project a push message comes, for which installation of the app it is, and when. Google says that it keeps the identifier of the installation until it is told to delete it [31]. A letter by a US senator says that governments have asked Apple and Google for such records, which can show which app got a message, when, and the phone
+and the account it belongs to [32]. The words of a message wouldn't be in it. With random rings the times would say less, but not that somebody uses this app. Every host would also need access to one common project at Google, or a server of ours in between, and Google could turn it off for everybody.
+
+We haven't built it. If the way above turns out to fail on certain phones, it could be offered for them, off unless somebody turns it on.
 
 
 ## 5. How the two find each other
@@ -205,7 +259,7 @@ The ideas are from Google Congestion Control [19], SCReAM [20], NADA [21], BBR a
 The call page follows what people know. The other person fills the screen, your own picture is small and can be moved to any corner, and the buttons fade away after some seconds.
 Leaving the page makes the call a small window. A call that rings is shown over the lock screen, with the name only if notifications may show who wrote.
 
-The phone rings right away if *Receive messages* is set to *Right away*. With *Every few minutes* a call that comes while the phone sleeps can be over before the app looks, and is then told as a missed one. With *Only while it is open* nothing rings once the app is closed.
+Section 4 says when the phone rings. Somebody whose conversation you have muted can still call you. The call is then shown without a sound, and they aren't told.
 
 The microphone and the camera are only on during a call, and never before you tapped *Call* or *Answer*. While it rings the other side gets nothing, not even that a picture could be sent.
 
@@ -216,7 +270,7 @@ The microphone and the camera are only on during a call, and never before you ta
 - The host and whoever watches the networks learn that there is a call (section 6). Only constant traffic between everybody could hide that, and phones can't afford it.
 - A hacked phone hears and sees everything.
 - The other person can record the call.
-- A phone that sleeps, from an app that Android restricts, doesn't ring. Some makers are stricter than Android itself.
+- Some phones can't be reached at all times. Section 4 says which.
 - Behind two networks that give every connection another port, the direct way doesn't work and the call stays on the server.
 
 
@@ -226,7 +280,8 @@ The microphone and the camera are only on during a call, and never before you ta
 |---|---|
 | The transport, the meeting point in the host, ringing through the lane | built, tested without a phone |
 | Calls between two programs and the page for a computer | built, tried on one computer with sound and pictures that the page makes itself |
-| The app: call page, camera, codecs, ringing, small window | built, tried in an emulator, not on a real phone |
+| The app: call page, camera, codecs, ringing, small window | built, tried in an emulator, and for a few calls on one phone |
+| Ringing while the phone sleeps, asking for what it needs, the call for trying | built, tried in an emulator, not on a real phone that slept |
 | Going directly | built, tried in the simulator only |
 | Going over the protected connection where UDP is blocked | built, tried between two programs |
 
@@ -276,10 +331,29 @@ killed in the middle of a call.
 
 The emulator has no chip for video, so its processors encode, decode and draw everything and can't keep up. The app then takes fewer pictures, which isn't enough there. So the row for video says nothing good or bad about a phone, and it is the first thing to measure on a real one.
 
-**Nobody has tried yet** how it sounds and feels, whether there is an echo, how warm the phone gets, what it does to the battery, how the hardware codecs of real phones behave, and how it does on real Wi-Fi and mobile networks. There is no comparison with FaceTime or Signal on the same
+**On a real phone.** A Pixel 10 Pro and a browser on a laptop have called each other over the Wi-Fi of a home, with voice and with video, through a host on the laptop. Both kinds worked, and the picture was smooth to the eye. It shows that the camera, the codecs, the microphone and the speaker of this
+phone work with the app. It doesn't show more than that. It was one phone in one Wi-Fi on one occasion, nothing was measured, and it wasn't asleep.
+
+**A phone that sleeps, in the emulator.** `messages/phone/try_sleep.mjs` puts Android 15 into its deepest sleep by command, which takes the network from ordinary apps and holds back their alarms, and then lets somebody call. The time is from the start of the call until the caller sees *Ringing*. The host was on
+the same laptop, so a real network adds its own delay.
+
+| | What came out |
+|---|---|
+| Asleep, also as an app that is hardly used, with battery saver or with data saver | rings after 0.1 to 0.7 s |
+| All connections went dead without a word | noticed after 112 to 115 s, as the app was still learning and waited 100 s at most. The next call rang |
+| From Wi-Fi to mobile data and back | rings |
+| No network | the caller is told after 45 s, and the missed call is shown 0.8 s after the network was back |
+| The host was gone for 20 s | connected again after 8 s |
+| The app was ended by the system, updated, or the phone was restarted | it runs again by itself, and rings |
+| Ten quiet minutes | the phone still slept, the app kept it awake four times for 3 s, and the call after that rang |
+| Without the permission for notifications | the caller never sees *Ringing* |
+
+The processor of an emulator never stops, though. Whether a packet wakes a certain phone, how long that takes, and what a night costs has to be measured on a phone.
+
+**Nobody has measured or tried yet** whether there is an echo, how warm the phone gets, what it does to the battery, how the codecs of other phones behave, how a phone rings after a night in a pocket, and how it does in bad Wi-Fi and in mobile networks. There is no comparison with FaceTime or Signal on the same
 network, so we don't say that it is as good.
 
-**Known weaknesses.** Contacts that are muted still ring. If the app is open when a call comes in, Android shows its own notification on top of the call page for as long as it rings. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back.
+**Known weaknesses.** If the app is open when a call comes in, Android shows its own notification on top of the call page for as long as it rings. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back.
 
 
 ## Sources
@@ -306,3 +380,13 @@ network, so we don't say that it is as good.
 20. RFC 8298
 21. RFC 8698
 22. RFC 4594 names the marks, and RFC 8325 says what Wi-Fi does with them
+23. github.com/signalapp/Signal-Android, issue 11023, an answer by a developer in 2021
+24. github.com/signalapp/Signal-Android, issue 13613, with answers by a developer in 2024
+25. github.com/signalapp/Signal-Android, issue 7638
+26. github.com/signalapp/Signal-Android, issue 13512
+27. github.com/signalapp/Signal-Android, issue 11972
+28. dontkillmyapp.com, read in December 2026
+29. Wang, Qian, Xu, Mao and Zhang, *An Untold Story of Middleboxes in Cellular Networks*, SIGCOMM 2011, table 5
+30. Firebase, *Set and manage Android message priority*, and Android developers, *Power management resource limits*
+31. Firebase, *Privacy and Security in Firebase*, firebase.google.com/support/privacy, read in December 2026
+32. Wyden, letter to the US Attorney General of 6 December 2023, and the press release with it on wyden.senate.gov
