@@ -84,6 +84,24 @@ fn the_receiver_finds_it_alone() {
     t.check();
 }
 
+/// The first one gets into a block, and the other phone only ever hears of the second.
+#[test]
+fn the_receiver_hears_only_of_a_later_version() {
+    let mut t = Two::rich(100_000);
+    let id = t.a.pay(1, 20_000).unwrap();
+    t.a.send(&mut t.w);
+    t.w.mine(1);
+    t.a.purse.out().iter().for_each(|o| t.a.purse.handed(o.0));
+    t.a.act(Want::Raise(id), 12_000, None).unwrap();
+    t.b.sync(&t.w);
+    assert_eq!(t.b.have(), 120_000);
+    t.talk();
+    assert_eq!((state(&t.b, &id), t.b.have()), (State::InBlock(1), 120_000));
+    assert_eq!(t.b.purse.payments().filter(|p| p.1.who.is_some()).count(), 1);
+    t.sync();
+    t.check();
+}
+
 #[test]
 fn asking_paying_and_declining() {
     let mut t = Two::rich(100_000);

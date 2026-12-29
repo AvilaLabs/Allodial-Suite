@@ -375,6 +375,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "suite-pay-run"
+version = "0.0.1"
+dependencies = [
+ "hmac",
+ "sha2",
+ "suite-core",
+ "suite-pay",
+]
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

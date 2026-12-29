@@ -69,7 +69,7 @@ impl World {
         let block = Block { header: first, txs: vec![] };
         let made = HashMap::from([(first.id(), Made { block, raw: vec![], filter: vec![0] })]);
         let mut w = World { made, best: vec![first.id()], pool: vec![], time: first.time(), salt: 0, floor: 0 };
-        w.mine(5);
+        w.mine(16);
         w
     }
 
@@ -90,6 +90,14 @@ impl World {
             c.extend(t.outs.iter().enumerate().map(|(n, o)| (Point { tx: id, n: n as u32 }, o.clone())));
         }
         c
+    }
+
+    pub fn block(&self, height: u32) -> Block {
+        Block::read(&self.made[&self.best[height as usize]].raw).unwrap()
+    }
+
+    pub fn filter(&self, height: u32) -> Vec<u8> {
+        self.made[&self.best[height as usize]].filter.clone()
     }
 
     pub fn in_chain(&self, tx: &Hash) -> Option<u32> {

@@ -1284,18 +1284,25 @@ impl Rail for Wallet {
             None => !place.change && Some(place.generation) != self.now,
         };
         // One that was found in the chain before anybody told us about it.
-        let found = self.txs.contains_key(&txid).then(|| self.part_of(&txid).map(|p| *p.0)).flatten();
-        let used = |(i, p): (&Id, &Part)| p.script == out.script && *i != id && Some(*i) != found;
+        // It may be another version of this one.
+        let shares = |t: &Hash| self.txs[t].tx.ins.iter().any(|i| tx.ins.iter().any(|j| i.from == j.from));
+        let was_found = |(i, p): &(&Id, &Part)| {
+            let [t] = p.txs[..] else { return false };
+            let outs = 0..self.txs[&t].tx.outs.len() as u32;
+            p.kind == Kind::Came && p.script == out.script && shares(&t) && outs.into_iter().any(|n| **i == found_id(&t, n))
+        };
+        let found = self.parts.iter().find(was_found).map(|(i, p)| (*i, p.txs[0], p.amount));
+        let found_id = found.map(|f| f.0);
+        let used = |(i, p): (&Id, &Part)| p.script == out.script && *i != id && Some(*i) != found_id;
         if !theirs || self.parts.iter().any(used) {
             return bad(Bad::Address);
         }
-        if out.value != amount || amount < DUST {
+        if out.value != amount || amount < DUST || found.is_some_and(|f| f.2 != amount) {
             return bad(Bad::Amount);
         }
         let v = self.view();
-        let shares = |t: &Hash| self.txs[t].tx.ins.iter().any(|i| tx.ins.iter().any(|j| i.from == j.from));
         let other = |(i, p): (&Id, &Part)| {
-            *i != id && Some(*i) != found && p.txs.iter().any(|t| v.dead(t).is_none() && shares(t))
+            *i != id && Some(*i) != found_id && p.txs.iter().any(|t| v.dead(t).is_none() && shares(t))
         };
         if self.parts.iter().any(other) {
             return bad(Bad::SameCoins);
@@ -1323,7 +1330,11 @@ impl Rail for Wallet {
             Some(have) => have.coins = k.coins,
             None => _ = self.txs.insert(txid, k),
         }
-        if let Some(f) = found {
+        let mut txs = vec![txid];
+        if let Some((f, first, _)) = found {
+            if first != txid {
+                txs.insert(0, first);
+            }
             self.parts.remove(&f);
             self.found.retain(|x| x.1 != f);
         }
@@ -1340,7 +1351,7 @@ impl Rail for Wallet {
                 kind: Kind::Came,
                 amount,
                 script,
-                txs: vec![txid],
+                txs,
                 since,
                 back: false,
                 told: None,
