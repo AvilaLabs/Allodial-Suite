@@ -7,9 +7,9 @@ import org.json.JSONObject;
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
         SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13;
-    static final int ARCHERY = 17;
+    static final int ARCHERY = 17, DARTS = 18;
     static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
-        ARCHERY};
+        ARCHERY, DARTS};
 
     private Games() { }
 
@@ -17,7 +17,7 @@ final class Games {
     static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS; }
 
     /** Whether something flies or rolls as soon as the finger lets go. */
-    static boolean flies(int kind) { return kind == ARCHERY; }
+    static boolean flies(int kind) { return kind == ARCHERY || kind == DARTS; }
 
     /** Whether there is something to watch in a move that the rules work out. */
     static boolean rolls(int kind) { return kind == EIGHT || kind == CUPS || flies(kind); }
@@ -40,6 +40,7 @@ final class Games {
             case HUNT -> "Word hunt";
             case BLOCKS -> "Letter blocks";
             case ARCHERY -> "Archery";
+            case DARTS -> "Darts";
             default -> "A new game";
         };
     }
@@ -75,6 +76,9 @@ final class Games {
             case ARCHERY -> new String[] {"Pull the string down, move the sight, and let go before your arm gets tired.",
                 "Aim against the wind. You both get the same one, and it changes with every arrow.",
                 "Three rounds of three arrows, each farther away. You see each other's arrows after every round."};
+            case DARTS -> new String[] {"Flick up to throw. How fast you flick decides how high the dart lands.",
+                "You both start with 301, and each turn has three darts. The narrow outer ring counts double, the inner one three times.",
+                "You have to end at exactly zero. If you throw too much, the turn doesn't count."};
             default -> new String[0];
         };
     }
@@ -93,6 +97,7 @@ final class Games {
             case HUNT -> new HuntView(on);
             case BLOCKS -> new BlocksView(on);
             case ARCHERY -> new ArcheryView(on);
+            case DARTS -> new DartsView(on);
             default -> new FiveView(on);
         };
     }
@@ -148,6 +153,7 @@ final class Games {
             case "stones", "boxes" -> count(e, v);
             case "words" -> points(v);
             case "points" -> hits(v);
+            case "zero" -> won ? "You got to zero first." : name + " got to zero first.";
             case "changed" -> e.optInt("game") >= ARCHERY ? won ? name + "'s phone showed something else than it sent first." : "This phone showed something else than it sent first."
                 : won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
             default -> "";
@@ -159,6 +165,7 @@ final class Games {
             default -> "";
         };
         if (e.optInt("game") == ARCHERY && !e.optBoolean("tossing")) return archery(v, name);
+        if (e.optInt("game") == DARTS && !e.optBoolean("tossing")) return darts(e.optBoolean("turn"), v, name);
         if (e.optBoolean("tossing")) return "It goes on when " + name + "'s phone has answered.";
         if (e.optInt("game") == CHESS && v.optString("offered").equals("1"))
             return e.optBoolean("turn") ? name + " offers a draw." : "You offered a draw.";
@@ -222,6 +229,13 @@ final class Games {
             case "wait" -> "You see all the arrows when " + name + " has shot too.";
             default -> "It goes on when " + name + "'s phone has answered.";
         };
+    }
+
+    /** What there is to know before the next dart. */
+    private static String darts(boolean turn, JSONObject v, String name) {
+        int left = v.optInt("left");
+        if (left == 3 && v.optString(turn ? "their-last" : "last").equals("bust")) return turn ? name + " threw too much. That turn didn't count." : "That was too much. The turn didn't count.";
+        return !turn ? "" : left == 3 ? "Three darts." : left == 2 ? "Two darts left." : "One dart left.";
     }
 
     /** All that was shot, for both. */

@@ -47,6 +47,10 @@ pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut
             let near = |c: &i64| m.is_empty() || m.iter().any(|x| (x % 15 - c % 15).abs() < 2 && (x / 15 - c / 15).abs() < 2);
             pick((0..225).filter(|c| !m.contains(c) && near(c)).map(|c| vec![c as u8]).collect())
         }
+        18 => {
+            let (side, fast) = (below(560) as i16 - 280, 28_500 + below(4000) as u16);
+            Some([side.to_be_bytes(), fast.to_be_bytes()].concat())
+        }
         17 => Some((0..2).flat_map(|_| (below(3200) as i16 - 1600).to_be_bytes()).collect()),
         _ => None,
     }

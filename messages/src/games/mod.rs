@@ -13,6 +13,7 @@ mod board;
 mod chess;
 mod cover;
 mod cups;
+mod darts;
 mod demo;
 mod dots;
 mod draughts;
@@ -49,6 +50,7 @@ pub const SEVEN: u8 = 11;
 pub const HUNT: u8 = 12;
 pub const BLOCKS: u8 = 13;
 pub const ARCHERY: u8 = 17;
+pub const DARTS: u8 = 18;
 /// Goes up if a rule, the physics of any game or the list of words changes.
 pub const VERSION: u8 = 1;
 
@@ -73,6 +75,7 @@ pub fn name(kind: u8) -> Option<&'static str> {
         HUNT => "Word hunt",
         BLOCKS => "Letter blocks",
         ARCHERY => "Archery",
+        DARTS => "Darts",
         _ => return None,
     })
 }
@@ -167,7 +170,8 @@ games!(
     Dots(dots::Dots),
     Five(four::Five),
     Words(words::Words),
-    Archery(archery::Archery)
+    Archery(archery::Archery),
+    Darts(darts::Darts)
 );
 
 impl<T: Rules> Rules for Box<T> {
@@ -210,6 +214,7 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         HUNT => Game::Words(words::Words::new(Shape::Grid, seed)),
         BLOCKS => Game::Words(words::Words::new(Shape::Tiles, seed)),
         ARCHERY => Game::Archery(archery::Archery::new(seed)),
+        DARTS => Game::Darts(Default::default()),
         _ => return None,
     })
 }
