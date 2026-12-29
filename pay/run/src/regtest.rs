@@ -25,7 +25,15 @@ impl Core {
             .arg("-rpcbind=127.0.0.1")
             .arg("-rpcallowip=127.0.0.1")
             .arg(format!("-rpcport={}", port + 1))
-            .args(["-listen=1", "-listenonion=0", "-discover=0", "-dnsseed=0", "-fixedseeds=0", "-natpmp=0", "-connect=0"])
+            .args([
+                "-listen=1",
+                "-listenonion=0",
+                "-discover=0",
+                "-dnsseed=0",
+                "-fixedseeds=0",
+                "-natpmp=0",
+                "-connect=0",
+            ])
             .args(["-blockfilterindex=1", "-peerblockfilters=1", "-txindex=1", "-dbcache=8", "-maxmempool=5", "-par=1"])
             .args(["-fallbackfee=0.00002", "-debuglogfile=0", "-persistmempool=0", "-server=1"])
             .stdin(Stdio::null())

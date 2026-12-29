@@ -3,6 +3,8 @@
 
     python3 screens.py [browser]
 
+The page it draws has nothing in it but this file and the font of the app, so the browser runs without its sandbox.
+
 The colors and sizes are those of the app (messages/phone/res/values/colors.xml and Look.java). The people and amounts are made up.
 """
 import html, pathlib, re, shutil, subprocess, sys, tempfile
@@ -37,10 +39,11 @@ svg { width: 24px; height: 24px; stroke: currentColor; stroke-width: 1.7; stroke
 .card .how.good { color: var(--accent); font-weight: 550 }
 .card .how.bad { color: var(--red) }
 .row { display: flex; gap: 8px; margin-top: 12px }
-.pill { flex: 1; min-height: 44px; border-radius: 25px; display: grid; place-items: center; font-weight: 550; font-size: 15px; background: var(--on); padding: 0 12px; white-space: nowrap }
+.pill { flex: 1; min-height: 44px; border-radius: 25px; display: grid; place-items: center; font-weight: 550; font-size: 15px; background: var(--on); padding: 0 6px; white-space: nowrap }
 .pill.full { background: var(--accent); color: var(--on-accent) }
 .pill.big { min-height: 50px; font-size: 16px }
-.gone .sum { color: var(--dim); text-decoration: line-through; text-decoration-thickness: 1.5px }
+.gone .sum { color: var(--dim) }
+.gone .sum s { text-decoration-thickness: 1.5px }
 .write { display: flex; align-items: center; padding: 5px 10px 16px 6px; color: var(--mid); flex: none }
 .write i { width: 40px; display: grid; place-items: center }
 .field { flex: 1; height: 46px; border: 1px solid var(--line); border-radius: 23px; color: var(--dim); padding: 0 16px; display: flex; align-items: center; justify-content: space-between; margin-left: 4px }
@@ -50,7 +53,7 @@ svg { width: 24px; height: 24px; stroke: currentColor; stroke-width: 1.7; stroke
 .amount { text-align: center; font-size: 52px; font-weight: 320; letter-spacing: -.035em; line-height: 1.1 }
 .amount .unit { font-size: 20px; margin-left: 6px }
 .under { text-align: center; color: var(--dim); font-size: 14px; margin-top: 4px }
-.input { height: 46px; border-radius: 23px; background: var(--on); padding: 0 17px; display: flex; align-items: center; margin-top: 16px }
+.input { height: 46px; border-radius: 23px; border: 1px solid var(--line); padding: 0 17px; display: flex; align-items: center; margin-top: 16px }
 .keys { display: grid; grid-template-columns: repeat(3, 1fr); margin: 8px 0 10px; font-size: 25px; font-weight: 380; text-align: center }
 .keys span { height: 54px; display: grid; place-items: center }
 .lines { margin-top: 16px; font-size: 15px }
@@ -85,7 +88,7 @@ FINGER = ("<svg viewBox='0 0 24 24'><path d='M6.2,7.2 A7.4,7.4 0 0 1 19.4,12 C19
 
 
 def card(top, amount, how, note="", mine=False, kind="", sign="clock", buttons="", more=""):
-    return (f"<div class='card {'mine' if mine else ''} {more}'><div class=top>{top}</div><div class=sum>{amount} <small>sats</small></div>"
+    return (f"<div class='card {'mine' if mine else ''} {more}'><div class=top>{top}</div><div class=sum><{'s' if more else 'span'}>{amount}</{'s' if more else 'span'}> <small>sats</small></div>"
             + (f"<div class=note>{note}</div>" if note else "")
             + (f"<div class='how {kind}'>{icon(sign)}<span>{how}</span></div>" if how else "")
             + (f"<div class=row>{buttons}</div>" if buttons else "") + "</div>")
@@ -118,7 +121,7 @@ def item(face, name, how, amount):
 
 
 SCREENS = {
-    "1-amount": conversation("Ben", CHAT, "<div class=amount>21,000<span class=unit>sats</span></div><div class=under>₿0.00021 · the fee is about 310 sats</div>"
+    "1-amount": conversation("Ben", CHAT, "<div class=under style='margin:0 0 6px;color:var(--mid)'>To Ben</div><div class=amount>21,000<span class=unit>sats</span></div><div class=under>₿0.00021 · the fee is about 310 sats</div>"
         "<div class=input>Tickets</div>" + KEYS + "<div class=row style='margin:0'>" + pill("Ask", "big") + pill("Pay", "big full") + "</div>"),
     "2-confirm": conversation("Ben", CHAT, "<div class=amount>21,000<span class=unit>sats</span></div><div class=under>to Ben · Tickets</div>"
         "<div class=lines><div>Ben gets<b>21,000 sats</b></div><div>Fee for the miners<b>308 sats</b></div><div class=sumline>Together<b>21,308 sats</b></div></div>"
@@ -139,9 +142,9 @@ SCREENS = {
         "<div class=tip><b>The fee is higher than the amount.</b> Many people want to get into a block now. It costs the same for a larger amount, so you could pay several things at once later.</div>"
         "<div class=row style='margin-top:18px'>" + pill("Pay anyway", "big") + pill("Not now", "big full") + "</div>"),
     "6-wallet": status() + f"<div class=bar>{icon('back')}<b>Payments</b>{icon('more')}</div><div class=page>"
-        "<div class=have>143,692<span class=unit>sats</span></div><div class=under style='text-align:left'>14,000 more on their way</div>"
+        "<div class=have>243,692<span class=unit>sats</span></div><div class=under style='text-align:left'>14,000 more on their way</div>"
         "<div class=row style='margin-top:18px'>" + pill("Add", "big") + pill("Take out", "big") + "</div>"
-        "<div class=tip><b>This is for spending.</b> You wanted to keep at most 200,000 sats here. Savings belong somewhere safer.</div>"
+        "<div class=tip><b>43,692 sats more than you wanted to carry.</b> This phone is for spending. Savings belong somewhere safer.</div>"
         "<div class=head>Waiting for you</div>" + item("B", "Ben asks for 6,200", "Lunch", "<b class='pill full' style='min-height:36px;padding:0 18px'>Pay</b>")
         + "<div class=head>Payments</div>" + item("B", "Ben", "Books · on its way", "+14,000") + item("B", "Ben", "Tickets · in a block", "−21,308")
         + item("B", "Ben", "Pizza · settled", "+8,500") + item("C", "Cleo", "Settled", "−40,308") + "</div>",
@@ -156,7 +159,7 @@ def main():
             page = t / "page.html"
             phones = "".join(f"<div class='phone {mode}'>{body}</div>" for mode in ("light", "dark"))
             page.write_text(f"<!doctype html><meta charset=utf-8><title>{html.escape(name)}</title><style>{CSS % font}</style>{phones}")
-            subprocess.run([BROWSER, "--headless", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--allow-file-access-from-files", f"--user-data-dir={t}/browser",
+            subprocess.run([BROWSER, "--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--allow-file-access-from-files", f"--user-data-dir={t}/browser",
                             "--force-device-scale-factor=2", "--window-size=824,820", f"--screenshot={HERE / (name + '.png')}", page.as_uri()],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
             print(name)

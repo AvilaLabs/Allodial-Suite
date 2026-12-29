@@ -3,16 +3,17 @@
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Mutex;
 use suite_pay::address::{key_of, taproot};
 use suite_pay::block::{new_coins, root, Block};
 use suite_pay::chain::{Chain, Header};
+use suite_pay::filter;
 use suite_pay::keys::{signed, Account};
 use suite_pay::net::NET;
 use suite_pay::purse::{Purse, LIMIT};
 use suite_pay::rail::{Id, Notes, Rail, Want, Who, Why};
 use suite_pay::tx::{sighash, Hash, In, Out, Point, Tx};
 use suite_pay::wallet::Wallet;
-use suite_pay::filter;
 
 pub const WORDS: [&str; 3] = [
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
@@ -101,7 +102,9 @@ impl World {
     }
 
     pub fn in_chain(&self, tx: &Hash) -> Option<u32> {
-        (1..self.best.len()).find(|h| self.made[&self.best[*h]].block.txs.iter().any(|t| t.id() == *tx)).map(|h| h as u32)
+        (1..self.best.len())
+            .find(|h| self.made[&self.best[*h]].block.txs.iter().any(|t| t.id() == *tx))
+            .map(|h| h as u32)
     }
 
     pub fn all_txs(&self) -> Vec<Tx> {
@@ -169,10 +172,11 @@ impl World {
         let (f, w) = one(t);
         let enough = |f: u64, w: u64| u128::from(f) * 4000 >= u128::from(self.floor) * u128::from(w);
         let with = |c: &&Tx| c.ins.iter().any(|i| i.from.tx == id);
-        enough(f, w) || self.pool.iter().filter(with).any(|c| {
-            let (g, x) = one(c);
-            enough(f + g, w + x) || self.pays(c, coins) && enough(g, x) && enough(f + g, w + x)
-        })
+        enough(f, w)
+            || self.pool.iter().filter(with).any(|c| {
+                let (g, x) = one(c);
+                enough(f + g, w + x) || self.pays(c, coins) && enough(g, x) && enough(f + g, w + x)
+            })
     }
 
     pub fn mine(&mut self, n: u32) {
@@ -198,7 +202,8 @@ impl World {
             let height = self.tip() + 1;
             self.salt += 1;
             let script = [&[4], &height.to_le_bytes()[..], &[4], &self.salt.to_le_bytes()].concat();
-            let first = In { from: Point { tx: [0; 32], n: u32::MAX }, script, sequence: u32::MAX, witness: vec![vec![0; 32]] };
+            let first =
+                In { from: Point { tx: [0; 32], n: u32::MAX }, script, sequence: u32::MAX, witness: vec![vec![0; 32]] };
             let outs = vec![Out { value: new_coins(height) + fees, script: ANYBODY.to_vec() }];
             txs.insert(0, Tx { version: 2, ins: vec![first], outs, lock: 0 });
             self.time += 600;
@@ -230,7 +235,8 @@ impl World {
     pub fn reorganize(&mut self, back: u32, lose: impl Fn(&Tx) -> bool) {
         let back = back.min(self.tip() - 1);
         let gone = self.best.split_off(self.best.len() - back as usize);
-        let mut again: Vec<Tx> = gone.iter().flat_map(|h| self.made[h].block.txs[1..].to_vec()).filter(|t| !lose(t)).collect();
+        let mut again: Vec<Tx> =
+            gone.iter().flat_map(|h| self.made[h].block.txs[1..].to_vec()).filter(|t| !lose(t)).collect();
         again.append(&mut self.pool);
         let coins = self.coins();
         // In the order in which they can be, since some need others.
@@ -259,7 +265,12 @@ impl World {
         let (from, o) = self.coins().iter().find(free).map(|(p, o)| (*p, o.clone())).expect("the network is rich");
         let rest = Out { value: o.value - value - 10_000, script: o.script };
         let outs = vec![Out { value, script: taproot(key) }, rest];
-        let t = Tx { version: 2, ins: vec![In { from, script: vec![], sequence: u32::MAX, witness: vec![] }], outs, lock: 0 };
+        let t = Tx {
+            version: 2,
+            ins: vec![In { from, script: vec![], sequence: u32::MAX, witness: vec![] }],
+            outs,
+            lock: 0,
+        };
         assert!(self.relay(&t.write()));
         t.id()
     }
@@ -284,6 +295,23 @@ pub fn seed(words: usize) -> [u8; 64] {
     suite_core::keys::seed(WORDS[words]).unwrap()
 }
 
+/// The keys of an account, by the words and the generation.
+type Keys = BTreeMap<(usize, u32), Vec<[u8; 32]>>;
+
+/// Every key that so many phones with these words could use here. It takes a while, so it is done once.
+fn keys_of(words: usize, accounts: u32) -> BTreeSet<[u8; 32]> {
+    static DONE: Mutex<Keys> = Mutex::new(BTreeMap::new());
+    let one = |g: u32| {
+        let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+        let new = || {
+            let a = Account::new(&seed(words), g);
+            (0..300).flat_map(|i| [a.address(false, i), a.address(true, i)]).collect()
+        };
+        done.entry((words, g)).or_insert_with(new).clone()
+    };
+    (0..accounts).flat_map(one).collect()
+}
+
 pub fn chain_of(w: &World) -> Chain {
     let mut c = Chain::default();
     for h in &w.best[1..] {
@@ -295,16 +323,19 @@ pub fn chain_of(w: &World) -> Chain {
 impl Person {
     pub fn new(name: &'static str, words: usize, w: &World) -> Person {
         let wallet = Wallet::new(Account::new(&seed(words), 0), chain_of(w));
-        Person::with(name, words, wallet, 2)
+        Person::with(name, words, wallet, 4)
     }
 
     pub fn with(name: &'static str, words: usize, wallet: Wallet, accounts: u32) -> Person {
-        let keys = (0..accounts)
-            .map(|g| Account::new(&seed(words), g))
-            .flat_map(|a| (0..200).flat_map(move |i| [a.address(false, i), a.address(true, i)]))
-            .collect();
-        let mut p =
-            Person { name, words, purse: Purse::new(wallet, LIMIT), disk: Notes::new(), dice: Dice(77 + words as u64), keys };
+        let keys = keys_of(words, accounts);
+        let mut p = Person {
+            name,
+            words,
+            purse: Purse::new(wallet, LIMIT),
+            disk: Notes::new(),
+            dice: Dice(77 + words as u64),
+            keys,
+        };
         p.write();
         p
     }
@@ -479,7 +510,11 @@ impl Two {
     pub fn check(&self) {
         for p in [&self.a, &self.b] {
             let b = p.purse.rail.balance();
-            let waiting: bool = self.w.pool.iter().any(|t| t.outs.iter().any(|o| key_of(&o.script).is_some_and(|k| p.keys.contains(&k))));
+            let waiting: bool = self
+                .w
+                .pool
+                .iter()
+                .any(|t| t.outs.iter().any(|o| key_of(&o.script).is_some_and(|k| p.keys.contains(&k))));
             if !waiting {
                 assert_eq!(b.have, p.truth(&self.w), "{}", p.name);
                 assert_eq!(b.coming, 0, "{}", p.name);
