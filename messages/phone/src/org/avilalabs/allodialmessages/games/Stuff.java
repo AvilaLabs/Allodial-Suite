@@ -48,7 +48,7 @@ final class Stuff {
 
     static int clear(int c, float a) { return c & 0xffffff | (int) (255 * GameView.clamp(a, 0, 1)) << 24; }
 
-    private static int dot(int c, float light, float shine, float a) {
+    static int dot(int c, float light, float shine, float a) {
         int alpha = (int) (255 * GameView.clamp(a, 0, 1));
         // Bitmaps keep their colors already multiplied, but setPixels takes them plain.
         return alpha << 24 | part((c >> 16 & 255) * light + shine) << 16 | part((c >> 8 & 255) * light + shine) << 8
@@ -110,6 +110,12 @@ final class Stuff {
     }
 
     // -- round and carved things
+
+    /** How light a level place is, and how much it shines, for `dot`. */
+    static float[] level(float gloss) {
+        float hz = .91f;
+        return new float[] {.40f + .17f * .5f + .62f * LZ, (float) Math.pow(hz, 38) * 170 * gloss + (float) Math.pow(hz, 7) * 26 * gloss};
+    }
 
     /** What light does to a place that faces this way. */
     static int lit(int color, float nx, float ny, float nz, float gloss, float dim, float a) {

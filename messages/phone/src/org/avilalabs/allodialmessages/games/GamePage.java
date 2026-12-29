@@ -435,7 +435,7 @@ final class GamePage extends Page {
             tools.removeAllViews();
             more.setText("");
             if (show.theirs) status.setText(who + " plays");
-            else if (!Games.over(e)) status.setText("You play");
+            else status.setText("You play");
             status.setTextColor(on.getColor(R.color.ink));
             return;
         }
