@@ -44,7 +44,8 @@ final class Keyboard extends Page {
         boolean ours = on.board.ours();
         spread = spread();
         LinearLayout k = Look.card(c, 18);
-        choice(k, "Allodial", "Only in Messages. Your phone's keyboard then doesn't see what you write here.", ours, Board.OURS);
+        choice(k, "Allodial", spread == 2 ? "In Messages and in your other apps." : "Only in Messages. Your phone's keyboard then doesn't see what you write here.",
+            ours, Board.OURS);
         choice(k, "The phone's own", "The one you have in other apps. It sees what you write here.", !ours, Board.PHONES);
         String why = on.board.chosen() == Board.AUTO ? on.board.why() : null;
         if (why != null) say(c, why, 12);
