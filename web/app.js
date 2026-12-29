@@ -1957,7 +1957,7 @@ else if (location.hash === '#start') firstStart();
 /** Shows what comes from the engine as it comes. */
 function follow() {
   let view = null, wait = 0, next = 0, frame = 0;
-  if (!alone()) askForAll();
+  if (!alone()) loadAll(); // the page has nothing else to do until the first files come
   const take = () => {
     clearTimeout(wait);
     // Nothing moves away under somebody who is naming, pressing or dragging something.
@@ -1974,7 +1974,7 @@ function follow() {
     // Behind a program that covers everything nobody sees the list. It is drawn when the program closes.
     if (first || !document.querySelector('dialog.viewer:is(.full, .almail-viewer)')) render({ fresh: first });
     else status();
-    if (first) { starting?.(); if (!alone()) loadAll(); Phone?.ready(); Device.arrived(); bringDrafts().catch((e) => console.warn(e)); }
+    if (first) { starting?.(); Phone?.ready(); Device.arrived(); bringDrafts().catch((e) => console.warn(e)); }
     if (S.query) lookInside();
     joinVersions();
     for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();
