@@ -251,13 +251,33 @@ fn two_people_call_each_other() {
     b.call(&["call-end"]).unwrap();
     a.state("over");
 
+    // Somebody hangs up at once and calls again, and that isn't taken for a second caller.
+    std::thread::sleep(Duration::from_secs(3));
+    for _ in 0..3 {
+        a.call(&["call-start", "1", "0"]).unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        a.call(&["call-end"]).unwrap();
+        a.state("over");
+    }
+    a.call(&["call-start", "1", "0"]).unwrap();
+    // One of the first may still ring here for a moment, and the app says of each that it rings.
+    let end = Instant::now() + Duration::from_secs(20);
+    while !a.call(&["call-state", "0", "0"]).unwrap().contains("\"state\":\"rings\"") {
+        assert!(Instant::now() < end, "it doesn't ring");
+        let _ = b.call(&["call-rings"]);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    a.call(&["call-end"]).unwrap();
+    b.state("over");
+
     // Both have checked each other and would go directly, but this computer's own address is none for that. So the call stays with the host.
     a.call(&["compared", "1", "1"]).unwrap();
     b.call(&["compared", "1", "1"]).unwrap();
     std::thread::sleep(Duration::from_secs(3));
     a.call(&["call-start", "1", "0"]).unwrap();
     b.state("incoming");
-    b.call(&["call-answer"]).unwrap();
+    // They want to call at this moment, too. That is an answer.
+    b.call(&["call-start", "1", "0"]).unwrap();
     a.state("talking");
     std::thread::sleep(Duration::from_secs(1));
     a.0.stop();

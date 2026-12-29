@@ -401,6 +401,11 @@ impl Call {
         self.newest.is_some()
     }
 
+    /// How long nothing has come from the other program.
+    pub fn silent(&self, now: Time) -> Time {
+        now.saturating_sub(self.last.max(self.since))
+    }
+
     pub fn answer(&mut self, now: Time) {
         if self.state == State::Incoming {
             self.tell(Note::Answered);

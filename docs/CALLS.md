@@ -88,7 +88,7 @@ A line about the call also goes through the conversation as a record like any ot
 comes of it, the caller can leave a voice message with one button, and the other side finds the missed call when their phone is back. If the other phone is on silent, on Do Not Disturb, or has muted you, you still see *Ringing*, so nobody finds that out by calling. A phone shows a call only after
 it has heard something from the caller, so it never rings for a call that is over.
 
-If both call each other at the same moment, they are connected without ringing.
+If both call each other at the same moment, they are connected without ringing. Whoever hangs up and calls again right away waits up to three seconds longer, since the host doesn't let anybody ring more often, and the new call takes the place of the old one on the other phone.
 
 ### Why other messengers miss calls
 

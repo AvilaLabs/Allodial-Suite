@@ -24,7 +24,7 @@ const RATE: f64 = 200e6;
 const KEPT: Duration = Duration::from_secs(45);
 const MOST_KEPT: usize = 16;
 /// Between two rings over one connection, and how many there are in a minute in all.
-const EACH: Duration = Duration::from_secs(3);
+pub const EACH: Duration = Duration::from_secs(3);
 const MINUTE: usize = 60;
 /// The longest that somebody can wait with one question. The answer keeps the connection known to the networks in between, and it comes at a
 /// time that the host chooses, so a phone can sleep until then.

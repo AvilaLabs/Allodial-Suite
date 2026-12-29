@@ -45,6 +45,8 @@ struct Desk {
     shared: Arc<Shared>,
     bell: Arc<Bell>,
     line: Line,
+    /// When this device last rang somewhere.
+    rang: Mutex<Option<Instant>>,
 }
 
 /// A call from the phone to itself, to see whether it rings. The host rings with this block after some time.
@@ -234,7 +236,7 @@ impl Calls {
         let keep = move |b| drop(s.keep.write(&[(NAPS.into(), Some(b))]));
         let bell = Arc::new(Bell::new(way.clone(), &naps, Box::new(keep)));
         let line = Line::new(way.clone(), Duration::from_secs(6));
-        let d = Arc::new(Desk { bell, line, way, shared });
+        let d = Arc::new(Desk { bell, line, way, shared, rang: Mutex::default() });
         let mut r = lock(&self.room);
         (r.desk, r.flags) = (Some(d.clone()), flags);
         drop(r);
@@ -285,6 +287,19 @@ impl Calls {
         let mut answer = false;
         if let Some(l) = r.live.as_ref().filter(|l| !matches!(l.call.state(), State::Over(_))) {
             let waits = l.caller && matches!(l.call.state(), State::Calling | State::Rings);
+            // Whoever calls anew has left the last call, also if that hasn't been heard here yet.
+            let left = match l.call.state() {
+                State::Incoming => true,
+                State::Talking => l.call.silent(self.now()) > 2000 * MS,
+                _ => false,
+            };
+            if l.n == rang.n && left {
+                let (id, how) = (l.id, if l.call.began().is_some() { Ended::Talked } else { Ended::Missed });
+                let long = l.call.began().map_or(0, |b| (self.now().saturating_sub(b) / (1000 * MS)) as u32);
+                let _ = d.shared.change(|p, _| p.ended(rang.n, &id, how, long));
+                r.live = None;
+                return self.incoming_now(r, d, rang, ring, false);
+            }
             if l.n != rang.n || !waits {
                 drop(r);
                 let (calls, d) = (self.clone(), d.clone());
@@ -301,6 +316,10 @@ impl Calls {
             r.live = None;
             answer = true;
         }
+        self.incoming_now(r, d, rang, ring, answer);
+    }
+
+    fn incoming_now(self: &Arc<Calls>, mut r: MutexGuard<Room>, d: &Arc<Desk>, rang: Rang, ring: Ring, answer: bool) {
         r.trial = None;
         let name = lock(&d.shared.phone).contact(rang.n).map(|c| c.name.clone()).unwrap_or_default();
         let once = Once::new(&mut random);
@@ -353,6 +372,7 @@ impl Calls {
             self.changed(&mut r);
             r.desk.clone().ok_or("This server can't connect calls.")?
         };
+        *lock(&d.rang) = Some(Instant::now());
         desk::ring_later(&d.line, &block, after).map_err(|e| e.to_string())
     }
 
@@ -399,9 +419,17 @@ impl Calls {
     // ---- one call -----------------------------------------------------------------------------------------
 
     fn call(self: &Arc<Calls>, n: u32, video: bool) -> Result<(), String> {
-        let r = lock(&self.room);
-        if r.live.as_ref().is_some_and(|l| !matches!(l.call.state(), State::Over(_))) {
-            return Err("You are in a call already.".into());
+        let mut r = lock(&self.room);
+        if let Some(l) = r.live.as_mut().filter(|l| !matches!(l.call.state(), State::Over(_))) {
+            if l.n != n || !matches!(l.call.state(), State::Incoming) {
+                return Err("You are in a call already.".into());
+            }
+            // They are calling at this moment, perhaps without a sound here yet. So both want the same.
+            l.call.answer(self.now());
+            self.changed(&mut r);
+            drop(r);
+            self.work.notify_all();
+            return Ok(());
         }
         let d = r.desk.clone().ok_or("This server can't connect calls.")?;
         let once = Once::new(&mut random);
@@ -412,7 +440,19 @@ impl Calls {
         self.begin(r, &d, n, name, ring.clone(), once, video, false);
         let (calls, id) = (self.clone(), ring.call);
         std::thread::spawn(move || {
-            if let Err(e) = desk::ring(&d.line, &block) {
+            // The host lets nobody ring twice in a row. Whoever has just hung up and calls again only waits a little longer.
+            let mut last = lock(&d.rang);
+            if let Some(rest) = last.and_then(|t| (desk::EACH + Duration::from_millis(200)).checked_sub(t.elapsed())) {
+                std::thread::sleep(rest);
+            }
+            // They may have changed their mind by then.
+            if calls.with(&id, |l, _| matches!(l.call.state(), State::Over(_))).unwrap_or(true) {
+                return;
+            }
+            *last = Some(Instant::now());
+            let rang = desk::ring(&d.line, &block);
+            drop(last);
+            if let Err(e) = rang {
                 calls.failed(&id, &e.to_string());
             }
         });
