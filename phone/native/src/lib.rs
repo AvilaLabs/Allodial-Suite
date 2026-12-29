@@ -37,14 +37,25 @@ fn answer(what: u8, a: &[u8], b: &[u8]) -> Answer {
         // A file of the page, as its kind, its rules and itself, with a zero between them.
         1 => {
             let path = words(a);
-            let given = if path == "/store" { page::store(&app()?.store) } else {
+            let given = if path == "/store" {
+                page::store(&app()?.store)
+            } else {
                 page::find(&path).filter(|g| !g.body.is_empty()).ok_or((NOWHERE, "there is nothing here".into()))?
             };
             Ok([given.kind.as_bytes(), &[0], given.rules.as_bytes(), &[0], &given.body].concat())
         }
         2 => match server::reply(b, &app()?.host) {
             (s, body) if s.starts_with("200") => Ok(body),
-            (s, body) => Err((if s.starts_with("400") { ODD } else if s.starts_with("409") { REFUSED } else { TROUBLE }, words(&body))),
+            (s, body) => Err((
+                if s.starts_with("400") {
+                    ODD
+                } else if s.starts_with("409") {
+                    REFUSED
+                } else {
+                    TROUBLE
+                },
+                words(&body),
+            )),
         },
         3 => PASS.get_or_init(Pass::default).answer(b).map_err(|e| (REFUSED, e)),
         4 => wrap(a, b).ok_or((TROUBLE, "this can't be sealed".into())),

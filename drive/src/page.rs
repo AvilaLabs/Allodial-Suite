@@ -17,6 +17,9 @@ const READER_RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-e
 /// Carries files between the page and the app on a phone.
 const CARRIER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self'";
 
+/// What reads the pictures of the camera. It can't connect to anything, and it has no engine.
+const SCAN_RULES: &str = "default-src 'none'; script-src 'self'";
+
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 macro_rules! files {
@@ -66,6 +69,10 @@ files! {
     "data.js" SCRIPT;
     "tape.js" SCRIPT;
     "zip.js" SCRIPT;
+    "scan.js" SCRIPT;
+    "scan-camera.js" SCRIPT;
+    "scan-reader.js" SCRIPT;
+    "scan.css" "text/css; charset=utf-8";
     "profile.js" SCRIPT;
     "programs.js" SCRIPT;
     "pdf/pdf.css" "text/css; charset=utf-8";
@@ -181,7 +188,6 @@ files! {
     "contacts/vcard.js" SCRIPT;
     "contacts/csv.js" SCRIPT;
     "contacts/signature.js" SCRIPT;
-    "contacts/qr.js" SCRIPT;
     "contacts/given.js" SCRIPT;
     "contacts/ui.js" SCRIPT;
     "contacts/list.js" SCRIPT;
@@ -282,6 +288,7 @@ pub fn find(path: &str) -> Option<Given> {
         "mail/line.js" => LINE_RULES,
         "mail/reader.js" => READER_RULES,
         "phone/line.js" => CARRIER_RULES,
+        "scan-reader.js" => SCAN_RULES,
         _ => PAGE_RULES,
     };
     Some(Given { kind, rules, body })

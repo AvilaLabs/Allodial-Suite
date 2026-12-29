@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const need = createRequire(import.meta.url), at = (f) => fileURLToPath(new URL(`../${f}`, import.meta.url));
-for (const f of ['format.js', 'merge.js', 'book.js', 'find.js', 'same.js', 'vcard.js', 'csv.js', 'signature.js', 'qr.js', 'given.js']) if (existsSync(at(f))) need(at(f));
+for (const f of ['format.js', 'merge.js', 'book.js', 'find.js', 'same.js', 'vcard.js', 'csv.js', 'signature.js', '../scan.js', 'given.js']) if (existsSync(at(f))) need(at(f));
 export const C = globalThis.Contacts, F = C.format;
 export const text = (b) => new TextDecoder().decode(b), bytes = (s) => new TextEncoder().encode(s), J = JSON.stringify;
 export function tests(name) {

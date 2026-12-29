@@ -138,6 +138,11 @@ unsafe fn begin(app: Obj, home: PathBuf) -> Result<()> {
         webkit_user_content_manager_register_script_message_handler(messages, c("drive").as_ptr());
         type Decide = unsafe extern "C" fn(Obj, Obj, c_int, Obj) -> c_int;
         connect(view, "decide-policy", std::mem::transmute::<Decide, Callback>(decide), null_mut());
+        type Asks = unsafe extern "C" fn(Obj, Obj, Obj) -> c_int;
+        connect(view, "permission-request", std::mem::transmute::<Asks, Callback>(allow), null_mut());
+        // A picture that WebKit draws itself, so that no test films anybody.
+        #[cfg(feature = "tried")]
+        webkit_settings_set_enable_mock_capture_devices(webkit_web_view_get_settings(view), 1);
         type Menu = unsafe extern "C" fn(Obj, Obj, Obj, Obj, Obj) -> c_int;
         connect(view, "context-menu", std::mem::transmute::<Menu, Callback>(menu), null_mut());
         type End = unsafe extern "C" fn(Obj, c_int, Obj);
@@ -420,6 +425,24 @@ unsafe extern "C" fn decide(_: Obj, decision: Obj, kind: c_int, _: Obj) -> c_int
         unsafe { ask_key(&uri) };
     } else if uri.starts_with("https://") || uri.starts_with("http://") || uri.starts_with("mailto:") {
         unsafe { open_outside(&uri) };
+    }
+    1
+}
+
+/// Our own page may use the camera, to read a code from the screen of another device. The sound, the picture of the
+/// screen, and everything else that a page can ask for are refused, and so is every other window.
+unsafe extern "C" fn allow(view: Obj, request: Obj, _: Obj) -> c_int {
+    unsafe {
+        let ours = text(webkit_web_view_get_uri(view)).starts_with(PAGE);
+        let films = g_type_check_instance_is_a(request, webkit_user_media_permission_request_get_type()) != 0
+            && webkit_user_media_permission_is_for_video_device(request) != 0
+            && webkit_user_media_permission_is_for_audio_device(request) == 0
+            && webkit_user_media_permission_is_for_display_device(request) == 0;
+        if ours && films {
+            webkit_permission_request_allow(request);
+        } else {
+            webkit_permission_request_deny(request);
+        }
     }
     1
 }
