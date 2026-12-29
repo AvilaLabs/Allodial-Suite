@@ -409,6 +409,10 @@ impl World {
             p.notes = BTreeMap::new();
             self.knock(i, way, None);
         }
+        if let Some(g) = &p.group {
+            let d = &mut self.d;
+            g.ask_further(&mut p.caller, now, &mut |b| d.fill(b));
+        }
         let lost = self.all[i].group.as_ref().filter(|_| self.all[i].caller.is_none()).and_then(|g| g.is_lost(now));
         if let Some((group, door, known, _)) = lost {
             if std::env::var("TELL").is_ok() {
@@ -1524,6 +1528,44 @@ fn whoever_left_is_taken_out_even_if_that_was_lost() {
     assert_eq!(there(&w), 0);
     let key = |i: usize| w.all[i].group.as_ref().unwrap().current().map(|e| (e.id, e.rows.len()));
     assert!((1..3).all(|i| key(i) == key(0)) && key(0).is_some_and(|k| k.1 == 3), "a new key for the three");
+}
+
+/// One hears that another knows its last change, and that one gets old notes and goes on without it. Now nobody knows the change that
+/// the other side names at the door.
+#[test]
+fn two_sides_find_each_other_though_neither_knows_the_last_change_of_the_other() {
+    let mut w = World::new(11, 4, 0);
+    w.calm(60);
+    let (one, gone) = (w.all[1].id(), w.all[3].id());
+    w.all[0].group.as_mut().unwrap().wish(Kind::Admin { who: one, on: true }, w.now);
+    w.calm(60);
+    let (old, t) = (notes_of(&w, 2), Trouble::default());
+    w.all[3].until = u64::MAX;
+    let two = |w: &mut World, a: usize, b: usize, kind: Kind| {
+        let first = w.lane.len();
+        w.all[a].group.as_mut().unwrap().wish(kind, w.now);
+        for _ in 0..90 {
+            w.now += 60;
+            w.turn(a, &t);
+            w.turn(b, &t);
+        }
+        first..w.lane.len()
+    };
+    let head = |w: &World, i: usize| *w.all[i].group.as_ref().unwrap().chain.head();
+    let knows = |w: &World, i: usize, c: &Cid| w.all[i].group.as_ref().unwrap().chain.knows(c);
+    let unseen = two(&mut w, 0, 2, Kind::Name("One side".into()));
+    w.all[1].hidden.extend(unseen);
+    assert_eq!(w.all[0].group.as_ref().unwrap().way_back().unwrap().2, head(&w, 0));
+    set_back(&mut w, 2, old);
+    let unseen = two(&mut w, 1, 2, Kind::Remove { who: gone, upto: 0 });
+    w.all[0].hidden.extend(unseen);
+    let (a, b) = (head(&w, 0), head(&w, 1));
+    assert!(head(&w, 2) == b && !knows(&w, 0, &b) && !knows(&w, 1, &a) && !knows(&w, 2, &a));
+    w.quiet(6 * 288, 300);
+    assert!((1..3).all(|i| head(&w, i) == head(&w, 0)), "{:?}", [0, 1, 2].map(|i| head(&w, i)[0]));
+    assert!(knows(&w, 1, &a) && knows(&w, 0, &b));
+    let g = w.all[0].group.as_ref().unwrap();
+    assert!(g.among_them() && g.state().member(&gone).is_none() && g.state().name == "One side");
 }
 
 /// Too slow for every time: `cargo test -- --ignored fifty`.

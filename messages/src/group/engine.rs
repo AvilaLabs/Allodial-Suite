@@ -2880,6 +2880,18 @@ impl Group {
         Some((group, best, last.map_or(known, |l| line[l]), self.boxes.get(&self.me)?.2))
     }
 
+    /// If nobody answers whoever stands at the door with this group, maybe those who are left don't know the change that was named. It was
+    /// on a side that lost, and whoever had it too has a new phone or old notes since. Then one from before it is named, further back each
+    /// day, and in the end the last one again. The changes in an answer are only added to ours, so it doesn't matter who gives it.
+    pub fn ask_further(&self, at: &mut Option<(Caller, Key)>, now: u64, random: Random) {
+        let Some((c, _)) = at.as_mut().filter(|c| c.0.is_alone(now)) else { return };
+        let line = self.chain.line();
+        let place = line.iter().position(|l| *l == c.known);
+        let Some(to) = place.and_then(|k| k.checked_sub(line.len() - k)) else { return *at = None };
+        let door = self.doors.iter().rev().find(|d| line[..=to].contains(&d.0)).map_or(c.door, |d| d.1);
+        *c = Caller::new(c.group, door, line[to], c.who.clone(), random);
+    }
+
     /// Whether somebody at the door has confirmed twice, a day apart, that we aren't in the group any more, and nothing has to be told to
     /// those who don't know. After the first time another side of the list could still win, and only we can say again that we leave.
     pub fn is_over(&self) -> bool {

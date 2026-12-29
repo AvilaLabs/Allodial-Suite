@@ -123,6 +123,9 @@ removed could write a change that looks older than their removal. It doesn't hel
 keys for this group and answers with a card, signed with them. The admin's program adds you with a new group key and sends you how the group is now. If several said yes by then, they
 come in together with one key. You don't see what was written before you came. Whoever lets you in tells your phone from which record on you can read, and it has to believe that.
 
+If an old copy of the app's notes is put back that is from before you said yes, the keys you made then are gone. You say yes to the invitation again, and
+the program of the admin who invited you replaces your old entry in the list with the new one.
+
 **By link.** An admin can open a link. Whoever uses it can ask to join, and an admin has to say yes. It ends after 14 days, or when an admin closes it. A link can't do anything
 else. It doesn't connect a phone or a key.
 
@@ -143,7 +146,8 @@ that the old phone doesn't get. Your earlier messages aren't in the book, as bet
 
 **When a phone hears nobody any more.** If half of the others were silent for a day, for example because an old copy of the app's notes was put back, the phone asks
 at the door like a new one, with the key that it already has. If the answer names another group key than its own, it makes a new one and sends it through the
-door, so that both sides have the same again.
+door, so that both sides have the same again. Whoever asks names a change that the answer has to contain. If nobody answers for a day, it names an earlier one, because
+those who are left may not know the last. What it hears is only added to the changes it has, and the rule above decides which side counts.
 
 A phone that was off for longer than the host keeps blocks asks in the same way.
 

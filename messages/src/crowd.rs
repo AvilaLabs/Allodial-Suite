@@ -962,6 +962,9 @@ impl Phone {
         if w.group().is_some_and(|g| g.is_settled(now)) {
             w.caller = None;
         }
+        if let Some(g) = w.group.as_ref().filter(|_| !w.away) {
+            g.ask_further(&mut w.caller, now, random);
+        }
         if w.caller.is_some() {
             return;
         }
@@ -1226,7 +1229,9 @@ impl Phone {
             |c: &&Contact| c.crowd.is_none() && c.pair != [0; 32] && marks.contains(&mark_of(&c.pair, group, key));
         let n = self.contacts.iter().find(known).map(|c| c.n);
         let Some(w) = &mut self.contacts[i].crowd else { return };
-        if let Some(n) = n {
+        // What somebody wrote before they left can come after they are back as somebody else.
+        let there = w.group.as_ref().is_some_and(|g| g.state().member(&by).is_some());
+        if let Some(n) = n.filter(|_| there) {
             w.known.retain(|m, k| *k != n || *m == by);
             w.known.insert(by, n);
         }
@@ -1523,7 +1528,15 @@ impl Phone {
         let Some(What::Invite { group, title, .. }) = e.what().cloned() else {
             return Err("This isn't an invitation.");
         };
-        let name = short(name).ok_or("Say what you go by.")?;
+        let (name, at) = (short(name).ok_or("Say what you go by.")?, e.at);
+        // They asked again, because our first yes didn't bring us in. It goes out once more.
+        for c in &mut self.contacts {
+            let Some(j) = c.crowd.as_mut().and_then(|w| w.joining.as_mut()) else { continue };
+            if j.group == group && j.from == from && j.asked < at {
+                j.asked = 0;
+                return Ok(c.n);
+            }
+        }
         let here = |c: &Contact| {
             let Some(w) = &c.crowd else { return false };
             let waits = w.joining.as_ref().is_some_and(|j| j.group == group);
@@ -1561,9 +1574,19 @@ impl Phone {
         // Somebody who is in the list with this key and hasn't got the welcome. This phone may be a new one that doesn't know that it asked.
         let there = |g: &Group| g.state().member(&who).is_some_and(|m| m.key == card.key);
         if !w.group.as_ref().is_some_and(there) {
-            // One invitation is for one person, and only as long as we asked them.
-            let Some(asked) = w.asked.get_mut(&n).filter(|a| a.is_none_or(|a| a == who)) else { return };
+            // One invitation is for one person, and only as long as we asked them. If they are in the list already as somebody else, their
+            // notes are from before they said yes, and nobody has the keys of that one any more. So this one takes its place.
+            let s = w.group.as_ref().expect("just seen").state();
+            let before = |m: &Mid| *m != who && s.member(m).is_some();
+            let mut old: BTreeSet<Mid> = w.known.iter().filter(|(m, k)| **k == n && before(m)).map(|k| *k.0).collect();
+            let Some(asked) = w.asked.get_mut(&n) else { return };
+            old.extend(asked.filter(before));
+            if asked.is_some_and(|a| a != who && old.is_empty()) || s.ended.iter().any(|e| e.id == who) {
+                return;
+            }
             *asked = Some(who);
+            let g = w.group.as_mut().expect("just seen");
+            old.into_iter().for_each(|who| g.wish(Kind::Remove { who, upto: 0 }, now));
         }
         w.welcomes.insert(n, who);
         w.known.insert(who, n);

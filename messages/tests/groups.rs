@@ -574,6 +574,57 @@ fn with_a_link_and_again_without_somebody() {
     assert_eq!((p.contact(n).unwrap().standing(), &p.contact(n).unwrap().name[..]), (Standing::Group, "The group"));
 }
 
+/// Somebody says yes and is let in. Then their notes are from before that, and nobody has the keys any more that the group knows them by.
+#[test]
+fn whoever_says_yes_again_takes_their_own_place() {
+    let mut w = World::calm(5, 3);
+    let (n, who) = (w.g(0), w.people[0].who[&2]);
+    w.pass(700);
+    w.all_turn(30);
+    w.with(0, |p, now, _| {
+        let m = *p.crowd(n).unwrap().known.iter().find(|k| *k.1 == who).unwrap().0;
+        p.change_group(n, Kind::Remove { who: m, upto: 0 }, now).unwrap()
+    });
+    w.all_turn(60);
+    assert!(w.group(2).is_none() && w.members(0).len() == 2);
+    // The copy is from when the invitation was there, and they hadn't said yes.
+    w.with(0, |p, now, r| p.invite_into(n, who, now, r).unwrap());
+    let mut copy = None;
+    while w.group(2).is_none() {
+        let before = w.people[2].notes.all.lock().unwrap().clone();
+        w.all_turn(1);
+        if w.waits(2) && copy.is_none() {
+            copy = Some(before);
+        }
+    }
+    w.all_turn(60);
+    let first = w.me(2);
+    assert!(w.members(0).contains(&first));
+    let p = &mut w.people[2];
+    *p.notes.all.lock().unwrap() = copy.unwrap();
+    *p.phone.lock().unwrap() = open(&p.notes);
+    assert!(w.group(2).is_none() && !w.waits(2));
+    for _ in 0..40 {
+        if w.group(2).is_some() {
+            break;
+        }
+        let copied: Vec<u32> =
+            w.people[2].phone.lock().unwrap().contacts.iter().filter(|c| c.copied).map(|c| c.n).collect();
+        copied.iter().for_each(|n| w.with(2, |p, _, _| p.go_on(*n).unwrap()));
+        w.all_turn(60);
+    }
+    w.all_turn(60);
+    let now = w.me(2);
+    assert!(now != first);
+    for i in 0..3 {
+        let list = w.members(i);
+        assert!(list.len() == 3 && list.contains(&now) && !list.contains(&first), "{i}: {list:?}");
+    }
+    let id = w.write(2, None).unwrap();
+    w.all_turn(30);
+    w.see(0, &id, |e| assert_eq!(e.among.as_ref().unwrap().by, now));
+}
+
 // ---- storms ---------------------------------------------------------------------------------------------
 
 impl World {

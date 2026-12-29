@@ -215,6 +215,11 @@ impl Caller {
         self.next <= now
     }
 
+    /// Whether nobody answered for almost a day.
+    pub fn is_alone(&self, now: u64) -> bool {
+        self.wait == AGAIN_MOST && self.is_due(now) && self.got.is_empty()
+    }
+
     pub fn knock(&mut self, me: &Pair, now: u64, random: Random) -> (Tag, Vec<u8>) {
         let most = self.got.iter().max_by_key(|(h, g)| (g.1.len(), *h));
         let have = most.map(|(h, g)| (*h, g.1.keys().fold(0, |b, i| b | 1 << i)));
