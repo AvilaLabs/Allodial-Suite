@@ -1,31 +1,41 @@
-//! The line to a host. It has no protection of its own in this version, so it only goes to this computer or, if you say so, to an
-//! address in your own network.
+//! The line to a host. A host gives out a code with its address and its key, and with that the connection is protected
+//! (`suite_core::tunnel`). An address alone only works on this computer, or at the other end of a USB cable.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Mutex;
 use std::time::Duration;
+use suite_core::tunnel::Way;
 use suite_core::{Fail, Result};
-use suite_host::{refusal, Carry, Far};
+use suite_host::{guard, refusal, Carry, Far};
 
 /// More than any answer can be, so a host can't fill the memory here.
 const LONGEST: usize = 8 << 20;
 
 pub struct Line {
     address: String,
-    near: bool,
     open: Mutex<Option<BufReader<TcpStream>>>,
 }
 
-pub fn at(address: &str, near: bool) -> Far<Line> {
-    Far(Line { address: address.into(), near, open: Mutex::new(None) })
+pub enum End {
+    Here(Line),
+    Away(Box<guard::Line>),
 }
 
-/// Addresses that are never on the internet.
-pub fn is_near(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v) => v.is_private() || v.is_link_local(),
-        IpAddr::V6(v) => v.segments()[0] & 0xfe00 == 0xfc00 || v.segments()[0] & 0xffc0 == 0xfe80,
+/// `host` is a code or an address.
+pub fn at(host: &str) -> Far<End> {
+    Far(match Way::read(host) {
+        Some(w) => End::Away(Box::new(guard::at(w).0)),
+        None => End::Here(Line { address: host.into(), open: Mutex::new(None) }),
+    })
+}
+
+impl Carry for End {
+    fn carry(&self, body: &[u8]) -> Result<Vec<u8>> {
+        match self {
+            End::Here(l) => l.carry(body),
+            End::Away(l) => l.carry(body),
+        }
     }
 }
 
@@ -36,12 +46,8 @@ fn trouble(e: impl std::fmt::Display) -> Fail {
 impl Line {
     fn connect(&self) -> Result<BufReader<TcpStream>> {
         let mut all = self.address.to_socket_addrs().map_err(|_| Fail::Host("there is no such address".into()))?;
-        let ok = |a: &SocketAddr| a.ip().is_loopback() || (self.near && is_near(&a.ip()));
-        let a = all.find(ok).ok_or_else(|| {
-            Fail::Host(
-                "this version only talks to a host on this computer, or in your own network if you allow it".into(),
-            )
-        })?;
+        let a = all.find(|a| a.ip().is_loopback());
+        let a = a.ok_or_else(|| Fail::Host("needs its code, since an address alone can't be protected".into()))?;
         let s = TcpStream::connect_timeout(&a, Duration::from_secs(5)).map_err(trouble)?;
         s.set_read_timeout(Some(Duration::from_secs(20))).map_err(trouble)?;
         s.set_write_timeout(Some(Duration::from_secs(20))).map_err(trouble)?;

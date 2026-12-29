@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use suite_core::crypto::Key;
+use suite_core::tunnel::Way;
 use suite_core::wire::{Reader, Writer};
 use suite_messages::away::{self, Found};
 use suite_messages::change::Rows;
@@ -21,14 +22,17 @@ use suite_messages::turn::Keep;
 use suite_messages::what::{File, Id, What};
 use suite_messages::{old, prove};
 
-/// Seeds that everybody knows, from the test vectors of BIP39. This version takes no others, since a seed doesn't belong
-/// in a phone.
+/// Seeds that everybody knows, from the test vectors of BIP39, for trying things out.
 pub const PEOPLE: [&str; 4] = [
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
     "legal winner thank year wave sausage worth useful legal winner thank yellow",
     "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
     "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong",
 ];
+
+/// In the place of one of those, for somebody with a key of their own. The app only has what a signing device would give it. The
+/// words themselves are typed each time the owner's key is needed, and forgotten after it.
+const OWN: u8 = 255;
 
 type Out = Result<Vec<u8>, String>;
 
@@ -55,7 +59,6 @@ struct Asking {
 struct Settings {
     person: u8,
     host: String,
-    near: bool,
     pace: u64,
     name: String,
 }
@@ -82,7 +85,7 @@ impl Settings {
         let mut w = Writer::default();
         w.byte(self.person);
         w.bytes(self.host.as_bytes());
-        w.byte(self.near.into());
+        w.byte(0);
         w.num(self.pace);
         w.0
     }
@@ -91,7 +94,8 @@ impl Settings {
         let mut r = Reader(b);
         let person = r.byte()?;
         let host = String::from_utf8(r.bytes()?.to_vec()).ok()?;
-        Some(Settings { person, host, near: r.byte()? == 1, pace: r.num()?, name: String::new() })
+        r.byte()?;
+        Some(Settings { person, host, pace: r.num()?, name: String::new() })
     }
 }
 
@@ -115,6 +119,29 @@ fn bytes(s: &str) -> Result<Vec<u8>, String> {
 
 fn said(p: Problem) -> String {
     p.to_string()
+}
+
+/// An invitation can have the code of the host behind it, so that somebody new needs nothing else. Letters aren't mixed up by
+/// this, as none of either contains an `o`.
+fn apart(s: &str) -> (String, Option<String>) {
+    let s: String = s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
+    match s.find("allohost1") {
+        Some(i) => (s[..i].into(), Some(s[i..].into())),
+        None => (s, None),
+    }
+}
+
+/// The host in what somebody scanned or typed: its code, an invitation with it, or an address on this computer.
+fn host_in(s: &str) -> Result<String, String> {
+    let bad = "This isn't the code of a server.";
+    match apart(s) {
+        (_, Some(h)) => Way::read(&h).map(|_| h).ok_or_else(|| bad.into()),
+        (h, None) if h.contains(':') => Ok(h),
+        (h, None) if h.starts_with("allo1") => {
+            Err("This invitation doesn't say which server it is for. Ask them for the code of their server.".into())
+        }
+        _ => Err(bad.into()),
+    }
 }
 
 struct Args<'a>(std::slice::Iter<'a, Vec<u8>>);
@@ -150,7 +177,17 @@ impl Inner {
         self.shared.clone().ok_or_else(|| "The app isn't set up yet.".into())
     }
 
-    fn device(&self) -> Result<SoftDevice, String> {
+    /// What answers in the place of a signing device. With a key of their own, somebody has to type the words for it.
+    fn device(&self, words: Option<&str>) -> Result<SoftDevice, String> {
+        if self.settings.person == OWN {
+            let d = SoftDevice(suite_core::keys::seed(words.ok_or("Type the words of your key.")?)?);
+            let ours = |s: &Arc<Shared>| lock(&s.phone).is_owner(&Branch::watch(&d.0, CHAT));
+            return if self.shared.as_ref().is_none_or(ours) {
+                Ok(d)
+            } else {
+                Err("These are the words of another key.".into())
+            };
+        }
         let words = PEOPLE.get(usize::from(self.settings.person)).ok_or("There are four sets of test words.")?;
         Ok(SoftDevice(suite_core::keys::seed(words)?))
     }
@@ -208,7 +245,7 @@ impl App {
             stop: Mutex::new(false),
             wake: Condvar::new(),
         });
-        let (s, host) = (shared.clone(), line::at(&i.settings.host, i.settings.near));
+        let (s, host) = (shared.clone(), line::at(&i.settings.host));
         i.thread = Some(std::thread::spawn(move || s.run(&host)));
         i.shared = Some(shared);
     }
@@ -244,12 +281,11 @@ impl App {
                 }
                 i.settings = Settings {
                     person: a.num()?,
-                    host: a.text()?.trim().into(),
-                    near: a.num::<u8>()? == 1,
+                    host: host_in(a.text()?)?,
                     pace: a.num::<u64>()?.clamp(1, 60),
                     name: a.text()?.trim().into(),
                 };
-                i.device()?;
+                i.device(None)?;
                 if what == "setup" {
                     if i.settings.name.is_empty() {
                         return Err("Write the name that others will see.".into());
@@ -267,8 +303,52 @@ impl App {
                 }
                 return Ok(state(&i).into_bytes());
             }
+            "new-words" => {
+                let words = suite_core::keys::fresh_words(random, a.bytes()?)?;
+                return Ok(object(|j| j.put("words", &words)).into_bytes());
+            }
+            "check-words" => return suite_core::keys::seed(a.text()?).map(|_| ok(())),
+            "check-host" => {
+                let s = a.text()?;
+                let h = host_in(s)?;
+                return Ok(object(|j| {
+                    j.put("host", &shown_host(&h));
+                    j.flag("invitation", !apart(s).0.is_empty() && apart(s).1.is_some());
+                })
+                .into_bytes());
+            }
+            "begin" | "back" => {
+                if i.shared.is_some() {
+                    return Err("The app is set up already.".into());
+                }
+                let words = a.text()?;
+                i.settings = Settings {
+                    person: OWN,
+                    host: host_in(a.text()?)?,
+                    pace: a.num::<u64>()?.clamp(1, 60),
+                    name: a.text()?.trim().into(),
+                };
+                let device = i.device(Some(words))?;
+                if what == "begin" {
+                    if i.settings.name.is_empty() {
+                        return Err("Write the name that others will see.".into());
+                    }
+                    let g = given(&answers(&device, &Given::requests(0, 0))?, 0, 0)?;
+                    let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
+                    self.settle(&mut i, phone)?;
+                    return Ok(state(&i).into_bytes());
+                }
+                let days: f64 = a.num()?;
+                let lost = (days > 0.0).then(|| clock().saturating_sub((days * 86_400.0) as u64));
+                return self.back(&mut i, &device, lost);
+            }
             "approve" => {
-                self.approve(&mut i)?;
+                let words = a.text().ok();
+                self.approve(&mut i, words)?;
+                // Whoever typed the words has done it for all that is asked now. A device asks for each.
+                while i.settings.person == OWN && i.asking.is_some() {
+                    self.approve(&mut i, words)?;
+                }
                 return Ok(state(&i).into_bytes());
             }
             "refuse" => {
@@ -276,10 +356,9 @@ impl App {
                 return Ok(state(&i).into_bytes());
             }
             "host" => {
-                let (host, near) = (a.text()?.trim().to_string(), a.num::<u8>()? == 1);
+                let host = host_in(a.text()?)?;
                 let s = i.shared()?;
                 i.settings.host = host;
-                i.settings.near = near;
                 s.keep.write(&[("settings".into(), Some(i.settings.write()))]).map_err(|e| e.to_string())?;
                 *lock(&s.stop) = true;
                 s.wake.notify_all();
@@ -287,7 +366,7 @@ impl App {
                     let _ = t.join();
                 }
                 *lock(&s.stop) = false;
-                let h = line::at(&i.settings.host, i.settings.near);
+                let h = line::at(&i.settings.host);
                 i.thread = Some(std::thread::spawn(move || s.run(&h)));
                 return Ok(ok(()));
             }
@@ -407,6 +486,11 @@ impl App {
                 })?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
+            // For somebody who shall use the same host. Whoever has it can use it.
+            "host-code" => {
+                let h = Way::read(&i.settings.host).map(|w| w.letters()).ok_or("This server has no code.")?;
+                Ok(object(|j| j.put("code", &h)).into_bytes())
+            }
             "looked" => {
                 let n = a.num()?;
                 change(&s, |p, _| {
@@ -424,9 +508,19 @@ impl App {
             "accept" => {
                 let (letters, name) = (a.text()?, a.text()?);
                 named(name)?;
+                let (letters, theirs) = apart(letters);
+                let theirs = theirs.map(|h| Way::read(&h).ok_or("This invitation is damaged.")).transpose()?;
+                if theirs
+                    .is_some_and(|t| Way::read(&i.settings.host).is_none_or(|o| (o.key, o.pass) != (t.key, t.pass)))
+                {
+                    return Err(
+                        "This invitation is for another server than yours, and both of you have to use the same one."
+                            .into(),
+                    );
+                }
                 let scanned = a.num::<u8>().is_ok_and(|x| x == 1);
                 let n = change(&s, |p, now| {
-                    let n = p.accept(letters, name, now, r)?;
+                    let n = p.accept(&letters, name, now, r)?;
                     if scanned {
                         p.seen(n)?;
                     }
@@ -595,8 +689,8 @@ impl App {
     }
 
     /// Somebody pressed the button.
-    fn approve(&self, i: &mut Inner) -> Result<(), String> {
-        let device = i.device()?;
+    fn approve(&self, i: &mut Inner, words: Option<&str>) -> Result<(), String> {
+        let device = i.device(words)?;
         let mut asking = i.asking.take().ok_or("The device isn't asked for anything.")?;
         let q = &asking.requests[asking.answers.len()];
         asking.answers.push(device.answer(q, &mut random)?);
@@ -605,17 +699,6 @@ impl App {
             return Ok(());
         }
         let r = &mut random;
-        let given = |a: &[Answer], generation, seal_generation| match a {
-            [Answer::Watch(w), Answer::Everyday(b), Answer::Everyday(s)] => Ok(Given {
-                watch: w.clone(),
-                branch: b.clone(),
-                generation,
-                old: None,
-                seal: s.clone(),
-                seal_generation,
-            }),
-            _ => Err("This isn't what the device was asked for.".to_string()),
-        };
         match asking.why {
             Why::Setup => {
                 let g = given(&asking.answers, 0, 0)?;
@@ -624,7 +707,7 @@ impl App {
             }
             Why::Find => {
                 let [Answer::Everyday(old)] = &asking.answers[..] else { return Err("This isn't a key.".into()) };
-                let host = line::at(&i.settings.host, i.settings.near);
+                let host = line::at(&i.settings.host);
                 let found = find(old, i.settings.pace, &host, i.lost)?;
                 let requests = found.requests(i.generation + 1);
                 i.found = Some(found);
@@ -656,6 +739,39 @@ impl App {
         }
     }
 
+    /// A new phone for somebody who has their words. The newest address book there is belongs to the phone they had last.
+    fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
+        let host = line::at(&i.settings.host);
+        let (mut found, mut generation) = (None, 0);
+        for g in 0..GENERATIONS {
+            let q = Request::Everyday { wallet: CHAT, generation: g };
+            let Answer::Everyday(old) = device.answer(&q, &mut random)? else { return Err("This isn't a key.".into()) };
+            match away::find(&old, i.settings.pace, &host, clock(), lost).map_err(|e| e.to_string())? {
+                Some(f) => (found, generation) = (Some(f), g),
+                // One that never wrote an address book may lie in between.
+                None if g > generation + 1 || found.is_none() && g > 1 => break,
+                None => {}
+            }
+        }
+        let found =
+            found.ok_or("This server has no address book for these words. Is it the server that you used before?")?;
+        let (contacts, left_out) = (found.contacts(), found.left_out.clone());
+        let g = given(&answers(device, &found.requests(generation + 1))?, generation + 1, found.book.seal_generation)?;
+        let phone = found.phone(g, clock(), &mut random).map_err(|e| e.to_string())?;
+        self.settle(i, phone)?;
+        let s = i.shared()?;
+        loop {
+            let Some((n, q)) = lock(&s.phone).moves().into_iter().next() else { break };
+            let a = device.answer(&q, &mut random)?;
+            change(&s, |p, _| p.moved(n, &a))?;
+        }
+        Ok(object(|j| {
+            j.num("contacts", contacts);
+            j.list("left_out", |j| left_out.iter().for_each(|n| j.text(n)));
+        })
+        .into_bytes())
+    }
+
     fn settle(&self, i: &mut Inner, mut phone: Phone) -> Result<(), String> {
         let keep = Folder::open(&self.root, self.key).map_err(|e| e.to_string())?;
         let mut c = phone.changes();
@@ -664,6 +780,24 @@ impl App {
         self.start(i, phone, keep);
         Ok(())
     }
+}
+
+fn answers(device: &SoftDevice, requests: &[Request]) -> Result<Vec<Answer>, String> {
+    requests.iter().map(|q| device.answer(q, &mut random)).collect()
+}
+
+fn given(a: &[Answer], generation: u32, seal_generation: u32) -> Result<Given, String> {
+    match a {
+        [Answer::Watch(w), Answer::Everyday(b), Answer::Everyday(s)] => {
+            Ok(Given { watch: w.clone(), branch: b.clone(), generation, old: None, seal: s.clone(), seal_generation })
+        }
+        _ => Err("This isn't what the device was asked for.".to_string()),
+    }
+}
+
+/// The address alone, since the code lets everybody in who has it.
+fn shown_host(host: &str) -> String {
+    Way::read(host).map_or_else(|| host.into(), |w| w.address)
 }
 
 fn find(old: &Branch, pace: u64, host: &impl suite_core::host::Host, lost: Option<u64>) -> Result<Found, String> {
@@ -726,9 +860,10 @@ fn state(i: &Inner) -> String {
         j.flag("online", l.good);
         j.put("trouble", &l.trouble);
         j.num("turns", l.turns);
-        j.put("host", &i.settings.host);
-        j.flag("near", i.settings.near);
+        j.put("host", &shown_host(&i.settings.host));
+        j.flag("guarded", Way::read(&i.settings.host).is_some());
         j.num("person", i.settings.person);
+        j.flag("own", i.settings.person == OWN);
         let p = lock(&s.phone);
         j.num("version", p.version);
         j.put("name", p.name());
@@ -764,7 +899,8 @@ fn state(i: &Inner) -> String {
                     j.flag("second", c.second);
                     j.put("words", &c.words.map(|w| w.join(" ")).unwrap_or_default());
                     if let Some(l) = p.letters(c.n) {
-                        j.put("letters", &l);
+                        let host = Way::read(&i.settings.host).map(|_| format!(" {}", i.settings.host));
+                        j.put("letters", &(l + &host.unwrap_or_default()));
                     }
                     if let Some(at) = p.missing(c) {
                         j.num("kept_at", at);

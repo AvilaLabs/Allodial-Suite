@@ -65,7 +65,7 @@ fn two_people_on_one_computer() {
     std::thread::spawn(move || suite_host::server::serve(l, Arc::new(host), None));
     let (mut a, b) = (start(&root, "a"), start(&root, "b"));
     for (o, n, name) in [(&a, "0", "Ana"), (&b, "1", "Ben")] {
-        let s = o.call(&["setup", n, &at, "0", "1", name]).unwrap();
+        let s = o.call(&["setup", n, &at, "1", name]).unwrap();
         assert!(s.contains("Share the watch-only key"), "{s}");
         (0..3).for_each(|_| drop(o.call(&["approve"]).unwrap()));
     }
@@ -147,7 +147,7 @@ fn two_people_on_one_computer() {
     std::thread::sleep(Duration::from_secs(2));
     a.app.take().unwrap().stop();
     let new = start(&root, "a2");
-    new.call(&["replace", "0", &at, "0", "1", "", "0", "0"]).unwrap();
+    new.call(&["replace", "0", &at, "1", "", "0", "0"]).unwrap();
     let s = new.call(&["approve"]);
     // The book is from the first minutes, and may be from before Ben was added.
     if let Ok(s) = s {
@@ -160,6 +160,98 @@ fn two_people_on_one_computer() {
             b.until(&["talk", "1"], "from the new phone");
         }
     }
+    b.app.unwrap().stop();
+    new.app.unwrap().stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Somebody with words of their own, on a host that only lets in who has its code. The other one starts with nothing but the
+/// invitation. Then a phone is lost, and the words bring the contacts back.
+#[test]
+fn own_words_and_a_host_with_a_code() {
+    let root = std::env::temp_dir().join(format!("own-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = suite_host::disk::DiskHost::open(&root.join("host")).unwrap();
+    let door = suite_host::guard::door(&root.join("host")).unwrap();
+    let code = door.way(&l.local_addr().unwrap().to_string()).letters();
+    std::thread::spawn(move || suite_host::guard::serve(l, Arc::new(host), door));
+    let (a, b) = (start(&root, "a"), start(&root, "b"));
+    let words = |o: &One| field(&o.call(&["new-words", "some movement"]).unwrap(), "words")[0].to_string();
+    let (wa, wb) = (words(&a), words(&b));
+    assert!(wa != wb && wa.split(' ').count() == 12);
+    a.call(&["check-words", &wa]).unwrap();
+    assert!(a.call(&["check-words", "abandon abandon"]).is_err());
+    for bad in ["", "hello", &code[..90], &code.replace('q', "p")] {
+        assert!(a.call(&["begin", &wa, bad, "1", "Ana"]).is_err(), "{bad}");
+    }
+    let s = a.call(&["begin", &wa, &code, "1", "Ana"]).unwrap();
+    assert!(s.contains("\"own\":true") && s.contains("\"guarded\":true") && !s.contains(&code[..40]), "{s}");
+    assert_eq!(field(&a.call(&["host-code"]).unwrap(), "code")[0], code);
+    a.call(&["invite", "Ben"]).unwrap();
+    let letters = field(&a.call(&["state"]).unwrap(), "letters")[0].to_string();
+    assert!(b.call(&["check-host", &letters]).unwrap().contains("\"invitation\":true"));
+    b.call(&["begin", &wb, &letters, "1", "Ben"]).unwrap();
+    b.call(&["accept", &letters, "Ana"]).unwrap();
+    a.until(&["state"], "\"standing\":\"connected\",");
+    b.until(&["state"], "\"standing\":\"connected\",");
+    a.call(&["write", "1", "hello, Ben", "", "0", "0"]).unwrap();
+    b.until(&["talk", "1"], "hello, Ben");
+    // An invitation for another host is refused before anything is sent.
+    let other = suite_core::tunnel::Door::new(&mut suite_messages_run::random).way("127.0.0.1:9").letters();
+    let elsewhere = format!("{} {other}", letters.split(' ').next().unwrap());
+    assert!(b.call(&["accept", &elsewhere, "Eve"]).unwrap_err().contains("another server"));
+
+    // Proving takes the words, and only the right ones. The key it is checked with comes with the first message.
+    b.call(&["write", "1", "hello, Ana", "", "0", "0"]).unwrap();
+    a.until(&["talk", "1"], "hello, Ana");
+    a.call(&["ask", "1", "the new number"]).unwrap();
+    let q = b.id("ask");
+    b.call(&["prove", "1", &q, "1"]).unwrap();
+    assert!(b.call(&["approve"]).is_err());
+    assert!(b.call(&["approve", &wa]).unwrap_err().contains("another key"));
+    b.call(&["approve", &wb]).unwrap();
+    a.until(&["talk", "1"], "\"proof\":\"proven\"");
+
+    // The words aren't in the notes, which would show here since both folders have a key that the test knows.
+    let keep = suite_messages_run::keep::Folder::open(&root.join("b"), [7; 32]).unwrap();
+    let seed = suite_core::keys::seed(&wb).unwrap();
+    for (name, note) in keep.all().unwrap() {
+        for mark in [wb.as_bytes(), &seed[..32], &seed[32..]] {
+            assert!(!note.windows(mark.len()).any(|w| w == mark), "{name}");
+        }
+    }
+
+    // The address book with Ben in it is stored within six minutes at this pace, so this part only runs with LONG=1.
+    if std::env::var_os("LONG").is_none() {
+        assert!(start(&root, "none")
+            .call(&["back", &wb, &code, "1", "", "0"])
+            .is_ok_and(|s| s.contains("\"contacts\":")));
+        [a, b].into_iter().for_each(|o| o.app.unwrap().stop());
+        std::fs::remove_dir_all(&root).unwrap();
+        return;
+    }
+    let end = Instant::now() + Duration::from_secs(900);
+    while a.call(&["state"]).unwrap().contains("\"kept_at\":") {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    a.app.unwrap().stop();
+    // Twice, so that the second one has to find the newer of two rows of books.
+    let new = start(&root, "a2");
+    let s = new.call(&["back", &wa, &code, "1", "", "0"]).unwrap();
+    assert!(s.contains("\"contacts\":1"), "{s}");
+    while new.call(&["state"]).unwrap().contains("\"kept_at\":") {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    new.app.unwrap().stop();
+    let new = start(&root, "a3");
+    let s = new.call(&["back", &wa, &code, "1", "", "0"]).unwrap();
+    assert!(s.contains("\"contacts\":1"), "{s}");
+    assert_eq!(field(&new.call(&["state"]).unwrap(), "generation")[0], "2");
+    new.call(&["write", "1", "from the new phone", "", "0", "0"]).unwrap();
+    b.until(&["talk", "1"], "from the new phone");
     b.app.unwrap().stop();
     new.app.unwrap().stop();
     std::fs::remove_dir_all(&root).unwrap();

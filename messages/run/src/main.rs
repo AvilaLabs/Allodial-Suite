@@ -1,5 +1,5 @@
 //! allodial-messages person FOLDER HOST NUMBER NAME [PACE]
-//! allodial-messages host FOLDER PORT [near]
+//! allodial-messages host FOLDER PORT [ADDRESS]
 //!
 //! The first is the messenger in a terminal, as one of four made-up people whose seeds everybody knows. It is there to try things out
 //! and to be the other one while the app is tested. Each line is a command, with | between its parts.
@@ -24,12 +24,12 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let r = match args[..] {
-        ["host", folder, port] => host(folder, port, false),
-        ["host", folder, port, "near"] => host(folder, port, true),
+        ["host", folder, port] => host(folder, port, None),
+        ["host", folder, port, address] => host(folder, port, Some(address)),
         ["person", folder, host, n, name] => person(folder, host, n, name, "1"),
         ["person", folder, host, n, name, pace] => person(folder, host, n, name, pace),
         _ => Err("allodial-messages person FOLDER HOST NUMBER NAME [PACE]\n\
-                  allodial-messages host FOLDER PORT [near]"
+                  allodial-messages host FOLDER PORT [ADDRESS]"
             .into()),
     };
     if let Err(e) = r {
@@ -38,16 +38,26 @@ fn main() {
     }
 }
 
-/// The host of the suite. With `near` it also listens to your own network.
-fn host(folder: &str, port: &str, near: bool) -> Result<(), String> {
+/// The host of the suite. With an address, other devices can reach it there, over a protected connection and with the code that is
+/// printed. Without one it is only for this computer.
+fn host(folder: &str, port: &str, address: Option<&str>) -> Result<(), String> {
     let port: u16 = port.parse().map_err(|_| "This isn't a port.")?;
-    let h = suite_host::disk::DiskHost::open(folder.as_ref()).map_err(|e| e.to_string())?;
-    let l = TcpListener::bind((if near { "0.0.0.0" } else { "127.0.0.1" }, port)).map_err(|e| e.to_string())?;
+    let h = Arc::new(suite_host::disk::DiskHost::open(folder.as_ref()).map_err(|e| e.to_string())?);
+    let at = if address.is_some() { "0.0.0.0" } else { "127.0.0.1" };
+    let l = TcpListener::bind((at, port)).map_err(|e| e.to_string())?;
     println!("Keeping everything in {folder}, on port {port}. Stop it with Ctrl-C.");
-    if near {
-        println!("Every device in this network can reach it and write to it, and the connection has no protection.");
+    let Some(address) = address else {
+        suite_host::server::serve(l, h, None);
+        return Ok(());
+    };
+    let door = suite_host::guard::door(folder.as_ref()).map_err(|e| e.to_string())?;
+    let way = door.way(&if address.contains(':') { address.into() } else { format!("{address}:{port}") }).letters();
+    if suite_core::tunnel::Way::read(&way).is_none() {
+        return Err("This isn't an address. Write it like 192.168.1.20 or home.example.".into());
     }
-    suite_host::server::serve(l, Arc::new(h), None);
+    println!("This is its code. Whoever has it can use this host, so only give it to them.\n\n{way}\n");
+    println!("{}", String::from_utf8_lossy(&code(&way)?));
+    suite_host::guard::serve(l, h, door);
     Ok(())
 }
 
@@ -58,7 +68,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
     if !String::from_utf8_lossy(&run(&["state"])?).contains("\"ready\":true") {
         let n: usize = n.parse().ok().filter(|n| (1..=4).contains(n)).ok_or("The number is from 1 to 4.")?;
         println!("This is for trying out. Everybody knows these words: {}", PEOPLE[n - 1]);
-        run(&["setup", &(n - 1).to_string(), host, "1", pace, name])?;
+        run(&["setup", &(n - 1).to_string(), host, pace, name])?;
         for _ in 0..3 {
             run(&["approve"])?;
         }

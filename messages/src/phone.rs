@@ -2081,6 +2081,11 @@ impl Phone {
         self.contacts.iter().filter(|c| c.needs_device).map(|c| (c.n, q(c))).collect()
     }
 
+    /// Whether this is the watch-only key that this phone was set up with.
+    pub fn is_owner(&self, watch: &crate::tree::Watch) -> bool {
+        self.me.watch == *watch
+    }
+
     pub fn moved(&mut self, n: u32, a: &Answer) -> Result<(), Problem> {
         let i = self.at(n)?;
         let c = &mut self.contacts[i];
