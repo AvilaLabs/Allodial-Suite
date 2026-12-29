@@ -24,6 +24,12 @@ const LOGO = {
   Messages: '<path d="M4.5 5H23.5V18.5H13L7.5 23.5V18.5H4.5z" opacity=".26"/><path d="M4.5 5H23.5V18.5H13L7.5 23.5V18.5H4.5z" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><circle cx="4.5" cy="5" r="2.6"/><circle cx="23.5" cy="5" r="2.6"/><circle cx="23.5" cy="18.5" r="2.6"/><circle cx="7.5" cy="23.5" r="2.6"/>',
 };
 
+/** What the key gives away about itself, which is what its drawing is made of. This one is made up. */
+const MARK = KeyMark.read('5b1fd23a7be09c44617a9c02d3e84f16');
+/** Whoever is busy with their key is with Allodial Key, and the app comes back afterwards. */
+const OF_THE_KEY = new Set(['one', 'where', 'signer', 'made', 'write', 'prove', 'have', 'ask', 'connect', 'typed', 'unsure', 'nowhere', 'opens']);
+const KEY_LOGO = '<svg viewBox="0 0 96 96" aria-hidden="true"><path fill="var(--key)" d="M37 8H59L88 88H66.18L54 54.39A12 12 0 1 0 42 54.39L29.82 88H8Z"/></svg>';
+
 let at = {}, fresh = WORDS, timers = [];
 const phone = () => document.body.dataset.size === 'phone', here = () => (phone() ? 'phone' : 'computer');
 const later = (f, ms) => timers.push(setTimeout(f, still() ? 0 : ms));
@@ -41,8 +47,13 @@ function show(name, today, ...kids) {
   card.scrollTop = 0;
   $('#state').textContent = today;
   $('#fill').hidden = true;
-  $('.brand').innerHTML = `<svg viewBox="0 0 28 28" aria-hidden="true"><g fill="var(--accent)">${LOGO[at.app]}</g></svg>`;
-  $('.brand').append(`Allodial ${at.app}`);
+  const own = OF_THE_KEY.has(name), brand = own ? 'Allodial Key' : `Allodial ${at.app}`;
+  $('#app').classList.toggle('key', own);
+  if ($('.brand').textContent !== brand) {
+    $('.brand').innerHTML = own ? KEY_LOGO : `<svg viewBox="0 0 28 28" aria-hidden="true"><g fill="var(--accent)">${LOGO[at.app]}</g></svg>`;
+    $('.brand').append(brand);
+    if (!still()) $('.brand').animate([{ opacity: 0 }, { opacity: 1 }], 320);
+  }
   const kept = $('.kept');
   kept.hidden = !at.invited;
   kept.textContent = 'Invitation kept';
@@ -62,7 +73,7 @@ const BUILT = 'Built in Drive.', AS_NOW = 'As it is today.', WORDING = 'Built to
 
 /** The land with its corner stones. `list` has twelve words, or fewer while somebody types them. */
 function land({ list, now = -1, small, whole, tap }) {
-  const corners = [[22, 34], [378, 12], [388, 266], [36, 278]], order = [0, 1, 3, 2]; // the third group of words is at the bottom left
+  const corners = KeyMark.land(MARK).corners.map(([x, y], i) => [[22, 376, 380, 22][i] + (x - [17, 83, 84, 16][i]) * 1.5, [22, 20, 270, 272][i] + (y - [19, 17, 83, 82][i]) * 1.5]), order = [0, 1, 3, 2]; // the third group of words is at the bottom left
   const d = corners.map((c) => c.join(' ')), stone = ([x, y], cls) => `<circle class="${cls}" cx="${x}" cy="${y}" r="10"/>`;
   const box = h('div', { class: `land${small ? ' small' : ''}` });
   box.innerHTML = `<svg viewBox="0 0 400 290" aria-hidden="true"><path class="ground" d="M${d.join(' ')}z"/><path class="rest" d="M${d.join(' ')}z"/>`
@@ -86,6 +97,25 @@ function land({ list, now = -1, small, whole, tap }) {
   return box;
 }
 
+/** A page with one drawing. It stands beside the words on a computer and above them on a phone. */
+function scene(name, today, drawing, ...kids) {
+  show(name, today, h('div', { class: 'draw' }, drawing), h('div', { class: 'says' }, kids.flat().filter(Boolean)));
+  $('.card').classList.add('scene');
+}
+const mark = (cls = '') => h('span', { class: `mark ${cls}`, role: 'img', 'aria-label': 'The drawing of your key', html: KeyMark.small(MARK) });
+/** All apps, and one key that opens them, the nearest first. */
+function doors() {
+  const box = h('div', { class: 'doors', role: 'img', 'aria-label': 'One key next to the twelve Allodial apps, which open one after the other' }, h('span', { class: 'the', html: KEY_LOGO }), h('div', {}, Object.values(APPS).map((a, i) => h('span', { style: `--late:${(i % 4) * 110 + Math.abs(Math.floor(i / 4) - 1) * 70}ms`, html: a.svg }))));
+  setTimeout(() => box.classList.add('open'), still() ? 0 : 450); // its page isn't there yet
+  return box;
+}
+/** The sheet on which the words will be. */
+function sheet() {
+  const line = (i) => { const x = i % 6 > -1 && i > 5 ? 128 : 44, y = 66 + (i % 6) * 24, w = [44, 30, 52, 38, 47, 33, 40, 54, 29, 45, 36, 50][i]; return `<path class="n" d="M${x - 14} ${y}h4"/><path class="w" pathLength="1" style="--late:${300 + i * 90}ms" d="M${x} ${y}c${w * 0.2}-7 ${w * 0.3} 6 ${w * 0.5} 0s${w * 0.3}-5 ${w * 0.5} 0"/>`; };
+  return h('div', { class: 'sheet', role: 'img', 'aria-label': 'A sheet of paper with twelve words written by hand', html: `<svg viewBox="0 0 220 230"><path class="page" d="M14 10H206V220H14z"/><path class="head" d="M30 36h62"/>${Array.from({ length: 12 }, (_, i) => line(i)).join('')}</svg>` });
+}
+const opened = (app) => h('div', { class: 'opened' }, mark(), h('i'), h('span', { class: 'sign', html: APPS[app.toLowerCase()].svg }));
+
 // ---- the start of Drive ----------------------------------------------------------------------------------------------
 
 const TRY = () => note('This is an early version that nobody outside the project has reviewed, so keep another copy of what you put in. You can also ', link('look around', () => {}), ' with test words that everybody knows.');
@@ -95,56 +125,78 @@ function start() {
   if (at.found) return found();
   show('start', BUILT, h1('Your files, and only yours'),
     p('There is no account here. You have a key of your own, and one key opens every Allodial app.'),
-    ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Make your key. Have a pen and paper ready', different)), TRY());
+    ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Get your Allodial Key. Have a pen and paper ready', one)), TRY());
 }
 function found() {
-  show('found', NEW, h1(`You already have a key on this ${here()}`), p(`Allodial ${other()} uses it. ${at.app} can use the same one, and you don’t type any words.`),
-    actions(quiet('Use another key', () => { at.found = false; at.invited ? keyFor() : start(); }), solid('Use the same key', allow)));
+  scene('opens', NEW, opened(at.app), h1('Your Allodial Key opens this too'), p(`It’s on this ${here()} already, in Allodial ${other()}. ${at.app} gets its own part of it, and you don’t type any words.`),
+    actions(quiet('Use another key', () => { at.found = false; at.invited ? keyFor() : start(); }), solid(`Open ${at.app}`, allow)));
 }
 const other = () => (at.app === 'Drive' ? 'Messages' : 'Drive');
 
-function different() {
-  show('different', at.app === 'Drive' ? BUILT : NEW, land({ small: true, whole: true }), h1('A key instead of an account'),
-    p('With an account, a company holds the door. It can look inside, it can lock you out, and it can let in somebody who tricks it. Here only you have the key.'),
-    p('So nobody can reset it either. You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.'),
+const PLAN = 'New. Not built into the apps yet.';
+function one() {
+  scene('one', PLAN, doors(), h1('One key for everything'), p('An Allodial Key isn’t an account. You get it once, and it opens every Allodial app. It also signs what you send, so others know that it comes from you.'),
+    p('It’s yours alone. There is no company behind it that could look inside, take it away or lock you out.'), actions(back(at.invited ? keyFor : start), solid('Next', where)));
+}
+function where() {
+  scene('where', PLAN, sheet(), h1('Nobody can reset it'), p('You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.'),
     h('p', { class: 'ask' }, 'Where do you want to make it?'),
-    ways(way('On a signing device', `Hardware of its own. The words never touch this ${here()}`, signer), way(`On this ${here()}`, 'With a pen and paper. Nothing else to get', write)),
-    phone() && note(link('Advanced', () => advanced(different))),
-    actions(back(at.invited ? keyFor : start)));
+    ways(way(`On this ${here()}`, 'The simple way, with a pen and paper', made), way('On a signing device', 'Separate hardware that’s never on the internet', signer)),
+    note(`What has to stay safe for many years needs a key that was made on a signing device. One that was made on a ${here()} has been there, and copying its words over later doesn’t change that.`,
+      phone() && ' ', phone() && link('Advanced', () => advanced(where))),
+    actions(back(one)));
+}
+/** The moment in which somebody gets their key. It is made when the page comes, and its drawing takes shape once. */
+function made() {
+  const small = phone(), high = $('#app').clientHeight, big = KeyMark.large(MARK, small ? { width: Math.min(348, $('#app').clientWidth - 44), height: high <= 700 ? 200 : high <= 790 ? 256 : 320, size: high <= 700 ? 170 : high <= 790 ? 214 : 262 } : { width: 400, height: 400, size: 320 });
+  scene('made', PLAN, big, h1('This is your Allodial Key'),
+    p(`It was made on this ${here()} just now, and nobody else has it. This drawing comes from your key and looks the same in every Allodial app.`),
+    p('Yours is one of about 340 trillion trillion trillion possible keys, so nobody guesses it. What can happen is that somebody sees your words, or that a program on this ' + here() + ' takes them.'),
+    actions(back(where), solid('Write it down', write)));
+  const says = $('.says');
+  if (at.seen || still()) return big.draw();
+  at.seen = true;
+  says.classList.add('waits');
+  big.form(() => { says.classList.remove('waits'); navigator.vibrate?.(18); });
 }
 function signer() {
   const what = 'It is a small piece of hardware with its own screen and buttons, used for nothing else. The words show up there and nowhere else, so a program that takes over your ';
-  if (phone()) return show('signer', 'For Drive this works today, by way of a computer with Drive open. Preparing a device without a computer needs the Allodial Key project.', h1('What a signing device is'), p(what, 'phone never sees them. You can make one from a small board that anybody can buy.'),
+  if (phone()) return show('signer', 'For Drive this works today, by way of a computer with Drive open. Preparing a device without a computer needs the Allodial Key project.', h1('What a signing device is'), p(what, 'phone never sees them. You can make one from a small board that anybody can buy.'), p('It’s for what has to stay safe for many years. It’s also as new as this, and the project doesn’t recommend it for a key that matters yet.'),
     p('You prepare it once on a computer, with the Allodial Key app. After that you can add this phone from there, and you don’t type the words on either.'),
-    actions(back(different), at.app === 'Drive' ? solid('It’s ready', have) : solid('It’s ready', connect)));
-  show('signer', WORDING, h1('What a signing device is'), p(what, 'computer never sees them. You can make one from a small board that anybody can buy.'),
+    actions(back(where), at.app === 'Drive' ? solid('It’s ready', have) : solid('It’s ready', connect)));
+  show('signer', WORDING, h1('What a signing device is'), p(what, 'computer never sees them. You can make one from a small board that anybody can buy.'), p('It’s for what has to stay safe for many years. It’s also as new as this, and the project doesn’t recommend it for a key that matters yet.'),
     p('The Allodial Key app on this computer prepares the board and leads you through writing the words down. Come back here when it’s done.'),
-    actions(back(different), solid('It’s ready', ask)));
+    actions(back(where), solid('It’s ready', ask)));
 }
 
 // ---- making a key ------------------------------------------------------------------------------------------------------
 
 function write() {
   const l = land({ list: fresh });
-  show('write', at.app === 'Drive' ? BUILT : WORDING, h1('Write these words on paper'),
-    p('They are your key. Put “Allodial Key” at the top, so you know what it is years from now. If you lose them, nobody can give them back.'),
+  show('write', BUILT + ' The land has other corners.', h1('Write these words on paper'),
+    p('These 12 words are your key, for every app. If you lose them, nobody can give them back. Put “Allodial Key” at the top of the sheet, so you know what it is years from now.'),
     l, note('Take no photo and make no file of them. Whoever reads these words has your key.'),
-    actions(back(different), solid('They’re on my paper', prove)));
+    actions(back(made), solid('They’re on my paper', prove)));
   [1, 2, 3, 4].forEach((n) => later(() => l.set(n), 60 + n * 110));
 }
 /** Three of the words, and others each time somebody has looked at them again. */
 function prove() {
   const last = at.asked || [], left = Array.from({ length: 12 }, (_, i) => i + 1).filter((n) => !last.includes(n));
   const ask = at.asked = Array.from({ length: 3 }, () => left.splice(Math.floor(Math.random() * left.length), 1)[0]).sort((a, b) => a - b);
-  const all = ask.map((n) => h('input', { class: 'field', placeholder: `Word ${n}`, 'aria-label': `Word ${n}`, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' })), hint = h('p', { class: 'hint', 'aria-live': 'polite' });
-  show('prove', at.app === 'Drive' ? BUILT + (phone() ? ' There the letters of the app are below the words.' : '') : AS_NOW, h1('Look at your paper'), p(`Type word ${ask[0]}, word ${ask[1]} and word ${ask[2]}. After this ${at.app} forgets all 12, and nobody can show them to you again.`), all, hint,
-    actions(back(write), solid('Continue', () => {
-      const i = all.findIndex((f, k) => f.value.trim().toLowerCase() !== fresh[ask[k] - 1]);
-      if (i < 0) return phone() ? keep() : password();
-      hint.className = 'hint bad'; hint.textContent = all[i].value ? `“${all[i].value}” isn’t word ${ask[i]}. Look at your paper, or go back to the words.` : `Word ${ask[i]} is missing.`; all[i].focus();
-    })));
+  const right = () => ask.map((n) => fresh[n - 1]), hint = h('p', { class: 'hint', 'aria-live': 'polite' }), go = () => (phone() ? keep() : password());
+  const text = p(`Type word ${ask[0]}, word ${ask[1]} and word ${ask[2]}. After that the app forgets all 12, and nobody can show them to you again.`);
+  const wrong = (w, n) => { hint.className = 'hint bad'; hint.textContent = w ? `“${w}” isn’t word ${n}. Look at your paper, or go back to the words.` : `Word ${n} is missing.`; };
+  if (phone()) {
+    const pad = KeyWords.pad(ask), look = () => { const l = pad.list(), i = l.findIndex((w, k) => w && w !== right()[k]); if (i >= 0) { wrong(l[i], ask[i]); pad.wrong(i); } else { hint.textContent = ''; if (l.every(Boolean)) later(go, 450); } };
+    show('prove', BUILT + ' New is that it goes on by itself after the third word.', h1('Look at your paper'), text, hint, pad, actions(back(write)));
+    pad.addEventListener('input', look);
+    $('#fill').onclick = () => { pad.value = right().join(' '); look(); };
+  } else {
+    const f = KeyWords.fields(ask), all = [...f.querySelectorAll('input')];
+    show('prove', BUILT, h1('Look at your paper'), text, f, hint, actions(back(write), solid('Continue', () => { const i = all.findIndex((e, k) => e.value.trim().toLowerCase() !== right()[k]); if (i < 0) return go(); wrong(all[i].value, ask[i]); all[i].focus(); })));
+    $('#fill').onclick = () => all.forEach((e, k) => { e.value = right()[k]; });
+  }
   $('#fill').hidden = false;
-  $('#fill').onclick = () => all.forEach((f, k) => { f.value = fresh[ask[k] - 1]; });
 }
 function password() {
   show('password', AS_NOW, h1('Choose a password'), p('It opens Drive in this browser from now on, so you don’t need your words each time. If you forget it, your words still open everything.'),
@@ -152,9 +204,9 @@ function password() {
     note('At least 12 characters. A few words that nobody would guess are good.'), actions(back(write), solid('Continue', keep)));
 }
 function keep() {
-  const alone = at.app === 'Drive' && phone(), l = land({ small: true, whole: true });
-  show('keep', at.app === 'Drive' ? BUILT : NEW, l, h1(`${at.app} has forgotten your words`), p('They’re only on your paper now. Keep it with the papers that you can’t replace. You need it when you start on a new device and have no other way in.'),
-    p('Nobody from Avila Labs will ever ask you for these words. Whoever does wants your key.'),
+  const alone = at.app === 'Drive' && phone();
+  scene('keep', PLAN, opened(at.app), h1(`Your key now opens ${at.app}`), p('Use it in the next Allodial app too. You never need another one.'),
+    p(`The app has forgotten the words, so they’re only on your paper. Keep it with the papers that you can’t replace. Nobody from Avila Labs will ever ask you for them. Whoever does wants your key.`),
     alone && note('For now your files are only on this phone. The paper brings back the key and not the files, so keep another copy of them.'),
     at.app === 'Messages' && note('If you lose this phone, the paper brings back your contacts for up to 90 days. Your messages are only on this phone.'),
     actions(at.app === 'Messages' ? solid('Continue', names) : solid('Open Drive', done)));
@@ -246,12 +298,13 @@ function codes() {
     h('div', { class: 'code', html: code() }), h('p', { class: 'letters' }, 'q7f2 kx9m'), note('The other one shows letters too. They have to be the same as these.'), actions(back(have), solid('Read its code', done)));
 }
 function typed() {
-  typing({ name: 'typed', today: phone() ? 'Built.' : 'Built, with a plain field.', title: 'Type your words', left: back(have), then: () => (at.app === 'Messages' ? names() : phone() ? nothing() : password()),
+  typing({ name: 'typed', today: phone() ? 'Built.' : 'Built, with a plain field.', title: 'Type your words', left: back(have), then: nothing,
     text: phone() ? 'These keys belong to the app, so no other app sees the words. If yours are for a signing device, connect that and leave the words on paper.' : 'If yours are for a signing device, use the Allodial Key app and leave the words on paper.' });
 }
+/** Whoever typed their words sees by the drawing if they are the right ones. */
 function nothing() {
-  show('nothing', BUILT, h1('There are no files here yet'), p('For now each phone and computer keeps its own, so files that you have on another one don’t show up here.'),
-    p('If you did have files on this phone, these may be the words of another key.'), actions(quiet('Try another key', start), solid('Start here', done)));
+  scene('opens', PLAN, opened(at.app), h1('Your Allodial Key opens this too'), p('Is this the drawing that you know from your other apps? If it’s another one, you typed the words of another key.'),
+    at.app === 'Drive' && note('There are no files here yet. For now each phone and computer keeps its own.'), actions(quiet('Try another key', start), solid(`Open ${at.app}`, at.app === 'Messages' ? names : done)));
 }
 function unsure() {
   show('unsure', BUILT, h1('What to look for'), p('A sheet of paper with 12 or 24 words in a row, or a small device with a screen.'), p('Or an Allodial app that still opens, on any phone or computer that you’ve used. It can let this one in.'),
@@ -259,7 +312,7 @@ function unsure() {
 }
 function nowhere() {
   show('nowhere', BUILT, land({ small: true }), h1('Then nobody can bring it back'), p('What that key opened stays closed. We can’t open it either, and anybody who says they can is lying to you.'), p('You can make a new key. It starts with nothing in it.'),
-    actions(back(unsure), solid('Make a new key', different)));
+    actions(back(unsure), solid('Make a new key', one)));
 }
 
 // ---- from one app to the next ------------------------------------------------------------------------------------------
@@ -301,7 +354,7 @@ function keyFor() {
   at.invited = true;
   const text = 'It’s safe on this phone and good for 14 days from when it was made. All you need now is a key.';
   if (at.found) return show('keyFor', NEW, h1('Your invitation is here'), p(text), ways(way('Use the key from Allodial Drive', 'It’s on this phone, and you don’t type any words', allow), way('Use another key', null, have)), actions(back(bringIn)));
-  show('keyFor', NEW, h1('Your invitation is here'), p(text), ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Make your key. Have a pen and paper ready', different)), actions(back(bringIn)));
+  show('keyFor', NEW, h1('Your invitation is here'), p(text), ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Get your Allodial Key. Have a pen and paper ready', one)), actions(back(bringIn)));
 }
 /** The server has an address book for this key already, so there is or was another phone. */
 function before() {
@@ -360,9 +413,10 @@ const FROM = {
   signer: ['A signing device', 'Drive', () => (phone() ? connect() : ask())], paper: ['Words on paper', 'Drive', typed],
   invited: ['Invited to Messages, no key yet', 'Messages', hello, {}, 'phone'], both: ['Invited to Messages, with Drive here', 'Messages', hello, { found: true }, 'phone'],
   before: ['Messages was on another phone', 'Messages', before, {}, 'phone'],
+  key: ['The first key, in Messages', 'Messages', keyFor, {}, 'phone'],
   inviter: ['The one who invites', 'Messages', inviter, {}, 'phone'], stranger: ['A false app asks for the key', 'Drive', stranger, {}, 'phone'], two: ['Two keys on one phone', 'Drive', two, {}, 'phone'], month: ['A month later', 'Drive', month],
 };
-const PAGES = { different, signer, write, prove, advanced: () => advanced(different), password, keep, have, connect, codes, nothing, unsure, nowhere, allow, bringIn, keyFor, before, moved, names, compare, apart, waits, stillTime };
+const PAGES = { one, where, made, signer, write, prove, advanced: () => advanced(where), password, keep, have, connect, codes, nothing, unsure, nowhere, allow, bringIn, keyFor, before, moved, names, compare, apart, waits, stillTime };
 function begin(key, size) {
   const [, app, to, more, only] = FROM[key];
   document.body.dataset.size = only || size || document.body.dataset.size;

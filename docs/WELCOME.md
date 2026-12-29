@@ -1,11 +1,14 @@
 # The first start
 
-This is a design for the first start of every Allodial app. The pages of Drive are built. Those of Messages have other words so far, and what goes from
-one app to another isn't there yet. Each page below says so, and
-[web/welcome-try](../web/welcome-try/index.html) has all of them to click through. Open that file in a browser. It makes no key.
+This is a design for the first start of every Allodial app. Drive has an earlier form of these pages, in which the key belongs to the app. Messages has
+other words so far, and what goes from one app to another isn't there yet. "To click through" below means that a page is only in
+[web/welcome-try](../web/welcome-try/index.html). Open that file in a browser. It makes no key.
 
 Most people have only known accounts. Somebody who starts here has to learn one new thing, which is that they hold the key and nobody else does. The rest
 follows from that, the good and the bad.
+
+So the key comes first and the app second. While you get your key the pages have the name and the color of Allodial Key at the top, and no app. The app comes
+back when your key opens it. Otherwise it looks like one more account for one more app. Drive and Messages have the same pages, words and motion for this.
 
 
 ## 1. What it has to do
@@ -23,7 +26,8 @@ For each page we asked whether it would be good enough for a Bitcoin wallet.
 ## 2. In short
 
 - Every app starts with the same question, whether you've used an Allodial app before. "Make a key" is the second answer and never the first.
-- One page says what a key is and what it costs. The next shows 12 words to write down.
+- One page says what a key is and another what it costs you. Then the key is made in front of you, and it gets a drawing that is the same in every app.
+- After that you see the 12 words to write down.
 - Then you type three of them from your paper, others each time. There is no way to put that off. After it the app forgets the words and says so.
 - On a phone, an app that has your key can give another Allodial app its own part of it. You allow that with your fingerprint. The words aren't in it.
 - The invitation comes before the key. The app keeps it while you look for a pen.
@@ -57,27 +61,81 @@ keys. People know whether they've used an app before. They may not know whether 
 > - **I've used Messages before.** Your contacts come back with your key
 > - **I want to invite somebody.** You need the code of a server for that
 
-**When another Allodial app on this phone has a key.** New. This page then comes before the others.
+**When another Allodial app on this phone has a key.** To click through. This page then comes before the others, and none of those about making a key do.
 
-> **You already have a key on this phone**
-> Allodial Messages uses it. Drive can use the same one, and you don't type any words.
-> Use another key / **Use the same key**
-
-### A key instead of an account
-
-Built in Drive.
-
-> **A key instead of an account**
-> With an account, a company holds the door. It can look inside, it can lock you out, and it can let in somebody who tricks it. Here only you have the key.
+> *the drawing of the key, and the sign of Drive next to it*
 >
-> So nobody can reset it either. You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.
+> **Your Allodial Key opens this too**
+> It's on this phone already, in Allodial Messages. Drive gets its own part of it, and you don't type any words.
+> Use another key / **Open Drive**
+
+The drawing comes from the other app, after both have checked who the other is (section 6). If it can't be had, the plain sign of Allodial Key stands there.
+
+### One key for everything
+
+To click through.
+
+> *the sign of Allodial Key, and next to it the signs of all twelve apps, gray at first. They get their colors one after the other*
+>
+> **One key for everything**
+> An Allodial Key isn't an account. You get it once, and it opens every Allodial app. It also signs what you send, so others know that it comes from you.
+>
+> It's yours alone. There is no company behind it that could look inside, take it away or lock you out.
+> Back / **Next**
+
+### Nobody can reset it
+
+To click through.
+
+> *a sheet of paper on which twelve words are written*
+>
+> **Nobody can reset it**
+> You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.
 >
 > Where do you want to make it?
-> - **On a signing device.** Hardware of its own. The words never touch this phone
-> - **On this phone.** With a pen and paper. Nothing else to get
+> - **On this phone.** The simple way, with a pen and paper
+> - **On a signing device.** Separate hardware that's never on the internet
+>
+> What has to stay safe for many years needs a key that was made on a signing device. One that was made on a phone has been there, and copying its words over
+> later doesn't change that.
 
-The cost gets as much room as the advantage and the same size of letters. A company that encrypts everything on your side can't look inside either, so
-"it can look inside" is true of most accounts and not of all. The sentence says "can" for the usual one, and we don't name anybody.
+The cost has a page and a title of its own, and nobody gets to a key without it. The simple way is the first of the two, because no signing device is
+recommended yet for a key that matters. That can change places once one is. The page says "never on the internet" and not "never connected", since you
+connect it by cable, and Bluetooth can be turned on in its settings.
+
+### This is your Allodial Key
+
+To click through. You choose "On this phone", and the key is made.
+
+> *128 points that lie anywhere. They come together as a piece of land with four corner stones and two fields*
+>
+> **This is your Allodial Key**
+> It was made on this phone just now, and nobody else has it. This drawing comes from your key and looks the same in every Allodial app.
+>
+> Yours is one of about 340 trillion trillion trillion possible keys, so nobody guesses it. What can happen is that somebody sees your words, or that a
+> program on this phone takes them.
+> Back / **Write it down**
+
+Twelve words carry 128 random bits, and 2^128 is about 3.4 × 10^38. That is why there are 128 points. Four become the stones and 124 the rows in the fields.
+The motion takes two seconds, and the words of the page come after one and a half. A phone vibrates once, lightly, when the lines close. It plays once. If
+you go back and come again, or have motion turned off, the drawing is just there.
+
+The points blink before they settle. What they show then are other random numbers and never the bits of the key.
+
+**What the drawing is made of.** Allodial Key has a mark for each seed, the first 8 bytes of a public key that nothing else uses. The app hashes it as
+`TH("allodial-suite/v0/drawing", mark)` and takes 16 bytes of that for the corners, the border between the fields and the direction of the rows.
+[web/keymark.js](../web/keymark.js) has the numbers, and an app in another language has to use the same.
+
+**What it gives away.** Nobody can work back from it to a word. It is like any public key in one way, which is that somebody who already has most of the
+words could use it to check their guesses for the rest. It is the same in each app, so whoever sees two screens with it can tell that they belong to one
+person. No server gets it.
+
+**What it can't do.** It helps you to recognize your key, and to notice that you typed the words of another one. It proves nothing. Two keys can look alike,
+above all where it is small, and somebody could search for a key that looks like yours. So no page asks you to compare it for safety. That is what the four
+words in Messages are for.
+
+An app learns the mark when the key is made there, when you type the words, or from another app. A key on a signing device or in the Allodial Key app doesn't
+send it yet (K3 in section 12). Until then the plain sign of Allodial Key takes its place.
 
 ### What a signing device is
 
@@ -101,12 +159,13 @@ before it can say "The safest way".
 
 ### Write these words on paper
 
-Built in Drive.
+Built in Drive, with slightly other words and a land that is the same for everybody.
 
 > **Write these words on paper**
-> They are your key. Put "Allodial Key" at the top, so you know what it is years from now. If you lose them, nobody can give them back.
+> These 12 words are your key, for every app. If you lose them, nobody can give them back. Put "Allodial Key" at the top of the sheet, so you know what it is
+> years from now.
 >
-> *12 words in four groups of three, inside a piece of land with four corner stones*
+> *12 words in four groups of three, inside the land from the page before*
 >
 > Take no photo and make no file of them. Whoever reads these words has your key.
 > Back / **They're on my paper**
@@ -118,23 +177,27 @@ Built in Drive.
 Built in Drive.
 
 > **Look at your paper**
-> Type word 2, word 7 and word 11. After this Drive forgets all 12, and nobody can show them to you again.
+> Type word 2, word 7 and word 11. After that the app forgets all 12, and nobody can show them to you again.
 > Back / **Continue**
 
 Which three it is comes from the random source. Somebody who goes back to look at the words is asked for three others. If one is wrong it says "'grape' isn't
-word 7. Look at your paper, or go back to the words." The first letters of a word are enough. Nothing on the page lets you do it later.
+word 7. Look at your paper, or go back to the words." The first letters of a word are enough. Nothing on the page lets you do it later. On a phone it goes on
+by itself after the third word, so there is no "Continue" (to click through).
 
-Until you've typed the three, the app still has all 12 in memory, and it says "after this" for that reason. It could only forget them earlier if you typed all
+Until you've typed the three, the app still has all 12 in memory, and it says "after that" for that reason. It could only forget them earlier if you typed all
 of them.
 
-### Drive has forgotten your words
+### Your key now opens Drive
 
-Built in Drive.
+To click through. The name at the top is the app's again. Drive has an earlier form, "Drive has forgotten your words".
 
-> **Drive has forgotten your words**
-> They're only on your paper now. Keep it with the papers that you can't replace. You need it when you start on a new device and have no other way in.
+> *the drawing of the key, and the sign of Drive next to it, which gets its color*
 >
-> Nobody from Avila Labs will ever ask you for these words. Whoever does wants your key.
+> **Your key now opens Drive**
+> Use it in the next Allodial app too. You never need another one.
+>
+> The app has forgotten the words, so they're only on your paper. Keep it with the papers that you can't replace. Nobody from Avila Labs will ever ask you
+> for them. Whoever does wants your key.
 >
 > *Drive on a phone.* For now your files are only on this phone. The paper brings back the key and not the files, so keep another copy of them.
 >
@@ -166,13 +229,15 @@ Built. On a phone both apps have letters of their own for this, because the phon
 > These keys belong to the app, so no other app sees the words. If yours are for a signing device, leave them on paper. This app can't use one
 > yet.
 
-If the words open nothing, Drive says so.
+Then the drawing comes.
 
-> **There are no files here yet**
-> For now each phone and computer keeps its own, so files that you have on another one don't show up here.
+> **Your Allodial Key opens this too**
+> Is this the drawing that you know from your other apps? If it's another one, you typed the words of another key.
 >
-> If you did have files on this phone, these may be the words of another key.
-> Try another key / **Start here**
+> *Drive.* There are no files here yet. For now each phone and computer keeps its own.
+> Try another key / **Open Drive**
+
+This page is only to click through. Drive has a page without a drawing now, "There are no files here yet", for words that open nothing.
 
 A key with a passphrase, or one made of several seeds, is a different key from the plain words, and nothing about the words shows it. The page for typing
 takes neither. If somebody has one, their files won't open here, and only the Allodial Key app can help.
@@ -230,10 +295,10 @@ Somebody who just learned never to say 12 words to anybody is now told to read f
 
 ## 4. Which pages you see
 
-**No key yet, in Drive.** Start, A key instead of an account, Write these words, Look at your paper, Drive has forgotten your words, Drive. In a browser
-there is a password before the last page. That is five pages, and one of them takes a pen.
+**No key yet, in Drive.** Start, One key for everything, Nobody can reset it, This is your Allodial Key, Write these words, Look at your paper, Your key now
+opens Drive. In a browser there is a password before the last page. On a phone that is six taps and three words, where the pages in Drive now take five.
 
-**Your key is in another app on this phone.** You already have a key on this phone, then a page of the other app that asks if you allow it, then your
+**Your key is in another app on this phone.** Your Allodial Key opens this too, then a page of the other app that asks if you allow it, then your
 fingerprint, then the app. Section 6 has the details.
 
 **Your key is on another device.** Start, Where is your key, the two codes, and the app. This is built for Drive. Messages can't do it, because the second
@@ -241,7 +306,7 @@ code only has the key of Drive in it. A longer code could carry the part for Mes
 
 **You have a signing device.** Section 7.
 
-**You have words on paper.** Start, Where is your key, Type your words. Then a password in a browser, then the app or "There are no files here yet".
+**You have words on paper.** Start, Where is your key, Type your words. Then a password in a browser, then Your Allodial Key opens this too.
 
 **You were invited to Messages.** Start, scan or paste, Your invitation is here, one of the ways above to a key, Your name, the wait for the other one, Call
 Ben and compare. If the key has been used with Messages before, "You've used Messages with this key" comes before the name.
@@ -331,7 +396,7 @@ The part lies in the storage of the app, sealed with ChaCha20-Poly1305. The key 
 fingerprint or your screen lock. Without a screen lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and
 can't read it back. It is deleted after it was handed over, or if you turn it off in the settings.
 
-**Another way for whoever wants one.** This is what happens if you do nothing. On the page "A key instead of an account" and on "Type your words" there is
+**Another way for whoever wants one.** This is what happens if you do nothing. On the page "Nobody can reset it" and on "Type your words" there is
 one quiet line on a phone, "Advanced". It opens this.
 
 > **Messages and this key**
@@ -386,7 +451,7 @@ it.
 - **A false app pretends to have a key for you.** That would be worse, since you'd write under a key that somebody else has. The certificate is checked
   before the page appears, and again before the answer is used.
 - **A false app under the name of ours was there first.** Android doesn't install a second one with that name, and its certificate is wrong.
-- **A false app asks for your 12 words.** Nothing here stops that. The best we can do is that ours almost never ask, and that "Drive has forgotten your words" says so.
+- **A false app asks for your 12 words.** Nothing here stops that. The best we can do is that ours almost never ask, and that "Your key now opens Drive" says so.
 - **Something lies over the page and catches the tap.** The page asks Android to hide windows of other apps, as the Allodial Key app does, and the
   fingerprint comes from Android itself.
 - **The phone is taken over.** Then it's over. Both keys can be read when you use them.
@@ -556,10 +621,10 @@ it accepts. `authority_swap` and `authority_move` do this for accounts at sites,
 
 ## 13. In which order
 
-1. **Drive, its pages.** Built. The first question, "A key instead of an account", three words typed, the page that says they are forgotten, and what it says
-   when typed words open nothing.
+1. **Drive, its pages.** An earlier form is built, with the first question, three words typed, and a page that says they are forgotten. The pages of Allodial
+   Key and the drawing come next.
 2. **The letters of the app** for typing words in Drive on a phone. Built.
-3. **Messages, the same pages.** With them the stored invitation and pasting a whole message.
+3. **Messages, the same pages** and the same drawing. With them the stored invitation and pasting a whole message.
 4. **One key for both apps**, with the page "Advanced". It works between two apps that are signed with the same key, so with test builds at first.
 5. **Drive moves to a new key.** Then the question about the paper after a month, and the page about two keys.
 6. **The signing device on a phone.** As soon as K1 is there, then K2.
