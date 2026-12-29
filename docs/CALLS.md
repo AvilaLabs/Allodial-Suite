@@ -304,7 +304,7 @@ This is what one is used to from FaceTime, WhatsApp, Signal and the dialer of th
 | Wired and USB headphones, Bluetooth headsets, hearing aids, car, watch | written. The choice between them is tested on a computer, and none has been connected to a phone yet |
 | A choice by name when there is more than one | written |
 | Back to the ear and never to the loudspeaker when headphones go away | written, tested on a computer |
-| The buttons of a headset answer, hang up and mute | written, on Android 14 and later. Older ones have no way for it that would not get in the way of the phone's own calls |
+| The buttons of a headset answer, hang up and mute | on Android 14 and later. A short press that hangs up is tried in an emulator, without a headset. The rest is written. Older ones have no way for it that would not get in the way of the phone's own calls |
 | **Next to other calls** | |
 | An ordinary call during this one | there, tried in an emulator. Ours waits, and goes on when you tap *Go on*. On Android 11 the two don't know of each other |
 | A second call of ours, hold and switch | there, tried in an emulator. A third caller is told that you are in a call |
@@ -315,7 +315,7 @@ This is what one is used to from FaceTime, WhatsApp, Signal and the dialer of th
 | From voice to video | there, tried in an emulator. Your phone asks whether you want to see the other one's camera, and until then nothing of it is sent. Yours stays off until you turn it on |
 | The screen goes dark at the ear | there |
 | The volume keys, a small window, rotating | there |
-| Buttons in the small window and in the notification | written |
+| Buttons in the small window and in the notification | the microphone in the notification is tried in an emulator, the others are written |
 | Writing in the chat during a call | there, next to the small window or below a line that leads back to the call |
 | Music of other apps stops, and goes on afterward | there |
 | **Around a call** | |
@@ -472,8 +472,9 @@ says nothing, and then:
 | The app: call page, camera, codecs, ringing, small window | built, tried in an emulator, and for a few calls on one phone |
 | Ringing while the phone sleeps, asking for what it needs, the call for trying | built, tried in an emulator, not on a real phone that slept |
 | Messages over the same bell | built, tried between programs. Not tried on a phone that slept |
-| A second call, waiting and changing between two, room for calls beside files | built, tried between three programs |
-| Headphones, headsets, cars, ordinary calls, everything that section 10 calls *written* | built, not tried |
+| A second call, waiting and changing between two, room for calls beside files | the calls are tried between three programs and in an emulator, the room beside files between programs |
+| Ordinary calls beside ours, silencing with the volume key, declining with a message, calling back, the list of calls | built, tried in an emulator with Android 15 |
+| Headphones, headsets, cars, everything that section 10 calls *written* | built, not tried |
 | The page with what a call takes, fewer pictures when the phone is warm | built, not tried |
 | Doing something together | designed |
 | Going directly | built, tried in the simulator only |
