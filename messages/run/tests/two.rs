@@ -257,6 +257,13 @@ fn own_words_and_a_host_with_a_code() {
         }
     }
 
+    // The same words on another phone don't begin again, since its empty address book could take the place of the real one.
+    let late = start(&root, "late");
+    let s = late.call(&["begin", &wb, &code, "1", "Ben"]).unwrap();
+    assert!(s.contains("\"before\":true"), "{s}");
+    assert!(late.call(&["state"]).unwrap().contains("\"ready\":false"));
+    late.app.unwrap().stop();
+
     // The address book with Ben in it is stored within six minutes at this pace, so this part only runs with LONG=1.
     if std::env::var_os("LONG").is_none() {
         assert!(start(&root, "none")

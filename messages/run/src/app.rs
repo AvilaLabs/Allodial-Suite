@@ -293,6 +293,14 @@ impl App {
                     if i.settings.name.is_empty() {
                         return Err("Write the name that others will see.".into());
                     }
+                    // Two phones with the same words would write over each other's address book, and the empty one could win.
+                    if let Some((f, _)) = self.last(&i, &device, None)? {
+                        return Ok(object(|j| {
+                            j.flag("before", true);
+                            j.num("contacts", f.contacts());
+                        })
+                        .into_bytes());
+                    }
                     i.asking = Some(Asking { why: Why::Setup, requests: Given::requests(0, 0), answers: vec![] });
                 } else {
                     i.generation = a.num()?;
@@ -768,8 +776,8 @@ impl App {
         }
     }
 
-    /// A new phone for somebody who has their words. The newest address book there is belongs to the phone they had last.
-    fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
+    /// The address book of the phone that somebody had last, and which phone of theirs that was.
+    fn last(&self, i: &Inner, device: &SoftDevice, lost: Option<u64>) -> Result<Option<(Found, u32)>, String> {
         let host = line::at(&i.settings.host);
         let (mut found, mut generation) = (None, 0);
         for g in 0..GENERATIONS {
@@ -782,8 +790,14 @@ impl App {
                 None => {}
             }
         }
-        let found =
-            found.ok_or("This server has no address book for these words. Is it the server that you used before?")?;
+        Ok(found.map(|f| (f, generation)))
+    }
+
+    /// A new phone for somebody who has their words.
+    fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
+        let (found, generation) = self
+            .last(i, device, lost)?
+            .ok_or("This server has no address book for these words. Is it the server that you used before?")?;
         let (contacts, left_out) = (found.contacts(), found.left_out.clone());
         let g = given(&answers(device, &found.requests(generation + 1))?, generation + 1, found.book.seal_generation)?;
         let phone = found.phone(g, clock(), &mut random).map_err(|e| e.to_string())?;

@@ -253,6 +253,9 @@ in your place as in section 8.
 
 If the phone is lost or stolen, you take the device to a new one.
 
+If you type words that Messages already knows on this server, a new phone doesn't begin. It would write an empty address book over the real one. The app
+says that the key is in use and offers to move your contacts over.
+
 Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch. The app does it every six
 minutes for now, since it also sends ten times as often. It has your
 contacts, their public keys and the secret you share with each. It has no messages. It is written whether or not anything changed, because

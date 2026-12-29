@@ -32,6 +32,8 @@ final class Start extends Page {
     private FrameLayout all;
     private String host = "", invitation = "", words = "";
     private boolean lost, busy;
+    /** What the one who invited is called, if the words turn out to be in use already. */
+    private String inviter = "";
     /** The camera read the invitation, and it was on the phone of the person it is from. Only then nobody can be in between. */
     private boolean scanned, met;
 
@@ -295,13 +297,29 @@ final class Start extends Page {
             int near = scanned && met ? 1 : 0;
             wait(go, "One moment");
             on.act(() -> attempt(() -> {
-                Core.json("begin", w, h, pace(), n);
+                if (Core.json("begin", w, h, pace(), n).optBoolean("before")) return BEFORE;
                 return invited ? Core.json("accept", i, t, near).optInt("n") : 0;
-            }), r -> ended(go, "Begin", r, () -> {
-                if (r.n > 0) on.push(new Person(on, r.n));
-            }));
+            }), r -> {
+                if (r.n == BEFORE) {
+                    busy = false;
+                    inviter = t;
+                    go(this::before);
+                } else ended(go, "Begin", r, () -> {
+                    if (r.n > 0) on.push(new Person(on, r.n));
+                });
+            });
         });
         Look.add(c, go, 0);
+        return c;
+    }
+
+    /** These words have an address book on this server, so there is or was a phone that uses them. */
+    private View before() {
+        LinearLayout c = page("You've used Messages with this key", "Your list of contacts is on this server. You can bring it to this phone. The other "
+            + "phone then stops working with them.");
+        say(c, "Messages works on one phone at a time for now. If you still have the other one, you can go on using it and leave this one.", 18);
+        room(c);
+        Look.add(c, Look.pill(on, Look.FULL, "Move to this phone", () -> go(this::when)), 0);
         return c;
     }
 
@@ -315,6 +333,8 @@ final class Start extends Page {
         TextView go = Look.pill(on, Look.FULL, "Bring my contacts back", () -> { });
         go.setOnClickListener(v -> {
             String w = words, h = host, d = days.getText().toString().trim();
+            String i = invitation, t = inviter;
+            int near = scanned && met ? 1 : 0;
             wait(go, "Looking for them");
             on.act(() -> attempt(() -> {
                 var r = Core.json("back", w, h, pace(), "", d.isEmpty() ? "0" : d);
@@ -323,14 +343,19 @@ final class Start extends Page {
                 left = (k == 0 ? "The list is there, and nobody is in it." : k == 1 ? "One contact is back." : k + " contacts are back.")
                     + (out == null || out.length() == 0 ? "" : " " + out.length()
                     + " more didn't agree with what was written when you added them, and are left out.");
-                return 0;
-            }), r -> ended(go, "Bring my contacts back", r, () -> on.tell(left)));
+                return i.isEmpty() || t.isEmpty() ? 0 : Core.json("accept", i, t, near).optInt("n");
+            }), r -> ended(go, "Bring my contacts back", r, () -> {
+                on.tell(left);
+                if (r.n > 0) on.push(new Person(on, r.n));
+            }));
         });
         Look.add(c, go, 0);
         return c;
     }
 
     private String left = "";
+
+    private static final int BEFORE = -1;
 
     private record Result(int n, String wrong) { }
 
