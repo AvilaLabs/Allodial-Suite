@@ -216,6 +216,12 @@ def main(at: pathlib.Path):
     a.picture('welcome')
     a.js("real.keys.look()")
     a.until('it opens', "S.ready&&!document.querySelector('dialog.start')")
+    # Only the picture of the camera may be used, which here is one that WebKit draws
+    a.js("(window.cam=Scan.camera({onfail:(words)=>{window.noCamera=words}}),document.body.append(cam),1)")
+    a.until('the camera may be used', "!window.noCamera&&cam.classList.contains('scan-live')")
+    for what in ('{audio:true}', '{audio:true,video:true}'):
+        check(f'but not the microphone, with {what}', a.js(f"navigator.mediaDevices.getUserMedia({what}).then(()=>'given',e=>e.name)") == 'NotAllowedError')
+    check('and it stops', a.js("(window.film=cam.querySelector('video').srcObject,cam.remove(),film.getTracks().every(t=>t.readyState==='ended'))"))
     a.js("addReal([new File(['from the page'],'Page.txt')])")
     a.until('a file is added', f"!!{FILE % '`Page.txt`'}")
     a.js("go('computers')")

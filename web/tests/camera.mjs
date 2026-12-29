@@ -8,7 +8,7 @@ import { film } from './filmed.mjs';
 createRequire(import.meta.url)('../scan.js');
 const { Scan } = globalThis, W = 640, H = 480, base = existsSync('/dev/shm') ? '/dev/shm' : tmpdir();
 
-// Two pictures, half a second each, in the plain format that needs no other program. The colors are left grey.
+// Two pictures, half a second each, in the plain format that needs no other program. The colors are left gray.
 const tmp = process.env.TMPDIR || base; mkdirSync(tmp, { recursive: true });
 const dir = mkdtempSync(join(tmp, 'camera-')), tape = join(dir, 'tape.y4m'), says = ['the first code, ' + 'a'.repeat(90), 'the second code, ' + 'b'.repeat(90)];
 const frame = (s, turn) => [Buffer.from('FRAME\n'), Buffer.from(film(Scan.make(s), { w: W, h: H, cell: 6, turn, noise: 5, blur: 1 })), Buffer.alloc((W * H) / 2, 128)];

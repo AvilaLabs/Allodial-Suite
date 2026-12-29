@@ -66,7 +66,7 @@ function smear(g, w, h, long, way) {
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { let s = 0; for (const [a, b] of at) s += g[Math.max(0, Math.min(h - 1, y + b)) * w + Math.max(0, Math.min(w - 1, x + a))]; out[i] = s / at.length; }
   return out;
 }
-/** What JPEG does to the grey part of a picture, at a quality from 1 to 100. */
+/** What JPEG does to the gray part of a picture, at a quality from 1 to 100. */
 const TABLE = [16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99];
 const COS = Float32Array.from({ length: 64 }, (_, i) => Math.cos((((i & 7) * 2 + 1) * (i >> 3) * Math.PI) / 16) * (i >> 3 ? 0.5 : Math.SQRT1_2 / 2));
 export function squeeze(g, w, h, quality) {

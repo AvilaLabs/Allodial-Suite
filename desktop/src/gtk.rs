@@ -72,6 +72,7 @@ pub const NON_UNIQUE: c_int = 32;
 extern "C" {
     pub fn g_signal_connect_data(o: Obj, signal: *const c_char, f: Callback, data: Obj, free: Obj, flags: c_int)
         -> u64;
+    pub fn g_type_check_instance_is_a(o: Obj, kind: usize) -> c_int;
     pub fn g_object_ref(o: Obj) -> Obj;
     pub fn g_object_unref(o: Obj);
 }
@@ -122,6 +123,17 @@ extern "C" {
     pub fn webkit_user_content_manager_register_script_message_handler(m: Obj, name: *const c_char) -> c_int;
     pub fn webkit_javascript_result_get_js_value(r: Obj) -> Obj;
     pub fn webkit_web_view_load_uri(v: Obj, uri: *const c_char);
+    pub fn webkit_web_view_get_uri(v: Obj) -> *const c_char;
+    pub fn webkit_user_media_permission_request_get_type() -> usize;
+    pub fn webkit_user_media_permission_is_for_audio_device(r: Obj) -> c_int;
+    pub fn webkit_user_media_permission_is_for_video_device(r: Obj) -> c_int;
+    pub fn webkit_user_media_permission_is_for_display_device(r: Obj) -> c_int;
+    pub fn webkit_permission_request_allow(r: Obj);
+    pub fn webkit_permission_request_deny(r: Obj);
+    #[cfg(feature = "tried")]
+    pub fn webkit_web_view_get_settings(v: Obj) -> Obj;
+    #[cfg(feature = "tried")]
+    pub fn webkit_settings_set_enable_mock_capture_devices(s: Obj, yes: c_int);
     pub fn webkit_web_view_try_close(v: Obj);
     pub fn webkit_web_view_evaluate_javascript(
         v: Obj,

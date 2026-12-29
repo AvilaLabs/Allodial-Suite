@@ -93,14 +93,14 @@ function make(input, { level = 'M', version, mask } = {}) {
   cover(mask); say(mask);
   return Object.assign(rows(), { version: v, level, mask });
 }
-/** How hard a code is to read: long runs, squares, what looks like a corner, and too much of one colour. */
+/** How hard a code is to read: long runs, squares, what looks like a corner, and too much of one color. */
 function penalty(g) {
   const size = g.length; let n = 0, dark = 0;
   for (let turn = 0; turn < 2; turn++) for (let y = 0; y < size; y++) {
-    let run = 0, colour = -1, bits = 0;
+    let run = 0, color = -1, bits = 0;
     for (let x = 0; x < size; x++) {
       const c = turn ? g[x][y] : g[y][x]; if (!turn) dark += c;
-      if (c === colour) { run++; if (run === 5) n += 3; else if (run > 5) n++; } else { colour = c; run = 1; }
+      if (c === color) { run++; if (run === 5) n += 3; else if (run > 5) n++; } else { color = c; run = 1; }
       bits = ((bits << 1) & 0x7ff) | c; if (x >= 10 && (bits === 0x5d || bits === 0x5d0)) n += 40;
     }
   }
@@ -113,7 +113,7 @@ function path(g) { let d = ''; g.forEach((r, y) => { for (let x = 0; x < r.lengt
 // ---- reading --------------------------------------------------------------------------------------------------------------------------------
 // A picture is looked at in several sizes. In each, every row is searched for the large squares in three corners, whose dark and light parts are
 // 1:1:3:1:1 at any angle. Three that fit together say where the code lies and how it leans. The small squares in it straighten what is left,
-// each cell is measured in the grey picture, and the bytes for correcting do the rest. All work has a limit that doesn't depend on the picture.
+// each cell is measured in the gray picture, and the bytes for correcting do the rest. All work has a limit that doesn't depend on the picture.
 
 const MOST = 25, MANY = 28, TRIES = 5, AROUND = 12, SHARP = [0.1, 0.35, 0]; // the largest version that is read, how many squares are looked at, how many threes of them, how far around a point is looked, and how much blur is taken back
 
@@ -170,10 +170,11 @@ function through(bits, w, h, x, y, dx, dy, most, any) {
 }
 /** The large squares of a picture, dark on light or light on dark, those that most rows went through first. */
 function squares(bits, w, h, step) {
-  const found = [], at = new Int32Array(w + 1);
-  let checks = 0;
-  all: for (let y = step >> 1; y < h; y += step) {
-    const row = y * w;
+  const at = new Int32Array(w + 1), best = (l) => l.sort((a, b) => b.n - a.n).slice(0, MANY);
+  let found = [], checks = 0;
+  for (let y = step >> 1; y < h; y += step) {
+    const row = y * w, most = 100 + (6000 * y) / h; // so that a restless part of the picture doesn't take the time of what is below it
+    if (found.length > 150) { const near = found.filter((f) => y - f.y < f.size), past = found.filter((f) => y - f.y >= f.size); found = [...best(near), ...best(past)]; }
     let n = 0;
     for (let x = 0, last = 2; x < w; x++) if (bits[row + x] !== last) { last = bits[row + x]; at[n++] = x; }
     at[n] = w;
@@ -183,7 +184,7 @@ function squares(bits, w, h, step) {
       let x = (c + d - 1) / 2, Y = y, size = b - a;
       const dark = bits[row + c];
       for (const f of found) if (f.dark === dark && Math.abs(f.x - x) < f.size / 7 && Math.abs(f.y - y) < f.size / 4 && size < f.size * 1.5 && size > f.size * 0.6) { f.n++; continue next; }
-      if (++checks > 6000 || found.length > 400) break all;
+      if (++checks > most) break;
       if (!through(bits, w, h, x, Y, 0, 1, size * 2.2)) continue;
       Y += (E[0] - E[3]) / 2;
       if (!through(bits, w, h, x, Y, 1, 0, size * 1.5)) continue;
@@ -193,7 +194,7 @@ function squares(bits, w, h, step) {
       found.push({ x, y: Y, size, dark, n: 1 });
     }
   }
-  return found.sort((a, b) => b.n - a.n).slice(0, MANY);
+  return best(found);
 }
 /** How long a cell is at one square in the direction of another, or 0 if there is no square to be seen that way. Three lines beside each other
     are tried, as one of them may go through a bad place. */
@@ -523,10 +524,10 @@ function find(gray, width, height) {
   }
   return null;
 }
-/** The bytes of a code in a grey picture, one byte for a point, or null. */
+/** The bytes of a code in a gray picture, one byte for a point, or null. */
 function read(gray, width, height) { try { return find(gray, width | 0, height | 0); } catch { return null; } }
 
-/** The grey picture of one in color, as a canvas gives it. */
+/** The gray picture of one in color, as a canvas gives it. */
 function gray(rgba) { const out = new Uint8Array(rgba.length >> 2); for (let i = 0, k = 0; i < out.length; i++, k += 4) out[i] = (rgba[k] * 77 + rgba[k + 1] * 150 + rgba[k + 2] * 29) >> 8; return out; }
 
 /** Draws bytes or a text as a picture of the page, black on white in any theme, with the empty edge that a reader needs. It is as large as its

@@ -80,6 +80,46 @@ Two computers can change one file without hearing of each other. Drive then has 
 - What only one side did is in the result. If both changed the same thing, nothing that somebody typed is lost.
 
 
+## QR codes and the camera
+
+`Scan` writes QR codes and reads them, for every program. It is the only place in the suite that does. Nothing from outside is in it.
+
+```js
+Scan.write(bytes, { level: 'M', label: 'What a screen reader says' })  // an <svg>, or null if it is too much for one code. Text works too
+
+const view = Scan.camera({
+  onread(bytes) { … },          // a code was read, and it isn't the same as the one before it
+  onfail(words, kind) { … },    // there is no picture. Show the words. `kind` is 'none', 'busy', 'refused', 'unable' or 'lost'
+});
+dialog.append(view);            // the camera starts when it can be seen
+view.stop();                    // off for good. Make a new one to begin again
+
+Scan.read(gray, width, height)  // the bytes of a code in a picture with one byte for a point, or null
+```
+
+`view` is an element of at most 340 pixels, or as wide as its place. The camera is on only while the element is in the page and can be seen. If you take it out, close the dialog it
+is in, or hide the window, the camera is off in that moment. It comes back when the window does, but not after `stop()`. A yes that comes after the element is gone turns
+nothing on.
+
+A phone begins with the camera at its back, and a laptop with the one in front, which shows you as a mirror does. If there are several there is a
+button to switch. The sound is never asked for.
+
+What `onread` gives comes from a stranger until you have checked it. A code can hold anything, and anybody can hold one in front of a camera.
+
+The pictures go to `scan-reader.js`, a worker that can't connect to anything, one at a time, and nothing keeps them. If the worker doesn't start, the page reads by itself, four times a second.
+
+Versions 1 to 25 are read, with all levels and masks, dark on light and light on dark, mirrored too, and with bytes, numbers and capital letters in them. The writer makes versions 1 to 40.
+A code on a screen is read best with a cell of at least 3 points in the picture of the camera, so a code for a webcam shouldn't be larger than about version 15, which holds 412 bytes at level M.
+Kanji aren't read. Of a text that was split into several codes, each code is given by itself.
+
+A page of its own loads `art.js`, `scan.js` and `scan-camera.js`, and `scan.css` after `style.css`. A page that only writes codes needs `scan.js` alone.
+
+In a browser the camera needs https or this computer's own address, and the person is asked. The desktop app says yes for its own page, and only to the picture of a camera.
+
+`node web/tests/scan.mjs` prints how many codes are read from a simulated camera with each kind of damage, and how long a picture takes. `web/tests/camera.mjs` tries the camera in a browser
+that films a file.
+
+
 ## Rules
 
 - A program can't connect to anything. The page forbids it, and everything it needs is in this repository.
