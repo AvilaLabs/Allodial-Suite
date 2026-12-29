@@ -274,7 +274,7 @@ final class ArcheryView extends FlickView {
         shot = mine.length > round ? mine[round].length : 0;
         // What is over is looked at as it was. A round that hasn't begun shows an empty target.
         String[] m = v.optString("far").split(" ");
-        if (m.length > round) far = Integer.parseInt(m[round]) * 1000f;
+        if (m.length > round && !m[round].isEmpty()) far = Integer.parseInt(m[round]) * 1000f;
     }
 
     @Override void rest() {
