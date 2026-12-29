@@ -151,6 +151,15 @@ fn shared(kind: u8) -> Option<(Play, usize)> {
     let owns = [&A, &B];
     p.make(1, p.answer(1, &B)?, &B)?;
     p.make(0, p.answer(0, &A)?, &A)?;
+    if kind == GOLF {
+        // Around the corner and in.
+        for m in [[0xaa, 0xa0, 0x09, 0xc4, 0, 32]; 2] {
+            let s = (0..2).find(|s| p.turn(*s, owns[*s]))?;
+            p.make(s, m.to_vec(), owns[s])?;
+        }
+        p.seen = p.order.len();
+        return Some((p, 2));
+    }
     let arrows = [[(150, -60), (-500, 330), (40, 420)], [(-260, -330), (330, -180), (-90, 60)]];
     for (s, all) in arrows.iter().enumerate() {
         for (x, z) in all {
@@ -175,7 +184,7 @@ mod tests {
 
     #[test]
     fn all_are_there() {
-        for kind in (FOUR..=BLOCKS).chain(ARCHERY..=BASKET) {
+        for kind in (FOUR..=BLOCKS).chain(ARCHERY..=GOLF) {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());

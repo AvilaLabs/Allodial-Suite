@@ -51,6 +51,10 @@ pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut
             let (side, fast) = (below(560) as i16 - 280, 28_500 + below(4000) as u16);
             Some([side.to_be_bytes(), fast.to_be_bytes()].concat())
         }
+        20 => {
+            let (angle, power, phase) = (below(65_536), 300 + below(3000), below(get("turn").parse().ok()?));
+            Some([angle, power, phase].iter().flat_map(|n| (*n as u16).to_be_bytes()).collect())
+        }
         17 => Some((0..2).flat_map(|_| (below(3200) as i16 - 1600).to_be_bytes()).collect()),
         _ => None,
     }

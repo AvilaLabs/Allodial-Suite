@@ -163,7 +163,7 @@ abstract class GameView extends View {
     // -- the clock
 
     /** Wood, cloth and pieces take a while to work out, so that happens beside everything else. */
-    private static final ExecutorService MAKERS = Executors.newFixedThreadPool(3, r -> {
+    static final ExecutorService MAKERS = Executors.newFixedThreadPool(3, r -> {
         Thread t = new Thread(r, "boards");
         t.setDaemon(true);
         t.setPriority(Thread.NORM_PRIORITY - 1);

@@ -104,11 +104,12 @@ fn same(p: &[Phone; 2]) {
 }
 
 #[rustfmt::skip]
-const KINDS: [u8; 16] = [
+const KINDS: [u8; 17] = [
     FOUR, EIGHT, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS,
     ARCHERY,
     DARTS,
     BASKET,
+    GOLF,
 ];
 
 #[test]
@@ -153,7 +154,7 @@ fn every_game_comes_to_an_end() {
                 let v = q.view(0, &OWNS[0], Some(k));
                 assert!(k < q.from() || !v.is_empty());
                 let m = q.step(k).unwrap().1;
-                let rolls = (matches!(kind, EIGHT | CUPS | DARTS) && k >= q.from() && !m.is_empty())
+                let rolls = (matches!(kind, EIGHT | CUPS | DARTS | GOLF) && k >= q.from() && !m.is_empty())
                     || (kind == ARCHERY && m.len() == 60)
                     || (kind == BASKET && m.len() == 224);
                 assert_eq!(q.track(k).is_some(), rolls);

@@ -21,6 +21,8 @@ mod draughts;
 mod eight;
 mod fixed;
 mod four;
+mod golf;
+mod holes;
 mod list;
 mod reversi;
 mod sea;
@@ -53,6 +55,7 @@ pub const BLOCKS: u8 = 13;
 pub const ARCHERY: u8 = 17;
 pub const DARTS: u8 = 18;
 pub const BASKET: u8 = 19;
+pub const GOLF: u8 = 20;
 /// Goes up if a rule, the physics of any game or the list of words changes.
 pub const VERSION: u8 = 1;
 
@@ -79,6 +82,7 @@ pub fn name(kind: u8) -> Option<&'static str> {
         ARCHERY => "Archery",
         DARTS => "Darts",
         BASKET => "Basketball",
+        GOLF => "Mini golf",
         _ => return None,
     })
 }
@@ -90,7 +94,7 @@ pub fn has_rounds(kind: u8) -> bool {
 
 /// The games in which both do the same thing, each when it suits, with what the numbers of both phones have chosen.
 fn is_shared(kind: u8) -> bool {
-    has_rounds(kind) || kind == ARCHERY
+    has_rounds(kind) || kind == ARCHERY || kind == GOLF
 }
 
 /// Who makes the first move.
@@ -179,7 +183,8 @@ games!(
     Words(words::Words),
     Archery(archery::Archery),
     Darts(darts::Darts),
-    Basket(Box<basket::Basket>)
+    Basket(Box<basket::Basket>),
+    Golf(golf::Golf)
 );
 
 /// What a round against the clock needs. Times are in milliseconds, by the clock of this phone.
@@ -241,6 +246,7 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         ARCHERY => Game::Archery(archery::Archery::new(seed)),
         DARTS => Game::Darts(Default::default()),
         BASKET => Game::Basket(Box::new(basket::Basket::new(seed))),
+        GOLF => Game::Golf(golf::Golf::new(seed)),
         _ => return None,
     })
 }
@@ -432,7 +438,9 @@ impl Play {
             let theirs = &self.lanes[1][0].bytes;
             let seed = hash("game-seed", &[&n, theirs]);
             let coin = usize::from(seed[31] & 1);
-            self.begin(seed, if self.start.begins == Begins::Coin { coin } else { 0 });
+            // In golf the one who was asked goes first, because they are the one who opens it.
+            let other = usize::from(self.start.kind == GOLF);
+            self.begin(seed, if self.start.begins == Begins::Coin { coin } else { other });
         }
         true
     }

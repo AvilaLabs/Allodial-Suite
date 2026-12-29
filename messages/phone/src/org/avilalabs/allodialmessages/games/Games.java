@@ -7,9 +7,9 @@ import org.json.JSONObject;
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
         SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13;
-    static final int ARCHERY = 17, DARTS = 18, BASKET = 19;
+    static final int ARCHERY = 17, DARTS = 18, BASKET = 19, GOLF = 20;
     static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
-        ARCHERY, DARTS, BASKET};
+        ARCHERY, DARTS, BASKET, GOLF};
 
     private Games() { }
 
@@ -17,13 +17,13 @@ final class Games {
     static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS || kind == BASKET; }
 
     /** Whether something flies or rolls as soon as the finger lets go. */
-    static boolean flies(int kind) { return kind >= ARCHERY && kind <= BASKET; }
+    static boolean flies(int kind) { return kind >= ARCHERY && kind <= GOLF; }
 
     /** Whether there is something to watch in a move that the rules work out. */
     static boolean rolls(int kind) { return kind == EIGHT || kind == CUPS || flies(kind); }
 
     /** Whether both do the same thing, each when it suits, after both phones have mixed it. Then nobody begins. */
-    static boolean shared(int kind) { return rounds(kind) || kind == ARCHERY; }
+    static boolean shared(int kind) { return rounds(kind) || kind == ARCHERY || kind == GOLF; }
 
     static String name(int kind) {
         return switch (kind) {
@@ -42,6 +42,7 @@ final class Games {
             case ARCHERY -> "Archery";
             case DARTS -> "Darts";
             case BASKET -> "Basketball";
+            case GOLF -> "Mini golf";
             default -> "A new game";
         };
     }
@@ -83,6 +84,9 @@ final class Games {
             case BASKET -> new String[] {"Flick the ball at the hoop. You have 45 seconds, and there is always another ball.",
                 "After 15 seconds the hoop begins to move, and later it gets faster.",
                 "Each of you plays when it suits. The hoop moves the same way for both, and you see the result when both have played."};
+            case GOLF -> new String[] {"Pull back anywhere and let go. The farther you pull, the harder the shot.",
+                "Four holes, and both play the same ones. Sand is slow, arrows show where it goes down, and water costs one stroke more.",
+                "A hole ends after seven strokes and then counts eight. Fewest strokes win."};
             default -> new String[0];
         };
     }
@@ -103,6 +107,7 @@ final class Games {
             case ARCHERY -> new ArcheryView(on);
             case DARTS -> new DartsView(on);
             case BASKET -> new BasketView(on);
+            case GOLF -> new GolfView(on);
             default -> new FiveView(on);
         };
     }
@@ -159,7 +164,7 @@ final class Games {
             case "words" -> points(v);
             case "points" -> hits(v);
             case "zero" -> won ? "You got to zero first." : name + " got to zero first.";
-            case "baskets" -> tally(e, v);
+            case "baskets", "strokes" -> tally(e, v);
             case "changed" -> e.optInt("game") >= ARCHERY ? won ? name + "'s phone showed something else than it sent first." : "This phone showed something else than it sent first."
                 : won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
             default -> "";
@@ -246,6 +251,11 @@ final class Games {
                 if (left == 3 && v.optString(turn ? "their-last" : "last").equals("bust")) return turn ? name + " threw too much. That turn didn't count." : "That was too much. The turn didn't count.";
                 return !turn ? "" : left == 3 ? "Three darts." : left == 2 ? "Two darts left." : "One dart left.";
             }
+            case GOLF -> {
+                int[] pars = numbers(v.optString("pars"));
+                int h = v.optInt("hole");
+                return h < pars.length ? "Hole " + (h + 1) + " of " + pars.length + ", par " + pars[h] + "." : "";
+            }
             default -> { return ""; }
         }
     }
@@ -254,10 +264,12 @@ final class Games {
     private static String tally(JSONObject e, JSONObject v) {
         int[] n = {0, 0};
         for (int i = 0; i < 2; i++) {
-            for (String one : v.optString(i == 0 ? "mine" : "theirs").split(" "))
-                if (!one.isEmpty()) n[i] += Integer.parseInt(one.substring(one.lastIndexOf(',') + 1));
+            String s = v.optString(i == 0 ? "mine" : "theirs");
+            if (e.optInt("game") == BASKET) {
+                for (String one : s.split(" ")) if (!one.isEmpty()) n[i] += Integer.parseInt(one.substring(one.lastIndexOf(',') + 1));
+            } else for (int x : numbers(s)) n[i] += x;
         }
-        return n[0] + " to " + n[1] + " points.";
+        return n[0] + " to " + n[1] + (e.optInt("game") == GOLF ? " strokes." : " points.");
     }
 
     /** All that was shot, for both. */

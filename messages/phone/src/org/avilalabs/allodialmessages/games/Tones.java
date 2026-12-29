@@ -17,9 +17,9 @@ final class Tones {
     static final int CLICK = 0, THUMP = 1, POCKET = 2, WOOD = 3, DROP = 4, SPLASH = 5, HIT = 6, CUP = 7, IN = 8, PENCIL = 9, STONE = 10,
         WIN = 11, LOSE = 12, SINK = 13, STRIKE = 14, WHOOSH = 15, TABLE = 16,
         NOPE = 17, FOUND = 18, TICK = 19, TIME = 20;
-    static final int STRING = 21, THUNK = 22, DART = 23, RIM = 24, SWISH = 25, BOUNCE = 26;
+    static final int STRING = 21, THUNK = 22, DART = 23, RIM = 24, SWISH = 25, BOUNCE = 26, PUTT = 27;
     private static final int RATE = 48000, BLOCK = 480;
-    private static final float[][] MADE = new float[27][];
+    private static final float[][] MADE = new float[28][];
 
     private static final class Voice {
         final float[] wave;
@@ -193,6 +193,7 @@ final class Tones {
             case RIM -> struck(.5f, .4f, 412, .5f, .09f, 987, .28f, .12f, 1730, .16f, .07f, 2890, .07f, .03f);
             case SWISH -> add(rush(.30f, .55f, .25f, .03f, .07f), rush(.16f, .3f, .12f, .02f, .04f), .09f);
             case BOUNCE -> struck(.18f, .35f, 128, .8f, .03f, 246, .4f, .022f, 640, .12f, .010f);
+            case PUTT -> struck(.09f, .5f, 1180, .45f, .012f, 2350, .2f, .006f, 460, .3f, .016f);
             case WIN -> bars(.105f, 392, 494, 587, 784);
             default -> bars(.19f, 392, 311);
         };

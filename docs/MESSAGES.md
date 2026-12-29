@@ -275,8 +275,8 @@ and have to invite again.
 
 ## 9. Games
 
-There are fifteen: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, five in a row, three with words, archery,
-darts and basketball. A game is a
+There are sixteen: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, five in a row, three with words, archery,
+darts, basketball and mini golf. A game is a
 card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. You see the moves that were made while you
 were away, one after another.
 
@@ -307,6 +307,10 @@ sends how far to the side and how fast a dart was thrown, and both work out wher
 same too. They come from a number of each phone. A phone notes every throw with its time and sends all of them at the end, first as a hash and then
 open, as in the word games. The clock doesn't stop when the app is left, and there is no second round. Both work out how the ball bounces off the
 rim and the board. One that goes in without touching anything counts three, and any other two.
+
+**Mini golf.** Four holes out of ten, some of them mirrored. The numbers of both phones choose them. One of you plays a hole to its end, then the other
+one plays it and the next, so you take turns at going first. A stroke is an angle, a strength, and where the moving parts were at that moment. Water
+costs one stroke more, and a hole ends after seven and then counts eight.
 
 In all of these a changed program can aim better than a hand, as with the pool cue.
 
@@ -383,7 +387,7 @@ them. You can also look around with public test words. Everybody who knows those
 | Changing and taking back, voice messages, search, forwarding, pinned and muted people | built |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
-| Fifteen games | built. Eight ball, cups, letter blocks, archery, darts and basketball can't be played with a screen reader |
+| Sixteen games | built. Eight ball, cups, letter blocks, archery, darts, basketball and mini golf can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |
 | Messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |
