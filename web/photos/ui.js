@@ -4,12 +4,14 @@
 (() => {
 const P = globalThis.Photos;
 const EASE = 'cubic-bezier(.2,.8,.2,1)', still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Whether fingers are what this is mostly used with. Then nothing is said about keys and dragging. */
+const finger = () => matchMedia('(pointer: coarse)').matches;
 
 const p = (d, more = '') => `<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="${d}"/>${more}`, STAR = 'm10 3.2 2.1 4.3 4.7.7-3.4 3.3.8 4.7-4.2-2.2-4.2 2.2.8-4.7-3.4-3.3 4.7-.7z';
 const DRAWN = {
   photos: p('M3 4.5h14v11H3zM3.3 13.5l4-4 3 3 2.2-2.2 4.2 4', '<circle cx="12.7" cy="7.6" r="1.2" fill="currentColor"/>'), star: p(STAR), starred: `<path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="${STAR}"/>`,
   video: p('M3 5h9.5v10H3zM12.5 8.700l4.500-2.700v8l-4.500-2.700'), archive: p('M3 4h14v3.500H3zM4.200 7.500V16h11.600V7.500M8 10.500h4'), album: p('M5.500 3h9M4.200 5.500h11.600M3 8h14v9H3z'), albums: p('M3 6.500h10.500V17H3zM6 3.500h11V14'),
-  add: p('M10 4v12M4 10h12'), more: '<g fill="currentColor"><circle cx="4.5" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="15.5" cy="10" r="1.5"/></g>', close: p('m5 5 10 10M15 5 5 15'), back: p('M12 4.500 6.500 10l5.500 5.500'), next: p('M8 4.500 13.500 10 8 15.500'),
+  scrub: p('m6.500 7.500 3.500-3.500 3.500 3.500M6.500 12.500l3.500 3.500 3.500-3.500'), add: p('M10 4v12M4 10h12'), more: '<g fill="currentColor"><circle cx="4.5" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="15.5" cy="10" r="1.5"/></g>', close: p('m5 5 10 10M15 5 5 15'), back: p('M12 4.500 6.500 10l5.500 5.500'), next: p('M8 4.500 13.500 10 8 15.500'),
   search: p('m13.200 13.200 3.600 3.600', '<circle cx="9" cy="9" r="5.4" fill="none" stroke="currentColor" stroke-width="1.6"/>'), check: p('m4.500 10.500 3.500 3.500 7.500-8'), down: p('m6 8 4 4 4-4'), bin: p('M3.500 5.500h13M8 5.300V3.500h4v1.800M5.200 5.800l.7 10.700h8.200l.7-10.700M8.400 8.800v4.600M11.600 8.800v4.600'),
   plus: p('M5 10h10M10 5v10'), minus: p('M5 10h10'), info: p('M10 9v5', '<circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="6.4" r="1" fill="currentColor"/>'), edit: p('m4 16 .8-3.500L13.500 3.800l2.700 2.700L7.500 15.200zM11.700 5.600l2.700 2.700'),
   play: '<path fill="currentColor" d="M6.500 4.200v11.600l9-5.800z"/>', pause: '<path fill="currentColor" d="M5.500 4.500h3v11h-3zM11.500 4.500h3v11h-3z"/>', turn: p('M15.800 8.500A6.200 6.200 0 1 0 16 12M16.200 4.500v4.200H12'), flip: p('M10 3v14M7.500 6 3 14.500h4.500zM12.500 6l4.500 8.500h-4.500z'), crop: p('M5.500 2.500v12h12M2.500 5.500h12v12'),
@@ -19,7 +21,7 @@ const DRAWN = {
   camera: p('M3 6h3l1.300-2h5.400L14 6h3v10H3z', '<circle cx="10" cy="10.700" r="2.800" fill="none" stroke="currentColor" stroke-width="1.600"/>'), date: p('M3.500 5h13v11.500h-13zM3.500 8.500h13M7 3v3.200M13 3v3.200'), file: p('M5 3h6.500L15 6.500V17H5zM11.300 3.200v3.500h3.500'), text: p('M4 5.500h12M4 10h12M4 14.500h7'), folder: p('M2.800 5.200v9.600c0 .7.5 1.200 1.200 1.200h12c.7 0 1.200-.5 1.200-1.200V7.400c0-.7-.5-1.200-1.200-1.200H9.800L8 4H4c-.7 0-1.200.5-1.200 1.200z'), broken: p('M3 4.500h14v11H3zM8.500 4.500l2 4-2.500 2.500 2.500 4.500'),
 };
 const mark = (name) => h('span', { class: 'alp-i', 'aria-hidden': 'true', html: `<svg viewBox="0 0 20 20" width="20" height="20">${DRAWN[name] || ''}</svg>` });
-const round = (name, title, act, more = {}) => h('button', { type: 'button', class: 'round', 'aria-label': title, title, onclick: act, ...more }, mark(name));
+const round = (name, said, act, more = {}, title = finger() ? said.replace(/ \([^)]*\)$/, '') : said) => h('button', { type: 'button', class: 'round', 'aria-label': title, title, onclick: act, ...more }, mark(name));
 const button = (text, act, kind = 'quiet', name) => h('button', { type: 'button', class: kind + (name ? ' alp-with' : ''), onclick: act }, name && mark(name), text);
 
 // ---- windows ----------------------------------------------------------------------------------------------------------------
@@ -50,7 +52,7 @@ function closePopup(quiet) {
   return true;
 }
 // The press that closes a menu doesn't also open it again.
-addEventListener('pointerdown', (e) => { if (open && !open.box.contains(e.target)) { const again = open.near instanceof Element && open.near.contains(e.target); closePopup(true); if (again) e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true }); } }, true);
+addEventListener('pointerdown', (e) => { if (open && !open.box.contains(e.target)) { const again = open.near instanceof Element && open.near.contains(e.target); closePopup(true); if (e.pointerType === 'touch') { const no = (x) => { x.stopPropagation(); x.preventDefault(); }; addEventListener('click', no, { once: true, capture: true }); addEventListener('pointerdown', () => removeEventListener('click', no, true), { once: true, capture: true }); } else if (again) e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true }); } }, true);
 
 /** `entries` are [text, act, { on, keys, icon, off, danger, check }], a string for a small heading, or null for a line. */
 function menu(near, entries, more = {}) {
@@ -101,5 +103,5 @@ function fly(el, from, to, ms = 230) {
 }
 function give(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim() || 'picture' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
-P.ui = { mark, round, button, home, popup, closePopup, get isOpen() { return !!open; }, menu, dialog, toast, fly, give, still, EASE };
+P.ui = { mark, round, button, home, popup, closePopup, get isOpen() { return !!open; }, menu, dialog, toast, fly, give, still, finger, EASE };
 })();

@@ -32,16 +32,18 @@ class Viewer {
     if (this.over) return;
     if (this.editor) { this.editor.leave(() => this.close(fast)); return; }
     const it = this.it, a = this.app;
-    this.stage.querySelector('video')?.pause();
+    this.stage.querySelector('video')?.pause(); this.finish?.();
     this.over = true; this.sees.disconnect(); a.viewer = null;
     if (it) { a.grid.cursor = it.id; a.grid.see(it.id, true); }
     const end = () => { this.el.remove(); for (const b of this.blobs.values()) if (b.url) URL.revokeObjectURL(b.url); this.blobs.clear(); }, to = it && a.grid.boxOf(it.id);
     a.grid.scroll.focus({ preventScroll: true }); a.grid.marks();
     if (fast || still() || !to || !this.shot) { end(); return; }
+    // Pulled down by a finger, it goes on from there.
+    const black = this.el.querySelector('.alp-black'), p = this.pulled, begin = p ? `translate(${p.x}px,${p.y}px) scale(${p.k})` : 'none'; this.shot.style.translate = this.shot.style.scale = black.style.opacity = '';
     this.el.classList.add('leaving');
     const from = this.shot.getBoundingClientRect(), k = Math.max(to.width / from.width, to.height / from.height), x = to.left + to.width / 2 - from.left - from.width / 2, y = to.top + to.height / 2 - from.top - from.height / 2, cx = Math.max(0, (from.width - to.width / k) / 2), cy = Math.max(0, (from.height - to.height / k) / 2);
     this.shot.style.transform = 'none'; this.k = 1;
-    this.shot.animate([{ transform: 'none', clipPath: 'inset(0)' }, { transform: `translate(${x}px,${y}px) scale(${k})`, clipPath: `inset(${cy}px ${cx}px round ${4 / k}px)` }], { duration: 200, easing: 'cubic-bezier(.4,0,.4,1)', fill: 'forwards' }).onfinish = end;
+    this.shot.animate([{ transform: begin, clipPath: 'inset(0)' }, { transform: `translate(${x}px,${y}px) scale(${k})`, clipPath: `inset(${cy}px ${cx}px round ${4 / k}px)` }], { duration: 200, easing: 'cubic-bezier(.4,0,.4,1)', fill: 'forwards' }).onfinish = end;
     setTimeout(end, 400);
   }
 
@@ -59,14 +61,12 @@ class Viewer {
     return b.ready;
   }
   progress(p) { let e = this.stage.querySelector('.alp-progress'); if (!e) this.stage.append((e = h('div', { class: 'alp-progress' }, h('i')))); e.firstChild.style.width = `${p * 100}%`; if (p >= 1) e.remove(); }
-  show(way = 0) {
+  /** `ready` is an element that already has the picture, as a finger brought it in. */
+  show(way = 0, ready = null) {
     const it = this.it; if (!it) { this.close(true); return; }
     this.k = 1; this.x = this.y = 0;
     this.head();
-    const box = h('div', { class: 'alp-shot' }), small = this.lib.sharps.get(it.id)?.url || this.lib.small(it), hue = it.fact?.hue;
-    if (hue) box.style.background = `linear-gradient(#${hue.slice(0, 3)},#${hue.slice(3)})`;
-    const first = h('img', { alt: '', draggable: 'false', class: 'soft' }); if (typeof small === 'string') first.src = small; else small?.then((u) => { if (u && first.isConnected) first.src = u; });
-    box.append(first);
+    const box = ready || this.box(it), first = box.firstChild; box.style.translate = '';
     this.shot = box; this.stage.replaceChildren(box); this.fit();
     if (way && !still()) box.animate([{ transform: `translateX(${way * 60}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 190, easing: EASE });
     this.load(it).then(async (b) => {
@@ -83,6 +83,22 @@ class Viewer {
     }).catch((e) => { if (this.shot === box) this.trouble(box, 'It can’t be fetched right now.', e.message, () => this.show()); });
     this.details();
   }
+  /** An element with what is there of a picture at once, which is the small one. */
+  box(it) {
+    const box = h('div', { class: 'alp-shot' }), small = this.lib.sharps.get(it.id)?.url || this.lib.small(it), hue = it.fact?.hue;
+    if (hue) box.style.background = `linear-gradient(#${hue.slice(0, 3)},#${hue.slice(3)})`;
+    const first = h('img', { alt: '', draggable: 'false', class: 'soft' }); if (typeof small === 'string') first.src = small; else small?.then((u) => { if (u && first.isConnected && !first.src) first.src = u; });
+    box.append(first);
+    return box;
+  }
+  /** The one beside this, for a finger that pulls it in. */
+  beside(d) {
+    const it = this.items[this.at + d]; if (!it) return { d };
+    const box = this.box(it), b = this.blobs.get(it.id); box.setAttribute('aria-hidden', 'true');
+    if (!it.video && b?.url && b.is === it.is && b.time === it.time) { const img = h('img', { alt: '', draggable: 'false', src: b.url }), soft = box.firstChild; img.decode().then(() => { soft.replaceWith(img); box.style.background = 'none'; }, () => {}); }
+    this.place(box, it, it.fact?.w && it.fact?.h ? [it.fact.w, it.fact.h] : [3000 * it.ratio, 3000]); this.stage.append(box);
+    return { d, box };
+  }
   video(box, b, it) {
     const v = h('video', { controls: true, playsinline: true, autoplay: true, src: b.url, 'aria-label': this.app.grid.label(it) });
     v.addEventListener('error', () => { if (this.shot === box) this.cannot(box, it); });
@@ -96,9 +112,13 @@ class Viewer {
   /** The picture as large as there is room, and then as somebody zoomed it. */
   fit() {
     const box = this.shot; if (!box || this.editor || box.classList.contains('told')) return;
-    const it = this.it, W = this.stage.clientWidth, H = this.stage.clientHeight, [w, hh] = box.dataset.ready ? [this.w, this.h] : it.fact?.w && it.fact?.h ? [it.fact.w, it.fact.h] : [3000 * it.ratio, 3000], k = Math.min(W / w, H / hh, it.video ? 4 : 1);
-    Object.assign(box.style, { width: `${w * k}px`, height: `${hh * k}px`, left: `${(W - w * k) / 2}px`, top: `${(H - hh * k) / 2}px` });
+    const it = this.it, [w, hh] = box.dataset.ready ? [this.w, this.h] : it.fact?.w && it.fact?.h ? [it.fact.w, it.fact.h] : [3000 * it.ratio, 3000], k = this.place(box, it, [w, hh]);
     this.base = { w: w * k, h: hh * k, most: Math.max(4, 3 / k) }; this.move();
+  }
+  place(box, it, [w, hh]) {
+    const W = this.stage.clientWidth, H = this.stage.clientHeight, k = Math.min(W / w, H / hh, it.video ? 4 : 1);
+    Object.assign(box.style, { width: `${w * k}px`, height: `${hh * k}px`, left: `${(W - w * k) / 2}px`, top: `${(H - hh * k) / 2}px` });
+    return k;
   }
   move(smooth) {
     if (!this.shot || !this.base) return;
@@ -116,13 +136,17 @@ class Viewer {
     this.x = cx - (cx - this.x) * f; this.y = cy - (cy - this.y) * f; this.k = k; this.move(smooth);
   }
   gestures() {
-    const at = new Map(); let one = null, two = null;
-    const s = this.stage, mid = () => { const [a, b] = [...at.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
+    const at = new Map(); let one = null, two = null, last = null, wait = 0, touched = -1e4;
+    const s = this.stage, black = () => this.el.querySelector('.alp-black'), mid = () => { const [a, b] = [...at.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
+    const twice = (x, y) => (this.k > 1 ? this.zoom(1) : this.zoom(Math.max(2, Math.min(this.base.most, this.w / this.base.w)), x, y));
     s.addEventListener('pointerdown', (e) => {
-      if (e.button || this.editor || e.target.closest('video, button')) return;
+      const film = e.target.closest('video');
+      // The buttons of a film are its own, at the bottom of it. A finger anywhere else on it can still go to the next one.
+      if (e.button || this.editor || e.target.closest('button') || (film && (e.pointerType !== 'touch' || e.clientY > film.getBoundingClientRect().bottom - 84))) return;
+      this.finish?.();
       at.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (at.size === 1) one = { x: e.clientX, y: e.clientY, px: this.x, py: this.y, t: performance.now(), dx: 0, dy: 0 }; else if (at.size === 2) { two = { ...mid(), k: this.k }; one = null; this.shot.style.translate = ''; }
-      s.setPointerCapture(e.pointerId);
+      if (at.size === 1) one = { x: e.clientX, y: e.clientY, px: this.x, py: this.y, t: performance.now(), dx: 0, dy: 0, film: !!film }; else if (at.size === 2) { two = { ...mid(), k: this.k }; one = null; this.back(); }
+      if (!film) s.setPointerCapture(e.pointerId);
     });
     s.addEventListener('pointermove', (e) => {
       if (!at.has(e.pointerId)) return;
@@ -130,31 +154,74 @@ class Viewer {
       if (two && at.size === 2) { const m = mid(); this.zoom(two.k * m.d / two.d, m.x, m.y, false); this.x += m.x - two.x; this.y += m.y - two.y; two.x = m.x; two.y = m.y; this.move(); return; }
       if (!one) return;
       one.dx = e.clientX - one.x; one.dy = e.clientY - one.y;
-      if (this.k > 1) { this.x = one.px + one.dx; this.y = one.py + one.dy; this.move(); } else if (e.pointerType === 'touch') this.shot.style.translate = Math.abs(one.dx) > Math.abs(one.dy) ? `${one.dx}px 0` : `0 ${Math.max(0, one.dy)}px`;
+      if (this.k > 1) { this.x = one.px + one.dx; this.y = one.py + one.dy; this.move(); return; }
+      if (e.pointerType !== 'touch') return;
+      if (!one.way && Math.hypot(one.dx, one.dy) > 8) { one.way = Math.abs(one.dx) > Math.abs(one.dy) ? 'x' : 'y'; if (one.film) s.setPointerCapture(e.pointerId); }
+      if (one.way === 'x') this.slide(one.dx); else if (one.way === 'y') this.pull(one.dx, one.dy);
     });
     const up = (e) => {
       if (!at.delete(e.pointerId)) return;
       if (two) { two = null; if (this.k < 1.05) { this.k = 1; this.move(true); } return; }
-      if (!one || e.pointerType !== 'touch' || this.k > 1) { one = null; return; }
-      const { dx, dy, t } = one, quick = performance.now() - t < 250; one = null; this.shot.style.translate = '';
-      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > (quick ? 30 : 90)) this.step(dx < 0 ? 1 : -1); else if (dy > (quick ? 50 : 130)) this.close();
+      if (!one || e.pointerType !== 'touch') { one = null; return; }
+      touched = performance.now();
+      const { dx, dy, t, way, film, x, y } = one, quick = performance.now() - t < 250; one = null;
+      if (e.type === 'pointercancel') { this.back(); return; }
+      if (Math.hypot(dx, dy) < 10) {
+        if (film || this.shot?.classList.contains('told')) return;
+        clearTimeout(wait);
+        if (last && performance.now() - last.t < 320 && Math.hypot(x - last.x, y - last.y) < 40) { last = null; twice(x, y); return; }
+        last = { x, y, t: performance.now() }; wait = setTimeout(() => { if (!this.over && !this.editor) this.el.classList.toggle('bare'); }, 280); // a second one would zoom
+        return;
+      }
+      if (this.k > 1) return;
+      if (way === 'x' && Math.abs(dx) > (quick ? 30 : Math.min(140, s.clientWidth * 0.3)) && this.items[this.at + (dx < 0 ? 1 : -1)]) this.turn(dx < 0 ? 1 : -1, dx);
+      else if (way === 'y' && dy > (quick ? 50 : 120)) { if (this.info) { this.back(); this.toggleInfo(); } else this.close(); } else { this.back(); if (way === 'y' && dy < (quick ? -40 : -90) && !this.info) this.toggleInfo(); }
     };
     s.addEventListener('pointerup', up); s.addEventListener('pointercancel', up);
-    s.addEventListener('dblclick', (e) => { if (this.editor || e.target.closest('video, button')) return; this.k > 1 ? this.zoom(1) : this.zoom(Math.max(2, Math.min(this.base.most, this.w / this.base.w)), e.clientX, e.clientY); });
+    s.addEventListener('dblclick', (e) => { if (this.editor || performance.now() - touched < 700 || e.target.closest('video, button')) return; twice(e.clientX, e.clientY); });
     // Two fingers on a trackpad that move apart come as a wheel with this key. The wheel itself only moves what is larger than the window.
     s.addEventListener('wheel', (e) => { if (this.editor) return; if (e.ctrlKey) { e.preventDefault(); this.zoom(this.k * Math.exp(-e.deltaY / 120), e.clientX, e.clientY, false); } else if (this.k > 1) { e.preventDefault(); this.x -= e.deltaX; this.y -= e.deltaY; this.move(); } }, { passive: false });
   }
-  step(d) { if (this.editor) return; const to = this.at + d; if (to < 0 || to >= this.items.length) return; this.stage.querySelector('video')?.pause(); this.at = to; this.app.grid.cursor = this.it.id; this.show(d); if (!this.el.contains(document.activeElement)) this.el.focus({ preventScroll: true }); }
+  /** This picture and the one beside it follow a finger. At the ends it only gives a little. */
+  slide(dx) {
+    const d = dx < 0 ? 1 : -1; if (this.side?.d !== d) { this.side?.box?.remove(); this.side = this.beside(d); }
+    const { box } = this.side; this.shot.style.translate = `${box ? dx : dx * 0.3}px 0`; if (box) box.style.translate = `${dx + d * (this.stage.clientWidth + 16)}px 0`;
+  }
+  /** Down, it gets smaller and what is behind it comes through. */
+  pull(dx, dy) {
+    if (dy <= 0 || this.info) { this.pulled = null; this.shot.style.translate = `0 ${Math.max(-24, Math.min(24, dy * 0.2))}px`; this.shot.style.scale = this.el.querySelector('.alp-black').style.opacity = ''; this.el.classList.remove('pulled'); return; }
+    const k = 1 - Math.min(0.4, dy / 1100); this.pulled = { x: dx, y: dy, k }; this.shot.style.translate = `${dx}px ${dy}px`; this.shot.style.scale = k;
+    this.el.querySelector('.alp-black').style.opacity = Math.max(0.2, 1 - dy / 420); this.el.classList.add('pulled');
+  }
+  /** Lets go of it, and everything is where it was. */
+  back() {
+    const { shot, side } = this, was = { translate: shot?.style.translate, scale: shot?.style.scale || '1' }; this.side = this.pulled = null; this.el.classList.remove('pulled'); this.el.querySelector('.alp-black').style.opacity = '';
+    if (!shot || !was.translate) { side?.box?.remove(); return; }
+    shot.style.translate = shot.style.scale = ''; if (still()) { side?.box?.remove(); return; }
+    const how = { duration: 180, easing: EASE }; shot.animate([was, { translate: '0 0', scale: '1' }], how);
+    if (side?.box) side.box.animate([{ translate: side.box.style.translate }, { translate: `${side.d * (this.stage.clientWidth + 16)}px 0` }], { ...how, fill: 'forwards' }).onfinish = () => side.box.remove();
+  }
+  /** Goes on to the one that a finger has pulled in. Another finger doesn't have to wait for that. */
+  turn(d, dx) {
+    const { side } = this, W = this.stage.clientWidth + 16, to = this.at + d; this.side = null; if (!side?.box) { this.step(d); return; }
+    this.stage.querySelector('video')?.pause(); clearTimeout(this.turning);
+    const done = this.finish = () => { if (this.finish !== done) return; this.finish = null; clearTimeout(this.turning); for (const a of runs) a.cancel(); if (this.over) return; this.at = to; this.app.grid.cursor = this.it.id; side.box.removeAttribute('aria-hidden'); this.show(0, side.box); }, runs = [];
+    if (still()) { done(); return; }
+    const ms = Math.max(110, 230 * (1 - Math.abs(dx) / W)), how = { duration: ms, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' };
+    runs.push(this.shot.animate([{ translate: `${dx}px 0` }, { translate: `${-d * W}px 0` }], how), side.box.animate([{ translate: `${dx + d * W}px 0` }, { translate: '0 0' }], how)); this.turning = setTimeout(done, ms);
+  }
+  step(d) { if (this.editor) return; this.finish?.(); const to = this.at + d; if (to < 0 || to >= this.items.length) return; this.stage.querySelector('video')?.pause(); this.at = to; this.app.grid.cursor = this.it.id; this.show(d); if (!this.el.contains(document.activeElement)) this.el.focus({ preventScroll: true }); }
 
   // ---- around it ----------------------------------------------------------------------------------------------------------------------
 
   head() {
     const it = this.it, { app } = this, near = P.finding.near(it.lat, it.lon), ro = app.readonly;
     this.title.replaceChildren(h('strong', {}, it.how === P.HOW.file ? `Added ${D.said.date(it.t)}` : D.said.date(it.t) + (it.day ? '' : `, ${D.said.time(it.t)}`)), h('span', {}, [P.finding.placeName(near), it.note.split('\n')[0]].filter(Boolean).join(' · ') || it.name));
+    const low = app.foot; (low ? this.el : this.bar).append(this.acts);
     this.acts.replaceChildren(...[
       !ro && round(it.star ? 'starred' : 'star', it.star ? 'Not a favorite any more' : 'Favorite', () => app.star([it.id]), { 'aria-pressed': String(!!it.star) }),
       !ro && !it.video && round('edit', 'Edit', () => this.edit()),
-      round('play', 'Slide show', () => this.play()),
+      !low && round('play', 'Slide show', () => this.play()),
       round('info', 'Details', () => this.toggleInfo(), { 'aria-pressed': String(this.info) }),
       !ro && round('bin', 'Delete', () => app.remove([it.id])),
       round('more', 'More', (e) => app.menuFor(it.id, e.currentTarget, true)),
@@ -163,7 +230,7 @@ class Viewer {
     this.el.setAttribute('aria-label', app.grid.label(it));
   }
   details() { if (this.info && !this.editor && !this.panel.contains(document.activeElement?.closest?.('.alp-note'))) this.panel.replaceChildren(round('close', 'Close the details', () => this.toggleInfo(), { class: 'round alp-shut' }), P.known(this.app, this.it, this.it.said)); }
-  toggleInfo() { this.info = this.app.infoOpen = !this.info; this.panel.hidden = !this.info; this.el.classList.toggle('informed', this.info); this.head(); this.panel.replaceChildren(); this.details(); if (this.info && !still()) this.panel.animate([{ transform: 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: EASE }); if (!this.info) this.el.focus({ preventScroll: true }); }
+  toggleInfo() { this.info = this.app.infoOpen = !this.info; this.panel.hidden = !this.info; this.el.classList.toggle('informed', this.info); this.head(); this.panel.replaceChildren(); this.details(); if (this.info && !still()) this.panel.animate([{ transform: this.app.foot ? 'translateY(24px)' : 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: EASE }); if (!this.info) this.el.focus({ preventScroll: true }); }
   /** Something changed, here or on another computer. */
   fresh(items) {
     const now = this.it; if (!now) return;

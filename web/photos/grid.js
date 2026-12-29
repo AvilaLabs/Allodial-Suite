@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-const P = globalThis.Photos, { mark, still, EASE } = P.ui, { said } = P.dates;
+const P = globalThis.Photos, { mark, still, finger, EASE } = P.ui, { said } = P.dates;
 const AROUND = 500, FLY = 150;
 let count = 0;
 
@@ -19,7 +19,7 @@ class Grid {
     this.scroll.addEventListener('keydown', (e) => this.key(e));
     this.scroll.addEventListener('focus', () => { if (!this.cursor || !this.index.has(this.cursor)) this.cursor = this.first(); });
     this.scroll.addEventListener('blur', () => this.setKeys(false));
-    this.scroll.addEventListener('contextmenu', (e) => { const id = this.idAt(e.target); if (id) { e.preventDefault(); this.cursor = id; app.menuFor(id, { x: e.clientX, y: e.clientY }); } });
+    this.scroll.addEventListener('contextmenu', (e) => { const id = this.idAt(e.target); if (e.pointerType === 'touch') { e.preventDefault(); return; } if (id) { e.preventDefault(); this.cursor = id; app.menuFor(id, { x: e.clientX, y: e.clientY }); } });
     this.press(); this.pinch(); this.scrub();
     this.sees = new ResizeObserver(() => { if (this.width !== this.wide()) this.place(); else this.draw(); });
     this.sees.observe(this.scroll);
@@ -29,8 +29,8 @@ class Grid {
   // ---- what is shown ------------------------------------------------------------------------------------------------------------
 
   /** Shows other pictures or the same in another size. What was at the top stays there, unless it is a new list. */
-  set(items, { level = this.level, heads = true, fresh = false, fly = false } = {}) {
-    const was = fly ? this.boxes() : null, hold = fresh ? null : this.anchor();
+  set(items, { level = this.level, heads = true, fresh = false, fly = false, at = null } = {}) {
+    const was = fly ? this.boxes() : null, hold = fresh ? null : at || this.anchor();
     this.items = items; this.level = level; this.withHeads = heads;
     this.index = new Map(items.map((it, i) => [it.id, i]));
     this.place(hold, fresh);
@@ -89,7 +89,7 @@ class Grid {
     e.all = all;
     return e;
   }
-  label(it) { return [it.video ? 'Video' : 'Picture', it.note ? it.note.split('\n')[0].slice(0, 80) : '', it.how === P.HOW.file ? `added ${said.date(it.t)}` : said.full(it.t) + (it.day ? '' : `, ${said.time(it.t)}`), P.finding.placeName(P.finding.near(it.lat, it.lon)), it.star ? 'favourite' : ''].filter(Boolean).join(', '); }
+  label(it) { return [it.video ? 'Video' : 'Picture', it.note ? it.note.split('\n')[0].slice(0, 80) : '', it.how === P.HOW.file ? `added ${said.date(it.t)}` : said.full(it.t) + (it.day ? '' : `, ${said.time(it.t)}`), P.finding.placeName(P.finding.near(it.lat, it.lon)), it.star ? 'favorite' : ''].filter(Boolean).join(', '); }
   tile(it) {
     const t = h('div', { class: 'alp-tile', role: 'option', id: `${this.name}-${it.id}`, 'data-id': it.id });
     t.img = h('img', { alt: '', draggable: 'false' }); t.img.onload = () => t.classList.add('there'); t.img.onerror = () => { t.img.removeAttribute('src'); };
@@ -143,27 +143,38 @@ class Grid {
     }
     for (const e of this.heads.values()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
   }
-  /** Two fingers on a touch screen go one step in or out. */
+  /** Two fingers on a touch screen go one step in or out, and the picture between them stays there. */
   pinch() {
-    const at = new Map(); let from = 0;
-    const far = () => { const [a, b] = [...at.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
-    this.scroll.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { at.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (at.size === 2) from = far(); } });
-    this.scroll.addEventListener('pointermove', (e) => { if (!at.has(e.pointerId)) return; at.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (at.size !== 2 || !from) return; const k = far() / from; if (k > 1.35 || k < 0.74) { from = far(); this.app.zoom(k > 1 ? 1 : -1); } });
-    for (const what of ['pointerup', 'pointercancel']) addEventListener(what, (e) => { if (at.delete(e.pointerId)) from = 0; }, { signal: this.end.signal });
-    this.scroll.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    let from = 0; const S = this.scroll, far = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    S.addEventListener('touchstart', (e) => { from = e.touches.length === 2 ? far(e.touches) : 0; if (from) this.letGo?.(); }, { passive: true });
+    S.addEventListener('touchmove', (e) => {
+      if (e.touches.length < 2) return; if (e.cancelable) e.preventDefault();
+      if (!from) return; const [a, b] = e.touches, k = far(e.touches) / from; if (k <= 1.35 && k >= 0.74) return;
+      from = far(e.touches); const s = this.space.getBoundingClientRect(), i = this.layout?.near((a.clientX + b.clientX) / 2 - s.left, (a.clientY + b.clientY) / 2 - s.top);
+      this.app.zoom(k > 1 ? 1 : -1, this.items[i] && { id: this.items[i].id, off: this.layout.box(i).y - S.scrollTop });
+    }, { passive: false });
+    S.addEventListener('touchend', () => { from = 0; }); S.addEventListener('touchcancel', () => { from = 0; });
   }
 
   // ---- mouse and touch ------------------------------------------------------------------------------------------------------------
 
   idAt(el) { return el.closest?.('.alp-tile')?.dataset.id || null; }
   press() {
-    let down = null, held = 0, skip = false;
+    let down = null, held = 0, skip = false, draw = null, tick = 0;
+    // A finger that stays for a moment chooses a picture, and then all that it goes over. Near the edge the pictures move along.
+    const over = () => {
+      const r = this.space.getBoundingClientRect(), i = this.layout.near(draw.x - r.left, draw.y - r.top); if (i < 0 || i === draw.at) return; draw.at = i;
+      const [a, b] = i < draw.from ? [i, draw.from] : [draw.from, i], to = new Set(draw.was); for (const x of this.items.slice(a, b + 1)) if (draw.on) to.add(x.id); else to.delete(x.id);
+      this.app.pick(null, true, true); this.app.pick([...to], true);
+    }, roll = () => { const r = this.scroll.getBoundingClientRect(), k = draw.y < r.top + 56 ? draw.y - r.top - 56 : draw.y > r.bottom - 56 ? draw.y - r.bottom + 56 : 0; if (k && draw.moved) { this.scroll.scrollTop += Math.max(-56, Math.min(56, k)) / 4; over(); } tick = requestAnimationFrame(roll); };
+    this.letGo = () => { clearTimeout(held); cancelAnimationFrame(tick); down = draw = null; };
+    this.scroll.addEventListener('touchmove', (e) => { if (!draw) return; if (e.cancelable) e.preventDefault(); draw.x = e.touches[0].clientX; draw.y = e.touches[0].clientY; draw.moved = true; over(); }, { passive: false });
     this.space.addEventListener('pointerdown', (e) => {
       const id = this.idAt(e.target); skip = false;
       if (!id || e.button) return;
       this.setKeys(false);
       down = { id, x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
-      if (down.touch) held = setTimeout(() => { if (!down) return; skip = true; this.cursor = this.from = id; this.app.pick([id], !this.app.picked.has(id)); navigator.vibrate?.(8); down = null; }, 420);
+      if (down.touch) held = setTimeout(() => { if (!down) return; skip = true; this.cursor = this.from = id; const i = this.index.get(id); draw = { from: i, at: i, on: !this.app.picked.has(id), was: [...this.app.picked], x: down.x, y: down.y }; this.app.pick([id], draw.on); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8); down = null; roll(); }, 420);
     });
     addEventListener('pointermove', (e) => {
       if (!down) return;
@@ -171,11 +182,11 @@ class Grid {
       if (down.touch) { if (far > 9) { clearTimeout(held); down = null; } return; }
       if (far > 6 && this.app.canDrag) { const id = down.id; down = null; skip = true; this.drag(id, e); }
     }, { signal: this.end.signal });
-    for (const what of ['pointerup', 'pointercancel']) addEventListener(what, () => { clearTimeout(held); down = null; }, { signal: this.end.signal });
+    for (const what of ['pointerup', 'pointercancel']) addEventListener(what, () => this.letGo(), { signal: this.end.signal });
     this.space.addEventListener('click', (e) => {
       const id = this.idAt(e.target);
       if (skip) { skip = false; return; }
-      if (!id) { if (!e.target.closest('.alp-head') && this.app.picked.size) this.app.pick(null); return; }
+      if (!id) { const head = e.target.closest('.alp-head'); if (!this.app.picked.size) return; if (e.pointerType === 'touch') { if (head && !e.target.closest('button')) head.querySelector('button').click(); } else if (!head) this.app.pick(null); return; }
       this.cursor = id;
       if (e.shiftKey && this.from) this.range(this.from, id); else if (e.target.closest('.alp-check') || this.app.picked.size || e.ctrlKey || e.metaKey) { this.app.pick([id], !this.app.picked.has(id)); this.from = id; } else this.app.open(id);
     });
@@ -248,7 +259,7 @@ class Grid {
     if (!on) return;
     let last = -99, y0 = null; const room = H - 24, d = new Date(), all = L.heads.filter((x) => x.kind !== 'day');
     for (const x of all) { d.setTime(x.t * 1000); const y = d.getUTCFullYear(), at = 12 + x.y / L.height * room; if (y !== y0) { y0 = y; if (at - last > 20) { this.strip.append(h('span', { style: `top:${at}px` }, String(y))); last = at; continue; } } if (at - last > 9 && L.L.by !== 'year') { this.strip.append(h('i', { style: `top:${at}px` })); last = Math.max(last, at - 11); } }
-    this.dot = h('b'); this.strip.append(this.dot); this.where();
+    this.dot = h('b', {}, mark('scrub')); this.strip.append(this.dot); this.where();
   }
   where() { if (!this.dot || !this.layout) return; const H = this.scroll.clientHeight; this.dot.style.transform = `translateY(${12 + this.scroll.scrollTop / Math.max(1, this.layout.height + 40 - H) * (H - 24)}px)`; }
   say(y, t) { this.bubble.textContent = t === null ? '' : said.short(t); this.bubble.style.transform = `translateY(${Math.max(16, Math.min(this.el.clientHeight - 16, y)) - 14}px)`; }
@@ -256,6 +267,7 @@ class Grid {
   show() {
     const now = performance.now(), top = this.scroll.scrollTop, fast = Math.abs(top - (this.lastTop || 0)) / Math.max(1, now - (this.lastTime || 0)) > 3; this.lastTop = top; this.lastTime = now;
     if (!this.el.classList.contains('striped') || this.scrubbing) return;
+    this.strip.classList.add('on'); clearTimeout(this.fade); this.fade = setTimeout(() => this.strip.classList.remove('on'), 1500); // a finger only finds it while something moves
     if (fast) this.bubble.classList.add('on');
     if (!this.bubble.classList.contains('on')) return;
     const H = this.scroll.clientHeight; this.say(12 + top / Math.max(1, this.layout.height + 40 - H) * (H - 24), this.layout.timeAt(top + 60));
@@ -263,12 +275,12 @@ class Grid {
   }
   scrub() {
     const to = (e, go) => { const r = this.strip.getBoundingClientRect(), k = Math.max(0, Math.min(1, (e.clientY - r.top - 12) / (r.height - 24))), y = k * this.layout.height; if (go) this.scroll.scrollTop = k * (this.layout.height + 40 - this.scroll.clientHeight); this.say(e.clientY - r.top, this.layout.timeAt(go ? this.scroll.scrollTop + 60 : y)); this.bubble.classList.add('on'); };
-    this.strip.addEventListener('pointerdown', (e) => { if (e.button || !this.layout) return; e.preventDefault(); this.scrubbing = true; this.strip.setPointerCapture(e.pointerId); to(e, true); });
+    this.strip.addEventListener('pointerdown', (e) => { if (e.button || !this.layout) return; e.preventDefault(); this.scrubbing = true; clearTimeout(this.fade); this.strip.classList.add('on', 'held'); this.strip.setPointerCapture(e.pointerId); to(e, true); });
     this.strip.addEventListener('pointermove', (e) => { if (this.layout) to(e, this.scrubbing); });
-    for (const what of ['pointerup', 'pointercancel']) this.strip.addEventListener(what, () => { this.scrubbing = false; });
+    for (const what of ['pointerup', 'pointercancel']) this.strip.addEventListener(what, () => { this.scrubbing = false; this.strip.classList.remove('held'); this.show(); });
     this.strip.addEventListener('pointerleave', () => { if (!this.scrubbing) this.bubble.classList.remove('on'); });
   }
-  over() { this.end.abort(); this.sees.disconnect(); clearTimeout(this.rest); clearTimeout(this.quiet); clearTimeout(this.slow); cancelAnimationFrame(this.frame); cancelAnimationFrame(this.painting); this.turn = -1; }
+  over() { this.end.abort(); this.letGo(); clearTimeout(this.fade); this.sees.disconnect(); clearTimeout(this.rest); clearTimeout(this.quiet); clearTimeout(this.slow); cancelAnimationFrame(this.frame); cancelAnimationFrame(this.painting); this.turn = -1; }
 }
 P.Grid = Grid;
 })();

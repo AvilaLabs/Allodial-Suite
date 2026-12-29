@@ -314,3 +314,103 @@
 .alps-ticks { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 6px; }
 .alps-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 @media (max-width: 700px) { .alps-set { grid-template-columns: minmax(0, 1fr); gap: 16px; } .alps-what { flex: none; max-height: 176px; } .alps-row { grid-template-columns: 66px minmax(0, 1fr); } .alps-pick span { padding: 6px 9px; } }
+/* The bottom of a phone, which only fingers get */
+.alp-foot { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 60px; padding: 0 6px; background: var(--main); border-top: 1px solid var(--line); }
+.alp-foot button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; font-size: 12px; color: var(--dim); }
+.alp-foot button[aria-current] { color: var(--ink); }
+.alp-foot .alp-i svg { width: 22px; height: 22px; }
+.foot .alp-low { bottom: 74px; }
+.alp-strip b .alp-i { display: none; }
+@media (max-width: 760px) { /* the bar at the side of Drive becomes a row down there, and these aren't one */
+  .alp-panel { flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 8px 10px 16px; }
+  .alp-panel button:not(.alp-tabs button, .alp-looks button) { flex-direction: row; font-size: 14px; min-width: 0; }
+  .alp-panel button:is(.quiet, .solid) { padding: 7px 14px; }
+  .alp-panel .alp-small { padding: 4px 10px; }
+  .alp-panel .alp-links button { padding: 0; }
+  .alp-panel .alp-shut { width: 34px; padding: 0; justify-content: center; z-index: 1; }
+}
+@media (pointer: coarse) {
+  .alp :is(input, textarea, select), .alp-box :is(input, select), .alp-in { font-size: 16px; }
+  .alp-in { height: 44px; }
+  .alp .round, .alp-panel .alp-shut { width: 44px; height: 44px; }
+  .alp :is(.quiet, .solid), .alp-box :is(.quiet, .solid) { min-height: 44px; }
+  .alp-toasts .toast button { padding: 12px 10px; margin: -10px -12px -10px 0; }
+  .alp-toasts { bottom: 78px; width: max-content; max-width: calc(100vw - 24px); }
+  .alp-menu button { min-height: 46px; }
+  .alp-menu kbd { display: none; }
+  .alp-nav button { min-height: 44px; }
+  .alp-title.drop { min-height: 44px; }
+  .thin .alp-top { padding: 6px 6px 8px 16px; gap: 4px; }
+  .thin .alp-top.picks { padding-left: 6px; min-height: 56px; }
+  .thin .alp-search { flex: 1 0 calc(100% - 10px); margin-right: 10px; }
+  .alp-search { height: 44px; }
+  .alp-search .alp-clear { width: 44px; height: 44px; margin-right: -14px; }
+  .flat .alp-search { order: 0; flex: 1 1 200px; margin: 0; }
+  .flat .alp-top { flex-wrap: nowrap; }
+  .flat .alp-top > .alp-title { flex: 0 1 auto; }
+  .flat .alp-top.picks > .alp-title { flex: 1; }
+  .alp-scroll, .alp-body.scrolls, .alp-panel, .alp-folders { overscroll-behavior: contain; }
+  .alp-tile { -webkit-touch-callout: none; }
+  .alp-check { width: 24px; height: 24px; }
+  .alp-tile:hover:not(.on) .alp-check { opacity: 0; }
+  .picking .alp-tile:not(.on) .alp-check { opacity: 1; }
+  .picking .alp-head .alp-check { width: 24px; height: 24px; margin-left: 0; }
+  .alp-head:hover .alp-check { margin-left: -26px; opacity: 0; }
+  .picking .alp-head:hover .alp-check { margin-left: 0; opacity: 1; }
+  /* The years come while the pictures move, and only the grip can be held, so a thumb that scrolls at the edge doesn't jump away. */
+  .thin .striped .alp-scroll { padding-right: 8px; }
+  .alp-strip { z-index: 3; pointer-events: none; opacity: 0; transition: opacity .2s; }
+  .alp-strip.on { opacity: 1; }
+  .alp-strip :is(span, i) { opacity: 0; transition: opacity .15s; }
+  .alp-strip.held span { opacity: 1; }
+  .alp-strip span { padding: 2px 8px; border-radius: 99px; background: var(--main); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+  .thin .alp-strip span { right: 50px; }
+  .alp-strip b { width: 48px; height: 52px; top: -26px; background: none; display: grid; align-items: center; justify-items: end; }
+  .alp-strip.on b { pointer-events: auto; }
+  .alp-strip b .alp-i { display: grid; place-items: center; width: 34px; height: 44px; border-radius: 99px 0 0 99px; background: var(--main); color: var(--mid); box-shadow: 0 0 0 1px var(--line), 0 2px 10px rgb(0 0 0 / .18); }
+  .alp-bubble { right: 58px; z-index: 4; }
+  .alp-strip.held ~ .alp-bubble { right: 112px; }
+  .alp-small { min-height: 44px; padding: 0 12px; }
+  .alp-low .alp-small { margin: -8px -10px -8px 0; }
+  .alp-fact .alp-small { margin: -4px 0 -10px -14px; }
+  .alp-panel .alp-links button { padding: 12px 0; margin: -12px 0; }
+  .alp-note { padding: 10px 0; }
+  .alp-folders label, .alps-what label { min-height: 46px; }
+  .alp-tickbox, .alps-check { min-height: 44px; margin: 0; }
+  .alp input[type=checkbox], .alp-box input:is([type=checkbox], [type=radio]) { width: 20px; height: 20px; }
+  .alp-tick { width: 20px; height: 20px; }
+
+  /* One picture has the whole window, and its buttons are where a thumb is. */
+  .alp-view { position: fixed; z-index: 15; }
+  .alp-viewbar, .alp-view > .actions { transition: opacity .15s; }
+  .alp-view:is(.bare, .pulled) :is(.alp-viewbar, .actions) { opacity: 0; }
+  .alp-view.bare :is(.alp-viewbar, .actions) { pointer-events: none; }
+  .leaving > .actions { opacity: 0; }
+  .foot > .alp-view { grid-template-rows: 56px minmax(0, 1fr) 60px; }
+  .foot > .alp-view.informed { grid-template-rows: 56px minmax(0, 1fr) 60px minmax(0, 46%); }
+  .foot > .alp-view.editing { grid-template-rows: 56px minmax(0, 1fr) minmax(0, 46%); }
+  .alp-view > .actions { grid-row: 3; justify-content: space-around; padding: 0 8px; z-index: 2; }
+  .editing > .actions { display: none; }
+  .foot > .alp-view.informed:not(.editing) .alp-panel { grid-row: 4; }
+  .alp-view > .actions .round { width: 52px; height: 48px; }
+  .alp-view > .actions svg { width: 22px; height: 22px; }
+  .alp-view > .actions .round[aria-pressed=true] { color: var(--accent); }
+  .thin .alp-viewbar .alp-title strong { font-size: 15px; }
+  .thin .alp-viewbar .alp-title span { font-size: 13px; }
+
+  /* Editing */
+  .alp-editbar .actions { gap: 0; }
+  .alp-grip { width: 48px; height: 48px; }
+  .alp-grip::after { inset: 17px; }
+  .alp-grip:is(.n, .s, .w, .e)::after { inset: 19px; }
+  .alp-tabs { position: sticky; top: -8px; z-index: 1; margin: -8px -4px 14px; padding: 8px 4px 4px; background: var(--main); }
+  .alp-tabs button { min-height: 52px; }
+  .alp-slide input { height: 40px; margin: -4px 0; }
+  .alp-row { flex-wrap: wrap; }
+
+  /* The slide show and its settings */
+  .alps-row { min-height: 46px; }
+  .alps-row :is(select, input[type=time]) { height: 44px; }
+  .alps-row input[type=range] { height: 40px; }
+  .alps-pick span { padding: 11px 12px; }
+}

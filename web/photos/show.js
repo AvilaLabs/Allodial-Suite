@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-const P = globalThis.Photos, F = P.format, D = P.dates, { Plan, fit, room, until, trips } = P.plan, { mark, round, button, dialog, toast, still } = P.ui, { KINDS, ending, count } = P.given;
+const P = globalThis.Photos, F = P.format, D = P.dates, { Plan, fit, room, until, trips } = P.plan, { mark, round, button, dialog, toast, still, finger } = P.ui, { KINDS, ending, count } = P.given;
 const FADE = 900, LOUD = [0, 0.35, 1], SOUNDS = ['Off', 'Quiet', 'Full'], STEPS = [3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 1800];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), pixels = () => [screen.width * devicePixelRatio, screen.height * devicePixelRatio];
 
@@ -206,7 +206,7 @@ class Show {
     if (this.paused || this.asleep) { this.left = this.due - now; for (const r of l.run.slice(1)) r.pause(); }
   }
   /** A browser may want somebody to press something before there is sound. Then it goes on without. */
-  play(v) { v.play().then(() => { if (this.film === v) this.volume(v, this.hushed ? 0 : LOUD[this.mine.sound], FADE); }, (e) => { if (this.over || this.film !== v) return; if (e.name === 'NotAllowedError' && !v.muted) { this.hushed = v.muted = true; this.buttons(); this.say('Press S for sound'); this.play(v); } else if (e.name !== 'AbortError') this.due = this.now(); }); }
+  play(v) { v.play().then(() => { if (this.film === v) this.volume(v, this.hushed ? 0 : LOUD[this.mine.sound], FADE); }, (e) => { if (this.over || this.film !== v) return; if (e.name === 'NotAllowedError' && !v.muted) { this.hushed = v.muted = true; this.buttons(); this.say(finger() ? 'Tap the speaker for sound' : 'Press S for sound'); this.play(v); } else if (e.name !== 'AbortError') this.due = this.now(); }); }
   volume(v, to, ms) {
     clearInterval(v.fading); if (to > 0) v.muted = false; const from = v.volume, t0 = performance.now(), len = ms / this.speed;
     const step = () => { const k = len > 0 ? Math.min(1, (performance.now() - t0) / len) : 1; v.volume = from + (to - from) * k; if (k >= 1) { clearInterval(v.fading); if (!to && !this.mine.sound) v.muted = true; } };
