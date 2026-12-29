@@ -65,7 +65,8 @@
           let high = this.heightOf(n);
           if (!high && ends[c] < limit) {
             const some = [];
-            for (let k = i; k < g.notes.length && some.length < 40; k++) if (!this.heightOf(g.notes[k])) some.push(g.notes[k]);
+            // Those that come after it, and not others further down when only this one was changed.
+            for (let k = i; k < g.notes.length && some.length < 40 && !this.heightOf(g.notes[k]); k++) some.push(g.notes[k]);
             this.measure(some);
             high = this.heightOf(n);
           }
@@ -118,6 +119,7 @@
         this.rest = 0;
         if (this.app.shut || this.sure) return;
         const t = performance.now();
+        if (t - this.app.typed < 300) return this.soon(); // a letter comes first
         const todo = this.order.map((id) => this.at.get(id).n).filter((n) => !this.heightOf(n)), { scroller } = this;
         // While it scrolls only what comes next is measured, a few at a time, so that it is ready when it is needed.
         if (todo.length && t - this.rolled < 200 && this.at.get(todo[0].id).y > scroller.scrollTop + 4 * scroller.clientHeight) return this.soon();
