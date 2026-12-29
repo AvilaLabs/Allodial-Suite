@@ -291,7 +291,7 @@ all words in the letters by itself, and what you found is one mark for each of t
 twice, and both phones add up the points.
 
 The clock goes on when you leave the app, and what you found up to then stays. There is no second try. But the time is kept by your own phone. A changed
-program or a changed clock can give somebody more of it, and nothing stops anybody from asking a program for the words. Whoever has
+program or a changed clock can give somebody more of it, a changed program can show the letters before the clock starts, and nothing stops anybody from asking a program for the words. Whoever has
 sent the hash and then doesn't like how it went can keep their list to themselves, and the game stays open.
 
 The list has 162,348 words of 3 to 12 letters and takes 375,004 bytes. It is made from SCOWL and ENABLE, and `messages/words` has
