@@ -9,7 +9,8 @@ import org.avilalabs.allodialmessages.Nodes.Node;
 final class AnagramView extends WordView {
     /** All of it in parts of the side of the felt. */
     private static final float TILE = .21f, GAP = .024f, BUTTON = .865f;
-    private int n = 6;
+    /** None until the game is known. The board may be drawn before that. */
+    private int n;
     private Spring[] x = {}, y = {}, small = {};
     /** Where each letter lies when it isn't in the row, and which ones are in the row. */
     private int[] home = {};

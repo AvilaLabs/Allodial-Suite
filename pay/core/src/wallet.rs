@@ -187,6 +187,8 @@ pub struct Wallet {
     worked_out: BTreeMap<u32, [u32; 2]>,
     /// A block that is needed before the search goes on.
     need: Option<Hash>,
+    /// Peers had no further headers since the program started or since the notes were found to be old.
+    newest: bool,
 }
 
 note!(Point { tx, n });
@@ -471,6 +473,7 @@ impl Wallet {
             mine: HashMap::new(),
             worked_out: BTreeMap::new(),
             need: None,
+            newest: false,
         };
         w.spread();
         w
@@ -544,6 +547,12 @@ impl Wallet {
         self.after_chain();
         self.tidy();
         end
+    }
+
+    /// Several peers were asked and have no more headers.
+    pub fn no_more_headers(&mut self) {
+        self.newest = true;
+        self.after_chain();
     }
 
     fn at(&self) -> u32 {
@@ -718,7 +727,7 @@ impl Wallet {
         for (who, id, b) in std::mem::take(&mut self.early) {
             let _ = self.hear(who, &id, &b);
         }
-        if self.restoring && self.at() == self.chain.tip() {
+        if self.restoring && self.caught_up() {
             let used: Vec<u32> = self.paid.iter().filter(|(_, p)| **p != [0, 0]).map(|(g, _)| *g).collect();
             let most = self.accounts.last().map_or(0, |a| a.generation);
             let now = self.now.unwrap_or_else(|| used.last().map_or(0, |l| (l + 1).min(most)));
@@ -853,13 +862,12 @@ impl Wallet {
         let k = &self.txs[tx];
         let mut to = k.tx.outs.iter().find(|o| o.script == p.script && !p.script.is_empty()).cloned();
         let points: Vec<Point> = k.tx.ins.iter().map(|i| i.from).collect();
-        let had = (u128::from(k.fee()) * 4000 / u128::from(k.tx.weight())) as u64;
         let need = Need {
             amount: to.as_ref().map_or(0, |o| o.value),
             outs: to.as_ref().map_or(0, weight_of),
-            rate: rate.max(had + 1000),
+            rate,
             carry: v.carry(&points),
-            over: Some(k.fee()),
+            over: Some((k.fee(), k.tx.weight())),
         };
         let pool: Vec<Coin> = v.usable().into_iter().filter(|c| !c.fresh && c.at.tx != *tx).collect();
         let short = |s: crate::choose::Short| Why::Short { by: s.by, fee: s.fee };
@@ -896,10 +904,9 @@ impl Wallet {
             return Err(Why::Used);
         }
         let k = &self.txs[&tx];
-        let had = (u128::from(k.fee()) * 4000 / u128::from(k.tx.weight())) as u64;
         let coins = self.as_coins(&tx);
         let points: Vec<Point> = coins.iter().map(|c| c.at).collect();
-        let need = Need { rate: rate.max(had + 1000), over: Some(k.fee()), carry: v.carry(&points), ..Need::default() };
+        let need = Need { rate, over: Some((k.fee(), k.tx.weight())), carry: v.carry(&points), ..Need::default() };
         let choice = need.with(&coins).map_err(|s| Why::Short { by: s.by, fee: s.fee })?;
         let over = Some((tx, k.fee()));
         Ok(Quote {
@@ -1413,6 +1420,10 @@ impl Rail for Wallet {
         self.parts.get(id).map(|p| self.view().state(p))
     }
 
+    fn amount(&self, id: &Id) -> Option<u64> {
+        self.parts.get(id).map(|p| p.amount)
+    }
+
     fn tell(&mut self) -> Vec<(Who, Id, Vec<u8>)> {
         let v = self.view();
         let (mut out, mut told, mut shown) = (vec![], vec![], vec![]);
@@ -1545,7 +1556,7 @@ impl Rail for Wallet {
     }
 
     fn caught_up(&self) -> bool {
-        self.at() == self.chain.tip()
+        self.newest && self.at() == self.chain.tip()
     }
 
     fn strange(&mut self) -> bool {
@@ -1562,7 +1573,7 @@ impl Rail for Wallet {
             }
             self.spread();
         }
-        self.strange = false;
+        (self.strange, self.newest) = (false, false);
     }
 
     fn forget(&mut self, who: Who) {
