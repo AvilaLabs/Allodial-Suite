@@ -57,7 +57,7 @@ pub fn seed(words: &str) -> Result<[u8; 64], String> {
 }
 
 /// PBKDF2 with HMAC-SHA512, its first 64 bytes.
-fn pbkdf2(secret: &[u8], salt: &[u8], rounds: u32) -> [u8; 64] {
+pub(crate) fn pbkdf2(secret: &[u8], salt: &[u8], rounds: u32) -> [u8; 64] {
     let keyed = <Hmac<Sha512> as Mac>::new_from_slice(secret).expect("any length");
     let mut u: [u8; 64] =
         keyed.clone().chain_update(salt).chain_update(1u32.to_be_bytes()).finalize().into_bytes().into();
@@ -106,7 +106,14 @@ fn encryption_key(everyday: &Key) -> Key {
 /// Twelve words for a new key. They come from the random source of the system, and `more` is mixed in, which is when and where
 /// somebody moved the mouse or pressed a key. The first is enough on its own, and mixing in the second can't weaken it. If the
 /// source gives something that clearly isn't random, there are no words at all, and nothing else takes its place.
-pub fn fresh_words(mut random: impl FnMut(&mut [u8]), more: &[u8]) -> Result<String, String> {
+pub fn fresh_words(random: impl FnMut(&mut [u8]), more: &[u8]) -> Result<String, String> {
+    let (one, two) = drawn(random)?;
+    let all = th("allodial-suite/new-words", &[&one, &two, more]);
+    Ok(new_words(all[..16].try_into().expect("half")))
+}
+
+/// 512 bits from the random source of the system, or nothing if what it gives clearly isn't random.
+pub(crate) fn drawn(mut random: impl FnMut(&mut [u8])) -> Result<(Key, Key), String> {
     let (mut one, mut two) = ([0; 32], [0; 32]);
     random(&mut one);
     random(&mut two);
@@ -115,8 +122,7 @@ pub fn fresh_words(mut random: impl FnMut(&mut [u8]), more: &[u8]) -> Result<Str
     if poor(&one) || poor(&two) || one == two {
         return Err("the random source of this computer doesn't work, so no key was made".into());
     }
-    let all = th("allodial-suite/new-words", &[&one, &two, more]);
-    Ok(new_words(all[..16].try_into().expect("half")))
+    Ok((one, two))
 }
 
 /// Twelve words for 16 bytes, as BIP39 has it.
