@@ -92,6 +92,13 @@ class Book {
   }
   shown(id, key = null) { const e = this.events.get(id); if (!e) return null; const f = facts(e), k = f.repeats || e.changed ? key ?? keyOf(e, f.start) : null; return shown(e, k, this.zone); }
   find(uid) { return Calendar.findEvent(this.data, uid); }
+  /** The date of an event that is next, or the last one. Somebody who types a word asks for the same ones after each letter. */
+  nearest(e, utc) {
+    if (this.nearAt?.[0] !== utc || this.nearAt[1] !== this.zone) { this.nearAt = [utc, this.zone]; this.near = new WeakMap(); }
+    let s = this.near.get(e);
+    if (s === undefined) this.near.set(e, (s = nextDate(e, utc, this.zone) || lastDate(e, utc, this.zone)));
+    return s;
+  }
   /** Events that have all of the words, each with the date that is next, or the last one. */
   search(text, utc, most = 200) {
     const words = fold(text).split(/\s+/).filter(Boolean).slice(0, 12), next = [], past = [];
@@ -100,7 +107,7 @@ class Book {
       const h = hay(e), c = fold(this.calOf(e)?.name || '');
       if (!words.every((w) => h.all.includes(w) || c.includes(w))) continue;
       // If only a single date has the words, it is that one.
-      const keys = h.dates.filter(([, t]) => words.some((w) => t.includes(w) && !h.base.includes(w))).map(([k]) => k), l = keys.length ? keys.map((k) => shown(e, k, this.zone)) : [nextDate(e, utc, this.zone) || lastDate(e, utc, this.zone)];
+      const keys = !h.dates.length ? [] : h.dates.filter(([, t]) => words.some((w) => t.includes(w) && !h.base.includes(w))).map(([k]) => k), l = keys.length ? keys.map((k) => shown(e, k, this.zone)) : [this.nearest(e, utc)];
       for (const s of l) if (s) (s.to >= utc ? next : past).push(s);
     }
     next.sort((a, b) => a.from - b.from); past.sort((a, b) => b.from - a.from);

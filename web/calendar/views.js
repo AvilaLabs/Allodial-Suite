@@ -330,16 +330,21 @@ class List extends View {
   start() { this.scroll.scrollTop = 0; }
   see(s) { this.scroll.querySelector(`[data-k="${CSS.escape(keyOfShown(s))}"]`)?.scrollIntoView({ block: 'nearest' }); }
 }
+const FIRST = 40;
 /** What was found, those that are still to come first. */
 class Found extends View {
   constructor(app) { super(app, 'list'); this.from = this.to = app.day; this.scroll = h('div', { class: 'alcal-scroll alcal-agenda alcal-found' }); this.el.append(this.scroll); }
   draw() {
     const { app } = this, l = app.book.search(app.query, app.now), next = l.filter((s) => s.to >= app.now), past = l.filter((s) => s.to < app.now);
-    const part = (name, list) => (list.length ? [h('h3', {}, name), ...list.map((s) => { const b = row(app, s); b.querySelector('.alcal-rtime').replaceChildren(dayWords(div(s.a / DAY), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), h('small', {}, s.day ? 'All day' : clocks(mod(s.a, DAY), mod(s.b, DAY), app.clock))); if (app.book.events.get(s.id)?.repeat) b.append(mark('repeat')); return b; })] : []);
-    this.scroll.replaceChildren(...(l.length ? [...part('Coming up', next), ...part('Before', past)] : [h('p', { class: 'alcal-end' }, `Nothing has “${app.query}” in its title, place, notes or guests.`)]));
+    const line = (s) => { if (typeof s === 'string') return h('h3', {}, s); const b = row(app, s); b.querySelector('.alcal-rtime').replaceChildren(dayWords(div(s.a / DAY), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), h('small', {}, s.day ? 'All day' : clocks(mod(s.a, DAY), mod(s.b, DAY), app.clock))); if (app.book.events.get(s.id)?.repeat) b.append(mark('repeat')); return b; };
+    // The first of them show at once, and the others when nobody types for a moment.
+    const all = [...(next.length ? ['Coming up', ...next] : []), ...(past.length ? ['Before', ...past] : [])], { scroll } = this; let n = this.asked === app.query ? Math.max(FIRST, scroll.childElementCount) : FIRST;
+    const more = () => { scroll.append(...all.slice(n, n + FIRST).map(line)); n += FIRST; if (n < all.length) this.rest = setTimeout(more, 20); };
+    this.asked = app.query; clearTimeout(this.rest); if (n < all.length) this.rest = setTimeout(more, 250);
+    scroll.replaceChildren(...(all.length ? all.slice(0, n).map(line) : [h('p', { class: 'alcal-end' }, `Nothing has “${app.query}” in its title, place, notes or guests.`)]));
     app.say(l.length ? `${l.length} found` : 'Nothing found');
   }
-  start() { this.scroll.scrollTop = 0; } see() {}
+  start() { this.scroll.scrollTop = 0; } see() {} end() { clearTimeout(this.rest); super.end?.(); }
 }
 
 Calendar.views = { Days, Month, List, Found, eventButton, row, track, above, lastDay, keyOfShown, still, EASE };
