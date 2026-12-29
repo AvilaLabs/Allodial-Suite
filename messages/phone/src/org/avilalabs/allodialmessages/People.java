@@ -57,6 +57,11 @@ final class People extends Page {
         LinearLayout says = Look.column(on);
         says.setPadding(side, 0, side, 0);
         version = Look.add(says, Look.text(on, "", 14, R.color.dim), 0);
+        int[] taps = {0};
+        version.setOnClickListener(v -> {
+            if (++taps[0] % 5 == 0) on.push(new Gauge.Show(on));
+        });
+        version.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         line = Look.add(says, Look.text(on, "", 14, R.color.mid), 6);
         line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         line.setVisibility(View.GONE);

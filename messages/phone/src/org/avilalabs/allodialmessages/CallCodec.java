@@ -160,7 +160,12 @@ final class CallCodec {
             System.arraycopy(head, 0, all, 0, extra);
             b.get(all, extra, i.size);
             c.releaseOutputBuffer(n, false);
-            if (!first) out.picture(all, key, i.presentationTimeUs * 1000);
+            if (!first) {
+                Gauge.sent.incrementAndGet();
+                Gauge.sentLines = lines;
+                Gauge.sentCodec = codec;
+                out.picture(all, key, i.presentationTimeUs * 1000);
+            }
             else if (codec != AV1) head = all;
         }
 
@@ -230,6 +235,9 @@ final class CallCodec {
             over = true;
             interrupt();
         }
+
+        /** The next pictures are from somebody else. */
+        void anew() { broken = true; }
 
         @Override public void run() {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
@@ -327,6 +335,8 @@ final class CallCodec {
                         if (f.containsKey("crop-right")) w = f.getInteger("crop-right") - f.getInteger("crop-left") + 1;
                         if (f.containsKey("crop-bottom")) h = f.getInteger("crop-bottom") - f.getInteger("crop-top") + 1;
                         int a = w, b = h;
+                        Gauge.seenLines = Math.min(a, b);
+                        Gauge.seenCodec = codec;
                         Calls.MAIN.post(() -> size.is(a, b));
                     }
                 }, new Handler(thread.getLooper()));
@@ -352,6 +362,7 @@ final class CallCodec {
             }
             long now = System.nanoTime();
             try {
+                if (x == c && d != null && d[1] >= 0) Gauge.seen.incrementAndGet();
                 if (x != c || d == null || d[1] < 0) x.releaseOutputBuffer(n, false);
                 else if (d[1] > now + 4_000_000) x.releaseOutputBuffer(n, d[1]);
                 else x.releaseOutputBuffer(n, true);

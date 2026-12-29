@@ -383,6 +383,8 @@ function show(s) {
     : s.their_weak ? 'Their connection is weak' : s.their_muted ? 'Their microphone is off' : '', over: ENDS[s.why] + (s.trouble ? '. ' + s.trouble : '')}[s.state];
   works.forEach(w => w.postMessage({thrifty: s.thrifty, turn: s.their_turn}));
   if (s.state === 'talking' && !began && media) begin();
+  // For a test in which the program was told to call by somebody else.
+  if (test === 'sound' && s.state === 'talking' && !sound) open(false).then(begin);
   $('theirs').hidden = !(s.state === 'talking' && s.their_picture);
   $('call').className = $('theirs').hidden ? '' : 'seen';
   const x = s.side && s.side.state !== 'over' ? s.side : null;

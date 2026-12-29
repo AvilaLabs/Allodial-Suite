@@ -70,7 +70,9 @@ final class CallCamera {
     private FloatBuffer points;
     private final float[] matrix = new float[16], turned = new float[16];
     private CallCodec.Encoder encoder;
-    private long last, sent, asked;
+    private long last, due, asked;
+    private int rate;
+    private List<Range<Integer>> paces = List.of();
     /** When the last picture was done, and how long one takes on average. */
     private long rest, cost, again;
     private int at;
@@ -96,6 +98,7 @@ final class CallCamera {
         turns.enable();
         tell();
         warm = s -> heat = s;
+        saves = c.getSystemService(PowerManager.class).isPowerSaveMode();
         c.getSystemService(PowerManager.class).addThermalStatusListener(warm);
         on.post(() -> {
             try {
@@ -117,6 +120,7 @@ final class CallCamera {
         tell();
         on.post(() -> {
             close();
+            near = 1;
             try {
                 open();
             } catch (CameraAccessException | RuntimeException e) {
@@ -220,7 +224,14 @@ final class CallCamera {
             if (s.getWidth() == 1920 && s.getHeight() == 1080) size = s;
         }
         picture.setDefaultBufferSize(size.getWidth(), size.getHeight());
-        Range<Integer> pace = pace(k.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES));
+        Range<Float> zoom = k.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+        least = zoom == null ? 1 : zoom.getLower();
+        // Beyond this there is nothing left to see in a call.
+        most = zoom == null ? 1 : Math.min(8, zoom.getUpper());
+        Range<Integer>[] can = k.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+        paces = can == null ? List.of() : List.of(can);
+        rate = 0;
+        Range<Integer> pace = pace(paces);
         all.openCamera(best, new CameraDevice.StateCallback() {
             @Override public void onOpened(CameraDevice d) {
                 if (over) {
@@ -248,9 +259,9 @@ final class CallCamera {
     }
 
     /** Thirty pictures a second, and down to fifteen in the dark, where each one then gets more light. */
-    private static Range<Integer> pace(Range<Integer>[] all) {
+    private static Range<Integer> pace(List<Range<Integer>> all) {
         Range<Integer> best = null;
-        for (Range<Integer> r : all == null ? List.<Range<Integer>>of() : List.of(all)) {
+        for (Range<Integer> r : all) {
             if (r.getUpper() != 30) continue;
             if (best == null || Math.abs(r.getLower() - 15) < Math.abs(best.getLower() - 15)) best = r;
         }
@@ -262,6 +273,8 @@ final class CallCamera {
         CaptureRequest.Builder b = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
         b.addTarget(s);
         if (pace != null) b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, pace);
+        if (near != 1) b.set(CaptureRequest.CONTROL_ZOOM_RATIO, near);
+        asks = b;
         // It would hold pictures back to look ahead.
         b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
         d.createCaptureSession(new SessionConfiguration(SessionConfiguration.SESSION_REGULAR, List.of(new OutputConfiguration(s)), on::post,
@@ -351,7 +364,9 @@ final class CallCamera {
         }
         last = taken;
         // Like in a mirror.
-        if (own == null || !draw(own, matrix, 0)) shows();
+        // In its corner it is small, and half of the pictures look the same. Each one makes the screen put everything together again.
+        odd = little && !odd;
+        if (!odd && (own == null || !draw(own, matrix, 0))) shows();
         rest = System.nanoTime();
         cost += (Math.min(rest - now, 200_000_000) - cost) / 8;
     }
@@ -361,12 +376,18 @@ final class CallCamera {
         boolean go = o.get() == 1, whole = o.get() == 1;
         int bits = o.getInt(), lines = o.getShort(), each = o.get(), codec = o.get();
         if (!go) return;
-        // A phone that is too hot becomes slow, and then everything stutters.
+        // A phone that is too hot becomes slow, and then everything stutters. A little less early on keeps it from getting there.
         if (heat >= PowerManager.THERMAL_STATUS_SEVERE) {
             lines = Math.min(lines, 540);
-            each = Math.min(each, 20);
+            each = Math.min(each, 15);
+        } else if (heat >= PowerManager.THERMAL_STATUS_MODERATE || saves) {
+            lines = Math.min(lines, 720);
+            each = Math.min(each, 24);
         }
-        if (taken - sent < 1_000_000_000L / each - 12_000_000) return;
+        slower(each);
+        long gap = 1_000_000_000L / each;
+        if (taken < due - 5_000_000) return;
+        due = Math.max(due, taken - gap) + gap;
         if (encoder == null || encoder.broken || encoder.lines != lines || encoder.codec != codec || encodesTall != tall) {
             fresh(null);
             try {
@@ -380,7 +401,7 @@ final class CallCamera {
                     }
                 }));
             } catch (java.io.IOException e) {
-                sent = taken + 500_000_000;
+                due = taken + 500_000_000;
                 return;
             }
         } else if (whole && now - asked > 300_000_000) {
@@ -400,10 +421,56 @@ final class CallCamera {
             m = turned;
         }
         draw(to, m, taken);
-        sent = taken;
     }
 
-    private boolean encodesTall;
+    /** The camera itself takes most of what a call takes, so it makes no more pictures than go out. */
+    private void slower(int each) {
+        if (each == rate || session == null || asks == null) return;
+        rate = each;
+        Range<Integer> best = null;
+        for (Range<Integer> r : paces) {
+            if (r.getUpper() < each || r.getUpper() > 30 || r.getLower() > 15 && r.getLower() > each) continue;
+            // As few as are enough, and among those the one that gives each picture the most light in the dark.
+            if (best == null || r.getUpper() < best.getUpper() || r.getUpper().equals(best.getUpper()) && Math.abs(r.getLower() - 15) < Math.abs(best.getLower() - 15)) best = r;
+        }
+        if (best == null || best.equals(asks.get(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE))) return;
+        asks.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, best);
+        try {
+            session.setRepeatingRequest(asks.build(), null, on);
+        } catch (CameraAccessException | IllegalStateException e) {
+            // It is closing. The next one begins with it.
+        }
+    }
+
+    private boolean encodesTall, odd;
+    /** One's own picture is the small one. */
+    volatile boolean little;
+    /** The person has asked Android to save power. */
+    private volatile boolean saves;
+
+    // -- nearer
+
+    private CaptureRequest.Builder asks;
+    private float near = 1;
+    private volatile float least = 1, most = 1;
+
+    float most() { return most; }
+
+    float least() { return least; }
+
+    /** 1 is as the camera sees it without. */
+    void zoom(float to) {
+        on.post(() -> {
+            near = Math.max(least, Math.min(most, to));
+            if (session == null || asks == null) return;
+            asks.set(CaptureRequest.CONTROL_ZOOM_RATIO, near);
+            try {
+                session.setRepeatingRequest(asks.build(), null, on);
+            } catch (CameraAccessException | IllegalStateException e) {
+                // It is closing. The next one begins with it.
+            }
+        });
+    }
 
     private void fresh(CallCodec.Encoder e) {
         if (to != null) {

@@ -258,6 +258,13 @@ fn mapped(s: &UdpSocket, a: SocketAddr) -> SocketAddr {
     }
 }
 
+/// The calls that go on now. The conversation has a line for each of them already, without an end.
+static GOING: Mutex<Vec<Id>> = Mutex::new(Vec::new());
+
+pub fn goes_on(id: &Id) -> bool {
+    lock(&GOING).contains(id)
+}
+
 fn ended(why: Why, talked: bool, caller: bool, rang: bool) -> Ended {
     match why {
         _ if talked => Ended::Talked,
@@ -765,6 +772,7 @@ impl Calls {
 
     /// Tells the page if it would look different now.
     fn changed(&self, r: &mut Room) {
+        *lock(&GOING) = [&r.live, &r.side].into_iter().flatten().filter(|l| !l.is_over()).map(|l| l.id).collect();
         let tried = || r.trial.as_ref().map(|t| object(|j| t.tell(j)));
         let s = r.live.as_ref().map(|l| l.show(r.side.as_ref(), self.now())).or_else(tried).unwrap_or_default();
         if s != r.last {

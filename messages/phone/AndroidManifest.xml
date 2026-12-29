@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The internet is for the host, the camera for the codes of people you meet, and the microphone for voice messages and calls, asked for when it is first needed. A call rings on a locked phone, and goes on over another network. The app lock asks for a finger. The newest
+<!-- The internet is for the host, the camera for the codes of people you meet, and the microphone for voice messages and calls, asked for when it is first needed. A call rings on a locked phone, goes on over another network, and tells Android that it is one, so that headsets, cars and ordinary calls get along with it. The app lock asks for a finger. The newest
      photos are shown under the field if somebody allows it, and without that Android's own picker opens. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.avilalabs.allodialmessages">
     <uses-permission android:name="android.permission.INTERNET" />
@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -60,6 +62,12 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <service android:name=".Calls$CallStay" android:exported="false" android:foregroundServiceType="microphone|camera|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Ends a call that the person has declined" />
+        </service>
+        <!-- Tells Android that there is a call. Only Android itself can reach it. -->
+        <service android:name=".Phone$Lines" android:exported="true" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
         </service>
         <!-- The keyboard is in the window of the app and needs none of this. Only for those who want it in other apps too, the settings switch this on, and
              then Android asks. -->

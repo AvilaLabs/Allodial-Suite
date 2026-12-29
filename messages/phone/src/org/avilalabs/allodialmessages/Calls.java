@@ -9,8 +9,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Person;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
@@ -21,6 +23,7 @@ import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
@@ -42,8 +45,10 @@ final class Calls {
 
     static final String RING = "ring";
     private static final String TALK = "call", MISSED = "missed";
+    /** For somebody who calls during a call. It is shown at the top of the screen, and the sound is a knock in the ear. */
+    private static final String SECOND = "second";
     static final int HERE = 2;
-    private static final int RINGS = 3;
+    private static final int RINGS = 3, BESIDE = 4;
     static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** Commands for the call, one after the other. They take no time, but the screen doesn't wait for them. */
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
@@ -52,8 +57,12 @@ final class Calls {
     private static final ArrayList<Seer> seers = new ArrayList<>();
     /** What the program last said. It has no `state` if there is no call. */
     private static JSONObject now = new JSONObject();
-    private static String id = "", state = "";
+    private static String id = "", state = "", side = "";
+    /** The ringtone was silenced, and the call is still shown. */
+    private static boolean hushed;
+    private static BroadcastReceiver dark;
     private static CallSound sound;
+    private static Gauge gauge;
     private static Ringtone tone;
     /** The phone stays awake while it rings, and while the two programs find each other before that. */
     private static PowerManager.WakeLock rings;
@@ -61,6 +70,8 @@ final class Calls {
     private static int speaks;
     /** The page of the call is on the screen. */
     static boolean page;
+    /** The page that shows the call, for the buttons outside of it. */
+    static CallPage shows;
 
     private Calls() { }
 
@@ -71,12 +82,16 @@ final class Calls {
         NotificationManager m = app.getSystemService(NotificationManager.class);
         NotificationChannel ring = new NotificationChannel(RING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH),
             talk = new NotificationChannel(TALK, "Calls", NotificationManager.IMPORTANCE_LOW),
-            missed = new NotificationChannel(MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT);
+            missed = new NotificationChannel(MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT),
+            second = new NotificationChannel(SECOND, "A second call during a call", NotificationManager.IMPORTANCE_HIGH);
+        second.setSound(null, null);
+        second.setVibrationPattern(new long[] {0, 200});
+        second.enableVibration(true);
         ring.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), attributes());
         ring.enableVibration(true);
         ring.setVibrationPattern(new long[] {0, 900, 900, 900, 900});
         ring.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
-        for (NotificationChannel x : new NotificationChannel[] {ring, talk, missed}) m.createNotificationChannel(x);
+        for (NotificationChannel x : new NotificationChannel[] {ring, talk, missed, second}) m.createNotificationChannel(x);
         rings = app.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "messages:ring");
         rings.setReferenceCounted(false);
         new Thread(Calls::watch, "calls").start();
@@ -165,6 +180,9 @@ final class Calls {
 
     static void leave(Seer s) { seers.remove(s); }
 
+    /** The page became the small window, or has gone. */
+    static void moves() { for (Seer x : new ArrayList<>(seers)) if (x != shows) x.call(now); }
+
     static CallSound sound() { return sound; }
 
     private static void changed(JSONObject s) {
@@ -172,7 +190,7 @@ final class Calls {
         // Somebody calls, and nothing has come from them yet. Perhaps they are gone already.
         if (s.optString("state").equals("comes")) {
             now = new JSONObject();
-            id = state = "";
+            id = state = side = "";
             return;
         }
         String before = state;
@@ -183,28 +201,103 @@ final class Calls {
         if (other || !state.equals(before)) {
             if (!is("incoming")) quiet();
             switch (state) {
-                case "incoming" -> ring(s);
+                case "incoming" -> {
+                    // One that waited behind the last call. For Android it begins only now.
+                    if (sound != null) sound.end("talked", false);
+                    sound = null;
+                    ring(s);
+                    // So that the button of a headset answers. A muted contact is only shown.
+                    if (Phone.able() && !s.optBoolean("trial") && !s.optBoolean("quiet")) sound(s);
+                }
                 case "rings" -> sound(s).rings(true);
                 case "calling" -> sound(s);
                 case "talking" -> {
                     sound(s).talk();
                     CallStay.begin(app);
+                    if (gauge == null) gauge = new Gauge(app);
+                    // Nobody films for a page that isn't there.
+                    if (!page) command("call-sees", 0);
                 }
                 default -> over(s, before, other);
             }
         }
-        if (sound != null) sound.set(s.optBoolean("muted"), s.optBoolean("thrifty"));
+        if (sound != null && !is("incoming")) {
+            boolean held = s.optBoolean("held");
+            sound.set(s.optBoolean("muted"), s.optBoolean("muted") || held || s.optBoolean("their_held"), s.optBoolean("thrifty"));
+            sound.hold(held);
+        }
+        beside(s);
+        if (CallStay.runs != null && is("talking")) CallStay.runs.shows();
         for (Seer x : new ArrayList<>(seers)) x.call(s);
     }
 
     private static CallSound sound(JSONObject s) {
-        if (sound == null) sound = new CallSound(app, s.optBoolean("video"));
+        if (sound == null) {
+            sound = new CallSound(app, is("incoming"), who(s), s.optBoolean("video"));
+            sound.changed = Calls::moved;
+        }
         return sound;
     }
 
+    /** The sound comes out somewhere else now. */
+    private static void moved() {
+        if (shows != null) shows.paint();
+        if (CallStay.runs != null && is("talking")) CallStay.runs.shows();
+    }
+
+    /** Somebody has pressed the button of a headset, or answers on the watch or in the car. */
+    static void answered() {
+        if (!is("incoming")) return;
+        if (has(app, Manifest.permission.RECORD_AUDIO)) command("call-answer");
+        try {
+            app.startActivity(intent(has(app, Manifest.permission.RECORD_AUDIO) ? "" : "answer").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            // The call goes on without its page, and the notification leads there.
+        }
+    }
+
+    /** Somebody calls during this call. */
+    private static void beside(JSONObject s) {
+        JSONObject x = s.optJSONObject("side");
+        String is = x != null && x.optString("state").equals("incoming") && !is("over") ? x.optString("id") : "";
+        if (is.equals(side)) return;
+        side = is;
+        NotificationManager m = app.getSystemService(NotificationManager.class);
+        if (is.isEmpty()) {
+            m.cancel(BESIDE);
+            return;
+        }
+        boolean quiet = x.optBoolean("quiet");
+        String who = who(x);
+        PendingIntent yes = page(5, "swap"), no = stay(6, "side-no");
+        Notification.Builder b = new Notification.Builder(app, quiet ? TALK : SECOND).setSmallIcon(R.drawable.i_call).setColor(app.getColor(R.color.accent))
+            .setContentTitle(who).setContentText(x.optBoolean("video") ? "Video call" : "Voice call").setContentIntent(page(1, "")).setOngoing(true)
+            .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PUBLIC);
+        b.addAction(new Notification.Action.Builder((Icon) null, "Decline", no).build());
+        b.addAction(new Notification.Action.Builder((Icon) null, "Hold and answer", yes).build());
+        if (!page || quiet) post(m, BESIDE, b.build());
+        if (page || Ask.shows(app, quiet ? TALK : SECOND)) command("call-rings");
+        if (sound != null && !quiet) sound.knocks();
+    }
+
+    @SuppressLint("NotificationPermission") private static void post(NotificationManager m, int no, Notification n) { m.notify(no, n); }
+
     private static void over(JSONObject s, String before, boolean other) {
-        if (sound != null) sound.end();
-        sound = null;
+        if (gauge != null) gauge.end();
+        gauge = null;
+        String why = s.optString("why");
+        boolean goes = is("over") && s.has("side");
+        if (sound != null && !(goes && sound.stays())) {
+            sound.end(why, s.optBoolean("caller"));
+            sound = null;
+        }
+        if (goes) {
+            // The other call goes on in its place.
+            rings.acquire(3000);
+            String of = id;
+            MAIN.postDelayed(() -> { if (id.equals(of) && is("over")) command("call-seen"); }, 900);
+            return;
+        }
         // One that is only starting sees by itself that there is no call. Android ends the app if it is stopped before it has begun.
         if (CallStay.runs != null) CallStay.runs.stopSelf();
         if (!is("over")) {
@@ -212,8 +305,8 @@ final class Calls {
             return;
         }
         rings.acquire(3000);
-        if (s.optBoolean("trial") && s.optString("why").equals("missed")) command("call-seen");
-        if (s.optString("why").equals("missed") && !s.optBoolean("caller")) missed(s);
+        if (s.optBoolean("trial") && why.equals("missed")) command("call-seen");
+        if (why.equals("missed") && !s.optBoolean("caller")) missed(s);
         // The page says for a moment how it ended, and for longer if there is something to choose.
         String of = id;
         MAIN.postDelayed(() -> { if (id.equals(of) && is("over")) command("call-seen"); }, leaves(s) ? 20_000 : 2200);
@@ -248,12 +341,18 @@ final class Calls {
         return says && !name.isEmpty() ? name : "Somebody";
     }
 
+    /** The first name, for a sentence. */
+    static String short_(JSONObject s) {
+        String name = s.optString("name").trim();
+        int k = name.indexOf(' ');
+        return name.isEmpty() ? "The other person" : k > 0 ? name.substring(0, k) : name;
+    }
+
     @SuppressLint("NotificationPermission") private static void ring(JSONObject s) {
         String kind = s.optBoolean("video") ? "Video call" : "Voice call", who = who(s);
-        PendingIntent open = page(1, ""), no = PendingIntent.getForegroundService(app, 2, new Intent(app, CallStay.class).setAction("no"), FLAGS),
-            yes = page(3, "answer");
+        PendingIntent open = page(1, ""), no = stay(2, "no"), yes = page(3, "answer");
         // Somebody whose conversation is muted is shown, and that is all. They aren't told, so for them it rings.
-        boolean quiet = s.optBoolean("quiet");
+        boolean quiet = s.optBoolean("quiet") || hushed;
         Notification.Builder b = new Notification.Builder(app, quiet ? TALK : RING).setSmallIcon(R.drawable.i_call).setColor(app.getColor(R.color.accent))
             .setContentTitle(who).setContentText(kind).setContentIntent(open).setOngoing(true).setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PUBLIC);
@@ -270,6 +369,14 @@ final class Calls {
         if (!quiet) n.flags |= Notification.FLAG_INSISTENT;
         NotificationManager m = app.getSystemService(NotificationManager.class);
         m.notify(RINGS, n);
+        if (hushed) return;
+        if (dark == null) {
+            // The power button silences it, as with any other call.
+            dark = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) { hush(); }
+            };
+            app.registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+        }
         if (Stay.front && !quiet) app.startActivity(intent("").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         // Only now the caller is told that it rings. If nobody here can notice it, they aren't.
         if (Stay.front || Ask.shows(app, quiet ? TALK : RING)) command("call-rings");
@@ -282,7 +389,19 @@ final class Calls {
         }
     }
 
+    /** The ringtone goes silent, and the call can still be answered. The caller isn't told. */
+    static void hush() {
+        if (!is("incoming") || hushed) return;
+        hushed = true;
+        if (tone != null) tone.stop();
+        tone = null;
+        ring(now);
+    }
+
     private static void quiet() {
+        hushed = false;
+        if (dark != null) app.unregisterReceiver(dark);
+        dark = null;
         app.getSystemService(NotificationManager.class).cancel(RINGS);
         if (tone != null) tone.stop();
         tone = null;
@@ -292,25 +411,63 @@ final class Calls {
 
     private static Intent intent(String what) { return new Intent(app, CallPage.class).setAction(what); }
 
+    /** For the buttons of a notification and of the small window. */
+    static PendingIntent stay(int no, String what) {
+        return PendingIntent.getForegroundService(app, no, new Intent(app, CallStay.class).setAction(what), FLAGS);
+    }
+
     private static PendingIntent page(int no, String what) {
         return PendingIntent.getActivity(app, no, intent(what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS);
     }
 
     @SuppressLint("NotificationPermission") private static void missed(JSONObject s) {
         Intent i = new Intent(app, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", s.optInt("n")).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        app.getSystemService(NotificationManager.class).notify(MISSED, s.optInt("n"), new Notification.Builder(app, MISSED)
+        int n = s.optInt("n");
+        boolean video = s.optBoolean("video");
+        PendingIntent open = PendingIntent.getActivity(app, 100 + n, i, FLAGS), back = PendingIntent.getActivity(app, 100 + n,
+            intent("back").setData(Uri.parse("n:" + n)).putExtra("n", n).putExtra("video", video).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS);
+        Notification.Action.Builder again = new Notification.Action.Builder((Icon) null, "Call back", back);
+        // Nobody else calls from a locked phone.
+        if (Build.VERSION.SDK_INT >= 31) again.setAuthenticationRequired(true);
+        app.getSystemService(NotificationManager.class).notify(MISSED, n, new Notification.Builder(app, MISSED)
             .setSmallIcon(R.drawable.i_call).setColor(app.getColor(R.color.accent)).setContentTitle(who(s))
-            .setContentText(s.optBoolean("video") ? "Missed video call" : "Missed call").setAutoCancel(true)
-            .setCategory(Notification.CATEGORY_MISSED_CALL).setContentIntent(PendingIntent.getActivity(app, 100 + s.optInt("n"), i, FLAGS)).build());
+            .setContentText(video ? "Missed video call" : "Missed call").setGroup("missed").setAutoCancel(true).setCategory(Notification.CATEGORY_MISSED_CALL)
+            .setContentIntent(open).addAction(again.build()).addAction(new Notification.Action.Builder((Icon) null, "Message", open).build()).build());
     }
 
     // -- calling
 
     static void start(MainActivity on, int n, boolean video) {
         if (any()) {
-            on.startActivity(new Intent(on, CallPage.class));
+            JSONObject p = org.avilalabs.allodialmessages.Person.find(on.state(), n);
+            if (now.optInt("n") == n || !is("talking") || now.has("side") || p == null) on.startActivity(new Intent(on, CallPage.class));
+            else {
+                Sheet s = new Sheet(on, "Call " + People.name(p) + "?");
+                Look.add(s.in, Look.text(on, now.optString("name") + " waits in the meantime, and hears nothing.", 15, R.color.mid), 8);
+                Look.add(s.in, Look.pill(on, Look.FULL, "Hold and call", () -> {
+                    s.close();
+                    begin(on, n, video);
+                }), 18);
+            }
             return;
         }
+        begin(on, n, video);
+    }
+
+    /** From the notification of a missed call. False if the app has to be opened first. */
+    static boolean back(Activity from, int n, boolean video) {
+        if (app == null || any() || !has(from, Manifest.permission.RECORD_AUDIO)) return false;
+        app.getSystemService(NotificationManager.class).cancel(MISSED, n);
+        try {
+            Core.run("call-start", n, video && has(from, Manifest.permission.CAMERA) ? 1 : 0);
+            changed(Core.json("call-state", 0, 0));
+            return true;
+        } catch (Core.Problem e) {
+            return false;
+        }
+    }
+
+    private static void begin(MainActivity on, int n, boolean video) {
         Runnable go = () -> on.act(() -> {
             Core.run("call-start", n, video ? 1 : 0);
             return Core.json("call-state", 0, 0);
@@ -342,6 +499,11 @@ final class Calls {
 
         @Override public int onStartCommand(Intent i, int flags, int no) {
             String what = i == null ? null : i.getAction();
+            if ("side-no".equals(what)) command("call-side-end");
+            if ("mute".equals(what)) command("call-mute", now.optBoolean("muted") ? 0 : 1);
+            if ("speaker".equals(what) && sound != null) sound.loud();
+            if ("camera".equals(what) && shows != null) shows.pictures();
+            if ("flip".equals(what) && shows != null) shows.flips();
             boolean ends = "no".equals(what) || !any();
             show(this, ends);
             runs = this;
@@ -366,17 +528,46 @@ final class Calls {
             if (wifi != null && wifi.isHeld()) wifi.release();
         }
 
-        private static void show(Service on, boolean ends) {
-            PendingIntent open = Calls.page(1, ""), no = PendingIntent.getForegroundService(on, 2, new Intent(on, CallStay.class).setAction("no"), FLAGS);
+        private String said = "";
+
+        /** The notification after something has changed. */
+        void shows() {
+            String is = who(now) + now.optBoolean("video") + now.optBoolean("muted") + now.optBoolean("held") + now.optBoolean("their_held") + films() + loud();
+            if (is.equals(said)) return;
+            said = is;
+            post(getSystemService(NotificationManager.class), HERE, note(this).build());
+        }
+
+        private static boolean films() { return shows != null && page && shows.films(); }
+
+        private static boolean loud() { return sound != null && sound.way() != null && sound.way().kind() == Route.Kind.SPEAKER; }
+
+        private static Notification.Action action(String words, int no, String what) {
+            return new Notification.Action.Builder((Icon) null, words, stay(no, what)).build();
+        }
+
+        private static Notification.Builder note(Service on) {
+            PendingIntent open = Calls.page(1, ""), no = stay(2, "no");
             String who = who(now);
+            boolean waits = now.optBoolean("held") || now.optBoolean("their_held");
             Notification.Builder b = new Notification.Builder(on, TALK).setSmallIcon(R.drawable.i_call).setColor(on.getColor(R.color.accent))
-                .setContentTitle(who).setContentText(now.optBoolean("video") ? "Video call" : "Voice call").setContentIntent(open).setOngoing(true)
-                .setCategory(Notification.CATEGORY_CALL).setUsesChronometer(true)
+                .setContentTitle(who).setContentText(waits ? "On hold" : now.optBoolean("video") ? "Video call" : "Voice call").setContentIntent(open)
+                .setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_CALL).setUsesChronometer(true)
                 .setWhen(System.currentTimeMillis() - now.optLong("seconds") * 1000).setShowWhen(true);
             if (Build.VERSION.SDK_INT >= 31) {
                 b.setStyle(Notification.CallStyle.forOngoingCall(new Person.Builder().setName(who).build(), no));
                 b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
             } else b.addAction(new Notification.Action.Builder((Icon) null, "Hang up", no).build());
+            // Android has room for two besides hanging up.
+            if (!is("talking")) return b;
+            b.addAction(action(now.optBoolean("muted") ? "Unmute" : "Mute", 7, "mute"));
+            if (films()) b.addAction(action("Camera off", 8, "camera"));
+            else b.addAction(action(loud() ? "Speaker off" : "Speaker", 9, "speaker"));
+            return b;
+        }
+
+        private static void show(Service on, boolean ends) {
+            Notification.Builder b = note(on);
             // Android lets a service use the microphone and the camera only if it says so, and only with the permission.
             int kind = 0;
             if (Build.VERSION.SDK_INT >= 34) kind = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;

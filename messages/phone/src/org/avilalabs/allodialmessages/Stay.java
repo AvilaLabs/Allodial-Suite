@@ -118,8 +118,9 @@ public final class Stay extends Service {
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
+        // By itself Android folds it together with a missed call, and then the buttons of that are gone.
         Notification n = new Notification.Builder(this, QUIET).setSmallIcon(R.drawable.i_chat).setContentTitle("Calls and messages can reach you")
-            .setContentIntent(open(0)).setOngoing(true).setShowWhen(false).build();
+            .setContentIntent(open(0)).setGroup("stay").setOngoing(true).setShowWhen(false).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(HERE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(HERE, n);
         int mode = mode(this);
@@ -159,7 +160,15 @@ public final class Stay extends Service {
     }
 
     /** Keeps the processor on from now for so long, and no longer than that. */
-    private void awake(long ms) { if (runs == this) moment.acquire(ms); }
+    /** Keeps the phone awake for so long, and never for less than was asked before. */
+    private synchronized void awake(long ms) {
+        long to = SystemClock.elapsedRealtime() + ms;
+        if (runs != this || to <= until) return;
+        until = to;
+        moment.acquire(ms);
+    }
+
+    private long until;
 
     private static void quietly(Object... args) {
         try {
@@ -198,7 +207,8 @@ public final class Stay extends Service {
             }
             if (s.optLong("version") == version) continue;
             version = s.optLong("version");
-            awake(3_000);
+            // The question to the server has gone out by now, and what rang has been read. A call or a message asks for more by itself.
+            awake(1_000);
             boolean hears = s.optBoolean("hears");
             // Without a network this waits longer each time, and a new network begins at once by itself.
             long next = hears ? s.optLong("due") * 1000 : Math.min(15, 1L << Math.min(4, s.optInt("tries"))) * MINUTE;

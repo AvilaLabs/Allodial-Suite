@@ -61,6 +61,7 @@ final class Settings extends Page {
             () -> Stay.show(on));
         Look.line(b, R.drawable.i_call, "Calls", "How they are connected, and when they ring", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> Calls.choose(on));
+        Look.line(b, R.drawable.i_clock, "Recent calls", null, Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Recent(on)));
         Look.line(b, R.drawable.k_keys, "Keyboard", on.board.ours() ? "Allodial" : "The phone's own", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Keyboard(on)));
         Look.line(b, R.drawable.i_storage, "Storage", "What each conversation takes", Look.small(on, R.drawable.i_next, R.color.dim),

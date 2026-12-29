@@ -70,6 +70,7 @@ public final class MainActivity extends Activity {
     private Object backs;
     private android.content.SharedPreferences kept;
     private Guard guard;
+    private CallStrip strip;
     /** When the app was left, in milliseconds since the phone began. 0 if it is only starting. */
     private long left;
 
@@ -87,7 +88,7 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(getColor(R.color.main));
         root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         root.setOnApplyWindowInsetsListener((v, in) -> {
-            bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            bars = strip.under(in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()));
             board.bars(bars);
             if (!theirsMove) theirs = in.getInsets(WindowInsets.Type.ime()).bottom;
             moved(true);
@@ -115,6 +116,8 @@ public final class MainActivity extends Activity {
         });
         root.addView(shade);
         root.addView(over);
+        strip = new CallStrip(this);
+        root.addView(strip);
         board = new Board(this);
         root.addView(board.box, board.place());
         setContentView(root);
@@ -164,6 +167,7 @@ public final class MainActivity extends Activity {
             case "settings" -> new Settings(this);
             case "keyboard" -> new Keyboard(this);
             case "storage" -> new Storage(this, n);
+            case "calls" -> new Recent(this);
             default -> null;
         };
     }
@@ -231,6 +235,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        Calls.leave(strip);
         board.end();
     }
 

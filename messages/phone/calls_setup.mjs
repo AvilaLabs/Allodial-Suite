@@ -74,7 +74,7 @@ async function host(address) {
   p.stdout.on('data', (d) => { told += d; });
   return [p, await until(`the host tells its code for ${address}`, () => /^\s*(allohost1\S+)\s*$/m.exec(told)?.[1])];
 }
-let ben, rest = '', answer = null, begun = false;
+let ben, code = '', rest = '', answer = null, begun = false;
 /** What the page in the browser said last about the call. */
 export let seen = null;
 export function say(line) {
@@ -91,10 +91,14 @@ export async function page(link, to) {
   if (how === to) return;
   if (open) { const p = open; try { process.kill(-p.pid, 'SIGKILL'); } catch { /* it has ended */ } await sleep(1000); }
   seen = null; open = null; how = to;
-  // Each time with a folder of its own. A browser that still runs with the same one would only open a second tab.
-  open = to && spawn(browser, ['--headless=new', `--user-data-dir=${join(dir, `browser${++opened}`)}`, '--no-first-run', '--disable-sync', '--disable-background-networking', '--disable-component-update',
-    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', `${link}:${to}`], { detached: true, stdio: 'ignore' });
+  open = to && browse(link, to);
   if (to) await sleep(6000);
+}
+const more = [];
+function browse(link, to) {
+  // Each time with a folder of its own. A browser that still runs with the same one would only open a second tab.
+  return spawn(browser, ['--headless=new', `--user-data-dir=${join(dir, `browser${++opened}`)}`, '--no-first-run', '--disable-sync', '--disable-background-networking', '--disable-component-update',
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', `${link}:${to}`], { detached: true, stdio: 'ignore' });
 }
 
 export const last = async () => JSON.parse(await say('call-state|0|0'));
@@ -109,7 +113,7 @@ export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICAT
   if (shots) mkdirSync(shots, { recursive: true });
   const [first, theirs] = await host('10.0.2.2');
   first.kill(); await sleep(500);
-  const [, code] = await host('127.0.0.1');
+  [, code] = await host('127.0.0.1');
   ben = run('person', join(dir, 'ben'), code, '2', 'Ben', '1');
   ben.stdout.on('data', (d) => {
     const lines = (rest + d).split('\n');
@@ -127,7 +131,7 @@ export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICAT
   sh(`pm uninstall ${APP}`);
   check('it installs', /Success/.test(adb('install', apk)));
   // A quarter of the points, since an emulator draws all of them with the processor.
-  sh('input keyevent WAKEUP; wm dismiss-keyguard; wm size 540x1200; wm density 210; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no; logcat -c');
+  sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse; wm size 540x1200; wm density 210; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no; logcat -c');
   for (const p of allowed) sh(`pm grant ${APP} android.permission.${p}`);
 
   // Reading the screen takes longer here than the buttons of a call stay, so they stay longer.
@@ -148,18 +152,51 @@ export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICAT
   }
   await press('Your name', 700, true); await type('Ann'); await noKeys();
   await press('Begin', 2500);
-  await say('invite|Ann');
-  const { letters } = (await state()).contacts.pop();
+  await meets('Ben', say);
+}
+
+/** The app takes an invitation of somebody. */
+async function meets(name, says) {
+  await says('invite|Ann');
+  const all = async () => JSON.parse(await says('state')).contacts, { letters } = (await all()).pop();
   await press('Add someone'); await press('I got an invitation');
-  await press('Name'); await type('Ben'); await noKeys();
+  await press('Name'); await type(name); await noKeys();
   await press('Letters of the invitation'); await type(letters); await noKeys();
   await press('Add', 1500);
-  await until('they are connected', async () => (await state()).contacts[0].standing === 'connected');
+  await until(`${name} is connected`, async () => (await all())[0].standing === 'connected');
+}
+
+/** One more person whom the app knows. It gives what `say` is for the first one, and `page` opens a page of theirs. */
+export async function another(name, words) {
+  const p = run('person', join(dir, name.toLowerCase()), code, words, name, '1');
+  let rest = '', begun = false, answer = null;
+  p.stdout.on('data', (d) => {
+    const lines = (rest + d).split('\n');
+    rest = lines.pop();
+    for (const l of lines) {
+      if (l.startsWith('open-old')) begun = true;
+      else if (begun && l && !l.startsWith('result ')) answer?.(l);
+    }
+  });
+  const says = (line) => new Promise((ok, no) => {
+    const late = setTimeout(() => no(new Error(`no answer to ${line}`)), 20000);
+    answer = (s) => { clearTimeout(late); answer = null; if (s.startsWith('!')) no(new Error(s)); else ok(s); };
+    p.stdin.write(`${line}\n`);
+  });
+  await until(`${name} is there`, () => begun);
+  await sleep(500);
+  sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
+  while (!find('Add someone')) { sh('input keyevent BACK'); await sleep(1200); }
+  await meets(name, says);
+  // Somebody who sends nothing at all is gone for the app after 20 seconds.
+  says.page = async (port, to) => { more.push(browse(/http:\S+/.exec(await says(`calls|${port}`))[0], to)); await sleep(6000); };
+  return says;
 }
 
 /** Leaves everything as it was, and says how it went. */
 export async function end() {
   await page('', '');
+  for (const p of more) try { process.kill(-p.pid, 'SIGKILL'); } catch { /* it has ended */ }
   sh('settings delete secure accessibility_interactive_ui_timeout_ms; wm size reset; wm density reset; settings put system font_scale 1.0; settings put system user_rotation 0; cmd uimode night no');
   for (const p of ours.reverse()) p.kill();
   await sleep(1000);

@@ -8,28 +8,28 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
 import android.os.SystemClock;
-import android.telecom.CallAttributes;
-import android.telecom.CallControl;
-import android.telecom.CallControlCallback;
 import android.telecom.CallEndpoint;
-import android.telecom.CallEventCallback;
-import android.telecom.CallException;
+import android.telecom.CallEndpointException;
+import android.telecom.Connection;
+import android.telecom.ConnectionRequest;
+import android.telecom.ConnectionService;
 import android.telecom.DisconnectCause;
 import android.telecom.PhoneAccount;
 import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
+import android.telecom.VideoProfile;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 
 /**
  * Tells Android that there is a call, as the phone's own dialer does. Then the buttons of a headset, a watch and a car work for it, Android moves the
  * sound between them, and an ordinary call and this one take turns. All of it stays on the phone. A headset, a watch or a car that is connected gets the
  * name that a locked phone may show.
  *
- * This is part of Android since version 14. `CallSound` does without it on older ones.
+ * Android has a newer way for this, but with that one the volume keys do nothing while it rings: Android keeps them for itself and tells nobody.
+ * What moves the sound here exists since version 14. `CallSound` does without all of it on older ones.
  */
-@SuppressLint("NewApi") final class Phone {
+@SuppressLint({"NewApi", "MissingPermission"}) final class Phone {
     /** What others ask for: the headset, the watch, the car, or an ordinary call that begins. */
     interface Asks {
         void answer();
@@ -40,6 +40,9 @@ import java.util.function.Consumer;
         void hold(boolean on);
 
         void mute(boolean on);
+
+        /** Somebody pressed a key for the volume while it rings. */
+        void silence();
 
         /** The sound comes out somewhere else, or there are other ways for it. */
         void moved();
@@ -52,12 +55,14 @@ import java.util.function.Consumer;
     private final Asks asks;
     private final Route route;
     private final List<CallEndpoint> ends = new ArrayList<>();
-    private CallControl call;
+    private final String name;
+    /** Android asks for it a moment after it was told of the call. */
+    private Line call;
+    private static Phone waits;
     private CallEndpoint now;
     private long changed;
     private boolean active, over, held, incoming, video;
     private Boolean mute;
-    private DisconnectCause cause;
 
     static boolean able() { return Build.VERSION.SDK_INT >= 34; }
 
@@ -67,14 +72,25 @@ import java.util.function.Consumer;
         this.incoming = incoming;
         this.video = video;
         route = new Route(video);
+        this.name = name;
         TelecomManager m = on.getSystemService(TelecomManager.class);
-        PhoneAccountHandle us = new PhoneAccountHandle(new ComponentName(on, MainActivity.class), "calls");
+        PhoneAccountHandle us = new PhoneAccountHandle(new ComponentName(on, Lines.class), "line");
+        Uri who = Uri.fromParts("allodial", "call", null);
+        int kind = video ? VideoProfile.STATE_BIDIRECTIONAL : VideoProfile.STATE_AUDIO_ONLY;
+        Bundle b = new Bundle();
+        waits = this;
         try {
-            m.registerPhoneAccount(PhoneAccount.builder(us, on.getString(R.string.app)).setCapabilities(PhoneAccount.CAPABILITY_SUPPORTS_TRANSACTIONAL_OPERATIONS
-                | PhoneAccount.CAPABILITY_SUPPORTS_VIDEO_CALLING).build());
-            m.addCall(new CallAttributes.Builder(us, incoming ? CallAttributes.DIRECTION_INCOMING : CallAttributes.DIRECTION_OUTGOING, name, Uri.parse("allodial:call"))
-                .setCallType(video ? CallAttributes.VIDEO_CALL : CallAttributes.AUDIO_CALL)
-                .setCallCapabilities(CallAttributes.SUPPORTS_SET_INACTIVE | CallAttributes.SUPPORTS_VIDEO_CALLING).build(), Calls.MAIN::post, begun, control, events);
+            m.registerPhoneAccount(PhoneAccount.builder(us, on.getString(R.string.app)).setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED
+                | PhoneAccount.CAPABILITY_SUPPORTS_VIDEO_CALLING).addSupportedUriScheme("allodial").build());
+            if (incoming) {
+                b.putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, who);
+                b.putInt(TelecomManager.EXTRA_INCOMING_VIDEO_STATE, kind);
+                m.addNewIncomingCall(us, b);
+            } else {
+                b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, us);
+                b.putInt(TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE, kind);
+                m.placeCall(who, b);
+            }
         } catch (RuntimeException e) {
             // A phone without it. The call goes on all the same.
             failed();
@@ -89,53 +105,80 @@ import java.util.function.Consumer;
         asks.moved();
     }
 
-    private final OutcomeReceiver<CallControl, CallException> begun = new OutcomeReceiver<>() {
-        @Override public void onResult(CallControl c) {
-            call = c;
-            // Things that happened before Android was ready.
-            if (over) c.disconnect(cause, Calls.MAIN::post, done(null));
-            else if (active) active();
-            if (!over && mute != null) mute(mute);
+    /** Only Android can use it. */
+    public static final class Lines extends ConnectionService {
+        @Override public Connection onCreateIncomingConnection(PhoneAccountHandle us, ConnectionRequest r) { return line(); }
+
+        @Override public Connection onCreateOutgoingConnection(PhoneAccountHandle us, ConnectionRequest r) { return line(); }
+
+        @Override public void onCreateIncomingConnectionFailed(PhoneAccountHandle us, ConnectionRequest r) { fails(); }
+
+        @Override public void onCreateOutgoingConnectionFailed(PhoneAccountHandle us, ConnectionRequest r) { fails(); }
+
+        private static Connection line() {
+            Phone p = waits;
+            waits = null;
+            // It was over before Android asked.
+            if (p == null || p.over) return Connection.createCanceledConnection();
+            return p.begun();
         }
 
-        @Override public void onError(CallException e) { if (!over) failed(); }
-    };
-
-    private OutcomeReceiver<Void, CallException> done(Runnable bad) {
-        return new OutcomeReceiver<>() {
-            @Override public void onResult(Void v) { }
-
-            @Override public void onError(CallException e) { if (bad != null && !over) bad.run(); }
-        };
+        private static void fails() {
+            Phone p = waits;
+            waits = null;
+            if (p != null && !p.over) p.failed();
+        }
     }
 
-    private final CallControlCallback control = new CallControlCallback() {
-        @Override public void onSetActive(Consumer<Boolean> ok) {
-            ok.accept(true);
-            holds(false);
-        }
+    private Line begun() {
+        call = new Line();
+        call.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
+        call.setConnectionCapabilities(Connection.CAPABILITY_HOLD | Connection.CAPABILITY_SUPPORT_HOLD | Connection.CAPABILITY_MUTE);
+        call.setAudioModeIsVoip(true);
+        call.setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED);
+        call.setVideoState(video ? VideoProfile.STATE_BIDIRECTIONAL : VideoProfile.STATE_AUDIO_ONLY);
+        // The two may have been talking already.
+        if (active) call.setActive();
+        else if (incoming) call.setRinging();
+        else call.setDialing();
+        return call;
+    }
 
-        @Override public void onSetInactive(Consumer<Boolean> ok) {
-            ok.accept(true);
-            holds(true);
-        }
+    private final class Line extends Connection {
+        @Override public void onShowIncomingCallUi() { }
 
-        @Override public void onAnswer(int kind, Consumer<Boolean> ok) {
+        @Override public void onSilence() { asks.silence(); }
+
+        @Override public void onAnswer(int kind) {
             active = true;
-            ok.accept(true);
+            setActive();
             asks.answer();
         }
 
-        @Override public void onDisconnect(DisconnectCause why, Consumer<Boolean> ok) {
+        @Override public void onReject() { gone(DisconnectCause.REJECTED); }
+
+        @Override public void onDisconnect() { gone(DisconnectCause.LOCAL); }
+
+        @Override public void onAbort() { gone(DisconnectCause.LOCAL); }
+
+        private void gone(int why) {
+            boolean was = over;
             over = true;
-            ok.accept(true);
-            asks.end();
+            setDisconnected(new DisconnectCause(why));
+            destroy();
+            if (!was) asks.end();
         }
 
-        @Override public void onCallStreamingStarted(Consumer<Boolean> ok) { ok.accept(false); }
-    };
+        @Override public void onHold() {
+            setOnHold();
+            holds(true);
+        }
 
-    private final CallEventCallback events = new CallEventCallback() {
+        @Override public void onUnhold() {
+            setActive();
+            holds(false);
+        }
+
         @Override public void onCallEndpointChanged(CallEndpoint e) {
             now = e;
             boolean itself = SystemClock.elapsedRealtime() - changed < ITSELF;
@@ -155,18 +198,14 @@ import java.util.function.Consumer;
             go();
         }
 
+        /** From the button of a headset or a car. Android has a state of its own for this, which doesn't know what was tapped on the screen. */
         @Override public void onMuteStateChanged(boolean is) {
-            // It says so once at the beginning, too.
-            if (mute != null && mute == is) return;
             boolean first = mute == null;
             mute = is;
+            // It says so once at the beginning, too.
             if (!first || is) asks.mute(is);
         }
-
-        @Override public void onCallStreamingFailed(int why) { }
-
-        @Override public void onEvent(String what, Bundle more) { }
-    };
+    }
 
     private void holds(boolean is) {
         if (held == is) return;
@@ -190,7 +229,12 @@ import java.util.function.Consumer;
     private void go() {
         Route.Way w = route.now();
         if (call != null && !over && w != null && now != null && id(now) != w.id()) for (CallEndpoint e : ends) if (id(e) == w.id())
-            call.requestCallEndpointChange(e, Calls.MAIN::post, done(null));
+            call.requestCallEndpointChange(e, Calls.MAIN::post, new OutcomeReceiver<>() {
+                @Override public void onResult(Void v) { }
+
+                // It stays where it is, and Android says where that is.
+                @Override public void onError(CallEndpointException x) { }
+            });
         asks.moved();
     }
 
@@ -198,12 +242,14 @@ import java.util.function.Consumer;
 
     Route route() { return route; }
 
+    boolean isOver() { return over; }
+
     void choose(int id) {
         if (route.choose(id)) go();
     }
 
     void video() {
-        if (!video && call != null && Build.VERSION.SDK_INT >= 35) call.requestVideoState(CallAttributes.VIDEO_CALL, Calls.MAIN::post, done(null));
+        if (!video && call != null) call.setVideoState(VideoProfile.STATE_BIDIRECTIONAL);
         video = true;
         if (route.video()) go();
     }
@@ -211,35 +257,37 @@ import java.util.function.Consumer;
     /** The two talk now. An ordinary call that is going on is put on hold, if that goes. */
     void active() {
         active = true;
-        if (call == null || over) return;
-        if (incoming) call.answer(video ? CallAttributes.VIDEO_CALL : CallAttributes.AUDIO_CALL, Calls.MAIN::post, done(null));
-        else call.setActive(Calls.MAIN::post, done(null));
+        if (call != null && !over) call.setActive();
     }
 
     /** This call waits, or goes on. */
     void hold(boolean is) {
+        if (held == is) return;
         held = is;
         if (call == null || over) return;
-        if (is) call.setInactive(Calls.MAIN::post, done(null));
-        // The other call may not want to wait.
-        else call.setActive(Calls.MAIN::post, done(() -> holds(true)));
+        if (is) call.setOnHold();
+        else call.setActive();
     }
 
-    void mute(boolean is) {
-        boolean other = mute == null || mute != is;
-        mute = is;
-        if (other && call != null && !over && Build.VERSION.SDK_INT >= 35) call.requestMuteState(is, Calls.MAIN::post, done(null));
+    /** After the button of a headset Android keeps the microphone off for everybody, also when it is turned on again on the screen. */
+    void loose() {
+        if (!Boolean.TRUE.equals(mute) || over) return;
+        mute = false;
+        on.getSystemService(android.media.AudioManager.class).setMicrophoneMute(false);
     }
 
     void end(String why, boolean caller) {
         if (over) return;
         over = true;
-        cause = new DisconnectCause(switch (why) {
+        DisconnectCause cause = new DisconnectCause(switch (why) {
             case "missed", "failed" -> caller ? DisconnectCause.REMOTE : DisconnectCause.MISSED;
             case "declined" -> caller ? DisconnectCause.REMOTE : DisconnectCause.REJECTED;
             case "busy" -> DisconnectCause.REMOTE;
             default -> DisconnectCause.LOCAL;
         });
-        if (call != null) call.disconnect(cause, Calls.MAIN::post, done(null));
+        if (waits == this) waits = null;
+        if (call == null) return;
+        call.setDisconnected(cause);
+        call.destroy();
     }
 }

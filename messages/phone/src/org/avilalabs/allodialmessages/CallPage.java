@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.PictureInPictureParams;
+import android.app.RemoteAction;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -17,7 +18,9 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Rational;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.TextureView;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -46,7 +49,15 @@ public final class CallPage extends Activity implements Calls.Seer {
     private Face face;
     private JSONObject them;
     private LinearLayout top, knobs, asks;
-    private TextView name, line, hint;
+    private TextView name, line, hint, zoom;
+    /** Something to decide during the call: a second one, a camera, going on. */
+    private LinearLayout offer;
+    private String offered = "", of = "", second = "";
+    /** Their picture is only shown, and only sent, once somebody here wants to see it. In a video call that is from the beginning. */
+    private boolean agreed;
+    private int seen = -1;
+    private float near = 1;
+    private ScaleGestureDetector pinch;
     private Knob speaker, picture, flip, mute;
     private CallCodec.Decoder decoder;
     private CallCamera camera;
@@ -79,17 +90,43 @@ public final class CallPage extends Activity implements Calls.Seer {
         y.like(.4f, .8f);
         make();
         setContentView(root);
+        pinch = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector d) {
+                if (camera == null) return false;
+                zoom(near * d.getScaleFactor());
+                return true;
+            }
+        });
+        Calls.shows = this;
+        if (!Calls.any() && !begins(getIntent())) {
+            finish();
+            return;
+        }
         Calls.see(this);
-        if (!Calls.any()) finish();
-        else asked(getIntent());
+        asked(getIntent());
     }
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (!Calls.any()) begins(i);
         asked(i);
     }
 
+    /** Calling back from the notification of a missed call. If something is missing for it, the conversation is opened instead. */
+    private boolean begins(Intent i) {
+        if (!"back".equals(i.getAction())) return false;
+        i.setAction("");
+        int n = i.getIntExtra("n", 0);
+        if (Calls.back(this, n, i.getBooleanExtra("video", false))) return true;
+        startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", n).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        return false;
+    }
+
     private void asked(Intent i) {
+        if ("swap".equals(i.getAction())) {
+            i.setAction("");
+            Calls.command("call-swap", 0);
+        }
         if (!"answer".equals(i.getAction())) return;
         i.setAction("");
         if (Calls.is("incoming")) answer(s.optBoolean("video"));
@@ -110,6 +147,11 @@ public final class CallPage extends Activity implements Calls.Seer {
             if (r - l != or - ol || b - t != ob - ot) v.post(this::fit);
         });
         root.setOnClickListener(v -> show(knobs.getAlpha() < .5f || !hides()));
+        root.setOnTouchListener((v, m) -> {
+            pinch.onTouchEvent(m);
+            // The second finger of a pinch isn't a tap.
+            return pinch.isInProgress();
+        });
         theirs = new TextureView(this);
         theirs.setVisibility(View.GONE);
         theirs.setSurfaceTextureListener(new Place() {
@@ -175,16 +217,29 @@ public final class CallPage extends Activity implements Calls.Seer {
         hint.setGravity(Gravity.CENTER);
         hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Look.add(middle, hint, 4);
+        offer = Look.column(this);
+        offer.setGravity(Gravity.CENTER_HORIZONTAL);
+        offer.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        offer.setVisibility(View.GONE);
+        Look.add(middle, offer, 16);
         root.addView(middle, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         knobs = Look.row(this);
         knobs.setGravity(Gravity.CENTER);
         speaker = knob(knobs, R.drawable.i_speaker, "Speaker", this::speakers);
         picture = knob(knobs, R.drawable.i_video, "Camera", this::pictures);
-        flip = knob(knobs, R.drawable.i_flip, "Turn the camera around", () -> { if (camera != null) camera.flip(); });
+        flip = knob(knobs, R.drawable.i_flip, "Turn the camera around", this::flips);
         mute = knob(knobs, R.drawable.i_mic, "Microphone", () -> Calls.command("call-mute", s.optBoolean("muted") ? 0 : 1));
         knob(knobs, R.drawable.i_hang, "Hang up", this::end).paint(0xffd23b2c, -1);
         root.addView(knobs, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        zoom = Look.weight(Look.text(this, "", 14, R.color.ink), 600);
+        zoom.setTextColor(-1);
+        zoom.setGravity(Gravity.CENTER);
+        zoom.setVisibility(View.GONE);
+        Look.press(zoom, Look.round(0x66303030, dp(24)), dp(24), () -> zoom(near < 1.95f ? 2 : 1));
+        zoom.setAccessibilityDelegate(Look.BUTTON);
+        root.addView(zoom, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
         asks = Look.row(this);
         asks.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
@@ -255,7 +310,9 @@ public final class CallPage extends Activity implements Calls.Seer {
             finish();
             return;
         }
+        if (!now.optString("id").equals(of)) other(now);
         person(now);
+        if (now.optBoolean("video") && !incoming) agreed = true;
         if (!decided && !incoming) {
             decided = true;
             // The caller sees themselves at once. Whoever is called has decided by the way they answered.
@@ -267,8 +324,8 @@ public final class CallPage extends Activity implements Calls.Seer {
             fades();
         }
         if (over) films(false);
-        else films(wants && !incoming);
-        boolean sees = talking && now.optBoolean("their_picture");
+        else films(wants && !incoming && !now.optBoolean("held"));
+        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = talking && agreed && !waits && now.optBoolean("their_picture");
         if (sees && theirs.getVisibility() != View.VISIBLE) {
             theirs.setAlpha(1);
             theirs.setVisibility(View.VISIBLE);
@@ -278,11 +335,149 @@ public final class CallPage extends Activity implements Calls.Seer {
             turn = now.optInt("their_turn");
             fill();
         }
-        if (Calls.sound() != null) Calls.sound().changed = this::paint;
+        offers();
+        if (camera != null) camera.little = talking && sees;
         settle.go(talking && theirs.getVisibility() == View.VISIBLE ? 1 : 0);
         paint();
         show(true);
         if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(small());
+    }
+
+    /** Another call is in front now, and nothing of the last one goes on in it. */
+    private void other(JSONObject now) {
+        boolean first = of.isEmpty();
+        of = now.optString("id");
+        seen = -1;
+        if (first) return;
+        decided = wants = agreed = wasTalking = false;
+        turn = -1;
+        since = tries = 0;
+        films(false);
+        theirs.setVisibility(View.GONE);
+        if (decoder != null) decoder.anew();
+        // It was answered or taken back here, and without the camera.
+        if (Calls.is("talking")) decided = true;
+    }
+
+    // -- what there is to decide
+
+    private void offers() {
+        JSONObject x = s.optJSONObject("side");
+        boolean talking = Calls.is("talking"), comes = talking && x != null && x.optString("state").equals("incoming");
+        String who = Calls.short_(s), them = x == null ? "" : Calls.who(x);
+        String kind = Calls.is("incoming") ? s.optBoolean("trial") || locked() || s.optBoolean("quiet") && Calls.who(s).equals("Somebody") ? "" : "words"
+            : comes ? "second" : !talking ? "" : s.optBoolean("held") ? "held"
+            : s.optBoolean("their_picture") && !agreed ? "picture" : x != null && x.optString("state").equals("talking") ? "beside" : "";
+        String key = kind + who + them;
+        if (key.equals(offered)) return;
+        offered = key;
+        offer.removeAllViews();
+        switch (kind) {
+            case "words" -> pill("Decline with a message", this::words);
+            case "second" -> {
+                says(them + (x.optBoolean("video") ? " is calling, with video" : " is calling"));
+                pill("Hold and answer", () -> Calls.command("call-swap", 0));
+                pill("End and answer", () -> Calls.command("call-swap", 1));
+                pill("Decline", () -> Calls.command("call-side-end"));
+            }
+            case "held" -> pill("Go on", () -> Calls.command("call-hold", 0));
+            case "picture" -> {
+                says(who + " has turned on the camera");
+                pill("Watch", () -> agrees(false));
+                pill("Turn on mine too", () -> agrees(true));
+            }
+            case "beside" -> {
+                says(them + " is on hold");
+                pill("Switch", () -> Calls.command("call-swap", 0));
+            }
+            default -> { }
+        }
+        if (comes && !second.equals(x.optString("id"))) {
+            second = x.optString("id");
+            if (small) return;
+            Look.thump(root);
+        }
+    }
+
+    private void says(String words) {
+        TextView t = Look.weight(Look.text(this, words, 16, R.color.ink), 550);
+        t.setGravity(Gravity.CENTER);
+        Look.add(offer, t, 0);
+    }
+
+    /** One below the other, since large letters don't fit next to each other. */
+    private void pill(String words, Runnable tap) {
+        LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        q.topMargin = dp(offer.getChildCount() == 0 ? 0 : 9);
+        offer.addView(Look.pill(this, Look.SOFT, words, tap), q);
+    }
+
+    private void agrees(boolean both) {
+        agreed = true;
+        if (both && !wants) pictures();
+        call(s);
+    }
+
+    /** What is sent in the place of answering. */
+    private void words() {
+        android.widget.PopupMenu m = new android.widget.PopupMenu(this, offer, Gravity.CENTER_HORIZONTAL);
+        String[] all = {"I can't talk now. What is it?", "I'll call you back.", "I'm on my way."};
+        for (String w : all) m.getMenu().add(w);
+        m.getMenu().add("Write something else");
+        m.setOnMenuItemClickListener(i -> {
+            int n = s.optInt("n");
+            String w = String.valueOf(i.getTitle());
+            end();
+            if (java.util.Arrays.asList(all).contains(w)) new Thread(() -> {
+                try {
+                    // It goes after the time that was chosen for this conversation, like all others.
+                    JSONObject p = Person.find(Core.json("state"), n);
+                    Core.json("write", n, w, "", 0, p == null ? 0 : p.optInt("gone"));
+                } catch (Core.Problem e) {
+                    Calls.MAIN.post(() -> android.widget.Toast.makeText(getApplicationContext(), "The message couldn't be written.", android.widget.Toast.LENGTH_LONG).show());
+                }
+            }, "words").start();
+            else startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", n).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
+        });
+        m.show();
+    }
+
+    // -- the camera
+
+    boolean films() { return camera != null; }
+
+    boolean isSmall() { return small; }
+
+    void flips() {
+        if (camera == null) return;
+        camera.flip();
+        near = 1;
+        paint();
+    }
+
+    private void zoom(float to) {
+        if (camera == null) return;
+        near = Math.max(camera.least(), Math.min(camera.most(), to));
+        camera.zoom(near);
+        zooms();
+    }
+
+    private void zooms() {
+        boolean is = camera != null && !small && (!camera.isFront() || near != 1) && knobs.getVisibility() == View.VISIBLE;
+        zoom.setVisibility(is ? View.VISIBLE : View.GONE);
+        String t = near == Math.round(near) ? Math.round(near) + "\u00d7" : String.format(java.util.Locale.getDefault(), "%.1f\u00d7", near);
+        zoom.setText(t);
+        zoom.setContentDescription("Zoom " + t);
+    }
+
+    /** How large their picture is here. They needn't send more, and nothing at all if nobody looks. */
+    private void sees() {
+        if (!Calls.is("talking")) return;
+        int is = stopped || !agreed ? 0 : Math.min(root.getWidth(), root.getHeight());
+        if (is == 0 && !stopped && agreed || is == seen) return;
+        seen = is;
+        Calls.command("call-sees", is);
     }
 
     private void person(JSONObject now) {
@@ -310,7 +505,8 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     private boolean pictured() { return theirs.getVisibility() == View.VISIBLE || camera != null && ownBox.getVisibility() == View.VISIBLE; }
 
-    private void paint() {
+    void paint() {
+        if (root == null || of.isEmpty()) return;
         boolean over = pictured(), incoming = Calls.is("incoming"), ended = Calls.is("over"), talking = Calls.is("talking"), dark = over || !Look.light(this);
         int ink = over ? -1 : getColor(R.color.ink), mid = over ? 0xe0ffffff : getColor(R.color.mid);
         root.setBackgroundColor(over ? 0xff000000 : getColor(R.color.main));
@@ -322,6 +518,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         face.setVisibility(over && !small ? View.GONE : View.VISIBLE);
         if (s.optBoolean("trial") || locked()) face.sign(R.drawable.i_call);
         else if (them != null && them.optInt("n") == s.optInt("n")) face.set(them);
+        offer.setVisibility(small || offer.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+        if (offer.getChildCount() > 1 && offer.getChildAt(0) instanceof TextView t && !t.isClickable()) t.setTextColor(ink);
         for (View v : new View[] {name, line, hint}) if (small) v.setVisibility(View.GONE);
         if (!small) name.setVisibility(View.VISIBLE);
         if (!small) line.setVisibility(View.VISIBLE);
@@ -334,10 +532,11 @@ public final class CallPage extends Activity implements Calls.Seer {
 
         knobs.setVisibility(small || incoming || ended ? View.GONE : View.VISIBLE);
         CallSound sound = Calls.sound();
-        int kind = sound == null ? CallSound.EAR : sound.kind();
-        speaker.icon(kind == CallSound.AIR ? R.drawable.i_air : kind == CallSound.WIRE ? R.drawable.i_phones : R.drawable.i_speaker);
-        speaker.setContentDescription("Sound: " + CallSound.name(kind));
-        lit(speaker, kind != CallSound.EAR, over);
+        Route.Way way = sound == null ? null : sound.way();
+        speaker.icon(way == null ? R.drawable.i_speaker : icon(way));
+        speaker.setContentDescription("Sound: " + (way == null ? "Phone" : way.title()));
+        lit(speaker, way != null && way.kind() != Route.Kind.EAR, over);
+        zooms();
         picture.icon(wants ? R.drawable.i_video : R.drawable.i_video_off);
         picture.setContentDescription(wants ? "Turn the camera off" : "Turn the camera on");
         lit(picture, wants, over);
@@ -363,6 +562,14 @@ public final class CallPage extends Activity implements Calls.Seer {
         }
         for (int i = 0; i < asks.getChildCount(); i++) ((TextView) ((LinearLayout) asks.getChildAt(i)).getChildAt(1)).setTextColor(ink);
         fit();
+    }
+
+    private static int icon(Route.Way w) {
+        return switch (w.kind()) {
+            case WIRE -> R.drawable.i_phones;
+            case AIR, AID, CAR, WATCH -> R.drawable.i_air;
+            default -> R.drawable.i_speaker;
+        };
     }
 
     /** Lit is the one that is different from how a call usually is. */
@@ -404,6 +611,8 @@ public final class CallPage extends Activity implements Calls.Seer {
             case "incoming" -> s.optBoolean("trial") ? "This phone rings" : s.optBoolean("video") ? "Video call" : "Voice call";
             case "talking" -> {
                 if (since == 0) since = SystemClock.elapsedRealtime() - s.optLong("seconds") * 1000;
+                if (s.optBoolean("held") || s.optBoolean("their_held")) yield "On hold";
+                if (s.optBoolean("gone")) yield "Reconnecting";
                 root.postDelayed(clock, 1000 - (SystemClock.elapsedRealtime() - since) % 1000);
                 yield Voice.time((SystemClock.elapsedRealtime() - since) / 1000 * 1000);
             }
@@ -418,7 +627,12 @@ public final class CallPage extends Activity implements Calls.Seer {
         if (Calls.is("talking")) {
             CallSound sound = Calls.sound();
             if (sound != null && sound.failed) more = "The microphone or the speaker is in use by another app.";
+            else if (s.optBoolean("held")) more = "They hear and see nothing of you.";
+            else if (s.optBoolean("their_held")) more = Calls.short_(s) + " will be back.";
+            else if (s.optBoolean("gone")) more = "Nothing comes through. It goes on by itself.";
             else if (s.optBoolean("weak")) more = "Weak connection";
+            else if (s.optBoolean("their_weak")) more = "Their connection is weak";
+            else if (sound != null && sound.lost()) more = "Hold the phone to your ear, or turn on the speaker.";
             else if (s.optBoolean("their_muted")) more = "Their microphone is off";
         } else if (lost) more = "It may be off or without a network. This goes on trying.";
         else if (Calls.is("over")) {
@@ -452,6 +666,12 @@ public final class CallPage extends Activity implements Calls.Seer {
             p.setMargins(small ? 0 : side, above, small ? 0 : side, 0);
             top.setLayoutParams(p);
         }
+        FrameLayout.LayoutParams z = (FrameLayout.LayoutParams) zoom.getLayoutParams();
+        int over_ = bars.bottom + dp(flat() ? 82 : 104);
+        if (z.bottomMargin != over_) {
+            z.bottomMargin = over_;
+            zoom.setLayoutParams(z);
+        }
         for (View v : new View[] {knobs, asks}) {
             FrameLayout.LayoutParams k = (FrameLayout.LayoutParams) v.getLayoutParams();
             int below = bars.bottom + dp(flat() ? 14 : v == asks ? 44 : 30);
@@ -484,6 +704,7 @@ public final class CallPage extends Activity implements Calls.Seer {
             corner(false);
         }
         own.post(this::mirror);
+        sees();
         fill();
         place();
     }
@@ -599,6 +820,9 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     private boolean hides() { return Calls.is("talking") && theirs.getVisibility() == View.VISIBLE; }
 
+    /** As long as there is something to decide, it stays in view. */
+    private boolean asks() { return offer.getChildCount() > 0 && !offered.startsWith("beside"); }
+
     private final Runnable away = () -> { if (hides()) show(false); };
 
     private void fades() {
@@ -612,12 +836,14 @@ public final class CallPage extends Activity implements Calls.Seer {
         // Somebody who uses the screen reader can't look for something that is gone.
         boolean reads = getSystemService(AccessibilityManager.class).isTouchExplorationEnabled();
         if (is && hides() && !reads) fades();
-        float to = is || reads ? 1 : 0;
-        for (View v : new View[] {knobs, top, shade}) {
+        float to = is || reads || asks() ? 1 : 0;
+        for (View v : new View[] {knobs, top, shade, zoom}) {
             v.animate().cancel();
             v.animate().alpha(to).setDuration(Look.moves() ? 220 : 0).setInterpolator(Look.EASE);
         }
         for (int i = 0; i < knobs.getChildCount(); i++) knobs.getChildAt(i).setClickable(to == 1);
+        for (int i = 0; i < offer.getChildCount(); i++) if (offer.getChildAt(i).hasOnClickListeners()) offer.getChildAt(i).setClickable(to == 1);
+        zoom.setClickable(to == 1);
         knobs.post(() -> { if (settle.target() == 1) corner(true); });
     }
 
@@ -637,7 +863,15 @@ public final class CallPage extends Activity implements Calls.Seer {
         if (locked()) drawn = 0;
     }
 
-    private void pictures() {
+    /** The keys for the volume silence the ringtone, wherever they lead otherwise. */
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (!Calls.is("incoming") || k != KeyEvent.KEYCODE_VOLUME_DOWN && k != KeyEvent.KEYCODE_VOLUME_UP && k != KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_DOWN) Calls.hush();
+        return true;
+    }
+
+    void pictures() {
         if (wants) wants = false;
         else if (Calls.has(this, Manifest.permission.CAMERA)) wants = true;
         else {
@@ -646,6 +880,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         }
         // Android lets the service go on using the camera only if it was told while the page is there.
         Calls.CallStay.begin(this);
+        // Whoever shows themselves in a voice call also wants to see the other one.
+        if (wants) agreed = true;
         call(s);
     }
 
@@ -660,16 +896,16 @@ public final class CallPage extends Activity implements Calls.Seer {
     private void speakers() {
         CallSound sound = Calls.sound();
         if (sound == null) return;
-        java.util.List<Integer> all = sound.kinds();
+        java.util.List<Route.Way> all = sound.ways();
         if (all.size() < 2) return;
         if (all.size() == 2) {
-            sound.choose(all.get(1 - Math.max(0, all.indexOf(sound.kind()))));
+            sound.choose(all.get(all.get(0).equals(sound.way()) ? 1 : 0));
             return;
         }
         android.widget.PopupMenu m = new android.widget.PopupMenu(this, speaker);
-        for (int k : all) m.getMenu().add(0, k, k, CallSound.name(k)).setCheckable(true).setChecked(k == sound.kind());
+        for (int i = 0; i < all.size(); i++) m.getMenu().add(0, i, i, all.get(i).title()).setCheckable(true).setChecked(all.get(i).equals(sound.way()));
         m.setOnMenuItemClickListener(i -> {
-            sound.choose(i.getItemId());
+            sound.choose(all.get(i.getItemId()));
             return true;
         });
         m.show();
@@ -678,8 +914,9 @@ public final class CallPage extends Activity implements Calls.Seer {
     private void films(boolean on) {
         boolean may = on && !stopped;
         if (may && camera == null) {
-            ownBox.setVisibility(View.VISIBLE);
+            ownBox.setVisibility(small ? View.GONE : View.VISIBLE);
             Look.rise(own, 0);
+            near = 1;
             camera = new CallCamera(this, () -> {
                 wants = false;
                 call(s);
@@ -705,8 +942,20 @@ public final class CallPage extends Activity implements Calls.Seer {
         int w = across ? tall : wide, h = across ? wide : tall;
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
         b.setAspectRatio(w == 0 || h == 0 ? new Rational(9, 16) : new Rational(Math.max(w, h * 10 / 23), Math.max(h, w * 10 / 23)));
+        java.util.ArrayList<RemoteAction> all = new java.util.ArrayList<>();
+        boolean muted = s.optBoolean("muted");
+        all.add(action(muted ? R.drawable.i_mic_off : R.drawable.i_mic, muted ? "Turn the microphone on" : "Turn the microphone off", 7, "mute"));
+        all.add(action(wants ? R.drawable.i_video : R.drawable.i_video_off, wants ? "Turn the camera off" : "Turn the camera on", 8, "camera"));
+        all.add(action(R.drawable.i_hang, "Hang up", 2, "no"));
+        all.add(action(R.drawable.i_speaker, "Speaker", 9, "speaker"));
+        all.add(action(R.drawable.i_flip, "Turn the camera around", 10, "flip"));
+        b.setActions(all.subList(0, Math.min(all.size(), Math.max(1, getMaxNumPictureInPictureActions()))));
         if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(hides()).setSeamlessResizeEnabled(true);
         return b.build();
+    }
+
+    private RemoteAction action(int icon, String says, int no, String what) {
+        return new RemoteAction(android.graphics.drawable.Icon.createWithResource(this, icon), says, says, Calls.stay(no, what));
     }
 
     @Override protected void onUserLeaveHint() { if (Build.VERSION.SDK_INT < 31 && hides()) enterPictureInPictureMode(small()); }
@@ -720,6 +969,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     @Override public void onPictureInPictureModeChanged(boolean is, Configuration c) {
         super.onPictureInPictureModeChanged(is, c);
         small = is;
+        Calls.moves();
         ownBox.setVisibility(is || camera == null ? View.GONE : View.VISIBLE);
         paint();
         show(!is);
@@ -745,12 +995,15 @@ public final class CallPage extends Activity implements Calls.Seer {
         super.onStop();
         stopped = true;
         Calls.page = false;
+        sees();
         films(false);
     }
 
     @Override protected void onDestroy() {
         super.onDestroy();
         Calls.leave(this);
+        if (Calls.shows == this) Calls.shows = null;
+        Calls.moves();
         root.removeCallbacks(clock);
         root.removeCallbacks(away);
         films(false);

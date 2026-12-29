@@ -1,7 +1,7 @@
 //! One program for one person, as a set of commands. Each takes a few byte strings and gives back JSON, or the bytes of a
 //! file. The phone app calls them over JNI, and the program in the terminal calls them for each line that is typed.
 
-use crate::calls::Calls;
+use crate::calls::{goes_on, Calls};
 use crate::games;
 use crate::json::{object, Json};
 use crate::keep::Folder;
@@ -655,7 +655,7 @@ impl App {
                                 j.flag("mine", e.mine);
                                 j.put("text", called(e, *video, *ended));
                                 j.flag("video", *video);
-                                j.flag("missed", !e.mine && matches!(ended, Ended::Missed | Ended::Open));
+                                j.flag("missed", !e.mine && is_missed(e, *ended));
                                 j.num("seconds", seconds);
                             });
                         }
@@ -1115,7 +1115,7 @@ fn state(i: &Inner) -> String {
                         j.flag("mine", e.mine && e.play.is_none());
                         // One that rang has said so itself. The other came too late to ring.
                         if let (Body::Said(What::Call { ended: how @ (Ended::Missed | Ended::Open), .. }), false) =
-                            (&e.body, e.mine)
+                            (&e.body, e.mine || goes_on(&e.id))
                         {
                             j.put("missed", if *how == Ended::Missed { "rang" } else { "late" });
                         }
@@ -1228,8 +1228,13 @@ fn short(e: &Entry) -> String {
     }
 }
 
+fn is_missed(e: &Entry, ended: Ended) -> bool {
+    ended == Ended::Missed || ended == Ended::Open && !goes_on(&e.id)
+}
+
 /// The line for a call. One that nobody wrote an end for was cut off, or came while this phone was off.
 fn called(e: &Entry, video: bool, ended: Ended) -> &'static str {
+    let ended = if ended == Ended::Open && goes_on(&e.id) { Ended::Talked } else { ended };
     match (ended, e.mine, video) {
         (Ended::Talked, _, true) => "Video call",
         (Ended::Talked, _, false) => "Voice call",
@@ -1401,7 +1406,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 j.put("text", &format!("{}{long}", called(e, *video, *ended)));
                 j.flag("call", true);
                 j.flag("video", *video);
-                j.flag("missed", !e.mine && matches!(ended, Ended::Missed | Ended::Open));
+                j.flag("missed", !e.mine && is_missed(e, *ended));
                 j.num("seconds", seconds);
             }
             Body::Said(What::Taken) => {
