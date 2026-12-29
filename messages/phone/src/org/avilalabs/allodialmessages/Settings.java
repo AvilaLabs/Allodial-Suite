@@ -83,7 +83,7 @@ final class Settings extends Page {
 
     private static void old(MainActivity on, int now) {
         Sheet s = new Sheet(on, "Lock old messages");
-        Look.add(s.in, Look.text(on, "Locked messages stay on this phone, and only your device can open them. If somebody breaks into the phone, they "
+        Look.add(s.in, Look.text(on, "Locked messages stay on this phone, and only the words of your key open them. If somebody breaks into the phone, they "
             + "read what isn't locked yet. With \"Never\", that is everything.", 15, R.color.mid), 8);
         for (int d : new int[] {30, 365, 0}) s.choice(span(d), d == now, () -> on.command("seal-days", d));
     }

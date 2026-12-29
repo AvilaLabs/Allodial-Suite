@@ -226,7 +226,7 @@ final class Person extends Page {
                     + "Either an old copy of the app's data was put back, or somebody copied your phone. Their phone could do it too, if it isn't as it should be. "
                     + "Nothing is sent until you decide.");
                 Look.add(k, Look.pill(on, Look.FULL, "It was me, continue", () -> on.command("go-on", n)), 16);
-                say(k, "If it wasn't you, set up a new phone with your device. Your contacts then drop this one.", 14);
+                say(k, "If it wasn't you, set up a new phone with the words of your key. Your contacts then drop this one.", 14);
             }
             case "needs-device" -> note(in, R.drawable.i_shield, "Your device has to sign", "It tells " + who + " that this is your phone now.");
             default -> trust(in, p);
