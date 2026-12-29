@@ -783,8 +783,9 @@ impl Phone {
         let of = |(generation, no)| Spot { by: a.by, generation, no };
         let all = a.edits.iter().map(|x| (x.1, x.2)).chain([(a.generation, a.no)]).filter(|x| x.1 > 0).map(of);
         let all: Vec<Spot> = all.collect();
+        let first = of((a.generation, a.no));
         if let Some(g) = c.crowd.as_mut().and_then(|w| w.group.as_mut()) {
-            all.iter().for_each(|s| g.forget(s));
+            all.iter().for_each(|s| g.forget(s, Some(id).filter(|_| *s == first)));
         }
         self.touch(i);
     }
@@ -1083,6 +1084,10 @@ impl Phone {
         let (by, generation, no) = (f.spot.by, f.spot.generation, f.spot.no);
         c.clock = c.clock.max(f.clock);
         if w.erased.contains(&id) || w.left.is_some() {
+            // It can come once more under another number after it was deleted.
+            if let Some(g) = w.group.as_mut().filter(|_| body.is_some() && w.left.is_none()) {
+                g.forget(&f.spot, Some(&id));
+            }
             return;
         }
         let mine = by == me;
@@ -1284,7 +1289,7 @@ impl Phone {
             What::Edit { .. } if taken && writer && l.stamp.no > 0 => {
                 let spot = Spot { by: l.by, generation: l.stamp.generation, no: l.stamp.no };
                 if let Some(g) = c.crowd.as_mut().and_then(|w| w.group.as_mut()) {
-                    g.forget(&spot);
+                    g.forget(&spot, Some(&l.id));
                 }
                 return;
             }

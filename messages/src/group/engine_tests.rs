@@ -1263,6 +1263,114 @@ fn notes_from_before_the_last_box_key_find_back() {
     }
 }
 
+/// Puts notes back that somebody had before, and what came since then stays hidden from them.
+fn set_back(w: &mut World, i: usize, old: (BTreeMap<String, Vec<u8>>, View, usize)) {
+    let end = w.lane.len();
+    let p = &mut w.all[i];
+    p.hidden.extend(old.2..end);
+    (p.notes, p.kept) = (old.0, (old.1, old.2));
+    p.wake(w.now);
+    p.back = w.now;
+}
+
+fn notes_of(w: &World, i: usize) -> (BTreeMap<String, Vec<u8>>, View, usize) {
+    let p = &w.all[i];
+    (p.notes.clone(), p.kept.0.clone(), p.kept.1)
+}
+
+/// The text that somebody just wrote.
+fn text_by(w: &World, i: usize) -> String {
+    w.texts.iter().filter(|t| t.1 .1 == i).max_by_key(|t| t.1 .0).unwrap().0.clone()
+}
+
+/// Somebody with old notes uses a number again, and one of the others has a new phone that begins after that number.
+#[test]
+fn a_number_used_again_reaches_a_phone_that_begins_after_it() {
+    let mut w = World::new(3, 4, 0);
+    w.calm(100);
+    let old = notes_of(&w, 1);
+    for _ in 0..5 {
+        w.write(1);
+        w.calm(10);
+    }
+    w.replace(2);
+    w.calm(100);
+    let by = w.all[1].id();
+    let base = |w: &World, i: usize| w.all[i].group.as_ref().unwrap().logs.get(&(by, 0)).map_or(0, |l| l.base);
+    assert!(base(&w, 2) >= 5, "the new phone begins after those");
+    set_back(&mut w, 1, old);
+    // It is alone for long enough that it makes a new key, or the others would take its block for one that they had.
+    for _ in 0..150 {
+        w.now += 60;
+        w.turn(1, &Trouble::default());
+    }
+    w.write(1);
+    let text = text_by(&w, 1);
+    for _ in 0..3 {
+        w.now += 10;
+        w.turn(1, &Trouble::default());
+    }
+    let spot = w.all[1].view.values().find(|v| v.1 == text).unwrap().0;
+    assert!((1..=5).contains(&spot.no), "it took a number that was used, not {}", spot.no);
+    w.quiet(288, 300);
+    for i in 0..4 {
+        assert_eq!(w.all[i].view.values().filter(|v| v.1 == text).count(), 1, "{i}");
+    }
+}
+
+/// What two phones have under one number differs, by a lie or by old notes. Whoever is given the other one gets it so that somebody who
+/// came later can't open it.
+#[test]
+fn what_differs_is_not_told_to_whoever_came_later() {
+    let mut w = World::new(4, 3, 1);
+    w.calm(100);
+    w.write(1);
+    w.calm(20);
+    w.invite(0, 3);
+    w.calm(30);
+    let (writer, asks, new) = (w.all[1].id(), w.all[2].id(), w.all[3].id());
+    let g = w.all[3].group.as_ref().unwrap();
+    let mut spy = Spy { who: new, generation: 0, keys: BTreeMap::new(), read: w.lane.len(), saw: vec![] };
+    spy.look(g, &w.lane);
+    let g = w.all[0].group.as_mut().unwrap();
+    let no =
+        *g.logs[&(writer, 0)].raw.iter().find(|r| matches!(&r.1.signed.body, Body::Whole(b) if *b != [0])).unwrap().0;
+    let before = w.lane.len();
+    g.sums(&asks, writer, 0, no, &[[9; 8]]);
+    assert!(g.jobs.iter().any(|j| j.about.order() == 2), "it is sent once more");
+    for _ in 0..5 {
+        w.now += 10;
+        w.turn(0, &Trouble::default());
+    }
+    assert!(w.lane.len() > before);
+    spy.look(w.all[3].group.as_ref().unwrap(), &w.lane);
+    assert!(!spy.saw.iter().any(|s| s.1.by == writer && s.1.no == no), "whoever came later can read it");
+}
+
+/// A text that waited until every key was gone but the one of a door, where everybody can read who knows that door.
+#[test]
+fn a_text_never_goes_out_under_the_key_of_a_door() {
+    let mut w = World::new(5, 3, 1);
+    w.calm(100);
+    w.write(0);
+    let text = text_by(&w, 0);
+    w.invite(0, 3);
+    w.calm(60);
+    let (id, now, point) = (w.all[0].id(), w.now, w.all[0].key.point);
+    assert!(w.all[3].group.is_some());
+    let d = &mut w.d;
+    let g = w.all[0].group.as_mut().unwrap();
+    let door = g.doors.last().unwrap().1;
+    let e = Epoch::at_door(&g.chain.group, &door, id, 0, &point, now);
+    let under = e.id;
+    g.keep_epoch(e, None, &mut |b| d.fill(b), now);
+    let current = g.current().unwrap().id;
+    g.epochs.retain(|e| e.id == current || e.id == under);
+    let is = |r: &Raw| matches!(&r.signed.body, Body::Whole(b) if b == text.as_bytes());
+    let no = *g.logs[&(id, 0)].raw.iter().find(|r| is(r.1)).unwrap().0;
+    assert_eq!(g.own_key(no), Some((current, false)), "it goes without its text, and whoever was meant asks for it");
+}
+
 /// The one who started the group changed something at the same moment, and the phone of the one who left is gone by then.
 #[test]
 fn whoever_left_is_taken_out_even_if_that_was_lost() {

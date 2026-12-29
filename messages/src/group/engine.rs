@@ -548,6 +548,8 @@ struct Held {
     at: u64,
     /// The last change when it was written.
     change: [u8; 8],
+    /// It had a number that was used twice, and gets another one.
+    again: bool,
 }
 
 /// Something that we want to change. It is made again until it counts.
@@ -615,6 +617,8 @@ pub struct Group {
     key_due: Option<u64>,
     gap_since: Option<u64>,
     cleaned: u64,
+    /// What had a number that was used twice waits until then for another one.
+    quiet_from: u64,
     dos: Vec<Do>,
     /// Which of the notes have to be written again.
     dirty: BTreeSet<String>,
@@ -682,6 +686,7 @@ impl Group {
             key_due: None,
             gap_since: None,
             cleaned: now,
+            quiet_from: 0,
             dos: vec![],
             dirty: ["main".into(), "chain".into()].into(),
         }
@@ -1034,7 +1039,7 @@ impl Group {
         random: Random,
     ) -> Id {
         let id = self.hold(body, nonce, clock, at);
-        self.number(me, random);
+        self.number(me, now, random);
         self.pass_on(now);
         id
     }
@@ -1042,7 +1047,7 @@ impl Group {
     /// The same without signing it yet. That comes with `time`.
     pub fn hold(&mut self, body: Vec<u8>, nonce: [u8; 8], clock: u64, at: u64) -> Id {
         self.clock = self.clock.max(clock);
-        self.held.push(Held { body, nonce, clock, at, change: self.head() });
+        self.held.push(Held { body, nonce, clock, at, change: self.head(), again: false });
         self.mark_dirty("main");
         id_of(&self.chain.group, &self.me, &nonce)
     }
@@ -1060,11 +1065,15 @@ impl Group {
         self.pairs.iter().find_map(|p| open(&key(&p.1)?, b"for-one", sealed))
     }
 
-    fn number(&mut self, me: &Pair, random: Random) {
+    fn number(&mut self, me: &Pair, now: u64, random: Random) {
         if !self.caught || self.copied {
             return;
         }
-        for h in std::mem::take(&mut self.held) {
+        // Those that had a number already wait until no more of ours come that we didn't know, or they would hit the next used one.
+        let (wait, go): (Vec<Held>, Vec<Held>) =
+            std::mem::take(&mut self.held).into_iter().partition(|h| h.again && self.quiet_from > now);
+        self.held = wait;
+        for h in go {
             let no = self.logs.get(&(self.me, self.generation)).map_or(0, Log::last) + 1;
             self.own(no, h, me, random);
         }
@@ -1100,23 +1109,43 @@ impl Group {
         Some(self.logs.get(&(self.me, self.generation))?.raw.get(&no)?.at > 0)
     }
 
-    /// The text of a record is erased, and the rest stays for those who don't have it yet.
-    pub fn forget(&mut self, s: &Spot) {
+    /// The text of a record is erased, and the rest stays for those who don't have it yet. It can be here under two numbers, and there can
+    /// be another one with its number that stays.
+    pub fn forget(&mut self, s: &Spot, id: Option<&Id>) {
+        let group = self.chain.group;
         let Some(log) = self.logs.get_mut(&(s.by, s.generation)) else { return };
-        let twins = log.twins.iter_mut().filter(|t| t.signed.front.spot.no == s.no);
-        for r in log.raw.get_mut(&s.no).into_iter().chain(twins) {
+        let with: Vec<&Front> = log
+            .raw
+            .get(&s.no)
+            .into_iter()
+            .chain(log.twins.iter().filter(|t| t.signed.front.spot.no == s.no))
+            .map(|r| &r.signed.front)
+            .collect();
+        let only = if let [one] = &with[..] { Some(one.id(&group)) } else { None };
+        let id = id.copied().filter(|id| with.iter().any(|f| f.id(&group) == *id)).or(only);
+        let is = |f: &Front| id.map_or(f.spot.no == s.no, |id| f.id(&group) == id);
+        let mut all = vec![];
+        for r in log.raw.values_mut().chain(&mut log.twins).filter(|r| is(&r.signed.front)) {
             (r.signed, r.stub) = (r.signed.bare(Why::Gone), false);
             self.dirty.insert(raw_key(r));
-        }
-        if self.bare.remove(s).is_some() {
-            self.dirty.insert("main".into());
-        }
-        for j in self.jobs.iter_mut().filter(|j| matches!(&j.about, About::Relay(x, _) if x == s)) {
-            j.load = None;
+            all.push(r.signed.front.spot);
         }
         let mine = s.by == self.me && s.generation == self.generation;
-        if let Some(j) = self.jobs.iter_mut().find(|j| mine && j.about == About::Own(s.no)) {
-            (j.load, j.under) = (None, None);
+        if mine {
+            // One that waits for another number doesn't need it any more.
+            self.held.retain(|h| !h.again || Some(id_of(&group, &s.by, &h.nonce)) != id);
+            self.dirty.insert("main".into());
+        }
+        for s in &all {
+            if self.bare.remove(s).is_some() {
+                self.dirty.insert("main".into());
+            }
+            for j in self.jobs.iter_mut().filter(|j| matches!(&j.about, About::Relay(x, _) if x == s)) {
+                j.load = None;
+            }
+            if let Some(j) = self.jobs.iter_mut().find(|j| mine && j.about == About::Own(s.no)) {
+                (j.load, j.under) = (None, None);
+            }
         }
     }
 
@@ -1696,9 +1725,42 @@ impl Group {
             }
         }
         log.advance();
+        if (s.by, s.generation) == (self.me, self.generation) {
+            self.used_again(d, now);
+        }
         self.news_gap = 0;
         self.mark_dirty("main");
         self.news_soon(4, now, random);
+    }
+
+    /// A record of ours came that these notes didn't know, so they were old, and what was written with them took numbers that were used.
+    /// Whoever came into the group after those numbers never looks at them. So it goes out once more behind all others. It is known by
+    /// what its writer drew for it, and whoever has it already sees nothing new. Clocks only go forward, so what is newer than the one
+    /// that came and has no higher number was written with the old notes.
+    fn used_again(&mut self, came: &Digest, now: u64) {
+        let Some(log) = self.logs.get(&(self.me, self.generation)) else { return };
+        let all = || log.raw.values().chain(&log.twins);
+        let Some(first) = all().find(|r| r.digest == *came).map(|r| r.signed.front.clone()) else { return };
+        let higher = |f: &Front| all().any(|o| o.signed.front.nonce == f.nonce && o.signed.front.spot.no > f.spot.no);
+        let mut again: Vec<Held> = all()
+            .filter(|r| r.signed.front.clock > first.clock && r.signed.front.spot.no <= first.spot.no)
+            .filter(|r| !higher(&r.signed.front) && !self.held.iter().any(|h| h.nonce == r.signed.front.nonce))
+            .filter_map(|r| {
+                let (f, Body::Whole(b)) = (&r.signed.front, &r.signed.body) else { return None };
+                // One that only fills a number doesn't need another.
+                (*b != [0]).then(|| Held {
+                    body: b.clone(),
+                    nonce: f.nonce,
+                    clock: f.clock,
+                    at: f.at,
+                    change: f.change,
+                    again: true,
+                })
+            })
+            .collect();
+        again.sort_by_key(|h| h.clock);
+        self.held.extend(again);
+        self.quiet_from = now + 600;
     }
 
     fn said(&self, r: &Raw, twin: bool) -> Do {
@@ -2238,7 +2300,7 @@ impl Group {
         if !self.caught || self.copied {
             return;
         }
-        self.number(me, random);
+        self.number(me, now, random);
         self.pass_on(now);
         self.wishes(me, now, random);
         if self.is_member() == self.out.is_some() {
@@ -2305,7 +2367,7 @@ impl Group {
             random(&mut nonce);
             self.own(
                 no,
-                Held { body: vec![0], nonce, clock: self.tick(now), at: now, change: self.head() },
+                Held { body: vec![0], nonce, clock: self.tick(now), at: now, change: self.head(), again: false },
                 me,
                 random,
             );
@@ -3038,6 +3100,7 @@ impl Group {
             w.num(h.clock);
             w.num(h.at);
             w.raw(&h.change);
+            w.byte(h.again.into());
         }
         w.num(self.waits.len() as u64);
         for (c, b) in &self.waits {
@@ -3096,6 +3159,7 @@ impl Group {
                 clock: r.num()?,
                 at: r.num()?,
                 change: r.array()?,
+                again: r.byte()? != 0,
             });
         }
         for _ in 0..r.num()? {

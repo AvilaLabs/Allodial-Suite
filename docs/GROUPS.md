@@ -217,8 +217,9 @@ learn that there is a group, how large it is, who is in it, or who writes. Three
 - **An admin who removes somebody** says which of their records still count, and can leave out the last ones.
 - **A member who lies** can send two records with one number. Everybody sees both, up to 64 for one member. Beyond that phones can differ in what they show of that
   member, and not in what others wrote. A lie also costs everybody a few blocks.
-- **Two copies of one phone.** If an old copy of the app's notes is put back, the phone can write two records with one number, and everybody sees both. Phones compare
-  that only while this phone is in the group. If it is replaced soon after, somebody can end up without one of the two.
+- **Two copies of one phone.** If an old copy of the app's notes is put back, the phone can write two records with one number, and everybody sees both. When it
+  hears of the older one, it sends the newer one again with a number of its own, for those who came into the group after that number. If the phone is
+  replaced before that, somebody can end up without one of the two and not be told.
 - **The last message of somebody who was removed** can be lost on the way, because nobody sends it again. The others see that something is missing.
 - **A member can say that a message was deleted** to somebody who doesn't have it yet. That phone goes on asking the others for a day.
 - **Somebody who was removed** still knows the last door of the group for a while, where phones ask for the way back. There they can learn that a member got a new
