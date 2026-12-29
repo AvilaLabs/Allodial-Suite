@@ -30,8 +30,8 @@ async function until(what, f, ms = 25000) {
 function screen() {
   sh('rm -f /data/local/tmp/seen.xml; uiautomator dump /data/local/tmp/seen.xml');
   const words = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-  return [...sh('cat /data/local/tmp/seen.xml').matchAll(/<node [^>]*>/g)].map(([n]) => {
-    const at = (k) => words(new RegExp(` ${k}="([^"]*)"`).exec(n)?.[1] || '');
+  return [...sh('cat /data/local/tmp/seen.xml').matchAll(/<node (?:"[^"]*"|'[^']*'|[^'">])*>/g)].map(([n]) => {
+    const at = (k) => { const m = new RegExp(` ${k}=(?:"([^"]*)"|'([^']*)')`).exec(n); return words(m?.[1] ?? m?.[2] ?? ''); };
     const [a, b, c, d] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(n).slice(1).map(Number);
     return { says: at('text') || at('content-desc'), left: a, top: b, right: c, low: d };
   }).filter((n) => n.says && n.right > n.left && n.low > n.top);
