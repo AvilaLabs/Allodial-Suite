@@ -781,14 +781,31 @@ impl Chain {
         best
     }
 
-    /// For somebody new: how it was a few changes ago, the change that led there, and the changes since then.
-    pub fn tell(&self, most: usize, w: &mut Writer) {
+    /// For somebody new: how it was a few changes ago, the change that led there, and the changes since then. For somebody who knows a
+    /// change already, the way from there leads through that one. None if it isn't here any more.
+    pub fn tell(&self, most: usize, known: &[Cid], w: &mut Writer) -> Option<()> {
         let line = self.line();
-        let from = line.len().saturating_sub(most + 1);
+        let (mut from, mut side) = (line.len().saturating_sub(most + 1), vec![]);
+        for k in known {
+            let mut at = *k;
+            let i = loop {
+                if let Some(i) = line.iter().position(|c| *c == at) {
+                    break i;
+                }
+                if !side.contains(&at) {
+                    side.push(at);
+                }
+                at = self.changes.get(&at)?.up;
+            };
+            from = from.min(i);
+        }
+        let mut all: Vec<&Change> = line[from..].iter().chain(&side).map(|c| &self.changes[c]).collect();
+        all.sort_by_key(|c| c.depth);
         w.raw(&self.group);
         self.states[&line[from]].write(w);
-        w.num((line.len() - from) as u64);
-        line[from..].iter().for_each(|c| self.changes[c].write(w));
+        w.num(all.len() as u64);
+        all.iter().for_each(|c| c.write(w));
+        Some(())
     }
 
     /// Reads that. The first state has to be the one that its change speaks of. Whether the group really is like that, only the
@@ -796,7 +813,7 @@ impl Chain {
     pub fn told(r: &mut Reader) -> Option<Chain> {
         let group = r.array()?;
         let state = State::read(r)?;
-        let n = r.num().filter(|n| (1..=u64::from(DEEP) + 1).contains(n))?;
+        let n = r.num().filter(|n| (1..=2 * u64::from(DEEP) + 2).contains(n))?;
         let first = Change::read(r)?;
         let id = first.id();
         let mut open = state.clone();
@@ -819,7 +836,7 @@ impl Chain {
         let mut c = Chain { group, base: id, changes: [(id, first)].into(), states: [(id, state)].into(), head: id };
         for _ in 1..n {
             let next = Change::read(r)?;
-            if next.up != c.head || !c.take(next) {
+            if !c.take(next) {
                 return None;
             }
         }

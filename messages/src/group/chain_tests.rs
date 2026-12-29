@@ -401,9 +401,20 @@ fn it_comes_back_from_the_notes_and_can_be_told() {
         assert_eq!(Chain::read(&mut Reader(&w.0)).as_ref(), Some(&c));
     }
     let mut w = Writer::default();
-    c.tell(16, &mut w);
+    c.tell(16, &[], &mut w).unwrap();
     let told = Chain::told(&mut Reader(&w.0)).unwrap();
     assert_eq!((told.head, told.group, told.state()), (c.head, c.group, c.state()));
+    // Somebody knows a change on a side that didn't count.
+    let mut side = c.clone();
+    side.head = c.line()[c.line().len() - 30];
+    let k = Kind::About("aside".into());
+    let known = side.make(&a.id(), &a.keys[0], k, [0; 32], 1, &mut |x| d.fill(x)).unwrap();
+    c.take(known.clone());
+    let mut long = Writer::default();
+    c.tell(16, &[known.id()], &mut long).unwrap();
+    let told = Chain::told(&mut Reader(&long.0)).unwrap();
+    assert!(told.head == c.head && told.knows(&known.id()));
+    assert_eq!(c.tell(16, &[[5; 32]], &mut Writer::default()), None);
     // Every byte of it counts.
     for i in 0..w.0.len() {
         let mut b = w.0.clone();
