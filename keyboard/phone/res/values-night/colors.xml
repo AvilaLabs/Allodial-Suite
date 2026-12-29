@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="main">#171717</color>
+    <color name="side">#0d0d0d</color>
+    <color name="sheet">#212121</color>
+    <color name="on">#262626</color>
+    <color name="ink">#ececec</color>
+    <color name="mid">#b4b4b4</color>
+    <color name="dim">#8f8f8f</color>
+    <color name="line">#333333</color>
+    <color name="red">#ff8a7d</color>
+    <color name="accent">#63c2a8</color>
+    <color name="on_accent">#0d0d0d</color>
+    <bool name="light">false</bool>
+    <color name="keys">#0d0d0d</color>
+    <color name="cap">#2a2a2a</color>
+    <color name="cap_soft">#1b1b1b</color>
+    <color name="cap_press">#444444</color>
+</resources>

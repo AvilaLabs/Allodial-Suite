@@ -325,6 +325,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "suite-keyboard"
+version = "0.0.1"
+
+[[package]]
+name = "suite-keyboard-phone"
+version = "0.0.1"
+dependencies = [
+ "suite-keyboard",
+]
+
+[[package]]
 name = "suite-messages"
 version = "0.0.1"
 dependencies = [

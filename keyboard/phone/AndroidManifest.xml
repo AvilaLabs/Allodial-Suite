@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- There is no permission for the internet here, so nothing that is typed can leave the phone, whatever the code says. The only one is for how
+     strong the short buzz under a key is. The keyboard is there before the phone is unlocked for the first time, since the password is typed then. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.avilalabs.allodialkeyboard">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application
+        android:label="@string/app"
+        android:icon="@mipmap/icon"
+        android:roundIcon="@mipmap/icon"
+        android:theme="@style/App"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/nothing"
+        android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="true"
+        android:directBootAware="true"
+        android:supportsRtl="true">
+        <service
+            android:name=".Service"
+            android:label="@string/app"
+            android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
+        </service>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

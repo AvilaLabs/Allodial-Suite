@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="link" type="id" />
+    <item name="show" type="id" />
+    <item name="reply" type="id" />
+    <item name="jump" type="id" />
+    <item name="before" type="id" />
+    <item name="glide" type="id" />
+    <item name="pop" type="id" />
+</resources>
