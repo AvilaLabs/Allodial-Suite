@@ -160,7 +160,7 @@ final class Talk extends Page {
         else {
             r.addView(Look.button(on, R.drawable.i_call, ink.ink, "Call", () -> Calls.start(on, n, false)), one);
             r.addView(Look.button(on, R.drawable.i_video, ink.ink, "Video call", () -> Calls.start(on, n, true)), two);
-            // With large text the name needs its place. The panel under the plus offers the same.
+            // With large text the name needs its place. The person's page, behind the name, offers the same.
             if (on.getResources().getConfiguration().fontScale < 1.35f) r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Check who it is", this::ask), three);
         }
         top.addView(r);
