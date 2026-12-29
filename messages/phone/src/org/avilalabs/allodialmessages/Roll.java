@@ -583,7 +583,7 @@ final class Roll extends ViewGroup {
                 Choreographer.getInstance().postFrameCallback(flies);
             }
             pull = 0;
-        } else if (mine && was == NOTHING && !caught && m.getActionMasked() == MotionEvent.ACTION_UP) talk.on.hideKeys();
+        } else if (mine && was == NOTHING && !caught && m.getActionMasked() == MotionEvent.ACTION_UP) talk.lower();
         mode = NOTHING;
         held = null;
     }

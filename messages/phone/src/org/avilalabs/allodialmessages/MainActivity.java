@@ -172,6 +172,10 @@ public final class MainActivity extends Activity {
         cover();
     }
 
+    int number(String what, int otherwise) { return kept.getInt(what, otherwise); }
+
+    void number(String what, int otherwise, int now) { if (kept.getInt(what, otherwise) != now) kept.edit().putInt(what, now).apply(); }
+
     /** The app lock, if somebody wants it, on the way in and after a minute away. Choosing a photo in between doesn't count. */
     private void guard() {
         if (guard != null || !kept("lock", false) || !Guard.can(this)
@@ -548,6 +552,15 @@ public final class MainActivity extends Activity {
         getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(f.getWindowToken(), 0);
     }
 
+    /** The keyboard goes, and the place where one writes stays where it is. */
+    void dropKeys() {
+        View f = getCurrentFocus();
+        if (f != null) getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(f.getWindowToken(), 0);
+    }
+
+    /** Whether the keyboard is on its way. */
+    boolean keysMove() { return keysMove; }
+
     void showKeys(View to) {
         to.requestFocus();
         getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(to, 0);
@@ -619,21 +632,26 @@ public final class MainActivity extends Activity {
         allow(android.Manifest.permission.CAMERA, then, "Without the camera, send an invitation instead.");
     }
 
-    void allow(String what, Runnable then, String without) {
-        if (checkSelfPermission(what) == PackageManager.PERMISSION_GRANTED) {
+    void allow(String what, Runnable then, String without) { allow(new String[] {what}, false, then, without); }
+
+    /** One of them is enough. `again` asks although it has one, since Android can give the app more of them. */
+    void allow(String[] what, boolean again, Runnable then, String without) {
+        if (!again) for (String s : what) if (checkSelfPermission(s) == PackageManager.PERMISSION_GRANTED) {
             then.run();
             return;
         }
         allowed = then;
         this.without = without;
-        requestPermissions(new String[] {what}, PICK);
+        requestPermissions(what, PICK);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
         super.onRequestPermissionsResult(request, names, results);
         Runnable then = allowed;
         allowed = null;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && then != null) then.run();
+        boolean one = false;
+        for (int r : results) one |= r == PackageManager.PERMISSION_GRANTED;
+        if (one && then != null) then.run();
         else tell(without);
     }
 }
