@@ -258,7 +258,7 @@ final class Talk extends Page {
         };
     }
 
-    private static String timeName(int s) {
+    static String timeName(int s) {
         for (int i = 0; i < TIMES.length; i++) if (TIMES[i] == s) return TIME_NAMES[i];
         return s + " seconds";
     }
@@ -1114,35 +1114,19 @@ final class Talk extends Page {
         });
     }
 
-    private void times() {
-        Sheet s = new Sheet(on, "New messages disappear after");
-        Look.add(s.in, Look.text(on, "Both apps delete them this long after they arrived. That tidies up. It doesn't stop anybody from keeping them, "
-            + "with a picture of the screen or another program.", 14, R.color.dim), 8);
+    private void times() { times(on, n, gone); }
+
+    static void times(MainActivity on, int n, int gone) {
+        Sheet s = new Sheet(on, "Disappearing messages");
+        Look.add(s.in, Look.text(on, "New messages are deleted from both phones this long after they arrive. Nothing stops anybody from taking a picture of the "
+            + "screen first.", 15, R.color.mid), 6);
         for (int i = 0; i < TIMES.length; i++) {
             int t = TIMES[i];
-            TextView l = s.line(TIME_NAMES[i], () -> on.command("gone", n, t));
-            if (t == gone) l.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, Look.icon(on, R.drawable.i_check, ink.accent), null);
-            l.setSelected(t == gone);
+            s.choice(i == 0 ? "Off" : "After " + TIME_NAMES[i], t == gone, () -> on.command("gone", n, t));
         }
     }
 
-    private void ask() {
-        Sheet s = new Sheet(on, "Prove it");
-        Look.add(s.in, Look.text(on, "Their device will show your question, and they approve it there. Somebody who only has their phone or "
-            + "copies their voice can't.", 15, R.color.mid), 8);
-        EditText e = Look.add(s.in, Look.field(on, "What is it about?", false), 16);
-        TextView t = Look.add(s.in, Look.text(on, "", 14, R.color.dim), 8);
-        e.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence x, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence x, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable x) {
-                String now = x.toString();
-                on.act(() -> Core.json("plain", now), r -> t.setText(r.optString("text").equals(now.trim()) ? ""
-                    : "The device can only show it like this: " + r.optString("text")));
-            }
-        });
-        Look.add(s.in, Look.pill(on, Look.FULL, "Ask", () -> on.act(() -> Core.json("ask", n, e.getText()), r -> s.close())), 16);
-    }
+    private void ask() { Prove.ask(on, n, name()); }
 
     // -- times
 

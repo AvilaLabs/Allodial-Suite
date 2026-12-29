@@ -22,6 +22,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -29,7 +30,7 @@ import java.util.function.Consumer;
 
 /** The camera, until it has seen a code. No picture is kept. */
 final class Scan extends Page implements SurfaceHolder.Callback {
-    private final String title;
+    private final String title, where;
     private final Consumer<String> then;
     private SurfaceView screen;
     private FrameLayout frame;
@@ -38,9 +39,11 @@ final class Scan extends Page implements SurfaceHolder.Callback {
     private ImageReader pictures;
     private boolean ended;
 
-    Scan(MainActivity on, String title, Consumer<String> then) {
+    /** `where` says how the other phone gets to the code. */
+    Scan(MainActivity on, String title, String where, Consumer<String> then) {
         super(on);
         this.title = title;
+        this.where = where;
         this.then = then;
     }
 
@@ -54,9 +57,46 @@ final class Scan extends Page implements SurfaceHolder.Callback {
         frame.addView(screen, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
         c.addView(frame, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(on, 380)));
         ((LinearLayout.LayoutParams) frame.getLayoutParams()).topMargin = Look.dp(on, 20);
-        say(c, "Hold it still, so that all of the code is in sight.", 14);
+        frame.addView(new Corners(on));
+        TextView t = say(c, where, 18);
+        t.setGravity(Gravity.CENTER);
         c.setKeepScreenOn(true);
         return Look.scroll(c);
+    }
+
+    /** Where the code should be. They breathe a little, so it is clear that something is looking. */
+    private static final class Corners extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+
+        Corners(MainActivity on) {
+            super(on);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            p.setColor(-1);
+            p.setStrokeWidth(Look.dp(on, 4));
+            p.setShadowLayer(Look.dp(on, 4), 0, 0, 0x60000000);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float d = getResources().getDisplayMetrics().density, t = getDrawingTime() / 1000f;
+            float s = Math.min(getWidth(), getHeight()) * .33f + (Look.moves() ? 3 * d * (float) Math.sin(t * 2.4f) : 0), k = 26 * d, r = 14 * d;
+            for (int i = 0; i < 4; i++) {
+                c.save();
+                c.translate(getWidth() / 2f, getHeight() / 2f);
+                c.rotate(i * 90);
+                path.rewind();
+                path.moveTo(-s, -s + k);
+                path.lineTo(-s, -s + r);
+                path.quadTo(-s, -s, -s + r, -s);
+                path.lineTo(-s + k, -s);
+                c.drawPath(path, p);
+                c.restore();
+            }
+            if (Look.moves()) postInvalidateDelayed(32);
+        }
     }
 
     @Override void gone() {
@@ -68,7 +108,7 @@ final class Scan extends Page implements SurfaceHolder.Callback {
         on.main.post(() -> {
             if (ended) return;
             on.pop();
-            on.tell("The camera doesn't work. Use the letters of the invitation.");
+            on.tell("The camera isn't working. Send an invitation instead.");
         });
     }
 

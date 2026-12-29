@@ -1,0 +1,86 @@
+package org.avilalabs.allodialmessages;
+
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import org.json.JSONObject;
+
+/** What can be set for the whole app. */
+final class Settings extends Page {
+    private LinearLayout c;
+    private String shown = "";
+
+    Settings(MainActivity on) { super(on); }
+
+    @Override String tag() { return "settings"; }
+
+    @Override View make() {
+        c = Look.column(on);
+        return Look.scroll(c);
+    }
+
+    @Override void update(JSONObject s) {
+        String now = s.optInt("sealed") + " " + s.optInt("shown") + " " + s.optInt("seal_days") + " " + s.optString("host") + s.optString("name")
+            + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true);
+        if (now.equals(shown)) return;
+        shown = now;
+        c.removeAllViews();
+        LinearLayout in = plain("Settings");
+        c.addView(in);
+
+        Look.heading(in, "Privacy", 22);
+        LinearLayout a = Look.card(in, 0);
+        Toggle[] lock = {null};
+        lock[0] = Toggle.line(a, R.drawable.i_lock, "App lock", "Asks for your fingerprint or screen lock when you come back after a minute.",
+            on.kept("lock", false), is -> {
+                if (is && !Guard.can(on)) {
+                    lock[0].set(false);
+                    on.tell("Set a screen lock in Android's settings first.");
+                    return;
+                }
+                Guard.who(on, is ? "Turn on the app lock" : "Turn off the app lock", ok -> {
+                    if (ok) on.keep("lock", is);
+                    else lock[0].set(!is);
+                });
+            });
+        Toggle.line(a, R.drawable.i_shot, "Allow screenshots", "The words of a key can never be captured.", on.kept("shots", true),
+            is -> on.keep("shots", is));
+        int days = s.optInt("seal_days");
+        Look.line(a, R.drawable.i_old, "Lock old messages", span(days), Look.small(on, R.drawable.i_next, R.color.dim), () -> old(on, days));
+        int sealed = s.optInt("sealed"), open = s.optInt("shown");
+        if (open > 0) Look.line(a, R.drawable.i_close, "Close the older messages", open + (open == 1 ? " is" : " are") + " open now.", null,
+            () -> on.command("close-old"));
+        else if (sealed > 0) Look.line(a, R.drawable.i_search, "Open older messages", sealed + (sealed == 1 ? " is" : " are") + " locked. Your device opens "
+            + "them for ten minutes.", null, () -> open(on));
+
+        Look.heading(in, "This phone", 26);
+        LinearLayout b = Look.card(in, 0);
+        Look.line(b, R.drawable.i_storage, "Storage", "What each conversation takes", Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> on.push(new Storage(on, 0)));
+        Look.line(b, R.drawable.i_server, "Address of the host", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
+            Look.small(on, R.drawable.i_next, R.color.dim), () -> People.host(on));
+        Look.line(b, R.drawable.i_info, "What this app doesn't do", null, Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> on.push(new People.Limits(on)));
+
+        TextView t = say(in, "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
+            + switch (s.optInt("generation")) {
+                case 0 -> "never replaced";
+                case 1 -> "replaced once";
+                default -> "replaced " + s.optInt("generation") + " times";
+            } + ". A new phone will ask for both.", 22);
+        t.setTextSize(14);
+        t.setTextColor(on.getColor(R.color.dim));
+        t.setPadding(Look.dp(on, 4), 0, 0, 0);
+    }
+
+    private static String span(int days) { return days == 0 ? "Never" : days == 365 ? "After a year" : days == 1 ? "After a day" : "After " + days + " days"; }
+
+    static void open(MainActivity on) { on.act(() -> Core.json("open-old"), on::fresh); }
+
+    private static void old(MainActivity on, int now) {
+        Sheet s = new Sheet(on, "Lock old messages");
+        Look.add(s.in, Look.text(on, "Locked messages stay on this phone, and only your device can open them. If somebody breaks into the phone, they "
+            + "read what isn't locked yet. With \"Never\", that is everything.", 15, R.color.mid), 8);
+        for (int d : new int[] {30, 365, 0}) s.choice(span(d), d == now, () -> on.command("seal-days", d));
+    }
+}

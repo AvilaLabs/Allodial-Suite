@@ -51,6 +51,7 @@ final class Look {
         s.setFillViewport(true);
         s.setClipToPadding(false);
         s.setVerticalScrollBarEnabled(false);
+        s.setDefaultFocusHighlightEnabled(false);
         s.addView(in);
         return s;
     }
@@ -103,15 +104,85 @@ final class Look {
     }
 
     static TextView pill(Context c, int kind, CharSequence words, Runnable tap) {
-        TextView t = weight(text(c, words, 16, kind == FULL ? R.color.main : R.color.ink), 500);
+        TextView t = weight(text(c, words, 16, kind == FULL ? R.color.on_accent : R.color.ink), 550);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(c, 48));
+        t.setMinHeight(dp(c, 50));
         int side = dp(c, kind == PLAIN ? 14 : 22), up = dp(c, 10);
         t.setPadding(side, up, side, up);
-        int back = kind == PLAIN ? 0 : c.getColor(kind == FULL ? R.color.ink : R.color.on);
-        press(t, round(back, dp(c, 24)), dp(c, 24), tap);
+        int back = kind == PLAIN ? 0 : c.getColor(kind == FULL ? R.color.accent : R.color.on);
+        press(t, round(back, dp(c, 25)), dp(c, 25), tap);
+        if (kind != PLAIN) gives(t);
         t.setAccessibilityDelegate(BUTTON);
         return t;
+    }
+
+    /** It gives way a little under the finger, and comes back when the finger leaves, wherever it was by then. */
+    static void gives(View v) {
+        if (!moves()) return;
+        android.animation.StateListAnimator a = new android.animation.StateListAnimator();
+        a.addState(new int[] {android.R.attr.state_pressed}, sized(v, .97f, 90));
+        a.addState(new int[0], sized(v, 1, 220));
+        v.setStateListAnimator(a);
+    }
+
+    private static android.animation.Animator sized(View v, float to, int time) {
+        ValueAnimator a = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, to), android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, to));
+        a.setDuration(time).setInterpolator(EASE);
+        return a;
+    }
+
+    /** Several lines that belong together, on a ground of their own. */
+    static LinearLayout card(LinearLayout to, int above) {
+        LinearLayout c = column(to.getContext());
+        c.setBackground(round(to.getContext().getColor(R.color.side), dp(to.getContext(), 22)));
+        c.setClipToOutline(true);
+        return add(to, c, above);
+    }
+
+    /** A small heading over a card. */
+    static TextView heading(LinearLayout to, CharSequence words, int above) {
+        TextView t = add(to, weight(text(to.getContext(), words, 14, R.color.dim), 550), above);
+        t.setPadding(dp(to.getContext(), 4), 0, 0, dp(to.getContext(), 8));
+        t.setAccessibilityHeading(true);
+        return t;
+    }
+
+    /** A line of a card: a drawing, what it is, a sentence about it or null, and what stands at the end or null. */
+    static LinearLayout line(LinearLayout card, int icon, CharSequence words, CharSequence more, View end, Runnable tap) {
+        Context c = card.getContext();
+        LinearLayout r = row(c);
+        r.setMinimumHeight(dp(c, 60));
+        r.setPadding(dp(c, 16), dp(c, 11), dp(c, 16), dp(c, 11));
+        if (icon != 0) {
+            ImageView i = new ImageView(c);
+            i.setImageDrawable(icon(c, icon, c.getColor(R.color.mid)));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(c, 24), dp(c, 24));
+            p.rightMargin = dp(c, 15);
+            r.addView(i, p);
+        }
+        LinearLayout t = column(c);
+        add(t, text(c, words, 16.5f, R.color.ink), 0);
+        if (more != null) add(t, text(c, more, 14, R.color.dim), 2);
+        add(r, t, 0, 0, 1);
+        if (end != null) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            p.leftMargin = dp(c, 12);
+            r.addView(end, p);
+        }
+        if (tap != null) {
+            press(r, round(0, 0), 0, tap);
+            r.setAccessibilityDelegate(BUTTON);
+        }
+        card.addView(r);
+        return r;
+    }
+
+    static ImageView small(Context c, int icon, int color) {
+        ImageView i = new ImageView(c);
+        i.setImageDrawable(icon(c, icon, c.getColor(color)));
+        i.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return i;
     }
 
     static android.graphics.drawable.Drawable icon(Context c, int id, int color) {
@@ -180,6 +251,38 @@ final class Look {
         shape.setStroke(dp(c, 1), c.getColor(R.color.line));
         e.setBackground(shape);
         return e;
+    }
+
+    /** Starts away from its place and goes there like on a spring. If it is still on its way when it is sent again, it goes on from there. */
+    static void glide(View v, float dx, float dy) {
+        if (!moves()) return;
+        Spring[] s = (Spring[]) v.getTag(R.id.glide);
+        if (s == null) {
+            s = new Spring[] {new Spring(0, .5f, v::setTranslationX), new Spring(0, .5f, v::setTranslationY)};
+            for (Spring one : s) one.like(.36f, .9f);
+            v.setTag(R.id.glide, s);
+        }
+        float[] from = {dx + s[0].now(), dy + s[1].now()};
+        for (int i = 0; i < 2; i++) {
+            float speed = s[i].speed();
+            s[i].set(from[i]);
+            s[i].go(0, speed, null);
+        }
+    }
+
+    /** Grows to its size from `from`. */
+    static void pop(View v, float from) {
+        if (!moves()) return;
+        Spring s = (Spring) v.getTag(R.id.pop);
+        if (s == null) {
+            s = new Spring(1, .003f, x -> {
+                v.setScaleX(x);
+                v.setScaleY(x);
+            });
+            v.setTag(R.id.pop, s.like(.34f, .6f));
+        }
+        s.set(from);
+        s.go(1);
     }
 
     /** Comes up a little and gets clear. If it is still on its way when something else happens, it goes on from there. */

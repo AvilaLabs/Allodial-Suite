@@ -64,12 +64,15 @@ public final class MainActivity extends Activity {
     private final Spring slide = new Spring(0, .0006f, this::slid);
     private final Map<Integer, Integer> unread = new HashMap<>();
     private Object backs;
+    private android.content.SharedPreferences kept;
+    private Guard guard;
+    /** When the app was left, in milliseconds since the phone began. 0 if it is only starting. */
+    private long left;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        // Test builds can be looked at from outside. Others show nothing in screenshots and in the list of apps.
-        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0)
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        kept = getSharedPreferences("settings", MODE_PRIVATE);
+        begin(b);
         getWindow().setDecorFitsSystemWindows(false);
         slide.like(.36f, 1);
         root = new FrameLayout(this);
@@ -108,21 +111,30 @@ public final class MainActivity extends Activity {
         root.addView(shade);
         root.addView(over);
         setContentView(root);
+        guard();
+        // The first page is there at once, and its rows come with the notes.
+        if (kept("ready", false)) push(new People(this));
+    }
+
+    /** The notes are opened while the first page is made. */
+    private void begin(Bundle b) {
         String[] was = b == null ? null : b.getStringArray("pages");
         act(() -> {
             Core.open(this);
             return Core.json("state");
         }, s -> {
             state = s;
-            push(s.optBoolean("ready") ? new People(this) : new Start(this));
+            boolean ready = s.optBoolean("ready"), front = pages.peek() instanceof People;
+            if (ready != kept("ready", false)) keep("ready", ready);
+            if (!ready || !front) only(ready ? new People(this) : new Start(this));
+            fresh(s);
             // Android builds everything anew when the theme changes, and ends the app when it needs the room. It goes on
             // where it was.
-            if (was != null && s.optBoolean("ready")) for (String t : was) {
+            if (was != null && ready) for (String t : was) {
                 Page p = again(t, s);
                 if (p != null) push(p);
             }
             finish(true);
-            fresh(s);
         });
     }
 
@@ -134,6 +146,9 @@ public final class MainActivity extends Activity {
             case "talk" -> new Talk(this, n, t.length > 2 ? t[2] : "");
             case "person" -> new Person(this, n);
             case "find" -> new Find(this, n);
+            case "add" -> new Add(this);
+            case "settings" -> new Settings(this);
+            case "storage" -> new Storage(this, n);
             default -> null;
         };
     }
@@ -148,8 +163,56 @@ public final class MainActivity extends Activity {
         b.putStringArray("pages", all.toArray(new String[0]));
     }
 
+    // -- who may look
+
+    boolean kept(String what, boolean otherwise) { return kept.getBoolean(what, otherwise); }
+
+    void keep(String what, boolean is) {
+        kept.edit().putBoolean(what, is).apply();
+        cover();
+    }
+
+    /** The app lock, if somebody wants it, on the way in and after a minute away. Choosing a photo in between doesn't count. */
+    private void guard() {
+        if (guard != null || !kept("lock", false) || !Guard.can(this)
+            || left > 0 && android.os.SystemClock.elapsedRealtime() - left < 60_000) return;
+        guard = new Guard(this, () -> {
+            guard = null;
+            cover();
+        });
+        guard.fit(bars);
+        hideKeys();
+        root.addView(guard, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        cover();
+    }
+
+    /**
+     * Whether pictures of the screen can be taken. Never of a page that shows the words of a key, except in a build for testing, which has none
+     * that matter.
+     */
+    private void hide() {
+        Page p = pages.peek();
+        boolean tests = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0, words = p != null && p.secret() || device != null;
+        if (words && !tests || !kept("shots", true)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        // What is locked isn't in the list of apps either.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!kept("lock", false));
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        guard();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (guard == null) left = android.os.SystemClock.elapsedRealtime();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        hide();
+        if (guard != null) main.post(() -> { if (guard != null) guard.ask(); });
         Thread t = new Thread(() -> {
             long version = Long.MAX_VALUE;
             boolean asked = false;
@@ -175,13 +238,17 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         watch = null;
+        if (Build.VERSION.SDK_INT < 33 && kept("lock", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         for (Page p : pages) if (p instanceof Talk t) t.keepDraft();
         Voice.quiet();
     }
 
     void fresh(JSONObject s) {
         state = s;
-        if (s.optBoolean("ready") && pages.peek() instanceof Start) only(new People(this));
+        if (s.optBoolean("ready") && pages.peek() instanceof Start) {
+            keep("ready", true);
+            only(new People(this));
+        }
         else for (Page p : pages) p.update(s);
         JSONObject d = s.optJSONObject("device");
         if (d == null && device != null) {
@@ -207,7 +274,7 @@ public final class MainActivity extends Activity {
             boolean open = false;
             Page x = pages.peek();
             open |= x instanceof Talk t && t.n == n || x instanceof GamePage g && g.shows(n, p.optString("last_id"));
-            if (open || pages.peek() instanceof People && layers.isEmpty() || device != null) continue;
+            if (open || pages.peek() instanceof People && layers.isEmpty() || device != null || guard != null) continue;
             if (banner != null && banner.say(p)) continue;
             if (banner != null) banner.close();
             banner = new Banner(this, p);
@@ -289,6 +356,10 @@ public final class MainActivity extends Activity {
             leaving = null;
             root.removeView(old.view);
         }
+        if (swapped != null) {
+            root.removeView(swapped.view);
+            swapped = null;
+        }
         shade.setVisibility(View.GONE);
         Page top = pages.peek();
         if (top == null) return;
@@ -325,6 +396,22 @@ public final class MainActivity extends Activity {
         slide.go(1, Math.max(0, slide.speed()), () -> finish(false));
     }
 
+    /** Goes on to this one, and the way back leads to the one before. */
+    void swap(Page p) {
+        finish(true);
+        if (pages.size() < 2) {
+            push(p);
+            return;
+        }
+        Page old = pages.peek();
+        push(p);
+        pages.remove(old);
+        old.gone();
+        swapped = old;
+    }
+
+    private Page swapped;
+
     /** Leaves everything and begins with this one. */
     void only(Page p) {
         finish(true);
@@ -346,6 +433,10 @@ public final class MainActivity extends Activity {
     }
 
     void back() {
+        if (guard != null) {
+            moveTaskToBack(true);
+            return;
+        }
         Layer l = first();
         if (l != null) l.back();
         else if (pages.size() > 1) pop();
@@ -358,7 +449,7 @@ public final class MainActivity extends Activity {
     /** The system asks for the gesture only while there is something here to go back to. Otherwise it shows the home screen behind. */
     void arm() {
         if (Build.VERSION.SDK_INT < 33) return;
-        boolean want = first() != null || pages.size() > 1;
+        boolean want = guard == null && (first() != null || pages.size() > 1);
         if (want == armed) return;
         armed = want;
         if (backs == null) backs = Build.VERSION.SDK_INT >= 34 ? Backs.follow(this) : (OnBackInvokedCallback) this::back;
@@ -380,7 +471,7 @@ public final class MainActivity extends Activity {
     }
 
     private void backAt(float p) {
-        if (!Look.moves()) return;
+        if (!Look.moves() || guard != null) return;
         Layer l = first();
         if (l != null) l.backAt(p);
         else if (pages.size() > 1 && leaving == null) {
@@ -423,7 +514,9 @@ public final class MainActivity extends Activity {
 
     /** What lies under something else is left out when the screen is read aloud. */
     void cover() {
-        boolean free = layers.isEmpty() && device == null;
+        boolean free = layers.isEmpty() && device == null && guard == null;
+        over.setImportantForAccessibility(guard == null ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        hide();
         for (Page p : pages) p.view.setImportantForAccessibility(free && p == pages.peek()
             ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         arm();
@@ -441,6 +534,7 @@ public final class MainActivity extends Activity {
         for (Page p : pages) if (all || p == pages.peek()) p.fit(bars, p == pages.peek() ? keys : 0);
         for (Layer l : layers) l.fit(bars, keys);
         if (device != null) device.fit(bars, keys);
+        if (guard != null) guard.fit(bars);
     }
 
     void hideKeys() {
@@ -518,7 +612,7 @@ public final class MainActivity extends Activity {
     }
 
     void camera(Runnable then) {
-        allow(android.Manifest.permission.CAMERA, then, "Without the camera, use the letters of the invitation.");
+        allow(android.Manifest.permission.CAMERA, then, "Without the camera, send an invitation instead.");
     }
 
     void allow(String what, Runnable then, String without) {
