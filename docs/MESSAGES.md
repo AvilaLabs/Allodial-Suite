@@ -132,7 +132,13 @@ off is refused.
 **What you see** under a message is one of three things. It is on its way. It is at the host, which means that your phone read it back from there. Or
 it arrived, which means that the other phone has written it down. It doesn't say whether the person has looked at it.
 
-**Changing a message.** For an hour you can give a text other words, up to ten times, and for a day you can unsend a text, a picture or a file. The other
+**Photos, videos and files** go with the message that you are writing. You choose up to 20 of them, look at them over the field, take some out again, and
+write to them. Nothing leaves the phone before you tap Send. Until then they are kept with the draft, sealed like the messages, and they are still there if the
+app was closed in between. The words belong to the last of them and arrive in one bubble with it. A version of the app from before this shows a photo with words
+as a message that it can't read, so both phones need the new one.
+
+**Changing a message.** For an hour you can give a text other words, up to ten times. The words of a photo or a file change in the same way, and you can add
+some later or take them away. For a day you can unsend a text, a picture or a file. The other
 phone puts the new text in place and keeps what it said before, so nobody can change what you agreed to without you seeing it. What is
 unsent is erased on both phones, and a line says that something was there. The other person may have seen it before. The time is counted by the clock of the messages.
 Erasing works because the other program goes along with it, so it doesn't help against somebody whose program keeps everything.
@@ -146,7 +152,7 @@ microphone the first time, and Android shows when it is in use. The sound goes t
 **Links** are never fetched to show what is behind them, since that would tell the other end that you got the message. Tapping one shows the
 whole address first.
 
-**What only your phone knows.** The pictures you give people, a name that you change later, who is pinned or muted, and drafts are in the
+**What only your phone knows.** The pictures you give people, a name that you change later, who is pinned or muted, and drafts with what is attached to them are in the
 sealed notes on the phone and go nowhere else. Searching happens on the phone too, and what you look for isn't kept.
 
 **A copied phone.** If an old copy of the notes is put back, or a second copy runs somewhere, the program sees blocks at the host that carry its own tags and
@@ -195,7 +201,7 @@ says so before you tap.
 
 **What is taken out of pictures.** Photos are made smaller, to 2048 pixels, unless you choose the original size. The hidden data, such as the place where they
 were taken, comes out either way. The same goes for a picture or a video that you send as a file. If the app doesn't know the format well enough to
-do that, it asks before it sends. A photo or video from the camera in the app isn't stored among the photos of the phone unless you save it there. A video can
+do that, it asks when you choose it. A photo or video from the camera in the app isn't stored among the photos of the phone unless you save it there. A video can
 have 60 MB, and the camera stops after two minutes.
 
 What the host learns:

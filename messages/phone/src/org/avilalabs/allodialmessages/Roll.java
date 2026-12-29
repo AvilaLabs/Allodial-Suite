@@ -571,7 +571,7 @@ final class Roll extends ViewGroup {
         if (was == TIMES) times.go(0);
         else if (was == REPLY && held != null) {
             Line l = held;
-            if (l.release() && m.getActionMasked() == MotionEvent.ACTION_UP) talk.answer(l.u.n);
+            if (l.release() && m.getActionMasked() == MotionEvent.ACTION_UP) talk.answer(l.whole());
         } else if (was == UP) {
             float at = Look.rubber(pull, getHeight() * .5f);
             mode = NOTHING;

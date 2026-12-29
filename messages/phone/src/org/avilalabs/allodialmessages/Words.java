@@ -21,6 +21,8 @@ final class Words extends View {
     private Unit u;
     private StaticLayout text;
     private boolean card, faint;
+    /** In a bubble with something over it, where the words begin, or -1. */
+    private int from = -1;
 
     // the dust
     private final Paint speck = new Paint(Paint.ANTI_ALIAS_FLAG), hole = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -43,13 +45,26 @@ final class Words extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
+    /** With something over it that takes this much of the bubble. */
+    void set(Unit u, int most, int from) {
+        this.from = from;
+        set(u, most);
+    }
+
+    void from(int y) { from = y; }
+
+    /** How large the bubble has to be for the words alone. */
+    int wide() { return Ink.wide(text) + 2 * pad(); }
+
+    int high() { return u.w.words.isEmpty() ? 0 : Math.round(text.getHeight() + 2 * up()); }
+
     void set(Unit u, int most) {
         boolean other = this.u == null || !this.u.key.equals(u.key);
         this.u = u;
-        faint = !u.n.is("text");
-        card = faint || u.n.emoji == 0;
-        text = faint ? Ink.lay(u.n.text, ink.quote, most - pad() * 2, 0) : u.n.lay(ink, most - pad() * 2);
-        boolean cover = u.n.hidden();
+        faint = from < 0 && !u.n.is("text");
+        card = faint || u.w.emoji == 0;
+        text = faint ? Ink.lay(u.n.text, ink.quote, most - pad() * 2, 0) : u.w.lay(ink, most - pad() * 2);
+        boolean cover = u.w.hidden();
         if (cover && !covered || other) {
             rubs = 0;
             going = false;
@@ -66,7 +81,19 @@ final class Words extends View {
 
     private float up() { return (card ? 8.5f : 1) * ink.d; }
 
+    /** Alone they stand in the middle, and under something else at its side. */
+    private float x(RectF r) {
+        float w = Ink.wide(text);
+        return from < 0 ? r.left + (r.width() - w) / 2 : Both.back(text) ? r.right - pad() - w : r.left + pad();
+    }
+
+    private float y(RectF r) { return from < 0 ? r.top + (r.height() - text.getHeight()) / 2 : r.top + from + up(); }
+
     @Override protected void onMeasure(int w, int h) {
+        if (from >= 0) {
+            setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h));
+            return;
+        }
         setMeasuredDimension(Math.max(Ink.wide(text) + 2 * pad(), Math.round((card ? 40 : 0) * ink.d)),
             Math.round(text.getHeight() + 2 * up()));
     }
@@ -85,7 +112,7 @@ final class Words extends View {
      */
     void draw(Canvas c, RectF r, float p, int start, StaticLayout before, float x, float y) {
         boolean mine = u.n.mine;
-        if (card) {
+        if (card && from < 0) {
             if (faint) {
                 RectF in = new RectF(r);
                 in.inset(ink.d / 2, ink.d / 2);
@@ -96,7 +123,7 @@ final class Words extends View {
                 ink.bubble(c, r, mine, u.above, u.below, u.below ? 0 : Look.clamp(p * 2 - 1, 0, 1), ink.fill);
             }
         }
-        float tx = r.left + (r.width() - Ink.wide(text)) / 2, ty = r.top + (r.height() - text.getHeight()) / 2;
+        float tx = x(r), ty = y(r);
         if (p < 1 && before != null) {
             // The words of the field and those of the bubble lie over each other for a moment.
             float q = Look.clamp(p * 4.2f - .25f, 0, 1), bx = r.left + x, by = r.top + y;
@@ -216,13 +243,14 @@ final class Words extends View {
 
     /** The link at this place, or null. */
     String link(float x, float y) {
-        if (u.n.links.length == 0 || covered()) return null;
-        float tx = (getWidth() - Ink.wide(text)) / 2f, ty = (getHeight() - text.getHeight()) / 2f;
+        if (u.w.links.length == 0 || covered()) return null;
+        r.set(0, 0, getWidth(), getHeight());
+        float tx = x(r), ty = y(r);
         int row = text.getLineForVertical((int) (y - ty));
         if (y < ty || y > ty + text.getHeight() || x - tx < text.getLineLeft(row) - 6 * ink.d || x - tx > text.getLineRight(row) + 6 * ink.d)
             return null;
         int at = text.getOffsetForHorizontal(row, x - tx);
-        for (int i = 0; i < u.n.links.length; i += 2) if (at >= u.n.links[i] && at <= u.n.links[i + 1]) return u.n.link(i);
+        for (int i = 0; i < u.w.links.length; i += 2) if (at >= u.w.links[i] && at <= u.w.links[i + 1]) return u.w.link(i);
         return null;
     }
 }
