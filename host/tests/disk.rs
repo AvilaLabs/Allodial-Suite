@@ -233,7 +233,7 @@ fn only_our_own_page_gets_past_the_host() {
     let ask = |path: &str, head: &str, body: &str| {
         let mut s = std::net::TcpStream::connect(at).unwrap();
         write!(s, "POST {path} HTTP/1.1\r\n{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-        s.shutdown(std::net::Shutdown::Write).unwrap();
+        let _ = s.shutdown(std::net::Shutdown::Write); // it may have refused and hung up by now
         let mut b = String::new();
         let _ = s.read_to_string(&mut b);
         b
