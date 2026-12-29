@@ -57,6 +57,7 @@ class Sheet {
     if (this.readonly) v.bar.box.readOnly = true;
     v.bar.box.addEventListener('input', () => this.tall()); v.bar.box.addEventListener('focus', () => this.tall()); v.bar.box.addEventListener('blur', () => { this.formula.classList.remove('open'); v.bar.el.style.height = ''; });
     this.el.addEventListener('keydown', (e) => { if (e.target === v.cell.box || e.target === v.bar.box || e.target === this.name || e.target.closest('input, textarea, select')) return; const c = MAC ? e.metaKey : e.ctrlKey; if (c && 'zyfhp/'.includes(e.key.toLowerCase())) { if (v.command(e, c, e.shiftKey, e.altKey, e.key)) { e.preventDefault(); e.stopPropagation(); } } });
+    if (Hand.on) this.handy();
     el.replaceChildren(this.el);
   }
   async start() {
@@ -87,6 +88,7 @@ class Sheet {
     bar.addEventListener('keydown', (e) => { const l = [...bar.querySelectorAll('button:not([hidden])')], i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (i < 0) return; if (e.key === 'Escape') { v.cell.focus(); return; } if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); } });
     bar.addEventListener('focusin', (e) => { for (const x of bar.querySelectorAll('button')) x.tabIndex = x === e.target ? 0 : -1; });
     [...bar.querySelectorAll('button')].forEach((x, i) => { x.tabIndex = i ? -1 : 0; }); this.bar = bar;
+    if (Hand.on) { this.handBar(bar, b); return bar; }
     this.fit = fitBar(bar, this.extra, b.add);
     return bar;
   }
@@ -118,10 +120,10 @@ class Sheet {
   adds(el) { menu(el, this.adding(), { back: this.view.cell.box, right: true }); }
   more(el) {
     const v = this.view, s = v.sheet, { r, c } = v.at, kept = v.book.kept.length, talks = s.things.talks.size;
-    menu(el, [['Everything you can do', () => this.on_palette(), { keys: K('Ctrl+/'), icon: 'search' }], ['Find and replace', () => this.on_find(), { keys: K('Ctrl+F') }], ['Names', () => this.nameList()], [talks ? `Comments (${talks})` : 'Comments', () => this.talkPanel()], kept ? [`Left over from merging (${kept})`, () => this.kept()] : false, null,
+    menu(el, [['Everything you can do', () => this.on_palette(), { keys: K('Ctrl+/'), icon: 'search' }], ['Find and replace', () => this.on_find(), { keys: K('Ctrl+F') }], ['Names', () => this.nameList()], Hand.on && ['Filter', () => this.on_filters(), { icon: 'filter' }], [talks ? `Comments (${talks})` : 'Comments', () => this.talkPanel()], kept ? [`Left over from merging (${kept})`, () => this.kept()] : false, null,
       'Data', ['Sort by columns…', () => this.sorting()], ['Split text into columns…', () => this.splitting()], ['Take out duplicates…', () => this.duplicates()], ['What may be typed', () => this.checks()], ['Guarded cells', () => this.guards()], ['Bring in a text file…', () => this.bringIn()], null,
       'Sheet', s.frozen[0] || s.frozen[1] ? ['Don’t freeze anything', () => v.freeze(0, 0), { icon: 'freeze' }] : false, ['Freeze the first row', () => v.freeze(1, s.frozen[1]), { on: s.frozen[0] === 1 && !s.frozen[1] }], ['Freeze the first column', () => v.freeze(s.frozen[0], 1), { on: s.frozen[1] === 1 && !s.frozen[0] }], r || c ? [`Freeze up to ${cellName(Math.max(0, r - 1), Math.max(0, c - 1))}`, () => v.freeze(r, c)] : false,
-      [s.more.plain ? 'Show the grid' : 'Hide the grid', () => v.run([{ t: 'prop', s: s.id, what: 'plain', v: s.more.plain ? null : true }])], [v.grid.breaksOn ? 'Hide the page breaks' : 'Show the page breaks', () => this.showBreaks(!v.grid.breaksOn)], null, ['Print or save as PDF…', () => this.on_print(), { keys: K('Ctrl+P'), icon: 'print' }], ['Start from a template…', () => this.templates()], ['Keys', () => this.keys()]], { back: v.cell.box, right: true });
+      [s.more.plain ? 'Show the grid' : 'Hide the grid', () => v.run([{ t: 'prop', s: s.id, what: 'plain', v: s.more.plain ? null : true }])], [v.grid.breaksOn ? 'Hide the page breaks' : 'Show the page breaks', () => this.showBreaks(!v.grid.breaksOn)], null, ['Print or save as PDF…', () => this.on_print(), { keys: K('Ctrl+P'), icon: 'print' }], ['Start from a template…', () => this.templates()], Hand.on ? ['Size on the screen', () => this.zooming()] : ['Keys', () => this.keys()]], { back: v.cell.box, right: true });
   }
   /** Buttons that only matter for the cells that are selected. */
   contextual() {
@@ -132,6 +134,7 @@ class Sheet {
     if (this.pivotAt(r, c)) l.push(['pivot', 'Pivot table', () => this.pivotPanel()]); else if (t) l.push(['table', t[1].name || 'Table', () => this.tablePanel()]);
     if (k?.type === 'list') l.push(['list', 'List', () => { const id = [...s.things.checks].find(([, y]) => y === k)?.[0]; this.checks(id); }]);
     if (s.things.talks.size && Sheets.talks(s).some(([, , p, q]) => p === r && q === c)) l.push(['talk', 'Comment', () => this.on_talk()]);
+    if (Hand.on && x?.n) l.push(['note', 'Note', () => this.on_note()]);
     const key = l.map((y) => y[0] + y[1]).join(); if (w.key === key) { w.acts = l; return; } w.key = key; w.acts = l;
     w.replaceChildren(...l.map(([id, text], i) => h('button', { class: `als-tool als-pill${id === 'wrong' ? ' als-wrong' : id === 'texts' ? ' als-texts' : ''}`, tabindex: '-1', onclick: () => { if (v.editing && !v.commit()) return; w.acts[i][2](); } }, id === 'wrong' || id === 'texts' ? null : mark(id), h('span', {}, text))));
     this.fit();
@@ -246,11 +249,12 @@ class Sheet {
     if (!on) { this.help.hidden = true; this.list = null; }
     this.hint(null);
   }
-  tall() { const b = this.view.bar, open = document.activeElement === b.box; this.formula.classList.toggle('open', open); b.el.style.height = ''; if (open) b.el.style.height = Math.min(140, Math.max(32, b.box.scrollHeight + 2)) + 'px'; }
+  tall() { const b = this.view.bar, open = document.activeElement === b.box; this.formula.classList.toggle('open', open); b.el.style.height = ''; if (open) b.el.style.height = Math.min(140, Math.max(Hand.on ? 44 : 32, b.box.scrollHeight + 2)) + 'px'; }
   on_help() {
     const v = this.view, e = v.editing, box = this.help;
+    this.el.classList.toggle('als-ref', e?.text[0] === '=');
     if (!e) { box.hidden = true; this.list = null; return; }
-    if (e.warned && e.warned === e.text) { this.list = null; box.replaceChildren(h('p', { class: 'als-wrong' }, e.wrong), h('p', { class: 'als-hint' }, e.fixed ? 'Type something else, or press Escape to leave the cell as it was.' : e.text[0] === '=' && e.wrong !== undefined ? 'Press Enter again to keep it as it is.' : 'Make it shorter.')); this.float(); return; }
+    if (e.warned && e.warned === e.text) { this.list = null; box.replaceChildren(h('p', { class: 'als-wrong' }, e.wrong), h('p', { class: 'als-hint' }, e.fixed ? Hand.on ? 'Type something else, or touch the cross to leave the cell as it was.' : 'Type something else, or press Escape to leave the cell as it was.' : e.text[0] === '=' && e.wrong !== undefined ? 'Press Enter again to keep it as it is.' : 'Make it shorter.')); this.float(); return; }
     const a = e.point && !e.point.typed ? { ...Sheets.around(e.text, e.point.from), word: '' } : Sheets.around(e.text, e.field.box.selectionStart);
     if (!a) { box.hidden = true; this.list = null; return; }
     const found = Sheets.complete(a.word, [...v.book.names.values()].map((n) => n.name));
@@ -335,15 +339,15 @@ class Sheet {
     t.addEventListener('pointermove', (e) => { if (x0 === null || (!moved && Math.abs(e.clientX - x0) < 6)) return; if (!moved) { moved = true; t.setPointerCapture(e.pointerId); t.classList.add('carried'); } t.style.transform = `translateX(${e.clientX - x0}px)`; });
     const drop = (e) => { if (x0 === null) return; const d = moved; x0 = null; t.classList.remove('carried'); t.style.transform = ''; if (!d) return; const l = [...this.tabs.children].filter((q) => q !== t), i = l.findIndex((q) => { const r = q.getBoundingClientRect(); return e.clientX < r.left + r.width / 2; }); this.moveTab(s, i < 0 ? l.length : i); };
     t.addEventListener('pointerup', drop); t.addEventListener('pointercancel', () => { x0 = null; t.style.transform = ''; });
-    t.addEventListener('click', (e) => { if (moved) { moved = false; return; } if (e.target.tagName === 'INPUT') return; if (v.editing && !(v.points() && v.editing.text[0] === '=') && !v.commit()) return; v.go(s); if (!v.editing) v.cell.focus(); });
+    t.addEventListener('click', (e) => { if (moved) { moved = false; return; } if (e.target.tagName === 'INPUT') return; if (v.editing && !(v.points() && v.editing.text[0] === '=') && !v.commit()) return; if (Hand.on && s === v.sheet && !v.editing) { t.asks(e); return; } v.go(s); if (!v.editing) v.cell.focus(); });
     t.addEventListener('dblclick', (e) => { if (e.target.tagName !== 'INPUT') open(); });
     t.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT') return; const l = [...this.tabs.children], i = l.indexOf(t); if (e.key === 'ArrowRight') l[i + 1]?.focus(); if (e.key === 'ArrowLeft') l[i - 1]?.focus(); if (e.key === 'F2') { e.preventDefault(); open(); } });
-    t.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
+    t.addEventListener('contextmenu', (e) => { e.preventDefault(); t.asks(e); });
+    t.asks = (e) => {
       if (this.readonly) return;
       const l = v.book.sheets, i = l.indexOf(s);
       menu({ x: e.clientX, y: e.clientY }, [['Rename', open], ['Duplicate', () => this.twin(s)], ['Color', () => popup(t, ui.colours(s.more.tab, 'No color', (c) => { v.run([{ t: 'prop', s: s.id, what: 'tab', v: c }]); this.on_sheets(); }), { up: true, back: v.cell.box })], null, ['Move to the left', () => this.moveTab(s, i - 1), { off: !i }], ['Move to the right', () => this.moveTab(s, i + 1), { off: i === l.length - 1 }], null, ['Delete', () => this.dropTab(s), { off: l.length === 1 }]], { up: true, back: v.cell.box });
-    });
+    };
     return t;
   }
   free(name) { const { book } = this.view; let n = name; for (let i = 2; book.sheetNamed(n); i++) n = `${name.slice(0, 90)} ${i}`; return n; }
@@ -370,7 +374,7 @@ class Sheet {
   // ---- the menu on cells, notes and what lies under the mouse ------------------------------------------------------------------------------------------------
 
   on_menu({ x, y, what }) {
-    const v = this.view, a = v.range, back = v.cell.box, ro = this.readonly, cut = (k) => () => { v.cell.focus(); if (!document.execCommand(k)) toast(`Press ${K(k === 'copy' ? 'Ctrl+C' : 'Ctrl+X')} for this`); };
+    const v = this.view, a = v.range, back = v.cell.box, ro = this.readonly, cut = (k) => () => { v.cell.focus(); if (!document.execCommand(k)) toast(Hand.on ? 'That didn’t work here' : `Press ${K(k === 'copy' ? 'Ctrl+C' : 'Ctrl+X')} for this`); };
     const seen = v.lines('rows'), rows = seen.length, cols = v.lines('cols').length, many = (n, one) => (n === 1 ? one : `${n.toLocaleString('en-US')} ${one}s`), l = [];
     if (!ro) l.push(['Cut', cut('cut'), { keys: K('Ctrl+X') }]);
     l.push(['Copy', cut('copy'), { keys: K('Ctrl+C') }]);
@@ -483,7 +487,7 @@ class Sheet {
     this.finding = { box, what, by, n, more, cased, entire, inside, every, pattern, hits: [], at: -1 };
     box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') this.unfind(); if (e.key === 'Enter' && e.target === what) this.next(e.shiftKey ? -1 : 1); if (e.key === 'Enter' && e.target === by) this.replace(false); });
     what.addEventListener('input', () => { clearTimeout(this.typing); this.typing = setTimeout(() => this.look(true), 120); });
-    v.grid.el.append(box);
+    if (Hand.on) this.el.prepend(box); else v.grid.el.append(box);
     if (!ui.still()) box.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 150, easing: ui.EASE });
     what.focus();
   }
@@ -537,10 +541,11 @@ class Sheet {
     let a = v.trimmed(v.range);
     if (a.r1 === a.r2 && a.c1 === a.c2) a = v.region(a.r1, a.c1);
     if ((a.r1 === a.r2 && a.c1 === a.c2) || !Sheets.chartData(v.book, { range: { sheet: s, ...a } }).series.length) { toast('Select some cells with numbers first'); return; }
-    const g = v.grid, [fy, fx] = g.frozen(), right = s.C.start(a.c2) + s.C.sizeAt(a.c2) + 24, room = g.w - g.headW, w = Math.min(480, Math.max(240, room - 24)), hh = 300, x = right + w <= g.x + room ? right : Math.max(g.x + fx + 12, g.x + room - w - 24), y = Math.max(g.y + fy + 12, Math.min(s.R.start(a.r1), g.y + Math.max(0, g.h - g.headH - hh - 24)));
+    const g = v.grid, [fy, fx] = g.frozen(), right = s.C.start(a.c2) + s.C.sizeAt(a.c2) + 24, room = g.w - g.headW, w = Math.min(480, Math.max(240, room - 24)), hh = Hand.on ? 240 : 300, x = Hand.on ? g.x + 12 : right + w <= g.x + room ? right : Math.max(g.x + fx + 12, g.x + room - w - 24), y = Hand.on ? s.R.start(a.r2) + s.R.sizeAt(a.r2) + 16 : Math.max(g.y + fy + 12, Math.min(s.R.start(a.r1), g.y + Math.max(0, g.h - g.headH - hh - 24))); // on a phone there is only room below the numbers
     const d = Sheets.chartData(v.book, { range: { sheet: s, ...a } }), dates = d.labelsAt && Sheets.isDate(styleOf(s.styleId(d.labelsAt.r1, d.labelsAt.c1)).format), id = Sheets.tag();
     v.run([{ t: 'prop', s: s.id, what: 'chart', id, v: { type: dates || d.labels.length > 30 ? 'line' : 'column', range: v.book.rangeOut(s, { sheet: s, ...a }), title: d.series.length === 1 && d.series[0].head ? d.series[0].name.slice(0, 200) : '', at: { x: Math.round(x), y: Math.round(y), w, h: hh } } }]);
     this.charts(true); this.shapes.get(id)?.el.focus({ preventScroll: true });
+    if (Hand.on && y + hh + 12 > g.y + g.h - g.headH) g.scrollTo(g.x, y + hh + 12 - g.h + g.headH);
   }
   /** Draws the charts of this sheet anew, soon. */
   charts(now) {
@@ -565,6 +570,7 @@ class Sheet {
     const el = h('div', { class: 'als-chart', tabindex: '0', role: 'group', 'aria-label': 'Chart' });
     if (ro) return el;
     const edit = () => this.editChart(id), more = h('button', { class: 'als-tool als-chart-more', 'aria-label': 'Change this chart', title: 'Change this chart', onclick: edit }, mark('more'));
+    if (Hand.on) { el.append(more, ...['nw', 'ne', 'sw', 'se'].map((k) => h('i', { class: `als-grip ${k}`, 'data-k': k }))); this.handChart(el, id, change); return el; }
     el.append(more, ...['nw', 'ne', 'sw', 'se'].map((k) => h('i', { class: `als-grip ${k}`, 'data-k': k })));
     el.addEventListener('dblclick', edit);
     el.addEventListener('keydown', (e) => {
@@ -606,6 +612,8 @@ Sheets.open = function open(element, file, options) {
     /** The file as it is on the screen, for the draft. It isn't saved with that. */
     bytes: () => (s.dead || s.gone || s.readonly || !s.view ? null : s.view.book.bytes()),
     sheet: s, // for the tests
+    /** The Back of a phone. True if there was something to close. */
+    back: () => !s.dead && !s.gone && !!s.view?.book && s.back(),
   };
 };
 })();

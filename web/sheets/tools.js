@@ -283,6 +283,76 @@ Object.assign(Sheet.prototype, {
     pick.click(); setTimeout(() => { if (!pick.files.length) addEventListener('focus', () => setTimeout(() => { if (!pick.files.length) pick.remove(); }, 1000), { once: true }); }, 0);
   },
 
+  // ---- on a phone in somebody's hand ------------------------------------------------------------------------------------------------------------------------------------------
+
+  // The cells are at the top and everything to touch is below them: the sheets, the line you type in, and a few buttons.
+  handy() {
+    this.el.classList.add('als-hand');
+    if (this.context) this.sums.before(this.context);
+  },
+  handBar(bar, b) {
+    this.fit = () => {};
+    const look = b.look = h('button', { class: 'als-tool', 'aria-label': 'How the cells look', title: 'How the cells look', onclick: () => { if (this.view.editing && !this.view.commit()) return; if (this.panelKey === 'look') this.closePanel(); else this.lookPanel(); } }, mark('look'));
+    for (const k of ['italic', 'ink', 'left', 'wrap', 'filter', 'column']) b[k].classList.add('als-roomy'); // where there is room for them
+    bar.replaceChildren(b.undo, b.redo, b.bold, b.italic, b.ink, b.fill, b.left, b.wrap, b.sum, b.filter, b.column, look, b.add, b.more); b.add.hidden = false;
+  },
+  /** How the selected cells look. It stays open while you select others. */
+  lookPanel() {
+    const v = this.view, set = (o) => { v.style(o); this.repanel(); };
+    this.panel('look', 'How the cells look', () => {
+      const n = v.now(), f = Sheets.FORMAT_LIST.find((x) => x && x[1] === (n.format || null)), back = v.cell.box;
+      const press = (id, name, on, act) => h('button', { type: 'button', class: 'als-press', 'data-k': id, 'aria-label': name, title: name, 'aria-pressed': String(!!on), onclick: () => { act(); this.repanel(); } }, mark(id)), row2 = (...l) => h('div', { class: 'als-presses' }, l);
+      const line = (id, name, now, act) => h('button', { type: 'button', class: 'als-goes', 'data-k': id, onclick: (e) => act(e.currentTarget) }, h('span', {}, name), now, mark('right2')), dot = (c, none) => (c ? (() => { const s = h('i', { class: 'als-now' }); s.style.background = v.grid.paint(c); return s; })() : h('small', {}, none));
+      const steps = (name, less, now, more) => h('div', { class: 'als-goes' }, h('span', {}, name), h('div', { class: 'als-presses' }, h('button', { type: 'button', class: 'als-press', 'data-k': name + '-', 'aria-label': `${name}: less`, onclick: () => { less(); this.repanel(); } }, '−'), now && h('b', {}, now), h('button', { type: 'button', class: 'als-press', 'data-k': name + '+', 'aria-label': `${name}: more`, onclick: () => { more(); this.repanel(); } }, '+')));
+      const size = n.size || 10, colour = (key, none) => (el) => ui.popup(el, ui.colours(n[key], none, (c) => set({ [key]: c })), { back });
+      return [row2(...[['bold', 'Bold'], ['italic', 'Italic'], ['underline', 'Underline'], ['strike', 'Strike through']].map(([k, t]) => press(k, t, n[k], () => v.toggle(k)))),
+        row2(...[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([k, t]) => press(k, t, n.align === k, () => v.style({ align: n.align === k ? null : k })))),
+        row2(...[['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']].map(([k, t]) => press(k, t, n.valign === k, () => v.style({ valign: n.valign === k ? null : k }))), press('wrap', 'Wrap text', n.wrap, () => v.toggle('wrap')), press('join', 'Merge cells, or take them apart', v.sheet.mergedAt(v.at.r, v.at.c), () => v.join())),
+        steps('Size', () => v.style({ size: Math.max(6, size - 1) }), String(size), () => v.style({ size: Math.min(72, size + 1) })),
+        line('ink', 'Text color', dot(n.color, 'Automatic'), colour('color', 'Automatic')), line('fill', 'Fill color', dot(n.fill, 'None'), colour('fill', 'No fill')),
+        line('edges', 'Borders', null, (el) => this.edges(el)), line('format', 'Number format', h('small', {}, f ? f[0] : 'Another one'), (el) => this.formats(el)), steps('Decimals', () => v.decimals(-1), null, () => v.decimals(1)),
+        line('styles', 'Font and ready looks', h('small', {}, n.font === 'serif' ? 'With serifs' : n.font === 'mono' ? 'Typewriter' : 'Plain'), (el) => this.fonts(el))];
+    });
+  },
+  /** What the Back of a phone closes. True if there was something. Drive has closed small windows by then. */
+  back() {
+    const v = this.view;
+    if (ui.isOpen()) closePopup(); else if (v.editing) { if (!v.commit()) v.cancel(); } else if (this.finding) this.unfind(); else if (!this.side.hidden) this.closePanel(); else return false;
+    return true;
+  },
+  /** A finger on a chart scrolls the cells like everywhere else. A tap selects it, then its corners can be pulled, and holding it picks it up. */
+  handChart(el, id, change) {
+    const v = this.view, g = v.grid; let from = null, hold = 0, run = 0;
+    const redraw = (d) => { const x = this.shapes.get(id); x.drag = d; if (from.k) { el.style.width = d.w + 'px'; el.style.height = d.h + 'px'; el.querySelector('.als-chart-svg')?.remove(); el.prepend(Sheets.chart(v.book, v.sheet.charts.get(id), d.w, d.h, () => {})); } this.place(); };
+    el.addEventListener('pointerdown', (e) => {
+      cancelAnimationFrame(run); if (e.button || e.target.closest('button') || !e.isPrimary) return; if (v.editing && !v.commit()) return;
+      e.preventDefault(); el.setPointerCapture(e.pointerId);
+      from = { x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, t: e.timeStamp, vx: 0, vy: 0, k: document.activeElement === el ? e.target.dataset?.k : null, at: Sheets.chartSpot(v.sheet.charts.get(id)) };
+      if (!from.k) hold = setTimeout(() => { from.lift = true; el.focus({ preventScroll: true }); el.classList.add('als-lifted'); }, 420);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!from) return;
+      const z = g.zoom, dx = (e.clientX - from.x) / z, dy = (e.clientY - from.y) / z, a = { ...from.at }, { k } = from;
+      if (!k && !from.lift) {
+        if (!from.far && Math.hypot(dx, dy) * z < 8) return;
+        clearTimeout(hold); from.far = true; const t = Math.max(1, e.timeStamp - from.t), mx = e.clientX - from.px, my = e.clientY - from.py; from.vx = mx / t; from.vy = my / t; from.px = e.clientX; from.py = e.clientY; from.t = e.timeStamp;
+        g.scrollBy(-mx / z, -my / z); return;
+      }
+      if (from.lift) { a.x = Math.max(0, a.x + dx); a.y = Math.max(0, a.y + dy); } else { if (k.includes('e')) a.w = Math.max(160, a.w + dx); if (k.includes('s')) a.h = Math.max(120, a.h + dy); if (k.includes('w')) { a.w = Math.max(160, a.w - dx); a.x = from.at.x + from.at.w - a.w; } if (k.includes('n')) { a.h = Math.max(120, a.h - dy); a.y = from.at.y + from.at.h - a.h; } }
+      redraw({ x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.w), h: Math.round(a.h) });
+    });
+    const drop = (e, no) => {
+      clearTimeout(hold); el.classList.remove('als-lifted'); if (!from) return;
+      const x = this.shapes.get(id), d = x?.drag, { far, vx, vy, k, lift: up, t } = from; from = null; if (x) x.drag = null;
+      if (d) { if (no) this.charts(true); else change({ at: d }); return; }
+      if (!far) { if (!no && !k && !up) { el.focus({ preventScroll: true }); if (this.panelKey === 'chart' && this.chartNow !== id) this.editChart(id); } return; }
+      if (no || ui.still() || e.timeStamp - t > 80) return; // the finger had stopped
+      let px = vx * 16, py = vy * 16; const roll = () => { px *= 0.95; py *= 0.95; if (Math.abs(px) + Math.abs(py) < 0.4) return; g.scrollBy(-px / g.zoom, -py / g.zoom); run = requestAnimationFrame(roll); }; roll();
+    };
+    el.addEventListener('pointerup', (e) => drop(e)); el.addEventListener('pointercancel', (e) => drop(e, true));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  },
+
   // ---- files to start from -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
   templates() {
@@ -300,6 +370,7 @@ Object.assign(Sheet.prototype, {
     const v = this.view, blank = !this.readonly && v.book.sheets.length === 1 && !v.used()[0] && !v.sheet.charts.size && !v.undos.length && !v.editing;
     if (!blank) { if (this.hello) { this.hello.remove(); this.hello = null; } return; }
     if (this.hello) return;
+    if (Hand.on) { this.hello = h('div', { class: 'als-hello' }, button('Start from a template', () => this.templates(), 'quiet edge'), button('A text file', () => this.bringIn(), 'quiet edge')); this.foot.before(this.hello); return; } // under the cells, not over them
     this.hello = h('div', { class: 'als-hello' }, h('span', {}, 'Type anywhere, or start with'), Sheets.TEMPLATES.map((t) => button(t.name, () => this.fromTemplate(t), 'quiet edge')), button('A text file', () => this.bringIn(), 'quiet edge'));
     v.grid.el.append(this.hello);
   },
