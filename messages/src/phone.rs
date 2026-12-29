@@ -805,11 +805,17 @@ pub struct Given {
     pub branch: Branch,
     pub generation: u32,
     pub old: Option<Branch>,
-    pub seal: Branch,
+    /// The public key that old messages are sealed for. The app has no use for the private one.
+    pub seal: Point,
     pub seal_generation: u32,
 }
 
 impl Given {
+    /// From a branch of SEAL, as a device gives it.
+    pub fn seal(branch: &Branch) -> Point {
+        branch.at(OLD_CONTEXT).point
+    }
+
     /// The requests for a first phone. The next ones are for a phone that replaces another.
     pub fn requests(generation: u32, seal_generation: u32) -> Vec<Request> {
         vec![
@@ -831,7 +837,7 @@ impl Phone {
             branch: given.branch,
             generation: given.generation,
             old: given.old,
-            seal: given.seal.at(OLD_CONTEXT).point,
+            seal: given.seal,
             seal_generation: given.seal_generation,
             pace,
             next_contact: 1,

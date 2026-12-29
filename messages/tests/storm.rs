@@ -238,7 +238,7 @@ fn given(device: &SoftDevice, requests: &[Request], random: &mut dyn FnMut(&mut 
 
 fn give(a: Vec<Answer>, generation: u32, seal_generation: u32) -> Given {
     let [Answer::Watch(watch), Answer::Everyday(branch), Answer::Everyday(seal)] = &a[..] else { panic!() };
-    Given { watch: watch.clone(), branch: branch.clone(), generation, old: None, seal: seal.clone(), seal_generation }
+    Given { watch: watch.clone(), branch: branch.clone(), generation, old: None, seal: Given::seal(seal), seal_generation }
 }
 
 fn games_of(p: &Person, n: u32) -> HashMap<Id, Play> {
