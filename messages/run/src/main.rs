@@ -44,7 +44,9 @@ fn main() {
 fn host(folder: &str, port: &str, address: Option<&str>) -> Result<(), String> {
     let port: u16 = port.parse().map_err(|_| "This isn't a port.")?;
     let h = Arc::new(suite_host::disk::DiskHost::open(folder.as_ref()).map_err(|e| e.to_string())?);
-    let at = if address.is_some() { "0.0.0.0" } else { "127.0.0.1" };
+    // An address of this computer itself is for a phone at the cable, and nobody else needs to reach the host then.
+    let away = address.is_some_and(|a| !a.starts_with("127.") && !a.starts_with("localhost"));
+    let at = if away { "0.0.0.0" } else { "127.0.0.1" };
     let l = TcpListener::bind((at, port)).map_err(|e| e.to_string())?;
     println!("Keeping everything in {folder}, on port {port}. Stop it with Ctrl-C.");
     let Some(address) = address else {
