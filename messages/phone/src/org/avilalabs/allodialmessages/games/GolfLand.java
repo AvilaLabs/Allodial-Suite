@@ -1,9 +1,11 @@
 package org.avilalabs.allodialmessages;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -66,12 +68,17 @@ final class GolfLand {
         return o;
     }
 
-    private static void tiles(Canvas c, Bitmap b, float size, Paint p) {
-        RectF o = new RectF();
-        for (float y = -400; y < HIGH + 400; y += size) for (float x = -1200; x < WIDE + 1200; x += size) {
-            o.set(x, y, x + size + .8f, y + size + .8f);
-            c.drawBitmap(b, null, o, p);
-        }
+    /** Covers everything with a picture. As a single shader, because pictures laid side by side show their edges when they are small. */
+    private void tiles(Canvas c, Bitmap b, float size, Paint p) {
+        Shader.TileMode how = b == wood ? Shader.TileMode.MIRROR : Shader.TileMode.REPEAT;
+        BitmapShader all = new BitmapShader(b, how, how);
+        Matrix m = new Matrix();
+        m.setScale(size / b.getWidth(), size / b.getHeight());
+        m.postTranslate(-1200, -400);
+        all.setLocalMatrix(m);
+        p.setShader(all);
+        c.drawRect(-1200, -400, WIDE + 1200, HIGH + 400, p);
+        p.setShader(null);
     }
 
     /** Everything that lies still, as large as the box. */

@@ -114,7 +114,7 @@ final class SketchView extends GameView {
     @Override void fit(float w, float h) {
         int size = (int) w;
         s = w;
-        paper = Stuff.kept("paper" + size + dark + live, () -> paper(size, sheet(), live ? 20 * d : 0));
+        paper = Stuff.kept("sketch-paper" + size + dark + live, () -> paper(size, sheet(), live ? 20 * d : 0));
         tiles = new Letters(on, dark, Math.max(8, Math.round(TILE * w)), 1, d);
     }
 
