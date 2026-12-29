@@ -298,6 +298,8 @@ select.alf-in { cursor: pointer; padding-right: 40px; background: var(--main) li
   .alf-grid-head { display: none; } .alf-grid-row { display: block; padding: 12px 0 6px; } .alf-grid-name { display: block; padding: 0 0 4px; font-weight: 500; }
   .alf-grid-row > label { display: flex; align-items: center; justify-content: flex-start; gap: 13px; min-height: 44px; margin-inline: -10px; padding: 6px 10px; } .alf-grid-row label span { position: static; width: auto; height: auto; clip-path: none; }
 }
+@media (hover: none) { .alf-option:hover, .alf-grid-row > label:hover, .alf-clear:hover { background: none; } .alf-scale label:not(.on):hover { background: none; box-shadow: inset 0 0 0 1px light-dark(#c9c9c9, #4a4a4a); } .alf-stars label:hover svg { transform: none; } .alf-stars label:not(.on):hover svg { stroke: light-dark(#9a9a9a, #777); } }
+@media (pointer: coarse) { .alf-clear { top: -13px; min-height: 44px; min-width: 48px; } .alf-own .alf-in, .alf-foot button { min-height: 46px; } .alf-grid-row > label { min-height: 48px; } }
 @media (prefers-reduced-motion: reduce) { .alf-fill * { transition: none !important; animation: none !important; } }
 `;
 });

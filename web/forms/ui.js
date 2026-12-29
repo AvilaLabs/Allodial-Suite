@@ -3,7 +3,9 @@
 
 (() => {
 const EASE = 'cubic-bezier(.2,.8,.2,1)', still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const MAC = /Mac|iP/.test(navigator.platform), K = (s) => (MAC ? s.replace('Ctrl+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : s);
+/** A finger instead of a mouse. Then things are larger, nothing speaks of keys, and the keyboard only comes when somebody wants to write. */
+const touch = () => matchMedia('(pointer: coarse)').matches;
+const MAC = /Mac|iP/.test(navigator.platform), K = (s) => (touch() ? s.replace(/ \((Ctrl|Alt)\+.*\)$/, '') : MAC ? s.replace('Ctrl+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : s);
 
 const p = (d, more = '') => `<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="${d}"/>${more}`;
 const dots = (...l) => `<g fill="currentColor">${l.map(([x, y, r = 1.3]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>`;
@@ -43,7 +45,13 @@ function closePopup(quiet) {
   open = null; box.remove(); near.removeAttribute('aria-expanded');
   if (!quiet && had) back?.focus({ preventScroll: true });
 }
-addEventListener('pointerdown', (e) => { if (!open || open.box.contains(e.target)) return; const again = open.near.contains(e.target); closePopup(true); if (again) e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true }); }, true);
+addEventListener('pointerdown', (e) => { if (!open || open.box.contains(e.target)) return; const again = open.near.contains(e.target); closePopup(true); if (e.pointerType === 'touch') eat(); else if (again) e.target.closest('button')?.addEventListener('click', (x) => x.stopImmediatePropagation(), { once: true, capture: true }); }, true);
+
+/** A finger that touches beside a menu only closes it, and doesn't also press what is there. */
+function eat() {
+  const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); }, end = () => { removeEventListener('click', stop, true); removeEventListener('pointerdown', end, true); };
+  addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => addEventListener('pointerdown', end, { capture: true, once: true }));
+}
 
 /** `entries` are [text, act, { on, keys, icon, off, about }], a text for a small heading, or null for a gap. */
 function menu(near, entries, more = {}) {
@@ -53,7 +61,7 @@ function menu(near, entries, more = {}) {
     if (e === null) { if (box.lastElementChild && box.lastElementChild.tagName !== 'HR') box.append(h('hr')); continue; }
     if (typeof e === 'string') { box.append(h('p', {}, e)); continue; }
     const [text, act, o = {}] = e;
-    box.append(h('button', { type: 'button', role: o.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': o.on === undefined ? null : String(!!o.on), disabled: o.off, class: o.on ? 'on' : null, onclick: () => { closePopup(); act(); } }, o.icon && mark(o.icon), h('span', {}, text, o.about && h('small', {}, o.about)), o.keys && h('kbd', {}, K(o.keys))));
+    box.append(h('button', { type: 'button', role: o.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': o.on === undefined ? null : String(!!o.on), disabled: o.off, class: o.on ? 'on' : null, onclick: () => { closePopup(); act(); } }, o.icon && mark(o.icon), h('span', {}, text, o.about && h('small', {}, o.about)), o.keys && (o.keys[0] === '.' || !touch()) && h('kbd', {}, K(o.keys))));
   }
   if (box.lastElementChild?.tagName === 'HR') box.lastElementChild.remove();
   box.addEventListener('keydown', (e) => {
@@ -114,5 +122,5 @@ function sliding(box, items = () => [...box.children]) {
   const was = new Map(items().map((e) => [e, e.getBoundingClientRect().top])), top = box.getBoundingClientRect().top;
   return (instead) => { const now = box.getBoundingClientRect().top - top; for (const e of items()) { const t = was.get(e); if (t === undefined) { if (e !== instead) e.animate([{ opacity: 0, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE }); continue; } const d = t + now - e.getBoundingClientRect().top; if (Math.abs(d) > 1 && Math.abs(d) < 3000) e.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 200, easing: EASE }); } };
 }
-Forms.ui = { K, MAC, EASE, still, mark, popup, closePopup, menu, dialog, toast, button, tool, area, toggle, select, chips, give, sliding, isOpen: () => !!open };
+Forms.ui = { K, MAC, touch, EASE, still, mark, popup, closePopup, menu, dialog, toast, button, tool, area, toggle, select, chips, give, sliding, isOpen: () => !!open };
 })();

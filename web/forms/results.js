@@ -3,7 +3,7 @@
 
 (() => {
 const { ui, sums, titleOf, inWords } = Forms, E = Forms.edit;
-const { mark, menu, dialog, toast, button, tool, toggle, chips, still } = ui;
+const { mark, menu, dialog, toast, button, tool, toggle, chips, still, touch } = ui;
 const { plural } = Forms;
 
 const share = (n, of) => (of ? `${Math.round(n / of * 100)}%` : '');
@@ -16,7 +16,27 @@ class Results {
     this.el.addEventListener('keydown', (e) => { if (this.view !== 'one' || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.closest('[role=radiogroup]')) return; const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by) { e.preventDefault(); this.step(by); } });
   }
   get doc() { return this.app.doc; }
-  go(view, id) { this.view = view; if (id) this.at = id; this.draw(true); this.app.stage.scrollTop = 0; this.el.querySelector('[data-k^="chip:"][aria-checked=true]')?.focus({ preventScroll: true }); }
+  /** From one answer back to where it was opened, and from there to all of them together. */
+  goBack() {
+    const f = this.from; if (this.view === 'sum' || !Object.keys(this.doc.answers).length) return false;
+    this.go(f?.view || 'sum'); if (f) this.app.stage.scrollTop = f.top;
+    return true;
+  }
+  /** Going aside with a finger shows the next answer or the one before. */
+  aside(e) {
+    if (e.pointerType !== 'touch' || !e.isPrimary || e.target.closest('input, .alf-wide')) return;
+    const el = e.currentTarget, x0 = e.clientX, y0 = e.clientY; let d = 0, on = false;
+    const move = (m) => { if (m.pointerId !== e.pointerId) return; d = m.clientX - x0; if (!on && Math.abs(d) > 10 && Math.abs(d) > Math.abs(m.clientY - y0)) on = true; if (on) el.style.transform = `translateX(${d * .6}px)`; };
+    const end = (u) => {
+      if (u.pointerId !== e.pointerId) return;
+      for (const [t, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) removeEventListener(t, f);
+      if (!on) return;
+      el.style.transform = ''; const by = d < 0 ? 1 : -1, was = this.at; if (u.type === 'pointerup' && Math.abs(d) > 60) this.step(by);
+      if (!still()) (this.at !== was ? this.el.lastChild : el).animate([{ transform: `translateX(${this.at !== was ? by * 60 : d * .6}px)`, opacity: this.at !== was ? 0 : 1 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: ui.EASE });
+    };
+    for (const [t, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) addEventListener(t, f);
+  }
+  go(view, id) { this.from = id ? { view: this.view, top: this.app.stage.scrollTop } : null; this.view = view; if (id) this.at = id; this.draw(true); this.app.stage.scrollTop = 0; this.el.querySelector('[data-k^="chip:"][aria-checked=true]')?.focus({ preventScroll: true }); }
 
   draw(fresh) {
     const { doc, app } = this, answers = sums.inTime(doc), n = answers.length, k = document.activeElement?.dataset?.k, had = this.el.contains(document.activeElement), closed = !!doc.form.closed;
@@ -39,7 +59,7 @@ class Results {
   none() {
     const { app } = this;
     if (app.readonly) return h('p', { class: 'alf-hint' }, 'This version of the form had none.');
-    return h('div', { class: 'alf-ways' }, [['screen', 'Fill it in on this computer', 'One person after another, on the whole screen.', () => app.fillHere()], ['page', 'Save it as a page to send', 'Somebody opens it in a browser on a computer, and it gives them a small file with their answers.', () => app.givePage()], ['take', 'Take in files that came back', 'You can also drop them anywhere on this form.', () => app.askAnswers()]].map(([i, t, s, act]) => h('button', { type: 'button', onclick: act }, mark(i), h('span', {}, h('strong', {}, t), h('span', {}, s)))));
+    return h('div', { class: 'alf-ways' }, [['screen', `Fill it in on this ${touch() ? 'device' : 'computer'}`, 'One person after another, on the whole screen.', () => app.fillHere()], ['page', 'Save it as a page to send', 'Somebody opens it in a browser on a computer, and it gives them a small file with their answers.', () => app.givePage()], ['take', 'Take in files that came back', touch() ? 'The files that people sent back to you.' : 'You can also drop them anywhere on this form.', () => app.askAnswers()]].map(([i, t, s, act]) => h('button', { type: 'button', onclick: act }, mark(i), h('span', {}, h('strong', {}, t), h('span', {}, s)))));
   }
 
   // ---- together ---------------------------------------------------------------------------------------------------------------------------
@@ -91,8 +111,8 @@ class Results {
     const all = sums.questions(doc), got = doc.form.quiz && all.some(([, o]) => !o.gone && Forms.isScored(o)) && Forms.score(doc, a.in);
     const pick = h('input', { class: 'alf-line alf-num', inputmode: 'numeric', value: String(i + 1), 'aria-label': `Which answer, from 1 to ${answers.length}`, 'data-k': 'which', onchange: () => { const n = Math.max(1, Math.min(answers.length, parseInt(pick.value, 10) || i + 1)); this.at = answers[n - 1][0]; this.draw(true); }, onfocus: () => pick.select() });
     pick.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick.blur(); });
-    return h('div', { class: 'alf-single' }, h('div', { class: 'alf-row alf-nav' }, tool('back', 'The one before', () => this.step(-1), { disabled: i === 0, 'data-k': 'before' }), pick, h('span', {}, `of ${answers.length}`), tool('next', 'The next one', () => this.step(1), { disabled: i === answers.length - 1, 'data-k': 'after' }), h('span', { class: 'alf-gap' }), !app.readonly && tool('drop', 'Delete this answer', () => this.remove(id), { 'data-k': 'remove' })),
-      h('p', { class: 'alf-hint' }, when(a.at), a.how === 'file' ? ', from a file' : ', on this computer', got ? `. ${got.got} of ${plural(got.of, 'point')}` : ''),
+    return h('div', { class: 'alf-single', onpointerdown: (e) => this.aside(e) }, h('div', { class: 'alf-row alf-nav' }, tool('back', 'The one before', () => this.step(-1), { disabled: i === 0, 'data-k': 'before' }), pick, h('span', {}, `of ${answers.length}`), tool('next', 'The next one', () => this.step(1), { disabled: i === answers.length - 1, 'data-k': 'after' }), h('span', { class: 'alf-gap' }), !app.readonly && tool('drop', 'Delete this answer', () => this.remove(id), { 'data-k': 'remove' })),
+      h('p', { class: 'alf-hint' }, when(a.at), a.how === 'file' ? ', from a file' : `, on this ${touch() ? 'device' : 'computer'}`, got ? `. ${got.got} of ${plural(got.of, 'point')}` : ''),
       h('dl', { class: 'alf-given' }, all.filter(([q, o]) => !o.gone || a.in[q] !== undefined).map(([q, o]) => { const v = a.in[q], ok = got && Forms.isScored(o) && v !== undefined ? Forms.isRight(o, v) : null; return h('div', {}, h('dt', {}, titleOf(o), o.gone && h('small', {}, 'taken out of the form')), h('dd', { class: v === undefined ? 'alf-faint' : null }, v === undefined ? 'No answer' : o.kind === 'rating' && typeof v === 'number' ? `${v} of ${plural(Forms.scaleOf(o)[1], 'star')}` : inWords(o, v), ok !== null && h('b', { class: ok ? 'alf-ok' : 'alf-no' }, ok ? 'Right' : 'Not right'))); })),
       a.left && h('div', { class: 'alf-left' }, h('h4', {}, 'What has no place in the form as it is now'), h('dl', { class: 'alf-given' }, Object.values(a.left).map(([q, t]) => h('div', {}, h('dt', {}, q), h('dd', {}, t))))));
   }
