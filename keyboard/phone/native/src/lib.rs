@@ -80,7 +80,7 @@ pub unsafe extern "C" fn keyboard_back(b: *mut Open) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn keyboard_glide(b: *mut Open, way: *const f32, n: usize, case: i32, tall: f32) -> bool {
     let v = std::slice::from_raw_parts(way, n * 3);
-    let way: Vec<Point> = v.chunks_exact(3).map(|p| Point { x: p[0], y: p[1], t: p[2] }).collect();
+    let way: Vec<Point> = v.as_chunks::<3>().0.iter().map(|&[x, y, t]| Point { x, y, t }).collect();
     (*b).gliding().tall = tall;
     (*b).glide(&way, case.clamp(0, 2) as u8)
 }

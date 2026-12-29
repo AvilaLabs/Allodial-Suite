@@ -263,6 +263,8 @@ public final class MainActivity extends Activity {
         Look.add(c, Look.text(this, "All of this is in one sealed file on this phone. The key to it is in the phone's key store and never leaves it.", 16,
             R.color.mid), 12);
         if (!Store.fine()) Look.add(c, Look.text(this, "The file can't be opened, so nothing is learned now. If you delete it, it begins anew.", 16, R.color.red), 10);
+        if (Set.all(this).getInt("falls", 0) > 3) Look.add(c, Look.text(this, "The keyboard stopped several times in a row, so it goes on without this. "
+            + "Delete it to begin anew.", 16, R.color.red), 10);
         String[] all = core.own().split("\n");
         int touches = 0, pairs = 0, used = 0;
         for (String l : all) {

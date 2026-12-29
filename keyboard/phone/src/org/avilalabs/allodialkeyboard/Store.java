@@ -100,6 +100,7 @@ final class Store {
 
     /** All of it, and the key as well, so that nothing that is still on the disk can be opened. */
     static void delete(Context c, Core core) {
+        Set.put(c, "falls", 0);
         core.leave();
         core.own("");
         recent.clear();

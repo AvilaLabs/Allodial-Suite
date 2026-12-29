@@ -30,6 +30,37 @@ struct Entry {
     flags: u8,
 }
 
+/// How letters follow each other in words. Each counts once, however often it is used, since this is for words that nobody has seen yet.
+fn spell(words: impl Iterator<Item = Vec<u8>>) -> Vec<u8> {
+    let mut three = vec![0.0f32; SPELLS];
+    for w in words {
+        let (mut a, mut b) = (26, 26);
+        for l in w.iter().map(|l| *l as usize).chain([26]) {
+            three[(a * 27 + b) * 27 + l] += 1.0;
+            (a, b) = (b, l);
+        }
+    }
+    let sum = |i: &dyn Fn(usize) -> f32, n: usize| (0..n).map(i).sum::<f32>();
+    let one: Vec<f32> = (0..27).map(|c| sum(&|i| three[i * 27 + c], 729)).collect();
+    let all: f32 = one.iter().sum();
+    let mut out = vec![0; SPELLS];
+    for b in 0..27 {
+        let two: Vec<f32> = (0..27).map(|c| sum(&|a| three[(a * 27 + b) * 27 + c], 27)).collect();
+        let n2: f32 = two.iter().sum();
+        for a in 0..27 {
+            let at = (a * 27 + b) * 27;
+            let n3: f32 = three[at..at + 27].iter().sum();
+            for c in 0..27 {
+                let p1 = (one[c] + 1.0) / (all + 27.0);
+                let p2 = (two[c] + 8.0 * p1) / (n2 + 8.0);
+                let p3 = (three[at + c] + 8.0 * p2) / (n3 + 8.0);
+                out[at + c] = step(-p3.ln());
+            }
+        }
+    }
+    out
+}
+
 /// Cuts a sentence into words. `None` stands for the end of a sentence in it.
 fn cut(s: &str, mut each: impl FnMut(Option<&str>)) {
     for t in s.split_whitespace() {
@@ -333,7 +364,7 @@ fn main() {
             _ => three.push((t >> 2, w)),
         }
     }
-    let mut pair: Vec<(u64, f32)> = three.iter().map(|(k, c)| (k & (1 << (2 * ID_BITS)) - 1, *c)).collect();
+    let mut pair: Vec<(u64, f32)> = three.iter().map(|(k, c)| (k & ((1 << (2 * ID_BITS)) - 1), *c)).collect();
     pair.sort_unstable_by_key(|p| p.0);
     pair.dedup_by(|a, b| {
         a.0 == b.0 && {
@@ -471,6 +502,7 @@ fn main() {
         nums(&tri_at),
         nums(&tri),
         fixes.into_bytes(),
+        spell(new.iter().map(|w| &words[*w as usize]).filter(|e| e.flags & HUSH == 0).map(|e| fold_all(&e.text))),
     ];
     let mut head = vec![MAGIC];
     let mut body: Vec<u8> = vec![];
