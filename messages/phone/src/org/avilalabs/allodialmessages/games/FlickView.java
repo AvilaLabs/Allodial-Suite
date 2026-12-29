@@ -2,9 +2,11 @@ package org.avilalabs.allodialmessages;
 
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.view.MotionEvent;
 import java.util.ArrayList;
 
@@ -26,6 +28,9 @@ abstract class FlickView extends GameView {
     boolean sent;
     private Step made;
     private float wait;
+    private boolean done;
+    /** The last flick was too slow to be one, or only a tap. */
+    boolean weak, tapped;
     /** Seconds since the last picture, also when nothing moves. What the finger does goes on then. */
     float real;
     private long before;
@@ -99,6 +104,19 @@ abstract class FlickView extends GameView {
 
     private final Path CUT = new Path();
 
+    /** The colors of the scene from top to bottom, before there is one. */
+    abstract int[] colors();
+
+    @Override void ground(Canvas c) {
+        lay();
+        if (box.isEmpty()) return;
+        p.setColor(-1);
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new LinearGradient(0, box.top, 0, box.bottom, colors(), null, Shader.TileMode.CLAMP));
+        c.drawRoundRect(box, 22 * d, 22 * d, p);
+        p.setShader(null);
+    }
+
     // -- a flight
 
     /** Sends what the finger did. */
@@ -119,6 +137,7 @@ abstract class FlickView extends GameView {
     private void begin(Step s) {
         time = 0;
         event = 0;
+        done = false;
         phase = FLYING;
         launch(s);
         wake();
@@ -174,11 +193,13 @@ abstract class FlickView extends GameView {
         if (phase == AFTER) {
             wait -= dt;
             if (wait > 0) return true;
+            // How it ended stays there until the next move, or the game as it is now, has come.
+            if (done) return more;
             if (!sent) {
-                phase = REST;
+                done = true;
                 ended();
             } else if (made != null) {
-                phase = REST;
+                done = true;
                 over();
             }
             return true;
@@ -193,6 +214,12 @@ abstract class FlickView extends GameView {
 
     // -- the finger
 
+    /** Whoever has seen enough of how it ended taps, and it goes on. */
+    @Override public boolean onTouchEvent(MotionEvent m) {
+        if (m.getActionMasked() == MotionEvent.ACTION_DOWN && phase == AFTER && linger() - wait > .35f) wait = 0;
+        return super.onTouchEvent(m);
+    }
+
     /** Where it was lately: time, x, y. */
     final ArrayList<float[]> way = new ArrayList<>();
     private long from;
@@ -204,6 +231,14 @@ abstract class FlickView extends GameView {
         }
         for (int i = 0; i < m.getHistorySize(); i++) way.add(new float[] {m.getHistoricalEventTime(i) - from, m.getHistoricalX(i), m.getHistoricalY(i)});
         way.add(new float[] {m.getEventTime() - from, m.getX(), m.getY()});
+    }
+
+    /** A flick has to be this fast upward, in dp a second. */
+    boolean slow(float[] v, float least) {
+        float[] a = way.get(0), z = way.get(way.size() - 1);
+        weak = v[1] > -least * d;
+        tapped = Math.hypot(z[1] - a[1], z[2] - a[2]) < 16 * d;
+        return weak;
     }
 
     /** How fast the finger was over its last tenth of a second. A phone that is busy tells it late, so a short gap is no stop. */
@@ -225,7 +260,7 @@ abstract class FlickView extends GameView {
     private int wght;
 
     void font(float size, int weight, int color, Paint.Align align) {
-        if (wght != weight) p.setFontVariationSettings("'wght' " + weight);
+        if (wght != weight) p.setTypeface(Stuff.inter(on, weight));
         wght = weight;
         p.setShader(null);
         p.setStyle(Paint.Style.FILL);

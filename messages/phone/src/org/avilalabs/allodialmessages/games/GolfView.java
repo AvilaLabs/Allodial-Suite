@@ -101,6 +101,8 @@ final class GolfView extends FlickView {
         return new RectF(x - b, y - b, x + b, y + b);
     }
 
+    @Override int[] colors() { return dark ? new int[] {0xff173a2e, 0xff102a22} : new int[] {0xff36704e, 0xff326848}; }
+
     // -- what is made once
 
     @Override void fit(float w, float h) {
@@ -122,32 +124,35 @@ final class GolfView extends FlickView {
 
     private static Bitmap lawn(int n, int color, float strong) {
         int[] px = new int[n * n];
-        for (int y = 0; y < n; y++)
+        Stuff.rows(n, y -> {
             for (int x = 0; x < n; x++) {
                 float blade = tiled(x, y * .45f, n, .9f) - .5f, clump = tiled(x, y, n, .09f) - .5f;
                 px[y * n + x] = Stuff.lit(color, blade * strong, clump * strong * .8f, 1, .03f, 1 + strong * (blade * .5f + clump * .35f), 1);
             }
+        });
         return Stuff.of(px, n, n);
     }
 
     private Bitmap sand(int n) {
         int[] px = new int[n * n];
-        for (int y = 0; y < n; y++)
+        Stuff.rows(n, y -> {
             for (int x = 0; x < n; x++) {
                 float corn = tiled(x, y, n, .95f) - .5f, wave = (float) Math.sin((y + 9 * tiled(x, y, n, .03f)) / n * 2 * Math.PI * 14);
                 px[y * n + x] = Stuff.lit(dark ? 0xffb39a6c : 0xffecd9a8, corn * .25f, wave * .13f + corn * .2f, 1, .03f, 1 + corn * .10f, 1);
             }
+        });
         return Stuff.of(px, n, n);
     }
 
     private Bitmap water(int n) {
         int[] px = new int[n * n];
-        for (int y = 0; y < n; y++)
+        Stuff.rows(n, y -> {
             for (int x = 0; x < n; x++) {
                 float a = Math.abs(tiled(x, y, n, .055f) - .5f) * 2, b = Math.abs(tiled(y, x, n, .10f) - .5f) * 2;
                 float line = (float) Math.pow(1 - Math.min(a, 1), 9) * .55f + (float) Math.pow(1 - Math.min(b, 1), 11) * .35f;
                 px[y * n + x] = Stuff.blend(dark ? 0xff1b5563 : 0xff4aa3b4, dark ? 0xff79b9c4 : 0xffe4f7f7, clamp(line, 0, 1) * (dark ? .5f : .75f));
             }
+        });
         return Stuff.of(px, n, n);
     }
 

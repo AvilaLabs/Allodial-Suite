@@ -183,9 +183,12 @@ abstract class GameView extends View {
     /** What is seen until then: the picture of the card. */
     private Bitmap cover;
 
+    /** Whether the picture of the card looks right in the place of the board. */
+    boolean covers() { return true; }
+
     /** Takes the look of a smaller one until this one is ready. */
     final void coverWith(GameView small) {
-        if (!small.ready || small.getWidth() == 0) return;
+        if (!small.ready || small.getWidth() == 0 || !covers()) return;
         cover = Bitmap.createBitmap(small.getWidth(), small.getHeight(), Bitmap.Config.ARGB_8888);
         small.paint(new Canvas(cover));
     }
@@ -246,7 +249,11 @@ abstract class GameView extends View {
 
     // -- numbers
 
+    /** What lies behind the picture of the card while the board is being made. */
+    void ground(Canvas c) { }
+
     private void cover(Canvas c) {
+        if (live) ground(c);
         if (cover == null) return;
         RectF o = new RectF(0, getHeight() - getWidth() * cardHigh(), getWidth(), getHeight());
         c.save();

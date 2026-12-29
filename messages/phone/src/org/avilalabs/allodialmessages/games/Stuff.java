@@ -303,5 +303,22 @@ final class Stuff {
             new int[] {clear(0xffffff, light), 0, clear(0, dark)}, new float[] {0, .5f, 1}, Shader.TileMode.CLAMP);
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, android.graphics.Typeface> INTER = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The letters in one weight. A paint would make them anew each time it changes its weight, and that takes longer than a picture may. */
+    static android.graphics.Typeface inter(android.content.Context c, int weight) {
+        return INTER.computeIfAbsent(weight, n -> {
+            try {
+                android.graphics.fonts.Font f = new android.graphics.fonts.Font.Builder(c.getResources(), R.font.inter).setFontVariationSettings("'wght' " + n).build();
+                return new android.graphics.Typeface.CustomFallbackBuilder(new android.graphics.fonts.FontFamily.Builder(f).build()).setSystemFallback("sans-serif").build();
+            } catch (java.io.IOException x) {
+                return c.getResources().getFont(R.font.inter);
+            }
+        });
+    }
+
+    /** Pictures that are worked out dot by dot take a while, so all processors share the rows. */
+    static void rows(int h, java.util.function.IntConsumer row) { java.util.stream.IntStream.range(0, h).parallel().forEach(row); }
+
     static Bitmap of(int[] px, int w, int h) { return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888); }
 }

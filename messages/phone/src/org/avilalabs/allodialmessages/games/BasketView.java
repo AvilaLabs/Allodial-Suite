@@ -87,6 +87,8 @@ final class BasketView extends FlickView {
         return new RectF(x - b, y - b * .92f, x + b, y + b * 1.08f);
     }
 
+    @Override int[] colors() { return dark ? new int[] {0xff4b483f, 0xff4b483f, 0xff17392f, 0xff112b24} : new int[] {0xffcfc7b4, 0xffcfc7b4, 0xff24604f, 0xff1d4f42}; }
+
     // -- what is made once
 
     @Override void fit(float w, float h) {
@@ -107,7 +109,7 @@ final class BasketView extends FlickView {
         float m = n / 2f, one = 1 / m;
         float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
         int green = dark ? 0xff1f7d65 : 0xff1a7a61, cream = dark ? 0xffe2d5b6 : 0xfff0e4c8;
-        for (int y = 0; y < n; y++)
+        Stuff.rows(n, y -> {
             for (int x = 0; x < n; x++) {
                 float u = (x + .5f - m) * one, v = (y + .5f - m) * one, q = u * u + v * v;
                 if (q > 1.04f) continue;
@@ -126,6 +128,7 @@ final class BasketView extends FlickView {
                 c = Stuff.lit(c, u + grain * .10f, v + grain * .10f, Math.max(.05f, w), .32f, 1 - .22f * smooth((far - .72f) / .28f), clamp((1 - far) * m + .5f, 0, 1));
                 px[y * n + x] = c;
             }
+        });
         return Stuff.of(px, n, n);
     }
 
@@ -133,7 +136,7 @@ final class BasketView extends FlickView {
     private Bitmap wall(int w, int h) {
         int[] px = new int[w * h];
         int up = dark ? 0xff24433b : 0xffe7dec9, low = dark ? 0xff16332b : 0xff2c7562;
-        for (int y = 0; y < h; y++)
+        Stuff.rows(h, y -> {
             for (int x = 0; x < w; x++) {
                 float a = x * 4200f / w, b = y * 7000f / h, row = b / 200;
                 int j = (int) row;
@@ -146,6 +149,7 @@ final class BasketView extends FlickView {
                 if (Math.abs(b - 3900) < 34) paint = dark ? 0xffb9a77c : 0xffd9b45a;
                 px[y * w + x] = Stuff.lit(paint, nx + rough * .10f, ny + rough * .10f, 1, .06f, 1 + stone * .06f - k * .12f, 1);
             }
+        });
         return Stuff.of(px, w, h);
     }
 
@@ -154,7 +158,7 @@ final class BasketView extends FlickView {
         int[] px = new int[w * h];
         float mm = 1240f / w;
         int white = dark ? 0xffd5d3c8 : 0xfff6f3ea, green = dark ? 0xff1f7a62 : 0xff17705a;
-        for (int y = 0; y < h; y++)
+        Stuff.rows(h, y -> {
             for (int x = 0; x < w; x++) {
                 float a = Math.abs((x + .5f) * mm - 620), b = (y + .5f) * mm;
                 float edge = Math.min(620 - a, Math.min(b, 850 - b)), cx = Math.max(0, a - 570), cy = Math.max(0, Math.abs(b - 425) - 375);
@@ -170,6 +174,7 @@ final class BasketView extends FlickView {
                 c = Stuff.lit(c, nx * .8f + n * .03f, ny * .8f + (b - 425) / 425 * .10f, 1, .22f, 1 + n * .05f, clamp(corner / mm + .5f, 0, 1));
                 px[y * w + x] = c;
             }
+        });
         return Stuff.of(px, w, h);
     }
 
@@ -605,7 +610,7 @@ final class BasketView extends FlickView {
         float x = px(place(), 0) + hx, y = py(0, HAND) + hy + (1 - in) * 190 * d + (held ? 0 : (float) Math.sin(idle * 2.4f) * 2.5f * d), n = BALL * at(0);
         Stuff.shadow(c, x + n * .2f, y + n * 1.15f, n * 1.25f, n * .5f, .42f);
         ball(c, x, y, n, 1.1f + (1 - in) * 5, 1);
-        if (!held && thrown == 0 && ms > -2400) hint(c, "Flick the ball at the hoop", box.centerX(), y + n + 26 * d);
+        if (!held && ms > -2400 && (weak || thrown == 0)) hint(c, weak && !tapped ? "Flick it faster" : "Flick the ball at the hoop", box.centerX(), y + n + 26 * d);
     }
 
     private void stillBall(Canvas c) {
@@ -729,7 +734,7 @@ final class BasketView extends FlickView {
     /** Where the line of the finger crosses the height of the hoop, and further the faster it was. */
     private void loose(float[] v) {
         int now = (int) (clock() * 128 / 1000);
-        if (v[1] > -260 * d || now < 0 || thrown >= places.length) return;
+        if (slow(v, 260) || now < 0 || thrown >= places.length) return;
         // One that is a moment too early goes as soon as it can.
         if (now < last + GAP - 10) return;
         now = Math.max(now, last + GAP);

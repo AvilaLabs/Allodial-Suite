@@ -87,6 +87,8 @@ final class ArcheryView extends FlickView {
         return new RectF(x - b, y - b * .88f, x + b, y + b * 1.12f);
     }
 
+    @Override int[] colors() { return dark ? new int[] {0xff12262a, 0xff2b4a46, 0xff27462f, 0xff1d3826} : new int[] {0xffa9cbca, 0xffd5d9c4, 0xff8db574, 0xff7ea765}; }
+
     // -- what is made once
 
     @Override void fit(float w, float h) {
@@ -109,7 +111,7 @@ final class ArcheryView extends FlickView {
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         int[] px = new int[w * h];
         int top = dark ? 0xff0c1a1d : 0xff9cc3c4, low = haze(), glow = dark ? 0xff4f7a70 : 0xfffff6e0;
-        for (int y = 0; y < h; y++)
+        Stuff.rows(h, y -> {
             for (int x = 0; x < w; x++) {
                 float v = y / (float) h, u = x / (float) w;
                 int c = Stuff.blend(top, low, smooth(v * 1.05f));
@@ -121,6 +123,7 @@ final class ArcheryView extends FlickView {
                 if (dark && Stuff.noise(x * .71f, y * .71f) > .9965f && v < .7f) c = Stuff.blend(c, -1, .6f * (1 - v));
                 px[y * w + x] = c | 0xff000000;
             }
+        });
         b.setPixels(px, 0, w, 0, 0, w, h);
         Canvas c = new Canvas(b);
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -197,7 +200,7 @@ final class ArcheryView extends FlickView {
     /** Short grass that repeats sideways, for the ground. */
     private Bitmap grass(int w, int h) {
         int[] px = new int[w * h];
-        for (int y = 0; y < h; y++)
+        Stuff.rows(h, y -> {
             for (int x = 0; x < w; x++) {
                 // The two ends meet.
                 float t = x / (float) w, a = Stuff.noise(x * .11f, y * .55f), b = Stuff.noise((x + w) * .11f, y * .55f), g = mix(b, a, t);
@@ -205,6 +208,7 @@ final class ArcheryView extends FlickView {
                 float n = (g - .5f) * .8f + e * .9f;
                 px[y * w + x] = n > 0 ? Stuff.clear(dark ? 0xff9fd0b4 : 0xfff4f0b8, n * .30f) : Stuff.clear(dark ? 0xff000000 : 0xff24402c, -n * .34f);
             }
+        });
         return Stuff.of(px, w, h);
     }
 
@@ -214,7 +218,7 @@ final class ArcheryView extends FlickView {
         float mm = 2 * STRAW / n;
         int[] rings = dark ? new int[] {0xffd9d3c4, 0xff26302d, 0xff2c7a66, 0xffb04a3d, 0xffd9b04c} : new int[] {0xfff7f1e2, 0xff2a3431, 0xff2f8a72, 0xffc4513f, 0xffe9bf55};
         int hay = dark ? 0xff9c8458 : 0xffd9bd82;
-        for (int y = 0; y < n; y++)
+        Stuff.rows(n, y -> {
             for (int x = 0; x < n; x++) {
                 float a = (x + .5f) * mm - STRAW, b = (y + .5f) * mm - STRAW;
                 // The butt is a block with round edges.
@@ -244,6 +248,7 @@ final class ArcheryView extends FlickView {
                 }
                 Stuff.put(px, y * n + x, c >> 16 & 255, c >> 8 & 255, c & 255, seen);
             }
+        });
         return Stuff.of(px, n, n);
     }
 
@@ -302,6 +307,15 @@ final class ArcheryView extends FlickView {
 
     /** Drawing the string takes the whole place, so nothing else is to be seen. */
     @Override boolean alone() { return held && full || sent; }
+
+    /** The target alone, cut out of its meadow, looks odd on a large one. */
+    @Override boolean covers() { return false; }
+
+    /** What my own arrows did was seen when they were shot, so they aren't uncovered for me again. */
+    @Override void go(Step s) {
+        if (live && !sent && s.mine && s.before.optString("phase").equals("show")) ended();
+        else super.go(s);
+    }
 
     @Override float pace() { return .74f; }
 
@@ -402,6 +416,7 @@ final class ArcheryView extends FlickView {
             pop(c);
             if (phase == REST && near < .5f || phase == FLYING && ours && near < .9f) bow(c);
             if (held && full) sight(c);
+            if (held && full && shot == 0 && round == 0) hint(c, "Move the sight and let go", box.centerX(), box.top + 84 * sp);
             c.restore();
             head(c);
         } else c.restore();
@@ -601,7 +616,7 @@ final class ArcheryView extends FlickView {
     private void pop(Canvas c) {
         if (popped == -2 || phase == REST || pop.at <= .01f) return;
         String t = popped == -1 ? "Past it" : popped == 0 ? "Straw" : "" + popped;
-        int back = popped >= 9 ? dark ? 0xffe3bd5c : 0xffe9bf55 : popped >= 7 ? 0xffc4513f : popped > 0 ? FourView.mine(false) : 0xff43464b;
+        int back = popped >= 9 ? dark ? 0xffe3bd5c : 0xffe9bf55 : popped >= 7 ? 0xffc4513f : popped >= 5 ? FourView.mine(false) : 0xff2a3431;
         badge(c, t, px(popX, far) + 34 * d, py(far, popY) - 40 * d, pop.at, back, popped >= 9 ? 0xff241d08 : -1);
     }
 

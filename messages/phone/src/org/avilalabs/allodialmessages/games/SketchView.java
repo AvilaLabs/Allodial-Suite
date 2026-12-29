@@ -714,7 +714,7 @@ final class SketchView extends GameView {
             }
             return;
         }
-        to.add(new Node(new RectF(0, 0, s, s), guessing() ? "The drawing of " + name() : "The paper", null));
+        to.add(new Node(new RectF(0, 0, s, s), guessing() ? who.isEmpty() ? "Their drawing" : "The drawing of " + who : "The paper", null));
         if (draws()) {
             for (int i = 0; i < Strokes.COLORS.length; i++) {
                 int k = i;
@@ -761,8 +761,8 @@ final class SketchView extends GameView {
     @Override String say() {
         return switch (phase) {
             case "over" -> over(v, name());
-            case "guess" -> drawer ? name() + " guesses what you drew: " + ours.word.toLowerCase(Locale.ROOT) + "." : "You guess what " + name() + " drew.";
-            default -> drawer ? "You draw." : name() + " draws.";
+            case "guess" -> drawer ? (who.isEmpty() ? "They guess" : who + " guesses") + " what you drew: " + ours.word.toLowerCase(Locale.ROOT) + "." : "You guess what " + (who.isEmpty() ? "they" : who) + " drew.";
+            default -> drawer ? "You draw." : who.isEmpty() ? "They draw." : who + " draws.";
         };
     }
 }

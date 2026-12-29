@@ -405,7 +405,7 @@ abstract class WordView extends GameView {
     // -- drawing
 
     private void font(float size, int weight, int color, Paint.Align align) {
-        if (wght != weight) t.setFontVariationSettings("'wght' " + weight);
+        if (wght != weight) t.setTypeface(Stuff.inter(on, weight));
         wght = weight;
         t.setTextSize(size);
         t.setColor(color);

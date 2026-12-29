@@ -71,6 +71,8 @@ final class DartsView extends FlickView {
         return new RectF(px(0, FAR) - b, py(FAR, 0) - b, px(0, FAR) + b, py(FAR, 0) + b);
     }
 
+    @Override int[] colors() { return dark ? new int[] {0xff1c4b3f, 0xff143a31} : new int[] {0xff3f8570, 0xff357361}; }
+
     // -- what is made once
 
     @Override void fit(float w, float h) {
@@ -84,7 +86,7 @@ final class DartsView extends FlickView {
     private Bitmap wall(int w, int h) {
         int[] px = new int[w * h];
         int paint = dark ? 0xff1c4b3f : 0xff3f8570;
-        for (int y = 0; y < h; y++)
+        Stuff.rows(h, y -> {
             for (int x = 0; x < w; x++) {
                 float a = x * 1800f / w, b = y * 1800f / h, k = (a + 75) % 150, edge = Math.min(k, 150 - k);
                 int plank = (int) ((a + 75) / 150);
@@ -94,6 +96,7 @@ final class DartsView extends FlickView {
                 float tone = 1 + .05f * (Stuff.noise(plank * 5.3f, 1) - .5f) * 2 + .055f * grain;
                 px[y * w + x] = Stuff.lit(paint, slope + grain * .05f, .02f, 1, .10f, tone * (edge < 1.6f ? .55f : 1), 1);
             }
+        });
         return Stuff.of(px, w, h);
     }
 
@@ -102,7 +105,7 @@ final class DartsView extends FlickView {
         float mm = 2 * EDGE / n;
         int light = dark ? 0xffd9ccad : 0xffeadfc3, black = dark ? 0xff1c2321 : 0xff222a27, red = dark ? 0xffa93f31 : 0xffbf4836, green = dark ? 0xff1f7a62 : 0xff1c7a60;
         float[] rings = {6.5f, 16, 99, 107, 162, 170};
-        for (int y = 0; y < n; y++)
+        Stuff.rows(n, y -> {
             for (int x = 0; x < n; x++) {
                 float a = (x + .5f) * mm - EDGE, b = (y + .5f) * mm - EDGE, o = (float) Math.hypot(a, b);
                 if (o > EDGE + mm) continue;
@@ -140,6 +143,7 @@ final class DartsView extends FlickView {
                 c = Stuff.blend(c, steel, in);
                 Stuff.put(px, y * n + x, c >> 16 & 255, c >> 8 & 255, c & 255, clamp((EDGE - o) / mm + .5f, 0, 1));
             }
+        });
         Bitmap out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
         out.setPixels(px, 0, n, 0, 0, n, n);
         // The numbers, bent out of the same wire.
@@ -222,12 +226,13 @@ final class DartsView extends FlickView {
         sum.set(0);
         if (s != null) {
             read(s.before);
-            up.set(0);
             fromX = fromY = 0;
         } else {
             fromX = restX() + hx - px(0, 0);
             fromY = restY() + hy - py(0, 0);
         }
+        // The hand is empty until it takes the next one.
+        up.set(0);
         if (more == 3 && darts.length > 0 && gone == 0) gone = 1e-3f;
         sound(Tones.WHOOSH, .35f, 1.5f);
         if (ours) feel(false);
@@ -503,7 +508,8 @@ final class DartsView extends FlickView {
         float ox = wantX - q[0], oy = wantY - q[1];
         Stuff.shadow(c, wantX + 16 * d, wantY + 34 * d, 60 * d, 46 * d, .34f);
         dart(c, 0, y + 90, 26, -.10f - tilt * .28f, -1, -.27f, .62f + tilt * .5f, true, ox, oy, 1);
-        if (!held && more == 3 && left == 301) hint(c, "Flick the dart at the board", restX(), restY() + 74 * d);
+        // Above the board, where it doesn't cover the dart.
+        if (!held && (weak || more == 3 && left == 301)) hint(c, weak && !tapped ? "Flick it faster" : "Flick the dart at the board", box.centerX(), box.top + head() + 8 * d + 15 * sp);
     }
 
     // -- what it was worth
@@ -614,7 +620,7 @@ final class DartsView extends FlickView {
 
     /** It goes where the line of the finger leads, and higher the faster it was. */
     private void loose(float[] v) {
-        if (v[1] > -240 * d) return;
+        if (slow(v, 240)) return;
         float x = clamp((fx + v[0] / -v[1] * Math.max(60 * d, fy - py(FAR, 0)) - px(0, FAR)) / s, -330, 330);
         float z = clamp(230 * (float) Math.log(-v[1] / (1300 * d)), -420, 330), far = (float) Math.hypot(FAR, x);
         double flat = far * Math.sqrt(4905 / (far * CLIMB - z)), speed = flat * Math.sqrt(1 + CLIMB * CLIMB);

@@ -66,6 +66,8 @@ final class CrokinoleView extends FlickView {
         return new RectF(cx - b, cy - b, cx + b, cy + b);
     }
 
+    @Override int[] colors() { return dark ? new int[] {0xff17382f, 0xff132f27} : new int[] {0xff1f6b57, 0xff1b5f4d}; }
+
     // -- what is made once
 
     @Override void fit(float w, float h) {
@@ -81,7 +83,7 @@ final class CrokinoleView extends FlickView {
     private static Bitmap disc(int n, int color, int seed) {
         int[] px = new int[n * n];
         float m = n / 2f;
-        for (int y = 0; y < n; y++)
+        Stuff.rows(n, y -> {
             for (int x = 0; x < n; x++) {
                 float a = (x + .5f - m) / m, b = (y + .5f - m) / m, o = (float) Math.hypot(a, b);
                 if (o > 1.05f) continue;
@@ -90,6 +92,7 @@ final class CrokinoleView extends FlickView {
                 float k = o < 1e-3f ? 0 : slope / o;
                 px[y * n + x] = Stuff.lit(color, a * k, b * k, 1, .42f, 1 + grain * .16f, clamp((1 - o) * m + .5f, 0, 1));
             }
+        });
         return Stuff.of(px, n, n);
     }
 
@@ -98,7 +101,7 @@ final class CrokinoleView extends FlickView {
         float mm = 2 * RAIL / n;
         int maple = dark ? 0xffb98f5e : 0xffe0b87f, inner = dark ? 0xffc79f6d : 0xffecc994, walnut = dark ? 0xff4a3022 : 0xff6d4630, line = dark ? 0xff33231a : 0xff4b3325;
         float[] rings = {102, 203, 305};
-        for (int y = 0; y < n; y++)
+        Stuff.rows(n, y -> {
             for (int x = 0; x < n; x++) {
                 float a = (x + .5f) * mm - RAIL, b = (y + .5f) * mm - RAIL, o = (float) Math.hypot(a, b);
                 if (o > RAIL + mm) continue;
@@ -136,6 +139,7 @@ final class CrokinoleView extends FlickView {
                 }
                 Stuff.put(px, y * n + x, c >> 16 & 255, c >> 8 & 255, c & 255, clamp((RAIL - o) / mm + .5f, 0, 1));
             }
+        });
         Bitmap out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
         out.setPixels(px, 0, n, 0, 0, n, n);
         Canvas c = new Canvas(out);
