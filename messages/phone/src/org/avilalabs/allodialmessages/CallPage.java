@@ -350,9 +350,9 @@ public final class CallPage extends Activity implements Calls.Seer {
 
         boolean leaves = ended && Calls.leaves(s);
         asks.setVisibility(!small && (incoming || leaves) ? View.VISIBLE : View.GONE);
-        String kind2 = incoming ? "answer" + s.optBoolean("video") : leaves ? "leave" : asked;
-        if (!kind2.equals(asked)) {
-            asked = kind2;
+        String row = incoming ? "answer" + s.optBoolean("video") : leaves ? "leave" : asked;
+        if (!row.equals(asked)) {
+            asked = row;
             asks.removeAllViews();
             if (leaves) {
                 ask(R.drawable.i_close, "Close", 0xff6b6b6b, () -> Calls.command("call-seen"));

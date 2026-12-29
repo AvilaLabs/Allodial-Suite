@@ -283,6 +283,8 @@ public final class MainActivity extends Activity {
         state = s;
         if (s.optBoolean("ready") && pages.peek() instanceof Start) {
             keep("ready", true);
+            // From now on somebody can call, also if the app is put away now and not opened again.
+            Stay.begin(this);
             only(new People(this));
         }
         else for (Page p : pages) p.update(s);

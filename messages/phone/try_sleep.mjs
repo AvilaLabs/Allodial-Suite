@@ -34,6 +34,7 @@ const ports = () => [...sh(`cat /proc/net/tcp /proc/net/tcp6`).matchAll(/:([0-9A
 
 try {
   await begin([]);
+  check('it receives from the start', /ServiceRecord.*\.Stay/.test(sh(`dumpsys activity services ${APP}`)));
   console.log('\nIt asks for what it needs');
   sh('input keyevent BACK'); await sleep(1200);
   await until('the list says so', () => find('Let calls and messages reach you')); await picture('50-list');
