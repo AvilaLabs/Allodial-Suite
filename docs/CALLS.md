@@ -301,7 +301,7 @@ How quickly that happens, in the simulator:
 | A good phone stands still for 0.2 s, or for a whole second, or for 0.2 s every five seconds | it stays at step 0. The picture stops for as long as the phone does, and goes on |
 | Three stops of 0.4, 0.2 and 0.1 s within 1.5 s, or 0.04 s ten times a second | step 0 as well |
 | 0.3 s in every second, for five seconds | step 2, so there still is a picture, and all of it is back 29 s after the last stop |
-| Much too slow for 30 s | the first step after 2 to 4 s. Once the phone is fast again, all of the picture is back after 19 to 82 s, the longest if it had been given up altogether |
+| Much too slow for 30 s | the first step after 2 to 4 s. Once the phone is fast again, all of the picture is back after 19 to 85 s, the longest if it had been given up altogether |
 | Much too slow for ten minutes | 10 to 15 changes in that time. It tries to go up after 15 s, and later about every two minutes |
 
 **Together with the voice.** Both carry the time at which they were recorded. The picture waits if it is early. If it is late, the voice waits up to 40 ms for it and no more.
@@ -529,6 +529,7 @@ says nothing, and then:
 | The page with what a call takes, fewer pictures when the phone is warm | built, not tried |
 | The pictures give way when the phone has too much to do | built, tried in the simulator and in an emulator, which is always too slow and got to step 4. Not seen on a phone |
 | The page for a computer finds out by itself which size it manages | built. Tried with headless Brave on a laptop without video hardware that was busy with other work. With one page and somebody who sends its pictures back, 23 to 29 pictures a second, longest gap 224 ms. With two pages at once and three to five times as many programs waiting as there are processors, 14 a second at 180 lines, and gaps of up to 0.5 s |
+| A part of the phone fails and begins again | built, tried in an emulator with failures made on purpose. Not seen on a phone |
 | Somebody who only sends back what comes | built, tried between two programs and with the emulator |
 | Doing something together | designed |
 | Going directly | built, tried in the simulator only |
@@ -545,7 +546,7 @@ What the simulator doesn't have is a screen that shows a picture later than it w
 | 1 | Voice in less than 150 ms on a 40 ms network | 121 ms, and 132 ms with video at 5 Mbit/s. At 1 Mbit/s with video it is 169 ms, which misses it |
 | 2 | Less than 1 % made up at 10 % loss | 0.03 % in a voice call, 0.24 % with video. If the losses come in pairs it is 3.3 %, which misses it |
 | 3 | Sound and picture together | always within the limits in the simulator, apart from one part in a hundred next to a download |
-| 4 | No freeze of 200 ms at 5 % loss | none in a minute at 1 %, 5 % and 10 %, with a longest gap of 157 ms. Four of up to 286 ms at 5 % if the losses come in rows, which misses it |
+| 4 | No freeze of 200 ms at 5 % loss | none in a minute at 1 %, 5 % and 10 %, with a longest gap of 157 ms. Two of up to 247 ms at 5 % if the losses come in rows, which misses it |
 | 5 | Normal delay 2 seconds after the network fell to a sixth | after about 1 second. In that second some 600 ms of the voice are made up and the picture stands still for 0.65 s |
 | 6 | 720p within a second | the first picture after about half a second, with 1080 lines at 5 Mbit/s |
 | 7 | 75 % of the network used with less than 50 ms of queue | 78 to 93 %, and 6 to 14 ms on average. At 300 kbit/s it is 38 ms |
@@ -553,11 +554,34 @@ What the simulator doesn't have is a screen that shows a picture later than it w
 | 9 | 65 and 32 kbit/s for the voice | 62 and 31 kbit/s |
 | 10 | Rings within a second | after 10 to 45 ms between two programs on one computer. A phone in a pocket isn't measured |
 
-**Next to a download** in the same queue the voice took 371 to 416 ms, of which about 230 ms were the queue. That part can't be avoided from the ends of the line. If the line lets marked packets go first, as Wi-Fi can, it is 118 ms, the same as without the download.
+**Next to a download** in the same queue the voice took 368 to 383 ms, of which about 230 ms were the queue. That part can't be avoided from the ends of the line. If the line lets marked packets go first, as Wi-Fi can, it is 118 ms, the same as without the download.
 
 **When the direct way breaks,** about 220 ms of the voice are made up, and the picture stands still for half a second. The picture then goes on with 720 lines.
 
-**Compared with the usual means** in the same simulator: without copies of the voice 5.2 % of it is made up at 5 % loss instead of 0.6 %. If only new whole pictures repair a loss, there are 4 pictures a second instead of 30. A rate control like the one most
+**On slow lines,** with 60 ms of delay, 80 s of a video call for each of three seeds.
+
+| Line | Voice made up | Pictures a second | Longest time without a picture or a word about it |
+|---|---|---|---|
+| 160 kbit/s | 0.5 to 0.6 % | 10 to 12 | 0.7 s |
+| 130 kbit/s | 1.4 to 1.9 % | 8 | 1.0 s |
+| 110 kbit/s | 1.4 to 3.1 % | 4 to 6 | 1.5 s |
+| 100 kbit/s | 1.1 to 1.3 % | 5 twice, and once hardly any, since the other side was told that none comes | 2.0 s |
+
+Before, the voice sent copies of itself for losses that it had caused itself, and at 130 kbit/s there was no picture for up to 21 s.
+
+**When a part of the phone fails,** in the emulator. `messages/phone/try_faults.mjs` makes it fail, with a switch that only the build for the emulator has. The other person sends the pictures back.
+
+| What fails | What came out |
+|---|---|
+| The encoder can't be made, once | made again after 0.5 s |
+| It can't be made three times | the next one is there 2 s after the first failure |
+| It takes pictures and gives none | noticed after 1.5 s, and a new one 0.2 s later |
+| A drawing for the encoder doesn't get in | a new encoder after 0.2 s |
+| The decoder can't begin with a whole picture, twice | asked again after 1 s, and it went on |
+
+An encoder that lets the camera's thread stand still in the middle of a drawing wasn't seen, since the watch was faster than the queue was full. So that it goes on after that is only what the code says.
+
+**Compared with the usual means** in the same simulator: without copies of the voice 5.2 % of it is made up at 5 % loss instead of 0.6 %. If only new whole pictures repair a loss, there is hardly more than one picture a second instead of 30. A rate control like the one most
 programs use falls to 450 kbit/s at 5 % loss on a line for 3 Mbit/s, where ours uses 2.6 Mbit/s. On a steady line without loss it has the smaller delay, 121 ms instead of 159.
 
 **In two browsers** on one laptop with 8 processors, which was busy with other work at the same time. The load is how many things wanted to run at once.
