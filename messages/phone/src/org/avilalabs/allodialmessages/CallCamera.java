@@ -169,6 +169,8 @@ final class CallCamera {
         if (rests == is) return;
         rests = is;
         on.post(() -> {
+            Gauge.filmed.rests();
+            Gauge.sent.rests();
             if (over) return;
             close();
             if (is) {
@@ -190,6 +192,8 @@ final class CallCamera {
         over = true;
         turns.disable();
         c.getSystemService(PowerManager.class).removeThermalStatusListener(warm);
+        Gauge.filmed.rests();
+        Gauge.sent.rests();
         Calls.command("call-picture", 0, 0);
         on.post(() -> {
             close();
@@ -305,7 +309,7 @@ final class CallCamera {
                     if (camera != d) return;
                     session = x;
                     try {
-                        x.setRepeatingRequest(b.build(), null, on);
+                        x.setRepeatingRequest(b.build(), taken(), on);
                         tries = 0;
                     } catch (CameraAccessException | IllegalStateException e) {
                         fails();
@@ -372,9 +376,15 @@ final class CallCamera {
         if (over) return;
         EGL14.eglMakeCurrent(display, none, none, context);
         picture.updateTexImage();
+        Gauge.filmed.beat();
+        CallLog log = CallLog.now;
+        if (log != null) log.add('c', picture.getTimestamp() / 1000, CallLog.us());
         long now = System.nanoTime();
         // The voice comes first. A phone that is too slow for all pictures leaves some out, so that at least a third of the time is left for the rest.
-        if (now - rest < (CallSound.isLate() ? 90_000_000 : cost / 2)) return;
+        if (now - rest < (CallSound.isLate() ? 90_000_000 : cost / 2)) {
+            CallLog.out(CallSound.isLate() ? 'v' : 'd');
+            return;
+        }
         picture.getTransformMatrix(matrix);
         long age = (real ? SystemClock.elapsedRealtimeNanos() : now) - picture.getTimestamp();
         // Some cameras count from somewhere else.
@@ -397,7 +407,10 @@ final class CallCamera {
         ByteBuffer o = ByteBuffer.wrap(Core.run("call-order"));
         boolean go = o.get() == 1, whole = o.get() == 1;
         int bits = o.getInt(), lines = o.getShort(), each = o.get(), codec = o.get();
-        if (!go) return;
+        if (!go) {
+            CallLog.out('f');
+            return;
+        }
         // A phone that is too hot becomes slow, and then everything stutters. A little less early on keeps it from getting there.
         if (heat >= PowerManager.THERMAL_STATUS_SEVERE) {
             lines = Math.min(lines, 540);
@@ -408,10 +421,21 @@ final class CallCamera {
         }
         slower(each);
         long gap = 1_000_000_000L / each;
-        if (taken < due - 5_000_000) return;
+        if (taken < due - 5_000_000) {
+            CallLog.out('r');
+            return;
+        }
         due = Math.max(due, taken - gap) + gap;
-        if (encoder == null || encoder.broken || encoder.lines != lines || encoder.codec != codec || encodesTall != tall) {
+        if (encoder != null && encoder.broken) {
+            if (failed(encoder.codec, encoder.lines)) return;
+        } else if (encoder != null && encoder.count >= 30) tried.works();
+        if (encoder == null || encoder.lines != lines || encoder.codec != codec || encodesTall != tall) {
             fresh(null);
+            if (!tried.may(System.nanoTime())) {
+                CallLog.out('n');
+                return;
+            }
+            long begun = System.nanoTime();
             try {
                 encodesTall = tall;
                 int kind = codec;
@@ -422,13 +446,16 @@ final class CallCamera {
                         // The call is over.
                     }
                 }));
-            } catch (java.io.IOException e) {
-                due = taken + 500_000_000;
+                CallLog.tell("encoder " + codec + " " + lines + " lines, took " + (System.nanoTime() - begun) / 1_000_000 + " ms");
+            } catch (java.io.IOException | RuntimeException e) {
+                CallLog.out('n');
+                failed(codec, lines);
                 return;
             }
         } else if (whole && now - asked > 300_000_000) {
             // It takes a few pictures until it comes, and one is enough.
             encoder.whole();
+            CallLog.tell("whole asked of the encoder");
             asked = now;
         }
         encoder.set(bits);
@@ -442,7 +469,22 @@ final class CallCamera {
             Matrix.multiplyMM(turned, 0, matrix, 0, flips, 0);
             m = turned;
         }
-        draw(to, m, taken);
+        encoder.begins(taken);
+        boolean in = !CallFaults.now("draw") && draw(to, m, taken);
+        encoder.went();
+        // Its surface is gone, and no other picture would get in either.
+        if (!in) encoder.broken = true;
+    }
+
+    private final CallRules.Tries tried = new CallRules.Tries();
+
+    /** The encoder doesn't work. True if another codec or size comes in its place, so that the next picture has to ask again. */
+    private boolean failed(int codec, int lines) throws Core.Problem {
+        fresh(null);
+        boolean other = tried.failed(System.nanoTime());
+        CallLog.tell("encoder " + codec + " " + lines + " lines failed" + (other ? ", so another one comes" : ""));
+        if (other) Core.run("call-cannot", codec, lines);
+        return other;
     }
 
     /** The camera itself takes most of what a call takes, so it makes no more pictures than go out. */
@@ -457,11 +499,24 @@ final class CallCamera {
         }
         if (best == null || best.equals(asks.get(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE))) return;
         asks.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, best);
+        CallLog.tell("camera " + best);
         try {
-            session.setRepeatingRequest(asks.build(), null, on);
+            session.setRepeatingRequest(asks.build(), taken(), on);
         } catch (CameraAccessException | IllegalStateException e) {
             // It is closing. The next one begins with it.
         }
+    }
+
+    /** Writes down how long the light came in, if somebody asked for that. Otherwise the camera has nothing to tell us for each picture. */
+    private CameraCaptureSession.CaptureCallback taken() {
+        return !CallLog.wanted(c) ? null : new CameraCaptureSession.CaptureCallback() {
+            @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest r, android.hardware.camera2.TotalCaptureResult x) {
+                CallLog log = CallLog.now;
+                Long at = x.get(android.hardware.camera2.CaptureResult.SENSOR_TIMESTAMP), open = x.get(android.hardware.camera2.CaptureResult.SENSOR_EXPOSURE_TIME),
+                    each = x.get(android.hardware.camera2.CaptureResult.SENSOR_FRAME_DURATION);
+                if (log != null && at != null) log.add('C', at / 1000, open == null ? 0 : open / 1000, each == null ? 0 : each / 1000);
+            }
+        };
     }
 
     private boolean encodesTall, odd;
@@ -487,7 +542,7 @@ final class CallCamera {
             if (session == null || asks == null) return;
             asks.set(CaptureRequest.CONTROL_ZOOM_RATIO, near);
             try {
-                session.setRepeatingRequest(asks.build(), null, on);
+                session.setRepeatingRequest(asks.build(), taken(), on);
             } catch (CameraAccessException | IllegalStateException e) {
                 // It is closing. The next one begins with it.
             }

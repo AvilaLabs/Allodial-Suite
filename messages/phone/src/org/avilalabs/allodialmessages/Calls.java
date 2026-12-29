@@ -133,6 +133,7 @@ final class Calls {
                 if (is.equals(was)) return;
                 was = is;
                 Stay.stir();
+                CallLog.tell("network");
                 command("call-moved", place(m.getNetworkCapabilities(n), p));
             }
 
@@ -215,6 +216,7 @@ final class Calls {
                     sound(s).talk();
                     CallStay.begin(app);
                     if (gauge == null) gauge = new Gauge(app);
+                    CallLog.begin(app);
                     // Nobody films for a page that isn't there.
                     if (!page) command("call-sees", 0);
                 }
@@ -285,6 +287,7 @@ final class Calls {
     private static void over(JSONObject s, String before, boolean other) {
         if (gauge != null) gauge.end();
         gauge = null;
+        CallLog.finish();
         String why = s.optString("why");
         boolean goes = is("over") && s.has("side");
         if (sound != null && !(goes && sound.stays())) {

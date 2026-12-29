@@ -79,6 +79,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CallFaults.read(this);
         setShowWhenLocked(true);
         setTurnScreenOn(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -166,6 +167,15 @@ public final class CallPage extends Activity implements Calls.Seer {
             @Override void went() {
                 if (decoder != null) decoder.end();
                 decoder = null;
+                Gauge.seen.rests();
+            }
+
+            /** Now it really is on the screen. */
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture t) {
+                if (theirs.getVisibility() != View.VISIBLE) return;
+                Gauge.seen.beat();
+                CallLog log = CallLog.now;
+                if (log != null) log.seen(t.getTimestamp());
             }
         });
         root.addView(theirs, all());
@@ -231,6 +241,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         flip = knob(knobs, R.drawable.i_flip, "Turn the camera around", this::flips);
         mute = knob(knobs, R.drawable.i_mic, "Microphone", () -> Calls.command("call-mute", s.optBoolean("muted") ? 0 : 1));
         knob(knobs, R.drawable.i_hang, "Hang up", this::end).paint(0xffd23b2c, -1);
+        if (CallLog.wanted(this)) logs();
         root.addView(knobs, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         zoom = Look.weight(Look.text(this, "", 14, R.color.ink), 600);
@@ -244,6 +255,36 @@ public final class CallPage extends Activity implements Calls.Seer {
         asks = Look.row(this);
         asks.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         root.addView(asks, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+    }
+
+    /** The numbers in large letters, for a test in which every picture is written down. */
+    private void logs() {
+        TextView t = Look.text(this, "", 22, R.color.ink);
+        t.setTextColor(0xffffffff);
+        t.setBackgroundColor(0x99000000);
+        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
+        p.setMarginStart(dp(10));
+        root.addView(t, p);
+        Runnable again = new Runnable() {
+            @Override public void run() {
+                CallLog log = CallLog.now;
+                t.setVisibility(log == null || small ? View.GONE : View.VISIBLE);
+                if (log != null) t.setText(log.large());
+                if (!isDestroyed()) t.postDelayed(this, 1000);
+            }
+        };
+        t.postDelayed(again, 1000);
+    }
+
+    /** During such a test a press on volume down says that the picture stood still. */
+    @Override public boolean onKeyDown(int key, android.view.KeyEvent e) {
+        if (key != android.view.KeyEvent.KEYCODE_VOLUME_DOWN || CallLog.now == null) return super.onKeyDown(key, e);
+        if (e.getRepeatCount() == 0) {
+            CallLog.tell("froze");
+            root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        }
+        return true;
     }
 
     private static FrameLayout.LayoutParams all() { return new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT); }
@@ -306,6 +347,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     @Override public void call(JSONObject now) {
         s = now;
         boolean incoming = Calls.is("incoming"), talking = Calls.is("talking"), over = Calls.is("over");
+        if (talking && CallFaults.now("steady")) Calls.command("call-steady", 1);
         if (!now.has("state")) {
             finish();
             return;
@@ -325,12 +367,17 @@ public final class CallPage extends Activity implements Calls.Seer {
         }
         if (over) films(false);
         else films(wants && !incoming && !now.optBoolean("held"));
-        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = talking && agreed && !waits && now.optBoolean("their_picture");
+        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = talking && agreed && !waits && now.optBoolean("their_picture") && now.optInt("strain") < 4;
+        if (waits) Gauge.sent.rests();
         if (sees && theirs.getVisibility() != View.VISIBLE) {
             theirs.setAlpha(1);
             theirs.setVisibility(View.VISIBLE);
             if (Calls.sound() != null) Calls.sound().video();
-        } else if (!sees && theirs.getVisibility() == View.VISIBLE) theirs.setVisibility(View.GONE);
+        } else if (!sees && theirs.getVisibility() == View.VISIBLE) {
+            theirs.setVisibility(View.GONE);
+            Gauge.seen.rests();
+            if (CallLog.now != null) CallLog.now.rests();
+        }
         if (turn != now.optInt("their_turn")) {
             turn = now.optInt("their_turn");
             fill();
@@ -338,9 +385,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         offers();
         if (camera != null) {
             camera.little = talking && sees;
-            camera.rests(s.optInt("strain") >= 3);
-            // It stands still then, and nobody else sees it.
-            ownBox.setAlpha(s.optInt("strain") >= 3 ? .35f : 1);
+            camera.rests(rests());
+            ownBox.setVisibility(small || rests() ? View.GONE : View.VISIBLE);
         }
         settle.go(talking && theirs.getVisibility() == View.VISIBLE ? 1 : 0);
         paint();
@@ -637,6 +683,7 @@ public final class CallPage extends Activity implements Calls.Seer {
             else if (s.optBoolean("gone")) more = "Nothing comes through. It goes on by itself.";
             else if (s.optInt("strain") >= 3 && (camera != null || s.optBoolean("their_picture"))) more = "This phone has too much to do. "
                 + (camera == null ? "Their picture waits" : s.optInt("strain") == 3 ? "Your picture waits" : "The pictures wait") + ", so that the voice goes on.";
+            else if (s.optBoolean("narrow") && camera != null) more = "The network is too slow for your picture. The voice goes on.";
             else if (s.optBoolean("weak")) more = "Weak connection";
             else if (s.optBoolean("their_weak")) more = "Their connection is weak";
             else if (sound != null && sound.lost()) more = "Hold the phone to your ear, or turn on the speaker.";
@@ -918,10 +965,13 @@ public final class CallPage extends Activity implements Calls.Seer {
         m.show();
     }
 
+    /** The phone has too much to do, and the camera is closed so that the voice goes on. */
+    private boolean rests() { return s.optInt("strain") >= 3; }
+
     private void films(boolean on) {
         boolean may = on && !stopped;
         if (may && camera == null) {
-            ownBox.setVisibility(small ? View.GONE : View.VISIBLE);
+            ownBox.setVisibility(small || rests() ? View.GONE : View.VISIBLE);
             Look.rise(own, 0);
             near = 1;
             camera = new CallCamera(this, () -> {
@@ -976,8 +1026,9 @@ public final class CallPage extends Activity implements Calls.Seer {
     @Override public void onPictureInPictureModeChanged(boolean is, Configuration c) {
         super.onPictureInPictureModeChanged(is, c);
         small = is;
+        CallLog.tell(is ? "small" : "large");
         Calls.moves();
-        ownBox.setVisibility(is || camera == null ? View.GONE : View.VISIBLE);
+        ownBox.setVisibility(is || camera == null || rests() ? View.GONE : View.VISIBLE);
         paint();
         show(!is);
         // Closed with the cross, and not opened again.

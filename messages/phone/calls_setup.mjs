@@ -77,6 +77,8 @@ async function host(address) {
 let ben, code = '', rest = '', answer = null, begun = false;
 /** What the page in the browser said last about the call. */
 export let seen = null;
+/** What the program or the page say after each call about how even the pictures were. */
+export const told = [];
 export function say(line) {
   return new Promise((ok, no) => {
     const late = setTimeout(() => { answer = null; no(new Error(`no answer to ${line}`)); }, 20000);
@@ -120,6 +122,7 @@ export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICAT
     rest = lines.pop();
     for (const l of lines) {
       if (l.startsWith('result ')) seen = JSON.parse(l.slice(7));
+      else if (/^(echo|page): /.test(l)) told.push(l);
       else if (l.startsWith('open-old')) begun = true;
       else if (begun && l) answer?.(l);
     }
@@ -175,7 +178,7 @@ export async function another(name, words) {
     rest = lines.pop();
     for (const l of lines) {
       if (l.startsWith('open-old')) begun = true;
-      else if (begun && l && !l.startsWith('result ')) answer?.(l);
+      else if (begun && l && !/^(result|echo:|page:) /.test(l)) answer?.(l);
     }
   });
   const says = (line) => new Promise((ok, no) => {
