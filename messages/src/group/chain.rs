@@ -650,13 +650,13 @@ impl Chain {
     }
 
     /// Who is in the list although they have signed that they leave, and when that was. Their word was on a side that lost.
-    pub fn left(&self) -> Vec<(Mid, u64)> {
+    pub fn left(&self) -> Vec<(Cid, Mid, u64)> {
         let s = self.state();
         let still = |c: &&Change| {
             let m = s.member(&c.by).filter(|m| m.generation == c.generation && m.since < c.clock);
             matches!(c.kind, Kind::Leave { .. }) && m.is_some()
         };
-        self.changes.values().filter(still).map(|c| (c.by, c.clock)).collect()
+        self.changes.iter().filter(|c| still(&c.1)).map(|(id, c)| (*id, c.by, c.clock)).collect()
     }
 
     /// All keys that anybody ever had here, on any side, with who and in which generation.

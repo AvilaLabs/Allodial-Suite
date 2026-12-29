@@ -619,6 +619,8 @@ pub struct Group {
     cleaned: u64,
     /// What had a number that was used twice waits until then for another one.
     quiet_from: u64,
+    /// All others have that many of ours and we don't, and until when somebody could still give them to us.
+    behind: Option<(u32, u64)>,
     dos: Vec<Do>,
     /// Which of the notes have to be written again.
     dirty: BTreeSet<String>,
@@ -687,6 +689,7 @@ impl Group {
             gap_since: None,
             cleaned: now,
             quiet_from: 0,
+            behind: None,
             dos: vec![],
             dirty: ["main".into(), "chain".into()].into(),
         }
@@ -1066,7 +1069,7 @@ impl Group {
     }
 
     fn number(&mut self, me: &Pair, now: u64, random: Random) {
-        if !self.caught || self.copied {
+        if !self.caught || self.copied || !self.catch_up(now) {
             return;
         }
         // Those that had a number already wait until no more of ours come that we didn't know, or they would hit the next used one.
@@ -1177,6 +1180,21 @@ impl Group {
         matches!(k, Kind::Leave { .. } | Kind::Phone { .. })
     }
 
+    /// A change that lost isn't told any more, so an admin may not know that somebody left. Whoever knows it says so, once with each key.
+    fn tell_left(&mut self, now: u64) {
+        let Some(e) = self.current().filter(|_| self.is_member()) else { return };
+        let (s, line) = (self.state(), self.chain.left());
+        let some = |who: &Mid| s.admins.iter().any(|a| s.outranks(a, who));
+        let left = line.iter().filter(|(c, who, at)| {
+            (at >> CLOCK_SECOND) + DAY / 2 < now
+                && some(who)
+                && self.fits_under(e, c)
+                && self.copies(c, &e.id).is_none()
+        });
+        let (all, under): (Vec<Cid>, Eid) = (left.map(|l| l.0).collect(), e.id);
+        all.into_iter().for_each(|c| self.job(About::Change(c), Some(under)));
+    }
+
     /// Makes what we want to change, or makes it again if it was lost. A new phone goes first and a leave last.
     fn wishes(&mut self, me: &Pair, now: u64, random: Random) {
         let turn = |k: &Kind| match k {
@@ -1184,6 +1202,7 @@ impl Group {
             Kind::Leave { .. } => 2,
             _ => 1,
         };
+        self.tell_left(now);
         // Somebody left, and that was lost to another side. Their program says it again. If it is gone by then, an admin's program does it,
         // the most senior one first.
         let turn_of = self.state().admins.iter().position(|a| *a == self.me);
@@ -1191,11 +1210,10 @@ impl Group {
             let due = |at: u64| (at >> CLOCK_SECOND) + DAY + k as u64 * 1800 < now;
             let open =
                 |who: &Mid| !self.wishes.iter().any(|w| matches!(&w.kind, Kind::Remove { who: o, .. } if o == who));
-            let left =
-                self.chain.left().into_iter().filter(|(who, at)| {
-                    *who != self.me && due(*at) && open(who) && self.state().outranks(&self.me, who)
-                });
-            for who in left.map(|l| l.0).collect::<BTreeSet<_>>() {
+            let left = self.chain.left().into_iter().filter(|(_, who, at)| {
+                *who != self.me && due(*at) && open(who) && self.state().outranks(&self.me, who)
+            });
+            for who in left.map(|l| l.1).collect::<BTreeSet<_>>() {
                 self.wish(Kind::Remove { who, upto: 0 }, now);
             }
         }
@@ -1734,33 +1752,82 @@ impl Group {
     }
 
     /// A record of ours came that these notes didn't know, so they were old, and what was written with them took numbers that were used.
-    /// Whoever came into the group after those numbers never looks at them. So it goes out once more behind all others. It is known by
-    /// what its writer drew for it, and whoever has it already sees nothing new. Clocks only go forward, so what is newer than the one
-    /// that came and has no higher number was written with the old notes.
+    /// Clocks only go forward, so what is newer than the one that came and has no higher number was written with the old notes.
     fn used_again(&mut self, came: &Digest, now: u64) {
         let Some(log) = self.logs.get(&(self.me, self.generation)) else { return };
+        let mut all = log.raw.values().chain(&log.twins);
+        let Some(first) = all.find(|r| r.digest == *came).map(|r| r.signed.front.clone()) else { return };
+        self.once_more(first.spot.no, first.clock);
+        self.quiet_from = now + 600;
+    }
+
+    /// Whoever came into the group after a number, or has cleared it away, never looks at another record with it. So those of ours up to
+    /// there that are newer go out once more behind all others. Each is known by what its writer drew for it, and whoever has it already
+    /// sees nothing new.
+    fn once_more(&mut self, upto: u32, after: u64) {
+        let Some(log) = self.logs.get(&(self.me, self.generation)) else { return };
         let all = || log.raw.values().chain(&log.twins);
-        let Some(first) = all().find(|r| r.digest == *came).map(|r| r.signed.front.clone()) else { return };
         let higher = |f: &Front| all().any(|o| o.signed.front.nonce == f.nonce && o.signed.front.spot.no > f.spot.no);
         let mut again: Vec<Held> = all()
-            .filter(|r| r.signed.front.clock > first.clock && r.signed.front.spot.no <= first.spot.no)
+            .filter(|r| r.signed.front.clock > after && r.signed.front.spot.no <= upto)
             .filter(|r| !higher(&r.signed.front) && !self.held.iter().any(|h| h.nonce == r.signed.front.nonce))
             .filter_map(|r| {
                 let (f, Body::Whole(b)) = (&r.signed.front, &r.signed.body) else { return None };
                 // One that only fills a number doesn't need another.
-                (*b != [0]).then(|| Held {
-                    body: b.clone(),
-                    nonce: f.nonce,
-                    clock: f.clock,
-                    at: f.at,
-                    change: f.change,
-                    again: true,
-                })
+                let (body, nonce, clock, at, change) = (b.clone(), f.nonce, f.clock, f.at, f.change);
+                (*b != [0]).then_some(Held { body, nonce, clock, at, change, again: true })
             })
             .collect();
         again.sort_by_key(|h| h.clock);
         self.held.extend(again);
-        self.quiet_from = now + 600;
+        self.mark_dirty("main");
+    }
+
+    /// Looks at what somebody has of ours. If all of them have more than we do, our notes were old and nobody can give us the rest any
+    /// more. If they have as many and not the same, they can have others with those numbers.
+    fn ours(&mut self, has: &Counts, now: u64) {
+        let mine = (self.me, self.generation);
+        let (Some((count, sum)), Some(log)) = (has.get(&mine), self.logs.get(&mine)) else { return };
+        if *count > log.count() {
+            let others = self.state().members.iter().filter(|m| m.id != self.me);
+            let all = others.map(|m| self.has(&m.id).and_then(|h| h.get(&mine).map(|c| c.0)).unwrap_or(0)).min();
+            let all = all.unwrap_or(0).min(log.count() + 4096);
+            if all > log.count() {
+                self.behind = Some((all, self.behind.map_or(now + 600, |b| b.1)));
+            }
+        } else if let (Some(a), Some(b)) = (log.sum_at(*count), sum) {
+            if a != *b && ![a, *b].contains(&NO_SUM) {
+                self.once_more(*count, 0);
+                self.quiet_from = now + 600;
+                // They stay different from now on, and that is no news.
+                let log = self.logs.get_mut(&mine).expect("just seen");
+                log.base_sum = NO_SUM;
+                log.again_from(log.base + 1);
+            }
+        }
+    }
+
+    /// Goes on after the numbers that all others have. False as long as somebody could still give us what we had there.
+    fn catch_up(&mut self, now: u64) -> bool {
+        let Some((all, due)) = self.behind else { return true };
+        let mine = (self.me, self.generation);
+        if self.logs.get(&mine).map_or(0, Log::count) < all {
+            if now < due {
+                return false;
+            }
+            self.once_more(all, 0);
+            let log = self.logs.entry(mine).or_default();
+            let old: Vec<u32> = log.raw.range(..=all).map(|(n, _)| *n).collect();
+            self.dirty.extend(old.iter().filter_map(|n| log.raw.remove(n)).map(|r| raw_key(&r)));
+            self.dirty.extend(log.twins.iter().filter(|t| t.signed.front.spot.no <= all).map(raw_key));
+            log.twins.retain(|t| t.signed.front.spot.no > all);
+            (log.base, log.base_sum, log.shown) = (all, NO_SUM, log.shown.max(all));
+            log.sums.clear();
+            log.advance();
+            self.mark_dirty("main");
+        }
+        self.behind = None;
+        true
     }
 
     fn said(&self, r: &Raw, twin: bool) -> Do {
@@ -1937,6 +2004,9 @@ impl Group {
         };
         let member = self.state().member(who).is_some();
         let mut less = false;
+        if member {
+            self.ours(&has, now);
+        }
         for ((m, g), (count, sum)) in &has {
             let Some(most) = self.limit(m, *g) else { continue };
             let Some(log) = self.logs.get(&(*m, *g)) else { continue };

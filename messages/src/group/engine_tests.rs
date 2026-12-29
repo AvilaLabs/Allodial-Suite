@@ -1283,39 +1283,84 @@ fn text_by(w: &World, i: usize) -> String {
     w.texts.iter().filter(|t| t.1 .1 == i).max_by_key(|t| t.1 .0).unwrap().0.clone()
 }
 
-/// Somebody with old notes uses a number again, and one of the others has a new phone that begins after that number.
+/// Somebody whose notes were put back writes where the others can't hear it as one of the blocks they had.
+fn write_alone(w: &mut World, i: usize) -> String {
+    // It is alone for long enough that it makes a new key, or the others would take its block for one that they had.
+    for _ in 0..150 {
+        w.now += 60;
+        w.turn(i, &Trouble::default());
+    }
+    w.write(i);
+    let text = text_by(w, i);
+    for _ in 0..3 {
+        w.now += 10;
+        w.turn(i, &Trouble::default());
+    }
+    let spot = w.all[i].view.values().find(|v| v.1 == text).unwrap().0;
+    assert!((1..=5).contains(&spot.no), "it took a number that was used, not {}", spot.no);
+    text
+}
+
+fn base(w: &World, i: usize, of: usize) -> u32 {
+    let id = w.all[of].id();
+    w.all[i].group.as_ref().unwrap().logs.get(&(id, 0)).map_or(0, |l| l.base)
+}
+
+fn all_have(w: &World, text: &str, who: &[usize]) {
+    for i in who {
+        assert_eq!(w.all[*i].view.values().filter(|v| v.1 == text).count(), 1, "{i} has it once");
+    }
+}
+
+/// Somebody with old notes uses a number again. One of the others has a new phone and was let in by somebody who came after that number.
 #[test]
 fn a_number_used_again_reaches_a_phone_that_begins_after_it() {
-    let mut w = World::new(3, 4, 0);
+    let mut w = World::new(3, 3, 1);
     w.calm(100);
     let old = notes_of(&w, 1);
     for _ in 0..5 {
         w.write(1);
-        w.calm(10);
+        w.calm(4);
     }
+    w.invite(0, 3);
+    w.calm(40);
     w.replace(2);
-    w.calm(100);
-    let by = w.all[1].id();
-    let base = |w: &World, i: usize| w.all[i].group.as_ref().unwrap().logs.get(&(by, 0)).map_or(0, |l| l.base);
-    assert!(base(&w, 2) >= 5, "the new phone begins after those");
-    set_back(&mut w, 1, old);
-    // It is alone for long enough that it makes a new key, or the others would take its block for one that they had.
-    for _ in 0..150 {
-        w.now += 60;
-        w.turn(1, &Trouble::default());
+    for _ in 0..100 {
+        w.now += 10;
+        w.turn(2, &Trouble::default());
+        w.turn(3, &Trouble::default());
     }
+    assert!(
+        w.all[2].group.is_some() && base(&w, 0, 1) < 5 && base(&w, 2, 1) >= 5,
+        "only the new phone begins after them"
+    );
+    set_back(&mut w, 1, old);
+    let text = write_alone(&mut w, 1);
+    w.quiet(288, 300);
+    all_have(&w, &text, &[0, 1, 2]);
+}
+
+/// The same if everybody has cleared those numbers away, so that nobody can say what they were.
+#[test]
+fn a_number_used_again_after_all_have_cleared_it() {
+    let mut w = World::new(6, 4, 0);
+    w.calm(100);
+    let old = notes_of(&w, 1);
+    for _ in 0..5 {
+        w.write(1);
+        w.calm(4);
+    }
+    w.quiet(40, 300);
+    assert!([0, 2, 3].iter().all(|i| base(&w, *i, 1) >= 5));
+    set_back(&mut w, 1, old);
+    let text = write_alone(&mut w, 1);
+    w.quiet(288, 300);
+    all_have(&w, &text, &[0, 1, 2, 3]);
+    // And what it writes from then on.
     w.write(1);
     let text = text_by(&w, 1);
-    for _ in 0..3 {
-        w.now += 10;
-        w.turn(1, &Trouble::default());
-    }
-    let spot = w.all[1].view.values().find(|v| v.1 == text).unwrap().0;
-    assert!((1..=5).contains(&spot.no), "it took a number that was used, not {}", spot.no);
-    w.quiet(288, 300);
-    for i in 0..4 {
-        assert_eq!(w.all[i].view.values().filter(|v| v.1 == text).count(), 1, "{i}");
-    }
+    w.quiet(48, 300);
+    all_have(&w, &text, &[0, 1, 2, 3]);
 }
 
 /// What two phones have under one number differs, by a lie or by old notes. Whoever is given the other one gets it so that somebody who
