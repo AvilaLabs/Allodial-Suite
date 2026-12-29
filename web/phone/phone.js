@@ -104,7 +104,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   const PAPER = { a3: [297, 420], a4: [210, 297], a5: [148, 210], letter: [215.9, 279.4], legal: [215.9, 355.6] };
   /** The size of the paper that a program wants, in mm, from its own rule for it. */
   function paper() {
-    const all = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } }).filter((r) => r instanceof CSSPageRule).map((r) => r.style.getPropertyValue('size')).filter(Boolean);
+    const all = [...document.styleSheets, ...document.adoptedStyleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } }).filter((r) => r instanceof CSSPageRule).map((r) => r.style.getPropertyValue('size')).filter(Boolean);
     const s = (all.at(-1) || '').toLowerCase(), IN = { mm: 1, cm: 10, in: 25.4, px: 25.4 / 96, pt: 25.4 / 72 };
     let [w, h] = [...s.matchAll(/([\d.]+)(mm|cm|in|px|pt)/g)].map(([, n, u]) => n * IN[u]);
     if (!w) [w, h] = PAPER[Object.keys(PAPER).find((k) => s.split(' ').includes(k))] || (/-(US|CA|MX|PH)$/.test(navigator.language) ? PAPER.letter : PAPER.a4);
