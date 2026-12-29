@@ -57,6 +57,12 @@ final class Core {
     private static native void cloud(long at, int letter, float[] out);
     private static native byte[] ask(long at, int what, byte[] arg);
 
+    /** Null if the key isn't one. These two know nothing of the rest and may be called from any thread. */
+    static native byte[] seal(byte[] key, byte[] nonce, byte[] plain);
+
+    /** Null if it wasn't sealed with this key, or was changed since. */
+    static native byte[] unseal(byte[] key, byte[] file);
+
     private String ask(int what, String arg) {
         return new String(ask(at, what, arg.isEmpty() ? NONE : arg.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
     }

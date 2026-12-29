@@ -28,62 +28,91 @@ pub struct Study {
     pub fitted: u32,
 }
 
-/// Lines from the app: `s` and a sentence, then what was hit for it: `t` with across and down for a letter, `w` where a word ended.
-fn read(text: &str) -> Vec<Vec<Hits>> {
-    let mut out = vec![];
-    let mut now: Option<(&str, Vec<Vec<(f32, f32)>>)> = None;
-    let mut close = |now: Option<(&str, Vec<Vec<(f32, f32)>>)>| {
-        let Some((s, mut hit)) = now else { return };
-        hit.retain(|h| !h.is_empty());
-        let words: Vec<&str> = s.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).collect();
-        let mut row = vec![];
-        // With a word too many or too few, it can't be said what was meant for what.
-        if words.len() == hit.len() {
-            let mut before = String::new();
-            for (w, at) in words.iter().zip(hit) {
-                row.push(Hits { word: w.to_string(), before: before.clone(), at });
-                before += w;
-                before.push(' ');
-            }
-        }
-        out.push(row);
-    };
+/// A touch on a letter, or a space.
+type Hit = Option<(f32, f32)>;
+
+/// What it costs to leave out a letter or a touch. A touch farther away than that wasn't meant for the letter.
+const GAP: f32 = 2.5;
+
+/// Lines from the app: `s` and a sentence, then what was hit for it: `t` with across and down for a letter, `w` for a space.
+fn read(text: &str, keys: &Keys) -> Vec<Vec<Hits>> {
+    let mut all: Vec<(&str, Vec<Hit>)> = vec![];
     for l in text.lines() {
-        match l.split_once(' ') {
-            Some(("s", s)) => close(now.replace((s, vec![vec![]]))),
-            Some(("t", p)) => {
+        match (l.split_once(' '), all.last_mut()) {
+            (Some(("s", s)), _) => all.push((s, vec![])),
+            (Some(("t", p)), Some(now)) => {
                 let v: Vec<f32> = p.split(' ').filter_map(|n| n.parse().ok()).filter(|v: &f32| v.is_finite()).collect();
-                if let (Some((_, w)), [x, y, ..]) = (&mut now, &v[..]) {
-                    w.last_mut().unwrap().push((*x, *y));
+                if let [x, y, ..] = v[..] {
+                    now.1.push(Some((x, y)));
                 }
             }
-            _ if l == "w" => {
-                if let Some((_, w)) = &mut now {
-                    w.push(vec![]);
-                }
-            }
+            (None, Some(now)) if l == "w" => now.1.push(None),
             _ => {}
         }
     }
-    close(now);
+    all.iter().map(|(s, hit)| split(s, hit, keys)).collect()
+}
+
+/// Which touches belong to which word. Somebody may have hit the space bar in the middle of one, or not at all between two.
+fn split(sentence: &str, hit: &[Hit], keys: &Keys) -> Vec<Hits> {
+    let words = sentence.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
+    // Many put a space after the last word too.
+    let hit = &hit[..hit.iter().rposition(|h| h.is_some()).map_or(0, |i| i + 1)];
+    let mut out: Vec<Hits> = vec![];
+    // Every letter with its word, and None for the spaces
+    let mut meant: Vec<(Option<u8>, usize)> = vec![];
+    let mut before = String::new();
+    for w in words.filter(|w| !fold_all(w).is_empty()) {
+        if !out.is_empty() {
+            meant.push((None, out.len()));
+        }
+        meant.extend(fold_all(w).iter().map(|l| (Some(*l), out.len())));
+        out.push(Hits { word: w.to_string(), before: before.clone(), at: vec![] });
+        before += w;
+        before.push(' ');
+    }
+    let mut whole = vec![true; out.len()];
+    let letters: Vec<Option<u8>> = meant.iter().map(|m| m.0).collect();
+    let pairs = pairs(&letters, hit, keys);
+    // What has no partner belongs where its neighbor before it does.
+    let (mut now, mut next) = (0, 0);
+    for (j, h) in hit.iter().enumerate() {
+        if let Some(p) = pairs.get(next).filter(|p| p.1 == j) {
+            now = meant[p.0].1;
+            next += 1;
+            if h.is_none() {
+                continue;
+            }
+        }
+        match (h, out.get_mut(now)) {
+            (Some(at), Some(o)) => o.at.push(*at),
+            (None, Some(_)) => whole[now] = false,
+            _ => {}
+        }
+    }
+    let mut whole = whole.into_iter();
+    out.retain(|h| whole.next().unwrap() && !h.at.is_empty());
     out
 }
 
-/// Which touch belongs to which letter. Some letters are missing, and some touches are too many.
-fn pairs(letters: &[u8], at: &[(f32, f32)], keys: &Keys) -> Vec<(u8, f32, f32)> {
-    const GAP: f32 = 2.5;
-    let far = |l: u8, p: (f32, f32)| {
-        let k = keys.at[l as usize];
-        (p.0 - k.0).powi(2) + (p.1 - k.1).powi(2)
+/// The letter and the touch that belong together, by their numbers.
+fn pairs(letters: &[Option<u8>], hit: &[Hit], keys: &Keys) -> Vec<(usize, usize)> {
+    let far = |l: Option<u8>, p: Hit| match (l, p) {
+        (Some(l), Some(p)) => {
+            let k = keys.at[l as usize];
+            (p.0 - k.0).powi(2) + (p.1 - k.1).powi(2)
+        }
+        (None, None) => 0.0,
+        _ => 2.0 * GAP,
     };
-    let (n, m) = (letters.len(), at.len());
+    let (n, m) = (letters.len(), hit.len());
     let mut best = vec![vec![0.0f32; m + 1]; n + 1];
     for i in 0..=n {
         for j in 0..=m {
             best[i][j] = match (i, j) {
                 (0, j) => j as f32 * GAP,
                 (i, 0) => i as f32 * GAP,
-                _ => (best[i - 1][j - 1] + far(letters[i - 1], at[j - 1]))
+                _ => (best[i - 1][j - 1] + far(letters[i - 1], hit[j - 1]))
                     .min(best[i - 1][j] + GAP)
                     .min(best[i][j - 1] + GAP),
             };
@@ -91,10 +120,10 @@ fn pairs(letters: &[u8], at: &[(f32, f32)], keys: &Keys) -> Vec<(u8, f32, f32)> 
     }
     let (mut i, mut j, mut out) = (n, m, vec![]);
     while i > 0 && j > 0 {
-        let d = far(letters[i - 1], at[j - 1]);
+        let d = far(letters[i - 1], hit[j - 1]);
         if best[i][j] == best[i - 1][j - 1] + d {
             if d < GAP {
-                out.push((letters[i - 1], at[j - 1].0, at[j - 1].1));
+                out.push((i - 1, j - 1));
             }
             (i, j) = (i - 1, j - 1);
         } else if best[i][j] == best[i - 1][j] + GAP {
@@ -103,11 +132,19 @@ fn pairs(letters: &[u8], at: &[(f32, f32)], keys: &Keys) -> Vec<(u8, f32, f32)> 
             j -= 1;
         }
     }
+    out.reverse();
     out
 }
 
+/// The letters of a word with where they were hit.
+fn matched(h: &Hits, keys: &Keys) -> Vec<(u8, f32, f32)> {
+    let letters: Vec<Option<u8>> = fold_all(&h.word).into_iter().map(Some).collect();
+    let hit: Vec<Hit> = h.at.iter().map(|p| Some(*p)).collect();
+    pairs(&letters, &hit, keys).iter().map(|(i, j)| (letters[*i].unwrap(), h.at[*j].0, h.at[*j].1)).collect()
+}
+
 fn learn(hand: &mut Hand, h: &Hits, keys: &Keys) {
-    for (l, x, y) in pairs(&fold_all(&h.word), &h.at, keys) {
+    for (l, x, y) in matched(h, keys) {
         let k = keys.at[l as usize];
         hand.learn(l, x - k.0, y - k.1);
     }
@@ -133,11 +170,11 @@ fn wrong(words: &Words, hand: Hand, keys: &Keys, h: &[&Hits]) -> u32 {
 
 /// Learns all of it into `hand` in the end.
 pub fn study(words: &Words, keys: &Keys, hand: &mut Hand, text: &str) -> Study {
-    let all = read(text);
+    let all = read(text, keys);
     let (first, second) = all.split_at(all.len() / 2);
     let mut s = Study::default();
     for h in all.iter().flatten() {
-        for (l, x, y) in pairs(&fold_all(&h.word), &h.at, keys) {
+        for (l, x, y) in matched(h, keys) {
             s.letters += 1;
             s.missed += (keys.nearest(x, y) != l) as u32;
         }

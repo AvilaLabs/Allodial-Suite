@@ -37,6 +37,8 @@ def fetch_all():
     if not os.path.exists(raw("aosp_en_US.gz")):
         import base64
         open(raw("aosp_en_US.gz"), "wb").write(base64.b64decode(open(raw("aosp_en_US.b64"), "rb").read()))
+    import gzip
+    open(os.path.join(FOLDER, "aosp.txt"), "wb").write(gzip.open(raw("aosp_en_US.gz")).read())
     fetch("tatoeba.tsv.bz2", "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2")
     fetch("cv-collector.txt", VOICE + "sentence-collector.txt")
     fetch("cv-wiki.txt", VOICE + "wiki.en.rerun-2021-11.txt")

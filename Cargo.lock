@@ -332,6 +332,7 @@ version = "0.0.1"
 name = "suite-keyboard-phone"
 version = "0.0.1"
 dependencies = [
+ "chacha20poly1305",
  "suite-keyboard",
 ]
 
@@ -361,6 +362,16 @@ dependencies = [
  "suite-core",
  "suite-host",
  "suite-messages",
+]
+
+[[package]]
+name = "suite-pay"
+version = "0.0.1"
+dependencies = [
+ "hmac",
+ "secp256k1",
+ "sha2",
+ "suite-core",
 ]
 
 [[package]]

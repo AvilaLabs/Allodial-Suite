@@ -702,9 +702,16 @@ fn storms() {
 #[test]
 fn replaced_twice_during_a_game() {
     let old = Games { kinds: 9, toss: true };
-    for (seed, games) in [(269, Games { kinds: 13, toss: false }), (928, old), (1561, old), (2003, old)] {
+    for (seed, games) in [(269, Games { kinds: 13, toss: false }), (1561, old), (1715, old), (2003, old)] {
         assert!(storm(seed, true, games) > 0, "{seed}: this isn't the storm that it was");
     }
+}
+
+/// Here somebody's notes were set back, and the stream from the other one no longer fitted to them. A message between two others
+/// was skipped, and the writer heard that it had arrived.
+#[test]
+fn nothing_is_skipped_after_an_old_copy() {
+    storm(272, true, ALL);
 }
 
 #[test]

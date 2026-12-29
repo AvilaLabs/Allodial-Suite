@@ -193,6 +193,8 @@ pub struct Contact {
     sent_no: u64,
     confirmed: u64,
     pub(crate) got_no: u64,
+    /// From where on we asked for everything again, because something was missing after it.
+    asked: Option<u64>,
     clock: u64,
     pub log: BTreeMap<(u64, Id), Entry>,
     find: HashMap<Id, u64>,
@@ -484,6 +486,7 @@ impl Contact {
             sent_no: 0,
             confirmed: 0,
             got_no: 0,
+            asked: None,
             clock: 0,
             log: BTreeMap::new(),
             find: HashMap::new(),
@@ -1112,9 +1115,15 @@ impl Phone {
     }
 
     fn push_as(&mut self, i: usize, id: Id, what: What, now: u64) -> Record {
+        let clock = self.contacts[i].tick(now);
+        self.push_at(i, id, what, now, clock, now)
+    }
+
+    /// With a place in the conversation and a time of its own.
+    fn push_at(&mut self, i: usize, id: Id, what: What, now: u64, clock: u64, at: u64) -> Record {
         let c = &mut self.contacts[i];
-        let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock: c.tick(now), at: now, what };
-        (c.sent_no, c.clock) = (r.no, r.clock);
+        let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock, at, what };
+        (c.sent_no, c.clock) = (r.no, c.clock.max(r.clock));
         c.queue.push_back(Waiting::new(r.no, &r.write()));
         self.touch(i);
         r
@@ -1208,13 +1217,14 @@ impl Phone {
         })
     }
 
-    pub fn uploaded(&mut self, n: u32, id: &Id, now: u64, random: Random) {
+    /// Its parts are at the host, so the message goes out. It keeps the place and the time at which it was sent, or it would jump under what
+    /// was written while its parts were on their way.
+    pub fn uploaded(&mut self, n: u32, id: &Id, now: u64) {
         let Ok(i) = self.at(n) else { return };
         let Some(e) = self.contacts[i].entry(id).filter(|e| e.draft).cloned() else { return };
-        self.lift(i, id);
         let (Some(file), Some(what)) = (e.file(), e.what().cloned()) else { return };
         let names: Vec<Name> = file.parts.iter().map(|h| piece_name(&file.seal(), h)).collect();
-        let r = self.push(i, what, now, random);
+        let r = self.push_at(i, *id, what, now, e.clock, e.at);
         self.insert(i, Entry { marks: e.marks.clone(), ..Entry::new(&r, true, now) });
         if names.len() <= COMMON {
             self.announce.push((n, r.no, names));
@@ -1791,6 +1801,20 @@ impl Phone {
             _ => {}
         }
         let (gap, first) = (r.before > c.got_no, c.got_no == 0);
+        // After our notes were set back, the stream of theirs may not fit to what we have of it, and a record in between is
+        // skipped. If the ones after it were taken, it would come too late when it is sent again, and they would hear that
+        // we have it. So we ask for everything from the last one that is certain. If it is missing then as well, they
+        // don't have it either.
+        if let Some(s) = c.session.as_mut().filter(|_| gap && c.asked != Some(c.got_no)) {
+            s.skewed = true;
+            c.asked = Some(c.got_no);
+            if c.hello.is_none() {
+                c.hello = Some((now, self.me.pace * 30));
+            }
+        }
+        if c.session.as_ref().is_some_and(|s| s.skewed) {
+            return;
+        }
         c.got_no = r.no;
         r.clock = r.clock.min(c.tick(now) + CLOCK_JUMP);
         c.clock = c.clock.max(r.clock);

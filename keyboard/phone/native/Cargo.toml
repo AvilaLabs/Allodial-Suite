@@ -11,3 +11,5 @@ crate-type = ["staticlib"]
 
 [dependencies]
 suite-keyboard = { path = "../../core" }
+# What the suite seals with. Only the file with what was learned needs it.
+chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }

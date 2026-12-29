@@ -38,6 +38,13 @@ pub struct Slips {
     pub swapped: f32,
 }
 
+impl Slips {
+    /// For somebody who misses so many keys. Whoever is in a hurry leaves more out too.
+    pub fn with(missed: f32) -> Slips {
+        Slips { missing: 0.004 + 0.12 * missed, extra: 0.003 + 0.05 * missed, swapped: 0.002 + 0.04 * missed }
+    }
+}
+
 #[derive(Clone)]
 pub struct Person {
     /// each thumb's habit, and each key's

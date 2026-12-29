@@ -260,7 +260,7 @@ final class Keys extends View {
     /** The key at a place. There is no gap between them, and a letter reaches as far as the edge if nothing else is there. */
     private Plan.Key at(float x, float y) {
         plan();
-        if (plan == null || y < strip) return null;
+        if (plan == null) return null;
         // Thumbs come down low: a little of the space bar belongs to the letters over it.
         int row = (int) Math.floor((y - y0 - (y - y0 > 2.5f * h ? h * .06f : 0)) / h);
         row = Math.max(plan.digits ? -1 : 0, Math.min(3, row));
@@ -338,8 +338,7 @@ final class Keys extends View {
         // The next finger settles what the ones before it have begun.
         for (Finger f : fingers) {
             if (f.id < 0) continue;
-            if (f.is == GLIDE) return;
-            if (f.is == WAIT || f.is == SPACE || f.is == HOLD) up(f, e.getEventTime());
+            if (f.is == WAIT || f.is == SPACE || f.is == HOLD || f.is == GLIDE) up(f, e.getEventTime());
             if (f.is == LETTER) f.is = DONE;
             if (f.is == DELETE) f.is = DONE;
             if (f.is == SHIFT) shiftUsed = true;
@@ -353,7 +352,9 @@ final class Keys extends View {
         f.at = e.getEventTime();
         f.moved = false;
         touched = Latency.on ? Latency.time(e) : 0;
-        if (f.y < strip) {
+        // A thumb that is a little too high while somebody types means the letter below, and not a word up there.
+        float reach = f.at - lettered < 350 ? .34f : .16f;
+        if (f.y < strip - reach * h) {
             f.key = null;
             f.is = STRIP;
             invalidate();
@@ -370,6 +371,7 @@ final class Keys extends View {
         }
         buzz(k);
         if (heard != null && !k.letter()) heard.other(k.code, f.at);
+        lettered = k.letter() ? f.at : 0;
         if (k.letter()) {
             f.is = LETTER;
             for (Finger o : fingers) if (o.id >= 0 && o.is == SHIFT && typist.shift == Typist.SMALL) typist.shift = Typist.ONCE;
@@ -415,6 +417,7 @@ final class Keys extends View {
     }
 
     private int back0;
+    private long lettered;
 
     private Plan.Key key(int code, Plan.Key or) {
         for (int i = 0; i < plan.keys.size(); i++) if (plan.keys.get(i).code == code) return plan.keys.get(i);
@@ -552,6 +555,16 @@ final class Keys extends View {
                     tick();
                 }
             }
+            case SHIFT -> {
+                // From shift to a letter in one go
+                Plan.Key k = Math.hypot(dx, dy) < .6f * w ? null : at(x, y);
+                if (k != null && k != f.key && (k.letter() || k.code == Plan.SHIFT)) {
+                    f.key = k;
+                    if (k.letter()) typist.shift(Typist.ONCE);
+                    large = true;
+                    invalidate();
+                }
+            }
             case WAIT -> {
                 if (Math.hypot(dx, dy) < .3f * w) return;
                 f.moved = true;
@@ -595,8 +608,16 @@ final class Keys extends View {
             case GLIDE -> {
                 put(f.x, f.y, t);
                 wayEnd = SystemClock.uptimeMillis();
-                typist.glide(way, ways, h / w, large);
                 stale = true;
+                // A thumb in a hurry slips a little on its key. That is a letter and not a way.
+                Plan.Key one = length < 1.25f && t - f.at < 150 ? at(f.downX, f.downY) : null;
+                if (one != null && one.letter()) {
+                    ways = 0;
+                    if (large && typist.shift == Typist.SMALL) typist.shift = Typist.ONCE;
+                    typist.letter((char) one.code, (f.downX - x0) / w, (f.downY - y0) / h);
+                } else {
+                    typist.glide(way, ways, h / w, large);
+                }
             }
             case SPACE -> typist.space();
             case CURSOR -> {
@@ -604,6 +625,10 @@ final class Keys extends View {
                 stale = true;
             }
             case SHIFT -> {
+                if (k.letter()) {
+                    typist.letter((char) k.code, (f.x - x0) / w, (f.y - y0) / h);
+                    typist.shift(Typist.SMALL);
+                }
                 // Held while others came down, it was only for them.
                 if (shiftUsed) typist.shift(Typist.SMALL);
             }

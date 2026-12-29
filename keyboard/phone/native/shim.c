@@ -14,6 +14,8 @@ bool keyboard_glide(void *b, const float *way, size_t n, int32_t how, float tall
 void keyboard_cloud(void *b, uint8_t letter, float *out);
 uint8_t *keyboard_ask(void *b, int32_t what, const uint8_t *arg, size_t len, size_t *out);
 void keyboard_free(uint8_t *p, size_t len);
+uint8_t *keyboard_seal(const uint8_t *key, size_t key_len, const uint8_t *nonce, size_t nonce_len, const uint8_t *plain, size_t len, size_t *out);
+uint8_t *keyboard_unseal(const uint8_t *key, size_t key_len, const uint8_t *file, size_t len, size_t *out);
 
 #define CORE(type, name) JNIEXPORT type JNICALL Java_org_avilalabs_allodialkeyboard_Core_##name
 #define ON(b) ((void *)(intptr_t)(b))
@@ -92,4 +94,37 @@ CORE(jbyteArray, ask)(JNIEnv *env, jclass c, jlong b, jint what, jbyteArray arg)
     if (r) (*env)->SetByteArrayRegion(env, r, 0, (jsize)n, (const jbyte *)out);
     keyboard_free(out, n);
     return r;
+}
+
+static jbyteArray give(JNIEnv *env, uint8_t *out, size_t n) {
+    if (!out) return NULL;
+    jbyteArray r = n < INT32_MAX ? (*env)->NewByteArray(env, (jsize)n) : NULL;
+    if (r) (*env)->SetByteArrayRegion(env, r, 0, (jsize)n, (const jbyte *)out);
+    keyboard_free(out, n);
+    return r;
+}
+
+CORE(jbyteArray, seal)(JNIEnv *env, jclass c, jbyteArray key, jbyteArray nonce, jbyteArray plain) {
+    (void)c;
+    jsize kn = (*env)->GetArrayLength(env, key), nn = (*env)->GetArrayLength(env, nonce), pn = (*env)->GetArrayLength(env, plain);
+    jbyte *k = (*env)->GetByteArrayElements(env, key, NULL), *o = (*env)->GetByteArrayElements(env, nonce, NULL),
+        *p = (*env)->GetByteArrayElements(env, plain, NULL);
+    size_t n = 0;
+    uint8_t *out = k && o && p
+        ? keyboard_seal((uint8_t *)k, (size_t)kn, (uint8_t *)o, (size_t)nn, (uint8_t *)p, (size_t)pn, &n) : NULL;
+    if (k) (*env)->ReleaseByteArrayElements(env, key, k, JNI_ABORT);
+    if (o) (*env)->ReleaseByteArrayElements(env, nonce, o, JNI_ABORT);
+    if (p) (*env)->ReleaseByteArrayElements(env, plain, p, JNI_ABORT);
+    return give(env, out, n);
+}
+
+CORE(jbyteArray, unseal)(JNIEnv *env, jclass c, jbyteArray key, jbyteArray file) {
+    (void)c;
+    jsize kn = (*env)->GetArrayLength(env, key), fn = (*env)->GetArrayLength(env, file);
+    jbyte *k = (*env)->GetByteArrayElements(env, key, NULL), *f = (*env)->GetByteArrayElements(env, file, NULL);
+    size_t n = 0;
+    uint8_t *out = k && f ? keyboard_unseal((uint8_t *)k, (size_t)kn, (uint8_t *)f, (size_t)fn, &n) : NULL;
+    if (k) (*env)->ReleaseByteArrayElements(env, key, k, JNI_ABORT);
+    if (f) (*env)->ReleaseByteArrayElements(env, file, f, JNI_ABORT);
+    return give(env, out, n);
 }

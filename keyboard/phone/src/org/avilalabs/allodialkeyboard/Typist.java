@@ -60,7 +60,7 @@ final class Typist {
     /** The space before the cursor was put there by the keyboard. */
     private boolean spaced;
     /** It was typed, right after a word. A mark that comes now belongs before it. */
-    private boolean loose;
+    private boolean loose, wasLoose;
     /** A sign was written on another page. The next space leads back to the letters. */
     private boolean signed;
     private long space;
@@ -268,6 +268,7 @@ final class Typist {
         boolean up = shift != SMALL;
         if (to == null) return drawn;
         put = null;
+        wasLoose = loose;
         loose = false;
         if (glided) {
             // The word that was glided over is done, and another one begins.
@@ -309,6 +310,7 @@ final class Typist {
     void instead(String s) {
         if (!guess) {
             cut(1);
+            loose = wasLoose;
             sign(s);
             return;
         }
@@ -319,6 +321,7 @@ final class Typist {
             after();
         } else {
             takeBack();
+            loose = wasLoose;
             sign(s);
         }
     }
@@ -403,7 +406,7 @@ final class Typist {
             put = null;
             int n = before.length();
             char last = n > 0 ? before.charAt(n - 1) : 0, over = n > 1 ? before.charAt(n - 2) : 0;
-            if (spaced && !soon) {
+            if (spaced) {
                 // There is one already, from the keyboard itself.
             } else if (guess && soon && last == ' ' && (Character.isLetterOrDigit(over) || "\"')”’".indexOf(over) >= 0) && Set.period(on)) {
                 cut(1);
@@ -482,6 +485,7 @@ final class Typist {
         core.start(before);
         spaced = true;
         loose = false;
+        space = 0;
         to.endBatchEdit();
         fresh();
     }
