@@ -1664,8 +1664,7 @@ impl Call {
         let mut all: Vec<i64> = self.lates.iter().copied().collect();
         all.sort_unstable();
         // A few milliseconds are the pace of sending and not the line.
-        let aim =
-            Some(all[all.len() * 95 / 100]).filter(|a| *a >= 16_000).map_or(0.0, |a| a.min(MOST_BEHIND) as f64);
+        let aim = Some(all[all.len() * 95 / 100]).filter(|a| *a >= 16_000).map_or(0.0, |a| a.min(MOST_BEHIND) as f64);
         // More at once, and less slowly.
         self.behind = if aim > self.behind { aim } else { self.behind + (aim - self.behind) * 0.02 };
     }

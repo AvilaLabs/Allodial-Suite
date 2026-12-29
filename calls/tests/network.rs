@@ -564,3 +564,23 @@ fn the_picture_comes_back() {
         assert!(ups.windows(2).all(|u| u[1] - u[0] >= 14) && ups.len() < 12 && s.made < 2.0, "{all:?} {s:?}");
     }
 }
+
+/// A line that becomes much slower isn't one that somebody else fills. When it was taken for that, four times as much was sent as went through, and
+/// for seconds there was neither a voice nor a picture.
+#[test]
+fn a_line_that_becomes_much_slower() {
+    println!("{}", Sum::HEAD);
+    for (to, seeds) in [(5e5, 1..=6), (3e5, 1..=6)] {
+        for seed in seeds {
+            let mut p = Plan { seed, ..Plan::new(3e6, 40 * MS) };
+            p.up[0].rate = vec![(0, 3e6), (13 * SECOND, to)];
+            let mut w = World::new(p);
+            w.talk(20 * SECOND);
+            let s = w.sum(10 * SECOND, 17 * SECOND);
+            if s.made > 15.0 {
+                println!("{}", s.row(&format!("3 Mbit/s, then {:.0} kbit/s, seed {seed}", to / 1000.0)));
+            }
+            assert!(s.made < 25.0, "seed {seed}: {s:?}");
+        }
+    }
+}

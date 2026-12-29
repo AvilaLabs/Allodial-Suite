@@ -198,12 +198,15 @@ impl Rate {
         if self.bear.is_some() || self.rate > *before * 0.75 {
             return;
         }
-        let (since, then) = *low.get_or_insert((now, queue));
+        let low = low.get_or_insert((now, queue));
+        // How long the queue is becomes known late, so what counts is how long it was at its worst.
+        low.1 = low.1.max(queue);
+        let (since, then) = *low;
         if now < since + 1200 * MS {
             return;
         }
         if queue * 10 < then * 6 {
-            *low = Some((now, queue));
+            *low = (now, queue);
             return;
         }
         // Sending much less hasn't helped, so somebody else fills it. Whoever only gives way ends up with nothing.
@@ -251,6 +254,15 @@ impl Control for Rate {
         let pause = round + 100 * MS;
         if self.against.is_some() {
             self.against_us(now);
+        }
+        // Next to somebody else more goes through if we send more. If it doesn't, the line has become slower and all of the queue is ours. Sending
+        // on like that would drown the voice.
+        let tried = self.bear.map(|b| b.1 + round + 300 * MS).filter(|t| (*t..*t + 1200 * MS).contains(&now));
+        if tried.is_some() && arrived < self.rate * 0.5 {
+            (self.bear, self.against, self.climb, self.full) = (None, None, None, Some(arrived));
+            self.rate = (arrived * DOWN).max(self.least);
+            (self.draining, self.changed, self.before) = (true, now, last);
+            return;
         }
         if queue > bear && (full_window || sudden) {
             let over = (queue - bear / 2).max(0) as f64 / 500_000.0;
