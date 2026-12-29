@@ -38,6 +38,7 @@ fn script(kind: u8) -> (Vec<Vec<u8>>, usize) {
         // Another turn, and then a full pit is taken.
         MANCALA => (ones(&[2, 4, 0, 0]), 0),
         LIAR => ([[2, 4], [3, 4], [4, 5]].iter().map(|b| b.to_vec()).chain([vec![0]]).collect(), 4),
+        SKETCH => (sketch::demo(), 0),
         _ => (vec![], 0),
     }
 }
@@ -140,7 +141,7 @@ mod tests {
 
     #[test]
     fn all_are_there() {
-        for kind in FOUR..=LIAR {
+        for kind in FOUR..=SKETCH {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());

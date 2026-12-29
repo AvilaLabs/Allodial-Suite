@@ -22,6 +22,7 @@ mod list;
 mod mancala;
 mod reversi;
 mod sea;
+mod sketch;
 mod words;
 
 use crate::seal::{hash, Key};
@@ -50,6 +51,7 @@ pub const HUNT: u8 = 12;
 pub const BLOCKS: u8 = 13;
 pub const MANCALA: u8 = 14;
 pub const LIAR: u8 = 15;
+pub const SKETCH: u8 = 16;
 /// Goes up if a rule, the physics of any game or the list of words changes.
 pub const VERSION: u8 = 1;
 
@@ -75,6 +77,7 @@ pub fn name(kind: u8) -> Option<&'static str> {
         BLOCKS => "Letter blocks",
         MANCALA => "Mancala",
         LIAR => "Liar's dice",
+        SKETCH => "Draw and guess",
         _ => return None,
     })
 }
@@ -157,7 +160,8 @@ games!(
     Five(four::Five),
     Words(words::Words),
     Mancala(mancala::Mancala),
-    Liar(liar::Liar)
+    Liar(liar::Liar),
+    Sketch(sketch::Sketch)
 );
 
 impl<T: Rules> Rules for Box<T> {
@@ -195,6 +199,7 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         BLOCKS => Game::Words(words::Words::new(Shape::Tiles, seed)),
         MANCALA => Game::Mancala(Default::default()),
         LIAR => Game::Liar(Default::default()),
+        SKETCH => Game::Sketch(Default::default()),
         _ => return None,
     })
 }

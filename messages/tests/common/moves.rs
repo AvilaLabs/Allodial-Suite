@@ -58,6 +58,22 @@ pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut
             }
             pick(all)
         }
+        16 if get("phase") == "draw" => {
+            let thing = get("choices").split(' ').filter_map(|c| c.split('-').next()?.parse::<u16>().ok()).next()?;
+            let ink = [0x13, 3, 8, 90, 90, 40, 20, 246, 30];
+            let [a, b] = thing.to_be_bytes();
+            let part = [&[1][..], &ink].concat();
+            let last = [&[2, a, b][..], &ink].concat();
+            pick(if nums("parts") == [1] { vec![last] } else { vec![part, last.clone(), last] })
+        }
+        16 => {
+            // Letters from the twelve, each once.
+            let mut left = get("their_letters").as_bytes().to_vec();
+            let n = get("their_word").len();
+            let guess: Vec<u8> = (0..n).map(|_| left.swap_remove(below(left.len()))).collect();
+            let before = get("their_guesses").split(' ').any(|g| g.as_bytes() == guess);
+            Some(if before || below(5) == 0 { vec![4] } else { [&[3][..], &guess].concat() })
+        }
         _ => None,
     }
 }

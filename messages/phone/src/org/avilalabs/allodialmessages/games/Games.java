@@ -7,9 +7,9 @@ import org.json.JSONObject;
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
         SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13,
-        MANCALA = 14, LIAR = 15;
+        MANCALA = 14, LIAR = 15, SKETCH = 16;
     static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
-        MANCALA, LIAR};
+        MANCALA, LIAR, SKETCH};
 
     private Games() { }
 
@@ -32,6 +32,7 @@ final class Games {
             case BLOCKS -> "Letter blocks";
             case MANCALA -> "Mancala";
             case LIAR -> "Liar's dice";
+            case SKETCH -> "Draw and guess";
             default -> "A new game";
         };
     }
@@ -71,6 +72,8 @@ final class Games {
                 "Say how many of a number lie under both cups together. Each bid has to be higher: more dice, or as many of a higher number.",
                 "Ones count as every number, so nobody bids on them.",
                 "If you don't believe a bid, say \"Liar!\" and both cups are lifted. Whoever was wrong loses a die. Without dice you have lost."};
+            case SKETCH -> new String[] {"Pick one of three things and draw it. The other one watches how it came to be and puts the word together from twelve letters.",
+                "Then it is the other way around. There are five guesses for each drawing, and whoever needs fewer wins."};
             default -> new String[0];
         };
     }
@@ -90,6 +93,7 @@ final class Games {
             case BLOCKS -> new BlocksView(on);
             case MANCALA -> new MancalaView(on);
             case LIAR -> new LiarView(on);
+            case SKETCH -> new SketchView(on);
             default -> new FiveView(on);
         };
     }
@@ -148,6 +152,7 @@ final class Games {
             case "words" -> points(v);
             case "stores" -> stores(e, v);
             case "dice" -> LiarView.told(v, name);
+            case "sketch" -> SketchView.over(v, name);
             case "changed" -> won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
             default -> "";
         };
@@ -164,6 +169,7 @@ final class Games {
         if (v.optString("passed").equals("1")) return e.optBoolean("turn") ? name + " had no move." : "You had no move.";
         if (v.optString("phase").equals("place") && e.optBoolean("turn")) return "Drag a ship to move it, tap it to turn it.";
         if (e.optInt("game") == EIGHT) return pool(e, v, name);
+        if (e.optInt("game") == SKETCH) return SketchView.more(e, v, name);
         if (e.optInt("game") == LIAR) return v.optString("phase").equals("show") ? "Both phones are needed for that, so it goes on when " + name + "'s is reached."
             : v.optString("bids").isEmpty() ? LiarView.told(v, name) : "";
         if (v.optString("again").equals("1")) return (e.optBoolean("turn") ? "Into your store, so you go" : "Into the store, so " + name + " goes") + " again.";
