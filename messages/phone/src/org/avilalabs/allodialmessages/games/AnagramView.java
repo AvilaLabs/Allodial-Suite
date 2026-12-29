@@ -123,6 +123,8 @@ final class AnagramView extends WordView {
             else enter();
             return true;
         }
+        // A quick player doesn't wait until the last word has gone back.
+        if (hold > 0) clear();
         int best = -1;
         float near = TILE * .66f;
         for (int i = 0; i < n; i++) {

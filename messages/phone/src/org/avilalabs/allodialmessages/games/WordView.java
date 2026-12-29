@@ -99,9 +99,24 @@ abstract class WordView extends GameView {
 
     @Override boolean whole() { return true; }
 
+    /** Our name while a picture is made, which ends where the lists end. */
+    private String me;
+
+    @Override void picture(String me) {
+        this.me = me;
+        if (me == null) return;
+        traced = null;
+        clear();
+        for (int i = 0; i < 9; i++) moves(1);
+        scroll = 0;
+        count = 1;
+    }
+
     @Override float high() {
-        // The picture of it ends where the buttons begin.
-        return getWidth() == 0 ? 1 : (getHeight() - (over() ? foot : 0)) / (float) getWidth();
+        if (getWidth() == 0) return 1;
+        if (me == null || lying()) return getHeight() / (float) getWidth();
+        RectF b = listBox();
+        return (b.top + Math.min(b.height(), listHigh)) / getWidth();
     }
 
     @Override float cardHigh() { return 1; }
@@ -595,11 +610,11 @@ abstract class WordView extends GameView {
         String us = many(a.length);
         if (lying()) {
             float x = 18 * d, w = columnWide(), y = o.bottom + sp(30);
-            person(c, x + w * .25f, y, w / 2, "You", number(both ? Math.round(mine * n) : mine), us, both && mine >= theirs, seen);
+            person(c, x + w * .25f, y, w / 2, me == null ? "You" : me, number(both ? Math.round(mine * n) : mine), us, both && mine >= theirs, seen);
             person(c, x + w * .75f, y, w / 2, name, both ? number(Math.round(theirs * n)) : "", other, both && theirs >= mine, seen);
         } else {
             float w = (wide() - o.width()) / 2 - 6 * d, y = 4 * d + sp(26);
-            person(c, left() + w / 2, y, w, "You", number(both ? Math.round(mine * n) : mine), us, both && mine >= theirs, seen);
+            person(c, left() + w / 2, y, w, me == null ? "You" : me, number(both ? Math.round(mine * n) : mine), us, both && mine >= theirs, seen);
             person(c, left() + wide() - w / 2, y, w, name, both ? number(Math.round(theirs * n)) : "", other, both && theirs >= mine, seen);
         }
         RectF box = listBox();

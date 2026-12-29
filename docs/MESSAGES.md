@@ -262,7 +262,7 @@ and have to invite again.
 
 ## 9. Games
 
-There are nine: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, and five in a row. A game is a
+There are twelve: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, five in a row, and three with words. A game is a
 card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. You see the moves that were made while you
 were away, one after another.
 
@@ -280,6 +280,22 @@ answered wrong has lost.
 **Balls.** In eight ball and cups a phone sends how you aimed and how hard you played, and not what came of it. Both work out the
 rest with whole numbers, so every phone gets exactly the same shot. A changed program can't invent a result, but it can aim perfectly. In the same way
 nothing stops anybody from asking a chess program.
+
+**Words.** Anagrams, word hunt and letter blocks are played in rounds against the clock. You both get the same letters, and each of you plays
+when it suits. The letters come from a number of each phone, as in a coin toss, so neither of you can choose them, and they are there once the other
+phone has answered. They are drawn again until there are enough words in them that most people know.
+
+When your time is over, your phone sends a hash of the words you found, with a random number in it, and a copy that only it can read. The
+words themselves follow when both of you have played. Until then the other phone knows that you have begun or finished and nothing else. It works out
+all words in the letters by itself, and what you found is one mark for each of them. So a word that isn't there can't be sent, none counts
+twice, and both phones add up the points.
+
+The clock goes on when you leave the app, and what you found up to then stays. There is no second try. But the time is kept by your own phone. A changed
+program or a changed clock can give somebody more of it, and nothing stops anybody from asking a program for the words. Whoever has
+sent the hash and then doesn't like how it went can keep their list to themselves, and the game stays open.
+
+The list has 162,348 words of 3 to 12 letters and takes 375,004 bytes. It is made from SCOWL and ENABLE, and `messages/words` has
+the sources, the license and the program that packs it. Your phone accepts rare and rude words, but it doesn't suggest them when it shows what nobody found.
 
 
 ## 10. What it doesn't stop
@@ -336,7 +352,7 @@ everybody who knows the words can read what you write. [How to run it](../messag
 | Changing and taking back, voice messages, search, forwarding, pinned and muted people | built |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
-| Nine games | built. Eight ball and cups can't be played with a screen reader |
+| Twelve games | built. Eight ball, cups and letter blocks can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |
 | Messages while the app is closed | not built. The app works while it is open |

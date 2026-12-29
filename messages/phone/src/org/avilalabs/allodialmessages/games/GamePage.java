@@ -495,6 +495,8 @@ final class GamePage extends Page {
     /** The board as it is, with who won, as a picture in the conversation. */
     private void picture() {
         int w = 1080, side = 90;
+        String name = on.state().optString("name");
+        board.picture(name.isEmpty() ? "I" : name);
         float high = board.high();
         int bw = Math.round(Math.min(w - 2f * side, 1250 / high)), bh = Math.round(bw * high), h = bh + side * 2 + 300;
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -504,6 +506,7 @@ final class GamePage extends Page {
         c.translate((w - bw) / 2f, side);
         c.scale((float) bw / board.getWidth(), (float) bw / board.getWidth());
         board.paint(c);
+        board.picture(null);
         c.restore();
         int[] s = Games.score(e);
         android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -514,7 +517,6 @@ final class GamePage extends Page {
         p.setTextSize(92);
         p.setLetterSpacing(-.02f);
         // Both see the same picture, so it says it for both.
-        String name = on.state().optString("name");
         c.drawText((name.isEmpty() ? "I" : name) + " won", w / 2f, bh + side + 170, p);
         p.setColor(on.getColor(R.color.dim));
         p.setTextSize(44);
