@@ -1,8 +1,14 @@
 package org.avilalabs.allodialmessages;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -94,7 +100,21 @@ final class Add extends Page {
 
     private void letters() {
         Sheet s = new Sheet(on, "I got an invitation");
-        EditText name = Look.add(s.in, Look.field(on, "Name", false), 14), l = Look.add(s.in, Look.field(on, "Letters of the invitation", true), 10);
+        EditText name = Look.add(s.in, Look.field(on, "Name", false), 14), l = Look.field(on, "Letters of the invitation", true);
+        FrameLayout f = new FrameLayout(on);
+        f.addView(l, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        TextView paste = Look.weight(Look.text(on, "Paste", 15, R.color.accent), 560);
+        paste.setGravity(Gravity.CENTER);
+        paste.setPadding(Look.dp(on, 18), 0, Look.dp(on, 18), 0);
+        paste.setAccessibilityDelegate(Look.BUTTON);
+        Look.press(paste, null, Look.dp(on, 24), () -> l.setText(pasted()));
+        f.addView(paste, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END));
+        l.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence t, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence t, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable t) { paste.setVisibility(t.length() == 0 ? View.VISIBLE : View.GONE); }
+        });
+        Look.add(s.in, f, 10);
         name.setSingleLine();
         Look.add(s.in, Look.text(on, "Your device shows this name when it signs something for them, and they can see it.", 14, R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Add", () -> {
@@ -104,8 +124,18 @@ final class Add extends Page {
             }
             on.act(() -> Core.json("accept", l.getText(), name.getText()), r -> {
                 s.close();
-                instead(new Person(on, r.optInt("n"), Person.FAR));
+                instead(new Talk(on, r.optInt("n")));
             });
         }), 16);
+    }
+
+    /** What was copied last. If words stand around the letters, they are left out. */
+    private String pasted() {
+        ClipData d = on.getSystemService(ClipboardManager.class).getPrimaryClip();
+        CharSequence t = d == null || d.getItemCount() == 0 ? null : d.getItemAt(0).coerceToText(on);
+        String best = "";
+        for (String word : (t == null ? "" : t.toString()).split("\\s+")) if (word.length() > best.length()) best = word;
+        if (best.isEmpty()) on.tell("Copy the invitation first.");
+        return best;
     }
 }

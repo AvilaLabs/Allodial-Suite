@@ -1115,9 +1115,15 @@ impl Phone {
     }
 
     fn push_as(&mut self, i: usize, id: Id, what: What, now: u64) -> Record {
+        let clock = self.contacts[i].tick(now);
+        self.push_at(i, id, what, now, clock, now)
+    }
+
+    /// With a place in the conversation and a time of its own.
+    fn push_at(&mut self, i: usize, id: Id, what: What, now: u64, clock: u64, at: u64) -> Record {
         let c = &mut self.contacts[i];
-        let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock: c.tick(now), at: now, what };
-        (c.sent_no, c.clock) = (r.no, r.clock);
+        let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock, at, what };
+        (c.sent_no, c.clock) = (r.no, c.clock.max(r.clock));
         c.queue.push_back(Waiting::new(r.no, &r.write()));
         self.touch(i);
         r
@@ -1211,13 +1217,14 @@ impl Phone {
         })
     }
 
-    pub fn uploaded(&mut self, n: u32, id: &Id, now: u64, random: Random) {
+    /// Its parts are at the host, so the message goes out. It keeps the place and the time at which it was sent, or it would jump under what
+    /// was written while its parts were on their way.
+    pub fn uploaded(&mut self, n: u32, id: &Id, now: u64) {
         let Ok(i) = self.at(n) else { return };
         let Some(e) = self.contacts[i].entry(id).filter(|e| e.draft).cloned() else { return };
-        self.lift(i, id);
         let (Some(file), Some(what)) = (e.file(), e.what().cloned()) else { return };
         let names: Vec<Name> = file.parts.iter().map(|h| piece_name(&file.seal(), h)).collect();
-        let r = self.push(i, what, now, random);
+        let r = self.push_at(i, *id, what, now, e.clock, e.at);
         self.insert(i, Entry { marks: e.marks.clone(), ..Entry::new(&r, true, now) });
         if names.len() <= COMMON {
             self.announce.push((n, r.no, names));

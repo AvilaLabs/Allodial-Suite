@@ -21,7 +21,7 @@ final class Games {
             case SEA -> "Sea battle";
             case CHESS -> "Chess";
             case CUPS -> "Cups";
-            case DRAUGHTS -> "Draughts";
+            case DRAUGHTS -> "Checkers";
             case REVERSI -> "Reversi";
             case DOTS -> "Dots and boxes";
             case FIVE -> "Five in a row";

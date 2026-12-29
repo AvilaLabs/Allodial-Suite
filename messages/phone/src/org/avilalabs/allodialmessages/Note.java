@@ -72,9 +72,9 @@ final class Note {
 
     String said() {
         return switch (kind) {
-            case "file" -> picture() ? "Picture" : text;
+            case "file" -> picture() ? e.optBoolean("video") ? "Video" : "Photo" : text;
             case "voice" -> "Voice message";
-            case "ask" -> "Prove it: " + text;
+            case "ask" -> "Check who it is: " + text;
             default -> hidden() ? "Hidden message" : text;
         };
     }
@@ -82,6 +82,16 @@ final class Note {
     /** It can be asked for by the screen, and by a job that does it beforehand. */
     synchronized StaticLayout lay(Ink ink, int most) {
         if (layout != null && width == most) return layout;
+        String text = this.text;
+        // One that is longer than a screen is shown in part, and a tap opens all of it.
+        if (long_()) {
+            int end = Math.min(text.length(), LONG), line = 0;
+            for (int i = 0; i < end; i++) if (text.charAt(i) == '\n' && ++line == LINES) end = i;
+            int word = text.lastIndexOf(' ', end);
+            if (word > end - 40 && end < text.length()) end = word;
+            if (end > 0 && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+            text = text.substring(0, end).stripTrailing() + "\u2026\nRead all";
+        }
         CharSequence s = text;
         if (emoji == 0) {
             ArrayList<Integer> at = new ArrayList<>();
@@ -98,6 +108,11 @@ final class Note {
                 for (int i = 0; i < at.size(); i += 2) x.setSpan(new UnderlineSpan(), at.get(i), at.get(i + 1), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 s = x;
             }
+            if (long_()) {
+                SpannableString x = new SpannableString(s);
+                x.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), x.length() - 8, x.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                s = x;
+            }
             int[] l = new int[at.size()];
             for (int i = 0; i < l.length; i++) l[i] = at.get(i);
             links = l;
@@ -109,6 +124,10 @@ final class Note {
         width = most;
         return layout = l;
     }
+
+    private static final int LONG = 1100, LINES = 22;
+
+    boolean long_() { return is("text") && (text.length() > LONG + 300 || text.length() > LINES && text.chars().filter(c -> c == '\n').count() > LINES + 4); }
 
     String link(int i) { return text.substring(links[i], links[i + 1]); }
 

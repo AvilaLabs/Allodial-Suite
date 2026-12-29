@@ -106,7 +106,7 @@ impl Turn<'_> {
             }
             let now = self.now()?;
             let mut p = self.lock();
-            p.uploaded(n, &id, now, random);
+            p.uploaded(n, &id, now);
             self.save(&mut p)?;
             return Ok(true);
         }

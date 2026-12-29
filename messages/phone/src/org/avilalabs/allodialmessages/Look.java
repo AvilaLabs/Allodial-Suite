@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
@@ -76,8 +77,15 @@ final class Look {
         return t;
     }
 
+    private static final android.util.SparseArray<Typeface> FACES = new android.util.SparseArray<>();
+
     static TextView weight(TextView t, int n) {
-        t.setFontVariationSettings("'wght' " + n);
+        Typeface f = FACES.get(n);
+        if (f == null) {
+            // Each of them is made once. To make it for every line of words takes longer than to draw the page.
+            t.setFontVariationSettings("'wght' " + n);
+            FACES.put(n, t.getPaint().getTypeface());
+        } else t.setTypeface(f);
         return t;
     }
 

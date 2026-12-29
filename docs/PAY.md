@@ -1,7 +1,7 @@
 # Allodial Pay
 
 This is the design of payments between two contacts, made on the Bitcoin chain. It is a piece of its own, in the folder `pay`. Messages
-is meant to use it, and another app could. Section 13 says what is built and how it was tested. Nobody outside the project has reviewed it.
+is meant to use it, and another app could. Section 12 says what is built and how it was tested. Nobody outside the project has reviewed it.
 
 **It only works with test coins.** The program knows one network, regtest, which is a chain that somebody makes on their own computer and
 where coins are worth nothing. It has no way to read an address, a block or a message of the real network, and tests check that it refuses them.
@@ -41,7 +41,7 @@ If the chain drops that block, the payment goes back to *On its way*, and the ba
 transactions and the chain, and there is no "paid" flag that could be left over.
 
 **Asking.** A request has an amount and a note. The other person pays it with one tap and the fingerprint, or declines. You can take a request back as long as it
-isn't paid. A request can be paid once. If a payment for it is under way, the only thing you can do is to raise its fee or take it back.
+isn't paid. A request can be paid once. If a payment for it is under way, you can only raise its fee, or take it back once it is stuck.
 
 **Somebody who hasn't switched payments on** sees that you want to send them something. Nothing is signed, and you can cancel it. When their addresses arrive your phone asks you again,
 because the fee may be another by then.
@@ -52,7 +52,7 @@ because the fee may be another by then.
   a later payment, replacing the first one would destroy the later one. So the later one is replaced instead, with a fee that is enough for both.
 - *The receiver* spends the incoming coin to an address of their own with a fee that is enough for both. A miner who wants that fee has to take the payment too.
 
-**Taking it back.** Until it is in a block, the sender can pay the same coins to themselves with a higher fee. Any other wallet can do that, so we don't pretend it is impossible.
+**Taking it back.** Until it is in a block, a sender can pay the same coins to themselves with a higher fee. The app offers that only for a payment that is stuck. Another wallet can do it at any moment, so we don't pretend that it is impossible.
 Our program tells the other phone when it does that. Another program won't, and then the receiver's phone finds out from the chain: it looks for the coins of each payment that isn't settled, and when
 a block has spent them in some other way it says *Taken back*.
 
@@ -68,15 +68,39 @@ keys for messages are in another part of the tree (MESSAGES.md section 2). All o
 
 The phone keeps the private key of this one account, sealed with a key from Android's key store. It doesn't keep the words.
 
-**A new phone gets a new account.** This is why the generation is in the number. If the old phone was stolen, the thief has its account key. The new phone takes the next account,
-which the thief can't work out, and moves the money there as its first step. That is a race with the thief, so the limit of section 9 is what protects you. It also means that two phones never give out the same address,
-even if the first one gave out some that nobody has paid yet.
+**A new phone gets a new account.** This is why the generation is in the number. If the old phone was stolen, the thief has the key of its account. They can't work out the next one from it. It also means that two phones never give out
+the same address, even if the first one gave out some that nobody has paid yet. The new phone keeps looking after the old accounts, since somebody may still pay to an address of them.
 
-**The words alone bring the money back.** The phone goes through the accounts from the first one on, and looks for the first 500 addresses of each in the chain, and for 500 more after
-each one that it finds. So a phone never gives out an address that is more than 500 after the last one that was paid. A person who gives an address to 140 contacts stays far below that. Any other wallet that reads
-BIP86 can do the same if it lets you type the account number and the number of addresses to look for. We compared this with Bitcoin Core.
+Moving the money to the new account costs a fee, so it depends on what happened to the old phone.
+
+- *It was stolen.* Everything moves at once, with a fee that gets it into the next blocks. That is a race with the thief, so the limit of section 9 is what protects you.
+- *It broke, or you have it in your hand.* Old coins are the first to be spent with the next payments. What is left moves by itself when the fee is at 3 satoshis for each virtual byte or below.
 
 What the words don't bring back is who paid what, the notes and the requests. Those are only on the phones, like the messages.
+
+
+### Getting the money with another wallet
+
+The twelve words are enough, without this app. You need a wallet that takes BIP39 words, makes taproot addresses, and lets you type the path yourself.
+
+| | |
+|---|---|
+| Kind of address | taproot, one key (BIP86) |
+| Path of the account on the first phone | `m/86'/1'/806589'` |
+| Second phone, third phone | `m/86'/1'/806590'`, `m/86'/1'/806591'` |
+| Passphrase | none |
+| How many addresses to look for | 500 for receiving and 100 for change |
+| How many accounts to look through | the first ten, and ten more after the last one where you find something |
+
+With Bitcoin Core you use two descriptors for each account, where `KEY` is the private key of the words (`xprv` or `tprv`). `importdescriptors` takes them with a range of `[0,499]` and `[0,99]`.
+
+    tr(KEY/86'/1'/806589'/0/*)
+    tr(KEY/86'/1'/806589'/1/*)
+
+The numbers follow from a rule that the app keeps. It never gives out an address that is more than 499 after the last one that was paid and settled, and it never uses a change address more than 99 after the last one. A phone that went through ten generations without a single payment in any of them would break the last row, and then you look
+through more of them.
+
+This is for test coins. For real ones `1'` would be `0'`.
 
 
 ## 4. What goes through the conversation
@@ -108,7 +132,7 @@ payment is taken back.
 - Exactly one output pays an address that this phone gave to this contact, and the amount is the one that is claimed.
 - Every coin it spends is a taproot coin spent with one signature, and each signature is right for the amounts and scripts that were claimed for the coins.
 - It is final: it can go into the next block and isn't locked to a later one.
-- The fee is at least what the network passes on, and isn't absurd.
+- The fee is at least what the network passes on.
 - If it replaces an earlier version of the payment, it spends at least one of the same coins. So at most one of them can ever count.
 
 A signature covers the amount of each coin (BIP341). So a sender who lies about their coins makes a transaction that no block can hold. But the check doesn't show that the coins exist. That is why the
@@ -151,7 +175,7 @@ What is never possible for any of them is to make the phone show money as receiv
 ## 7. Who learns what
 
 **Your contact** learns the transaction. So they see the coins you paid with, how much change came back, and can follow both on the chain. If a coin came from Ana and you pay Ben with it, Ana sees that it moved, and Ben sees where it came from, though
-neither sees a name. The program tries not to join coins of different contacts (section 10). This is a property of the chain, and the only cure is to pay in another way (section 12).
+neither sees a name. The program tries not to join coins of different contacts (section 10). This is a property of the chain, and the only cure is to pay in another way (section 11).
 
 **The host of the messages** learns nothing new. The records look like all others, and it isn't asked about money.
 
@@ -225,7 +249,7 @@ Every payment needs the fingerprint or the code of the phone. Amounts above a qu
 
 ## 10. Coins, change and fees
 
-Amounts are whole satoshis everywhere, in 64 bits, and adding two of them is checked. There are no fractions, and no floating point.
+Amounts are bitcoin and nothing else, shown as satoshis or as ₿. Inside they are whole satoshis everywhere, in 64 bits, and adding two of them is checked. There is no floating point.
 
 **How large.** A payment with one coin and change takes 154 units of size (virtual bytes), and each further coin 57.5.
 
@@ -249,24 +273,7 @@ more than 1,000. The person can choose another. If it was too low, it can be rai
 **What it won't do.** The fee is never more than the person confirmed. The program signs exactly what was shown on the screen, and if something has changed since, it asks again. Before a transaction is written down it goes through the same checks as one from somebody else.
 
 
-## 11. Prices in dollars
-
-People think in dollars, and the chain only knows bitcoin. A price has to come from somewhere, and whoever is asked for it learns that you have a wallet, and when you use it.
-
-| Where from | What it means |
-|---|---|
-| A website | it learns your internet address, and that you are about to pay |
-| The host of the messages puts one price into the common lane every ten minutes, for everybody | nobody asks, so nobody learns anything. The host can lie about the price |
-| The chain itself | it has no price in it. There are ways to guess one from amounts that people like to send. They are easy to push in one direction |
-| The other person | they have an interest in it |
-| You set it | nobody learns anything, and it gets old |
-
-**First version:** amounts are in bitcoin. If you want to see dollars, you set a price, and the screen shows for how long you have had it. Only the satoshis count, and only they are sent. The dollars never go to the other phone.
-
-**Next:** the second row. It needs a small change to the host. Every phone reads the whole lane anyway, so reading the price tells nobody anything. The app would show it as the host's price, and warn when it jumps by more than a tenth from the last one.
-
-
-## 12. Other ways to move the money
+## 11. Other ways to move the money
 
 The screens and the records above don't know how the money moves. They work with a small interface: give out something that can be paid, say what a payment would cost, make it, check one that came, and say how far it is. The chain is the first one behind it.
 
@@ -282,12 +289,12 @@ The screens and the records above don't know how the money moves. They work with
 For something that should feel like handing over cash, Lightning is the better way once it is set up, and small amounts won't work on the chain when fees are high. The chain is the first step because it needs nobody else, and because the other needs it underneath.
 
 
-## 13. What is built
+## 12. What is built
 
 Nothing yet. This is the design only.
 
 
-## 14. What Allodial Key would need
+## 13. What Allodial Key would need
 
 Nothing here needs it, and nothing is built that assumes it. Now the words are typed into the phone once, and the phone keeps the key of the account.
 
