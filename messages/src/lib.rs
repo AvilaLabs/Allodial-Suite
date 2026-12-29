@@ -5,6 +5,7 @@ pub mod bell;
 pub mod change;
 pub mod device;
 pub mod games;
+pub mod group;
 pub mod hello;
 pub mod invite;
 pub mod old;
