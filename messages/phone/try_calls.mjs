@@ -210,7 +210,7 @@ try {
   await page(link, '');
   // Without this it only rings while the app is open.
   sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (find('Check who it is')) { sh('input keyevent BACK'); await sleep(1200); }
-  await press('Get messages while the app is closed?', 1500); await press('Right away', 2000);
+  await press('Get messages and calls while the app is closed?', 1500); await press('Right away', 2000);
   sh('input keyevent HOME; input keyevent SLEEP'); await sleep(2500);
   await say('call-start|1|1');
   await until('the screen goes on', () => /mWakefulness=Awake/.test(sh('dumpsys power')), 30000);
