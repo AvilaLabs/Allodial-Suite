@@ -287,7 +287,7 @@ and have to invite again.
 
 ## 9. Games
 
-There are thirteen: eight ball, sea battle, chess, four in a row, cups, checkers, reversi, dots and boxes, five in a row, mancala, and three with words. A game is a
+There are fourteen: eight ball, sea battle, chess, four in a row, cups, checkers, reversi, dots and boxes, five in a row, mancala, liar's dice, and three with words. A game is a
 card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. If the other one begins, you
 stay in the conversation until it is your turn. You see the moves that were made while you
 were away, one after another.
@@ -314,6 +314,11 @@ answered wrong has lost.
 **Balls.** In eight ball and cups a phone sends how you aimed and how hard you played, and not what came of it. Both work out the
 rest with whole numbers, so every phone gets exactly the same shot. A changed program can't invent a result, but it can aim perfectly. In the same way
 nothing stops anybody from asking a chess program.
+
+**Dice under a cup.** In liar's dice the dice come from both phones. Before the first round each makes a row of numbers in which every one is the hash of
+the next, and sends the first. When the cups are lifted each phone shows its next number, and the other one checks it. Your dice are a hash of your next
+number, which only your phone knows, and of the one the other side showed last. So nobody can choose their dice, change them after a bid, or work out what
+the other one has. A changed program can only refuse to lift its cup, and then the game stays open.
 
 **Words.** Anagrams, word hunt and letter blocks are played in rounds against the clock. You both get the same letters, and each of you plays
 when it suits. The letters come from a number of each phone, as in a coin toss, so neither of you can choose them, and they are there once the other

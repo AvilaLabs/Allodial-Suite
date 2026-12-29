@@ -617,7 +617,7 @@ impl World {
     }
 }
 
-const ALL: Games = Games { kinds: 14, toss: false };
+const ALL: Games = Games { kinds: 15, toss: false };
 
 /// Gives how many games couldn't be finished.
 fn storm(seed: u64, breaks: bool, games: Games) -> usize {

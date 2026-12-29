@@ -48,6 +48,16 @@ pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut
             pick((0..225).filter(|c| !m.contains(c) && near(c)).map(|c| vec![c as u8]).collect())
         }
         14 => pick(nums("can").into_iter().map(|c| vec![c as u8]).collect()),
+        15 => {
+            let left = nums("left").iter().sum::<i64>() as u8;
+            let last = nums("bids").rchunks(3).next().map_or((0, 6), |b| (b[0] as u8, b[1] as u8));
+            let more = |c: u8, f: u8| (c, f) > last && c <= last.0 + 2;
+            let mut all: Vec<_> = (1..=left).flat_map(|c| (2..=6).map(move |f| (c, f))).filter(|b| more(b.0, b.1)).map(|b| vec![b.0, b.1]).collect();
+            if last.0 > 0 {
+                all.extend(vec![vec![0]; 3 + all.len() / 3]);
+            }
+            pick(all)
+        }
         _ => None,
     }
 }

@@ -17,7 +17,7 @@ final class Tones {
     static final int CLICK = 0, THUMP = 1, POCKET = 2, WOOD = 3, DROP = 4, SPLASH = 5, HIT = 6, CUP = 7, IN = 8, PENCIL = 9, STONE = 10,
         WIN = 11, LOSE = 12, SINK = 13, STRIKE = 14, WHOOSH = 15, TABLE = 16,
         NOPE = 17, FOUND = 18, TICK = 19, TIME = 20,
-        GLASS = 30;
+        GLASS = 30, DICE = 31;
     private static final int RATE = 48000, BLOCK = 480;
     private static final float[][] MADE = new float[48][];
 
@@ -187,6 +187,7 @@ final class Tones {
             case FOUND -> struck(.7f, .04f, 523, .36f, .2f, 1046, .12f, .12f, 2080, .06f, .05f);
             case TICK -> struck(.07f, .3f, 980, .45f, .012f, 1630, .18f, .008f);
             case TIME -> bars(.16f, 523, 392);
+            case DICE -> struck(.09f, .5f, 1380, .4f, .010f, 2540, .24f, .007f, 460, .3f, .012f);
             case GLASS -> struck(.16f, .35f, 2310, .34f, .022f, 3780, .22f, .03f, 5950, .1f, .014f, 640, .3f, .009f);
             case WIN -> bars(.105f, 392, 494, 587, 784);
             default -> bars(.19f, 392, 311);
