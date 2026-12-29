@@ -153,6 +153,8 @@ impl Somebody {
                         println!("a stub of {:?} for {:?}", front.spot, &self.owner.point[..2]);
                     }
                 }
+                // One that only fills a number.
+                Do::Said { body: Some(b), .. } if b == [0] => {}
                 Do::Said { front, id, body: Some(b), twin, .. } => {
                     twins += usize::from(twin);
                     let text = String::from_utf8(b).unwrap();
@@ -333,6 +335,9 @@ impl World {
         let pair = Pair::new(&mut |b| d.fill(b));
         let (by, generation, key) = (mid(&p.owner.point), p.generation, p.key.point);
         let who = Who::Back { by, generation, key, box_key: pair.point, proof };
+        if std::env::var("TELL").is_ok() {
+            println!("{} {i} knocks at {:?}", self.now, &door[..2]);
+        }
         p.caller = Some((Caller::new(group, door, known, who, &mut |b| d.fill(b)), pair.secret()));
         p.save();
     }
@@ -373,7 +378,7 @@ impl World {
         }
         if p.group.is_none() {
             p.read = end;
-        } else if p.group.as_ref().is_some_and(Group::among_them) {
+        } else if p.group.as_ref().is_some_and(|g| g.is_settled(now)) {
             (p.caller, p.old) = (None, None);
         }
     }
@@ -582,7 +587,18 @@ impl World {
 
     /// Whether everybody ended with the same. What isn't so is said.
     fn check(&self) -> Vec<String> {
-        let (mut out, members) = (vec![], self.members());
+        let (mut out, mut members) = (vec![], self.members());
+        // The change that they name was only on phones that are gone too. They have to be invited again.
+        let known = |c: &Cid| self.all.iter().filter_map(|p| p.group.as_ref()).any(|g| g.chain.knows(c));
+        let alone = |i: &usize| {
+            self.all[*i].group.is_none() && self.all[*i].caller.as_ref().is_some_and(|c| !known(&c.0.known))
+        };
+        members.retain(|i| {
+            if alone(i) {
+                println!("{i} names a change that nobody has any more");
+            }
+            !alone(i)
+        });
         let g = |i: usize| self.all[i].group.as_ref().unwrap();
         for &i in &members {
             if self.all[i].group.is_none() {
@@ -663,10 +679,9 @@ impl World {
                 if have(i) && gone.contains(&p.id()) {
                     out.push(format!("{i} was gone and has {text:.20}"));
                 }
-                // What was still on its way when they came in goes to them too.
-                let came = |i: &Mid| Some((self.came.get(text)?, self.added.get(i)?));
-                if have(i) && !there.contains(&p.id()) && came(&p.id()).is_some_and(|(c, a)| c + 60 < *a) && !lost {
-                    let when = (self.came[text], self.added[&p.id()]);
+                // Not even what was still on its way when they came in.
+                if have(i) && !there.contains(&p.id()) {
+                    let when = (self.came.get(text), self.added.get(&p.id()));
                     out.push(format!("{i} came later and has {text:.20}, {when:?}"));
                 }
             }
@@ -791,11 +806,13 @@ fn away(days: u64) {
         w.calm(1000);
         w.quiet(400, 600);
         assert_eq!(w.at_rest(), Vec::<String>::new(), "seed {seed}, {days} days");
-        let g = w.all[2].group.as_ref().unwrap();
+        // Somebody who was removed meanwhile hears that at the door, and has no group any more.
+        let there = w.all[2].group.as_ref().is_some_and(|g| g.is_member());
+        assert_eq!(there, w.members().contains(&2), "seed {seed}, {days} days");
         println!(
             "{days} days, seed {seed}: {} texts, member {}, {} have it all",
             w.texts.len(),
-            g.is_member(),
+            there,
             w.members().len()
         );
     }
@@ -1051,7 +1068,7 @@ fn a_member_who_lies_in_a_storm() {
 /// writes, and reads with every key it ever had.
 fn a_ghost(name: &str, thief: bool) {
     let (mut bad, mut texts, mut saw, mut heard) = (vec![], 0, 0, 0);
-    let t = Trouble { write: 5, phone: 3, ..Default::default() };
+    let t = Trouble { write: 5, phone: 3, change: 1, lose: 2, hide: 2, ..Default::default() };
     for seed in seeds(12) {
         let mut w = World::new(seed, 5, 3);
         w.calm(100);
@@ -1069,7 +1086,7 @@ fn a_ghost(name: &str, thief: bool) {
             let now = w.now;
             w.all[0].group.as_mut().unwrap().wish(Kind::Remove { who: id, upto: 0 }, now);
         }
-        let (mut from, mut wrote) = (w.lane.len(), vec![]);
+        let (mut from, mut wrote, mut known) = (w.lane.len(), vec![], None);
         for k in 0..400 {
             if k < 300 {
                 w.step(&t)
@@ -1077,6 +1094,11 @@ fn a_ghost(name: &str, thief: bool) {
                 w.calm(4)
             }
             let (now, end) = (w.now, w.lane.len());
+            // When somebody had the change that ends what this phone writes.
+            let over = |g: &Group| g.state().member(&id).is_none_or(|m| m.generation > generation);
+            if known.is_none() && w.all.iter().filter_map(|p| p.group.as_ref()).any(over) {
+                known = Some(now);
+            }
             let mut d = Dice(w.d.next());
             let r: Random = &mut |b| d.fill(b);
             let mut spy = w.spy.take().unwrap();
@@ -1114,7 +1136,8 @@ fn a_ghost(name: &str, thief: bool) {
         }
         w.calm(1000);
         w.quiet(500, 600);
-        let late = |t: &str| wrote.iter().any(|(at, x)| x == t && *at > 1_800_000_000 + 100 * 20 + 40 * 10 + 900);
+        let late = |t: &str| wrote.iter().any(|(at, x)| x == t && known.is_none_or(|k| *at > k));
+        println!("{name} {seed}: over after {:?} s", known.map(|k| k - 1_800_002_400));
         let mut c: Vec<String> = vec![];
         for i in w.members() {
             let Some(_) = &w.all[i].group else { continue };
@@ -1124,6 +1147,19 @@ fn a_ghost(name: &str, thief: bool) {
                 c.push(format!("{i} shows what was written long after"));
             }
             w.all[i].view.retain(|_, v| !v.1.starts_with("ghost"));
+        }
+        // The old phone may hear of the change that ends it, and of none after that.
+        let g = w.members().first().and_then(|i| w.all[*i].group.as_ref()).unwrap();
+        let line = g.chain.line();
+        let after = |c: &&Cid| {
+            let up = g.chain.change(c).and_then(|c| g.chain.state_at(&c.up));
+            up.is_some_and(|s| s.ended.iter().any(|e| e.id == id && e.generation >= generation))
+        };
+        let knows = |c: &&Cid| ghost.chain.knows(c) || deaf.chain.knows(c);
+        // That somebody has a new phone is told at a door that they still know.
+        let told = |x: &&Change| !matches!(x.kind, Kind::Phone { .. });
+        for x in line.iter().filter(after).filter(knows).filter_map(|c| g.chain.change(c)).filter(told) {
+            c.push(format!("somebody knows {:.9?} by {} at {}", x.kind, x.by[0], x.clock >> CLOCK_SECOND));
         }
         c.extend(w.at_rest());
         c.truncate(6);

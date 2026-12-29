@@ -2,6 +2,7 @@
 
 use crate::bell::{Ended, Ring};
 use crate::games::{read_lanes, write_lanes, Begins, Lanes, Sent, Start, Turn, MOVE_MOST};
+use crate::group::chain::{Card, Cid, Mid};
 use crate::seal::Point;
 use suite_core::crypto::Seal;
 use suite_core::wire::{Reader, Writer};
@@ -21,6 +22,11 @@ pub const WAVE_MOST: usize = 64;
 /// How long a message can be changed, and how long it can be taken back, in seconds. Both sides count it by the clock of the messages.
 pub const CHANGE_TIME: u64 = 3600;
 pub const TAKE_TIME: u64 = 86_400;
+
+/// How long a question and each of its answers can be, and how many there are.
+pub const QUESTION_MOST: usize = 300;
+pub const ANSWER_MOST: usize = 100;
+pub const ANSWERS: std::ops::RangeInclusive<usize> = 2..=12;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct File {
@@ -112,6 +118,62 @@ pub enum What {
         video: bool,
         ended: Ended,
         seconds: u32,
+    },
+    /// What somebody changed about a group. Every phone writes it down from the chain, and it is never sent.
+    Changed {
+        by: Mid,
+        kind: u8,
+        who: Mid,
+        text: String,
+    },
+    /// Between two: an invitation to a group, the card of the one who says yes, and what they need to be in it.
+    Invite {
+        group: Cid,
+        title: String,
+        people: Vec<String>,
+    },
+    Card {
+        group: Cid,
+        card: Box<Card>,
+    },
+    Welcome {
+        group: Cid,
+        bytes: Vec<u8>,
+    },
+    /// Which of their contacts somebody is. Each mark can only be found by the contact that it is about.
+    Marks(Vec<[u8; 8]>),
+    /// An admin deletes what somebody wrote.
+    Remove {
+        to: Id,
+    },
+    Poll {
+        question: String,
+        answers: Vec<String>,
+        several: bool,
+    },
+    /// `poll` is the start of the hash of the question and the answers, so nobody can be shown another one.
+    Vote {
+        to: Id,
+        poll: [u8; 8],
+        picks: Vec<u8>,
+    },
+    EndPoll {
+        to: Id,
+    },
+    Pin {
+        to: Id,
+        on: bool,
+    },
+    /// Sealed for one member, although all get it.
+    ForOne {
+        to: Mid,
+        once: Point,
+        sealed: Vec<u8>,
+    },
+    /// What was in it: an invitation to be contacts, or the link of another group. It is never sent like this.
+    Offer {
+        group: bool,
+        letters: String,
     },
     /// Something a later version sends.
     Unknown(u8),
@@ -291,6 +353,72 @@ impl What {
                 w.num((*seconds).into());
                 put_maybe(w, ring.as_ref().map(|r| &r[..]));
             }
+            What::Changed { by, kind, who, text } => {
+                w.byte(50);
+                w.raw(by);
+                w.byte(*kind);
+                w.raw(who);
+                w.bytes(text.as_bytes());
+            }
+            What::Invite { group, title, people } => {
+                w.byte(52);
+                w.raw(group);
+                w.bytes(title.as_bytes());
+                w.byte(people.len() as u8);
+                people.iter().for_each(|p| w.bytes(p.as_bytes()));
+            }
+            What::Card { group, card } => {
+                w.byte(53);
+                w.raw(group);
+                card.write(w);
+            }
+            What::Welcome { group, bytes } => {
+                w.byte(54);
+                w.raw(group);
+                w.bytes(bytes);
+            }
+            What::Marks(all) => {
+                w.byte(55);
+                w.byte(all.len() as u8);
+                all.iter().for_each(|m| w.raw(m));
+            }
+            What::Remove { to } => {
+                w.byte(57);
+                w.raw(to);
+            }
+            What::Poll { question, answers, several } => {
+                w.byte(58);
+                w.byte((*several).into());
+                w.bytes(question.as_bytes());
+                w.byte(answers.len() as u8);
+                answers.iter().for_each(|a| w.bytes(a.as_bytes()));
+            }
+            What::Vote { to, poll, picks } => {
+                w.byte(59);
+                w.raw(to);
+                w.raw(poll);
+                w.bytes(picks);
+            }
+            What::EndPoll { to } => {
+                w.byte(60);
+                w.raw(to);
+            }
+            What::Pin { to, on } => {
+                w.byte(61);
+                w.raw(to);
+                w.byte((*on).into());
+            }
+            What::ForOne { to, once, sealed } => {
+                w.byte(62);
+                w.raw(to);
+                w.raw(once);
+                w.bytes(sealed);
+            }
+            What::Offer { group, letters } => {
+                w.byte(63);
+                w.byte((*group).into());
+                w.bytes(letters.as_bytes());
+            }
             What::Unknown(k) => w.byte(*k),
         }
     }
@@ -344,13 +472,36 @@ impl What {
             40 => What::Edit { to: r.array()?, text: text(r, TEXT_MOST, true)? },
             41 => What::TakeBack { to: r.array()? },
             42 => What::Taken,
-            // 43 is a file with words, and 50 to 63 are left for groups.
+            // 43 is a file with words, and 50 to 63 are for groups. 51 and 56 are free.
             44 => What::Call {
                 video: r.byte()? == 1,
                 ended: Ended::from(r.byte()?),
                 seconds: r.num()?.try_into().ok()?,
                 ring: maybe(r)?.map(Box::new),
             },
+            50 => What::Changed { by: r.array()?, kind: r.byte()?, who: r.array()?, text: text(r, 2100, true)? },
+            52 => What::Invite {
+                group: r.array()?,
+                title: text(r, NAME_MOST, false)?,
+                people: (0..r.byte()?).map(|_| text(r, NAME_MOST, false)).collect::<Option<_>>()?,
+            },
+            53 => What::Card { group: r.array()?, card: Box::new(Card::read(r)?) },
+            54 => What::Welcome { group: r.array()?, bytes: r.bytes()?.to_vec() },
+            55 => What::Marks((0..r.byte()?).map(|_| r.array()).collect::<Option<_>>()?),
+            57 => What::Remove { to: r.array()? },
+            58 => {
+                let (several, question, n) = (r.byte()? == 1, text(r, QUESTION_MOST, false)?, r.byte()?);
+                let answers: Vec<String> = (0..n).map(|_| text(r, ANSWER_MOST, false)).collect::<Option<_>>()?;
+                if !ANSWERS.contains(&answers.len()) || question.is_empty() || answers.iter().any(String::is_empty) {
+                    return None;
+                }
+                What::Poll { question, answers, several }
+            }
+            59 => What::Vote { to: r.array()?, poll: r.array()?, picks: r.bytes()?.to_vec() },
+            60 => What::EndPoll { to: r.array()? },
+            61 => What::Pin { to: r.array()?, on: r.byte()? == 1 },
+            62 => What::ForOne { to: r.array()?, once: r.array()?, sealed: r.bytes()?.to_vec() },
+            63 => What::Offer { group: r.byte()? == 1, letters: text(r, 1000, false)? },
             k => {
                 r.0 = &[];
                 What::Unknown(k)

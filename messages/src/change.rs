@@ -89,7 +89,7 @@ impl Entry {
     }
 
     /// Whether it can get another text. That of a file can also be taken away, or be the first one.
-    fn takes(&self, text: &str) -> bool {
+    pub(crate) fn takes(&self, text: &str) -> bool {
         match self.what() {
             Some(What::Text { .. }) => !text.is_empty(),
             Some(What::File { file, .. }) => file.voice.is_none(),
@@ -115,7 +115,7 @@ impl Entry {
     }
 }
 
-fn in_time(e: &Entry, clock: u64, most: u64) -> bool {
+pub(crate) fn in_time(e: &Entry, clock: u64, most: u64) -> bool {
     clock.saturating_sub(e.clock) <= most << CLOCK_SECOND
 }
 
@@ -162,13 +162,13 @@ impl Phone {
         e.edits.push((now, text.clone()));
         self.keep(i, id);
         let r = self.push(i, What::Edit { to: *id, text }, now, random);
-        self.insert(i, Entry::new(&r, true, now));
+        self.insert_change(i, id, &r, now);
         Ok(())
     }
 
     /// It goes from both phones. Whoever has read it has read it.
     pub fn take_back(&mut self, n: u32, id: &Id, now: u64, random: Random) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.with_others(n)?;
         let c = &self.contacts[i];
         let clock = c.tick(now);
         let ours = |e: &&Entry| e.mine && matches!(e.what(), Some(What::Text { .. } | What::File { .. }));
@@ -183,12 +183,13 @@ impl Phone {
         }
         self.empty(i, id);
         let r = self.push(i, What::TakeBack { to: *id }, now, random);
-        self.insert(i, Entry::new(&r, true, now));
+        self.insert_change(i, id, &r, now);
         Ok(())
     }
 
     /// Only its place stays.
-    fn empty(&mut self, i: usize, id: &Id) {
+    pub(crate) fn empty(&mut self, i: usize, id: &Id) {
+        self.forget(i, id);
         let Some(e) = self.contacts[i].entry(id).cloned() else { return };
         self.drop_file(&e);
         if e.mine && !e.edits.is_empty() {
@@ -240,7 +241,7 @@ impl Phone {
     }
 
     pub fn played(&mut self, n: u32, id: &Id) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.with_others(n)?;
         if let Some(e) = self.contacts[i].entry_mut(id).filter(|e| !e.played) {
             e.played = true;
             self.keep(i, id);
@@ -250,10 +251,18 @@ impl Phone {
 
     /// As if it hadn't been looked at.
     pub fn unread(&mut self, n: u32) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.with_others(n)?;
         self.contacts[i].unread = self.contacts[i].unread.max(1);
         self.touch(i);
         Ok(())
+    }
+
+    /// Where a conversation is that isn't with oneself.
+    pub(crate) fn with_others(&self, n: u32) -> Result<usize, Problem> {
+        if n == SELF {
+            return self.at(n);
+        }
+        self.here(n)
     }
 
     pub fn aside(&self, n: u32) -> Aside {

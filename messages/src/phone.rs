@@ -3,11 +3,13 @@
 
 use crate::bell::{is_fresh, Rang};
 use crate::change::{aside_key, Aside, Attached};
+use crate::crowd::{is_group, Among, Crowd, GROUP_PARTS};
 use crate::device::{Answer, Request};
 use crate::games::{self, Begins, Play, Sent, Start, Taken};
+use crate::group::chain::may;
 use crate::hello::{self, hear, say, To};
 use crate::invite::{self, commit, Invitation, Mine};
-use crate::pool::{day_of, Place, Pool, DAY};
+use crate::pool::{day_of, Place, Pool, BACK, DAY};
 use crate::prove;
 use crate::ratchet::Tag;
 use crate::seal::signed;
@@ -27,7 +29,9 @@ const SLOTS: u8 = 8;
 pub const COMMON: usize = 4;
 /// How much is fetched in a day because somebody announced it.
 const COMMON_DAY: usize = 64 << 20;
-const SPARE: usize = 16;
+/// So many parts wait for the next days.
+const LATER_MOST: usize = 256;
+const SPARE: usize = 32;
 /// Of so many games the moves are sent again if the other side has lost something.
 const REMIND_MOST: usize = 12;
 /// The parts of a file under their names, as they are kept and as the host gets them.
@@ -86,6 +90,8 @@ pub enum Note {
     Restored,
     /// A message that couldn't be sent, because it was only on the copy that is gone.
     Again,
+    /// In a group: there was a message, and nobody has its text any more.
+    Missed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +127,8 @@ pub struct Entry {
     pub edits: Vec<(u64, String)>,
     /// Its effect has been seen here.
     pub played: bool,
+    /// In a group: who wrote it, and what the others did with it.
+    pub among: Option<Box<Among>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +159,12 @@ pub enum Standing {
     Copied,
     /// There is nobody else. These are the notes to oneself, which never leave the phone.
     Alone,
+    /// A group that we are in.
+    Group,
+    /// We said yes, or have a new phone, and nobody has let us in yet.
+    Waiting,
+    /// We were in this group and aren't any more.
+    Out,
 }
 
 pub struct Contact {
@@ -166,13 +180,13 @@ pub struct Contact {
     /// Kept until the invitation is over.
     mine: Option<Mine>,
     since: u64,
-    theirs: Option<Point>,
+    pub(crate) theirs: Option<Point>,
     pub(crate) their_generation: u32,
     pub(crate) their_context: String,
     pub(crate) owner: Option<Point>,
     /// The signature for their present key, if it isn't the first one.
     pub(crate) replaced: Option<[u8; 64]>,
-    pair: Key,
+    pub(crate) pair: Key,
     /// The invitation we answer, until they reply.
     answering: Option<Invitation>,
     /// What the invitation we answered committed to.
@@ -198,7 +212,7 @@ pub struct Contact {
     /// Our device's signature for our present key, if this phone replaced another. Every hello has it, since
     /// somebody whose notes were set back doesn't know the key any more.
     moved: Option<[u8; 64]>,
-    needs_device: bool,
+    pub(crate) needs_device: bool,
     hellos: Vec<Tag>,
     pub(crate) session: Option<Session>,
     queue: VecDeque<Waiting>,
@@ -207,11 +221,11 @@ pub struct Contact {
     pub(crate) got_no: u64,
     /// From where on we asked for everything again, because something was missing after it.
     asked: Option<u64>,
-    clock: u64,
+    pub(crate) clock: u64,
     pub log: BTreeMap<(u64, Id), Entry>,
-    find: HashMap<Id, u64>,
+    pub(crate) find: HashMap<Id, u64>,
     pub unread: u32,
-    served: u64,
+    pub(crate) served: u64,
     /// When their owner key came, for the address book.
     pub(crate) added: u64,
     /// Since the program started: which messages changed at which version, and which went away. The last number is up to
@@ -220,6 +234,8 @@ pub struct Contact {
     pub(crate) lifted: (VecDeque<(u64, Id)>, u64),
     /// For each kind of game: how often they won, how often we did, and how often nobody.
     pub score: BTreeMap<u8, [u64; 3]>,
+    /// What makes it a group.
+    pub crowd: Option<Box<Crowd>>,
 }
 
 struct Pending {
@@ -238,16 +254,18 @@ pub struct Phone {
     announce: Vec<(u32, u64, Vec<Name>)>,
     fetch: VecDeque<Name>,
     fetched: (u64, usize),
+    /// Announced on a day on which no more was fetched.
+    later: VecDeque<Name>,
     spare: VecDeque<(Name, Vec<u8>)>,
     /// The pieces that are on this phone.
     pieces: HashSet<Name>,
     /// Everything was read once since the program started.
-    caught: bool,
+    pub(crate) caught: bool,
     /// The names of first words, for a day.
     tags: HashMap<Tag, (usize, Word)>,
     tags_for: Option<u64>,
     pub(crate) changed: BTreeMap<String, Option<Vec<u8>>>,
-    dirty: BTreeSet<u32>,
+    pub(crate) dirty: BTreeSet<u32>,
     pub(crate) me_dirty: bool,
     pool_kept: Place,
     turns: u64,
@@ -269,6 +287,9 @@ pub struct Phone {
     pub(crate) rang: Vec<Rang>,
     /// The last calls that came in.
     pub(crate) rung: std::collections::VecDeque<Id>,
+    /// The hours of the last second page of the book.
+    pub(crate) page_slot: u64,
+    pub(crate) page_tried: u64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -362,6 +383,7 @@ impl Entry {
             wanted: false,
             edits: vec![],
             played: false,
+            among: None,
         }
     }
 
@@ -428,7 +450,10 @@ impl Entry {
         w.num(self.proof_at);
         w.bytes(self.signature.as_ref().map_or(&[], |s| &s[..]));
         w.bytes(&self.play.as_ref().map(|p| p.write()).unwrap_or_default());
-        w.byte(u8::from(self.draft) << 1 | u8::from(self.wanted) << 2);
+        w.byte(u8::from(self.draft) << 1 | u8::from(self.wanted) << 2 | u8::from(self.among.is_some()) << 3);
+        if let Some(a) = &self.among {
+            w.bytes(&a.write());
+        }
         if self.played || !self.edits.is_empty() {
             w.byte(self.played.into());
             for (at, text) in &self.edits {
@@ -449,7 +474,8 @@ impl Entry {
             1 => Body::Note(Note::Gap),
             2 => Body::Note(Note::NewPhone),
             3 => Body::Note(Note::Restored),
-            _ => Body::Note(Note::Again),
+            4 => Body::Note(Note::Again),
+            _ => Body::Note(Note::Missed),
         };
         for m in &mut e.marks {
             *m = String::from_utf8(r.bytes()?.to_vec()).ok()?;
@@ -464,6 +490,9 @@ impl Entry {
         }
         let flags = r.byte()?;
         (e.draft, e.wanted) = (flags & 2 != 0, flags & 4 != 0);
+        if flags & 8 != 0 {
+            e.among = Some(Box::new(Among::read(r.bytes()?)?));
+        }
         // Notes of the first version end here.
         e.played = r.byte().unwrap_or_default() == 1;
         while !r.is_empty() {
@@ -474,7 +503,7 @@ impl Entry {
 }
 
 impl Contact {
-    fn new(n: u32, name: &str, context: String, first: bool, now: u64) -> Contact {
+    pub(crate) fn new(n: u32, name: &str, context: String, first: bool, now: u64) -> Contact {
         Contact {
             n,
             name: clean(name, false).chars().take(NAME_MOST / 4).collect(),
@@ -522,6 +551,7 @@ impl Contact {
             touched: HashMap::new(),
             lifted: (VecDeque::new(), 0),
             score: BTreeMap::new(),
+            crowd: None,
         }
     }
 
@@ -542,6 +572,8 @@ impl Contact {
     pub fn standing(&self) -> Standing {
         if self.is_alone() {
             Standing::Alone
+        } else if let Some(w) = &self.crowd {
+            w.standing(self.needs_device)
         } else if self.used {
             Standing::Used
         } else if self.copied {
@@ -570,7 +602,8 @@ impl Contact {
     }
 
     pub(crate) fn tick(&self, now: u64) -> u64 {
-        (self.clock + 1).max(now << CLOCK_SECOND)
+        let theirs = self.crowd.as_ref().map_or(0, |w| w.clock(now));
+        (self.clock + 1).max(now << CLOCK_SECOND).max(theirs)
     }
 
     /// When it came, if that was long after the time it claims or the place it took.
@@ -580,6 +613,9 @@ impl Contact {
     }
 
     pub(crate) fn settled(&self, e: &Entry) -> bool {
+        if let Some(w) = &self.crowd {
+            return !e.draft && w.at_host(e);
+        }
         !e.draft && (!e.mine || e.no <= self.confirmed)
     }
 
@@ -594,6 +630,8 @@ impl Contact {
             State::Theirs
         } else if e.draft {
             State::OnItsWay
+        } else if let Some(w) = &self.crowd {
+            w.state(e)
         } else if e.no <= self.confirmed {
             State::Arrived
         } else if self.session.as_ref().is_some_and(|s| s.sure && s.reached(&self.queue, e.no)) {
@@ -853,6 +891,7 @@ impl Phone {
             announce: vec![],
             fetch: VecDeque::new(),
             fetched: (0, 0),
+            later: VecDeque::new(),
             spare: VecDeque::new(),
             pieces: HashSet::new(),
             caught: false,
@@ -874,6 +913,8 @@ impl Phone {
             book_tried: 0,
             rang: vec![],
             rung: Default::default(),
+            page_slot: 0,
+            page_tried: 0,
         }
     }
 
@@ -890,11 +931,14 @@ impl Phone {
         p.announce = announce;
         // What was announced is fetched after a restart too, whether or not it is for us. Otherwise the host could tell.
         p.fetch = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
+        // Versions before groups end here.
+        p.later = (0..r.num().unwrap_or(0)).map(|_| r.array()).collect::<Option<_>>()?;
         for (k, v) in &all {
             if k.starts_with("c/") {
                 p.contacts.push(Contact::read(v)?);
             }
         }
+        let mut groups = BTreeMap::new();
         for (k, v) in all {
             if let Some(rest) = k.strip_prefix("e/") {
                 let n = u32::from_str_radix(rest.split('/').next()?, 16).ok()?;
@@ -903,11 +947,23 @@ impl Phone {
                 let e = Entry::read(&v)?;
                 c.find.insert(e.id, e.clock);
                 c.log.insert((e.clock, e.id), e);
+            } else if let Some(rest) = k.strip_prefix("g/") {
+                let (n, name) = rest.split_once('/')?;
+                groups
+                    .entry(u32::from_str_radix(n, 16).ok()?)
+                    .or_insert_with(BTreeMap::new)
+                    .insert(name.to_string(), v);
             } else if k.starts_with("old/") {
                 p.old.insert(k, v);
             } else if let Some(n) = k.strip_prefix("a/") {
                 p.asides.insert(u32::from_str_radix(n, 16).ok()?, Aside::read(&v)?);
             }
+        }
+        for (n, notes) in groups {
+            p.contacts.iter_mut().find(|c| c.n == n)?.crowd = Some(Box::new(Crowd::open(notes)?));
+        }
+        if p.contacts.iter().any(|c| is_group(c.n) != c.crowd.is_some()) {
+            return None;
         }
         let files = p.contacts.iter().flat_map(|c| c.log.values()).filter_map(Entry::file);
         let files = files.chain(p.asides.values().flat_map(|a| a.tray.iter().map(|t| &t.file)));
@@ -922,8 +978,13 @@ impl Phone {
     /// the host would see that something had happened. Parts of files never come alone.
     pub fn changes(&mut self) -> Vec<(String, Option<Vec<u8>>)> {
         for n in std::mem::take(&mut self.dirty) {
-            if let Some(c) = self.contacts.iter().find(|c| c.n == n) {
-                self.changed.insert(contact_key(n), Some(c.write()));
+            if let Some(c) = self.contacts.iter_mut().find(|c| c.n == n) {
+                let own = c.write();
+                if c.crowd.as_mut().is_none_or(|w| w.is_new(1, &own)) {
+                    self.changed.insert(contact_key(n), Some(own));
+                }
+                let crowd = c.crowd.as_mut().map(|w| w.changes()).unwrap_or_default();
+                self.changed.extend(crowd.into_iter().map(|(k, v)| (format!("g/{n:08x}/{k}"), v)));
             }
         }
         if std::mem::take(&mut self.me_dirty) {
@@ -937,6 +998,8 @@ impl Phone {
             }
             w.num(self.fetch.len() as u64);
             self.fetch.iter().for_each(|n| w.raw(n));
+            w.num(self.later.len() as u64);
+            self.later.iter().for_each(|n| w.raw(n));
             self.changed.insert("me".into(), Some(w.0));
         }
         // Blocks that aren't for us change only the place. It is enough to write that down now and then.
@@ -991,6 +1054,9 @@ impl Phone {
         if n == SELF {
             return Err("This takes another person.");
         }
+        if is_group(n) {
+            return Err("This doesn't work in a group.");
+        }
         self.here(n)
     }
 
@@ -1040,7 +1106,7 @@ impl Phone {
     // ---- adding somebody --------------------------------------------------------------------------------
 
     fn add(&mut self, name: &str, first: bool, now: u64, random: Random) -> Result<usize, Problem> {
-        if self.contacts.iter().filter(|c| !c.is_alone()).count() >= CONTACTS_MOST {
+        if self.contacts.iter().filter(|c| !c.is_alone() && c.crowd.is_none()).count() >= CONTACTS_MOST {
             return Err("There is room for 140 contacts in this version.");
         }
         let n = self.me.next_contact;
@@ -1147,6 +1213,19 @@ impl Phone {
     /// Takes the contact away, with all messages.
     pub fn remove(&mut self, n: u32) -> Result<(), Problem> {
         let i = self.here(n)?;
+        if self.contacts[i]
+            .crowd
+            .as_ref()
+            .is_some_and(|w| w.group.as_ref().is_some_and(|g| g.is_member() && !w.alone()))
+        {
+            return Err("Leave the group first.");
+        }
+        for k in self.contacts[i].crowd.iter().flat_map(|w| w.names_of_notes()) {
+            self.changed.insert(format!("g/{n:08x}/{k}"), None);
+        }
+        for w in self.contacts.iter_mut().filter_map(|c| c.crowd.as_mut()) {
+            w.without(n);
+        }
         let ids: Vec<Id> = self.contacts[i].find.keys().copied().collect();
         ids.iter().for_each(|id| self.erase(i, id));
         let front = format!("old/{n:08x}/");
@@ -1190,9 +1269,15 @@ impl Phone {
     /// Makes the record and puts it into the queue. The number goes up with the time, so a phone whose
     /// notes were set back doesn't use one twice.
     pub(crate) fn push(&mut self, i: usize, what: What, now: u64, random: Random) -> Record {
+        let id = self.new_id(i, random);
+        self.push_as(i, id, what, now)
+    }
+
+    /// In a group the number of a message shows that its writer made it.
+    fn new_id(&self, i: usize, random: Random) -> Id {
         let mut id = [0; 16];
         random(&mut id);
-        self.push_as(i, id, what, now)
+        self.contacts[i].crowd.as_ref().map_or(id, |w| w.id(&id))
     }
 
     pub(crate) fn push_as(&mut self, i: usize, id: Id, what: What, now: u64) -> Record {
@@ -1206,6 +1291,12 @@ impl Phone {
         let c = &mut self.contacts[i];
         if c.is_alone() {
             c.clock = c.clock.max(clock);
+            self.touch(i);
+            return Record { id, no: 0, before: 0, clock, at, what };
+        }
+        if let Some(w) = &mut c.crowd {
+            c.clock = c.clock.max(clock);
+            w.say(&id, &what, clock, at);
             self.touch(i);
             return Record { id, no: 0, before: 0, clock, at, what };
         }
@@ -1225,20 +1316,23 @@ impl Phone {
         if text.len() > TEXT_MOST {
             return Err("This is too long for one message. Send it as a file.");
         }
-        let How { reply, effect, gone } = how;
+        self.may_say(i, may::WRITE)?;
+        let How { reply, effect, gone } = self.how(i, how);
         let effect = if n == SELF { 0 } else { effect };
         let r = self.push(i, What::Text { text, reply, effect, gone }, now, random);
-        self.insert(i, Entry::new(&r, true, now));
+        self.insert_own(i, &r, now);
         Ok(r.id)
     }
 
     pub fn react(&mut self, n: u32, to: Id, mark: &str, now: u64, random: Random) -> Result<(), Problem> {
         let i = self.here(n)?;
         let mark: String = clean(mark, false).chars().take(8).collect();
+        self.may_say(i, 0)?;
         let e = self.contacts[i].entry_mut(&to).filter(|e| e.what() != Some(&What::Taken));
         e.ok_or("This message isn't here any more.")?.marks[0] = mark.clone();
         self.keep(i, &to);
-        self.push(i, What::React { to, mark }, now, random);
+        let r = self.push(i, What::React { to, mark }, now, random);
+        self.did_own(i, &r, now);
         Ok(())
     }
 
@@ -1270,8 +1364,9 @@ impl Phone {
         now: u64,
         random: Random,
     ) -> Result<Id, Problem> {
-        self.here(n)?;
+        let i = self.here(n)?;
         words(text)?;
+        self.may_say(i, may::WRITE)?;
         let (file, parts) = Phone::cut(like, bytes, random)?;
         self.changed.extend(parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))));
         self.send_cut(n, file, text, how, now, random)
@@ -1309,25 +1404,32 @@ impl Phone {
         random: Random,
     ) -> Result<Id, Problem> {
         let (i, text) = (self.here(n)?, words(text)?);
+        self.may_say(i, may::WRITE)?;
+        self.fits(i, &file)?;
         self.have(&file);
-        let mut id = [0; 16];
-        random(&mut id);
+        let id = self.new_id(i, random);
         self.send_whole(i, id, file, text, how, now);
         Ok(id)
     }
 
-    fn have(&mut self, file: &File) {
+    pub(crate) fn have(&mut self, file: &File) {
         self.pieces.extend(file.parts.iter().map(|h| piece_name(&file.seal(), h)));
     }
 
     fn send_whole(&mut self, i: usize, id: Id, file: File, text: String, how: How, now: u64) {
         let c = &mut self.contacts[i];
         c.clock = c.tick(now);
+        let (mut file, how) = (file, self.how(i, how));
+        let c = &mut self.contacts[i];
+        if let (Some(p), true) = (&mut file.picture, c.crowd.is_some()) {
+            Crowd::small(p);
+        }
         let text = if file.voice.is_none() { text } else { String::new() };
         let (alone, effect) = (c.is_alone(), if c.is_alone() { 0 } else { how.effect });
         let what = What::File { file, reply: how.reply, gone: how.gone, text, effect };
         let r = Record { id, no: 0, before: 0, clock: c.clock, at: now, what };
-        self.insert(i, Entry { draft: !alone, ..Entry::new(&r, true, now) });
+        let among = self.own_among(i);
+        self.insert(i, Entry { draft: !alone, among, ..Entry::new(&r, true, now) });
         self.touch(i);
     }
 
@@ -1337,8 +1439,9 @@ impl Phone {
         if self.aside(n).tray.len() >= TRAY_MOST {
             return Err("Up to 20 at once.");
         }
-        let mut id = [0; 16];
-        random(&mut id);
+        let i = self.here(n)?;
+        self.fits(i, &file)?;
+        let id = self.new_id(i, random);
         self.set_aside(n, |a| a.tray.push(Attached { id, file: file.clone() }))?;
         self.have(&file);
         Ok(id)
@@ -1355,6 +1458,7 @@ impl Phone {
     /// effect with the last.
     pub fn send_tray(&mut self, n: u32, ids: &[Id], text: &str, how: How, now: u64) -> Result<(), Problem> {
         let (i, text, mut tray) = (self.here(n)?, words(text)?, self.aside(n).tray);
+        self.may_say(i, may::WRITE)?;
         let mut files = vec![];
         for id in ids {
             let k = tray.iter().position(|t| t.id == *id).ok_or("This isn't attached any more.")?;
@@ -1386,13 +1490,16 @@ impl Phone {
     /// Its parts are at the host, so the message goes out. It keeps the place and the time at which it was sent, or it would jump under what
     /// was written while its parts were on their way.
     pub fn uploaded(&mut self, n: u32, id: &Id, now: u64) {
-        let Ok(i) = self.at(n) else { return };
+        let Ok(i) = self.here(n) else { return };
         let Some(e) = self.contacts[i].entry(id).filter(|e| e.draft).cloned() else { return };
         let (Some(file), Some(what)) = (e.file(), e.what().cloned()) else { return };
         let names: Vec<Name> = file.parts.iter().map(|h| piece_name(&file.seal(), h)).collect();
         let r = self.push_at(i, *id, what, now, e.clock, e.at);
-        self.insert(i, Entry { marks: e.marks.clone(), ..Entry::new(&r, true, now) });
-        if names.len() <= COMMON {
+        self.insert(i, Entry { marks: e.marks.clone(), among: e.among.clone(), ..Entry::new(&r, true, now) });
+        if let Some(w) = &mut self.contacts[i].crowd {
+            debug_assert!(names.len() <= GROUP_PARTS);
+            w.announce.push((*id, names));
+        } else if names.len() <= COMMON {
             self.announce.push((n, r.no, names));
             self.me_dirty = true;
         }
@@ -1684,6 +1791,9 @@ impl Phone {
             self.drop_edits(i, id);
         }
         self.drop_file(&e);
+        if let Some(w) = &mut self.contacts[i].crowd {
+            w.erased(*id);
+        }
     }
 
     pub(crate) fn drop_file(&mut self, e: &Entry) {
@@ -1711,7 +1821,8 @@ impl Phone {
                 })
                 .collect();
             new.iter().for_each(|id| self.keep(i, id));
-            if self.contacts[i].unread > 0 {
+            let called = self.contacts[i].crowd.as_mut().is_some_and(|w| std::mem::take(&mut w.called) > 0);
+            if self.contacts[i].unread > 0 || called {
                 self.contacts[i].unread = 0;
                 self.touch(i);
             }
@@ -1741,7 +1852,7 @@ impl Phone {
 
     /// Fetches a file for us alone. The host sees that.
     pub fn want(&mut self, n: u32, id: &Id) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.here(n)?;
         let e = self.contacts[i].entry_mut(id).ok_or("This message isn't here any more.")?;
         let f = e.file().ok_or("This isn't a file.")?.clone();
         e.wanted = true;
@@ -1792,9 +1903,12 @@ impl Phone {
             self.fetched = (now / DAY, 0);
         }
         while let Some(name) = r.array::<32>() {
-            let known = self.pieces.contains(&name) || self.fetch.contains(&name);
-            if !known && self.fetched.1 < COMMON_DAY && self.fetch.len() < COMMON_DAY >> 20 {
+            let known = [&self.fetch, &self.later].iter().any(|q| q.contains(&name)) || self.pieces.contains(&name);
+            if !known && self.fetched.1 + (self.fetch.len() << 20) < COMMON_DAY {
                 self.fetch.push_back(name);
+                self.me_dirty = true;
+            } else if !known && self.later.len() < LATER_MOST {
+                self.later.push_back(name);
                 self.me_dirty = true;
             }
         }
@@ -1804,6 +1918,10 @@ impl Phone {
     // ---- reading ----------------------------------------------------------------------------------------
 
     pub fn ask(&mut self, now: u64) -> Vec<(Name, u32)> {
+        if day_of(self.pool.read_to()) + BACK <= now / DAY {
+            // Some of what the groups said is gone. They have to tell us how things are now.
+            self.gone_long();
+        }
         self.pool.ask(now)
     }
 
@@ -1825,6 +1943,7 @@ impl Phone {
                     self.touch(i);
                 }
             }
+            self.look_crowds(putting.as_ref());
             self.announce_now(random);
         }
         all
@@ -1839,6 +1958,12 @@ impl Phone {
             self.pending = None;
         }
         for i in 0..self.contacts.len() {
+            if self.contacts[i].crowd.is_some() {
+                if self.crowd_block(i, at, &tag, block, now, random) {
+                    return;
+                }
+                continue;
+            }
             let c = &mut self.contacts[i];
             if c.hellos.contains(&tag) {
                 return;
@@ -1911,6 +2036,9 @@ impl Phone {
 
     /// "It was me." The conversation goes on here with a new session.
     pub fn go_on(&mut self, n: u32) -> Result<(), Problem> {
+        if is_group(n) {
+            return self.crowd_goes_on(n);
+        }
         let i = self.at(n)?;
         self.contacts[i].copied = false;
         self.contacts[i].hello = Some((0, self.me.pace * 30));
@@ -2068,7 +2196,19 @@ impl Phone {
                 let fresh = is_fresh(&r, now);
                 self.called(i, r, fresh, now);
             }
-            What::Ask { .. } | What::Taken | What::Unknown(_) => {
+            What::Card { group, card } => self.took_card(i, group, card, now),
+            What::Welcome { group, bytes } => self.took_welcome(i, group, bytes, now, random),
+            // These make no sense between two.
+            What::Changed { .. }
+            | What::Marks(_)
+            | What::Remove { .. }
+            | What::Poll { .. }
+            | What::Vote { .. }
+            | What::EndPoll { .. }
+            | What::Pin { .. }
+            | What::ForOne { .. }
+            | What::Offer { .. } => {}
+            What::Ask { .. } | What::Taken | What::Unknown(_) | What::Invite { .. } => {
                 c.unread += 1;
                 self.insert(i, Entry::new(&r, false, now));
             }
@@ -2077,7 +2217,7 @@ impl Phone {
         self.touch(i);
     }
 
-    fn use_spare(&mut self, f: Option<File>) {
+    pub(crate) fn use_spare(&mut self, f: Option<File>) {
         for name in f.iter().flat_map(|f| f.parts.iter().map(|h| piece_name(&f.seal(), h))) {
             if let Some(k) = self.spare.iter().position(|(n, _)| *n == name) {
                 let (_, body) = self.spare.remove(k).expect("just found");
@@ -2247,6 +2387,7 @@ impl Phone {
     /// `changes` has to be written down before it is put.
     pub fn putting(&mut self, now: u64, random: Random) -> (Name, Key, u32, Vec<u8>) {
         if self.pending.is_none() {
+            self.crowds(now, random);
             let (tag, block) = self.next_block(now, random);
             self.pending = Some(Pending { tag, block });
         }
@@ -2268,6 +2409,9 @@ impl Phone {
             if c.copied || c.needs_device || c.used {
                 return false;
             }
+            if let Some(w) = &c.crowd {
+                return w.wants(now);
+            }
             c.hello.is_some_and(|(at, _)| at <= now && c.theirs.is_some())
                 || c.session.as_ref().is_some_and(|s| s.sure && c.hello.is_none() && s.wants(&c.queue))
         };
@@ -2277,7 +2421,11 @@ impl Phone {
         // Loose ones take turns with the contacts, so nobody can hold those up by answering an old invitation again and again.
         if let (Some(i), true) = (next, self.loose.is_empty() || self.turns.is_multiple_of(2)) {
             self.contacts[i].served = self.turns;
-            if self.contacts[i].hello.is_some() {
+            if self.contacts[i].crowd.is_some() {
+                if let Some(b) = self.crowd_next(i, now, random) {
+                    return b;
+                }
+            } else if self.contacts[i].hello.is_some() {
                 if let Some(b) = self.greet(i, now, random) {
                     return b;
                 }
@@ -2285,6 +2433,17 @@ impl Phone {
                 self.touch(i);
                 let (read, c) = (self.pool.read_to(), &mut self.contacts[i]);
                 return c.session.as_mut().expect("ready").seal(&c.queue, read, now, random);
+            }
+        }
+        if self.loose.is_empty() {
+            // A group can use a block that would say nothing.
+            let could = |c: &Contact| !c.needs_device && c.crowd.as_ref().is_some_and(|w| w.could(now));
+            let all = (0..self.contacts.len()).filter(|i| could(&self.contacts[*i]));
+            if let Some(i) = all.min_by_key(|i| self.contacts[*i].served) {
+                self.contacts[i].served = self.turns;
+                if let Some(b) = self.crowd_next(i, now, random) {
+                    return b;
+                }
             }
         }
         let block = self.loose.pop_front().unwrap_or_else(|| {
@@ -2308,6 +2467,15 @@ impl Phone {
             }
             !there
         });
+        for c in &mut self.contacts {
+            if let Some(w) = &mut c.crowd {
+                let new = w.announced(&c.log, &c.find);
+                if !new.is_empty() {
+                    self.dirty.insert(c.n);
+                }
+                ready.extend(new);
+            }
+        }
         for names in ready {
             let mut salt = [0; 24];
             random(&mut salt);
@@ -2323,6 +2491,7 @@ impl Phone {
     /// Deletes what disappears, ends old invitations, and seals old messages.
     pub fn tick(&mut self, now: u64, random: Random) {
         for i in (0..self.contacts.len()).filter(|i| !self.contacts[*i].is_alone()).collect::<Vec<_>>() {
+            self.begin_to_go(i, now);
             self.drop_gone(i, now);
             let c = &mut self.contacts[i];
             if c.mine.is_some() && now > c.since + INVITATION_DAYS * DAY {
@@ -2333,6 +2502,12 @@ impl Phone {
         }
         if !self.shown.is_empty() && now >= self.shown_until {
             self.close_old();
+        }
+        if self.fetched.0 != now / DAY {
+            self.fetched = (now / DAY, 0);
+            let n = self.later.len().min((COMMON_DAY >> 20).saturating_sub(self.fetch.len()));
+            self.fetch.extend(self.later.drain(..n));
+            self.me_dirty |= n > 0;
         }
         self.seal_old(now, random);
     }
@@ -2352,6 +2527,7 @@ impl Phone {
     fn drop_gone(&mut self, i: usize, now: u64) {
         let gone = self.contacts[i].log.values().filter(|e| e.gone_at.is_some_and(|g| g <= now));
         for id in gone.map(|e| e.id).collect::<Vec<_>>() {
+            self.forget(i, &id);
             self.erase(i, &id);
         }
     }
@@ -2370,12 +2546,16 @@ impl Phone {
     }
 
     pub fn moved(&mut self, n: u32, a: &Answer) -> Result<(), Problem> {
-        let i = self.at(n)?;
+        let i = self.here(n)?;
         let c = &mut self.contacts[i];
         let q = Request::Replace { context: c.context.clone(), generation: self.me.generation };
         let Answer::Replaced { key, signature } = a else { return Err("This isn't an answer to it.") };
         if !q.fits(a, Some(&self.me.watch)) || *key != self.me.branch.at(&c.context).point {
             return Err("This isn't your device's answer to it.");
+        }
+        if c.crowd.is_some() {
+            self.crowd_moved(i, *signature);
+            return Ok(());
         }
         (c.moved, c.needs_device) = (Some(*signature), false);
         c.hello = Some((0, self.me.pace * 30));

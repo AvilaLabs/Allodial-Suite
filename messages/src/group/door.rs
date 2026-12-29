@@ -181,9 +181,11 @@ impl Answer {
     }
 }
 
-/// Whose answer a slice belongs to.
-pub fn answer_from(door: &Key, once: &Point, b: &[u8]) -> Option<Point> {
-    unblock(b, |salt| answer_key(door, once, salt))?[..32].try_into().ok()
+/// Whose answer a slice belongs to, which one it is and how many there are.
+pub fn answer_from(door: &Key, once: &Point, b: &[u8]) -> Option<(Point, usize, usize)> {
+    let plain = unblock(b, |salt| answer_key(door, once, salt))?;
+    let (from, rest) = plain.split_first_chunk()?;
+    Some((*from, (*rest.first()?).into(), (*rest.get(1)?).into()))
 }
 
 /// Which slices there are, and how many it takes.
@@ -322,7 +324,7 @@ mod tests {
         for (a, i) in all {
             let (tag, b) = answers[a].block(i, &mut |b| d.fill(b));
             assert!(c.knows(&tag));
-            assert_eq!(answer_from(&k_door(), &k.once, &b), Some(answers[a].from));
+            assert_eq!(answer_from(&k_door(), &k.once, &b), Some((answers[a].from, i, answers[a].len())));
             out.extend(c.block(&b));
             let mut w = Writer::default();
             c.write(&mut w);

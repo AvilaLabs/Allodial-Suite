@@ -3,11 +3,14 @@
 //! The book is written every hour, whether or not something changed, as one piece of 64 KB. Its name and key come from the
 //! everyday branch, so the device can give a new phone what it needs to find it. A piece at the host can't be replaced,
 //! so somebody with a stolen phone can add books and can't change those that are there.
+//!
+//! A second page has the way back into each group. Every phone writes it, in a group or not, so the host learns nothing from it.
 
+use crate::crowd::{Way, GROUPS_MOST};
 use crate::device::Request;
 use crate::phone::{Contact, Given, Known, Me, Phone, CONTACTS_MOST, OLD_CONTEXT};
 use crate::seal::{hash, open, pad_large, seal, signed, unpad_large, Key, Random};
-use crate::tree::{replace_hash, Branch, CHAT, SEAL};
+use crate::tree::{is_context, replace_hash, Branch, CHAT, SEAL};
 use crate::what::{clean, NAME_MOST};
 use suite_core::crypto::PIECE_SMALL;
 use suite_core::host::{Have, Name};
@@ -26,6 +29,14 @@ fn name_of(b: &Branch, slot: u64) -> Name {
 
 fn key_of(b: &Branch, slot: u64, salt: &[u8]) -> Key {
     hash("book-key", &[&b.key, &b.chain, &slot.to_be_bytes(), salt])
+}
+
+fn page_name(b: &Branch, slot: u64) -> Name {
+    hash("page-name", &[&b.key, &b.chain, &slot.to_be_bytes()])
+}
+
+fn page_key(b: &Branch, slot: u64, salt: &[u8]) -> Key {
+    hash("page-key", &[&b.key, &b.chain, &slot.to_be_bytes(), salt])
 }
 
 pub struct Book {
@@ -88,8 +99,11 @@ impl Phone {
     /// The book to store now, or None if the one for this hour is there already.
     pub fn book(&self, now: u64, random: Random) -> Option<(Name, Vec<u8>)> {
         let slot = self.slot(now);
-        if slot == self.book_slot || slot == self.book_tried || !self.caught_up() {
+        if !self.caught_up() {
             return None;
+        }
+        if self.book_over(slot) {
+            return self.page(slot, random);
         }
         let known = self.known();
         let mut w = Writer::default();
@@ -105,8 +119,33 @@ impl Phone {
         Some((name, [&salt[..], &sealed].concat()))
     }
 
+    /// Whether the first page of this hour is there, or can't be.
+    fn book_over(&self, slot: u64) -> bool {
+        slot == self.book_slot || slot == self.book_tried
+    }
+
+    fn page(&self, slot: u64, random: Random) -> Option<(Name, Vec<u8>)> {
+        if slot == self.page_slot || slot == self.page_tried {
+            return None;
+        }
+        let ways = self.ways();
+        let mut w = Writer::default();
+        w.num(ways.len() as u64);
+        ways.iter().for_each(|k| write_way(k, &mut w));
+        let mut salt = [0; 24];
+        random(&mut salt);
+        let name = page_name(&self.me.branch, slot);
+        let sealed = seal(&page_key(&self.me.branch, slot, &salt), &name, &pad_large(&w.0, ROOM));
+        Some((name, [&salt[..], &sealed].concat()))
+    }
+
     pub fn book_done(&mut self, now: u64) {
-        self.book_slot = self.slot(now);
+        let slot = self.slot(now);
+        if self.book_over(slot) {
+            self.page_slot = slot;
+            return;
+        }
+        self.book_slot = slot;
         self.version += 1;
     }
 
@@ -114,6 +153,10 @@ impl Phone {
     /// few minutes ago. Somebody with a copy of the phone could have put another one there.
     pub fn book_will_do(&self, now: u64, body: &[u8]) -> bool {
         let slot = self.slot(now);
+        if self.book_over(slot) {
+            let Some(there) = read_page(&self.me.branch, slot, body) else { return false };
+            return self.ways().iter().all(|k| there.iter().any(|o| o.context == k.context));
+        }
         let Some(book) = read_book(&self.me.branch, slot, body) else { return false };
         let old = self.known().into_iter().filter(|k| self.slot(k.added) < slot);
         old.into_iter().all(|k| book.known.iter().any(|o| same(o, &k)))
@@ -121,7 +164,12 @@ impl Phone {
 
     /// Nothing more is tried for this hour, and the page of each contact goes on to say what is missing.
     pub fn book_failed(&mut self, now: u64) {
-        self.book_tried = self.slot(now);
+        let slot = self.slot(now);
+        if self.book_over(slot) {
+            self.page_tried = slot;
+            return;
+        }
+        self.book_tried = slot;
         self.book_slot = 0;
         self.version += 1;
     }
@@ -131,6 +179,30 @@ impl Phone {
 fn same(a: &Known, b: &Known) -> bool {
     let of = |k: &Known| (k.context.clone(), k.their_context.clone(), k.owner, k.first, k.added, k.pair);
     of(a) == of(b)
+}
+
+fn write_way(k: &Way, w: &mut Writer) {
+    w.bytes(k.title.as_bytes());
+    w.bytes(k.context.as_bytes());
+    [&k.way.0, &k.way.1, &k.way.2].iter().for_each(|x| w.raw(&x[..]));
+}
+
+fn read_page(b: &Branch, slot: u64, body: &[u8]) -> Option<Vec<Way>> {
+    let (salt, sealed) = body.split_at_checked(24)?;
+    let plain = open(&page_key(b, slot, salt), &page_name(b, slot), sealed)?;
+    let mut r = Reader(unpad_large(&plain)?);
+    let mut all = vec![];
+    for _ in 0..r.num()? {
+        let title = clean(std::str::from_utf8(r.bytes()?).ok().filter(|t| t.len() <= NAME_MOST)?, false);
+        let context = String::from_utf8(r.bytes()?.to_vec()).ok().filter(|c| is_context(c))?;
+        all.push(Way { title, context, way: (r.array()?, r.array()?, r.array()?) });
+    }
+    // The device is asked about each, so it has to be one of ours and only once.
+    all.retain(|k| k.context.starts_with("chat/group/"));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|k| seen.insert(k.context.clone()));
+    all.truncate(GROUPS_MOST);
+    Some(all)
 }
 
 fn read_book(b: &Branch, slot: u64, body: &[u8]) -> Option<Book> {
@@ -183,6 +255,7 @@ pub struct Found {
     pub book: Book,
     /// Contacts whose entry doesn't agree with the book of the day they were added.
     pub left_out: Vec<String>,
+    groups: Vec<Way>,
 }
 
 /// The newest book, or the newest one from before the phone was lost. The pace has to be the one of the old phone.
@@ -217,12 +290,32 @@ pub fn find<P: Pieces + ?Sized>(old: &Branch, pace: u64, h: &P, now: u64, lost: 
         }
     }
     book.known = good;
-    Ok(Some(Found { old: old.clone(), book, left_out }))
+    // The second page is written a moment after the first, so the last one may be from the hour before.
+    let mut groups = vec![];
+    for some in slots.chunks(500) {
+        let there = h.have(&some.iter().map(|s| page_name(old, *s)).collect::<Vec<_>>())?;
+        let mut found = None;
+        for (slot, _) in some.iter().zip(there).filter(|(_, there)| *there) {
+            found = h.get(page_name(old, *slot))?.and_then(|body| read_page(old, *slot, &body));
+            if found.is_some() {
+                break;
+            }
+        }
+        if let Some(f) = found {
+            groups = f;
+            break;
+        }
+    }
+    Ok(Some(Found { old: old.clone(), book, left_out, groups }))
 }
 
 impl Found {
     pub fn contacts(&self) -> usize {
         self.book.known.len()
+    }
+
+    pub fn groups(&self) -> usize {
+        self.groups.len()
     }
 
     /// What the device has to give for the new phone, after the old branch.
@@ -254,6 +347,9 @@ impl Found {
         let mut p = Phone::restored(me, now);
         for k in self.book.known {
             p.restore(k, now, random);
+        }
+        for k in self.groups {
+            p.restore_group(k, now, random);
         }
         Ok(p)
     }
@@ -287,5 +383,13 @@ mod tests {
         assert_eq!(read_known(&mut Reader(&w.0)), Some(k));
         // Besides them there is a name, a few numbers, and the length.
         assert!(w.0.len() * CONTACTS_MOST + NAME_MOST + 60 <= ROOM);
+    }
+
+    #[test]
+    fn a_full_page_fits() {
+        let k = Way { title: "x".repeat(NAME_MOST), context: "x".repeat(NAME_MOST), way: ([1; 32], [2; 32], [3; 32]) };
+        let mut w = Writer::default();
+        write_way(&k, &mut w);
+        assert!(w.0.len() * GROUPS_MOST + 10 <= ROOM);
     }
 }

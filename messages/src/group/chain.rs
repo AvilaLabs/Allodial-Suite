@@ -784,7 +784,26 @@ impl Chain {
     /// For somebody new: how it was a few changes ago, the change that led there, and the changes since then. For somebody who knows a
     /// change already, the way from there leads through that one. None if it isn't here any more.
     pub fn tell(&self, most: usize, known: &[Cid], w: &mut Writer) -> Option<()> {
-        let line = self.line();
+        self.tell_of(self.line(), most, known, w)
+    }
+
+    /// The same for somebody who isn't in the group any more. It ends with the change after which they weren't, so that they don't hear
+    /// who came later. Only somebody who was there then can say it.
+    pub fn tell_out(&self, who: &Mid, by: &Mid, known: &Cid, w: &mut Writer) -> Option<()> {
+        let mut line = self.line();
+        let there = |c: &Cid| self.states[c].member(who).is_some();
+        let last = line.iter().rposition(there)?;
+        line.truncate(last + 2);
+        let at = &self.states[line.last()?];
+        if at.member(who).is_some() || at.member(by).is_none() {
+            return None;
+        }
+        let begin = w.0.len();
+        self.tell_of(line, 1, &[*known], w)?;
+        Chain::told(&mut Reader(&w.0[begin..])).filter(|c| c.state().member(who).is_none()).map(|_| ())
+    }
+
+    fn tell_of(&self, line: Vec<Cid>, most: usize, known: &[Cid], w: &mut Writer) -> Option<()> {
         let (mut from, mut side) = (line.len().saturating_sub(most + 1), vec![]);
         for k in known {
             let mut at = *k;
