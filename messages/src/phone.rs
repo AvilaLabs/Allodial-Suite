@@ -1462,8 +1462,17 @@ impl Phone {
         }
     }
 
-    pub fn looked(&mut self, n: u32) {
+    /// Somebody has the conversation open. What disappears begins to do so now, and not when it arrived, so nobody misses it.
+    pub fn looked(&mut self, n: u32, now: u64) {
         if let Ok(i) = self.at(n) {
+            let new: Vec<Id> = (self.contacts[i].log.values_mut())
+                .filter(|e| !e.mine && e.gone_at.is_none() && e.gone_after() > 0)
+                .map(|e| {
+                    e.gone_at = Some(now + u64::from(e.gone_after()));
+                    e.id
+                })
+                .collect();
+            new.iter().for_each(|id| self.keep(i, id));
             if self.contacts[i].unread > 0 {
                 self.contacts[i].unread = 0;
                 self.touch(i);
@@ -1786,11 +1795,10 @@ impl Phone {
                 self.insert(i, Entry::new(&r, false, now));
                 self.after_move(i, &game, 1, &own, now);
             }
-            What::Text { gone, .. } | What::File { gone, .. } => {
-                let gone_at = (*gone > 0).then(|| now + u64::from(*gone));
+            What::Text { .. } | What::File { .. } => {
                 c.unread += 1;
                 let file = if let What::File { file, .. } = &r.what { Some(file.clone()) } else { None };
-                self.insert(i, Entry { gone_at, ..Entry::new(&r, false, now) });
+                self.insert(i, Entry::new(&r, false, now));
                 self.use_spare(file);
             }
             What::Edit { to, text } => {

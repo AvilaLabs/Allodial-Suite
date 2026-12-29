@@ -17,8 +17,9 @@ pub const SMALL_MOST: usize = 12 * 1024;
 pub const PARTS_MOST: usize = 64;
 /// How many heights the drawing of a voice has.
 pub const WAVE_MOST: usize = 64;
-/// How long a message can be changed or taken back, in seconds. Both sides count it by the clock of the messages.
+/// How long a message can be changed, and how long it can be taken back, in seconds. Both sides count it by the clock of the messages.
 pub const CHANGE_TIME: u64 = 3600;
+pub const TAKE_TIME: u64 = 86_400;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct File {

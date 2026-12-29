@@ -57,12 +57,13 @@ final class Settings extends Page {
         LinearLayout b = Look.card(in, 0);
         Look.line(b, R.drawable.i_storage, "Storage", "What each conversation takes", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Storage(on, 0)));
-        Look.line(b, R.drawable.i_server, "Address of the host", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
+        Look.line(b, R.drawable.i_server, "Server", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
             Look.small(on, R.drawable.i_next, R.color.dim), () -> People.host(on));
         Look.line(b, R.drawable.i_info, "What this app doesn't do", null, Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new People.Limits(on)));
 
-        TextView t = say(in, "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
+        TextView t = say(in, s.optBoolean("own") ? "You are " + s.optString("name") + ". If you lose this phone, your words and the code of the server "
+            + "bring your contacts back on another one." : "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
             + switch (s.optInt("generation")) {
                 case 0 -> "never replaced";
                 case 1 -> "replaced once";

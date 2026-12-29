@@ -2,13 +2,14 @@
 
 use crate::phone::{Contact, Entry, Phone, Problem};
 use crate::seal::Random;
-use crate::what::{clean, Id, What, CHANGE_TIME, TEXT_MOST};
+use crate::what::{clean, Id, What, CHANGE_TIME, TAKE_TIME, TEXT_MOST};
 use suite_core::wire::{Reader, Writer};
 
 /// A text can be changed this many times.
 pub const EDITS_MOST: usize = 10;
 pub const FACE_MOST: usize = 64 * 1024;
-const TOO_LATE: Problem = "That works for an hour after it was sent.";
+const TOO_LATE: Problem = "A message can be changed for an hour after it was sent.";
+const GONE_TOO_LONG: Problem = "A message can be unsent for a day after it was sent.";
 const CLOCK_SECOND: u32 = 10;
 
 /// What nobody else learns about somebody: where they are in the list, their picture, and what was begun and not sent.
@@ -79,14 +80,14 @@ impl Entry {
         }
     }
 
-    /// Until when it can be changed or taken back, by the clock of the messages.
-    pub fn open_until(&self) -> u64 {
-        (self.clock >> CLOCK_SECOND) + CHANGE_TIME
+    /// Until when it can be changed, and until when it can be taken back, by the clock of the messages.
+    pub fn open_until(&self) -> [u64; 2] {
+        [CHANGE_TIME, TAKE_TIME].map(|t| (self.clock >> CLOCK_SECOND) + t)
     }
 }
 
-fn in_time(e: &Entry, clock: u64) -> bool {
-    clock.saturating_sub(e.clock) <= CHANGE_TIME << CLOCK_SECOND
+fn in_time(e: &Entry, clock: u64, most: u64) -> bool {
+    clock.saturating_sub(e.clock) <= most << CLOCK_SECOND
 }
 
 impl Phone {
@@ -105,7 +106,7 @@ impl Phone {
         if e.text() == Some(&text) {
             return Ok(());
         }
-        if !in_time(e, clock) {
+        if !in_time(e, clock, CHANGE_TIME) {
             return Err(TOO_LATE);
         }
         if e.edits.len() >= EDITS_MOST {
@@ -130,8 +131,8 @@ impl Phone {
             self.erase(i, id);
             return Ok(());
         }
-        if !in_time(e, clock) {
-            return Err(TOO_LATE);
+        if !in_time(e, clock, TAKE_TIME) {
+            return Err(GONE_TOO_LONG);
         }
         self.empty(i, id);
         let r = self.push(i, What::TakeBack { to: *id }, now, random);
@@ -155,7 +156,9 @@ impl Phone {
 
     /// The other one has changed a message of theirs.
     pub(crate) fn edited(&mut self, i: usize, to: &Id, text: String, clock: u64, at: u64) {
-        let good = |e: &&mut Entry| !e.mine && e.text().is_some() && e.edits.len() < EDITS_MOST && in_time(e, clock);
+        let good = |e: &&mut Entry| {
+            !e.mine && e.text().is_some() && e.edits.len() < EDITS_MOST && in_time(e, clock, CHANGE_TIME)
+        };
         if let Some(e) = self.contacts[i].entry_mut(to).filter(good) {
             if !text.is_empty() && e.text() != Some(&text) {
                 e.edits.push((at, text));
@@ -166,7 +169,7 @@ impl Phone {
 
     pub(crate) fn took_back(&mut self, i: usize, to: &Id, clock: u64) {
         let good = |e: &&Entry| {
-            !e.mine && matches!(e.what(), Some(What::Text { .. } | What::File { .. })) && in_time(e, clock)
+            !e.mine && matches!(e.what(), Some(What::Text { .. } | What::File { .. })) && in_time(e, clock, TAKE_TIME)
         };
         if self.contacts[i].entry(to).filter(good).is_some() {
             self.empty(i, to);

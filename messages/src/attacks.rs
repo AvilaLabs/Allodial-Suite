@@ -475,7 +475,14 @@ fn disappearing_messages_go_on_both_sides() {
     turns(&mut [&mut a, &mut b], 10);
     assert_eq!((a.texts(n).len(), b.texts(k).len()), (1, 1));
     turns(&mut [&mut a, &mut b], 70);
-    assert_eq!((a.texts(n).len(), b.texts(k).len()), (0, 0));
+    // Nobody has looked at it on the other phone yet, so it is still there.
+    assert_eq!((a.texts(n).len(), b.texts(k).len()), (0, 1));
+    b.with(|p, now, _| p.looked(k, now));
+    turns(&mut [&mut a, &mut b], 10);
+    b.with(|p, now, _| p.looked(k, now));
+    assert_eq!(b.texts(k).len(), 1);
+    turns(&mut [&mut a, &mut b], 70);
+    assert_eq!(b.texts(k).len(), 0);
     assert!(!b.notes.lock().unwrap().keys().any(|k| k.starts_with("e/")));
 }
 

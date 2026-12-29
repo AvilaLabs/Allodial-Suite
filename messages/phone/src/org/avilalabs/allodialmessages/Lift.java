@@ -138,7 +138,8 @@ final class Lift extends FrameLayout implements Layer {
     }
 
     private void items() {
-        boolean own = n.mine && !n.opened && System.currentTimeMillis() / 1000 - n.at < 3600, whole = n.e.optBoolean("whole");
+        long old = System.currentTimeMillis() / 1000 - n.at;
+        boolean mine = n.mine && !n.opened, own = mine && old < 3600, back = mine && old < 86_400, whole = n.e.optBoolean("whole");
         if (!n.is("taken") && !n.opened) item(R.drawable.i_reply, "Reply", () -> talk.answer(n), false);
         if (n.is("text")) item(R.drawable.i_copy, "Copy", () -> {
             People.copy(on, n.text);
@@ -150,7 +151,7 @@ final class Lift extends FrameLayout implements Layer {
         if ((n.is("file") || n.is("voice")) && whole) item(R.drawable.i_save, "Save", () -> talk.save(n), false);
         if (n.effect > 0 && n.effect != Sky.HIDDEN) item(R.drawable.i_spark, "Play it again", () -> talk.play(n.key, n.effect, true), false);
         item(R.drawable.i_select, "Select", () -> talk.choosing(line.u), false);
-        if ((n.is("text") || n.is("file") || n.is("voice")) && own) item(R.drawable.i_undo, "Take back", () -> talk.takeBack(n), true);
+        if ((n.is("text") || n.is("file") || n.is("voice")) && back) item(R.drawable.i_undo, "Take back", () -> talk.takeBack(n), true);
         item(R.drawable.i_trash, "Delete here", () -> talk.delete(java.util.List.of(n)), true);
     }
 

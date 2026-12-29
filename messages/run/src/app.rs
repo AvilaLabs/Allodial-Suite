@@ -494,8 +494,8 @@ impl App {
             }
             "looked" => {
                 let n = a.num()?;
-                change(&s, |p, _| {
-                    p.looked(n);
+                change(&s, |p, now| {
+                    p.looked(n, now);
                     Ok(())
                 })
                 .map(ok)
@@ -1102,14 +1102,18 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                         });
                     });
                 }
-                j.num("until", if e.mine { e.open_until() } else { 0 });
+                let until = if e.mine { e.open_until() } else { [0; 2] };
+                j.num("until", until[0]);
+                j.num("back_until", until[1]);
                 j.num("effect", effect);
                 j.num("gone", gone);
                 reply(j, r);
             }
             Body::Said(What::File { file, reply: r, gone }) => {
                 j.put("kind", if file.voice.is_some() { "voice" } else { "file" });
-                j.num("until", if e.mine { e.open_until() } else { 0 });
+                let until = if e.mine { e.open_until() } else { [0; 2] };
+                j.num("until", until[0]);
+                j.num("back_until", until[1]);
                 if let Some((long, wave)) = &file.voice {
                     j.num("long", long);
                     j.put("wave", &hexed(wave));

@@ -816,6 +816,9 @@ fn changing_and_taking_back() {
     w.pass(4000);
     w.all_turn(5);
     assert!(w.with(0, |p, now, r| p.edit(n, &id, "at ten", now, r)).is_err());
+    // It could still be unsent for a day.
+    w.pass(83_000);
+    w.all_turn(5);
     assert!(w.with(0, |p, now, r| p.take_back(n, &id, now, r)).is_err());
     // Deleting it takes the records that changed it along.
     w.with(0, |p, _, _| p.delete(n, &id).unwrap());

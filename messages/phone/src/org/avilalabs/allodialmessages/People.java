@@ -15,7 +15,6 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
 import android.view.ViewTreeObserver;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -635,14 +634,43 @@ final class People extends Page {
             : new Talk(on, p.optInt("n")));
     }
 
+    /** The server, with its code for others and for the piece of paper with the words. */
     static void host(MainActivity on) {
-        Sheet h = new Sheet(on, "Address of the host");
-        EditText host = Look.add(h.in, Look.field(on, "Address", true), 14);
-        host.setText(on.state().optString("host"));
-        CheckBox near = Look.add(h.in, Start.near(on), 12);
-        near.setChecked(on.state().optBoolean("near"));
-        Look.add(h.in, Look.pill(on, Look.FULL, "Use it", () -> on.act(() ->
-            Core.json("host", host.getText(), near.isChecked() ? 1 : 0), r -> h.close())), 16);
+        if (!on.state().optBoolean("guarded")) {
+            another(on);
+            return;
+        }
+        on.act(() -> Core.json("host-code").optString("code"), code -> {
+            Sheet h = new Sheet(on, "Your server");
+            Look.add(h.in, Look.text(on, "Somebody who scans this can use the same server. You need it yourself if you lose this phone, so keep it with "
+                + "your words.", 15, R.color.mid), 8);
+            Person.Code v = new Person.Code(on);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(on, 240), Look.dp(on, 240));
+            p.gravity = Gravity.CENTER_HORIZONTAL;
+            p.topMargin = Look.dp(on, 18);
+            h.in.addView(v, p);
+            on.act(() -> Core.run("code", code), v::set);
+            Look.add(h.in, Look.pill(on, Look.SOFT, "Copy the letters", () -> {
+                copy(on, code);
+                on.tell("Copied");
+            }), 18);
+            Look.add(h.in, Look.pill(on, Look.PLAIN, "Use another server", () -> {
+                h.close();
+                another(on);
+            }), 6);
+        });
+    }
+
+    private static void another(MainActivity on) {
+        Sheet h = new Sheet(on, "Use another server");
+        Look.add(h.in, Look.text(on, "What is on the way at the old one stays there. The people you write to have to change too.", 15, R.color.mid), 8);
+        EditText host = Look.add(h.in, Look.field(on, "Code of the server", true), 14);
+        Look.add(h.in, Look.pill(on, Look.FULL, "Use it", () -> on.act(() -> Core.json("host", host.getText()), r -> h.close())), 14);
+        Look.add(h.in, Look.pill(on, Look.SOFT, "Scan the code", () -> {
+            h.close();
+            on.camera(() -> on.push(new Scan(on, "Scan the code", "Point it at the code of the server", t -> on.act(() -> Core.json("host", t), r -> on.tell(
+                "This is your server now.")))));
+        }), 8);
     }
 
     static void copy(MainActivity on, String what) {

@@ -137,7 +137,7 @@ final class Start extends Page {
         return c;
     }
 
-    private void scan(String title) { on.camera(() -> on.push(new Scan(on, title, this::got))); }
+    private void scan(String where) { on.camera(() -> on.push(new Scan(on, "Scan the code", where, this::got))); }
 
     private void paste() {
         Sheet s = new Sheet(on, "Paste a code");
@@ -307,8 +307,8 @@ final class Start extends Page {
                 JSONArray out = r.optJSONArray("left_out");
                 int k = r.optInt("contacts");
                 left = (k == 0 ? "The list is there, and nobody is in it." : k == 1 ? "One contact is back." : k + " contacts are back.")
-                    + (out == null || out.length() == 0 ? "" : " These don't agree with what was written when you added them, and are left out: "
-                    + out.join(", ").replace("\"", "") + ".");
+                    + (out == null || out.length() == 0 ? "" : " " + out.length()
+                    + " more didn't agree with what was written when you added them, and are left out.");
                 return 0;
             }), r -> ended(go, "Bring my contacts back", r, () -> on.tell(left)));
         });
