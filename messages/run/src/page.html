@@ -304,7 +304,7 @@ function worker() {
   });
 }
 // Sound and pictures that are made here, for tests. Nothing real is used then.
-async function made() {
+async function made(video) {
   const c = document.createElement('canvas'), p = c.getContext('2d');
   c.width = 1280; c.height = 720;
   setInterval(() => {
@@ -322,13 +322,13 @@ async function made() {
     setTimeout(next, 1000 - wall % 1000 + 300);
   };
   next();
-  return new MediaStream([...c.captureStream(30).getVideoTracks(), ...to.stream.getAudioTracks()]);
+  return new MediaStream([...(video ? c.captureStream(30).getVideoTracks() : []), ...to.stream.getAudioTracks()]);
 }
 async function open(video) {
   sound = new AudioContext({sampleRate: 48000, latencyHint: 'interactive'});
   await sound.audioWorklet.addModule(blob('card'));
   // Only after somebody pressed something here, and the red line stays as long as they are on.
-  media = test ? await made() : await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1},
+  media = test ? await made(video) : await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1},
     video: video && {width: 1280, height: 720, frameRate: 30}});
   $('live').hidden = false;
   $('live').textContent = test ? 'A test with made up sound and pictures' : video ? 'Your microphone and camera are on' : 'Your microphone is on';

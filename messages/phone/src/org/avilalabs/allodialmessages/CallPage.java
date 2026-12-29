@@ -25,6 +25,7 @@ import android.view.ViewGroup.LayoutParams;
 import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -180,7 +181,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         root.addView(knobs, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         asks = Look.row(this);
-        asks.setGravity(Gravity.CENTER);
+        asks.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         root.addView(asks, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
     }
 
@@ -427,6 +428,16 @@ public final class CallPage extends Activity implements Calls.Seer {
             k.bottomMargin = below;
             v.setLayoutParams(k);
         }
+        // Five of them don't fit next to each other on every screen as large as they should be.
+        int room = root.getWidth() - bars.left - bars.right - dp(12), one = room <= 0 ? dp(58) : Math.min(dp(58), room / 5 - dp(4)),
+            gap = Math.max(dp(2), Math.min(dp(7), (room / 5 - one) / 2));
+        for (int i = 0; i < knobs.getChildCount(); i++) {
+            LinearLayout.LayoutParams k = (LinearLayout.LayoutParams) knobs.getChildAt(i).getLayoutParams();
+            if (k.width == one && k.leftMargin == gap) continue;
+            k.width = k.height = one;
+            k.leftMargin = k.rightMargin = gap;
+            knobs.getChildAt(i).setLayoutParams(k);
+        }
         // Its long side is a fifth of the screen's, whichever way the phone is held.
         int w = root.getWidth(), a = Math.round(Math.max(w, h) * .205f), b = a * 9 / 16;
         boolean up = !flat();
@@ -561,13 +572,14 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     private void fades() {
         root.removeCallbacks(away);
-        root.postDelayed(away, 4500);
+        // Android's settings can ask for more time to press something.
+        root.postDelayed(away, getSystemService(AccessibilityManager.class).getRecommendedTimeoutMillis(4500, AccessibilityManager.FLAG_CONTENT_CONTROLS));
     }
 
     private void show(boolean is) {
         root.removeCallbacks(away);
         // Somebody who uses the screen reader can't look for something that is gone.
-        boolean reads = getSystemService(android.view.accessibility.AccessibilityManager.class).isTouchExplorationEnabled();
+        boolean reads = getSystemService(AccessibilityManager.class).isTouchExplorationEnabled();
         if (is && hides() && !reads) fades();
         float to = is || reads ? 1 : 0;
         for (View v : new View[] {knobs, top, shade}) {

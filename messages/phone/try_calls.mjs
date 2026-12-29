@@ -116,6 +116,8 @@ try {
   sh('input keyevent WAKEUP; wm dismiss-keyguard; wm size 540x1200; wm density 210; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no; logcat -c');
   for (const p of ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICATIONS']) sh(`pm grant ${APP} android.permission.${p}`);
 
+  // Reading the screen takes longer here than the buttons of a call stay, so they stay longer.
+  sh('settings put secure accessibility_interactive_ui_timeout_ms 60000');
   console.log('\nThe first start');
   sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
   await press('Paste a code'); await press(/^allo/); await type(theirs); await press('Use it', 1200);
@@ -161,7 +163,8 @@ try {
     const n = screen().find((x) => x.says === what && x.top < 200);
     if (n) touch(n); else check(`there is ${what}`, false, screen().map((x) => x.says));
   };
-  const none = () => until('there is no call left', async () => !(await last()).state && !/CallPage/.test(sh('dumpsys activity activities | grep ResumedActivity')));
+  const on = async () => ['calling', 'rings', 'incoming', 'talking'].includes((await last()).state);
+  const none = () => until('there is no call left', async () => !(await on()) && !/CallPage/.test(sh('dumpsys activity activities | grep ResumedActivity')));
   const measure = async (what, ms = 10000) => {
     const a = seen, t = Date.now();
     await sleep(ms);
@@ -199,12 +202,15 @@ try {
   await picture('09-back');
   await does('the other one sees that the camera is off', 'Turn the camera off', async () => !(await last()).their_picture);
   await sleep(500); await picture('09b-camera-off');
-  await say('call-end');
-  await until('it says that the call has ended', () => find('Call ended'), 8000); await picture('10-they-hung-up');
+  await say('call-end'); await sleep(700); await picture('10-they-hung-up');
+  // The page says so for two seconds, and reading the screen takes longer here. The picture shows it.
   await none();
 
   console.log('\nThe other one calls');
   await page(link, '');
+  // Without this it only rings while the app is open.
+  sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (find('Check who it is')) { sh('input keyevent BACK'); await sleep(1200); }
+  await press('Get messages while the app is closed?', 1500); await press('Right away', 2000);
   sh('input keyevent HOME; input keyevent SLEEP'); await sleep(2500);
   await say('call-start|1|1');
   await until('the screen goes on', () => /mWakefulness=Awake/.test(sh('dumpsys power')), 30000);
@@ -223,7 +229,7 @@ try {
   sh('input keyevent HOME'); await sleep(800); await say('call-start|1|1'); await sleep(2500); await picture('14-rings-elsewhere');
   await say('call-end'); await sleep(2500);
   sh('cmd statusbar expand-notifications'); await sleep(1500);
-  check('a missed call is shown', !!find(/Missed/), screen().map((n) => n.says));
+  { const all = screen(); check('a missed call is shown, once', !!find(/Missed/, all) && !find('New message', all), all.map((n) => n.says)); }
   await picture('15-missed'); sh('cmd statusbar collapse'); await none();
 
   console.log('\nNobody answers, and somebody is slow');
@@ -252,14 +258,17 @@ try {
   console.log('\nWithout permission');
   for (const p of ['CAMERA', 'RECORD_AUDIO']) sh(`pm revoke ${APP} android.permission.${p}; pm set-permission-flags ${APP} android.permission.${p} user-set; pm clear-permission-flags ${APP} android.permission.${p} user-fixed`);
   await sleep(1000); await dial('Call'); await sleep(1500); await picture('31-asks-microphone');
-  await press(/^Don.t allow$/, 1500); await picture('32-no-microphone');
-  check('there is no call', !(await last()).state);
+  await press(/^don.t allow$/i, 1500); await picture('32-no-microphone');
+  check('there is no call', !(await on()));
   await say('call-start|1|1'); await until('it rings all the same', () => find('Answer'), 15000);
-  await press('Answer', 1500); await picture('33-answer-asks'); const no = find(/^Don.t allow$/);
+  await press('Answer', 1500); await picture('33-answer-asks'); const no = find(/^don.t allow$/i);
   if (no) { touch(no); await sleep(1500); } await picture('34-answer-no-microphone');
   await say('call-end').catch(() => {}); await none();
   sh(`pm grant ${APP} android.permission.RECORD_AUDIO`); await sleep(1000);
-  await dial('Video call'); await sleep(1500); await picture('35-asks-camera'); await press(/^Don.t allow$/, 1500); await picture('36-no-camera');
+  // Android doesn't ask again after the second time, so it forgets the first ones.
+  sh(`pm clear-permission-flags ${APP} android.permission.CAMERA user-set; pm clear-permission-flags ${APP} android.permission.CAMERA user-fixed`);
+  await dial('Video call'); await sleep(1500); await picture('35-asks-camera'); await press(/^don.t allow$/i, 1500); await picture('36-no-camera');
+  check('there is no call without the camera', !(await on()));
 
   const crash = sh('logcat -d -b crash');
   check('nothing crashed', !crash.includes(APP), crash.slice(0, 2000));
@@ -268,7 +277,7 @@ try {
   await picture('error');
 } finally {
   await page('', '');
-  sh('wm size reset; wm density reset; settings put system font_scale 1.0; settings put system user_rotation 0; cmd uimode night no');
+  sh('settings delete secure accessibility_interactive_ui_timeout_ms; wm size reset; wm density reset; settings put system font_scale 1.0; settings put system user_rotation 0; cmd uimode night no');
   for (const p of ours.reverse()) p.kill();
   await sleep(1000);
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

@@ -24,32 +24,34 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** The voices of a call: from the microphone to the program, from there to the ear, and which of the phone's speakers it is. */
 final class CallSound {
     private static final int RATE = 48000, FRAME = 960;
 
-    private final Context c;
+    /** Android takes up to seconds for some of what is asked of it here, and the screen doesn't wait for that. One after the other, over all calls. */
+    private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+
     private final AudioManager m;
     private final AudioFocusRequest focus;
     private final AudioDeviceCallback comes;
     private final PowerManager.WakeLock near;
     private ToneGenerator tone;
-    private volatile boolean over, muted, thrifty;
-    private boolean talks, video;
-    private int chosen = -1;
+    private volatile boolean over, muted, thrifty, video;
+    private boolean talks;
+    private volatile int chosen = -1, kind;
+    private volatile List<Integer> kinds = List.of();
     Runnable changed = () -> { };
 
     CallSound(Context c, boolean video) {
-        this.c = c;
         this.video = video;
+        kind = video ? SPEAKER : EAR;
         m = c.getSystemService(AudioManager.class);
-        m.setMode(AudioManager.MODE_IN_COMMUNICATION);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE).setAudioAttributes(voice()).build();
-        m.requestAudioFocus(focus);
         near = c.getSystemService(PowerManager.class).newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "messages:ear");
         comes = new AudioDeviceCallback() {
             @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) {
@@ -60,7 +62,11 @@ final class CallSound {
 
             @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { route(); }
         };
-        m.registerAudioDeviceCallback(comes, Calls.MAIN);
+        WORK.execute(() -> {
+            m.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            m.requestAudioFocus(focus);
+            m.registerAudioDeviceCallback(comes, Calls.MAIN);
+        });
         route();
     }
 
@@ -75,37 +81,45 @@ final class CallSound {
 
     /** The sound of a phone that rings at the other end. */
     void rings(boolean on) {
-        if (tone != null) tone.release();
-        tone = null;
-        if (!on) return;
-        try {
-            tone = new ToneGenerator(AudioManager.STREAM_VOICE_CALL, 60);
-            tone.startTone(ToneGenerator.TONE_SUP_RINGTONE);
-        } catch (RuntimeException e) {
+        WORK.execute(() -> {
+            ToneGenerator old = tone;
             tone = null;
-        }
+            // It can take seconds until this one has let go, and the voices don't wait for it either.
+            if (old != null) new Thread(old::release, "tone").start();
+            if (!on || over) return;
+            try {
+                tone = new ToneGenerator(AudioManager.STREAM_VOICE_CALL, 60);
+                tone.startTone(ToneGenerator.TONE_SUP_RINGTONE);
+            } catch (RuntimeException e) {
+                tone = null;
+            }
+        });
     }
 
     void talk() {
         rings(false);
         if (talks) return;
         talks = true;
-        new Thread(this::speak, "speak").start();
-        new Thread(this::hear, "hear").start();
+        WORK.execute(() -> {
+            new Thread(this::speak, "speak").start();
+            new Thread(this::hear, "hear").start();
+        });
     }
 
     void end() {
         over = true;
         rings(false);
-        m.unregisterAudioDeviceCallback(comes);
-        if (near.isHeld()) near.release();
-        if (Build.VERSION.SDK_INT >= 31) m.clearCommunicationDevice();
-        else {
-            m.setSpeakerphoneOn(false);
-            m.stopBluetoothSco();
-        }
-        m.setMode(AudioManager.MODE_NORMAL);
-        m.abandonAudioFocusRequest(focus);
+        WORK.execute(() -> {
+            m.unregisterAudioDeviceCallback(comes);
+            if (near.isHeld()) near.release();
+            if (Build.VERSION.SDK_INT >= 31) m.clearCommunicationDevice();
+            else {
+                m.setSpeakerphoneOn(false);
+                m.stopBluetoothSco();
+            }
+            m.setMode(AudioManager.MODE_NORMAL);
+            m.abandonAudioFocusRequest(focus);
+        });
     }
 
     // -- where it comes out
@@ -129,7 +143,7 @@ final class CallSound {
         return out;
     }
 
-    List<Integer> kinds() { return new ArrayList<>(all().keySet()); }
+    List<Integer> kinds() { return kinds; }
 
     static String name(int kind) {
         return switch (kind) {
@@ -140,15 +154,11 @@ final class CallSound {
         };
     }
 
-    int kind() {
-        TreeMap<Integer, AudioDeviceInfo> all = all();
-        if (all.containsKey(chosen)) return chosen;
-        for (int k : new int[] {AIR, WIRE, video ? SPEAKER : EAR, SPEAKER}) if (all.containsKey(k)) return k;
-        return SPEAKER;
-    }
+    int kind() { return kind; }
 
     void choose(int kind) {
-        chosen = kind;
+        chosen = this.kind = kind;
+        changed.run();
         route();
     }
 
@@ -160,20 +170,27 @@ final class CallSound {
     }
 
     private void route() {
-        int k = kind();
-        if (Build.VERSION.SDK_INT >= 31) {
-            AudioDeviceInfo d = all().get(k);
-            if (d != null) m.setCommunicationDevice(d);
-        } else {
-            m.setSpeakerphoneOn(k == SPEAKER);
-            if (k == AIR) m.startBluetoothSco();
-            else m.stopBluetoothSco();
-            m.setBluetoothScoOn(k == AIR);
-        }
-        // The screen goes dark at the ear, where a cheek would press something.
-        if (k == EAR && !near.isHeld()) near.acquire();
-        else if (k != EAR && near.isHeld()) near.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY);
-        changed.run();
+        WORK.execute(() -> {
+            if (over) return;
+            TreeMap<Integer, AudioDeviceInfo> all = all();
+            int k = SPEAKER;
+            for (int x : new int[] {SPEAKER, video ? SPEAKER : EAR, WIRE, AIR, chosen}) if (all.containsKey(x)) k = x;
+            if (Build.VERSION.SDK_INT >= 31) {
+                AudioDeviceInfo d = all.get(k);
+                if (d != null) m.setCommunicationDevice(d);
+            } else {
+                m.setSpeakerphoneOn(k == SPEAKER);
+                if (k == AIR) m.startBluetoothSco();
+                else m.stopBluetoothSco();
+                m.setBluetoothScoOn(k == AIR);
+            }
+            // The screen goes dark at the ear, where a cheek would press something.
+            if (k == EAR && !near.isHeld()) near.acquire();
+            else if (k != EAR && near.isHeld()) near.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY);
+            kind = k;
+            kinds = List.copyOf(all.keySet());
+            Calls.MAIN.post(() -> { if (!over) changed.run(); });
+        });
     }
 
     // -- the microphone

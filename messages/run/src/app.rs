@@ -1034,6 +1034,10 @@ fn state(i: &Inner) -> String {
                     if let Some(e) = said.max_by_key(|e| e.place()).or(c.log.values().last()) {
                         j.num("at", e.play.as_ref().map_or(e.at, |p| p.at.max(e.at)));
                         j.flag("mine", e.mine && e.play.is_none());
+                        // One that rang has said so itself. The other came too late to ring.
+                        if let (Body::Said(What::Call { ended: how @ (Ended::Missed | Ended::Open), .. }), false) = (&e.body, e.mine) {
+                            j.put("missed", if *how == Ended::Missed { "rang" } else { "late" });
+                        }
                         j.put("last", &if e.play.is_some() { games::short(&p, c.n, e) } else { short(e) });
                         j.put("last_id", &hexed(&e.id));
                         j.put("last_kind", kind(e));
