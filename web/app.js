@@ -433,18 +433,21 @@ function render({ from = null, fresh = false } = {}) {
       const origin = from ? `${from.left + from.width / 2 - b.left}px ${from.top + from.height / 2 - b.top}px` : '50% 0';
       target.animate([{ opacity: 0, transform: from ? 'scale(.9)' : 'translateY(6px)', transformOrigin: origin }, { opacity: 1, transform: 'none', transformOrigin: origin }], { duration: 190, easing: EASE });
     }
-  } else if (!still()) for (const [id, el] of items) {
-    if (!el.firstChild) continue;
-    for (const a of [...el.getAnimations(), ...el.firstChild.getAnimations()]) a.cancel();
-    const b = el.getBoundingClientRect(), old = before.get(id);
-    if (!old) { if (near(b)) el.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE }); continue; }
-    const [a, ta] = old, tb = el.firstChild.getBoundingClientRect();
-    if (!near(a) && !near(b)) continue;
-    const dx = a.left - b.left, dy = a.top - b.top;
-    if (Math.abs(dx) + Math.abs(dy) > 0.5) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 280, easing: EASE });
-    if (Math.abs(ta.width - tb.width) > 1) {
-      const tx = ta.left - a.left - (tb.left - b.left), ty = ta.top - a.top - (tb.top - b.top);
-      el.firstChild.animate([{ transformOrigin: '0 0', transform: `translate(${tx}px,${ty}px) scale(${ta.width / tb.width},${ta.height / tb.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 280, easing: EASE });
+  } else if (!still()) {
+    // First all of them stop, then all are measured, and then they move. In turns the browser would lay out the page again for each.
+    const drawn = [...items].filter(([, el]) => el.firstChild), parts = new Set(drawn.flatMap(([, el]) => [el, el.firstChild]));
+    for (const a of list.getAnimations({ subtree: true })) if (parts.has(a.effect.target) && !a.effect.pseudoElement) a.cancel();
+    const now = drawn.map(([id, el]) => [el, el.getBoundingClientRect(), el.firstChild.getBoundingClientRect(), before.get(id)]);
+    for (const [el, b, tb, old] of now) {
+      if (!old) { if (near(b)) el.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE }); continue; }
+      const [a, ta] = old;
+      if (!near(a) && !near(b)) continue;
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (Math.abs(dx) + Math.abs(dy) > 0.5) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 280, easing: EASE });
+      if (Math.abs(ta.width - tb.width) > 1) {
+        const tx = ta.left - a.left - (tb.left - b.left), ty = ta.top - a.top - (tb.top - b.top);
+        el.firstChild.animate([{ transformOrigin: '0 0', transform: `translate(${tx}px,${ty}px) scale(${ta.width / tb.width},${ta.height / tb.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 280, easing: EASE });
+      }
     }
   }
 

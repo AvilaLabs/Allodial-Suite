@@ -120,7 +120,9 @@ function pathAt(files, id, t) {
 
 // Dates and clocks the way this browser's language writes them, as long as that is English like the rest.
 const LANG = /^en/.test(navigator.language) ? navigator.language : 'en-GB';
-const clock = (t) => new Date(t).toLocaleTimeString(LANG, { hour: 'numeric', minute: '2-digit' });
+// Making a writer of dates takes longer than drawing a file, so each stays for a minute. Somebody who travels gets the new time after that.
+const writer = (how) => { let w, until = 0; return (t) => { if (Date.now() > until) { w = new Intl.DateTimeFormat(LANG, how); until = Date.now() + MINUTE; } return w.format(t); }; };
+const clock = writer({ hour: 'numeric', minute: '2-digit' }), weekday = writer({ weekday: 'short' }), dayOf = writer({ day: 'numeric', month: 'long' });
 
 const words = {
   size(b) {
@@ -134,8 +136,8 @@ const words = {
     if (d < HOUR) return `${Math.round(d / MINUTE)} min ago`;
     if (days === 0) return `Today, ${clock(t)}`;
     if (days === 1) return `Yesterday, ${clock(t)}`;
-    if (days < 7) return `${new Date(t).toLocaleDateString(LANG, { weekday: 'short' })}, ${clock(t)}`;
-    return new Date(t).toLocaleDateString(LANG, { day: 'numeric', month: 'long' });
+    if (days < 7) return `${weekday(t)}, ${clock(t)}`;
+    return dayOf(t);
   },
   moment(t) {
     return `${new Date(t).toLocaleDateString(LANG, { weekday: 'long', day: 'numeric', month: 'long' })}, ${clock(t)}`;
