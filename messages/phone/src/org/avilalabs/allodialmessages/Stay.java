@@ -159,8 +159,8 @@ public final class Stay extends Service {
         return PendingIntent.getForegroundService(this, 1, new Intent(this, Stay.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** Keeps the processor on from now for so long, and no longer than that. */
-    /** Keeps the phone awake for so long, and never for less than was asked before. */
+    /** Keeps the processor on for so long from now, and never for less than was asked before. The main thread comes here, so nothing may hold this
+     * lock for longer than a moment. */
     private synchronized void awake(long ms) {
         long to = SystemClock.elapsedRealtime() + ms;
         if (runs != this || to <= until) return;
@@ -183,15 +183,19 @@ public final class Stay extends Service {
         quietly("asleep", asleep ? 1 : 0);
     }
 
-    /** Reads all that came, and sends what waits. */
-    private synchronized void read() {
-        awake(45_000);
-        read = SystemClock.elapsedRealtime();
-        quietly("turn");
-        quietly("rested", 40_000);
-        // Enough to tell about it.
-        awake(2_000);
+    /** Reads all that came, and sends what waits, one after the other. This can take most of a minute, so it has a lock of its own. */
+    private void read() {
+        synchronized (reads) {
+            awake(45_000);
+            read = SystemClock.elapsedRealtime();
+            quietly("turn");
+            quietly("rested", 40_000);
+            // Enough to tell about it.
+            awake(2_000);
+        }
     }
+
+    private final Object reads = new Object();
 
     /** Looks after the connection that rings. Each time the server has said something, the time for the alarm begins again. */
     private void bell() {

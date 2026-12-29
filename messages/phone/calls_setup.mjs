@@ -137,7 +137,7 @@ export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICAT
   sh(`pm uninstall ${APP}`);
   check('it installs', /Success/.test(adb('install', apk)));
   // A quarter of the points, since an emulator draws all of them with the processor.
-  sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse; wm size 540x1200; wm density 210; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no; logcat -c');
+  sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse; wm size 540x1200; wm density 210; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no; logcat -G 8M; logcat -c');
   for (const p of allowed) sh(`pm grant ${APP} android.permission.${p}`);
 
   // Reading the screen takes longer here than the buttons of a call stay, so they stay longer.
@@ -189,6 +189,10 @@ export async function another(name, words) {
 /** Leaves everything as it was, and says how it went. */
 export async function end() {
   await page('', '');
+  // Android writes it down when a thread had to wait for another one. A second is a lot, and the page of a call waits for the same thread.
+  const pids = new Set([...sh('logcat -d -v brief -s ActivityManager:I').matchAll(new RegExp(`Start proc (\\d+):${APP}/`, 'g'))].map((m) => m[1]));
+  const waits = sh('logcat -d -v brief').split('\n').filter((l) => /Long monitor contention/.test(l) && [...pids].some((p) => l.includes(`(${p.padStart(5)})`)) && l.includes(APP.slice(4)) && / for \d+(\.\d+)?s\s*$/.test(l));
+  check('no part of the app waited for another one for a second', !waits.length, waits.map((l) => l.slice(l.indexOf(' at '))));
   for (const p of more) try { process.kill(-p.pid, 'SIGKILL'); } catch { /* it has ended */ }
   sh('settings delete secure accessibility_interactive_ui_timeout_ms; wm size reset; wm density reset; settings put system font_scale 1.0; settings put system user_rotation 0; cmd uimode night no');
   for (const p of ours.reverse()) p.kill();
