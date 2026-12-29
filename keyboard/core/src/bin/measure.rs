@@ -217,9 +217,7 @@ fn crowd(
     quick: bool,
 ) -> Count {
     let sentences: Vec<&str> = text.lines().collect();
-    let slips =
-        Slips { missing: 0.06 * missed.min(0.15), extra: 0.03 * missed.min(0.15), swapped: 0.03 * missed.min(0.15) };
-    let slips = Slips { missing: slips.missing + 0.003, extra: slips.extra + 0.002, swapped: slips.swapped + 0.002 };
+    let slips = Slips::with(missed);
     let groups: Vec<&[&str]> = sentences.chunks(if learns { 230 } else { 20 }).collect();
     let mut all = Count::default();
     std::thread::scope(|s| {
@@ -303,8 +301,7 @@ fn touches(text: &str) {
     let keys = Keys::qwerty();
     for (n, (name, missed)) in LEVELS.iter().enumerate() {
         println!("l {name}");
-        let slips =
-            Slips { missing: 0.06 * missed + 0.003, extra: 0.03 * missed + 0.002, swapped: 0.03 * missed + 0.002 };
+        let slips = Slips::with(*missed);
         for i in 0..many {
             let mut d = Dice(77_000 * (n as u64 + 1) + i as u64);
             let p = Person::new(&mut d, spread_for(*missed), slips);
@@ -345,7 +342,7 @@ fn loss(w: &Words, text: &str, spreads: &[f32; 3], c: &Costing) -> f32 {
         let n = crowd(w, text, *missed, spreads[i], c, 11, false, false, true);
         let part = [3.0, 1.5, 0.7][i];
         sum +=
-            part * (percent(n.after, n.words) + 5.0 * percent(n.damaged, n.words) + 0.3 * percent(n.shown, n.touches));
+            part * (percent(n.after, n.words) + 2.5 * percent(n.damaged, n.words) + 0.3 * percent(n.shown, n.touches));
     }
     sum
 }
@@ -356,7 +353,8 @@ fn tune(w: &Words, text: &str) {
     let mut least = loss(w, text, &spreads, &best);
     println!("{least:.3}");
     for f in [1.35, 1.15] {
-        for (name, knob) in KNOBS {
+        let only = std::env::var("ONLY").unwrap_or_default();
+        for (name, knob) in KNOBS.iter().filter(|k| only.is_empty() || only.split(',').any(|o| o == k.0)) {
             for f in [f, 1.0 / f] {
                 loop {
                     let mut c = best.clone();

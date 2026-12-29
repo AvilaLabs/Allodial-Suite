@@ -205,6 +205,10 @@ public final class MainActivity extends Activity {
         choose(k, "Width", Set.hand(this), new String[] {"Full", "For the left hand", "For the right hand"}, i -> Set.put(this, "hand", i));
         flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
         flip(k, "Show the key over the finger", null, "preview", true);
+        if (Set.tries(this)) {
+            flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
+            choose(k, "Look", Set.look(this), new String[] {"As it was", "Sheet", "Stones"}, i -> Set.put(this, "look", i));
+        }
         slide(k, "Buzz", Set.buzz(this) < 0 ? -10 : Set.buzz(this), -10, 100, 10, i -> i < 0 ? "As the phone does" : i == 0 ? "None" : i + " %", i -> {
             Set.put(this, "buzz", i < 0 ? -1 : i);
             Buzz.press(root);
@@ -263,6 +267,8 @@ public final class MainActivity extends Activity {
         Look.add(c, Look.text(this, "All of this is in one sealed file on this phone. The key to it is in the phone's key store and never leaves it.", 16,
             R.color.mid), 12);
         if (!Store.fine()) Look.add(c, Look.text(this, "The file can't be opened, so nothing is learned now. If you delete it, it begins anew.", 16, R.color.red), 10);
+        if (Set.all(this).getInt("falls", 0) > 3) Look.add(c, Look.text(this, "The keyboard stopped several times in a row, so it goes on without this. "
+            + "Delete it to begin anew.", 16, R.color.red), 10);
         String[] all = core.own().split("\n");
         int touches = 0, pairs = 0, used = 0;
         for (String l : all) {

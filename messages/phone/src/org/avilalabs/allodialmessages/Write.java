@@ -25,12 +25,15 @@ final class Write extends LinearLayout {
     private final Ink ink;
     final EditText field;
     private final LinearLayout strip, row;
-    private final FrameLayout box, room;
+    private final FrameLayout box, room, line;
     private final ImageView send, mic, plus;
+    final Tray tray;
     private final Spring ready = new Spring(0, .003f, this::swap), open = new Spring(0, .003f, this::opened);
     private Record record;
     /** What the strip is about. */
     Note reply, edit;
+    /** How the next message arrives, if that was chosen before it was written. */
+    private int effect;
     private String before = "";
     private boolean quiet;
     private final Runnable keep;
@@ -53,11 +56,14 @@ final class Write extends LinearLayout {
         room.addView(strip, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, Look.dp(on, 50)));
         room.setVisibility(GONE);
         addView(room, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        tray = new Tray(on, talk.n, ink, this::look);
+        addView(tray, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         row = Look.row(on);
         row.setGravity(Gravity.BOTTOM);
         row.setPadding(side, Look.dp(on, 5), Look.dp(on, 10), Look.dp(on, 6));
-        plus = Look.button(on, R.drawable.i_plus, ink.mid, "Pictures, files, games and more", talk::more);
-        row.addView(plus, new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
+        row.addView(Look.button(on, R.drawable.i_camera, ink.mid, "Camera", talk::camera), new LayoutParams(Look.dp(on, 44), Look.dp(on, 48)));
+        plus = Look.button(on, R.drawable.i_plus, ink.mid, "Photos, games and more", talk::more);
+        row.addView(plus, new LayoutParams(Look.dp(on, 44), Look.dp(on, 48)));
         box = new FrameLayout(on);
         GradientDrawable shape = Look.round(on.getColor(R.color.main), Look.dp(on, 23));
         shape.setStroke(Look.dp(on, 1), ink.line);
@@ -75,10 +81,15 @@ final class Write extends LinearLayout {
         field.setMinHeight(Look.dp(on, 48));
         field.setGravity(Gravity.CENTER_VERTICAL);
         field.setPadding(Look.dp(on, 17), Look.dp(on, 10), Look.dp(on, 50), Look.dp(on, 11));
+        field.setOnTouchListener((v, m) -> {
+            if (m.getActionMasked() == MotionEvent.ACTION_UP) talk.writes();
+            return false;
+        });
         box.addView(field, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         mic = round(R.drawable.i_mic, 0, ink.mid);
-        mic.setContentDescription("Speak a message");
+        mic.setContentDescription("Voice message. Tap, or hold while you speak");
         mic.setOnClickListener(v -> talk.speak());
+        mic.setOnTouchListener(new Hold());
         send = round(R.drawable.i_up, ink.accent, ink.onAccent);
         send.setContentDescription("Send. Hold for effects");
         send.setOnClickListener(v -> talk.send(0));
@@ -94,9 +105,18 @@ final class Write extends LinearLayout {
             box.addView(i, p);
         }
         box.setClipChildren(false);
-        row.addView(box, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        addView(row);
+        LayoutParams wide = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
+        wide.leftMargin = Look.dp(on, 4);
+        row.addView(box, wide);
+        // What stands there while somebody speaks lies over it, so the keyboard can stay.
+        line = new FrameLayout(on);
+        line.addView(row);
+        line.setClipChildren(false);
+        setClipToPadding(false);
+        setClipChildren(false);
+        addView(line, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         ready.set(0);
+        field.addTextChangedListener(new Coin());
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
@@ -135,8 +155,18 @@ final class Write extends LinearLayout {
     private void look() {
         send.animate().cancel();
         mic.animate().cancel();
-        ready.go(edit != null || !text().isBlank() ? 1 : 0);
+        boolean is = edit != null || !text().isBlank() || !tray.isEmpty();
+        field.setHint(edit == null && !tray.isEmpty() ? "Add a message" : "Message");
+        if (is && ready.now() == 0 && edit == null && !quiet) talk.hint();
+        if (!is) talk.unhint();
+        ready.go(is ? 1 : 0);
         if (!ready.busy()) swap(ready.now());
+    }
+
+    /** The panel is open, and the plus becomes the way back. */
+    void turned(boolean open) {
+        plus.animate().rotation(open ? 45 : 0).setDuration(Look.moves() ? 200 : 0).setInterpolator(Look.EASE);
+        plus.setContentDescription(open ? "Back to the keyboard" : "Photos, games and more");
     }
 
     private void swap(float v) {
@@ -178,26 +208,37 @@ final class Write extends LinearLayout {
         LayoutParams p = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
         p.leftMargin = Look.dp(on, 12);
         strip.addView(c, p);
-        strip.addView(Look.button(on, R.drawable.i_close, ink.dim, "Leave it", this::leave), new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
+        strip.addView(Look.button(on, R.drawable.i_close, ink.dim, "Cancel", this::leave), new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
         open.go(1);
     }
 
     void answer(Note n) {
         if (edit != null) leave();
         reply = n;
-        strip(R.drawable.i_reply, n.mine ? "Reply to yourself" : "Reply to " + talk.name(), n.said());
+        strip(R.drawable.i_reply, (n.mine ? "Reply to yourself" : "Reply to " + talk.name()) + (effect > 0 ? ", " + named() : ""), n.said());
         on.showKeys(field);
         keep.run();
     }
+
+    private String named() { return Effects.NAMES[effect - 1].toLowerCase(java.util.Locale.ROOT); }
+
+    /** The next message arrives like this. */
+    void with(int k) {
+        effect = k;
+        if (reply != null) answer(reply);
+        else strip(R.drawable.i_spark, "With an effect", Effects.NAMES[k - 1]);
+    }
+
+    int effect() { return effect; }
 
     void change(Note n) {
         if (edit == null) before = text();
         reply = null;
         edit = n;
-        strip(R.drawable.i_edit, "Change the message", n.text);
-        put(n.text);
+        strip(R.drawable.i_edit, "Edit message", n.said());
+        put(n.words);
         send.setImageDrawable(Look.icon(on, R.drawable.i_check, ink.onAccent));
-        send.setContentDescription("Change it");
+        send.setContentDescription("Save");
         look();
         on.showKeys(field);
     }
@@ -205,6 +246,7 @@ final class Write extends LinearLayout {
     /** Nothing is answered or changed any more. */
     void leave() {
         reply = null;
+        effect = 0;
         if (edit != null) {
             edit = null;
             put(before);
@@ -216,7 +258,7 @@ final class Write extends LinearLayout {
         keep.run();
     }
 
-    boolean busy() { return reply != null || edit != null; }
+    boolean busy() { return reply != null || edit != null || effect > 0; }
 
     /** Where the first letter is, and the box around it, in the window. */
     RectF where() {
@@ -227,34 +269,61 @@ final class Write extends LinearLayout {
 
     // -- speaking
 
-    void speak() {
+    void speak() { speak(false); }
+
+    private void speak(boolean held) {
         if (record != null) return;
-        on.hideKeys();
-        record = new Record();
-        row.setVisibility(INVISIBLE);
-        FrameLayout f = new FrameLayout(on);
-        removeView(row);
-        f.addView(row);
-        f.addView(record);
-        addView(f, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        record = new Record(held);
+        line.addView(record);
+        row.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         record.come();
+        on.arm();
     }
 
     boolean speaking() { return record != null; }
 
-    void quiet() { if (record != null) record.away(false); }
+    void quiet() { if (record != null) record.away(); }
 
     private void spoken(Record r) {
         if (record != r) return;
         record = null;
-        FrameLayout f = (FrameLayout) row.getParent();
-        f.removeAllViews();
-        removeView(f);
-        row.setVisibility(VISIBLE);
-        addView(row);
+        line.removeView(r.lock);
+        line.removeView(r);
+        row.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        on.arm();
         if (Look.moves()) {
             row.setAlpha(0);
             row.animate().alpha(1).setDuration(Look.SHORT);
+        }
+    }
+
+    /** A tap begins, and a tap ends it. Whoever holds it speaks as long as they hold, slides to the side to cancel, and up to go on without holding. */
+    private final class Hold implements OnTouchListener {
+        private float x, y;
+        private final Runnable begin = () -> {
+            if (on.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) talk.speak();
+            else speak(true);
+        };
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility") @Override public boolean onTouch(View v, MotionEvent m) {
+            switch (m.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> {
+                    x = m.getRawX();
+                    y = m.getRawY();
+                    v.setPressed(true);
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    v.postDelayed(begin, 220);
+                }
+                case MotionEvent.ACTION_MOVE -> { if (record != null) record.drag(m.getRawX() - x, m.getRawY() - y); }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.removeCallbacks(begin);
+                    v.setPressed(false);
+                    if (record != null) record.let();
+                    else if (m.getActionMasked() == MotionEvent.ACTION_UP) v.performClick();
+                }
+                default -> { }
+            }
+            return true;
         }
     }
 
@@ -262,24 +331,44 @@ final class Write extends LinearLayout {
     private final class Record extends LinearLayout {
         private final Voice.Recorder from;
         private final Loud loud;
-        private final ImageView stop;
+        private final ImageView stop, trash, go;
+        private final TextView slide;
+        /** Over the button, while it is held: slide there, and it goes on by itself. */
+        final ImageView lock;
+        private boolean held;
+        private final Spring back = new Spring(0, .5f, this::slid);
         private byte[] got;
         private boolean send, over, thrown;
         private long ms;
 
-        Record() {
+        Record(boolean held) {
             super(on);
+            this.held = held;
+            setClickable(true);
+            back.like(.3f, .8f);
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(Look.dp(on, 6), Look.dp(on, 5), Look.dp(on, 10), Look.dp(on, 6));
             setBackgroundColor(ink.main);
-            addView(Look.button(on, R.drawable.i_trash, ink.mid, "Throw it away", () -> away(true)),
-                new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
+            trash = Look.button(on, R.drawable.i_trash, ink.mid, "Delete", this::away);
+            addView(trash, new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
             loud = new Loud();
             addView(loud, new LayoutParams(0, Look.dp(on, 48), 1));
             stop = Look.button(on, R.drawable.i_pause, ink.mid, "Stop and listen", this::listen);
             addView(stop, new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
-            ImageView go = round(R.drawable.i_up, ink.accent, ink.onAccent);
-            go.setContentDescription("Send it");
+            slide = Look.weight(Look.text(on, "\u2039  Slide to cancel", 14.5f, R.color.mid), 500);
+            slide.setGravity(Gravity.CENTER);
+            slide.setSingleLine();
+            slide.setPadding(Look.dp(on, 10), 0, Look.dp(on, 12), 0);
+            addView(slide, new LayoutParams(LayoutParams.WRAP_CONTENT, Look.dp(on, 48)));
+            lock = new ImageView(on);
+            lock.setImageDrawable(Look.icon(on, R.drawable.i_lock, ink.mid));
+            lock.setScaleType(ImageView.ScaleType.CENTER);
+            GradientDrawable shape = Look.round(on.getColor(R.color.sheet), Look.dp(on, 22));
+            shape.setStroke(Look.dp(on, 1), ink.line);
+            lock.setBackground(shape);
+            lock.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            go = round(R.drawable.i_up, ink.accent, ink.onAccent);
+            go.setContentDescription("Send");
             go.setAccessibilityDelegate(Look.BUTTON);
             go.setOnClickListener(v -> {
                 send = true;
@@ -287,13 +376,14 @@ final class Write extends LinearLayout {
                 else from().end();
             });
             addView(go, new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
+            looks();
             from = new Voice.Recorder(v -> loud.more(v), b -> {
                 over = true;
                 got = b;
                 ms = from().ms;
                 if (thrown) return;
                 if (b == null) {
-                    on.tell("The microphone doesn't work.");
+                    on.tell("The microphone isn't working.");
                     spoken(this);
                 } else if (send) sent();
                 else {
@@ -316,6 +406,55 @@ final class Write extends LinearLayout {
                 animate().alpha(1).setDuration(Look.SHORT);
             }
             from.start();
+            if (!held) return;
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Look.dp(on, 44), Look.dp(on, 56), Gravity.BOTTOM | Gravity.END);
+            p.rightMargin = Look.dp(on, 12);
+            line.addView(lock, p);
+            lock.setTranslationY(-Look.dp(on, 74));
+            Look.pop(lock, .5f);
+            Look.pop(go, .8f);
+        }
+
+        /** Whether a finger is on it decides what is there to press. */
+        private void looks() {
+            trash.setVisibility(held ? GONE : VISIBLE);
+            stop.setVisibility(held ? GONE : VISIBLE);
+            slide.setVisibility(held ? VISIBLE : GONE);
+        }
+
+        private void slid(float x) {
+            slide.setTranslationX(x * .6f);
+            slide.setAlpha(Look.clamp(1 + x / Look.dp(on, 120), 0, 1));
+            go.setTranslationX(x * .35f);
+        }
+
+        void drag(float dx, float dy) {
+            if (!held) return;
+            back.set(Math.min(0, dx));
+            float up = Look.clamp(-dy / Look.dp(on, 80), 0, 1);
+            lock.setTranslationY(-Look.dp(on, 74) + Look.dp(on, 10) * up);
+            if (dx < -Look.dp(on, 120)) {
+                Look.thump(this);
+                away();
+            } else if (up == 1 && dx > -Look.dp(on, 60)) {
+                Look.tick(this);
+                held = false;
+                back.go(0);
+                line.removeView(lock);
+                looks();
+            }
+        }
+
+        /** The finger is gone. */
+        void let() {
+            if (!held) return;
+            if (from.ms < 500) {
+                on.tell("Hold it while you speak, or tap it once.");
+                away();
+                return;
+            }
+            send = true;
+            from.end();
         }
 
         private void listen() {
@@ -335,7 +474,7 @@ final class Write extends LinearLayout {
         private void sent() {
             Voice.quiet();
             if (ms < 600) {
-                on.tell("That was too short. Tap, speak, and tap the arrow.");
+                on.tell("That was too short.");
                 spoken(this);
                 return;
             }
@@ -343,7 +482,7 @@ final class Write extends LinearLayout {
             spoken(this);
         }
 
-        void away(boolean asked) {
+        void away() {
             thrown = true;
             from.end();
             Voice.quiet();

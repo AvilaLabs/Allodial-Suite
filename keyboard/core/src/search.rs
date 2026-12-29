@@ -46,20 +46,20 @@ impl Default for Costing {
     fn default() -> Self {
         Costing {
             language: 0.59,
-            extra: 6.0,
-            twice: 2.19,
-            missing: 5.11,
-            missing_twin: 2.98,
-            swapped: 3.22,
-            vowel: 6.75,
+            extra: 6.75,
+            twice: 3.4,
+            missing: 4.4,
+            missing_twin: 2.25,
+            swapped: 4.6,
+            vowel: 5.87,
             joined: 6.0,
             mark: 1.0,
-            unknown: 9.0,
-            unknown_letter: 0.8,
-            sure_word: 3.04,
+            unknown: 5.8,
+            unknown_letter: 0.45,
+            sure_word: 1.9,
             sure: 1.35,
             short: 0.4,
-            lean: 1.23,
+            lean: 0.91,
         }
     }
 }
@@ -374,8 +374,12 @@ impl<'w> Search<'w> {
         from.truncate(6);
         // Whatever is not the word itself: the letters still to come make it a little less likely than one that is finished.
         let add = |out: &mut Vec<Found>, id: u32, cost: f32| {
-            if !out.iter().any(|f| f.word == id && f.first == NONE) {
-                out.push(Found { word: id, first: NONE, cost: cost + 1.5, longer: true });
+            let cost = cost + 1.5;
+            match out.iter_mut().find(|f| f.word == id && f.first == NONE) {
+                // It was found already as a word with letters left out, but somebody who isn't done yet has left out nothing.
+                Some(f) if f.cost > cost => (f.cost, f.longer) = (cost, true),
+                Some(_) => {}
+                None => out.push(Found { word: id, first: NONE, cost, longer: true }),
             }
         };
         let mut open: Vec<(f32, u32)> = vec![];

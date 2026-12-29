@@ -374,7 +374,7 @@ impl<'w> Board<'w> {
         let mine = where_typed
             + match word {
                 Some((_, l)) => c.language * l,
-                None => c.unknown + c.unknown_letter * letters as f32,
+                None => c.unknown + c.unknown_letter * self.words.spelled(&folded),
             };
         let fix = if word.is_some_and(|w| w.0 & OWN != 0) || kept {
             None
@@ -416,6 +416,11 @@ impl<'w> Board<'w> {
             self.choices.insert(0, ch);
             self.auto = Some(0);
         }
+        if let Some(a) = self.auto {
+            let c = self.choices.remove(a);
+            self.choices.insert(0, c);
+            self.auto = Some(0);
+        }
         if self.choices.len() < 3 || letters > 1 {
             let mut more = std::mem::take(&mut found);
             more.truncate(enough);
@@ -429,17 +434,19 @@ impl<'w> Board<'w> {
             while at < self.choices.len() && at < 2 && near(&self.choices[at]) {
                 at += 1;
             }
-            for (i, l) in long.into_iter().enumerate() {
-                if !self.choices.iter().any(|o| o.text == l.text) && l.text != typed {
-                    self.choices.insert((at + i).min(self.choices.len()), l);
+            for l in long {
+                if let Some(i) = self.choices.iter().position(|o| o.text == l.text) {
+                    if i < at {
+                        continue;
+                    }
+                    self.choices.remove(i);
+                }
+                if l.text != typed {
+                    self.choices.insert(at.min(self.choices.len()), l);
+                    at += 1;
                 }
             }
             found = more;
-        }
-        if let Some(a) = self.auto {
-            let c = self.choices.remove(a);
-            self.choices.insert(0, c);
-            self.auto = Some(0);
         }
         self.choices.truncate(8);
         self.found = found;
@@ -578,7 +585,8 @@ impl<'w> Board<'w> {
 
     fn note(&mut self, text: String, word: u32, touches: Vec<(u8, f32, f32)>, kept: bool, seed: bool) {
         let may = word & OWN != 0 || !self.words.hushed(word) && word != self.words.number();
-        if self.learn && may && !self.glued && !text.contains(|c: char| c.is_numeric()) {
+        let plain = text.chars().all(|c| c.is_alphabetic() || silent(c)) && text.contains(char::is_alphabetic);
+        if self.learn && may && !self.glued && plain {
             self.recent.push(seed || word & OWN == 0 && self.words.flags(word) & SEED != 0);
             let one = self.one;
             self.waiting.push(Done { text, word, one, touches, kept });

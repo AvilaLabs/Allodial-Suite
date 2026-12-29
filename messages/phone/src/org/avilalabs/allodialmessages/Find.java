@@ -89,8 +89,15 @@ final class Find extends Page {
             shown = now;
             list.removeAllViews();
             int count = f == null ? 0 : f.length();
-            none.setText(count == 0 ? "Nothing was found." : count >= 200 ? "The newest 200" : count == 1 ? "1 message" : count + " messages");
+            none.setText(count == 0 ? "No messages found" : count >= 200 ? "The newest 200" : count == 1 ? "1 message" : count + " messages");
             for (int i = 0; i < count; i++) list.addView(one(f.optJSONObject(i), words));
+            // What is locked can't be looked through, and that has to be said, or it looks as if it were gone.
+            if (on.state().optInt("sealed") == 0) return;
+            LinearLayout old = Look.card(list, 14);
+            Look.line(old, R.drawable.i_lock, "Older messages are locked", "Open them with your key to search them too.", null, () -> {
+                on.hideKeys();
+                Settings.open(on);
+            });
         });
     }
 

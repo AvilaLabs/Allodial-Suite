@@ -35,6 +35,8 @@ fn script(kind: u8) -> (Vec<Vec<u8>>, usize) {
             let throw = |side: i16, far: u16| [side.to_be_bytes(), far.to_be_bytes()].concat();
             (vec![throw(0, 1850 * 16), throw(1580, 1950 * 16), throw(60, 2012 * 16)], 0)
         }
+        // Another turn, and then a full pit is taken.
+        MANCALA => (ones(&[2, 4, 0, 0]), 0),
         DARTS => {
             let dart = |side: i16, fast: u16| [side.to_be_bytes(), fast.to_be_bytes()].concat();
             (vec![dart(30, 31_500), dart(-20, 30_250), dart(-300, 30_000)], 0)
@@ -188,7 +190,7 @@ mod tests {
 
     #[test]
     fn all_are_there() {
-        for kind in (FOUR..=BLOCKS).chain(ARCHERY..=CROKINOLE) {
+        for kind in (FOUR..=MANCALA).chain(ARCHERY..=CROKINOLE) {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());

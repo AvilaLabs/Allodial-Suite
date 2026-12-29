@@ -20,11 +20,15 @@ final class Photos extends View {
     private final TextPaint words;
     private final Path path = new Path();
     private final Bitmap[] got = new Bitmap[MOST];
+    private final boolean[] broken = new boolean[MOST];
     private final String[] wants = new String[MOST];
     private final RectF[] cells = {new RectF(), new RectF(), new RectF(), new RectF()};
     private final Matrix m = new Matrix();
     private Unit u;
     private int most;
+    /** How much of the bubble is below, where the words stand. */
+    int more;
+    private boolean with;
     /** The one that is shown large at the moment, so its place here is empty. */
     private int away = -1;
 
@@ -53,15 +57,19 @@ final class Photos extends View {
             if (wants[i] == null || !wants[i].startsWith(n.id)) got[i] = null;
             wants[i] = want;
             int k = i;
-            Pictures.load(on, talk, n.id, n.e.optBoolean("whole"), u.notes.length == 1 ? 900 : 600, b -> {
+            Pictures.load(on, talk, n.id, n.e.optBoolean("whole"), n.e.optBoolean("video"), u.notes.length == 1 ? 900 : 600, b -> {
                 if (!want.equals(wants[k])) return;
-                got[k] = b;
+                broken[k] = b == null;
+                if (b != null) got[k] = b;
                 invalidate();
             });
         }
         requestLayout();
         invalidate();
     }
+
+    /** Words need some room beside each other, also under a narrow picture. */
+    void with(boolean words) { with = words; }
 
     void away(int i) {
         away = i;
@@ -84,7 +92,7 @@ final class Photos extends View {
         int n = count();
         if (n == 1) {
             float x = u.n.e.optInt("x"), y = u.n.e.optInt("y"), f = y / Math.max(1, x);
-            if (f > 1.25f) w = Math.max(150 * ink.d, Math.min(w, 330 * ink.d / f));
+            if (f > 1.25f) w = Math.max((with ? 216 : 150) * ink.d, Math.min(w, 330 * ink.d / f));
             h = Look.clamp(w * f, 96 * ink.d, 330 * ink.d);
             cells[0].set(0, 0, w, h);
         } else if (n == 2) {
@@ -109,7 +117,7 @@ final class Photos extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        ink.shape(path, new RectF(0, 0, getWidth(), getHeight()), u.n.mine, u.above, u.below, 0);
+        ink.shape(path, new RectF(0, 0, getWidth(), getHeight() + more), u.n.mine, u.above, u.below, 0);
         c.save();
         c.clipPath(path);
         c.drawColor(ink.on);
@@ -119,8 +127,9 @@ final class Photos extends View {
             if (i == away) continue;
             if (b != null) fill(c, b, r);
             boolean rest = i == MOST - 1 && u.notes.length > MOST;
-            String say = rest ? "+" + (u.notes.length - MOST + 1) : u.notes[i].e.optBoolean("whole") ? null
-                : u.notes[i].coming() || u.n.mine ? "On its way" : "Tap to fetch it";
+            String say = broken[i] ? "Can't be shown" : rest ? "+" + (u.notes.length - MOST + 1) : u.notes[i].e.optBoolean("whole") ? null
+                : u.notes[i].coming() || u.n.mine ? u.n.mine ? "Sending" : "On its way" : "Tap to download";
+            if (u.notes[i].e.optBoolean("video") && !rest && say == null) play(c, r, Pictures.LONG.get(u.notes[i].id));
             if (rest) {
                 veil.setColor(0x88000000);
                 c.drawRect(r, veil);
@@ -138,6 +147,26 @@ final class Photos extends View {
         }
         c.restore();
     }
+
+    /** What says that it moves, and for how long. */
+    private void play(Canvas c, RectF r, Long ms) {
+        float d = ink.d, x = r.centerX(), y = r.centerY(), h = Math.min(24 * d, r.width() * .18f);
+        ink.fill.setColor(0x8c000000);
+        c.drawCircle(x, y, h, ink.fill);
+        if (go == null) go = Look.icon(on, R.drawable.i_play, -1);
+        int k = Math.round(h * .62f);
+        go.setBounds(Math.round(x) - k, Math.round(y) - k, Math.round(x) + k, Math.round(y) + k);
+        go.draw(c);
+        if (ms == null || ms == 0) return;
+        String t = Voice.time(ms);
+        words.setTextSize(12.5f * d);
+        words.setColor(-1);
+        float w = words.measureText(t) / 2 + 7 * d, tx = r.right - w - 8 * d, ty = r.bottom - 19 * d;
+        c.drawRoundRect(tx - w, ty - 10 * d, tx + w, ty + 10 * d, 10 * d, 10 * d, ink.fill);
+        c.drawText(t, tx, ty + 4.5f * d, words);
+    }
+
+    private android.graphics.drawable.Drawable go;
 
     private void fill(Canvas c, Bitmap b, RectF r) {
         float f = Math.max(r.width() / b.getWidth(), r.height() / b.getHeight());

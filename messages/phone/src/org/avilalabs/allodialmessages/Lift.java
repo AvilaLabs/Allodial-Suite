@@ -102,11 +102,11 @@ final class Lift extends FrameLayout implements Layer {
                 t.setGravity(Gravity.CENTER);
                 t.setIncludeFontPadding(false);
                 if (n.marks[0].equals(s)) t.setBackground(Look.round(ink.accent, one / 2f));
-                t.setContentDescription(n.marks[0].equals(s) ? s + ", take it off" : s);
+                t.setContentDescription(n.marks[0].equals(s) ? s + ", remove" : s);
                 t.setOnClickListener(x -> mark(s));
                 v = t;
             } else {
-                v = Look.button(on, R.drawable.i_smile, ink.mid, "Another one", this::others);
+                v = Look.button(on, R.drawable.i_smile, ink.mid, "More reactions", this::others);
             }
             v.setAccessibilityDelegate(Look.BUTTON);
             bar.addView(v, new LinearLayout.LayoutParams(one, one));
@@ -129,7 +129,7 @@ final class Lift extends FrameLayout implements Layer {
         menu.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, 24)));
         menu.setClipToOutline(true);
         menu.setElevation(Look.dp(on, 8));
-        addView(menu, new LayoutParams(Look.dp(on, 232), LayoutParams.WRAP_CONTENT));
+        addView(menu, new LayoutParams(Look.dp(on, 244), LayoutParams.WRAP_CONTENT));
         bar.setAlpha(0);
         menu.setAlpha(0);
         up.like(.36f, .8f);
@@ -138,28 +138,48 @@ final class Lift extends FrameLayout implements Layer {
     }
 
     private void items() {
-        long old = System.currentTimeMillis() / 1000 - n.at;
-        boolean mine = n.mine && !n.opened, own = mine && old < 3600, back = mine && old < 86_400, whole = n.e.optBoolean("whole");
+        long now = System.currentTimeMillis() / 1000;
+        boolean own = n.mine && !n.opened, whole = n.e.optBoolean("whole"), sent = n.is("file") || n.is("voice");
         if (!n.is("taken") && !n.opened) item(R.drawable.i_reply, "Reply", () -> talk.answer(n), false);
-        if (n.is("text")) item(R.drawable.i_copy, "Copy", () -> {
-            People.copy(on, n.text);
-            on.tell("Copied.");
+        boolean said = !n.words.isEmpty();
+        if (said) item(R.drawable.i_copy, "Copy", () -> {
+            People.copy(on, n.words);
+            on.tell("Copied");
         }, false);
-        if (n.is("text") && own) item(R.drawable.i_edit, "Change", () -> talk.change(n), false);
-        if (n.is("text") || (n.is("file") || n.is("voice")) && whole) item(R.drawable.i_forward, "Send on",
-            () -> talk.forward(java.util.List.of(n)), false);
-        if ((n.is("file") || n.is("voice")) && whole) item(R.drawable.i_save, "Save", () -> talk.save(n), false);
-        if (n.effect > 0 && n.effect != Sky.HIDDEN) item(R.drawable.i_spark, "Play it again", () -> talk.play(n.key, n.effect, true), false);
+        if ((said || n.is("file")) && own && n.e.optLong("until") > now) item(R.drawable.i_edit, n.is("file") && !said ? "Add a text" : "Edit", () -> talk.change(n), false);
+        if (n.is("text") || sent && whole) item(R.drawable.i_forward, "Forward", () -> talk.forward(java.util.List.of(n)), false);
+        if (sent && whole) item(R.drawable.i_save, "Save", () -> talk.save(n), false);
+        if (n.effect > 0 && n.effect != Sky.HIDDEN) item(R.drawable.i_spark, "Play again", () -> talk.play(n.key, n.effect, true), false);
         item(R.drawable.i_select, "Select", () -> talk.choosing(line.u), false);
-        if ((n.is("text") || n.is("file") || n.is("voice")) && back) item(R.drawable.i_undo, "Take back", () -> talk.takeBack(n), true);
-        item(R.drawable.i_trash, "Delete here", () -> talk.delete(java.util.List.of(n)), true);
+        // What it does to the other phone is said right there, and what only counts here stands apart from it.
+        if ((n.is("text") || sent) && own && n.e.optLong("back_until") > now) {
+            gap();
+            item(R.drawable.i_undo, "Unsend", "Removes it from both phones", () -> talk.takeBack(n), true);
+        }
+        gap();
+        item(R.drawable.i_trash, "Delete for me", () -> talk.delete(java.util.List.of(n)), true);
     }
 
-    private void item(int icon, String words, Runnable tap, boolean red) {
-        TextView t = Look.text(on, words, 16, red ? R.color.red : R.color.ink);
+    private void gap() {
+        View v = new View(on);
+        v.setBackgroundColor(ink.line);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, Math.max(1, Look.dp(on, .8f)));
+        p.topMargin = p.bottomMargin = Look.dp(on, 5);
+        items.addView(v, p);
+    }
+
+    private void item(int icon, String words, Runnable tap, boolean red) { item(icon, words, null, tap, red); }
+
+    private void item(int icon, String words, String more, Runnable tap, boolean red) {
+        android.text.SpannableString s = new android.text.SpannableString(more == null ? words : words + "\n" + more);
+        if (more != null) {
+            s.setSpan(new android.text.style.RelativeSizeSpan(.82f), words.length(), s.length(), 0);
+            s.setSpan(new android.text.style.ForegroundColorSpan(ink.dim), words.length(), s.length(), 0);
+        }
+        TextView t = Look.text(on, s, 16, red ? R.color.red : R.color.ink);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setMinHeight(Look.dp(on, 48));
-        t.setPadding(Look.dp(on, 16), 0, Look.dp(on, 16), 0);
+        t.setPadding(Look.dp(on, 16), more == null ? 0 : Look.dp(on, 7), Look.dp(on, 16), more == null ? 0 : Look.dp(on, 7));
         t.setCompoundDrawablesRelativeWithIntrinsicBounds(Look.icon(on, icon, red ? ink.red : ink.mid), null, null, null);
         t.setCompoundDrawablePadding(Look.dp(on, 14));
         t.setAccessibilityDelegate(Look.BUTTON);

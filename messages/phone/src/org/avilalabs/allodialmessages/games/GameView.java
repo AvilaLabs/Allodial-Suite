@@ -112,6 +112,7 @@ abstract class GameView extends View {
 
     final void take(JSONObject e, JSONObject view) {
         this.e = e;
+        first = e.optBoolean("first");
         v = view == null ? new JSONObject() : view;
         done = null;
         // News about something else must not take a piece out of a hand.
@@ -126,6 +127,7 @@ abstract class GameView extends View {
     final void step(Step s, Runnable done) {
         taken = "";
         this.done = done;
+        first = s.first;
         if (s.move.length == 0 || !Look.moves() || shown(s)) {
             ended();
             return;
@@ -141,7 +143,10 @@ abstract class GameView extends View {
         if (r != null) post(r);
     }
 
-    final boolean mine() { return e.optBoolean("first"); }
+    /** Whether we began. A step says that too, as it is often shown before the game itself is told. */
+    private boolean first;
+
+    final boolean mine() { return first; }
 
     final boolean turn() { return live && e.optBoolean("turn"); }
 
@@ -157,6 +162,9 @@ abstract class GameView extends View {
     final void feel(boolean strong) {
         if (live && GamePage.feels(on)) performHapticFeedback(strong ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.CLOCK_TICK);
     }
+
+    /** Said to somebody who listens. */
+    final void announce(String s) { if (live && Nodes.reader(on)) announceForAccessibility(s); }
 
     final int color(int id) { return on.getColor(id); }
 

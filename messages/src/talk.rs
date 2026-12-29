@@ -63,6 +63,8 @@ pub struct Session {
     held: BTreeMap<u64, Vec<u8>>,
     /// They don't know yet what we have.
     pub owe: bool,
+    /// Something is missing in what they send here, so nothing more of it is taken. A new session puts it right.
+    pub skewed: bool,
     peer_read: Place,
     /// A running hash of all records before `first`, and of all of theirs that are complete.
     sent_sum: Sum,
@@ -99,6 +101,7 @@ impl Session {
             part: vec![],
             held: BTreeMap::new(),
             owe: sure,
+            skewed: false,
             peer_read: 0,
             sent_sum: [0; 8],
             got_sum: [0; 8],

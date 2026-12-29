@@ -1,7 +1,7 @@
 //! Everything one phone knows, and what it does with what it reads. There is no network and no disk in here. The
 //! program around it asks what to read and what to put, and writes `changes` down before anything goes out.
 
-use crate::change::{aside_key, Aside};
+use crate::change::{aside_key, Aside, Attached};
 use crate::device::{Answer, Request};
 use crate::games::{self, Begins, Play, Sent, Start, Taken};
 use crate::hello::{self, hear, say, To};
@@ -29,6 +29,12 @@ const COMMON_DAY: usize = 64 << 20;
 const SPARE: usize = 16;
 /// Of so many games the moves are sent again if the other side has lost something.
 const REMIND_MOST: usize = 12;
+/// The parts of a file under their names, as they are kept and as the host gets them.
+pub type Sealed = Vec<(Name, Vec<u8>)>;
+/// The effect under which nothing is seen before somebody rubs over it.
+pub const HIDDEN: u8 = 4;
+/// So many files can be put to one message.
+pub const TRAY_MOST: usize = 20;
 /// All of them have to fit into one book.
 pub(crate) const CONTACTS_MOST: usize = 140;
 /// Lamport's clock counts 1024 for a second and starts from the host's time. So messages stay in order even if one side has
@@ -193,6 +199,8 @@ pub struct Contact {
     sent_no: u64,
     confirmed: u64,
     pub(crate) got_no: u64,
+    /// From where on we asked for everything again, because something was missing after it.
+    asked: Option<u64>,
     clock: u64,
     pub log: BTreeMap<(u64, Id), Entry>,
     find: HashMap<Id, u64>,
@@ -282,6 +290,15 @@ fn contact_key(n: u32) -> String {
 
 pub fn piece_key(name: &Name) -> String {
     format!("p/{}", hexed(name))
+}
+
+/// What is written to a file. It can be nothing.
+fn words(text: &str) -> Result<String, Problem> {
+    let text = clean(text.trim_end(), true);
+    if text.len() > TEXT_MOST {
+        return Err("This is too long for one message. Send it as a file.");
+    }
+    Ok(text)
 }
 
 fn word_tag(secret: &Key, from_first: bool, day: u64, slot: u8) -> Tag {
@@ -484,6 +501,7 @@ impl Contact {
             sent_no: 0,
             confirmed: 0,
             got_no: 0,
+            asked: None,
             clock: 0,
             log: BTreeMap::new(),
             find: HashMap::new(),
@@ -858,6 +876,7 @@ impl Phone {
             }
         }
         let files = p.contacts.iter().flat_map(|c| c.log.values()).filter_map(Entry::file);
+        let files = files.chain(p.asides.values().flat_map(|a| a.tray.iter().map(|t| &t.file)));
         let names = files.flat_map(|f| f.parts.iter().map(|h| piece_name(&f.seal(), h)));
         p.pieces = names.filter(|n| there(&piece_key(n))).collect();
         Some(p)
@@ -1074,7 +1093,8 @@ impl Phone {
             self.changed.insert(k, None);
         }
         self.contacts.remove(i);
-        if self.asides.remove(&n).is_some() {
+        if let Some(a) = self.asides.remove(&n) {
+            a.tray.iter().for_each(|t| self.drop_parts(&t.file));
             self.changed.insert(aside_key(n), None);
         }
         self.dirty.remove(&n);
@@ -1112,9 +1132,15 @@ impl Phone {
     }
 
     fn push_as(&mut self, i: usize, id: Id, what: What, now: u64) -> Record {
+        let clock = self.contacts[i].tick(now);
+        self.push_at(i, id, what, now, clock, now)
+    }
+
+    /// With a place in the conversation and a time of its own.
+    fn push_at(&mut self, i: usize, id: Id, what: What, now: u64, clock: u64, at: u64) -> Record {
         let c = &mut self.contacts[i];
-        let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock: c.tick(now), at: now, what };
-        (c.sent_no, c.clock) = (r.no, r.clock);
+        let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock, at, what };
+        (c.sent_no, c.clock) = (r.no, c.clock.max(r.clock));
         c.queue.push_back(Waiting::new(r.no, &r.write()));
         self.touch(i);
         r
@@ -1157,21 +1183,31 @@ impl Phone {
         now: u64,
         random: Random,
     ) -> Result<Id, Problem> {
-        self.send_as(n, File { name: name.into(), picture, ..Default::default() }, bytes, how, now, random)
+        self.send_as(n, File { name: name.into(), picture, ..Default::default() }, bytes, "", how, now, random)
     }
 
-    /// The same for something that was spoken, or for a file that goes on to somebody else. It gets a new key, so nobody sees that
-    /// it is the same one.
+    /// The same for something that was spoken, for a file with words, or for one that goes on to somebody else. It gets a new key, so
+    /// nobody sees that it is the same one.
+    #[allow(clippy::too_many_arguments)]
     pub fn send_as(
         &mut self,
         n: u32,
         like: File,
         bytes: &[u8],
+        text: &str,
         how: How,
         now: u64,
         random: Random,
     ) -> Result<Id, Problem> {
-        let i = self.at(n)?;
+        self.at(n)?;
+        words(text)?;
+        let (file, parts) = Phone::cut(like, bytes, random)?;
+        self.changed.extend(parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))));
+        self.send_cut(n, file, text, how, now, random)
+    }
+
+    /// Takes a file apart. It needs nothing of the phone, so nobody has to wait while a large one is sealed.
+    pub fn cut(like: File, bytes: &[u8], random: Random) -> Result<(File, Sealed), Problem> {
         if bytes.is_empty() || bytes.len() > PARTS_MOST * PIECE_ROOM {
             return Err("A file has to have between 1 byte and 64 MB.");
         }
@@ -1180,23 +1216,90 @@ impl Phone {
             file.name.pop();
         }
         random(&mut file.key);
+        let mut parts = vec![];
         for part in bytes.chunks(PIECE_ROOM) {
             let p = seal_piece(&file.seal(), part);
             let h = suite_core::crypto::sha256(part);
             debug_assert_eq!(piece_name(&file.seal(), &h), p.name);
-            self.changed.insert(piece_key(&p.name), Some(p.body));
-            self.pieces.insert(p.name);
+            parts.push((p.name, p.body));
             file.parts.push(h);
         }
+        Ok((file, parts))
+    }
+
+    /// Sends a file whose sealed parts are written down already, or in `changes`.
+    pub fn send_cut(
+        &mut self,
+        n: u32,
+        file: File,
+        text: &str,
+        how: How,
+        now: u64,
+        random: Random,
+    ) -> Result<Id, Problem> {
+        let (i, text) = (self.at(n)?, words(text)?);
+        self.have(&file);
         let mut id = [0; 16];
         random(&mut id);
+        self.send_whole(i, id, file, text, how, now);
+        Ok(id)
+    }
+
+    fn have(&mut self, file: &File) {
+        self.pieces.extend(file.parts.iter().map(|h| piece_name(&file.seal(), h)));
+    }
+
+    fn send_whole(&mut self, i: usize, id: Id, file: File, text: String, how: How, now: u64) {
         let c = &mut self.contacts[i];
         c.clock = c.tick(now);
-        let what = What::File { file, reply: how.reply, gone: how.gone };
+        let text = if file.voice.is_none() { text } else { String::new() };
+        let what = What::File { file, reply: how.reply, gone: how.gone, text, effect: how.effect };
         let r = Record { id, no: 0, before: 0, clock: c.clock, at: now, what };
         self.insert(i, Entry { draft: true, ..Entry::new(&r, true, now) });
         self.touch(i);
+    }
+
+    /// Puts a file to what is being written. It is kept with the draft, and nothing goes out. It gets the number that the message will
+    /// have.
+    pub fn attach(&mut self, n: u32, file: File, random: Random) -> Result<Id, Problem> {
+        if self.aside(n).tray.len() >= TRAY_MOST {
+            return Err("Up to 20 at once.");
+        }
+        let mut id = [0; 16];
+        random(&mut id);
+        self.set_aside(n, |a| a.tray.push(Attached { id, file: file.clone() }))?;
+        self.have(&file);
         Ok(id)
+    }
+
+    pub fn detach(&mut self, n: u32, id: &Id) -> Result<(), Problem> {
+        let out = self.aside(n).tray.into_iter().find(|t| t.id == *id);
+        self.set_aside(n, |a| a.tray.retain(|t| t.id != *id))?;
+        out.iter().for_each(|t| self.drop_parts(&t.file));
+        Ok(())
+    }
+
+    /// Sends what was put there, in this order, as one thing: all of it or nothing. The answer goes with the first, and the words and the
+    /// effect with the last.
+    pub fn send_tray(&mut self, n: u32, ids: &[Id], text: &str, how: How, now: u64) -> Result<(), Problem> {
+        let (i, text, mut tray) = (self.at(n)?, words(text)?, self.aside(n).tray);
+        let mut files = vec![];
+        for id in ids {
+            let k = tray.iter().position(|t| t.id == *id).ok_or("This isn't attached any more.")?;
+            files.push(tray.remove(k));
+        }
+        let last = files.len().checked_sub(1).ok_or("There is nothing to send.")?;
+        self.set_aside(n, |a| a.tray = tray)?;
+        for (k, t) in files.into_iter().enumerate() {
+            let how = How {
+                reply: how.reply.filter(|_| k == 0),
+                // What is hidden is hidden as a whole.
+                effect: if k == last || how.effect == HIDDEN { how.effect } else { 0 },
+                gone: how.gone,
+            };
+            self.send_whole(i, t.id, t.file, if k == last { text.clone() } else { String::new() }, how, now);
+        }
+        Ok(())
     }
 
     /// The parts of files that still have to be stored at the host.
@@ -1208,13 +1311,14 @@ impl Phone {
         })
     }
 
-    pub fn uploaded(&mut self, n: u32, id: &Id, now: u64, random: Random) {
+    /// Its parts are at the host, so the message goes out. It keeps the place and the time at which it was sent, or it would jump under what
+    /// was written while its parts were on their way.
+    pub fn uploaded(&mut self, n: u32, id: &Id, now: u64) {
         let Ok(i) = self.at(n) else { return };
         let Some(e) = self.contacts[i].entry(id).filter(|e| e.draft).cloned() else { return };
-        self.lift(i, id);
         let (Some(file), Some(what)) = (e.file(), e.what().cloned()) else { return };
         let names: Vec<Name> = file.parts.iter().map(|h| piece_name(&file.seal(), h)).collect();
-        let r = self.push(i, what, now, random);
+        let r = self.push_at(i, *id, what, now, e.clock, e.at);
         self.insert(i, Entry { marks: e.marks.clone(), ..Entry::new(&r, true, now) });
         if names.len() <= COMMON {
             self.announce.push((n, r.no, names));
@@ -1337,7 +1441,7 @@ impl Phone {
         }
         let c = &mut self.contacts[i];
         let Some(p) = c.entry_mut(game).and_then(|e| e.play.as_mut()) else { return };
-        let count = p.end().map_or(0, |e| e.won.map_or(3, |w| 1 + u8::from(w == side)));
+        let count = p.end().filter(|_| !p.apart).map_or(0, |e| e.won.map_or(3, |w| 1 + u8::from(w == side)));
         let (kind, before) = (p.start.kind, std::mem::replace(&mut p.counted, count));
         if count != before {
             let s = c.score.entry(kind).or_default();
@@ -1435,9 +1539,9 @@ impl Phone {
     fn remind(&mut self, i: usize, now: u64, random: Random) {
         let log = self.contacts[i].log.values();
         let mut all: Vec<_> =
-            log.filter_map(|e| Some((e.id, e.play.as_ref().filter(|p| !p.order.is_empty())?))).collect();
+            log.filter_map(|e| Some((e.id, e.play.as_ref().filter(|p| p.apart || !p.order.is_empty())?))).collect();
         all.sort_by_key(|(_, p)| std::cmp::Reverse(p.clock));
-        let all: Vec<_> = all.into_iter().take(REMIND_MOST).map(|(id, p)| (id, p.lanes.clone())).collect();
+        let all: Vec<_> = all.into_iter().take(REMIND_MOST).map(|(id, p)| (id, p.all())).collect();
         for (id, lanes) in all {
             self.push_lanes(i, id, lanes, now, random);
         }
@@ -1451,25 +1555,30 @@ impl Phone {
             What::Lanes { lanes, .. } if !lanes[side].is_empty() => self.own_of(i, game, lanes[side].first()),
             _ => self.own(i, game),
         };
+        let twice = self.me.generation.max(self.contacts[i].their_generation) >= 2;
         let p = self.contacts[i].entry_mut(game)?.play.as_mut()?;
-        let steps = p.order.len();
+        let (steps, apart) = (p.order.len(), p.apart);
         let lacks = match &r.what {
             What::Move { sent, .. } => p.take(1 - side, Sent::clone(sent)) == Taken::Apart,
-            What::Lanes { lanes, .. } => p.merge(side, lanes, &own).unwrap_or(false),
+            What::Lanes { lanes, .. } => p.merge(side, lanes, &own, twice).unwrap_or(false),
             _ => false,
         };
-        let sync = (lacks && p.may_sync(now)).then(|| p.lanes.clone());
-        if p.order.len() != steps {
+        let sync = (lacks && p.may_sync(now)).then(|| p.all());
+        let parted = p.apart && !apart;
+        if p.order.len() != steps || parted {
             (p.at, p.clock) = (now.min(r.at.max(p.at)), r.clock.max(p.clock));
         }
         let done = p.end().is_some();
+        // The secret that goes with the row as it is now, whatever became of theirs.
+        let own = self.own(i, game);
         self.after_move(i, game, side, &own, now);
         if let Some(lanes) = sync {
             self.push_lanes(i, *game, lanes, now, random);
         }
         let p = self.contacts[i].entry(game)?.play.as_ref()?;
-        if p.order.len() > steps
-            && ((p.turn(side, &own) && !p.just_begun()) || (done && p.end().is_some() && p.counted > 0))
+        if parted
+            || p.order.len() > steps
+                && ((p.turn(side, &own) && !p.just_begun()) || (done && p.end().is_some() && p.counted > 0))
         {
             self.contacts[i].unread += 1;
         }
@@ -1507,10 +1616,14 @@ impl Phone {
 
     pub(crate) fn drop_file(&mut self, e: &Entry) {
         if let Some(f) = e.file() {
-            for name in f.parts.iter().map(|h| piece_name(&f.seal(), h)) {
-                if self.pieces.remove(&name) {
-                    self.changed.insert(piece_key(&name), None);
-                }
+            self.drop_parts(f);
+        }
+    }
+
+    fn drop_parts(&mut self, f: &File) {
+        for name in f.parts.iter().map(|h| piece_name(&f.seal(), h)) {
+            if self.pieces.remove(&name) {
+                self.changed.insert(piece_key(&name), None);
             }
         }
     }
@@ -1787,6 +1900,20 @@ impl Phone {
             _ => {}
         }
         let (gap, first) = (r.before > c.got_no, c.got_no == 0);
+        // After our notes were set back, the stream of theirs may not fit to what we have of it, and a record in between is
+        // skipped. If the ones after it were taken, it would come too late when it is sent again, and they would hear that
+        // we have it. So we ask for everything from the last one that is certain. If it is missing then as well, they
+        // don't have it either.
+        if let Some(s) = c.session.as_mut().filter(|_| gap && c.asked != Some(c.got_no)) {
+            s.skewed = true;
+            c.asked = Some(c.got_no);
+            if c.hello.is_none() {
+                c.hello = Some((now, self.me.pace * 30));
+            }
+        }
+        if c.session.as_ref().is_some_and(|s| s.skewed) {
+            return;
+        }
         c.got_no = r.no;
         r.clock = r.clock.min(c.tick(now) + CLOCK_JUMP);
         c.clock = c.clock.max(r.clock);

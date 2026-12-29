@@ -53,6 +53,8 @@ final class Emoji extends View {
     private static final String[] SIGNS = {"", "🙂", "👋", "🐻", "🍎", "🚗", "⚽", "💡", "🔣", "🏁"};
     private static List<List<One>> all;
 
+    /** It is on its way out, and a touch is for the keys under it. */
+    boolean leaving;
     private final boolean one;
     private final Then then;
     private final boolean keep;
@@ -91,7 +93,7 @@ final class Emoji extends View {
         find = Look.icon(c, R.drawable.i_search, c.getColor(R.color.mid));
         recent = Look.icon(c, R.drawable.k_recent, c.getColor(R.color.mid));
         delete = Look.icon(c, R.drawable.k_delete, c.getColor(R.color.ink));
-        setBackgroundColor(c.getColor(R.color.keys));
+        setBackgroundColor(Set.ground(c));
         read(c);
     }
 
@@ -225,6 +227,7 @@ final class Emoji extends View {
     // -- fingers
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (leaving) return false;
         float x = e.getX(), y = e.getY();
         if (speed == null) speed = VelocityTracker.obtain();
         speed.addMovement(e);

@@ -32,7 +32,7 @@ import org.json.JSONObject;
 final class People extends Page {
     private LinearLayout list, empty;
     private Pins pins;
-    private TextView line, moves;
+    private TextView version, line, moves;
     /** Asked until somebody has chosen, once there is somebody to hear from. */
     private LinearLayout offer;
     private String shown = "";
@@ -50,8 +50,7 @@ final class People extends Page {
         c.setClipChildren(false);
         LinearLayout says = Look.column(on);
         says.setPadding(side, 0, side, 0);
-        Look.add(says, Look.text(on, on.state().optBoolean("own") ? "First version. Nobody outside has checked it yet." : "Test version with public keys. "
-            + "Write nothing private.", 14, R.color.dim), 0);
+        version = Look.add(says, Look.text(on, "", 14, R.color.dim), 0);
         line = Look.add(says, Look.text(on, "", 14, R.color.mid), 6);
         line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         line.setVisibility(View.GONE);
@@ -159,6 +158,9 @@ final class People extends Page {
     }
 
     @Override void update(JSONObject s) {
+        // After a start the list is there before the state is.
+        if (s.has("own")) version.setText(s.optBoolean("own") ? "First version. Nobody outside has checked it yet."
+            : "Test version with public keys. Write nothing private.");
         // A short gap isn't worth a word. The list would only move for it.
         boolean away = !s.optBoolean("online");
         if (away && offline == 0) {
@@ -225,6 +227,7 @@ final class People extends Page {
     /** What a row says under the name. */
     private CharSequence under(JSONObject p) {
         String draft = p.optString("draft").trim();
+        if (draft.isEmpty()) draft = Tray.named(p.optJSONArray("tray"));
         if (!draft.isEmpty()) {
             SpannableString s = new SpannableString("Draft: " + draft.replace('\n', ' '));
             s.setSpan(new ForegroundColorSpan(on.getColor(R.color.accent)), 0, 6, 0);
@@ -242,7 +245,7 @@ final class People extends Page {
 
     /** The small drawing in front of it, or 0. */
     private static int sign(JSONObject p) {
-        if (!talking(p) || !p.optString("draft").trim().isEmpty()) return 0;
+        if (!talking(p) || !p.optString("draft").trim().isEmpty() || !Tray.named(p.optJSONArray("tray")).isEmpty()) return 0;
         return switch (p.optString("last_kind")) {
             case "picture" -> R.drawable.i_picture;
             case "video" -> R.drawable.i_video;
@@ -399,10 +402,14 @@ final class People extends Page {
 
     /** One of them in the list. Pulled to the side it shows what can be done with it. */
     private final class Row extends FrameLayout {
-        private final LinearLayout front = Look.row(on), back = Look.row(on);
+        /** What it says aloud is put together when somebody asks for it. */
+        private final LinearLayout front = new LinearLayout(on) {
+            @Override public CharSequence getContentDescription() { return p == null ? "" : aloud(p); }
+        }, back = Look.row(on);
         private final Face face = new Face(on);
         private final TextView name, last, time, dot = dot();
-        private final ImageView mute = new ImageView(on), sign = new ImageView(on), clock = new ImageView(on), pin, bell, read;
+        private final ImageView mute = new ImageView(on), sign = new ImageView(on), clock = new ImageView(on), read;
+        private ImageView bell;
         private final Spring pull = new Spring(0, .4f, this::pulledTo);
         private final int slop = ViewConfiguration.get(on).getScaledTouchSlop(), room = Look.dp(on, 168);
         private JSONObject p = new JSONObject();
@@ -420,13 +427,10 @@ final class People extends Page {
             rp.leftMargin = Look.dp(on, 14);
             addView(read, rp);
             back.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-            pin = tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Pin", () -> on.command("pin", p.optInt("n"), 1));
-            bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Mute",
-                () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
-            tool(R.drawable.i_trash, R.color.on, R.color.red, "Delete", () -> Person.remove(on, p));
             back.setVisibility(INVISIBLE);
             addView(back, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
             int in = Look.dp(on, 12);
+            front.setGravity(Gravity.CENTER_VERTICAL);
             front.setPadding(Look.dp(on, 16), Look.dp(on, 9), Look.dp(on, 16), Look.dp(on, 9));
             front.setMinimumHeight(Look.dp(on, 74));
             front.addView(face, new LinearLayout.LayoutParams(Look.dp(on, 54), Look.dp(on, 54)));
@@ -470,6 +474,20 @@ final class People extends Page {
             pull.like(.32f, .82f);
         }
 
+        /** What lies behind the row is only made when somebody pulls at it. */
+        private void tools() {
+            if (bell == null) {
+                tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Pin", () -> on.command("pin", p.optInt("n"), 1));
+                bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Mute", () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
+                tool(R.drawable.i_trash, R.color.on, R.color.red, "Delete", () -> Person.remove(on, p));
+                read.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 23)));
+            }
+            boolean muted = p.optBoolean("muted"), unread = p.optInt("unread") > 0;
+            bell.setImageDrawable(Look.icon(on, muted ? R.drawable.i_bell : R.drawable.i_mute, on.getColor(R.color.ink)));
+            bell.setContentDescription(muted ? "Unmute" : "Mute");
+            read.setImageDrawable(Look.icon(on, unread ? R.drawable.i_checks : R.drawable.i_chat, on.getColor(R.color.on_accent)));
+        }
+
         private ImageView tool(int icon, int color, int ink, String says, Runnable tap) {
             ImageView i = Look.button(on, icon, on.getColor(ink), says, () -> {
                 shut();
@@ -488,20 +506,16 @@ final class People extends Page {
             name.setText(name(p));
             Look.weight(name, unread ? 620 : 480);
             mute.setVisibility(muted ? VISIBLE : GONE);
-            bell.setImageDrawable(Look.icon(on, muted ? R.drawable.i_bell : R.drawable.i_mute, on.getColor(R.color.ink)));
-            bell.setContentDescription(muted ? "Unmute" : "Mute");
+            if (bell != null) tools();
             last.setText(under(p));
             last.setTextColor(on.getColor(unread ? R.color.ink : R.color.dim));
             int s = sign(p);
             sign.setVisibility(s == 0 ? GONE : VISIBLE);
             if (s != 0) sign.setImageDrawable(Look.icon(on, s, on.getColor(unread ? R.color.ink : R.color.dim)));
             clock.setVisibility(talking(p) && p.optBoolean("mine") && p.optString("last_state").equals("way") ? VISIBLE : GONE);
-            read.setImageDrawable(Look.icon(on, unread ? R.drawable.i_checks : R.drawable.i_chat, on.getColor(R.color.on_accent)));
-            read.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 23)));
             time.setText(p.has("at") ? Talk.when(on, p.optLong("at")) : "");
             time.setTextColor(on.getColor(unread && !muted ? R.color.accent : R.color.dim));
             count(dot, p);
-            front.setContentDescription(aloud(p));
             Look.press(front, Look.round(on.getColor(R.color.main), Look.dp(on, 20)), Look.dp(on, 20), () -> {
                 if (pull.now() < -1) shut();
                 else {
@@ -549,6 +563,7 @@ final class People extends Page {
             if (m.getActionMasked() != MotionEvent.ACTION_MOVE || Math.abs(dx) < slop || Math.abs(dx) < 1.5f * Math.abs(m.getY() - downY)
                 || dx > 0 && from == 0 && !p.optString("standing").equals("connected")) return false;
             side = true;
+            tools();
             downX = m.getX();
             pace = VelocityTracker.obtain();
             getParent().requestDisallowInterceptTouchEvent(true);
@@ -623,7 +638,7 @@ final class People extends Page {
             case "answered" -> "Waiting for their phone";
             case "used" -> "Someone else used this invitation";
             case "expired" -> "The invitation has expired";
-            case "needs-device" -> "Your device has to sign first";
+            case "needs-device" -> "Your key has to sign first";
             case "copied" -> "Someone else is using your key";
             default -> p.optBoolean("second") ? "Two people answered your invitation"
                 : p.optBoolean("met") ? "Checked in person" : p.optBoolean("compared") ? "Checked by phone" : "Not checked yet";
@@ -694,13 +709,18 @@ final class People extends Page {
 
         @Override View make() {
             LinearLayout c = plain("What it doesn't do");
+            boolean own = on.state().optBoolean("own");
             for (String s : new String[] {
-                "It runs only while it is open. When you close it, nothing arrives, and the host sees that you are away.",
-                "Somebody who has broken into your phone reads what you read. Only what the device shows is safe from them.",
+                Stay.mode(on) == Stay.OFF
+                    ? "It runs only while it is open. When you close it, nothing arrives, and the host sees that you are away."
+                    : "Messages arrive while it is closed too. The host sees whenever your phone is connected to it.",
+                own ? "Somebody who has broken into your phone reads what you read. If you type the words of your key then, they get those too."
+                    : "Somebody who has broken into your phone reads what you read. Only what the signing device shows is safe from them.",
                 "The other person can show your messages to anybody. Those that disappear too, if they take a picture first.",
-                "The words behind this try-out are test words. Anybody who knows them can be you.",
+                own ? "Anybody who has the words of your key can be you. The app doesn't keep them."
+                    : "The words behind this try-out are test words. Anybody who knows them can be you.",
                 "The host doesn't learn who writes to whom, and it can see your address and when the app is open.",
-                "Messages are only on the two phones. If one is lost, its messages are gone, and the words of your device don't bring them back.",
+                "Messages are only on the two phones. If one is lost, its messages are gone, and the words of your key don't bring them back.",
                 "Nobody outside the project has reviewed any of this."})
                 say(c, s, 14);
             return Look.scroll(c);

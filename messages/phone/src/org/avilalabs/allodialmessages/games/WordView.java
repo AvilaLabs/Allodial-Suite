@@ -4,16 +4,11 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
-import android.view.accessibility.AccessibilityEvent;
-import android.view.accessibility.AccessibilityManager;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.widget.OverScroller;
 import java.util.ArrayList;
@@ -25,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import org.avilalabs.allodialmessages.Nodes.Node;
 import org.json.JSONObject;
 
 /**
@@ -92,8 +88,6 @@ abstract class WordView extends GameView {
 
     /** What can be found with a screen reader: where it is, what it is, and what a tap does. */
     void nodes(ArrayList<Node> to) { }
-
-    record Node(RectF at, String says, Runnable tap) { }
 
     // -- the size
 
@@ -310,13 +304,6 @@ abstract class WordView extends GameView {
 
     /** What is being made right now. */
     String making() { return ""; }
-
-    private boolean reader() {
-        AccessibilityManager m = on.getSystemService(AccessibilityManager.class);
-        return m != null && m.isTouchExplorationEnabled();
-    }
-
-    private void announce(String s) { if (live && reader()) announceForAccessibility(s); }
 
     // -- the clock
 
@@ -834,14 +821,11 @@ abstract class WordView extends GameView {
         };
     }
 
-    private final ArrayList<Node> nodes = new ArrayList<>();
-    private int focus = -1, hovered = -1;
-
-    private boolean told() {
-        nodes.clear();
-        if (live && alone() && !closed && tiles != null) nodes(nodes);
-        return !nodes.isEmpty();
-    }
+    private final Nodes provider = new Nodes(this, to -> {
+        if (!live || !alone() || closed || tiles == null) return;
+        nodes(to);
+        to.replaceAll(n -> new Node(n.at(), n.says(), () -> { if (playing()) n.tap().run(); }));
+    });
 
     /** From the felt to the view. */
     RectF at(float x, float y, float s) {
@@ -853,80 +837,6 @@ abstract class WordView extends GameView {
     @Override public AccessibilityNodeProvider getAccessibilityNodeProvider() { return live && alone() ? provider : null; }
 
     @Override protected boolean dispatchHoverEvent(MotionEvent m) {
-        if (!live || !alone() || !reader() || !told()) return super.dispatchHoverEvent(m);
-        int to = -1;
-        if (m.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT)
-            for (int i = 0; i < nodes.size(); i++) if (nodes.get(i).at.contains(m.getX(), m.getY())) to = i;
-        if (to != hovered) {
-            if (to >= 0) event(to, AccessibilityEvent.TYPE_VIEW_HOVER_ENTER);
-            if (hovered >= 0) event(hovered, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT);
-            hovered = to;
-        }
-        return true;
+        return live && alone() && provider.hover(m) || super.dispatchHoverEvent(m);
     }
-
-    private void event(int i, int type) {
-        AccessibilityEvent v = new AccessibilityEvent(type);
-        v.setPackageName(on.getPackageName());
-        v.setClassName("android.widget.Button");
-        v.setSource(this, i);
-        if (i < nodes.size()) v.setContentDescription(nodes.get(i).says);
-        if (getParent() != null) getParent().requestSendAccessibilityEvent(this, v);
-    }
-
-    private final AccessibilityNodeProvider provider = new AccessibilityNodeProvider() {
-        @Override public AccessibilityNodeInfo createAccessibilityNodeInfo(int id) {
-            told();
-            if (id == HOST_VIEW_ID) {
-                AccessibilityNodeInfo n = new AccessibilityNodeInfo(WordView.this);
-                onInitializeAccessibilityNodeInfo(n);
-                for (int i = 0; i < nodes.size(); i++) n.addChild(WordView.this, i);
-                return n;
-            }
-            if (id < 0 || id >= nodes.size()) return null;
-            Node x = nodes.get(id);
-            AccessibilityNodeInfo n = new AccessibilityNodeInfo(WordView.this, id);
-            n.setPackageName(on.getPackageName());
-            n.setClassName("android.widget.Button");
-            n.setParent(WordView.this);
-            n.setContentDescription(x.says);
-            int[] o = new int[2];
-            getLocationOnScreen(o);
-            Rect r = new Rect();
-            x.at.round(r);
-            r.offset(o[0], o[1]);
-            n.setBoundsInScreen(r);
-            n.setEnabled(true);
-            n.setClickable(true);
-            n.setVisibleToUser(true);
-            n.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
-            n.setAccessibilityFocused(focus == id);
-            n.addAction(focus == id ? AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS
-                : AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS);
-            return n;
-        }
-
-        @Override public boolean performAction(int id, int action, Bundle args) {
-            if (id == HOST_VIEW_ID) return performAccessibilityAction(action, args);
-            told();
-            if (id < 0 || id >= nodes.size()) return false;
-            switch (action) {
-                case AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> {
-                    focus = id;
-                    event(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);
-                }
-                case AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
-                    focus = -1;
-                    event(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);
-                }
-                case AccessibilityNodeInfo.ACTION_CLICK -> {
-                    if (playing()) nodes.get(id).tap.run();
-                    event(id, AccessibilityEvent.TYPE_VIEW_CLICKED);
-                }
-                default -> { return false; }
-            }
-            wake();
-            return true;
-        }
-    };
 }

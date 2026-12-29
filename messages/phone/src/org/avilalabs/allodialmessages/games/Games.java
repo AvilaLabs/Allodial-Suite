@@ -6,9 +6,11 @@ import org.json.JSONObject;
 /** What the app knows about the games by itself: their order, their words and their drawings. The rules are in Rust. */
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
-        SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13;
+        SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13,
+        MANCALA = 14;
     static final int ARCHERY = 17, DARTS = 18, BASKET = 19, GOLF = 20, CROKINOLE = 21;
     static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
+        MANCALA,
         ARCHERY, DARTS, BASKET, GOLF, CROKINOLE};
 
     private Games() { }
@@ -32,13 +34,14 @@ final class Games {
             case SEA -> "Sea battle";
             case CHESS -> "Chess";
             case CUPS -> "Cups";
-            case DRAUGHTS -> "Draughts";
+            case DRAUGHTS -> "Checkers";
             case REVERSI -> "Reversi";
             case DOTS -> "Dots and boxes";
             case FIVE -> "Five in a row";
             case SIX, SEVEN -> "Anagrams";
             case HUNT -> "Word hunt";
             case BLOCKS -> "Letter blocks";
+            case MANCALA -> "Mancala";
             case ARCHERY -> "Archery";
             case DARTS -> "Darts";
             case BASKET -> "Basketball";
@@ -76,6 +79,9 @@ final class Games {
                 "You both get the same letters, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
             case BLOCKS -> new String[] {"Move the blocks together into words, across or down. You have 80 seconds.",
                 "You both get the same blocks, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
+            case MANCALA -> new String[] {"Take all stones out of one of your pits. They fall one by one along the board, and into your store on the way.",
+                "If the last one falls into your store, you go again. If it falls into an empty pit of yours, you get it and all stones across from it.",
+                "When one side is empty, the other one keeps what is left there. Most stones win."};
             case ARCHERY -> new String[] {"Pull the string down, move the sight, and let go before your arm gets tired.",
                 "Aim against the wind. You both get the same one, and it changes with every arrow.",
                 "Three rounds of three arrows, each farther away. You see each other's arrows after every round."};
@@ -108,6 +114,7 @@ final class Games {
             case SIX, SEVEN -> new AnagramView(on);
             case HUNT -> new HuntView(on);
             case BLOCKS -> new BlocksView(on);
+            case MANCALA -> new MancalaView(on);
             case ARCHERY -> new ArcheryView(on);
             case DARTS -> new DartsView(on);
             case BASKET -> new BasketView(on);
@@ -127,7 +134,7 @@ final class Games {
         if (over(e)) return switch (e.optString("end")) {
             case "won" -> "You won";
             case "lost" -> name + " won";
-            default -> "Nobody won";
+            default -> e.optString("why").equals("apart") ? "Couldn't be finished" : "Nobody won";
         };
         JSONObject v = e.optJSONObject("view");
         if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? e.optInt("game") == BASKET ? "Getting ready" : "Mixing the letters" : switch (v.optString("phase")) {
@@ -150,6 +157,7 @@ final class Games {
         if (v == null) v = new JSONObject();
         boolean won = won(e);
         if (over(e)) return switch (e.optString("why")) {
+            case "apart" -> "A phone was replaced twice in between, and its moves are lost. This game doesn't count.";
             case "gave-up" -> won ? name + " gave up." : "You gave up.";
             case "mate" -> "Checkmate.";
             case "stalemate" -> "Stalemate. There is no move left, and no check.";
@@ -167,6 +175,7 @@ final class Games {
             case "both-clear" -> "Both tables are clear.";
             case "stones", "boxes" -> count(e, v);
             case "words" -> points(v);
+            case "stores" -> stores(e, v);
             case "points" -> hits(v);
             case "zero" -> won ? "You got to zero first." : name + " got to zero first.";
             case "baskets", "strokes", "discs" -> tally(e, v);
@@ -189,6 +198,7 @@ final class Games {
         if (v.optString("passed").equals("1")) return e.optBoolean("turn") ? name + " had no move." : "You had no move.";
         if (v.optString("phase").equals("place") && e.optBoolean("turn")) return "Drag a ship to move it, tap it to turn it.";
         if (e.optInt("game") == EIGHT) return pool(e, v, name);
+        if (v.optString("again").equals("1")) return (e.optBoolean("turn") ? "Into your store, so you go" : "Into the store, so " + name + " goes") + " again.";
         if (v.optString("last").equals("1") && e.optInt("game") == CUPS) return "The last two throws.";
         return "";
     }
@@ -230,6 +240,15 @@ final class Games {
         }
         return mine + " to " + theirs + ".";
     }
+
+    private static String stores(JSONObject e, JSONObject v) {
+        String[] all = v.optString("pits").split(",", -1);
+        int me = e.optBoolean("first") ? 6 : 13;
+        if (all.length != 14) return "";
+        return stones(all[me]) + " to " + stones(all[19 - me]) + ".";
+    }
+
+    private static int stones(String pit) { return pit.isEmpty() ? 0 : pit.split("\\.").length; }
 
     private static String points(JSONObject v) {
         int n = Math.abs(v.optInt("points") - v.optInt("their_points"));

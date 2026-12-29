@@ -70,7 +70,7 @@ An invitation is good for 14 days.
 
 ## 4. Prove it
 
-Somebody calls and sounds like Ben. Or Ben's phone writes that he has a new account number. You tap *Prove it*, and say what it is about.
+Somebody calls and sounds like Ben. Or Ben's phone writes that he has a new account number. You tap *Check that it's really Ben*, and say what it is about.
 
 1. Your program makes a random code of 60 bits and sends the question.
 2. Ben's phone shows it, and passes it to his device if he agrees. The device shows the context, which has the name Ben gave you, and
@@ -82,6 +82,9 @@ Somebody calls and sounds like Ben. Or Ben's phone writes that he has a new acco
 3. Ben approves it on the device. The device signs the text with his owner key for you (`authority_sign`), and the signature comes back
    in the conversation.
 4. Your program writes the same text itself and checks the signature against the owner key you have for Ben.
+
+The app then says that it's really Ben, if you scanned his code or compared the four words before. Otherwise nobody has checked whose key it is. So it only
+says that Ben's key confirmed it, and advises you to compare the words.
 
 If Ben's phone is hacked, it can hide the question or refuse in his name. If it shows the device any other text, the signature doesn't fit.
 It can't ask in the name of somebody else either, because the signature only counts under your context. A copied voice has no
@@ -129,18 +132,27 @@ off is refused.
 **What you see** under a message is one of three things. It is on its way. It is at the host, which means that your phone read it back from there. Or
 it arrived, which means that the other phone has written it down. It doesn't say whether the person has looked at it.
 
-**Changing a message.** For an hour you can give a text other words, up to ten times, and for a day you can unsend a text, a picture or a file. The other
+**Photos, videos and files** go with the message that you are writing. You choose up to 20 of them, look at them over the field, take some out again, and
+write to them. Nothing leaves the phone before you tap Send. Until then they are kept with the draft, sealed like the messages, and they are still there if the
+app was closed in between. The words belong to the last of them and arrive in one bubble with it. A version of the app from before this shows a photo with words
+as a message that it can't read, so both phones need the new one.
+
+**Changing a message.** For an hour you can give a text other words, up to ten times. The words of a photo or a file change in the same way, and you can add
+some later or take them away. For a day you can unsend a text, a picture or a file. The other
 phone puts the new text in place and keeps what it said before, so nobody can change what you agreed to without you seeing it. What is
-unsent is erased on both phones, and a line says that something was there. The time is counted by the clock of the messages.
+unsent is erased on both phones, and a line says that something was there. The other person may have seen it before. The time is counted by the clock of the messages.
 Erasing works because the other program goes along with it, so it doesn't help against somebody whose program keeps everything.
 
-**Voice messages** begin when you tap the microphone, and you can listen to one before you send it. The app asks for the
+**The app lock** asks for your fingerprint or screen lock when you come back after a minute. It is off at first. It hides the app from somebody who holds your unlocked
+phone, and doesn't seal anything beyond what section 7 says. Screenshots are allowed unless you turn them off. Pages with the words of a key can't be captured in any case.
+
+**Voice messages** begin when you tap the microphone, and you can listen to one before you send it. Or hold it while you speak, and let go to send. The app asks for the
 microphone the first time, and Android shows when it is in use. The sound goes to the host in the same way as a picture (section 6).
 
 **Links** are never fetched to show what is behind them, since that would tell the other end that you got the message. Tapping one shows the
 whole address first.
 
-**What only your phone knows.** The pictures you give people, a name that you change later, who is pinned or muted, and drafts are in the
+**What only your phone knows.** The pictures you give people, a name that you change later, who is pinned or muted, and drafts with what is attached to them are in the
 sealed notes on the phone and go nowhere else. Searching happens on the phone too, and what you look for isn't kept.
 
 **A copied phone.** If an old copy of the notes is put back, or a second copy runs somewhere, the program sees blocks at the host that carry its own tags and
@@ -185,7 +197,12 @@ messages took less than a second, and the slowest took 6. With the ten seconds o
 **Pictures and voice messages** go as pieces, sealed and filled up to 64 KB or 1 MB. The program that stored them then puts a public notice with their names in the
 lane, and every program on the host fetches them, whether they are for it or not. Those that aren't are forgotten. This is done for up to 4 MB for each picture and
 64 MB a day. A larger file, or one that came after those 64 MB, is only fetched when you tap it, and then the host sees that you fetch what the other one stored. The page
-says so before you tap. Pictures are made smaller and lose their hidden data, such as the place where they were taken.
+says so before you tap.
+
+**What is taken out of pictures.** Photos are made smaller, to 2048 pixels, unless you choose the original size. The hidden data, such as the place where they
+were taken, comes out either way. The same goes for a picture or a video that you send as a file. If the app doesn't know the format well enough to
+do that, it asks when you choose it. A photo or video from the camera in the app isn't stored among the photos of the phone unless you save it there. A video can
+have 60 MB, and the camera stops after two minutes.
 
 What the host learns:
 
@@ -225,8 +242,9 @@ notification says who wrote and not what, and you can make it say more or less. 
 
 ## 7. Old messages
 
-Once a day the phone takes the messages that are older than 30 days and seals them for the SEAL key of section 2. It has only the public half, so
+Once a day the phone takes the messages that are older than 30 days, or a year if you choose that, and seals them for the SEAL key of section 2. It has only the public half, so
 it can't open them itself. Neither can somebody who takes the phone or breaks into it later. They stay on the phone and go nowhere else.
+You can turn this off, and then whoever breaks into the phone can read all of it.
 
 To read them you connect the device and approve that it gives out the key once more. The phone shows the old messages for ten minutes and
 forgets the key. A hacked phone could keep it, and then has everything that was sealed so far. So the device gives a new one at the
@@ -240,6 +258,9 @@ in your place as in section 8.
 ## 8. A new phone
 
 If the phone is lost or stolen, you take the device to a new one.
+
+If you type words that Messages already knows on this server, a new phone doesn't begin. It would write an empty address book over the real one. The app
+says that the key is in use and offers to move your contacts over.
 
 Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch. The app does it every six
 minutes for now, since it also sends ten times as often. It has your
@@ -275,14 +296,23 @@ and have to invite again.
 
 ## 9. Games
 
-There are seventeen: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, five in a row, three with words, archery,
-darts, basketball, mini golf and crokinole. A game is a
-card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. You see the moves that were made while you
+There are eighteen: eight ball, sea battle, chess, four in a row, cups, checkers, reversi, dots and boxes, five in a row, mancala, three with words,
+archery, darts, basketball, mini golf and crokinole. A game is a
+card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. If the other one begins, you
+stay in the conversation until it is your turn. You see the moves that were made while you
 were away, one after another.
 
 A move is a record like any other and fits into one block with a text. So the host can't tell that you play. Each side has a row of its own
 moves, and both phones work out the game from the two rows. They know the rules, and a move that breaks them is left out and shown as such. If
 one phone has lost something, the two give each other their rows.
+
+A phone knows its own moves again, and those of the phone it replaced. If you replace yours twice during a game, the new one can't tell whether the moves the other
+side has for you are real, and what they hid is lost. Then the game ends on both phones as one that couldn't be finished, and it doesn't count. A
+game that has ended already stays as it is for whoever saw the end.
+
+Two things this doesn't cover. If whoever started a game gets a new phone, the game is gone there and stays open on the other one, because that phone can't tell a
+lost game from one that was deleted. And a changed program on a phone that is at least the third one can say of any open game that it couldn't be finished. That
+gains no more than not playing on.
 
 **Who begins** is up to the one who asks for the game. For a coin toss one phone sends the hash of a random number, the other sends a number of its
 own, and then the first shows what it had. Neither can choose what comes out.
@@ -387,11 +417,11 @@ them. You can also look around with public test words. Everybody who knows those
 | Invitations, scanning both ways, four words | built |
 | Prove it | built. You type your words for it |
 | A key of your own, and a protected connection to a host anywhere | built |
-| Text, replies, reactions, effects, pictures, files, disappearing messages | built |
-| Changing and taking back, voice messages, search, forwarding, pinned and muted people | built |
+| Text, replies, reactions, effects, photos, videos, a camera, files, disappearing messages | built |
+| Editing and unsending, voice messages, search, forwarding, pinned and muted people | built |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
-| Seventeen games | built. Eight ball, cups, letter blocks, archery, darts, basketball, mini golf and crokinole can't be played with a screen reader |
+| Eighteen games | built. Eight ball, cups, letter blocks, archery, darts, basketball, mini golf and crokinole can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |
 | Messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |
@@ -412,8 +442,8 @@ loses, repeats and holds back blocks, while programs stop in the middle of writi
 back. At the end everybody has to have the same conversation, without a message that was shown as arrived and didn't. The last long run had 3900
 such worlds. Other tests take the part of the thief, the host, somebody in the middle and a hostile contact. 200 keys and signatures were
 compared with the Python in the Allodial Key repository, and they agree. The app was tried on two emulators with Android 15 that chatted, scanned
-each other's codes with the emulated camera, played a game, and replaced one of the two phones. It hasn't run on a real phone or with a real
-device. So nobody has yet felt the vibration, heard the sounds, or measured how smoothly it moves on real hardware.
+each other's codes with the emulated camera, played a game, and replaced one of the two phones. An earlier version was tried by hand on a phone. How smoothly it
+moves on real hardware hasn't been measured, and it hasn't run with a real device.
 
 **What we found by attacking it,** and changed.
 
@@ -434,6 +464,8 @@ device. So nobody has yet felt the vibration, heard the sounds, or measured how 
 - A contact could end a conversation by claiming that an invitation was used. That only counts before it has begun.
 - A new phone that found an empty address book said nothing about it. Now it does, and each contact's page shows if they aren't in the book yet.
 - The time for disappearing messages was forgotten when Android rebuilt the screen, so somebody could think it was on. It is kept now.
+- After old notes were put back, a message could be skipped while the writer was told that it had arrived. A phone that notices a gap takes nothing more now and
+  asks for everything after the last message that it is sure of.
 - Whoever pasted an invitation at the first start was told that they had checked the other person face to face. Now that is only said if you scanned the code
   on their phone.
 

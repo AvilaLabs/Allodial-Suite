@@ -117,6 +117,40 @@ fn two_people_on_one_computer() {
     b.call(&["draft", "1", "I was going to", ""]).unwrap();
     println!("arrived after {there:?}, known after {:?}, with a block each second on average", t.elapsed());
 
+    // What is attached stays with the draft, also when the program is stopped, and goes out as one message with the words.
+    let say = |o: &One, a: &[&str]| o.call(a).unwrap();
+    let small = "attach|1|a.jpg|12345|40|30|small".split('|').collect::<Vec<_>>();
+    let one = field(&say(&a, &small), "id")[0].to_string();
+    let two = field(&say(&a, &["attach", "1", "b.pdf", "1234567", "0", "0", ""]), "id")[0].to_string();
+    let three = field(&say(&a, &["attach", "1", "c.txt", "123", "0", "0", ""]), "id")[0].to_string();
+    say(&a, &["detach", "1", &three]);
+    let folder = a.folder.clone();
+    a.app.take().unwrap().stop();
+    a.app = Some(App::open(&folder, [7; 32]).unwrap());
+    let s = say(&a, &["state"]);
+    let tray = format!(
+        "\"tray\":[{{\"id\":\"{one}\",\"name\":\"a.jpg\",\"size\":5,\"x\":40,\"y\":30,\"video\":false}},\
+         {{\"id\":\"{two}\",\"name\":\"b.pdf\",\"size\":7,\"video\":false}}]"
+    );
+    assert!(s.contains(&tray), "{s}");
+    assert_eq!((&say(&a, &["small", "1", &one])[..], &say(&a, &["whole", "1", &two])[..]), ("small", "1234567"));
+    let version = field(&say(&b, &["rows", "1", "0", "50", ""]), "version")[0].to_string();
+    say(&a, &["send-tray", "1", &format!("{one},{two}"), "Read this today", "", "0", "0"]);
+    let s = b.until(&["rows", "1", &version, "50", ""], "\"words\":\"Read this today\"");
+    assert!(s.contains("\"words\":\"\",\"effect\":0,\"text\":\"a.jpg\""), "{s}");
+    assert!(s.contains("\"words\":\"Read this today\",\"effect\":0,\"text\":\"b.pdf\""), "{s}");
+    let s = say(&b, &["state"]);
+    assert!(s.contains("\"last\":\"Read this today\"") && s.contains("\"last_kind\":\"file\""), "{s}");
+    assert!(say(&b, &["find", "TODAY pdf", "0"]).contains("b.pdf: Read this today"));
+    assert!(say(&a, &["state"]).contains("\"tray\":[]"));
+    // It goes on to somebody else with its words, and from the program in one command.
+    b.until(&["rows", "1", &version, "50", ""], "\"text\":\"b.pdf\",\"size\":7,\"gone\":0,\"whole\":true");
+    let version = field(&say(&a, &["rows", "1", "0", "50", ""]), "version")[0].to_string();
+    say(&b, &["forward", "1", &two, "1"]);
+    a.until(&["rows", "1", &version, "50", ""], "\"words\":\"Read this today\"");
+    say(&b, &["file", "1", "d.txt", "abc", "0", "0", "", "", "2", "0", "And this"]);
+    a.until(&["rows", "1", &version, "50", ""], "\"words\":\"And this\",\"effect\":2,\"text\":\"d.txt\"");
+
     // Ana's program stops, Ben writes and sends a file, and Ana comes back.
     let folder = a.folder.clone();
     a.app.take().unwrap().stop();
@@ -125,6 +159,7 @@ fn two_people_on_one_computer() {
     f.push(body.clone());
     f.extend(["0", "0", "", "", "0", "0"].iter().map(|s| s.as_bytes().to_vec()));
     b.app.as_ref().unwrap().call(&f).unwrap();
+    let file = b.id("file");
     b.call(&["write", "1", "are you there?", "", "2", "0"]).unwrap();
     b.until(&["talk", "1"], "\"state\":\"host\"");
     a.app = Some(App::open(&folder, [7; 32]).unwrap());
@@ -132,6 +167,12 @@ fn two_people_on_one_computer() {
     a.until(&["talk", "1"], "\"text\":\"a.bin\",\"size\":3000000,\"gone\":0,\"whole\":true");
     let got = a.app.as_ref().unwrap().call(&["whole", "1", &a.id("file")].map(|s| s.as_bytes().to_vec())).unwrap();
     assert!(got == body);
+    // The file stays the same message in front of the words, although they were there before all of its parts were at the host.
+    for one in [&a, &b] {
+        assert_eq!(one.id("file"), file);
+        let s = one.call(&["talk", "1"]).unwrap();
+        assert!(s.find("a.bin").unwrap() < s.find("are you there?").unwrap());
+    }
 
     let (draft, folder) = ("\"draft\":\"I was going to\"", b.folder.clone());
     let mut b = b;
@@ -249,6 +290,13 @@ fn own_words_and_a_host_with_a_code() {
             assert!(!note.windows(mark.len()).any(|w| w == mark), "{name}");
         }
     }
+
+    // The same words on another phone don't begin again, since its empty address book could take the place of the real one.
+    let late = start(&root, "late");
+    let s = late.call(&["begin", &wb, &code, "1", "Ben"]).unwrap();
+    assert!(s.contains("\"before\":true"), "{s}");
+    assert!(late.call(&["state"]).unwrap().contains("\"ready\":false"));
+    late.app.unwrap().stop();
 
     // The address book with Ben in it is stored within six minutes at this pace, so this part only runs with LONG=1.
     if std::env::var_os("LONG").is_none() {

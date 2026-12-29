@@ -1,0 +1,366 @@
+// Goes through the app in an emulator, with a person in the terminal on the other side. The app there is deleted first.
+//
+//   node messages/phone/try.mjs emulator-5554 messages.apk allodial-messages [FOLDER]
+//
+// The second file is the build for the emulator, the third the program from messages/run. With a folder it also puts a picture of
+// each page there, light and dark. It wants an emulator that `adb root` works in, and never touches anything else that is connected.
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
+
+const [serial, apk, program, shots] = process.argv.slice(2), APP = 'org.avilalabs.allodialmessages';
+const SDK = process.env.ANDROID_SDK || join(process.env.HOME, 'Android/Sdk');
+if (!/^emulator-\d+$/.test(serial || '') || !apk || !program) { console.log('node messages/phone/try.mjs emulator-5554 messages.apk allodial-messages [FOLDER]'); process.exit(2); }
+const raw = (...a) => execFileSync(join(SDK, 'platform-tools/adb'), ['-s', serial, ...a], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 });
+const adb = (...a) => { try { return raw(...a).toString(); } catch (e) { return `${e.stdout || ''}${e.stderr || ''}`; } };
+const sh = (s) => adb('shell', s), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const dir = mkdtempSync(join(tmpdir(), 'messages-')), PLACE = 'Quillfeather';
+let bad = 0;
+const check = (what, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'BAD '} ${what}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 400)}`); return ok; };
+async function until(what, f, ms = 25000) {
+  const t = Date.now();
+  let v, e;
+  do { try { e = null; v = await f(); } catch (x) { v = null; e = x.message; } if (v) break; await sleep(200); } while (Date.now() - t < ms);
+  check(what, !!v, e || v);
+  return v;
+}
+
+// ---- what is on the screen, the way Android tells it to somebody who can't see it
+
+const front = () => /topResumedActivity=.*?u0 ([^/]+)/.exec(sh('dumpsys activity activities'))?.[1];
+function screen() {
+  sh('rm -f /data/local/tmp/seen.xml; uiautomator dump /data/local/tmp/seen.xml');
+  const words = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return [...sh('cat /data/local/tmp/seen.xml').matchAll(/<node (?:"[^"]*"|'[^']*'|[^'">])*>/g)].map(([n]) => {
+    // Words with quotes in them stand between single ones.
+    const at = (k) => { const m = new RegExp(` ${k}=(?:"([^"]*)"|'([^']*)')`).exec(n); return words(m?.[1] ?? m?.[2] ?? ''); };
+    const [a, b, c, d] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(n).slice(1).map(Number);
+    return { says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', left: a, top: b, right: c, low: d };
+  }).filter((n) => n.says && n.right > n.left && n.low > n.top);
+}
+const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
+const sees = (what, words, ms) => until(what, () => find(words), ms);
+const touch = (n) => sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1}`);
+async function press(words, rest = 700, last = false) {
+  const t = Date.now();
+  let n;
+  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 20000) await sleep(200);
+  if (!n) { check(`there is ${words}`, false, screen().map((x) => x.says).join(' / ')); return; }
+  touch(n);
+  await sleep(rest);
+}
+async function hold(words) {
+  const n = await sees(`there is ${words}`, words);
+  if (n) { const x = n.says.startsWith('You: ') ? n.right - 130 : n.right - n.left > 700 ? n.left + 130 : (n.left + n.right) >> 1, y = (n.top + n.low) >> 1; sh(`input swipe ${x} ${y} ${x} ${y} 800`); await sleep(900); }
+}
+const keys = () => /mInputShown=true/.test(sh('dumpsys input_method'));
+async function type(s) {
+  if (front() !== APP) return check('the app is in front to be typed into', false, front());
+  // A slow emulator throws away keys that had to wait, so they go in short pieces, and each has to be there before the next.
+  for (let at = 0; at < s.length; at += 16) {
+    sh(`input text '${s.slice(at, at + 16).replace(/ /g, '%s')}'`);
+    const so = s.slice(0, at + 16);
+    for (const t = Date.now(); Date.now() - t < 12000 && !screen().some((n) => n.says.includes(so) || so.includes('$$') && n.says.includes('₿'));) await sleep(200);
+  }
+}
+const SEND = 'Send. Hold for effects', plus = () => press('Photos, games and more', 900);
+const back = async (rest = 900) => { sh('input keyevent BACK'); await sleep(rest); };
+/** Until nothing moves any more. */
+async function still() {
+  for (let i = 0, was = ''; i < 8; i++) {
+    const now = JSON.stringify(screen());
+    if (now === was) return;
+    was = now;
+  }
+}
+const noKeys = async () => { if (keys()) { await back(600); await still(); } };
+const start = async () => { sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500); };
+async function list() {
+  for (let i = 0; i < 6 && !find('Messages'); i++) {
+    if (front() !== APP) await start();
+    else await back();
+  }
+}
+
+// ---- the other one
+
+const ours = [];
+function run(...a) { const p = spawn(program, a, { stdio: ['pipe', 'pipe', 'inherit'] }); ours.push(p); return p; }
+let answer = null, rest = '';
+let ben;
+function say(line) {
+  return new Promise((ok, no) => {
+    const late = setTimeout(() => { answer = null; no(new Error(`no answer to ${line}`)); }, 20000);
+    answer = (s) => { clearTimeout(late); answer = null; if (s.startsWith('!')) no(new Error(s)); else ok(s === '' ? {} : JSON.parse(s)); };
+    ben.stdin.write(`${line}\n`);
+  });
+}
+const talk = async () => (await say('talk|1')).entries;
+const last = async (f) => (await talk()).filter(f).pop();
+
+// ---- pictures of the pages
+
+const night = (on) => sh(`cmd uimode night ${on ? 'yes' : 'no'}`);
+async function picture(name) {
+  if (!shots) return;
+  await sleep(500);
+  writeFileSync(join(shots, `${name}.png`), raw('exec-out', 'screencap', '-p'));
+}
+
+try {
+  const port = await new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => ok(p)); }); });
+  if (shots) mkdirSync(shots, { recursive: true });
+  let told = '';
+  run('host', join(dir, 'host'), String(port), '127.0.0.1').stdout.on('data', (d) => { told += d; });
+  const code = await until('the host tells its code', () => /^\s*(allohost1\S+)\s*$/m.exec(told)?.[1]);
+  ben = run('person', join(dir, 'ben'), code, '2', 'Ben', '1');
+  let begun = false;
+  ben.stdout.on('data', (d) => {
+    const lines = (rest + d).split('\n');
+    rest = lines.pop();
+    for (const l of lines) { if (l.startsWith('open-old')) begun = true; else if (begun) answer?.(l); }
+  });
+  await until('the other one is there', () => begun);
+
+  adb('root'); await sleep(1500); adb('wait-for-device');
+  sh(`pm uninstall ${APP}`);
+  check('it installs', /Success/.test(adb('install', apk)));
+  adb('reverse', `tcp:${port}`, `tcp:${port}`);
+  sh('settings put secure show_ime_with_hard_keyboard 1; settings put system font_scale 1.0; settings put system accelerometer_rotation 0; settings put system user_rotation 0; wm size reset; wm density reset');
+  night(false);
+  const uid = /(?:appId|userId)=(\d+)/.exec(sh(`dumpsys package ${APP}`))[1];
+  // Everything of this app that tries to leave the phone is counted, and stays here.
+  for (const t of ['iptables', 'ip6tables']) sh(`${t} -N chat; ${t} -F chat; ${t} -A chat -j REJECT; ${t} -D OUTPUT ! -o lo -m owner --uid-owner ${uid} -j chat; ${t} -I OUTPUT ! -o lo -m owner --uid-owner ${uid} -j chat`);
+  const left = () => ['iptables', 'ip6tables'].map((t) => Number(/^\s*(\d+)\s/.exec(sh(`${t} -nvxL chat`).split('\n')[2])?.[1])).reduce((a, b) => a + b);
+  sh('logcat -c');
+
+  console.log('\nThe first start');
+  await start();
+  await press('Paste a code'); await press(/^allo/); await type(code); await press('Use it', 1200);
+  await picture('1-key');
+  await press('Create a key', 1500);
+  await sees('it shows the words', 'I wrote them down');
+  // "Word 3, zebra"
+  const mine = screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean).map((m) => m[2]);
+  check('there are twelve', mine.length === 12, mine.length);
+  await press('I wrote them down', 1500);
+  const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]);
+  check('it asks for some of them', asked.length > 0 && asked.length < 12, asked.length);
+  const letters26 = screen().filter((n) => /^[a-z]$/.test(n.says));
+  for (const w of asked) {
+    for (const l of w.slice(0, 4)) { const k = letters26.find((n) => n.says === l); if (k) touch(k); }
+    await sleep(300);
+    await press(w, 500, true);
+  }
+  await press('Your name', 700, true); await type('Ann'); await noKeys();
+  await press('Begin', 2500);
+  await sees('the list is empty and says what to do', /Add someone|invit/i);
+  await picture('1-empty');
+
+  console.log('\nAn invitation');
+  const letters = (await say('invite|Ann').then(() => say('state'))).contacts.pop().letters;
+  await press('Add someone');
+  await picture('2-add');
+  await press('I got an invitation');
+  await press('Name'); await type('Ben'); await noKeys();
+  await press('Letters of the invitation'); await type(letters); await noKeys();
+  await press('Add', 1500);
+  await sees('answering leads into the conversation', /^Message$/);
+  await sees('with an offer to compare the words', 'Compare');
+  await picture('3-new');
+  await say('compared|1|1');
+
+  console.log('\nWriting');
+  await press('Message', 1200);
+  await type('We need 20$$');
+  await sees('two dollar signs become the sign of Bitcoin', 'We need 20₿');
+  sh('input keyevent DEL'); await sleep(500);
+  await sees('and one step back undoes it', 'We need 20$$');
+  await press(SEND, 1200);
+  await until('it arrives', () => last((e) => e.text === 'We need 20$$'));
+  await say('write|1|I have it||0|0'); await say('write|1|See you at eight||0|0');
+  await sees('the answer is shown', /See you at eight/);
+  check('the keyboard is still open', keys());
+  const where = () => find(/See you at eight/)?.top, high = where(), stays = (what) => until(what, () => where() === high, 6000);
+  await plus();
+  if (keys()) check('plus puts the keyboard away', false);
+  await stays('the bubbles stay where they were when a panel takes the place of the keyboard');
+  await press('Games', 900);
+  await stays('and when it shows the games');
+  await picture('4-games');
+  await press('Message', 1300);
+  check('the keyboard comes back', keys());
+  await stays('and they stay for that too');
+  await type('half a thought');
+  sh(`am force-stop ${APP}`);
+  await start();
+  await press(/^Ben/, 1200);
+  await sees('what was begun is still there after the app was killed', 'half a thought');
+  await press('half a thought'); sh('input keyevent MOVE_END'); for (let i = 0; i < 14; i++) sh('input keyevent DEL');
+  await noKeys();
+
+  console.log('\nA photo');
+  // A picture with a place written into it, as cameras do.
+  const png = raw('exec-out', 'screencap', '-p'), note = Buffer.from(`tEXtLocation\0${PLACE}`, 'latin1');
+  const number = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; };
+  writeFileSync(join(dir, 'place.png'), Buffer.concat([png.subarray(0, 33), number(note.length - 4), note, number(crc32(note)), png.subarray(33)]));
+  check('the picture tells where it was taken', readFileSync(join(dir, 'place.png')).includes(PLACE));
+  adb('push', join(dir, 'place.png'), '/sdcard/Pictures/place.png');
+  sh('content call --uri content://media --method scan_volume --arg external_primary');
+  for (const p of ['READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_VISUAL_USER_SELECTED', 'CAMERA', 'RECORD_AUDIO']) sh(`pm grant ${APP} android.permission.${p}`);
+  await plus();
+  await press('Photos and videos', 1500);
+  await picture('5-photos');
+  const files = async () => (await talk()).filter((e) => e.kind === 'file' && !e.mine);
+  await press(/^Photo, /, 1200);
+  await sees('it is with the message that is being written', 'Photo. Tap to remove');
+  await press(/^Smaller, /, 900);
+  await press('Add a message', 1200); await type('Look at this');
+  await picture('6-tray');
+  await sleep(4000);
+  check('choosing a photo and writing to it sends nothing', !(await files()).length, await files());
+  await noKeys();
+  await press(SEND, 2500);
+  const photo = await until('it arrives with its words', () => last((e) => e.kind === 'file' && !e.mine && e.words === 'Look at this'));
+  check('as one message', (await files()).length === 1 && !(await talk()).some((e) => e.text === 'Look at this'), await files());
+  await sees('and stands here as one', /^You: Photo\. Look at this/);
+  if (photo) {
+    await until('all of it', () => say(`save|1|${photo.id}|${join(dir, 'got')}`).then(() => true));
+    const got = readFileSync(join(dir, 'got'));
+    check('it is the picture', got.length > png.length * 0.5, [got.length, png.length]);
+    check('without the place', !got.includes(PLACE));
+  }
+  await picture('6-with-words');
+
+  console.log('\nA file');
+  writeFileSync(join(dir, 'plan.txt'), 'At eight, by the bridge.\n');
+  adb('push', join(dir, 'plan.txt'), '/sdcard/Download/plan.txt');
+  sh('content call --uri content://media --method scan_volume --arg external_primary');
+  await plus();
+  await press('File', 2500);
+  await press(/^plan\.txt/, 2500);
+  await sees('a file waits like a photo, with its name and its size', /^plan\.txt, 25 B\. Tap to remove/);
+  await press('Add a message', 1200); await type('For tonight'); await sleep(1500);
+  sh(`am force-stop ${APP}`);
+  await start();
+  await press(/^Ben/, 1200);
+  await sees('it is still there after the app was killed', /^plan\.txt, 25 B\. Tap to remove/);
+  await sees('and so is what was written to it', 'For tonight');
+  check('and nothing was sent', (await files()).length === 1, await files());
+  await press(SEND, 2500);
+  const file = await until('it arrives with its words', () => last((e) => e.kind === 'file' && e.text === 'plan.txt' && e.words === 'For tonight'));
+  check('as one message too', (await files()).length === 2 && !(await talk()).some((e) => e.text === 'For tonight'), await files());
+  if (file) {
+    await until('all of the file', () => say(`save|1|${file.id}|${join(dir, 'plan')}`).then(() => true));
+    check('it is the file', readFileSync(join(dir, 'plan')).equals(readFileSync(join(dir, 'plan.txt'))));
+  }
+
+  console.log('\nUnsending');
+  await noKeys();
+  await press('Message', 900); await type('Oh no'); await press(SEND, 1200); await noKeys();
+  await until('it arrives', () => last((e) => e.text === 'Oh no'));
+  await hold(/Oh no/);
+  await sees('it can be unsent', /^Unsend/);
+  await sees('or deleted for me', /^Delete for me/);
+  await picture('7-held');
+  await press(/^Unsend\n/, 1500);
+  await sees('it says that the other one may have seen it', /may have seen it/);
+  await press('Unsend', 1200);
+  await until('it is gone on the other phone', async () => !(await talk()).some((e) => e.text === 'Oh no'));
+
+  console.log('\nGames');
+  const play = async (who) => {
+    await plus(); await press('Games', 900); await press('Four in a row', 1000, true);
+    if (find(who)) await press(who, 600);
+    await press(/^Play$/, 2200);
+  };
+  await plus(); await press('Games', 2500);
+  sh(`dumpsys gfxinfo ${APP} reset`); await sleep(2000);
+  const drawn = Number(/Total frames rendered: (\d+)/.exec(sh(`dumpsys gfxinfo ${APP}`))?.[1]);
+  check('nothing is drawn while the games only lie there', drawn < 10, drawn);
+  await press('Back to the keyboard', 1000); await noKeys();
+  await play('Ben first');
+  await sees('if the other one begins, it stays in the conversation', /^Message$/);
+  const game = await until('the game arrives', () => last((e) => e.kind === 'game'));
+  await play('Me first');
+  check('if I begin, the board opens', !find('Message'), screen().map((n) => n.says).join(' / '));
+  await picture('8-board');
+  await back(1500);
+  if (game) await say(`play|1|${game.id}|03`).catch((e) => check('the other one can move', false, e.message));
+
+  console.log('\nIs it really Ben?');
+  await press('Check who it is', 1500);
+  if (!find(/^Ask Ben/)) await press(/^Check that it's really Ben/, 1200);
+  await picture('9-check');
+  await press(/^Your question/, 900); await type('Is this your new number?'); await noKeys();
+  await press(/^Ask Ben/, 1500);
+  const ask = await until('the question arrives', () => last((e) => e.kind === 'ask' || e.kind === 'prove' || /ask|prove/.test(e.kind)));
+  if (ask) {
+    await say(`prove|1|${ask.id}|1`); await say('approve').catch(() => {});
+    await sees('the answer is shown', /really Ben|Confirmed with Ben/);
+    await picture('10-checked');
+  }
+
+  console.log('\nEvery page, light and dark');
+  await list();
+  for (const dark of shots ? [true, false] : [false]) {
+    const k = dark ? 'dark' : 'light', p = (n) => picture(`${k}-${n}`);
+    night(dark);
+    await sleep(1800);
+    await list();
+    await say('write|1|See you at eight||0|0');
+    await p('list');
+    await press(/^Ben/, 1200); await p('talk');
+    await press('Message', 1200); await p('writing');
+    await plus(); await press('Games', 900); await p('games'); await press('Send with an effect', 900); await p('effects'); await back(); if (!find('Disappearing messages')) await plus(); await press('Disappearing messages', 900); await p('timer');
+    await back(); if (find('Back to the keyboard')) await back(); await noKeys();
+    await hold(/See you at eight/); await p('held'); await back();
+    await press('Ben', 1500); await p('person'); await back();
+    await list();
+    await press('Search', 900); await type('eight'); await p('search'); await list();
+    await press('Settings', 1000); await p('settings');
+    await press(/^Lock old messages/, 900); await p('lock-old'); await back();
+    await press(/^Storage/, 1200); await p('storage'); await list();
+    await press('Add someone', 900); await p('add');
+    await press(/^Show my code/, 900); await p('add-name'); await list();
+  }
+  night(false);
+
+  console.log('\nOther sizes');
+  const odd = async (what, set, unset, name) => {
+    sh(set); await sleep(2500);
+    if (front() !== APP) await start();
+    await list(); await picture(`${name}-list`);
+    await press(/^Ben/, 1500);
+    await sees(`${what}, the conversation can be written in`, 'Message');
+    await picture(`${name}-talk`);
+    await press('Message', 1300); await type('ok');
+    const all = screen(), field = find('ok', all), wide = Number(/(\d+)x\d+/.exec(sh('wm size').split('\n').filter(Boolean).pop())[1]);
+    check(`${what}, the field and the button to send are inside`, field && find(SEND, all) && field.left >= 0 && (field.right <= wide || /rotation/.test(set)), field);
+    await picture(`${name}-writing`);
+    sh('input keyevent DEL; input keyevent DEL'); await noKeys(); await list();
+    await press('Settings', 1000); await picture(`${name}-settings`); await list();
+    sh(unset); await sleep(2000);
+  };
+  await odd('with text twice as large', 'settings put system font_scale 2.0', 'settings put system font_scale 1.0', 'large-text');
+  await odd('on a small phone', 'wm size 720x1280; wm density 320', 'wm size reset; wm density reset', 'small');
+  await odd('on its side', 'settings put system user_rotation 1', 'settings put system user_rotation 0', 'side');
+
+  console.log('\nAt the end');
+  check('nothing tried to leave the phone', left() === 0, left());
+  // The tool that reads the screen writes down what it sees. That isn't the app.
+  const log = sh('logcat -d').split('\n').filter((l) => !l.includes('AccessibilityNodeInfoDumper')).join('\n');
+  check('it never crashed', !new RegExp(`FATAL EXCEPTION[\\s\\S]{0,200}${APP}|ANR in ${APP}`).test(log), /FATAL EXCEPTION[\s\S]{0,900}/.exec(log)?.[0]);
+  check('and wrote no words of anybody into the log', !/half a thought|See you at eight/.test(log));
+} catch (e) {
+  check('it went through', false, e.stack);
+} finally {
+  sh('settings put system font_scale 1.0; settings put system user_rotation 0; wm size reset; wm density reset; cmd uimode night no; rm -f /sdcard/Pictures/place.png /sdcard/Download/plan.txt /data/local/tmp/seen.xml');
+  for (const p of ours) p.kill();
+  rmSync(dir, { recursive: true, force: true });
+}
+console.log(bad ? `\n${bad} BAD` : '\nAll of it works.');
+process.exit(bad ? 1 : 0);

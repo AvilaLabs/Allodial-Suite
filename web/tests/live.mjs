@@ -18,7 +18,7 @@ export async function live(name, port, steps) {
   let bad = 0;
   const w = { dir, errors: [], host: null,
     check: (n, ok, extra = '') => { if (!ok) bad++; out.push(`${ok ? 'ok  ' : 'BAD '} ${n}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 600)}`); },
-    async until(n, f, ms = 20000) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(100); } w.check(`${n} (${Date.now() - t0} ms)`, !!v, e || v); return v; },
+    async until(n, f, ms = 20000 * (process.env.PATIENCE || 1)) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(100); } w.check(`${n} (${Date.now() - t0} ms)`, !!v, e || v); return v; },
     async start(cmd = ['web', dir + '/drive', String(port)]) { const p = spawn((process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', cmd, { stdio: ['ignore', 'pipe', 'pipe'] }); let s = ''; p.stdout.on('data', (d) => (s += d)); p.stderr.on('data', (d) => (s += d)); w.host = p; w.said = () => s; procs.push(p); for (let i = 0; i < 50 && !/http:/.test(s); i++) await sleep(50); return s; },
     async stop() { w.host.kill('SIGKILL'); await new Promise((r) => (w.host.exitCode ?? w.host.signalCode) != null ? r() : w.host.once('exit', r)); },
     browser: (prof, more) => browser(w, procs, port, prof, more),
@@ -70,7 +70,7 @@ async function browser(w, procs, port, old, more = []) {
       for (const d of ['Page', 'Runtime', 'Log', 'DOM']) await c(d + '.enable');
       const js = async (e) => { const r = await c('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(e + ' → ' + r.exceptionDetails.exception?.description); return r.result.value; };
       // A word like this in the page is a mistake in the program, unless it is in somebody's file.
-      const odd = async () => { const s = await js(`(()=>{if(!document.body)return '';const l=document.createTreeWalker(document.body,4);for(let n;(n=l.nextNode());)if(/^(null|undefined|false|true|NaN)$|\\[object |\\bNaN\\b|\\bundefined\\b/.test(n.data.trim())&&!n.parentElement.closest('script,style,.docs-edit,.paper,.sheet,[contenteditable]'))return n.parentElement.outerHTML.slice(0,200);return ''})()`).catch(() => ''); if (s) note('a stray word: ' + s); };
+      const odd = async () => { const s = await js(`(()=>{if(!document.body)return '';const l=document.createTreeWalker(document.body,4);for(let n;(n=l.nextNode());)if(/^(null|undefined|false|true|NaN)$|\\[object |\\bNaN\\b|\\bundefined\\b/.test(n.data.trim())&&!n.parentElement.closest('script,style,ol.words,.docs-edit,.paper,.sheet,[contenteditable]'))return n.parentElement.outerHTML.slice(0,200);return ''})()`).catch(() => ''); if (s) note('a stray word: ' + s); };
       const mouse = (type, x, y, o = {}) => c('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o });
       const t = { c, js, B, mouse, id: targetId,
         close: () => raw('Target.closeTarget', { targetId }), unwatched: loaded,

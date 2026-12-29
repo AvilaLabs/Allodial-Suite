@@ -24,6 +24,8 @@ final class Note {
 
     final JSONObject e;
     final String id, kind, text, reply;
+    /** What somebody wrote: all of a text, and what goes with a photo or a file, whose name is in `text`. */
+    final String words;
     /** Under this one its row is found. It stays the same when a message that was written here gets its real number. */
     String key;
     final String[] marks = {"", ""};
@@ -44,6 +46,7 @@ final class Note {
         key = e.optString("key", opened ? id + "o" : id);
         kind = e.optString("kind");
         text = e.optString("text");
+        words = kind.equals("text") ? text : e.optString("words");
         reply = e.optString("reply");
         mine = e.optBoolean("mine");
         played = e.optBoolean("played");
@@ -70,11 +73,14 @@ final class Note {
 
     boolean hidden() { return effect == Sky.HIDDEN && !played && (!mine || e.optBoolean("show")); }
 
+    /** What it is, without what was written to it. */
+    String what() { return picture() ? e.optBoolean("video") ? "Video" : "Photo" : text; }
+
     String said() {
         return switch (kind) {
-            case "file" -> picture() ? "Picture" : text;
+            case "file" -> hidden() ? "Hidden message" : words.isEmpty() ? what() : words;
             case "voice" -> "Voice message";
-            case "ask" -> "Prove it: " + text;
+            case "ask" -> "Check who it is: " + text;
             default -> hidden() ? "Hidden message" : text;
         };
     }
@@ -82,6 +88,16 @@ final class Note {
     /** It can be asked for by the screen, and by a job that does it beforehand. */
     synchronized StaticLayout lay(Ink ink, int most) {
         if (layout != null && width == most) return layout;
+        String text = words;
+        // One that is longer than a screen is shown in part, and a tap opens all of it.
+        if (long_()) {
+            int end = Math.min(text.length(), LONG), line = 0;
+            for (int i = 0; i < end; i++) if (text.charAt(i) == '\n' && ++line == LINES) end = i;
+            int word = text.lastIndexOf(' ', end);
+            if (word > end - 40 && end < text.length()) end = word;
+            if (end > 0 && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+            text = text.substring(0, end).stripTrailing() + "\u2026\nRead all";
+        }
         CharSequence s = text;
         if (emoji == 0) {
             ArrayList<Integer> at = new ArrayList<>();
@@ -98,6 +114,11 @@ final class Note {
                 for (int i = 0; i < at.size(); i += 2) x.setSpan(new UnderlineSpan(), at.get(i), at.get(i + 1), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 s = x;
             }
+            if (long_()) {
+                SpannableString x = new SpannableString(s);
+                x.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), x.length() - 8, x.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                s = x;
+            }
             int[] l = new int[at.size()];
             for (int i = 0; i < l.length; i++) l[i] = at.get(i);
             links = l;
@@ -110,7 +131,11 @@ final class Note {
         return layout = l;
     }
 
-    String link(int i) { return text.substring(links[i], links[i + 1]); }
+    private static final int LONG = 1100, LINES = 22;
+
+    boolean long_() { return words.length() > LONG + 300 || words.length() > LINES && words.chars().filter(c -> c == '\n').count() > LINES + 4; }
+
+    String link(int i) { return words.substring(links[i], links[i + 1]); }
 
     /** What the browser gets. */
     static String address(String link) {

@@ -14,7 +14,7 @@ import org.json.JSONObject;
 
 /** Shows how a message can arrive, with the message that is about to be sent. What is chosen plays again and again. */
 final class Effects extends FrameLayout implements Layer {
-    private static final String[] NAMES = {"Slam", "Loud", "Gentle", "Hidden", "Balloons", "Confetti", "Fireworks", "Lasers", "Heart", "Echo",
+    static final String[] NAMES = {"Slam", "Loud", "Gentle", "Hidden", "Balloons", "Confetti", "Fireworks", "Lasers", "Heart", "Echo",
         "Spotlight"};
     private static final String[] SAYS = {"It lands and shakes the others", "It comes up large", "It starts out quiet",
         "Dust lies over it until it is rubbed off", "Balloons rise over the conversation", "Confetti falls over the conversation",
@@ -23,7 +23,9 @@ final class Effects extends FrameLayout implements Layer {
 
     private final MainActivity on;
     private final String text;
+    private final Tray tray;
     private final IntConsumer send;
+    private final Runnable after;
     private final LinearLayout all, foot;
     private final FrameLayout stage;
     private final TextView says;
@@ -35,11 +37,14 @@ final class Effects extends FrameLayout implements Layer {
     private final Spring up = new Spring(0, .003f, this::at);
     private final Runnable again = this::play;
 
-    Effects(MainActivity on, Talk talk, Ink ink, String text, IntConsumer send) {
+    Effects(MainActivity on, Talk talk, Ink ink, String text, Tray tray, IntConsumer send, Runnable after) {
         super(on);
         this.on = on;
-        this.text = text;
+        boolean later = text.isEmpty() && tray.isEmpty();
+        this.tray = tray;
+        this.text = later ? "Hello!" : text;
         this.send = send;
+        this.after = after;
         setBackgroundColor(ink.main);
         setClickable(true);
         all = Look.column(on);
@@ -66,7 +71,7 @@ final class Effects extends FrameLayout implements Layer {
         rows("The message", 0, 4);
         rows("The whole conversation", 4, 8);
         rows(null, 8, 11);
-        Look.add(foot, Look.pill(on, Look.FULL, "Send", () -> {
+        Look.add(foot, Look.pill(on, Look.FULL, later ? "Use it for my next message" : "Send", () -> {
             int k = chosen + 1;
             close();
             send.accept(k);
@@ -110,8 +115,12 @@ final class Effects extends FrameLayout implements Layer {
         says.setText(SAYS[k]);
         sky.stop();
         try {
-            line.show(new Unit(new Note[] {new Note(new JSONObject().put("kind", "text").put("key", "p" + k + System.nanoTime()).put("text", text)
-                .put("mine", true).put("effect", k + 1).put("show", true).put("at", System.currentTimeMillis() / 1000))}));
+            java.util.List<JSONObject> l = tray.notes(text);
+            if (l.isEmpty()) l = java.util.List.of(new JSONObject().put("kind", "text").put("text", text.isEmpty() ? "Hello!" : text));
+            Note[] all = new Note[l.size()];
+            for (int i = 0; i < all.length; i++) all[i] = new Note(l.get(i).put("key", "p" + k + "-" + i + "-" + System.nanoTime()).put("mine", true)
+                .put("effect", i == all.length - 1 || k + 1 == Sky.HIDDEN ? k + 1 : 0).put("show", true).put("at", System.currentTimeMillis() / 1000));
+            line.show(new Unit(all));
         } catch (JSONException e) {
             return;
         }
@@ -156,6 +165,7 @@ final class Effects extends FrameLayout implements Layer {
         sky.stop();
         removeCallbacks(again);
         on.closed(this);
+        after.run();
         up.like(.24f, 1).go(0, 0, () -> on.over().removeView(this));
     }
 }

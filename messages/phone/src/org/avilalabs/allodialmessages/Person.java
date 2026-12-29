@@ -46,12 +46,18 @@ final class Person extends Page {
     @Override void update(JSONObject s) {
         JSONObject p = find(s, n);
         if (p == null) return;
-        String key = p.optString("standing") + p.optString("words") + p.optBoolean("met") + p.optBoolean("compared")
+        String st = p.optString("standing");
+        if (way == FAR && was.equals("invited") && st.equals("connected") && on.front() == this) {
+            // They have answered. The conversation is what one was waiting for.
+            way = LOOK;
+            on.main.post(() -> { if (on.front() == this) on.swap(new Talk(on, n)); });
+            return;
+        }
+        String key = st + p.optString("words") + p.optBoolean("met") + p.optBoolean("compared")
             + p.optLong("kept_at") + p.optBoolean("second") + p.optString("name") + p.optString("letters") + p.optString("their_name")
             + p.optInt("drawn") + p.optString("face") + p.optBoolean("muted") + p.optInt("pin") + p.optInt("gone") + p.has("confirm") + way;
         if (key.equals(shown)) return;
         boolean again = !shown.isEmpty();
-        String st = p.optString("standing");
         // While both stand there, their answer is the moment to go on.
         if (again && way == NEAR && !st.equals(was) && st.equals("connected")) Look.thump(c);
         was = st;
@@ -220,9 +226,9 @@ final class Person extends Page {
                     + "Either an old copy of the app's data was put back, or somebody copied your phone. Their phone could do it too, if it isn't as it should be. "
                     + "Nothing is sent until you decide.");
                 Look.add(k, Look.pill(on, Look.FULL, "It was me, continue", () -> on.command("go-on", n)), 16);
-                say(k, "If it wasn't you, set up a new phone with your device. Your contacts then drop this one.", 14);
+                say(k, "If it wasn't you, set up a new phone with the words of your key. Your contacts then drop this one.", 14);
             }
-            case "needs-device" -> note(in, R.drawable.i_shield, "Your device has to sign", "It tells " + who + " that this is your phone now.");
+            case "needs-device" -> note(in, R.drawable.i_shield, "Your key has to sign", "It tells " + who + " that this is your phone now.");
             default -> trust(in, p);
         }
         if (known) more(in, p);
@@ -232,7 +238,7 @@ final class Person extends Page {
         ((TextView) ((LinearLayout) out.getChildAt(1)).getChildAt(0)).setTextColor(on.getColor(R.color.red));
         ((android.widget.ImageView) out.getChildAt(0)).setImageDrawable(Look.icon(on, R.drawable.i_trash, on.getColor(R.color.red)));
         if (known) {
-            TextView t = say(in, "Your device calls them " + p.optString("context") + ". They can see this name.", 18);
+            TextView t = say(in, "Your key knows them as " + p.optString("context") + ". They can see this name.", 18);
             t.setTextSize(13.5f);
             t.setTextColor(on.getColor(R.color.dim));
             t.setPadding(Look.dp(on, 4), 0, Look.dp(on, 4), 0);
@@ -356,7 +362,7 @@ final class Person extends Page {
     private void more(LinearLayout in, JSONObject p) {
         String who = People.name(p);
         LinearLayout k = Look.card(in, 12);
-        Look.line(k, R.drawable.i_spark, "Prove it", "Not sure it's " + who + "? Ask for a press of a button on the device that only " + who + " has.",
+        Look.line(k, R.drawable.i_spark, "Check that it's really " + who, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't.",
             Look.small(on, R.drawable.i_next, R.color.dim), () -> Prove.ask(on, n, who));
         int gone = p.optInt("gone");
         Look.line(k, R.drawable.i_clock, "Disappearing messages", gone == 0 ? "Off" : "After " + Talk.timeName(gone), Look.small(on, R.drawable.i_next, R.color.dim),
@@ -453,7 +459,7 @@ final class Person extends Page {
         EditText e = Look.add(s.in, Look.field(on, "Name", false), 14);
         e.setSingleLine();
         e.setText(p.optString("name"));
-        Look.add(s.in, Look.text(on, "Your device keeps showing the first name.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "Your key keeps using the first name.", 14, R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Save", () -> {
             s.close();
             on.command("rename", n, e.getText());

@@ -17,7 +17,7 @@ use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::device::{Answer, Request, SoftDevice};
-use suite_messages::games::{has_rounds, Begins, Lanes};
+use suite_messages::games::{has_rounds, Begins, Play};
 use suite_messages::phone::{Body, Given, How, Note, Phone, Proof, Standing, State};
 use suite_messages::pool::DAY;
 use suite_messages::tree::CHAT;
@@ -203,6 +203,16 @@ struct World {
     /// Pairs in which a message was called arrived, and when that was seen.
     arrived: HashMap<String, u64>,
     count: usize,
+    games: Games,
+}
+
+/// Which games they play. A seed only means the same storm again as long as this stays the same.
+#[derive(Clone, Copy)]
+struct Games {
+    /// So many of the list, from its beginning.
+    kinds: usize,
+    /// Every game begins with a toss.
+    toss: bool,
 }
 
 const PACE: u64 = 2;
@@ -216,12 +226,12 @@ fn give(a: Vec<Answer>, generation: u32, seal_generation: u32) -> Given {
     Given { watch: watch.clone(), branch: branch.clone(), generation, old: None, seal: seal.clone(), seal_generation }
 }
 
-fn games_of(p: &Person, n: u32) -> HashMap<Id, Lanes> {
+fn games_of(p: &Person, n: u32) -> HashMap<Id, Play> {
     let p = p.phone.lock().unwrap();
     let log = &p.contact(n).unwrap().log;
     let bad = log.values().find(|e| e.play.as_ref().is_some_and(|p| p.bad));
     assert!(bad.is_none(), "nobody cheated: {bad:?}");
-    log.values().filter_map(|e| Some((e.id, e.play.as_ref()?.lanes.clone()))).collect()
+    log.values().filter_map(|e| Some((e.id, Play::clone(e.play.as_ref()?)))).collect()
 }
 
 impl World {
@@ -256,7 +266,7 @@ impl World {
                 }
             })
             .collect();
-        World { real, trouble, people, sent: vec![], arrived: HashMap::new(), count: 0 }
+        World { real, trouble, people, sent: vec![], arrived: HashMap::new(), count: 0, games: ALL }
     }
 
     fn now(&self) -> u64 {
@@ -389,8 +399,8 @@ impl World {
             mine.map(|e| (e.id, e.play.as_ref().unwrap().start.kind, p.view(n, e, None))).collect()
         };
         if open.is_empty() || d.below(12) == 0 {
-            let begins = Begins::from(d.below(3) as u8).unwrap();
-            let kind = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18, 19, 20, 21][d.below(18)];
+            let begins = Begins::from(d.below(3) as u8).filter(|_| !self.games.toss).unwrap_or(Begins::Coin);
+            let kind = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21][d.below(self.games.kinds)];
             self.with(a, |p, now, r| p.start_game(n, kind, begins, now, r).unwrap());
             return;
         }
@@ -415,24 +425,30 @@ impl World {
         });
     }
 
-    /// Both phones have the same moves of every game that both have.
-    fn compare_games(&self) -> usize {
-        let mut count = 0;
+    /// Both phones have the same moves of every game that both have, or it has ended on both. Gives how many are the same, and
+    /// how many ended because they couldn't be finished.
+    fn compare_games(&self) -> (usize, usize) {
+        let (mut same, mut apart) = (0, 0);
         for a in &self.people {
             let who = |b: &usize| a.who[b];
             for b in a.who.keys() {
                 let mine: HashMap<_, _> = games_of(a, who(b));
                 let me = self.people.iter().position(|p| std::ptr::eq(p, a)).unwrap();
                 let theirs = games_of(&self.people[*b], self.people[*b].who[&me]);
-                for (id, lanes) in &mine {
-                    if let Some(l) = theirs.get(id) {
-                        assert_eq!(l, lanes, "{me} and {b}");
-                        count += 1;
+                for (x, y) in mine.iter().filter_map(|(id, x)| Some((x, theirs.get(id)?))) {
+                    if x.apart || y.apart {
+                        assert!(x.end().is_some() && y.end().is_some(), "{me} and {b}: {x:?} {y:?}");
+                        let twice = |p: &Person| p.phone.lock().unwrap().generation() >= 2;
+                        assert!(twice(a) || twice(&self.people[*b]), "{me} and {b}: nobody was replaced twice");
+                        apart += 1;
+                    } else {
+                        assert_eq!(x.lanes, y.lanes, "{me} and {b}");
+                        same += 1;
                     }
                 }
             }
         }
-        count
+        (same, apart)
     }
 
     /// The device names a new phone, for all contacts.
@@ -601,8 +617,11 @@ impl World {
     }
 }
 
-fn storm(seed: u64, breaks: bool) {
-    let mut w = World::new(seed, 4);
+const ALL: Games = Games { kinds: 19, toss: false };
+
+/// Gives how many games couldn't be finished.
+fn storm(seed: u64, breaks: bool, games: Games) -> usize {
+    let mut w = World { games, ..World::new(seed, 4) };
     let mut d = Dice(seed ^ 0xabcdef);
     for (a, b) in [(0, 1), (0, 2), (1, 2), (3, 0)] {
         w.meet(a, b);
@@ -662,25 +681,46 @@ fn storm(seed: u64, breaks: bool) {
     }
     w.all_turn(200);
     w.check(seed);
-    println!("{seed}: {} games are the same on both sides", w.compare_games());
+    let (same, apart) = w.compare_games();
+    println!("{seed}: {same} games are the same on both sides, {apart} couldn't be finished");
+    apart
 }
 
 #[test]
 fn weather() {
-    (0..12).for_each(|s| storm(s, false));
+    let apart: usize = (0..12).map(|s| storm(s, false, ALL)).sum();
+    assert_eq!(apart, 0, "nobody has lost anything");
 }
 
 #[test]
 fn storms() {
-    (100..112).for_each(|s| storm(s, true));
+    (100..112).for_each(|s| _ = storm(s, true, ALL));
+}
+
+/// In each of these somebody got a second new phone while a game was on. The other one still has the moves of the first
+/// phone, which the third one can't know. Such a game stayed open for ever, with another board on each side.
+#[test]
+fn replaced_twice_during_a_game() {
+    let old = Games { kinds: 9, toss: true };
+    for (seed, games) in [(269, Games { kinds: 13, toss: false }), (1561, old), (1715, old), (2003, old)] {
+        assert!(storm(seed, true, games) > 0, "{seed}: this isn't the storm that it was");
+    }
+}
+
+/// Here somebody's notes were set back, and the stream from the other one no longer fitted to them. A message between two others
+/// was skipped, and the writer heard that it had arrived.
+#[test]
+fn nothing_is_skipped_after_an_old_copy() {
+    storm(272, true, Games { kinds: 14, toss: false });
 }
 
 #[test]
-#[ignore = "for a long run: STORMS=from-to"]
+#[ignore = "for a long run: STORMS=from-to, and TOSS=1 for the first nine games with a toss"]
 fn many_storms() {
     let v = std::env::var("STORMS").expect("STORMS=from-to");
     let (a, b) = v.split_once('-').unwrap();
-    (a.parse().unwrap()..b.parse().unwrap()).for_each(|s| storm(s, s % 3 != 0));
+    let games = if std::env::var("TOSS").is_ok() { Games { kinds: 9, toss: true } } else { ALL };
+    (a.parse().unwrap()..b.parse().unwrap()).for_each(|s| _ = storm(s, s % 3 != 0, games));
 }
 
 /// The longest text arrives whole, also if it isn't English. One letter more is refused, and nothing of it is kept.
@@ -769,7 +809,7 @@ fn changing_and_taking_back() {
     let gone = w.with(0, |p, now, r| p.write(n, "not for you", how, now, r).unwrap());
     let file = w.with(0, |p, now, r| {
         let like = File { name: "v".into(), voice: Some((2500, vec![1, 200, 9])), ..Default::default() };
-        p.send_as(n, like, &[5; 9000], how, now, r).unwrap()
+        p.send_as(n, like, &[5; 9000], "", how, now, r).unwrap()
     });
     w.all_turn(20);
     let seen = |w: &World, i: usize, n: u32, since: u64| {
@@ -846,4 +886,138 @@ fn changing_and_taking_back() {
     assert_eq!((again.aside(n).pin, &again.aside(n).draft[..], again.aside(n).muted), (1, "begun", true));
     w.with(0, |p, _, _| p.remove(n).unwrap());
     assert!(!has(&w, "begun"));
+}
+
+/// What is attached stays here until it is sent, and then goes as one message with what was written to it.
+#[test]
+fn files_with_words() {
+    let mut w = World::new(6, 2);
+    w.meet(0, 1);
+    w.all_turn(20);
+    let (n, m) = (w.people[0].who[&1], w.people[1].who[&0]);
+    let file = |name: &str| File { name: name.into(), ..Default::default() };
+    let parts = |w: &World, i: usize| {
+        w.people[i].notes.all.lock().unwrap().keys().filter(|k| k.starts_with("p/")).cloned().collect::<Vec<_>>()
+    };
+    let attach = |w: &mut World, name: &str, body: &[u8]| {
+        w.with(0, |p, _, r| {
+            let (f, parts) = Phone::cut(file(name), body, r).unwrap();
+            let id = p.attach(n, f, r).unwrap();
+            (id, parts)
+        })
+    };
+    let mut ids = vec![];
+    for (name, body) in [("a.jpg", [1; 5000]), ("b.pdf", [2; 5000]), ("c.txt", [3; 5000])] {
+        let (id, cut) = attach(&mut w, name, &body);
+        let cut: Vec<Change> = cut.into_iter().map(|(k, b)| (suite_messages::phone::piece_key(&k), Some(b))).collect();
+        w.people[0].notes.write(&cut).unwrap();
+        ids.push(id);
+    }
+    w.with(0, |p, _, _| p.set_aside(n, |a| a.draft = "Both of".into()).unwrap());
+    // Nothing of it went out, not even a part.
+    let there = w.real.pieces.lock().unwrap().len();
+    w.all_turn(20);
+    assert_eq!(w.real.pieces.lock().unwrap().len(), there);
+    assert!(w.people[1].phone.lock().unwrap().contact(m).unwrap().log.values().all(|e| e.file().is_none()));
+    // It is still there after the program was stopped, and taking one out takes its parts along.
+    let again = open(&w.people[0].notes);
+    let tray = again.aside(n).tray;
+    assert_eq!(tray.iter().map(|t| t.id).collect::<Vec<_>>(), ids);
+    assert!(tray.iter().all(|t| again.whole(&t.file)));
+    let before = parts(&w, 0).len();
+    w.with(0, |p, _, _| p.detach(n, &ids[2]).unwrap());
+    assert!(parts(&w, 0).len() < before);
+
+    // All of it or nothing.
+    let how = How { effect: 2, ..Default::default() };
+    let long = "x".repeat(suite_messages::what::TEXT_MOST + 1);
+    for (ids, text) in [(&ids[..], "gone"), (&ids[..2], &long[..]), (&[], "nothing")] {
+        assert!(w.with(0, |p, now, _| p.send_tray(n, ids, text, how, now)).is_err());
+        let p = w.people[0].phone.lock().unwrap();
+        assert!(p.aside(n).tray.len() == 2 && p.contact(n).unwrap().log.values().all(|e| e.file().is_none()));
+    }
+    w.with(0, |p, now, _| p.send_tray(n, &ids[..2], "Both of them \n", how, now).unwrap());
+    assert!(w.people[0].phone.lock().unwrap().aside(n).tray.is_empty());
+    assert!(w.with(0, |p, now, _| p.send_tray(n, &ids[..2], "", how, now)).is_err());
+    w.all_turn(30);
+    let of = |w: &World, i: usize, n: u32| {
+        let p = w.people[i].phone.lock().unwrap();
+        let all = p.contact(n).unwrap().log.values().filter(|e| e.file().is_some()).cloned().collect::<Vec<_>>();
+        assert!(all.iter().all(|e| p.whole(e.file().unwrap())));
+        all
+    };
+    for (i, n) in [(0, n), (1, m)] {
+        let all = of(&w, i, n);
+        assert_eq!(all.iter().map(|e| e.id).collect::<Vec<_>>(), ids[..2]);
+        assert_eq!(all.iter().map(|e| e.text()).collect::<Vec<_>>(), [None, Some("Both of them")]);
+        assert!(matches!(all[1].what(), Some(What::File { effect: 2, .. })));
+        assert!(matches!(all[0].what(), Some(What::File { effect: 0, .. })));
+        let notes = &w.people[i].notes;
+        assert_eq!(Phone::join(all[1].file().unwrap(), &mut |k| notes.get(k).unwrap()).unwrap(), [2; 5000]);
+        // The name and the words are looked for together.
+        let p = w.people[i].phone.lock().unwrap();
+        assert_eq!(p.find("both PDF", None, 9).iter().map(|(_, e)| e.id).collect::<Vec<_>>(), [ids[1]]);
+        assert_eq!(p.find("jpg", Some(n), 9).len(), 1);
+    }
+
+    // What is hidden is hidden as a whole.
+    let how = How { effect: 4, ..Default::default() };
+    let secret = [attach(&mut w, "x", &[6; 9]), attach(&mut w, "y", &[7; 9])].map(|(id, cut)| {
+        let cut: Vec<Change> = cut.into_iter().map(|(k, b)| (suite_messages::phone::piece_key(&k), Some(b))).collect();
+        w.people[0].notes.write(&cut).unwrap();
+        id
+    });
+    w.with(0, |p, now, _| p.send_tray(n, &secret, "look", how, now).unwrap());
+    w.all_turn(20);
+    assert_eq!(w.people[1].phone.lock().unwrap().find("x", None, 9).len(), 0);
+    for id in secret {
+        w.with(1, |p, _, _| p.played(m, &id).unwrap());
+    }
+    assert_eq!(w.people[1].phone.lock().unwrap().find("look", None, 9).len(), 1);
+    for id in secret {
+        w.with(0, |p, now, r| p.take_back(n, &id, now, r).unwrap());
+    }
+    w.all_turn(20);
+
+    // The words can change, come later and go again. The file stays.
+    w.with(0, |p, now, r| p.edit(n, &ids[0], "The first", now, r).unwrap());
+    w.with(0, |p, now, r| p.edit(n, &ids[1], "", now, r).unwrap());
+    assert!(w.with(1, |p, now, r| p.edit(m, &ids[1], "mine", now, r)).is_err());
+    w.all_turn(20);
+    for (i, n) in [(0, n), (1, m)] {
+        assert_eq!(of(&w, i, n).iter().map(|e| e.text()).collect::<Vec<_>>(), [Some("The first"), None]);
+        assert_eq!(w.people[i].phone.lock().unwrap().find("them", None, 9).len(), 0);
+        let again = open(&w.people[i].notes);
+        assert_eq!(again.contact(n).unwrap().entry(&ids[0]).unwrap().text(), Some("The first"));
+    }
+
+    // Before the file is at the host, nobody has heard of the words, and they go out as they are then.
+    let early = w.with(0, |p, now, r| p.send_as(n, file("d"), &[4; 5000], "first", How::default(), now, r).unwrap());
+    w.with(0, |p, now, r| p.edit(n, &early, "second", now, r).unwrap());
+    w.all_turn(20);
+    for (i, n) in [(0, n), (1, m)] {
+        let e = of(&w, i, n).pop().unwrap();
+        assert!(e.edits.is_empty() && e.text() == Some("second"));
+    }
+
+    // Unsending takes the file and the words, on both sides.
+    let has = |w: &World, i: usize, s: &str| {
+        let notes = w.people[i].notes.all.lock().unwrap();
+        notes.values().any(|v| v.windows(s.len()).any(|w| w == s.as_bytes()))
+    };
+    assert!(has(&w, 0, "The first") && has(&w, 1, "The first"));
+    for id in [ids[0], ids[1], early] {
+        w.with(0, |p, now, r| p.take_back(n, &id, now, r).unwrap());
+    }
+    w.all_turn(20);
+    for i in [0, 1] {
+        assert!(!has(&w, i, "The first") && !has(&w, i, "Both of them") && parts(&w, i).is_empty());
+    }
+
+    // With the person, what is attached goes too.
+    let (_, cut) = attach(&mut w, "e", &[5; 5000]);
+    let cut: Vec<Change> = cut.into_iter().map(|(k, b)| (suite_messages::phone::piece_key(&k), Some(b))).collect();
+    w.people[0].notes.write(&cut).unwrap();
+    w.with(0, |p, _, _| p.remove(n).unwrap());
+    assert!(parts(&w, 0).is_empty());
 }

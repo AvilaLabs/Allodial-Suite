@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-pub const MAGIC: u32 = u32::from_le_bytes(*b"ALK1");
+pub const MAGIC: u32 = u32::from_le_bytes(*b"ALK2");
 /// How many steps a cost of one has.
 pub const STEPS: f32 = 12.0;
 /// The bits of a word's number. The rest of the 32 is for its cost.
@@ -32,7 +32,10 @@ pub const TRI_COUNT: usize = 9;
 pub const TRI_AT: usize = 10;
 pub const TRI: usize = 11;
 pub const FIXES: usize = 12;
-pub const PARTS: usize = 13;
+pub const SPELL: usize = 13;
+pub const PARTS: usize = 14;
+/// A cost for each letter after two others, where 26 is the edge of a word.
+pub const SPELLS: usize = 27 * 27 * 27;
 /// The first of the three words after a pair is written down once for this many pairs.
 pub const BLOCK: usize = 32;
 
@@ -80,6 +83,7 @@ pub struct Words<'a> {
     tri_at: &'a [u32],
     tri: &'a [u32],
     fixes: &'a str,
+    spell: &'a [u8],
 }
 
 /// What stands before a word, looked up once for all the words that may come.
@@ -129,6 +133,7 @@ impl<'a> Words<'a> {
             tri_at: nums(TRI_AT)?,
             tri: nums(TRI)?,
             fixes: std::str::from_utf8(part(FIXES)?).ok()?,
+            spell: part(SPELL)?,
         };
         let (n, b) = (w.uni.len(), w.bi.len());
         let fits = w.nodes.len() >= 4
@@ -142,7 +147,8 @@ impl<'a> Words<'a> {
             && w.uni_back.len() == n + 3
             && w.bi_back.len() == b
             && w.tri_count.len() == b
-            && w.tri_at.len() == b / BLOCK + 1;
+            && w.tri_at.len() == b / BLOCK + 1
+            && w.spell.len() == SPELLS;
         fits.then_some(w)
     }
 
@@ -200,6 +206,16 @@ impl<'a> Words<'a> {
     /// The cost of the likeliest word that goes through here.
     pub fn best(&self, n: u32) -> f32 {
         self.mass(n) + (self.nodes[n as usize * 2 + 1] >> 8 & 63) as f32 / 3.0
+    }
+
+    /// How unlikely it is that somebody made a word of these letters. `Zorvik` could be a name, and `bnrief` can't be.
+    pub fn spelled(&self, folded: &[u8]) -> f32 {
+        let (mut a, mut b, mut sum) = (26, 26, 0.0);
+        for l in folded.iter().map(|l| *l as usize).chain([26]) {
+            sum += cost(self.spell[(a * 27 + b) * 27 + l]);
+            (a, b) = (b, l);
+        }
+        sum
     }
 
     pub fn walk(&self, folded: &[u8]) -> Option<u32> {
