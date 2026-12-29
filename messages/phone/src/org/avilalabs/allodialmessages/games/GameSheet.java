@@ -35,7 +35,7 @@ final class GameSheet extends Sheet {
         for (int i = 0; i < Games.ALL.length; i += count) {
             LinearLayout row = Look.row(on);
             row.setGravity(Gravity.TOP);
-            for (int k = i; k < i + count; k++) {
+            for (int k = i; k < Math.min(i + count, Games.ALL.length); k++) {
                 int kind = Games.ALL[k];
                 LinearLayout one = Look.column(on);
                 FrameLayout f = frame(w, w, kind, 300 + 430 * k, Look.dp(on, 18));

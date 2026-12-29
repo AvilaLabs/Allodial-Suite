@@ -617,7 +617,7 @@ impl World {
     }
 }
 
-const ALL: Games = Games { kinds: 13, toss: false };
+const ALL: Games = Games { kinds: 14, toss: false };
 
 /// Gives how many games couldn't be finished.
 fn storm(seed: u64, breaks: bool, games: Games) -> usize {
@@ -702,7 +702,7 @@ fn storms() {
 #[test]
 fn replaced_twice_during_a_game() {
     let old = Games { kinds: 9, toss: true };
-    for (seed, games) in [(269, ALL), (928, old), (1561, old), (2003, old)] {
+    for (seed, games) in [(269, Games { kinds: 13, toss: false }), (928, old), (1561, old), (2003, old)] {
         assert!(storm(seed, true, games) > 0, "{seed}: this isn't the storm that it was");
     }
 }

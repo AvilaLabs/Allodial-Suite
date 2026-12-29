@@ -47,6 +47,7 @@ pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut
             let near = |c: &i64| m.is_empty() || m.iter().any(|x| (x % 15 - c % 15).abs() < 2 && (x / 15 - c / 15).abs() < 2);
             pick((0..225).filter(|c| !m.contains(c) && near(c)).map(|c| vec![c as u8]).collect())
         }
+        14 => pick(nums("can").into_iter().map(|c| vec![c as u8]).collect()),
         _ => None,
     }
 }

@@ -275,7 +275,7 @@ and have to invite again.
 
 ## 9. Games
 
-There are twelve: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, five in a row, and three with words. A game is a
+There are thirteen: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, five in a row, mancala, and three with words. A game is a
 card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. You see the moves that were made while you
 were away, one after another.
 

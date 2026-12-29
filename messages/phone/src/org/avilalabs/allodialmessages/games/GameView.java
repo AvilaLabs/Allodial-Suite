@@ -155,6 +155,9 @@ abstract class GameView extends View {
         if (live && GamePage.feels(on)) performHapticFeedback(strong ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.CLOCK_TICK);
     }
 
+    /** Said to somebody who listens. */
+    final void announce(String s) { if (live && Nodes.reader(on)) announceForAccessibility(s); }
+
     final int color(int id) { return on.getColor(id); }
 
     // -- the clock

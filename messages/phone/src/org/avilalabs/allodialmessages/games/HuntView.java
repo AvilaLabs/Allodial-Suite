@@ -5,6 +5,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.MotionEvent;
 import java.util.ArrayList;
+import org.avilalabs.allodialmessages.Nodes.Node;
 
 /** Word hunt: sixteen letters, and a finger that goes from one to the next. */
 final class HuntView extends WordView {

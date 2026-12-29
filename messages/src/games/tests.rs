@@ -112,7 +112,7 @@ fn same(p: &[Phone; 2]) {
     assert_eq!(p[0].play.game, p[1].play.game);
 }
 
-const KINDS: std::ops::RangeInclusive<u8> = FOUR..=BLOCKS;
+const KINDS: std::ops::RangeInclusive<u8> = FOUR..=MANCALA;
 
 #[test]
 fn every_game_comes_to_an_end() {
@@ -168,8 +168,8 @@ fn every_game_comes_to_an_end() {
 #[test]
 fn a_bad_line() {
     for round in 0..std::env::var("ROUNDS").map_or(360, |n| n.parse().expect("a number")) {
-        let kinds = [FOUR, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS];
-        let kind = kinds[round as usize % 12];
+        let kinds = [FOUR, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS, MANCALA];
+        let kind = kinds[round as usize % kinds.len()];
         let mut d = Dice(round * 31 + 5);
         let mut p = two(kind, [Begins::Other, Begins::Sender, Begins::Coin][round as usize % 3], round as u8);
         let mut copies: [Vec<Play>; 2] = Default::default();

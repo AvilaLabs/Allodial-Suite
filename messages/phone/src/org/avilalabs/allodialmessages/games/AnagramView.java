@@ -3,6 +3,7 @@ package org.avilalabs.allodialmessages;
 import android.graphics.Canvas;
 import android.view.MotionEvent;
 import java.util.ArrayList;
+import org.avilalabs.allodialmessages.Nodes.Node;
 
 /** Anagrams: six or seven letters, which go up into a row when they are tapped. */
 final class AnagramView extends WordView {

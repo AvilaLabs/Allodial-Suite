@@ -18,6 +18,7 @@ mod eight;
 mod fixed;
 mod four;
 mod list;
+mod mancala;
 mod reversi;
 mod sea;
 mod words;
@@ -46,6 +47,7 @@ pub const SIX: u8 = 10;
 pub const SEVEN: u8 = 11;
 pub const HUNT: u8 = 12;
 pub const BLOCKS: u8 = 13;
+pub const MANCALA: u8 = 14;
 /// Goes up if a rule, the physics of any game or the list of words changes.
 pub const VERSION: u8 = 1;
 
@@ -69,6 +71,7 @@ pub fn name(kind: u8) -> Option<&'static str> {
         SIX | SEVEN => "Anagrams",
         HUNT => "Word hunt",
         BLOCKS => "Letter blocks",
+        MANCALA => "Mancala",
         _ => return None,
     })
 }
@@ -149,7 +152,8 @@ games!(
     Reversi(reversi::Reversi),
     Dots(dots::Dots),
     Five(four::Five),
-    Words(words::Words)
+    Words(words::Words),
+    Mancala(mancala::Mancala)
 );
 
 impl<T: Rules> Rules for Box<T> {
@@ -185,6 +189,7 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         SEVEN => Game::Words(words::Words::new(Shape::Row(7), seed)),
         HUNT => Game::Words(words::Words::new(Shape::Grid, seed)),
         BLOCKS => Game::Words(words::Words::new(Shape::Tiles, seed)),
+        MANCALA => Game::Mancala(Default::default()),
         _ => return None,
     })
 }
