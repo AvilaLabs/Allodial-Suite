@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+suite-calls = { path = "../calls" }
 suite-core = { path = "../core" }
 
 [[bin]]

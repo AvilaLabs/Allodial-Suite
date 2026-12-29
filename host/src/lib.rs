@@ -1,6 +1,8 @@
 //! A host that keeps everything on a disk, and the few words it is spoken to with over HTTP.
 
 #[cfg(unix)]
+pub mod calls;
+#[cfg(unix)]
 pub mod client;
 #[cfg(unix)]
 pub mod disk;
