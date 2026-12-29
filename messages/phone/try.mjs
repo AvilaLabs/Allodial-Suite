@@ -302,7 +302,8 @@ try {
 
   console.log('\nAt the end');
   check('nothing tried to leave the phone', left() === 0, left());
-  const log = sh('logcat -d');
+  // The tool that reads the screen writes down what it sees. That isn't the app.
+  const log = sh('logcat -d').split('\n').filter((l) => !l.includes('AccessibilityNodeInfoDumper')).join('\n');
   check('it never crashed', !new RegExp(`FATAL EXCEPTION[\\s\\S]{0,200}${APP}|ANR in ${APP}`).test(log), /FATAL EXCEPTION[\s\S]{0,900}/.exec(log)?.[0]);
   check('and wrote no words of anybody into the log', !/half a thought|See you at eight/.test(log));
 } catch (e) {
