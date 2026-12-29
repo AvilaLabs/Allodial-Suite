@@ -72,12 +72,13 @@ class App {
     if (kind === 'star') all = all.filter((x) => x.p.star); else if (kind === 'label') all = all.filter((x) => x.p.labels.includes(label));
     const title = kind === 'star' ? 'Favorites' : kind === 'label' ? this.book.doc.labels.get(label)?.name || 'Label' : 'Everybody';
     const out = []; let head;
-    for (const x of all) { if (x.letter !== head && all.length > 12) out.push({ head: x.letter }); head = x.letter; out.push({ id: x.p.id, p: x.p, name: F.nameOf(x.p), sub: this.sub(x.p), right: star(x.p) }); }
+    for (const x of all) { if (x.letter !== head && all.length > 12) out.push({ head: x.letter }); head = x.letter; const { p } = x, app = this; out.push({ id: p.id, p, get name() { return F.nameOf(p); }, get sub() { return app.sub(p); }, get right() { return star(p); } }); }
     return { rows: out, title, letters: true, empty: kind === 'star' ? `No favorites yet. ${touch() ? 'Tap' : 'Click'} the star of somebody you often need.` : kind === 'label' ? 'Nobody has this label yet.' : null };
   }
   found() {
-    const q = S.query(this.q), hits = S.search(this.everybody().map((x) => x.p), this.q);
-    return { title: hits.length ? count(hits.length, 'person', 'people') : 'Nobody', words: q.words, empty: h('div', {}, h('p', {}, `Nobody has “${this.q.trim()}”.`), !this.book.readonly && button('Add somebody', () => this.add(this.q.trim()), 'quiet edge')), rows: hits.map((p) => { const why = hits.length < 2000 ? S.reason(p, q) : null, said = why && !(why[0] === 'work' && F.isCompany(p)) && (why[0] === 'note' ? why[1] : C.person.line(...why).replace(/\n/g, ', ')); return { id: p.id, p, name: F.nameOf(p), sub: said || this.sub(p), subMarked: !!said, right: p.star && mark('starred') }; }) };
+    // Only the rows in sight are asked for their words.
+    const app = this, q = S.query(this.q), hits = S.search(this.everybody().map((x) => x.p), this.q);
+    return { title: hits.length ? count(hits.length, 'person', 'people') : 'Nobody', words: q.words, empty: h('div', {}, h('p', {}, `Nobody has “${this.q.trim()}”.`), !this.book.readonly && button('Add somebody', () => this.add(this.q.trim()), 'quiet edge')), rows: hits.map((p) => ({ id: p.id, p, get name() { return F.nameOf(p); }, get said() { const why = hits.length < 2000 ? S.reason(p, q) : null; return why && !(why[0] === 'work' && F.isCompany(p)) && (why[0] === 'note' ? why[1] : C.person.line(...why).replace(/\n/g, ', ')); }, get sub() { return this.said || app.sub(p); }, get subMarked() { return !!this.said; }, get right() { return p.star && mark('starred'); } })) };
   }
   /** Draws the list again, with whoever is at the top still there. */
   refresh() {
@@ -103,6 +104,7 @@ class App {
   }
   drawNav() {
     if (this.size !== 'wide') return;
+    const now = [this.book.doc, this.view, !this.q, this.groups]; if (this.navs?.every((x, i) => x === now[i])) return; this.navs = now; // a search changes nothing in it
     const ro = this.book.readonly, focus = this.nav.contains(document.activeElement) ? document.activeElement.dataset.place : null, top = this.nav.querySelector('.alc-places')?.scrollTop || 0;
     this.nav.replaceChildren(...[!ro && button('Add somebody', () => this.add(), 'solid alc-add1', 'add'), h('div', { class: 'alc-places' }, this.places().map((x) => (x ? h('div', { class: 'alc-place' }, h('button', { type: 'button', 'data-place': x.label?.id || x.kind, 'aria-current': x.on ? 'page' : null, onclick: x.act }, mark(x.icon), h('span', { class: 'alc-grow', dir: 'auto' }, x.text), h('small', {}, x.n)), x.label && !ro && h('button', { type: 'button', class: 'alc-dots', 'aria-label': `Change the label ${x.text}`, 'aria-haspopup': 'menu', onclick: (e) => this.labelMenu(e.currentTarget, x.label) }, mark('more'))) : h('h2', {}, 'Labels'))), !ro && h('div', { class: 'alc-place' }, h('button', { type: 'button', class: 'alc-soft', onclick: () => this.newLabel() }, mark('add'), h('span', {}, 'New label')))), !ro && button('Import a file', () => this.choose(), 'quiet', 'into')].filter(Boolean));
     this.nav.querySelector('.alc-places').scrollTop = top;
@@ -173,7 +175,7 @@ class App {
     this.side('list');
     if (this.size !== 'thin' && this.list.ids.length && (view.kind === 'same' || !this.list.at.has(this.cur))) { this.cur = null; this.open(this.list.ids[0]); } else if (!this.list.at.has(this.cur)) { this.cur = null; this.list.mark(null, this.picked); this.drawPane(true); } else this.drawPane();
   }
-  find(q) { this.q = q; if (this.search.value !== q) this.search.value = q; this.group = null; this.list.rows = []; this.list.box.scrollTop = 0; this.refresh(); if (q.trim()) this.status.textContent = this.titled; if (!this.form) this.drawPane(); if (!q && this.cur) this.list.see(this.cur, true); }
+  find(q) { this.q = q; if (this.search.value !== q) this.search.value = q; const { group } = this; this.group = null; this.list.rows = []; this.list.box.scrollTop = 0; this.refresh(); if (q.trim()) this.status.textContent = this.titled; if (group && !this.form) this.drawPane(); if (!q && this.cur) this.list.see(this.cur, true); }
 
   // ---- choosing ----------------------------------------------------------------------------------------------------------------------
 
