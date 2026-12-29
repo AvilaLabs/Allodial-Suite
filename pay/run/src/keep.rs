@@ -163,7 +163,7 @@ mod tests {
             let after = Folder::open(&root, [7; 32]).unwrap().all().unwrap();
             let done = after != before;
             if done {
-                assert_eq!(after.keys().collect::<String>(), "acd");
+                assert_eq!(after.keys().map(|k| k.as_str()).collect::<String>(), "acd");
                 assert_eq!((&after["a"][..], &after["d"][..]), (&b"2"[..], &b"2"[..]));
             }
             assert!(done || end.is_err());

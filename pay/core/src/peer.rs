@@ -15,12 +15,18 @@ pub const HEADERS_MOST: usize = 2_000;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Message {
-    Version { services: u64, nonce: u64 },
+    Version {
+        services: u64,
+        nonce: u64,
+    },
     Verack,
     Ping([u8; 8]),
     Pong([u8; 8]),
     Headers(Vec<[u8; 80]>),
-    Filter { block: Hash, filter: Vec<u8> },
+    Filter {
+        block: Hash,
+        filter: Vec<u8>,
+    },
     Block(Vec<u8>),
     /// They ask for these transactions.
     WantTx(Vec<Hash>),

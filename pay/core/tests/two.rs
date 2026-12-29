@@ -72,7 +72,8 @@ fn the_receiver_finds_it_alone() {
     t.a.send(&mut t.w);
     t.w.mine(1);
     t.b.sync(&t.w);
-    let found: Vec<_> = t.b.purse.payments().filter(|p| p.1.found && p.1.who.is_some()).map(|(i, p)| (*i, p.clone())).collect();
+    let found: Vec<_> =
+        t.b.purse.payments().filter(|p| p.1.found && p.1.who.is_some()).map(|(i, p)| (*i, p.clone())).collect();
     assert_eq!((found.len(), found[0].1.amount, found[0].1.who), (1, 20_000, Some(1)));
     assert_eq!(t.b.have(), 120_000);
     // When it comes after all, it is one payment and not two.
@@ -100,6 +101,46 @@ fn the_receiver_hears_only_of_a_later_version() {
     assert_eq!(t.b.purse.payments().filter(|p| p.1.who.is_some()).count(), 1);
     t.sync();
     t.check();
+}
+
+/// Coins from another wallet. The address stays until it is paid, and nobody in a conversation can say that it was theirs.
+#[test]
+fn coins_from_outside() {
+    let mut t = Two::new();
+    let one = t.a.purse.rail.outside().unwrap();
+    assert_eq!(t.a.purse.rail.outside(), Some(one));
+    t.w.fund(&one, 33_000);
+    t.w.mine(1);
+    t.a.sync(&t.w);
+    assert_eq!(t.a.have(), 33_000);
+    let two = t.a.purse.rail.outside().unwrap();
+    assert_ne!(one, two);
+    t.a.write();
+    t.a.restart();
+    assert_eq!(t.a.purse.rail.outside(), Some(two));
+    let found: Vec<_> = t.a.purse.payments().map(|p| (p.1.who, p.1.found, p.1.amount)).collect();
+    assert_eq!(found, [(None, true, 33_000)]);
+}
+
+/// The first version is in a block, the block goes, and the second gets into the next one. Only then Ben hears of any of it.
+#[test]
+fn two_versions_are_found_before_anybody_speaks() {
+    let mut t = Two::rich(100_000);
+    let id = t.a.pay(1, 20_000).unwrap();
+    t.a.send(&mut t.w);
+    t.w.mine(1);
+    t.b.sync(&t.w);
+    let first = t.w.all_txs().last().unwrap().id();
+    t.w.reorganize(1, |x| x.id() == first);
+    t.a.sync(&t.w);
+    t.a.act(Want::Raise(id), 12_000, None).unwrap();
+    t.a.send(&mut t.w);
+    t.w.mine(1);
+    t.b.sync(&t.w);
+    assert_eq!(t.b.have(), 120_000);
+    t.talk();
+    assert_eq!((state(&t.b, &id), t.b.have()), (State::InBlock(1), 120_000));
+    assert_eq!(t.b.purse.payments().filter(|p| p.1.who.is_some()).count(), 1);
 }
 
 #[test]
@@ -149,7 +190,10 @@ fn somebody_who_cannot_take_payments_yet() {
     t.w.mine(1);
     t.a.sync(&t.w);
     assert_eq!(t.a.purse.quote(&Want::Pay { who: 1, amount: 5_000 }, None), Err(Why::NotReady));
-    let (one, two) = (t.a.purse.wish(1, 5_000, "Coffee", 1000, &mut r).unwrap(), t.a.purse.wish(1, 6_000, "", 1000, &mut r).unwrap());
+    let (one, two) = (
+        t.a.purse.wish(1, 5_000, "Coffee", 1000, &mut r).unwrap(),
+        t.a.purse.wish(1, 6_000, "", 1000, &mut r).unwrap(),
+    );
     assert_eq!(t.a.purse.status(&one), Some(Status::Waiting));
     assert_eq!(t.a.have(), 90_000, "nothing is signed");
     t.a.write();
@@ -320,14 +364,17 @@ fn a_chain_that_changes() {
     t.talk();
     // Both blocks go, and what was in them isn't taken again at once.
     let kept: Vec<_> = t.w.all_txs();
-    t.w.reorganize(2, |x| x.lock > 0);
+    t.w.reorganize(2, |x| x.ins[0].sequence < u32::MAX);
     t.sync();
     assert!(matches!(state(&t.b, &id), State::OnItsWay { .. }));
     assert_eq!(t.b.have(), 0, "what it paid with isn't there, and neither is what came back");
     // Everybody gives it to the network again.
     t.talk();
     t.mine(1);
-    assert_eq!((state(&t.a, &id), state(&t.b, &id), state(&t.a, &b)), (State::InBlock(1), State::InBlock(1), State::InBlock(1)));
+    assert_eq!(
+        (state(&t.a, &id), state(&t.b, &id), state(&t.a, &b)),
+        (State::InBlock(1), State::InBlock(1), State::InBlock(1))
+    );
     assert!(kept.len() > 3);
     t.mine(2);
     t.check();
@@ -419,6 +466,30 @@ fn old_notes_pay_nothing_twice() {
     }
 }
 
+/// Ben's notes are from before he gave out an address. The payment to it is still the one that Ana says it is.
+#[test]
+fn a_payment_to_an_address_that_was_forgotten() {
+    let mut t = Two::rich(100_000);
+    let old = t.b.disk.clone();
+    for _ in 0..4 {
+        t.a.pay(1, 5_000).unwrap();
+        t.talk();
+        t.mine(1);
+    }
+    let id = t.a.pay(1, 6_000).unwrap();
+    t.a.send(&mut t.w);
+    t.b.disk = old;
+    t.b.restart();
+    let mut r = t.b.random();
+    t.b.purse.old_notes(&mut r);
+    t.talk();
+    // His headers are old too, so he can't see yet where the coins come from.
+    let waits = State::OnItsWay { checked: false, stuck: false };
+    assert_eq!((state(&t.b, &id), t.b.purse.rail.balance().coming), (waits, 6_000));
+    t.mine(1);
+    assert_eq!((state(&t.b, &id), t.b.have()), (State::InBlock(1), 126_000));
+}
+
 /// Ben never answers. After a day it goes on, but what he asked for stays closed until he does.
 #[test]
 fn old_notes_and_nobody_answers() {
@@ -463,7 +534,10 @@ fn what_costs_too_much() {
 #[test]
 fn everything_goes_out() {
     let mut t = Two::rich(100_000);
-    let to = suite_pay::address::parse(&suite_pay::address::show(&suite_pay::keys::Account::new(&seed(2), 0).address(false, 0))).unwrap();
+    let to = suite_pay::address::parse(&suite_pay::address::show(
+        &suite_pay::keys::Account::new(&seed(2), 0).address(false, 0),
+    ))
+    .unwrap();
     let out = Want::Out { to: to.clone(), amount: None };
     let id = t.a.act(out, 1_000, None).unwrap();
     t.a.send(&mut t.w);

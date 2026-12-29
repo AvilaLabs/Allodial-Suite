@@ -6,7 +6,6 @@
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use suite_pay::address;
-use suite_pay::keys::Account;
 use suite_pay::purse::{Asked, Status};
 use suite_pay::rail::{Cost, Id, Level, Rail, State, Want};
 use suite_pay_run::person::Person;
@@ -47,19 +46,19 @@ floor 5000
 ana pay 12000 Train
 mine 6
 show
-ana raise 3 6000
+ana raise 5 6000
 mine 1
 show
 # This time Ben does not want to wait, and adds to the fee.
 ana pay 14000 Books
 mine 1
-ben raise 4 9000
+ben raise 6 9000
 mine 1
 show
 # And one is stuck, and Ana takes it back.
 ana pay 9000 Never mind
 mine 6
-ana back 5 7000
+ana back 7 7000
 mine 3
 show
 floor 1000
@@ -110,7 +109,7 @@ fn sats(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -216,10 +215,10 @@ impl Play {
                 let what = match (y.mine, y.found) {
                     (true, _) if y.who.is_none() => "moved",
                     (true, _) => "paid",
-                    (_, true) => "found",
+                    (_, true) => "from outside",
                     _ => "got",
                 };
-                println!("    payment {}  {what} {:>7}  {:<18} {}", i + 1, sats(y.amount), y.note, said(s, y.mine));
+                println!("    payment {}  {what:<12} {:>7}  {:<16} {}", i + 1, sats(y.amount), y.note, said(s, y.mine));
             }
             for (i, id) in self.requests.iter().enumerate() {
                 let (Some(q), Some(s)) = (p.purse.request(id), p.purse.asked(id)) else { continue };
@@ -230,7 +229,7 @@ impl Play {
                     Asked::Withdrawn => "withdrawn",
                     Asked::Paid(_) => "paid",
                 };
-                println!("    request {}  {what} {:>7}  {:<12} {s}", i + 1, sats(q.amount), q.note);
+                println!("    request {}  {what:<12} {:>7}  {:<16} {s}", i + 1, sats(q.amount), q.note);
             }
         }
         println!();
@@ -275,8 +274,8 @@ impl Play {
             ["floor", _] => self.floor = number(1)?,
             ["get", p, _] => {
                 let n = who(p).ok_or("who?")?;
-                // Far behind the addresses that are given to the other one.
-                let key = Account::new(&seed(n), 0).address(false, 40 + self.payments.len() as u32);
+                let key = self.people[n].purse.rail.outside().ok_or("the wallet is still being brought back")?;
+                self.people[n].write()?;
                 self.core.fund(&address::show(&key), number(2)?)?;
             }
             [p, what, ..] => {
@@ -284,10 +283,18 @@ impl Play {
                 let other = 1 - n as u32;
                 let note = w.get(3..).unwrap_or_default().join(" ");
                 let one = |all: &[Id]| -> Result<Id, String> {
-                    all.get((number(2)? as usize).wrapping_sub(1)).copied().ok_or_else(|| "there is no such number".into())
+                    all.get((number(2)? as usize).wrapping_sub(1))
+                        .copied()
+                        .ok_or_else(|| "there is no such number".into())
                 };
                 match what {
-                    "pay" => self.act(n, Want::Pay { who: other, amount: number(2)? }, Some(self.floor.min(2_000)), None, &note)?,
+                    "pay" => self.act(
+                        n,
+                        Want::Pay { who: other, amount: number(2)? },
+                        Some(self.floor.min(2_000)),
+                        None,
+                        &note,
+                    )?,
                     "ask" => {
                         self.people[n].purse.ask(other, number(2)?, &note, now(), &mut random)?;
                         self.talk()?;
