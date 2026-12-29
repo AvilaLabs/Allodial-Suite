@@ -287,6 +287,10 @@ A phone knows its own moves again, and those of the phone it replaced. If you re
 side has for you are real, and what they hid is lost. Then the game ends on both phones as one that couldn't be finished, and it doesn't count. A
 game that has ended already stays as it is for whoever saw the end.
 
+Two things this doesn't cover. If whoever started a game gets a new phone, the game is gone there and stays open on the other one, because that phone can't tell a
+lost game from one that was deleted. And a changed program on a phone that is at least the third one can say of any open game that it couldn't be finished. That
+gains no more than not playing on.
+
 **Who begins** is up to the one who asks for the game. For a coin toss one phone sends the hash of a random number, the other sends a number of its
 own, and then the first shows what it had. Neither can choose what comes out.
 
