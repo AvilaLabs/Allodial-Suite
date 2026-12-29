@@ -36,6 +36,8 @@ const STORE: usize = 512;
 const MOST_RELAY: f64 = 4_000_000.0;
 const MOST_DIRECT: f64 = 8_000_000.0;
 const MOST_THRIFTY: f64 = 350_000.0;
+/// How far a picture may be behind its sound on a bad line, in microseconds.
+const MOST_BEHIND: i64 = 40_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Way {
@@ -299,6 +301,11 @@ pub struct Call {
     late: f64,
     /// When a picture was last worth showing.
     showed: Time,
+    /// The voice against our clock.
+    line: Option<f64>,
+    /// How late the last pictures were, and what follows from it.
+    lates: VecDeque<i64>,
+    behind: f64,
     /// How long sound takes from here to the ear, and a picture to the screen.
     pub speaker: Time,
     pub screen: Time,
@@ -403,6 +410,9 @@ impl Call {
             size: (0, 0),
             late: 0.0,
             showed: 0,
+            line: None,
+            lates: VecDeque::new(),
+            behind: 0.0,
             speaker: 20 * MS,
             screen: 20 * MS,
             means: Means { copies: true, repairs: true, again: true, yields: true },
@@ -1612,21 +1622,52 @@ impl Call {
     /// The next picture for the decoder, whether it is worth showing, and how long it should wait to fit to the voice.
     pub fn look(&mut self, now: Time) -> Option<(Shown, bool, Time)> {
         let s = self.eye.take()?;
-        let early =
-            self.ear.position().map_or(0, |p| i64::from(s.time) * 1000 - p + self.speaker as i64 - self.screen as i64);
-        if self.ear.position().is_some() {
-            self.late += (-early as f64 - self.late) * 0.03;
-            self.ear.hold = (self.late - 40_000.0).clamp(0.0, 40_000.0) as Time;
-        }
+        let early = self.early(s.time, now);
         // One that is far behind the voice is left out if a newer one is there already. But if they are all behind, and there is always a newer
         // one, some have to be shown, or the picture would stand still.
         let show = early > -120_000 || self.eye.waiting() == 0 || now >= self.showed + 90 * MS;
         if show {
             self.showed = now;
         }
-        let wait = early.clamp(0, 250_000) as Time;
+        let wait = (early + self.behind as i64).clamp(0, 250_000) as Time;
         self.eye.log.add('l', &[s.number.into(), now, show.into(), wait]);
         Some((s, show, wait))
+    }
+
+    /// How much sooner than its sound a picture is here, or later if it is less than 0.
+    fn early(&mut self, time: u32, now: Time) -> i64 {
+        let Some(at) = self.ear.position() else {
+            self.line = None;
+            return 0;
+        };
+        // The voice is handed over in pieces of 20 ms, and pictures shown by it would jump along. So they follow the line through it.
+        let ahead = at as f64 - now as f64;
+        let line = match self.line {
+            Some(l) if (l - ahead).abs() < 60_000.0 => l + (ahead - l) * 0.05,
+            _ => ahead,
+        };
+        self.line = Some(line);
+        let early = i64::from(time) * 1000 - (now as f64 + line) as i64 + self.speaker as i64 - self.screen as i64;
+        self.late += (-early as f64 - self.late) * 0.03;
+        self.ear.hold = (self.late - 40_000.0).clamp(0.0, 40_000.0) as Time;
+        self.waits_for_late_ones(-early);
+        early
+    }
+
+    /// Lets pictures be shown a little after their sound, so that those that come late don't make it stand still. On a good line it is nothing.
+    /// On a bad one it is what 95 of 100 pictures need, and never so much that lips and voice come apart: people notice 45 ms (ITU-R BT.1359).
+    fn waits_for_late_ones(&mut self, late: i64) {
+        self.lates.push_back(late);
+        if self.lates.len() > 90 {
+            self.lates.pop_front();
+        }
+        let mut all: Vec<i64> = self.lates.iter().copied().collect();
+        all.sort_unstable();
+        // A few milliseconds are the pace of sending and not the line.
+        let aim =
+            Some(all[all.len() * 95 / 100]).filter(|a| *a >= 16_000).map_or(0.0, |a| a.min(MOST_BEHIND) as f64);
+        // More at once, and less slowly.
+        self.behind = if aim > self.behind { aim } else { self.behind + (aim - self.behind) * 0.02 };
     }
 
     pub fn numbers(&self, now: Time) -> Numbers {
