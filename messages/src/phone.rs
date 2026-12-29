@@ -92,6 +92,8 @@ pub enum Note {
     Again,
     /// In a group: there was a message, and nobody has its text any more.
     Missed,
+    /// In a group: there was something, and somebody says that it was deleted before it came here.
+    Erased,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -475,7 +477,8 @@ impl Entry {
             2 => Body::Note(Note::NewPhone),
             3 => Body::Note(Note::Restored),
             4 => Body::Note(Note::Again),
-            _ => Body::Note(Note::Missed),
+            5 => Body::Note(Note::Missed),
+            _ => Body::Note(Note::Erased),
         };
         for m in &mut e.marks {
             *m = String::from_utf8(r.bytes()?.to_vec()).ok()?;

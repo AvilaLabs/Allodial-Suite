@@ -58,6 +58,61 @@ pub struct Stamp {
     pub no: u32,
 }
 
+/// So many are kept of what one member did to one message.
+const ACTS_MOST: usize = 8;
+
+/// What members did, and of each the last few, because the last one can be undone. It may have come from their old phone, and then the one
+/// before it counts again.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Acts<T>(Vec<(Mid, Stamp, T)>);
+
+impl<T> Acts<T> {
+    fn put(&mut self, by: Mid, stamp: Stamp, what: T) {
+        let same = |a: &&mut (Mid, Stamp, T)| (a.0, a.1.clock, a.1.generation) == (by, stamp.clock, stamp.generation);
+        if let Some(a) = self.0.iter_mut().find(same) {
+            // Our own has a number only later.
+            a.1 = a.1.max(stamp);
+            return;
+        }
+        self.0.push((by, stamp, what));
+        self.0.sort_by_key(|a| (a.0, a.1));
+        if self.0.iter().filter(|a| a.0 == by).count() > ACTS_MOST {
+            let first = self.0.iter().position(|a| a.0 == by).expect("just put");
+            self.0.remove(first);
+        }
+    }
+
+    /// What counts of each member, if nothing counts that came at this time or later.
+    fn before(&self, end: u64) -> BTreeMap<Mid, &T> {
+        self.0.iter().filter(|a| a.1.clock < end).map(|a| (a.0, &a.2)).collect()
+    }
+
+    /// The last one of all.
+    fn last(&self) -> Option<&(Mid, Stamp, T)> {
+        self.0.iter().max_by_key(|a| (a.1, a.0))
+    }
+
+    fn undo(&mut self, by: &Mid, theirs: impl Fn(u32, u32) -> bool) -> bool {
+        let before = self.0.len();
+        self.0.retain(|a| a.0 != *by || !theirs(a.1.generation, a.1.no));
+        self.0.len() != before
+    }
+
+    fn write(&self, w: &mut Writer, one: impl Fn(&T, &mut Writer)) {
+        w.num(self.0.len() as u64);
+        for (m, s, what) in &self.0 {
+            w.raw(m);
+            write_stamp(s, w);
+            one(what, w);
+        }
+    }
+
+    fn read(r: &mut Reader, one: impl Fn(&mut Reader) -> Option<T>) -> Option<Acts<T>> {
+        let n = r.num()?;
+        (0..n).map(|_| Some((r.array()?, read_stamp(r)?, one(r)?))).collect::<Option<_>>().map(Acts)
+    }
+}
+
 /// What belongs to a message in a group.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Among {
@@ -71,15 +126,15 @@ pub struct Among {
     sum: [u8; 8],
     /// There is another one with the same number, so not everybody may see the same.
     pub twin: bool,
-    pub marks: BTreeMap<Mid, (Stamp, String)>,
-    pub votes: BTreeMap<Mid, (Stamp, Vec<u8>)>,
-    pub ended: Option<(u64, Mid)>,
+    marks: Acts<String>,
+    votes: Acts<Vec<u8>>,
+    ends: Acts<()>,
     /// Who deleted it, if it wasn't the writer.
     pub removed: Option<Mid>,
     /// Which members have it, and since when this phone knows.
     pub had: BTreeMap<Mid, u64>,
     /// The records that changed it, for each of the texts in `edits`.
-    edits: Vec<(Id, u32, u32)>,
+    edits: Vec<(Id, u32, u32, u64)>,
 }
 
 fn write_stamp(s: &Stamp, w: &mut Writer) {
@@ -108,29 +163,20 @@ impl Among {
         w.num(self.no.into());
         w.raw(&self.sum);
         w.byte(u8::from(self.admin) | u8::from(self.twin) << 1);
-        w.num(self.marks.len() as u64);
-        for (m, (s, mark)) in &self.marks {
-            w.raw(m);
-            write_stamp(s, &mut w);
-            w.bytes(mark.as_bytes());
-        }
-        w.num(self.votes.len() as u64);
-        for (m, (s, picks)) in &self.votes {
-            w.raw(m);
-            write_stamp(s, &mut w);
-            w.bytes(picks);
-        }
-        w.bytes(&self.ended.map_or(vec![], |(c, m)| [&c.to_be_bytes()[..], &m].concat()));
+        self.marks.write(&mut w, |mark, w| w.bytes(mark.as_bytes()));
+        self.votes.write(&mut w, |picks, w| w.bytes(picks));
+        self.ends.write(&mut w, |(), _| {});
         w.bytes(self.removed.as_ref().map_or(&[], |m| &m[..]));
         w.num(self.had.len() as u64);
         for (m, at) in &self.had {
             w.raw(m);
             w.num(*at);
         }
-        for (id, generation, no) in &self.edits {
+        for (id, generation, no, clock) in &self.edits {
             w.raw(id);
             w.num((*generation).into());
             w.num((*no).into());
+            w.num(*clock);
         }
         w.0
     }
@@ -141,29 +187,41 @@ impl Among {
         a.sum = r.array()?;
         let flags = r.byte()?;
         (a.admin, a.twin) = (flags & 1 != 0, flags & 2 != 0);
-        for _ in 0..r.num()? {
-            a.marks.insert(r.array()?, (read_stamp(&mut r)?, string(&mut r)?));
-        }
-        for _ in 0..r.num()? {
-            a.votes.insert(r.array()?, (read_stamp(&mut r)?, r.bytes()?.to_vec()));
-        }
-        let mut e = Reader(r.bytes()?);
-        a.ended = e.array().map(u64::from_be_bytes).zip(e.array());
+        a.marks = Acts::read(&mut r, string)?;
+        a.votes = Acts::read(&mut r, |r| Some(r.bytes()?.to_vec()))?;
+        a.ends = Acts::read(&mut r, |_| Some(()))?;
         a.removed = r.bytes()?.try_into().ok();
         for _ in 0..r.num()? {
             a.had.insert(r.array()?, r.num()?);
         }
         while !r.is_empty() {
-            a.edits.push((r.array()?, num(&mut r)?, num(&mut r)?));
+            a.edits.push((r.array()?, num(&mut r)?, num(&mut r)?, r.num()?));
         }
         Some(a)
     }
 
-    /// Who chose each answer of a poll. A vote that came after the end doesn't count.
+    /// Who reacted with what.
+    pub fn marks(&self) -> Vec<(Mid, &str)> {
+        self.marks.before(u64::MAX).into_iter().filter(|m| !m.1.is_empty()).map(|(m, x)| (m, &x[..])).collect()
+    }
+
+    /// Who did what to it and when, for tests that go wrong.
+    pub fn acts(&self) -> String {
+        let of = |m: &Mid, s: &Stamp| (m[0], s.generation, s.no, s.clock >> CLOCK_SECOND);
+        let marks: Vec<_> = self.marks.0.iter().map(|a| (of(&a.0, &a.1), &a.2)).collect();
+        let votes: Vec<_> = self.votes.0.iter().map(|a| (of(&a.0, &a.1), &a.2)).collect();
+        format!("by {} {} {}, {marks:?} {votes:?}", self.by[0], self.generation, self.no)
+    }
+
+    /// When a poll ended, and who ended it.
+    pub fn ended(&self) -> Option<(u64, Mid)> {
+        self.ends.0.iter().map(|e| (e.1.clock, e.0)).min()
+    }
+
+    /// Who chose each answer of a poll. A vote that came after the end doesn't count, and the one before it does.
     pub fn tally(&self, answers: usize) -> Vec<Vec<Mid>> {
-        let end = self.ended.map_or(u64::MAX, |e| e.0);
-        let good = || self.votes.iter().filter(|(_, (s, _))| s.clock < end);
-        let chose = |i: usize| good().filter(|(_, (_, p))| p.contains(&(i as u8))).map(|v| *v.0).collect();
+        let votes = self.votes.before(self.ended().map_or(u64::MAX, |e| e.0));
+        let chose = |i: usize| votes.iter().filter(|v| v.1.contains(&(i as u8))).map(|v| *v.0).collect();
         (0..answers).map(chose).collect()
     }
 }
@@ -215,7 +273,7 @@ pub struct Crowd {
     pub hidden: BTreeSet<Mid>,
     /// Who came since we wrote the last time.
     pub fresh: BTreeSet<Mid>,
-    pins: BTreeMap<Id, (Stamp, bool, Mid)>,
+    pins: BTreeMap<Id, Acts<bool>>,
     waits: VecDeque<Later>,
     erased: VecDeque<Id>,
     pub(crate) announce: Vec<(Id, Vec<Name>)>,
@@ -265,6 +323,14 @@ pub fn poll_hash(what: &What) -> [u8; 8] {
     let mut w = Writer::default();
     what.write(&mut w);
     hash("poll", &[&w.0])[..8].try_into().expect("8")
+}
+
+/// The later one of two edits counts, by the clock of the one who made them. They can come in another order after old notes were put back.
+fn in_order(e: &mut Entry) {
+    let Some(a) = e.among.as_mut().filter(|a| a.edits.len() == e.edits.len()) else { return };
+    let mut both: Vec<_> = a.edits.drain(..).zip(e.edits.drain(..)).collect();
+    both.sort_by_key(|(x, _)| (x.3, x.0));
+    (a.edits, e.edits) = both.into_iter().unzip();
 }
 
 fn sum_of(b: &[u8]) -> [u8; 8] {
@@ -365,11 +431,9 @@ impl Crowd {
             all.iter().for_each(|m| w.raw(m));
         }
         w.num(self.pins.len() as u64);
-        for (id, (s, on, by)) in &self.pins {
+        for (id, acts) in &self.pins {
             w.raw(id);
-            write_stamp(s, &mut w);
-            w.byte((*on).into());
-            w.raw(by);
+            acts.write(&mut w, |on, w| w.byte((*on).into()));
         }
         w.num(self.waits.len() as u64);
         for l in &self.waits {
@@ -430,7 +494,7 @@ impl Crowd {
         w.hidden = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
         w.fresh = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
         for _ in 0..r.num()? {
-            w.pins.insert(r.array()?, (read_stamp(&mut r)?, r.byte()? == 1, r.array()?));
+            w.pins.insert(r.array()?, Acts::read(&mut r, |r| Some(r.byte()? == 1))?);
         }
         for _ in 0..r.num()? {
             let (id, by, stamp, may) = (r.array()?, r.array()?, read_stamp(&mut r)?, r.byte()?);
@@ -598,9 +662,20 @@ impl Crowd {
         ready
     }
 
+    /// Whose welcome we wait for, after we said yes to their invitation.
+    pub fn waits_for(&self) -> Option<u32> {
+        self.joining.as_ref().map(|j| j.from)
+    }
+
+    /// The change that whoever answers at the door has to know, while we stand there.
+    pub fn asks_with(&self) -> Option<Cid> {
+        self.caller.as_ref().map(|c| c.0.known)
+    }
+
     /// What stands on top for everybody, the last one first.
     pub fn pinned(&self) -> Vec<Id> {
-        let mut on: Vec<_> = self.pins.iter().filter(|p| p.1 .1).map(|(id, p)| (p.0, *id)).collect();
+        let last = |(id, p): (&Id, &Acts<bool>)| p.last().filter(|a| a.2).map(|a| (a.1, *id));
+        let mut on: Vec<_> = self.pins.iter().filter_map(last).collect();
         on.sort();
         on.iter().rev().take(PINNED).map(|p| p.1).collect()
     }
@@ -684,8 +759,11 @@ impl Phone {
             return self.insert(i, Entry::new(r, true, now));
         }
         let e = self.contacts[i].entry_mut(to).filter(|_| matches!(r.what, What::Edit { .. }));
-        if let Some(a) = e.and_then(|e| e.among.as_mut()) {
-            a.edits.push((r.id, a.generation, 0));
+        if let Some(e) = e {
+            if let Some(a) = e.among.as_mut() {
+                a.edits.push((r.id, a.generation, 0, r.clock));
+            }
+            in_order(e);
             self.keep(i, to);
         }
     }
@@ -806,7 +884,7 @@ impl Phone {
     fn answer(&self, i: usize, w: &mut Crowd, b: &[u8], now: u64, random: Random) {
         let Some((c, secret)) = &w.caller else { return };
         if let Some(g) = w.group.as_mut().filter(|_| !w.away) {
-            g.told_again(c, b, now, random);
+            g.told_again(c, b, &self.pair(i), now, random);
             return;
         }
         if Group::is_out(c, b) {
@@ -954,7 +1032,7 @@ impl Phone {
         let Some(g) = self.contacts[i].crowd.as_mut().and_then(|w| w.group.as_mut()) else { return };
         for x in g.done() {
             match x {
-                Do::Said { front, id, body, may, twin } => self.said(i, front, id, body, may, twin, now),
+                Do::Said { front, id, body, gone, may, twin } => self.said(i, front, id, body, gone, may, twin, now),
                 Do::Undo { by, generation, from } => self.undo(i, &by, generation, from),
                 Do::Got { who, upto } => self.got(i, &who, upto, now),
                 Do::Noted(c) => self.noted(i, &c, now, random),
@@ -988,7 +1066,17 @@ impl Phone {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn said(&mut self, i: usize, f: Front, mut id: Id, body: Option<Vec<u8>>, may: u8, twin: bool, now: u64) {
+    fn said(
+        &mut self,
+        i: usize,
+        f: Front,
+        mut id: Id,
+        body: Option<Vec<u8>>,
+        gone: bool,
+        may: u8,
+        twin: bool,
+        now: u64,
+    ) {
         let c = &mut self.contacts[i];
         let Some(w) = &mut c.crowd else { return };
         let Some((me, group)) = w.group.as_ref().map(|g| (g.me, *g.id())) else { return };
@@ -1001,11 +1089,13 @@ impl Phone {
         let mut among =
             Among { by, generation, no, admin: may & ADMIN != 0, twin, had: BTreeMap::new(), ..Default::default() };
         let Some(b) = body else {
-            // It was there, and whoever had it can't say any more what it said.
-            if !c.find.contains_key(&id) {
+            // It was there, and whoever had it can't say any more what it said. A new phone says already that it doesn't have what came before.
+            if !c.find.contains_key(&id) && f.clock >> CLOCK_SECOND >= c.added {
                 let r = Record { id, no: 0, before: 0, clock: f.clock, at: f.at.min(now), what: What::Unknown(0) };
                 let e = Entry::new(&r, mine, now);
-                self.insert(i, Entry { body: Body::Note(Note::Missed), among: Some(Box::new(among)), ..e });
+                let note = if gone { Note::Erased } else { Note::Missed };
+                self.insert(i, Entry { body: Body::Note(note), among: Some(Box::new(among)), ..e });
+                self.done_to(i, &id, now);
             }
             return;
         };
@@ -1013,6 +1103,12 @@ impl Phone {
             // It only fills a number that nobody has.
             return;
         }
+        if matches!(c.entry(&id), Some(Entry { body: Body::Note(_), .. })) {
+            // It came after all.
+            self.lift(i, &id);
+        }
+        let c = &mut self.contacts[i];
+        let Some(w) = &mut c.crowd else { return };
         let mut r = Reader(&b);
         let what = What::read(&mut r).filter(|_| r.is_empty()).unwrap_or(What::Unknown(0));
         among.sum = sum_of(&b);
@@ -1100,7 +1196,13 @@ impl Phone {
             c.unread += 1;
             w.called += u32::from(calls);
         }
-        let (ready, wait) = std::mem::take(&mut w.waits).into_iter().partition(|l| about(&l.what) == Some(&id));
+        self.done_to(i, &id, now);
+    }
+
+    /// Does what was done to a message before that was here.
+    fn done_to(&mut self, i: usize, id: &Id, now: u64) {
+        let Some(w) = &mut self.contacts[i].crowd else { return };
+        let (ready, wait) = std::mem::take(&mut w.waits).into_iter().partition(|l| about(&l.what) == Some(id));
         w.waits = wait;
         let ready: VecDeque<Later> = ready;
         ready.into_iter().for_each(|l| self.effect(i, l, now));
@@ -1133,16 +1235,19 @@ impl Phone {
         let Some(w) = &mut c.crowd else { return };
         let me = w.group.as_ref().map(|g| g.me).unwrap_or_default();
         if let What::Pin { on, .. } = l.what {
-            if l.may & may::PIN != 0 && w.pins.get(&to).is_none_or(|p| p.0 < l.stamp) {
-                w.pins.insert(to, (l.stamp, on, l.by));
+            if l.may & may::PIN != 0 {
+                w.pins.entry(to).or_default().put(l.by, l.stamp, on);
                 if w.pins.len() > PINS_MOST {
-                    let old = w.pins.iter().min_by_key(|p| p.1 .0).map(|p| *p.0);
+                    let old = w.pins.iter().min_by_key(|p| p.1.last().map(|a| a.1)).map(|p| *p.0);
                     old.map(|id| w.pins.remove(&id));
                 }
             }
             return;
         }
-        if !c.find.contains_key(&to) || matches!(c.entry(&to), Some(Entry { body: Body::Note(_), .. })) {
+        // One whose text isn't here can still be deleted, and nothing else.
+        let deletes = matches!(l.what, What::TakeBack { .. } | What::Remove { .. });
+        let empty = matches!(c.entry(&to), Some(Entry { body: Body::Note(_), .. }));
+        if !c.find.contains_key(&to) || (empty && !deletes) {
             let w = c.crowd.as_mut().expect("just seen");
             if !w.erased.contains(&to) && !w.waits.contains(&l) {
                 w.waits.push_back(l);
@@ -1159,12 +1264,9 @@ impl Phone {
         let taken = matches!(e.body, Body::Said(What::Taken));
         match l.what {
             What::React { mark, .. } if !taken => {
-                if a.marks.get(&l.by).is_none_or(|m| m.0 < l.stamp) {
-                    let mark: String = mark.chars().take(8).collect();
-                    if l.by == me {
-                        e.marks[0].clone_from(&mark);
-                    }
-                    a.marks.insert(l.by, (l.stamp, mark));
+                a.marks.put(l.by, l.stamp, mark.chars().take(8).collect());
+                if l.by == me {
+                    e.marks[0] = a.marks.before(u64::MAX).get(&me).map_or(String::new(), |m| m.to_string());
                 }
             }
             What::Vote { poll, mut picks, .. } if !taken => {
@@ -1172,14 +1274,12 @@ impl Phone {
                 picks.sort();
                 picks.dedup();
                 let good = picks.iter().all(|p| usize::from(*p) < answers.len()) && (*several || picks.len() < 2);
-                if good && poll_hash(p) == poll && a.votes.get(&l.by).is_none_or(|v| v.0 < l.stamp) {
-                    a.votes.insert(l.by, (l.stamp, picks));
+                if good && poll_hash(p) == poll {
+                    a.votes.put(l.by, l.stamp, picks);
                 }
             }
             What::EndPoll { .. } if writer || l.may & ADMIN != 0 => {
-                if a.ended.is_none_or(|e| (l.stamp.clock, l.by) < e) {
-                    a.ended = Some((l.stamp.clock, l.by));
-                }
+                a.ends.put(l.by, l.stamp, ());
             }
             What::Edit { .. } if taken && writer && l.stamp.no > 0 => {
                 let spot = Spot { by: l.by, generation: l.stamp.generation, no: l.stamp.no };
@@ -1190,12 +1290,14 @@ impl Phone {
             }
             What::Edit { text, .. } if writer && !taken => {
                 if let Some(x) = a.edits.iter_mut().find(|x| x.0 == l.id) {
-                    (x.1, x.2) = (l.stamp.generation, l.stamp.no);
+                    (x.1, x.2, x.3) = (l.stamp.generation, l.stamp.no, l.stamp.clock);
+                    in_order(e);
                 } else if e.edits.len() < EDITS_MOST && in_time(e, l.stamp.clock, CHANGE_TIME) && e.takes(&text) {
                     // Everybody takes the same ones, so one that changes nothing counts too.
                     e.edits.push((l.stamp.clock >> CLOCK_SECOND, text));
                     let a = e.among.as_mut().expect("just seen");
-                    a.edits.push((l.id, l.stamp.generation, l.stamp.no));
+                    a.edits.push((l.id, l.stamp.generation, l.stamp.no, l.stamp.clock));
+                    in_order(e);
                 }
             }
             What::TakeBack { .. } | What::Remove { .. } => {
@@ -1211,8 +1313,7 @@ impl Phone {
                 if !theirs && !writer {
                     a.removed.get_or_insert(l.by);
                 }
-                a.marks.clear();
-                a.votes.clear();
+                (a.marks, a.votes) = Default::default();
                 // This forgets the edits too, so they have to be there still.
                 self.empty(i, &to);
                 if let Some(a) = self.contacts[i].entry_mut(&to).and_then(|e| e.among.as_mut()) {
@@ -1232,25 +1333,29 @@ impl Phone {
     fn undo(&mut self, i: usize, by: &Mid, generation: u32, from: u32) {
         let c = &mut self.contacts[i];
         let theirs = |g: u32, no: u32| g == generation && no >= from;
+        let me = c.crowd.as_ref().and_then(|w| w.group.as_ref()).map(|g| g.me).unwrap_or_default();
         let whole = |a: &Among| a.by == *by && theirs(a.generation, a.no);
         let gone: Vec<Id> = c.log.values().filter(|e| e.among.as_deref().is_some_and(whole)).map(|e| e.id).collect();
         let mut changed = vec![];
         for e in c.log.values_mut() {
             let Some(a) = &mut e.among else { continue };
-            let before = (a.marks.len(), a.votes.len(), a.edits.len());
-            a.marks.retain(|m, (s, _)| m != by || !theirs(s.generation, s.no));
-            a.votes.retain(|m, (s, _)| m != by || !theirs(s.generation, s.no));
-            if let Some(k) = a.edits.iter().position(|x| a.by == *by && theirs(x.1, x.2)) {
-                a.edits.truncate(k);
-                e.edits.truncate(k);
+            let mut other = a.marks.undo(by, theirs) | a.votes.undo(by, theirs) | a.ends.undo(by, theirs);
+            if other && *by == me {
+                e.marks[0] = a.marks.before(u64::MAX).get(&me).map_or(String::new(), |m| m.to_string());
             }
-            if (a.marks.len(), a.votes.len(), a.edits.len()) != before {
+            if a.by == *by && a.edits.len() == e.edits.len() && a.edits.iter().any(|x| theirs(x.1, x.2)) {
+                let both = a.edits.drain(..).zip(e.edits.drain(..)).filter(|(x, _)| !theirs(x.1, x.2));
+                (a.edits, e.edits) = both.collect::<Vec<_>>().into_iter().unzip();
+                other = true;
+            }
+            if other {
                 changed.push(e.id);
             }
         }
         if let Some(w) = &mut c.crowd {
             w.waits.retain(|l| l.by != *by || !theirs(l.stamp.generation, l.stamp.no));
-            w.pins.retain(|_, (s, _, m)| m != by || !theirs(s.generation, s.no));
+            w.pins.values_mut().for_each(|p| _ = p.undo(by, theirs));
+            w.pins.retain(|_, p| !p.0.is_empty());
         }
         changed.iter().for_each(|id| self.keep(i, id));
         for id in gone {
@@ -1343,6 +1448,7 @@ impl Phone {
             }
         };
         let mut c = Contact::new(n, title, context, false, now);
+        c.added = now;
         c.crowd = Some(Box::new(w));
         self.contacts.push(c);
         let i = self.contacts.len() - 1;
@@ -1418,6 +1524,15 @@ impl Phone {
             let waits = w.joining.as_ref().is_some_and(|j| j.group == group);
             waits || (w.group.as_ref().is_some_and(|g| *g.id() == group) && c.standing() != Standing::Out)
         };
+        // If the one we said yes to doesn't answer, somebody else can still let us in.
+        let other = |c: &Contact| {
+            let j = c.crowd.as_ref().and_then(|w| w.joining.as_ref());
+            j.is_some_and(|j| j.group == group && j.from != from)
+        };
+        if let Some(n) = self.contacts.iter().find(|c| other(c)).map(|c| c.n) {
+            self.leave(n, now)?;
+        }
+        let k = self.at(from)?;
         if self.contacts.iter().any(here) {
             return Err("You are in this group already, or on your way into it.");
         }
@@ -1438,9 +1553,13 @@ impl Phone {
         let Some(i) = self.contacts.iter().position(here).filter(|_| card.holds(group)) else { return };
         let w = self.contacts[i].crowd.as_mut().expect("just seen");
         let who = mid(&card.owner);
-        // One invitation is for one person, and only as long as we asked them.
-        let Some(asked) = w.asked.get_mut(&n).filter(|a| a.is_none_or(|a| a == who)) else { return };
-        *asked = Some(who);
+        // Somebody who is in the list with this key and hasn't got the welcome. This phone may be a new one that doesn't know that it asked.
+        let there = |g: &Group| g.state().member(&who).is_some_and(|m| m.key == card.key);
+        if !w.group.as_ref().is_some_and(there) {
+            // One invitation is for one person, and only as long as we asked them.
+            let Some(asked) = w.asked.get_mut(&n).filter(|a| a.is_none_or(|a| a == who)) else { return };
+            *asked = Some(who);
+        }
         w.welcomes.insert(n, who);
         w.known.insert(who, n);
         let g = w.group.as_mut().expect("just seen");
@@ -1582,7 +1701,7 @@ impl Phone {
         let i = self.group_at(n)?.0;
         let e = self.contacts[i].entry(id).ok_or("This poll isn't here any more.")?;
         let Some(p @ What::Poll { answers, several, .. }) = e.what() else { return Err("This isn't a poll.") };
-        if e.among.as_ref().is_some_and(|a| a.ended.is_some()) {
+        if e.among.as_ref().is_some_and(|a| a.ended().is_some()) {
             return Err("This poll is over.");
         }
         if picks.iter().any(|p| usize::from(*p) >= answers.len()) || (!several && picks.len() > 1) {

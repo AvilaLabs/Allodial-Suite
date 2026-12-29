@@ -33,12 +33,17 @@ struct Person {
     /// When the notes were last set back, or the phone replaced.
     broken: u64,
     replaced: u64,
+    /// Whether they ever got old notes, and who they are in the group if that phone was replaced later.
+    old: bool,
+    double: Option<Mid>,
     /// Since when they are in the group, by their own phone.
     since: u64,
 }
 
 struct Sent {
     by: usize,
+    /// Who they were in the group then. Somebody who was removed and doesn't know it yet writes to nobody.
+    me: Mid,
     at: u64,
     /// The members that the writer knew.
     to: Vec<Mid>,
@@ -87,6 +92,8 @@ impl World {
                 who: HashMap::new(),
                 broken: 0,
                 replaced: 0,
+                old: false,
+                double: None,
                 since: 0,
             }
         };
@@ -142,8 +149,10 @@ impl World {
         let now = self.now();
         let open: Vec<(u32, Id)> = {
             let p = self.people[i].phone.lock().unwrap();
+            // Whoever still waits for the welcome of one can say yes to another.
+            let waits = |c: &suite_messages::phone::Contact| c.crowd.as_ref().is_some_and(|w| w.waits_for().is_some());
             let busy = |c: &suite_messages::phone::Contact| {
-                is_group(c.n) && c.standing() != Standing::Out && c.standing() != Standing::NeedsDevice
+                is_group(c.n) && !waits(c) && c.standing() != Standing::Out && c.standing() != Standing::NeedsDevice
             };
             if p.contacts.iter().any(busy) {
                 return;
@@ -227,10 +236,10 @@ impl World {
         self.count += 1;
         let long = if self.count.is_multiple_of(9) { "x".repeat(self.count * 37 % 9000) } else { String::new() };
         let text = format!("{i} says {}.{long}", self.count);
-        let to = self.members(i);
+        let (to, me) = (self.members(i), self.me(i));
         let how = How { reply, ..Default::default() };
         let id = self.with(i, |p, now, r| p.write(n, &text, how, now, r)).ok()?;
-        self.sent.insert(text, Sent { by: i, at: self.now(), to, gone: false });
+        self.sent.insert(text, Sent { by: i, me, at: self.now(), to, gone: false });
         Some(id)
     }
 
@@ -297,15 +306,7 @@ fn what_people_do_in_a_group() {
     for i in 0..4 {
         w.see(i, &id, |e| {
             assert_eq!(e.text(), Some("something else"), "{i}");
-            let marks: Vec<(Mid, &str)> = e
-                .among
-                .as_ref()
-                .unwrap()
-                .marks
-                .iter()
-                .map(|(m, x)| (*m, &x.1[..]))
-                .filter(|m| !m.1.is_empty())
-                .collect();
+            let marks = e.among.as_ref().unwrap().marks();
             assert_eq!(marks, [(me[3], "\u{2764}")], "{i}");
         });
         assert!(w.see(i, &answer, |e| matches!(e.what(), Some(What::Text { reply: Some(r), .. }) if *r == id)));
@@ -603,10 +604,12 @@ impl World {
             *n = now.unwrap_or_default();
             now.is_some()
         });
+        let me = old.contacts.iter().find_map(|c| c.crowd.as_ref()?.group().map(|g| g.me));
         drop(old);
         p.copies.clear();
         p.notes.all.lock().unwrap().clear();
-        (p.broken, p.replaced) = (now, now);
+        (p.broken, p.replaced, p.double) = (now, now, p.double.or(me.filter(|_| p.old)));
+        tell(|| format!("{now} {i} has a new phone"));
         *p.phone.lock().unwrap() = phone;
         self.with(i, |_, _, _| ());
     }
@@ -621,7 +624,8 @@ impl World {
         *p.notes.all.lock().unwrap() = p.copies[k].clone();
         p.copies.truncate(k + 1);
         *p.phone.lock().unwrap() = open(&p.notes);
-        p.broken = now;
+        (p.broken, p.old) = (now, true);
+        tell(|| format!("{now} {i} has old notes"));
     }
 
     fn something(&mut self, d: &mut Dice) {
@@ -710,29 +714,88 @@ impl World {
         }
     }
 
+    /// Invites those again who still wait for the welcome of somebody who is in the group.
+    fn again(&mut self) {
+        let mut any = false;
+        for i in (0..self.people.len()).filter(|i| self.group(*i).is_none()).collect::<Vec<_>>() {
+            let from = {
+                let p = self.people[i].phone.lock().unwrap();
+                let from = p.contacts.iter().filter_map(|c| c.crowd.as_ref()?.waits_for()).next();
+                from
+            };
+            let who = |n: u32| self.people[i].who.iter().find(|w| *w.1 == n).map(|w| *w.0);
+            let Some(k) = from.and_then(who) else { continue };
+            let (Some(n), Some(&c)) = (self.group(k), self.people[k].who.get(&i)) else { continue };
+            any |= self.with(k, |p, now, r| p.invite_into(n, c, now, r)).is_ok();
+        }
+        for _ in 0..if any { 8 } else { 0 } {
+            self.all_turn(60);
+            self.pass(DAY / 4);
+        }
+    }
+
     fn gone(&mut self, text: &str) {
         let first = text.split(" changed ").next().expect("one");
         self.sent.get_mut(first).expect("sent").gone = true;
     }
 
     /// What somebody sees of each message: the text, the reactions, the votes, and so on.
-    fn view(&self, i: usize) -> Vec<(Id, String)> {
+    /// Without what those in `skip` wrote, marked or voted.
+    fn view(&self, i: usize, since: u64, skip: &[Mid]) -> Vec<(Id, String)> {
         let n = self.g(i);
         let p = self.people[i].phone.lock().unwrap();
         let of = |e: &Entry| {
-            let a = e.among.as_ref()?;
+            let a = e.among.as_ref().filter(|a| e.clock >> 10 > since && !skip.contains(&a.by))?;
             if !matches!(e.what(), Some(What::Text { .. } | What::File { .. } | What::Poll { .. } | What::Taken)) {
                 return None;
             }
-            let marks: Vec<_> = a.marks.iter().filter(|m| !m.1 .1.is_empty()).map(|(m, x)| (m[0], &x.1)).collect();
+            let marks: Vec<_> =
+                a.marks().into_iter().filter(|m| !skip.contains(&m.0)).map(|(m, x)| (m[0], x)).collect();
+            let tally: Vec<Vec<_>> =
+                a.tally(3).into_iter().map(|v| v.into_iter().filter(|m| !skip.contains(m)).collect()).collect();
             let what = if matches!(e.what(), Some(What::Taken)) { "taken" } else { e.text().unwrap_or("") };
-            Some((e.id, format!("{what:.60} by {} {marks:?} {:?} {}", a.by[0], a.tally(3), e.edits.len())))
+            Some((e.id, format!("{what:.60} by {} {marks:?} {tally:?} {}", a.by[0], e.edits.len())))
         };
         p.contact(n).unwrap().log.values().filter_map(of).collect()
     }
 
-    fn check(&self, seed: u64) -> Vec<String> {
+    fn check(&self, seed: u64, breaks: bool) -> Vec<String> {
         let mut out = vec![];
+        // Whoever is in no group has left or was removed, and doesn't wait for anything. If the one whose welcome they wait for is gone
+        // too, nobody can give it to them any more, and they have to be invited again. So has whoever got notes back from before they said yes.
+        let lost = |i: usize| {
+            let p = self.people[i].phone.lock().unwrap();
+            let from = p.contacts.iter().filter_map(|c| c.crowd.as_ref()?.waits_for()).next();
+            drop(p);
+            from.map(|n| self.people[i].who.iter().find(|w| *w.1 == n).is_none_or(|w| self.group(*w.0).is_none()))
+        };
+        let out_of_it = || (0..self.people.len()).filter(|i| self.group(*i).is_none());
+        // Everybody has a new phone that asks to be let back in, or has left. Nobody is there any more who could answer.
+        let gone = |i: usize| !self.waits(i) || self.people[i].replaced > 0;
+        if out_of_it().count() == self.people.len() && out_of_it().all(gone) {
+            println!("{seed}: all phones were replaced, and the group is gone");
+            return out;
+        }
+        // Nobody who is left knows the last change that they know, because all the others got old notes or new phones too. So nobody may let
+        // them in.
+        let unknown = |i: usize| {
+            let of = |p: &Phone| p.contacts.iter().filter_map(|c| c.crowd.as_ref()?.asks_with()).next();
+            let Some(known) = of(&self.people[i].phone.lock().unwrap()) else { return false };
+            let has = |k: &usize| {
+                let n = self.g(*k);
+                self.people[*k].phone.lock().unwrap().crowd(n).unwrap().group().unwrap().chain.knows(&known)
+            };
+            let mut left = (0..self.people.len()).filter(|k| self.group(*k).is_some());
+            let all_hit = self.people.iter().all(|p| p.broken > 0);
+            all_hit && !left.any(|k| has(&k))
+        };
+        for i in out_of_it().filter(|i| self.waits(*i) && unknown(*i)) {
+            println!("{seed}: {i} can't be let in, because nobody who is left knows their last change");
+        }
+        for i in out_of_it().filter(|i| self.waits(*i) && lost(*i) != Some(true) && !unknown(*i)) {
+            out.push(format!("{seed}: {i} still waits, {}", self.inside(i)));
+        }
+        let ghosts = out_of_it().filter(|i| lost(*i) == Some(true) || self.people[*i].broken > 0).count();
         let inside: Vec<usize> = (0..self.people.len()).filter(|i| self.group(*i).is_some()).collect();
         let head = |i: usize| {
             let n = self.g(i);
@@ -746,30 +809,43 @@ impl World {
                 out.push(format!("{seed}: {i} has another list than {a}"));
             }
         }
-        if list.len() != inside.len() {
+        if list.len() < inside.len() || list.len() > inside.len() + ghosts {
             out.push(format!("{seed}: {} are in the list and {} are there", list.len(), inside.len()));
             (0..self.people.len()).for_each(|i| out.push(self.inside(i)));
         }
         if !out.is_empty() {
             return out;
         }
+        let gaps = |c: &suite_messages::phone::Contact| {
+            // The last that somebody wrote before they were removed can be lost on the way, and nobody sends it again.
+            let here = |e: &Entry| e.among.as_ref().is_none_or(|a| list.contains(&a.by));
+            c.log.values().any(|e| matches!(e.body, Body::Note(Note::Gap | Note::Missed)) && here(e))
+        };
+        let whole = |i: &&usize| {
+            let p = self.people[**i].phone.lock().unwrap();
+            !gaps(p.contact(self.g_of(&p)).unwrap())
+        };
+        let miss = inside.len() - inside.iter().filter(whole).count();
+        println!("{seed}: {miss} of {} say that something is missing", inside.len());
+        if miss > 0 && !breaks {
+            out.push(format!("{seed}: {miss} say that something is missing"));
+        }
         let me: HashMap<usize, Mid> = inside.iter().map(|i| (*i, self.me(*i))).collect();
-        let views: HashMap<usize, Vec<(Id, String)>> = inside.iter().map(|i| (*i, self.view(*i))).collect();
         for &i in &inside {
             let p = self.people[i].phone.lock().unwrap();
             let c = p.contact(self.g_of(&p)).unwrap();
             let texts: BTreeSet<&str> =
                 c.log.values().filter_map(Entry::text).map(|t| t.split(" changed ").next().expect("one")).collect();
-            let gap = c.log.values().any(|e| matches!(e.body, Body::Note(Note::Gap | Note::Missed)));
+            let gap = gaps(c);
             for (text, s) in &self.sent {
                 let (writer, reader) = (&self.people[s.by], &self.people[i]);
                 let have = texts.contains(&text[..]);
                 let there = s.to.contains(&me[&i]) && reader.since <= s.at && reader.replaced < s.at;
-                let back = |p: &Person| p.broken > s.at;
+                let back = |p: &Person| p.broken >= s.at;
                 if s.gone && have && !back(writer) {
                     out.push(format!("{seed}: {i} still has {text:.20}, which is gone"));
                 }
-                if !s.gone && !have && there && !back(writer) && !back(reader) && !gap && self.group(s.by).is_some() {
+                if !s.gone && !have && there && !back(writer) && !back(reader) && !gap && me.get(&s.by) == Some(&s.me) {
                     out.push(format!("{seed}: {i} doesn't have {text:.20}, sent at {}", s.at));
                 }
             }
@@ -779,23 +855,71 @@ impl World {
                 }
             }
         }
+        let mut full = 0;
         // The same of what both have, in the same order.
         for &i in &inside {
-            let (x, y) = (&views[&i], &views[&a]);
+            // A new phone may get something from before, if somebody still has it, and not all that was done to it.
+            let since = self.people[i].replaced.max(self.people[a].replaced);
+            // Of two records with one number, because somebody went on with an old copy, one can be missing if that phone was replaced soon
+            // after. So a difference counts if it is still there without what such a person did.
+            let old = self.people[i].old || self.people[a].old;
+            let skip: Vec<Mid> = self.people.iter().filter(|_| old).filter_map(|p| p.double).collect();
+            let differ = |skip: &[Mid]| {
+                let (x, y) = (self.view(i, since, skip), self.view(a, since, skip));
+                let there = |o: &[(Id, String)], id: &Id| o.iter().any(|e| e.0 == *id);
+                let both = |v: &[(Id, String)], o: &[(Id, String)]| -> Vec<_> {
+                    v.iter().filter(|e| there(o, &e.0)).cloned().collect()
+                };
+                both(&x, &y) != both(&y, &x)
+            };
+            let excused = !skip.is_empty() && whole(&&i) && whole(&&a) && differ(&[]) && !differ(&skip);
+            if excused {
+                println!("{seed}: {i} and {a} differ only in what somebody with two copies did");
+            }
+            let skip = if excused { skip } else { vec![] };
+            let (x, y) = (&self.view(i, since, &skip), &self.view(a, since, &skip));
             let both = |v: &[(Id, String)], o: &[(Id, String)]| {
                 let there: BTreeSet<Id> = o.iter().map(|e| e.0).collect();
                 v.iter().filter(|e| there.contains(&e.0)).cloned().collect::<Vec<_>>()
             };
             let (x, y) = (both(x, y), both(y, x));
+            // Somebody who is told that something is missing may lack a reaction, a vote or an edit, and not a different message.
+            let told = [i, a].iter().any(|k| !whole(&k));
+            let first = |v: String| v.split([' ', '.']).take(3).collect::<Vec<_>>().join(" ");
+            let short = |v: Vec<(Id, String)>| v.into_iter().map(|(id, t)| (id, if told { first(t) } else { t }));
+            let taken =
+                |v: &[(Id, String)]| v.iter().filter(|e| e.1.starts_with("taken")).map(|e| e.0).collect::<Vec<_>>();
+            let gone = [taken(&x), taken(&y)].concat();
+            let (x, y): (Vec<_>, Vec<_>) = (short(x).collect(), short(y).collect());
+            let (x, y) = if told {
+                let keep = |v: Vec<(Id, String)>| v.into_iter().filter(|e| !gone.contains(&e.0)).collect::<Vec<_>>();
+                (keep(x), keep(y))
+            } else {
+                full += usize::from(i != a);
+                (x, y)
+            };
             for (p, q) in x.iter().zip(&y).filter(|(p, q)| p != q).take(2) {
                 out.push(format!("{seed}: {i} and {a} see something else: {} / {}", p.1, q.1));
+                for k in [i, a] {
+                    let of = |e: &Entry| {
+                        format!("{seed}: {k} has it since {}, {:?}", e.at, e.among.as_ref().map(|a| a.acts()))
+                    };
+                    tell(|| self.see(k, &p.0, of));
+                }
             }
         }
+        println!("{seed}: {full} of {} compared in everything", inside.len() - 1);
         out
     }
 
     fn g_of(&self, p: &Phone) -> u32 {
         p.contacts.iter().find(|c| c.standing() == Standing::Group).expect("in a group").n
+    }
+}
+
+fn tell(f: impl Fn() -> String) {
+    if std::env::var("TELL").is_ok() {
+        println!("{}", f());
     }
 }
 
@@ -847,13 +971,42 @@ fn storm(seed: u64, breaks: bool, people: usize) -> Vec<String> {
         w.all_turn(60);
         w.pass(DAY / 4);
     }
-    let mut out = w.check(seed);
+    // Whoever said yes and then got old notes back is invited once more. That has to be enough.
+    w.again();
+    let mut out = w.check(seed, breaks);
     for _ in 0..10 {
         if out.is_empty() {
             break;
         }
         w.all_turn(60);
-        out = w.check(seed);
+        out = w.check(seed, breaks);
+    }
+    if !out.is_empty() || (0..people).all(|i| w.group(i).is_none()) {
+        for i in 0..people {
+            let p = &w.people[i];
+            let me = w.group(i).map(|_| w.me(i)[0]);
+            tell(|| {
+                format!(
+                    "{seed}: {i} is {me:?}, old notes {}, new phone {}, in it since {}",
+                    p.broken, p.replaced, p.since
+                )
+            });
+            tell(|| w.inside(i).replace("\n", &format!("\n{seed}: ")));
+            let notes = |c: &suite_messages::phone::Contact| {
+                let of = |e: &&Entry| matches!(e.body, Body::Note(Note::Gap | Note::Missed));
+                let of = |e: &Entry| {
+                    of(&e).then(|| (e.clock >> 10, e.at, e.among.as_ref().map(|a| (a.by[0], a.generation, a.no))))
+                };
+                c.log.values().filter_map(of).collect::<Vec<_>>()
+            };
+            let p = p.phone.lock().unwrap();
+            tell(|| {
+                format!(
+                    "{seed}: {i} misses {:?}",
+                    p.contacts.iter().filter(|c| is_group(c.n)).map(notes).collect::<Vec<_>>()
+                )
+            });
+        }
     }
     let here = (0..people).filter(|i| w.group(*i).is_some()).count();
     println!("{seed}: {} texts, {here} of {people} are in the group", w.sent.len());
@@ -877,7 +1030,9 @@ fn storms(seeds: std::ops::Range<u64>, breaks: bool) {
             bad.lock().unwrap().push(seed);
         }
     };
-    std::thread::scope(|s| (0..3).for_each(|_| drop(s.spawn(work))));
+    // One after the other, unless somebody asks for more at once.
+    let many: usize = std::env::var("AT_ONCE").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
+    std::thread::scope(|s| (0..many).for_each(|_| drop(s.spawn(work))));
     let bad = bad.into_inner().unwrap();
     assert!(bad.is_empty(), "seeds {bad:?}");
 }

@@ -59,6 +59,8 @@ struct Somebody {
     /// Since when they have this phone, and since when they were back after a long time.
     phone: u64,
     returned: u64,
+    /// When somebody last told them at a door how the group is.
+    told: u64,
 }
 
 struct World {
@@ -81,6 +83,8 @@ struct World {
     phones: HashMap<String, Vec<(Mid, u32)>>,
     /// Somebody with keys who shouldn't be able to read any more.
     spy: Option<Spy>,
+    /// Who doesn't have what because the one who let them back in didn't have it.
+    unheard: std::cell::RefCell<std::collections::BTreeSet<(usize, String)>>,
 }
 
 /// Keeps every key that a phone ever had, and reads whatever they open.
@@ -198,6 +202,7 @@ impl World {
                 generation: 0,
                 phone: 0,
                 returned: 0,
+                told: 0,
             })
             .collect();
         let a = &mut all[0];
@@ -217,6 +222,7 @@ impl World {
             liar: None,
             phones: HashMap::new(),
             spy: None,
+            unheard: Default::default(),
         };
         for i in 1..n {
             w.invite(0, i);
@@ -320,12 +326,12 @@ impl World {
         p.generation += 1;
         p.key = Pair::new(&mut |b| d.fill(b));
         let proof = p.owner.sign(&replace_hash(&p.context, p.generation, &p.key.point), &mut |b| d.fill(b));
+        if std::env::var("TELL").is_ok() {
+            println!("{now} {i} has a new phone, and had {}", p.group.as_ref().map_or(String::new(), Group::inside));
+        }
         (p.group, p.old, p.older, p.pending) = (None, None, None, None);
         (p.view, p.notes, p.read) = (View::new(), BTreeMap::new(), end);
         (p.phone, p.back, p.returned) = (now, now, now);
-        if std::env::var("TELL").is_ok() {
-            println!("{now} {i} has a new phone");
-        }
         self.knock(i, book, Some(proof));
     }
 
@@ -355,7 +361,8 @@ impl World {
             let Some(b) = c.block(&self.lane[k]) else { continue };
             let random: Random = &mut |b| d.fill(b);
             if let Some(g) = &mut p.group {
-                g.told_again(c, &b, now, random);
+                g.told_again(c, &b, &p.key, now, random);
+                p.told = now;
                 continue;
             }
             if Group::is_out(c, &b) {
@@ -374,6 +381,7 @@ impl World {
             }
             if g.is_some() {
                 (p.group, p.joined) = (g, if p.joined == 0 { now } else { p.joined });
+                p.told = now;
             }
         }
         if p.group.is_none() {
@@ -689,7 +697,11 @@ impl World {
             let there = |i: &usize| there.contains(&self.all[*i].id());
             // A new phone hasn't what the old one had read, and what is older than 30 days is gone.
             let had = |i: &usize| self.all[*i].phone < *at && self.all[*i].returned < at + 30 * DAY;
+            // Somebody who was told at a door how the group is doesn't hear of what the one who told them didn't have.
+            let told = |i: &usize| self.all[*i].told >= *at;
             let should: Vec<usize> = members.iter().copied().filter(|i| there(i) && had(i)).collect();
+            let (late, should): (Vec<_>, Vec<_>) = should.into_iter().partition(|i| told(i) && !ones.contains(i));
+            self.unheard.borrow_mut().extend(late.into_iter().map(|i| (i, text.clone())));
             if !ones.is_empty() && !should.iter().all(|i| ones.contains(i)) {
                 out.push(format!("{text:.20} by {by} is only at {ones:?} of {should:?}"));
                 if std::env::var("TELL").is_ok() {
@@ -718,7 +730,7 @@ impl World {
 fn run(name: &str, seeds: std::ops::Range<u64>, n: usize, steps: usize, t: Trouble) {
     let some: Option<Vec<u64>> =
         std::env::var("SEED").ok().map(|s| s.split(',').filter_map(|s| s.parse().ok()).collect());
-    let (mut bad, mut twins, mut texts, mut blocks) = (vec![], 0, 0, 0);
+    let (mut bad, mut twins, mut texts, mut blocks, mut unheard) = (vec![], 0, 0, 0, 0);
     let times = std::env::var("TIMES").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
     for seed in (seeds.start..seeds.end * times).filter(|s| some.as_ref().is_none_or(|o| o.contains(s))) {
         let mut w = World::new(seed, n, 4);
@@ -738,11 +750,20 @@ fn run(name: &str, seeds: std::ops::Range<u64>, n: usize, steps: usize, t: Troub
         if !c.is_empty() {
             c.truncate(6);
             println!("{name} {seed}: {c:#?}");
+            if std::env::var("TELL").is_ok() {
+                w.all
+                    .iter()
+                    .enumerate()
+                    .for_each(|(i, p)| println!("{i}: {}", p.group.as_ref().map_or(String::new(), Group::inside)));
+            }
             bad.push(seed);
         }
         (twins, texts, blocks) = (twins + w.twins, texts + w.texts.len(), blocks + w.lane.len());
+        unheard += w.unheard.borrow().len();
     }
-    println!("{name}: {texts} texts, {blocks} blocks, {twins} with two of the same number");
+    println!(
+        "{name}: {texts} texts, {blocks} blocks, {twins} with two of the same number, {unheard} not told at a door"
+    );
     assert!(bad.is_empty(), "{name}: seeds {bad:?}");
 }
 
@@ -1043,6 +1064,12 @@ fn a_liar(name: &str, t: Trouble) {
         c.truncate(6);
         if !c.is_empty() {
             println!("{name} {seed}: {c:#?}");
+            if std::env::var("TELL").is_ok() {
+                w.all
+                    .iter()
+                    .enumerate()
+                    .for_each(|(i, p)| println!("{i}: {}", p.group.as_ref().map_or(String::new(), Group::inside)));
+            }
             bad.push(seed);
         }
         (texts, blocks) = (texts + w.texts.len(), blocks + w.lane.len());
@@ -1149,7 +1176,14 @@ fn a_ghost(name: &str, thief: bool) {
             w.all[i].view.retain(|_, v| !v.1.starts_with("ghost"));
         }
         // The old phone may hear of the change that ends it, and of none after that.
-        let g = w.members().first().and_then(|i| w.all[*i].group.as_ref()).unwrap();
+        let Some(g) = w.members().into_iter().find_map(|i| w.all[i].group.as_ref()) else {
+            // Only if every phone that was in it is gone. Whoever is left would let the others in.
+            println!("{name} {seed}: all phones were replaced, and the group is gone");
+            if w.all.iter().any(|p| p.group.as_ref().is_some_and(|g| g.is_member())) {
+                bad.push(seed);
+            }
+            continue;
+        };
         let line = g.chain.line();
         let after = |c: &&Cid| {
             let up = g.chain.change(c).and_then(|c| g.chain.state_at(&c.up));
@@ -1165,6 +1199,12 @@ fn a_ghost(name: &str, thief: bool) {
         c.truncate(6);
         if !c.is_empty() {
             println!("{name} {seed}: {c:#?}");
+            if std::env::var("TELL").is_ok() {
+                w.all
+                    .iter()
+                    .enumerate()
+                    .for_each(|(i, p)| println!("{i}: {}", p.group.as_ref().map_or(String::new(), Group::inside)));
+            }
             bad.push(seed);
         }
         (texts, saw) = (texts + w.texts.len(), saw + w.spy.as_ref().unwrap().saw.len());
@@ -1189,10 +1229,143 @@ fn ten_people_in_a_storm() {
     run("ten", 0..3, 10, 200, t);
 }
 
+/// Whoever says yes at the same time comes in with one key, and all of them hear of all.
+#[test]
+fn those_who_come_together_get_one_key() {
+    let mut w = World::new(5, 12, 0);
+    let start = w.now;
+    let there = |p: &Somebody| p.group.as_ref().is_some_and(|g| g.is_member() && g.state().members.len() == 12);
+    while !w.all.iter().all(there) {
+        w.calm(1);
+        assert!(w.now < start + 600, "they don't get together");
+    }
+    let g = w.all[0].group.as_ref().unwrap();
+    assert!(g.epochs.len() <= 4, "{} keys for one evening", g.epochs.len());
+}
+
+/// The others close every new key for a box key that these notes don't know, and don't hear the row in which this phone writes.
+#[test]
+fn notes_from_before_the_last_box_key_find_back() {
+    for days in [2, 3, 5] {
+        let mut w = World::new(days, 4, 0);
+        w.calm(100);
+        let p = &w.all[1];
+        let old = (p.notes.clone(), p.kept.0.clone(), p.kept.1);
+        w.quiet(days as usize * 288, 300);
+        let p = &mut w.all[1];
+        (p.notes, p.kept) = (old.0, (old.1, old.2));
+        p.wake(w.now);
+        p.back = w.now;
+        w.quiet(3 * 288, 300);
+        let key = |i: usize| w.all[i].group.as_ref().unwrap().current().map(|e| e.id);
+        assert!((1..4).all(|i| key(i) == key(0)), "after {days} days they have different keys");
+        assert!(w.all[1].group.as_ref().unwrap().among_them(), "after {days} days they hear nobody");
+    }
+}
+
 /// Too slow for every time: `cargo test -- --ignored fifty`.
 #[test]
 #[ignore]
 fn fifty_people() {
     let t = Trouble { write: 1, lose: 2, doubt: 2, hide: 2, sleep: 1, ..Default::default() };
     run("fifty", 0..1, 50, 60, t);
+}
+
+/// What a group of this size costs, with a block every ten seconds from whoever has something to say.
+#[test]
+#[ignore]
+fn fifty_in_numbers() {
+    let only = std::env::var("PEOPLE").ok().and_then(|n| n.parse().ok());
+    for n in [5, 20, 50].into_iter().filter(|n| only.is_none_or(|o: usize| o == *n)) {
+        let mut w = World::new(1, n, 0);
+        let start = w.now;
+        let all_in = |w: &World| {
+            w.all.iter().all(|p| p.group.as_ref().is_some_and(|g| g.is_member() && g.state().members.len() == n))
+        };
+        while !all_in(&w) {
+            w.calm(1);
+            assert!(w.now < start + 40_000, "they don't get together");
+            if std::env::var("TELL").is_ok() && (w.now - start).is_multiple_of(200) {
+                let g = w.all[0].group.as_ref().unwrap();
+                let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+                g.jobs.iter().for_each(|j| *kinds.entry(format!("{:.10?}", j.about)).or_default() += j.todo.len());
+                println!(
+                    "{} s: {} in the list, {} there, {} wishes, {} blocks, to do {kinds:?}",
+                    w.now - start,
+                    g.state().members.len(),
+                    w.all.iter().filter(|p| p.group.is_some()).count(),
+                    g.wishes.iter().filter(|w| w.made.is_none()).count(),
+                    w.lane.len(),
+                );
+                let line = g.chain.line();
+                let at = |c: &Cid| line.iter().position(|l| l == c);
+                for (i, p) in w.all.iter().enumerate().skip(1) {
+                    let Some(h) = p.group.as_ref().filter(|h| h.chain.head() != g.chain.head()) else { continue };
+                    let lacks: Vec<String> = g
+                        .lacks(&p.id())
+                        .iter()
+                        .map(|(a, u)| match a {
+                            About::Change(c) => format!("{:?} under {}", at(c), u[0]),
+                            a => format!("{a:.9?} under {}", u[0]),
+                        })
+                        .collect();
+                    let short = |e: &Epoch| (e.id[0], at(&e.roster));
+                    println!(
+                        "   {i} knows {:?} of {}, keys {:?}, joined {}, parts {}, heard at {:?}, lacks {lacks:?}",
+                        at(h.chain.head()),
+                        line.len(),
+                        h.epochs.iter().map(short).collect::<Vec<_>>(),
+                        p.joined - start,
+                        h.parts.len(),
+                        g.heard.get(&p.id()).map(|h| (h.when.saturating_sub(start), h.news.epochs.len())),
+                    );
+                }
+            }
+        }
+        println!("{n}: all in after {} s and {} blocks", w.now - start, w.lane.len());
+        w.calm(400);
+        let (d, p) = (&mut w.d, &w.all[0]);
+        let g = p.group.as_ref().unwrap();
+        println!(
+            "{n}: a welcome has {} bytes",
+            g.welcome(&w.all[1].id(), None, &p.key, &mut |b| d.fill(b)).unwrap().len()
+        );
+        let (mut last, mut half, mut blocks) = (vec![], vec![], vec![]);
+        for k in 0..10 {
+            let (at, from) = (w.now, w.lane.len());
+            w.write(k % n);
+            let text = w.texts.iter().max_by_key(|t| t.1 .0).unwrap().0.clone();
+            let have = |w: &World| w.all.iter().filter(|p| p.view.values().any(|v| v.1 == text)).count();
+            let mut first = None;
+            while have(&w) < n {
+                w.calm(1);
+                if have(&w) * 2 >= n {
+                    first.get_or_insert(w.now - at);
+                }
+            }
+            half.push(first.unwrap());
+            last.push(w.now - at);
+            w.calm(60);
+            blocks.push(w.lane.len() - from);
+        }
+        println!(
+            "{n}: a text is with half after {half:?} s and with all after {last:?} s, blocks in 10 min {blocks:?}"
+        );
+        let (at, from) = (w.now, w.lane.len());
+        w.calm(360);
+        println!("{n}: {} blocks in a quiet hour", w.lane.len() - from);
+        let (now, id) = (w.now, w.all[n - 1].id());
+        w.all[0].group.as_mut().unwrap().wish(Kind::Remove { who: id, upto: 0 }, now);
+        let done = |w: &World| {
+            w.all[..n - 1].iter().all(|p| {
+                let g = p.group.as_ref().unwrap();
+                g.state().member(&id).is_none() && g.current().is_some_and(|e| !e.has(&id))
+            })
+        };
+        while !done(&w) {
+            w.calm(1);
+        }
+        println!("{n}: a removal is with all after {} s", w.now - now);
+        assert!(at < now);
+    }
 }

@@ -1184,6 +1184,7 @@ fn note(n: Note) -> &'static str {
     match n {
         Note::Gap => "Something that was sent before this isn't here.",
         Note::Missed => "Something that was written here is missing. Nobody has it any more.",
+        Note::Erased => "Something that was written here was deleted.",
         Note::NewPhone => "They have a new phone. Their device signed for it.",
         Note::Restored => "This is a new phone. What came before is on the old one.",
         Note::Again => "The conversation began again here.",

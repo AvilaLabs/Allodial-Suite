@@ -636,7 +636,7 @@ fn storms() {
 #[test]
 fn replaced_twice_during_a_game() {
     let old = Games { kinds: 9, toss: true };
-    for (seed, games) in [(269, Games { kinds: 13, toss: false }), (1561, old), (1715, old), (2003, old)] {
+    for (seed, games) in [(881, ALL), (1114, ALL), (1859, old), (2003, old)] {
         assert!(storm(seed, true, games) > 0, "{seed}: this isn't the storm that it was");
     }
 }
