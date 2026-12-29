@@ -5,6 +5,8 @@ pub mod client;
 #[cfg(unix)]
 pub mod disk;
 #[cfg(unix)]
+pub mod guard;
+#[cfg(unix)]
 pub mod server;
 
 use suite_core::crypto::Proof;

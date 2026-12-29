@@ -9,9 +9,11 @@ pub mod disk;
 pub mod drive;
 pub mod host;
 pub mod keys;
+pub mod letters;
 pub mod model;
 pub mod rows;
 pub mod stream;
+pub mod tunnel;
 pub mod web;
 pub mod wire;
 
