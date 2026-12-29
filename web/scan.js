@@ -526,6 +526,9 @@ function find(gray, width, height) {
 /** The bytes of a code in a grey picture, one byte for a point, or null. */
 function read(gray, width, height) { try { return find(gray, width | 0, height | 0); } catch { return null; } }
 
+/** The grey picture of one in color, as a canvas gives it. */
+function gray(rgba) { const out = new Uint8Array(rgba.length >> 2); for (let i = 0, k = 0; i < out.length; i++, k += 4) out[i] = (rgba[k] * 77 + rgba[k + 1] * 150 + rgba[k + 2] * 29) >> 8; return out; }
+
 /** Draws bytes or a text as a picture of the page, black on white in any theme, with the empty edge that a reader needs. It is as large as its
     place, and null if it is too much for one code. */
 function write(input, { level, label = 'QR code' } = {}) {
@@ -534,5 +537,5 @@ function write(input, { level, label = 'QR code' } = {}) {
   return put('svg', { viewBox: `0 0 ${n} ${n}`, 'shape-rendering': 'crispEdges', role: 'img', 'aria-label': label }, put('path', { fill: '#fff', d: `M0 0h${n}v${n}H0z` }), put('path', { fill: '#000', d: path(grid) }));
 }
 
-globalThis.Scan = { read, write, make, parts: { find, path, correcting, mend, formatBits, versionBits, marks, room, holds, woven, layout, split, squares, threes, half, solve, rough } };
+globalThis.Scan = { read, write, make, gray, parts: { find, path, correcting, mend, formatBits, versionBits, marks, room, holds, woven, layout, split, squares, threes, half, solve, rough } };
 })();

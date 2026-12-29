@@ -1,0 +1,15 @@
+/* The live picture of the camera, for reading a code. */
+.scan-view { display: block; position: relative; width: min(340px, 100%); aspect-ratio: 1; border-radius: 16px; overflow: hidden; background: var(--on); }
+.scan-video { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s; }
+.scan-live .scan-video { opacity: 1; }
+.scan-mirror .scan-video { transform: scaleX(-1); }
+.scan-wait { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--dim); animation: scan-late 1.2s; }
+@keyframes scan-late { 0%, 70% { opacity: 0; } }
+.scan-live .scan-wait, .scan-off .scan-wait, .scan-off .scan-frame { display: none; }
+.scan-frame { position: absolute; inset: 11%; pointer-events: none; color: var(--dim); transition: color .2s, inset .3s var(--ease); }
+.scan-live .scan-frame { color: #fff; filter: drop-shadow(0 0 3px rgb(0 0 0 / .45)); }
+.scan-read .scan-frame { color: #63c2a8; inset: 13%; }
+.scan-frame svg { display: block; width: 100%; height: 100%; }
+.scan-frame path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.scan-swap { position: absolute; right: 10px; bottom: 10px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: rgb(0 0 0 / .45); transition: background .12s; }
+.scan-swap:hover { background: rgb(0 0 0 / .65); }

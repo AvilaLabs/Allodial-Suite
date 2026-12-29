@@ -14,6 +14,9 @@ const LINE_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'se
 /// What reads the mails of strangers. It can't connect to anything.
 const READER_RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'";
 
+/// What reads the pictures of the camera. It can't connect to anything, and it has no engine.
+const SCAN_RULES: &str = "default-src 'none'; script-src 'self'";
+
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 macro_rules! files {
@@ -64,6 +67,9 @@ files! {
     "tape.js" SCRIPT;
     "zip.js" SCRIPT;
     "scan.js" SCRIPT;
+    "scan-camera.js" SCRIPT;
+    "scan-reader.js" SCRIPT;
+    "scan.css" "text/css; charset=utf-8";
     "profile.js" SCRIPT;
     "programs.js" SCRIPT;
     "pdf/pdf.css" "text/css; charset=utf-8";
@@ -274,6 +280,7 @@ pub fn find(path: &str) -> Option<Given> {
         "worker.js" => WORKER_RULES,
         "mail/line.js" => LINE_RULES,
         "mail/reader.js" => READER_RULES,
+        "scan-reader.js" => SCAN_RULES,
         _ => PAGE_RULES,
     };
     Some(Given { kind, rules, body })
