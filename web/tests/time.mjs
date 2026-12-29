@@ -18,6 +18,7 @@ await live('time', 7402, async (w) => {
   await a.click(a.text('Put everything back', '#foot'), { wait: 900 });
   await a.safe();
   w.check('everything is put back', (await a.names()).join() === 'Old.txt,Plan.txt' && await textOf(a, 'Plan.txt') === 'one', [await a.names(), await textOf(a, 'Plan.txt').catch(String)]);
+  await a.mouse('mouseMoved', ...await a.pos('#toasts .toast'), { button: 'none' }); // it stays while the pointer is on it, however long the other browser takes to start
   const B = await w.browser(), b = await B.window(); await b.ready();
   await w.until('another browser agrees', async () => (await b.names()).join() === 'Old.txt,Plan.txt' && await textOf(b, 'Plan.txt') === 'one');
   await a.click(a.text('Undo', '#toasts'), { wait: 300 });
