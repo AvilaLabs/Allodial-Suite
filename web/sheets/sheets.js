@@ -55,7 +55,7 @@ class Sheet {
     this.side = h('div', { class: 'als-side', role: 'complementary', hidden: true });
     this.el = h('div', { class: `als${this.readonly ? ' als-readonly' : ''}` }, this.tools, this.formula, h('div', { class: 'als-body' }, v.grid.el, this.side), this.foot, this.help, this.tip, v.live);
     if (this.readonly) v.bar.box.readOnly = true;
-    v.bar.box.addEventListener('input', () => this.tall()); v.bar.box.addEventListener('focus', () => this.tall()); v.bar.box.addEventListener('blur', () => { this.formula.classList.remove('open'); v.bar.el.style.height = ''; });
+    v.bar.on('input', () => this.tall()); v.bar.on('focus', () => this.tall()); v.bar.on('blur', () => { this.formula.classList.remove('open'); v.bar.el.style.height = ''; });
     this.el.addEventListener('keydown', (e) => { if (e.target === v.cell.box || e.target === v.bar.box || e.target === this.name || e.target.closest('input, textarea, select')) return; const c = MAC ? e.metaKey : e.ctrlKey; if (c && 'zyfhp/'.includes(e.key.toLowerCase())) { if (v.command(e, c, e.shiftKey, e.altKey, e.key)) { e.preventDefault(); e.stopPropagation(); } } });
     if (Hand.on) this.handy();
     el.replaceChildren(this.el);
@@ -593,7 +593,7 @@ class Sheet {
     el.addEventListener('pointerup', drop); el.addEventListener('pointercancel', drop);
     return el;
   }
-  end() { this.gone = true; closePopup(true); for (const t of ['drawing', 'summing', 'typing', 'waiting', 'paneling']) clearTimeout(this[t]); clearTimeout(this.view.turn); this.view.grid.end(); this.el.remove(); }
+  end() { this.gone = true; closePopup(true); for (const t of ['drawing', 'summing', 'typing', 'waiting', 'paneling']) clearTimeout(this[t]); clearTimeout(this.view.turn); this.view.grid.end(); this.view.cell.end(); this.view.bar.end(); this.el.remove(); }
 }
 /** Where a chart is. A file may say anything. */
 function spot(c) { const a = c.at || {}, n = (v, lo, hi, or) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : or); return { x: n(a.x, 0, 1.6e8, 40), y: n(a.y, 0, 1.6e9, 40), w: n(a.w, 160, 3000, 480), h: n(a.h, 120, 2000, 300) }; }

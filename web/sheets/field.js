@@ -11,9 +11,13 @@ class Field {
     this.paint = h('div', { class: 'als-paint', 'aria-hidden': 'true' });
     this.box = h('textarea', { class: 'als-text', rows: '1', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', 'aria-label': name, wrap: 'soft' });
     this.el = h('div', { class: 'als-field' }, this.paint, this.box);
-    for (const [k, f] of Object.entries(on)) this.box.addEventListener(k, f);
-    this.box.addEventListener('scroll', () => this.follow());
+    this.off = new AbortController();
+    for (const [k, f] of Object.entries(on)) this.on(k, f);
+    this.on('scroll', () => this.follow());
   }
+  on(what, f) { this.box.addEventListener(what, f, { signal: this.off.signal }); }
+  /** A browser keeps the last box that somebody typed in, also after it is gone. So nothing hangs on it any more, or it would keep the whole sheet. */
+  end() { this.off.abort(); this.box.remove(); }
   get text() { return this.box.value; }
   follow() { this.paint.scrollTop = this.box.scrollTop; this.paint.scrollLeft = this.box.scrollLeft; }
   /** Shows a text. `marks` are [from, to, colour] for the references in it. */
