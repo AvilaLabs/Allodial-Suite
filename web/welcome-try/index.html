@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The first start, to try out</title>
+<link rel="stylesheet" href="try.css">
+<div id="bar">
+  <label>Start with <select id="from"></select></label>
+  <div id="size" role="group" aria-label="Size"><button data-size="phone">Phone</button><button data-size="computer">Computer</button></div>
+  <button id="fill" hidden>Type the words for me</button>
+  <p id="state"></p>
+</div>
+<div id="stage"><div id="app"><div class="brand"></div><div class="kept" hidden></div><main class="card"></main><div id="over"></div></div></div>
+<script src="words.js"></script>
+<script src="try.js"></script>
+</html>
