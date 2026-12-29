@@ -5,10 +5,14 @@ import org.json.JSONObject;
 
 /** What the app knows about the games by itself: their order, their words and their drawings. The rules are in Rust. */
 final class Games {
-    static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9;
-    static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE};
+    static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
+        SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13;
+    static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS};
 
     private Games() { }
+
+    /** Whether each plays a round of their own, whenever they want. */
+    static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS; }
 
     static String name(int kind) {
         return switch (kind) {
@@ -21,6 +25,9 @@ final class Games {
             case REVERSI -> "Reversi";
             case DOTS -> "Dots and boxes";
             case FIVE -> "Five in a row";
+            case SIX, SEVEN -> "Anagrams";
+            case HUNT -> "Word hunt";
+            case BLOCKS -> "Letter blocks";
             default -> "A new game";
         };
     }
@@ -47,6 +54,12 @@ final class Games {
                 "Most boxes win."};
             case FIVE -> new String[] {"Put a stone where two lines cross.", "Five next to each other win, also slanted.",
                 "An open row of three has to be stopped."};
+            case SIX, SEVEN -> new String[] {"Make words out of the letters. You have one minute.",
+                "You both get the same letters, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
+            case HUNT -> new String[] {"Drag from letter to letter, in any direction. You have 80 seconds.",
+                "You both get the same letters, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
+            case BLOCKS -> new String[] {"Move the blocks together into words, across or down. You have 80 seconds.",
+                "You both get the same blocks, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
             default -> new String[0];
         };
     }
@@ -61,6 +74,9 @@ final class Games {
             case DRAUGHTS -> new DraughtsView(on);
             case REVERSI -> new ReversiView(on);
             case DOTS -> new DotsView(on);
+            case SIX, SEVEN -> new AnagramView(on);
+            case HUNT -> new HuntView(on);
+            case BLOCKS -> new BlocksView(on);
             default -> new FiveView(on);
         };
     }
@@ -78,6 +94,12 @@ final class Games {
             default -> "Nobody won";
         };
         JSONObject v = e.optJSONObject("view");
+        if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? "Mixing the letters" : switch (v.optString("phase")) {
+            case "ready" -> "Your turn";
+            case "play" -> "Your clock is running";
+            case "show" -> "Comparing the words";
+            default -> v.optString("other").equals("play") ? name + " is playing" : name + "'s turn";
+        };
         if (e.optBoolean("tossing")) return e.optInt("begins") == 2 ? "Tossing a coin" : "Getting ready";
         if (e.optBoolean("turn")) return v != null && v.optString("phase").equals("place") ? "Hide your ships" : "Your turn";
         if (v != null && v.optString("phase").equals("wait")) return name + " hides the ships";
@@ -107,6 +129,14 @@ final class Games {
             case "lied" -> won ? name + "'s phone gave wrong answers." : "The answers from this phone were wrong.";
             case "both-clear" -> "Both tables are clear.";
             case "stones", "boxes" -> count(e, v);
+            case "words" -> points(v);
+            case "changed" -> won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
+            default -> "";
+        };
+        if (rounds(e.optInt("game")) && !e.optBoolean("tossing")) return switch (v.optString("phase")) {
+            case "ready" -> (v.optString("other").equals("done") ? name + " has played. " : "") + "The clock starts with the button, and it doesn't stop.";
+            case "wait" -> "You see both lists when " + name + " has played too.";
+            case "show" -> "It goes on when " + name + "'s phone has answered.";
             default -> "";
         };
         if (e.optBoolean("tossing")) return "It goes on when " + name + "'s phone has answered.";
@@ -156,6 +186,11 @@ final class Games {
             else if (x != 0) theirs++;
         }
         return mine + " to " + theirs + ".";
+    }
+
+    private static String points(JSONObject v) {
+        int n = Math.abs(v.optInt("points") - v.optInt("their_points"));
+        return n == 0 ? "You have the same points." : "By " + WordView.number(n) + " points.";
     }
 
     /** They won, we won, nobody. */

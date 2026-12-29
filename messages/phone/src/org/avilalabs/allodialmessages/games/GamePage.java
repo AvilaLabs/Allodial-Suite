@@ -27,7 +27,7 @@ final class GamePage extends Page {
     private Tones tones;
     private Grow root;
     private FrameLayout place;
-    private LinearLayout tools;
+    private LinearLayout tools, foot;
     private TextView title, score, status, more;
     private Party party;
     private boolean asking, again, first = true, leaving;
@@ -74,6 +74,7 @@ final class GamePage extends Page {
         place.setClipChildren(false);
         board = Games.view(on, e.optInt("game"));
         board.live = true;
+        board.who = who;
         board.tones = tones = new Tones(on);
         board.out = this::play;
         board.changed = this::tools;
@@ -98,7 +99,8 @@ final class GamePage extends Page {
         tools.setMinimumHeight(Look.dp(on, 64));
         tools.setPadding(0, Look.dp(on, 10), 0, 0);
         foot.addView(tools);
-        c.addView(foot);
+        if (board.whole()) under(foot);
+        else c.addView(foot);
         root.addView(c);
         party = new Party(on);
         root.addView(party);
@@ -113,8 +115,29 @@ final class GamePage extends Page {
         return root;
     }
 
+    /** Puts the words and buttons over the lower end of a board that takes all the room, or beside it if there is little height. */
+    private void under(LinearLayout foot) {
+        this.foot = foot;
+        place.addView(foot, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        foot.addOnLayoutChangeListener((v, a, t, r, b, oa, ot, or, ob) -> {
+            if (board.foot == b - t) return;
+            board.foot = b - t;
+            board.wake();
+        });
+    }
+
     private void size(int w, int h) {
         if (w <= 0 || h <= 0) return;
+        if (foot != null) {
+            boolean lying = w > h * 1.15f;
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) foot.getLayoutParams();
+            int wide = lying ? Look.dp(on, 320) : LayoutParams.MATCH_PARENT;
+            if (p.width == wide) return;
+            p.width = wide;
+            p.gravity = lying ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.BOTTOM;
+            foot.post(foot::requestLayout);
+            return;
+        }
         float high = board.high();
         int bw = Math.round(Math.min(w - 2 * board.margin(), h / high)), bh = Math.round(bw * high);
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) board.getLayoutParams();
@@ -282,6 +305,8 @@ final class GamePage extends Page {
             android.view.ViewGroup c = (android.view.ViewGroup) getChildAt(0);
             for (int i = 0; i < c.getChildCount(); i++)
                 if (c.getChildAt(i) != board.getParent()) c.getChildAt(i).setAlpha(GameView.smooth(t * 2 - 1));
+            android.view.ViewGroup o = (android.view.ViewGroup) board.getParent();
+            for (int i = 0; i < o.getChildCount(); i++) if (o.getChildAt(i) != board) o.getChildAt(i).setAlpha(GameView.smooth(t * 2 - 1));
             invalidate();
         }
 
@@ -332,8 +357,15 @@ final class GamePage extends Page {
     }
 
     private void play(String move) {
+        String[] round = move.split("\\|");
+        if (round[0].equals("found")) {
+            on.command("found", n, id(), round[1]);
+            return;
+        }
         on.act(() -> {
             try {
+                if (round[0].equals("over")) return Core.run("round-over");
+                if (round[0].equals("round")) return Core.run("round", n, id());
                 return Core.run(move.startsWith("hide") ? "hide" : "play", n, id(), move.replace("hide", ""));
             } catch (Core.Problem x) {
                 on.main.post(show::refused);
@@ -395,6 +427,7 @@ final class GamePage extends Page {
     /** The buttons under the board. */
     private void tools() {
         tools.removeAllViews();
+        if (foot != null) foot.setVisibility(board.alone() ? View.INVISIBLE : View.VISIBLE);
         if (show.busy()) return;
         if (Games.over(e)) {
             add(Look.pill(on, Look.FULL, "Rematch", this::rematch));
@@ -442,7 +475,7 @@ final class GamePage extends Page {
             Sheet h = new Sheet(on, Games.name(e.optInt("game")));
             for (String l : Games.how(e.optInt("game"))) Look.add(h.in, Look.text(on, l, 16, R.color.mid), 12);
         });
-        if (e.optInt("steps") > e.optInt("from") && !show.busy() && !e.optString("why").equals("gave-up")) s.line("Show the last move again", show::again);
+        if (e.optInt("steps") > e.optInt("from") && !Games.rounds(e.optInt("game")) && !show.busy() && !e.optString("why").equals("gave-up")) s.line("Show the last move again", show::again);
         var kept = on.getSharedPreferences("games", 0);
         s.line(sounds(on) ? "Turn sounds off" : "Turn sounds on", () -> kept.edit().putBoolean("sounds", !sounds(on)).apply());
         s.line(feels(on) ? "Turn vibration off" : "Turn vibration on", () -> kept.edit().putBoolean("feels", !feels(on)).apply());

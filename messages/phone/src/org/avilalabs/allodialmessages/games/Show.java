@@ -53,7 +53,7 @@ final class Show {
 
     private void go() {
         if (busy) return;
-        if (at >= e.optInt("steps") || at < e.optInt("from")) {
+        if (at >= e.optInt("steps") || at < e.optInt("from") || Games.rounds(e.optInt("game"))) {
             at = e.optInt("steps");
             view.take(e, e.optJSONObject("view"));
             settled.run();

@@ -27,6 +27,8 @@ abstract class GameView extends View {
     JSONObject e = new JSONObject(), v = new JSONObject();
     /** Where a move goes, as hex. */
     Consumer<String> out = m -> { };
+    /** The other one's name, on the whole screen. */
+    String who = "";
     /** Told when the buttons under the board have to change. */
     Runnable changed = () -> { };
     Tones tones;
@@ -50,6 +52,15 @@ abstract class GameView extends View {
 
     /** What stays free beside it on the whole screen. */
     float margin() { return 14 * d; }
+
+    /** True if it wants all the room there is, and lays everything out in it by itself. The buttons then lie over its lower end. */
+    boolean whole() { return false; }
+
+    /** True while nothing but the game is to be seen, not even the words and buttons under it. */
+    boolean alone() { return false; }
+
+    /** How high those are. */
+    int foot;
 
     /** True if it lies on its side in a card. */
     boolean lies() { return false; }
