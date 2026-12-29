@@ -1,7 +1,7 @@
 # The app for phones
 
 One Android app has all of the suite except Messages, which is an app of its own. It shows the same page as the desktop app, and the same Rust
-code keeps the files. This is an early version that has only been tested in an emulator so far, and nobody outside the project has reviewed it.
+code keeps the files. This is an early version. Most of the testing was in an emulator, and nobody outside the project has reviewed it.
 
 
 ## 1. How it's built
@@ -34,7 +34,7 @@ Only Mail needs the internet. Android gives that permission to a whole app, but 
 does. The process that shows the page has no network at all. A second, small process carries the encrypted bytes between Mail and your provider,
 and it only connects to the ports for mail.
 
-This matters because WebView has a life of its own. When it sees fields to fill in, for example, it asks a server of Google about them. In this
+WebView also connects to servers without being asked. When it sees fields to fill in, for example, it asks one of Google's about them. In this
 app it can't.
 
 
