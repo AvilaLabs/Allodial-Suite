@@ -107,6 +107,7 @@ public final class MainActivity extends Activity {
         if (panel != null) core.leave();
         panel = null;
         practice = null;
+        keep(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED);
         root.removeAllViews();
         View v = switch (to) {
             case TRY -> {
@@ -123,10 +124,14 @@ public final class MainActivity extends Activity {
         root.requestApplyInsets();
     }
 
+    private void keep(int state) { getWindow().setSoftInputMode(state | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); }
+
     /** A keyboard in the page, which writes into this field. */
     Panel panel(LinearLayout below, EditText into) {
         panel = new Panel(this, core);
         into.setShowSoftInputOnFocus(false);
+        // Coming back from another app, Android would put its own keyboard over this one, and nothing here would hear of a touch.
+        keep(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         below.addView(panel, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         return panel;
     }
