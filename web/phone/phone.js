@@ -134,7 +134,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   let home = { view: 'files', kind: null };
   const deep = () => pops().length > 0 || boxes().some((b) => !b.classList.contains('start') || backOf(b)) || !!document.fullscreenElement
     || S.tape || S.query || S.picked.size > 0 || !!S.folder || S.view !== home.view || S.kind !== home.kind;
-  const backOf = (box) => $$('.actions button', box).find((b) => b.textContent === 'Back');
+  const backOf = (box) => $$('.actions button', box).find((b) => b.textContent === 'Back' || 'back' in b.dataset);
 
   /** Closes what Escape closes in a program on a computer, such as a note or what was found, and says if there was anything. Drive keeps
    *  Escape from closing the file itself, which counts as nothing. */
@@ -168,7 +168,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     }
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
     if (box) {
-      if (box.classList.contains('start')) return backOf(box)?.click() ?? say('leave');
+      if (box.classList.contains('start')) { const b = backOf(box); return b ? b.click() : say('leave'); }
       if (box.classList.contains('sl-show')) return key(box, 'Escape');
       if (!box.classList.contains('viewer')) {
         if (box.dispatchEvent(new Event('cancel', { cancelable: true })) && box.open) box.close();
@@ -292,6 +292,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   };
   function panel() {
     return [h('div', { class: 'conn' }, h('strong', {}, 'Only on this phone'), h('p', {}, 'Your files are in this app, encrypted, and nowhere else. Android doesn’t back them up. If you lose the phone or remove the app they are gone, so keep a copy of what matters somewhere else. This version can’t reach your Drive on a computer yet.')),
+      Device.section(),
       h('div', { class: 'conn' }, h('strong', {}, 'Opening Drive'), switch_('Ask who it is', hello.can ? 'With your fingerprint or your screen lock, each time it starts and after a minute away' : 'Set a screen lock on this phone first', !!hello.lock, async (on) => { const r = await ask('lock', { on }); if (r.on !== undefined) hello.lock = r.on; return r; })),
       h('div', { class: 'conn' }, h('strong', {}, 'Programs among your apps'), h('p', {}, 'Each program can have a sign of its own beside Drive. It opens straight there.'),
         h('div', { class: 'signs' }, OWN.map(([k, p]) => { const b = switch_(p.name, '', !!hello.signs?.[p.app], async (on) => { const r = await ask('sign', { kind: p.app, on }); if (r.on !== undefined) (hello.signs ??= {})[p.app] = r.on; return r; }); b.prepend(signOf(k)); return b; })))];

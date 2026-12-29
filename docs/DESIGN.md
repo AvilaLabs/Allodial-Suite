@@ -19,7 +19,7 @@ a real folder that is kept the same on every computer.
 
 Allodial Key opens everything, and nothing else does. There are no accounts. Somebody new makes an Allodial Key on the way in, with 12 words on paper and a
 password, and needs no other program for it. Whoever has the Allodial Key app or a signing device uses that. A key that began on a computer can move to a
-device later.
+device later. A new device can also get the key from one where Drive is open, by a code that each reads from the screen of the other.
 
 The page comes from a program on your own computer, so nobody else decides what it does with your key.
 

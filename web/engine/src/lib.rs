@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, th, Hash, Key, Seal};
 use suite_core::cut::cut;
+use suite_core::device;
 use suite_core::keys::Numbered;
 use suite_core::model::{FileData, Id};
 use suite_core::rows::{hex, in_use, known_keys, note_keys, Keep, Outside};
@@ -205,9 +206,39 @@ enum How {
     App,
     /// The test words, which everybody knows.
     Try,
+    /// Another device gave the one it uses.
+    Device,
 }
 
-const HOW: [(How, &str); 3] = [(How::Words, "words"), (How::App, "app"), (How::Try, "try")];
+const HOW: [(How, &str); 4] = [(How::Words, "words"), (How::App, "app"), (How::Try, "try"), (How::Device, "device")];
+
+/// Signing in on one device with another. Which half of this is used depends on which of the two this one is. Nothing in here is
+/// ever written down, and the page only gets the codes and their letters.
+#[derive(Default)]
+struct Signing {
+    /// Until when this counts, in seconds since 1970.
+    until: f64,
+    /// On the new device, what opens the second code. It is gone once that has happened.
+    new: Option<device::New>,
+    /// The key from that code and what the old device is called, and whether somebody has said that the letters are the same.
+    brought: Option<(Numbered, String, bool)>,
+    /// On the old device, somebody has shown that they can open Drive here.
+    may: bool,
+    /// The new device, once its code was read.
+    to: Option<device::Point>,
+}
+
+impl Drop for Signing {
+    fn drop(&mut self) {
+        if let Some(((_, key), ..)) = &mut self.brought {
+            device::wipe(key);
+        }
+    }
+}
+
+/// How long a code counts, and how long a key that came waits for somebody to choose a password.
+const SHORT: f64 = 180.0;
+const LONG: f64 = 600.0;
 
 #[derive(Default)]
 struct Engine {
@@ -218,8 +249,8 @@ struct Engine {
     offered: Option<(How, Vec<Numbered>)>,
     /// There are notes, and this is what they say about the key. It has to be given first.
     locked: Option<(How, u32, Vec<u8>)>,
-    /// Opens the answer of the Allodial Key app.
-    asked: Option<[u8; 32]>,
+    /// Opens the answer of the Allodial Key app. The second says that it is only asked to show that somebody may add a device.
+    asked: Option<([u8; 32], bool)>,
     how: Option<How>,
     /// Nobody has said yet that the key is theirs, and nothing here shows it. Until then nothing is written, here or at the
     /// host.
@@ -235,6 +266,11 @@ struct Engine {
     pass: Option<Vec<u8>>,
     /// The password somebody has chosen or typed, until Drive is open.
     password: Option<Password>,
+    /// What this device is called.
+    name: String,
+    signing: Signing,
+    /// The new devices that got a code from here. Each code is good for one answer.
+    answered: Vec<device::Point>,
 }
 
 thread_local! {
@@ -327,7 +363,7 @@ impl Engine {
                 let mut more = what != 2;
                 while more {
                     let mut roots = self.later().ok_or_else(|| Fail::Disk("the new key isn't here yet".into()))?;
-                    let app = self.how == Some(How::App);
+                    let app = self.given.as_ref().is_some_and(|g| g.0 == How::App);
                     if !app {
                         roots.truncate(2); // words lead to every key there will ever be, so it is one at a time
                     }
@@ -360,7 +396,7 @@ impl Engine {
                 let mut b = [0; 32];
                 fill(&mut b);
                 if let Some(to) = keys::ask(&b) {
-                    self.asked = Some(b);
+                    self.asked = Some((b, r.byte() == Some(1)));
                     break to.iter().map(|x| format!("{x:02x}")).collect::<String>().into();
                 }
             },
@@ -410,7 +446,116 @@ impl Engine {
                 let n = self.notes()?;
                 open_note(&n.key, &place, r.0).ok_or_else(|| Fail::Disk("a draft was damaged".into()))?
             }
+            25..=32 => {
+                let out = self.sign_in(what, r);
+                device::scrub();
+                out?
+            }
             _ => return Err(odd()),
+        })
+    }
+
+    /// Adding a device, or being the one that is added. 25 to 28 are for the new one, 29 to 31 for the old one, and 32 forgets it all.
+    #[inline(never)]
+    fn sign_in(&mut self, what: u32, r: &mut Reader) -> Result<Vec<u8>> {
+        let now = unsafe { clock() };
+        let no = |m: &str| Fail::Disk(m.into());
+        let over = || no("This took too long or was used already. Start again.");
+        if self.signing.until < now {
+            self.signing = Signing::default();
+        }
+        let s = &mut self.signing;
+        Ok(match what {
+            25 => {
+                *s = Signing::default();
+                if self.web.is_some() || self.locked.is_some() {
+                    return Err(no("This device already has a Drive. It can’t join another one yet, and nothing was changed."));
+                }
+                let new = device::New::new(|b| unsafe { random(b.as_mut_ptr(), b.len()) }).map_err(Fail::Disk)?;
+                let out = [&new.code()[..], device::letters_one(&new.point()).as_bytes()].concat();
+                (s.until, s.new) = (now + SHORT, Some(new));
+                out
+            }
+            26 => {
+                // A code that doesn't do leaves everything as it is, so the camera can go on looking.
+                let new = s.new.as_ref().ok_or_else(over)?;
+                let (key, name) = new.open(r.0).map_err(no)?;
+                let letters = device::letters_two(&new.point(), r.0);
+                (s.until, s.new, s.brought) = (now + SHORT, None, Some((key, name, false)));
+                letters.into()
+            }
+            27 => {
+                let (_, name, yes) = s.brought.as_mut().ok_or_else(over)?;
+                *yes = true;
+                s.until = now + LONG;
+                name.clone().into()
+            }
+            28 => {
+                if self.web.is_some() || self.locked.is_some() {
+                    return Err(no("This device already has a Drive. It can’t join another one yet, and nothing was changed."));
+                }
+                let key = s.brought.as_ref().filter(|b| b.2).ok_or_else(over)?.0;
+                self.given = Some((How::Device, vec![key]));
+                self.signing = Signing::default();
+                vec![]
+            }
+            29 => {
+                // Says what it takes to add a device here. If that is nothing, or this is the password, it may be done from now on.
+                *s = Signing::default();
+                let over = self.web.as_ref().ok_or_else(|| no("it isn't open yet"))?.state().over;
+                if over {
+                    return Err(no("There is a new key, and it isn’t here yet. Use the new key here first, and then add the device."));
+                }
+                let password = self.notes()?.password.clone();
+                let (needs, may) = match &password {
+                    Some(p) if r.is_empty() => ("password", false),
+                    Some(p) => {
+                        let given = std::str::from_utf8(r.0).map_err(|_| odd())?;
+                        let mut key = keys::from_password(given, &p.salt, p.rounds);
+                        let same = key.iter().zip(&p.key).fold(0, |n, (a, b)| n | (a ^ b)) == 0;
+                        device::wipe(&mut key);
+                        if !same {
+                            return Err(no("That isn't the password."));
+                        }
+                        ("", true)
+                    }
+                    None if self.how == Some(How::App) => ("app", false),
+                    None if self.how == Some(How::Try) => ("try", true),
+                    None => ("nothing", true),
+                };
+                (self.signing.may, self.signing.until) = (may, unsafe { clock() } + SHORT);
+                needs.into()
+            }
+            30 => {
+                if !s.may {
+                    return Err(over());
+                }
+                let to = device::read(r.0).map_err(no)?;
+                if self.answered.contains(&to) {
+                    return Err(no("That code was used already. Start again on the new device."));
+                }
+                s.to = Some(to);
+                device::letters_one(&to).into()
+            }
+            31 => {
+                let to = s.to.filter(|_| s.may).ok_or_else(over)?;
+                self.signing = Signing::default();
+                let web = self.web()?;
+                if web.state().over {
+                    return Err(no("There is a new key, and it isn’t here yet. Use the new key here first, and then add the device."));
+                }
+                let key = (self.number(), *self.web()?.roots().last().expect("there is always one in use"));
+                let random = |b: &mut [u8]| unsafe { random(b.as_mut_ptr(), b.len()) };
+                let code = device::answer(&to, &key, &self.name, random).map_err(Fail::Disk)?;
+                self.answered.push(to);
+                let letters = device::letters_two(&to, &code);
+                [&code[..], letters.as_bytes()].concat()
+            }
+            _ => {
+                self.signing = Signing::default();
+                self.asked = self.asked.filter(|a| !a.1);
+                vec![]
+            }
         })
     }
 
@@ -487,10 +632,14 @@ impl Engine {
                 (How::Words, Self::from_words(&words)?)
             }
             1 => {
-                let secret = self.asked.ok_or_else(|| Fail::Disk("this answer was used already".into()))?;
+                let (secret, only_shows) =
+                    self.asked.ok_or_else(|| Fail::Disk("this answer was used already".into()))?;
                 let keys = keys::from_app(&secret, r.0);
                 let keys = keys.ok_or_else(|| Fail::Disk("the answer from Allodial Key can't be read".into()))?;
                 self.asked = None; // a spoiled one doesn't use it up
+                if only_shows {
+                    return self.shown(&keys);
+                }
                 (How::App, keys)
             }
             2 => (How::Try, Self::from_words(TEST_WORDS)?),
@@ -518,6 +667,16 @@ impl Engine {
             _ => self.offered = Some((how, keys)),
         }
         Ok(out)
+    }
+
+    /// Somebody wants to add a device, and the app was asked to show that they may. The key in use has to be in its answer, and none
+    /// of the others are used for anything.
+    fn shown(&mut self, keys: &[Numbered]) -> Result<String> {
+        let root = self.web()?.roots().last().copied();
+        let may = keys.iter().any(|k| Some(k.1) == root);
+        (self.signing.may, self.signing.until) = (may, unsafe { clock() } + SHORT);
+        let says = if may { "ready" } else { "older" };
+        Ok(format!("{{\"key\":\"{says}\",\"newest\":{},\"missing\":[],\"have\":[]}}", keys.last().map_or(0, |k| k.0)))
     }
 
     /// An answer of the app doesn't say who made it. Another program can sit at its port and send a key that somebody else
@@ -631,6 +790,7 @@ impl Engine {
             clock: Box::new(|| unsafe { clock() } as u64),
         };
         self.web = Some(Web::open(Box::new(notes.clone()), roots, first, out, &name)?);
+        self.name = name;
         if how != How::App {
             self.given = None;
         }

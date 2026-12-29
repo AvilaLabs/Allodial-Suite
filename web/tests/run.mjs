@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const all = readdirSync(here).filter((f) => f.endsWith('.mjs') && !['live.mjs', 'keyapp.mjs', 'standin.mjs', 'filmed.mjs', 'run.mjs'].includes(f)).map((f) => f.slice(0, -4));
+const all = readdirSync(here).filter((f) => f.endsWith('.mjs') && !['live.mjs', 'keyapp.mjs', 'standin.mjs', 'signing.mjs', 'filmed.mjs', 'run.mjs'].includes(f)).map((f) => f.slice(0, -4));
 const want = process.argv.slice(2).length ? process.argv.slice(2) : all, loud = !!process.env.LOUD;
 let failed = 0;
 const one = (name) => new Promise((done) => {

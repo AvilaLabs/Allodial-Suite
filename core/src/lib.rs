@@ -3,6 +3,7 @@
 
 pub mod crypto;
 pub mod cut;
+pub mod device;
 #[cfg(unix)]
 pub mod disk;
 #[cfg(unix)]

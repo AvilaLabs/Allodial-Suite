@@ -198,10 +198,11 @@ function makeReal() {
   const APP = 'http://127.0.0.1:47110/authorize';
   /** Asks the Allodial Key app, which has a page of its own for that. Its answer comes back to a page of ours, sealed
    *  so that only this browser's worker can open it. It gives the newest key and all it gave before.
-   *  Those numbered in `earlier` can take a confirmation each on a signing device, so only ask for one that is missing. */
-  async function askApp(heard, earlier = []) {
+   *  Those numbered in `earlier` can take a confirmation each on a signing device, so only ask for one that is missing.
+   *  With `shows` the answer only counts to show that somebody may add a device. */
+  async function askApp(heard, earlier = [], shows) {
     if (!program && !['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('Allodial Key can only open a Drive that runs on this computer so far.');
-    const to = await tell('askApp');
+    const to = await tell('askApp', !!shows);
     onkey = heard;
     const q = new URLSearchParams({ action: 'key', context: 'program:allodial-suite', to, return: program ? 'http://127.0.0.1:7391/' : location.origin + '/', ...(earlier.length ? { earlier: earlier.join() } : {}) });
     return `${APP}?${q}`;
@@ -219,7 +220,7 @@ function makeReal() {
   const moves = [];
   const moved = (e) => { if (moves.length < 6000) moves.push(performance.now(), e.timeStamp, e.clientX ?? 0, e.clientY ?? 0); };
   for (const what of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup']) addEventListener(what, moved, { passive: true, capture: true });
-  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords', new Uint8Array(new Float64Array(moves).buffer)), check: (w) => tell('check', w), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
+  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords', new Uint8Array(new Float64Array(moves).buffer)), check: (w) => tell('check', w), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), device: (step, value) => tell('device', [step, value]), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
   // ---- drafts ---------------------------------------------------------------------------------------------------
 

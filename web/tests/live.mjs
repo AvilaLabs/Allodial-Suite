@@ -21,7 +21,7 @@ export async function live(name, port, steps) {
     async until(n, f, ms = 20000) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(100); } w.check(`${n} (${Date.now() - t0} ms)`, !!v, e || v); return v; },
     async start(cmd = ['web', dir + '/drive', String(port)]) { const p = spawn((process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', cmd, { stdio: ['ignore', 'pipe', 'pipe'] }); let s = ''; p.stdout.on('data', (d) => (s += d)); p.stderr.on('data', (d) => (s += d)); w.host = p; w.said = () => s; procs.push(p); for (let i = 0; i < 50 && !/http:/.test(s); i++) await sleep(50); return s; },
     async stop() { w.host.kill('SIGKILL'); await new Promise((r) => (w.host.exitCode ?? w.host.signalCode) != null ? r() : w.host.once('exit', r)); },
-    browser: (prof) => browser(w, procs, port, prof),
+    browser: (prof, more) => browser(w, procs, port, prof, more),
   };
   // Stopped from outside, it takes its browsers and its host with it.
   const end = () => { for (const p of procs) try { p.group ? process.kill(-p.pid) : p.kill(); } catch {} };
@@ -33,9 +33,9 @@ export async function live(name, port, steps) {
   await sleep(500); rmSync(dir, { recursive: true, force: true });
   process.exit(bad ? 1 : 0);
 }
-async function browser(w, procs, port, old) {
+async function browser(w, procs, port, old, more = []) {
   const prof = old || mkdtempSync(w.dir + '/prof-'), down = mkdtempSync(w.dir + '/down-');
-  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--no-first-run', '--disable-background-networking', '--password-store=basic', '--window-size=1360,860', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--no-first-run', '--disable-background-networking', '--password-store=basic', '--window-size=1360,860', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   b.group = true; procs.push(b);
   const url = await new Promise((ok, no) => { let s = ''; b.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 15000); });
   const ws = new WebSocket(url); await new Promise((r) => (ws.onopen = r));

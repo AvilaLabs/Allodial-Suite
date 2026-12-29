@@ -40,8 +40,12 @@ app it can't.
 
 ## 3. Your key
 
-On the first start you can create an Allodial Key, type the words of one you have, or look around with test words that everybody knows. The
-Allodial Key app and a signing device can't be used on a phone yet.
+On the first start you can create an Allodial Key, sign in with another device where Drive is open, type the words of a key you have, or look around
+with test words that everybody knows. The Allodial Key app and a signing device can't be used on a phone yet.
+
+Signing in with another device takes no words. The two read a code from each other's screen, and [STORAGE.md](STORAGE.md) has the protocol in
+section 2. It works the other way round too, so a phone can add a laptop. Whoever holds the phone while Drive is open can do that, since the app doesn't
+ask for your fingerprint again. The key is the same on both then, and each still has its own files.
 
 As on the desktop, the page keeps the key of Drive sealed, and the lock for that seal is 32 random bytes. They are in the app's storage,
 encrypted with ChaCha20-Poly1305. The key for that comes from HMAC-SHA256 with a secret in Android's key store, which the app can use but never
