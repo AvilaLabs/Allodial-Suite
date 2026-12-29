@@ -112,16 +112,7 @@ fn same(p: &[Phone; 2]) {
     assert_eq!(p[0].play.game, p[1].play.game);
 }
 
-#[rustfmt::skip]
-const KINDS: [u8; 19] = [
-    FOUR, EIGHT, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS,
-    MANCALA,
-    ARCHERY,
-    DARTS,
-    BASKET,
-    GOLF,
-    CROKINOLE,
-];
+const KINDS: std::ops::RangeInclusive<u8> = FOUR..=CROKINOLE;
 
 #[test]
 fn every_game_comes_to_an_end() {
@@ -180,7 +171,7 @@ fn every_game_comes_to_an_end() {
 #[test]
 fn a_bad_line() {
     for round in 0..std::env::var("ROUNDS").map_or(360, |n| n.parse().expect("a number")) {
-        let kinds = KINDS.map(|k| if k == EIGHT { FOUR } else { k });
+        let kinds: Vec<u8> = KINDS.filter(|k| *k != EIGHT).collect();
         let kind = kinds[round as usize % kinds.len()];
         let mut d = Dice(round * 31 + 5);
         let mut p = two(kind, [Begins::Other, Begins::Sender, Begins::Coin][round as usize % 3], round as u8);

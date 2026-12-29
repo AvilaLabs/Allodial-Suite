@@ -1,11 +1,19 @@
 //! What the screen is told about a game.
 
 use crate::json::Json;
-use suite_messages::games::{name, Play, View};
+use suite_messages::games::{name, Play, View, LIAR, SKETCH};
 use suite_messages::phone::{Contact, Entry, Phone};
 
 fn put(j: &mut Json, v: &View) {
-    j.key("view").object(|j| v.iter().for_each(|(k, v)| j.put(k, v)));
+    put_as(j, "view", v);
+}
+
+fn tells_after(play: &Play) -> bool {
+    [LIAR, SKETCH].contains(&play.start.kind)
+}
+
+fn put_as(j: &mut Json, name: &str, v: &View) {
+    j.key(name).object(|j| v.iter().for_each(|(k, v)| j.put(k, v)));
 }
 
 /// One line for the list of people.
@@ -67,6 +75,10 @@ pub fn at(j: &mut Json, p: &Phone, n: u32, e: &Entry, k: usize) {
         j.flag("first", f == e.side());
     }
     put(j, &p.view(n, e, Some(k)));
+    if tells_after(play) {
+        // What was under the cups, or whether a guess was right, is only known after the move.
+        put_as(j, "after", &p.view(n, e, Some(k + 1)));
+    }
 }
 
 /// All of a game that nobody plays, as it is told for the real ones.
@@ -85,6 +97,9 @@ pub fn demo(j: &mut Json, play: &Play, from: usize) {
                 j.flag("first", first);
                 j.put("move", &m.iter().map(|b| format!("{b:02x}")).collect::<String>());
                 put(j, &play.view(0, &own, Some(k)));
+                if tells_after(play) {
+                    put_as(j, "after", &play.view(0, &own, Some(k + 1)));
+                }
             });
         }
     });

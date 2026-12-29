@@ -48,6 +48,32 @@ pub fn any_move(kind: u8, view: &[(&'static str, String)], below: &mut dyn FnMut
             pick((0..225).filter(|c| !m.contains(c) && near(c)).map(|c| vec![c as u8]).collect())
         }
         14 => pick(nums("can").into_iter().map(|c| vec![c as u8]).collect()),
+        15 => {
+            let left = nums("left").iter().sum::<i64>() as u8;
+            let last = nums("bids").rchunks(3).next().map_or((0, 6), |b| (b[0] as u8, b[1] as u8));
+            let more = |c: u8, f: u8| (c, f) > last && c <= last.0 + 2;
+            let mut all: Vec<_> = (1..=left).flat_map(|c| (2..=6).map(move |f| (c, f))).filter(|b| more(b.0, b.1)).map(|b| vec![b.0, b.1]).collect();
+            if last.0 > 0 {
+                all.extend(vec![vec![0]; 3 + all.len() / 3]);
+            }
+            pick(all)
+        }
+        16 if get("phase") == "draw" => {
+            let thing = get("choices").split(' ').filter_map(|c| c.split('-').next()?.parse::<u16>().ok()).next()?;
+            let ink = [0x13, 3, 8, 90, 90, 40, 20, 246, 30];
+            let [a, b] = thing.to_be_bytes();
+            let part = [&[1][..], &ink].concat();
+            let last = [&[2, a, b][..], &ink].concat();
+            pick(if nums("parts") == [1] { vec![last] } else { vec![part, last.clone(), last] })
+        }
+        16 => {
+            // Letters from the twelve, each once.
+            let mut left = get("their_letters").as_bytes().to_vec();
+            let n = get("their_word").len();
+            let guess: Vec<u8> = (0..n).map(|_| left.swap_remove(below(left.len()))).collect();
+            let before = get("their_guesses").split(' ').any(|g| g.as_bytes() == guess);
+            Some(if before || below(5) == 0 { vec![4] } else { [&[3][..], &guess].concat() })
+        }
         18 => {
             let (side, fast) = (below(560) as i16 - 280, 28_500 + below(4000) as u16);
             Some([side.to_be_bytes(), fast.to_be_bytes()].concat())

@@ -7,10 +7,10 @@ import org.json.JSONObject;
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
         SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13,
-        MANCALA = 14;
+        MANCALA = 14, LIAR = 15, SKETCH = 16;
     static final int ARCHERY = 17, DARTS = 18, BASKET = 19, GOLF = 20, CROKINOLE = 21;
     static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
-        MANCALA,
+        MANCALA, LIAR, SKETCH,
         ARCHERY, DARTS, BASKET, GOLF, CROKINOLE};
 
     private Games() { }
@@ -42,6 +42,8 @@ final class Games {
             case HUNT -> "Word hunt";
             case BLOCKS -> "Letter blocks";
             case MANCALA -> "Mancala";
+            case LIAR -> "Liar's dice";
+            case SKETCH -> "Draw and guess";
             case ARCHERY -> "Archery";
             case DARTS -> "Darts";
             case BASKET -> "Basketball";
@@ -82,6 +84,12 @@ final class Games {
             case MANCALA -> new String[] {"Take all stones out of one of your pits. They fall one by one along the board, and into your store on the way.",
                 "If the last one falls into your store, you go again. If it falls into an empty pit of yours, you get it and all stones across from it.",
                 "When one side is empty, the other one keeps what is left there. Most stones win."};
+            case LIAR -> new String[] {"Each of you has five dice under a cup. Lift yours to look at them. The other one never sees them.",
+                "Say how many of a number lie under both cups together. Each bid has to be higher: more dice, or as many of a higher number.",
+                "Ones count as every number, so nobody bids on them.",
+                "If you don't believe a bid, say \"Liar!\" and both cups are lifted. Whoever was wrong loses a die. Without dice you have lost."};
+            case SKETCH -> new String[] {"Pick one of three things and draw it. The other one watches how it came to be and puts the word together from twelve letters.",
+                "Then it is the other way around. There are five guesses for each drawing, and whoever needs fewer wins."};
             case ARCHERY -> new String[] {"Pull the string down, move the sight, and let go before your arm gets tired.",
                 "Aim against the wind. You both get the same one, and it changes with every arrow.",
                 "Three rounds of three arrows, each farther away. You see each other's arrows after every round."};
@@ -115,6 +123,8 @@ final class Games {
             case HUNT -> new HuntView(on);
             case BLOCKS -> new BlocksView(on);
             case MANCALA -> new MancalaView(on);
+            case LIAR -> new LiarView(on);
+            case SKETCH -> new SketchView(on);
             case ARCHERY -> new ArcheryView(on);
             case DARTS -> new DartsView(on);
             case BASKET -> new BasketView(on);
@@ -148,6 +158,8 @@ final class Games {
         if (e.optBoolean("turn")) return v != null && v.optString("phase").equals("place") ? "Hide your ships" : "Your turn";
         if (v != null && v.optString("phase").equals("wait")) return name + " hides the ships";
         if (v != null && !v.optString("flying").isEmpty()) return "Waiting for the answer";
+        if (e.optInt("game") == LIAR && v != null && !v.optString("phase").equals("bid"))
+            return v.optString("phase").equals("show") ? "Lifting the cups" : "Shaking the dice";
         return name + "'s turn";
     }
 
@@ -176,6 +188,8 @@ final class Games {
             case "stones", "boxes" -> count(e, v);
             case "words" -> points(v);
             case "stores" -> stores(e, v);
+            case "dice" -> LiarView.told(v, name);
+            case "sketch" -> SketchView.over(v, name);
             case "points" -> hits(v);
             case "zero" -> won ? "You got to zero first." : name + " got to zero first.";
             case "baskets", "strokes", "discs" -> tally(e, v);
@@ -198,6 +212,9 @@ final class Games {
         if (v.optString("passed").equals("1")) return e.optBoolean("turn") ? name + " had no move." : "You had no move.";
         if (v.optString("phase").equals("place") && e.optBoolean("turn")) return "Drag a ship to move it, tap it to turn it.";
         if (e.optInt("game") == EIGHT) return pool(e, v, name);
+        if (e.optInt("game") == SKETCH) return SketchView.more(e, v, name);
+        if (e.optInt("game") == LIAR) return v.optString("phase").equals("show") ? "Both phones are needed for that, so it goes on when " + name + "'s is reached."
+            : v.optString("bids").isEmpty() ? LiarView.told(v, name) : "";
         if (v.optString("again").equals("1")) return (e.optBoolean("turn") ? "Into your store, so you go" : "Into the store, so " + name + " goes") + " again.";
         if (v.optString("last").equals("1") && e.optInt("game") == CUPS) return "The last two throws.";
         return "";

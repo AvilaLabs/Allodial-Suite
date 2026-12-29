@@ -24,10 +24,12 @@ mod fixed;
 mod four;
 mod golf;
 mod holes;
+mod liar;
 mod list;
 mod mancala;
 mod reversi;
 mod sea;
+mod sketch;
 mod words;
 
 use crate::seal::{hash, Key};
@@ -55,6 +57,8 @@ pub const SEVEN: u8 = 11;
 pub const HUNT: u8 = 12;
 pub const BLOCKS: u8 = 13;
 pub const MANCALA: u8 = 14;
+pub const LIAR: u8 = 15;
+pub const SKETCH: u8 = 16;
 pub const ARCHERY: u8 = 17;
 pub const DARTS: u8 = 18;
 pub const BASKET: u8 = 19;
@@ -84,6 +88,8 @@ pub fn name(kind: u8) -> Option<&'static str> {
         HUNT => "Word hunt",
         BLOCKS => "Letter blocks",
         MANCALA => "Mancala",
+        LIAR => "Liar's dice",
+        SKETCH => "Draw and guess",
         ARCHERY => "Archery",
         DARTS => "Darts",
         BASKET => "Basketball",
@@ -188,6 +194,8 @@ games!(
     Five(four::Five),
     Words(words::Words),
     Mancala(mancala::Mancala),
+    Liar(liar::Liar),
+    Sketch(sketch::Sketch),
     Archery(archery::Archery),
     Darts(darts::Darts),
     Basket(Box<basket::Basket>),
@@ -252,6 +260,8 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         HUNT => Game::Words(words::Words::new(Shape::Grid, seed)),
         BLOCKS => Game::Words(words::Words::new(Shape::Tiles, seed)),
         MANCALA => Game::Mancala(Default::default()),
+        LIAR => Game::Liar(Default::default()),
+        SKETCH => Game::Sketch(Default::default()),
         ARCHERY => Game::Archery(archery::Archery::new(seed)),
         DARTS => Game::Darts(Default::default()),
         BASKET => Game::Basket(Box::new(basket::Basket::new(seed))),

@@ -7,6 +7,8 @@ import org.json.JSONObject;
 final class Step {
     /** The game before it. */
     final JSONObject before;
+    /** And after it, for the games in which a move alone doesn't tell that. */
+    final JSONObject after;
     /** The move itself. */
     final int[] move;
     final boolean mine, first;
@@ -16,6 +18,8 @@ final class Step {
     Step(JSONObject at, byte[] track) {
         JSONObject v = at.optJSONObject("view");
         before = v == null ? new JSONObject() : v;
+        v = at.optJSONObject("after");
+        after = v == null ? new JSONObject() : v;
         String m = at.optString("move");
         move = new int[m.length() / 2];
         for (int i = 0; i < move.length; i++) move[i] = Integer.parseInt(m.substring(2 * i, 2 * i + 2), 16);

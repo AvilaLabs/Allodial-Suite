@@ -37,6 +37,8 @@ fn script(kind: u8) -> (Vec<Vec<u8>>, usize) {
         }
         // Another turn, and then a full pit is taken.
         MANCALA => (ones(&[2, 4, 0, 0]), 0),
+        LIAR => ([[2, 4], [3, 4], [4, 5]].iter().map(|b| b.to_vec()).chain([vec![0]]).collect(), 4),
+        SKETCH => (sketch::demo(), 0),
         DARTS => {
             let dart = |side: i16, fast: u16| [side.to_be_bytes(), fast.to_be_bytes()].concat();
             (vec![dart(30, 31_500), dart(-20, 30_250), dart(-300, 30_000)], 0)
@@ -82,6 +84,11 @@ pub fn demo(kind: u8) -> Option<(Play, usize)> {
         }
         Some(())
     };
+    if kind == LIAR {
+        while let Some((s, m)) = (0..2).find_map(|s| Some((s, p.answer(s, owns[s])?))) {
+            p.make(s, m, owns[s])?;
+        }
+    }
     for m in moves {
         put(&mut p, m)?;
     }
@@ -190,10 +197,13 @@ mod tests {
 
     #[test]
     fn all_are_there() {
-        for kind in (FOUR..=MANCALA).chain(ARCHERY..=CROKINOLE) {
+        for kind in FOUR..=CROKINOLE {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());
+            if kind == LIAR {
+                println!("{:?}\n{:?}", p.view(0, &A, Some(4)), p.view(0, &A, None));
+            }
             if (SIX..=BLOCKS).contains(&kind) {
                 let v = p.view(0, &[DEMO[usize::from(kind - SIX)]; 32], None);
                 let of = |k| &v.iter().find(|(n, _)| *n == k).unwrap().1;

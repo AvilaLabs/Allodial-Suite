@@ -225,7 +225,6 @@ struct World {
 /// Which games they play. A seed only means the same storm again as long as this stays the same.
 #[derive(Clone, Copy)]
 struct Games {
-    /// So many of the list, from its beginning.
     kinds: usize,
     /// Every game begins with a toss.
     toss: bool,
@@ -475,7 +474,7 @@ impl World {
         };
         if open.is_empty() || d.below(12) == 0 {
             let begins = Begins::from(d.below(3) as u8).filter(|_| !self.games.toss).unwrap_or(Begins::Coin);
-            let kind = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21][d.below(self.games.kinds)];
+            let kind = 1 + d.below(self.games.kinds) as u8;
             self.with(a, |p, now, r| p.start_game(n, kind, begins, now, r).unwrap());
             return;
         }
@@ -692,7 +691,7 @@ impl World {
     }
 }
 
-const ALL: Games = Games { kinds: 19, toss: false };
+const ALL: Games = Games { kinds: 21, toss: false };
 
 /// Gives how many games couldn't be finished.
 fn storm(seed: u64, breaks: bool, games: Games) -> usize {
