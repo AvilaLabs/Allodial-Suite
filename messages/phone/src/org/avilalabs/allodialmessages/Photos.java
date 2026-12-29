@@ -20,6 +20,7 @@ final class Photos extends View {
     private final TextPaint words;
     private final Path path = new Path();
     private final Bitmap[] got = new Bitmap[MOST];
+    private final boolean[] broken = new boolean[MOST];
     private final String[] wants = new String[MOST];
     private final RectF[] cells = {new RectF(), new RectF(), new RectF(), new RectF()};
     private final Matrix m = new Matrix();
@@ -55,7 +56,8 @@ final class Photos extends View {
             int k = i;
             Pictures.load(on, talk, n.id, n.e.optBoolean("whole"), n.e.optBoolean("video"), u.notes.length == 1 ? 900 : 600, b -> {
                 if (!want.equals(wants[k])) return;
-                got[k] = b;
+                broken[k] = b == null;
+                if (b != null) got[k] = b;
                 invalidate();
             });
         }
@@ -119,7 +121,7 @@ final class Photos extends View {
             if (i == away) continue;
             if (b != null) fill(c, b, r);
             boolean rest = i == MOST - 1 && u.notes.length > MOST;
-            String say = rest ? "+" + (u.notes.length - MOST + 1) : u.notes[i].e.optBoolean("whole") ? null
+            String say = broken[i] ? "Can't be shown" : rest ? "+" + (u.notes.length - MOST + 1) : u.notes[i].e.optBoolean("whole") ? null
                 : u.notes[i].coming() || u.n.mine ? u.n.mine ? "Sending" : "On its way" : "Tap to download";
             if (u.notes[i].e.optBoolean("video") && !rest && say == null) play(c, r, Pictures.LONG.get(u.notes[i].id));
             if (rest) {

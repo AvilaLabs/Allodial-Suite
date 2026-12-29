@@ -616,6 +616,7 @@ final class Line extends ViewGroup {
             String link = words.link(bx, by);
             if (words.covered()) words.rub(bx, by);
             else if (link != null) talk.link(link);
+            else if (u.n.long_()) talk.whole(u.n);
         } else if (body == wave) wave.tap(bx);
         else if (body == photos) talk.picture(this, photos, photos.at(bx, by));
         else if (body == game) game.open();
@@ -719,20 +720,21 @@ final class Line extends ViewGroup {
     /** The question whether it is really them, and what came of it. */
     private View ask() {
         String proof = u.n.e.optString("proof"), at = Talk.full(on, u.n.e.optLong("proof_at")), id = u.n.id, who = talk.name();
+        boolean known = Prove.known(Person.find(on.state(), talk.n));
         boolean mine = mine(), yes = proof.equals("proven"), no = proof.equals("no"), wrong = proof.equals("wrong"), open = !yes && !no && !wrong;
         LinearLayout c = card();
         c.setMinimumWidth(Math.min(most(), dp(270)));
         LinearLayout r = Look.row(on);
         Seal s = new Seal(yes ? 1 : wrong ? 2 : 0, yes && System.currentTimeMillis() / 1000 - u.n.e.optLong("proof_at") < 20);
         r.addView(s, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        String title = mine ? yes ? "It's really " + who : no ? "Not confirmed" : wrong ? "This isn't " + who + "'s key" : "Waiting for " + who
+        String title = mine ? yes ? known ? "It's really " + who : "Confirmed with " + who + "'s key" : no ? "Not confirmed" : wrong ? "This isn't " + who + "'s key" : "Waiting for " + who
             : yes ? "You confirmed it's you" : no ? "You didn't confirm" : who + " wants to be sure it's you";
         TextView t = Look.weight(Look.text(on, title, 16.5f, wrong ? R.color.red : R.color.ink), 580);
         t.setPadding(dp(11), 0, 0, 0);
         Look.add(r, t, 0, 0, 1);
         Look.add(c, r, 0, LayoutParams.MATCH_PARENT, 0);
         if (!u.n.text.isBlank()) Look.add(c, Look.text(on, "\u201c" + u.n.text + "\u201d", 15.5f, R.color.ink), 10, LayoutParams.WRAP_CONTENT, 0);
-        String words = mine ? yes ? who + "'s key confirmed this question. " + at + "." : no ? who + "'s phone answered \"Not now\". Anybody who holds the phone could do that, so "
+        String words = mine ? yes ? (known ? who + "'s key confirmed this question. " : "Compare the four words with " + who + " once, so you know whose key it is. ") + at + "." : no ? who + "'s phone answered \"Not now\". Anybody who holds the phone could do that, so "
             + "check in another way if it matters." : wrong ? "An answer came, but not from " + who + "'s key. Don't share anything until you have talked." : who + " has to "
             + "confirm it with the key." : yes ? at : no ? "You can still write as usual." : "Confirm it with your key. Only do it if you expected this question.";
         Look.add(c, Look.text(on, words, 14.5f, R.color.mid), 8, LayoutParams.WRAP_CONTENT, 0);

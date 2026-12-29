@@ -17,8 +17,10 @@ final class Prove {
         Sheet s = new Sheet(on, "Check that it's really " + who);
         s.in.addView(new Way(on, who), 2, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(on, 132)));
         ((LinearLayout.LayoutParams) s.in.getChildAt(2).getLayoutParams()).topMargin = Look.dp(on, 14);
-        Look.add(s.in, Look.text(on, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't.", 15, R.color.mid), 12);
-        EditText e = Look.add(s.in, Look.field(on, "What is it about? For example, the new address", false), 16);
+        org.json.JSONObject p = Person.find(on.state(), n);
+        Look.add(s.in, Look.text(on, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't."
+            + (known(p) ? "" : " Compare the four words with " + who + " as well. Only that shows whose key it is."), 15, R.color.mid), 12);
+        EditText e = Look.add(s.in, Look.field(on, "Your question, like \"Is this your new number?\"", false), 16);
         TextView t = Look.add(s.in, Look.text(on, "", 14, R.color.dim), 8);
         t.setVisibility(View.GONE);
         e.addTextChangedListener(new TextWatcher() {
@@ -35,6 +37,9 @@ final class Prove {
         });
         Look.add(s.in, Look.pill(on, Look.FULL, "Ask " + who, () -> on.act(() -> Core.json("ask", n, e.getText()), r -> s.close())), 14);
     }
+
+    /** Whether they met or compared the words. Before that, an answer only shows that it is the same key as always. */
+    static boolean known(org.json.JSONObject p) { return p != null && (p.optBoolean("met") || p.optBoolean("compared")); }
 
     /** The three steps, one after the other. */
     static final class Way extends View {

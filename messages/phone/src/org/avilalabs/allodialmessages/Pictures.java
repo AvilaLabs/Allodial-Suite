@@ -293,7 +293,8 @@ final class Pictures {
                 Bitmap g = got;
                 on.main.post(() -> to.accept(g));
             } catch (IOException | RuntimeException | Core.Problem e) {
-                // The other side can send anything as a picture. What can't be read stays as an empty place.
+                // The other side can send anything as a picture.
+                on.main.post(() -> to.accept(null));
             }
         });
     }

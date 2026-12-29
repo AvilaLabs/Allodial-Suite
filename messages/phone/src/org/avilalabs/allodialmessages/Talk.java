@@ -970,6 +970,15 @@ final class Talk extends Page {
         }
     }
 
+    /** All of a long message, to read and to mark parts of it. */
+    void whole(Note x) {
+        Sheet s = new Sheet(on, x.mine ? "You" : name());
+        Look.add(s.in, Look.text(on, full(on, x.at), 13, R.color.dim), 2);
+        TextView t = Look.add(s.in, Look.text(on, x.text, 17, R.color.ink), 12);
+        t.setLineSpacing(0, 1.3f);
+        t.setTextIsSelectable(true);
+    }
+
     void link(String where) {
         // Nothing is opened before all of the address was shown.
         Sheet s = new Sheet(on, "Open this link?");
