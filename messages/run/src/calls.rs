@@ -670,7 +670,7 @@ impl Calls {
             // ahead in milliseconds, and the sound of each frame that it got. Back comes how many times 10 ms there are, those, and the next
             // frames with their lengths.
             "call-ear" => {
-                let (late, count, ahead) = (num(1)?, num(2)?.min(30), num(3)?.min(250));
+                let (late, count, ahead) = (num(1)?, num(2)?.min(30), num(3)?.min(300));
                 self.live(|l, now| {
                     l.call.speaker = late.min(500 * MS);
                     let e = &mut l.call.ear;

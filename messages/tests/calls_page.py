@@ -78,6 +78,7 @@ try:
     time.sleep(2)
     page(links[0] + ":call1", "Ana")
     time.sleep(seconds + 6)
+    print(f"The computer had {os.getloadavg()[0]:.0f} things to do at once, and has {os.cpu_count()} processors.")
     for p, name in ((a, "Ana"), (b, "Ben")):
         if not p.last:
             print(name, "got nothing", p.lines[-2:], open(f"{folder}/browser-{name}.log").read()[-1500:])

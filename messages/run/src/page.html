@@ -142,7 +142,7 @@ async function hear() {
     }
     // On a busy computer this takes longer, and then more has to be ready.
     slow = Math.max(performance.now() - from, slow * .995);
-    aim = Math.min(7200, Math.max(1440, 960 + Math.round(slow * 1.5) * 48));
+    aim = Math.min(14400, Math.max(1440, 960 + Math.round(slow * 1.5) * 48));
     if (!r[0] && !sounds.length) await new Promise(r => { wake = r; setTimeout(r, 5); });
   }
 }
