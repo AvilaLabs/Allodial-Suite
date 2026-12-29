@@ -344,6 +344,8 @@ It does learn these things today.
 - Which pieces you remove, and that they go together. That tells it roughly how large the removed file was.
 - When a page opens a file, and roughly how large the file is. A folder on your computer has everything already and asks for nothing.
 - When each computer is on.
+- Not which programs you use. A browser gets the parts of all of them, each time it opens the page and always in the same order, right after the first files
+  are shown. If you open a document in that moment, it waits until Docs has had its turn. The desktop app and the phone have the programs with them.
 - Which lanes and pieces belong to one person, since they are asked for over one connection. Your computers are also connected with each other this way.
 - Where you are, by your internet address, if the server is somewhere else. Tor isn't in it yet.
 - How many keys have a place there, and which pieces and lanes belong to which of them.

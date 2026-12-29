@@ -18,7 +18,7 @@ Mail.drive = (() => {
     return id;
   }
   async function put(type, name, bytes, parent, P = Mail) {
-    const id = real ? real.newId() : Mail.ui.token(8), f = { id, type, v: [], sync: { state: 'safe' } }, body = type === 'mail' || programOf(f) ? holding(P, bytes) : real ? real.withFile(new Blob([bytes])) : { bytes, text: '' };
+    const id = real ? real.newId() : Mail.ui.token(8), f = { id, type, v: [], sync: { state: 'safe' } }, body = type === 'mail' || ours(f) ? holding(P, bytes) : real ? real.withFile(new Blob([bytes])) : { bytes, text: '' };
     S.files.set(id, f);
     try {
       const made = await change([[f, { name: type === 'mail' ? name : freeName(name, parent), parent, gone: false, body, size: bytes.length }]], 'added');
@@ -54,15 +54,14 @@ Mail.drive = (() => {
     on: (f) => { hears.add(f); return () => hears.delete(f); },
   };
 
-  const books = () => { const k = typeof Contacts === 'undefined' ? null : Object.keys(PROGRAMS).find((x) => PROGRAMS[x].of === Contacts); return k ? [...S.files.values()].filter((f) => f.type === k && !f.side && !cur(f).gone) : []; };
+  const books = () => [...S.files.values()].filter((f) => f.type === 'contacts' && !f.side && !cur(f).gone);
   const contacts = { version: () => books().map((f) => `${f.id} ${cur(f).ver} ${cur(f).t}`).join(), read: async () => { const out = []; for (const f of books()) try { out.push(await bytesOf(f, cur(f))); } catch (e) { console.warn(e); } return out; } };
 
   /** The calendar that was changed last. Mail and the calendar's own window have the same file. */
-  const kind = () => (typeof Calendar === 'undefined' ? null : Object.keys(PROGRAMS).find((k) => PROGRAMS[k].of === Calendar));
-  const book = () => [...S.files.values()].filter((f) => f.type === kind() && !f.side && !cur(f).gone).sort((a, b) => cur(b).t - cur(a).t)[0];
+  const book = () => [...S.files.values()].filter((f) => f.type === 'calendar' && !f.side && !cur(f).gone).sort((a, b) => cur(b).t - cur(a).t)[0];
   const calendar = {
     read: async () => { const f = book(); return f ? read(f) : null; },
-    write: async (bytes) => { const f = book(); if (f) await save(f, bytes, Calendar); else await put(kind(), `${PROGRAMS[kind()].blank}.${Calendar.ending}`, bytes, null, Calendar); },
+    write: async (bytes) => { const f = book(); if (f) await save(f, bytes, Calendar); else await put('calendar', `${PROGRAMS.calendar.blank}.${Calendar.ending}`, bytes, null, Calendar); },
     async open(el, more) {
       if (!book()) await calendar.write(Calendar.blank());
       const f = book(), run = runProgram(f, cur(f), () => {}, more);
@@ -75,9 +74,9 @@ Mail.drive = (() => {
 
   const shelf = {
     store, contacts,
-    get calendar() { return kind() ? calendar : null; },
+    calendar,
     /** A file out of a mail becomes a file in Drive, at the top. */
-    keep: async (name, bytes) => { const clean = name.replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 200) || 'File', type = real ? real.typeOf(clean) : 'zip'; await put(type, clean, bytes, null, PROGRAMS[type]?.of); render(); },
+    keep: async (name, bytes) => { const clean = name.replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 200) || 'File', type = real ? real.typeOf(clean) : 'zip'; await put(type, clean, bytes, null, PROGRAMS[type]); render(); },
     files: () => [...S.files.values()].filter((f) => !isFolder(f) && !f.side && f.type !== 'mail' && !cur(f).gone && pathAt(S.files, f.id, Infinity)).sort((a, b) => cur(b).t - cur(a).t).map((f) => ({ id: f.id, name: cur(f).name, size: cur(f).size, where: pathOf(cur(f).parent) })),
     leave: () => hide(),
   };

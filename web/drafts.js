@@ -43,7 +43,7 @@ async function bringDrafts() {
   const back = [];
   for (const d of await real.drafts.left()) {
     try {
-      const bytes = await real.drafts.bytes(d), P = PROGRAMS[d.type]?.of, body = P ? holding(P, bytes) : real.withText(new TextDecoder().decode(bytes));
+      const bytes = await real.drafts.bytes(d), P = PROGRAMS[d.type], body = P ? holding(P, bytes) : real.withText(new TextDecoder().decode(bytes));
       const f = S.files.get(d.file), more = { body, size: bytes.length, draft: d.key };
       const from = f && (d.on ? f.v.find((v) => v.ver === d.on) : f.v.find((v) => v.ver));
       if (f && from) await change([[f, { ...(cur(f).gone ? home(f) : {}), ...more, ver: null, on: from.ver, goesOn: true }]], 'edited');

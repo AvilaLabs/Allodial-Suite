@@ -49,11 +49,11 @@ function makeReal() {
   async function open(f, v, progress) {
     const b = v.body, blob = (b.blob = await blobOf(b, progress));
     if (f.type === 'text') b.text ??= await blob.text();
-    else if (programOf(f)) return b;
+    else if (ours(f)) return b;
     else b.url ??= URL.createObjectURL(new Blob([blob], { type: KINDS[f.type]?.[extension(v.name)] || 'application/octet-stream' }));
     return b;
   }
-  const isOpen = (f, b) => (f.type === 'text' ? b.text != null : programOf(f) ? !!b.blob : !KINDS[f.type] || b.url);
+  const isOpen = (f, b) => (f.type === 'text' ? b.text != null : ours(f) ? !!b.blob : !KINDS[f.type] || b.url);
 
   function give(blob, name) {
     const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
@@ -67,7 +67,7 @@ function makeReal() {
     for (const { target, isIntersecting } of list) if (isIntersecting) { sight.unobserve(target); small(target); }
   }, { rootMargin: '200px' });
   const waiting = new WeakMap();
-  const canBeSmall = (f, b) => (f.type === 'image' && b.size < 40e6) || (f.type === 'text' && b.size < 1e6) || (programOf(f) && b.size < 2e7);
+  const canBeSmall = (f, b) => (f.type === 'image' && b.size < 40e6) || (f.type === 'text' && b.size < 1e6) || (ours(f) && b.size < 2e7);
   function later(el, f, v) {
     if (!canBeSmall(f, v.body)) return el;
     waiting.set(el, [f, v]);
@@ -77,7 +77,7 @@ function makeReal() {
   async function small(el) {
     const [f, v] = waiting.get(el), b = v.body;
     try {
-      b.making ??= f.type === 'text' ? open(f, v) : programOf(f) ? glance(f, v) : picture(f, v);
+      b.making ??= f.type === 'text' ? open(f, v) : ours(f) ? glance(f, v) : picture(f, v);
       await b.making;
       const now = thumb(f, v);
       el.replaceWith(now);
@@ -88,8 +88,8 @@ function makeReal() {
     }
   }
   async function glance(f, v) {
-    const bytes = await bytesOf(f, v);
-    try { Object.assign(v.body, programOf(f).preview(bytes)); } catch { v.body.title = ''; v.body.broken = true; }
+    const [bytes, P] = await Promise.all([bytesOf(f, v), loaded(f.type)]);
+    try { Object.assign(v.body, P.preview(bytes)); } catch { v.body.title = ''; v.body.broken = true; }
   }
   async function picture(f, v) {
     const b = v.body, blob = await blobOf(b);

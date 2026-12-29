@@ -9,6 +9,8 @@ function madeUpFiles() {
   const files = new Map(), start = Date.now();
   let n = 0;
   const ago = (d) => start - d * DAY;
+  // What these programs show in their small pictures is made by them, as soon as they are there.
+  const made = (kind, look) => { const body = {}; loaded(kind).then((P) => { Object.assign(body, look(P)); render(); }); return body; };
   // steps: [days ago, on which computer, what changed]
   function put(type, name, parent, size, steps, more = {}) {
     const id = 'f' + ++n, v = [];
@@ -67,13 +69,12 @@ function madeUpFiles() {
 
   put('sheet', 'Invoices.alsheet', work, 88e3, [[82, L], [51, L, { size: 91e3 }], [22, D, { size: 97e3 }], [5, L, { size: 99e3 }]], { body: { rows: [['No.', 'For', 'Sum'], ['101', 'Orchard survey', '1,400'], ['102', 'Boundary stones', '380'], ['103', 'Two site plans', '960'], ['104', 'Drone day', '720']] } });
   put('doc', 'Proposal, river plot.aldoc', work, 61e3, [[26, L], [14, L, { size: 66e3 }], [5.4, D, { size: 71e3 }]], { body: { title: 'River plot', paras: ['We would measure the plot in two days and set four stones.', 'The river has moved since 1954, so the eastern line needs a second look.'] } });
-  put('form', 'Garden day in spring.alform', null, 9e3, [[4, D], [1.2, L, { size: 11e3 }]], { body: Forms.preview(Forms.write(Forms.sample())) });
+  put('form', 'Garden day in spring.alform', null, 9e3, [[4, D], [1.2, L, { size: 11e3 }]], { body: made('form', (P) => P.preview(P.write(P.sample()))) });
   put('deck', 'Courtyard garden.alslides', null, 21e3, [[3, D]], { body: { title: 'A garden for the courtyard', paras: ['What it could be, and what we need for it'] } });
   put('note', 'Notes.alnotes', null, 5e3, [[21, L], [0.4, D, { size: 6e3 }]], { body: { title: 'Before the trip', paras: ['Water the tomatoes. Ask next door for the ladder.', 'The spare key is with Ruth.'] } });
-  put('calendar', 'Calendar.alcal', null, 12e3, [[40, D], [1, L, { size: 13e3 }]], { body: Calendar.preview(Calendar.sample()) });
-  put('contacts', 'Contacts.alcontacts', null, 24e3, [[33, D], [3, L, { size: 26e3 }]], { body: Contacts.preview(Contacts.sample()) });
-  const album = Photos.sample(sea);
-  put('photos', 'Photos.alphotos', null, album.length, [[30, D], [2, L]], { body: { ...Photos.preview(album), bytes: album } });
+  put('calendar', 'Calendar.alcal', null, 12e3, [[40, D], [1, L, { size: 13e3 }]], { body: made('calendar', (P) => P.preview(P.sample())) });
+  put('contacts', 'Contacts.alcontacts', null, 24e3, [[33, D], [3, L, { size: 26e3 }]], { body: made('contacts', (P) => P.preview(P.sample())) });
+  put('photos', 'Photos.alphotos', null, 4e3, [[30, D], [2, L]], { body: made('photos', (P) => { const bytes = P.sample(sea); return { ...P.preview(bytes), bytes }; }) });
   put('zip', 'Site photos.zip', work, 1.24e9, [[19, D]]);
   put('text', 'Calls.txt', work, 240, [[17, L, { body: { text: 'Ask about the old map.\nThe gate code is on the back of the letter.' } }], [2.6, L, { body: { text: 'Ask about the old map. Done.\nThe gate code is on the back of the letter.\nRing the river people on Tuesday.' } }]]);
   put('zip', 'Drone, raw.zip', work, 5.9e9, [[21, D]]);

@@ -196,7 +196,7 @@ fn read_request<'a>(r: &mut impl BufRead, beside: &'a [Beside]) -> std::io::Resu
     let words: Vec<&str> = first.split(' ').collect();
     match (&words[..], head.len) {
         (["GET", path, "HTTP/1.1"], None | Some(0)) if head.is_from_here(false) => {
-            Ok(Request::Get(path.split('?').next().unwrap_or_default().to_string()))
+            Ok(Request::Get((*path).to_string()))
         }
         (["POST", "/", "HTTP/1.1"], Some(len @ 1..=LARGEST)) if head.is_from_here(true) => {
             Ok(read_body(r, len)?.map_or(Request::Unknown, Request::Ask))

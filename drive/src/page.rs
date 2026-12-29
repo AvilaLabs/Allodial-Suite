@@ -1,6 +1,9 @@
 //! The files the page is made of, and what each may do. The desktop app has them inside of it. The program for the
 //! terminal reads them from where it was built, so that a change shows without building it again.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::Hasher;
+use std::sync::OnceLock;
 use suite_host::server::Given;
 
 /// The page can't connect to anything. Only the worker beside it can, and only to where it came from.
@@ -30,6 +33,7 @@ macro_rules! files {
                 _ => None,
             }
         }
+        const NAMES: &[&str] = &[$($name),*];
     };
 }
 
@@ -80,6 +84,7 @@ files! {
     "scan-reader.js" SCRIPT;
     "scan.css" "text/css; charset=utf-8";
     "profile.js" SCRIPT;
+    "parts.js" SCRIPT;
     "programs.js" SCRIPT;
     "pdf/pdf.css" "text/css; charset=utf-8";
     "pdf/base.js" SCRIPT;
@@ -288,10 +293,32 @@ files! {
     "app.js" SCRIPT;
 }
 
-/// Finds a file by its path, which begins with a slash.
+/// Which version of the page this program has. A page asks for some of its files later, and says which version it is then.
+fn version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION.get_or_init(|| {
+        let mut all = DefaultHasher::new();
+        for (_, bytes) in NAMES.iter().filter_map(|n| body(n)) {
+            all.write(&bytes);
+        }
+        format!("{:016x}", all.finish())
+    })
+}
+
+/// Finds a file by its path, which begins with a slash. With a version behind it there is nothing if this program has another one,
+/// so a page never gets parts of two.
 pub fn find(path: &str) -> Option<Given> {
+    let path = match path.split_once('?') {
+        Some((path, asked)) if path == "/" || asked == version() => path,
+        Some(_) => return None,
+        None => path,
+    };
     let name = if path == "/" { "index.html" } else { path.strip_prefix('/')? };
-    let (kind, body) = body(name)?;
+    let (kind, mut body) = body(name)?;
+    if name == "index.html" {
+        let told = format!("<html lang=\"en\" data-version=\"{}\">", version());
+        body = String::from_utf8_lossy(&body).replacen("<html lang=\"en\">", &told, 1).into_bytes();
+    }
     let rules = match name {
         "worker.js" => WORKER_RULES,
         "mail/line.js" => LINE_RULES,
@@ -306,4 +333,38 @@ pub fn find(path: &str) -> Option<Given> {
 /// Which host this is, which the worker asks for before anything else.
 pub fn store(name: &str) -> Given {
     Given { kind: "text/plain", rules: "default-src 'none'", body: name.into() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_gets_no_parts_of_another_version() {
+        let index = String::from_utf8(find("/").unwrap().body).unwrap();
+        assert!(index.contains(&format!("data-version=\"{}\"", version())));
+        assert!(find("/?anything").is_some());
+        assert!(find("/docs/format.js").is_some());
+        assert!(find(&format!("/docs/format.js?{}", version())).is_some());
+        assert!(find("/docs/format.js?0123456789abcdef").is_none());
+    }
+
+    #[test]
+    fn every_part_of_a_program_is_there() {
+        let parts = String::from_utf8(find("/parts.js").unwrap().body).unwrap();
+        let mut n = 0;
+        for line in parts.lines() {
+            let (Some((app, rest)), Some(list)) = (line.trim().split_once(':'), line.split('\'').rev().nth(1)) else {
+                continue;
+            };
+            if rest.contains("parts:") {
+                assert!(find(&format!("/{app}/{app}.css")).is_some(), "{app}");
+                for part in list.split(' ') {
+                    assert!(find(&format!("/{app}/{part}.js")).is_some(), "{app}/{part}");
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 150);
+    }
 }

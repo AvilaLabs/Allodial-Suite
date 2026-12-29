@@ -169,11 +169,11 @@ async function downloads(ids) {
 // ---- looking inside files -----------------------------------------------------------------------------
 
 /** What can be read in a file, or null if there is nothing or it is too large to look at. */
-const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (programOf(f) && !PROGRAMS[f.type].whole && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
+const readable = (f, v) => (f.type === 'text' && v.size < 4e6) || (ours(f) && !PROGRAMS[f.type].whole && v.size < 2e7) || (real && importer(f, v) && v.size < 4e6);
 async function textIn(f, v) {
   if (f.type === 'text') return v.body.text ?? (await real.blob(v)).text();
-  const bytes = await bytesOf(f, v), P = programOf(f) || importer(f, v).of;
-  return P.text(programOf(f) ? bytes : await P.imports[extension(v.name)](bytes, v.name));
+  const [bytes, P] = await Promise.all([bytesOf(f, v), loaded(ours(f) ? f.type : Object.keys(PROGRAMS).find((k) => PROGRAMS[k] === importer(f, v)))]);
+  return P.text(ours(f) ? bytes : await P.imports[extension(v.name)](bytes, v.name));
 }
 
 const looks = { busy: 0, left: 0, wait: 0, soon: 0, missed: 0 };
@@ -181,7 +181,7 @@ const looks = { busy: 0, left: 0, wait: 0, soon: 0, missed: 0 };
 async function lookInside() {
   if (looks.busy) return;
   const todo = () => (S.query.length < 2 ? [] : [...S.files.values()].filter((f) => !unseen(f) && !isFolder(f)).map((f) => ({ f, v: at(f, S.time) }))
-    .filter(({ f, v }) => v?.body && v.body.inside === undefined && (!v.gone || S.view === 'deleted') && (real || v.body.text != null || programOf(f)) && readable(f, v))).sort((a, b) => b.v.t - a.v.t);
+    .filter(({ f, v }) => v?.body && v.body.inside === undefined && (!v.gone || S.view === 'deleted') && (real || v.body.text != null || ours(f)) && readable(f, v))).sort((a, b) => b.v.t - a.v.t);
   const list = todo();
   looks.missed = 0;
   looks.left = list.length;
@@ -464,8 +464,10 @@ function beginnings() {
   if (!kind || begin.dataset.kind === kind) return;
   begin.dataset.kind = kind;
   const card = (name, what, picture, act) => h('button', { type: 'button', title: what || null, onclick: act }, picture, h('span', {}, name));
-  begin.replaceChildren(h('h2', {}, 'Start something new'), h('div', { class: 'cards' }, card(p.new, '', h('div', { class: 'thumb new' }, icon('add')), () => newFile(kind)),
-    (p.of.starts || []).map((x) => card(x.name, x.what, x.look?.() || thumb({ type: kind }, { name: x.name, body: p.of.preview(x.make()) }), () => newFile(kind, x)))));
+  const cards = h('div', { class: 'cards' }, card(p.new, '', h('div', { class: 'thumb new' }, icon('add')), () => newFile(kind)));
+  begin.replaceChildren(h('h2', {}, 'Start something new'), cards);
+  loaded(kind).then((P) => cards.append(...(P.starts || []).map((x) => card(x.name, x.what, x.look?.() || thumb({ type: kind }, { name: x.name, body: P.preview(x.make()) }), () => newFile(kind, x)))),
+    () => { if (begin.dataset.kind === kind) begin.dataset.kind = ''; }); // it is tried again the next time
 }
 
 const newest = (f) => (contents().get(f.id) || []).filter(([c]) => !isFolder(c) && !unseen(c)).sort((a, b) => b[1].t - a[1].t).slice(0, 2).reverse();
@@ -780,8 +782,8 @@ function view(f, history = false) {
     stage.firstChild?.end?.();
     program?.close().catch(() => {});
     program = null;
-    box.classList.toggle('full', !!programOf(f));
-    if (programOf(f)) {
+    box.classList.toggle('full', ours(f));
+    if (ours(f)) {
       box.program = program = runProgram(f, v, t === Infinity && S.view !== 'deleted' && !history && topbar);
       return stage.replaceChildren(program.el);
     }
@@ -793,7 +795,7 @@ function view(f, history = false) {
   const shown = () => at(f, t) || f.v[0], name = h('h1', {}), about = h('span', {}), state = h('span', { class: 'saves' }), actions = h('div', { class: 'actions' });
   const steps = [h('button', { class: 'round', 'aria-label': 'Previous file', onclick: () => step(-1) }, icon('back')), h('button', { class: 'round', 'aria-label': 'Next file', onclick: () => step(1) }, icon('next'))];
   const versions = h('button', { class: 'quiet', onclick: async () => { document.activeElement?.blur(); if (!await put()) return; history = !history; low.className = 'viewlow'; t = Infinity; draw(); } });
-  const ours = h('button', { class: 'quiet', onclick: async () => {
+  const toOurs = h('button', { class: 'quiet', onclick: async () => {
     document.activeElement?.blur();
     try { const show = await openAsOurs(f, at(f, t)); if (!show) return; await close(true); show(); } catch (e) { toast(`It can’t be read. ${e.message}`); }
   } });
@@ -830,10 +832,10 @@ function view(f, history = false) {
     about.textContent = `${words.size(v.size)}, ${v.act} on ${where(v.by)}, ${when(v.t)}`;
     versions.textContent = history ? 'Close history' : `History (${stepsOf(f.v.map((v) => ({ f, v }))).length})`;
     versions.setAttribute('aria-pressed', String(history));
-    if (other) ours.textContent = `Open in ${other.name}`;
+    if (other) toOurs.textContent = `Open in ${other.name}`;
     row.draw();
     bar.classList.toggle('menued', !!row.children.length);
-    const all = [...(around.length > 1 && !history ? steps : []), past === Infinity && versions, other && ours, (real || !history) && save, row.children.length && dots].filter(Boolean);
+    const all = [...(around.length > 1 && !history ? steps : []), past === Infinity && versions, other && toOurs, (real || !history) && save, row.children.length && dots].filter(Boolean);
     if (all.length !== actions.children.length || all.some((e, i) => e !== actions.children[i])) actions.replaceChildren(...all);
   }
   function draw() {
@@ -1960,7 +1962,7 @@ function follow() {
     // Behind a program that covers everything nobody sees the list. It is drawn when the program closes.
     if (first || !document.querySelector('dialog.viewer:is(.full, .almail-viewer)')) render({ fresh: first });
     else status();
-    if (first) { starting?.(); Phone?.ready(); Device.arrived(); bringDrafts().catch((e) => console.warn(e)); }
+    if (first) { starting?.(); if (!alone()) loadAll(); Phone?.ready(); Device.arrived(); bringDrafts().catch((e) => console.warn(e)); }
     if (S.query) lookInside();
     joinVersions();
     for (const el of document.querySelectorAll('dialog.viewer textarea')) el.fresh?.();

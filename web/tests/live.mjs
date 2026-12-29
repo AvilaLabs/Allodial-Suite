@@ -78,7 +78,7 @@ async function browser(w, procs, port, old, more = []) {
         close: () => raw('Target.closeTarget', { targetId }), unwatched: loaded,
         load: () => loaded(async () => { await c('Page.navigate', { url: at }); await sleep(300); }),
         // With the test words, unless a test is about the first page.
-        ready: () => w.until('the page is open', () => js(`S.ready?!document.querySelector('dialog.start'):(document.querySelector('dialog.start .link')?.click(),false)`)),
+        ready: () => w.until('the page is open', () => js(`S.ready?!document.querySelector('dialog.start'):(document.querySelector('dialog.start .link')?.click(),false)`)).then(() => js(`Promise.all(Object.keys(PARTS).map(loadApp)).then(()=>1)`)), // a test may use any program right away
         names: () => js(`[...document.querySelectorAll('.item .name')].map(e=>e.textContent).sort()`),
         shot: async (f) => SHOTS && writeFileSync(`${SHOTS}/${f}.png`, Buffer.from((await c('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
         pos: (q) => js(`(()=>{const e=${q.startsWith('(') ? q : `document.querySelector(${JSON.stringify(q)})`};if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`),
