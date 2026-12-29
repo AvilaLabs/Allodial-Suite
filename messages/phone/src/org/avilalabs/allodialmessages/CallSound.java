@@ -23,6 +23,7 @@ import android.os.PowerManager;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
@@ -200,7 +201,10 @@ final class CallSound {
             short[] some = new short[FRAME];
             AudioTimestamp stamp = new AudioTimestamp();
             MediaCodec.BufferInfo i = new MediaCodec.BufferInfo();
+            // When the frames in the encoder were recorded. It counts its own time from the first one, which is wrong once some sound was lost.
+            ArrayDeque<Long> inside = new ArrayDeque<>();
             long read = 0, last = 0;
+            int old = 0;
             while (!over) {
                 int k = from.read(some, 0, FRAME);
                 if (k < 0) throw new IllegalStateException();
@@ -211,6 +215,12 @@ final class CallSound {
                 if (from.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
                     long t = stamp.nanoTime / 1000 + (read - FRAME - stamp.framePosition) * 1_000_000 / RATE;
                     if (t < now && t > now - 400_000) at = t;
+                    // If the phone couldn't keep up, sound was lost before it could be read. Then all that follows seems to be old.
+                    old = now - t > 60_000 ? old + 1 : 0;
+                    if (old > 25) {
+                        read += (now - 20_000 - t) * RATE / 1_000_000;
+                        old = 0;
+                    }
                 }
                 last = at = Math.max(at, last + 1);
                 if (small != thrifty) {
@@ -218,6 +228,7 @@ final class CallSound {
                     rate = small ? SMALL : LARGE;
                     codec.release();
                     codec = encoder(rate);
+                    inside.clear();
                 }
                 int in = codec.dequeueInputBuffer(20_000);
                 if (in < 0) continue;
@@ -225,6 +236,7 @@ final class CallSound {
                 b.clear();
                 b.order(ByteOrder.nativeOrder()).asShortBuffer().put(some);
                 codec.queueInputBuffer(in, 0, FRAME * 2, at, 0);
+                inside.add(at);
                 int o;
                 // It comes out within a few milliseconds, and one round later it would be 20 ms old.
                 long wait = 8000;
@@ -240,7 +252,10 @@ final class CallSound {
                             to.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, rate);
                             codec.setParameters(to);
                         }
-                        Core.run("call-say", f, Math.max(0, System.nanoTime() / 1000 - i.presentationTimeUs));
+                        Long then = inside.poll();
+                        long ago = then == null ? 20_000 : Math.max(0, System.nanoTime() / 1000 - then);
+                        if (ago > 120_000) late = System.nanoTime();
+                        Core.run("call-say", f, ago);
                         wait = 0;
                     }
                     codec.releaseOutputBuffer(o, false);
@@ -257,6 +272,11 @@ final class CallSound {
         if (from != null) from.release();
         if (codec != null) codec.release();
     }
+
+    /** When a frame of the voice last took too long, because the phone has too much to do. */
+    private static volatile long late;
+
+    static boolean isLate() { return late != 0 && System.nanoTime() - late < 2_000_000_000; }
 
     /** The microphone or the speaker can't be used. */
     volatile boolean failed;

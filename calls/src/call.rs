@@ -455,6 +455,8 @@ impl Call {
     pub fn show_picture(&mut self, on: bool, turn: u8) {
         if (self.on, self.turn) != (on, turn) {
             self.whole |= on && !self.on;
+            // What the encoder makes in the meantime goes nowhere, and the next pictures would build on it.
+            self.base = self.base.filter(|_| on);
             (self.on, self.turn) = (on, turn);
             if !on {
                 self.fresh.clear();

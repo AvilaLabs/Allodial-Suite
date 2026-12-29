@@ -136,6 +136,9 @@ public final class CallPage extends Activity implements Calls.Seer {
             @Override void came(SurfaceTexture t) { if (camera != null) camera.own(t); }
 
             @Override void went() { if (camera != null) camera.own(null); }
+
+            // After a turn of the screen it has another shape.
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture t, int w, int h) { came(t); }
         });
         ownBox.addView(own, all());
         ownBox.setOnTouchListener(new Drag());

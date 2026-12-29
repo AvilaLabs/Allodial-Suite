@@ -213,6 +213,7 @@ final class CallCodec {
         private MediaCodec c;
         private int codec;
         private volatile boolean over, broken;
+        private boolean asked;
         /** From the bytes to the screen, in microseconds. */
         private volatile long takes = 30_000;
 
@@ -232,7 +233,6 @@ final class CallCodec {
 
         @Override public void run() {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
-            long no = 0;
             while (!over) {
                 byte[] b;
                 try {
@@ -247,9 +247,12 @@ final class CallCodec {
                 try {
                     if (key && (c == null || codec != b[2] || broken)) begin(b[2]);
                     if (c == null || broken) {
-                        Calls.command("call-broken");
+                        // Once is enough. Asked again later, it would also throw away the whole picture that has come by then.
+                        if (!asked) Core.run("call-broken");
+                        asked = true;
                         continue;
                     }
+                    asked = false;
                     int in = input();
                     if (in < 0) {
                         broken = true;
@@ -260,14 +263,16 @@ final class CallCodec {
                     if (to.capacity() < len) throw new IllegalStateException();
                     to.clear();
                     to.put(b, 11, len);
-                    // Its time is only its name here.
-                    no += 1000;
+                    // Its time is only its name here, but some decoders work out from it how fast they should be.
+                    long no = at / 1000;
                     synchronized (due) {
                         due.put(no, new long[] {at, show ? at + wait * 1000 : -1});
                     }
                     c.queueInputBuffer(in, 0, len, no, key ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
                 } catch (IOException | IllegalStateException e) {
                     broken = true;
+                } catch (Core.Problem e) {
+                    // The call is over.
                 }
             }
             close();
@@ -278,7 +283,7 @@ final class CallCodec {
 
         private int input() {
             synchronized (free) {
-                long end = System.nanoTime() + 300_000_000;
+                long end = System.nanoTime() + 1_000_000_000;
                 while (free.isEmpty() && System.nanoTime() < end && !over) {
                     try {
                         free.wait(50);

@@ -39,6 +39,15 @@ impl Lateness {
         self.steps[((late / (5 * MS)) as usize).min(119)] += self.new;
     }
 
+    /// All count as earlier by so much.
+    fn shift(&mut self, by: Time) {
+        let by = ((by / (5 * MS)) as usize).min(119);
+        let early: f64 = self.steps[..by].iter().sum();
+        self.steps.rotate_left(by);
+        self.steps[120 - by..].fill(0.0);
+        self.steps[0] += early;
+    }
+
     /// How long it is best to wait. Each percent of the voice that comes too late is as bad as 15 ms more for all of it.
     fn best(&self) -> Time {
         let all: f64 = self.steps.iter().sum::<f64>().max(1e-9);
@@ -84,6 +93,8 @@ pub struct Ear {
     echo: Option<Echo>,
     /// When the fastest frames came, counted from the time of the voice.
     fastest: VecDeque<(Time, i64)>,
+    /// The same for the last second, all of them.
+    recent: VecDeque<i64>,
     late: Lateness,
     /// The same for the last second only.
     lately: Lateness,
@@ -110,6 +121,7 @@ impl Default for Ear {
             past: VecDeque::from(vec![0; 2 * FRAME]),
             echo: None,
             fastest: VecDeque::new(),
+            recent: VecDeque::new(),
             late: Lateness { steps: [0.0; 120], new: 0.006 },
             lately: Lateness { steps: [0.0; 120], new: 0.02 },
             hold: 0,
@@ -132,6 +144,7 @@ impl Ear {
             (self.next, self.started) = (None, false);
             self.frames.clear();
             self.fastest.clear();
+            self.recent.clear();
         }
         let first = no.saturating_sub(frames.len() as u32 - 1);
         self.next.get_or_insert(first);
@@ -151,6 +164,19 @@ impl Ear {
             self.fastest.push_back((now, at));
             while self.fastest.front().is_some_and(|f| f.0 + 10 * SECOND < now) {
                 self.fastest.pop_front();
+            }
+            // If none was fast for a second, that is how it is now: the way has become longer, or the other phone has lost some sound.
+            // To wait for the old times would only mean that every frame is late.
+            self.recent.push_back(at);
+            if self.recent.len() > 50 {
+                self.recent.pop_front();
+                let best = self.recent.iter().copied().min().unwrap_or(at);
+                if best > self.fastest[0].1 + 100 * MS as i64 {
+                    let by = (best - self.fastest[0].1) as Time;
+                    self.late.shift(by);
+                    self.lately.shift(by);
+                    self.fastest = VecDeque::from([(now, best)]);
+                }
             }
             let late = (at - self.fastest[0].1) as Time;
             self.late.add(late);
@@ -254,7 +280,9 @@ impl Ear {
         let (delay, aim) = (self.delay(now), self.aim() as i64);
         let far = delay > aim + 120 * MS as i64;
         if self.sound.len() >= AHEAD - TICK && (self.rest == 0 || far) {
-            if delay > aim + 10 * MS as i64 {
+            // If nothing waits behind it, all frames are late, and to hurry would only make a hole.
+            let more = !self.frames.is_empty() || self.sound.len() >= AHEAD;
+            if delay > aim + 10 * MS as i64 && more {
                 self.bend(true, far);
             } else if delay < aim - 10 * MS as i64 {
                 self.bend(false, false);
@@ -375,6 +403,15 @@ mod tests {
     /// The largest step from one sample to the next. The voice itself doesn't get beyond some hundreds.
     fn click(s: &[i16]) -> i32 {
         s.windows(2).map(|w| (i32::from(w[1]) - i32::from(w[0])).abs()).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn lost_time_at_the_other_end_is_not_waited_for() {
+        // The other phone loses 400 ms of sound three times, and what follows has the next numbers.
+        let r = run(2000, 1.0, |f| Some(30 * MS + (f / 500) as Time * 400 * MS));
+        // The holes themselves have to be filled, and not much more.
+        assert!(r.ear.made <= 3 * 40 + 40, "{}", r.ear.made);
+        assert!(*r.delays.last().unwrap() < 1_300_000, "{:?}", r.delays.last());
     }
 
     #[test]

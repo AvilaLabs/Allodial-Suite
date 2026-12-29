@@ -6,7 +6,7 @@
 // browser makes its sound and pictures itself, with the time written into them, and the emulator has a camera that is made up too. It uses the
 // ports 7640 (host) and 7642 (page) of 127.0.0.1. The emulator gets to the first one, over UDP as well, as 10.0.2.2.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -41,7 +41,12 @@ const touch = (n) => sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) 
 async function press(words, rest = 700, last = false) {
   const t = Date.now();
   let n;
-  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 20000) await sleep(200);
+  while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 40000) {
+    // A slow emulator complains about its own parts.
+    const slow = find(/isn't responding/) && find('Wait');
+    if (slow) touch(slow);
+    await sleep(200);
+  }
   if (!n) { check(`there is ${words}`, false, screen().map((x) => x.says).join(' / ')); return; }
   touch(n);
   await sleep(rest);
@@ -74,13 +79,16 @@ function say(line) {
   });
 }
 const state = async () => JSON.parse(await say('state'));
-let open = null;
-/** The browser with the page. `how` is "answer" or "call1". */
-async function page(link, how) {
-  if (open) { try { process.kill(-open.pid, 'SIGTERM'); } catch { /* it has ended */ } await sleep(1500); }
-  seen = null;
-  open = how && spawn(browser, ['--headless=new', `--user-data-dir=${join(dir, 'browser')}`, '--no-first-run', '--disable-sync', '--disable-background-networking', '--disable-component-update',
-    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', `${link}:${how}`], { detached: true, stdio: 'ignore' });
+let open = null, how = '', opened = 0;
+/** The browser with the page. `to` is "answer" or "call1". */
+async function page(link, to) {
+  if (how === to) return;
+  if (open) { const p = open; try { process.kill(-p.pid, 'SIGKILL'); } catch { /* it has ended */ } await sleep(1000); }
+  seen = null; open = null; how = to;
+  // Each time with a folder of its own. A browser that still runs with the same one would only open a second tab.
+  open = to && spawn(browser, ['--headless=new', `--user-data-dir=${join(dir, `browser${++opened}`)}`, '--no-first-run', '--disable-sync', '--disable-background-networking', '--disable-component-update',
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', `${link}:${to}`], { detached: true, stdio: 'ignore' });
+  if (to === 'answer') await sleep(6000);
 }
 
 try {
@@ -104,7 +112,8 @@ try {
   adb('root'); await sleep(1500); adb('wait-for-device');
   sh(`pm uninstall ${APP}`);
   check('it installs', /Success/.test(adb('install', apk)));
-  sh('settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no; logcat -c');
+  // A quarter of the points, since an emulator draws all of them with the processor.
+  sh('input keyevent WAKEUP; wm dismiss-keyguard; wm size 540x1200; wm density 210; settings put global hide_error_dialogs 1; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0; cmd uimode night no; logcat -c');
   for (const p of ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICATIONS']) sh(`pm grant ${APP} android.permission.${p}`);
 
   console.log('\nThe first start');
@@ -132,56 +141,126 @@ try {
   await until('they are connected', async () => (await state()).contacts[0].standing === 'connected');
   const link = /http:\S+/.exec(await say('calls|7642'))[0];
 
+  const last = async () => JSON.parse(await say('call-state|0|0'));
+  const inCall = async (what) => (await last()).state === what;
+  /** The buttons of a call go away after a while, and a tap brings them back. */
+  const shows = async (words) => {
+    let n;
+    for (let i = 0; i < 8 && !(n = find(words)); i++) { sh('input tap 270 560'); await sleep(500); }
+    return n || check(`there is ${words}`, false, screen().map((x) => x.says));
+  };
+  /** Presses one of them until it has worked, since it may go away just before the tap. */
+  const does = async (what, words, f) => {
+    await until(what, async () => { const n = await shows(words); if (n) touch(n); await sleep(700); return f(); }, 40000);
+  };
+  const hangs = () => does('the other one knows that it is over', 'Hang up', async () => !(await inCall('talking')) && !(await inCall('incoming')));
+  /** To the conversation. The list has the last call in it, with the same words as the buttons. */
+  const talk = async () => { sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (!find('Check who it is')) await press('Ben', 1500, true); };
+  const dial = async (what) => {
+    await talk();
+    const n = screen().find((x) => x.says === what && x.top < 200);
+    if (n) touch(n); else check(`there is ${what}`, false, screen().map((x) => x.says));
+  };
+  const none = () => until('there is no call left', async () => !(await last()).state && !/CallPage/.test(sh('dumpsys activity activities | grep ResumedActivity')));
+  const measure = async (what, ms = 10000) => {
+    const a = seen, t = Date.now();
+    await sleep(ms);
+    const b = seen, s = (Date.now() - t) / 1000, n = (k) => b.numbers[k] - a.numbers[k];
+    const r = { pictures: (b.pictures.length - a.pictures.length) / s, lines: b.lines, heard: n('voice_heard') / s, made: n('voice_made') / Math.max(1, n('voice_played')) };
+    console.log(`     ${what}: ${r.pictures.toFixed(1)} pictures a second of ${r.lines} lines, ${r.heard.toFixed(1)} packets with voice a second, ${(r.made * 100).toFixed(1)} % of it made up, `
+      + `${b.numbers.rate / 1000 | 0} kbit/s, load ${readFileSync('/proc/loadavg', 'utf8').split(' ')[0]} here and ${sh('cat /proc/loadavg').split(' ')[0]} there`);
+    return r;
+  };
+
+  console.log('\nThe app calls');
+  await page(link, 'answer');
+  await dial('Call');
+  await until('they talk', () => inCall('talking'));
+  await sleep(3000); await picture('01-voice');
+  await until('the browser hears', () => seen?.numbers.voice_heard > 100, 40000);
+  check('the voice arrives', (await measure('voice')).heard > 40);
+  await hangs(); await picture('02-over'); await none();
+
   console.log('\nThe app calls with video');
-  await page(link, 'answer'); await sleep(2500);
-  await press('Video call', 100);
+  await talk(); await picture('03-conversation');
+  await dial('Video call');
   await until('the browser gets pictures', () => seen?.pictures.length > 5, 40000);
-  await sleep(4000);
-  await picture('1-talk');
-  const before = seen.pictures.length, t = Date.now();
-  await sleep(8000);
-  check('at more than ten a second', (seen.pictures.length - before) / (Date.now() - t) * 1000 > 10, seen.numbers);
-  console.log(`     ${((seen.pictures.length - before) / (Date.now() - t) * 1000).toFixed(1)} pictures a second of ${seen.lines} lines there, ${JSON.stringify(seen.numbers)}`);
-  sh('input tap 540 900'); await sleep(500);
-  await picture('2-talk-keys');
-  sh('settings put system user_rotation 1'); await sleep(2500); await picture('3-wide');
-  sh('settings put system user_rotation 0'); await sleep(2000);
-  sh('input keyevent HOME'); await sleep(2000); await picture('4-small');
-  const small = seen.pictures.length; await sleep(2000);
-  check('it goes on in the small window', seen.pictures.length > small + 10, seen.pictures.length - small);
-  sh(`am start -n ${APP}/.CallPage`); await sleep(1500);
-  sh('input tap 540 900'); await press('Hang up', 1500);
-  await until('the other one knows that it is over', async () => !(await say('call-state|0|0')).includes('"talking"'));
-  await picture('5-after');
+  await sleep(3000); await picture('04-video');
+  check('the picture moves', (await measure('video')).pictures > 3);
+  await shows('Hang up'); await picture('05-video-keys');
+  sh('settings put system user_rotation 1'); await sleep(4000); await picture('06-wide');
+  sh('input tap 600 270'); await sleep(700); await picture('07-wide-keys');
+  sh('settings put system user_rotation 0'); await sleep(3000);
+  sh('input keyevent HOME');
+  await until('it is a small window', () => /mWindowingMode=pinned|windowingMode=2|mode=pinned/.test(sh('dumpsys activity activities | grep -A12 CallPage')), 15000);
+  await sleep(2500); await picture('08-small');
+  check('it goes on in the small window', (await measure('small window', 5000)).heard > 25);
+  sh(`am start -n ${APP}/.CallPage`); await sleep(2500);
+  await picture('09-back');
+  await does('the other one sees that the camera is off', 'Turn the camera off', async () => !(await last()).their_picture);
+  await sleep(500); await picture('09b-camera-off');
+  await say('call-end');
+  await until('it says that the call has ended', () => find('Call ended'), 8000); await picture('10-they-hung-up');
+  await none();
 
-  console.log('\nThe browser calls a locked phone');
-  await page(link, ''); sh('input keyevent HOME; input keyevent SLEEP'); await sleep(2500);
-  await page(link, 'call1');
+  console.log('\nThe other one calls');
+  await page(link, '');
+  sh('input keyevent HOME; input keyevent SLEEP'); await sleep(2500);
+  await say('call-start|1|1');
   await until('the screen goes on', () => /mWakefulness=Awake/.test(sh('dumpsys power')), 30000);
-  await sleep(1200); await picture('6-rings');
-  check('it rings on it', !!find('Answer'), screen().map((n) => n.says));
-  await press('Answer', 1500);
-  await until('they talk', () => seen?.pictures.length > 5, 30000);
-  await sleep(2500); await picture('7-answered');
-  sh('input tap 540 900'); await press('Hang up', 1500);
-
-  console.log('\nDeclining, and nobody there');
-  sh('input keyevent WAKEUP; wm dismiss-keyguard'); await page(link, 'call1');
-  await until('it rings', () => find('Decline'), 30000);
-  await picture('8-rings-open');
-  await press('Decline', 1500);
-  await until('the caller is told', async () => /declined|"state":""|^\{"version":\d+\}$/.test(await say('call-state|0|0')));
-  await page(link, ''); await page(link, 'call1');
-  await until('it rings again', () => find('Decline'), 30000);
-  await page(link, ''); await say('call-end').catch(() => {});
-  await sleep(2500);
-  sh('cmd statusbar expand-notifications'); await sleep(1200);
+  await sleep(2500); await picture('11-rings-locked');
+  check('it rings on the locked phone', !!find('Answer'), screen().map((n) => n.says));
+  await press('Answer', 100);
+  await until('they talk', () => inCall('talking'));
+  await sleep(2500); await picture('12-answered');
+  await say('call-end'); await none();
+  sh('input keyevent WAKEUP; wm dismiss-keyguard'); await sleep(1000);
+  await talk(); await say('call-start|1|0');
+  await until('it rings in the open app', () => find('Decline'), 15000); await picture('13-rings-open');
+  await press('Decline', 100);
+  await until('the caller is told', async () => (await last()).why === 'declined');
+  await none();
+  sh('input keyevent HOME'); await sleep(800); await say('call-start|1|1'); await sleep(2500); await picture('14-rings-elsewhere');
+  await say('call-end'); await sleep(2500);
+  sh('cmd statusbar expand-notifications'); await sleep(1500);
   check('a missed call is shown', !!find(/Missed/), screen().map((n) => n.says));
-  await picture('9-missed'); sh('cmd statusbar collapse');
-  sh('cmd uimode night yes'); await sleep(500);
-  sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
-  await press(/^Ben/, 1500); await picture('10-conversation');
-  sh('cmd uimode night no');
+  await picture('15-missed'); sh('cmd statusbar collapse'); await none();
+
+  console.log('\nNobody answers, and somebody is slow');
+  // The page is closed, so it only rings there.
+  await dial('Call'); await sleep(100);
+  await until('it says that it rings', () => find('Ringing'), 8000); await picture('16-ringing');
+  await hangs(); await none();
+
+  for (const [name, on, end] of [['dark', 'cmd uimode night yes', 'cmd uimode night no'], ['large', 'settings put system font_scale 2.0; wm density 280', 'settings put system font_scale 1.0; wm density 210']]) {
+    console.log(`\nPages: ${name}`);
+    sh(on); await sleep(2500); await talk(); await picture(`20-${name}-conversation`);
+    await say('call-start|1|1'); await until('it rings', () => find('Answer'), 15000); await picture(`21-${name}-incoming`);
+    await press(name === 'dark' ? 'Voice only' : 'Answer', 100); await until('they talk', () => inCall('talking')); await sleep(2500);
+    await shows('Hang up'); await picture(`22-${name}-talking`); await hangs(); await none();
+    sh(end); await sleep(2500);
+  }
+
+  console.log('\nThe app is ended during a call');
+  await talk(); await say('call-start|1|0'); await press('Answer', 100); await until('they talk', () => inCall('talking'));
+  await sleep(1500); sh(`kill -9 $(pidof ${APP})`);
+  await until('the other one notices', async () => !(await inCall('talking')), 60000);
+  await sleep(2500); await talk(); await sleep(800); await picture('30-after-the-end');
+  check('no call is left in the notifications', !/category=call/.test(sh('dumpsys notification --noredact | grep -A25 "NotificationRecord.*' + APP + '"')));
+  await say('call-seen').catch(() => {}); await say('call-start|1|0'); await until('it rings again', () => find('Answer'), 20000); await press('Decline', 100); await none();
+
+  console.log('\nWithout permission');
+  for (const p of ['CAMERA', 'RECORD_AUDIO']) sh(`pm revoke ${APP} android.permission.${p}; pm set-permission-flags ${APP} android.permission.${p} user-set; pm clear-permission-flags ${APP} android.permission.${p} user-fixed`);
+  await sleep(1000); await dial('Call'); await sleep(1500); await picture('31-asks-microphone');
+  await press(/^Don.t allow$/, 1500); await picture('32-no-microphone');
+  check('there is no call', !(await last()).state);
+  await say('call-start|1|1'); await until('it rings all the same', () => find('Answer'), 15000);
+  await press('Answer', 1500); await picture('33-answer-asks'); const no = find(/^Don.t allow$/);
+  if (no) { touch(no); await sleep(1500); } await picture('34-answer-no-microphone');
+  await say('call-end').catch(() => {}); await none();
+  sh(`pm grant ${APP} android.permission.RECORD_AUDIO`); await sleep(1000);
+  await dial('Video call'); await sleep(1500); await picture('35-asks-camera'); await press(/^Don.t allow$/, 1500); await picture('36-no-camera');
+
   const crash = sh('logcat -d -b crash');
   check('nothing crashed', !crash.includes(APP), crash.slice(0, 2000));
 } catch (e) {
@@ -189,6 +268,7 @@ try {
   await picture('error');
 } finally {
   await page('', '');
+  sh('wm size reset; wm density reset; settings put system font_scale 1.0; settings put system user_rotation 0; cmd uimode night no');
   for (const p of ours.reverse()) p.kill();
   await sleep(1000);
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

@@ -92,10 +92,13 @@ async function speak(from) {
   };
   fresh();
   const r = from.getReader();
-  for (let time = 0;;) {
+  for (let time = 0, ahead = Infinity;;) {
     const {value: d, done} = await r.read();
     if (done || over) { if (d) d.close(); break; }
-    arrived = performance.now();
+    // The sound counts its own time evenly. The quickest pieces tell how that fits to the clock here.
+    const own = d.timestamp / 1000;
+    ahead = Math.min(ahead + .02, performance.now() - own);
+    arrived = own + ahead;
     const one = new Float32Array(d.numberOfFrames);
     d.copyTo(one, {planeIndex: 0, format: 'f32-planar'});
     if (small !== thrifty) fresh();
@@ -148,7 +151,7 @@ async function hear() {
 }
 // -- the pictures
 async function film(from) {
-  let encoder, is = '', last = 0, busy = Promise.resolve(), waiting = 0, order, told = 0;
+  let encoder, is = '', last = 0, asked = 0, busy = Promise.resolve(), waiting = 0, order, told = 0;
   const at = new Map();
   const r = from.getReader();
   for (;;) {
@@ -164,7 +167,8 @@ async function film(from) {
       if (!go || waiting > 1 || now - last < 1000 / each - 12) { f.close(); continue; }
       last = now;
       const kind = codec + ' ' + lines, rate = Math.round(bits / 5e4) * 5e4 || 5e4;
-      let key = !!whole;
+      // It takes a moment until it is there, and one is enough.
+      let key = !!whole && now > asked + 300;
       if (!encoder || encoder.state === 'closed' || is.split(' ').slice(0, 2).join(' ') !== kind) {
         if (encoder && encoder.state !== 'closed') encoder.close();
         encoder = new VideoEncoder({error: e => console.log(e.message), output: c => {
@@ -183,6 +187,7 @@ async function film(from) {
       if (encoder.encodeQueueSize < 3) {
         at.set(f.timestamp, now);
         encoder.encode(f, {keyFrame: key});
+        if (key) asked = now;
       }
     } catch (e) { /* the call is over, or there is no such codec */ }
     f.close();
@@ -403,6 +408,13 @@ async function people() {
   }));
 }
 (async () => {
+  // Two of these pages would both send into the same call, and nobody could make anything of it.
+  if (navigator.locks) {
+    const told = setTimeout(() => { $('problem').textContent = 'Calls are already open in another tab.'; }, 500);
+    await new Promise(ok => { navigator.locks.request('calls', () => { ok(); return new Promise(() => {}); }); });
+    clearTimeout(told);
+    $('problem').textContent = '';
+  }
   worker();
   people().catch(e => { $('problem').textContent = e.message; });
   setInterval(() => { if (!now.state) people().catch(() => {}); }, 3000);

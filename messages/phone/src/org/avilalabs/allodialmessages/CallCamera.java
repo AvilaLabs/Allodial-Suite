@@ -66,9 +66,14 @@ final class CallCamera {
     private EGLSurface none, own, to;
     private SurfaceTexture picture, ownPlace;
     private int texture, program;
+    /** OpenGL only knows where it is. Without this it would be cleared away in the middle of a call, and all pictures would stand still. */
+    private FloatBuffer points;
     private final float[] matrix = new float[16], turned = new float[16];
     private CallCodec.Encoder encoder;
-    private long last, sent;
+    private long last, sent, asked;
+    /** When the last picture was done, and how long one takes on average. */
+    private long rest, cost, again;
+    private int at;
     private int tries;
 
     /** `trouble` runs if there is no camera to be had. */
@@ -123,18 +128,35 @@ final class CallCamera {
     /** Where to show oneself, or null for nowhere. */
     void own(SurfaceTexture s) {
         on.post(() -> {
-            if (own != null) EGL14.eglDestroySurface(display, own);
-            own = null;
-            if (ownPlace != null && ownPlace != s) ownPlace.release();
-            ownPlace = s;
-            if (s == null || display == null) return;
-            try {
-                EGLSurface x = EGL14.eglCreateWindowSurface(display, config, s, new int[] {EGL14.EGL_NONE}, 0);
-                own = x == EGL14.EGL_NO_SURFACE ? null : x;
-            } catch (IllegalArgumentException e) {
-                // The view is gone already.
+            if (ownPlace != null && ownPlace != s) {
+                lets();
+                ownPlace.release();
             }
+            ownPlace = s;
+            again = 0;
+            shows();
         });
+    }
+
+    private void lets() {
+        if (own == null) return;
+        // The one that was drawn on last would only go with the next one, and until then the view can't have another.
+        EGL14.eglMakeCurrent(display, none, none, context);
+        EGL14.eglDestroySurface(display, own);
+        own = null;
+    }
+
+    /** Makes a surface for one's own picture, and a new one if the view has changed its shape. It doesn't always work at once. */
+    private void shows() {
+        if (ownPlace == null || display == null || System.nanoTime() < again) return;
+        lets();
+        again = System.nanoTime() + 300_000_000;
+        try {
+            EGLSurface x = EGL14.eglCreateWindowSurface(display, config, ownPlace, new int[] {EGL14.EGL_NONE}, 0);
+            own = x == EGL14.EGL_NO_SURFACE ? null : x;
+        } catch (IllegalArgumentException | android.view.Surface.OutOfResourcesException e) {
+            // The view is gone already.
+        }
     }
 
     void end() {
@@ -291,11 +313,12 @@ final class CallCamera {
         GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, v, 0);
         if (v[0] == 0) throw new IllegalStateException();
         GLES20.glUseProgram(program);
-        FloatBuffer points = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer().put(ALL);
+        points = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer().put(ALL);
         points.position(0);
-        int at = GLES20.glGetAttribLocation(program, "at");
-        GLES20.glEnableVertexAttribArray(at);
-        GLES20.glVertexAttribPointer(at, 4, GLES20.GL_FLOAT, false, 16, points);
+        at = GLES20.glGetUniformLocation(program, "m");
+        int corner = GLES20.glGetAttribLocation(program, "at");
+        GLES20.glEnableVertexAttribArray(corner);
+        GLES20.glVertexAttribPointer(corner, 4, GLES20.GL_FLOAT, false, 16, points);
         GLES20.glGenTextures(1, v, 0);
         texture = v[0];
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture);
@@ -314,8 +337,11 @@ final class CallCamera {
         if (over) return;
         EGL14.eglMakeCurrent(display, none, none, context);
         picture.updateTexImage();
+        long now = System.nanoTime();
+        // The voice comes first. A phone that is too slow for all pictures leaves some out, so that at least a third of the time is left for the rest.
+        if (now - rest < (CallSound.isLate() ? 90_000_000 : cost / 2)) return;
         picture.getTransformMatrix(matrix);
-        long now = System.nanoTime(), age = (real ? SystemClock.elapsedRealtimeNanos() : now) - picture.getTimestamp();
+        long age = (real ? SystemClock.elapsedRealtimeNanos() : now) - picture.getTimestamp();
         // Some cameras count from somewhere else.
         long taken = Math.max(last + 1000, now - (age < 0 || age > 300_000_000 ? 40_000_000 : age));
         try {
@@ -325,7 +351,9 @@ final class CallCamera {
         }
         last = taken;
         // Like in a mirror.
-        if (own != null) draw(own, matrix, 0);
+        if (own == null || !draw(own, matrix, 0)) shows();
+        rest = System.nanoTime();
+        cost += (Math.min(rest - now, 200_000_000) - cost) / 8;
     }
 
     private void send(long now, long taken) throws Core.Problem {
@@ -355,7 +383,11 @@ final class CallCamera {
                 sent = taken + 500_000_000;
                 return;
             }
-        } else if (whole) encoder.whole();
+        } else if (whole && now - asked > 300_000_000) {
+            // It takes a few pictures until it comes, and one is enough.
+            encoder.whole();
+            asked = now;
+        }
         encoder.set(bits);
         float[] m = matrix;
         if (frontNow) {
@@ -384,15 +416,15 @@ final class CallCamera {
         if (e != null) to = EGL14.eglCreateWindowSurface(display, config, e.in, new int[] {EGL14.EGL_NONE}, 0);
     }
 
-    private void draw(EGLSurface s, float[] m, long time) {
-        if (s == null || !EGL14.eglMakeCurrent(display, s, s, context)) return;
+    private boolean draw(EGLSurface s, float[] m, long time) {
+        if (s == null || !EGL14.eglMakeCurrent(display, s, s, context)) return false;
         int[] w = new int[1], h = new int[1];
         EGL14.eglQuerySurface(display, s, EGL14.EGL_WIDTH, w, 0);
         EGL14.eglQuerySurface(display, s, EGL14.EGL_HEIGHT, h, 0);
         GLES20.glViewport(0, 0, w[0], h[0]);
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "m"), 1, false, m, 0);
+        GLES20.glUniformMatrix4fv(at, 1, false, m, 0);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         if (time > 0) EGLExt.eglPresentationTimeANDROID(display, s, time);
-        EGL14.eglSwapBuffers(display, s);
+        return EGL14.eglSwapBuffers(display, s);
     }
 }
