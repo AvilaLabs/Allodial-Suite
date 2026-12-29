@@ -3,6 +3,7 @@
 mod common;
 use common::*;
 use suite_pay::chain::Chain;
+use suite_pay::keys::Account;
 use suite_pay::purse::{Asked, Over, Purse, Status};
 use suite_pay::rail::{Bad, Cost, Level, Rail, State, Want, Why};
 use suite_pay::wallet::Wallet;
@@ -466,6 +467,107 @@ fn a_new_phone_hears_of_many_payments() {
         assert_eq!((t.b.purse.payment(id).map(|p| p.who), state(&t.b, id)), (Some(Some(1)), State::Settled));
     }
     t.check();
+}
+
+/// Ana still has an address from two phones ago that nobody has paid yet, and pays to it before she hears of a new one.
+#[test]
+fn an_address_from_two_phones_ago() {
+    let mut t = Two::new();
+    let key = Account::new(&seed(0), 0).address(false, 15);
+    t.w.fund(&key, 100_000);
+    t.mine(1);
+    for generation in [1, 2] {
+        t.b = new_phone("Ben", 1, generation);
+        t.b.sync(&t.w);
+    }
+    t.a.pay(1, 45_000).unwrap();
+    t.a.write();
+    t.a.send(&mut t.w);
+    t.w.mine(1);
+    t.sync();
+    assert_eq!((t.b.have(), t.b.truth(&t.w)), (45_000, 45_000));
+    t.b.write();
+    t.b.restart();
+    t.talk();
+    t.check();
+}
+
+/// Ana raises the fee and loses her phone before Ben hears of it. The new one hears of the first version from him, and the chain has the second.
+#[test]
+fn a_version_that_only_the_lost_phone_knew() {
+    for in_a_block_first in [true, false] {
+        let mut t = Two::rich(100_000);
+        t.w.floor = 8_000;
+        let id = t.a.pay(1, 20_000).unwrap();
+        t.talk();
+        t.a.act(Want::Raise(id), 9_000, None).unwrap();
+        t.a.write();
+        t.a.send(&mut t.w);
+        t.a = new_phone("Ana", 0, 1);
+        if in_a_block_first {
+            t.w.mine(1);
+        }
+        t.sync();
+        t.talk();
+        t.mine(3);
+        for p in [&t.a, &t.b] {
+            assert_eq!(state(p, &id), State::Settled, "{}, {in_a_block_first}", p.name);
+        }
+        assert_eq!(t.a.purse.quote(&Want::Raise(id), Some(20_000)), Err(Why::Over));
+        t.check();
+    }
+}
+
+/// Everything goes to an address outside, with a higher fee later. Then a copy of the notes from in between is put back.
+#[test]
+fn everything_went_out_with_another_fee() {
+    let mut t = Two::rich(100_000);
+    t.w.floor = 8_000;
+    let to = suite_pay::address::taproot(&Account::new(&seed(2), 0).address(false, 0));
+    let id = t.a.act(Want::Out { to, amount: None }, 1_000, None).unwrap();
+    t.a.write();
+    let copy = t.a.disk.clone();
+    t.a.act(Want::Raise(id), 9_000, None).unwrap();
+    let amount = t.a.purse.rail.amount(&id);
+    t.a.write();
+    t.a.send(&mut t.w);
+    t.a.disk = copy;
+    t.a.restart();
+    let mut r = t.a.random();
+    t.a.purse.old_notes(&mut r);
+    t.mine(3);
+    assert_eq!((state(&t.a, &id), t.a.purse.rail.amount(&id)), (State::Settled, amount));
+    t.check();
+}
+
+/// Three phones were lost. How long the fourth takes to start: `cargo test --release -p suite-pay --test two starts -- --nocapture`
+#[test]
+fn starts_after_three_lost_phones() {
+    let mut t = Two::rich(100_000);
+    for generation in 0..4 {
+        if generation > 0 {
+            t.b = new_phone("Ben", 1, generation);
+        }
+        t.sync();
+        t.talk();
+        let begin = std::time::Instant::now();
+        t.b.restart();
+        println!("after {generation} lost phones it starts in {:?}", begin.elapsed());
+        // What it knows from the notes is what comes out of the words.
+        for g in 0..=generation {
+            let account = Account::new(&seed(1), g);
+            for (change, most) in [(false, 20), (true, 20)] {
+                let kept: Vec<u8> = (0..)
+                    .map_while(|n| t.b.disk.get(&format!("pay/k/{g:04}/{}/{n:04}", u8::from(change))))
+                    .flatten()
+                    .copied()
+                    .collect();
+                assert!(kept.len() >= most * 32);
+                assert!(kept.chunks(32).zip(0..).all(|(k, n)| k == account.address(change, n)));
+            }
+        }
+    }
+    assert_eq!((t.b.have(), t.b.purse.rail.generation()), (100_000, Some(3)));
 }
 
 /// Somebody's next phone, with nothing but the words.

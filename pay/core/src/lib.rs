@@ -12,6 +12,7 @@ mod note;
 pub mod peer;
 pub mod purse;
 pub mod rail;
+pub mod tab;
 pub mod tx;
 pub mod wallet;
 

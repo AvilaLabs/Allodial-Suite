@@ -14,8 +14,9 @@ mod common;
 use common::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use suite_pay::chain::Chain;
-use suite_pay::purse::{Asked, Purse, Status};
-use suite_pay::rail::{Id, Notes, Rail, State, Want};
+use suite_pay::purse::{Asked, Purpose, Purse, Status};
+use suite_pay::rail::{Bad, Id, Notes, Rail, State, Want, Why};
+use suite_pay::tab::{Entry, Listed, Nr};
 use suite_pay::tx::{Hash, Tx};
 use suite_pay::wallet::Wallet;
 
@@ -32,6 +33,11 @@ struct Count {
     stops: usize,
     changed: usize,
     claimed: usize,
+    lines: usize,
+    words: usize,
+    settled: usize,
+    tabs: usize,
+    gone: usize,
 }
 
 struct Storm {
@@ -47,6 +53,13 @@ struct Storm {
     generation: [u32; 3],
     /// Which payment each transaction was made for, which request that was for, and who made it.
     made: HashMap<Hash, (Id, Option<Id>, usize)>,
+    /// The newest list at the server, for each of the three.
+    listed: [Vec<(u32, Listed)>; 3],
+    /// Who had to begin again from words or an old copy.
+    hurt: [bool; 3],
+    /// Whose line it was, with its number.
+    lines: BTreeSet<(usize, usize, Nr)>,
+    claims: BTreeSet<Vec<u8>>,
     d: Dice,
     c: Count,
 }
@@ -57,10 +70,10 @@ impl Storm {
         let mut p: Vec<Person> = (0..3).map(|i| Person::new(NAMES[i], i, &w)).collect();
         for (i, x) in p.iter_mut().enumerate() {
             x.dice = Dice(n * 31 + i as u64);
-            let mut r = x.random();
             for j in (0..3).filter(|j| *j != i) {
-                x.purse.contact(j as u32, false, &mut r);
+                x.meet(j as u32, j, false);
             }
+            let mut r = x.random();
             x.purse.tend(&mut r);
             for number in 10..13 {
                 let k = suite_pay::keys::Account::new(&seed(i), 0).address(true, number);
@@ -80,11 +93,18 @@ impl Storm {
             copy,
             generation: [0; 3],
             made,
+            listed: Default::default(),
+            hurt: [false; 3],
+            lines: BTreeSet::new(),
+            claims: BTreeSet::new(),
             d: Dice(n),
             c: Count::default(),
         };
         for i in 0..3 {
             s.p[i].sync(&s.w);
+            for j in (0..3).filter(|j| *j != i && !n.is_multiple_of(4)) {
+                s.p[i].limit(j as u32, 60_000).unwrap();
+            }
             s.flush(i, 0);
         }
         s
@@ -95,7 +115,7 @@ impl Storm {
             if let Some(b) = self.p[i].purse.rail.body(id) {
                 let mut r = suite_core::wire::Reader(&b[8..]);
                 let tx = Tx::read(r.bytes().unwrap()).unwrap();
-                self.made.insert(tx.id(), (*id, y.request, i));
+                self.made.insert(tx.id(), (*id, if let Purpose::Request(r) = y.purpose { Some(r) } else { None }, i));
             }
         }
     }
@@ -127,12 +147,15 @@ impl Storm {
                 body.raw(&c.script[2..]);
             }
             let mut w = suite_core::wire::Writer(vec![6, 1]);
-            w.raw(&[self.d.below(256) as u8; 16]);
-            w.byte(0);
+            let mut id = [0; 16];
+            self.d.fill(&mut id);
+            w.raw(&id);
+            w.raw(&[0; 9]);
             w.num(o.value);
             w.bytes(b"");
             w.bytes(&body.0);
             self.c.claimed += 1;
+            self.claims.insert(w.0.clone());
             self.mail.entry((i, j)).or_default().push(w.0);
         }
     }
@@ -158,6 +181,10 @@ impl Storm {
             self.p[i].purse.handed(n);
         }
         self.p[i].write();
+        if stop == 0 || self.d.chance(30) {
+            // Everything that is in it has left the phone.
+            self.listed[i] = self.p[i].purse.listed();
+        }
         for (_, t) in self.p[i].purse.sends() {
             if !self.d.chance(stop) {
                 self.w.relay(&t);
@@ -191,7 +218,11 @@ impl Storm {
             let n = if all { m.len() } else { self.d.below(m.len() + 1) };
             let some: Vec<Vec<u8>> = m.drain(..n).collect();
             for b in some {
-                let _ = self.p[i].heard(j as u32, &b);
+                let r = self.p[i].heard(j as u32, &b);
+                if self.claims.contains(&b) {
+                    let no = matches!(r, Err(Why::Bad(Bad::Address | Bad::TooMany)));
+                    assert!(no, "a claim that is well made and false: {r:?}");
+                }
                 if self.d.chance(10) {
                     let _ = self.p[i].heard(j as u32, &b);
                 }
@@ -211,6 +242,13 @@ impl Storm {
         };
         let theirs = self.p[i].purse.requests().find(|x| open(x, false)).map(|(id, q)| (*id, q.clone()));
         let mine = self.p[i].purse.requests().find(|x| open(x, true)).map(|x| *x.0);
+        if self.d.chance(55) {
+            for _ in 0..=self.d.below(4) {
+                let amount = 600 + self.d.below(9_000) as u64;
+                self.do_something_on_the_tab(i, other, amount, rate);
+            }
+            return;
+        }
         match self.d.below(12) {
             0..=2 => {
                 let r = self.p[i].act(Want::Pay { who: other, amount }, rate, None);
@@ -241,6 +279,93 @@ impl Storm {
         }
     }
 
+    fn do_something_on_the_tab(&mut self, i: usize, who: u32, amount: u64, rate: u64) {
+        let p = &mut self.p[i];
+        if p.purse.tab(who).is_none_or(|t| t.limits()[0].is_none()) || self.d.chance(3) {
+            let _ = p.limit(who, [30_000, 60_000, 90_000][self.d.below(3)]);
+            return;
+        }
+        let owed = p.purse.owed(who);
+        match self.d.below(20) {
+            0..=9 => {
+                if let Ok(n) = p.line(who, self.d.chance(50), amount) {
+                    self.lines.insert((i, who as usize, n));
+                    self.c.lines += 1;
+                }
+            }
+            10..=13 => {
+                let lines = p.purse.tab(who).and_then(|t| t.lines()).unwrap_or_default();
+                if !lines.is_empty() {
+                    let l = &lines[self.d.below(lines.len())];
+                    self.c.words += usize::from(p.word(who, l.mine, l.id, self.d.chance(40)).is_ok());
+                }
+            }
+            14..=17 => {
+                if let Some(o) = owed.filter(|o| *o < 0) {
+                    let more = if self.d.chance(10) { 700 } else { 0 };
+                    self.c.settled += usize::from(p.settle(who, o.unsigned_abs() + more, rate).is_ok());
+                }
+            }
+            _ => {
+                // What they have said, or else what this phone thinks.
+                let said = p.purse.next_tab(who).and_then(|t| t.said_before()[1]);
+                if let Some(left) = said.or(owed.filter(|_| self.d.chance(15))) {
+                    self.c.tabs += usize::from(p.next(who, left).is_ok());
+                }
+            }
+        }
+    }
+
+    /// Both have the same rows, and the sum is what an own count of them and of the chain gives.
+    fn check_tabs(&mut self, before: &BTreeSet<(usize, usize, u32, Nr)>) {
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            let (a, b) = (&self.p[i].purse, &self.p[j].purse);
+            let (x, y) = (a.tab(j as u32), b.tab(i as u32));
+            let (Some(x), Some(y)) = (x, y) else {
+                assert!(x.is_none() && y.is_none(), "only one of them has a tab");
+                continue;
+            };
+            assert_eq!(x.round, y.round);
+            let (p, q) = (x.ends(), y.ends());
+            assert_eq!(p, [q[1], q[0]], "{} and {} have other rows", NAMES[i], NAMES[j]);
+            let ids: Vec<(usize, Nr)> =
+                [(i, true), (j, false)].iter().flat_map(|(w, m)| x.entries(*m).map(|e| (*w, *e.0))).collect();
+            assert_eq!(ids.len(), ids.iter().collect::<BTreeSet<_>>().len(), "a line is there twice");
+            for (w, o, round, id) in before.iter().filter(|l| l.2 == x.round && [(i, j), (j, i)].contains(&(l.0, l.1)))
+            {
+                assert!(ids.contains(&(*w, *id)), "a line of {} to {} on {round} is gone", NAMES[*w], NAMES[*o]);
+            }
+            self.c.gone += self
+                .lines
+                .iter()
+                .filter(|l| [(i, j), (j, i)].contains(&(l.0, l.1)) && !before.iter().any(|b| (b.0, b.1, b.3) == **l))
+                .count();
+            if !x.open() {
+                assert!(!y.open() && a.owed(j as u32).is_none() && b.owed(i as u32).is_none());
+                continue;
+            }
+            // Each payment for this tab that is in the chain, once, whoever still knows of it.
+            let mut paid: BTreeMap<Id, (bool, i64)> = BTreeMap::new();
+            for (mine, v) in [(true, a.paid_for(j as u32, x.round)), (false, b.paid_for(i as u32, x.round))] {
+                for (id, y, s) in v.filter(|(_, _, s)| s.arrived()) {
+                    assert_eq!(s, State::Settled);
+                    let by = y.mine == mine;
+                    assert!(paid.insert(*id, (by, y.amount as i64)).is_none_or(|o| o == (by, y.amount as i64)));
+                }
+            }
+            let paid: i64 = paid.values().map(|(by_a, n)| if *by_a { *n } else { -n }).sum();
+            assert_eq!(a.owed(j as u32), oracle(x).map(|s| s + paid), "{} and {}", NAMES[i], NAMES[j]);
+            assert_eq!(a.owed(j as u32), b.owed(i as u32).map(|s| -s), "{} and {} have other sums", NAMES[i], NAMES[j]);
+            for (me, other, now) in [(i, j, a), (j, i, b)] {
+                assert!(!now.gave_wrong(other as u32), "an honest phone gives back what isn't ours");
+                if let Some((_, l)) = self.listed[me].iter().find(|l| l.0 == other as u32).filter(|_| !self.hurt[other])
+                {
+                    assert_eq!(now.whole(other as u32, l), [true, true], "{} misses what was in the list", NAMES[me]);
+                }
+            }
+        }
+    }
+
     fn step(&mut self) {
         let i = self.d.below(3);
         if self.off[i] > 0 {
@@ -259,6 +384,7 @@ impl Storm {
                 18 if self.d.chance(25) => {
                     if let Some(c) = self.copy[i].take() {
                         self.c.old += 1;
+                        self.hurt[i] = true;
                         self.p[i].disk = c;
                         self.p[i].restart();
                         let mut r = self.p[i].random();
@@ -287,6 +413,7 @@ impl Storm {
     /// The phone is gone. Another one begins with the words.
     fn lose(&mut self, i: usize) {
         self.c.lost += 1;
+        self.hurt[i] = true;
         self.generation[i] += 1;
         self.copy[i] = None;
         let known = self.d.chance(70).then_some(self.generation[i]);
@@ -294,9 +421,8 @@ impl Storm {
         let (dice, keys) = (self.p[i].dice.clone(), self.p[i].keys.clone());
         let mut n =
             Person { purse: Purse::new(wallet, 200_000), disk: Notes::new(), name: NAMES[i], words: i, dice, keys };
-        let mut r = n.random();
         for j in (0..3).filter(|j| *j != i) {
-            n.purse.contact(j as u32, true, &mut r);
+            n.meet(j as u32, j, true);
         }
         n.write();
         self.p[i] = n;
@@ -326,6 +452,21 @@ impl Storm {
         }
     }
 
+    /// Every line that some phone has now.
+    fn on_phones(&self) -> BTreeSet<(usize, usize, u32, Nr)> {
+        let mut out = BTreeSet::new();
+        for i in 0..3 {
+            for j in (0..3).filter(|j| *j != i) {
+                for t in self.p[i].purse.tab(j as u32).into_iter().chain(self.p[i].purse.next_tab(j as u32)) {
+                    let lines = |mine| t.entries(mine).filter(|e| matches!(e.1, Entry::Line { .. })).map(|e| *e.0);
+                    out.extend(lines(true).map(|n| (i, j, t.round, n)));
+                    out.extend(lines(false).map(|n| (j, i, t.round, n)));
+                }
+            }
+        }
+        out
+    }
+
     fn check(&self) {
         for p in &self.p {
             let b = p.purse.rail.balance();
@@ -343,6 +484,10 @@ impl Storm {
             }
         }
         for p in &self.p {
+            assert!(
+                p.purse.payments().all(|(_, y)| y.purpose != Purpose::Unclear),
+                "an honest phone can show what it was for"
+            );
             for (id, y) in p.purse.payments().filter(|(_, y)| !y.mine && y.who.is_some()) {
                 let Some(b) = p.purse.rail.body(id).filter(|_| p.purse.status(id) == Some(Status::Is(State::Settled)))
                 else {
@@ -391,8 +536,10 @@ fn run(from: u64, to: u64, steps: usize) {
         let r = std::panic::catch_unwind(|| {
             let mut s = Storm::new(n);
             (0..steps).for_each(|_| s.step());
+            let before = s.on_phones();
             s.calm();
             s.check();
+            s.check_tabs(&before);
             s.c
         });
         let c = r.unwrap_or_else(|_| panic!("storm number {n}"));
@@ -406,6 +553,11 @@ fn run(from: u64, to: u64, steps: usize) {
             (&mut all.stops, c.stops),
             (&mut all.changed, c.changed),
             (&mut all.claimed, c.claimed),
+            (&mut all.lines, c.lines),
+            (&mut all.words, c.words),
+            (&mut all.settled, c.settled),
+            (&mut all.tabs, c.tabs),
+            (&mut all.gone, c.gone),
         ] {
             *a += b;
         }

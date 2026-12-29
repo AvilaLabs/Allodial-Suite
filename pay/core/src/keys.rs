@@ -62,6 +62,10 @@ impl Branch {
 
 pub type Mark = [u8; 8];
 
+pub(crate) fn mark(marks: &Key, what: &str, parts: &[&[u8]]) -> Mark {
+    halves(&th(what, &[marks]), parts).0[..8].try_into().expect("eight")
+}
+
 /// It takes as long for a wrong one as for the right one.
 pub(crate) fn same(a: &Mark, b: &Mark) -> bool {
     a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
@@ -117,7 +121,12 @@ impl Account {
 
     /// Eight bytes that only phones with these words can make. Who shows them has got them from us, since they are never on the chain.
     pub(crate) fn mark(&self, what: &str, parts: &[&[u8]]) -> Mark {
-        halves(&th(what, &[&self.at.key]), parts).0[..8].try_into().expect("eight")
+        mark(&self.marks(), what, parts)
+    }
+
+    /// What the marks are made with. No key for money can be worked out from it.
+    pub(crate) fn marks(&self) -> Key {
+        th("allodial-suite/v0/pay/marks", &[&self.at.key])
     }
 
     pub fn address(&self, change: bool, number: u32) -> [u8; 32] {
