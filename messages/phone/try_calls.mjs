@@ -6,7 +6,7 @@
 // browser makes its sound and pictures itself, with the time written into them, and the emulator has a camera that is made up too. It uses the
 // ports 7640 (host) and 7642 (page) of 127.0.0.1. The emulator gets to the first one, over UDP as well, as 10.0.2.2.
 import { readFileSync } from 'node:fs';
-import { APP, adb, begin, check, end, find, inCall, last, none, on, page, picture, press, say, screen, seen, sh, sleep, talk, touch, until } from './calls_setup.mjs';
+import { APP, adb, begin, check, end, find, inCall, isSmall, last, none, on, page, picture, press, say, screen, seen, sh, sleep, talk, touch, until } from './calls_setup.mjs';
 
 try {
   await begin();
@@ -58,8 +58,11 @@ try {
   sh('settings put system user_rotation 1'); await sleep(4000); await picture('06-wide');
   sh('input tap 600 270'); await sleep(700); await picture('07-wide-keys');
   sh('settings put system user_rotation 0'); await sleep(3000);
+  const waits = !!find(/too much to do/);
   sh('input keyevent HOME');
-  await until('it is a small window', () => /mWindowingMode=pinned|windowingMode=2|mode=pinned/.test(sh('dumpsys activity activities | grep -A12 CallPage')), 15000);
+  // Without a picture of theirs it goes to the back like a call with the voice only. try_faults.mjs has a window with a picture.
+  if (waits) console.log('     no small window, since the pictures are given up');
+  else await until('it is a small window', isSmall, 15000);
   await sleep(2500); await picture('08-small');
   check('it goes on in the small window', (await measure('small window', 5000)).heard > 25);
   sh(`am start -n ${APP}/.CallPage`); await sleep(2500);
@@ -78,8 +81,7 @@ try {
   sh('input keyevent HOME; input keyevent SLEEP'); await sleep(2500);
   await say('call-start|1|1');
   await until('the screen goes on', () => /mWakefulness=Awake/.test(sh('dumpsys power')), 30000);
-  await sleep(2500); await picture('11-rings-locked');
-  check('it rings on the locked phone', !!find('Answer'), screen().map((n) => n.says));
+  await until('it rings on the locked phone', () => find('Answer'), 15000); await picture('11-rings-locked');
   await press('Answer', 100);
   await until('they talk', () => inCall('talking'));
   await sleep(2500); await picture('12-answered');

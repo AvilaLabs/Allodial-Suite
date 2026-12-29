@@ -4,13 +4,13 @@
 //   node messages/phone/try_faults.mjs emulator-5554 messages.apk allodial-messages brave-browser [FOLDER]
 //
 // Somebody sends back what comes, so the pictures have to go through the encoder and the decoder. The browser isn't used, and may be any word.
-import { APP, begin, check, end, inCall, picture, say, screen, sh, sleep, talk, touch, until } from './calls_setup.mjs';
+import { APP, begin, check, end, inCall, isSmall, picture, say, screen, sh, sleep, talk, touch, until } from './calls_setup.mjs';
 
 const HERE = `/data/data/${APP}`, LOGS = `/sdcard/Android/data/${APP}/files`;
 const put = (path, text) => { sh(`echo '${text}' > ${path}; chown $(stat -c %u:%g ${HERE}) ${path}; restorecon ${path}`); };
 
 /** A call with these faults, and what the app wrote down about it. */
-async function call(name, faults, seconds) {
+async function call(name, faults, seconds, small = false) {
   put(`${HERE}/no_backup/faults`, `steady 1 ${faults}`);
   sh(`rm -f ${LOGS}/call-*`);
   await talk();
@@ -20,6 +20,11 @@ async function call(name, faults, seconds) {
   await until(`${name}: it is answered`, () => inCall('talking'), 30000);
   // An emulator can do little more than that.
   await say('call-sees|180');
+  if (small) {
+    await sleep(6000);
+    sh('input keyevent HOME');
+    await until('it is a small window', isSmall, 15000);
+  }
   await sleep(seconds * 1000);
   await picture(`fault-${name.replace(/\W+/g, '-')}`);
   await say('call-end');
@@ -50,7 +55,7 @@ try {
   await talk();
   await until('they find each other again', async () => (await say('state')).includes('connected'));
 
-  await call('nothing fails', '', 12);
+  await call('nothing fails', '', 12, true);
   let o = await call('the encoder fails once', 'make 1', 12);
   check('it was made to fail', has(o, /made to fail: make/));
   o = await call('the encoder fails three times', 'make 3', 20);

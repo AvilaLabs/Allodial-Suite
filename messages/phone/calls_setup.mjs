@@ -107,6 +107,8 @@ export const last = async () => JSON.parse(await say('call-state|0|0'));
 export const inCall = async (what) => (await last()).state === what;
 /** To the conversation. The list has the last call in it, with the same words as the buttons. */
 export const talk = async () => { sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (!find('Check who it is')) await press('Ben', 1500, true); };
+/** Whether the call is a small window in the corner of other apps. */
+export const isSmall = () => /mWindowingMode=pinned|windowingMode=2|mode=pinned/.test(sh('dumpsys activity activities | grep -A12 CallPage'));
 export const on = async () => ['calling', 'rings', 'incoming', 'talking'].includes((await last()).state);
 export const none = () => until('there is no call left', async () => !(await on()) && !/CallPage/.test(sh('dumpsys activity activities | grep ResumedActivity')));
 
