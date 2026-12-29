@@ -9,7 +9,7 @@ await live('touch', 7553, async (w) => {
   const T = (type, x, y) => p.c('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] }), tap = async (at, hold = 20) => { await T('touchStart', ...at); await sleep(hold); await T('touchEnd'); await sleep(320); };
   const slide = async (a, b) => { await T('touchStart', ...a); for (let i = 1; i <= 12; i++) { await T('touchMove', a[0] + (b[0] - a[0]) * i / 12, a[1] + (b[1] - a[1]) * i / 12); await sleep(16); } await T('touchEnd'); await sleep(250); };
   await tap(await s.at('B8')); w.same('a tap selects', await s.sel(), 'B8 B8');
-  await slide([200, 600], [200, 300]); w.check('a finger scrolls', await p.js(`${V}.grid.y>150`)); w.same('and selects nothing', await s.sel(), 'B8 B8'); await p.js(`${V}.grid.scrollTo(0,0)`); await sleep(80);
+  await slide([200, 600], [200, 300]); w.check('a finger scrolls', await p.js(`${V}.grid.y>150`)); w.same('and selects nothing', await s.sel(), 'B8 B8'); await sleep(400); await p.js(`${V}.grid.scrollTo(0,0)`); await sleep(200);
   const [x, y] = await s.at('B8', 1, 1); await slide([x - 1, y - 1], await s.at('C10')); w.same('the handle takes more', await s.sel(), 'B8 B8:C10');
   await tap(await s.at('B12')); await tap(await s.at('B12')); w.same('a second tap opens it', await p.js(`!!${V}.editing`), true); await p.type('0'); await tap(await s.at('B14')); w.same('and a tap elsewhere keeps it', [await s.val('B12'), await s.sel()], [42750, 'B14 B14']);
   await tap(await s.at('B15'), 700); w.same('staying opens the menu and does nothing else', await p.js(`[!!document.querySelector('.als-menu'),${V}.undos.length]`), [true, 1]); await s.menu('Insert row above'); await sleep(60); w.same('which works', await p.js(`${V}.undos.length`), 2);
