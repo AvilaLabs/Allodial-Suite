@@ -534,7 +534,7 @@ final class Skin {
             }
             int code = k.more[i];
             if (code < 0) {
-                Drawable d = code == Plan.SETTINGS ? of.gear : Set.hand(of.getContext()) == 0 ? of.right : of.wide;
+                Drawable d = code == Plan.SETTINGS ? of.gear : code == Plan.PHONES ? of.board : Set.hand(of.getContext()) == 0 ? of.right : of.wide;
                 d.setTint(on ? tone.onAccent : tone.ink);
                 icon(c, d, at, y, 24 * dp, a);
                 d.setTint(tone.ink);

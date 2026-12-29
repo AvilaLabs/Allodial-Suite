@@ -32,6 +32,11 @@ final class Keys extends View {
         void settings();
 
         void hand(int side);
+
+        /** To the keyboard of the phone, where that is another one. */
+        void phones();
+
+        boolean another();
     }
 
     /** For the page where given sentences are typed: where the finger was, in keys. */
@@ -66,7 +71,7 @@ final class Keys extends View {
     Tone tone;
     private Skin skin;
     private int tint;
-    Drawable delete, smile, lock, gear, left, right, wide, go, send, find, done, next;
+    Drawable delete, smile, lock, gear, board, left, right, wide, go, send, find, done, next;
 
     /** The corner of the first letter, and the size of a key. */
     float x0, y0, w, h, dp;
@@ -119,6 +124,7 @@ final class Keys extends View {
         smile = icon(R.drawable.i_smile, tone.mid);
         lock = icon(R.drawable.i_lock, tone.dim);
         gear = icon(R.drawable.k_gear, ink);
+        board = icon(R.drawable.k_keys, ink);
         left = icon(R.drawable.k_left, ink);
         right = icon(R.drawable.k_right, ink);
         wide = icon(R.drawable.k_wide, ink);
@@ -181,7 +187,7 @@ final class Keys extends View {
     }
 
     private int planned() {
-        return typist.page * 100 + (digits() ? 50 : 0) + typist.kind * 10 + Set.hand(getContext());
+        return typist.page * 100 + (digits() ? 50 : 0) + typist.kind * 10 + Set.hand(getContext()) + Set.money(getContext()) * 1000;
     }
 
     private void plan() {
@@ -189,7 +195,7 @@ final class Keys extends View {
         if (is == made && plan != null || getWidth() == 0) return;
         made = is;
         stale = true;
-        plan = new Plan(typist.page, digits(), typist.kind);
+        plan = new Plan(typist.page, digits(), typist.kind, around.another(), Set.money(getContext()));
         int hand = flat() ? 0 : Set.hand(getContext());
         // A hand's width at most, on tablets and on phones that lie on their side
         float all = getWidth(), use = Math.min(all, flat() ? 700 * dp : 600 * dp);
@@ -306,6 +312,7 @@ final class Keys extends View {
     }
 
     private void down(MotionEvent e, int i) {
+        typist.same();
         // The next finger settles what the ones before it have begun.
         for (Finger f : fingers) {
             if (f.id < 0) continue;
@@ -642,6 +649,7 @@ final class Keys extends View {
             case Plan.ENTER -> typist.enter();
             case Plan.TO_EMOJI -> around.emoji();
             case Plan.SETTINGS -> around.settings();
+            case Plan.PHONES -> around.phones();
             case Plan.HAND -> around.hand(Set.hand(getContext()) == 0 ? 2 : 0);
             default -> { }
         }
@@ -793,6 +801,7 @@ final class Keys extends View {
 
     private void use(int is, boolean held) {
         if (is == NOTHING || is == -1) return;
+        typist.same();
         if (is < 0) {
             typist.pick(-2 - is);
             return;

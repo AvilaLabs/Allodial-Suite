@@ -28,6 +28,8 @@ final class Typist {
     final Core core;
     private final Context on;
     Face face = () -> { };
+    /** The text itself, if the field is in the same app. Then nobody tells what changed there, and it is looked at before each touch. */
+    java.util.function.Supplier<android.text.Editable> near;
     private InputConnection to;
     private EditorInfo info = new EditorInfo();
 
@@ -152,7 +154,34 @@ final class Typist {
             }
             for (int i = 0; i < was.length; i++) if (was[i] == stop && now - when[i] < 700 && when[i] > 0) return;
         }
-        // Somebody put it elsewhere, or the app changed its text.
+        away(start, stop);
+    }
+
+    /** Whether everything still stands in the field as this one left it. An app can empty it, or make one sign of two. */
+    void same() {
+        if (near == null || to == null || quiet) return;
+        android.text.Editable t = near.get();
+        int a = android.text.Selection.getSelectionStart(t), b = android.text.Selection.getSelectionEnd(t);
+        if (a < 0 || b < 0) return;
+        int start = Math.min(a, b), stop = Math.max(a, b);
+        if (start == stop ? stop == end && ends(t, stop) : marked && stop == end) {
+            marked = start != stop;
+            return;
+        }
+        away(start, stop);
+    }
+
+    /** Before `at` is what this one knows. The last of it is enough. */
+    private boolean ends(CharSequence t, int at) {
+        int w = word.length(), n = Math.min(before.length(), 40);
+        if (at < w + n || before.length() == 0 && at > w) return false;
+        for (int i = 0; i < w; i++) if (t.charAt(at - w + i) != word.charAt(i)) return false;
+        for (int i = 0; i < n; i++) if (t.charAt(at - w - n + i) != before.charAt(before.length() - n + i)) return false;
+        return true;
+    }
+
+    /** Somebody put the cursor elsewhere, or the app changed its text. */
+    private void away(int start, int stop) {
         if (open()) to.finishComposingText();
         end = stop;
         marked = start != stop;
@@ -344,7 +373,13 @@ final class Typist {
 
     /** What the word would be if the finger stopped here. Nothing in the field changes yet. */
     boolean preview(float[] way, int n, float tall, boolean large) {
-        if (!open()) core.start(before);
+        // The word before it is over. If this were tried out in its place, what comes out of it later would be this one twice.
+        if (open()) {
+            to.beginBatchEdit();
+            close(" ");
+            to.endBatchEdit();
+        }
+        core.start(before);
         boolean is = core.glide(way, n, shift == LOCKED ? 2 : large ? 1 : 0, tall);
         if (is) {
             core.look();

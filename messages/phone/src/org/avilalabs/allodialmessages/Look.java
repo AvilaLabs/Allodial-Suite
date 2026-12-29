@@ -246,7 +246,8 @@ final class Look {
     };
 
     static EditText field(Context c, String hint, boolean plain) {
-        EditText e = new EditText(c);
+        Field e = new Field((MainActivity) c);
+        e.learns = () -> !plain;
         e.setHint(hint);
         e.setTextSize(16);
         e.setTextColor(c.getColor(R.color.ink));

@@ -45,6 +45,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Where Android leads to from its list of keyboards. -->
+        <activity-alias android:name=".KeyboardPage" android:targetActivity=".MainActivity" android:exported="true" />
         <activity
             android:name=".CallPage"
             android:theme="@style/Call"
@@ -58,6 +60,20 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
         <service android:name=".Calls$CallStay" android:exported="false" android:foregroundServiceType="microphone|camera|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Ends a call that the person has declined" />
+        </service>
+        <!-- The keyboard is in the window of the app and needs none of this. Only for those who want it in other apps too, the settings switch this on, and
+             then Android asks. -->
+        <service
+            android:name="org.avilalabs.allodialkeyboard.Service"
+            android:label="Allodial Keyboard"
+            android:enabled="false"
+            android:exported="true"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
         </service>
         <!-- Only runs for those who want to receive while the app is closed. -->
         <service android:name=".Stay" android:exported="false" android:foregroundServiceType="specialUse">

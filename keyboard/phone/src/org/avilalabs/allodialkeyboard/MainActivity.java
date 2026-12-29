@@ -65,6 +65,12 @@ public final class MainActivity extends Activity {
         b.putString("page", page);
     }
 
+    /** Whoever holds the comma in another app wants the settings, whatever was open here before. */
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.getBooleanExtra("keyboard", false)) show(HOME);
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (page.equals(HOME) && was != ready()) show(HOME);
@@ -128,7 +134,7 @@ public final class MainActivity extends Activity {
 
     /** A keyboard in the page, which writes into this field. */
     Panel panel(LinearLayout below, EditText into) {
-        panel = new Panel(this, core);
+        panel = new Panel(this, core, () -> show(HOME), null);
         into.setShowSoftInputOnFocus(false);
         // Coming back from another app, Android would put its own keyboard over this one, and nothing here would hear of a touch.
         keep(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -145,13 +151,15 @@ public final class MainActivity extends Activity {
         LinearLayout c = Look.column(this);
         int side = Look.dp(this, 22);
         c.setPadding(side, Look.dp(this, 4), side, Look.dp(this, 28));
-        if (deep) {
-            View b = Look.button(this, R.drawable.i_back, getColor(R.color.ink), "Back", () -> show(HOME));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48));
-            p.leftMargin = -Look.dp(this, 14);
-            c.addView(b, p);
-        }
-        Look.add(c, Look.title(this, title), deep ? 4 : 28);
+        // From the first page it leads to whatever was there before, such as the app in which somebody held the comma.
+        View b = Look.button(this, R.drawable.i_back, getColor(R.color.ink), "Back", () -> {
+            if (deep) show(HOME);
+            else moveTaskToBack(true);
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(this, 48), Look.dp(this, 48));
+        p.leftMargin = -Look.dp(this, 14);
+        c.addView(b, p);
+        Look.add(c, Look.title(this, title), 4);
         return c;
     }
 
@@ -209,6 +217,7 @@ public final class MainActivity extends Activity {
         slide(k, "Height", Set.height(this), 80, 130, 5, i -> i + " %", i -> Set.put(this, "height", i));
         choose(k, "Width", Set.hand(this), new String[] {"Full", "For the left hand", "For the right hand"}, i -> Set.put(this, "hand", i));
         flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
+        choose(k, "Money sign", Set.MONEY.indexOf(Set.money(this)), Set.MONEY.split(""), i -> Set.put(this, "money", i));
         flip(k, "Show the key over the finger", null, "preview", true);
         flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
         choose(k, "Color of the ground", Math.min(Set.tint(this), Tone.names().length - 1), Tone.names(), i -> Set.put(this, "tint", i));

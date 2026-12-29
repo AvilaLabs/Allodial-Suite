@@ -28,9 +28,13 @@ final class Panel extends LinearLayout implements Keys.Around {
     private Emoji found;
     private InputConnection to;
     private EditorInfo info;
+    private final Runnable settings, phones;
 
-    Panel(Context c, Core core) {
+    /** `phones` leads to the phone's own keyboard, and is null where this is that one. */
+    Panel(Context c, Core core, Runnable settings, Runnable phones) {
         super(c);
+        this.settings = settings;
+        this.phones = phones;
         setOrientation(VERTICAL);
         setBackgroundColor(Tone.of(c).ground);
         // Two thumbs do two things at once only among the keys.
@@ -41,13 +45,12 @@ final class Panel extends LinearLayout implements Keys.Around {
         place.addView(keys);
         addView(place);
         setOnApplyWindowInsetsListener((v, in) -> {
-            bars(in);
+            bars(in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout()));
             return in;
         });
     }
 
-    private void bars(WindowInsets in) {
-        Insets b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+    void bars(Insets b) {
         if (b.bottom != keys.bottom()) {
             keys.bottom(b.bottom);
             // This often comes in the middle of the very first layout. What is around the keys then keeps the height it had before, and the
@@ -209,9 +212,11 @@ final class Panel extends LinearLayout implements Keys.Around {
         return false;
     }
 
-    @Override public void settings() {
-        getContext().startActivity(new android.content.Intent(getContext(), MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
+    @Override public void settings() { settings.run(); }
+
+    @Override public void phones() { phones.run(); }
+
+    @Override public boolean another() { return phones != null; }
 
     @Override public void hand(int side) {
         Set.put(getContext(), "hand", side);
