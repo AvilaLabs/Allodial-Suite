@@ -123,13 +123,14 @@ Mail.ui = (() => {
   }
 
   const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), midnight = (n = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d.getTime(); };
+  const MONTHS = Array.from({ length: 12 }, (_, m) => new Date(2020, m, 15).toLocaleDateString('en-GB', { month: 'short' })); // asking for each row takes longer than drawing it
   /** Short, for a list. */
   function short(t) {
     if (!t) return '';
     const d = new Date(t);
     if (t >= midnight() && t < midnight(1)) return time(t);
     if (t >= midnight(-6) && t < midnight()) return d.toLocaleDateString('en', { weekday: 'short' });
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`}`;
   }
   const long = (t) => (t ? `${new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}, ${time(t)}` : 'No date');
   const size = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`);
