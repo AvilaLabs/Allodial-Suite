@@ -43,6 +43,9 @@ fn script(kind: u8) -> (Vec<Vec<u8>>, usize) {
 pub fn demo(kind: u8) -> Option<(Play, usize)> {
     let start = Start { kind, version: VERSION, begins: Begins::Sender, dice: [6; 32] };
     let start = if kind == EIGHT { Start { begins: Begins::Other, ..start } } else { start };
+    if has_rounds(kind) {
+        return round(kind);
+    }
     let mut p = Play::new(start, 0, 0);
     let owns = [&A, &B];
     let first = p.first()?;
@@ -90,16 +93,55 @@ pub fn demo(kind: u8) -> Option<(Play, usize)> {
     Some((p, from))
 }
 
+/// A round in which a few words are found, that are long and that everybody knows.
+fn round(kind: u8) -> Option<(Play, usize)> {
+    let secret = [DEMO[usize::from(kind - SIX)]; 32];
+    let mut p = Play::new(Start::new(kind, Begins::Sender, &secret, secret), 0, 0);
+    p.make(1, p.answer(1, &B)?, &B)?;
+    p.make(0, p.answer(0, &secret)?, &secret)?;
+    p.begin_round(1, &B, 0)?;
+    p.make(1, p.round_over(1, &B, 1 << 20, 0)?, &B)?;
+    p.begin_round(0, &secret, 0)?;
+    let mut words: Vec<String> = {
+        let Some(Game::Words(w)) = &p.game else { return None };
+        w.known().filter(|w| (4..=6).contains(&w.len())).collect()
+    };
+    words.sort_by_key(|w| std::cmp::Reverse(w.len()));
+    // Not two of the same kind, like a word with an S behind it.
+    let mut some: Vec<String> = vec![];
+    for w in words {
+        if some.len() < 3 && !some.iter().any(|s| s[..3] == w[..3] || s[1..4] == w[1..4]) {
+            some.push(w);
+        }
+    }
+    for w in &some {
+        p.find(0, w, 5000);
+    }
+    p.make(0, p.round_over(0, &secret, 1 << 20, 0)?, &secret)?;
+    p.seen = p.order.len();
+    let from = p.order.len() - 1;
+    Some((p, from))
+}
+
+/// Seeds with letters that look good in a small drawing.
+const DEMO: [u8; 4] = [1; 4];
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn all_are_there() {
-        for kind in FOUR..=FIVE {
+        for kind in FOUR..=BLOCKS {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());
+            if has_rounds(kind) {
+                let v = p.view(0, &[DEMO[usize::from(kind - SIX)]; 32], None);
+                let of = |k| &v.iter().find(|(n, _)| *n == k).unwrap().1;
+                println!("{} {}", of("letters"), of("mine"));
+                assert_eq!(of("mine").split(' ').count(), 3);
+            }
         }
         assert_eq!(demo(CHESS).unwrap().0.end().unwrap().why, "mate");
         assert_eq!(demo(FOUR).unwrap().0.end().unwrap().why, "row");

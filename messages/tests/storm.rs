@@ -17,7 +17,7 @@ use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::device::{Answer, Request, SoftDevice};
-use suite_messages::games::{Begins, Lanes};
+use suite_messages::games::{has_rounds, Begins, Lanes};
 use suite_messages::phone::{Body, Given, How, Note, Phone, Proof, Standing, State};
 use suite_messages::pool::DAY;
 use suite_messages::tree::CHAT;
@@ -390,11 +390,23 @@ impl World {
         };
         if open.is_empty() || d.below(12) == 0 {
             let begins = Begins::from(d.below(3) as u8).unwrap();
-            let kind = 1 + d.below(9) as u8;
+            let kind = 1 + d.below(13) as u8;
             self.with(a, |p, now, r| p.start_game(n, kind, begins, now, r).unwrap());
             return;
         }
         let (id, kind, view) = &open[d.below(open.len())];
+        if has_rounds(*kind) {
+            // The program ends a round by itself when the time is over, also if nobody looks at it.
+            return self.with(a, |p, now, _| {
+                p.rounds_over(now, now * 1000, false);
+                if view.contains(&("phase", "ready".into())) {
+                    return p.begin_round(n, *id, now, now * 1000).unwrap();
+                }
+                let words = &view.iter().find(|(k, _)| *k == "words").unwrap().1;
+                let words: Vec<&str> = words.split(' ').collect();
+                p.find_word(n, *id, words[d.below(words.len())], now * 1000).unwrap();
+            });
+        }
         self.with(a, |p, now, _| {
             if view.contains(&("phase", "place".into())) {
                 return p.hide(n, *id, [d.below(6) as u8, 10, 20, 30, 40 + d.below(9) as u8], now).unwrap();

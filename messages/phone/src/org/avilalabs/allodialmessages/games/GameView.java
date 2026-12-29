@@ -27,6 +27,8 @@ abstract class GameView extends View {
     JSONObject e = new JSONObject(), v = new JSONObject();
     /** Where a move goes, as hex. */
     Consumer<String> out = m -> { };
+    /** The other one's name, on the whole screen. */
+    String who = "";
     /** Told when the buttons under the board have to change. */
     Runnable changed = () -> { };
     Tones tones;
@@ -50,6 +52,21 @@ abstract class GameView extends View {
 
     /** What stays free beside it on the whole screen. */
     float margin() { return 14 * d; }
+
+    /** True if it wants all the room there is, and lays everything out in it by itself. The buttons then lie over its lower end. */
+    boolean whole() { return false; }
+
+    /** A picture of it is made for both, so it calls us by our name. Null when that is done. */
+    void picture(String me) { }
+
+    /** True while nothing but the game is to be seen, not even the words and buttons under it. */
+    boolean alone() { return false; }
+
+    /** Whether it can be drawn with what was made for another size, until that is made anew. */
+    boolean scales() { return false; }
+
+    /** How high those are. */
+    int foot;
 
     /** True if it lies on its side in a card. */
     boolean lies() { return false; }
@@ -164,7 +181,7 @@ abstract class GameView extends View {
 
     @Override protected final void onSizeChanged(int w, int h, int a, int b) {
         if (w <= 0 || h <= 0) return;
-        ready = false;
+        ready &= scales();
         int n = ++asked;
         MAKERS.execute(() -> {
             synchronized (this) {
@@ -173,8 +190,8 @@ abstract class GameView extends View {
             }
             on.main.post(() -> {
                 if (n != asked) return;
+                if (!ready) shown = Look.moves() ? 0 : 1;
                 ready = true;
-                shown = Look.moves() ? 0 : 1;
                 wake();
             });
         });

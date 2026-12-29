@@ -33,6 +33,11 @@ pub fn clock() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+/// The same in milliseconds.
+pub fn clock_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
 /// The time to the next block. It is drawn so that nobody can tell from the last ones when the next one comes, and it
 /// is `mean` on average.
 fn pause(mean: f64) -> Duration {
@@ -87,9 +92,14 @@ impl Shared {
             }
             let changed = was != l.good;
             drop(l);
+            let mut p = self.phone.lock().unwrap_or_else(|e| e.into_inner());
             if changed {
-                self.phone.lock().unwrap_or_else(|e| e.into_inner()).version += 1;
+                p.version += 1;
             }
+            // A round goes on without a host and without its page. Its end is written down with the next change if that fails now.
+            p.rounds_over(clock(), clock_ms(), false);
+            let _ = turn.save(&mut p);
+            drop(p);
             self.news.notify_all();
             if self.sleep(next) {
                 return;

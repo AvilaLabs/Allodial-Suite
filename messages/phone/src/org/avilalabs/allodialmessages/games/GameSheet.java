@@ -94,9 +94,12 @@ final class GameSheet extends Sheet {
         LinearLayout who = Look.row(on);
         who.setBackground(Look.round(on.getColor(R.color.on), Look.dp(on, 24)));
         begins = 0;
-        String[] names = {talk.name() + " begins", "I begin", "Toss a coin"};
-        TextView[] all = new TextView[3];
-        for (int i = 0; i < 3; i++) {
+        // Where each plays a round of their own nobody begins. The letters can be six or seven there.
+        boolean rounds = Games.rounds(kind);
+        String[] names = rounds ? kind == Games.SIX ? new String[] {"Six letters", "Seven letters"} : new String[0]
+            : new String[] {talk.name() + " begins", "I begin", "Toss a coin"};
+        TextView[] all = new TextView[names.length];
+        for (int i = 0; i < all.length; i++) {
             int k = i;
             all[i] = Look.weight(Look.text(on, names[i], 14, R.color.ink), 500);
             all[i].setGravity(Gravity.CENTER);
@@ -112,10 +115,12 @@ final class GameSheet extends Sheet {
             Look.add(who, all[i], 0, 0, 1);
         }
         choose(all);
-        Look.add(in, who, 18);
-        Look.add(in, Look.pill(on, Look.FULL, "Play", () -> {
+        if (names.length > 0) Look.add(in, who, 18);
+        Look.add(in, Look.pill(on, Look.FULL, rounds ? "Send" : "Play", () -> {
             close();
-            GamePage.start(on, talk.n, kind, begins, talk.name(), e -> on.push(new GamePage(on, talk.n, e, talk.name(), null)));
+            // The letters come from both phones, so there is nothing to see until the other one has answered.
+            if (rounds) on.command("game", talk.n, kind + begins, 0);
+            else GamePage.start(on, talk.n, kind, begins, talk.name(), e -> on.push(new GamePage(on, talk.n, e, talk.name(), null)));
         }), 12);
         Look.rise(in, 8);
     }

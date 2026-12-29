@@ -66,6 +66,7 @@ final class GameCard extends LinearLayout {
         if (kind == 0) return;
         if (board == null) {
             board = Games.view(on, kind);
+            board.who = who;
             int w = wide(on);
             place.addView(board, new FrameLayout.LayoutParams(w, Math.round(w * board.cardHigh())));
             board.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);

@@ -96,4 +96,5 @@ Sharing with other people comes after that.
 
 ## License
 
-[AGPL v3 or later](LICENSE). The Inter font is under the [SIL Open Font License](web/font/inter-LICENSE.txt).
+[AGPL v3 or later](LICENSE). The Inter font is under the [SIL Open Font License](web/font/inter-LICENSE.txt), and the words for the
+games come from [SCOWL and ENABLE](messages/words/LICENSE.txt).

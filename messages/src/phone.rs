@@ -1298,6 +1298,10 @@ impl Phone {
         let e = self.contacts[i].entry(&game).filter(|e| e.play.is_some());
         let side = e.ok_or("This game isn't here any more.")?.side();
         let own = self.own(i, &game);
+        let rounds = e.and_then(|e| e.play.as_ref()).is_some_and(|p| games::has_rounds(p.start.kind));
+        if rounds && !m.is_empty() {
+            return Err("This game is played in rounds.");
+        }
         self.make_move(i, &game, side, m.to_vec(), &own, now).ok_or("The rules don't allow this now.")?;
         self.after_move(i, &game, side, &own, now);
         let play = self.contacts[i].entry_mut(&game).and_then(|e| e.play.as_mut());
@@ -1311,6 +1315,10 @@ impl Phone {
 
     fn make_move(&mut self, i: usize, game: &Id, side: usize, m: Vec<u8>, own: &Key, now: u64) -> Option<()> {
         let sent = self.contacts[i].entry_mut(game)?.play.as_mut()?.make(side, m, own)?;
+        self.tell_move(i, game, sent, own, now)
+    }
+
+    fn tell_move(&mut self, i: usize, game: &Id, sent: Sent, own: &Key, now: u64) -> Option<()> {
         let id = hash("game-move", &[own, &sent.number.to_be_bytes()])[..16].try_into().expect("16");
         let r = self.push_as(i, id, What::Move { game: *game, sent }, now);
         let p = self.contacts[i].entry_mut(game)?.play.as_mut()?;
@@ -1347,6 +1355,48 @@ impl Phone {
     pub fn hide(&mut self, n: u32, game: Id, fleet: [u8; 5], now: u64) -> Result<(), Problem> {
         let own = self.own(self.at(n)?, &game);
         self.play(n, game, &games::hidden(&own, &fleet).ok_or("The ships don't fit like this.")?, now)
+    }
+
+    /// Begins a round against the clock. `ms` is the time by the clock of this phone, in milliseconds.
+    pub fn begin_round(&mut self, n: u32, game: Id, now: u64, ms: u64) -> Result<(), Problem> {
+        let i = self.at(n)?;
+        let own = self.own(i, &game);
+        let e = self.contacts[i].entry_mut(&game).ok_or("This game isn't here any more.")?;
+        let side = e.side();
+        let sent =
+            e.play.as_mut().and_then(|p| p.begin_round(side, &own, ms)).ok_or("This round has begun already.")?;
+        self.tell_move(i, &game, sent, &own, now);
+        self.after_move(i, &game, side, &own, now);
+        self.watched(n, &game)
+    }
+
+    /// Notes a word that was found in a round. False if it doesn't count.
+    pub fn find_word(&mut self, n: u32, game: Id, word: &str, ms: u64) -> Result<bool, Problem> {
+        let i = self.at(n)?;
+        let e = self.contacts[i].entry_mut(&game).ok_or("This game isn't here any more.")?;
+        let side = e.side();
+        let good = e.play.as_mut().is_some_and(|p| p.find(side, word, ms));
+        if good {
+            self.keep(i, &game);
+        }
+        Ok(good)
+    }
+
+    /// Ends the rounds whose time is over, also those that nobody came back to. `asked` is for the page of a round, which ends it
+    /// at once. Otherwise the last word gets the moment that it needs to be noted.
+    pub fn rounds_over(&mut self, now: u64, ms: u64, asked: bool) {
+        let more = if asked { 0 } else { games::LATE };
+        for i in 0..self.contacts.len() {
+            let over = |e: &Entry, own: &Key| e.play.as_ref()?.round_over(e.side(), own, ms, more);
+            let on = self.contacts[i].log.values().filter(|e| over(e, &[0; 32]).is_some());
+            for (game, side) in on.map(|e| (e.id, e.side())).collect::<Vec<_>>() {
+                let own = self.own(i, &game);
+                let m = self.contacts[i].entry(&game).and_then(|e| over(e, &own));
+                if m.is_some_and(|m| self.make_move(i, &game, side, m, &own, now).is_some()) {
+                    self.after_move(i, &game, side, &own, now);
+                }
+            }
+        }
     }
 
     /// The person has watched the moves up to here.
@@ -1417,7 +1467,9 @@ impl Phone {
             self.push_lanes(i, *game, lanes, now, random);
         }
         let p = self.contacts[i].entry(game)?.play.as_ref()?;
-        if p.order.len() > steps && (p.turn(side, &own) || (done && p.end().is_some() && p.counted > 0)) {
+        if p.order.len() > steps
+            && ((p.turn(side, &own) && !p.just_begun()) || (done && p.end().is_some() && p.counted > 0))
+        {
             self.contacts[i].unread += 1;
         }
         Some(())
