@@ -2,6 +2,7 @@
 // lock of the emulator is changed.
 //
 //   node handover/try.mjs emulator-5554 allodial-suite-emulator.apk messages.apk allodial-messages [FOLDER]
+// With LAST=1 it begins at the Drive that isn't ours.
 //
 // Both are builds for the emulator. They are signed here with one key that is thrown away afterwards, as an app only gives something to another one that
 // has the same certificate. The fourth is the program from messages/run, and with a folder there are pictures.
@@ -108,8 +109,9 @@ const clear = (app) => { sh(`am force-stop ${app}; pm clear ${app}`); };
 // ---- other apps, made here
 
 /** `gives` is what its page answers with, as an expression in Java. */
+let fakes = 0;
 function fake(name, label, key, gives) {
-  const at = join(dir, `${label.replace(/ /g, '')}-${key}`), src = join(at, 'src'), run = (p, a, cwd = at) => execFileSync(p, a, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, JAVA_HOME: JDK } });
+  const at = join(dir, `${label.replace(/ /g, '')}-${key}-${++fakes}`), src = join(at, 'src'), run = (p, a, cwd = at) => execFileSync(p, a, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, JAVA_HOME: JDK, PATH: `${JDK}/bin:${process.env.PATH}` } });
   mkdirSync(src, { recursive: true }); mkdirSync(join(at, 'classes'));
   writeFileSync(join(at, 'AndroidManifest.xml'), `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${name}"><queries><package android:name="${DRIVE}"/><package android:name="${MESSAGES}"/></queries>
     <application android:label="${label}"><activity android:name=".MainActivity" android:exported="true"/><activity android:name=".Give" android:exported="true"/></application></manifest>`);
@@ -166,7 +168,15 @@ try {
   /** Messages from its first page to the one where the key is asked for. */
   const toKey = async () => {
     await startMessages(); await press('I want to invite somebody'); await press('Paste the code'); await press(/^The whole message/);
-    for (let i = 0; i < code.length; i += 100) sh(`input text '${code.slice(i, i + 100)}'`);
+    // A busy emulator can lose letters that the test types, and then the code is no code.
+    for (let k = 0; k < 3; k++) {
+      for (let i = 0; i < code.length; i += 100) sh(`input text '${code.slice(i, i + 100)}'`);
+      await sleep(600);
+      const is = screen().find((n) => n.says.includes('allohost1') || n.says.length > 60 && /^[a-z0-9]+$/.test(n.says))?.says;
+      if (is === code) break;
+      console.log(`     the code arrived with ${is?.length ?? 0} of ${code.length} letters`);
+      sh('input keycombination 113 29; input keyevent DEL');
+    }
     await press('Use it', 1500); const field = await sees('there is a field for the name', /^(Your name|Ana)$/); sh(`input tap ${field.x} ${field.y}`); await sleep(700); if (!find('Ana')) sh('input text Ana'); await sleep(600);
     if (!find('Next')) await back();
     await press('Next', 1500); await sees('it needs a key', 'All you need now is a key');
@@ -179,6 +189,7 @@ try {
   const [d, m] = [sign(driveApk, 'one'), sign(messagesApk, 'one')];
   install(d); adb('reverse', `tcp:${port}`, `tcp:${port}`);
 
+  if (process.env.LAST) sh(`locksettings set-pin ${PIN}`); else {
   console.log('-- without a screen lock');
   await startDrive(); await typeInDrive(WORDS); await sleep(1000);
   check('nothing is kept', kept(DRIVE) === 0, kept(DRIVE));
@@ -230,6 +241,7 @@ try {
   // With both it is one of ours, and one of a later version may ask in a way that this one doesn't know.
   swap(MESSAGES, fake(MESSAGES, 'Allodial Messages', 'one', 'new byte[100]'));
   sh('logcat -c'); sh(`am start -W -S -n ${MESSAGES}/.MainActivity --es to ${DRIVE} --ei version 2`); await sleep(2000); check('a later question gets a no', told() === 'result 0 nothing', told()); check('and the part is still there', kept(DRIVE) === size);
+  }
 
   console.log('-- a Drive that isn\'t ours');
   swap(MESSAGES, m); swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'two', 'new byte[100]')); await toKey();

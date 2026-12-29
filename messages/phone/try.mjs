@@ -3,7 +3,8 @@
 //   node messages/phone/try.mjs emulator-5554 messages.apk allodial-messages [FOLDER]
 //
 // The second file is the build for the emulator, the third the program from messages/run. With a folder it also puts a picture of
-// each page there, light and dark. It wants an emulator that `adb root` works in, and never touches anything else that is connected.
+// each page there, light and dark. With LOOKS=1 it leaves out what comes between writing and those pages. It wants an emulator that
+// `adb root` works in, and never touches anything else that is connected.
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -47,7 +48,7 @@ function everything() {
     // Words with quotes in them stand between single ones.
     const at = (k) => { const m = new RegExp(` ${k}=(?:"([^"]*)"|'([^']*)')`).exec(n); return words(m?.[1] ?? m?.[2] ?? ''); };
     const [a, b, c, d] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(n).slice(1).map(Number);
-    return { key: at('class').endsWith('Keyboard$Key'), says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', left: a, top: b, right: c, low: d };
+    return { key: at('class').endsWith('Keyboard$Key'), says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', on: [at('selected'), at('checked')].includes('true'), left: a, top: b, right: c, low: d };
   }).filter((n) => n.says && n.right > n.left && n.low > n.top);
 }
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
@@ -67,9 +68,10 @@ async function press(words, rest = 700, last = false) {
   while (!(n = last ? screen().filter((x) => x.says === words).pop() : find(words)) && Date.now() - t < 20000 * (process.env.PATIENCE || 1)) await sleep(200);
   if (!n) { check(`there is ${words}`, false, screen().map((x) => x.says).join(' / ')); return; }
   // On a busy computer the finger comes up so late that Android takes it for a long press. Then it taps again, as anybody would.
-  const seen = () => JSON.stringify(screen().map((x) => [x.says, x.left, x.top]));
+  const seen = () => JSON.stringify(screen().map((x) => [x.says, x.left, x.top, x.on]));
   let i = 0;
-  for (const was = process.env.PATIENCE && seen(); ; i++) { touch(n); await sleep(rest); if (!was || i > 2 || seen() !== was) break; }
+  // What is chosen already stays as it is, such as the photos when the panel opens.
+  for (const was = process.env.PATIENCE && !n.on && seen(); ; i++) { touch(n); await sleep(rest); if (!was || i > 2 || seen() !== was) break; }
   tapped(n.says, i);
 }
 async function hold(words) {
@@ -292,6 +294,7 @@ try {
   await press('half a thought'); sh('input keyevent MOVE_END'); for (let i = 0; i < 14; i++) sh('input keyevent DEL');
   await noKeys();
 
+  if (!process.env.LOOKS) {
   console.log('\nA photo');
   // A picture with a place written into it, as cameras do.
   const png = raw('exec-out', 'screencap', '-p'), note = Buffer.from(`tEXtLocation\0${PLACE}`, 'latin1');
@@ -457,6 +460,8 @@ try {
   await until('what is for Ben arrives once the host is back', () => last((e) => e.text === 'Back again'), 60000);
   check('and nothing else did', (await talk()).length === before + 1, (await talk()).slice(before));
 
+  }
+
   console.log('\nEvery page, light and dark');
   await list();
   for (const dark of shots ? [true, false] : [false]) {
@@ -473,7 +478,7 @@ try {
     await hold(/See you at eight/); await p('held'); await back();
     await press('Ben', 1500); await p('person'); await back();
     await list();
-    await press(/^Note to self, /, 1200); await p('self'); await press('Note to self', 1500); await p('self-details'); await list();
+    if (!process.env.LOOKS) { await press(/^Note to self, /, 1200); await p('self'); await press('Note to self', 1500); await p('self-details'); await list(); }
     await press('Search', 900); await type('eight'); await p('search'); await list();
     await press('Settings', 1000); await p('settings');
     await press(/^Lock old messages/, 900); await p('lock-old'); await back();

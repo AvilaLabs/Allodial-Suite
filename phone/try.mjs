@@ -210,10 +210,12 @@ try {
   await until('the address book is open', () => js(`!!document.querySelector('.viewer .alc-listbox, .viewer .alc-scroll')`));
   await js(`[...document.querySelectorAll('.viewer button')].find((b) => /^Add somebody/.test(b.ariaLabel || b.textContent)).click()`);
   await sleep(800);
+  await until('there is a form in it', () => js(`!!document.querySelector('.alc-form')`));
   await js('document.activeElement.blur()');
-  await sleep(800);
+  // A keyboard that is still open, or only on its way, takes the first Back for itself, as anywhere in Android.
+  await sleep(1500); await until('the keyboard is gone', () => { if (!/mInputShown=true/.test(sh('dumpsys input_method'))) return true; sh('input keyevent BACK'); return false; });
   await back();
-  await until('in a program it closes the inner page first', () => js(`!document.querySelector('.alc-form') && !!document.querySelector('dialog.viewer[open]')`));
+  if (!await until('in a program it closes the inner page first', () => js(`!document.querySelector('.alc-form') && !!document.querySelector('dialog.viewer[open]')`))) console.log('     form, viewer, front:', await js(`[!!document.querySelector('.alc-form'), !!document.querySelector('dialog.viewer[open]')]`), front());
   await back();
   await until('and then the file', () => js(`!document.querySelector('dialog.viewer[open]')`));
 
