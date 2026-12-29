@@ -4,7 +4,7 @@
 
 const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -239,7 +239,7 @@ function connect(port) {
   port.saves = new Map();
   port.onmessage = ({ data: m }) => {
     if (m.hello) { windows.add(port); port.win = m.hello; }
-    else if (m.bye) { windows.delete(port); endDrafts((k, d) => d.port === port); }
+    else if (m.bye) { windows.delete(port); endDrafts((k, d) => d.port === port); signStep(port, ['over']); }
     else if (m.draft) doDraft(port, m);
     else if (m.job) work(port, m);
     else if (m.get) fetchFile(port, m);
@@ -398,7 +398,8 @@ async function doKey(port, { do: what, id, value }) {
     if (what === 'newWords') got = words(call('newWords', new Bytes().raw(value)));
     else if (what === 'choose') call('password', new Bytes().raw(text(value.normalize('NFKD'))));
     else if (what === 'check') call('check', new Bytes().raw(text(value)));
-    else if (what === 'askApp') got = words(call('askApp'));
+    else if (what === 'askApp') got = words(call('askApp', new Bytes().byte(value ? 1 : 0)));
+    else if (what === 'device') got = signStep(port, value);
     else if (what === 'roots') got = told('roots');
     else if (what === 'begin') { call('goOn'); (sure ?? given)?.(); }
     else if (what === 'again') got = told('key', new Bytes().byte(3)); // the same keys, as another computer may have gone on by now
@@ -410,6 +411,7 @@ async function doKey(port, { do: what, id, value }) {
       if (what === 'answer' && (value.length % 2 || value.length > 1e5 || !/^[0-9a-f]+$/.test(value))) throw new Refused('The answer from Allodial Key can’t be read.');
       const r = told('key', what === 'words' ? new Bytes().byte(0).raw(text(value)) : what === 'password' ? new Bytes().byte(4).raw(text(value.normalize('NFKD'))) : what === 'answer' ? new Bytes().byte(1).raw(unhex(value)) : new Bytes().byte(2));
       if (r.key === 'ready') given?.();
+      if (signing) signSoon(3);
       all(r);
     }
     port.postMessage({ did: id, value: got });
@@ -417,6 +419,28 @@ async function doKey(port, { do: what, id, value }) {
     port.postMessage({ undid: id, why: e.message });
     if (what === 'answer') all({ key: 'no', why: e.message }); // another window waits for it
   }
+}
+
+// ---- signing in on one device with another --------------------------------------------------------------------------------
+
+/** The window that somebody is doing it in, which can only be one. What the engine has for it goes when that window or its dialog closes,
+ *  and otherwise with the time. */
+let signing = null;
+function signSoon(minutes) { clearTimeout(signing.timer); signing.timer = setTimeout(signOver, minutes * 60e3); }
+function signOver() {
+  clearTimeout(signing?.timer);
+  signing = null;
+  try { call('signOver'); } catch (e) { console.warn(e); }
+}
+/** `new`, `read`, `yes` and `use` are for the new device, and `may`, `look` and `give` for the one where Drive is open. */
+function signStep(port, [step, value]) {
+  if (step === 'over') { if (signing?.port === port) signOver(); return null; }
+  if (step === 'new' || step === 'may') { if (signing) signOver(); signing = { port }; }
+  if (signing?.port !== port) throw new Refused('This was stopped, because it was begun in another window or took too long. Start again.');
+  signSoon(step === 'yes' ? 10 : 3);
+  const out = call({ new: 'signNew', read: 'signRead', yes: 'signYes', use: 'signUse', may: 'signMay', look: 'signLook', give: 'signGive' }[step], new Bytes().raw(typeof value === 'string' ? text(value.normalize('NFKD')) : value || new Uint8Array()));
+  if (step === 'use') { signOver(); given?.(); return null; }
+  return step === 'new' || step === 'give' ? { code: out.slice(0, -8), letters: words(out.slice(-8)) } : words(out);
 }
 
 /** This browser forgets the key and everything it knows. */
