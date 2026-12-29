@@ -651,10 +651,11 @@ public final class MainActivity extends Activity {
 
     // -- paper
 
-    /** The paper nearest to that size in mm, among those that printers know. Slides have a size that no paper has. */
+    /** The paper with that size in mm. Slides have a size that no paper has, and get the paper that is usual where somebody lives. */
     private static PrintAttributes.MediaSize paper(double w, double h) {
-        PrintAttributes.MediaSize of = PrintAttributes.MediaSize.ISO_A4;
-        double off = Double.MAX_VALUE;
+        PrintAttributes.MediaSize of = List.of("US", "CA", "MX").contains(Locale.getDefault().getCountry())
+            ? PrintAttributes.MediaSize.NA_LETTER : PrintAttributes.MediaSize.ISO_A4;
+        double off = 12;
         for (PrintAttributes.MediaSize m : List.of(of, PrintAttributes.MediaSize.NA_LETTER, PrintAttributes.MediaSize.NA_LEGAL,
             PrintAttributes.MediaSize.ISO_A3, PrintAttributes.MediaSize.ISO_A5)) {
             double d = Math.abs(m.getWidthMils() * .0254 - Math.min(w, h)) + Math.abs(m.getHeightMils() * .0254 - Math.max(w, h));
