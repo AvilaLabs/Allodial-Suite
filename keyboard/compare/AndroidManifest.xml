@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A field and a pair of fingers, to try keyboards in an emulator. It isn't part of the keyboard. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.avilalabs.fingers">
+    <application android:label="Fingers" android:allowBackup="false">
+        <activity android:name=".Field" android:exported="true" android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+    </application>
+    <instrumentation android:name=".Fingers" android:targetPackage="org.avilalabs.fingers" />
+</manifest>

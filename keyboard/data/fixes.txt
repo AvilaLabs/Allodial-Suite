@@ -53,6 +53,8 @@ wheres where's
 whos who's
 hes he's
 shes she's
+cant can't
+wont won't
 aint ain't
 yall y'all
 i I

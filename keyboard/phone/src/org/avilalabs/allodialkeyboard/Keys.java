@@ -71,7 +71,7 @@ final class Keys extends View {
     private boolean stale = true;
     private Plan plan;
     private int made = -1;
-    private int back, cap, soft, press, ink, mid, dim, line, accent, onAccent;
+    private int back, cap, soft, press, ink, mid, dim, rule, accent, onAccent;
     private boolean light;
     private Drawable shiftOff, shiftOn, shiftLock, delete, smile, lock, gear, left, right, wide, go, send, find, done, next;
 
@@ -92,9 +92,10 @@ final class Keys extends View {
     // The way of a finger over the letters: across, down and time, and the same in pixels for the trail
     private final float[] way = new float[WAY * 3];
     private int ways;
+    private final android.graphics.Path line = new android.graphics.Path();
     private float length;
-    private long wayFrom, wayEnd, looked;
-    private boolean large, slow;
+    private long wayFrom, wayEnd, looked, rest = 80;
+    private boolean large;
 
     private int many;
     private long shiftAt;
@@ -129,7 +130,7 @@ final class Keys extends View {
         ink = c.getColor(R.color.ink);
         mid = c.getColor(R.color.mid);
         dim = c.getColor(R.color.dim);
-        line = c.getColor(R.color.line);
+        rule = c.getColor(R.color.line);
         accent = c.getColor(R.color.accent);
         onAccent = c.getColor(R.color.on_accent);
         plainFace = getResources().getFont(R.font.inter);
@@ -140,7 +141,6 @@ final class Keys extends View {
         big.setTextAlign(Paint.Align.CENTER);
         small.setTextAlign(Paint.Align.CENTER);
         words.setTextAlign(Paint.Align.CENTER);
-        trail.setStrokeCap(Paint.Cap.ROUND);
         trail.setColor(accent);
         shiftOff = icon(R.drawable.k_shift, ink);
         shiftOn = icon(R.drawable.k_shift_on, ink);
@@ -190,7 +190,7 @@ final class Keys extends View {
         changed();
     }
 
-    private boolean digits() { return Set.digits(getContext()) || typist.secret && !typist.guess && typist.kind == 0; }
+    private boolean digits() { return Set.digits(getContext()) || typist.password; }
 
     private float row() { return dp * (flat() ? 41 : 54) * Set.height(getContext()) / 100; }
 
@@ -372,6 +372,7 @@ final class Keys extends View {
         if (heard != null && !k.letter()) heard.other(k.code, f.at);
         if (k.letter()) {
             f.is = LETTER;
+            for (Finger o : fingers) if (o.id >= 0 && o.is == SHIFT && typist.shift == Typist.SMALL) typist.shift = Typist.ONCE;
             // What the other app draws comes later anyway, so this view is drawn first.
             invalidate();
             boolean first = typist.shift != Typist.SMALL;
@@ -509,7 +510,6 @@ final class Keys extends View {
                     }
                 } else if (d > GLIDES && t - f.at > 45) {
                     f.is = GLIDE;
-                    slow = false;
                     looked = t;
                     later.removeCallbacksAndMessages(null);
                     typist.takeBack();
@@ -520,12 +520,13 @@ final class Keys extends View {
             }
             case GLIDE -> {
                 put(x, y, t);
-                if (!slow && t - looked > 90) {
-                    looked = t;
+                if (length > 1.6f && t - looked > rest) {
                     long from = SystemClock.elapsedRealtimeNanos();
                     typist.preview(way, ways, h / w, large);
-                    // A phone that takes too long for this gets the word when the finger leaves.
-                    slow = SystemClock.elapsedRealtimeNanos() - from > 9_000_000;
+                    // The slower the phone, the more seldom, so that the line keeps up with the finger.
+                    rest = Math.max(80, (SystemClock.elapsedRealtimeNanos() - from) / 100_000);
+                    looked = t;
+                    stale = true;
                 }
                 invalidate();
             }
@@ -727,13 +728,13 @@ final class Keys extends View {
             fill.setColor(back & 0xffffff | 0xb0000000);
             c.drawRect(0, strip, getWidth(), getHeight(), fill);
         }
-        if (typist.secret && typist.offer[1] == null) {
+        if (typist.secret && typist.offer[1] == null && !typist.quiet) {
             float s = 18 * dp;
             draw(c, lock, getWidth() / 2f, strip / 2f + dp, s);
         }
         for (int i = 0; i < 3; i++) offer(c, i);
         if (typist.offer[0] != null || typist.offer[2] != null) {
-            fill.setColor(line);
+            fill.setColor(rule);
             float part = (getWidth() - 2 * edge()) / 3;
             for (int i = 1; i < 3; i++) c.drawRect(edge() + i * part - dp / 2, strip * .32f, edge() + i * part + dp / 2, strip * .74f, fill);
         }
@@ -874,14 +875,26 @@ final class Keys extends View {
         boolean on = false;
         for (Finger f : fingers) on |= f.id >= 0 && f.is == GLIDE;
         if (!on && now - wayEnd > 180 || ways < 2) return false;
-        float last = way[ways * 3 - 1], fade = on ? 1 : 1 - (now - wayEnd) / 180f, most = 9 * dp;
-        for (int i = ways - 1; i > 0; i--) {
-            float age = (last - way[i * 3 + 2]) / 420;
-            if (age > 1) break;
-            trail.setStrokeWidth(Math.max(dp, most * (1 - age) * fade));
-            trail.setAlpha((int) (190 * (1 - age * .7f) * fade));
-            c.drawLine(x0 + way[i * 3 - 3] * w, y0 + way[i * 3 - 2] * h, x0 + way[i * 3] * w, y0 + way[i * 3 + 1] * h, trail);
+        float last = way[ways * 3 - 1], fade = on ? 1 : 1 - (now - wayEnd) / 180f, most = 4.6f * dp * fade;
+        int from = ways - 1;
+        while (from > 0 && last - way[from * 3 - 1] < 420) from--;
+        if (ways - from < 2) return true;
+        // One shape, so that nothing shows twice where the pieces meet: along one side, and back along the other.
+        line.rewind();
+        for (int side = 1; side >= -1; side -= 2) {
+            for (int k = from; k < ways; k++) {
+                int i = side > 0 ? k : from + ways - 1 - k, a = Math.max(from, i - 2), b = Math.min(ways - 1, i + 2);
+                float dx = (way[b * 3] - way[a * 3]) * w, dy = (way[b * 3 + 1] - way[a * 3 + 1]) * h, d = (float) Math.hypot(dx, dy);
+                float wide = d < .01f ? 0 : side * most * (1 - (last - way[i * 3 + 2]) / 460) / d;
+                float x = x0 + way[i * 3] * w - dy * wide, y = y0 + way[i * 3 + 1] * h + dx * wide;
+                if (k == from && side > 0) line.moveTo(x, y);
+                else line.lineTo(x, y);
+            }
         }
+        line.close();
+        trail.setAlpha((int) (200 * fade));
+        c.drawPath(line, trail);
+        c.drawCircle(x0 + way[ways * 3 - 3] * w, y0 + way[ways * 3 - 2] * h, most, trail);
         return true;
     }
 

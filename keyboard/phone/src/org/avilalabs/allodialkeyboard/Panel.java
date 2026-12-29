@@ -131,6 +131,7 @@ final class Panel extends LinearLayout implements Keys.Around {
         i.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         i.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
         i.initialSelStart = i.initialSelEnd = 0;
+        typist.quiet = true;
         typist.start(own, i, false);
         found.find("");
         asked.setGravity(Gravity.CENTER_VERTICAL);
@@ -139,6 +140,7 @@ final class Panel extends LinearLayout implements Keys.Around {
     boolean searching() { return search != null; }
 
     private void closeSearch() {
+        typist.quiet = false;
         if (search == null) return;
         removeView(search);
         removeView(found);

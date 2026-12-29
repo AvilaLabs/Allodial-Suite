@@ -5,6 +5,7 @@
 //!     measure tune  LANGUAGE.words SENTENCES      looks for better numbers for `Costing`, never with the sentences of a report
 //!     measure swipe LANGUAGE.words SWIPES         the words that people glided over
 //!     measure tune-glide LANGUAGE.words SWIPES
+//!     measure touches LANGUAGE.words SENTENCES     the touches themselves, to try them on whole keyboards, see ../../compare
 
 use std::time::Instant;
 use suite_keyboard::board::Board;
@@ -293,6 +294,30 @@ fn typing(w: &Words, text: &str, show: bool) {
     }
 }
 
+/// Sentences without marks and digits, four from each person, and as many people for every level. `s` is the sentence, `t` a touch in keys, `w` a
+/// space. A sentence for one level is not in another.
+fn touches(text: &str) {
+    let plain = |s: &&str| s.trim_end_matches(['.', '!', '?']).chars().all(|c| c.is_ascii_alphabetic() || c == ' ');
+    let mut all = text.lines().filter(plain).filter(|s| (4..=12).contains(&s.split_whitespace().count()));
+    let many: usize = std::env::var("PEOPLE").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
+    let keys = Keys::qwerty();
+    for (n, (name, missed)) in LEVELS.iter().enumerate() {
+        println!("l {name}");
+        let slips = Slips { missing: 0.06 * missed + 0.003, extra: 0.03 * missed + 0.002, swapped: 0.03 * missed + 0.002 };
+        for i in 0..many {
+            let mut d = Dice(77_000 * (n as u64 + 1) + i as u64);
+            let p = Person::new(&mut d, spread_for(*missed), slips);
+            for s in all.by_ref().take(4) {
+                println!("s {}", s.trim_end_matches(['.', '!', '?']));
+                for w in s.split_whitespace() {
+                    p.word(&mut d, &keys, &fold_all(w)).iter().for_each(|t| println!("t {:.4} {:.4}", t.0, t.1));
+                    println!("w");
+                }
+            }
+        }
+    }
+}
+
 type Knob = (&'static str, fn(&mut Costing) -> &mut f32);
 const KNOBS: [Knob; 15] = [
     ("language", |c| &mut c.language),
@@ -484,6 +509,7 @@ fn main() {
             tune(&w, &text.lines().step_by(2).collect::<Vec<_>>().join("\n"))
         }
         "swipe" => gliding(&w, &std::fs::read_to_string(&a[2]).unwrap(), a.get(3).is_some()),
+        "touches" => touches(&std::fs::read_to_string(&a[2]).unwrap()),
         "tune-glide" => tune_glide(&w, &std::fs::read_to_string(&a[2]).unwrap()),
         _ => panic!("no such measure"),
     }
