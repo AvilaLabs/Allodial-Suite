@@ -24,6 +24,9 @@ const GIVE_UP: Time = 20 * SECOND;
 const SILENT: Time = 400 * MS;
 /// Five packets of the voice in a row are missing. From then on it goes both ways, until it is clear which one works.
 const LAPSE: Time = 100 * MS;
+/// A frame of the codec in which nothing is heard. With the microphone off or the call on hold, this side sends it as steadily as a voice, so
+/// nobody on the way can tell.
+const SILENCE: [u8; 3] = [0xf8, 0xff, 0xfe];
 /// So many of the last frames go along then, so that nothing said in the meantime is missing.
 const KEPT: usize = 11;
 const STORE: usize = 512;
@@ -60,6 +63,9 @@ pub enum State {
     Over(Why),
 }
 
+/// The sizes of a picture, by the lines of its shorter side, and the bits per second from which each looks good.
+const SIZES: [(u16, f64); 6] = [(1080, 2.6e6), (720, 0.9e6), (540, 0.5e6), (360, 0.22e6), (270, 0.12e6), (180, 0.0)];
+
 /// What the encoder shall do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Order {
@@ -81,6 +87,12 @@ pub struct Other {
     pub picture: bool,
     pub turn: u8,
     pub thrifty: bool,
+    /// Our call waits there.
+    pub held: bool,
+    /// How many lines of our picture somebody looks at. None if they haven't said, and that is all of them.
+    pub sees: Option<u16>,
+    /// Our voice arrives badly there.
+    pub weak: bool,
     pub can: Vec<Can>,
 }
 
@@ -94,8 +106,10 @@ pub struct Numbers {
     pub sent: u64,
     pub heard: u64,
     pub direct: bool,
-    /// Nothing came for a moment.
+    /// Much of the voice has to be made up, or nothing came for a moment.
     pub weak: bool,
+    /// Nothing comes at all.
+    pub gone: bool,
     pub again: u64,
     pub repairs: u64,
     pub mended: u64,
@@ -234,6 +248,13 @@ pub struct Call {
     calm: Time,
     pub muted: bool,
     thrifty: bool,
+    held: bool,
+    /// When the next frame of silence is due, if this side makes them.
+    hush: Option<Time>,
+    /// What the ear had to play and to make up at each of the last seconds, and what follows from it.
+    quality: VecDeque<(Time, u64, u64)>,
+    weak: bool,
+    sees: Option<u16>,
     // The picture.
     pub eye: Eye,
     on: bool,
@@ -334,6 +355,11 @@ impl Call {
             calm: now,
             muted: false,
             thrifty: false,
+            held: false,
+            hush: None,
+            quality: VecDeque::new(),
+            weak: false,
+            sees: None,
             eye: Eye::default(),
             on: false,
             turn: 0,
@@ -472,6 +498,40 @@ impl Call {
         if self.muted != on {
             self.muted = on;
             self.tell(Note::Muted(on));
+        }
+    }
+
+    /// This call waits, because of another one. The voices and pictures of both stop until it goes on.
+    pub fn hold(&mut self, on: bool) {
+        if self.held != on && self.state == State::Talking {
+            self.held = on;
+            self.tell(Note::Held(on));
+            self.pause();
+        }
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.held
+    }
+
+    /// Whether nobody hears or sees anything now, because one of the two has put the call on hold.
+    fn rests(&self) -> bool {
+        self.held || self.other.held
+    }
+
+    /// What waited to be sent is from before, and after the pause a whole picture comes first.
+    fn pause(&mut self) {
+        self.fresh.clear();
+        self.again.clear();
+        self.quality.clear();
+        (self.whole, self.base) = (true, None);
+    }
+
+    /// How many lines of their picture somebody here looks at. They needn't film and send what nobody sees.
+    pub fn sees(&mut self, lines: u16) {
+        if self.sees != Some(lines) {
+            self.sees = Some(lines);
+            self.tell(Note::Sees(lines));
         }
     }
 
@@ -818,6 +878,16 @@ impl Call {
             Note::Can(can) => self.other.can = can,
             Note::Picture { on, turn } => (self.other.picture, self.other.turn) = (on, turn),
             Note::Muted(on) => self.other.muted = on,
+            Note::Held(on) if self.state == State::Talking && self.other.held != on => {
+                self.other.held = on;
+                self.pause();
+            }
+            Note::Sees(lines) => {
+                // Whoever looks again can't build on what they haven't got.
+                self.whole |= self.other.sees == Some(0) && lines > 0;
+                self.other.sees = Some(lines);
+            }
+            Note::Weak(on) => self.other.weak = on,
             Note::Thrifty(on) => {
                 self.other.thrifty = on;
                 self.limits();
@@ -963,6 +1033,8 @@ impl Call {
         let mut out = vec![];
         self.now = now;
         self.age(now);
+        self.be_silent(now);
+        self.judge(now);
         self.look_around(now, &mut out, random);
         if self.paths.is_empty() {
             return out;
@@ -1080,12 +1152,55 @@ impl Call {
 
     // ---- the voice ------------------------------------------------------------------------------------------
 
-    /// A frame from the encoder, and when its sound was recorded. There is one every 20 ms, also when the microphone is off, so
-    /// that nobody on the way can tell.
+    /// A frame from the encoder, and when its sound was recorded. There is one every 20 ms. While the microphone is off or the call waits,
+    /// none is taken from outside.
     pub fn say(&mut self, frame: &[u8], recorded: Time) {
-        if self.state != State::Talking {
+        if self.state == State::Talking && !self.is_silent() {
+            self.speak(frame, recorded);
+        }
+    }
+
+    /// Whether the microphone isn't needed now.
+    pub fn is_silent(&self) -> bool {
+        self.muted || self.rests()
+    }
+
+    /// Goes on in the place of the microphone.
+    fn be_silent(&mut self, now: Time) {
+        if !self.is_silent() || self.state != State::Talking {
+            self.hush = None;
             return;
         }
+        // Where the last frame ended, if that was just now.
+        let goes_on = self.zero.map(|z| (z + (u64::from(self.voice) * FRAME_TIME) as f64).max(0.0) as Time);
+        let mut due = self.hush.or(goes_on).filter(|t| t.abs_diff(now) < 200 * MS).unwrap_or(now);
+        while due <= now {
+            self.speak(&SILENCE, due);
+            due += FRAME_TIME;
+        }
+        self.hush = Some(due);
+    }
+
+    /// Looks once a second at how much of the voice had to be made up in the last five, and tells the other side if that changes. They can't
+    /// know it otherwise.
+    fn judge(&mut self, now: Time) {
+        if self.state != State::Talking || self.quality.back().is_some_and(|q| now < q.0 + SECOND) {
+            return;
+        }
+        self.quality.push_back((now, self.ear.played, self.ear.made));
+        if self.quality.len() > 6 {
+            self.quality.pop_front();
+        }
+        let (from, to) = (self.quality[0], self.quality[self.quality.len() - 1]);
+        let (played, made) = (to.1 - from.1, to.2 - from.2);
+        let bad = played >= 200 && made as f64 / played as f64 > if self.weak { 0.02 } else { 0.08 };
+        if bad != self.weak {
+            self.weak = bad;
+            self.tell(Note::Weak(bad));
+        }
+    }
+
+    fn speak(&mut self, frame: &[u8], recorded: Time) {
         let zero = recorded as f64 - (u64::from(self.voice) * FRAME_TIME) as f64;
         self.zero = Some(match self.zero {
             Some(z) if (z - zero).abs() < 100_000.0 => z + (zero - z) * 0.02,
@@ -1159,8 +1274,9 @@ impl Call {
         };
         let most = |all: &[Can], f: &dyn Fn(&Can) -> u16| all.iter().find(|x| x.codec == codec).map_or(720, f);
         let limit = most(&self.can, &|x| x.encode).min(most(&self.other.can, &|x| x.decode));
-        const SIZES: [(u16, f64); 6] =
-            [(1080, 2.6e6), (720, 0.9e6), (540, 0.5e6), (360, 0.22e6), (270, 0.12e6), (180, 0.0)];
+        // No more than they look at. In a small window half of it is enough.
+        let seen = self.other.sees.unwrap_or(u16::MAX);
+        let limit = limit.min(SIZES.iter().rev().find(|s| s.0 >= seen).map_or(1080, |s| s.0));
         let fits = |f: f64| SIZES.iter().find(|s| s.0 <= limit.max(180) && bits >= s.1 * need * f).map_or(180, |s| s.0);
         let (was, since) = self.size;
         let young = self.began.is_some_and(|b| now < b + 3 * SECOND);
@@ -1168,7 +1284,7 @@ impl Call {
         if was == 0 || down < was || (up > was && (young || now > since + 3 * SECOND)) {
             self.size = (if was == 0 || up > was { up } else { down }, now);
         }
-        let enough = bits > 40_000.0;
+        let enough = bits > 40_000.0 && !self.rests() && seen > 0;
         let go = self.on && self.state == State::Talking && enough && self.waits() < 70 * MS && self.zero.is_some();
         Order {
             go,
@@ -1356,7 +1472,8 @@ impl Call {
             rate: self.control.rate(),
             loss: self.loss,
             direct: !self.relayed(),
-            weak: self.state == State::Talking && now > self.last + 2 * SECOND,
+            weak: self.state == State::Talking && (self.weak || now > self.last + SECOND),
+            gone: self.state == State::Talking && now > self.last + 2 * SECOND,
             mended: self.eye.mended,
             ..self.count
         }

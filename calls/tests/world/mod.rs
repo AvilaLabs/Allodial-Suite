@@ -146,7 +146,7 @@ pub struct Phone {
     next_picture: u32,
     shown: BinaryHeap<std::cmp::Reverse<(Time, u32, u32)>>,
     pub seen: Seen,
-    begun: Time,
+    pub begun: Time,
 }
 
 /// What a person at this phone gets.
@@ -446,8 +446,9 @@ impl World {
             p.call.picture(Codec::Hevc, &b, key, spare, taken, now);
         }
         while let Some(f) = p.call.ear.want(now) {
-            let n = u32::from_be_bytes(f[..4].try_into().unwrap());
-            p.call.ear.decoded(Some(&tone(n)));
+            // One that the other side made itself, since nobody speaks there.
+            let n = f.first_chunk().map(|n| u32::from_be_bytes(*n));
+            p.call.ear.decoded(Some(&n.map_or(vec![0; 960], tone)));
         }
         if t.is_multiple_of(10 * MS) {
             if let Some(at) = p.call.ear.position().filter(|_| zero > 0) {

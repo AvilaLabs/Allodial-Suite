@@ -103,6 +103,8 @@ pub struct Ear {
     /// How much sound is decoded ahead of time. More than usual is for programs that can't come for it often.
     pub ahead: usize,
     rest: u8,
+    /// When somebody last asked for sound.
+    asked: Time,
     pub heard: u64,
     /// Pieces of 10 ms that were played, that were made up because a frame was lost or late, and that were made shorter or longer.
     pub played: u64,
@@ -127,6 +129,7 @@ impl Default for Ear {
             hold: 0,
             ahead: AHEAD,
             rest: 0,
+            asked: 0,
             heard: 0,
             played: 0,
             made: 0,
@@ -212,6 +215,12 @@ impl Ear {
 
     /// The next frame to decode, if one is needed now.
     pub fn want(&mut self, now: Time) -> Option<Vec<u8>> {
+        // Nobody listened for a while, as when the call was on hold. It goes on with what is said now.
+        if now > std::mem::replace(&mut self.asked, now) + SECOND && self.started {
+            (self.next, self.started, self.owed, self.echo) = (None, false, 0, None);
+            self.frames.clear();
+            self.sound.clear();
+        }
         let next = self.next?;
         if !self.started {
             let first = i64::from(next) * FRAME_TIME as i64 + self.fastest.front()?.1;

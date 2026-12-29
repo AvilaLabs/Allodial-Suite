@@ -44,6 +44,12 @@ pub enum Note {
     Thrifty(bool),
     /// Where one could be reached directly.
     Places(Vec<SocketAddr>),
+    /// This call waits here, and nobody listens.
+    Held(bool),
+    /// How many lines of the picture somebody here looks at, and 0 for none. Until something is said, it is all of them.
+    Sees(u16),
+    /// The voice from the other side arrives badly.
+    Weak(bool),
     Unknown,
 }
 
@@ -73,6 +79,12 @@ impl Note {
                 w.byte(10);
                 all.iter().take(PLACES).for_each(|a| put_address(&mut w, a));
             }
+            Note::Held(on) => w.raw(&[11, (*on).into()]),
+            Note::Sees(lines) => {
+                w.byte(12);
+                w.raw(&lines.to_be_bytes());
+            }
+            Note::Weak(on) => w.raw(&[13, (*on).into()]),
             Note::Unknown => w.byte(0),
         }
         w.0
@@ -105,6 +117,9 @@ impl Note {
                 }
                 Some(Note::Places(all))
             }
+            Some(11) => flag(&mut r).map(Note::Held),
+            Some(12) => r.array().map(|b| Note::Sees(u16::from_be_bytes(b))),
+            Some(13) => flag(&mut r).map(Note::Weak),
             _ => None,
         };
         note.unwrap_or(Note::Unknown)
@@ -165,6 +180,9 @@ mod tests {
             Note::Muted(true),
             Note::Thrifty(false),
             Note::Places(places),
+            Note::Held(true),
+            Note::Sees(540),
+            Note::Weak(false),
         ] {
             assert_eq!(Note::read(&n.write()), n);
         }

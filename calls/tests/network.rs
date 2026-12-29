@@ -242,6 +242,88 @@ fn how_calls_end() {
     assert_eq!(both(&w), [State::Over(Why::Lost); 2]);
 }
 
+/// On hold and with the microphone off, the same packets go out as before. The picture stops, and all goes on afterward without a delay.
+#[test]
+fn on_hold_and_back() {
+    for video in [false, true] {
+        let mut plan = Plan::new(3e6, 40 * MS);
+        plan.video = video;
+        let mut w = World::new(plan);
+        w.talk(10 * SECOND);
+        let sent = |w: &World| w.phones.each_ref().map(|p| p.call.numbers(w.now).sent);
+        let second = |w: &mut World| {
+            let was = sent(w);
+            w.run(SECOND);
+            let is = sent(w);
+            [is[0] - was[0], is[1] - was[1]]
+        };
+        let before = second(&mut w);
+        w.phones[0].call.mute(true);
+        w.run(SECOND);
+        let muted = second(&mut w);
+        assert!(w.phones[1].call.other.muted);
+        w.phones[0].call.mute(false);
+        w.phones[0].call.hold(true);
+        w.run(2 * SECOND);
+        assert!(w.phones[1].call.other.held && w.phones[1].call.is_silent());
+        let seen = w.phones.each_ref().map(|p| p.seen.pictures.len());
+        let held = second(&mut w);
+        assert_eq!(seen, w.phones.each_ref().map(|p| p.seen.pictures.len()));
+        println!("bytes in a second: {before:?}, muted {muted:?}, on hold {held:?}");
+        let same = |a: u64, b: u64| a.abs_diff(b) * 20 < a;
+        if !video {
+            assert!((0..2).all(|i| same(before[i], muted[i]) && same(before[i], held[i])));
+        }
+        w.run(40 * SECOND);
+        assert!(w.phones.iter().all(|p| p.call.state() == State::Talking && !p.call.numbers(w.now).weak));
+        w.phones[0].call.hold(false);
+        w.run(SECOND);
+        // It counts from when the call began.
+        let from = w.now - w.phones[1].begun;
+        w.run(5 * SECOND);
+        let s = w.sum(from, from + 5 * SECOND);
+        println!("{}\n{}", Sum::HEAD, s.row("afterward"));
+        assert!(s.voice < 170 && s.made < 1.0 && (!video || s.each > 25.0));
+    }
+}
+
+/// Nobody films for a window that nobody looks at, and a small one gets a small picture.
+#[test]
+fn as_much_as_somebody_looks_at() {
+    let mut w = World::new(Plan::new(5e6, 40 * MS));
+    w.talk(5 * SECOND);
+    assert_eq!(w.phones[0].call.order(w.now).lines, 1080);
+    w.phones[1].call.sees(300);
+    w.run(2 * SECOND);
+    let small = w.phones[0].call.order(w.now);
+    assert!(small.go && small.lines == 360);
+    w.phones[1].call.sees(0);
+    w.run(SECOND);
+    let now = w.now;
+    assert!(!w.phones[0].call.order(now).go && w.phones[1].call.order(now).go);
+    let (n, m) = (w.phones[1].seen.pictures.len(), w.phones[0].seen.pictures.len());
+    w.run(SECOND);
+    assert!(w.phones[1].seen.pictures.len() == n && w.phones[0].seen.pictures.len() > m + 20);
+    w.phones[1].call.sees(1080);
+    w.run(SECOND);
+    assert!(w.phones[1].seen.pictures.len() > n + 20);
+}
+
+/// The one whose voice arrives badly learns of it.
+#[test]
+fn both_know_that_it_is_weak() {
+    let mut plan = Plan::new(5e6, 40 * MS);
+    plan.video = false;
+    let mut w = World::new(plan.lossy(0.35, 6.0));
+    w.talk(15 * SECOND);
+    let n = w.phones.each_ref().map(|p| (p.call.numbers(w.now).weak, p.call.other.weak));
+    println!("{n:?}");
+    assert!(n[0].0 && n[1].1);
+    let mut w = World::new(Plan::new(5e6, 40 * MS).lossy(0.03, 1.0));
+    w.talk(15 * SECOND);
+    assert!(w.phones.iter().all(|p| !p.call.numbers(w.now).weak && !p.call.other.weak));
+}
+
 /// For looking closer at one of them.
 #[test]
 #[ignore]
