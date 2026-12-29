@@ -55,7 +55,7 @@ try {
   await talk();
   await until('they find each other again', async () => (await say('state')).includes('connected'));
 
-  await call('nothing fails', '', 12, true);
+  await call('nothing fails', '', 12);
   let o = await call('the encoder fails once', 'make 1', 12);
   check('it was made to fail', has(o, /made to fail: make/));
   o = await call('the encoder fails three times', 'make 3', 20);
@@ -66,6 +66,8 @@ try {
   o = await call('a drawing does not get in', 'draw 1', 12);
   check('a new encoder came', has(o, /encoder \d \d+ lines failed/));
   o = await call('the decoder cannot begin twice', 'begin 2', 20);
-  check('it asked again', o?.events.filter((e) => /decoder can't go on/.test(e[1])).length > 1, o?.events);
+  check('it failed twice and asked for another picture', o?.events.filter((e) => /made to fail: begin/.test(e[1])).length === 2 && has(o, /decoder can't go on/), o?.events);
+  // The page stays there after that, so it is the last one.
+  await call('in the small window', '', 12, true);
 } catch (e) { check('no error', false, e.stack); }
 await end();
