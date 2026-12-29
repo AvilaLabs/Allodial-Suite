@@ -31,12 +31,12 @@ export function signing(w) {
   const opened = (p) => () => p.js(`S.ready&&!document.querySelector('dialog.start')`);
   /** Opens Drive with the test words as if they were somebody's own, and a password. */
   const own = async (p, pass = PASS) => {
-    await is(p, 'Your files, and only yours'); await press(p, 'I have an'); await press(p, 'On paper');
+    await is(p, 'Your files, and only yours'); await press(p, 'I’ve used'); await press(p, 'On paper');
     await p.js(`(()=>{const f=$('dialog textarea');f.value=${JSON.stringify(ABOUT)};f.dispatchEvent(new Event('input'))})()`); await press(p, 'Continue');
-    await choose(p, pass); await w.until('it is open', opened(p));
+    await choose(p, pass); await w.until('it is open, or says that nothing is there', async () => await opened(p)() || await title(p) === 'There are no files here yet'); if (!(await opened(p)())) await press(p, 'Start here'); await w.until('it is open', opened(p));
   };
   /** The new one, up to its first code. */
-  const begin = async (p) => { await w.until('the start is there', () => title(p)); if (await title(p) === 'Your files, and only yours') await press(p, 'I have an'); await is(p, 'Where is your key?'); await press(p, 'Sign in with another device'); await is(p, 'Show this to your other device'); return shown(p); };
+  const begin = async (p) => { await w.until('the start is there', () => title(p)); if (await title(p) === 'Your files, and only yours') await press(p, 'I’ve used'); await is(p, 'Where is your key?'); await press(p, 'In Drive on another device'); await is(p, 'Show this to your other device'); return shown(p); };
   /** The open one, up to its camera. */
   const add = async (p, pass = PASS) => { await p.js(`go('computers')`); await sleep(300); await p.click(p.text('Add a device', '#page'), { wait: 250 }); if (pass) { await w.until('it asks for the password', () => p.js(`!!$('dialog.device-box .secret')`)); await fill(p, pass); await press(p, 'Continue'); await is(p, 'Read the code on the new device'); } };
   /** Everything from the first code to the letters of the second one on the new device. */

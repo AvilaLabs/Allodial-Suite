@@ -33,15 +33,28 @@ await live('device-app', 7466, async (w) => {
   const door = createServer((q, r) => {
     if (q.url === '/lock') return r.end(Buffer.alloc(32, 7));
     if (q.url === '/phone/send.js') { r.setHeader('content-type', 'text/javascript'); return r.end(''); }
-    const there = `127.0.0.1:7466`, to = request({ host: '127.0.0.1', port: 7466, path: q.url, method: q.method, headers: { ...q.headers, host: there, ...(q.headers.origin && { origin: `http://${there}` }) } }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
+    const there = `127.0.0.1:${w.port}`, to = request({ host: '127.0.0.1', port: w.port, path: q.url, method: q.method, headers: { ...q.headers, host: there, ...(q.headers.origin && { origin: `http://${there}` }) } }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
     to.on('error', () => r.destroy()); r.on('close', () => to.destroy()); q.pipe(to);
   });
   await new Promise((ok) => door.listen(0, '127.0.0.1', ok));
-  const D = await w.browser(null, [`--host-resolver-rules=MAP allodial.invalid 127.0.0.1:${door.address().port}`, '--unsafely-treat-insecure-origin-as-secure=http://allodial.invalid']);
-  const d = await D.window('http://allodial.invalid/'); await d.c('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2, mobile: true });
-  await eyes(d); await d.js(`(()=>{const c=new MessageChannel();window.app=[];c.port2.onmessage=(e)=>app.push(JSON.parse(e.data));window.toPage=(m)=>c.port2.postMessage(JSON.stringify(m));dispatchEvent(new MessageEvent('message',{data:'allodial',ports:[c.port1]}));toPage({what:'hello',can:true,lock:false,signs:{}})})()`);
+  const hand = async () => {
+    const B = await w.browser(null, [`--host-resolver-rules=MAP allodial.invalid 127.0.0.1:${door.address().port}`, '--unsafely-treat-insecure-origin-as-secure=http://allodial.invalid']);
+    const p = await B.window('http://allodial.invalid/'); await p.c('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2, mobile: true });
+    await eyes(p); await p.js(`(()=>{const c=new MessageChannel();window.app=[];c.port2.onmessage=(e)=>app.push(JSON.parse(e.data));window.toPage=(m)=>c.port2.postMessage(JSON.stringify(m));dispatchEvent(new MessageEvent('message',{data:'allodial',ports:[c.port1]}));toPage({what:'hello',can:true,lock:false,signs:{}})})()`);
+    return [B, p];
+  };
+  // Somebody makes a key on it. The keyboard of the phone never comes up for the words, and there is no password.
+  const [, f] = await hand(), secret = () => f.js(`app.filter(m=>m.what==='secret').at(-1)?.on||false`), tap = (x) => f.js(`(()=>{for(const c of ${JSON.stringify(x)}){const b=[...document.querySelectorAll('.letters button')].find(b=>b.textContent===c);if(b.disabled)throw new Error('no '+c);b.click();if([...document.querySelectorAll('.now b')].every(b=>!b.textContent))return}const o=[...document.querySelectorAll('.offers button')].find(b=>b.textContent===${JSON.stringify(x)});o?.click()})()`);
+  await is(f, 'Your files, and only yours'); await f.shot('phone-start'); await press(f, 'This is my first one'); await f.shot('phone-different'); await press(f, 'On a signing device'); await f.shot('phone-signer'); await press(f, 'Back'); await press(f, 'On this phone'); await is(f, 'Write these words on paper'); await sleep(900); await f.shot('phone-write'); w.check('Android takes no pictures of the words', await secret());
+  const made = await f.js(`[...document.querySelectorAll('.words li')].map(l=>l.textContent)`); await press(f, 'They’re on my paper'); await is(f, 'Look at your paper'); w.check('nor of the page that asks for some', await secret()); w.check('there is no field that a keyboard comes up for', await f.js(`!document.querySelector('dialog.start :is(input,textarea)')`));
+  const three = await f.js(`[...document.querySelectorAll('.typed i')].map(e=>+e.textContent)`); await tap(made[three[0] - 1]); await tap(made[three[1] - 1].slice(0, 2)); await f.shot('phone-check'); await f.js(`document.querySelector('.pad').value=${JSON.stringify(`${made[three[0] - 1]} ${made[three[1] - 1]}`)}`); await tap(made[three[2] - 1]);
+  await press(f, 'Continue'); await is(f, 'Drive has forgotten your words'); await sleep(900); await f.shot('phone-forgotten'); w.check('it says that the files are only here', await f.js(`/files are only on this phone/.test($('dialog.start').textContent)`)); w.check('and pictures are allowed again', !(await secret())); await press(f, 'Open Drive'); await w.until('Drive is open', isOpen(f));
+  // The same key on another phone, typed.
+  const [, g] = await hand(); await is(g, 'Your files, and only yours'); await press(g, 'I’ve used'); await press(g, 'On paper'); await is(g, 'Type your words'); await g.js(`(()=>{const p=document.querySelector('.pad');p.value=${JSON.stringify(made.slice(0, 7).join(' '))};p.dispatchEvent(new Event('input'))})()`); await g.shot('phone-typing');
+  await g.js(`(()=>{const p=document.querySelector('.pad');p.value=${JSON.stringify(made.join(' '))};p.dispatchEvent(new Event('input'))})()`); await press(g, 'Continue'); await w.until('the typed words open it', async () => await isOpen(g)() || /There are no files here yet/.test(await says(g))); 
+  const [D, d] = await hand();
   const back = async () => { await d.js(`toPage({what:'back'})`); await sleep(400); }, left = () => d.js(`app.filter(m=>m.what==='leave').length`);
-  await eyes(c); await is(d, 'Your files, and only yours'); await press(d, 'I have an'); await is(d, 'Where is your key?'); await d.shot('phone-where'); w.check('the Allodial Key app isn’t offered on a phone', !(await d.js(`/Allodial Key app/.test($('dialog.start').textContent)`)));
+  await eyes(c); await is(d, 'Your files, and only yours'); await press(d, 'I’ve used'); await is(d, 'Where is your key?'); await d.shot('phone-where'); w.check('the Allodial Key app isn’t offered on a phone', !(await d.js(`/Allodial Key app/.test($('dialog.start').textContent)`)));
   await begin(d); await back(); await is(d, 'Where is your key?'); w.check('back goes back, and not out of the app', await left() === 0);
   await begin(d); await d.shot('phone-shows'); await add(c); await see(c, await shown(d)); await is(c, 'Do both show the same letters?'); await press(c, 'Yes, the same'); await is(c, 'Show this to the new device'); await press(d, 'Read its code'); await is(d, 'Read the code on the other one'); await see(d, await shown(c)); await is(d, 'Do both show the same letters?'); w.check('the letters are the same', await letters(c) === await letters(d));
   await back(); await is(d, 'Nothing was opened'); w.check('back is no, when it asks', await left() === 0 && !(await d.js('S.ready'))); await press(c, 'Done');

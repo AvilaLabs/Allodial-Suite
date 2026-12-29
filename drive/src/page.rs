@@ -66,6 +66,7 @@ files! {
     "icons.js" SCRIPT;
     "art.js" SCRIPT;
     "typing.js" SCRIPT;
+    "keywords.js" SCRIPT;
     "data.js" SCRIPT;
     "tape.js" SCRIPT;
     "zip.js" SCRIPT;

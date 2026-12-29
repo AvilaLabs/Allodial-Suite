@@ -211,7 +211,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     if (typeof S === 'undefined') return;
     tell('deep', { on: !!deep() });
     tell('bars', { top: colorAt(1), bottom: colorAt(innerHeight - 2) });
-    tell('secret', { on: !!document.querySelector('dialog.start[open] :is(.words, textarea, .choices, .secret)') });
+    tell('secret', { on: !!document.querySelector('dialog[open] .pad, dialog.start[open] :is(.words, textarea, .secret)') });
     awake();
     tell('whole', { on: !!document.querySelector('dialog.sl-show[open]') }); // a box can't ask for the whole screen itself
     if (!S.ready) return;

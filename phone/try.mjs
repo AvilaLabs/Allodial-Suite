@@ -94,11 +94,13 @@ try {
   await until('the first question is there', async () => { if (!page) await attach(); return js(`!!document.querySelector('dialog.start[open] h1')`); }, 40000);
   const first = await js(`document.querySelector('dialog.start').innerText`);
   check('it offers no app with keys, since there is none on a phone', !/Allodial Key app|on this computer/i.test(first), first);
-  await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I have/.test(b.textContent)).click()`);
+  await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I’ve used/.test(b.textContent)).click()`);
   await until('it asks where the key is', () => js(`!![...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent))`));
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent)).click()`);
-  await until('the words can be typed', () => js(`!!document.querySelector('dialog textarea')`));
-  await js(`{ const f = document.querySelector('dialog textarea'); f.value = ${JSON.stringify(WORDS)}; f.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Continue').click(); }`);
+  await until('the words can be typed, with letters of the page', () => js(`!!document.querySelector('dialog .pad') && !document.querySelector('dialog textarea')`));
+  await js(`{ const f = document.querySelector('dialog .pad'); f.value = ${JSON.stringify(WORDS)}; f.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Continue').click(); }`);
+  await until('it says that nothing is here yet', () => js(`/There are no files here yet/.test(document.querySelector('dialog.start')?.innerText)`));
+  await js(`[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Start here').click()`);
   await ready('typed words open it');
 
   console.log('\nA document');

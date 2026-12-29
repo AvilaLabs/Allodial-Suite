@@ -56,8 +56,8 @@ starts. The app also asks after a minute in the background, but then only covers
 
 If you remove the screen lock of the phone, Android deletes that secret. Drive then asks for your words once more. Your files are still there.
 
-While words are on the screen, Android takes no pictures of it. The keyboard is told to treat them as a password. A keyboard is still an app that
-sees what you type, so use one you trust.
+While words are on the screen, Android takes no pictures of it. You type words with letters that the page draws itself. A keyboard is an app too, and it would
+see what you type.
 
 
 ## 4. What is on the phone

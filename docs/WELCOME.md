@@ -1,6 +1,7 @@
 # The first start
 
-This is a design for the first start of every Allodial app. Most of it isn't built. Each page below says if it's there today, and
+This is a design for the first start of every Allodial app. The pages of Drive are built. Those of Messages have other words so far, and what goes from
+one app to another isn't there yet. Each page below says so, and
 [web/welcome-try](../web/welcome-try/index.html) has all of them to click through. Open that file in a browser. It makes no key.
 
 Most people have only known accounts. Somebody who starts here has to learn one new thing, which is that they hold the key and nobody else does. The rest
@@ -23,8 +24,7 @@ For each page we asked whether it would be good enough for a Bitcoin wallet.
 
 - Every app starts with the same question, whether you've used an Allodial app before. "Make a key" is the second answer and never the first.
 - One page says what a key is and what it costs. The next shows 12 words to write down.
-- Then the app forgets the words, and you bring them back from your paper. That is how you find out that there is no reset. If you can't do it, that key is
-  gone, on the only day when that costs nothing.
+- Then you type three of them from your paper, others each time. There is no way to put that off. After it the app forgets the words and says so.
 - On a phone, an app that has your key can give another Allodial app its own part of it. You allow that with your fingerprint. The words aren't in it.
 - The invitation comes before the key. The app keeps it while you look for a pen.
 - With a signing device, Drive on a computer works today. Drive on a phone works by way of that computer. Messages needs a change in Allodial Key first.
@@ -36,7 +36,7 @@ The words here are the ones to build. "Phone" becomes "computer" where that is w
 
 ### Start
 
-**In Drive.** Built, with other words.
+**In Drive.** Built.
 
 > **Your files, and only yours**
 > There is no account here. You have a key of your own, and one key opens every Allodial app.
@@ -46,8 +46,8 @@ The words here are the ones to build. "Phone" becomes "computer" where that is w
 > This is an early version that nobody outside the project has reviewed, so keep another copy of what you put in. You can also look around with test words
 > that everybody knows.
 
-Today the first button is "Create an Allodial Key". Somebody who opens their second app sees a word they don't know, takes the big button, and has two keys.
-People know whether they've used an app before. They may not know whether they "have an Allodial Key".
+The first button used to be "Create an Allodial Key". Somebody who opens their second app sees a word they don't know, takes the big button, and has two
+keys. People know whether they've used an app before. They may not know whether they "have an Allodial Key".
 
 **In Messages.** Built, with other words.
 
@@ -65,7 +65,7 @@ People know whether they've used an app before. They may not know whether they "
 
 ### A key instead of an account
 
-New.
+Built in Drive.
 
 > **A key instead of an account**
 > With an account, a company holds the door. It can look inside, it can lock you out, and it can let in somebody who tricks it. Here only you have the key.
@@ -73,7 +73,7 @@ New.
 > So nobody can reset it either. You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.
 >
 > Where do you want to make it?
-> - **On a signing device.** The safest way. The words never touch this phone
+> - **On a signing device.** Hardware of its own. The words never touch this phone
 > - **On this phone.** With a pen and paper. Nothing else to get
 
 The cost gets as much room as the advantage and the same size of letters. A company that encrypts everything on your side can't look inside either, so
@@ -81,86 +81,72 @@ The cost gets as much room as the advantage and the same size of letters. A comp
 
 ### What a signing device is
 
-Built on a computer, with other words.
+Built in Drive.
 
 > **What a signing device is**
 > It is a small piece of hardware with its own screen and buttons, used for nothing else. The words show up there and nowhere else, so a program that takes
 > over your phone never sees them. You can make one from a small board that anybody can buy.
 >
-> *On a phone.* You prepare it once on a computer, with the Allodial Key app. After that you can add this phone from there, and you don't type the words on
-> either.
+> *On a phone.* You prepare it once on a computer, with the Allodial Key app, and open Drive there with it. After that you can add this phone from there, and
+> you don't type the words on either.
 >
 > *On a computer.* The Allodial Key app on this computer prepares the board and leads you through writing the words down. Come back here when it's done.
 >
+> It is as new as this. The project doesn't recommend it for a key that matters yet.
+>
 > Back / **It's ready**
 
-The documents of Allodial Key say not to put a real seed on any board yet. Until that is lifted, the page needs one more line, "The project doesn't
-recommend it for a real key yet". "The safest way" can only be on the page before it once that line is gone. Until then it says "The words never touch this
-phone".
+The documents of Allodial Key say not to put a real seed on any board yet, and the page says so too. Once that is lifted, the last line goes, and the page
+before it can say "The safest way".
 
 ### Write these words on paper
 
-The words are built. The rest is new.
+Built in Drive.
 
 > **Write these words on paper**
-> Put "Allodial Key" at the top, so you know what it is years from now. On the next page the app forgets them, and you bring them back from your paper.
+> They are your key. Put "Allodial Key" at the top, so you know what it is years from now. If you lose them, nobody can give them back.
 >
 > *12 words in four groups of three, inside a piece of land with four corner stones*
 >
 > Take no photo and make no file of them. Whoever reads these words has your key.
 > Back / **They're on my paper**
 
-It says beforehand that the next page asks for all of them. Without that, the next page would feel like a trap.
+"Back" and forward again shows the same words, since they may be on paper already.
 
-### The app has forgotten your words
+### Look at your paper
 
-New. It replaces the check with three words.
+Built in Drive.
 
-> **The app has forgotten your words**
-> Avila Labs never had them, so nobody can send them to you. Type them from your paper to open Drive.
+> **Look at your paper**
+> Type word 2, word 7 and word 11. After this Drive forgets all 12, and nobody can show them to you again.
+> Back / **Continue**
+
+Which three it is comes from the random source. Somebody who goes back to look at the words is asked for three others. If one is wrong it says "'grape' isn't
+word 7. Look at your paper, or go back to the words." The first letters of a word are enough. Nothing on the page lets you do it later.
+
+Until you've typed the three, the app still has all 12 in memory, and it says "after this" for that reason. It could only forget them earlier if you typed all
+of them.
+
+### Drive has forgotten your words
+
+Built in Drive.
+
+> **Drive has forgotten your words**
+> They're only on your paper now. Keep it with the papers that you can't replace. You need it when you start on a new device and have no other way in.
 >
-> *The same land, empty. With each three words a corner stone comes back. With the last one the land is whole again.*
->
-> The first letters and a space are enough.
-> I don't have them all / **Open Drive**
-
-If a word is wrong it says "That isn't the key you just made. Compare each word with your paper, and choose one to change it." It doesn't say which word is
-wrong, because the app can't know. It only has a hash of the key.
-
-This page has to be true. When you leave the page with the words, the app wipes them and keeps 32 bytes, `TH("allodial-suite/v0/new-key", entropy)`. After
-the last word it compares. There is no way back to the words. JavaScript can't promise that every copy in memory is overwritten, so the documents say that
-the app no longer has a way to show them, and claim no more.
-
-### I don't have them all
-
-New.
-
-> **Then that key is gone**
-> This is what it means that nobody can reset it. Today it cost you nothing, because there was nothing behind it yet.
->
-> Throw that paper away, so you never mix the two up. Then write down a new one.
-> Back / **Make a new key**
-
-"Back" goes to the empty fields and not to the words.
-
-### Your paper works
-
-New.
-
-> **Your paper works**
-> Keep it with the papers that you can't replace. You need it when you start on a new device and have no other way in.
->
-> Nobody from Avila Labs will ever ask for these words. Whoever does wants your key.
+> Nobody from Avila Labs will ever ask you for these words. Whoever does wants your key.
 >
 > *Drive on a phone.* For now your files are only on this phone. The paper brings back the key and not the files, so keep another copy of them.
 >
 > *Messages.* If you lose this phone, the paper brings back your contacts for up to 90 days. Your messages are only on this phone.
+> **Open Drive**
 
-In a browser, "Choose a password" comes before this page, as it does today.
+In a browser, "Choose a password" comes before this page. The app needs the words until the key is in use, and this page has to be true when you read it. It
+comes when Drive has its own key and nothing in the app can show the words any more. JavaScript can't promise that every copy in memory was overwritten.
 
 ### Where is your key?
 
-Built, with other words and in another order. The ways without typing come first.
+Built in Drive. The ways without typing come first.
 
 > **Where is your key?**
 > - **On a signing device.** You don't type any words. *(On a computer: In the Allodial Key app, or on a signing device. The app on this computer asks if
@@ -169,30 +155,31 @@ Built, with other words and in another order. The ways without typing come first
 > - **On paper.** Type the 12 or 24 words
 > - **I'm not sure.** What to look for
 
-A way that doesn't work yet isn't shown. So on a phone the first one stays away until section 12 is done, and one line says "Is your key on a signing
-device? Open Drive on your computer with it and choose the second way. Don't type its words here."
+A way that doesn't work yet isn't shown. So on a phone the first one stays away until section 12 is done, and one line says "Is it on a signing
+device? Open Drive with it on your computer, and choose the first way here. Don't type its words into this phone."
 
 ### Type your words
 
-Built. Messages has letters of its own for this. Drive on a phone still uses the phone's keyboard, which is an app that sees what you type.
+Built. On a phone both apps have letters of their own for this, because the phone's keyboard is an app that sees what you type.
 
 > **Type your words**
-> These keys belong to the app, so no other app sees the words. If yours are for a signing device, connect that and leave the words on paper.
+> These keys belong to the app, so no other app sees the words. If yours are for a signing device, leave them on paper. This app can't use one
+> yet.
 
-If the words open nothing, Drive today shows an empty Drive and says nothing about it. This page is new.
+If the words open nothing, Drive says so.
 
 > **There are no files here yet**
 > For now each phone and computer keeps its own, so files that you have on another one don't show up here.
 >
 > If you did have files on this phone, these may be the words of another key.
-> Try other words / **Start here**
+> Try another key / **Start here**
 
 A key with a passphrase, or one made of several seeds, is a different key from the plain words, and nothing about the words shows it. The page for typing
 takes neither. If somebody has one, their files won't open here, and only the Allodial Key app can help.
 
 ### I'm not sure
 
-New.
+Built in Drive.
 
 > **What to look for**
 > A sheet of paper with 12 or 24 words in a row, or a small device with a screen.
@@ -243,7 +230,7 @@ Somebody who just learned never to say 12 words to anybody is now told to read f
 
 ## 4. Which pages you see
 
-**No key yet, in Drive.** Start, A key instead of an account, Write these words, The app has forgotten your words, Your paper works, Drive. In a browser
+**No key yet, in Drive.** Start, A key instead of an account, Write these words, Look at your paper, Drive has forgotten your words, Drive. In a browser
 there is a password before the last page. That is five pages, and one of them takes a pen.
 
 **Your key is in another app on this phone.** You already have a key on this phone, then a page of the other app that asks if you allow it, then your
@@ -270,19 +257,21 @@ are parts of Drive and open with it, on a computer and on a phone. There is no s
 
 People don't take this in by reading it. In one study of 29 people, some who used cryptocurrency didn't know that the words couldn't be recovered, and the
 authors advise asking for the words after they've been copied, and again later [1]. In another, "Remind me later" told people that the backup wasn't
-important [2]. So we looked at three ways.
+important [2]. So we looked at four ways.
 
 | | What you do | What's wrong with it |
 |---|---|---|
-| Three words and a question | You pick three of the 12, as today, and tick what happens if you lose them | In Drive you can click through it without any paper. A tick shows that somebody can find a tick |
+| Pick from a list | You pick three of the 12 from six buttons each. Drive did this | You can click through it without any paper |
+| All 12 | The app forgets them at once, and you bring back every word | It finds every mistake. It is also a lot of typing at a moment when you want to begin |
 | Start now, back up later | The app opens at once and reminds you | It is pleasant, and it is how files get lost. In Messages your contacts already depend on the key |
-| **The app forgets, you bring them back** | You type all 12 from paper | It takes a minute or two longer |
+| **Three words, typed** | You type three from your paper, others each time you go back | A mistake in one of the other nine isn't found |
 
-We take the third. It teaches the thing itself, because for a moment you are the person who only has the paper. It also finds every mistake in the writing,
-where three words would find some. The price is typing, so a word is finished by its first letters. Four are always enough in this list.
+We take the last one. It shows that there is a paper and that you can read it, and it is what people know from Bitcoin wallets. That there is no reset is
+said twice before it, in plain words on the page where you decide and again above the words. Then the page that comes after says that the app has none of
+them left.
 
-Some will copy the words into a file and paste them back. The page takes no paste, which stops a habit and not somebody who is determined. Others will stop
-there because they have no pen with them. The start says to have one ready, and somebody who isn't ready can look around with the test words.
+The mistake in one of the other nine is real. A word that isn't in the list, or two that changed places, would come out only when you need the paper. Drive
+could offer to check a whole paper in its settings, for whoever wants that. It isn't built.
 
 Somebody with 24 words types 24 when they sign in with paper. A key made here has 12.
 
@@ -342,6 +331,17 @@ The part lies in the storage of the app, sealed with ChaCha20-Poly1305. The key 
 fingerprint or your screen lock. Without a screen lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and
 can't read it back. It is deleted after it was handed over, or if you turn it off in the settings.
 
+**Another way for whoever wants one.** This is what happens if you do nothing. On the page "A key instead of an account" and on "Type your words" there is
+one quiet line on a phone, "Advanced". It opens this.
+
+> **Messages and this key**
+> - **Keep a part for Messages.** If you install it, it opens with this key and asks for no words. *This is how it is if you choose nothing*
+> - **Keep nothing.** Messages asks for your paper. Drive has nothing on this phone with which one could write as you
+> - **Another key for Messages.** Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after
+
+The same page is in the settings of Drive, and of Messages for the other direction. Turning it off deletes the part at once. Turning it on again takes the
+words, since the app doesn't have them any more, and the page says so. "Another key" keeps no part and has Messages start with making a key.
+
 This has a cost. Drive's app now has something from which one can write as you, whether or not you ever use Messages. Somebody who takes over the phone
 *and* gets your fingerprint while the app runs would have both. We think that is worth it, since such a person could also wait until you open Messages.
 
@@ -386,7 +386,7 @@ it.
 - **A false app pretends to have a key for you.** That would be worse, since you'd write under a key that somebody else has. The certificate is checked
   before the page appears, and again before the answer is used.
 - **A false app under the name of ours was there first.** Android doesn't install a second one with that name, and its certificate is wrong.
-- **A false app asks for your 12 words.** Nothing here stops that. The best we can do is that ours almost never ask, and that "Your paper works" says so.
+- **A false app asks for your 12 words.** Nothing here stops that. The best we can do is that ours almost never ask, and that "Drive has forgotten your words" says so.
 - **Something lies over the page and catches the tap.** The page asks Android to hide windows of other apps, as the Allodial Key app does, and the
   fingerprint comes from Android itself.
 - **The phone is taken over.** Then it's over. Both keys can be read when you use them.
@@ -432,11 +432,8 @@ keeps the words and what replaces a stolen phone. The page about it promises onl
 
 ### From a key on a phone to a device later
 
-Today Drive says "A signing device keeps a key safer than a phone can, and you can move to one later", and DESIGN.md says something like it. That leads
-people to type their old words into the new device. It works, and it helps little. Whoever copied the words while they were on the phone still has them. The
-makers of hardware wallets say the same about words from a program [7]. It should say this.
-
-> A signing device keeps a key safer than a phone can. You can start with one now, or change to one later with a new key.
+Drive used to say "A signing device keeps a key safer than a phone can, and you can move to one later". That leads people to type their old words into the new device. It works, and it helps little. Whoever copied the words while they were on the phone still has them. The
+makers of hardware wallets say the same about words from a program [7]. So Drive doesn't say it any more, and offers a device before a key is made.
 
 To change, you make a **new** key on the device and take your things along.
 
@@ -501,8 +498,7 @@ one scans the other's code. Then the words aren't needed.
 
 | | Where | Until |
 |---|---|---|
-| The 12 words | On paper. In memory while they are shown or typed | You leave the page |
-| A hash of the new key | In memory | You typed the words, or made another |
+| The 12 words | On paper. In memory while they are shown or typed | The key is in use, or you leave |
 | Drive's own key | In the storage of the app or browser, sealed by the key store, the keyring or your password | You sign out |
 | The part for the other app | In the storage of the app, sealed, and only open after your fingerprint | It was handed over |
 | The invitation | In the storage of Messages, sealed | It was answered, or 14 days |
@@ -560,16 +556,15 @@ it accepts. `authority_swap` and `authority_move` do this for accounts at sites,
 
 ## 13. In which order
 
-1. **Drive, the words on its pages.** The first question, "A key instead of an account", the sentence about moving to a device, and what it says when typed
-   words open nothing. Small and all in the page.
-2. **Drive, the app forgets.** The page with all 12 words in place of the three.
+1. **Drive, its pages.** Built. The first question, "A key instead of an account", three words typed, the page that says they are forgotten, and what it says
+   when typed words open nothing.
+2. **The letters of the app** for typing words in Drive on a phone. Built.
 3. **Messages, the same pages.** With them the stored invitation and pasting a whole message.
-4. **The letters of the app** for typing words in Drive on a phone.
-5. **One key for both apps.** After there is one release key.
-6. **Drive moves to a new key.** Then the question about the paper after a month, and the page about two keys.
-7. **The signing device on a phone.** As soon as K1 is there, then K2.
+4. **One key for both apps**, with the page "Advanced". It works between two apps that are signed with the same key, so with test builds at first.
+5. **Drive moves to a new key.** Then the question about the paper after a month, and the page about two keys.
+6. **The signing device on a phone.** As soon as K1 is there, then K2.
 
-Before 5, a few people who have never used anything like it should go through 1 to 3 while somebody watches and says nothing. Afterwards they are asked what
+Before 4, a few people who have never used anything like it should go through 1 to 3 while somebody watches and says nothing. Afterwards they are asked what
 they'd do if the phone fell into the water, what if the paper burned too, who could help them then, and what they'd do in the next app. Where they get it
 wrong, the page is at fault.
 

@@ -14,9 +14,10 @@ const TMP = existsSync('/dev/shm') ? '/dev/shm' : tmpdir();
 const BROWSER = process.env.BROWSER || ['/usr/bin/brave-browser', '/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function live(name, port, steps) {
+  port = +process.env.PORT || port; // for a computer where others use the usual ones
   const dir = mkdtempSync(TMP + '/allodial-live-'), procs = [], out = [];
   let bad = 0;
-  const w = { dir, errors: [], host: null,
+  const w = { dir, port, errors: [], host: null,
     check: (n, ok, extra = '') => { if (!ok) bad++; out.push(`${ok ? 'ok  ' : 'BAD '} ${n}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 600)}`); },
     async until(n, f, ms = 20000 * (process.env.PATIENCE || 1)) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(100); } w.check(`${n} (${Date.now() - t0} ms)`, !!v, e || v); return v; },
     async start(cmd = ['web', dir + '/drive', String(port)]) { const p = spawn((process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', cmd, { stdio: ['ignore', 'pipe', 'pipe'] }); let s = ''; p.stdout.on('data', (d) => (s += d)); p.stderr.on('data', (d) => (s += d)); w.host = p; w.said = () => s; procs.push(p); for (let i = 0; i < 50 && !/http:/.test(s); i++) await sleep(50); return s; },
@@ -68,6 +69,7 @@ async function browser(w, procs, port, old, more = []) {
       const { result: { sessionId } } = await raw('Target.attachToTarget', { targetId, flatten: true });
       const c = async (m, p) => { const r = await raw(m, p, sessionId); if (r.error) throw new Error(m + ' ' + JSON.stringify(r.error)); return r.result; };
       for (const d of ['Page', 'Runtime', 'Log', 'DOM']) await c(d + '.enable');
+      if (process.env.LIGHT) await c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
       const js = async (e) => { const r = await c('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(e + ' → ' + r.exceptionDetails.exception?.description); return r.result.value; };
       // A word like this in the page is a mistake in the program, unless it is in somebody's file.
       const odd = async () => { const s = await js(`(()=>{if(!document.body)return '';const l=document.createTreeWalker(document.body,4);for(let n;(n=l.nextNode());)if(/^(null|undefined|false|true|NaN)$|\\[object |\\bNaN\\b|\\bundefined\\b/.test(n.data.trim())&&!n.parentElement.closest('script,style,ol.words,.docs-edit,.paper,.sheet,[contenteditable]'))return n.parentElement.outerHTML.slice(0,200);return ''})()`).catch(() => ''); if (s) note('a stray word: ' + s); };

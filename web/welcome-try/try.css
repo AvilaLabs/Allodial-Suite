@@ -52,6 +52,9 @@ h1 { font-size: 28px; font-weight: 400; letter-spacing: -.02em; line-height: 1.2
 .way:hover { background: var(--on); }
 .way strong { display: block; font-weight: 500; }
 .way span { color: var(--mid); font-size: 14px; }
+.way[role=radio] { padding-left: 46px; position: relative; }
+.way[role=radio]::before { content: ''; position: absolute; left: 18px; top: 18px; width: 14px; height: 14px; border-radius: 50%; border: 1.4px solid var(--dim); }
+.way[aria-checked=true]::before { border-color: var(--ink); background: radial-gradient(var(--ink) 45%, transparent 52%); }
 .actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 18px; }
 [data-size=phone] .actions { margin-top: auto; padding-top: 16px; }
 .quiet, .solid { padding: 8px 14px; border-radius: 99px; white-space: nowrap; transition: background .12s, color .12s; }
