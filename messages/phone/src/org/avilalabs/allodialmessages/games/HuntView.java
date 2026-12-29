@@ -91,7 +91,7 @@ final class HuntView extends WordView {
                 lastY = b;
                 over(a, b, STEP * .5f);
             }
-            case MotionEvent.ACTION_MOVE -> {
+            case MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 if (!down) return false;
                 // A quick finger jumps, so the way between is walked too.
                 float far = (float) Math.hypot(a - lastX, b - lastY);
@@ -99,10 +99,9 @@ final class HuntView extends WordView {
                 for (int i = 1; i <= parts; i++) over(mix(lastX, a, (float) i / parts), mix(lastY, b, (float) i / parts), STEP * .4f);
                 lastX = a;
                 lastY = b;
+                if (action == MotionEvent.ACTION_UP) enter();
             }
-            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (down) enter();
-            }
+            case MotionEvent.ACTION_CANCEL -> clear();
             default -> { return false; }
         }
         return true;

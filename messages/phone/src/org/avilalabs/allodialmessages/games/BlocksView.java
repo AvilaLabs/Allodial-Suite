@@ -130,7 +130,7 @@ final class BlocksView extends WordView {
                 sound(Tones.TABLE, .32f, 1.1f);
                 feel(false);
             }
-            case MotionEvent.ACTION_MOVE -> {
+            case MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 if (held == null) return false;
                 held.x.to = clamp(x + offX, -.6f, SIDE - .4f);
                 held.y.to = clamp(y + offY, -.6f, SIDE - .4f);
@@ -140,8 +140,9 @@ final class BlocksView extends WordView {
                 int a = place(held, held.x.to, held.y.to);
                 if (a != aim) feel(false);
                 aim = a;
+                // The last bit of the way often comes only with the finger going up.
+                if (action == MotionEvent.ACTION_UP) down();
             }
-            case MotionEvent.ACTION_UP -> down();
             case MotionEvent.ACTION_CANCEL -> {
                 if (held != null) held.go(held.at);
                 drop();
