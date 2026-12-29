@@ -79,10 +79,11 @@ If Drive is open on your laptop and you want it on your phone, or the other way 
 of the other. Nothing goes over a network, and you don't type your words. This is what you do.
 
 1. On the new device you choose "Sign in with another device". It shows a code with 8 letters below it.
-2. On the open one you choose "Add a device" on the Computers page. It asks for what opens Drive there, which is the password or the Allodial Key app. The
-   desktop app with a keyring has neither, and it says that whoever sits there can add a device. Then it reads the code and shows the letters that belong
+2. On the open one you press your picture at the top right and choose "Add a device". It asks for what opens Drive there, which is the password or the Allodial Key app. The
+   desktop app with a keyring has neither, and neither has a phone. There it says that whoever has the device in front of them can add another. Then it reads the code and shows the letters that belong
    to it. You compare them with the ones on the new device and say if they are the same. If you say no, that is the end of it.
-3. The open one shows a code too, with 8 other letters. The new one reads it, and you compare again. After that you choose a password there, and Drive opens.
+3. The open one shows a code too, with 8 other letters. The new one reads it, and you compare again. After that you choose a password there, if it is a
+   browser, and Drive opens.
 
 **The protocol.** `TH(tag, data)` is the tagged hash of BIP340, which is `SHA256(SHA256(tag) || SHA256(tag) || data)`. `||` puts bytes one after the other. A
 point takes the 33 bytes of its compressed form, and numbers have their highest byte first.
@@ -386,9 +387,9 @@ locks out a stolen computer, makes a key and opens it with a password, opens Dri
 Allodial Key's repository in `ALLODIAL_KEY`, it and `web/tests` also open Drive with the real app.
 
 For signing in with another device, `core/src/device.rs` tries every value of every byte in both codes, codes that are cut or too long, a point that isn't on
-the curve, and a code for somebody else. `web/tests/device.mjs` and the three beside it take the codes from one browser to another by themselves. They say no on each side, close
-it in the middle, let the time run out, and then look for the secrets in the memory of the engine, in the notes and in what the page was told. No real camera is
-used there.
+the curve, and a code for somebody else. `web/tests/device.mjs` and the three beside it paint what one browser shows in front of the camera of another, where it is
+filmed and read as always. They also read the codes from pictures of the whole screen, light and dark. They say no on each side, close it in the middle, let the time run out, and then look for the secrets in the memory of the engine, in the notes and in what the page was told. One of them has the page as a phone shows it. No real camera
+and no real phone is used there.
 
 No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
 
