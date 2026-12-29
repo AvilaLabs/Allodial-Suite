@@ -1077,9 +1077,10 @@ impl Engine {
         let mut out = format!("{{\"me\":{},\"keep\":{},\"files\":[", who(web.me()), web.state().keeps());
         for (i, f) in web.show().iter().enumerate() {
             let id = |i: &Option<Id>| i.map_or("null".into(), |i| format!("\"{}\"", hex(&i)));
+            // Each has a line of its own, so that the worker sees which are different without reading them.
             let comma = if i > 0 { "," } else { "" };
             let (folder, moving, clash) = (f.is_folder, f.moving, id(&f.clash));
-            out += &format!("{comma}{{\"id\":\"{}\",\"folder\":{folder},\"moving\":{moving},", hex(&f.id));
+            out += &format!("{comma}\n{{\"id\":\"{}\",\"folder\":{folder},\"moving\":{moving},", hex(&f.id));
             out += &format!("\"apart\":{},\"base\":{},", f.apart, id(&f.base));
             let sides: Vec<String> = f.sides.iter().map(|s| id(&Some(*s))).collect();
             out +=
@@ -1092,7 +1093,7 @@ impl Engine {
             }
             out += "]}";
         }
-        out += "],\"computers\":[";
+        out += "\n],\"computers\":[";
         for (i, c) in web.computers().iter().enumerate() {
             let comma = if i > 0 { "," } else { "" };
             out += &format!("{comma}[{},{},{},{}]", who(c.id), text(&c.name), c.seen, c.behind);

@@ -220,13 +220,26 @@ let lock = null, view = null, state = { online: true, safe: true, notes: [] }, h
 /** Tells the windows how things are, at once if that was quiet for a while. With many files it takes longer, and
  *  then it happens less often, so it takes only a part of the time. The wait has a limit, since a computer that
  *  stood still for a moment would make it much too long. */
-let looking = 0, next = 0;
+let looking = 0, next = 0, known = new Map(); // what the windows know of each file, as the engine wrote it
+/** How things are, with only those files that are different from the last time. */
+function news() {
+  const lines = words(call('view')).split('\n'), end = lines.pop(), all = new Map(), files = [];
+  for (const line of lines.slice(1)) {
+    const one = line.endsWith(',') ? line.slice(0, -1) : line, id = one.slice(7, 39); // it begins with {"id":"
+    all.set(id, one);
+    if (known.get(id) !== one) files.push(JSON.parse(one));
+  }
+  const gone = [...known.keys()].filter((id) => !all.has(id));
+  known = all;
+  return { ...JSON.parse(lines[0] + end), files, gone };
+}
+/** The same with all files, for a window that knows none. */
+const whole = () => ({ ...view, files: [...known.values()].map((one) => JSON.parse(one)), whole: true });
 function look() {
   looking ||= setTimeout(() => {
     looking = 0;
     const t = performance.now();
-    view = told('view');
-    all({ view });
+    all({ view: (view = news()) });
     next = performance.now() + Math.min((performance.now() - t) * 6, 3000) + 30;
   }, Math.max(0, next - performance.now()));
 }
@@ -243,7 +256,7 @@ function connect(port) {
   port.made = new Map();
   port.saves = new Map();
   port.onmessage = ({ data: m }) => {
-    if (m.hello) { windows.add(port); port.win = m.hello; }
+    if (m.hello) { if (view && !windows.has(port)) port.postMessage({ view: whole() }); windows.add(port); port.win = m.hello; }
     else if (m.bye) { windows.delete(port); endDrafts((k, d) => d.port === port); signStep(port, ['over']); }
     else if (m.draft) doDraft(port, m);
     else if (m.job) work(port, m);
@@ -253,7 +266,7 @@ function connect(port) {
     else if (m.do) doKey(port, m);
     else if (m.leave) leave();
   };
-  if (view) port.postMessage({ view });
+  if (view) port.postMessage({ view: whole() });
   port.postMessage({ state });
 }
 // The desktop app has one window, and a worker that belongs to it.
@@ -382,8 +395,7 @@ async function removeForGood(port, { remove, files, gone }) {
     const n = told('remove', b);
     dirty++;
     await keep();
-    view = told('view');
-    port.postMessage({ view });
+    all({ view: (view = news()) });
     port.postMessage({ removed: remove, n });
     look();
   } catch (e) { port.postMessage({ unremoved: remove, why: e.message }); }

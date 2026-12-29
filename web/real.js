@@ -106,7 +106,7 @@ function makeReal() {
 
   let port = null, onview = () => {}, onstate = () => {}, onsync = () => {};
   function hear({ data: m }) {
-    if (m.view) onview(m.view);
+    if (m.view) { heard(m.view); onview(m.view); }
     else if (m.state) onstate(m.state);
     else if (m.moving) onsync([m.moving], m.p);
     else if (m.got) {
@@ -131,7 +131,7 @@ function makeReal() {
       m.failed ? job.no(new Error(m.why)) : job.ok(m.made);
       jobs.delete(m.done || m.failed);
       for (const f of job.files) {
-        f.waiting--;
+        f.waiting--; fresh.add(f.id); sent.add(f.id);
         if (m.failed) f.sync = { state: 'stuck', why: m.why, fix: 'Try again', again: () => again(job) };
         else { f.there = true; const v = f.v[f.v.length - 1], made = m.made?.[f.id]; if (made && v && !v.ver) v.made = made; }
       }
@@ -151,15 +151,29 @@ function makeReal() {
     program?.postMessage('hello');
   }
 
+  // What the engine said last about each file, and which of them the page hasn't taken over since. It only tells what is different.
+  // What it has done since then isn't in there yet.
+  const latest = new Map(), fresh = new Set(), sent = new Set();
+  let people = '';
+  function heard(view) {
+    sent.clear();
+    if (view.whole) latest.clear();
+    for (const id of view.gone || []) latest.delete(id);
+    for (const e of view.files) { latest.set(e.id, e); fresh.add(e.id); }
+  }
+
   /** Puts what the engine knows into the page's own files. What is still being changed here is left alone until
    *  the engine has heard of it. */
   function merge(files, view) {
     const names = new Map(view.computers.map(([n, name]) => [n, name])), who = (n) => (n === view.me ? HERE : names.get(n) || `Computer ${n}`);
-    const seen = new Set();
-    for (const e of view.files) {
-      seen.add(e.id);
-      let f = files.get(e.id);
+    const now = JSON.stringify([view.me, ...names]);
+    if (now !== people) { people = now; for (const id of latest.keys()) fresh.add(id); } // every version says who made it
+    for (const id of fresh) {
+      const e = latest.get(id);
+      let f = files.get(id);
       if (f && (f.waiting || f.sync.state === 'stuck')) continue;
+      fresh.delete(id);
+      if (!e) continue;
       if (!f) files.set(e.id, (f = { id: e.id, v: [], sync: { state: 'safe' } }));
       // What was just sent from here doesn't have to be fetched to be shown. Somebody else may have written since, so the newest isn't always the one.
       const mine = f.v[f.v.length - 1], theirs = e.life[e.life.length - 1], own = mine?.made && e.life.find((l) => l[6] === mine.made);
@@ -171,13 +185,14 @@ function makeReal() {
       f.clash = null;
       f.sync = e.moving ? { state: 'moving', p: Math.max(0.9, f.sync.p || 0) } : { state: 'safe' };
     }
-    for (const [id, f] of files) if (!seen.has(id) && !f.waiting && f.sync.state !== 'stuck') files.delete(id);
+    for (const [id, f] of files) if (!latest.has(id) && !sent.has(id) && !f.waiting && f.sync.state !== 'stuck') files.delete(id);
     // A file with the other version is one also while something is being saved, or a program would take it for one of its own.
-    const aside = new Set(view.files.flatMap((e) => e.sides));
+    const aside = new Set([...latest.values()].flatMap((e) => e.sides));
     for (const f of files.values()) if (!f.waiting || aside.has(f.id)) f.side = aside.has(f.id);
-    for (const e of view.files) {
-      const f = files.get(e.id), other = e.clash && files.get(e.clash);
-      if (!other || f.waiting || other.waiting) continue;
+    for (const e of latest.values()) {
+      if (!e.clash) continue;
+      const f = files.get(e.id), other = files.get(e.clash);
+      if (!f || !other || f.waiting || other.waiting) continue;
       f.clash = { ...other.v[0], file: other, base: e.base && (f.v.find((v) => v.ver === e.base) || { ver: e.base, body: body({ from: [f.id, e.base] }) }) };
     }
   }
