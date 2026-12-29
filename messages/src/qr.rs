@@ -1,8 +1,8 @@
 //! Codes to scan, as in ISO/IEC 18004: writing them, and reading them from a camera's picture. Only what the
-//! invitations need: versions 1 to 10, error correction level M, letters and digits.
+//! invitations need: versions 1 to 13, error correction level M, letters and digits.
 
 /// For each version at level M: check bytes in a block, and (how many blocks, data bytes in each).
-const BLOCKS: [(usize, &[(usize, usize)]); 10] = [
+const BLOCKS: [(usize, &[(usize, usize)]); 13] = [
     (10, &[(1, 16)]),
     (16, &[(1, 28)]),
     (26, &[(1, 44)]),
@@ -13,10 +13,26 @@ const BLOCKS: [(usize, &[(usize, usize)]); 10] = [
     (22, &[(2, 38), (2, 39)]),
     (22, &[(3, 36), (2, 37)]),
     (26, &[(4, 43), (1, 44)]),
+    (30, &[(1, 50), (4, 51)]),
+    (22, &[(6, 36), (2, 37)]),
+    (22, &[(8, 37), (1, 38)]),
 ];
 /// Where the small squares are.
-const SQUARES: [&[usize]; 10] =
-    [&[], &[6, 18], &[6, 22], &[6, 26], &[6, 30], &[6, 34], &[6, 22, 38], &[6, 24, 42], &[6, 26, 46], &[6, 28, 50]];
+const SQUARES: [&[usize]; 13] = [
+    &[],
+    &[6, 18],
+    &[6, 22],
+    &[6, 26],
+    &[6, 30],
+    &[6, 34],
+    &[6, 22, 38],
+    &[6, 24, 42],
+    &[6, 26, 46],
+    &[6, 28, 50],
+    &[6, 30, 54],
+    &[6, 32, 58],
+    &[6, 34, 62],
+];
 const SIGNS: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
 fn side(version: usize) -> usize {
@@ -248,15 +264,16 @@ fn format_places(n: usize) -> [[(usize, usize); 15]; 2] {
 pub fn write(text: &str) -> Option<Code> {
     let signs: Vec<u32> =
         text.bytes().map(|b| SIGNS.iter().position(|s| *s == b).map(|p| p as u32)).collect::<Option<_>>()?;
-    let bits = 4 + 9 + signs.len() / 2 * 11 + signs.len() % 2 * 6;
-    let version = (1..=9).find(|v| data_bytes(*v) * 8 >= bits)?;
+    let count = |v: usize| if v < 10 { 9 } else { 11 };
+    let bits = 4 + signs.len() / 2 * 11 + signs.len() % 2 * 6;
+    let version = (1..=BLOCKS.len()).find(|v| data_bytes(*v) * 8 >= bits + count(*v))?;
     let (mut data, mut room) = (vec![], data_bytes(version) * 8);
     let mut put = |v: u32, n: usize| {
         (0..n.min(room)).for_each(|i| data.push(v >> (n - 1 - i) & 1 == 1));
         room -= n.min(room);
     };
     put(2, 4);
-    put(signs.len() as u32, 9);
+    put(signs.len() as u32, count(version));
     signs.chunks(2).for_each(|c| if let [a, b] = c { put(a * 45 + b, 11) } else { put(c[0], 6) });
     put(0, 4);
     data.resize(data.len().next_multiple_of(8), false);
@@ -634,7 +651,7 @@ fn try_corners(p: &Picture, c: [Corner; 3]) -> Option<String> {
     let dot = dots.iter().sum::<f32>() / 3.0 * turn;
     let guess = (((ab + ae) / 2.0 / dot + 7.0 - 17.0) / 4.0).round() as i32;
     for version in [guess, guess + 1, guess - 1, guess + 2, guess - 2] {
-        if !(1..=10).contains(&version) {
+        if !(1..=13).contains(&version) {
             continue;
         }
         let n = side(version as usize);
@@ -766,12 +783,12 @@ mod tests {
     #[test]
     fn grids_come_back() {
         let mut d = Dice(5);
-        for n in 1..=250 {
+        for n in (1..=250).chain((255..=480).step_by(9)).chain([262, 263, 311, 312, 366, 367, 419, 420, 483]) {
             let t = d.text(n);
             let c = write(&t).unwrap();
             assert_eq!(read_grid(&c.dark, c.side).as_deref(), Some(&t[..]));
         }
-        assert!(write("abc").is_none() && write(&"A".repeat(400)).is_none());
+        assert!(write("abc").is_none() && write(&"A".repeat(484)).is_none());
     }
 
     /// A picture as a camera would take it: turned, at an angle, with a shadow, unsharp and with noise.
@@ -827,13 +844,21 @@ mod tests {
     #[test]
     fn found_in_pictures() {
         let mut d = Dice(4321);
-        for (len, hard, least) in [(40, 0.3, 39), (40, 1.0, 36), (167, 0.3, 39), (167, 1.0, 34)] {
+        for (len, hard, least, w, h) in [
+            (40, 0.3, 39, 640, 480),
+            (40, 1.0, 36, 640, 480),
+            (167, 0.3, 39, 640, 480),
+            (167, 1.0, 34, 640, 480),
+            // An invitation with the code of a server, and a phone's camera as the app uses it.
+            (300, 0.3, 39, 1280, 960),
+            (300, 1.0, 34, 1280, 960),
+        ] {
             let mut good = 0;
             for _ in 0..40 {
                 let t = d.text(len);
                 let c = write(&t).unwrap();
-                let p = picture(&c, &mut d, 640, 480, hard);
-                let r = read(&p, 640, 480);
+                let p = picture(&c, &mut d, w, h, hard);
+                let r = read(&p, w, h);
                 assert!(r.is_none() || r.as_deref() == Some(&t[..]));
                 good += usize::from(r.is_some());
             }

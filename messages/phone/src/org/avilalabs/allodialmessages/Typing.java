@@ -1,0 +1,184 @@
+package org.avilalabs.allodialmessages;
+
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Takes the words of a key with letters of its own, so the keyboard of the phone never gets to see them. Only what can still become one of the
+ * 2048 words can be pressed. `asked` are the places of the words that it wants, or null for all of them.
+ */
+final class Typing extends LinearLayout {
+    private static final String[] ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    private static String[] list;
+
+    private final MainActivity on;
+    private final int[] asked;
+    private final Runnable changed;
+    private final List<String> words = new ArrayList<>();
+    private final LinearLayout grid;
+    private final TextView[] offers = new TextView[3], keys = new TextView[26];
+    private String now = "";
+
+    /** The list comes from the core once. */
+    static void ready(MainActivity on, Runnable then) {
+        if (list != null) then.run();
+        else on.act(() -> new String(Core.run("word-list"), java.nio.charset.StandardCharsets.UTF_8).trim().split("\\s+"), l -> {
+            list = l;
+            then.run();
+        });
+    }
+
+    Typing(MainActivity on, int[] asked, Runnable changed) {
+        super(on);
+        this.on = on;
+        this.asked = asked;
+        this.changed = changed;
+        setOrientation(VERTICAL);
+        grid = Look.add(this, Look.column(on), 0);
+        LinearLayout r = Look.row(on);
+        for (int i = 0; i < 3; i++) {
+            TextView t = offers[i] = Look.pill(on, Look.SOFT, "", () -> { });
+            t.setPadding(0, 0, 0, 0);
+            t.setOnClickListener(v -> take(((TextView) v).getText().toString()));
+            Look.add(r, t, 0, 0, 1);
+            if (i > 0) ((LayoutParams) t.getLayoutParams()).leftMargin = Look.dp(on, 6);
+        }
+        Look.add(this, r, 16);
+        for (int k = 0; k < 3; k++) {
+            LinearLayout line = Look.row(on);
+            line.setGravity(Gravity.CENTER);
+            line.setWeightSum(10);
+            for (char ch : ROWS[k].toCharArray()) {
+                TextView t = key(String.valueOf(ch), () -> press(ch));
+                keys[ch - 'a'] = t;
+                line.addView(t, cell(1));
+            }
+            if (k == 2) {
+                View b = Look.button(on, R.drawable.i_back, on.getColor(R.color.ink), "Delete", this::back);
+                b.setOnLongClickListener(v -> {
+                    now = "";
+                    show();
+                    return true;
+                });
+                line.addView(b, cell(1.5f));
+            }
+            Look.add(this, line, k == 0 ? 12 : 4);
+        }
+        // From left to right in every language, since the words are English.
+        setLayoutDirection(LAYOUT_DIRECTION_LTR);
+        show();
+    }
+
+    private LayoutParams cell(float weight) {
+        LayoutParams p = new LayoutParams(0, Look.dp(on, 50), weight);
+        p.leftMargin = p.rightMargin = Look.dp(on, 2);
+        return p;
+    }
+
+    private TextView key(String c, Runnable tap) {
+        TextView t = Look.text(on, c, 20, R.color.ink);
+        t.setGravity(Gravity.CENTER);
+        Look.press(t, Look.round(on.getColor(R.color.on), Look.dp(on, 9)), Look.dp(on, 9), () -> {
+            Look.tick(t);
+            tap.run();
+        });
+        t.setAccessibilityDelegate(Look.BUTTON);
+        return t;
+    }
+
+    List<String> words() { return words; }
+
+    private int most() { return asked == null ? 24 : asked.length; }
+
+    boolean full() { return words.size() >= most(); }
+
+    private void press(char c) {
+        if (full() || from(now + c).isEmpty()) return;
+        now += c;
+        show();
+    }
+
+    private void back() {
+        if (!now.isEmpty()) now = now.substring(0, now.length() - 1);
+        else if (!words.isEmpty()) {
+            // The last word comes back to be changed.
+            now = words.remove(words.size() - 1);
+            now = now.substring(0, now.length() - 1);
+        } else return;
+        show();
+        changed.run();
+    }
+
+    private void take(String w) {
+        if (w.isEmpty() || full()) return;
+        words.add(w);
+        now = "";
+        show();
+        changed.run();
+    }
+
+    /** Begins again. */
+    void clear() {
+        words.clear();
+        now = "";
+        show();
+        changed.run();
+    }
+
+    private static List<String> from(String start) {
+        int i = Arrays.binarySearch(list, start), k = i < 0 ? -i - 1 : i;
+        List<String> out = new ArrayList<>();
+        for (; k < list.length && list[k].startsWith(start); k++) out.add(list[k]);
+        return out;
+    }
+
+    private void show() {
+        List<String> can = full() ? List.of() : from(now);
+        for (int i = 0; i < 3; i++) {
+            boolean there = !now.isEmpty() && i < can.size() && can.size() <= 60;
+            offers[i].setText(there ? can.get(i) : "");
+            offers[i].setVisibility(there ? VISIBLE : INVISIBLE);
+        }
+        boolean[] next = new boolean[26];
+        for (String w : can) if (w.length() > now.length()) next[w.charAt(now.length()) - 'a'] = true;
+        for (int i = 0; i < 26; i++) {
+            keys[i].setEnabled(next[i]);
+            keys[i].setAlpha(next[i] ? 1 : .32f);
+        }
+        String[] w = words.toArray(new String[0]);
+        int[] at = new int[Math.min(most(), asked != null ? most() : w.length < 12 ? 12 : 24)];
+        for (int i = 0; i < at.length; i++) at[i] = asked == null ? i + 1 : asked[i];
+        fill(on, grid, at, i -> i < w.length ? w[i] : i == w.length ? now : "", w.length);
+    }
+
+    interface Cells { String at(int i); }
+
+    /** Numbered words, three in a row. The one at `here` is being written. */
+    static void fill(MainActivity on, LinearLayout grid, int[] numbers, Cells words, int here) {
+        grid.removeAllViews();
+        boolean small = numbers.length > 12;
+        LinearLayout r = null;
+        for (int i = 0; i < numbers.length; i++) {
+            if (i % 3 == 0) r = Look.add(grid, Look.row(on), i == 0 ? 0 : 6);
+            LinearLayout c = Look.row(on);
+            c.setMinimumHeight(Look.dp(on, small ? 30 : 44));
+            c.setPadding(Look.dp(on, 9), 0, Look.dp(on, 4), 0);
+            var shape = Look.round(on.getColor(R.color.side), Look.dp(on, 11));
+            shape.setStroke(Look.dp(on, i == here ? 2 : 1), on.getColor(i == here ? R.color.accent : R.color.line));
+            c.setBackground(shape);
+            String w = words.at(i);
+            c.addView(Look.text(on, numbers[i] + " ", small ? 12 : 13, R.color.dim));
+            TextView t = Look.weight(Look.text(on, w, small ? 14 : 16, R.color.ink), 500);
+            t.setSingleLine();
+            c.addView(t);
+            c.setContentDescription("Word " + numbers[i] + (w.isEmpty() ? i == here ? ", to be written now" : ", empty" : ", " + w));
+            Look.add(r, c, 0, 0, 1);
+            if (i % 3 > 0) ((LayoutParams) c.getLayoutParams()).leftMargin = Look.dp(on, 6);
+        }
+    }
+}

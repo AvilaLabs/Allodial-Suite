@@ -138,7 +138,10 @@ impl New {
 
 /// Without what can't be seen, or turns the letters around it.
 fn shown(name: &str) -> String {
-    let odd = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let odd = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
     name.chars().filter(|c| !odd(*c)).collect()
 }
 
@@ -154,12 +157,7 @@ pub fn read(code: &[u8]) -> Result<Point, &'static str> {
 }
 
 /// The second code, for the new device with this point. The key pair for it is made and forgotten in here.
-pub fn answer(
-    new: &Point,
-    given: &Numbered,
-    name: &str,
-    random: impl FnMut(&mut [u8]),
-) -> Result<Vec<u8>, String> {
+pub fn answer(new: &Point, given: &Numbered, name: &str, random: impl FnMut(&mut [u8])) -> Result<Vec<u8>, String> {
     seal(&Once::new(random)?, new, given, name)
 }
 
@@ -359,7 +357,12 @@ mod tests {
             old[1..].to_vec(),
             [point, old].concat(),
             [old, point].concat(),
-            PublicKey::from_slice(&point).unwrap().combine(&PublicKey::from_slice(&old).unwrap()).unwrap().serialize().into(),
+            PublicKey::from_slice(&point)
+                .unwrap()
+                .combine(&PublicKey::from_slice(&old).unwrap())
+                .unwrap()
+                .serialize()
+                .into(),
             shorts[0].clone().into(),
             shorts[1].clone().into(),
             shorts.concat().into(),

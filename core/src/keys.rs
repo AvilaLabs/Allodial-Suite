@@ -32,6 +32,11 @@ fn hmac512(key: &[u8], parts: &[&[u8]]) -> [u8; 64] {
     m.finalize().into_bytes().into()
 }
 
+/// The words of BIP39, one in each line.
+pub fn list() -> &'static str {
+    WORDS
+}
+
 /// The BIP39 seed. Says what is wrong with the words if something is.
 pub fn seed(words: &str) -> Result<[u8; 64], String> {
     let list: Vec<&str> = WORDS.split_whitespace().collect();

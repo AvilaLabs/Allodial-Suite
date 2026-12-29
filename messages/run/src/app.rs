@@ -307,6 +307,7 @@ impl App {
                 let words = suite_core::keys::fresh_words(random, a.bytes()?)?;
                 return Ok(object(|j| j.put("words", &words)).into_bytes());
             }
+            "word-list" => return Ok(suite_core::keys::list().into()),
             "check-words" => return suite_core::keys::seed(a.text()?).map(|_| ok(())),
             "check-host" => {
                 let s = a.text()?;
