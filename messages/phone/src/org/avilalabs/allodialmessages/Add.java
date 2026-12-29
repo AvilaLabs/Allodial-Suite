@@ -35,7 +35,7 @@ final class Add extends Page {
         LinearLayout k = Look.card(c, 0);
         Look.line(k, R.drawable.i_forward, "Send an invitation", "Through any app. Afterwards you compare four words on a call.", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> name(on, "Who is it for?", "Make the invitation", n -> invite(n, true)));
-        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the letters that somebody sent you.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
+        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message that somebody sent you.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
         return Look.scroll(c);
     }
 
@@ -124,20 +124,18 @@ final class Add extends Page {
                 on.tell("Type a name first.");
                 return;
             }
-            on.act(() -> Core.json("accept", l.getText(), name.getText()), r -> {
+            on.act(() -> Core.json("accept", Draft.read(l.getText().toString()).code, name.getText()), r -> {
                 s.close();
                 instead(new Talk(on, r.optInt("n")));
             });
         }), 16);
     }
 
-    /** What was copied last. If words stand around the letters, they are left out. */
+    /** What was copied last. The words around the letters may stay, since they are looked for later. */
     private String pasted() {
         ClipData d = on.getSystemService(ClipboardManager.class).getPrimaryClip();
         CharSequence t = d == null || d.getItemCount() == 0 ? null : d.getItemAt(0).coerceToText(on);
-        String best = "";
-        for (String word : (t == null ? "" : t.toString()).split("\\s+")) if (word.length() > best.length()) best = word;
-        if (best.isEmpty()) on.tell("Copy the invitation first.");
-        return best;
+        if (t == null || t.toString().isBlank()) on.tell("Copy the invitation first.");
+        return t == null ? "" : t.toString().trim();
     }
 }

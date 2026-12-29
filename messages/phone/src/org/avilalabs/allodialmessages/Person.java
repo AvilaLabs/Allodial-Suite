@@ -457,9 +457,9 @@ final class Person extends Page {
             + "on a call. Somebody who sees it on the way could be faster.");
         LinearLayout r = Look.row(on);
         Look.add(r, Look.pill(on, Look.FULL, "Send", () -> on.startActivity(Intent.createChooser(
-            new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, l), null))), 0, 0, 1);
+            new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Draft.message(l)), null))), 0, 0, 1);
         TextView b = Look.add(r, Look.pill(on, Look.SOFT, "Copy", () -> {
-            People.copy(on, l);
+            People.copy(on, Draft.message(l));
             on.tell("Copied");
         }), 0, 0, 1);
         ((LinearLayout.LayoutParams) b.getLayoutParams()).leftMargin = Look.dp(on, 10);

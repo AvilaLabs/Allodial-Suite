@@ -108,6 +108,11 @@ fn hexed(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// What the drawing of a key is made from (docs/WELCOME.md). It is no secret.
+fn drawn(words: &str) -> Result<String, String> {
+    Ok(hexed(&suite_core::keys::drawing(&suite_core::keys::mark(&suite_core::keys::seed(words)?))))
+}
+
 fn id(s: &str) -> Result<Id, String> {
     let bad = || "This message isn't here any more.".to_string();
     if s.len() != 32 || !s.is_ascii() {
@@ -352,9 +357,15 @@ impl App {
             }
             "new-words" => {
                 let words = suite_core::keys::fresh_words(random, a.bytes()?)?;
-                return Ok(object(|j| j.put("words", &words)).into_bytes());
+                let drawing = drawn(&words)?;
+                return Ok(object(|j| {
+                    j.put("words", &words);
+                    j.put("drawing", &drawing);
+                })
+                .into_bytes());
             }
             "word-list" => return Ok(suite_core::keys::list().into()),
+            "drawing" => return Ok(drawn(a.text()?)?.into()),
             "check-words" => return suite_core::keys::seed(a.text()?).map(|_| ok(())),
             "check-host" => {
                 let s = a.text()?;

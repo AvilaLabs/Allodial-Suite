@@ -1,5 +1,6 @@
 package org.avilalabs.allodialmessages;
 
+import android.content.Context;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -17,7 +18,8 @@ final class Typing extends LinearLayout {
     private static final String[] ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
     private static String[] list;
 
-    private final MainActivity on;
+    /** What it looks like comes from here, as the pages of the key have colors of their own. */
+    private final Context on;
     private final int[] asked;
     private final Runnable changed;
     private final List<String> words = new ArrayList<>();
@@ -34,7 +36,7 @@ final class Typing extends LinearLayout {
         });
     }
 
-    Typing(MainActivity on, int[] asked, Runnable changed) {
+    Typing(Context on, int[] asked, Runnable changed) {
         super(on);
         this.on = on;
         this.asked = asked;
@@ -133,6 +135,12 @@ final class Typing extends LinearLayout {
         changed.run();
     }
 
+    /** Takes the last word away again. */
+    void drop() {
+        words.remove(words.size() - 1);
+        show();
+    }
+
     /** Begins again. */
     void clear() {
         words.clear();
@@ -169,7 +177,7 @@ final class Typing extends LinearLayout {
     interface Cells { String at(int i); }
 
     /** Numbered words, three in a row. The one at `here` is being written. */
-    static void fill(MainActivity on, LinearLayout grid, int[] numbers, Cells words, int here) {
+    static void fill(Context on, LinearLayout grid, int[] numbers, Cells words, int here) {
         grid.removeAllViews();
         boolean small = numbers.length > 12;
         LinearLayout r = null;

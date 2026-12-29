@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pages on which somebody gets their Allodial Key, as in web/keymark.css. They are dark for everybody. No phone is in a country with this
+     number, and only Start asks for it. -->
+<resources>
+    <color name="main">#0f0d0c</color>
+    <color name="side">#171412</color>
+    <color name="sheet">#171412</color>
+    <color name="on">#2a2522</color>
+    <color name="ink">#f2efed</color>
+    <color name="mid">#c2bab5</color>
+    <color name="dim">#9a918b</color>
+    <color name="line">#3a332f</color>
+    <color name="red">#ff8a7d</color>
+    <color name="accent">#e39468</color>
+    <color name="on_accent">#0f0d0c</color>
+    <color name="key">#e39468</color>
+    <bool name="light">false</bool>
+</resources>

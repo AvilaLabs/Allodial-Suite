@@ -10,6 +10,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
+import { begin } from './begin.mjs';
 
 const [serial, apk, program, shots] = process.argv.slice(2), APP = 'org.avilalabs.allodialmessages';
 const SDK = process.env.ANDROID_SDK || join(process.env.HOME, 'Android/Sdk');
@@ -139,24 +140,9 @@ try {
 
   console.log('\nThe first start');
   await start();
-  await press('Paste a code'); await press(/^allo/); await type(code); await press('Use it', 1200);
-  await picture('1-key');
-  await press('Create a key', 1500);
-  await sees('it shows the words', 'I wrote them down');
-  // "Word 3, zebra"
-  const mine = screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean).map((m) => m[2]);
-  check('there are twelve', mine.length === 12, mine.length);
-  await press('I wrote them down', 1500);
-  const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]);
-  check('it asks for some of them', asked.length > 0 && asked.length < 12, asked.length);
-  const letters26 = screen().filter((n) => /^[a-z]$/.test(n.says));
-  for (const w of asked) {
-    for (const l of w.slice(0, 4)) { const k = letters26.find((n) => n.says === l); if (k) touch(k); }
-    await sleep(300);
-    await press(w, 500, true);
-  }
-  await press('Your name', 700, true); await type('Ann'); await noKeys();
-  await press('Begin', 2500);
+  const { mine, asked } = await begin({ press, type, noKeys, screen, touch, sleep, sees, picture: (n) => picture(`1-${n}`) }, code, 'Ann');
+  check('there are twelve words', mine.length === 12, mine.length);
+  check('it asks for three of them', asked.length === 3 && new Set(asked).size === 3, asked.length);
   await sees('the list is empty and says what to do', /Add someone|invit/i);
   await picture('1-empty');
 
