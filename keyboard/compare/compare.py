@@ -5,7 +5,8 @@
 
 TOUCHES is what `measure touches` writes. TOP is the upper edge of the first row of letters in pixels, ROW the height of a row, and SPACE where
 the middle of the space bar is, down. Keys are a tenth of the screen wide in both. A touch lands on the same place of the same key in both.
-Install fingers.apk first. The answers of each keyboard are written to TOUCHES.NAME.
+Install fingers.apk first, and see to it that neither keyboard shows a notice that a touch could open. LatinIME asks for the contacts until it
+is allowed to read them. The answers of each keyboard are written to TOUCHES.NAME.
 """
 import subprocess, sys
 
@@ -33,7 +34,8 @@ for l in open(touches):
 def script(top, row, space):
     out = []
     for _, s, ts in sentences:
-        out += ["clear", "wait 400"]
+        # The field and the keyboard need a moment, and a touch before that is lost without anybody being to blame.
+        out += ["clear", "wait 1300"]
         for t in ts:
             if t[0] == "t":
                 out += ["tap %.1f %.1f %d" % (float(t[1]) * wide, top + float(t[2]) * row, HOLD), "wait %d" % (GAP - HOLD)]
@@ -64,6 +66,8 @@ for b in boards:
     answers = [l.split("\t")[0] for l in adb("shell", "cat", "/sdcard/Android/data/org.avilalabs.fingers/files/answers.txt").splitlines()]
     if len(answers) != len(sentences):
         sys.exit("only %d of %d answers: %s" % (len(answers), len(sentences), said))
+    if sum(not a.strip() for a in answers) > 1:
+        sys.exit("%s: some answers are empty, so something else was in front of the field. Look at the screen." % name)
     open(touches + "." + name, "w").write("".join("%s\t%s\t%s\n" % (l, s, g) for (l, s, _), g in zip(sentences, answers)))
     for l in dict.fromkeys(x[0] for x in sentences):
         n = bad = 0
