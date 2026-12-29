@@ -33,6 +33,8 @@ const SPARE: usize = 16;
 const LATE: usize = 64;
 const LATE_MOST: u64 = 3600;
 const LATE_ENDS: u64 = 3 * 86400;
+/// How long it takes at most until a file that couldn't go is tried again.
+const HELD_MOST: u64 = 600;
 /// Of so many games the moves are sent again if the other side has lost something.
 const REMIND_MOST: usize = 12;
 /// The parts of a file under their names, as they are kept and as the host gets them.
@@ -259,6 +261,9 @@ pub struct Phone {
     /// Pieces that the host couldn't give. They are asked for again later, and hold up nothing meanwhile. After a restart it is right away.
     /// Whether they are for us makes no difference, or the host could tell.
     late: BTreeMap<Name, Trouble>,
+    /// Files that couldn't go to the host. The others go past them.
+    held: BTreeMap<Id, Trouble>,
+    pub(crate) book_late: Option<Trouble>,
     /// The time at the host when it was last read.
     clock: u64,
     fetched: (u64, usize),
@@ -883,6 +888,8 @@ impl Phone {
             announce: vec![],
             fetch: VecDeque::new(),
             late: BTreeMap::new(),
+            held: BTreeMap::new(),
+            book_late: None,
             clock: 0,
             fetched: (0, 0),
             spare: VecDeque::new(),
@@ -1409,16 +1416,31 @@ impl Phone {
     /// The parts of files that still have to be stored at the host.
     pub fn uploads(&self) -> Option<(u32, Id, Vec<Name>)> {
         self.contacts.iter().filter(|c| !c.is_alone()).find_map(|c| {
-            let e = c.log.values().find(|e| e.draft)?;
+            let e = c.log.values().find(|e| e.draft && self.held.get(&e.id).is_none_or(|t| t.next <= self.clock))?;
             let f = e.file()?;
             Some((c.n, e.id, f.parts.iter().map(|h| piece_name(&f.seal(), h)).collect()))
         })
+    }
+
+    /// A file couldn't go, and that lies in this one file.
+    pub fn upload_waits(&mut self, id: &Id, now: u64) {
+        self.held.insert(*id, Trouble::again(self.held.get(id), now, HELD_MOST));
+    }
+
+    /// The host didn't take the address book or couldn't show it.
+    pub fn book_waits(&mut self, now: u64) {
+        self.book_late = Some(Trouble::again(self.book_late.as_ref(), now, HELD_MOST));
+    }
+
+    pub fn book_is_due(&self, now: u64) -> bool {
+        self.book_late.is_none_or(|t| t.next <= now)
     }
 
     /// Its parts are at the host, so the message goes out. It keeps the place and the time at which it was sent, or it would jump under what
     /// was written while its parts were on their way.
     pub fn uploaded(&mut self, n: u32, id: &Id, now: u64) {
         let Ok(i) = self.at(n) else { return };
+        self.held.remove(id);
         let Some(e) = self.contacts[i].entry(id).filter(|e| e.draft).cloned() else { return };
         let (Some(file), Some(what)) = (e.file(), e.what().cloned()) else { return };
         let names: Vec<Name> = file.parts.iter().map(|h| piece_name(&file.seal(), h)).collect();
@@ -1720,6 +1742,7 @@ impl Phone {
 
     pub(crate) fn drop_file(&mut self, e: &Entry) {
         if let Some(f) = e.file() {
+            self.held.remove(&e.id);
             self.drop_parts(f);
         }
     }
@@ -1810,7 +1833,7 @@ impl Phone {
 
     /// The host can't be reached. When it is back, everything is tried at once.
     pub fn host_gone(&mut self) {
-        self.late.values_mut().for_each(|t| t.next = 0);
+        self.late.values_mut().chain(self.held.values_mut()).chain(&mut self.book_late).for_each(|t| t.next = 0);
     }
 
     pub fn got_piece(&mut self, name: &Name, body: Option<Vec<u8>>) {

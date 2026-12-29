@@ -89,7 +89,7 @@ impl Turn<'_> {
         Err(Fail::Host("the host has no room for a block".into()))
     }
 
-    /// Something about one piece didn't work. If the host still answers, only this piece is put aside, and everything else goes on.
+    /// Something about one piece or file didn't work. If the host still answers, only this one is put aside, and everything else goes on.
     /// Reading comes next, so that not one failure after the other holds up the messages.
     fn aside(&self, e: Fail, put: impl FnOnce(&mut Phone, u64)) -> Result<bool> {
         if e == Fail::Crash {
@@ -117,8 +117,8 @@ impl Turn<'_> {
         }
         let next = self.lock().uploads();
         if let Some((n, id, names)) = next {
-            for name in &names {
-                self.store(name)?;
+            if let Err(e) = names.iter().try_for_each(|name| self.store(name)) {
+                return self.aside(e, |p, now| p.upload_waits(&id, now));
             }
             let now = self.now()?;
             let mut p = self.lock();
@@ -127,12 +127,21 @@ impl Turn<'_> {
             return Ok(true);
         }
         let now = self.now()?;
-        let next = self.lock().book(now, random);
+        let due = self.lock().book_is_due(now);
+        let next = if due { self.lock().book(now, random) } else { None };
         if let Some((name, body)) = next {
             // If one is there already, it stays. It may not be ours.
-            let good = self.host.put_piece(name, &body)? == Put::Stored
-                || self.host.get_piece(name)?.is_some_and(|b| self.lock().book_will_do(now, &b));
+            let good = match self.host.put_piece(name, &body) {
+                Ok(Put::Stored) => Ok(true),
+                Ok(_) => self.host.get_piece(name).map(|b| b.is_some_and(|b| self.lock().book_will_do(now, &b))),
+                Err(e) => Err(e),
+            };
+            let good = match good {
+                Ok(good) => good,
+                Err(e) => return self.aside(e, Phone::book_waits),
+            };
             let mut p = self.lock();
+            p.book_late = None;
             if good {
                 p.book_done(now);
             } else {

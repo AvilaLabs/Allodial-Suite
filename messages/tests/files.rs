@@ -276,3 +276,61 @@ fn a_piece_that_the_host_cant_read() {
     w.turns(1200);
     assert_eq!(w.has_file(1, 1, "bad.jpg", SMALL), 1);
 }
+
+/// A sealed part is gone from the phone. That file can't go, and all others do.
+#[test]
+fn a_part_that_is_gone_from_the_phone() {
+    let mut w = World::new(3);
+    let id = w.file(0, 1, "bad.jpg", SMALL);
+    let key = suite_messages::phone::piece_key(&w.names(0, 1, &id)[0]);
+    let part = w.people[0].notes.0.lock().unwrap().remove(&key).unwrap();
+    w.file(0, 1, "good.jpg", SMALL);
+    w.file(0, 2, "other.mp4", 3_000_000);
+    w.turns(30);
+    assert_eq!(w.has_file(1, 1, "good.jpg", SMALL), 1);
+    assert_eq!(w.state(0, 1, &id), State::OnItsWay);
+    let there = |w: &World| {
+        let p = w.people[2].phone.lock().unwrap();
+        let there = p.contact(1).unwrap().log.values().any(|e| e.file().is_some_and(|f| f.name == "other.mp4"));
+        there
+    };
+    assert!(there(&w));
+    // If it comes back, the file goes.
+    w.people[0].notes.0.lock().unwrap().insert(key, part);
+    w.turns(700);
+    assert_eq!(w.has_file(1, 1, "bad.jpg", SMALL), 1);
+}
+
+/// The host has no room for a while. Texts go on at once in both directions, and the file goes when there is room.
+#[test]
+fn a_full_host() {
+    let mut w = World::new(2);
+    w.sick.lock().unwrap().full = true;
+    let id = w.file(0, 1, "a.jpg", SMALL);
+    w.turns(1);
+    for k in 0..20 {
+        w.text(0, 1, &format!("to {k}"));
+        w.text(1, 1, &format!("back {k}"));
+        w.turns(12);
+        assert!(w.has_text(1, 1, &format!("to {k}")) && w.has_text(0, 1, &format!("back {k}")), "{k}");
+    }
+    assert_eq!(w.state(0, 1, &id), State::OnItsWay);
+    w.sick.lock().unwrap().full = false;
+    w.turns(300);
+    assert_eq!(w.has_file(1, 1, "a.jpg", SMALL), 1);
+}
+
+/// When the network was gone and is back, nothing waits any longer.
+#[test]
+fn back_from_a_tunnel() {
+    let mut w = World::new(2);
+    w.sick.lock().unwrap().full = true;
+    w.file(0, 1, "a.jpg", SMALL);
+    w.turns(900);
+    *w.people[0].host.gone.lock().unwrap() = true;
+    w.turns(20);
+    w.sick.lock().unwrap().full = false;
+    *w.people[0].host.gone.lock().unwrap() = false;
+    w.turns(40);
+    assert_eq!(w.has_file(1, 1, "a.jpg", SMALL), 1);
+}
