@@ -101,7 +101,8 @@ try {
   await call('after ten minutes');
   // Long enough for the phone to be asleep again.
   await sleep(90000); await say('write|1|Good night||0|0'); await sleep(2000);
-  { const t = Date.now(); await until('a message is shown', () => /New message/.test(sh('dumpsys notification --noredact')), 1100000); console.log(`     ${Math.round((Date.now() - t) / 1000)} s after it was written`); }
+  { const t = Date.now(); await until('a message is shown', () => /New message/.test(sh('dumpsys notification --noredact')), 1100000); const s = Math.round((Date.now() - t) / 1000);
+    check(`it was shown ${s} s after it was written`, s < 30 && dozes(), sh('dumpsys deviceidle | grep mState=')); }
 
   console.log('\nThe other one can\'t be reached');
   wake(); await talk(); await say('quit').catch(() => {});
