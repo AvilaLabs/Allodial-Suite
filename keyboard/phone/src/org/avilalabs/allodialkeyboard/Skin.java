@@ -3,7 +3,6 @@ package org.avilalabs.allodialkeyboard;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RenderNode;
@@ -19,13 +18,9 @@ import java.util.Locale;
  * How the keys look and move. Where they are and what a touch means is not decided here, and nothing here is waited for: a touch counts at
  * once and with the new page, wherever the drawing has got to. The first frame after a touch already shows the key half risen.
  *
- * SHEET has no keys to see, only letters on one surface, which rises under a finger. STONES has a round stone for each letter, which
- * stretches up from under the finger. Green is for one thing at a time: what is chosen in the row of a long press, or else the way of a
- * finger, or else capitals that stay, or else what the big key does if it does more than begin a line.
+ * Each letter has a round stone, with a little light on its upper edge. Under a finger it comes up and stretches, and its letter grows with it.
  */
 final class Skin {
-    static final int PRESENT = 0, SHEET = 1, STONES = 2;
-
     /** A number on a spring, moved on once in each frame. */
     private static final class Pull {
         float v, to, speed;
@@ -73,59 +68,78 @@ final class Skin {
     }
 
     private final Keys of;
-    private final boolean stones, light;
+    private final Tone tone;
     private final float dp;
-    private final int ground, stone, raised, onRaised, quiet, soft, ink, mid, dim, accent, onAccent;
     private final TextPaint letter = new TextPaint(Paint.ANTI_ALIAS_FLAG), plain = new TextPaint(Paint.ANTI_ALIAS_FLAG),
         sure = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), mesh = new Paint();
-    private final RenderNode base = new RenderNode("keys");
+    /** They stay the same as long as nothing is pressed, so they are only drawn anew when they change. */
+    private final RenderNode bed = new RenderNode("stones"), signs = new RenderNode("signs");
     private final Path path = new Path();
-    private final Matrix spot = new Matrix();
-    private final LinearGradient rise;
+    private final Stone rest, lifted, green;
 
     private final Lift[] lifts = new Lift[8];
-    private final Pull large = new Pull(.18f, 1), locked = new Pull(.26f, .7f), green = new Pull(.26f, 1), wide = new Pull(.3f, .72f),
+    private final Pull large = new Pull(.18f, 1), locked = new Pull(.26f, .7f), acts = new Pull(.26f, 1), wide = new Pull(.3f, .72f),
         cursor = new Pull(.26f, .9f), turn = new Pull(.24f, 1), act = new Pull(.24f, .8f), row = new Pull(.24f, .78f);
     private Plan plan, before;
     private Drawable action, last;
     private long then;
-    private boolean still = true, moves;
+    private boolean still = true, moves, moved, fresh = true;
     private float size, tall;
 
-    Skin(Keys of, int kind) {
-        this.of = of;
-        stones = kind == STONES;
-        dp = of.dp;
-        light = of.light;
-        ground = ground(kind, light);
-        ink = of.ink;
-        dim = of.dim;
-        accent = of.accent;
-        onAccent = of.onAccent;
-        // The dark one isn't the light one turned around: its stones lie deeper than the ground, and what rises comes into the light.
-        if (light) {
-            stone = 0xfff1f1f1;
-            raised = stones ? 0xff0d0d0d : 0xffe6e6e6;
-            onRaised = stones ? 0xffffffff : ink;
-            quiet = 0xffececec;
-            soft = 0xffdcdcdc;
-            mid = 0xff5d5d5d;
-        } else {
-            stone = 0xff0d0d0d;
-            raised = stones ? 0xffececec : 0xff303030;
-            onRaised = stones ? 0xff0d0d0d : 0xffffffff;
-            quiet = stones ? 0xff0d0d0d : 0xff212121;
-            soft = 0xff3a3a3a;
-            mid = 0xffa6a6a6;
+    /** What a stone is made of: a tone that gets a little deeper to its foot, and light along its upper edge. Drawing one makes nothing new. */
+    private static final class Stone {
+        private final Paint body = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG), ground = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int foot, shade, under;
+        private final float dp;
+
+        Stone(int top, int foot, float high, int edge, int under, int shade, float dp) {
+            body.setShader(new LinearGradient(0, 0, 0, high * dp, top, foot, Shader.TileMode.CLAMP));
+            rim.setShader(new LinearGradient(0, 0, 0, 15 * dp, edge, edge & 0xffffff, Shader.TileMode.CLAMP));
+            rim.setStyle(Paint.Style.STROKE);
+            rim.setStrokeWidth(.9f * dp);
+            this.foot = foot;
+            this.under = under;
+            this.shade = shade;
+            this.dp = dp;
         }
+
+        /** `up` is how far it is from the ground, from 0 to 1, and `there` how much of it can be seen. */
+        void draw(Canvas c, float left, float top, float right, float bottom, float up, float there) {
+            float high = bottom - top, r = Math.min(right - left, high) / 2, in = .45f * dp;
+            c.save();
+            // The tones begin at its upper edge, wherever that is.
+            c.translate(0, top);
+            if (up > 0) {
+                // The shadow comes from a plain shape under it, since it would take the tones of this one.
+                ground.setColor(foot);
+                ground.setShadowLayer(10 * dp * up, 0, 4 * dp * up, clear(shade, up * there));
+                c.drawRoundRect(left + dp, dp, right - dp, high - dp, r, r, ground);
+                ground.clearShadowLayer();
+            } else if (under != 0) {
+                ground.setColor(clear(under, there));
+                c.drawRoundRect(left, dp, right, high + dp, r, r, ground);
+            }
+            body.setColor(clear(-1, there));
+            c.drawRoundRect(left, 0, right, high, r, r, body);
+            rim.setColor(clear(-1, there));
+            c.drawRoundRect(left + in, in, right - in, high - in, r - in, r - in, rim);
+            c.restore();
+        }
+    }
+
+    Skin(Keys of) {
+        this.of = of;
+        dp = of.dp;
+        tone = of.tone;
         // Light letters on a dark ground look heavier than they are.
-        weigh(letter, (stones ? 400 : 350) - (light ? 0 : 30));
-        weigh(plain, light ? 430 : 400);
-        weigh(sure, light ? 600 : 560);
+        weigh(letter, tone.light ? 400 : 370);
+        weigh(plain, tone.light ? 430 : 400);
+        weigh(sure, tone.light ? 600 : 560);
         weigh(small, 450);
-        of.delete.setTint(mid);
-        rise = new LinearGradient(0, -14 * dp, 0, 0, raised, raised & 0xffffff, Shader.TileMode.CLAMP);
+        rest = new Stone(tone.top, tone.foot, 47, tone.edge, tone.under, 0, dp);
+        lifted = new Stone(tone.liftedTop, tone.liftedFoot, 96, tone.edge, 0, tone.shade, dp);
+        green = new Stone(tone.greenTop, tone.greenFoot, 47, 0x30ffffff, tone.under, 0, dp);
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
         line.setStrokeJoin(Paint.Join.ROUND);
@@ -136,10 +150,8 @@ final class Skin {
         act.set(1);
     }
 
-    static int ground(int kind, boolean light) { return light ? 0xffffffff : kind == STONES ? 0xff1c1c1c : 0xff0d0d0d; }
-
     private void weigh(TextPaint p, int n) {
-        p.setTypeface(of.face());
+        p.setTypeface(of.face);
         p.setFontVariationSettings("'wght' " + n);
         p.setTextAlign(Paint.Align.CENTER);
     }
@@ -178,6 +190,9 @@ final class Skin {
         for (Lift l : lifts) l.on = false;
     }
 
+    /** The keyboard comes up for another field. It is there as it should be, and nothing on it has to get there first. */
+    void fresh() { fresh = true; }
+
     /** The row of a long press opens. */
     void open() {
         row.set(0);
@@ -188,6 +203,7 @@ final class Skin {
         if (now == plan) return;
         before = plan == null || plan.page == now.page ? null : plan;
         plan = now;
+        moved = true;
         for (Lift l : lifts) {
             if (l.key == null || now.keys.contains(l.key)) continue;
             Plan.Key old = l.key;
@@ -198,8 +214,8 @@ final class Skin {
         }
         turn.set(before == null ? 1 : 0);
         turn.to = 1;
-        size = Math.min(of.h * (stones ? .44f : .48f), (stones ? 24 : 27) * dp);
-        tall = Math.min(of.h * .66f, 36 * dp);
+        size = Math.min(of.h * .44f, 24 * dp);
+        tall = Math.min(of.h * .62f, 33 * dp);
         small.setTextSize(Math.min(of.h * .19f, 10 * dp));
     }
 
@@ -211,7 +227,8 @@ final class Skin {
         moves = Look.moves();
         float left = still ? .008f : Math.min(.05f, (now - then) / 1000f);
         if (Build.VERSION.SDK_INT >= 33) left /= Math.max(.1f, ValueAnimator.getDurationScale());
-        if (!moves) left = -1;
+        if (!moves || fresh) left = -1;
+        fresh = false;
         then = now;
 
         boolean gliding = false, moving = false;
@@ -221,7 +238,6 @@ final class Skin {
         }
         Typist t = of.typist;
         Drawable does = of.enter();
-        boolean more = does != of.go;
         if (does != action) {
             last = action;
             action = does;
@@ -230,23 +246,30 @@ final class Skin {
         }
         large.to = t.shift == Typist.SMALL ? 0 : 1;
         locked.to = t.shift == Typist.LOCKED ? 1 : 0;
-        green.to = more && !gliding && of.held == null && t.shift != Typist.LOCKED ? 1 : 0;
-        wide.to = more ? 1 : 0;
+        acts.to = wide.to = does == of.go ? 0 : 1;
         cursor.to = moving ? 1 : 0;
-        boolean keys = large.step(left) | locked.step(left) | green.step(left) | wide.step(left) | cursor.step(left) | turn.step(left)
-            | act.step(left);
+        boolean stones = acts.step(left) | wide.step(left) | cursor.step(left) | turn.step(left);
+        boolean keys = stones | large.step(left) | locked.step(left) | act.step(left);
         if (turn.v == 1) before = null;
 
         if (!c.isHardwareAccelerated()) {
-            all(c);
+            bed(c);
+            signs(c);
         } else {
-            if (stale || keys || !base.hasDisplayList()) {
-                base.setPosition(0, 0, of.getWidth(), of.getHeight());
-                all(base.beginRecording());
-                base.endRecording();
+            if (stones || moved || !bed.hasDisplayList()) {
+                bed.setPosition(0, 0, of.getWidth(), of.getHeight());
+                bed(bed.beginRecording());
+                bed.endRecording();
             }
-            c.drawRenderNode(base);
+            if (stale || keys || !signs.hasDisplayList()) {
+                signs.setPosition(0, 0, of.getWidth(), of.getHeight());
+                signs(signs.beginRecording());
+                signs.endRecording();
+            }
+            c.drawRenderNode(bed);
+            c.drawRenderNode(signs);
         }
+        moved = false;
         // One frame more after the last movement, which shows where everything has come to rest.
         boolean busy = keys | offers(c, left);
         for (Lift l : lifts) {
@@ -267,12 +290,18 @@ final class Skin {
         if (busy) of.postInvalidateOnAnimation();
     }
 
-    private void all(Canvas c) {
-        c.drawColor(ground);
+    private void bed(Canvas c) {
+        c.drawColor(tone.ground);
+        for (int i = 0; i < plan.keys.size(); i++) {
+            Plan.Key k = plan.keys.get(i), was = before == null ? k : twin(k);
+            stone(c, k, was == null ? k : was, was == null ? 1 : turn.v);
+        }
+    }
+
+    private void signs(Canvas c) {
         float t = turn.in();
         for (int i = 0; i < plan.keys.size(); i++) {
             Plan.Key k = plan.keys.get(i), was = before == null ? k : twin(k);
-            shape(c, k, was == null ? k : was, was == null ? 1 : turn.v);
             if (before == null || was != null && same(was, k)) sign(c, k, 1, 1);
             else if (t > .3f) sign(c, k, (t - .3f) / .7f, .7f + .3f * t);
         }
@@ -308,55 +337,53 @@ final class Skin {
     }
 
     /** Whether something is seen of the key itself, and not only what is on it. */
-    private boolean stands(Plan.Key k) { return k.code == ' ' || stones && k.plain && (k.y < 3 && k.y >= 0 || plan.page == Plan.DIGITS); }
+    private boolean stands(Plan.Key k) { return k.code == ' ' || k.plain && (k.y < 3 && k.y >= 0 || plan.page == Plan.DIGITS); }
 
     private float gap() { return 2.4f * dp; }
 
     /** Half of how high a stone is. */
     private float half() { return Math.min(of.h / 2 - 3.2f * dp, 23.5f * dp); }
 
-    private float spaceHalf() { return stones ? half() : Math.min(of.h * .36f, 20 * dp); }
-
     /** Half of how wide the big key is. It is round if it only begins a line. If it does something, it gets as wide as there is room. */
     private float actHalf(float across) {
-        float most = Math.min(across - gap(), (stones ? 40 : 27) * dp), least = Math.min(actHigh(), most);
+        float most = Math.min(across - gap(), 40 * dp), least = Math.min(half(), most);
         return least + (most - least) * wide.v;
     }
 
-    private float actHigh() { return stones ? half() : Math.min(of.h / 2 - 3.2f * dp, 22 * dp); }
+    private float spaceHalf(float across) { return across - gap() - 3 * dp; }
 
-    private void shape(Canvas c, Plan.Key k, Plan.Key was, float t) {
-        float f = 1 - t, l = k.left * t + was.left * f, r = k.right * t + was.right * f, x = (l + r) / 2, y = (k.top + k.bottom) / 2;
+    private void stone(Canvas c, Plan.Key k, Plan.Key was, float t) {
+        float f = 1 - t, l = k.left * t + was.left * f, r = k.right * t + was.right * f, x = (l + r) / 2, y = (k.top + k.bottom) / 2, high = half();
         if (k.code == Plan.ENTER) {
-            float across = actHalf((r - l) / 2), high = actHigh();
-            fill.setColor(Look.mix(quiet, accent, green.in()));
-            c.drawRoundRect(x - across, y - high, x + across, y + high, high, high, fill);
-            return;
+            float across = actHalf((r - l) / 2), g = acts.in();
+            if (g < 1) rest.draw(c, x - across, y - high, x + across, y + high, 0, 1);
+            if (g > 0) green.draw(c, x - across, y - high, x + across, y + high, 0, g);
+        } else if (stands(k)) {
+            float across = k.code == ' ' ? spaceHalf((r - l) / 2) : (r - l) / 2 - gap();
+            rest.draw(c, x - across, y - high, x + across, y + high, 0, 1);
+            if (k.code == ' ') mark(c, x, y);
         }
-        if (!stands(k)) return;
-        boolean space = k.code == ' ';
-        float high = space ? spaceHalf() : half(), across = (r - l) / 2 - gap() - (space ? 3 * dp : 0), round = Math.min(high, across);
-        fill.setColor(space ? quiet : stone);
-        c.drawRoundRect(x - across, y - high, x + across, y + high, round, round, fill);
-        if (space) mark(c, x, y);
     }
 
     /** Where the four stones of the mark lie, and where they go while the space bar moves the cursor: into a row. */
     private static final float[] MARK = {-8.2f, -6, 6.3f, -9.5f, 8.8f, 7, -6.7f, 8.5f}, FLAT = {-24, 0, 8, 0, 24, 0, -8, 0};
 
     private void mark(Canvas c, float x, float y) {
-        float t = cursor.v, s = dp * .6f;
+        float t = cursor.v, s = dp * .8f;
         path.rewind();
         for (int i = 0; i < 8; i += 2) {
             if (i == 0) path.moveTo(x + MARK[i] * s, y + MARK[i + 1] * s);
             else path.lineTo(x + MARK[i] * s, y + MARK[i + 1] * s);
         }
         path.close();
-        fill.setColor(clear(dim, .22f * (1 - cursor.in())));
+        fill.setColor(clear(tone.mid, .2f * (1 - cursor.in())));
         c.drawPath(path, fill);
-        fill.setColor(Look.mix(dim, ground, .25f - .25f * cursor.in()));
+        line.setStrokeWidth(1.1f * s);
+        line.setColor(clear(tone.mid, .55f * (1 - cursor.in())));
+        c.drawPath(path, line);
+        fill.setColor(clear(tone.mid, .85f));
         for (int i = 0; i < 8; i += 2) {
-            c.drawCircle(x + (MARK[i] + (FLAT[i] - MARK[i]) * t) * s, y + (MARK[i + 1] + (FLAT[i + 1] - MARK[i + 1]) * t) * s, 3.1f * s, fill);
+            c.drawCircle(x + (MARK[i] + (FLAT[i] - MARK[i]) * t) * s, y + (MARK[i + 1] + (FLAT[i + 1] - MARK[i + 1]) * t) * s, 2.7f * s, fill);
         }
     }
 
@@ -373,33 +400,34 @@ final class Skin {
             case Plan.TO_EMOJI -> icon(c, of.smile, x, y, s, alpha);
             case Plan.ENTER -> {
                 float a = act.in();
-                int color = Look.mix(ink, onAccent, green.in());
-                if (last != null && a < .5f) {
+                int color = Look.mix(tone.ink, tone.onAccent, acts.in());
+                if (last != null && last != action && a < .5f) {
                     last.setTint(color);
                     icon(c, last, x, y, s * (1 - .5f * a), (1 - 2 * a) * alpha);
                 }
-                if (a > .4f) {
+                if (a > .5f) {
                     action.setTint(color);
-                    icon(c, action, x, y, s * act.v, (a - .4f) / .6f * alpha);
+                    icon(c, action, x, y, s * act.v, (a - .5f) * 2 * alpha);
                 }
             }
             case ' ' -> { }
             default -> {
                 float l = large.in();
                 if (k.letter() && l > 0 && l < 1) {
-                    glyph(c, k.label, x, y, size * (1 - .12f * l), .32f, clear(ink, alpha * (1 - l)));
-                    glyph(c, Keys.up(k), x, y, size * (.88f + .12f * l), .36f, clear(ink, alpha * l));
+                    // One is nearly gone before the other comes, so that they aren't read as one sign.
+                    if (l < .6f) glyph(c, k.label, x, y, size * (1 - .12f * l), .32f, clear(tone.ink, alpha * (1 - l / .6f)));
+                    if (l > .4f) glyph(c, Keys.up(k), x, y, size * (.88f + .12f * l), .36f, clear(tone.ink, alpha * (l - .4f) / .6f));
                 } else if (k.code == Plan.TO_DIGITS) {
-                    glyph(c, "12", x, y - size * .27f, size * .5f * scale, .36f, clear(mid, alpha));
-                    glyph(c, "34", x, y + size * .27f, size * .5f * scale, .36f, clear(mid, alpha));
+                    glyph(c, "12", x, y - size * .27f, size * .5f * scale, .36f, clear(tone.mid, alpha));
+                    glyph(c, "34", x, y + size * .27f, size * .5f * scale, .36f, clear(tone.mid, alpha));
                 } else {
                     boolean word = k.code < 0, over = k.y < 0;
                     glyph(c, k.letter() && l == 1 ? Keys.up(k) : k.label, x, y, size * scale * (word ? .62f : over ? .8f : 1),
-                        k.letter() && l == 0 ? .32f : .36f, clear(word || over ? mid : ink, alpha));
+                        k.letter() && l == 0 ? .32f : .36f, clear(word || over ? tone.mid : tone.ink, alpha));
                 }
                 if (k.hint != null && !of.flat() && Set.hints(of.getContext())) {
-                    small.setColor(clear(dim, alpha));
-                    c.drawText(k.hint, k.right - (stones ? 11 : 9) * dp, k.top + (stones ? 15 : 12) * dp, small);
+                    small.setColor(clear(tone.dim, alpha));
+                    c.drawText(k.hint, k.right - 11 * dp, k.top + 15 * dp, small);
                 }
             }
         }
@@ -429,7 +457,7 @@ final class Skin {
         path.lineTo(x + 3.2f * u, y - up * u);
         path.lineTo(x + 7.2f * u, y - up * u);
         path.close();
-        int color = Look.mix(Look.mix(mid, ink, large.in()), accent, locked.in());
+        int color = Look.mix(tone.mid, tone.accent, large.in());
         fill.setColor(clear(color, alpha * large.in()));
         c.drawPath(path, fill);
         line.setColor(clear(color, alpha));
@@ -447,81 +475,73 @@ final class Skin {
             flatten(c, k, x, y, v);
             return;
         }
-        float round = stones ? (k.right - k.left) / 2 - gap() + 3 * dp * v : 22 * dp;
-        // Over the top row there is only as much room as the words need.
-        float to = Math.max(round + 2 * dp, y - Math.min(of.h * .94f, 50 * dp)), at = y + (to - y) * v;
-        String s = k.letter() && l.large ? Keys.up(k) : k.label;
-        if (stones) {
-            float a = Look.clamp(v * 1.6f, 0, 1);
-            fill.setColor(Look.mix(stone, raised, a));
-            c.drawRoundRect(x - round, at - round, x + round, y + half(), round, round, fill);
-            glyph(c, s, x, at, size + (tall - size) * .8f * v, .35f, Look.mix(ink, onRaised, a));
-            return;
-        }
-        // The surface rises, and its foot goes over into the ground again.
-        float r = 22 * dp * (.8f + .2f * v), head = Look.clamp(x, r + dp, of.getWidth() - r - dp), foot = k.bottom;
-        spot.setTranslate(0, foot);
-        rise.setLocalMatrix(spot);
-        fill.setShader(rise);
-        fill.setAlpha(Math.round(255 * Look.clamp(v * 5, 0, 1)));
-        c.drawRoundRect(head - r, at - r, head + r, foot + r, r, r, fill);
-        fill.setShader(null);
-        fill.setAlpha(255);
-        glyph(c, s, x + (head - x) * v, at, size + (tall - size) * v, .35f, onRaised);
+        float round = round(k, v), at = top(k, round, v);
+        lifted.draw(c, x - round, at - round, x + round, y + half(), Math.min(1, v), Look.clamp(v * 1.9f, 0, 1));
+        glyph(c, k.letter() && l.large ? Keys.up(k) : k.label, x, at, size + (tall - size) * v, .35f, tone.ink);
     }
 
-    /** What doesn't write a sign gets a soft ground under the finger, and stays where it is. */
+    private float round(Plan.Key k, float v) { return (k.right - k.left) / 2 - gap() + 3 * dp * v; }
+
+    /** Where the letter of a stretched stone is. Over the top row there is only as much room as the words need. */
+    private float top(Plan.Key k, float round, float v) {
+        float y = (k.top + k.bottom) / 2;
+        return y + (Math.max(round + 2 * dp, y - Math.min(of.h * .94f, 50 * dp)) - y) * v;
+    }
+
+    /** What doesn't write a sign stays where it is, and gets lighter if it has a stone, or else a soft ground. */
     private void flatten(Canvas c, Plan.Key k, float x, float y, float v) {
-        float a = Look.clamp(v * 1.4f, 0, 1), g = .86f + .14f * v, across = (k.right - k.left) / 2 - gap(), high = half();
-        boolean acts = k.code == Plan.ENTER, space = k.code == ' ';
-        if (acts) {
-            across = actHalf(across + gap());
-            high = actHigh();
-        } else if (space) {
-            across -= 3 * dp;
-            high = spaceHalf();
-        } else if (!k.plain) {
-            across = Math.min(across, high);
+        float a = Look.clamp(v * 1.4f, 0, 1), across = (k.right - k.left) / 2, high = half();
+        if (k.code == Plan.ENTER) {
+            across = actHalf(across);
+            // Under the finger there is nothing but a little light, so it stays green.
+            fill.setColor(clear(tone.light || acts.v < .5f ? 0xffffffff : 0xff000000, .16f * a));
+            c.drawRoundRect(x - across, y - high, x + across, y + high, high, high, fill);
+        } else if (stands(k)) {
+            across = k.code == ' ' ? spaceHalf(across) : across - gap();
+            lifted.draw(c, x - across, y - high, x + across, y + high, .5f * Math.min(1, v), a);
+            if (k.code == ' ') mark(c, x, y);
+        } else {
+            across = (k.plain ? across - gap() : Math.min(across - gap(), high)) * (.86f + .14f * v);
+            high *= .86f + .14f * v;
+            float r = Math.min(across, high);
+            fill.setColor(clear(tone.soft, a));
+            c.drawRoundRect(x - across, y - high, x + across, y + high, r, r, fill);
         }
-        // What has a shape keeps it.
-        if (stands(k) || acts) g = 1;
-        fill.setColor(acts && green.v > .5f ? Look.mix(accent, light ? 0xff000000 : 0xffffffff, .2f * a) : clear(soft, a));
-        c.drawRoundRect(x - across * g, y - high * g, x + across * g, y + high * g, Math.min(across, high) * g, Math.min(across, high) * g, fill);
-        if (space) mark(c, x, y);
-        else sign(c, k, 1, 1);
+        sign(c, k, 1, 1);
     }
 
-    /** The row of a long press comes out of the key that is risen already. */
+    /** The row of a long press comes out of the stone that is risen already. */
     private void row(Canvas c) {
         Plan.Key k = of.held;
         int n = k.more.length;
-        float t = row.v, high = of.h * .98f, pad = 4 * dp, x = (k.left + k.right) / 2, r = 21 * dp;
+        float t = row.v, high = of.h * .98f, pad = 4 * dp, x = (k.left + k.right) / 2, r = 21 * dp, top = of.heldTop, bottom = top + high;
         float left = Math.max(dp, (x - r) * (1 - t) + (of.heldLeft - pad) * t);
         float right = Math.min(of.getWidth() - dp, (x + r) * (1 - t) + (of.heldLeft + of.heldW * n + pad) * t);
-        float top = of.heldTop, bottom = top + high, round = high / 2;
-        fill.setColor(light ? 0x14000000 : 0x40000000);
-        c.drawRoundRect(left - dp, top, right + dp, bottom + 2 * dp, round, round, fill);
-        fill.setColor(raised);
-        c.drawRoundRect(left, top, right, bottom, round, round, fill);
+        lifted.draw(c, left, top, right, bottom, 1, 1);
+        if (k.plain && of.preview(k)) {
+            // Its shadow doesn't fall on the stone it comes from.
+            float round = round(k, 1), at = top(k, round, 1);
+            lifted.draw(c, x - round, at - round, x + round, (k.top + k.bottom) / 2 + half(), 0, 1);
+            lifted.draw(c, left, top, right, bottom, 0, 1);
+        }
         for (int i = 0; i < n; i++) {
             float to = of.heldLeft + (of.slot(i) + .5f) * of.heldW, at = x + (to - x) * t, y = top + high / 2;
             boolean on = i == of.heldAt;
             float a = i == 0 ? 1 : Look.clamp(t * 1.8f - .8f, 0, 1);
             if (on) {
-                fill.setColor(accent);
                 float half = Math.min(of.heldW / 2 - dp / 2, high / 2 - pad);
-                c.drawRoundRect(at - half, top + pad, at + half, bottom - pad, half, half, fill);
+                green.draw(c, at - half, top + pad, at + half, bottom - pad, 0, 1);
             }
             int code = k.more[i];
             if (code < 0) {
                 Drawable d = code == Plan.SETTINGS ? of.gear : Set.hand(of.getContext()) == 0 ? of.right : of.wide;
-                d.setTint(on ? onAccent : onRaised);
+                d.setTint(on ? tone.onAccent : tone.ink);
                 icon(c, d, at, y, 24 * dp, a);
-                d.setTint(ink);
+                d.setTint(tone.ink);
                 continue;
             }
             String s = Keys.sign(code);
-            glyph(c, k.letter() && of.large ? s.toUpperCase(Locale.ROOT) : s, at, y, size, .35f, clear(on ? onAccent : onRaised, a));
+            glyph(c, k.letter() && of.large ? s.toUpperCase(Locale.ROOT) : s, at, y, size, .35f, clear(on ? tone.onAccent : tone.ink, a));
         }
     }
 
@@ -580,7 +600,7 @@ final class Skin {
             Offer o = offers[i];
             if (o.is == null) continue;
             busy |= o.at.step(left) | o.there.step(left);
-            word(c, i, i == 1 ? ink : mid);
+            word(c, i, i == 1 ? tone.ink : tone.mid);
         }
         return busy;
     }
@@ -599,9 +619,9 @@ final class Skin {
     /** A word that a finger is on. */
     void offer(Canvas c, int i) {
         float half = (of.getWidth() - 2 * of.edge()) / 6 - 3 * dp, high = of.strip / 2f - 5 * dp, y = of.strip / 2f + 2 * dp;
-        fill.setColor(light ? 0xffe6e6e6 : 0xff303030);
+        fill.setColor(tone.soft);
         c.drawRoundRect(middle(i) - half, y - high, middle(i) + half, y + high, high, high, fill);
-        if (offers[i].is != null) word(c, i, ink);
+        if (offers[i].is != null) word(c, i, tone.ink);
     }
 
     // -- the way of a finger
@@ -659,7 +679,7 @@ final class Skin {
                 float off = (s < 2 ? -half : half) + (s == 0 ? -edge : s == 3 ? edge : 0);
                 corners[i * 8 + s * 2] = spine[i * 3] - dy / d * off;
                 corners[i * 8 + s * 2 + 1] = spine[i * 3 + 1] + dx / d * off;
-                colors[i * 4 + s] = clear(accent, s == 0 || s == 3 ? 0 : there * 1.25f);
+                colors[i * 4 + s] = clear(tone.accent, s == 0 || s == 3 ? 0 : there * 1.25f);
             }
         }
         int f = 0;
@@ -677,7 +697,7 @@ final class Skin {
         c.drawVertices(Canvas.VertexMode.TRIANGLES, points * 8, corners, 0, null, 0, colors, 0, faces, 0, f, mesh);
         float tip = Look.clamp(1 - pa / SHOWN, 0, 1);
         if (tip > .8f) {
-            fill.setColor(accent);
+            fill.setColor(tone.accent);
             c.drawCircle(px, py, most * tip, fill);
         }
         return true;

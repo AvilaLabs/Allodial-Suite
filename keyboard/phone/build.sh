@@ -5,7 +5,7 @@
 #
 # It needs the language in WORDS, which keyboard/data/SOURCES.md says how to make, or takes it from keyboard/data. The app is signed with KEY, which is
 # made here if it isn't there and is only good for trying the app out. OUT says where everything goes.
-# With TRY=1 the settings let you change what is still being tried out, and the app can be looked into with the tools for that.
+# With TRY=1, the app can be looked into with the tools for that, which compare/store.py needs.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK="${ANDROID_SDK:-$HOME/Android/Sdk}"

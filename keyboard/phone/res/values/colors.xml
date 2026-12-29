@@ -14,9 +14,4 @@
     <color name="on_accent">#ffffff</color>
     <color name="icon_back">#11604f</color>
     <bool name="light">true</bool>
-    <!-- the ground of the keyboard, a letter, all else, and a key under a finger -->
-    <color name="keys">#ececec</color>
-    <color name="cap">#ffffff</color>
-    <color name="cap_soft">#dcdcdc</color>
-    <color name="cap_press">#c9c9c9</color>
 </resources>
