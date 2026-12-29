@@ -35,8 +35,9 @@ class App {
   wire() {
     const on = (t, n, f, o) => t.addEventListener(n, f, { signal: this.end.signal, ...o });
     this.watch = new ResizeObserver(() => this.width()); this.watch.observe(this.root);
-    on(this.search, 'input', () => this.find(this.search.value));
+    on(this.search, 'input', () => this.findSoon());
     on(this.search, 'keydown', (e) => {
+      if (e.key.length > 1 && e.key !== 'Backspace' && e.key !== 'Delete') this.asks?.();
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); this.move(e.key === 'ArrowDown' ? 1 : -1); } else if (e.key === 'Enter') { e.preventDefault(); if (!this.cur || !this.list.at.has(this.cur)) this.move(0); this.enter(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (this.q) this.find(''); else this.list.box.focus(); }
     });
     on(document, 'keydown', (e) => this.key(e));
@@ -175,7 +176,9 @@ class App {
     this.side('list');
     if (this.size !== 'thin' && this.list.ids.length && (view.kind === 'same' || !this.list.at.has(this.cur))) { this.cur = null; this.open(this.list.ids[0]); } else if (!this.list.at.has(this.cur)) { this.cur = null; this.list.mark(null, this.picked); this.drawPane(true); } else this.drawPane();
   }
-  find(q) { this.q = q; if (this.search.value !== q) this.search.value = q; const { group } = this; this.group = null; this.list.rows = []; this.list.box.scrollTop = 0; this.refresh(); if (q.trim()) this.status.textContent = this.titled; if (group && !this.form) this.drawPane(); if (!q && this.cur) this.list.see(this.cur, true); }
+  /** The letter shows first, and who is found after it. */
+  findSoon() { if (this.asks) return; const now = (this.asks = () => { if (this.asks === now && !this.end.signal.aborted) this.find(this.search.value); }); requestAnimationFrame(() => setTimeout(now)); }
+  find(q) { this.asks = null; this.q = q; if (this.search.value !== q) this.search.value = q; const { group } = this; this.group = null; this.list.rows = []; this.list.box.scrollTop = 0; this.refresh(); if (q.trim()) this.status.textContent = this.titled; if (group && !this.form) this.drawPane(); if (!q && this.cur) this.list.see(this.cur, true); }
 
   // ---- choosing ----------------------------------------------------------------------------------------------------------------------
 
