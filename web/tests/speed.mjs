@@ -1,19 +1,24 @@
 // How fast and how large every program is, all of them measured in the same way inside of a real Drive with a real host.
 //
-//     node web/tests/speed.mjs [programs]          with FILES=folder the made-up files stay there and are used again
+//     FILES=folder OUT=figures node web/tests/speed.mjs note        one program, which takes a few minutes
 //
+//     FILES=folder                 the made-up files stay there and are used again
+//     OUT=file                     each figure is added to it as soon as it is there. The table has everything in the file, so rounds can be
+//                                  made one by one, and nothing is lost when one stops
 //     SIZES=empty,ordinary,large   which files. `large` makes 10,000 pictures and 50,000 mails first, about 900 MB at the host
-//     ROUNDS=3                     how often everything is done. The table has the middle one
-//     OTHER=/path/allodial-drive   another program to compare with. Both take turns, so that a busy moment hits both
-//     OUT=file.json                all figures, for looking closer
+//     ROUNDS=1                     how often everything is done
+//     OTHER=/path/allodial-drive   another program to compare with. Both take turns, and each round begins with the other one
+//
+// The table has the middle of all rounds, and the least and the most.
 //
 // A computer that does other things as well makes every clock on the wall wrong. So most of this counts the time of the processor in the page's
 // own thread, which has the scripts, the layout and the drawing in it, and things that can be counted: elements, listeners, timers and bytes.
-import { mkdirSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { live, sleep, R } from './live.mjs';
+import { watch } from './stuck.mjs';
 import { fill, long, PICTURES, FILES } from './speed-files.mjs';
 
-const PORT = 7700, ROUNDS = +process.env.ROUNDS || 3, OTHER = process.env.OTHER, WANT = process.argv.slice(2), PARTS = (process.env.SIZES || 'empty,ordinary').split(',');
+const PORT = 7700, ROUNDS = +process.env.ROUNDS || 1, OUT = process.env.OUT, OTHER = process.env.OTHER, WANT = process.argv.slice(2), PARTS = (process.env.SIZES || 'empty,ordinary').split(',');
 const LETTERS = 'and so it goes on ', CTRL = 2;
 const click = (q) => async (t) => { await t.click(q); };
 /** Where the first thing is that can be used, how somebody begins to type, what is scrolled, and what is dragged. */
@@ -95,7 +100,7 @@ async function one(t, m, kind, size) {
   out.before = await m.held();
   out.cold = await open(); await close(); out.warm = await open();
   out.opened = await m.held();
-  out.quiet = await m.quiet(5000);
+  out.quiet = await m.quiet(3000);
   // Scrolling, beside the same number of frames in which nothing moves.
   { const n = 60; let l; await t.js('window.stop=film();0'); const c = await m.spent(() => wheel(n, 240)); l = await t.js('stop()');
     out.scroll = { cpu: c.task / l.length, layouts: c.layouts / l.length, worst: Math.max(...l), late: l.filter((x) => x > 25).length / l.length * 100, frames: l.length }; await wheel(6, -4000); }
@@ -107,41 +112,39 @@ async function one(t, m, kind, size) {
   await P.begin(t); await t.js('T.length=0;0');
   { const each = [], none = []; for (let i = 0; i < 20; i++) { const a = await m.counts(); await sleep(60); none.push((await m.counts()).task - a.task); } await type(P.words ? 4 * P.words.length : 40, 60, each); const base = mid(none), l = await t.js('T');
     out.key = { cpu: mid(each) - base, most: mid(each, 0.95) - base, frame: mid(l), slowest: mid(l, 0.95) }; }
-  // As much as somebody does in ten minutes, in one go.
-  for (let i = 0; i < 6; i++) { await type(P.words ? 2 * P.words.length : 60, 8); if (P.end && i === 5) await P.end(t); }
-  for (let i = 0; i < 6; i++) { await wheel(20, 900); await wheel(20, -900); }
-  await sleep(3500);
+  // As much as somebody does in some minutes, in one go.
+  for (let i = 0; i < 3; i++) { await type(P.words ? 2 * P.words.length : 60, 8); if (P.end && i === 2) await P.end(t); }
+  for (let i = 0; i < 3; i++) { await wheel(20, 900); await wheel(20, -900); }
+  await sleep(2000);
   out.used = await m.held();
   await close(); await sleep(400); out.closed = await m.held();
-  for (let i = 0; i < 4; i++) { await open(); await close(); }
+  const TIMES = 3; for (let i = 0; i < TIMES; i++) { await open(); await close(); }
   out.again = await m.held();
-  out.each = { heap: (out.again.heap - out.closed.heap) / 4, nodes: (out.again.nodes - out.closed.nodes) / 4, listeners: (out.again.listeners - out.closed.listeners) / 4, outside: (out.again.outside - out.closed.outside) / 4 };
+  out.each = { heap: (out.again.heap - out.closed.heap) / TIMES, nodes: (out.again.nodes - out.closed.nodes) / TIMES, listeners: (out.again.listeners - out.closed.listeners) / TIMES, outside: (out.again.outside - out.closed.outside) / TIMES };
   // Another tab in front of it, with the file open.
   await open();
   const { result: { targetId } } = await t.B.raw('Target.createTarget', { url: 'about:blank' });
   await t.B.raw('Target.activateTarget', { targetId }); await sleep(1500);
-  out.away = { hidden: await t.js('document.hidden'), ...(await m.quiet(5000)) };
+  out.away = { hidden: await t.js('document.hidden'), ...(await m.quiet(3000)) };
   await t.B.raw('Target.closeTarget', { targetId }); await t.B.raw('Target.activateTarget', { targetId: t.id }); await sleep(300);
   await close();
   return out;
 }
 
-const n = (x, d = 0) => (x == null || Number.isNaN(x) ? '' : x.toFixed(d)), pair = (a, b, d = 0) => (a == null ? '' : `${n(a, d)} / ${n(b, d)}`);
+/** What the table says of each program: the name of the figure, where it is, and how many digits come after the point. */
 const COLUMNS = [
-  ['program', (x) => x.name],
-  ['open, first / again, ms', (x) => pair(x.cold.ms, x.warm.ms)], ['its CPU ms', (x) => pair(x.cold.cpu, x.warm.cpu)], ['longest frame', (x) => pair(x.cold.frame, x.warm.frame)],
-  ['key CPU mid / 95%', (x) => pair(x.key.cpu, x.key.most, 1)], ['key to frame', (x) => pair(x.key.frame, x.key.slowest)],
-  ['scroll CPU / frame', (x) => n(x.scroll.cpu, 1)], ['longest / late %', (x) => pair(x.scroll.worst, x.scroll.late)], ['drag CPU / move', (x) => n(x.drag?.cpu, 1)],
-  ['heap MB before, open, used, closed', (x) => [x.before, x.opened, x.used, x.closed].map((y) => n(y.heap)).join(' ')], ['+ each time KB', (x) => n(x.each.heap * 1e3)], ['nodes +', (x) => n(x.each.nodes)], ['listeners +', (x) => n(x.each.listeners)],
-  ['browser MB before, used, closed', (x) => [x.before, x.used, x.closed].map((y) => n(y.all)).join(' ')],
-  ['idle page / browser ms per s', (x) => pair(x.quiet.page, x.quiet.browser, 1)], ['timers per s', (x) => n(x.quiet.timers, 1)], ['hidden, the same', (x) => `${pair(x.away.page, x.away.browser, 1)}, ${n(x.away.timers, 1)}`],
+  ['open ms', (x) => x.cold.ms], ['its CPU', (x) => x.cold.cpu], ['again', (x) => x.warm.ms], ['key to frame', (x) => x.key.frame], ['95 % of them', (x) => x.key.slowest], ['key CPU', (x) => x.key.cpu, 1],
+  ['scroll CPU a frame', (x) => x.scroll?.cpu, 1], ['late %', (x) => x.scroll?.late], ['longest frame', (x) => x.scroll?.worst], ['drag CPU a move', (x) => x.drag?.cpu, 1],
+  ['heap MB before', (x) => x.before.heap], ['open', (x) => x.opened.heap], ['used', (x) => x.used.heap], ['closed', (x) => x.closed.heap], ['KB more each time', (x) => x.each.heap * 1e3], ['elements', (x) => x.each.nodes], ['listeners', (x) => x.each.listeners],
+  ['browser MB used', (x) => x.used.all], ['closed', (x) => x.closed.all], ['idle ms a second', (x) => x.quiet.page, 1], ['hidden', (x) => x.away.page, 1], ['browser hidden', (x) => x.away.browser, 1],
 ];
+const STARTS = [['usable after ms', (x) => x.seen], ['CPU ms', (x) => x.cpu], ['files', (x) => x.files], ['MB of them', (x) => x.bytes / 1e6, 1], ['heap MB', (x) => x.heap], ['elements', (x) => x.nodes], ['listeners', (x) => x.listeners], ['browser MB', (x) => x.all]];
+/** The middle, and in brackets the least and the most. */
+function among(l, of, d = 0) { const v = l.map(of).filter((x) => x != null && !Number.isNaN(x)).sort((a, b) => a - b), n = (x) => x.toFixed(d); return !v.length ? '' : v.length === 1 || n(v[0]) === n(v.at(-1)) ? n(v[v.length >> 1]) : `${n((v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2)} (${n(v[0])} to ${n(v.at(-1))})`; }
 function table(rows, columns) { const l = [columns.map((c) => c[0]), ...rows.map((r) => columns.map((c) => String(c[1](r))))], w = columns.map((_, i) => Math.max(...l.map((r) => r[i].length))); return l.map((r) => '| ' + r.map((s, i) => s.padEnd(w[i])).join(' | ') + ' |').join('\n').replace('\n', '\n|' + w.map((x) => '-'.repeat(x + 2)).join('|') + '|\n'); }
-/** The middle of each figure over all rounds. */
-const middle = (l) => (typeof l[0] === 'object' && l[0] ? Object.fromEntries(Object.keys(l[0]).map((k) => [k, middle(l.filter(Boolean).map((x) => x[k]))])) : typeof l[0] === 'number' ? mid(l.filter((x) => x != null)) : l[0]);
-
 await live('speed', PORT, async (w) => {
-  const keep = process.env.FILES || w.dir, all = [], starts = [], own = (process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', kinds = Object.keys(PROGRAMS).filter((k) => !WANT.length || WANT.includes(k));
+  const keep = process.env.FILES || w.dir, all = [], own = (process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', kinds = Object.keys(PROGRAMS).filter((k) => !WANT.length || WANT.includes(k));
+  const kept = () => (OUT && existsSync(OUT) ? readFileSync(OUT, 'utf8').trim().split('\n').filter(Boolean).map((x) => JSON.parse(x)) : all), add = (x) => (OUT ? appendFileSync(OUT, JSON.stringify(x) + '\n') : all.push(x));
   mkdirSync(keep, { recursive: true });
   for (const large of [false, true]) {
     const sizes = PARTS.filter((s) => (s === 'large') === large), at = `${keep}/${large ? 'large' : 'small'}`;
@@ -149,21 +152,19 @@ await live('speed', PORT, async (w) => {
     const host = async (program) => { await w.stop(); await w.start(['web', at, String(PORT)], program); };
     if (!existsSync(at)) { await host(own); const b = await w.browser(), t = await b.window(); await t.ready(); const t0 = Date.now(); await fill(t, large, (s) => console.error(`${((Date.now() - t0) / 1e3).toFixed(0)} s ${s}`)); if (kinds.includes('photos')) { // so that they are known already, as on any day but the first
       await t.js(`openApp('photos')`); await sleep(8000); await w.until('Photos has seen every picture', () => t.js(`document.querySelectorAll('.alp-tile.there').length>8&&!/Reading [\\d,]+ picture/.test(document.querySelector('dialog.viewer').textContent)`), 1800e3); await sleep(8000); await t.js(`document.querySelector('dialog.viewer').leave()`); await sleep(6000); } await b.quit(); w.pages.length = 0; }
-    for (let i = 0; i < ROUNDS; i++) for (const which of OTHER ? ['before', 'now'] : ['now']) {
+    for (let i = 0; i < ROUNDS; i++) for (const which of OTHER ? (kept().filter((x) => x.kind === kinds[0] && x.size === sizes.at(-1)).length % 4 < 2 ? ['before', 'now'] : ['now', 'before']) : ['now']) {
       await host(which === 'before' ? OTHER : own);
       const b = await w.browser(), t = await b.window(), m = measuring(t);
+      await watch(t, (s) => console.error(`${which}, the page doesn’t answer: ${s}`));
       await t.c('Performance.enable', { timeDomain: 'threadTicks' }); await t.c('Page.addScriptToEvaluateOnNewDocument', { source: WATCH });
-      await start(t, m);
       for (const kind of kinds) for (const size of kind === 'drive' || kind === 'photos' || kind === 'mail' ? sizes.filter((s) => s !== 'empty') : sizes) {
-        const s = await start(t, m); starts.push({ which, size: large ? 'large' : 'small', ...s });
-        try { all.push({ kind, size, which, ...(await one(t, m, kind, size)) }); } catch (e) { w.check(`${kind} ${size}`, false, e.stack); }
-        if (process.env.OUT) writeFileSync(process.env.OUT, JSON.stringify({ starts, all })); // also what there is so far
-        console.error(`${i + 1} ${which} ${kind} ${size}, load ${readFileSync('/proc/loadavg', 'utf8').split(' ')[0]}`);
+        const load = +readFileSync('/proc/loadavg', 'utf8').split(' ')[0];
+        try { const s = await start(t, m); add({ kind, size, which, load, start: s, ...(await one(t, m, kind, size)) }); } catch (e) { w.check(`${kind} ${size}`, false, e.stack); }
+        console.error(`${which} ${kind} ${size}, load ${load}`);
       }
       await b.quit(); w.pages.length = 0;
     }
   }
-  const groups = (l, key) => Object.values(Object.groupBy(l, key));
-  console.log(`\nDrive itself, from the empty page to the first files\n${table(groups(starts, (x) => `${x.size} ${x.which}`).map(middle).map((x) => ({ ...x, name: `${x.size}${OTHER ? ' ' + x.which : ''}` })), [['Drive', (x) => x.name], ['usable after ms', (x) => n(x.seen)], ['CPU ms', (x) => n(x.cpu)], ['files', (x) => n(x.files)], ['MB of them', (x) => n(x.bytes / 1e6, 1)], ['heap MB', (x) => n(x.heap)], ['nodes', (x) => n(x.nodes)], ['listeners', (x) => n(x.listeners)], ['browser MB', (x) => n(x.all)]])}`);
-  console.log(`\n${table(groups(all, (x) => `${x.kind} ${x.size} ${x.which}`).map(middle).map((x) => ({ ...x, name: `${x.kind} ${x.size}${OTHER ? ' ' + x.which : ''}` })), COLUMNS)}\n`);
+  const by = (key) => Object.entries(Object.groupBy(kept(), key)).sort(([a], [b]) => (a < b ? -1 : 1)), rows = (groups, columns) => table(groups.map(([name, l]) => ({ name, l })), [['', (x) => `${x.name}, ${x.l.length}`], ...columns.map(([title, of, d]) => [title, (x) => among(x.l, of, d)])]);
+  console.log(`\nDrive itself, from the empty page to the first files\n${rows(by((x) => `${x.size === 'large' ? 'large' : 'ordinary'} ${x.which}`), STARTS.map(([a, of, d]) => [a, (x) => of(x.start), d]))}\n\n${rows(by((x) => `${x.kind} ${x.size} ${x.which}`), COLUMNS)}\n`);
 });

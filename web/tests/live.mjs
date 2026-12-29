@@ -40,8 +40,8 @@ async function browser(w, procs, port, old, more = []) {
   b.group = true; procs.push(b);
   const url = await new Promise((ok, no) => { let s = ''; b.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 15000); });
   const ws = new WebSocket(url); await new Promise((r) => (ws.onopen = r));
-  let n = 0; const wait = new Map(), { errors } = w;
-  const raw = (method, params = {}, sessionId) => new Promise((r) => { const id = ++n; wait.set(id, r); setTimeout(() => wait.delete(id) && r({ error: 'no answer in 15 s' }), 15000).unref(); ws.send(JSON.stringify({ id, method, params, sessionId })); });
+  let n = 0, B = null; const wait = new Map(), { errors } = w;
+  const raw = (method, params = {}, sessionId) => new Promise((r) => { const id = ++n; wait.set(id, r); setTimeout(() => wait.has(id) && B?.late?.(sessionId), 3000).unref(); setTimeout(() => wait.delete(id) && r({ error: 'no answer in 15 s' }), 15000).unref(); ws.send(JSON.stringify({ id, method, params, sessionId })); });
   const note = (s) => { if (!w.quiet || !w.quiet.test(s)) errors.push(s); };
   ws.onmessage = (m) => { const d = JSON.parse(m.data), p = d.params;
     if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); }
@@ -51,6 +51,7 @@ async function browser(w, procs, port, old, more = []) {
     else if (d.method === 'Log.entryAdded' && p.entry.level === 'error') note('log: ' + p.entry.text + ' ' + (p.entry.url || ''));
     else if (d.method === 'HeapProfiler.addHeapSnapshotChunk') B.chunk?.(p.chunk);
     else if (d.method === 'Target.targetCreated' && p.targetInfo.type === 'shared_worker') watch(p.targetInfo.targetId);
+    else B?.heard?.(d);
   };
   const watch = async (targetId) => { const r = await raw('Target.attachToTarget', { targetId, flatten: true }); if (!r.result) return; B.worker = r.result.sessionId; for (const x of ['Runtime', 'Log']) raw(x + '.enable', {}, B.worker); };
   // A worker that somebody watches doesn't end with its last window, and then there is no new one either.
@@ -63,7 +64,7 @@ async function browser(w, procs, port, old, more = []) {
   };
   await raw('Target.setDiscoverTargets', { discover: true });
   await raw('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
-  const B = { down, prof, raw, inWorker: async (e) => (await raw('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }, B.worker)).result?.result?.value,
+  B = { down, prof, raw, inWorker: async (e) => (await raw('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }, B.worker)).result?.result?.value,
     async quit(crash) { ws.close(); try { process.kill(-b.pid, crash ? 'SIGKILL' : 'SIGTERM'); } catch {} await new Promise((r) => (b.exitCode ?? b.signalCode) != null ? r() : b.once('exit', r)); },
     async window(at = `http://127.0.0.1:${port}/`) {
       const { result: { targetId } } = await raw('Target.createTarget', { url: 'about:blank', newWindow: true });
@@ -75,7 +76,7 @@ async function browser(w, procs, port, old, more = []) {
       // A word like this in the page is a mistake in the program, unless it is in somebody's file.
       const odd = async () => { const s = await js(`(()=>{if(!document.body)return '';const l=document.createTreeWalker(document.body,4);for(let n;(n=l.nextNode());)if(/^(null|undefined|false|true|NaN)$|\\[object |\\bNaN\\b|\\bundefined\\b/.test(n.data.trim())&&!n.parentElement.closest('script,style,ol.words,.docs-edit,.paper,.sheet,[contenteditable]'))return n.parentElement.outerHTML.slice(0,200);return ''})()`).catch(() => ''); if (s) note('a stray word: ' + s); };
       const mouse = (type, x, y, o = {}) => c('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...o });
-      const t = { c, js, B, mouse, id: targetId,
+      const t = { c, js, B, mouse, id: targetId, session: sessionId,
         close: () => raw('Target.closeTarget', { targetId }), unwatched: loaded,
         load: () => loaded(async () => { await c('Page.navigate', { url: at }); await sleep(300); }),
         // With the test words, unless a test is about the first page.
