@@ -16,8 +16,12 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.view.View;
+import android.widget.TextView;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
@@ -68,7 +72,8 @@ public final class Stay extends Service {
     static int mode(Context c) { return kept(c).getInt("stay", NORMAL); }
 
     static void set(Context c, int mode) {
-        kept(c).edit().putInt("stay", mode).apply();
+        // Then a phone that never slept has said by now what it wants of the server.
+        kept(c).edit().putInt("stay", mode).putBoolean("wished", true).apply();
         c.stopService(new Intent(c, Stay.class));
         begin(c);
     }
@@ -206,6 +211,7 @@ public final class Stay extends Service {
 
     private void watch() {
         Map<Integer, Integer> unread = new HashMap<>();
+        Set<Integer> coming = new HashSet<>();
         long version = Long.MAX_VALUE;
         try {
             Core.open(this);
@@ -213,6 +219,9 @@ public final class Stay extends Service {
             stopSelf();
             return;
         }
+        // Whoever chose this before messages could ring didn't show the server when they write, and goes on like that.
+        if (mode(this) == ALWAYS && !kept(this).getBoolean("wished", false)) quietly("quiet", 1);
+        kept(this).edit().putBoolean("wished", true).apply();
         Thread b = bell;
         if (b != null) b.start();
         sleeps(!getSystemService(PowerManager.class).isInteractive());
@@ -225,21 +234,26 @@ public final class Stay extends Service {
                 }
                 if (s.optLong("version") == version) continue;
                 version = s.optLong("version");
-                tell(s, unread);
+                tell(s, unread, coming);
             } catch (Core.Problem e) {
                 SystemClock.sleep(2000);
             }
         }
     }
 
-    private void tell(JSONObject s, Map<Integer, Integer> unread) {
+    /** `coming` are those of whom the phone only knows that they sent something, which it reads when it looks the next time. */
+    private void tell(JSONObject s, Map<Integer, Integer> unread, Set<Integer> coming) {
         JSONArray all = s.optJSONArray("contacts");
         boolean first = unread.isEmpty();
         unread.put(0, 0);
         NotificationManager m = getSystemService(NotificationManager.class);
         for (int i = 0; all != null && i < all.length(); i++) {
             JSONObject p = all.optJSONObject(i);
-            int n = p.optInt("n"), now = p.optInt("unread");
+            int n = p.optInt("n"), there = p.optInt("unread");
+            boolean comes = p.optBoolean("coming"), came = !comes && coming.contains(n);
+            if (comes) coming.add(n);
+            else coming.remove(n);
+            int now = there + (comes ? 1 : 0);
             Integer was = unread.put(n, now);
             if (now == 0) {
                 if (was == null || was > 0) m.cancel(NEWS, n);
@@ -247,22 +261,24 @@ public final class Stay extends Service {
             }
             // After a start, what nobody has looked at yet is told once more, without a sound.
             boolean more = was != null ? now > was : !first;
-            if (front || p.optBoolean("muted") || p.optBoolean("mine") || !more && !first) continue;
+            // One that was told of already and is here now is shown without a sound.
+            if (front || p.optBoolean("muted") || p.optBoolean("mine") && !comes || !more && !first && !came) continue;
             // A missed call that rang here has a notification of its own.
-            if (p.optString("missed").equals("rang") && now == (was == null ? 0 : was) + 1) continue;
+            if (!comes && p.optString("missed").equals("rang") && now == (was == null ? 0 : was) + 1) continue;
             m.notify(NEWS, n, says(p, now, !more));
         }
     }
 
     private Notification says(JSONObject p, int unread, boolean quiet) {
         int says = kept(this).getBoolean("lock", false) ? THAT : kept(this).getInt("says", WHO);
+        boolean comes = p.optBoolean("coming");
         int calls = Math.min(unread, p.optInt("unread_calls")), words = unread - calls;
-        String much = words == 0 ? "" : words > 1 ? words + " new messages" : p.optString("missed").equals("late") ? p.optString("last") : "New message",
+        String much = words == 0 ? "" : words > 1 ? words + " new messages" : !comes && p.optString("missed").equals("late") ? p.optString("last") : "New message",
             rang = calls == 0 ? "" : calls == 1 ? "Missed call" : calls + " missed calls";
         much = much.isEmpty() || rang.isEmpty() ? much + rang : much + ", " + rang.toLowerCase(java.util.Locale.ROOT);
         Notification bare = build("Messages", much, p, quiet).build();
         if (says == THAT) return bare;
-        return build(People.name(p), says == ALL ? p.optString("last") : much, p, quiet).setVisibility(Notification.VISIBILITY_PRIVATE)
+        return build(People.name(p), says == ALL && !comes ? p.optString("last") : much, p, quiet).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(bare).build();
     }
 
@@ -287,25 +303,40 @@ public final class Stay extends Service {
 
     // -- what can be chosen
 
-    static String name(int mode) {
+    static String name(MainActivity on) { return name(mode(on), on.state().optBoolean("quiet")); }
+
+    private static String name(int mode, boolean quiet) {
         return switch (mode) {
-            case NORMAL -> "Calls right away, messages every few minutes";
-            case ALWAYS -> "Everything right away";
+            case NORMAL -> quiet ? "Now and then" : "Right away";
+            case ALWAYS -> "Now and then, and this phone stays awake";
             default -> "Only while it is open";
         };
     }
 
     static void choose(MainActivity on) {
         Sheet s = new Sheet(on, "Receive messages");
-        Look.add(s.in, Look.text(on, "While you use the phone, everything comes right away. This is about the time when it lies there asleep. A call always "
-            + "rings at once then. Messages wait for up to a quarter of an hour, and \"Everything right away\" keeps the phone from sleeping, which takes "
-            + "much more of the battery.", 15, R.color.mid), 8);
-        int now = mode(on);
-        for (int k : new int[] {NORMAL, ALWAYS, OFF}) s.choice(name(k), k == now, () -> {
-            set(on, k);
+        Look.add(s.in, Look.text(on, "This is about the time when a phone lies there asleep. A call rings at once with the first three.", 15, R.color.mid), 8);
+        way(on, s, NORMAL, false, "The server sees when you write to somebody, but not to whom or what.");
+        way(on, s, NORMAL, true, "The server doesn't see when you write. Messages wait up to a quarter of an hour while a phone sleeps.");
+        way(on, s, ALWAYS, true, "The server doesn't see when you write. Messages reach this phone at once, and it takes much more of the battery.");
+        way(on, s, OFF, false, "Nothing reaches you while the app is closed, and nobody can call you. The server sees when you write to somebody.");
+    }
+
+    /** `quiet` goes for both directions: this phone rings nobody for a message, and asks the others not to ring it. */
+    private static void way(MainActivity on, Sheet s, int mode, boolean quiet, String what) {
+        boolean is = mode == mode(on) && (mode != NORMAL || quiet == on.state().optBoolean("quiet"));
+        View name = s.choice(name(mode, quiet), is, () -> {
+            on.command("quiet", quiet ? 1 : 0);
+            if (mode != mode(on)) set(on, mode);
             on.fresh(on.state());
-            if (k != OFF && Ask.tells(on) != null) Ask.show(on);
+            if (mode != OFF && Ask.tells(on) != null) Ask.show(on);
         });
+        // It is read out together with the name.
+        name.setContentDescription(name(mode, quiet) + ". " + what);
+        TextView t = Look.text(on, what, 14, R.color.mid);
+        t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        t.setOnClickListener(v -> name.performClick());
+        Look.add(s.in, t, 0);
     }
 
     static String says(Context c) {

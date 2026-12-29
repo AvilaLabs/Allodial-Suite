@@ -7,6 +7,7 @@ pub mod calls;
 pub mod games;
 pub mod json;
 pub mod keep;
+pub mod knock;
 pub mod line;
 pub mod nap;
 pub mod page;

@@ -113,6 +113,8 @@ pub enum What {
         ended: Ended,
         seconds: u32,
     },
+    /// Whether nobody should ring for messages (`knock`).
+    Quiet(bool),
     /// Something a later version sends.
     Unknown(u8),
 }
@@ -291,6 +293,7 @@ impl What {
                 w.num((*seconds).into());
                 put_maybe(w, ring.as_ref().map(|r| &r[..]));
             }
+            What::Quiet(quiet) => w.raw(&[45, (*quiet).into()]),
             What::Unknown(k) => w.byte(*k),
         }
     }
@@ -351,6 +354,7 @@ impl What {
                 seconds: r.num()?.try_into().ok()?,
                 ring: maybe(r)?.map(Box::new),
             },
+            45 => What::Quiet(r.byte()? == 1),
             k => {
                 r.0 = &[];
                 What::Unknown(k)

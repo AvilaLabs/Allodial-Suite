@@ -17,6 +17,10 @@ part most likely to fail. So the phone holds what it needs from day to day, and 
 There is no account, no phone number and no list of users. One person has one phone at a time in this version. Groups, a second computer and
 payments aren't built, and section 12 says what room is left for them.
 
+**What the host sees of your writing depends on a setting.** *Receive messages* is on *Right away* when you begin. The server then sees when you write to somebody,
+but not to whom or what. With *Now and then* it doesn't see when you write. Messages wait up to a quarter of an hour then while a phone sleeps. Wherever this
+document says that the host can't tell whether somebody writes, it means *Now and then*. Section 6 has the details.
+
 
 ## 2. The keys
 
@@ -230,7 +234,8 @@ What the host learns:
 
 A call is different. The host connects it, so it learns which two of its connections talk, when and for how long. [Calls](CALLS.md) says who learns what.
 
-Apart from calls it doesn't learn who writes with whom, when somebody writes, how much, or how many contacts anybody has.
+Apart from calls it doesn't learn who writes with whom, how much, or how many contacts anybody has. With *Now and then* it doesn't learn when somebody writes either.
+With *Right away* it does, and it can guess at pairs over time. That is described below, under *While the app is closed*.
 
 What a dishonest host can do is hold things back. It can lose every block or only those of one phone. The writer notices if its block isn't
 there when it reads the lane. If the host shows different things to different people, a message just doesn't arrive, and it is shown
@@ -250,15 +255,39 @@ you are. An invitation carries the code of the host too, so whoever gets one can
 
 
 **While the app is closed** it goes on receiving. Other messengers have Google wake the phone, and then Google learns when somebody gets a
-message. Here nobody is asked. You can choose between three ways.
+message. Here nobody is asked. The phone sleeps, and a quiet connection to the host stays open. [Calls](CALLS.md) describes it in section 4. A call always rings
+over it at once. For messages you can choose.
 
-- *Calls right away, messages every few minutes* is how a new app begins. The phone sleeps, and a quiet connection to the host stays open that
-  rings when somebody calls. Messages are read about every ten to fifteen minutes. [Calls](CALLS.md) describes it in section 4.
-- *Everything right away* keeps the phone from sleeping, which takes more of the battery.
-- *Only while it is open* ends all of it when you close the app.
+- *Right away* is how a new app begins. When you write, your phone rings the bell of the host, and the message reaches a sleeping phone at once. The server sees when
+  you write to somebody, but not to whom or what.
+- *Now and then*. Your phone rings nobody for a message, and it asks your contacts not to ring you either. The server doesn't see when you write. Messages are read about
+  every ten to fifteen minutes while a phone sleeps. That goes for both directions, so yours also reach the sleeping phones of others later.
+- *Now and then, and this phone stays awake* shows the server as little, and messages reach you at once. It takes much more of the battery.
+- *Only while it is open* ends all of it when you close the app. What you write rings for the others as with *Right away*.
+
+One of two people is enough for *Now and then*. If either of them has chosen it, neither rings the other for a message. The wish travels as a record like any other. A new phone
+begins with *Right away* again, so choose it there once more.
+
+**What a ring for a message shows, and what it doesn't.**
+
+- It is one sealed block of 1 KB, like the one for a call, and goes to every phone on the host. No two have anything in common, so two rings of the same person can't be linked
+  by what is in them. The host does see which connection each one comes from.
+- Others on the host see that something rang. They can't tell from whom, for whom, or whether it was a message or a call. The host can tell, since a call asks for a room right
+  before it rings.
+- The message is in the ring, if it fits, with all that the other phone hasn't confirmed yet. The phone shows it and asks the host for nothing. It confirms the next time it looks, in the block
+  that it would have sent anyway. Otherwise the host would see that one phone rings and another one moves, and would know the pair after a few messages. So you may see for
+  up to a quarter of an hour that your message is at the server, although it is on the other phone already. With *Now and then* it can be half an hour, since a sleeping phone confirms one look
+  later what it has found in the lane, for the same reason.
+- A long text or a picture doesn't fit. The ring then says only that something came. The phone tells its owner, and gets it when it looks the next time or is picked up.
+- Several messages in a row ring twice in the first half minute, once for the first and once for all the others. After that there is one ring in 30 seconds at most, and fewer if nothing is confirmed. After
+  twelve without a word from the other side there are no more. If the other phone was heard within the last minute, yours waits some seconds for its confirmation, and mostly doesn't ring at all.
+
+**What is left.** The app asks the host at once whenever the screen of the phone goes on, whatever you do with it then and whether or not anything rang. Opening the app asks nothing
+that isn't asked anyway. But people pick up their phone because of a notification, and they answer. A host that notes that A rings, and that the screen of B goes on shortly after
+or that B rings back, can guess after a while that the two write to each other. With *Now and then* there is no ring that it could begin with.
 
 Android asks you to agree that the app may stay connected, and the app says so after your first contact. While the phone is awake the app takes part
-in the common lane as if it were open. With the first way the host can see the gaps, and so when your phone is asleep. A notification says who wrote
+in the common lane as if it were open. If the phone sleeps, the host can see the gaps, and so when your phone is asleep. A notification says who wrote
 and not what, and you can make it say more or less. We haven't measured yet what this does to the battery.
 
 

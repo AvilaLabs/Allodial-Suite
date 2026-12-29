@@ -20,12 +20,16 @@ use suite_core::{Fail, Result};
 
 /// Bits per second that are passed on in all.
 const RATE: f64 = 200e6;
-/// How long a block is kept for a phone whose connection was just gone, and how many there are at most.
+/// How long a block is kept for a phone whose connection was just gone, and how many there are at most. That is what can ring in this time.
 const KEPT: Duration = Duration::from_secs(45);
-const MOST_KEPT: usize = 16;
-/// Between two rings over one connection, and how many there are in a minute in all.
+const MOST_KEPT: usize = 2 * MINUTE;
+/// So many go into one answer. The one who waits asks for the rest right away.
+const TOLD: usize = 16;
+/// Between two rings over one connection, and how many there are in a minute in all. Whoever has just asked for a room is calling, and calls are
+/// counted by themselves, so that messages never keep one from ringing.
 pub const EACH: Duration = Duration::from_secs(3);
 const MINUTE: usize = 60;
+const JUST: Duration = Duration::from_secs(10);
 /// The longest that somebody can wait with one question. The answer keeps the connection known to the networks in between, and it comes at a
 /// time that the host chooses, so a phone can sleep until then.
 pub const PATIENCE: u64 = 1200;
@@ -52,7 +56,8 @@ const WAITING: usize = 32;
 struct Bells {
     last: u64,
     kept: VecDeque<(u64, Instant, Vec<u8>)>,
-    minute: VecDeque<Instant>,
+    /// The rings of the last minute, for messages and for calls.
+    minute: [VecDeque<Instant>; 2],
 }
 
 pub struct Calls {
@@ -73,12 +78,14 @@ type Streams = (u16, HashMap<SocketAddr, SyncSender<Vec<u8>>>);
 #[derive(Default)]
 pub struct Guest {
     rang: Option<Instant>,
+    /// When they asked for a room and haven't rung since.
+    met: Option<Instant>,
     line: Option<TcpStream>,
 }
 
 impl Guest {
     pub fn on(line: &TcpStream) -> Guest {
-        Guest { rang: None, line: line.try_clone().ok() }
+        Guest { rang: None, met: None, line: line.try_clone().ok() }
     }
 
     /// They have hung up while we were waiting, or ask for something else. Only for the thread that reads from this connection.
@@ -222,6 +229,7 @@ impl Calls {
                 let (Some(room), Some(side @ 0..=1), true) = (r.array::<16>(), r.byte(), r.is_empty()) else {
                     return bad;
                 };
+                guest.met = Some(Instant::now());
                 let mut relay = self.relay.lock().unwrap_or_else(|e| e.into_inner());
                 let t = relay.ticket(self.now(), room, side == 1, self.port, &mut random);
                 Some(t.map(|t| t.write()).ok_or("There are too many calls."))
@@ -234,12 +242,14 @@ impl Calls {
     fn ring(&self, guest: &mut Guest, block: &[u8]) -> std::result::Result<(), &'static str> {
         let now = Instant::now();
         let mut b = self.bells.lock().unwrap_or_else(|e| e.into_inner());
-        b.minute.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
-        if guest.rang.is_some_and(|t| now.duration_since(t) < EACH) || b.minute.len() >= MINUTE {
+        let calls = usize::from(guest.met.is_some_and(|t| now.duration_since(t) < JUST));
+        let minute = &mut b.minute[calls];
+        minute.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+        if guest.rang.is_some_and(|t| now.duration_since(t) < EACH) || minute.len() >= MINUTE {
             return Err("There were too many calls just now.");
         }
-        guest.rang = Some(now);
-        b.minute.push_back(now);
+        (guest.rang, guest.met) = (Some(now), None);
+        minute.push_back(now);
         b.last += 1;
         let last = b.last;
         b.kept.push_back((last, now, block.to_vec()));
@@ -285,10 +295,10 @@ impl Calls {
             // A host that was started again counts from the beginning.
             let since = if since > b.last { 0 } else { since };
             let left = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero());
-            let new: Vec<&[u8]> = b.kept.iter().filter(|k| k.0 > since).map(|k| &k.2[..]).collect();
+            let new: Vec<_> = b.kept.iter().filter(|k| k.0 > since).take(TOLD).collect();
             let Some(left) = left.filter(|_| new.is_empty()) else {
-                let mut w = Writer(b.last.to_be_bytes().to_vec());
-                new.iter().for_each(|n| w.raw(n));
+                let mut w = Writer(new.last().map_or(b.last, |k| k.0).to_be_bytes().to_vec());
+                new.iter().for_each(|k| w.raw(&k.2));
                 return w.0;
             };
             let (g, late) = self.rang.wait_timeout(b, left.min(LOOK)).unwrap_or_else(|e| e.into_inner());
@@ -375,7 +385,7 @@ fn question(since: u64, seconds: u16) -> Vec<u8> {
 
 fn heard(b: &[u8]) -> Result<Heard> {
     let (last, blocks) = sense(b.split_first_chunk::<8>())?;
-    if blocks.len() % BLOCK != 0 || blocks.len() > MOST_KEPT * BLOCK {
+    if blocks.len() % BLOCK != 0 || blocks.len() > TOLD * BLOCK {
         return sense(None);
     }
     Ok((u64::from_be_bytes(*last), blocks.chunks(BLOCK).map(<[u8]>::to_vec).collect()))
@@ -439,7 +449,20 @@ mod tests {
             let _ = ring(&near(&c), &[1; BLOCK]);
         }
         let (last, blocks) = wait(&n, 0, 0).unwrap();
-        assert_eq!((last, blocks.len()), (MINUTE as u64, MOST_KEPT));
+        assert_eq!((last, blocks.len()), (TOLD as u64, TOLD));
+        let all = (0..).scan(0, |since, _| {
+            let (last, blocks) = wait(&n, *since, 0).unwrap();
+            *since = last;
+            (!blocks.is_empty()).then_some(blocks.len())
+        });
+        assert_eq!(all.sum::<usize>(), MINUTE);
+        // Somebody who calls still gets through, once for each room.
+        let caller = near(&c);
+        assert!(ring(&caller, &[2; BLOCK]).is_err());
+        meet(&caller, &[5; 16], false).unwrap();
+        ring(&caller, &[2; BLOCK]).unwrap();
+        assert_eq!(wait(&n, MINUTE as u64, 0).unwrap(), (MINUTE as u64 + 1, vec![vec![2; BLOCK]]));
+        assert!(ring(&caller, &[2; BLOCK]).is_err());
     }
 
     #[test]

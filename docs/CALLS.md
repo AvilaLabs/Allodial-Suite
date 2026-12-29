@@ -80,7 +80,9 @@ blocks in the lane, and one of them rings. Nobody asks for a bell of their own, 
 - *How long it takes.* The caller connects, and the block goes out on connections that are open already. That is three to four trips to the host and back, or some tenths of a second.
 - *The others on the host* get the block too, and could learn that somebody is being called. So the host rings with random bytes as well, twenty minutes apart on average and at random times. Only the host knows
   which ones are real. Each of them wakes every sleeping phone for a moment, which is why there aren't more.
-- *Bounds.* A connection may ring once in three seconds and the whole host sixty times a minute. The last sixteen are kept for 45 seconds, so a phone that had just lost its connection still rings.
+- *Bounds.* A connection may ring once in three seconds. The whole host rings at most sixty times a minute for calls, and sixty times for everything else. A ring is kept for 45 seconds, so a phone that had just lost its connection still rings.
+- *Messages* use the same bell with blocks of the same size, unless one of the two people doesn't want that. A call never waits for them. They go over another connection, and the host counts a ring as a call if the same connection has just asked for a room, which only a call
+  does. [Allodial Messages](MESSAGES.md) says in section 6 what the host sees of messages because of that.
 
 A line about the call also goes through the conversation as a record like any other, of kind 44. It is what shows *Missed call* later, and it rings by itself if it comes within 45 seconds and the bell didn't.
 
@@ -118,18 +120,45 @@ on a second connection, while the first one goes on with what is known to work. 
 - Another network, the end of the time in which Android held the network back, and turning on the screen make it look right away.
 - Android starts it again after it was ended, after an update and after a restart of the phone.
 
-**What it costs.** With 15 minutes and the random rings that is some 140 short wakeups a day by our count. Nobody has measured what that does to a battery.
+**What it costs.** With 15 minutes and the random rings that is some 140 short wakeups a day by our count, and each ring for anybody on the host is one more. Nobody has measured what that does to a battery. What it may be is under *How many phones one host can have*.
 
-**Three ways to receive.**
+**Ways to receive.**
 
 | *Receive messages* | While the phone sleeps |
 |---|---|
-| Calls right away, messages every few minutes | This is how a new app begins. Calls ring at once, and messages come within about a quarter of an hour. Ringing the bell for messages too would show the host when somebody writes one |
-| Everything right away | The phone doesn't sleep, which takes much more of the battery |
+| Right away | This is how a new app begins. Calls and messages come at once. The server sees when you write to somebody, but not to whom or what |
+| Now and then | Calls ring at once, and messages come within about a quarter of an hour. The server doesn't see when you write |
+| Now and then, and this phone stays awake | The phone doesn't sleep, which takes much more of the battery |
 | Only while it is open | Nothing comes, and callers are told that the phone can't be reached |
 
 **The app checks itself.** After the first contact it asks once for what Android wants to have allowed. Later it only speaks up when something that worked is gone, with one button that leads to the right page. *Settings, Calls, Does this phone ring?* lists everything that stands in the way, also Do Not Disturb and silent mode, and
 lets the host call the phone after 20 seconds to try it.
+
+### How many phones one host can have
+
+Each ring wakes every sleeping phone on the host, whomever it is for. Most of what that costs is the radio, which stays on for some seconds after the last byte. On 4G that was 0.3 J and 1.8 J in two networks in 2021, on 5G without 4G beside it 6 J, and 11 J on the
+fastest bands of 5G, from the power and the times in [33]. An older study has 13 J for LTE [34]. On Wi-Fi it is far less. What the phone itself takes meanwhile comes on top, and we haven't measured that.
+
+So we count with 2 J and with 8 J for one ring. A battery of 5000 mAh has about 69,000 J. We also assume that each person causes 20 rings a day. That is a guess. WhatsApp's 100 billion messages a day [35] are about 50 for each of its two billion users at that time, and those in a row ring once, as do few between two people who are both awake.
+
+| Phones on the host | Rings a day | Battery a day at 2 J | at 8 J |
+|---|---|---|---|
+| 10 | 200 | 0.6 % | 2.3 % |
+| 25 | 500 | 1.4 % | 5.8 % |
+| 50 | 1000 | 2.9 % | 12 % |
+| 100 | 2000 | 5.8 % | 23 % |
+
+With 3 % of the battery a day as the limit, one host can have **between 13 and 52 phones** that receive right away in a mobile network. That is enough for a family or a small club. Rings for calls count the same, and there are fewer of them. None of this was measured with our app.
+
+**Wards** would be the way to more. This is a sketch, and nothing of it is built.
+
+- The host has several bells, called wards. Each phone waits at one of them. It tells its contacts which one through the conversation, and whoever rings names that ward. Only the phones there wake up, so a ring costs as much as on a host with that many phones.
+- The server then learns that the ring is for one of the N phones in that ward. With one bell it only learns that it is for one of all.
+- A phone has to stay in its ward. If it moved, the host could compare who was there each time, and few would be left after some moves.
+- Over time it says more than one ring does. If A often rings the ward of B, and B often the ward of A, the host has two groups with a lot between them, and who picks up the phone afterward does the rest.
+- The host says how many wards there are, and the phone draws its own, so the host can't put somebody into a ward of their choice. But a host could invent phones to make a ward look full. The app can't notice that, so N is only as true as the host is honest.
+- With N at 25 the cost stays at 1.4 to 5.8 % a day by the table, however large the host is. Random rings for nobody are needed in each ward.
+- Calls would lose less, since the host learns the two connections of a call anyway.
 
 ### What can't be promised
 
@@ -187,7 +216,7 @@ uses for a minute is closed, unless its call went on directly.
 | **The other person** | not your address | your address |
 | **Somebody who watches your network** | that you exchange a steady stream with the host, how much and how long. They will see that it is a call | the same, and the address of the other person |
 | **Somebody who watches the host's network** | which two addresses exchange the same stream | that two addresses showed up at about the same time |
-| **Other people on the host** | nothing for certain (section 4) | the same |
+| **Other people on the host** | that something rang, not for whom, and not whether it was a call or a message (section 4) | the same |
 
 Nobody of them can hear or see anything, or tell who the two people are by name. An address often says it, though, to somebody who can ask the provider.
 
@@ -322,6 +351,7 @@ This is what one is used to from FaceTime, WhatsApp, Signal and the dialer of th
 | Calls between two programs and the page for a computer | built, tried on one computer with sound and pictures that the page makes itself |
 | The app: call page, camera, codecs, ringing, small window | built, tried in an emulator, and for a few calls on one phone |
 | Ringing while the phone sleeps, asking for what it needs, the call for trying | built, tried in an emulator, not on a real phone that slept |
+| Messages over the same bell | built, tried between programs. Not tried on a phone that slept |
 | Going directly | built, tried in the simulator only |
 | Going over the protected connection where UDP is blocked | built, tried between two programs |
 
@@ -431,3 +461,6 @@ network, so we don't say that it is as good.
 30. Firebase, *Set and manage Android message priority*, and Android developers, *Power management resource limits*
 31. Firebase, *Privacy and Security in Firebase*, firebase.google.com/support/privacy, read in December 2026
 32. Wyden, letter to the US Attorney General of 6 December 2023, and the press release with it on wyden.senate.gov
+33. Narayanan and others, *A Variegated Look at 5G in the Wild: Performance, Power, and QoE Implications*, SIGCOMM 2021, tables 2 and 7
+34. Huang and others, *A Close Examination of Performance and Power Characteristics of 4G LTE Networks*, MobiSys 2012
+35. Statista, *WhatsApp messages sent per day*, for the third quarter of 2020

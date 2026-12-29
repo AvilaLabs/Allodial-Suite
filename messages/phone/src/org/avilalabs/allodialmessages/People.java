@@ -761,7 +761,8 @@ final class People extends Page {
             for (String s : new String[] {
                 Stay.mode(on) == Stay.OFF
                     ? "It runs only while it is open. When you close it, nothing arrives, and the host sees that you are away."
-                    : "Messages arrive while it is closed too. The host sees whenever your phone is connected to it.",
+                    : on.state().optBoolean("quiet") ? "Messages arrive while it is closed too. The host sees whenever your phone is connected to it."
+                    : "Messages arrive while it is closed too. The host sees whenever your phone is connected to it, and when you write to somebody.",
                 own ? "Somebody who has broken into your phone reads what you read. If you type the words of your key then, they get those too."
                     : "Somebody who has broken into your phone reads what you read. Only what the signing device shows is safe from them.",
                 "The other person can show your messages to anybody. Those that disappear too, if they take a picture first.",

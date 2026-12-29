@@ -774,9 +774,10 @@ fn a_vandal_cant_stop_the_lane_and_announces_nothing_of_use() {
     assert_eq!(b.texts(k).len(), 40);
 }
 
-/// Whether there is something to say or not, each one puts one block each time, and nothing repeats.
+/// Whether there is something to say or not, each one puts one block each time, and nothing repeats. This is about the lane and nothing else.
+/// Whoever has messages ring at once shows the host when they write, by the ring. `the_host_sees_nothing_of_writing_if_one_is_quiet` has both.
 #[test]
-fn the_host_sees_the_same_either_way() {
+fn the_lane_looks_the_same_either_way() {
     let count = |talk: bool| {
         let h = host();
         let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
@@ -802,4 +803,291 @@ fn the_host_sees_the_same_either_way() {
         (blocks.len(), pieces)
     };
     assert_eq!(count(true), count(false));
+}
+
+// ---- ringing for messages ----------------------------------------------------------------------------------
+
+impl One {
+    /// All rings that are due now, as the program sends them.
+    fn knocks(&mut self) -> Vec<Vec<u8>> {
+        let mut all = vec![];
+        while let Some((n, block)) = self.with(|p, now, r| p.knock(now, r)) {
+            self.with(|p, now, _| p.knocked(n, true, now));
+            all.push(block);
+        }
+        all
+    }
+
+    fn hears(&mut self, blocks: &[Vec<u8>]) {
+        blocks.iter().for_each(|b| self.with(|p, now, r| p.bell(b, now, r)));
+    }
+
+    fn ring(&mut self, n: u32) -> Vec<u8> {
+        let mut ring = [0; 80];
+        dice(&mut self.dice)(&mut ring);
+        self.with(|p, now, r| p.ring(n, &ring, true, now, r).unwrap().1)
+    }
+
+    fn is_coming(&self, n: u32) -> bool {
+        self.phone.lock().unwrap().is_coming(n)
+    }
+}
+
+fn pass(h: &MemoryHost, seconds: u64) {
+    *h.time.lock().unwrap() += seconds;
+}
+
+/// All that two people show the host while they write or don't: how many blocks and pieces there are, and who rang when.
+fn shown(talk: bool, quiet: [bool; 2]) -> (usize, usize, Vec<(usize, u64)>) {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    a.with(|p, now, r| p.set_quiet(quiet[0], now, r));
+    b.with(|p, now, r| p.set_quiet(quiet[1], now, r));
+    turns(&mut [&mut a, &mut b], 40);
+    let (mut rings, start) = (vec![], h.now().unwrap());
+    for i in 0..300 {
+        if talk && i % 50 == 20 {
+            a.say(n, &"some words ".repeat(20));
+        }
+        if talk && i % 70 == 30 {
+            b.say(k, "yes");
+        }
+        // The second one sleeps, and looks only now and then.
+        turns(&mut [&mut a], 1);
+        if i % 100 == 99 {
+            b.turn();
+        }
+        for (who, x) in [&mut a, &mut b].into_iter().enumerate() {
+            rings.extend(x.knocks().iter().map(|_| (who, h.now().unwrap() - start)));
+        }
+    }
+    let blocks = h.lanes.lock().unwrap().values().map(|l| l.blocks.len()).sum();
+    let pieces = h.pieces.lock().unwrap().len();
+    (blocks, pieces, rings)
+}
+
+/// With "Now and then" the host can't tell whether somebody writes, neither from the lane nor from the bell. It takes only one of the two
+/// people for that. With "Right away" it can, and that is the price of it.
+#[test]
+fn the_host_sees_nothing_of_writing_if_one_is_quiet() {
+    for quiet in [[true, false], [false, true], [true, true]] {
+        let (talks, silent) = (shown(true, quiet), shown(false, quiet));
+        assert_eq!(talks, silent, "{quiet:?}");
+        assert_eq!(talks.2, []);
+    }
+    let (talks, silent) = (shown(true, [false; 2]), shown(false, [false; 2]));
+    assert_eq!((talks.0, talks.1), (silent.0, silent.1), "the lane is the same all the same");
+    assert!(silent.2.is_empty() && !talks.2.is_empty());
+}
+
+#[test]
+fn a_message_rings_like_a_call() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, _) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    let mut all = [vec![], vec![], vec![]];
+    for i in 0..150 {
+        pass(&h, 200);
+        a.say(n, &"a".repeat(1 + i % 50));
+        all[0].extend(a.knocks());
+        a.say(n, &"long ".repeat(800));
+        pass(&h, 200);
+        all[1].extend(a.knocks());
+        turns(&mut [&mut a, &mut b], 12);
+        all[2].push(a.ring(n));
+        turns(&mut [&mut a, &mut b], 4);
+    }
+    let mut fronts = HashSet::new();
+    for blocks in &all {
+        assert_eq!(blocks.len(), 150);
+        assert!(
+            blocks.iter().all(|b| b.len() == BLOCK && fronts.insert(b[..16].to_vec())),
+            "no two have anything in common"
+        );
+        let mut often = [0u32; 256];
+        blocks.iter().flatten().for_each(|b| often[usize::from(*b)] += 1);
+        let mean = (blocks.len() * BLOCK / 256) as f64;
+        let chi: f64 = often.iter().map(|o| (f64::from(*o) - mean).powi(2) / mean).sum();
+        assert!(chi < 380.0, "{chi}");
+    }
+}
+
+#[test]
+fn a_message_reaches_a_phone_that_sleeps() {
+    let h = host();
+    let (mut a, mut b, mut c) = (One::new(1, &h), One::new(2, &h), One::new(3, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b, &mut c], 100);
+    pass(&h, 300);
+    // Several in a row ring twice: for the first, and for all that came in the half minute after it.
+    a.say(n, "one");
+    let mut rings = a.knocks();
+    assert_eq!(rings.len(), 1);
+    b.hears(&rings);
+    c.hears(&rings);
+    assert_eq!(b.texts(k), [(false, "one".to_string())]);
+    for t in ["two", "three", "four"] {
+        a.say(n, t);
+        turns(&mut [&mut a], 5);
+        assert_eq!(a.knocks().len(), 0);
+    }
+    pass(&h, 30);
+    let more = a.knocks();
+    assert_eq!(more.len(), 1);
+    b.hears(&more);
+    rings.extend(more);
+    let all = ["one", "two", "three", "four"].map(|t| (false, t.to_string()));
+    assert_eq!(b.texts(k), all);
+    // The one who wrote doesn't know it yet, since the phone that sleeps says nothing.
+    assert!(!a.phone.lock().unwrap().contact(n).unwrap().queue.is_empty());
+    // When it looks the next time, it does as much as one that got nothing.
+    let count = || h.lanes.lock().unwrap().values().map(|l| l.blocks.len()).sum::<usize>();
+    for x in [&mut b, &mut c] {
+        let before = count();
+        let mut times = 0;
+        while times == 0 || x.phone.lock().unwrap().is_busy(h.now().unwrap()) {
+            x.turn();
+            times += 1;
+        }
+        assert_eq!((times, count() - before), (1, 1));
+    }
+    turns(&mut [&mut a], 3);
+    assert!(a.phone.lock().unwrap().contact(n).unwrap().queue.is_empty());
+    // The host rings with them again, and puts them into the lane.
+    b.hears(&rings);
+    for r in &rings {
+        let (lane, secret, number) = b.phone.lock().unwrap().pool.end(h.now().unwrap());
+        h.put_block(lane, secret, number, r).unwrap();
+        turns(&mut [&mut a, &mut b], 5);
+    }
+    assert_eq!(b.texts(k), all);
+    assert!(!b.is_coming(k));
+}
+
+#[test]
+fn what_doesnt_fit_is_announced() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    pass(&h, 300);
+    a.say(n, &"long ".repeat(800));
+    let first = a.knocks();
+    b.hears(&first);
+    assert!(b.is_coming(k) && b.texts(k).is_empty());
+    turns(&mut [&mut a, &mut b], 20);
+    assert!(!b.is_coming(k) && b.texts(k).len() == 1);
+    // One of two rings is lost, so what the second one brings has to wait for the first.
+    pass(&h, 300);
+    a.say(n, &"b".repeat(700));
+    a.knocks();
+    pass(&h, 300);
+    a.say(n, &"c".repeat(700));
+    b.hears(&a.knocks());
+    assert!(b.is_coming(k) && b.texts(k).len() == 1);
+    turns(&mut [&mut a, &mut b], 20);
+    assert!(!b.is_coming(k) && b.texts(k).len() == 3);
+    // A notice that comes after the message says nothing new.
+    pass(&h, 300);
+    a.say(n, &"long ".repeat(800));
+    let late = a.knocks();
+    turns(&mut [&mut a, &mut b], 20);
+    b.hears(&late);
+    assert!(!b.is_coming(k) && b.texts(k).len() == 4);
+}
+
+/// Somebody whose phone is off for days. With a short pace a new session is due after less than an hour, and until they answer it there is nothing
+/// that their phone could read.
+#[test]
+fn rings_have_an_end() {
+    for (pace, most) in [(1, 9), (10, 12)] {
+        let h = host();
+        let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+        let (n, k) = meet(&mut a, &mut b);
+        turns(&mut [&mut a, &mut b], 20);
+        a.phone.lock().unwrap().me.pace = pace;
+        let mut rings = 0;
+        for i in 0..400 {
+            pass(&h, 300);
+            a.say(n, &format!("message {i}"));
+            turns(&mut [&mut a], 1);
+            rings += a.knocks().len();
+        }
+        assert_eq!(rings, most);
+        a.phone.lock().unwrap().me.pace = 1;
+        turns(&mut [&mut a, &mut b], 200);
+        assert_eq!(b.texts(k).len(), 400);
+        // They were heard, so it rings again.
+        pass(&h, 300);
+        a.say(n, "at last");
+        assert_eq!(a.knocks().len(), 1);
+    }
+}
+
+/// If the host can't be reached, the same block is tried again and no more keys are used.
+#[test]
+fn a_ring_that_fails_is_tried_again() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, _) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    pass(&h, 300);
+    a.say(n, "are you there?");
+    let sent = |a: &One| a.phone.lock().unwrap().contact(n).unwrap().session.as_ref().unwrap().ratchet.sent();
+    let before = sent(&a);
+    let mut tried = HashSet::new();
+    for _ in 0..50 {
+        pass(&h, 60);
+        if let Some((_, block)) = a.with(|p, now, r| p.knock(now, r)) {
+            tried.insert(block);
+            a.with(|p, now, _| p.knocked(n, false, now));
+        }
+    }
+    assert_eq!((tried.len(), sent(&a)), (1, before + 1));
+    // Once the message has arrived by the lane, there is nothing left to ring for.
+    turns(&mut [&mut a, &mut b], 20);
+    pass(&h, 1000);
+    assert_eq!(a.knocks().len(), 0);
+}
+
+#[test]
+fn a_wish_is_kept() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    let rings = |x: &mut One, n: u32| {
+        pass(&h, 300);
+        x.say(n, "now?");
+        x.knocks().len()
+    };
+    assert_eq!((rings(&mut a, n), rings(&mut b, k)), (1, 1));
+    b.with(|p, now, r| p.set_quiet(true, now, r));
+    turns(&mut [&mut a, &mut b], 20);
+    assert_eq!((rings(&mut a, n), rings(&mut b, k)), (0, 0));
+    // It is written down on both sides, and nothing of it stands in the conversation.
+    let (mut a, mut b) = (a.stolen(5), b.stolen(6));
+    assert!(b.phone.lock().unwrap().is_quiet());
+    assert!(a.phone.lock().unwrap().contact(n).unwrap().log.values().all(|e| e.text().is_some()));
+    assert_eq!((rings(&mut a, n), rings(&mut b, k)), (0, 0));
+    turns(&mut [&mut a, &mut b], 20);
+    b.with(|p, now, r| p.set_quiet(false, now, r));
+    turns(&mut [&mut a, &mut b], 20);
+    assert_eq!((rings(&mut a, n), rings(&mut b, k)), (1, 1));
+    // Whoever comes later is told, too, whichever of the two has invited the other.
+    let mut c = One::new(3, &h);
+    b.with(|p, now, r| p.set_quiet(true, now, r));
+    let (x, _) = meet(&mut c, &mut b);
+    let mut d = One::new(4, &h);
+    let (_, y) = meet(&mut b, &mut d);
+    turns(&mut [&mut a, &mut b, &mut c, &mut d], 30);
+    assert_eq!((rings(&mut c, x), rings(&mut d, y)), (0, 0));
+    // A call rings whatever they wish for messages.
+    b.with(|p, now, r| p.set_quiet(true, now, r));
+    turns(&mut [&mut a, &mut b], 20);
+    let call = a.ring(n);
+    b.hears(&[call]);
+    assert_eq!(b.phone.lock().unwrap().rang().len(), 1);
 }

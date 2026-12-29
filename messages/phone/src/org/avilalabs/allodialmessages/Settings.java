@@ -21,7 +21,7 @@ final class Settings extends Page {
 
     @Override void update(JSONObject s) {
         String now = s.optInt("sealed") + " " + s.optInt("shown") + " " + s.optInt("seal_days") + " " + s.optString("host") + s.optString("name")
-            + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true) + Stay.name(Stay.mode(on)) + Stay.says(on)
+            + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true) + Stay.name(on) + Stay.says(on)
             + on.board.ours();
         if (now.equals(shown)) return;
         shown = now;
@@ -56,7 +56,7 @@ final class Settings extends Page {
 
         Look.heading(in, "This phone", 26);
         LinearLayout b = Look.card(in, 0);
-        Look.line(b, R.drawable.i_bell, "Receive messages", Stay.name(Stay.mode(on)), Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
+        Look.line(b, R.drawable.i_bell, "Receive messages", Stay.name(on), Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
         if (Stay.mode(on) != Stay.OFF) Look.line(b, R.drawable.i_chat, "Notifications show", Stay.says(on), Look.small(on, R.drawable.i_next, R.color.dim),
             () -> Stay.show(on));
         Look.line(b, R.drawable.i_call, "Calls", "How they are connected, and when they ring", Look.small(on, R.drawable.i_next, R.color.dim),

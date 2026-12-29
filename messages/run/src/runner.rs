@@ -39,8 +39,13 @@ pub struct Rest {
     asked: AtomicBool,
     /// The loop stands still.
     is: AtomicBool,
+    /// Since when nobody looks.
+    since: Mutex<Option<Instant>>,
 }
 
+/// After the last look the loop goes on for so many blocks, whether or not there is something to say. If only those went on who have just written
+/// something, the host could see it.
+const LAST: f64 = 10.0;
 /// The longest rest. The one who wakes the phone usually asks before that.
 const REST: Duration = Duration::from_secs(900);
 
@@ -75,7 +80,9 @@ impl Shared {
 
     /// Whether nobody looks at this phone now.
     pub fn asleep(&self, is: bool) {
-        self.rest.asleep.store(is, Ordering::Relaxed);
+        if !self.rest.asleep.swap(is, Ordering::Relaxed) && is {
+            *self.rest.since.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        }
         if !is {
             self.turn();
         }
@@ -174,7 +181,10 @@ impl Shared {
             p.rounds_over(clock(), clock_ms(), false);
             p.tick_alone(clock(), &mut random);
             let _ = turn.save(&mut p);
-            if good && self.is_asleep() && !p.is_busy(clock()) && !self.rest.asked.load(Ordering::Relaxed) {
+            let long = Duration::from_secs_f64((mean * LAST).min(40.0));
+            let since = *self.rest.since.lock().unwrap_or_else(|e| e.into_inner());
+            let enough = since.is_none_or(|s| s.elapsed() > long);
+            if good && enough && self.is_asleep() && !p.is_busy(clock()) && !self.rest.asked.load(Ordering::Relaxed) {
                 self.rest.is.store(true, Ordering::Relaxed);
                 next = REST;
             }

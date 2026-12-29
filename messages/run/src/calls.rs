@@ -5,6 +5,7 @@
 
 use crate::bell::{millis, Bell};
 use crate::json::{object, Json};
+use crate::knock::Knocks;
 use crate::random;
 use crate::runner::Shared;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
@@ -47,6 +48,7 @@ struct Desk {
     line: Line,
     /// When this device last rang somewhere.
     rang: Mutex<Option<Instant>>,
+    knocks: Arc<Knocks>,
 }
 
 /// A call from the phone to itself, to see whether it rings. The host rings with this block after some time.
@@ -236,10 +238,11 @@ impl Calls {
         let keep = move |b| drop(s.keep.write(&[(NAPS.into(), Some(b))]));
         let bell = Arc::new(Bell::new(way.clone(), &naps, Box::new(keep)));
         let line = Line::new(way.clone(), Duration::from_secs(6));
-        let d = Arc::new(Desk { bell, line, way, shared, rang: Mutex::default() });
+        let d = Arc::new(Desk { bell, line, way, shared, rang: Mutex::default(), knocks: Arc::default() });
         let mut r = lock(&self.room);
         (r.desk, r.flags) = (Some(d.clone()), flags);
         drop(r);
+        d.knocks.run(&d.shared, &d.way);
         let calls = Arc::downgrade(self);
         std::thread::spawn(move || {
             d.bell.run(&|blocks| {
@@ -262,6 +265,7 @@ impl Calls {
         let d = lock(&self.room).desk.take();
         if let Some(d) = d {
             d.bell.close();
+            d.knocks.close(&d.shared);
         }
     }
 
@@ -440,6 +444,12 @@ impl Calls {
         self.begin(r, &d, n, name, ring.clone(), once, video, false);
         let (calls, id) = (self.clone(), ring.call);
         std::thread::spawn(move || {
+            // After the question for a room the host counts this as a call, and the rings for messages don't matter to it.
+            let until = Instant::now() + Duration::from_secs(3);
+            let waits = |l: &mut Live, _| l.socket.is_none() && !matches!(l.call.state(), State::Over(_));
+            while Instant::now() < until && calls.with(&id, waits) == Some(true) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             // The host lets nobody ring twice in a row. Whoever has just hung up and calls again only waits a little longer.
             let mut last = lock(&d.rang);
             if let Some(rest) = last.and_then(|t| (desk::EACH + Duration::from_millis(200)).checked_sub(t.elapsed())) {

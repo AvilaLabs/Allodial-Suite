@@ -122,6 +122,7 @@ fn host(root: &Path, no_udp: bool) -> String {
 fn two(root: &Path, no_udp: bool) -> (One, One) {
     let _ = std::fs::remove_dir_all(root);
     let code = host(root, no_udp);
+    std::fs::write(root.join("code"), &code).unwrap();
     let (a, b) = (One::new(root, "a"), One::new(root, "b"));
     for (one, person, name) in [(&a, "0", "Ana"), (&b, "1", "Ben")] {
         one.call(&["setup", person, &code, "1", name]).unwrap();
@@ -323,6 +324,7 @@ fn a_phone_that_rests() {
     let turns = || field(&b.call(&["state"]).unwrap(), "turns")[0].parse::<u64>().unwrap();
     b.call(&["asleep", "1"]).unwrap();
     assert!(b.call(&["rested", "30000"]).unwrap().contains("true"));
+    a.call(&["quiet", "1"]).unwrap();
     let before = turns();
     a.call(&["write", "1", "Are you there?", "", "0", "0"]).unwrap();
     std::thread::sleep(Duration::from_secs(6));
@@ -340,6 +342,95 @@ fn a_phone_that_rests() {
     let before = turns();
     std::thread::sleep(Duration::from_secs(3));
     assert!(turns() > before + 2);
+    a.0.stop();
+    b.0.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// What anybody on the host hears of the bell.
+fn listen(root: &Path) -> impl Fn() -> usize {
+    let way = suite_core::tunnel::Way::read(&std::fs::read_to_string(root.join("code")).unwrap()).unwrap();
+    let rung = Arc::new(std::sync::Mutex::new(vec![]));
+    let all = rung.clone();
+    std::thread::spawn(move || {
+        let (line, mut since) = (suite_host::guard::Line::new(way, Duration::from_secs(60)), 0);
+        while let Ok((last, blocks)) = suite_host::calls::wait(&line, since, 60, || ()) {
+            since = last;
+            assert!(blocks.iter().all(|b| b.len() == 1024));
+            all.lock().unwrap().extend(blocks);
+        }
+    });
+    move || rung.lock().unwrap().len()
+}
+
+/// A phone that sleeps shows a message at once, without a word to the host. A call right after it isn't held up.
+#[test]
+fn a_message_at_once() {
+    let root = std::env::temp_dir().join(format!("call-message-{}", std::process::id()));
+    let (a, b) = two(&root, false);
+    let rung = listen(&root);
+    let turns = || field(&b.call(&["state"]).unwrap(), "turns")[0].parse::<u64>().unwrap();
+    b.call(&["asleep", "1"]).unwrap();
+    assert!(b.call(&["rested", "30000"]).unwrap().contains("true"));
+    let before = turns();
+    let start = Instant::now();
+    a.call(&["write", "1", "Are you there?", "", "0", "0"]).unwrap();
+    b.until(&["talk", "1"], "Are you there?");
+    println!("it took {:?}", start.elapsed());
+    for i in 0..5 {
+        a.call(&["write", "1", &format!("Number {i}"), "", "0", "0"]).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    let start = Instant::now();
+    a.call(&["call-start", "1", "0"]).unwrap();
+    b.rings();
+    println!("it rang after {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(5));
+    b.call(&["call-end"]).unwrap();
+    b.state("over");
+    b.until(&["talk", "1"], "Number 4");
+    // One for the first message, one for the others, and one for the call. The host may have rung for nobody meanwhile.
+    assert!((3..=4).contains(&rung()), "{}", rung());
+    assert_eq!(turns(), before);
+    // A long one is only announced.
+    std::thread::sleep(Duration::from_secs(31));
+    a.call(&["write", "1", &"long ".repeat(800), "", "0", "0"]).unwrap();
+    b.until(&["state"], "\"coming\":true");
+    b.call(&["turn"]).unwrap();
+    b.until(&["talk", "1"], "long long");
+    assert!(!b.call(&["state"]).unwrap().contains("\"coming\":true"));
+    a.0.stop();
+    b.0.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// If one of the two doesn't want it, nothing rings for a message in either direction.
+#[test]
+fn now_and_then_nothing_rings() {
+    let root = std::env::temp_dir().join(format!("call-quiet-{}", std::process::id()));
+    let (a, b) = two(&root, false);
+    b.call(&["quiet", "1"]).unwrap();
+    // Until the other one knows it.
+    std::thread::sleep(Duration::from_secs(8));
+    let rung = listen(&root);
+    // The host rings for nobody now and then, so one of these times may not count.
+    let silent = (0..3).any(|i| {
+        let before = rung();
+        for x in [&a, &b] {
+            x.call(&["write", "1", &format!("Time {i}"), "", "0", "0"]).unwrap();
+        }
+        for x in [&a, &b] {
+            let both = || x.call(&["talk", "1"]).unwrap().matches(&format!("\"Time {i}\"")).count() == 2;
+            let end = Instant::now() + Duration::from_secs(40);
+            while !both() {
+                assert!(Instant::now() < end);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        std::thread::sleep(Duration::from_secs(32));
+        rung() == before
+    });
+    assert!(silent);
     a.0.stop();
     b.0.stop();
     std::fs::remove_dir_all(&root).unwrap();

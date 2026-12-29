@@ -94,13 +94,16 @@ impl Phone {
         let knows = |c: &crate::phone::Contact| c.session.as_ref().is_some_and(|s| s.ratchet.knows(&tag));
         if let Some(i) = self.contacts.iter().position(knows) {
             self.heard(i, block, now, random);
+            self.was_rung(i);
         }
     }
 
     /// What was behind the mark.
     pub(crate) fn rings(&mut self, i: usize, b: &[u8], now: u64) -> Option<()> {
         let mut r = Reader(b);
-        let (at, video, ring) = (r.num()?, r.byte()? == 1, r.array::<80>()?);
+        let (at, video) = (r.num()?, r.byte()?);
+        let Some(ring) = r.array::<80>() else { return self.noticed(i, b) };
+        let video = video == 1;
         let id: Id = ring[..16].try_into().expect("16");
         let what = What::Call { ring: Some(Box::new(ring)), video, ended: Ended::Open, seconds: 0 };
         let clock = self.contacts[i].tick(now);

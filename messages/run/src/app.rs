@@ -710,6 +710,15 @@ impl App {
                 Ok(())
             })
             .map(ok),
+            // Whether nobody rings for messages, neither from here nor to here.
+            "quiet" => {
+                let quiet = a.num::<u8>()? == 1;
+                change(&s, |p, now| {
+                    p.set_quiet(quiet, now, &mut random);
+                    Ok(())
+                })
+                .map(ok)
+            }
             "seal-days" => {
                 let days = a.num()?;
                 change(&s, |p, _| {
@@ -1011,6 +1020,7 @@ fn state(i: &Inner) -> String {
         j.num("moves", p.moves().len());
         j.num("sealed", p.sealed());
         j.num("seal_days", p.seal_days());
+        j.flag("quiet", p.is_quiet());
         j.num("shown", p.shown.len());
         j.num("shown_for", old::SHOWN / 60);
         j.list("contacts", |j| {
@@ -1025,6 +1035,7 @@ fn state(i: &Inner) -> String {
                         j.flag("begun", c.begun());
                     }
                     j.num("unread", c.unread);
+                    j.flag("coming", p.is_coming(c.n));
                     // How many of them are calls that rang here.
                     if c.unread > 0 {
                         let mut theirs: Vec<_> = c.log.values().filter(|e| !e.mine && !e.hidden()).collect();
