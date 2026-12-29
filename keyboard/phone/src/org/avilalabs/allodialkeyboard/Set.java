@@ -31,6 +31,17 @@ final class Set {
 
     static boolean preview(Context c) { return all(c).getBoolean("preview", true); }
 
+    /** The signs of a long press, small on the letters. */
+    static boolean hints(Context c) { return all(c).getBoolean("hints", false); }
+
+    /** Which look the keys have, while there is more than one to choose from. */
+    static int look(Context c) { return tries(c) ? all(c).getInt("look", Skin.SHEET) : Skin.PRESENT; }
+
+    /** Whether this was built to try things out. */
+    static boolean tries(Context c) { return (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0; }
+
+    static int ground(Context c) { return look(c) == Skin.PRESENT ? c.getColor(R.color.keys) : Skin.ground(look(c), Look.light(c)); }
+
     static boolean sound(Context c) { return all(c).getBoolean("sound", false); }
 
     /** -1 as the phone does it, 0 not at all, and up to 100 */

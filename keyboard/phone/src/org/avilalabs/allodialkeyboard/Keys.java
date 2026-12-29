@@ -47,12 +47,12 @@ final class Keys extends View {
 
     Heard heard;
 
-    private static final int LETTER = 1, WAIT = 2, HOLD = 3, GLIDE = 4, SPACE = 5, CURSOR = 6, DELETE = 7, SHIFT = 8, STRIP = 9, DONE = 10;
+    static final int LETTER = 1, WAIT = 2, HOLD = 3, GLIDE = 4, SPACE = 5, CURSOR = 6, DELETE = 7, SHIFT = 8, STRIP = 9, DONE = 10;
     private static final int MOST = 10, WAY = 1600;
     /** Millimeters would be better, but phones lie about them. In keys: so far a finger goes before it means the way and not the letter. */
     private static final float GLIDES = .85f;
 
-    private static final class Finger {
+    static final class Finger {
         int id = -1, is;
         Plan.Key key;
         float x, y, downX, downY, letX;
@@ -60,24 +60,28 @@ final class Keys extends View {
         boolean moved;
     }
 
-    private final Typist typist;
+    final Typist typist;
     private final Around around;
     private final Handler later = new Handler(Looper.getMainLooper());
-    private final Finger[] fingers = new Finger[MOST];
+    final Finger[] fingers = new Finger[MOST];
     private final TextPaint letters = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG),
         words = new TextPaint(Paint.ANTI_ALIAS_FLAG), big = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), trail = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RenderNode base = new RenderNode("keys");
     private boolean stale = true;
-    private Plan plan;
+    Plan plan;
     private int made = -1;
-    private int back, cap, soft, press, ink, mid, dim, rule, accent, onAccent;
-    private boolean light;
-    private Drawable shiftOff, shiftOn, shiftLock, delete, smile, lock, gear, left, right, wide, go, send, find, done, next;
+    int back, cap, soft, press, ink, mid, dim, rule, accent, onAccent;
+    boolean light;
+    /** Null for the look there was first. */
+    private Skin skin;
+    private int kind = -1;
+    Drawable shiftOff, shiftOn, shiftLock, delete, smile, lock, gear, left, right, wide, go, send, find, done, next;
 
     /** The corner of the first letter, and the size of a key. */
-    private float x0, y0, w, h, dp;
-    private int strip, bottom;
+    float x0, y0, w, h, dp;
+    int strip;
+    private int bottom;
 
     /** Keys that were just let go, which fade. */
     private final Plan.Key[] gone = new Plan.Key[6];
@@ -85,17 +89,18 @@ final class Keys extends View {
     private int goneNext;
 
     // The row that a long press opens
-    private Plan.Key held;
-    private int heldAt;
-    private float heldLeft, heldTop, heldW;
+    Plan.Key held;
+    int heldAt;
+    float heldLeft, heldTop, heldW;
 
     // The way of a finger over the letters: across, down and time, and the same in pixels for the trail
-    private final float[] way = new float[WAY * 3];
-    private int ways;
+    final float[] way = new float[WAY * 3];
+    int ways;
     private final android.graphics.Path line = new android.graphics.Path();
     private float length;
-    private long wayFrom, wayEnd, looked, rest = 80;
-    private boolean large;
+    private long wayFrom, looked, rest = 80;
+    long wayEnd;
+    boolean large, glided;
 
     private int many;
     private long shiftAt;
@@ -157,9 +162,13 @@ final class Keys extends View {
         find = icon(R.drawable.i_search, onAccent);
         done = icon(R.drawable.i_check, onAccent);
         next = icon(R.drawable.i_next, onAccent);
+        kind = Set.look(c);
+        skin = kind == Skin.PRESENT ? null : new Skin(this, kind);
         stale = true;
         made = -1;
     }
+
+    Typeface face() { return plainFace; }
 
     private Drawable icon(int id, int color) { return Look.icon(getContext(), id, color); }
 
@@ -172,7 +181,7 @@ final class Keys extends View {
 
     // -- where everything is
 
-    private boolean flat() { return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE; }
+    boolean flat() { return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE; }
 
     int bottom() { return bottom; }
 
@@ -185,6 +194,7 @@ final class Keys extends View {
 
     /** After a setting or the field has changed. */
     void renew() {
+        if (kind != Set.look(getContext())) look();
         made = -1;
         requestLayout();
         changed();
@@ -326,6 +336,7 @@ final class Keys extends View {
                     f.id = -1;
                 }
                 held = null;
+                if (skin != null) skin.none();
                 later.removeCallbacksAndMessages(null);
                 invalidate();
             }
@@ -339,6 +350,7 @@ final class Keys extends View {
         for (Finger f : fingers) {
             if (f.id < 0) continue;
             if (f.is == WAIT || f.is == SPACE || f.is == HOLD || f.is == GLIDE) up(f, e.getEventTime());
+            if (skin != null && (f.is == LETTER || f.is == DELETE)) skin.up(f.key);
             if (f.is == LETTER) f.is = DONE;
             if (f.is == DELETE) f.is = DONE;
             if (f.is == SHIFT) shiftUsed = true;
@@ -371,20 +383,23 @@ final class Keys extends View {
         }
         buzz(k);
         if (heard != null && !k.letter()) heard.other(k.code, f.at);
+        if (skin != null && !k.letter()) skin.down(k, false);
         lettered = k.letter() ? f.at : 0;
         if (k.letter()) {
             f.is = LETTER;
             for (Finger o : fingers) if (o.id >= 0 && o.is == SHIFT && typist.shift == Typist.SMALL) typist.shift = Typist.ONCE;
             // What the other app draws comes later anyway, so this view is drawn first.
-            invalidate();
             boolean first = typist.shift != Typist.SMALL;
+            if (skin != null) skin.down(k, first);
+            invalidate();
             long from = Latency.on ? System.nanoTime() : 0;
             char c = typist.letter((char) k.code, (f.x - x0) / w, (f.y - y0) / h);
             if (Latency.on) Latency.thought(System.nanoTime() - from);
             if (heard != null) heard.letter((char) k.code, (f.x - x0) / w, (f.y - y0) / h, f.at);
             large = first;
-            if (Character.toLowerCase(c) != k.code) f.key = key(Character.toLowerCase(c), k);
+            if (Character.toLowerCase(c) != k.code) go(f, key(Character.toLowerCase(c), k));
             ways = 0;
+            glided = false;
             length = 0;
             wayFrom = f.at;
             put(f.x, f.y, f.at);
@@ -417,6 +432,16 @@ final class Keys extends View {
     }
 
     private int back0;
+
+    /** The finger is on another key now. */
+    private void go(Finger f, Plan.Key k) {
+        if (skin != null && k != f.key) {
+            skin.up(f.key);
+            skin.down(k, large);
+        }
+        f.key = k;
+    }
+
     private long lettered;
 
     private Plan.Key key(int code, Plan.Key or) {
@@ -444,6 +469,7 @@ final class Keys extends View {
 
     private void open(Finger f) {
         held = f.key;
+        if (skin != null) skin.open();
         f.is = HOLD;
         int n = held.more.length;
         heldW = Math.min(Math.max(w, 38 * dp), (getWidth() - 12 * dp) / n);
@@ -461,7 +487,7 @@ final class Keys extends View {
 
     private boolean heldRight;
 
-    private int slot(int i) { return heldRight ? held.more.length - 1 - i : i; }
+    int slot(int i) { return heldRight ? held.more.length - 1 - i : i; }
 
     private void pick(Finger f) {
         int i = (int) Math.floor((f.x - heldLeft) / heldW);
@@ -505,7 +531,7 @@ final class Keys extends View {
                     Plan.Key k = at(x, y);
                     if (d > .5f && k != f.key && k != null && k.letter() && t - f.at > 90) {
                         typist.instead(String.valueOf((char) (large ? Character.toUpperCase(k.code) : k.code)));
-                        f.key = k;
+                        go(f, k);
                         f.downX = x;
                         f.downY = y;
                         tick();
@@ -516,7 +542,8 @@ final class Keys extends View {
                     looked = t;
                     later.removeCallbacksAndMessages(null);
                     typist.takeBack();
-                    f.key = null;
+                    go(f, null);
+                    glided = true;
                     stale = true;
                     invalidate();
                 }
@@ -559,9 +586,9 @@ final class Keys extends View {
                 // From shift to a letter in one go
                 Plan.Key k = Math.hypot(dx, dy) < .6f * w ? null : at(x, y);
                 if (k != null && k != f.key && (k.letter() || k.code == Plan.SHIFT)) {
-                    f.key = k;
                     if (k.letter()) typist.shift(Typist.ONCE);
                     large = true;
+                    go(f, k);
                     invalidate();
                 }
             }
@@ -572,7 +599,7 @@ final class Keys extends View {
                 if (k != f.key && k != null) {
                     boolean turned = f.key.code <= Plan.TO_SIGNS;
                     if (k.plain || !turned) {
-                        f.key = k;
+                        go(f, k);
                         invalidate();
                     }
                 }
@@ -584,6 +611,7 @@ final class Keys extends View {
     private void up(Finger f, long t) {
         later.removeCallbacksAndMessages(null);
         Plan.Key k = f.key;
+        if (skin != null) skin.up(k);
         switch (f.is) {
             case LETTER -> { }
             case WAIT -> {
@@ -668,7 +696,7 @@ final class Keys extends View {
         return x < edge() || x > getWidth() - edge() ? -1 : Math.min(2, (int) ((x - edge()) / part));
     }
 
-    private float edge() { return 6 * dp; }
+    float edge() { return 6 * dp; }
 
     // -- what is felt and heard
 
@@ -691,6 +719,16 @@ final class Keys extends View {
         if (plan == null) return;
         Latency.drawing(touched);
         touched = 0;
+        if (skin != null) {
+            skin.draw(c, stale);
+            stale = false;
+            for (Finger f : fingers) {
+                if (f.id < 0 || f.is != STRIP) continue;
+                int i = place(f.x);
+                if (i >= 0 && typist.offer[i] != null) skin.offer(c, i);
+            }
+            return;
+        }
         if (c.isHardwareAccelerated()) {
             if (stale || !base.hasDisplayList()) {
                 base.setPosition(0, 0, getWidth(), getHeight());
@@ -735,7 +773,7 @@ final class Keys extends View {
         if (more) postInvalidateOnAnimation();
     }
 
-    private boolean preview(Plan.Key k) { return Set.preview(getContext()) && !flat() && plan.page != Plan.DIGITS && k.w < 1.6f; }
+    boolean preview(Plan.Key k) { return Set.preview(getContext()) && !flat() && plan.page != Plan.DIGITS && k.w < 1.6f; }
 
     private void all(Canvas c) {
         c.drawColor(back);
@@ -763,6 +801,17 @@ final class Keys extends View {
             float part = (getWidth() - 2 * edge()) / 3;
             for (int i = 1; i < 3; i++) c.drawRect(edge() + i * part - dp / 2, strip * .32f, edge() + i * part + dp / 2, strip * .74f, fill);
         }
+        beside(c);
+    }
+
+    /** Where the emoji come from. */
+    int[] smile() {
+        if (plan != null) for (Plan.Key k : plan.keys) if (k.code == Plan.TO_EMOJI) return new int[] {(int) (k.left + k.right) / 2, (int) (k.top + k.bottom) / 2};
+        return new int[] {getWidth() / 2, getHeight() - bottom};
+    }
+
+    /** What stands beside the keys if they are drawn for one hand. */
+    void beside(Canvas c) {
         int hand = flat() ? 0 : Set.hand(getContext());
         if (hand != 0) {
             float at = hand == 1 ? getWidth() - (getWidth() - 10 * w) / 2 : (getWidth() - 10 * w) / 2;
@@ -823,9 +872,9 @@ final class Keys extends View {
 
     private static final String[] UP = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z".split(" ");
 
-    private static String up(Plan.Key k) { return UP[k.code - 'a']; }
+    static String up(Plan.Key k) { return UP[k.code - 'a']; }
 
-    private Drawable enter() {
+    Drawable enter() {
         int o = typist.info().imeOptions;
         if ((o & android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return go;
         return switch (o & android.view.inputmethod.EditorInfo.IME_MASK_ACTION) {
@@ -837,7 +886,7 @@ final class Keys extends View {
         };
     }
 
-    private static void draw(Canvas c, Drawable d, float x, float y, float s) {
+    static void draw(Canvas c, Drawable d, float x, float y, float s) {
         d.setBounds(Math.round(x - s / 2), Math.round(y - s / 2), Math.round(x + s / 2), Math.round(y + s / 2));
         d.draw(c);
     }
@@ -889,7 +938,7 @@ final class Keys extends View {
 
     private static final android.util.SparseArray<String> SIGNS = new android.util.SparseArray<>();
 
-    private static String sign(int code) {
+    static String sign(int code) {
         String s = SIGNS.get(code);
         if (s == null) SIGNS.put(code, s = new String(Character.toChars(code)));
         return s;

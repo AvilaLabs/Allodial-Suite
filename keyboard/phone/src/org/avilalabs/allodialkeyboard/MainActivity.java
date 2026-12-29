@@ -205,6 +205,10 @@ public final class MainActivity extends Activity {
         choose(k, "Width", Set.hand(this), new String[] {"Full", "For the left hand", "For the right hand"}, i -> Set.put(this, "hand", i));
         flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
         flip(k, "Show the key over the finger", null, "preview", true);
+        if (Set.tries(this)) {
+            flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
+            choose(k, "Look", Set.look(this), new String[] {"As it was", "Sheet", "Stones"}, i -> Set.put(this, "look", i));
+        }
         slide(k, "Buzz", Set.buzz(this) < 0 ? -10 : Set.buzz(this), -10, 100, 10, i -> i < 0 ? "As the phone does" : i == 0 ? "None" : i + " %", i -> {
             Set.put(this, "buzz", i < 0 ? -1 : i);
             Buzz.press(root);
