@@ -4,7 +4,7 @@ import { signing } from './signing.mjs';
 import { createHash } from 'node:crypto';
 const sha = (...b) => { const h = createHash('sha256'); for (const x of b) h.update(x); return h.digest(); };
 await live('device-gone', 7467, async (w) => {
-  const { eyes, window, title, is, press, letters, shown, see, choose, opened, own, begin, add, meet, notes } = signing(w);
+  const { lit, eyes, window, title, is, press, letters, shown, see, choose, opened, own, begin, add, meet, notes } = signing(w);
   /** Writes down what the source of the worker gives, and everything that the worker says to its windows. */
   const spy = (B) => B.inWorker(`(()=>{self.drawn=[];self.told=[];const g=crypto.getRandomValues.bind(crypto);crypto.getRandomValues=(b)=>{g(b);if(b.length===32)self.drawn.push([...b]);return b};
     const o=MessagePort.prototype.postMessage;MessagePort.prototype.postMessage=function(m,...r){self.told.push(m);return o.call(this,m,...r)};return 1})()`);
@@ -39,7 +39,7 @@ await live('device-gone', 7467, async (w) => {
   // Two windows. The later one counts.
   await begin(b); const first = await shown(b); await begin(second); w.check('each window has a code of its own', (await shown(second)).join() !== first.join()); await gone(b, 'another window began');
   // The old one closes its box in the middle.
-  for (const [how, close] of [['Escape', () => a.key('Escape')], ['Cancel', () => press(a, 'Cancel')]]) { await add(a); if (how === 'Escape') { await see(a, await shown(second)); await is(a, 'Do both show the same letters?'); } await close(); await w.until(`${how} closes it`, () => a.js(`!$('dialog')`)); w.check('the camera is let go', await a.js('window.codeEye===null')); await gone(a, `closed with ${how}`); }
+  for (const [how, close] of [['Escape', () => a.key('Escape')], ['Cancel', () => press(a, 'Cancel')]]) { await add(a); if (how === 'Escape') { await see(a, await shown(second)); await is(a, 'Do both show the same letters?'); } await close(); await w.until(`${how} closes it`, () => a.js(`!$('dialog')`)); w.check('the camera is off', await lit(a) === 0); await gone(a, `closed with ${how}`); }
   // time. Three minutes are two seconds here
   const quick = `{const o=globalThis.setTimeout;globalThis.setTimeout=(f,ms,...r)=>o(f,ms===180000?2000:ms,...r)}1`;
   await a.js(quick); await second.js(quick); await A.inWorker(quick); await B.inWorker(quick);

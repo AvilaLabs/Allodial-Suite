@@ -2,7 +2,7 @@
 import { live, sleep } from './live.mjs';
 import { signing } from './signing.mjs';
 await live('device-look', 7465, async (w) => {
-  const { eyes, window, is, press, shown, see, choose, opened, own, begin, add, letters } = signing(w);
+  const { lit, eyes, window, is, press, shown, see, choose, opened, own, begin, add, letters } = signing(w);
   const SIZES = { phone: [393, 852, 2, true], small: [360, 600, 2, true], laptop: [1366, 768, 1, false], low: [1024, 560, 1, false] };
   /** Everything a person needs has to be there without looking for it. A box may be scrolled, but the code is whole and nothing sticks out to the side. */
   const look = async (p, name, sizes) => {
@@ -15,6 +15,12 @@ await live('device-look', 7465, async (w) => {
         const b=d.matches('.start')&&d.querySelector('.brand')?.getBoundingClientRect(),c=d.querySelector('.card')?.firstChild&&Math.min(...[...d.querySelector('.card').children].map(x=>x.getBoundingClientRect().top));if(b&&c<b.bottom)out.push('under the name '+Math.round(c));
         const q=d.querySelector('.device-code');if(q&&getComputedStyle(q).backgroundColor!=='rgb(255, 255, 255)')out.push('the code isn’t on white');return out})()`);
       w.check(`${name}, ${size}, ${mode}`, !bad.length, bad); await p.shot(`look-${name}-${size}-${mode}`);
+      // The code is read from a picture of the whole screen, as it is and then smaller and turned.
+      if (await p.js(`!!document.querySelector('dialog .device-code')`)) {
+        const { data } = await p.c('Page.captureScreenshot', { format: 'png' }), want = await shown(p);
+        const got = await p.js(`new Promise((ok,no)=>{const i=new Image();i.onerror=()=>no(new Error('no picture'));i.onload=()=>ok([readFrom(i),readFrom(i,Math.round(i.width*.8),Math.round(i.height*.8),.15)]);i.src='data:image/png;base64,${data}'})`);
+        w.check(`${name}, ${size}, ${mode}: the code can be read from the screen`, want?.length >= 34 && got.every((g) => g?.join() === want.join()), [want?.length, got.map((g) => g?.length)]);
+      }
     }
   };
   const A = await w.browser(), a = await window(A); await own(a);
@@ -34,6 +40,6 @@ await live('device-look', 7465, async (w) => {
   await press(n, 'Type my words'); await is(n, 'Type your words');
   await eyes(a, false); await add(a, null); await is(a, 'The camera can’t be used'); await look(a, 'none-old', ['phone', 'laptop']); await press(a, 'Close');
   // there is one, and it isn't allowed
-  await eyes(n); await press(n, 'Back'); await begin(n); await press(n, 'Read its code'); await is(n, 'Read the code on the other one'); await n.js(`window.codeBlind('Drive may not use the camera.')`); await is(n, 'The camera can’t be used'); w.check('it is let go', await n.js('window.codeEye===null'));
+  await eyes(n); await press(n, 'Back'); await begin(n); await n.js(`filmed.refuse='NotAllowedError'`); await press(n, 'Read its code'); await is(n, 'The camera can’t be used'); w.check('no camera is on', await lit(n) === 0);
   await look(n, 'refused-new', ['phone']); await press(n, 'Try again'); await is(n, 'Show this to your other device');
 });
