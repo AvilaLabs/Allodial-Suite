@@ -38,7 +38,7 @@
       this.show({ top: 0 });
       this.clock();
       this.listen(window, 'pagehide', () => { this.writer?.settle(); this.save(); });
-      this.listen(document, 'visibilitychange', () => { if (document.hidden) { this.writer?.settle(); this.save(); } else this.clock(); });
+      this.listen(document, 'visibilitychange', () => { if (document.hidden) { this.writer?.settle(); this.save(); } else { this.clock(); this.view?.soon(); } });
       this.listen(document, 'keydown', (e) => this.onKey(e));
       this.listen(document, 'paste', (e) => { if (this.mine(e) && !this.writer && !this.box && !this.readonly && !e.target.closest?.(FIELD)) { e.preventDefault(); this.write_()?.paste(e.clipboardData); } });
       this.listen(document, 'pointerdown', (e) => { if (e.pointerType === 'touch' && ((this.popped && !this.popped.contains(e.target)) || (this.root.classList.contains('places') && !e.target.closest('.nt-side, [data-do=menu]')))) this.eat(); if (this.popped && !this.popped.contains(e.target)) { this.skip = this.popped.from?.contains?.(e.target) ? this.popped.from : null; this.closeMenus(); } else this.skip = null; if (this.root.classList.contains('places') && !e.target.closest('.nt-side, [data-do=menu]')) this.root.classList.remove('places'); }, { capture: true });

@@ -70,8 +70,7 @@
             high = this.heightOf(n);
           }
           if (!high) sure = false;
-          at.set(n.id, { x: left + c * (w + gap), y: ends[c], h: high || this.guess(n), n, c, key: g.key });
-          order.push(n.id);
+          at.set(n.id, { i: order.push(n.id), x: left + c * (w + gap), y: ends[c], h: high || this.guess(n), n, c, key: g.key });
           ends[c] += (high || this.guess(n)) + gap;
         }
         y = Math.max(...ends) + 14;
@@ -106,18 +105,21 @@
     }
     scrolled() {
       const { scroller } = this, end = scroller.scrollTop + scroller.clientHeight;
-      this.tall = scroller.clientHeight;
+      this.tall = scroller.clientHeight; this.rolled = performance.now();
       if (!this.sure && end + AHEAD / 2 > this.limit) { this.place(end + AHEAD); this.el.style.height = `${this.total}px`; }
       this.draw(null);
       this.soon();
     }
-    /** The rest is measured bit by bit while nothing else is going on. */
+    /** The rest is measured bit by bit while nothing else is going on, and never while nobody sees it. */
     soon() {
-      if (this.sure || this.rest) return;
+      if (this.sure || this.rest || document.hidden) return;
       this.rest = setTimeout(() => {
         this.rest = 0;
         if (this.app.shut || this.sure) return;
-        const t = performance.now(), todo = this.order.map((id) => this.at.get(id).n).filter((n) => !this.heightOf(n));
+        const t = performance.now();
+        const todo = this.order.map((id) => this.at.get(id).n).filter((n) => !this.heightOf(n)), { scroller } = this;
+        // While it scrolls only what comes next is measured, a few at a time, so that it is ready when it is needed.
+        if (todo.length && t - this.rolled < 200 && this.at.get(todo[0].id).y > scroller.scrollTop + 4 * scroller.clientHeight) return this.soon();
         for (let i = 0; i < todo.length && performance.now() - t < 6; i += 12) this.measure(todo.slice(i, i + 12));
         if (todo.every((n) => this.heightOf(n))) { this.place(Infinity); this.el.style.height = `${this.total}px`; this.draw(null); } else this.soon();
       }, 30);
@@ -158,7 +160,7 @@
         el.classList.toggle('picked', app.picked.has(id));
         el.classList.toggle('held', !!this.drag?.ids.includes(id));
         el.classList.toggle('out', app.writer?.id === id);
-        el.setAttribute('aria-posinset', this.order.indexOf(id) + 1); el.setAttribute('aria-setsize', this.order.length);
+        el.setAttribute('aria-posinset', p.i); el.setAttribute('aria-setsize', this.order.length);
         el.tabIndex = id === (this.focus || this.order[0]) ? 0 : -1;
         el.querySelector('.nt-pick')?.setAttribute('aria-pressed', String(app.picked.has(id)));
       }
