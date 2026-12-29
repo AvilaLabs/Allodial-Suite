@@ -51,7 +51,8 @@ their order.
 - Two spaces make a period. A period, comma, question or exclamation mark after a space goes to the word it belongs to.
 - Hold the comma for the settings and for a smaller keyboard at one side for one hand.
 
-₿ is where other keyboards have the dollar sign. Hold it for the dollar and other currencies.
+₿ is where other keyboards have the dollar sign. Hold it for the dollar and other currencies. If you want another one there, choose it under "Money
+sign" in the settings, and ₿ is behind that one.
 
 The small signs in the corners of the letters are off in the beginning, and you can turn them on in the settings. There you can also give the ground
 under the keys a tint, or let it take the colors that your phone has from its wallpaper.
@@ -104,7 +105,8 @@ each with its cost as a byte or a few bits. [Its sources](../keyboard/data/SOURC
 Insults are in it so that they aren't changed when you type them, and they are never offered.
 
 `Panel` is a plain view that needs a connection to a field and nothing from the service around it. So the same keyboard can stand inside another
-app.
+app, which uses it through `Inside`. [Allodial Messages](MESSAGES.md) is built with it from these same files. What it learns there stays in the storage
+of that app, and neither of the two knows what the other one has learned.
 
 To build it, you need the Android SDK, the NDK and Rust.
 

@@ -58,6 +58,10 @@ public final class MainActivity extends Activity {
     private Insets bars = Insets.NONE;
     private int keys;
     private boolean keysMove, armed;
+    /** What the keyboard of the phone takes, and what the one of the app does. */
+    private int theirs, own, under;
+    private boolean theirsMove, ownMoves, low;
+    Board board;
     /** The page that is going away. */
     private Page leaving;
     /** 0 when the page in front covers all, and 1 when it is out of sight at the side. */
@@ -84,32 +88,35 @@ public final class MainActivity extends Activity {
         root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         root.setOnApplyWindowInsetsListener((v, in) -> {
             bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            if (!keysMove) keys = in.getInsets(WindowInsets.Type.ime()).bottom;
-            fit(true);
+            board.bars(bars);
+            if (!theirsMove) theirs = in.getInsets(WindowInsets.Type.ime()).bottom;
+            moved(true);
             return WindowInsets.CONSUMED;
         });
         root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
             WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
             @Override public void onPrepare(WindowInsetsAnimation a) {
-                if ((a.getTypeMask() & WindowInsets.Type.ime()) != 0) keysMove = true;
+                if ((a.getTypeMask() & WindowInsets.Type.ime()) != 0) theirsMove = keysMove = true;
             }
 
             @Override public WindowInsets onProgress(WindowInsets in, List<WindowInsetsAnimation> all) {
-                keys = in.getInsets(WindowInsets.Type.ime()).bottom;
-                fit(false);
+                theirs = in.getInsets(WindowInsets.Type.ime()).bottom;
+                moved(false);
                 return in;
             }
 
             @Override public void onEnd(WindowInsetsAnimation a) {
                 if ((a.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
-                keysMove = false;
+                theirsMove = false;
                 WindowInsets in = root.getRootWindowInsets();
-                if (in != null) keys = in.getInsets(WindowInsets.Type.ime()).bottom;
-                fit(false);
+                if (in != null) theirs = in.getInsets(WindowInsets.Type.ime()).bottom;
+                moved(false);
             }
         });
         root.addView(shade);
         root.addView(over);
+        board = new Board(this);
+        root.addView(board.box, board.place());
         setContentView(root);
         guard();
         // The first page is there at once, and its rows come with the notes.
@@ -140,6 +147,7 @@ public final class MainActivity extends Activity {
                 if (p != null) push(p);
             }
             finish(true);
+            told(getIntent());
             reportFullyDrawn();
         });
     }
@@ -154,6 +162,7 @@ public final class MainActivity extends Activity {
             case "find" -> new Find(this, n);
             case "add" -> new Add(this);
             case "settings" -> new Settings(this);
+            case "keyboard" -> new Keyboard(this);
             case "storage" -> new Storage(this, n);
             default -> null;
         };
@@ -209,9 +218,20 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!kept("lock", false));
     }
 
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        board.focus(has);
+        if (has && front() instanceof Keyboard k) k.fresh();
+    }
+
     @Override protected void onStart() {
         super.onStart();
         guard();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        board.end();
     }
 
     @Override protected void onStop() {
@@ -226,6 +246,13 @@ public final class MainActivity extends Activity {
     }
 
     private void told(Intent i) {
+        boolean listed = i.getComponent() != null && i.getComponent().getClassName().endsWith(".KeyboardPage");
+        if ((listed || i.getBooleanExtra("keyboard", false)) && state.optBoolean("ready")) {
+            i.removeExtra("keyboard");
+            i.setClass(this, MainActivity.class);
+            keyboard();
+            if (front() instanceof Keyboard k) k.outside = true;
+        }
         int n = i.getIntExtra("n", 0);
         i.removeExtra("n");
         if (n == 0 || Person.find(state, n) == null) return;
@@ -240,6 +267,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Stay.front = true;
+        board.resume();
         Stay.begin(this);
         Ask.back(this);
         if (left > 0) act(() -> {
@@ -274,6 +302,7 @@ public final class MainActivity extends Activity {
         super.onPause();
         Stay.front = false;
         watch = null;
+        board.pause();
         if (Build.VERSION.SDK_INT < 33 && kept("lock", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         for (Page p : pages) if (p instanceof Talk t) t.keepDraft();
         Voice.quiet();
@@ -469,6 +498,7 @@ public final class MainActivity extends Activity {
 
     /** What would go away first. */
     private Layer first() {
+        if (board.up()) return board;
         if (device != null) return device;
         if (!layers.isEmpty()) return layers.peek();
         return pages.isEmpty() ? null : pages.peek().layer();
@@ -480,7 +510,12 @@ public final class MainActivity extends Activity {
             return;
         }
         Layer l = first();
-        if (l != null) l.back();
+        // Somebody came for its settings from another app, and goes back there.
+        if (l == null && front() instanceof Keyboard k && k.outside) {
+            k.outside = false;
+            moveTaskToBack(true);
+            pop();
+        } else if (l != null) l.back();
         else if (pages.size() > 1) pop();
         else moveTaskToBack(true);
         arm();
@@ -573,13 +608,38 @@ public final class MainActivity extends Activity {
     int keys() { return keys; }
 
     private void fit(boolean all) {
-        for (Page p : pages) if (all || p == pages.peek()) p.fit(bars, p == pages.peek() ? keys : 0);
+        // A keyboard for a sheet is none of the page's business. The page stays down until it is one for itself.
+        if (!layers.isEmpty()) low = true;
+        else if (keys == 0 || board.up()) low = false;
+        under = low ? Math.min(under, keys) : keys;
+        for (Page p : pages) if (all || p == pages.peek()) p.fit(bars, p == pages.peek() ? under : 0);
         for (Layer l : layers) l.fit(bars, keys);
         if (device != null) device.fit(bars, keys);
         if (guard != null) guard.fit(bars);
     }
 
+    /** The keyboard of the app is so high now. */
+    void lifted(int high, boolean moving) {
+        own = high;
+        ownMoves = moving;
+        moved(false);
+    }
+
+    private void moved(boolean all) {
+        keys = Math.max(theirs, own);
+        keysMove = theirsMove || ownMoves;
+        fit(all);
+        board.phones(theirs, theirsMove);
+    }
+
+    /** Its settings, for whoever held the comma. */
+    void keyboard() {
+        while (!layers.isEmpty()) layers.peek().back();
+        if (!(front() instanceof Keyboard)) push(new Keyboard(this));
+    }
+
     void hideKeys() {
+        board.hide();
         View f = getCurrentFocus();
         if (f == null) return;
         f.clearFocus();
@@ -588,6 +648,7 @@ public final class MainActivity extends Activity {
 
     /** The keyboard goes, and the place where one writes stays where it is. */
     void dropKeys() {
+        board.hide();
         View f = getCurrentFocus();
         if (f != null) getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(f.getWindowToken(), 0);
     }
@@ -597,6 +658,7 @@ public final class MainActivity extends Activity {
 
     void showKeys(View to) {
         to.requestFocus();
+        if (to instanceof Field f && board.show(f)) return;
         getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(to, 0);
     }
 

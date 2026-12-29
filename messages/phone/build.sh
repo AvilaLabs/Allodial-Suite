@@ -15,6 +15,8 @@ export JAVA_HOME="${JDK:-$HOME/Android/jdk21}"
 export PATH="$JAVA_HOME/bin:$PATH"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/../../target}"
 OUT="${OUT:-$CARGO_TARGET_DIR/messages-phone}"
+# The keyboard is built from where it is, and what only its own app needs is left out.
+KEYS="$HERE/../../keyboard"
 debug=()
 case "${1:-both}" in
     phone) kinds="arm64-v8a:aarch64-linux-android" ;;
@@ -23,17 +25,20 @@ case "${1:-both}" in
     *) echo "build.sh [phone|emulator]"; exit 1 ;;
 esac
 rm -rf "$OUT/work"
-mkdir -p "$OUT/work"/{gen,classes,dex,apk/lib,apk/licenses}
+mkdir -p "$OUT/work"/{gen,classes,dex,apk/lib,apk/licenses,apk/assets}
 cd "$OUT/work"
 
 # the resources, and R.java
 "$TOOLS/aapt2" compile --dir "$HERE/res" -o res.zip
+"$TOOLS/aapt2" compile --dir "$KEYS/phone/res" -o keys.zip
 "$TOOLS/aapt2" link -o base.apk -I "$PLATFORM" --manifest "$HERE/AndroidManifest.xml" --java gen "${debug[@]}" \
-    --min-sdk-version 30 --target-sdk-version 36 --version-code 1 --version-name 0.0.1 res.zip
+    --min-sdk-version 30 --target-sdk-version 36 --version-code 1 --version-name 0.0.1 \
+    --extra-packages org.avilalabs.allodialkeyboard --auto-add-overlay keys.zip -R res.zip
 
 # the code
 javac --release 17 -Xlint:all,-serial,-options,-deprecation,-this-escape -XDsuppressNotes -Werror -cp "$PLATFORM" -d classes \
-    $(find gen "$HERE/src" -name '*.java')
+    $(find gen "$HERE/src" -name '*.java') \
+    $(find "$KEYS/phone/src" -name '*.java' ! -name MainActivity.java ! -name Practice.java)
 "$TOOLS/d8" --release --min-api 30 --lib "$PLATFORM" --output dex $(find classes -name '*.class')
 
 # the library
@@ -48,6 +53,10 @@ for k in $kinds; do
     "$cc" -O2 -fPIC -Wall -Wextra -shared -Wl,--version-script=exports -Wl,--gc-sections -Wl,-z,max-page-size=16384 \
         -Wl,--no-undefined -Wl,--build-id=none -s "$HERE/native/shim.c" \
         "$CARGO_TARGET_DIR/$target/release/libmessages_phone.a" -lm -ldl -o "apk/lib/${k%:*}/libmessages.so"
+    (cd "$KEYS/phone/native" && cargo build --offline --release --target "$target")
+    "$cc" -O2 -fPIC -Wall -Wextra -shared -Wl,--version-script=exports -Wl,--gc-sections -Wl,-z,max-page-size=16384 \
+        -Wl,--no-undefined -Wl,--build-id=none -s "$KEYS/phone/native/shim.c" \
+        "$CARGO_TARGET_DIR/$target/release/libkeyboard_phone.a" -lm -ldl -o "apk/lib/${k%:*}/libkeyboard.so"
 done
 
 # together
@@ -55,8 +64,11 @@ cp base.apk raw.apk
 cp dex/classes.dex apk/
 cp "$HERE/inter-LICENSE.txt" "$HERE/../../LICENSE" apk/licenses/
 cp "$HERE/../words/LICENSE.txt" apk/licenses/words-LICENSE.txt
+cp "$KEYS"/phone/{apache,unicode}-LICENSE.txt apk/licenses/
+cp "$KEYS/phone/assets/emoji.txt" "$KEYS/data/en_US.words" apk/assets/
 find apk -exec touch -t 202001010000 {} +
-(cd apk && find lib -type f | sort | zip -q -X -0 ../raw.apk -@ && find classes.dex licenses -type f | sort | zip -q -X -9 ../raw.apk -@)
+(cd apk && find lib assets/en_US.words -type f | sort | zip -q -X -0 ../raw.apk -@ \
+    && find classes.dex licenses assets/emoji.txt -type f | sort | zip -q -X -9 ../raw.apk -@)
 "$TOOLS/zipalign" -P 16 4 raw.apk aligned.apk
 key="$OUT/try-out.keystore"
 [ -e "$key" ] || keytool -genkeypair -keystore "$key" -storepass throwaway -alias try -keyalg EC -groupname secp256r1 \

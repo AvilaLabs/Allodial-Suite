@@ -285,6 +285,7 @@ final class Talk extends Page {
         if (p == null) return;
         person = p;
         gone = p.optInt("gone");
+        on.board.again();
         face.set(p);
         name.setText(People.name(p));
         name.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, p.optBoolean("muted") ? small(R.drawable.i_mute) : null, null);
@@ -669,6 +670,7 @@ final class Talk extends Page {
 
     /** Pulled down over the keyboard, the finger takes it along. Gives back how far, since the rows go with it by themselves. */
     float dragged(float y, boolean vertical) {
+        if (on.board.ours()) return on.board.dragged(y, vertical, write);
         if (control != null) {
             int h = Math.round(Look.clamp(full - (y - grip), 0, full)), before = held;
             held = h;
@@ -698,10 +700,11 @@ final class Talk extends Page {
         asked = null;
     }
 
-    boolean holds() { return control != null; }
+    boolean holds() { return control != null || on.board.drags(); }
 
     /** The finger let go. */
     void let(float speed) {
+        if (on.board.let(speed)) return;
         WindowInsetsAnimationController c = control;
         if (c == null) {
             if (asked != null) asked.cancel();
@@ -1290,6 +1293,7 @@ final class Talk extends Page {
     /** The timer is set. It stands there at once, and the program says the same a moment later. */
     void goneIn(int seconds) {
         gone = seconds;
+        on.board.again();
         on.command("gone", n, seconds);
     }
 

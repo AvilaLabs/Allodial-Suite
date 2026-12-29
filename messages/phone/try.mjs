@@ -30,15 +30,22 @@ async function until(what, f, ms = 25000) {
 
 // ---- what is on the screen, the way Android tells it to somebody who can't see it
 
+/** The keys of the app's own keyboard, as they were seen the last time. They are no part of the pages. */
+let board = [];
 const front = () => /topResumedActivity=.*?u0 ([^/]+)/.exec(sh('dumpsys activity activities'))?.[1];
 function screen() {
+  const all = everything();
+  board = all.filter((n) => n.key);
+  return all.filter((n) => !n.key);
+}
+function everything() {
   sh('rm -f /data/local/tmp/seen.xml; uiautomator dump /data/local/tmp/seen.xml');
   const words = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   return [...sh('cat /data/local/tmp/seen.xml').matchAll(/<node (?:"[^"]*"|'[^']*'|[^'">])*>/g)].map(([n]) => {
     // Words with quotes in them stand between single ones.
     const at = (k) => { const m = new RegExp(` ${k}=(?:"([^"]*)"|'([^']*)')`).exec(n); return words(m?.[1] ?? m?.[2] ?? ''); };
     const [a, b, c, d] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(n).slice(1).map(Number);
-    return { says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', left: a, top: b, right: c, low: d };
+    return { key: at('class').endsWith('Keyboard$Key'), says: at('text') || at('content-desc'), app: at('package'), tap: at('clickable') === 'true', left: a, top: b, right: c, low: d };
   }).filter((n) => n.says && n.right > n.left && n.low > n.top);
 }
 const find = (words, all = screen()) => all.find((n) => typeof words === 'string' ? n.says === words : words.test(n.says));
@@ -56,15 +63,45 @@ async function hold(words) {
   const n = await sees(`there is ${words}`, words);
   if (n) { const x = /(^|\. )You: /.test(n.says) ? n.right - 130 : n.right - n.left > 700 ? n.left + 130 : (n.left + n.right) >> 1, y = Math.round(n.top + (n.low - n.top) * (/^(Today|Yesterday)/.test(n.says) ? .7 : .5)); sh(`input swipe ${x} ${y} ${x} ${y} 800`); await sleep(900); }
 }
-const keys = () => /mInputShown=true/.test(sh('dumpsys input_method'));
+const theirs = () => /mInputShown=true/.test(sh('dumpsys input_method'));
+const keys = () => { screen(); return board.length > 20; };
 async function type(s) {
   if (front() !== APP) return check('the app is in front to be typed into', false, front());
+  if (theirs()) check('the keyboard of the phone stays away', false, s);
   // A slow emulator throws away keys that had to wait, so they go in short pieces, and each has to be there before the next.
   for (let at = 0; at < s.length; at += 16) {
     sh(`input text '${s.slice(at, at + 16).replace(/ /g, '%s')}'`);
     const so = s.slice(0, at + 16);
     for (const t = Date.now(); Date.now() - t < 12000 && !screen().some((n) => n.says.includes(so) || so.includes('$$') && n.says.includes('₿'));) await sleep(200);
   }
+}
+/** Fingers on the keys of the app. A key is called as it is read aloud. The words over the keys come first, and "I" can be one of them. */
+const key = (n) => board.findLast((k) => k.says.toLowerCase().replace('capital ', '') === n), middle = (k) => [(k.left + k.right) >> 1, (k.top + k.low) >> 1];
+async function fingers(...names) {
+  if (!keys()) return check('there are keys to press', false);
+  for (const n of names) {
+    const k = key(n);
+    if (!k) return check(`there is a key ${n}`, false, board.map((x) => x.says).join(' '));
+    sh(`input tap ${middle(k).join(' ')}`);
+  }
+  await sleep(500);
+}
+/** Holds a key, and slides from there to the sign that is `right` keys to the side. Without that, it is the first one. */
+async function holdKey(n, right = 0) {
+  keys();
+  const k = key(n);
+  if (!k) return check(`there is a key ${n} to hold`, false, board.map((x) => x.says).join(' '));
+  const [x, y] = middle(k), to = x + Math.round(right * sh('wm size').match(/(\d+)x/)[1] / 10), up = y - (k.low - k.top);
+  const slide = right ? `input motionevent MOVE ${to} ${up + 40}; input motionevent MOVE ${to} ${up}; sleep .2; input motionevent UP ${to} ${up}` : `input motionevent UP ${x} ${y}`;
+  sh(`input motionevent DOWN ${x} ${y}; sleep .7; ${slide}`);
+  await sleep(900);
+}
+async function glide(word) {
+  keys();
+  const p = [...word].map((c) => middle(key(c))), all = [`input motionevent DOWN ${p[0].join(' ')}`];
+  for (let i = 1; i < p.length; i++) for (let t = 1; t <= 4; t++) all.push(`input motionevent MOVE ${p[i - 1].map((v, a) => Math.round(v + (p[i][a] - v) * t / 4)).join(' ')}`);
+  sh(`${all.join('; ')}; input motionevent UP ${p.at(-1).join(' ')}`);
+  await sleep(800);
 }
 const SEND = 'Send. Hold for effects', plus = () => press('Photos, games and more', 900);
 const back = async (rest = 900) => { sh('input keyevent BACK'); await sleep(rest); };
@@ -136,6 +173,8 @@ try {
   for (const t of ['iptables', 'ip6tables']) sh(`${t} -N chat; ${t} -F chat; ${t} -A chat -j REJECT; ${t} -D OUTPUT ! -o lo -m owner --uid-owner ${uid} -j chat; ${t} -I OUTPUT ! -o lo -m owner --uid-owner ${uid} -j chat`);
   const left = () => ['iptables', 'ip6tables'].map((t) => Number(/^\s*(\d+)\s/.exec(sh(`${t} -nvxL chat`).split('\n')[2])?.[1])).reduce((a, b) => a + b);
   sh('logcat -c');
+  // A keyboard that another app left open would still count as shown, behind this one.
+  sh('input keyevent HOME'); await sleep(1500);
 
   console.log('\nThe first start');
   await start();
@@ -172,6 +211,59 @@ try {
   await sees('with an offer to compare the words', 'Compare');
   await picture('3-new');
   await say('compared|1|1');
+
+  console.log('\nThe keyboard of the app');
+  check('Android has it in none of its lists', !/allodialmessages/.test(sh('ime list -s -a')));
+  await press('Message', 1300);
+  check('it is there at the first tap', keys());
+  check('and the one of the phone is not', !theirs());
+  await picture('3-keyboard');
+  await fingers(...'thwre', 'space');
+  await sees('what fingers hit beside the keys comes out right', /^There ?$/);
+  await fingers(...'how');
+  await glide('are'); await glide('things');
+  await sees('gliding writes words and keeps the ones before', /^There how are things ?$/);
+  await fingers('signs'); await holdKey('bitcoin sign'); await holdKey('bitcoin sign');
+  await sees('two dollar signs from its keys become the sign of Bitcoin', /things ?₿$/);
+  await fingers('delete');
+  await sees('one step back undoes it', /things ?\$\$$/);
+  await fingers('letters'); await fingers('emoji'); await sleep(800);
+  await back(700);
+  check('Back closes the emoji first', keys() && key('q'), board.length);
+  await back(900);
+  check('and then the keyboard', !keys() && find(/^There how/));
+  await press(/^There how/, 1300);
+  sh('settings put system user_rotation 1'); await sleep(2500);
+  check('it stays when the phone is turned on its side', keys() && find(/^There how/));
+  sh('settings put system user_rotation 0'); await sleep(2500);
+  check('and when it is turned back', keys());
+  await holdKey('comma', 1); await sleep(1500);
+  check('holding the comma leads to the keyboard of the phone', theirs() && !keys());
+  await back(1500);
+  await press(/^There how/, 1500);
+  check('and only once', keys() && !theirs());
+  const high0 = find(SEND).top - 500, foot = 2200;
+  sh(`input motionevent DOWN 540 ${high0}; ${[.1, .2, .4, .6, .8, 1].map((t) => `input motionevent MOVE 540 ${Math.round(high0 + (foot - high0) * t)}`).join('; ')}; input motionevent UP 540 ${foot}`); await sleep(1200);
+  check('a finger takes it down', !keys());
+  const empty = async (words) => { await press(words, 900); sh(`input keyevent MOVE_END; ${'input keyevent DEL; '.repeat(40)}`); await sleep(800); };
+  await empty(/^There how/); await noKeys();
+
+  const keyboard = async () => { await list(); await press('Settings', 1000); await press(/^Keyboard/, 1000); };
+  const ben1 = async () => { await list(); await press(/^Ben/, 1200); };
+  const down = async (words) => { for (let i = 0; i < 6 && !find(words); i++) { sh('input swipe 540 1700 540 900 300'); await sleep(700); } };
+  await keyboard(); await down('Show the key over the finger');
+  await sees('the sign of money is ₿ until another one is chosen', /^(Money sign\n)?₿/);
+  await press(/^Money sign/, 800);
+  await ben1(); await press('Message', 1300); await fingers('signs');
+  check('the chosen one takes its key', keys() && key('$') && !key('bitcoin sign'), board.map((k) => k.says).join(' '));
+  await fingers('$', '$');
+  await sees('and two dollar signs stay what they are', '$$');
+  await holdKey('$');
+  await sees('₿ is behind it', '$$₿');
+  await empty('$$₿'); await noKeys();
+  await keyboard(); await down('Show the key over the finger'); for (let i = 0; i < 4; i++) await press(/^Money sign/, 500);
+  await sees('and it can be put back', /^(Money sign\n)?₿/);
+  await ben1();
 
   console.log('\nWriting');
   await press('Message', 1200);
@@ -304,12 +396,35 @@ try {
     await picture('10-checked');
   }
 
+  console.log('\nWhat the keyboard learns');
+  const learned = async () => { await keyboard(); await press(/^What it has learned/, 1500); const s = screen().map((n) => n.says).join(' / '); await ben1(); return s; };
+  const word = async (w) => { await press('Message', 1300); for (let i = 0; i < 3; i++) await fingers(...w, 'space'); await press(SEND, 1200); await noKeys(); };
+  const gone = async (time) => { await plus(); await press('Disappearing messages', 900); await press(time, 900); await press('Back to the keyboard', 1200); await noKeys(); };
+  await ben1();
+  await word('zorblat');
+  let knows = await learned();
+  check('a word of my own is kept', /zorblat/i.test(knows), knows);
+  await gone('1 day');
+  await word('quimbly');
+  knows = await learned();
+  check('but not where messages disappear', /zorblat/i.test(knows) && !/quimbly/i.test(knows), knows);
+  await gone('Off');
+  await keyboard(); await picture('11-keyboard'); await press(/^What it has learned/, 1500); await picture('12-learned');
+  await down('Delete all of it'); await press('Delete all of it', 1200); await press('Delete', 1500);
+  check('all of it can be deleted', !find(/zorblat/i) && find(/^(What it has learned|Words you use)/));
+  await keyboard(); await press(/^The phone's own/, 900); await ben1(); await press('Message', 1800);
+  check('whoever wants the one of the phone gets it', theirs() && !keys());
+  await back(900); await keyboard(); await press(/^Allodial/, 900);
+  await ben1(); await press('Message', 1300);
+  check('and the one of the app again', !theirs() && keys());
+  await noKeys();
+
   console.log('\nNotes to oneself');
   await list();
   check('they are not in the list before there are any', !find(/^Note to self/));
   await say('write|1|The key is under the mat||0|0');
   await sees('something of Ben is there to forward', /The key is under the mat/);
-  const theirs = (await talk()).length;
+  const before = (await talk()).length;
   // It has to go without a host, so there is none for a while.
   adb('reverse', '--remove', `tcp:${port}`);
   await press('Add someone', 900); await press('Note to self', 1500);
@@ -342,7 +457,7 @@ try {
   adb('reverse', `tcp:${port}`, `tcp:${port}`);
   await list(); await press(/^Ben/, 1200); await press('Message', 900); await type('Back again'); await press(SEND, 1200); await noKeys();
   await until('what is for Ben arrives once the host is back', () => last((e) => e.text === 'Back again'), 60000);
-  check('and nothing else did', (await talk()).length === theirs + 1, (await talk()).slice(theirs));
+  check('and nothing else did', (await talk()).length === before + 1, (await talk()).slice(before));
 
   console.log('\nEvery page, light and dark');
   await list();
