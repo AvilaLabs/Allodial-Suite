@@ -31,6 +31,7 @@ struct Count {
     old: usize,
     stops: usize,
     changed: usize,
+    claimed: usize,
 }
 
 struct Storm {
@@ -44,8 +45,8 @@ struct Storm {
     /// An old copy of somebody's notes.
     copy: Vec<Option<Notes>>,
     generation: [u32; 3],
-    /// Which payment each transaction was made for, and which request that was for.
-    made: HashMap<Hash, (Id, Option<Id>)>,
+    /// Which payment each transaction was made for, which request that was for, and who made it.
+    made: HashMap<Hash, (Id, Option<Id>, usize)>,
     d: Dice,
     c: Count,
 }
@@ -92,10 +93,47 @@ impl Storm {
     fn remember(&mut self, i: usize) {
         for (id, y) in self.p[i].purse.payments().filter(|(_, y)| y.mine) {
             if let Some(b) = self.p[i].purse.rail.body(id) {
-                let mut r = suite_core::wire::Reader(&b);
+                let mut r = suite_core::wire::Reader(&b[8..]);
                 let tx = Tx::read(r.bytes().unwrap()).unwrap();
-                self.made.insert(tx.id(), (*id, y.request));
+                self.made.insert(tx.id(), (*id, y.request, i));
             }
+        }
+    }
+
+    /// Somebody looks at the chain and says that a payment of somebody else was theirs.
+    fn claim(&mut self, i: usize) {
+        let all = self.w.all_txs();
+        let from = |t: &Tx| -> Option<Vec<_>> {
+            let one =
+                |x: &suite_pay::tx::In| all.iter().find(|a| a.id() == x.from.tx)?.outs.get(x.from.n as usize).cloned();
+            t.ins.iter().map(one).collect()
+        };
+        let others = |t: &&Tx| self.made.get(&t.id()).is_some_and(|m| m.2 != i);
+        let some: Vec<&Tx> = all.iter().filter(others).collect();
+        if some.is_empty() {
+            return;
+        }
+        let t = some[self.d.below(some.len())];
+        for (j, o) in (0..3).filter(|j| *j != i).flat_map(|j| t.outs.iter().map(move |o| (j, o))) {
+            let key = o.script[2..].try_into().ok();
+            if key.is_none_or(|k: [u8; 32]| !self.p[j].keys.contains(&k)) {
+                continue;
+            }
+            // Exactly as an honest phone writes it. Only the mark is a guess.
+            let mut body = suite_core::wire::Writer(vec![self.d.below(256) as u8; 8]);
+            body.bytes(&t.write());
+            for c in from(t).into_iter().flatten() {
+                body.num(c.value);
+                body.raw(&c.script[2..]);
+            }
+            let mut w = suite_core::wire::Writer(vec![6, 1]);
+            w.raw(&[self.d.below(256) as u8; 16]);
+            w.byte(0);
+            w.num(o.value);
+            w.bytes(b"");
+            w.bytes(&body.0);
+            self.c.claimed += 1;
+            self.mail.entry((i, j)).or_default().push(w.0);
         }
     }
 
@@ -211,10 +249,11 @@ impl Storm {
             match self.d.below(20) {
                 0..=5 => self.do_something(i),
                 6..=11 => self.read(i, false),
-                12..=15 => {
+                12 | 14 | 15 => {
                     let all = self.d.chance(50);
                     self.sync(i, all);
                 }
+                13 if self.d.chance(25) => self.claim(i),
                 16 => self.off[i] = self.d.below(25) as u32,
                 17 if self.d.chance(30) => self.copy[i] = Some(self.p[i].disk.clone()),
                 18 if self.d.chance(25) => {
@@ -295,12 +334,27 @@ impl Storm {
         }
         let (mut payments, mut requests, mut keys) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for t in self.w.all_txs() {
-            if let Some((id, request)) = self.made.get(&t.id()) {
+            if let Some((id, request, _)) = self.made.get(&t.id()) {
                 assert!(payments.insert(*id), "a payment is there twice");
                 assert!(request.is_none_or(|r| requests.insert(r)), "a request was paid twice");
             }
             for o in t.outs.iter().filter(|o| o.script.len() == 34) {
                 assert!(keys.insert(o.script.clone()), "an address was paid twice");
+            }
+        }
+        for p in &self.p {
+            for (id, y) in p.purse.payments().filter(|(_, y)| !y.mine && y.who.is_some()) {
+                let Some(b) = p.purse.rail.body(id).filter(|_| p.purse.status(id) == Some(Status::Is(State::Settled)))
+                else {
+                    continue;
+                };
+                let tx = Tx::read(suite_core::wire::Reader(&b[8..]).bytes().unwrap()).unwrap();
+                assert_eq!(
+                    y.who,
+                    self.made.get(&tx.id()).map(|m| m.2 as u32),
+                    "{} thinks it is from somebody else",
+                    p.name
+                );
             }
         }
         for (i, p) in self.p.iter().enumerate() {
@@ -319,12 +373,16 @@ impl Storm {
                             other.status(id)
                         );
                     }
-                    // The other phone was replaced, or its notes are from before.
-                    None => assert!(self.c.lost + self.c.old > 0),
+                    // Whoever has forgotten it has asked, and this phone knows it.
+                    None => assert_ne!(s, State::Settled, "{} has forgotten what {} paid", other_name(j), p.name),
                 }
             }
         }
     }
+}
+
+fn other_name(j: u32) -> &'static str {
+    NAMES[j as usize]
 }
 
 fn run(from: u64, to: u64, steps: usize) {
@@ -347,6 +405,7 @@ fn run(from: u64, to: u64, steps: usize) {
             (&mut all.old, c.old),
             (&mut all.stops, c.stops),
             (&mut all.changed, c.changed),
+            (&mut all.claimed, c.claimed),
         ] {
             *a += b;
         }

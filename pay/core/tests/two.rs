@@ -424,6 +424,60 @@ fn the_words_bring_the_money_back() {
     assert_eq!(m.have(), t.a.have());
 }
 
+/// Ben has a new phone. What Ana paid him is there again with her name and her note, whether it was in a block by then or not.
+#[test]
+fn a_new_phone_hears_what_was_paid_to_it() {
+    for blocks in [0, 1, 4] {
+        let mut t = Two::rich(100_000);
+        let request = t.b.ask(1, 20_000, "Rent");
+        t.talk();
+        let id = t.a.act(Want::Pay { who: 1, amount: 20_000 }, 2_000, Some(request)).unwrap();
+        t.talk();
+        t.mine(blocks);
+        t.b = new_phone("Ben", 1, 1);
+        t.b.sync(&t.w);
+        t.talk();
+        t.sync();
+        t.talk();
+        let p = t.b.purse.payment(&id).expect("Ana's phone tells it again");
+        assert_eq!((p.who, p.mine, p.amount, p.note.as_str(), p.found), (Some(1), false, 20_000, "Rent", false));
+        assert_eq!(state(&t.b, &id), state(&t.a, &id));
+        assert_eq!(t.b.purse.payments().filter(|p| p.1.amount == 20_000).count(), 1, "and it is there once");
+        t.mine(3);
+        assert_eq!((state(&t.a, &id), state(&t.b, &id)), (State::Settled, State::Settled));
+        t.check();
+    }
+}
+
+/// The same with more payments than one contact may have waiting.
+#[test]
+fn a_new_phone_hears_of_many_payments() {
+    let mut t = Two::rich(500_000);
+    let mut ids = vec![];
+    for n in 0..60 {
+        ids.push(t.a.pay(1, 2_000 + n).unwrap());
+        t.talk();
+        t.mine(1);
+    }
+    t.b = new_phone("Ben", 1, 1);
+    t.talk();
+    t.mine(3);
+    for id in &ids {
+        assert_eq!((t.b.purse.payment(id).map(|p| p.who), state(&t.b, id)), (Some(Some(1)), State::Settled));
+    }
+    t.check();
+}
+
+/// Somebody's next phone, with nothing but the words.
+fn new_phone(name: &'static str, words: usize, generation: u32) -> Person {
+    let wallet = Wallet::restore(&seed(words), Some(generation), Chain::default());
+    let mut n = Person::with(name, words, wallet, generation + 1);
+    let mut r = n.random();
+    n.purse.contact(1, true, &mut r);
+    n.write();
+    n
+}
+
 /// An old copy of the notes is put back after a payment for a request.
 #[test]
 fn old_notes_pay_nothing_twice() {
@@ -485,7 +539,11 @@ fn a_payment_to_an_address_that_was_forgotten() {
     t.talk();
     // His headers are old too, so he can't see yet where the coins come from.
     let waits = State::OnItsWay { checked: false, stuck: false };
-    assert_eq!((state(&t.b, &id), t.b.purse.rail.balance().coming), (waits, 6_000));
+    assert_eq!(
+        (state(&t.b, &id), t.b.purse.rail.balance().coming),
+        (waits, 26_000),
+        "with the four that he has forgotten too"
+    );
     t.mine(1);
     assert_eq!((state(&t.b, &id), t.b.have()), (State::InBlock(1), 126_000));
 }

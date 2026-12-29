@@ -95,8 +95,8 @@ pub enum Asked {
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 struct Contact {
-    /// We have asked them what they know, and they haven't answered. With the time when we asked last.
-    asked: Option<([u8; 16], u32)>,
+    /// We want to know from them what they know, and they haven't answered. With the time when we asked last, if we have.
+    asked: Option<([u8; 16], Option<u32>)>,
     /// How often they have asked us, and when.
     told: (u32, u32),
     /// What we give to pay to takes the place of what an earlier phone gave.
@@ -338,15 +338,19 @@ impl<R: Rail> Purse<R> {
 
     fn ask_what(&mut self, who: Who, random: Random) {
         let n = fresh(random);
-        self.contacts.entry(who).or_default().asked = Some((n, 0));
+        self.contacts.entry(who).or_default().asked = Some((n, None));
         self.ask_again(who);
     }
 
     /// Their phone may have been lost before it answered, or its notes may be from before that.
     fn ask_again(&mut self, who: Who) {
+        if self.rail.searching() {
+            // We couldn't tell yet that what they answer is ours. `tend` asks when we can.
+            return;
+        }
         let now = self.rail.time();
         if let Some(a) = self.contacts.get_mut(&who).and_then(|c| c.asked.as_mut()) {
-            a.1 = now;
+            a.1 = Some(now);
             let n = a.0;
             self.say(who, Said::WhatDoYouKnow(n));
         }
@@ -698,15 +702,18 @@ impl<R: Rail> Purse<R> {
 
     /// Whether there is room for one more payment that a contact has begun.
     fn room(&self, who: Who) -> Result<(), Why> {
+        // While they answer us, there can be as many as they may tell.
+        let most =
+            if self.contacts.get(&who).is_some_and(|c| c.asked.is_some()) { TOLD_MOST } else { 0 } + 2 * OPEN_MOST;
         let open =
             |(i, p): &(&Id, &Payment)| p.who == Some(who) && !p.mine && !self.rail.state(i).is_some_and(State::arrived);
-        if self.payments.iter().filter(open).count() >= 2 * OPEN_MOST {
+        if self.payments.iter().filter(open).count() >= most {
             return Err(Why::Bad(Bad::TooMany));
         }
         Ok(())
     }
 
-    /// Everything that somebody needs whose phone has forgotten what it paid us.
+    /// Everything that somebody needs whose phone has forgotten what it paid us, or what we paid.
     fn tell_all(&mut self, who: Who) {
         let theirs =
             |(i, p): &(&Id, &Payment)| p.who == Some(who) && !p.mine && !p.found && self.rail.state(i).is_some();
@@ -716,6 +723,23 @@ impl<R: Rail> Purse<R> {
         for (id, p) in all.into_iter().take(TOLD_MOST) {
             if let Some(body) = self.rail.body(id) {
                 say.push(Said::IKnow { id: *id, request: p.request, amount: p.amount, note: p.note.clone(), body });
+            }
+        }
+        // What we paid. Taking it twice changes nothing, and a phone that has forgotten it learns whose the money in the chain was.
+        let gone = |i: &Id| self.rail.state(i).is_none_or(|s| s == State::TakenBack { finally: true });
+        let ours = |(i, p): &(&Id, &Payment)| p.who == Some(who) && p.mine && (p.wish && !p.cancelled || !gone(i));
+        let mut all: Vec<(Id, u64)> = self.payments.iter().filter(ours).map(|(i, p)| (*i, p.at)).collect();
+        all.sort_by_key(|x| std::cmp::Reverse(x.1));
+        for (id, _) in all.into_iter().take(TOLD_MOST) {
+            let body = self.rail.body(&id);
+            let p = self.payments.get_mut(&id).expect("just seen");
+            let (request, amount, note) = (p.request, p.amount, p.note.clone());
+            if let Some(body) = body {
+                (p.sent, p.wish, p.refused, p.back_told) = (Some(sha256(&body)), false, None, false);
+                say.push(Said::Payment { id, request, amount, note, body });
+                self.rail.tell_again(&id);
+            } else if p.wish {
+                say.push(Said::Wish { id, amount, note });
             }
         }
         for (id, q) in
@@ -743,7 +767,7 @@ impl<R: Rail> Purse<R> {
             }
         }
         let now = self.rail.time();
-        let late = |c: &Contact| c.asked.is_some_and(|a| now >= a.1.saturating_add(AGAIN));
+        let late = |c: &Contact| c.asked.is_some_and(|a| a.1.is_none_or(|at| now >= at.saturating_add(AGAIN)));
         for who in self.contacts.iter().filter(|(_, c)| late(c)).map(|c| *c.0).collect::<Vec<_>>() {
             self.ask_again(who);
         }

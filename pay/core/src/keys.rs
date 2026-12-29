@@ -60,6 +60,13 @@ impl Branch {
     }
 }
 
+pub type Mark = [u8; 8];
+
+/// It takes as long for a wrong one as for the right one.
+pub(crate) fn same(a: &Mark, b: &Mark) -> bool {
+    a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
 /// Which key of an account.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 pub struct Place {
@@ -106,6 +113,11 @@ impl Account {
     fn pair(&self, change: bool, number: u32) -> Keypair {
         let b = self.two[usize::from(change)].step(number & !HARD);
         tweaked(&Keypair::from_seckey_slice(curve(), &b.key).expect("a private key"), None)
+    }
+
+    /// Eight bytes that only phones with these words can make. Who shows them has got them from us, since they are never on the chain.
+    pub(crate) fn mark(&self, what: &str, parts: &[&[u8]]) -> Mark {
+        halves(&th(what, &[&self.at.key]), parts).0[..8].try_into().expect("eight")
     }
 
     pub fn address(&self, change: bool, number: u32) -> [u8; 32] {

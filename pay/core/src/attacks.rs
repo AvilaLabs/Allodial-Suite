@@ -2,14 +2,15 @@
 
 use crate::address::taproot;
 use crate::block::{Block, Proof};
-use crate::chain::Header;
+use crate::chain::{Chain, Header};
 use crate::common::*;
-use crate::keys::{Account, Random};
+use crate::keys::{Account, Mark, Random};
 use crate::net::NET;
 use crate::note::Note;
 use crate::purse::{Asked, Status};
 use crate::rail::{Bad, Id, Rail, State, Want, Why};
 use crate::tx::{put_bytes, sighash, Hash, In, Out, Point, Tx};
+use crate::wallet::{write_body, Wallet};
 use suite_core::wire::Writer;
 
 /// Mallory writes everything by hand, with keys that are nobody else's.
@@ -46,14 +47,13 @@ impl Mallory {
     }
 }
 
+/// With the mark that Ben gave out for the first address in it.
 fn body(tx: &Tx, coins: &[Out]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.bytes(&tx.write());
-    for c in coins {
-        w.num(c.value);
-        w.raw(&c.script[2..]);
-    }
-    w.0
+    write_body(tx, coins, &mark_of(&tx.outs[0].script[2..]))
+}
+
+fn mark_of(key: &[u8]) -> Mark {
+    Account::new(&seed(1), 0).mark("allodial-suite/v0/pay/given", &[key])
 }
 
 fn payment(kind: u8, id: Id, request: Option<Id>, amount: u64, body: &[u8]) -> Vec<u8> {
@@ -74,8 +74,51 @@ fn more(id: Id, body: Vec<u8>) -> Vec<u8> {
 fn addresses(keys: &[[u8; 32]]) -> Vec<u8> {
     let mut w = Writer::default();
     w.raw(&[1, 1]);
-    (false, keys.concat()).put(&mut w);
+    let body: Vec<u8> = keys.iter().flat_map(|k| [&k[..], &[7; 8]].concat()).collect();
+    (false, body).put(&mut w);
     w.0
+}
+
+/// Ana paid Ben, and then Ben lost the phone. Anybody can see her payment in the chain, but only she can say that it was hers.
+#[test]
+fn a_payment_of_somebody_else_after_a_lost_phone() {
+    for blocks in [1, 4] {
+        let mut t = Two::rich(100_000);
+        let id = t.a.pay(1, 20_000).unwrap();
+        t.talk();
+        t.mine(blocks);
+        let tx = t.w.all_txs().into_iter().find(|t| t.outs.iter().any(|o| o.value == 20_000)).unwrap();
+        let from =
+            |i: &In| t.w.all_txs().into_iter().find(|t| t.id() == i.from.tx).unwrap().outs[i.from.n as usize].clone();
+        let coins: Vec<Out> = tx.ins.iter().map(from).collect();
+        let wallet = Wallet::restore(&seed(1), Some(1), Chain::default());
+        t.b = Person::with("Ben", 1, wallet, 2);
+        let mut r = t.b.random();
+        t.b.purse.contact(1, true, &mut r);
+        t.b.purse.contact(2, true, &mut r);
+        t.b.sync(&t.w);
+        // Mallory is faster than Ana.
+        for (n, mark) in
+            [[0; 8], Account::new(&seed(2), 0).mark("allodial-suite/v0/pay/given", &[&tx.outs[0].script[2..]])]
+                .into_iter()
+                .enumerate()
+        {
+            let claim = payment(6, [n as u8; 16], None, 20_000, &write_body(&tx, &coins, &mark));
+            assert_eq!(t.b.heard(2, &claim), Err(Why::Bad(Bad::Address)));
+        }
+        assert!(t.b.purse.payments().all(|p| p.1.who != Some(2) || p.1.refused.is_some()));
+        t.b.write();
+        for (n, who, b) in t.b.purse.out() {
+            if who == 1 {
+                let _ = t.a.heard(1, &b);
+            }
+            t.b.purse.handed(n);
+        }
+        t.talk();
+        t.sync();
+        assert_eq!(t.b.purse.payment(&id).map(|p| p.who), Some(Some(1)));
+        assert_eq!(t.b.have(), t.b.truth(&t.w));
+    }
 }
 
 /// Ben's wallet, and the addresses that he gave to Mallory, who is number 1, and to Cleo, who is number 2.
@@ -91,7 +134,8 @@ fn ben() -> (World, Person, Vec<[u8; 32]>, Vec<[u8; 32]>) {
     let keys: Vec<[u8; 32]> = (0..8).map(|n| a.address(false, n)).collect();
     let out = b.purse.out();
     assert_eq!((out[0].1, out[1].1), (1, 2));
-    assert!(out[0].2.ends_with(&keys[3]) && out[1].2.ends_with(&keys[7]));
+    let ends = |n: usize, k: &[u8; 32]| out[n].2.ends_with(&[&k[..], &mark_of(k)].concat());
+    assert!(ends(0, &keys[3]) && ends(1, &keys[7]));
     (w, b, keys[..4].to_vec(), keys[4..].to_vec())
 }
 
@@ -304,15 +348,19 @@ fn addresses_do_not_run_out() {
     let mut m = Mallory::new();
     let mut keys = mine;
     let mut got = 0;
+    let mut used = std::collections::BTreeSet::new();
     while let Some(k) = keys.pop() {
         got += 1;
+        used.insert(k);
         let c = (m.nothing(), 50_000, 0);
         let (tx, from) = m.tx(&[c], vec![to(&k, 40_000)], |_| ());
         b.heard(1, &payment(6, [got; 16], None, 40_000, &body(&tx, &from))).unwrap();
         b.write();
         for (n, who, r) in b.purse.out() {
             if who == 1 && r[0] == 1 && got > 0 {
-                keys.extend(r[4..].as_chunks::<32>().0.iter().filter(|k| b.keys.contains(*k)));
+                let each =
+                    r[r.len() % 40..].as_chunks::<40>().0.iter().map(|k| -> [u8; 32] { k[..32].try_into().unwrap() });
+                keys.extend(each.filter(|k| b.keys.contains(k) && !used.contains(k)));
             }
             b.purse.handed(n);
         }

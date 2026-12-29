@@ -233,6 +233,8 @@ pub trait Rail {
 
     /// What should be told about payments: to whom, which one, and what.
     fn tell(&mut self) -> Vec<(Who, Id, Vec<u8>)>;
+    /// The other side has forgotten what it was told about this payment.
+    fn tell_again(&mut self, id: &Id);
     fn hear(&mut self, who: Who, id: &Id, b: &[u8]) -> Result<(), Why>;
     /// Payments that nobody told us about, and from whom if that is known. Each is given once.
     fn found(&mut self) -> Vec<(Option<Who>, Id, u64)>;
@@ -242,6 +244,8 @@ pub trait Rail {
     fn time(&self) -> u32;
     /// Whether everything up to now was looked at.
     fn caught_up(&self) -> bool;
+    /// There were only words, and what belongs to them is still being looked for.
+    fn searching(&self) -> bool;
     /// Something of ours was spent that this phone knows nothing about. It is said once.
     fn strange(&mut self) -> bool;
     /// The notes are from before.

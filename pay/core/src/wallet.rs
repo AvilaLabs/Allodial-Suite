@@ -8,7 +8,7 @@ use crate::address::{key_of, taproot};
 use crate::block::{Block, Proof, Shown};
 use crate::chain::{Bad as BadHeader, Chain, Header, Trail};
 use crate::choose::{choose, cost, Choice, Coin, Need, CHEAP, COIN, COINS_MOST, DUST, OUT};
-use crate::keys::{is_key, signed, Account, Place, Random};
+use crate::keys::{is_key, same, signed, Account, Mark, Place, Random};
 use crate::note::{note, Note};
 use crate::rail::{Bad, Balance, Cost, Id, Level, Notes, Rail, State, Want, Who, Why};
 use crate::tx::{sighash, Hash, In, Out, Point, Tx};
@@ -29,6 +29,8 @@ pub const ACCOUNTS: u32 = 10;
 const ACCOUNTS_MOST: u32 = 100;
 /// How many addresses a contact has in hand, and how many may be out there without a payment in a block.
 const IN_HAND: usize = 4;
+/// What the mark on an address is made with.
+const GIVEN: &str = "allodial-suite/v0/pay/given";
 const OPEN_MOST: usize = 12;
 /// How many payments of one contact may be waiting, and how often one may be replaced.
 const WAITING_MOST: usize = 40;
@@ -89,6 +91,8 @@ struct Part {
     kind: Kind,
     amount: u64,
     script: Vec<u8>,
+    /// What the one who is paid gave out together with the address.
+    mark: Mark,
     txs: Vec<Hash>,
     since: u32,
     back: bool,
@@ -100,6 +104,7 @@ struct Part {
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct Theirs {
     who: Who,
+    mark: Mark,
     order: u64,
     used: bool,
 }
@@ -201,8 +206,8 @@ pub struct Wallet {
 
 note!(Point { tx, n });
 note!(Out { value, script });
-note!(Part { who, kind, amount, script, txs, since, back, told, shown });
-note!(Theirs { who, order, used });
+note!(Part { who, kind, amount, script, mark, txs, since, back, told, shown });
+note!(Theirs { who, mark, order, used });
 note!(Seen { height, block, proof });
 note!(Known { tx, coins, seen, ours, known_by, proven, replaced });
 
@@ -264,8 +269,9 @@ fn hexed(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn write_body(tx: &Tx, coins: &[Out]) -> Vec<u8> {
+pub(crate) fn write_body(tx: &Tx, coins: &[Out], mark: &Mark) -> Vec<u8> {
     let mut w = Writer::default();
+    w.raw(mark);
     w.bytes(&tx.write());
     for c in coins {
         w.num(c.value);
@@ -274,12 +280,13 @@ fn write_body(tx: &Tx, coins: &[Out]) -> Vec<u8> {
     w.0
 }
 
-fn read_body(b: &[u8]) -> Option<(Tx, Vec<Out>)> {
+fn read_body(b: &[u8]) -> Option<(Tx, Vec<Out>, Mark)> {
     let mut r = Reader(b);
+    let mark = r.array()?;
     let tx = Tx::read(r.bytes().filter(|b| b.len() <= TX_MOST)?)?;
     let coin = |_: &In| Some(Out { value: r.num()?, script: taproot(&r.array()?) });
     let coins = tx.ins.iter().map(coin).collect::<Option<Vec<_>>>()?;
-    r.is_empty().then_some((tx, coins))
+    r.is_empty().then_some((tx, coins, mark))
 }
 
 /// Whether this could go into the next block, if its coins are what they are said to be. Our own payments go through this as well as those of others.
@@ -712,6 +719,8 @@ impl Wallet {
                 kind: Kind::Came,
                 amount: o.value,
                 script: o.script.clone(),
+                // Whoever paid it still has to show the right one.
+                mark: Mark::default(),
                 txs,
                 since,
                 back: false,
@@ -821,6 +830,12 @@ impl Wallet {
             && !self.rates.is_empty()
             && self.rate() <= CHEAP
             && self.view().usable().iter().any(|c| c.old && !c.fresh && c.value > 2 * cost(COIN, self.rate()))
+    }
+
+    /// An address as a contact gets it.
+    fn with_mark(&self, key: &[u8; 32]) -> Vec<u8> {
+        let mark = self.account(self.mine[key].generation).mark(GIVEN, &[key]);
+        [&key[..], &mark].concat()
     }
 
     // ---- making payments ----
@@ -1190,7 +1205,7 @@ impl Rail for Wallet {
         Wallet::numbers(&mut self.next, now)[0] += n;
         self.spread();
         self.given.extend(keys.iter().map(|k| (*k, who)));
-        Some(keys.concat())
+        Some(keys.iter().flat_map(|k| self.with_mark(k)).collect())
     }
 
     fn give_again(&mut self, who: Who) -> Vec<u8> {
@@ -1199,25 +1214,27 @@ impl Rail for Wallet {
         let free = |(k, w): &(&[u8; 32], &Who)| {
             **w == who && !touched.contains(*k) && Some(self.mine[*k].generation) == self.now
         };
-        self.given.iter().filter(free).flat_map(|(k, _)| *k).collect()
+        self.given.iter().filter(free).flat_map(|(k, _)| self.with_mark(k)).collect()
     }
 
     fn given(&mut self, who: Who, b: &[u8], instead: bool) -> Result<(), Why> {
-        let (keys, rest) = b.as_chunks::<32>();
+        let (keys, rest) = b.as_chunks::<40>();
         if !rest.is_empty() || keys.len() > OPEN_MOST {
             return Err(Why::Bad(Bad::Form));
         }
         if instead {
             self.theirs.values_mut().filter(|t| t.who == who).for_each(|t| t.used = true);
         }
-        for k in keys {
+        for one in keys {
+            let (k, mark) = one.split_at(32);
+            let (k, mark): (&[u8; 32], Mark) = (k.try_into().expect("32"), mark.try_into().expect("eight"));
             let open = self.theirs.values().filter(|t| t.who == who && !t.used).count();
             // One that is ours, that somebody else gave, or that nobody can have the key of.
             if open >= 2 * OPEN_MOST || self.mine.contains_key(k) || self.theirs.contains_key(k) || !is_key(k) {
                 continue;
             }
             self.order += 1;
-            self.theirs.insert(*k, Theirs { who, order: self.order, used: false });
+            self.theirs.insert(*k, Theirs { who, mark, order: self.order, used: false });
         }
         Ok(())
     }
@@ -1267,8 +1284,9 @@ impl Rail for Wallet {
         }
         self.txs.insert(tx, k);
         let script = q.to.as_ref().map(|o| o.script.clone()).unwrap_or_default();
+        let mut mark = Mark::default();
         if let Some(t) = key_of(&script).and_then(|k| self.theirs.get_mut(&k)) {
-            t.used = true;
+            (t.used, mark) = (true, t.mark);
         }
         match q.part.and_then(|p| self.parts.get_mut(&p)) {
             Some(p) => {
@@ -1283,6 +1301,7 @@ impl Rail for Wallet {
                     kind: q.kind,
                     amount: q.amount,
                     script,
+                    mark,
                     txs,
                     since,
                     back: false,
@@ -1300,12 +1319,12 @@ impl Rail for Wallet {
 
     fn body(&self, id: &Id) -> Option<Vec<u8>> {
         let k = &self.txs[self.parts.get(id)?.txs.last()?];
-        (!k.coins.is_empty()).then(|| write_body(&k.tx, &k.coins))
+        (!k.coins.is_empty()).then(|| write_body(&k.tx, &k.coins, &self.parts[id].mark))
     }
 
     fn take(&mut self, who: Who, id: Id, amount: u64, b: &[u8]) -> Result<(), Why> {
         let bad = |b: Bad| Err(Why::Bad(b));
-        let Some((tx, coins)) = read_body(b) else { return bad(Bad::Form) };
+        let Some((tx, coins, mark)) = read_body(b) else { return bad(Bad::Form) };
         let txid = tx.id();
         let old = self.parts.get(&id);
         if let Some(p) = old {
@@ -1326,7 +1345,8 @@ impl Rail for Wallet {
         let [(out, key, place)] = own[..] else { return bad(Bad::Address) };
         let theirs = match self.given.get(&key) {
             Some(w) => *w == who,
-            // An address that an earlier phone of ours gave out, or this one before older notes were put back. Nobody knows to whom.
+            // An address that an earlier phone of ours gave out, or this one before older notes were put back. The mark says that it was given to
+            // the one who paid, or that they have it from them.
             None => {
                 let forgotten = (self.forgotten.0..self.forgotten.1).contains(&place.number);
                 !place.change && (Some(place.generation) != self.now || forgotten)
@@ -1344,7 +1364,8 @@ impl Rail for Wallet {
         let found = self.parts.iter().find(was_found).map(|(i, p)| (*i, p.txs.clone(), p.amount));
         let found_id = found.as_ref().map(|f| f.0);
         let used = |(i, p): (&Id, &Part)| p.script == out.script && *i != id && Some(*i) != found_id;
-        if !theirs || self.parts.iter().any(used) {
+        let marked = same(&mark, &self.account(place.generation).mark(GIVEN, &[&key]));
+        if !theirs || !marked || self.parts.iter().any(used) {
             return bad(Bad::Address);
         }
         if out.value != amount || amount < DUST || found.as_ref().is_some_and(|f| f.2 != amount) {
@@ -1367,7 +1388,8 @@ impl Rail for Wallet {
             if p.txs.len() >= VERSIONS_MOST {
                 return bad(Bad::TooMany);
             }
-        } else {
+        } else if self.given.contains_key(&key) {
+            // For the ones that were forgotten there is no such end, since each needs another address with its mark.
             let open = |p: &&Part| p.who == Some(who) && p.kind == Kind::Came && !v.state(p).arrived();
             if self.parts.values().filter(open).count() >= WAITING_MOST {
                 return bad(Bad::TooMany);
@@ -1402,6 +1424,7 @@ impl Rail for Wallet {
                 kind: Kind::Came,
                 amount,
                 script,
+                mark,
                 txs,
                 since,
                 back: false,
@@ -1418,7 +1441,7 @@ impl Rail for Wallet {
 
     fn recall(&mut self, who: Who, id: Id, amount: u64, b: &[u8]) -> Result<(), Why> {
         let bad = |b: Bad| Err(Why::Bad(b));
-        let Some((tx, coins)) = read_body(b) else { return bad(Bad::Form) };
+        let Some((tx, coins, mark)) = read_body(b) else { return bad(Bad::Form) };
         let txid = tx.id();
         if self.parts.contains_key(&id) {
             return Ok(());
@@ -1452,13 +1475,14 @@ impl Rail for Wallet {
             *next = (*next).max(p.number + 1);
         }
         self.order += 1;
-        self.theirs.insert(key, Theirs { who, order: self.order, used: true });
+        self.theirs.insert(key, Theirs { who, mark, order: self.order, used: true });
         let since = self.chain.tip();
         let p = Part {
             who: Some(who),
             kind: Kind::Sent,
             amount,
             script,
+            mark,
             txs: vec![txid],
             since,
             back: false,
@@ -1530,6 +1554,10 @@ impl Rail for Wallet {
             self.parts.get_mut(&id).expect("just seen").shown = Some(t);
         }
         out
+    }
+
+    fn tell_again(&mut self, id: &Id) {
+        self.parts.get_mut(id).into_iter().for_each(|p| (p.told, p.shown) = (None, None));
     }
 
     fn hear(&mut self, who: Who, id: &Id, b: &[u8]) -> Result<(), Why> {
@@ -1619,6 +1647,10 @@ impl Rail for Wallet {
 
     fn caught_up(&self) -> bool {
         self.newest && self.at() == self.chain.tip()
+    }
+
+    fn searching(&self) -> bool {
+        self.restoring
     }
 
     fn strange(&mut self) -> bool {
