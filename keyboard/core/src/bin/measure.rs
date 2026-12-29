@@ -303,7 +303,8 @@ fn touches(text: &str) {
     let keys = Keys::qwerty();
     for (n, (name, missed)) in LEVELS.iter().enumerate() {
         println!("l {name}");
-        let slips = Slips { missing: 0.06 * missed + 0.003, extra: 0.03 * missed + 0.002, swapped: 0.03 * missed + 0.002 };
+        let slips =
+            Slips { missing: 0.06 * missed + 0.003, extra: 0.03 * missed + 0.002, swapped: 0.03 * missed + 0.002 };
         for i in 0..many {
             let mut d = Dice(77_000 * (n as u64 + 1) + i as u64);
             let p = Person::new(&mut d, spread_for(*missed), slips);

@@ -10,9 +10,9 @@ use crate::touch::{Aim, Costs, Keys, FAR, LETTERS, SPACE};
 use crate::words::{fold, fold_all, silent, Words, NONE, SEED};
 
 /// This many words in a row that a key can be written down with, and none of them is learned.
-const SEEDS: usize = 5;
+const SEEDS: usize = 4;
 /// Or this many among the last twelve.
-const SEEDS_OF_12: usize = 8;
+const SEEDS_OF_12: usize = 7;
 
 #[derive(Clone, Copy, Debug)]
 struct Item {
@@ -78,8 +78,11 @@ pub struct Board<'w> {
     /// What was typed is a word.
     pub fine: bool,
     pub undo: Option<Undo>,
+    /// Words that aren't learned yet, and whether each of the last ones could be a word of a key.
     waiting: Vec<Done>,
     recent: Vec<bool>,
+    /// What was put back after a correction. It is left alone at once, long before it is learned.
+    wanted: Vec<String>,
     found: Vec<Found>,
 }
 
@@ -122,6 +125,7 @@ impl<'w> Board<'w> {
             undo: None,
             waiting: vec![],
             recent: vec![],
+            wanted: vec![],
             found: vec![],
         }
     }
@@ -365,7 +369,7 @@ impl<'w> Board<'w> {
                 word = word.or(Some((w, self.search.word_cost(&self.own, w))));
             }
         }
-        let kept = self.own.exact(&typed).is_some_and(|w| self.own.known(w));
+        let kept = self.wanted.contains(&low) || self.own.exact(&typed).is_some_and(|w| self.own.known(w));
         self.fine |= kept;
         let mine = where_typed
             + match word {
@@ -527,6 +531,10 @@ impl<'w> Board<'w> {
             self.waiting.pop();
             self.recent.pop();
         }
+        self.wanted.push(u.typed.to_lowercase());
+        if self.wanted.len() > 60 {
+            self.wanted.remove(0);
+        }
         (self.two, self.one) = (u.two, u.one);
         let first = self.one == self.words.start();
         let text = u.typed.clone();
@@ -551,7 +559,7 @@ impl<'w> Board<'w> {
         };
         let touches = if touches.iter().all(|t| near(t.0, t.1, t.2)) { touches } else { vec![] };
         if c.first != NONE {
-            self.note(self.text_of(c.first).to_string(), c.first, vec![], false);
+            self.note(self.text_of(c.first).to_string(), c.first, vec![], false, false);
         }
         let text =
             if c.word == self.words.unknown() && self.one == self.words.start() && !c.text.chars().skip(1).any(upper) {
@@ -560,41 +568,45 @@ impl<'w> Board<'w> {
             } else {
                 c.text.clone()
             };
-        self.note(text, c.word, touches, kept);
+        // What was typed counts too: a word of a key can have been made into something else.
+        let typed: String = items.iter().map(|i| i.c).collect();
+        let seed = self.words.exact(&typed.to_lowercase()).is_some_and(|w| self.words.flags(w) & SEED != 0);
+        self.note(text, c.word, touches, kept, seed);
         self.choices.clear();
         self.auto = None;
     }
 
-    fn note(&mut self, text: String, word: u32, touches: Vec<(u8, f32, f32)>, kept: bool) {
-        if self.learn && !self.glued && word != self.words.number() {
-            self.recent.push(word & OWN == 0 && self.words.flags(word) & SEED != 0);
+    fn note(&mut self, text: String, word: u32, touches: Vec<(u8, f32, f32)>, kept: bool, seed: bool) {
+        let may = word & OWN != 0 || !self.words.hushed(word) && word != self.words.number();
+        if self.learn && may && !self.glued && !text.contains(|c: char| c.is_numeric()) {
+            self.recent.push(seed || word & OWN == 0 && self.words.flags(word) & SEED != 0);
             let one = self.one;
             self.waiting.push(Done { text, word, one, touches, kept });
-            self.settle(1);
+            self.settle(11);
         }
         (self.two, self.one) = (self.one, word);
         self.glued = false;
         self.search.begin(self.two, self.one);
     }
 
-    /// Learns what has waited, but for the last `leave` words. Words of a key come one after another, and then nothing is learned.
+    /// Learns what has waited, but for the last `leave` words. They wait until enough came after them to say whether they stand among
+    /// the words of a key, which come one after another. Nothing around such words is learned.
     fn settle(&mut self, leave: usize) {
         let n = self.recent.len();
-        let run = self.recent.iter().rev().take_while(|s| **s).count();
-        let many = self.recent[n.saturating_sub(12)..].iter().filter(|s| **s).count();
-        if run >= SEEDS || many >= SEEDS_OF_12 {
-            self.waiting.clear();
+        let first = n - self.waiting.len();
+        let many = self.waiting.len().saturating_sub(leave);
+        if many == 0 {
             return;
         }
-        // As long as such a row can still go on, its words wait.
-        let mut hold = leave.max(run.min(self.waiting.len()));
-        if leave == 0 {
-            hold = 0;
-        }
-        let ready = self.waiting.len() - hold.min(self.waiting.len());
-        let ready: Vec<Done> = self.waiting.drain(..ready).collect();
+        let seeds = |r: std::ops::Range<usize>| self.recent[r].iter().filter(|s| **s).count();
+        let among = |i: usize| {
+            (i.saturating_sub(11)..=i).any(|a| seeds(a..(a + 12).min(n)) >= SEEDS_OF_12)
+                || (i.saturating_sub(SEEDS)..=i + 1).any(|a| a + SEEDS <= n && seeds(a..a + SEEDS) == SEEDS)
+        };
+        let bad: Vec<bool> = (first..first + many).map(among).collect();
+        let ready: Vec<Done> = self.waiting.drain(..many).collect();
         let mut hit = false;
-        for d in ready {
+        for (d, _) in ready.into_iter().zip(bad).filter(|(_, bad)| !bad) {
             let id = if d.word == self.words.unknown() || d.word & OWN != 0 || d.kept && d.word >= self.words.len() {
                 self.own.new_word(&d.text, d.kept)
             } else {
@@ -611,13 +623,17 @@ impl<'w> Board<'w> {
         if hit {
             self.aim_again();
         }
-        if self.recent.len() > 64 {
-            self.recent.drain(..32);
+        if self.recent.len() > 128 {
+            self.recent.drain(..64);
         }
     }
 
     /// The person is somewhere else now. What still waits is learned, if it may be.
     pub fn leave(&mut self) {
+        // Some apps have a field of its own for every word of a key.
+        if self.recent.iter().all(|s| *s) {
+            self.waiting.clear();
+        }
         self.settle(0);
         self.recent.clear();
         self.waiting.clear();

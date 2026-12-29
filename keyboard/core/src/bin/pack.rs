@@ -136,6 +136,16 @@ fn main() {
             }
         }
     }
+    // `possibly offensive` stands only at the small form of some of them. Names that many people have stay.
+    let bad: std::collections::HashSet<String> =
+        words.iter().filter(|e| e.flags & HUSH != 0).map(|e| e.text.clone()).collect();
+    for e in words.iter_mut().filter(|e| e.list.is_some_and(|f| f < 87)) {
+        let mut c = e.text.chars();
+        let small = c.next().map(|f| f.to_lowercase().chain(c).collect::<String>());
+        if small.is_some_and(|s| s != e.text && bad.contains(&s)) {
+            e.flags |= HUSH;
+        }
+    }
     // Ours: a word, and how common it is as the list would say it. 0 hushes it.
     for l in here("added.txt").lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
         let (w, f) = l.split_once(' ').unwrap();
@@ -440,7 +450,7 @@ fn main() {
         let e = &words[*w as usize];
         text += &e.text;
         word_at.push(text.len() as u32);
-        flags.push(e.flags | if seeds.binary_search(&e.text).is_ok() { SEED } else { 0 });
+        flags.push(e.flags | if seeds.binary_search(&e.text.to_lowercase()).is_ok() { SEED } else { 0 });
     }
     fixes.sort();
     let fixes: String = fixes.iter().map(|(a, b)| format!("{a}\t{b}\n")).collect();
