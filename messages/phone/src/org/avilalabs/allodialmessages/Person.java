@@ -65,7 +65,8 @@ final class Person extends Page {
         c.removeAllViews();
         boolean met = p.optBoolean("met"), known = st.equals("connected") || st.equals("answered");
         LinearLayout in;
-        if (way == NEAR && st.equals("invited")) in = show(p);
+        if (n == People.SELF) in = self(p);
+        else if (way == NEAR && st.equals("invited")) in = show(p);
         else if (way == NEAR && known && met && p.has("confirm")) in = back(p);
         else if (way == NEAR && known && !met && !p.optString("words").isEmpty()) in = theirs(p);
         else if (way == NEAR && met) in = done(p);
@@ -246,6 +247,27 @@ final class Person extends Page {
         return in;
     }
 
+    /** What there is to set for notes to oneself. */
+    private LinearLayout self(JSONObject p) {
+        LinearLayout in = plain("");
+        in.removeViewAt(in.getChildCount() - 1);
+        Face f = new Face(on);
+        f.set(p);
+        LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(Look.dp(on, 112), Look.dp(on, 112));
+        q.gravity = Gravity.CENTER_HORIZONTAL;
+        in.addView(f, q);
+        TextView name = Look.title(on, People.name(p));
+        name.setGravity(Gravity.CENTER);
+        Look.add(in, name, 14);
+        tools(in, p);
+        LinearLayout k = Look.card(in, 22);
+        kept(k, p);
+        LinearLayout out = Look.line(Look.card(in, 12), R.drawable.i_trash, "Delete all notes", null, null, () -> remove(on, p));
+        ((TextView) ((LinearLayout) out.getChildAt(1)).getChildAt(0)).setTextColor(on.getColor(R.color.red));
+        ((android.widget.ImageView) out.getChildAt(0)).setImageDrawable(Look.icon(on, R.drawable.i_trash, on.getColor(R.color.red)));
+        return in;
+    }
+
     private void tools(LinearLayout in, JSONObject p) {
         boolean muted = p.optBoolean("muted"), pin = p.optInt("pin") > 0;
         LinearLayout r = Look.row(on);
@@ -256,7 +278,7 @@ final class Person extends Page {
         });
         tool(r, R.drawable.i_search, "Search", false, () -> on.push(new Find(on, n)));
         tool(r, R.drawable.i_pin, pin ? "Pinned" : "Pin", pin, () -> on.command("pin", n, pin ? 0 : 1));
-        tool(r, muted ? R.drawable.i_mute : R.drawable.i_bell, muted ? "Muted" : "Mute", muted, () -> on.command("mute", n, muted ? 0 : 1));
+        if (!People.alone(p)) tool(r, muted ? R.drawable.i_mute : R.drawable.i_bell, muted ? "Muted" : "Mute", muted, () -> on.command("mute", n, muted ? 0 : 1));
         Look.add(in, r, 20);
     }
 
@@ -364,16 +386,21 @@ final class Person extends Page {
         LinearLayout k = Look.card(in, 12);
         Look.line(k, R.drawable.i_spark, "Check that it's really " + who, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't.",
             Look.small(on, R.drawable.i_next, R.color.dim), () -> Prove.ask(on, n, who));
-        int gone = p.optInt("gone");
-        Look.line(k, R.drawable.i_clock, "Disappearing messages", gone == 0 ? "Off" : "After " + Talk.timeName(gone), Look.small(on, R.drawable.i_next, R.color.dim),
-            () -> Talk.times(on, n, gone));
-        Look.line(k, R.drawable.i_picture, "Photos and files", null, Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Storage(on, n)));
+        kept(k, p);
         if (p.has("kept_at")) {
             TextView t = say(in, who + " isn't in your address book at the host yet. If you lose this phone before " + Talk.clock(on, p.optLong("kept_at"))
                 + ", you have to add each other again.", 14);
             t.setTextSize(13.5f);
             t.setPadding(Look.dp(on, 4), 0, Look.dp(on, 4), 0);
         }
+    }
+
+    /** How long messages stay, and what lies there. */
+    private void kept(LinearLayout k, JSONObject p) {
+        int gone = p.optInt("gone");
+        Look.line(k, R.drawable.i_clock, "Disappearing messages", gone == 0 ? "Off" : "After " + Talk.timeName(gone), Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> Talk.times(on, n, gone));
+        Look.line(k, R.drawable.i_picture, "Photos and files", null, Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Storage(on, n)));
     }
 
     /** A photo, a drawn face, or the letter. */
@@ -467,8 +494,8 @@ final class Person extends Page {
     }
 
     static void remove(MainActivity on, JSONObject p) {
-        Sheet s = new Sheet(on, "Delete " + People.name(p) + "?");
-        Look.add(s.in, Look.text(on, "The contact and all messages are deleted from this phone. " + People.name(p) + " keeps a copy.", 16, R.color.mid), 10);
+        Sheet s = new Sheet(on, People.alone(p) ? "Delete all notes?" : "Delete " + People.name(p) + "?");
+        Look.add(s.in, Look.text(on, People.alone(p) ? "There is no other copy." : "The contact and all messages are deleted from this phone. " + People.name(p) + " keeps a copy.", 16, R.color.mid), 10);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> gone(on, s, p.optInt("n"))), 18);
         Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
     }

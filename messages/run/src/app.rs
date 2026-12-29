@@ -17,7 +17,7 @@ use suite_messages::change::Rows;
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::games::Begins;
 use suite_messages::phone::{
-    piece_key, Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State,
+    piece_key, Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State, SELF,
 };
 use suite_messages::tree::{Branch, CHAT, GENERATIONS};
 use suite_messages::turn::{Change, Keep};
@@ -211,7 +211,8 @@ fn change<T>(s: &Shared, f: impl FnOnce(&mut Phone, u64) -> Result<T, Problem>) 
     Ok(out)
 }
 
-/// Seals a file and writes its parts down before anybody has to wait for it, and then `f` says what it is for.
+/// Seals a file and writes its parts down before anybody has to wait for it, and then `f` says what it is for. The loop goes on
+/// meanwhile, so a host can't tell from a late block that a large note to oneself was made.
 fn with_file<T>(
     s: &Shared,
     like: File,
@@ -269,7 +270,9 @@ impl App {
             let all = keep.all().map_err(|e| e.to_string())?;
             if let Some(s) = all.get("settings") {
                 let settings = Settings::read(s).ok_or("The settings can't be read.")?;
-                let phone = Phone::open(all, &|k| keep.there(k)).ok_or("The notes can't be read.")?;
+                let mut phone = Phone::open(all, &|k| keep.there(k)).ok_or("The notes can't be read.")?;
+                // What disappeared while the app was closed isn't seen again. The loop writes it down.
+                phone.tick_alone(clock(), &mut random);
                 let mut i = lock(&app.inner);
                 i.settings = settings;
                 app.start(&mut i, phone, keep);
@@ -527,6 +530,9 @@ impl App {
                     Some(f) => Phone::join(f, &mut |k| s.keep.get(k).ok()?).ok_or("The file isn't all here yet.")?,
                     None => vec![],
                 };
+                if to == SELF {
+                    change(&s, |p, now| Ok(p.note_to_self(now)))?;
+                }
                 let how = How { gone: lock(&s.phone).aside(to).gone, ..Default::default() };
                 let id = match (&text, file) {
                     (_, Some(f)) => {
@@ -550,6 +556,11 @@ impl App {
                     Ok(())
                 })
                 .map(ok)
+            }
+            // The notes to oneself, which begin with this.
+            "self" => {
+                let n = change(&s, |p, now| Ok(p.note_to_self(now)))?;
+                Ok(object(|j| j.num("n", n)).into_bytes())
             }
             "invite" => {
                 let name = a.text()?;
@@ -765,6 +776,8 @@ impl App {
         loop {
             let i = lock(&self.inner);
             let shared = i.shared.clone();
+            // Without a network the loop may hang for a while, and what disappears has to go in front of somebody's eyes.
+            shared.iter().for_each(|s| s.alone());
             let now = shared.as_ref().map_or(0, |s| lock(&s.phone).version);
             let left = end.saturating_duration_since(Instant::now());
             if now != version || left.is_zero() {
@@ -914,6 +927,7 @@ fn standing(c: &Contact) -> &'static str {
         Standing::NeedsDevice => "needs-device",
         Standing::Connected => "connected",
         Standing::Copied => "copied",
+        Standing::Alone => "self",
     }
 }
 
@@ -983,6 +997,9 @@ fn state(i: &Inner) -> String {
                     j.put("their_name", &c.their_name);
                     j.put("context", &c.context);
                     j.put("standing", standing(c));
+                    if c.is_alone() {
+                        j.flag("begun", c.begun());
+                    }
                     j.num("unread", c.unread);
                     let a = p.aside(c.n);
                     j.num("pin", a.pin);
@@ -1188,6 +1205,15 @@ fn before(j: &mut Json, e: &Entry, first: &str) {
     });
 }
 
+/// Until when it can be changed, and until when it can be unsent. A note to oneself can always be changed, and it was never sent.
+fn until(c: &Contact, e: &Entry) -> [u64; 2] {
+    match () {
+        _ if c.is_alone() => [u64::MAX >> 12, 0],
+        _ if e.mine => e.open_until(),
+        _ => [0; 2],
+    }
+}
+
 fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
     j.object(|j| {
         j.put("id", &hexed(&e.id));
@@ -1223,7 +1249,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 j.put("kind", "text");
                 j.put("text", e.text().unwrap_or(text));
                 before(j, e, text);
-                let until = if e.mine { e.open_until() } else { [0; 2] };
+                let until = until(c, e);
                 j.num("until", until[0]);
                 j.num("back_until", until[1]);
                 j.num("effect", effect);
@@ -1232,7 +1258,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
             }
             Body::Said(What::File { file, reply: r, gone, text, effect }) => {
                 j.put("kind", if file.voice.is_some() { "voice" } else { "file" });
-                let until = if e.mine { e.open_until() } else { [0; 2] };
+                let until = until(c, e);
                 j.num("until", until[0]);
                 j.num("back_until", until[1]);
                 if let Some((long, wave)) = &file.voice {

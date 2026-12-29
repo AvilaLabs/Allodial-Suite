@@ -54,6 +54,16 @@ impl Shared {
         *g
     }
 
+    /// What time does to the notes to oneself. It writes only if there is something to write.
+    pub fn alone(&self) {
+        let mut p = self.phone.lock().unwrap_or_else(|e| e.into_inner());
+        p.tick_alone(clock(), &mut random);
+        let c = p.changes();
+        if !c.is_empty() && suite_messages::turn::Keep::write(&self.keep, &c).is_err() {
+            p.not_written(c);
+        }
+    }
+
     /// Until `stop` is set.
     pub fn run(self: &Arc<Shared>, host: &dyn Host) {
         let mean = self.phone.lock().unwrap_or_else(|e| e.into_inner()).pace().max(1) as f64;
@@ -98,6 +108,7 @@ impl Shared {
             }
             // A round goes on without a host and without its page. Its end is written down with the next change if that fails now.
             p.rounds_over(clock(), clock_ms(), false);
+            p.tick_alone(clock(), &mut random);
             let _ = turn.save(&mut p);
             drop(p);
             self.news.notify_all();

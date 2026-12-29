@@ -190,6 +190,8 @@ final class Line extends ViewGroup {
         String s = "";
         if (u.w.e.has("before")) s = "Edited";
         if (!u.last) return s;
+        // A note goes nowhere, so there is only the time.
+        if (talk.alone()) return (s.isEmpty() ? "" : s + ", ") + Talk.clock(on, u.w.at);
         String state = switch (u.state) {
             case Note.WAY -> "Sending";
             case Note.HOST -> "Sent";
@@ -672,7 +674,7 @@ final class Line extends ViewGroup {
         if (!m.marks[0].isEmpty()) s.append(". You reacted with ").append(m.marks[0]);
         if (!m.marks[1].isEmpty()) s.append(". ").append(talk.name()).append(" reacted with ").append(m.marks[1]);
         s.append(". ").append(Talk.clock(on, n.at));
-        if (!said.isEmpty()) s.append(". ").append(said);
+        if (!said.isEmpty() && (!talk.alone() || u.w.e.has("before"))) s.append(". ").append(talk.alone() ? "Edited" : said);
         if (talk.selecting() && talk.chosen(u)) s.append(". Selected");
         return s;
     }

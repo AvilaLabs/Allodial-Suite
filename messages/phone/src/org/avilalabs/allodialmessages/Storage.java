@@ -106,7 +106,8 @@ final class Storage extends Page {
         if (p == null) return;
         JSONArray l = o.optJSONArray("largest");
         int k = l == null ? 0 : l.length();
-        say(c, k == 0 ? "You and " + People.name(p) + " haven't sent each other any photos or files." : size(o.optLong("bytes")) + " with " + People.name(p)
+        boolean alone = n == People.SELF;
+        say(c, alone ? k == 0 ? "There are no photos or files in your notes." : size(o.optLong("bytes")) + " in your notes, the largest first." : k == 0 ? "You and " + People.name(p) + " haven't sent each other any photos or files." : size(o.optLong("bytes")) + " with " + People.name(p)
             + ", the largest first. Deleting something here removes it from this phone only.", 10);
         if (k == 0) return;
         LinearLayout card = Look.card(c, 20);
@@ -135,15 +136,15 @@ final class Storage extends Page {
             a.setSingleLine();
             a.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             Look.add(t, a, 0);
-            Look.add(t, Look.text(on, size(f.optLong("size")) + ", " + (f.optBoolean("mine") ? "from you, " : "") + Talk.when(on, f.optLong("at")), 13.5f,
+            Look.add(t, Look.text(on, size(f.optLong("size")) + ", " + (f.optBoolean("mine") && !alone ? "from you, " : "") + Talk.when(on, f.optLong("at")), 13.5f,
                 R.color.dim), 1);
             LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
             m.leftMargin = Look.dp(on, 14);
             r.addView(t, m);
             Look.press(r, Look.round(0, 0), 0, () -> on.push(new Talk(on, n, id)));
             r.addView(Look.button(on, R.drawable.i_trash, on.getColor(R.color.mid), "Delete " + name, () -> {
-                Sheet q = new Sheet(on, "Delete this from your phone?");
-                Look.add(q.in, Look.text(on, People.name(p) + " keeps a copy.", 15, R.color.mid), 6);
+                Sheet q = new Sheet(on, alone ? "Delete this note?" : "Delete this from your phone?");
+                Look.add(q.in, Look.text(on, alone ? "There is no other copy." : People.name(p) + " keeps a copy.", 15, R.color.mid), 6);
                 Look.add(q.in, Look.pill(on, Look.FULL, "Delete", () -> {
                     q.close();
                     on.command("delete", n, id);

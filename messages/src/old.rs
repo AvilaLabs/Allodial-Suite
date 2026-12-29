@@ -39,29 +39,43 @@ impl Phone {
         }
         self.sealed_day = now / DAY;
         let before = now.saturating_sub(u64::from(self.me.seal_days) * DAY);
-        for i in 0..self.contacts.len() {
-            self.drop_changes(i, before);
-            loop {
-                let c = &self.contacts[i];
-                let (mut ids, mut w) = (vec![], Writer::default());
-                for e in c.log.values().filter(|e| e.touched() < before && c.settled(e) && e.gone_after() == 0) {
-                    ids.push(e.id);
-                    w.bytes(&e.write());
-                    if w.0.len() > BUNDLE {
-                        break;
-                    }
-                }
-                if ids.is_empty() {
+        for i in (0..self.contacts.len()).filter(|i| !self.contacts[*i].is_alone()).collect::<Vec<_>>() {
+            if self.seal_before(i, before, random).is_none() {
+                return;
+            }
+        }
+    }
+
+    /// Once a day too, for notes to oneself.
+    pub(crate) fn seal_alone(&mut self, i: usize, now: u64, random: Random) {
+        if now / DAY != self.alone_day && self.me.seal_days > 0 {
+            self.alone_day = now / DAY;
+            self.seal_before(i, now.saturating_sub(u64::from(self.me.seal_days) * DAY), random);
+        }
+    }
+
+    fn seal_before(&mut self, i: usize, before: u64, random: Random) -> Option<()> {
+        self.drop_changes(i, before);
+        loop {
+            let c = &self.contacts[i];
+            let (mut ids, mut w) = (vec![], Writer::default());
+            for e in c.log.values().filter(|e| e.touched() < before && c.settled(e) && e.gone_after() == 0) {
+                ids.push(e.id);
+                w.bytes(&e.write());
+                if w.0.len() > BUNDLE {
                     break;
                 }
-                let mut end = [0; 8];
-                random(&mut end);
-                let name = format!("old/{:08x}/{:016x}", c.n, u64::from_be_bytes(end));
-                let Some(body) = close(&self.me.seal, &name, &w.0, random) else { return };
-                ids.iter().for_each(|id| drop(self.lift(i, id)));
-                self.changed.insert(name.clone(), Some(body.clone()));
-                self.old.insert(name, body);
             }
+            if ids.is_empty() {
+                return Some(());
+            }
+            let mut end = [0; 8];
+            random(&mut end);
+            let name = format!("old/{:08x}/{:016x}", c.n, u64::from_be_bytes(end));
+            let body = close(&self.me.seal, &name, &w.0, random)?;
+            ids.iter().for_each(|id| drop(self.lift(i, id)));
+            self.changed.insert(name.clone(), Some(body.clone()));
+            self.old.insert(name, body);
         }
     }
 
