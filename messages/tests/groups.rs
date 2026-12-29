@@ -763,6 +763,27 @@ impl World {
         p.contact(n).unwrap().log.values().filter_map(of).collect()
     }
 
+    /// Which phones say that something from somebody may be missing, and whether they lack anything from them.
+    fn doubts(&self, seed: u64, inside: &[usize], me: &HashMap<usize, Mid>) {
+        for &i in inside {
+            let p = self.people[i].phone.lock().unwrap();
+            let c = p.contact(self.g_of(&p)).unwrap();
+            let texts: BTreeSet<&str> =
+                c.log.values().filter_map(Entry::text).map(|t| t.split(" changed ").next().expect("one")).collect();
+            let doubt = |e: &&Entry| matches!(e.body, Body::Note(Note::Doubt));
+            let of: Vec<Mid> = c.log.values().filter(doubt).map(|e| e.among.as_ref().unwrap().by).collect();
+            for by in &of {
+                let lacks = |(t, s): (&String, &Sent)| {
+                    let there =
+                        s.to.contains(&me[&i]) && self.people[i].since <= s.at && self.people[i].replaced < s.at;
+                    s.me == *by && !s.gone && there && !texts.contains(&t[..])
+                };
+                let all = self.sent.iter().filter(|x| lacks(*x)).count();
+                println!("{seed}: DOUBT {i} of {}, lacks {all}", by[0]);
+            }
+        }
+    }
+
     fn check(&self, seed: u64, breaks: bool) -> Vec<String> {
         let mut out = vec![];
         // Whoever is in no group has left or was removed, and doesn't wait for anything. If the one whose welcome they wait for is gone
@@ -835,6 +856,7 @@ impl World {
             out.push(format!("{seed}: {miss} say that something is missing"));
         }
         let me: HashMap<usize, Mid> = inside.iter().map(|i| (*i, self.me(*i))).collect();
+        self.doubts(seed, &inside, &me);
         for &i in &inside {
             let p = self.people[i].phone.lock().unwrap();
             let c = p.contact(self.g_of(&p)).unwrap();

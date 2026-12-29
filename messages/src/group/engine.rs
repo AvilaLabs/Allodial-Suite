@@ -42,7 +42,14 @@ const FLYING: usize = 32;
 const UNMARKED: u32 = 16;
 const RELAYS_MOST: usize = 24;
 const EPOCHS_TOLD: usize = 12;
+/// What fits into a block with its signature and a mark.
+const NEWS_MOST: usize = ROOM - MARK_ROOM - 1 - 64 - 2;
 const TRIES: u8 = 6;
+/// When two phones find that the hashes over somebody's records differ, one asks at these times after that. If they still differ after
+/// a day, something is missing that neither can find, and it is said once.
+const ASKED: [u64; 4] = [0, 3600, 4 * 3600, 12 * 3600];
+/// So often one member can bring that up for each phone of somebody, because it can be a lie.
+const DOUBTS_MOST: usize = 3;
 /// Whoever got a record without its text goes on asking for it this long, because the one who said that it is gone may have lied. One
 /// that went out without its text because the list had changed is asked for as long as records are kept.
 const BARE_TIME: u64 = DAY;
@@ -90,6 +97,13 @@ pub enum Do {
         generation: u32,
         from: u32,
         to: u32,
+    },
+    /// Somebody has other records of this phone than we do, up to this number, and nobody can say any more which. One of the two lacks
+    /// something.
+    Differs {
+        by: Mid,
+        generation: u32,
+        no: u32,
     },
     /// Somebody with the link asks to be let in. The point stands for this question.
     Asks {
@@ -216,19 +230,19 @@ struct Raw {
     stub: bool,
 }
 
-type Sum = [u8; 4];
+type Sum = [u8; 8];
 /// For each phone, how many of its records somebody has without a gap, and the hash over them if they said it.
 type Counts = BTreeMap<(Mid, u32), (u32, Option<Sum>)>;
-const FIRST_SUM: Sum = [1; 4];
+const FIRST_SUM: Sum = [1; 8];
 
 /// All zeros stand for a sum that isn't known, because what came before isn't here. Then all that follow aren't known either.
-const NO_SUM: Sum = [0; 4];
+const NO_SUM: Sum = [0; 8];
 
 fn sum(before: &Sum, d: &[u8]) -> Sum {
     if *before == NO_SUM {
         return NO_SUM;
     }
-    hash("group-sum", &[before, d])[..4].try_into().expect("4")
+    hash("group-sum", &[before, d])[..8].try_into().expect("8")
 }
 
 /// The records of one phone of one member.
@@ -301,6 +315,15 @@ impl Log {
             let s = sum(self.sums.back().unwrap_or(&self.base_sum), &all);
             self.sums.push_back(s);
         }
+    }
+
+    /// Whether a hash is one that we know to be different, with the same records after that.
+    fn knows(&self, told: &[(Mid, u32, Sum)], who: &Mid, no: u32, s: &Sum) -> bool {
+        let same = |(_, n, t): &(Mid, u32, Sum)| {
+            let next = |t: Sum, k: u32| Some(sum(&t, &self.all_of(k)?));
+            no < *n || (*n + 1..=no).try_fold(*t, next).as_ref() == Some(s)
+        };
+        told.iter().any(same) || told.iter().filter(|t| t.0 == *who).count() >= DOUBTS_MOST
     }
 
     /// Another one with this number changes the hash of all that come after it.
@@ -619,6 +642,11 @@ pub struct Group {
     cleaned: u64,
     /// What had a number that was used twice waits until then for another one.
     quiet_from: u64,
+    /// Whose hash over which phone's records differs from ours, since when, and how often we asked.
+    doubts: BTreeMap<(Mid, Mid, u32), (u64, u8)>,
+    /// Differences that were told. For each phone who had another hash, up to which number, and which one. It goes on with the records
+    /// that come after, so that a new difference shows.
+    differs: BTreeMap<(Mid, u32), Vec<(Mid, u32, Sum)>>,
     /// All others have that many of ours and we don't, and until when somebody could still give them to us.
     behind: Option<(u32, u64)>,
     dos: Vec<Do>,
@@ -689,6 +717,8 @@ impl Group {
             gap_since: None,
             cleaned: now,
             quiet_from: 0,
+            doubts: BTreeMap::new(),
+            differs: BTreeMap::new(),
             behind: None,
             dos: vec![],
             dirty: ["main".into(), "chain".into()].into(),
@@ -1938,7 +1968,10 @@ impl Group {
             let n = self.logs.get(&(e.id, e.generation)).map_or(0, Log::count);
             (n < e.upto).then_some((e.id, e.generation, n))
         };
-        News {
+        let more: Vec<_> = s.ended.iter().rev().filter_map(|e| missing(&e)).collect();
+        let turn = self.news_no as usize * 12 % more.len().max(1);
+        let more = more.iter().cycle().skip(turn).take(more.len().min(12)).copied().collect();
+        let mut news = News {
             by: self.me,
             generation: self.generation,
             clock,
@@ -1951,9 +1984,17 @@ impl Group {
             doors: self.doors.iter().rev().take(DOORS_TOLD).map(|d| door_name(&d.1)).collect(),
             counts: s.members.iter().map(count).collect(),
             bare,
-            more: s.ended.iter().rev().filter_map(|e| missing(&e)).take(12).collect(),
+            more,
+        };
+        // It has to fit into a block, also with a mark. With 50 people there is room for only some of these, and they take turns.
+        while news.write().len() > NEWS_MOST {
+            if news.bare.len() > news.more.len() {
+                news.bare.pop();
+            } else if news.more.pop().is_none() {
+                break;
+            }
         }
-        .write()
+        news.write()
     }
 
     fn news(&mut self, signature: &[u8; 64], bytes: &[u8], me: &Pair, now: u64, random: Random) -> Option<()> {
@@ -2003,7 +2044,7 @@ impl Group {
             return self.lacking(now, random);
         };
         let member = self.state().member(who).is_some();
-        let mut less = false;
+        let (mut less, mut differ, mut agree) = (false, vec![], vec![]);
         if member {
             self.ours(&has, now);
         }
@@ -2018,10 +2059,19 @@ impl Group {
                 let mine = log.sum_at(*count).unwrap_or(NO_SUM);
                 *count <= log.count() && ![mine, s].contains(&NO_SUM) && mine != s
             };
-            if sum.is_some_and(other) {
-                let from = count.saturating_sub(90).max(log.base + 1);
-                self.try_job(who, About::Sums(*m, *g, from), None);
+            let told = self.differs.get(&(*m, *g)).map_or(&[][..], |t| &t[..]);
+            match sum.filter(|s| other(*s) && !log.knows(told, who, *count, s)) {
+                Some(s) => differ.push((*m, *g, *count, s, count.saturating_sub(90).max(log.base + 1))),
+                None => agree.push((*who, *m, *g)),
             }
+        }
+        for a in agree {
+            if self.doubts.remove(&a).is_some() {
+                self.mark_dirty("main");
+            }
+        }
+        for d in differ {
+            self.doubt(who, d, now);
         }
         if less {
             self.lacking(now, random);
@@ -2032,6 +2082,21 @@ impl Group {
             let members = self.state().members.len() as u64;
             self.late.insert(*who, now + if own { below(20, random) } else { 20 + below(20 * members, random) });
         }
+    }
+
+    /// Asks somebody who has other records of a phone than we do, a few times in a day. After that it is told once and left alone, and
+    /// what came after it can be cleared away again.
+    fn doubt(&mut self, who: &Mid, (by, generation, no, theirs, from): (Mid, u32, u32, Sum, u32), now: u64) {
+        let (since, asked) = self.doubts.entry((*who, by, generation)).or_insert((now, 0));
+        if now > *since + DAY {
+            self.doubts.remove(&(*who, by, generation));
+            self.differs.entry((by, generation)).or_default().push((*who, no, theirs));
+            self.dos.push(Do::Differs { by, generation, no });
+        } else if ASKED.get(usize::from(*asked)).is_some_and(|t| *since + t <= now) {
+            *asked += 1;
+            self.job(About::Sums(by, generation, from), None);
+        }
+        self.mark_dirty("main");
     }
 
     /// Others have something that isn't here. They send it when they hear what we have.
@@ -2486,6 +2551,7 @@ impl Group {
         self.dos.extend(missing);
         let mut gone = vec![];
         for ((m, g), log) in &mut self.logs {
+            let mut told = self.differs.get_mut(&(*m, *g));
             let asked = self.heard.values().flat_map(|h| &h.news.bare).filter(|s| (s.by, s.generation) == (*m, *g));
             let ours = self.bare.keys().filter(|s| (s.by, s.generation) == (*m, *g));
             let asked = asked.chain(ours).map(|s| s.no.saturating_sub(1)).min().unwrap_or(u32::MAX);
@@ -2496,14 +2562,21 @@ impl Group {
                 (None, Some(_)) => n <= log.count(),
                 (Some(a), Some(b)) => a == b || [a, b].contains(&NO_SUM),
             };
-            let of = |h: &Option<Counts>| {
-                h.as_ref().and_then(|h| h.get(&(*m, *g))).filter(|h| same(h.0, h.1)).map_or(0, |h| h.0)
+            let known = |who: &Mid, n: u32, s: Option<Sum>| {
+                n <= log.count() && s.zip(told.as_ref()).is_some_and(|(s, t)| log.knows(t, who, n, &s))
             };
-            let all = has.iter().map(of).min().unwrap_or(u32::MAX).min(asked);
+            let of = |(who, h): (&Mid, &Option<Counts>)| {
+                let h = h.as_ref().and_then(|h| h.get(&(*m, *g)));
+                h.filter(|h| same(h.0, h.1) || known(who, h.0, h.1)).map_or(0, |h| h.0)
+            };
+            let all = others.iter().zip(&has).map(of).min().unwrap_or(u32::MAX).min(asked);
             while let Some(r) = log.raw.get(&(log.base + 1)).filter(|_| log.base < log.shown) {
                 let no = log.base + 1;
                 if no > all && r.signed.front.at + RECORDS_TIME > now {
                     break;
+                }
+                for t in told.iter_mut().flat_map(|t| t.iter_mut()).filter(|t| t.1 + 1 == no) {
+                    (t.1, t.2) = (no, sum(&t.2, &log.all_of(no).expect("just seen")));
                 }
                 log.base_sum = log.sums.pop_front().expect("one for each");
                 log.base = no;
@@ -2537,6 +2610,8 @@ impl Group {
             self.dirty.extend([format!("e/{}", hexed(id)), format!("k/{}", hexed(id))]);
         }
         self.epochs.retain(|e| !drop.contains(&e.id));
+        self.differs.retain(|l, _| self.logs.contains_key(l));
+        self.doubts.retain(|(w, m, g), _| others.contains(w) && self.logs.contains_key(&(*m, *g)));
         let left: HashSet<Eid> = self.epochs.iter().map(|e| e.id).collect();
         let unopened = self.carriers.keys().filter(|k| !left.contains(*k)).copied().collect::<Vec<_>>();
         for k in unopened.iter().take(self.carriers.len().saturating_sub(EPOCHS_MOST)).chain(&drop) {
@@ -3154,6 +3229,22 @@ impl Group {
             w.num(s.no.into());
             w.num(*since);
         }
+        w.num(self.doubts.len() as u64);
+        for ((who, m, g), (since, asked)) in &self.doubts {
+            w.raw(who);
+            w.raw(m);
+            w.num((*g).into());
+            w.num(*since);
+            w.byte(*asked);
+        }
+        w.num(self.differs.values().map(Vec::len).sum::<usize>() as u64);
+        for ((m, g), (who, no, s)) in self.differs.iter().flat_map(|(l, all)| all.iter().map(move |t| (l, t))) {
+            w.raw(m);
+            w.num((*g).into());
+            w.raw(who);
+            w.num((*no).into());
+            w.raw(s);
+        }
         w.num(self.casts.len() as u64);
         for (c, all) in &self.casts {
             w.raw(c);
@@ -3217,6 +3308,13 @@ impl Group {
         g.doors = (0..r.num()?).map(|_| Some((r.array()?, r.array()?, r.num()?))).collect::<Option<_>>()?;
         for _ in 0..r.num()? {
             g.bare.insert(Spot { by: r.array()?, generation: num(&mut r)?, no: num(&mut r)? }, r.num()?);
+        }
+        for _ in 0..r.num()? {
+            g.doubts.insert((r.array()?, r.array()?, num(&mut r)?), (r.num()?, r.byte()?));
+        }
+        for _ in 0..r.num()? {
+            let of = (r.array()?, num(&mut r)?);
+            g.differs.entry(of).or_default().push((r.array()?, num(&mut r)?, r.array()?));
         }
         for _ in 0..r.num()? {
             let c = r.array()?;

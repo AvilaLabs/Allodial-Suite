@@ -94,6 +94,8 @@ pub enum Note {
     Missed,
     /// In a group: there was something, and somebody says that it was deleted before it came here.
     Erased,
+    /// In a group: somebody has other records of one member than this phone, and nobody can say which of the two lacks something.
+    Doubt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -478,7 +480,8 @@ impl Entry {
             3 => Body::Note(Note::Restored),
             4 => Body::Note(Note::Again),
             5 => Body::Note(Note::Missed),
-            _ => Body::Note(Note::Erased),
+            6 => Body::Note(Note::Erased),
+            _ => Body::Note(Note::Doubt),
         };
         for m in &mut e.marks {
             *m = String::from_utf8(r.bytes()?.to_vec()).ok()?;

@@ -61,6 +61,8 @@ struct Somebody {
     returned: u64,
     /// When somebody last told them at a door how the group is.
     told: u64,
+    /// Of whom something may be missing.
+    doubted: Vec<Mid>,
 }
 
 struct World {
@@ -96,6 +98,8 @@ struct Spy {
     read: usize,
     /// When each record that could be opened was written, and by whom.
     saw: Vec<(u64, Spot)>,
+    /// How often somebody asked for a comparison.
+    asks: usize,
 }
 
 impl Spy {
@@ -110,6 +114,7 @@ impl Spy {
                 row.used(n, BEHIND);
                 for f in read_frames(&plain) {
                     match f {
+                        Frame::Sums { .. } => self.asks += 1,
                         Frame::First(p)
                             if p.front.spot.no > 0
                                 && !matches!(p.whole(), Some(s) if matches!(s.body, Body::Hash(..))) =>
@@ -157,6 +162,7 @@ impl Somebody {
                         println!("a stub of {:?} for {:?}", front.spot, &self.owner.point[..2]);
                     }
                 }
+                Do::Differs { by, .. } => self.doubted.push(by),
                 // One that only fills a number.
                 Do::Said { body: Some(b), .. } if b == [0] => {}
                 Do::Said { front, id, body: Some(b), twin, .. } => {
@@ -203,6 +209,7 @@ impl World {
                 phone: 0,
                 returned: 0,
                 told: 0,
+                doubted: vec![],
             })
             .collect();
         let a = &mut all[0];
@@ -956,7 +963,7 @@ impl World {
                 n.read = self.lane.len() as u64 + 2;
                 match what {
                     4 => n.counts.iter_mut().for_each(|c| c.0 = 0),
-                    5 => n.counts.iter_mut().for_each(|c| *c = (c.0 + 1000, [9; 4])),
+                    5 => n.counts.iter_mut().for_each(|c| *c = (c.0 + 1000, [9; size_of::<Sum>()])),
                     _ => (n.epochs, n.head, n.back) = (vec![[3; 8]; 12], [5; 8], vec![]),
                 }
                 vec![write_news(&group, &n.write(), me, r)]
@@ -1375,7 +1382,7 @@ fn what_differs_is_not_told_to_whoever_came_later() {
     w.calm(30);
     let (writer, asks, new) = (w.all[1].id(), w.all[2].id(), w.all[3].id());
     let g = w.all[3].group.as_ref().unwrap();
-    let mut spy = Spy { who: new, generation: 0, keys: BTreeMap::new(), read: w.lane.len(), saw: vec![] };
+    let mut spy = Spy { who: new, generation: 0, keys: BTreeMap::new(), read: w.lane.len(), ..Default::default() };
     spy.look(g, &w.lane);
     let g = w.all[0].group.as_mut().unwrap();
     let no =
@@ -1390,6 +1397,82 @@ fn what_differs_is_not_told_to_whoever_came_later() {
     assert!(w.lane.len() > before);
     spy.look(w.all[3].group.as_ref().unwrap(), &w.lane);
     assert!(!spy.saw.iter().any(|s| s.1.by == writer && s.1.no == no), "whoever came later can read it");
+}
+
+/// Two phones have different hashes over what somebody wrote, and that is so long ago that nobody can say any more what differs.
+#[test]
+fn a_difference_that_nobody_can_explain_is_told_once() {
+    let mut w = World::new(8, 4, 0);
+    w.calm(100);
+    for _ in 0..5 {
+        w.write(1);
+        w.calm(4);
+    }
+    w.quiet(40, 300);
+    let by = w.all[1].id();
+    let log = w.all[2].group.as_mut().unwrap().logs.get_mut(&(by, 0)).unwrap();
+    assert!(log.base >= 5);
+    log.base_sum[0] ^= 1;
+    log.again_from(log.base + 1);
+    let mut spy = Spy { who: by, read: w.lane.len(), ..Default::default() };
+    let start = w.lane.len();
+    let month = |w: &mut World, spy: &mut Spy| {
+        for k in 0..30 * 144 {
+            // Somebody writes now and then, as people do.
+            if k % 50 == 0 {
+                w.write(k / 50 % 4);
+            }
+            w.quiet(1, 600);
+            spy.look(w.all[0].group.as_ref().unwrap(), &w.lane);
+        }
+    };
+    month(&mut w, &mut spy);
+    let kept = |w: &World, i: usize| w.all[i].group.as_ref().unwrap().logs[&(by, 0)].raw.len();
+    println!(
+        "asked {} times in 30 days, {} blocks in all, kept {:?}",
+        spy.asks,
+        w.lane.len() - start,
+        [0, 1, 2, 3].map(|i| kept(&w, i))
+    );
+    let told: Vec<usize> = w.all.iter().map(|p| p.doubted.len()).collect();
+    assert!(spy.asks <= 24, "each of the pairs asks four times from each side at most, not {}", spy.asks);
+    assert!([0, 1, 2, 3].iter().all(|i| kept(&w, *i) < 5), "what was written after it is cleared away");
+    assert!(w.all.iter().all(|p| p.doubted.iter().all(|d| *d == by)));
+    assert_eq!((told[2], told[0] <= 1, told[3] <= 1), (1, true, true), "{told:?}");
+    println!("told {told:?}");
+    // It stays at that after a start. If one gets something new that the others lack, those are told, because its hash isn't the one
+    // they expect. It has nothing to miss itself.
+    let now = w.now;
+    w.all[2].wake(now);
+    let log = w.all[2].group.as_mut().unwrap().logs.get_mut(&(by, 0)).unwrap();
+    log.base_sum[0] ^= 2;
+    log.again_from(log.base + 1);
+    w.quiet(3 * 144, 600);
+    let again: Vec<usize> = w.all.iter().map(|p| p.doubted.len()).collect();
+    assert_eq!(again, [told[0] + 1, told[1], told[2], told[3] + 1]);
+}
+
+/// The news of a group of 50 fit into a block, whatever is missing.
+#[test]
+fn the_news_of_a_large_group_fit() {
+    let mut w = World::new(9, 50, 0);
+    let all_in = |w: &World| w.all.iter().all(|p| p.group.as_ref().is_some_and(|g| g.state().members.len() == 50));
+    for _ in 0..200 {
+        w.calm(1);
+        if all_in(&w) {
+            break;
+        }
+    }
+    assert!(all_in(&w));
+    let g = w.all[0].group.as_mut().unwrap();
+    let ids: Vec<Mid> = g.state().members.iter().map(|m| m.id).collect();
+    for (k, by) in ids.iter().enumerate() {
+        g.bare.insert(Spot { by: *by, generation: 300, no: 70_000 + k as u32 }, 1);
+    }
+    for log in g.logs.values_mut() {
+        log.base += 3_000_000;
+    }
+    assert!(g.my_news(1 << 34).len() <= NEWS_MOST);
 }
 
 /// A text that waited until every key was gone but the one of a door, where everybody can read who knows that door.
