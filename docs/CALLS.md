@@ -237,7 +237,7 @@ measures it. `cargo test -p suite-calls --test network -- --nocapture` prints al
 | 2 | Less than 1 % made up at 10 % loss | 0.03 % in a voice call, 0.53 % with video. If the losses come in pairs it is 2.9 %, which misses it |
 | 3 | Sound and picture together | always within the limits in the simulator, apart from one part in a hundred next to a download |
 | 4 | No freeze of 200 ms at 5 % loss | none at 1 %. One of 207 ms in a minute at 5 %, and three of up to 395 ms if the losses come in rows. Just missed |
-| 5 | Normal delay 2 seconds after the network fell to a sixth | about 4 seconds, with some 570 ms of the voice made up. Missed |
+| 5 | Normal delay 2 seconds after the network fell to a sixth | after about 1 second. In that second some 550 ms of the voice are made up and the picture stands still for 0.6 s |
 | 6 | 720p within a second | the first picture after about half a second, with 1080 lines at 5 Mbit/s |
 | 7 | 75 % of the network used with less than 50 ms of queue | 78 to 93 %, and 6 to 14 ms on average. At 300 kbit/s it is 38 ms |
 | 8 | Less than half a second lost in another network | 50 ms |
