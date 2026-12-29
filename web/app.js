@@ -314,11 +314,17 @@ $('#app').append(side, h('div', { id: 'top' }, h('label', { class: 'search' }, i
 
 function go(place, folder = null, from = null, kind = null) {
   leaveTime(true);
+  // Somebody who goes back to a folder from one inside of it is where they were.
+  const { view, folder: old, query } = S, box = $('#scroll'), was = view === 'files' && !query;
+  const up = was && place === 'files' && old && old !== folder && (!folder || pathAt(S.files, old, Infinity)?.some((p) => p.f.id === folder));
+  if (was) tops.set(old, box.scrollTop);
   Object.assign(S, { view: place, folder, kind, query: '', last: null });
   search.value = '';
   S.picked.clear();
   render({ from, fresh: true });
+  if (up) box.scrollTop = tops.get(folder) || 0;
 }
+const tops = new Map();
 
 /** The page of a program: its files wherever they are, and what a new one can start with. */
 const goApp = (kind) => go('app', null, null, kind);

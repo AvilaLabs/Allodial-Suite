@@ -60,6 +60,11 @@ await live('long', 7712, async (w) => {
   // Dragging: some are carried into the folder at the top.
   await a.js(`$('#scroll').scrollTop=0`); await sleep(300); await a.click(a.item('note 0004.txt')); await a.drag(a.item('note 0004.txt'), a.item('Aside')); await sleep(600);
   check('dragging moves one into a folder', await a.js(`(()=>{const f=[...S.files.values()].find((f)=>cur(f).name==='note 0004.txt');return cur(f).parent&&cur(S.files.get(cur(f).parent)).name})()`) === 'Aside'); check('and its place closes', await a.js(`${all}.length`) === N && await seen());
-  await a.js(`search.focus()`); await a.type('note 12'); await sleep(600); check('a search shows its matches', await a.js(`${all}.length`) >= 100 && await seen()); await a.key('Escape'); await sleep(400); check('and everything is back after it', await a.js(`${all}.length`) === N && await seen());
+  // Going into a folder further down and back again. A folder that somebody comes to in another way begins at its top.
+  { await a.js(`for(let i=0;i<60;i++)add('folder','zz '+String(i).padStart(2,'0'),undefined,0);render()`); await sleep(600); await still();
+    const top = await a.js(`(()=>{const e=[...${all}].find((e)=>e.of.v.name==='zz 50');e.scrollIntoView({block:'center'});return $('#scroll').scrollTop})()`); await sleep(300); await a.click(a.item('zz 50'), { times: 2 }); await sleep(400);
+    check('it goes into the folder', top > 300 && await a.js(`cur(S.files.get(S.folder)).name==='zz 50'&&$('#scroll').scrollTop===0`), top); await a.key('Backspace'); await sleep(400);
+    check('and back to where it was', await a.js(`S.folder===null&&$('#scroll').scrollTop`) === top && await inSight('zz 50') && await seen(), top); await a.js(`go('recent')`); await sleep(300); await a.js(`go('files')`); await sleep(300); check('but not from elsewhere', await a.js(`$('#scroll').scrollTop`) === 0); }
+  await a.js(`search.focus()`); await a.type('note 12'); await sleep(600); check('a search shows its matches', await a.js(`${all}.length`) >= 100 && await seen()); await a.key('Escape'); await sleep(400); check('and everything is back after it', await a.js(`${all}.length`) === N + 60 && await seen());
   await a.shot('long');
 });
