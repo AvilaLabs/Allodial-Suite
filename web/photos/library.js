@@ -61,6 +61,7 @@ class Library {
     await this.readIndex().catch(() => {});
     if (this.over) return;
     this.stop = this.drive.watch(() => this.look());
+    document.addEventListener('visibilitychange', (this.woken = () => this.work()));
     this.refresh();
     this.tidy().catch(() => {});
   }
@@ -125,7 +126,8 @@ class Library {
   get left() { return this.queue.length + this.working; }
   /** What is on the screen comes first. */
   want(items) { this.soon = new Set(items.map((i) => i.id)); }
-  next() { let i = -1; if (this.soon.size) i = this.queue.findIndex((it) => this.soon.has(it.id)); if (i < 0 && !this.paused) i = this.queue.length ? 0 : -1; return i < 0 ? null : this.queue.splice(i, 1)[0]; }
+  /** Reading thousands of pictures costs a phone its battery, so it goes on when somebody sees Photos again. */
+  next() { if (globalThis.document?.hidden) return null; let i = -1; if (this.soon.size) i = this.queue.findIndex((it) => this.soon.has(it.id)); if (i < 0 && !this.paused) i = this.queue.length ? 0 : -1; return i < 0 ? null : this.queue.splice(i, 1)[0]; }
   work() {
     while (!this.over && this.working < AT_ONCE) {
       const it = this.next();
@@ -247,7 +249,7 @@ class Library {
     return url;
   }
   async close() {
-    this.over = true; this.stop?.();
+    this.over = true; this.stop?.(); document.removeEventListener('visibilitychange', this.woken);
     for (const t of [this.looking, this.sorting, this.flushTimer]) clearTimeout(t);
     if (this.changedFacts || this.fresh.size) await this.flush().catch(() => {}); // it can be made again
     for (const u of this.urls.values()) URL.revokeObjectURL(u); for (const s of this.sharps.values()) URL.revokeObjectURL(s.url);
