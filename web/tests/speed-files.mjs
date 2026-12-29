@@ -39,7 +39,7 @@ const mails = (n) => `(async()=>{let s=5;const roll=(n)=>{s=(s+0x6d2b79f5)|0;let
   for(let i=0;i<${n};i++){const text=some(40+roll(300)),f=people[Math.floor(900*(roll(1000)/1000)**2)],subject=some(3+roll(6)),key='k'+String(i).padStart(9,'0')+roll(1e9).toString(36),about={f:[f],t:[['ana@example.org','Ana']],s:subject,p:text.slice(0,160),i:key+'@'+f[0].split('@')[1],n:3000+i,d:now-(${n}-i)*9e5};if(i%3===0&&last)about.r=[last];last=about.i;
     box.add('a',{key,about,words:wordsOf([subject,...f,text].join(' ')),letter:await pack('From: '+f[1]+' <'+f[0]+'>\\r\\nTo: Ana <ana@example.org>\\r\\nSubject: '+subject+'\\r\\nContent-Type: text/plain; charset=utf-8\\r\\n\\r\\n'+text)});box.place('a','in',i+1,key,i%20?'s':'',null,{large:true});
     if((i+1)%2000===0){box.one.state.dirty=true;await box.save(true);window.said=(i+1)+' mails'}}
-  box.one.state.dirty=true;await box.save(true);await box.close();return box.mails.size})()`;
+  box.one.state.dirty=true;await box.save(true);const all=box.mails.size;await box.close();return all})()`;
 
 /** Long work is begun and then asked about, since the browser's protocol waits for an answer for only a moment. */
 export async function long(t, js, say, ms = 1800e3) {
