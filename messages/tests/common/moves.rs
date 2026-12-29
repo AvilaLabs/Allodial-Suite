@@ -63,6 +63,8 @@ pub fn any_find(view: &[(&'static str, String)], ms: u64, below: &mut dyn FnMut(
     if !words.is_empty() {
         return words[below(words.len())].into();
     }
-    let at = ms.saturating_sub(get("began").parse().unwrap()) * 128 / 1000;
+    // Without a beginning the notes about the round are lost, and nothing can be added.
+    let Ok(began) = get("began").parse() else { return String::new() };
+    let at = ms.saturating_sub(began) * 128 / 1000;
     format!("{:08x}", (at.min(5759) as u32) << 19 | (200 + below(112) as u32) << 10 | (300 + below(300) as u32))
 }
