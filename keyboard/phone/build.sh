@@ -3,8 +3,9 @@
 #
 #   build.sh [phone|emulator]     both kinds of processor if nothing is given
 #
-# It needs the language in LANGUAGE, which keyboard/data/make.sh makes, or takes it from keyboard/data. The app is signed with KEY, which is
+# It needs the language in WORDS, which keyboard/data/SOURCES.md says how to make, or takes it from keyboard/data. The app is signed with KEY, which is
 # made here if it isn't there and is only good for trying the app out. OUT says where everything goes.
+# With TRY=1 the settings let you change what is still being tried out, and the app can be looked into with the tools for that.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK="${ANDROID_SDK:-$HOME/Android/Sdk}"
@@ -15,8 +16,8 @@ export JAVA_HOME="${JDK:-$HOME/Android/jdk21}"
 export PATH="$JAVA_HOME/bin:$PATH"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/../../target}"
 OUT="${OUT:-$CARGO_TARGET_DIR/keyboard-phone}"
-LANGUAGE="${LANGUAGE:-$HERE/../data/en_US.words}"
-[ -e "$LANGUAGE" ] || { echo "there is no language at $LANGUAGE"; exit 1; }
+WORDS="${WORDS:-$HERE/../data/en_US.words}"
+[ -e "$WORDS" ] || { echo "there is no language at $WORDS"; exit 1; }
 case "${1:-both}" in
     phone) kinds="arm64-v8a:aarch64-linux-android" ;;
     emulator) kinds="x86_64:x86_64-linux-android" ;;
@@ -30,7 +31,7 @@ cd "$OUT/work"
 # the resources, and R.java
 "$TOOLS/aapt2" compile --dir "$HERE/res" -o res.zip
 "$TOOLS/aapt2" link -o base.apk -I "$PLATFORM" --manifest "$HERE/AndroidManifest.xml" --java gen \
-    --min-sdk-version 30 --target-sdk-version 36 --version-code 1 --version-name 0.0.1 res.zip
+    --min-sdk-version 30 --target-sdk-version 36 --version-code 1 --version-name 0.0.1 ${TRY:+--debug-mode} res.zip
 
 # the code
 javac --release 17 -Xlint:all,-serial,-options,-deprecation,-this-escape -XDsuppressNotes -Werror -cp "$PLATFORM" -d classes \
@@ -56,7 +57,7 @@ cp base.apk raw.apk
 cp dex/classes.dex apk/
 cp "$HERE"/*-LICENSE.txt "$HERE/../../LICENSE" apk/assets/licenses/
 cp "$HERE/assets/emoji.txt" apk/assets/
-cp "$LANGUAGE" apk/assets/en_US.words
+cp "$WORDS" apk/assets/en_US.words
 find apk -exec touch -t 202001010000 {} +
 (cd apk && find lib assets/en_US.words -type f | sort | zip -q -X -0 ../raw.apk -@ \
     && find classes.dex assets -type f ! -name '*.words' | sort | zip -q -X -9 ../raw.apk -@)
