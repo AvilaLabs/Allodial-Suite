@@ -105,7 +105,7 @@ const Me = (() => {
     const box = h('div', { class: 'mine', role: 'dialog', 'aria-label': 'You' }, h('div', { class: 'who' }, big, h('div', { class: 'both' }, h('button', { class: 'quiet', onclick: () => pick.click() }, 'Choose a picture'), away), field),
       h('button', { class: 'string', title: 'Copy it', 'aria-label': 'Copy the string of your key', onclick: async () => { try { await navigator.clipboard.writeText(string()); toast('Copied'); } catch { toast('It can’t be copied here'); } } }, parts),
       h('p', {}, 'This belongs to your Allodial Key, and is the same on each of your computers.'),
-      h('div', { class: 'menu' }, line('Dark', darkLight, dark), line('Type $$ for ₿', () => { Coin.on = !Coin.on; }, () => Coin.on), line('Computers and your key', () => { closePopup(); go('computers'); })), pick);
+      h('div', { class: 'menu' }, line('Dark', darkLight, dark), line('Type $$ for ₿', () => { Coin.on = !Coin.on; }, () => Coin.on), line('Computers and your key', () => { closePopup(); go('computers'); }), real && line('Add a device', () => { closePopup(); Device.add(); })), pick);
     popup(face, box);
     popped.me = () => { big.replaceChildren(portrait()); away.hidden = !now.picture?.[1]; };
     popped.me();

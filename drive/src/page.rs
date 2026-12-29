@@ -263,6 +263,8 @@ files! {
     "drafts.js" SCRIPT;
     "real.js" SCRIPT;
     "apps.js" SCRIPT;
+    "device.js" SCRIPT;
+    "device.css" "text/css; charset=utf-8";
     "app.js" SCRIPT;
 }
 
