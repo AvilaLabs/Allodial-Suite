@@ -89,6 +89,8 @@ pub struct Ear {
     lately: Lateness,
     /// How much longer the voice waits so that the picture can keep up.
     pub hold: Time,
+    /// How much sound is decoded ahead of time. More than usual is for programs that can't come for it often.
+    pub ahead: usize,
     rest: u8,
     pub heard: u64,
     /// Pieces of 10 ms that were played, that were made up because a frame was lost or late, and that were made shorter or longer.
@@ -111,6 +113,7 @@ impl Default for Ear {
             late: Lateness { steps: [0.0; 120], new: 0.006 },
             lately: Lateness { steps: [0.0; 120], new: 0.02 },
             hold: 0,
+            ahead: AHEAD,
             rest: 0,
             heard: 0,
             played: 0,
@@ -175,7 +178,10 @@ impl Ear {
     /// How long frames should wait.
     pub fn aim(&self) -> Time {
         // When it has become calm there is no need to wait for long as before.
-        self.late.best().min(self.lately.best() + 50 * MS) + 10 * MS + self.hold
+        self.late.best().min(self.lately.best() + 50 * MS)
+            + 10 * MS
+            + self.hold
+            + (self.ahead.saturating_sub(AHEAD) * 1000 / 48) as Time
     }
 
     /// The next frame to decode, if one is needed now.
@@ -188,7 +194,7 @@ impl Ear {
             }
             self.started = true;
         }
-        if self.sound.len() + self.owed * FRAME >= AHEAD {
+        if self.sound.len() + self.owed * FRAME >= self.ahead.max(AHEAD) {
             return None;
         }
         if let Some(f) = self.frames.remove(&next) {
@@ -232,6 +238,11 @@ impl Ear {
         for _ in 0..n {
             self.sound.push_back(e.next());
         }
+    }
+
+    /// Whether sound for the next 10 ms is here. If not, it may still be with the decoder.
+    pub fn is_ready(&self) -> bool {
+        self.sound.len() >= TICK || self.owed == 0
     }
 
     /// 10 ms for the speaker.

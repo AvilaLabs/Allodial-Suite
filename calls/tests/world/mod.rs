@@ -1,5 +1,8 @@
 //! Two phones, a host and the networks between them, all made up, in made up time. A minute of a call takes about a second.
 
+// Each of the tests uses another part of it.
+#![allow(dead_code)]
+
 use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::net::SocketAddr;
 use suite_calls::call::{Call, State, Way};
@@ -68,15 +71,26 @@ struct Pipe {
     last: Time,
     bad: bool,
     wander: f64,
+    /// Until when somebody else's packets wait behind ours, if ours go first.
+    behind: Time,
 }
 
 impl Pipe {
     fn new(line: Line) -> Pipe {
-        Pipe { line, free: 0, last: 0, bad: false, wander: 0.0 }
+        Pipe { line, free: 0, last: 0, bad: false, wander: 0.0, behind: 0 }
     }
 
     fn rate(&self, now: Time) -> f64 {
         self.line.rate.iter().rev().find(|r| r.0 <= now).expect("there is one").1
+    }
+
+    /// The same for somebody else's, if ours go first.
+    fn pass_behind(&mut self, now: Time, size: usize) -> Option<Time> {
+        if self.behind > now + self.line.queue {
+            return None;
+        }
+        self.behind = self.behind.max(now).max(self.free) + (size as f64 * 8e6 / self.rate(now)) as Time;
+        Some(self.behind + self.line.delay)
     }
 
     /// When a packet arrives, if it does.
@@ -86,7 +100,11 @@ impl Pipe {
             return None;
         }
         let rate = self.rate(now);
-        self.free = self.free.max(now) + (size as f64 * 8e6 / rate) as Time;
+        let takes = (size as f64 * 8e6 / rate) as Time;
+        self.free = self.free.max(now) + takes;
+        if self.behind > now {
+            self.behind += takes;
+        }
         let l = &self.line;
         let change = if self.bad { 1.0 / l.row } else { l.loss / (l.row * (1.0 - l.loss)) };
         if d.part() < change {
@@ -181,6 +199,8 @@ pub struct Plan {
     pub thrifty: bool,
     /// Somebody else uses the first phone's line from then on.
     pub load: Option<(Time, Time)>,
+    /// The line lets our packets go first, as Wi-Fi does with marked ones.
+    pub first: bool,
     /// The first phone goes to another network.
     pub moves: Option<Time>,
 }
@@ -198,6 +218,7 @@ impl Plan {
             layers: true,
             thrifty: false,
             load: None,
+            first: false,
             moves: None,
         }
     }
@@ -360,7 +381,6 @@ impl World {
     }
 
     /// Prints what happened, ten times a second.
-    #[allow(dead_code)]
     pub fn trace(&self, from: Time, to: Time) {
         let (a, b) = (&self.phones[0], &self.phones[1]);
         let at = |v: &[(Time, Time)], t: Time| v.iter().rev().find(|x| x.0 <= t).map_or(0, |x| x.1);
@@ -481,16 +501,25 @@ impl World {
         while l.flying < l.window {
             l.flying += 1.0;
             let p = self.pipes.get_mut(&(0, 2)).unwrap();
-            match p.pass(now, 1500, &mut self.dice) {
+            let passed = if self.plan.first { p.pass_behind(now, 1500) } else { p.pass(now, 1500, &mut self.dice) };
+            match passed {
                 Some(at) => l.back.push_back((at + 15 * MS, true)),
                 None => {
                     // It is noticed after a round.
-                    l.back.push_back((now.max(p.free) + 40 * MS, false));
+                    l.back.push_back((now.max(p.free).max(p.behind) + 40 * MS, false));
                     break;
                 }
             }
         }
         l.back.make_contiguous().sort_unstable();
+    }
+
+    /// How long the queue in the first phone's line was, on average.
+    pub fn line(&self, from: Time, to: Time) -> Time {
+        let (p, zero) = (&self.phones[0], self.phones[1].begun);
+        let all: Vec<Time> =
+            p.seen.truth.iter().filter(|v| (zero + from..zero + to).contains(&v.0)).map(|v| v.1).collect();
+        all.iter().sum::<Time>() / all.len().max(1) as Time
     }
 
     /// What the second phone got from one time of the talk to another.

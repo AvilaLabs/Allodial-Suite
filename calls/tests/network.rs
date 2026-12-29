@@ -60,14 +60,23 @@ fn a_video_call() {
 #[test]
 fn others_on_the_same_line() {
     println!("{}", Sum::HEAD);
-    for (name, rate) in [("3 Mbit/s, somebody loads a file", 3e6), ("10 Mbit/s, somebody loads a file", 10e6)] {
-        let mut w = World::new(Plan { load: Some((10 * SECOND, 50 * SECOND)), ..Plan::new(rate, 40 * MS) });
+    for (name, rate, first) in [
+        ("3 Mbit/s, somebody loads a file", 3e6, false),
+        ("10 Mbit/s, somebody loads a file", 10e6, false),
+        ("10 Mbit/s, we go first", 10e6, true),
+    ] {
+        let mut w = World::new(Plan { load: Some((10 * SECOND, 50 * SECOND)), first, ..Plan::new(rate, 40 * MS) });
         for (what, from, to) in [("before", 4, 10), ("beside", 14, 50), ("after", 54, 70)] {
             w.talk(to * SECOND);
             let s = w.sum(from * SECOND, to * SECOND);
-            println!("{}", s.row(&format!("{name}: {what}")));
+            println!(
+                "{}   {} ms of it in the line",
+                s.row(&format!("{name}: {what}")),
+                w.line(from * SECOND, to * SECOND) / MS
+            );
             // It keeps a part, and doesn't take all.
             assert!(s.bits > rate * 0.1 && s.made < 4.0, "{s:?}");
+            assert!(!first || s.voice < 200 && s.freezes == 0, "{s:?}");
         }
         let other = w.other as f64 * 8.0 / 40.0;
         println!("the other one got {:.1} Mbit/s", other / 1e6);
@@ -178,14 +187,14 @@ fn directly_and_back() {
     println!("{}", w.sum(5 * SECOND, 10 * SECOND).row("directly"));
     assert!(w.phones.iter().all(|p| p.call.numbers(w.now).direct));
     w.talk(30 * SECOND);
-    println!("{}", w.sum(16 * SECOND, 20 * SECOND).row("around the time it breaks"));
+    println!("{}", w.sum(15 * SECOND, 22 * SECOND).row("around the time it breaks"));
     println!("{}", w.sum(22 * SECOND, 30 * SECOND).row("through the host again"));
     if std::env::var("TRACE").is_ok() {
-        w.trace(19 * SECOND, 30 * SECOND);
+        w.trace(16 * SECOND, 24 * SECOND);
     }
     assert!(w.phones.iter().all(|p| !p.call.numbers(w.now).direct));
     println!("{} ms of the voice were made up", w.phones[1].seen.made.last().unwrap().1 * 10);
-    assert!(w.phones[1].seen.made.last().unwrap().1 < 60);
+    assert!(w.phones[1].seen.made.last().unwrap().1 < 30);
 }
 
 #[test]

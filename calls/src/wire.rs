@@ -182,7 +182,7 @@ impl Part {
             1 => {
                 let [a, b, c] = r.array()?;
                 let (n, len) = (r.byte()?, r.byte()?);
-                if n == 0 || n > 8 || len == 0 {
+                if n == 0 || n > 12 || len == 0 {
                     return None;
                 }
                 let frames = (0..n).map(|_| r.raw(len.into()).map(<[u8]>::to_vec)).collect::<Option<_>>()?;

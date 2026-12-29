@@ -29,8 +29,8 @@ pub trait Control: Send {
     fn group(&mut self, _now: Time) -> Option<(u32, f64, usize)> {
         None
     }
-    /// The way there is another one now.
-    fn moved(&mut self, _now: Time) {}
+    /// The way there is another one now. `known` is what it could take not long ago.
+    fn moved(&mut self, _now: Time, _known: Option<f64>) {}
     /// The most that may be used.
     fn limit(&mut self, _most: f64) {}
     /// Time spent in the queue, for the page with numbers.
@@ -360,9 +360,9 @@ impl Control for Rate {
         Some((self.groups, rate, count))
     }
 
-    fn moved(&mut self, now: Time) {
+    fn moved(&mut self, now: Time, known: Option<f64>) {
         let (most, groups) = (self.most, self.groups);
-        let rate = self.rate.min(1_000_000.0);
+        let rate = self.rate.min(known.map_or(1_000_000.0, |r| r * 0.7)).max(self.least);
         *self = Rate::new(self.least, most);
         (self.rate, self.groups, self.changed) = (rate, groups, now);
         self.climb = Some((rate * 1.5).max(1_200_000.0));

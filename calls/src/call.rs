@@ -22,6 +22,10 @@ pub const RINGS: Time = 45 * SECOND;
 const GIVE_UP: Time = 20 * SECOND;
 /// The voice comes every 20 ms, so after this something is wrong with the way.
 const SILENT: Time = 400 * MS;
+/// Five packets of the voice in a row are missing. From then on it goes both ways, until it is clear which one works.
+const LAPSE: Time = 100 * MS;
+/// So many of the last frames go along then, so that nothing said in the meantime is missing.
+const KEPT: usize = 11;
 const STORE: usize = 512;
 /// The most that is used through the server, directly, and when saving data.
 const MOST_RELAY: f64 = 4_000_000.0;
@@ -139,6 +143,10 @@ struct Path {
     next: Time,
     /// Tests to an address that has never answered.
     vain: u32,
+    /// Packets that came this way since the last one on the way in use, and when the first of them did.
+    alone: (u32, Time),
+    /// The rate when it was last in use.
+    rate: Option<(f64, Time)>,
 }
 
 /// So many tests to one address that never answers are sent quickly, and to all such addresses together. Somebody could name an address that
@@ -148,7 +156,7 @@ const VAIN_ALL: f64 = 150.0;
 
 impl Path {
     fn new(to: Way) -> Path {
-        Path { to, heard: 0, round: None, tests: VecDeque::new(), good: 0, next: 0, vain: 0 }
+        Path { to, heard: 0, round: None, tests: VecDeque::new(), good: 0, next: 0, vain: 0, alone: (0, 0), rate: None }
     }
 }
 
@@ -182,6 +190,9 @@ pub struct Call {
     their_places: bool,
     mirror: Option<SocketAddr>,
     both_until: Time,
+    /// The way in use has gone silent, and until when frames of the voice from before that go along.
+    lapse: bool,
+    refill: Time,
     moved: Time,
     // Notes.
     notes: VecDeque<(u32, Vec<u8>, Time)>,
@@ -285,6 +296,8 @@ impl Call {
             their_places: false,
             mirror: None,
             both_until: 0,
+            lapse: false,
+            refill: 0,
             moved: now,
             notes: VecDeque::new(),
             note: 0,
@@ -518,7 +531,7 @@ impl Call {
             t.2 = 0;
         }
         for p in &mut self.paths {
-            (p.good, p.next, p.vain) = (0, 0, 0);
+            (p.good, p.next, p.vain, p.rate) = (0, 0, 0, None);
             p.tests.clear();
         }
         self.mirror = None;
@@ -531,10 +544,13 @@ impl Call {
     fn use_path(&mut self, i: usize, now: Time) {
         if i != self.path {
             // It has to show again that it works before it is used again.
-            self.paths[self.path].good = 0;
+            let old = &mut self.paths[self.path];
+            (old.good, old.rate) = (0, Some((self.control.rate(), now)));
             self.path = i;
+            self.paths.iter_mut().for_each(|p| p.alone = (0, now));
             self.both_until = now + 500 * MS;
-            self.control.moved(now);
+            let known = self.paths[i].rate.filter(|r| now < r.1 + 600 * SECOND).map(|r| r.0);
+            self.control.moved(now, known);
             self.limits();
             if let Some(r) = self.paths[i].round {
                 self.round = r;
@@ -562,6 +578,18 @@ impl Call {
         if self.began.is_some() && (quiet || now > self.last + SILENT / 2 || waited > 80 * MS) {
             self.both_until = self.both_until.max(now + 500 * MS);
         }
+        // Their reports come with the voice, so it shows as quickly if only our packets don't arrive.
+        let pause = LAPSE + if self.is_thrifty() { 40 * MS } else { 0 };
+        let silent =
+            |last: Time| self.began.is_some_and(|b| now > last.max(b + SECOND).max(self.moved + SECOND) + pause);
+        let lapse = self.path > 0 && (silent(self.paths[self.path].heard) || silent(self.acked));
+        if lapse {
+            self.both_until = self.both_until.max(now + 500 * MS);
+            if !self.lapse {
+                self.refill = now + 250 * MS;
+            }
+        }
+        self.lapse = lapse;
         let away = !self.relayed() && !quiet && now > self.both_until;
         if let (Some((t, count, next, answered)), Some(p)) = (&mut self.ticket, self.paths.first()) {
             let new = *answered <= self.moved;
@@ -622,6 +650,13 @@ impl Call {
             if let Some(i) = best.filter(|i| self.paths[*i].round.is_some_and(|r| r < relay + 30 * MS)) {
                 self.use_path(i, now);
             }
+        } else if self.paths[0].alone.0 >= 3 && lapse && now > self.paths[0].alone.1 + 40 * MS {
+            // The voice comes through the host and not directly any more. After a pause of the whole network both would come at once.
+            // Most of the last pictures are lost, so a new whole one is quicker than all of them again.
+            self.use_path(0, now);
+            self.again.clear();
+            self.fresh.clear();
+            (self.whole, self.base) = (true, None);
         } else if quiet || waited > 250 * MS {
             // Whatever works, and if nothing is known to, the host.
             self.use_path(best.filter(|i| *i != self.path).unwrap_or(0), now);
@@ -666,6 +701,12 @@ impl Call {
             self.paths.len() - 1
         });
         self.paths[path].heard = now;
+        if path == self.path {
+            self.paths.iter_mut().for_each(|p| p.alone = (0, now));
+        } else {
+            let a = &mut self.paths[path].alone;
+            *a = (a.0 + 1, if a.0 == 0 { now } else { a.1 });
+        }
         self.arrive(n, now);
         if b.len() > 500 {
             self.much_comes = now;
@@ -911,7 +952,8 @@ impl Call {
         }
         while let Some(v) = self.voices.pop_front() {
             // While pictures come there is more to tell, and it goes along here instead of in packets of its own.
-            let full = now < self.much_comes + SECOND && (self.hurry || now >= self.report_at + 35 * MS);
+            let room = matches!(&v, Part::Voice { frames, .. } if frames.len() < KEPT);
+            let full = room && now < self.much_comes + SECOND && (self.hurry || now >= self.report_at + 35 * MS);
             let parts = [Some(v), self.report_now(now, if full { TOLD } else { TOLD_SHORT }).map(Part::Report)];
             let parts: Vec<Part> = parts.into_iter().flatten().collect();
             self.all_ways(&parts, now, &mut out);
@@ -1026,7 +1068,7 @@ impl Call {
         let mut slot = if frame.len() < size { [&[frame.len() as u8][..], frame].concat() } else { vec![0] };
         slot.resize(size, 0);
         self.said.push_front(slot);
-        self.said.truncate(8);
+        self.said.truncate(KEPT);
         let no = self.voice;
         self.voice += 1;
         let pairs = self.is_thrifty();
@@ -1035,6 +1077,7 @@ impl Call {
         }
         let each = if pairs { 2 } else { 1 };
         let count = each * (1 + if self.means.copies { self.copies } else { 0 });
+        let count = if self.now < self.refill { KEPT } else { count };
         let frames: Vec<Vec<u8>> = self.said.iter().take(count).take_while(|s| s.len() == size).cloned().collect();
         self.voices.push_back(Part::Voice { no, frames });
         // A program that was stopped for a while doesn't pour out what it has.
