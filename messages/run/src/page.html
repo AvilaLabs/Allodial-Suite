@@ -369,6 +369,7 @@ function key(name, kind, tap) {
   b.textContent = name; b.className = kind; b.onclick = tap;
   $('keys').append(b);
 }
+let sided = '';
 const ENDS = {missed: 'No answer', declined: 'Declined', busy: 'In another call', failed: 'Not reached', talked: 'Call ended'};
 function show(s) {
   const was = now.state;
@@ -378,13 +379,15 @@ function show(s) {
   $('people').hidden = !!s.state; $('call').hidden = !s.state;
   if (!s.state) return;
   $('name').textContent = s.name;
-  $('state').textContent = {calling: 'Calling', rings: 'Ringing', incoming: s.video ? 'Video call' : 'Voice call', talking: s.weak ? 'Weak connection' : s.their_muted
-    ? 'Their microphone is off' : '', over: ENDS[s.why] + (s.trouble ? '. ' + s.trouble : '')}[s.state];
+  $('state').textContent = {calling: 'Calling', rings: 'Ringing', incoming: s.video ? 'Video call' : 'Voice call', talking: s.held ? 'On hold' : s.their_held ? 'They put the call on hold' : s.gone ? 'Reconnecting' : s.weak ? 'Weak connection'
+    : s.their_weak ? 'Their connection is weak' : s.their_muted ? 'Their microphone is off' : '', over: ENDS[s.why] + (s.trouble ? '. ' + s.trouble : '')}[s.state];
   works.forEach(w => w.postMessage({thrifty: s.thrifty, turn: s.their_turn}));
   if (s.state === 'talking' && !began && media) begin();
   $('theirs').hidden = !(s.state === 'talking' && s.their_picture);
   $('call').className = $('theirs').hidden ? '' : 'seen';
-  const kind = s.state + s.muted + s.video;
+  const x = s.side && s.side.state !== 'over' ? s.side : null;
+  if (x) $('state').textContent += (x.state === 'incoming' ? '. ' + x.name + ' is calling' : '. ' + x.name + ' is on hold');
+  const kind = s.state + s.muted + s.video + s.held + (x ? x.id + x.state : '');
   if (kind !== shown) {
     shown = kind;
     $('keys').replaceChildren();
@@ -394,9 +397,16 @@ function show(s) {
       key('Answer', 'go', () => answer(s.video));
     } else if (s.state !== 'over') {
       key(s.muted ? 'Microphone on' : 'Microphone off', '', () => does('call-mute', s.muted ? 0 : 1));
+      if (x && x.state === 'incoming') {
+        key('Decline ' + x.name, 'no', () => does('call-side-end'));
+        key('Hold and answer', 'go', () => does('call-swap'));
+        key('End and answer', '', () => does('call-swap', 1));
+      } else if (x) key('Switch', '', () => does('call-swap'));
+      else if (s.state === 'talking') key(s.held ? 'Go on' : 'Hold', '', () => does('call-hold', s.held ? 0 : 1));
       key('Hang up', 'no', () => does('call-end'));
     }
   }
+  if (x && x.state === 'incoming' && (!sided || sided !== x.id)) { sided = x.id; does('call-rings'); }
   if (s.state === 'over' && was !== 'over') { close(); setTimeout(() => does('call-seen'), test ? 200 : 2000); }
   // Now somebody can see it, and the caller is told.
   if (s.state === 'incoming' && was !== 'incoming') does('call-rings');

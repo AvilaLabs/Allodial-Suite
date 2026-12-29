@@ -161,3 +161,27 @@ fn the_keys_stay_the_same_and_belong_to_one_person() {
     assert!(guard::door(&p).is_err());
     std::fs::remove_dir_all(p).unwrap();
 }
+
+/// During a call files go slowly, and what a conversation needs doesn't.
+#[test]
+fn files_make_room() {
+    let (p, way) = start("room");
+    let h = guard::at(way);
+    let body = vec![0x31; 1 << 20];
+    let name = sha256(&body);
+    guard::pace(Some(1 << 20));
+    let start = std::time::Instant::now();
+    h.put_piece(name, &body).unwrap();
+    let there = start.elapsed();
+    assert_eq!(h.get_piece(name).unwrap().unwrap(), body);
+    let back = start.elapsed() - there;
+    let start = std::time::Instant::now();
+    for i in 0..50 {
+        h.put_block([7; 32], [8; 32], i, &[0x5a; BLOCK]).unwrap();
+    }
+    let small = start.elapsed();
+    guard::pace(None);
+    println!("{there:?} {back:?} {small:?}");
+    assert!(there.as_millis() > 900 && back.as_millis() > 900 && small.as_millis() < 900);
+    std::fs::remove_dir_all(p).unwrap();
+}

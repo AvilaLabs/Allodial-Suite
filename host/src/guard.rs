@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use suite_core::host::Host;
@@ -208,8 +209,7 @@ fn read(s: &mut TcpStream, ends: &mut Ends, most: usize) -> std::io::Result<Opti
     }
     s.read_exact(&mut head[1..])?;
     let coming = ends.head(&head, most).ok_or_else(bad)?;
-    let mut sealed = Vec::new();
-    s.take(coming.sealed as u64).read_to_end(&mut sealed)?;
+    let sealed = read_slowly(s, coming.sealed)?;
     ends.body(&coming, &sealed).map(Some).ok_or_else(bad)
 }
 
@@ -227,6 +227,56 @@ pub(crate) fn read_shared(s: &mut TcpStream, ends: &Mutex<Ends>, most: usize) ->
     s.take(coming.sealed as u64).read_to_end(&mut sealed)?;
     let b = keys().body(&coming, &sealed);
     b.map(Some).ok_or_else(bad)
+}
+
+/// How many bytes a second large messages of this program may take, or 0 for as many as there is room for.
+static PACE: AtomicU64 = AtomicU64::new(0);
+/// Everything a conversation needs is smaller than this and isn't slowed down.
+const SMALL: usize = 16 << 10;
+const STEP: usize = 8 << 10;
+
+/// Slows down files while something else needs the network more, like a call. `None` ends it.
+pub fn pace(bytes: Option<u64>) {
+    PACE.store(bytes.unwrap_or(0), Ordering::Relaxed);
+}
+
+pub fn is_paced() -> bool {
+    PACE.load(Ordering::Relaxed) > 0
+}
+
+/// Waits as long as so many bytes should take.
+fn rest(bytes: usize) {
+    let pace = PACE.load(Ordering::Relaxed);
+    if pace > 0 {
+        std::thread::sleep(Duration::from_secs_f64(bytes as f64 / pace as f64).min(Duration::from_secs(2)));
+    }
+}
+
+fn write_slowly(s: &mut TcpStream, b: &[u8]) -> std::io::Result<()> {
+    if b.len() <= SMALL {
+        return s.write_all(b);
+    }
+    for part in b.chunks(STEP) {
+        s.write_all(part)?;
+        rest(part.len());
+    }
+    Ok(())
+}
+
+/// If this reads slowly, the other side can only send slowly.
+fn read_slowly(s: &mut TcpStream, sealed: usize) -> std::io::Result<Vec<u8>> {
+    let mut all = Vec::new();
+    while all.len() < sealed {
+        let some = if sealed <= SMALL { sealed } else { STEP.min(sealed - all.len()) };
+        let got = s.take(some as u64).read_to_end(&mut all)?;
+        if got < some {
+            break;
+        }
+        if sealed > SMALL {
+            rest(got);
+        }
+    }
+    Ok(all)
 }
 
 // ---- the program's end --------------------------------------------------------------------------------
@@ -349,7 +399,7 @@ impl Line {
     }
 
     fn once((s, ends): &mut (TcpStream, Ends), body: &[u8]) -> std::io::Result<Vec<u8>> {
-        s.write_all(&ends.write(body))?;
+        write_slowly(s, &ends.write(body))?;
         read(s, ends, LONGEST)?.ok_or_else(|| ErrorKind::UnexpectedEof.into())
     }
 }

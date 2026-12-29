@@ -76,7 +76,8 @@ fn live(app: Arc<App>, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<(u32, u
                     assert_eq!(b.len(), 961);
                     break;
                 }
-                assert_eq!(b.len(), 61);
+                // Whoever has turned off the microphone sends the frame that stands for silence.
+                assert!(b.len() == 61 || b[1..] == [0xf8, 0xff, 0xfe]);
                 heard += 1;
                 a = call(&[b"call-hear", b"sound", &[1; 1920], b"20000"]);
             }
@@ -396,8 +397,16 @@ fn a_message_at_once() {
     std::thread::sleep(Duration::from_secs(31));
     a.call(&["write", "1", &"long ".repeat(800), "", "0", "0"]).unwrap();
     b.until(&["state"], "\"coming\":true");
-    b.call(&["turn"]).unwrap();
-    b.until(&["talk", "1"], "long long");
+    // It is in several blocks, and the last one may not be there when the phone looks for the first time.
+    for _ in 0..10 {
+        b.call(&["turn"]).unwrap();
+        b.call(&["rested", "5000"]).unwrap();
+        if b.call(&["talk", "1"]).unwrap().contains("long long") {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    assert!(b.call(&["talk", "1"]).unwrap().contains("long long"));
     assert!(!b.call(&["state"]).unwrap().contains("\"coming\":true"));
     a.0.stop();
     b.0.stop();
@@ -433,5 +442,91 @@ fn now_and_then_nothing_rings() {
     assert!(silent);
     a.0.stop();
     b.0.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A second person calls while two are talking. One of the two calls waits, they change places, and in the end the first one goes on.
+#[test]
+fn a_second_call() {
+    let root = std::env::temp_dir().join(format!("second-{}", std::process::id()));
+    let (a, b) = two(&root, false);
+    let c = One::new(&root, "c");
+    let code = std::fs::read_to_string(root.join("code")).unwrap();
+    c.call(&["setup", "2", &code, "1", "Cem"]).unwrap();
+    for _ in 0..3 {
+        c.call(&["approve"]).unwrap();
+    }
+    c.call(&["invite", "Ben"]).unwrap();
+    let letters = field(&c.call(&["state"]).unwrap(), "letters")[0].to_string();
+    b.call(&["accept", &letters, "Cem"]).unwrap();
+    for o in [&b, &c] {
+        let end = Instant::now() + Duration::from_secs(40);
+        let all = if std::ptr::eq(o, &b) { 2 } else { 1 };
+        while o.call(&["state"]).unwrap().matches("\"standing\":\"connected\",").count() < all {
+            assert!(Instant::now() < end, "they don't get to know each other");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let now = |o: &One, what: &str| o.until(&["call-state", "0", "0"], what);
+
+    a.call(&["call-start", "1", "0"]).unwrap();
+    b.rings();
+    b.call(&["call-answer"]).unwrap();
+    a.state("talking");
+    b.state("talking");
+    b.call(&["call-mute", "1"]).unwrap();
+    // The second one rings beside the first and doesn't disturb it.
+    c.call(&["call-start", "1", "1"]).unwrap();
+    let s = now(&b, "\"side\":{\"state\":\"incoming\"");
+    assert!(
+        s.starts_with("{\"version\"") && field(&s, "state")[0] == "talking" && s.contains("\"name\":\"Cem\""),
+        "{s}"
+    );
+    b.call(&["call-rings"]).unwrap();
+    c.state("rings");
+    b.call(&["call-swap"]).unwrap();
+    c.state("talking");
+    now(&a, "\"their_held\":true");
+    // Whoever had turned off the microphone isn't heard in the other call either.
+    now(&c, "\"their_muted\":true");
+    let s = now(&b, "\"side\":{\"state\":\"talking\"");
+    assert_eq!(field(&s, "name"), ["Cem", "Ana"]);
+    b.call(&["call-swap"]).unwrap();
+    now(&a, "\"their_held\":false");
+    now(&c, "\"their_held\":true");
+    // The one in front hangs up, and the one that waited goes on by itself.
+    a.call(&["call-end"]).unwrap();
+    b.state("over");
+    b.call(&["call-seen"]).unwrap();
+    now(&c, "\"their_held\":false");
+    let s = b.state("talking");
+    assert!(s.contains("\"name\":\"Cem\"") && !s.contains("side"), "{s}");
+    // Ben calls Ana, and Cem waits. Then Cem gives up waiting.
+    std::thread::sleep(Duration::from_secs(3));
+    let _ = a.call(&["call-seen"]);
+    b.call(&["call-start", "1", "0"]).unwrap();
+    now(&c, "\"their_held\":true");
+    a.rings();
+    a.call(&["call-answer"]).unwrap();
+    b.state("talking");
+    c.call(&["call-end"]).unwrap();
+    now(&b, "\"gone\":false,\"held\":false,\"their_held\":false,\"sound\"");
+    let end = Instant::now() + Duration::from_secs(20);
+    while b.call(&["call-state", "0", "0"]).unwrap().contains("side") {
+        assert!(Instant::now() < end, "the second call stays");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // One is ended by answering the other.
+    c.call(&["call-seen"]).unwrap();
+    c.call(&["call-start", "1", "0"]).unwrap();
+    now(&b, "\"side\":{\"state\":\"incoming\"");
+    b.call(&["call-swap", "1"]).unwrap();
+    assert!(a.state("over").contains("\"why\":\"talked\""));
+    c.state("talking");
+    let all = b.call(&["calls"]).unwrap();
+    assert_eq!(field(&all, "id").len(), 4, "{all}");
+    for o in [&a, &b, &c] {
+        o.0.stop();
+    }
     std::fs::remove_dir_all(&root).unwrap();
 }

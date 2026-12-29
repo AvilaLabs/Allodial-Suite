@@ -20,7 +20,7 @@ use suite_calls::MS;
 use suite_core::crypto::{sha256, BLOCK};
 use suite_core::tunnel;
 use suite_host::calls as desk;
-use suite_host::guard::Line;
+use suite_host::guard::{self, Line};
 use suite_messages::bell::{Ended, Rang};
 use suite_messages::turn::Keep;
 use suite_messages::what::Id;
@@ -94,6 +94,8 @@ struct Live {
 #[derive(Default)]
 struct Room {
     live: Option<Live>,
+    /// A second call beside it, which rings or waits.
+    side: Option<Live>,
     trial: Option<Trial>,
     desk: Option<Arc<Desk>>,
     can: Vec<Can>,
@@ -101,6 +103,60 @@ struct Room {
     /// Goes up when something changes that can be seen.
     version: u64,
     last: String,
+}
+
+impl Live {
+    fn is_over(&self) -> bool {
+        matches!(self.call.state(), State::Over(_))
+    }
+}
+
+impl Room {
+    fn find(&mut self, id: &Id) -> Option<&mut Live> {
+        [&mut self.live, &mut self.side].into_iter().flatten().find(|l| l.id == *id)
+    }
+
+    fn busy(&self) -> bool {
+        [&self.live, &self.side].into_iter().flatten().any(|l| !l.is_over())
+    }
+
+    /// The first call is gone, and the other one takes its place.
+    fn next(&mut self) {
+        self.live = self.side.take().filter(|l| !l.is_over());
+        if let Some(l) = &mut self.live {
+            l.call.hold(false);
+        }
+    }
+
+    /// Files are fetched and sent at a part of what the call has found room for, so that they don't push it aside. If it is going badly, they
+    /// nearly stop.
+    fn pace_files(&self, now: u64) {
+        let talks = self.live.as_ref().filter(|l| l.call.state() == State::Talking);
+        guard::pace(talks.map(|l| {
+            let n = l.call.numbers(now);
+            let room = (n.rate * 0.4 / 8.0) as u64;
+            if n.weak || n.queue > 100 * MS {
+                10_000
+            } else {
+                room.clamp(40_000, 500_000)
+            }
+        }));
+    }
+
+    /// The two change places, and the one that was in front waits.
+    fn swap(&mut self) {
+        let muted = self.live.as_ref().is_some_and(|l| l.call.muted);
+        std::mem::swap(&mut self.live, &mut self.side);
+        if let Some(l) = &mut self.side {
+            l.call.hold(true);
+            // The camera is off until somebody turns it on in the other call.
+            l.call.show_picture(false, 0);
+        }
+        if let Some(l) = &mut self.live {
+            l.call.hold(false);
+            l.call.mute(muted);
+        }
+    }
 }
 
 /// Where packets of a call may come in.
@@ -289,6 +345,16 @@ impl Calls {
         let ring = Ring::read(&rang.ring);
         let mut r = lock(&self.room);
         let mut answer = false;
+        let gone = |l: &Live| l.call.state() == State::Incoming || l.call.silent(self.now()) > 2000 * MS;
+        if let Some(l) = r.side.take_if(|l| l.n == rang.n && !l.is_over() && gone(l)) {
+            // They call anew, and the call that waited here is left.
+            self.written(d, &l);
+        }
+        let free = r.side.as_ref().is_none_or(|l| l.is_over() && l.told);
+        let talks = r.live.as_ref().is_some_and(|l| l.call.state() == State::Talking && l.n != rang.n);
+        if talks && free {
+            return self.incoming_now(r, d, rang, ring, false, true);
+        }
         if let Some(l) = r.live.as_ref().filter(|l| !matches!(l.call.state(), State::Over(_))) {
             let waits = l.caller && matches!(l.call.state(), State::Calling | State::Rings);
             // Whoever calls anew has left the last call, also if that hasn't been heard here yet.
@@ -298,11 +364,9 @@ impl Calls {
                 _ => false,
             };
             if l.n == rang.n && left {
-                let (id, how) = (l.id, if l.call.began().is_some() { Ended::Talked } else { Ended::Missed });
-                let long = l.call.began().map_or(0, |b| (self.now().saturating_sub(b) / (1000 * MS)) as u32);
-                let _ = d.shared.change(|p, _| p.ended(rang.n, &id, how, long));
+                self.written(d, l);
                 r.live = None;
-                return self.incoming_now(r, d, rang, ring, false);
+                return self.incoming_now(r, d, rang, ring, false, false);
             }
             if l.n != rang.n || !waits {
                 drop(r);
@@ -320,14 +384,29 @@ impl Calls {
             r.live = None;
             answer = true;
         }
-        self.incoming_now(r, d, rang, ring, answer);
+        self.incoming_now(r, d, rang, ring, answer, false);
     }
 
-    fn incoming_now(self: &Arc<Calls>, mut r: MutexGuard<Room>, d: &Arc<Desk>, rang: Rang, ring: Ring, answer: bool) {
+    /// Writes down a call that the other one has left without a word.
+    fn written(&self, d: &Desk, l: &Live) {
+        let (n, id, how) = (l.n, l.id, if l.call.began().is_some() { Ended::Talked } else { Ended::Missed });
+        let long = l.call.began().map_or(0, |b| (self.now().saturating_sub(b) / (1000 * MS)) as u32);
+        let _ = d.shared.change(|p, _| p.ended(n, &id, how, long));
+    }
+
+    fn incoming_now(
+        self: &Arc<Calls>,
+        mut r: MutexGuard<Room>,
+        d: &Arc<Desk>,
+        rang: Rang,
+        ring: Ring,
+        answer: bool,
+        aside: bool,
+    ) {
         r.trial = None;
         let name = lock(&d.shared.phone).contact(rang.n).map(|c| c.name.clone()).unwrap_or_default();
         let once = Once::new(&mut random);
-        self.begin(r, d, rang.n, name, ring, once, rang.video, answer);
+        self.begin(r, d, rang.n, name, ring, once, rang.video, answer, aside);
     }
 
     /// Tells somebody else that we are in a call.
@@ -367,10 +446,10 @@ impl Calls {
         random(&mut block);
         let d = {
             let mut r = lock(&self.room);
-            if r.live.as_ref().is_some_and(|l| !matches!(l.call.state(), State::Over(_))) {
+            if r.busy() {
                 return Err("You are in a call already.".into());
             }
-            r.live = None;
+            (r.live, r.side) = (None, None);
             let due = millis() + u64::from(after) * 1000;
             r.trial = Some(Trial { block: block.clone(), due, late: 0, state: "", why: "" });
             self.changed(&mut r);
@@ -424,16 +503,21 @@ impl Calls {
 
     fn call(self: &Arc<Calls>, n: u32, video: bool) -> Result<(), String> {
         let mut r = lock(&self.room);
-        if let Some(l) = r.live.as_mut().filter(|l| !matches!(l.call.state(), State::Over(_))) {
-            if l.n != n || !matches!(l.call.state(), State::Incoming) {
+        let free = r.side.as_ref().is_none_or(|l| l.is_over() && l.told);
+        let mut second = false;
+        if let Some(l) = r.live.as_mut().filter(|l| !l.is_over()) {
+            second = l.n != n && l.call.state() == State::Talking && free;
+            if !second && (l.n != n || l.call.state() != State::Incoming) {
                 return Err("You are in a call already.".into());
             }
-            // They are calling at this moment, perhaps without a sound here yet. So both want the same.
-            l.call.answer(self.now());
-            self.changed(&mut r);
-            drop(r);
-            self.work.notify_all();
-            return Ok(());
+            if !second {
+                // They are calling at this moment, perhaps without a sound here yet. So both want the same.
+                l.call.answer(self.now());
+                self.changed(&mut r);
+                drop(r);
+                self.work.notify_all();
+                return Ok(());
+            }
         }
         let d = r.desk.clone().ok_or("This server can't connect calls.")?;
         let once = Once::new(&mut random);
@@ -441,7 +525,12 @@ impl Calls {
         // It is written down before anything is sent, like all that uses the keys of the conversation.
         let (_, block) = d.shared.change(|p, now| p.ring(n, &ring.write(), video, now, &mut random))?;
         let name = lock(&d.shared.phone).contact(n).map(|c| c.name.clone()).unwrap_or_default();
-        self.begin(r, &d, n, name, ring.clone(), once, video, false);
+        if second {
+            // The one in front waits while this one is called.
+            r.side = None;
+            r.swap();
+        }
+        self.begin(r, &d, n, name, ring.clone(), once, video, false, false);
         let (calls, id) = (self.clone(), ring.call);
         std::thread::spawn(move || {
             // After the question for a room the host counts this as a call, and the rings for messages don't matter to it.
@@ -480,6 +569,7 @@ impl Calls {
         once: Once,
         video: bool,
         answer: bool,
+        aside: bool,
     ) {
         // Somebody who wasn't checked doesn't learn where this device is.
         let checked = lock(&d.shared.phone).contact(n).is_some_and(|c| c.met || c.compared);
@@ -499,7 +589,7 @@ impl Calls {
         }
         let id = ring.call;
         let trouble = String::new();
-        r.live = Some(Live {
+        let one = Some(Live {
             call,
             n,
             id,
@@ -513,6 +603,7 @@ impl Calls {
             asked: 0,
             stream: Stream::No,
         });
+        *(if aside { &mut r.side } else { &mut r.live }) = one;
         self.changed(&mut r);
         drop(r);
         let (calls, d) = (self.clone(), d.clone());
@@ -526,7 +617,7 @@ impl Calls {
 
     fn with<T>(&self, id: &Id, f: impl FnOnce(&mut Live, u64) -> T) -> Option<T> {
         let mut r = lock(&self.room);
-        r.live.as_mut().filter(|l| l.id == *id).map(|l| f(l, self.now()))
+        r.find(id).map(|l| f(l, self.now()))
     }
 
     fn failed(&self, id: &Id, why: &str) {
@@ -564,7 +655,7 @@ impl Calls {
             loop {
                 let got = s.recv_from(&mut b);
                 let mut r = lock(&calls.room);
-                let Some(l) = r.live.as_mut().filter(|l| l.id == id) else { return };
+                let Some(l) = r.find(&id) else { return };
                 if !l.socket.as_ref().is_some_and(|t| Arc::ptr_eq(t, &s)) {
                     return;
                 }
@@ -624,7 +715,7 @@ impl Calls {
         let mut shown = 0;
         loop {
             let now = self.now();
-            let Some(l) = r.live.as_mut().filter(|l| l.id == *id) else { return };
+            let Some(l) = r.find(id) else { return };
             let out = l.call.send(now, &mut random);
             let host = l.call.host();
             if let Some(s) = &l.socket {
@@ -646,6 +737,7 @@ impl Calls {
                 l.told = true;
                 let long = l.call.talked().map_or(0, |t| (t / 1_000_000) as u32);
                 let (n, id, how) = (l.n, l.id, l.ended(why));
+                r.pace_files(now);
                 self.changed(&mut r);
                 drop(r);
                 let _ = d.shared.change(|p, _| p.ended(n, &id, how, long));
@@ -655,11 +747,16 @@ impl Calls {
             }
             if l.call.done(now) {
                 (l.socket, l.stream) = (None, Stream::No);
+                if r.side.as_ref().is_some_and(|l| l.id == *id) {
+                    r.side = None;
+                    self.changed(&mut r);
+                }
                 return;
             }
             let next = l.call.next(now).saturating_sub(self.now());
             if now > shown + 50 * MS {
                 shown = now;
+                r.pace_files(now);
                 self.changed(&mut r);
             }
             r = self.work.wait_timeout(r, Duration::from_micros(next)).unwrap_or_else(|e| e.into_inner()).0;
@@ -669,7 +766,7 @@ impl Calls {
     /// Tells the page if it would look different now.
     fn changed(&self, r: &mut Room) {
         let tried = || r.trial.as_ref().map(|t| object(|j| t.tell(j)));
-        let s = r.live.as_ref().map(|l| l.show(self.now())).or_else(tried).unwrap_or_default();
+        let s = r.live.as_ref().map(|l| l.show(r.side.as_ref(), self.now())).or_else(tried).unwrap_or_default();
         if s != r.last {
             r.last = s;
             r.version += 1;
@@ -721,7 +818,12 @@ impl Calls {
                 .into_bytes())
             }
             // The phone rings, and somebody could see or hear it.
-            "call-rings" => self.act(|l, _| l.call.rings()),
+            "call-rings" => self.act(|r, _| {
+                let new = |l: &&mut Live| l.call.state() == State::Incoming;
+                if let Some(l) = r.side.as_mut().filter(new).or(r.live.as_mut()) {
+                    l.call.rings();
+                }
+            }),
             // Lets the host ring here after so many seconds.
             "call-try" => self.try_out(num(1)?.min(120) as u8).and_then(|()| ok()),
             // How it is with the connection that rings (`bell`), and looking after it.
@@ -734,35 +836,65 @@ impl Calls {
                 d.iter().for_each(|d| d.bell.check());
                 ok()
             }
-            "call-answer" => self.act(|l, now| l.call.answer(now)),
-            "call-end" => self.act(|l, now| l.call.end(now)),
+            "call-answer" => self.first(|l, now| l.call.answer(now)),
+            "call-end" => self.first(|l, now| l.call.end(now)),
+            // How it ended was seen. The second call goes on in its place, if there is one.
             "call-seen" => {
                 let mut r = lock(&self.room);
                 if r.live.as_ref().is_some_and(|l| l.told) {
-                    r.live = None;
+                    r.next();
                     self.changed(&mut r);
                 }
+                drop(r);
+                self.work.notify_all();
+                self.sight.notify_all();
                 ok()
             }
-            "call-mute" => self.act(|l, _| l.call.mute(yes(1))),
-            "call-thrifty" => self.act(|l, _| l.call.save_data(yes(1))),
+            // The second call comes to the front, and is answered if it still rings. With a 1 the one before is ended, and otherwise it waits.
+            "call-swap" => {
+                let out = self.act(|r, now| {
+                    if r.side.as_ref().is_none_or(Live::is_over) || r.live.as_ref().is_none_or(Live::is_over) {
+                        return;
+                    }
+                    r.swap();
+                    if let Some(l) = r.live.as_mut().filter(|l| l.call.state() == State::Incoming) {
+                        l.call.answer(now);
+                    }
+                    if let Some(l) = r.side.as_mut().filter(|_| yes(1)) {
+                        l.call.end(now);
+                    }
+                });
+                self.sight.notify_all();
+                out
+            }
+            "call-side-end" => self.act(|r, now| r.side.iter_mut().for_each(|l| l.call.end(now))),
+            // Another call has the microphone, or somebody lets this one wait.
+            "call-hold" => self.first(|l, _| l.call.hold(yes(1))),
+            // How many lines of their picture somebody sees here.
+            "call-sees" => {
+                let lines = num(1)?.min(4320) as u16;
+                self.first(|l, _| l.call.sees(lines))
+            }
+            "call-mute" => self.first(|l, _| l.call.mute(yes(1))),
+            "call-thrifty" => self.first(|l, _| l.call.save_data(yes(1))),
             "call-picture" => {
                 let turn = num(2)? as u8 % 4;
-                self.act(|l, _| l.call.show_picture(yes(1), turn))
+                self.first(|l, _| l.call.show_picture(yes(1), turn))
             }
             // What tells the new network from others may come with it. Only a part of its hash is kept.
             "call-moved" => {
-                let (d, live) = {
+                let (d, all) = {
                     let r = lock(&self.room);
-                    let live = r.live.as_ref().filter(|l| !matches!(l.call.state(), State::Over(_)));
-                    (r.desk.clone(), live.map(|l| (l.id, l.call.host())))
+                    let all = [&r.live, &r.side].into_iter().flatten().filter(|l| !l.is_over());
+                    (r.desk.clone(), all.map(|l| (l.id, l.call.host())).collect::<Vec<_>>())
                 };
                 if let Some(d) = d {
                     // The connection for the bell was in the old network.
                     d.bell.moved(sha256(bytes(1))[..8].try_into().expect("8"));
                     d.line.cut();
                 }
-                if let Some((id, Some(Way::At(host)))) = live {
+                for (id, host) in all {
+                    let Some(Way::At(host)) = host else { continue };
                     self.listen(&id, &host)?;
                     self.with(&id, |l, now| l.call.moved(now));
                     self.work.notify_all();
@@ -850,12 +982,23 @@ impl Calls {
         f(r.live.as_mut().ok_or("There is no call.")?, self.now())
     }
 
-    fn act(&self, f: impl FnOnce(&mut Live, u64)) -> Out {
-        self.live(|l, now| {
-            f(l, now);
-            Ok(())
-        })?;
-        self.changed(&mut lock(&self.room));
+    /// The same for what changes the call in front.
+    fn first(&self, f: impl FnOnce(&mut Live, u64)) -> Out {
+        self.act(|r, now| {
+            if let Some(l) = &mut r.live {
+                f(l, now);
+            }
+        })
+    }
+
+    fn act(&self, f: impl FnOnce(&mut Room, u64)) -> Out {
+        let mut r = lock(&self.room);
+        if r.live.is_none() {
+            return Err("There is no call.".into());
+        }
+        f(&mut r, self.now());
+        self.changed(&mut r);
+        drop(r);
         self.work.notify_all();
         Ok(b"{}".to_vec())
     }
@@ -886,7 +1029,7 @@ impl Calls {
         Ok(object(|j| {
             j.num("version", r.version);
             match (&r.live, &r.trial) {
-                (Some(l), _) => l.tell(j, self.now()),
+                (Some(l), _) => l.tell(j, r.side.as_ref(), self.now()),
                 (_, Some(t)) => t.tell(j),
                 _ => {}
             }
@@ -912,8 +1055,8 @@ impl Live {
         ended(why, self.call.began().is_some(), self.caller, self.call.rang())
     }
 
-    fn tell(&self, j: &mut Json, now: u64) {
-        let state = match self.call.state() {
+    fn state(&self) -> &'static str {
+        match self.call.state() {
             State::Calling => "calling",
             State::Rings => "rings",
             // Only once something has come from the caller. If they are gone already, nobody should run to a phone that rings for no one.
@@ -921,8 +1064,11 @@ impl Live {
             State::Incoming => "incoming",
             State::Talking => "talking",
             State::Over(_) => "over",
-        };
-        j.put("state", state);
+        }
+    }
+
+    fn tell(&self, j: &mut Json, side: Option<&Live>, now: u64) {
+        j.put("state", self.state());
         if let State::Over(why) = self.call.state() {
             let why = match self.ended(why) {
                 Ended::Talked | Ended::Open => "talked",
@@ -935,7 +1081,7 @@ impl Live {
             j.put("trouble", &self.trouble);
         }
         j.num("n", self.n);
-        j.put("id", &self.id.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        j.put("id", &hexed(&self.id));
         j.put("name", &self.name);
         j.flag("caller", self.caller);
         // The other program is there, and its phone rings.
@@ -952,15 +1098,34 @@ impl Live {
         let n = self.call.numbers(now);
         j.flag("direct", n.direct);
         j.flag("weak", n.weak);
+        j.flag("their_weak", o.weak);
+        j.flag("gone", n.gone);
+        j.flag("held", self.call.is_held());
+        j.flag("their_held", o.held);
         j.flag("sound", self.call.ear.heard > 0);
+        if let Some(s) = side.filter(|s| s.state() != "comes") {
+            j.key("side").object(|j| {
+                j.put("state", s.state());
+                j.num("n", s.n);
+                j.put("id", &hexed(&s.id));
+                j.put("name", &s.name);
+                j.flag("video", s.video);
+                j.flag("caller", s.caller);
+                j.flag("quiet", s.muted);
+            });
+        }
         j.num("seconds", self.call.talked().map_or(0, |t| t / 1_000_000));
     }
 
     /// Without what changes all the time.
-    fn show(&self, now: u64) -> String {
-        let all = object(|j| self.tell(j, now));
+    fn show(&self, side: Option<&Live>, now: u64) -> String {
+        let all = object(|j| self.tell(j, side, now));
         all.split(",\"seconds\"").next().unwrap_or_default().to_string()
     }
+}
+
+fn hexed(id: &Id) -> String {
+    id.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// For a page that shows how good the call is.

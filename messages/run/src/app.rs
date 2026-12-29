@@ -637,6 +637,32 @@ impl App {
                 let id = change(&s, |p, now| p.write(n, text, how, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
+            // The last calls with everybody.
+            "calls" => {
+                let p = lock(&s.phone);
+                let is = |e: &Entry| matches!(e.body, Body::Said(What::Call { .. })) && !e.hidden();
+                let of = p.contacts.iter().flat_map(|c| c.log.values().map(move |e| (c, e)));
+                let mut all: Vec<_> = of.filter(|(_, e)| is(e)).collect();
+                all.sort_by_key(|(_, e)| std::cmp::Reverse(e.at));
+                Ok(object(|j| {
+                    j.list("calls", |j| {
+                        for (c, e) in all.into_iter().take(200) {
+                            let Body::Said(What::Call { video, ended, seconds, .. }) = &e.body else { continue };
+                            j.object(|j| {
+                                j.num("n", c.n);
+                                j.put("id", &hexed(&e.id));
+                                j.num("at", e.at);
+                                j.flag("mine", e.mine);
+                                j.put("text", called(e, *video, *ended));
+                                j.flag("video", *video);
+                                j.flag("missed", !e.mine && matches!(ended, Ended::Missed | Ended::Open));
+                                j.num("seconds", seconds);
+                            });
+                        }
+                    })
+                })
+                .into_bytes())
+            }
             "react" => {
                 let (n, to, mark) = (a.num()?, a.id()?, a.text()?);
                 change(&s, |p, now| p.react(n, to, mark, now, r)).map(ok)

@@ -295,42 +295,135 @@ The microphone and the camera are only on during a call, and never before you ta
 
 ### What people expect from a call
 
-This is what one is used to from FaceTime, WhatsApp, Signal and the dialer of the phone. *Next* means that it is being built, and *open* that nobody has begun.
+This is what one is used to from FaceTime, WhatsApp, Signal and the dialer of the phone. *Written* means that it is built and compiles, and that nobody has seen it work yet. *Open* means that nobody has begun.
 
 | | State |
 |---|---|
 | **Where the sound goes** | |
-| Earpiece, loudspeaker, wired and USB headphones | there |
-| Bluetooth headsets, hearing aids, car, watch | headsets and hearing aids are taken when they connect, but nobody has tried it with one. The rest is next |
-| A choice when there is more than one, by name | next |
-| Back to the ear and never to the loudspeaker when headphones go away | next. Now a video call goes to the loudspeaker |
-| The buttons of a headset answer, hang up and mute | next, on Android 14 and later |
+| Earpiece, loudspeaker | there |
+| Wired and USB headphones, Bluetooth headsets, hearing aids, car, watch | written. The choice between them is tested on a computer, and none has been connected to a phone yet |
+| A choice by name when there is more than one | written |
+| Back to the ear and never to the loudspeaker when headphones go away | written, tested on a computer |
+| The buttons of a headset answer, hang up and mute | written, on Android 14 and later. Older ones have no way for it that would not get in the way of the phone's own calls |
 | **Next to other calls** | |
-| An ordinary call during this one, and the other way round | next. Now the two don't know of each other |
-| A second call of ours, hold and switch | the second caller is told that you are in a call. Hold is next |
+| An ordinary call during this one | written. Ours waits, and goes on when the other one ends or you tap *Go on*. On Android 11 the two don't know of each other |
+| A second call of ours, hold and switch | there between programs, written in the app. A third caller is told that you are in a call |
 | **During a call** | |
-| Mute, seen by both | there |
+| Mute, seen by both | there. The microphone is really off then, and Android's own sign for it goes out |
 | Camera on and off, front and back | there |
-| Zoom | open |
-| From voice to video | each turns on their own camera, and nobody can turn on the one of the other |
+| Zoom | written, with two fingers or by tapping the number |
+| From voice to video | written. Your phone asks whether you want to see the other one's camera, and until then nothing of it is sent. Yours stays off until you turn it on |
 | The screen goes dark at the ear | there |
 | The volume keys, a small window, rotating | there |
-| Writing in the chat during a call | there, next to the small window |
+| Buttons in the small window and in the notification | written |
+| Writing in the chat during a call | there, next to the small window or below a line that leads back to the call |
 | Music of other apps stops, and goes on afterward | there |
 | **Around a call** | |
 | Ringtone and vibration of the phone, Do Not Disturb | there, as Android has them set for this app |
-| Silencing with the volume key | open |
-| Declining with a message, calling back from the missed call | open |
+| Silencing with the volume key or the power button | written. The volume key only does it while the page of the call is in front |
+| Declining with a message, calling back from the missed call | written |
 | Leaving a voice message | there |
-| A list of calls | open. Each conversation shows its own |
+| A list of calls | written, under Settings |
 | Muted contacts don't ring | there |
-| Files don't compete with a call | open |
-| A weak connection is shown | there, to the one who notices it |
-| Going on after a lost network, from Wi-Fi to mobile data and back | there |
+| Files don't compete with a call | there between programs. They get four tenths of what the call has found room for, and nearly nothing if the call is going badly. A large file can hold up a message for some seconds |
+| A weak connection is shown to both | there between programs, written in the app |
+| Going on after a lost network, from Wi-Fi to mobile data and back | there, and the page says that it is trying |
 | **For everybody** | |
 | Screen reader, large text, contrast | large text was looked at in pictures. Nobody has made a call with a screen reader |
 | **Left out** | |
 | Calls in the history of the phone's dialer | other apps can read that history |
+
+On Android 14 and later the app tells the phone that there is a call, as every calling app may. The phone then moves the sound, holds one call for another and knows what the buttons of a headset mean. That needs no question to the person, and nothing about it leaves the phone. A
+connected headset, watch or car gets the name that a locked phone may show. The app never asks for access to Bluetooth, since Android tells it the names of what a call can use.
+
+
+### One session with a real phone
+
+An emulator has no Bluetooth, no ear, no car and no battery. All of that is only known after this list. It takes one phone, a computer with the page from section 12 as the other person, earbuds, and about forty minutes. Steps 1 to 7 are the ones that matter most.
+
+| | Do this | This should happen |
+|---|---|---|
+| 1 | Connect the earbuds. Call the computer from the phone | The voice is in the earbuds from the first word, and the button for the sound has their name |
+| 2 | Put both earbuds into their case | The voice stops in them. It comes out at the phone's ear, not from the loudspeaker, and a line says so |
+| 3 | Take them out again | The voice moves back by itself within three seconds |
+| 4 | Press the button of an earbud once, as in any other call | It hangs up, or turns the microphone off and the page on the computer shows that. Write down which |
+| 5 | Lock the phone and call it from the computer. Press the button of the earbud | It rings in the earbuds or on the phone, and the button answers |
+| 6 | During a voice call without earbuds, hold the phone to the ear, then take it away | The screen goes dark at the ear and comes back |
+| 7 | Let somebody call the phone in the ordinary way during a call, answer that, then hang it up | The page on the computer says that the call waits. After hanging up the call goes on, or *Go on* does it |
+| 8 | Play music, take a call, hang up | The music stops and goes on where it was |
+| 9 | Turn on the loudspeaker, and listen at the computer while it talks | No echo of its own voice |
+| 10 | If the host can be reached from outside: turn off Wi-Fi during a call | The voice is back within three seconds |
+| 11 | If there is a car or a wired headset: connect it during a call, and take it off again | As in 1 to 3, and the car shows a call that its buttons can end |
+
+**Then the battery**, on Wi-Fi, without a cable, at half brightness, with nothing else open. A phone on a cable says nothing about it. Each of these takes five minutes in which nobody touches the phone:
+
+| | Do this |
+|---|---|
+| 12 | A voice call with the phone lying on its face, so that the screen is dark |
+| 13 | A video call with both cameras on |
+| 14 | A video call with the phone's own camera off |
+
+At the end open the list of people, tap five times on the line about the version, and tap *Copy*. That page has the current, the heat and the quality of each call, and says which cameras can make a soft background. 13 less 14 is what the camera takes.
+
+
+### What a call takes from the battery
+
+What is built to keep it low:
+
+- Camera, encoder, decoder and screen hand pictures to each other in the graphics memory. The processor never touches one.
+- The phones take the newest codec that both have in hardware, and one without hardware only if there is no other.
+- They send no more lines than the other side shows. A small window gets a small picture, and a phone that shows none gets none.
+- The camera makes no more pictures than go out, where it can be told so.
+- With power saving on or a warm phone it is 720 lines and 24 pictures a second at most, and with a hot one 540 lines and 15.
+- One's own picture in the corner is drawn half as often.
+- The screen is off at the ear, and the camera is closed as soon as the call isn't on the screen anymore.
+- With voice alone on a line that has little room, two frames go out together, so the radio has more rest.
+
+None of this has been measured on a phone. For that there is a page in the app that nobody finds by accident. On the list of people, tap five times on the line about the version. It shows for each of the last twenty calls the current and the power, the processor time, the
+temperature, the sizes and picture rates in both directions, the codecs, the delays, what was lost and how much of the voice was made up. It is written every ten seconds, without who it was, and it stays on the phone.
+
+The session above has the steps for measuring.
+
+
+### Doing something together
+
+None of this is built. It is how it is planned, in the order in which it would be built. One new button in the call opens all of it. Everything runs on the two phones and goes only over the call, and none of it needs a library.
+
+| | How it works | What it costs |
+|---|---|---|
+| **React** | You tap a heart, balloons, confetti or fireworks, and it rises on both phones. The app has these already, for messages | One small note in the call, and a few seconds of drawing |
+| **Play** | The games of the conversation open under two smaller pictures. A move goes over the call as well as through the conversation, so it is there at once. It is the same move with the same number, and whichever comes second is ignored | Less than a call with a full picture, since both pictures are small and the phones then send small ones |
+| **A photo of both** | One asks, and both phones count down and show it. Each camera takes its own picture and sends it to the other. Either can stop it before it is taken | Two photos of about a megabyte each |
+| **Draw** | You draw on the picture of either one, and both see the lines while you draw. They fade after a while | Less than a kilobyte a second while a finger is down |
+| **Watch together** | You choose a video from your phone. It goes to the other one as a file, and then each phone plays its own copy, in step. Play and pause count for both | The size of the video once, and the decoder. Films from streaming services can't be shared like this |
+| **Share the screen** | Android asks each time, and a red bar says so for as long as it goes on. Pages that no other app may see stay black, such as the one with the twelve words | About as much as the camera, at ten to fifteen pictures a second |
+| **A voice that is changed** | Higher, lower or like a robot, before it is sent | A little processor time, and 20 to 30 ms more delay |
+| **A soft background** | Some phones can do it in the camera itself, and say so. The hidden page about calls shows whether this one can | Little where the camera does it. Without that it takes a trained network of about 400 KB that Google's own guide gives 33 ms for each picture on a Pixel 6, which is too much for something as light as this is meant to be. So other phones wouldn't have it |
+| **A hat or glasses on a face** | The camera of many phones tells where a face is, and some tell where the eyes are. Something drawn can follow that | Little. It is less exact than what one knows from other apps |
+
+#### How small things travel in a call
+
+This is planned and not built. *React* and *Play* need it. *Watch together* and the photo would use it as it is. *Draw* needs ten small ones a second to look alive, so it would get an allowance of its own.
+
+A call already has notes: that somebody turned off the microphone, or hung up. They are numbered, sent again until the other side has confirmed them, and read in order. A small thing becomes one more kind of note, with a byte for what it is and its content.
+
+- **Size.** At most 300 bytes. A reaction takes 10. A move in a game is never longer than 240 bytes, and about 40 come around it. What is longer goes only through the conversation.
+- **Rate.** At most four a second and 1 KB a second, with room for two seconds at once. At most four may wait for a confirmation, and the next one isn't taken until then. So a note that hangs up or turns off the microphone never waits behind more than four of them, and never finds the row full. A voice call takes about 62 kbit/s with everything around it. This adds 8 at most, and is counted with the rest that the call sends.
+- **What arrives is counted as well**, since a changed program could send any amount. The receiver allows twice as much and throws away the rest without a word. The call goes on. It never shows more than three reactions at once.
+- **Age.** A reaction carries the second of the call in which it was made. After a gap in the network it is thrown away if it is older than three seconds. A move has no age, since it is right at any time.
+- **What the host sees.** It can't read any of it. In a call with voice alone, a packet that is longer than the others would show that something was tapped. So a reaction is filled up to the size of a small note, and a move to 300 bytes. That a game is being played can still be guessed from that.
+
+**A move takes both ways.** The board takes whichever copy comes first, and the game already knows a move that it has. The conversation itself only counts the copy that came through the lane, so nothing changes about its order, its confirmations or what a replaced phone gets. If the call ends in the middle of a move, nothing is missing. If a move comes over the call for a game that the phone doesn't know yet, it is ignored, and the other copy brings it.
+
+**If the other app is older.** A program ignores a kind of note that it doesn't know, and confirms it all the same, so nothing breaks and the call goes on. That is how the notes work today. But the sender would believe that the balloons rose on both phones. So each side says at the beginning of a call which small things it knows. An older app
+says nothing, and then:
+
+- *React* is gray, and a tap says "Ben's app is too old for this."
+- *Play* works. Moves go only through the conversation, and each takes some seconds, as it does without a call.
+- Whatever comes later is gray in the same way until both say that they know it.
+
+
+**Left out: reactions by gesture.** Finding hands in a picture takes a network of several megabytes that runs all the time. In FaceTime they also go off when nobody meant them to, and people who use it for serious talks ask how to turn them off.
 
 
 ## 11. What can't be done
@@ -352,6 +445,10 @@ This is what one is used to from FaceTime, WhatsApp, Signal and the dialer of th
 | The app: call page, camera, codecs, ringing, small window | built, tried in an emulator, and for a few calls on one phone |
 | Ringing while the phone sleeps, asking for what it needs, the call for trying | built, tried in an emulator, not on a real phone that slept |
 | Messages over the same bell | built, tried between programs. Not tried on a phone that slept |
+| A second call, waiting and changing between two, room for calls beside files | built, tried between three programs |
+| Headphones, headsets, cars, ordinary calls, everything that section 10 calls *written* | built, not tried |
+| The page with what a call takes, fewer pictures when the phone is warm | built, not tried |
+| Doing something together | designed |
 | Going directly | built, tried in the simulator only |
 | Going over the protected connection where UDP is blocked | built, tried between two programs |
 

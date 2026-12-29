@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suite_core::host::Host;
 use suite_core::Fail;
+use suite_host::guard;
 use suite_messages::phone::{Phone, Problem};
 use suite_messages::turn::{Keep, Turn};
 
@@ -148,7 +149,8 @@ impl Shared {
                     put = Instant::now() + pause(mean);
                     turn.put(&mut random)?;
                 }
-                for _ in 0..8 {
+                // During a call files go slowly, and the messages don't wait for more than one piece of them.
+                for _ in 0..if guard::is_paced() { 1 } else { 8 } {
                     if !turn.pieces(&mut random)? {
                         break;
                     }
