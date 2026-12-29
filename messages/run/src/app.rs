@@ -332,14 +332,6 @@ impl App {
                     if i.settings.name.is_empty() {
                         return Err("Write the name that others will see.".into());
                     }
-                    // Two phones with the same words would write over each other's address book, and the empty one could win.
-                    if let Some((f, _)) = self.last(&i, &device, None)? {
-                        return Ok(object(|j| {
-                            j.flag("before", true);
-                            j.num("contacts", f.contacts());
-                        })
-                        .into_bytes());
-                    }
                     i.asking = Some(Asking { why: Why::Setup, requests: Given::requests(0, 0), answers: vec![] });
                 } else {
                     i.generation = a.num()?;
@@ -383,6 +375,14 @@ impl App {
                 if what == "begin" {
                     if i.settings.name.is_empty() {
                         return Err("Write the name that others will see.".into());
+                    }
+                    // Two phones with the same words would write over each other's address book, and the empty one could win.
+                    if let Some((f, _)) = self.last(&i, &device, None)? {
+                        return Ok(object(|j| {
+                            j.flag("before", true);
+                            j.num("contacts", f.contacts());
+                        })
+                        .into_bytes());
                     }
                     let g = given(&answers(&device, &Given::requests(0, 0))?, 0, 0)?;
                     let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
