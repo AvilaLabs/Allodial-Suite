@@ -352,9 +352,7 @@ final class Keys extends View {
             boolean first = typist.shift != Typist.SMALL;
             skin.down(k, first);
             invalidate();
-            long from = Latency.on ? System.nanoTime() : 0;
             char c = typist.letter((char) k.code, (f.x - x0) / w, (f.y - y0) / h);
-            if (Latency.on) Latency.thought(System.nanoTime() - from);
             if (heard != null) heard.letter((char) k.code, (f.x - x0) / w, (f.y - y0) / h, f.at);
             large = first;
             if (Character.toLowerCase(c) != k.code) go(f, key(Character.toLowerCase(c), k));
@@ -572,6 +570,12 @@ final class Keys extends View {
         later.removeCallbacksAndMessages(null);
         Plan.Key k = f.key;
         skin.up(k);
+        // On a busy phone, the wait for a long press can end before a finger that left in time is heard of.
+        if (t - f.at < Set.hold(getContext()) && !f.moved && (f.is == HOLD || f.is == CURSOR)) {
+            f.is = f.is == CURSOR ? SPACE : held.letter() ? LETTER : WAIT;
+            held = null;
+            back0 = typist.page;
+        }
         switch (f.is) {
             case LETTER -> { }
             case WAIT -> {
@@ -607,7 +611,7 @@ final class Keys extends View {
                     typist.glide(way, ways, h / w, large);
                 }
             }
-            case SPACE -> typist.space();
+            case SPACE -> typist.space(t);
             case CURSOR -> {
                 typist.stay();
                 stale = true;
@@ -803,7 +807,7 @@ final class Keys extends View {
             typist.sign(k.label);
         } else {
             switch (k.code) {
-                case ' ' -> typist.space();
+                case ' ' -> typist.space(SystemClock.uptimeMillis());
                 case Plan.DELETE -> typist.back(0);
                 case Plan.SHIFT -> typist.shift((typist.shift + 1) % 3);
                 case Plan.TO_SIGNS -> typist.turn(Plan.SIGNS);

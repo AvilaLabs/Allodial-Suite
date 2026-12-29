@@ -41,11 +41,21 @@ final class Panel extends LinearLayout implements Keys.Around {
         place.addView(keys);
         addView(place);
         setOnApplyWindowInsetsListener((v, in) -> {
-            Insets b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
-            keys.bottom(b.bottom);
-            setPadding(b.left, 0, b.right, 0);
+            bars(in);
             return in;
         });
+    }
+
+    private void bars(WindowInsets in) {
+        Insets b = in.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+        if (b.bottom != keys.bottom()) {
+            keys.bottom(b.bottom);
+            // This often comes in the middle of the very first layout. What is around the keys then keeps the height it had before, and the
+            // lowest row would stay under the bar.
+            for (android.view.ViewParent p = keys.getParent(); p instanceof View v; p = v.getParent()) v.forceLayout();
+            post(keys::requestLayout);
+        }
+        setPadding(b.left, 0, b.right, 0);
     }
 
     void start(InputConnection to, EditorInfo info, boolean again) {

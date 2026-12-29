@@ -283,10 +283,15 @@ final class Typist {
             return c;
         }
         begin();
+        long from = Latency.on ? System.nanoTime() : 0;
         char c = core.tap(x, y, up);
+        // What the field does with it isn't counted, since in any other app that happens elsewhere.
+        long done = Latency.on ? System.nanoTime() : 0;
         spaced = false;
         show(word + c);
+        long shown = Latency.on ? System.nanoTime() : 0;
         after();
+        if (Latency.on) Latency.thought(done - from + System.nanoTime() - shown);
         return c;
     }
 
@@ -394,9 +399,9 @@ final class Typist {
         core.start(before);
     }
 
-    void space() {
+    /** `now` is when the finger was there, which may be earlier than this if the phone is busy. */
+    void space(long now) {
         if (to == null) return;
-        long now = SystemClock.uptimeMillis();
         boolean soon = now - space < TWICE;
         space = now;
         to.beginBatchEdit();
