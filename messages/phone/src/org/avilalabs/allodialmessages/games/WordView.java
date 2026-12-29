@@ -99,6 +99,9 @@ abstract class WordView extends GameView {
 
     @Override boolean whole() { return true; }
 
+    /** The clock doesn't wait for new tiles when the phone is turned. */
+    @Override boolean scales() { return true; }
+
     /** Our name while a picture is made, which ends where the lists end. */
     private String me;
 
@@ -162,7 +165,6 @@ abstract class WordView extends GameView {
             felt = f;
             tiles = l;
             side = s;
-            list = null;
             wake();
         });
     }
@@ -583,6 +585,7 @@ abstract class WordView extends GameView {
     private record Line(String word, float x, float y, float to, int color, int points) { }
 
     private ArrayList<Line> list;
+    private final RectF listed = new RectF();
     private float listHigh, scroll;
     private final OverScroller fling = new OverScroller(getContext());
     private VelocityTracker speed;
@@ -619,7 +622,7 @@ abstract class WordView extends GameView {
         }
         RectF box = listBox();
         if (box.height() < sp(30) || box.width() < sp(60)) return;
-        if (list == null) lines(box, a, b, both);
+        if (list == null || !box.equals(listed)) lines(box, a, b, both);
         float most = Math.max(0, listHigh - box.height());
         scroll = clamp(scroll, 0, most);
         c.save();
@@ -681,6 +684,7 @@ abstract class WordView extends GameView {
 
     private void lines(RectF b, String[] mine, String[] theirs, boolean both) {
         list = new ArrayList<>();
+        listed.set(b);
         float line = sp(27), y = sp(18);
         int ink = color(R.color.ink), dim = color(R.color.dim);
         Comparator<String> best = Comparator.comparingInt((String s) -> -s.length()).thenComparing(s -> s);

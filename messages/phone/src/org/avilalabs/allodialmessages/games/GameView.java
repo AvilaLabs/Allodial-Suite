@@ -62,6 +62,9 @@ abstract class GameView extends View {
     /** True while nothing but the game is to be seen, not even the words and buttons under it. */
     boolean alone() { return false; }
 
+    /** Whether it can be drawn with what was made for another size, until that is made anew. */
+    boolean scales() { return false; }
+
     /** How high those are. */
     int foot;
 
@@ -178,7 +181,7 @@ abstract class GameView extends View {
 
     @Override protected final void onSizeChanged(int w, int h, int a, int b) {
         if (w <= 0 || h <= 0) return;
-        ready = false;
+        ready &= scales();
         int n = ++asked;
         MAKERS.execute(() -> {
             synchronized (this) {
@@ -187,8 +190,8 @@ abstract class GameView extends View {
             }
             on.main.post(() -> {
                 if (n != asked) return;
+                if (!ready) shown = Look.moves() ? 0 : 1;
                 ready = true;
-                shown = Look.moves() ? 0 : 1;
                 wake();
             });
         });
