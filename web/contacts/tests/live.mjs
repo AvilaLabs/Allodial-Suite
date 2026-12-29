@@ -16,14 +16,15 @@ const RULES = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-i
 const KINDS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function live(name, port, steps, { size = '1360,860' } = {}) {
+export async function live(name, port, steps, { size = '1360,860', flags = [], extra = {}, rules = () => RULES } = {}) {
   mkdirSync(TMP, { recursive: true });
   const dir = mkdtempSync(TMP + '/live-'), out = [], errors = [], pages = [];
   let bad = 0, browser;
   const server = createServer((q, a) => {
     const path = normalize(decodeURIComponent(q.url.split('?')[0])), file = join(WEB, path.endsWith('/') ? path + 'index.html' : path);
+    if (extra[path]) { a.writeHead(200, { 'content-type': KINDS[extname(path)], 'content-security-policy': rules(path) }); return a.end(extra[path]); }
     if (!file.startsWith(WEB) || !KINDS[extname(file)] || !existsSync(file)) { a.writeHead(404); return a.end(); }
-    a.writeHead(200, { 'content-type': KINDS[extname(file)], 'content-security-policy': RULES, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
+    a.writeHead(200, { 'content-type': KINDS[extname(file)], 'content-security-policy': rules(path), 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
     a.end(readFileSync(file));
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
@@ -34,7 +35,7 @@ export async function live(name, port, steps, { size = '1360,860' } = {}) {
     async until(n, f, ms = 8000) { const t0 = Date.now(); let v, e; for (;;) { try { e = null; v = await f(); } catch (x) { e = x.message; v = null; } if (v || Date.now() - t0 > ms) break; await sleep(40); } w.check(`${n} (${Date.now() - t0} ms)`, !!v, e || v); return v; },
   };
   try {
-    browser = await start(dir, port, size, errors);
+    browser = await start(dir, port, size, errors, flags);
     w.window = async (path) => { const p = await browser.window(path); pages.push(p); return p; };
     w.raw = browser.raw;
     await steps(w);
@@ -47,8 +48,8 @@ export async function live(name, port, steps, { size = '1360,860' } = {}) {
   process.exit(bad ? 1 : 0);
 }
 
-async function start(dir, port, size, errors) {
-  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir + '/prof', '--no-first-run', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--password-store=basic', '--window-size=' + size, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+async function start(dir, port, size, errors, flags) {
+  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir + '/prof', '--no-first-run', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--password-store=basic', '--window-size=' + size, ...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   const url = await new Promise((ok, no) => { let s = ''; b.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 20000).unref(); });
   const ws = new WebSocket(url); await new Promise((r) => (ws.onopen = r));
   let n = 0; const wait = new Map(), seen = new Map();

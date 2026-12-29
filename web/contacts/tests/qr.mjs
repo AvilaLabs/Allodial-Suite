@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { C, F, tests } from './load.mjs';
-const t = tests('qr'), Q = C.qr, hex = (b) => Buffer.from(b).toString('hex'), un = (s) => new Uint8Array(Buffer.from(s.replace(/\s/g, ''), 'hex'));
+const t = tests('qr'), Q = { ...globalThis.Scan.parts, make: globalThis.Scan.make }, hex = (b) => Buffer.from(b).toString('hex'), un = (s) => new Uint8Array(Buffer.from(s.replace(/\s/g, ''), 'hex'));
 
 // The example worked through in the standard: 01234567 in version 1-M
 t.same('bytes for correcting errors', hex(Q.correcting(un('10 20 0C 56 61 80 EC 11 EC 11 EC 11 EC 11 EC 11'), 10)), 'a524d4c1ed36c7872c55');
