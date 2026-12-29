@@ -237,6 +237,7 @@ Opus at 32 kbit/s, one frame for each 20 ms, with Android's own encoder and deco
   voice packets got lost in a row, by the reports of the other side.
 - **Uneven arrival.** Frames wait in a buffer. Each possible length has a price, which is its delay and 15 ms for each percent of the frames that would come too late, and the cheapest one is used. If it has to become shorter or longer, the sound is stretched or pressed together by single periods of the voice, which
   keeps the pitch. The same evens out that no two clocks run equally fast.
+- **Copies need room.** If the line is so slow that the voice itself fills the queue, more copies would only lose more of it. So there are only as many as the rate has room for, and fewer still while a queue stands.
 - **What is still missing** is made up from the last period of the voice, and fades out within 60 ms.
 - **Echo, noise and volume** are handled by the phone, by opening the microphone for communication.
 
@@ -250,6 +251,9 @@ When saving data, Opus runs at 16 kbit/s and two frames share a packet.
 **Which codec.** Each phone tells what it can encode and decode in hardware, and at which size. The first of these that both can do is used: AV1, HEVC, H.264. A codec that would run on the processor isn't offered, except for H.264 when there is nothing else, since
 every phone and computer can do that.
 
+**A computer without such a chip.** Many browsers on Linux don't use the graphics chip for video, so the processor does all of it, beside whatever else the computer has to do. The page then only offers H.264, sends 360 lines at first, and asks for 540. The smallest that it goes down to is 180 lines, 15 a second. It only gives the pictures up if the voice suffers, not because they are slow. It watches how long each picture takes
+and whether they come out as evenly as they came in. Is that not so for a second, it goes one size down. It goes up again after some seconds in which all was well, and waits twice as long each time that this was too early. A steady 30 pictures a second go before sharper ones.
+
 **No waiting.** The encoder may not hold back or reorder pictures. The transport also knows pictures that no other one builds on, which cost a thirtieth of a second and no repair when they are lost. The app doesn't use that yet, since phones offer it in different ways.
 
 **Packets** have up to 1200 bytes and leave evenly spread, at 1.3 times the average rate. When the network has little room they are shorter, so that the voice never waits long behind one.
@@ -259,8 +263,18 @@ every phone and computer can do that.
 1. *Repair packets sent ahead.* Each is a mix of all recent packets that the other side hasn't confirmed yet, computed in GF(256), as in RFC 8681 [16]. Any one of them can replace any lost one. A window that slides over several pictures stands up to a row of losses better than
    repair within each picture [17]. How many there are depends on the loss and on how long asking again would take. Without loss there are none.
 2. *Asking again.* The receiver says what came and when, 25 times a second and at once when something is missing. That goes along with the voice and takes no packets of its own. What is missing is sent again if it can still be of use.
-3. *A late picture is still decoded* and not shown, so the ones that build on it are whole.
-4. *A new whole picture* is asked for when something is missing for longer than 400 ms or three round trips. It is large, so it is the last resort.
+3. *A late picture is still decoded* and not shown if a newer one is there, so the ones that build on it are whole. If all of them are late, some are shown, about ten a second. Without that the picture stood still for up to 4 s on a busy computer, until it had caught up. In the simulator a screen that takes each picture 0.4 s late showed nothing at all any more, and now shows 16 a second.
+4. *A new whole picture* is asked for when something is missing for longer than 400 ms or three round trips. It is large, so it is the last resort. One that is still on its way out isn't begun again, or on a slow network each would be cut off by the next. When it is there, older pictures that still wait for the decoder are dropped.
+
+**Nothing may stop the picture for good.** A part of the phone can fail without saying so, and then something has to notice:
+
+- *The decoder can't go on.* It asks for a whole picture at once, then after half a second, and more and more seldom up to every four seconds as long as it doesn't help.
+- *The decoder is too slow.* If more than ten pictures wait for a second, smaller ones are asked for, down to 180 lines, and larger ones are tried again after 15 s or later.
+- *The encoder can't be made, or its surface is gone.* It is made again, and after three failures in a row the next codec takes its place, or a smaller size if there is no other.
+- *The encoder takes pictures and gives none.* After ten without an answer in a second, or one that isn't accepted within a second, it counts as failed.
+- *Hardly any room is left.* Below 90 kbit/s for the picture only half of it is used, since a mistake about the room would cost the voice more than the picture gains. Below 40 there is one a second. If there is less than 10, or no picture went out for three seconds, the other side is told that
+  none comes. It comes back by itself from 20 on, and each time that this was too early it waits twice as long before the next try.
+- *The microphone gives nothing.* Pictures are put in time by the voice, and after two seconds without one the phone's own clock takes its place.
 
 **Softer, not frozen.** The size follows the rate, from 1920 by 1080 down to 320 by 180, with some distance between going down and up so that it doesn't jump back and forth. Below that there are fewer pictures per second. At the very end the picture
 stops, the page says that the connection is weak, and the voice goes on.
@@ -280,7 +294,19 @@ stops, the page says that the connection is weak, and the voice goes on.
 A single stop of the phone changes nothing. After 15 seconds without trouble it goes one step back up. If that was too early, it waits twice as long before the next try, up to two minutes. From step 3 on the page says that the phone has too much to do and that the picture waits. The other person
 only sees that the picture is off. An older app understands it as well, since the note about how many lines somebody looks at was there before.
 
+How quickly that happens, in the simulator:
+
+| | What came out |
+|---|---|
+| A good phone stands still for 0.2 s, or for a whole second, or for 0.2 s every five seconds | it stays at step 0. The picture stops for as long as the phone does, and goes on |
+| Three stops of 0.4, 0.2 and 0.1 s within 1.5 s, or 0.04 s ten times a second | step 0 as well |
+| 0.3 s in every second, for five seconds | step 2, so there still is a picture, and all of it is back 29 s after the last stop |
+| Much too slow for 30 s | the first step after 2 to 4 s. Once the phone is fast again, all of the picture is back after 19 to 82 s, the longest if it had been given up altogether |
+| Much too slow for ten minutes | 10 to 15 changes in that time. It tries to go up after 15 s, and later about every two minutes |
+
 **Together with the voice.** Both carry the time at which they were recorded. The picture waits if it is early. If it is late, the voice waits up to 40 ms for it and no more.
+
+On a bad line pictures come unevenly. They are then shown up to 40 ms later than the voice, just as much as 95 of 100 of them need, so that they move evenly. People notice from about 45 ms on that the picture is behind [9]. On a good line there is no such wait, and the voice is never held up for it.
 
 
 ## 9. How fast to send
@@ -291,6 +317,7 @@ The receiver reports the arrival time of each packet. From those the sender know
 - **Loss alone isn't congestion.** On a radio link packets get lost without a queue. If the loss stays the same after sending less, it isn't ours, and the rate goes up again.
 - **Up again** fast while far from the last limit and slowly near it.
 - **The start.** While it rings and in the first second there are short, fast groups of packets. How far apart they arrive tells how much the network can take. So the picture is sharp in the first second and not after ten.
+- **A line that becomes slower** looks at first like one that somebody else fills. If sending more doesn't bring more to the other side, the line is slower and the queue is ours, so the rate goes down to what arrives.
 - **Next to a download** that fills the queue by itself, sending less doesn't help. After noticing that, the call accepts a longer queue in order to keep its part. The voice then waits as long as everything else in that queue, and no program at the
   ends of a line can change that. Often the queue is in the Wi-Fi, though, and there something can be done. The packets of a call are marked as a video call (AF41 [22]), and phones, computers and most access points send those before downloads. The mark tells somebody who watches the
   network what the steady stream shows anyway.
@@ -385,7 +412,10 @@ An emulator has no Bluetooth, no ear, no car and no battery. All of that is only
 | 13 | A video call with both cameras on |
 | 14 | A video call with the phone's own camera off |
 
-At the end open the list of people, tap five times on the line about the version, and tap *Copy*. That page has the current, the heat and the quality of each call, and says which cameras can make a soft background. 13 less 14 is what the camera takes.
+For a call that is written down picture by picture, open the page with what calls take before it and tap *Write it down*. Then call Ben while he sends the pictures back (`echo|quiet` and `echo|log|PATH`), three minutes each: next to the router, two rooms away, and with 3 % lost (`echo|line|3|0|0`).
+Press volume down each time the picture stands still.
+
+At the end open the list of people, tap five times on the line about the version, and tap *Copy*. Below each call, *Copy as one line* gives only what matters of it. That page has the current, the heat and the quality of each call, and says which cameras can make a soft background. 13 less 14 is what the camera takes.
 
 
 ### What a call takes from the battery
@@ -402,7 +432,13 @@ What is built to keep it low:
 - With voice alone on a line that has little room, two frames go out together, so the radio has more rest.
 
 None of this has been measured on a phone. For that there is a page in the app that nobody finds by accident. On the list of people, tap five times on the line about the version. It shows for each of the last twenty calls the current and the power, the processor time, the
-temperature, the sizes and picture rates in both directions, the codecs, the delays, what was lost and how much of the voice was made up. It is written every ten seconds, without who it was, and it stays on the phone.
+temperature, the sizes and picture rates in both directions, the longest gap between two pictures and how many there were over 100 and over 250 ms, the codecs and whether a chip does them, how long one picture takes, the delays, the step at which the pictures gave way to the voice and how often it changed, what was lost and how much of the voice was made up. It is written every ten seconds, without who it was, and it stays on the phone.
+
+The same page can turn on a record of each picture, for finding out why one stood still: when it was taken, encoded, sent, received, decoded and on the view, why one was left out, and once a second the network, the heat and how long the screen's thread was held up. During such a call the figures stand on the
+screen in large letters, and a press on volume down marks the moment at which somebody saw the picture stand still. The files go into the app's folder on the shared storage, where a cable reaches them, and the last ten are kept. They have times, sizes and numbers in them, and nothing about who it is or what
+is seen. `CallLog.java` and `calls/src/log.rs` say what each line means. When it is off, nothing of it runs.
+
+`node messages/phone/gaps.mjs FILE BEN` reads that file, and the one that `echo|log` made on the other side if there is one. It follows each picture back from the view to the camera, and says for each gap of 100 ms or more at which of these places it began.
 
 The session above has the steps for measuring.
 
@@ -491,6 +527,9 @@ says nothing, and then:
 | Ordinary calls beside ours, silencing with the volume key, declining with a message, calling back, the list of calls | built, tried in an emulator with Android 15 |
 | Headphones, headsets, cars, everything that section 10 calls *written* | built, not tried |
 | The page with what a call takes, fewer pictures when the phone is warm | built, not tried |
+| The pictures give way when the phone has too much to do | built, tried in the simulator and in an emulator, which is always too slow and got to step 4. Not seen on a phone |
+| The page for a computer finds out by itself which size it manages | built. Tried with headless Brave on a laptop without video hardware that was busy with other work. With one page and somebody who sends its pictures back, 23 to 29 pictures a second, longest gap 224 ms. With two pages at once and three to five times as many programs waiting as there are processors, 14 a second at 180 lines, and gaps of up to 0.5 s |
+| Somebody who only sends back what comes | built, tried between two programs and with the emulator |
 | Doing something together | designed |
 | Going directly | built, tried in the simulator only |
 | Going over the protected connection where UDP is blocked | built, tried between two programs |
@@ -498,25 +537,28 @@ says nothing, and then:
 **The numbers below are from a simulator.** It has two phones, a host, and lines with a rate, a delay, losses and a queue of 300 ms. The camera, the codecs, the microphone and the speaker aren't in it. We count 35 ms for all that a phone adds to the voice, which is a guess until somebody
 measures it. `cargo test -p suite-calls --test network -- --nocapture` prints all of it.
 
+**The app's encoder uses no layers,** which would mean pictures that can get lost without harm to the next ones. So every picture builds on the one before it, and the figures here are without them too. With layers they are no better, and worse with losses, since the pictures that nobody builds on get less repair.
+What the simulator doesn't have is a screen that shows a picture later than it was told, a camera that is slow in the dark, and an encoder that needs time for another size. So the rows about pictures show what the network does to them and nothing about the phone.
+
 | | Goal | What came out |
 |---|---|---|
-| 1 | Voice in less than 150 ms on a 40 ms network | 121 ms, and 132 ms with video at 5 Mbit/s. At 1 Mbit/s with video it is 172 ms, which misses it |
-| 2 | Less than 1 % made up at 10 % loss | 0.03 % in a voice call, 0.53 % with video. If the losses come in pairs it is 2.9 %, which misses it |
+| 1 | Voice in less than 150 ms on a 40 ms network | 121 ms, and 132 ms with video at 5 Mbit/s. At 1 Mbit/s with video it is 169 ms, which misses it |
+| 2 | Less than 1 % made up at 10 % loss | 0.03 % in a voice call, 0.24 % with video. If the losses come in pairs it is 3.3 %, which misses it |
 | 3 | Sound and picture together | always within the limits in the simulator, apart from one part in a hundred next to a download |
-| 4 | No freeze of 200 ms at 5 % loss | none at 1 %. One of 207 ms in a minute at 5 %, and three of up to 395 ms if the losses come in rows. Just missed |
-| 5 | Normal delay 2 seconds after the network fell to a sixth | after about 1 second. In that second some 550 ms of the voice are made up and the picture stands still for 0.6 s |
+| 4 | No freeze of 200 ms at 5 % loss | none in a minute at 1 %, 5 % and 10 %, with a longest gap of 157 ms. Four of up to 286 ms at 5 % if the losses come in rows, which misses it |
+| 5 | Normal delay 2 seconds after the network fell to a sixth | after about 1 second. In that second some 600 ms of the voice are made up and the picture stands still for 0.65 s |
 | 6 | 720p within a second | the first picture after about half a second, with 1080 lines at 5 Mbit/s |
 | 7 | 75 % of the network used with less than 50 ms of queue | 78 to 93 %, and 6 to 14 ms on average. At 300 kbit/s it is 38 ms |
 | 8 | Less than half a second lost in another network | 50 ms |
 | 9 | 65 and 32 kbit/s for the voice | 62 and 31 kbit/s |
 | 10 | Rings within a second | after 10 to 45 ms between two programs on one computer. A phone in a pocket isn't measured |
 
-**Next to a download** in the same queue the voice took 377 to 415 ms, of which about 230 ms were the queue. That part can't be avoided from the ends of the line. If the line lets marked packets go first, as Wi-Fi can, it is 118 ms, the same as without the download.
+**Next to a download** in the same queue the voice took 371 to 416 ms, of which about 230 ms were the queue. That part can't be avoided from the ends of the line. If the line lets marked packets go first, as Wi-Fi can, it is 118 ms, the same as without the download.
 
 **When the direct way breaks,** about 220 ms of the voice are made up, and the picture stands still for half a second. The picture then goes on with 720 lines.
 
-**Compared with the usual means** in the same simulator: without copies of the voice 5.4 % of it is made up at 5 % loss instead of 0.8 %. If only new whole pictures repair a loss, there are 4 pictures a second instead of 28. A rate control like the one most
-programs use falls to 450 kbit/s at 5 % loss on a line for 3 Mbit/s, where ours uses 2.5 Mbit/s. On a steady line without loss it has the smaller delay, 121 ms instead of 159.
+**Compared with the usual means** in the same simulator: without copies of the voice 5.2 % of it is made up at 5 % loss instead of 0.6 %. If only new whole pictures repair a loss, there are 4 pictures a second instead of 30. A rate control like the one most
+programs use falls to 450 kbit/s at 5 % loss on a line for 3 Mbit/s, where ours uses 2.6 Mbit/s. On a steady line without loss it has the smaller delay, 121 ms instead of 159.
 
 **In two browsers** on one laptop with 8 processors, which was busy with other work at the same time. The load is how many things wanted to run at once.
 
@@ -541,8 +583,25 @@ killed in the middle of a call.
 
 The emulator has no chip for video, so its processors encode, decode and draw everything and can't keep up. The app then takes fewer pictures, which isn't enough there. So the row for video says nothing good or bad about a phone, and it is the first thing to measure on a real one.
 
+**Two versions by turns,** a minute of video each on the same emulator, to see whether a change in the camera or the load of the laptop made the picture slow. Newer means with headsets and the small own picture drawn half as often, and the last one also gives the pictures up for the voice.
+
+| Version | Load | Pictures a second | Voice made up | The app's time for a picture |
+|---|---|---|---|---|
+| older | 34.5, 29.3, 31.1 | 1.02, 0.82, 1.53 | 92, 91, 88 % | 261, 308, 229 ms |
+| newer | 35.4, 24.3 | 0.95, 2.21 | 93, 83 % | 319, 226 ms |
+| with giving way | 33.3 | none, it was given up | 32 % | |
+
+The newer one isn't slower than the older one in the middle, and the spread within each is larger than what lies between them. Two more of its rounds were lost before the call began. With giving way three times as many packets with voice went out, 41 a second instead of 12 to 15.
+
 **On a real phone.** A Pixel 10 Pro and a browser on a laptop have called each other over the Wi-Fi of a home, with voice and with video, through a host on the laptop. Both kinds worked, and the picture was smooth to the eye. It shows that the camera, the codecs, the microphone and the speaker of this
 phone work with the app. It doesn't show more than that. It was one phone in one Wi-Fi on one occasion, nothing was measured, and it wasn't asleep.
+
+A second video call with the same phone and the same version, with the browser on the busy laptop as the other side, had many freezes, and a good voice. Which side caused them isn't known. The laptop encoded and decoded on its processor while other programs used it, so that is the
+first suspect, but the app didn't count gaps then.
+
+**To tell the two sides apart** there is somebody who only sends back what comes. In the terminal of `allodial-messages person`, the line `echo|quiet` answers each video call and returns every picture as it is, without decoding it. The phone then sees itself with everything that a call has except the
+codecs of another device, and that takes next to no processor time. `echo|voice` returns the voice too, which needs headphones, and a third part, `h264`, `hevc` or `av1`, chooses the codec. `echo|line|3|2000|0` makes the line worse in both directions, here with 3 % lost and room for 2 Mbit/s, or holds everything for so many milliseconds. `echo|log|PATH` writes down each picture and packet. At the end the program writes how many pictures came whole and how even they were. If the phone's
+page shows gaps that the program doesn't have, they arise on the way back or on the screen. If both have them, they arise in the camera, the encoder or on the way there.
 
 **A phone that sleeps, in the emulator.** `messages/phone/try_sleep.mjs` puts Android 15 into its deepest sleep by command, which takes the network from ordinary apps and holds back their alarms, and then lets somebody call. The time is from the start of the call until the caller sees *Ringing*. The host was on
 the same laptop, so a real network adds its own delay.
