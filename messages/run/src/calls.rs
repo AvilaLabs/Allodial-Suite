@@ -233,7 +233,7 @@ impl Calls {
         let s = shared.clone();
         let keep = move |b| drop(s.keep.write(&[(NAPS.into(), Some(b))]));
         let bell = Arc::new(Bell::new(way.clone(), &naps, Box::new(keep)));
-        let line = Line::new(way.clone(), Duration::from_secs(15));
+        let line = Line::new(way.clone(), Duration::from_secs(6));
         let d = Arc::new(Desk { bell, line, way, shared });
         let mut r = lock(&self.room);
         (r.desk, r.flags) = (Some(d.clone()), flags);

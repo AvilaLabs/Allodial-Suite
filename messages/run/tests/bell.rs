@@ -214,3 +214,21 @@ fn it_comes_back_when_the_host_does() {
     assert!(took < Duration::from_secs(4), "{took:?}");
     b.close();
 }
+
+/// Whoever is rung has to ask the host for a place in the call, perhaps after hours without a question. So that doesn't go over the old connection.
+#[test]
+fn an_old_connection_is_not_used() {
+    let p = Place::new("old");
+    let (net, at) = net(p.at);
+    net.forgets.store(700, Relaxed);
+    let line = Line::quick(p.over(at), Duration::from_secs(20), Duration::from_millis(400));
+    let asks = || desk::meet(&line, &[7; 16], false).unwrap();
+    asks();
+    asks();
+    assert_eq!(net.made.load(Relaxed), 1);
+    std::thread::sleep(Duration::from_millis(1500));
+    let t = Instant::now();
+    asks();
+    assert!(t.elapsed() < Duration::from_secs(5), "it waited for {:?}", t.elapsed());
+    assert_eq!(net.made.load(Relaxed), 2);
+}

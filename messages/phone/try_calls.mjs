@@ -71,9 +71,9 @@ try {
 
   console.log('\nThe other one calls');
   await page(link, '');
-  // Without this it only rings while the app is open.
+  // Without this Android cuts the connection when the phone sleeps.
   sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (find('Check who it is')) { sh('input keyevent BACK'); await sleep(1200); }
-  await press('Get messages and calls while the app is closed?', 1500); await press('Right away', 2000);
+  await press('Let calls and messages reach you', 1500); await press('Allow', 1500); await press(/^allow$/i, 2000);
   sh('input keyevent HOME; input keyevent SLEEP'); await sleep(2500);
   await say('call-start|1|1');
   await until('the screen goes on', () => /mWakefulness=Awake/.test(sh('dumpsys power')), 30000);
@@ -94,6 +94,20 @@ try {
   sh('cmd statusbar expand-notifications'); await sleep(1500);
   { const all = screen(); check('a missed call is shown, once', !!find(/Missed/, all) && !find('New message', all), all.map((n) => n.says)); }
   await picture('15-missed'); sh('cmd statusbar collapse'); await none();
+
+  console.log('\nSomebody whose conversation is muted');
+  const holds = async (what) => {
+    sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (find('Check who it is')) { sh('input keyevent BACK'); await sleep(1200); }
+    const n = screen().find((x) => /^Ben/.test(x.says));
+    sh(`input swipe ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1} ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1} 900`); await sleep(1500);
+    await press(what, 1200, true);
+  };
+  await holds('Mute'); sh('input keyevent HOME; input keyevent SLEEP'); await sleep(2000);
+  await say('call-start|1|0'); await until('the caller sees that it rings', async () => (await last()).state === 'rings', 20000); await sleep(2500);
+  { const all = sh(`dumpsys notification --noredact | grep "NotificationRecord.*${APP}"`);
+    check('it is shown and makes no sound', /channel=call /.test(all) && !/channel=ring /.test(all), all);
+    check('the screen stays dark', !/mWakefulness=Awake/.test(sh('dumpsys power'))); }
+  await say('call-end'); await none(); sh('input keyevent WAKEUP; wm dismiss-keyguard'); await sleep(1000); await holds('Unmute');
 
   console.log('\nNobody answers, and somebody is slow');
   // The page is closed, so it only rings there.

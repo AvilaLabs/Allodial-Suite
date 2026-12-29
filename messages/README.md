@@ -97,6 +97,12 @@ no other device. With a folder at the end it leaves a picture of each page, ligh
 `messages/phone/try_calls.mjs` does the same for calls, with a browser without a window as the other person. It also makes the screen of the emulator smaller
 until it is done, so that a slow computer keeps up.
 
+`messages/phone/try_sleep.mjs` tries whether the app still rings when the phone lies there asleep, after it was restarted, updated or without a network, and
+whether it notices that Android has been told to hold it back. It takes about half an hour. The processor of an emulator never sleeps, so a real phone has
+to be tried as well.
+
+`messages/phone/test/ReachTest.java` runs on a computer and checks what the app says when something stands in the way of a call.
+
 ```
 messages/phone/build.sh emulator
 node messages/phone/try.mjs emulator-5554 target/messages-phone/messages.apk target/release/allodial-messages FOLDER

@@ -11,7 +11,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use suite_core::host::Host;
 use suite_core::tunnel::{answer, knock, Door, Ends, Way, HEAD, HELLO};
 use suite_core::{Fail, Result};
@@ -239,12 +239,18 @@ pub fn at(way: Way) -> Client {
 
 pub struct Line {
     way: Way,
-    open: Mutex<Option<(TcpStream, Ends)>>,
+    /// The connection, and when it was last used.
+    open: Mutex<Option<(TcpStream, Ends, SystemTime)>>,
     /// How long an answer can take.
     patience: Duration,
     /// The same connection once more, to end it while somebody waits for an answer.
     end: Mutex<Option<TcpStream>>,
+    fresh: Duration,
 }
+
+/// A connection that was quiet for longer than this isn't used again. A network in between may have forgotten it without a word, and then the
+/// question would wait in vain.
+const FRESH: Duration = Duration::from_secs(45);
 
 fn trouble(e: std::io::Error) -> Fail {
     Fail::Host(match e.kind() {
@@ -256,7 +262,19 @@ fn trouble(e: std::io::Error) -> Fail {
 
 impl Line {
     pub fn new(way: Way, patience: Duration) -> Line {
-        Line { way, open: Mutex::new(None), patience, end: Mutex::new(None) }
+        Line::quick(way, patience, FRESH)
+    }
+
+    /// The same with another time for being quiet, to try it.
+    pub fn quick(way: Way, patience: Duration, fresh: Duration) -> Line {
+        Line { way, open: Mutex::new(None), patience, end: Mutex::new(None), fresh }
+    }
+
+    /// The connection there is, unless it is too old. This goes by the time of day, since the other clock stands still while a phone sleeps. If
+    /// somebody has changed the time, there is only one connection more.
+    fn fresh(&self, open: &mut Option<(TcpStream, Ends, SystemTime)>) -> Option<(TcpStream, Ends)> {
+        let (s, ends, then) = open.take()?;
+        then.elapsed().is_ok_and(|t| t < self.fresh).then_some((s, ends))
     }
 
     /// Ends the connection, since the network under it is gone. The next question makes a new one.
@@ -317,7 +335,7 @@ impl Line {
     /// soon as the question has gone out.
     pub fn ask(&self, body: &[u8], patience: Duration, asked: impl FnOnce()) -> Result<Vec<u8>> {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        let mut c = match open.take() {
+        let mut c = match self.fresh(&mut open) {
             Some(c) => c,
             None => self.connect().map_err(trouble)?,
         };
@@ -326,7 +344,7 @@ impl Line {
         asked();
         let a = read(&mut c.0, &mut c.1, LONGEST).and_then(|a| a.ok_or_else(|| ErrorKind::UnexpectedEof.into()));
         let a = a.map_err(trouble)?;
-        *open = Some(c);
+        *open = Some((c.0, c.1, SystemTime::now()));
         judge(a)
     }
 
@@ -348,15 +366,15 @@ impl Carry for Line {
     fn carry(&self, body: &[u8]) -> Result<Vec<u8>> {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         // The host may have closed a connection that was quiet for long. Everything can be asked twice.
-        if let Some(mut c) = open.take() {
+        if let Some(mut c) = self.fresh(&mut open) {
             if let Ok(a) = Self::once(&mut c, body) {
-                *open = Some(c);
+                *open = Some((c.0, c.1, SystemTime::now()));
                 return judge(a);
             }
         }
         let mut c = self.connect().map_err(trouble)?;
         let a = Self::once(&mut c, body).map_err(trouble)?;
-        *open = Some(c);
+        *open = Some((c.0, c.1, SystemTime::now()));
         judge(a)
     }
 }

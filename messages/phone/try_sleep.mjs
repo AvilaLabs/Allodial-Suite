@@ -25,6 +25,8 @@ async function call(what, most = 45000) {
   await sleep(3200);
   return is === 'rings';
 }
+/** When the last missed call was shown, by the clock of the phone. */
+const missed = () => Math.max(0, ...sh('dumpsys notification --noredact').split('NotificationRecord(').filter((n) => n.includes(APP) && /Missed call/.test(n)).map((n) => Number(/mRankingTimeMs=(\d+)/.exec(n)?.[1])));
 const pid = () => sh(`pidof ${APP}`).trim();
 const mine = () => Number(/userId=(\d+)|appId=(\d+)/.exec(sh(`dumpsys package ${APP} | grep -m1 -E "userId=|appId="`))?.slice(1).find(Boolean));
 /** The connections of the app to the host, by the port on this end. */
@@ -66,9 +68,10 @@ try {
   sh('svc wifi disable'); await sleep(6000); doze(); await call('without Wi-Fi, over mobile data');
   sh('svc wifi enable'); await sleep(12000); doze(); await call('back in the Wi-Fi');
   sh('svc wifi disable; svc data disable'); await sleep(4000);
+  const before = missed();
   { await say('call-start|1|0'); await until('no network: the caller is told', async () => { const s = await last(); return s.state === 'over' && s.why === 'failed' && !s.reached; }, 60000); await say('call-seen'); }
   sh('svc wifi enable; svc data enable');
-  await until('the missed call is shown when it is back', () => /Missed call/.test(sh('dumpsys notification --noredact')), 900000); await sleep(3000);
+  await until('the missed call is shown when it is back', () => missed() > before, 900000); await sleep(3000);
   doze(); await call('back in the network');
   await hostAgain(20000); await sleep(3000); await until('the server was gone for a while, and the app is back', () => ports().length > 0, 200000); await sleep(1500);
   await call('after that');
