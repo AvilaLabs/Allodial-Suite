@@ -5,7 +5,7 @@ import { keyapp } from './keyapp.mjs';
 import { spawn } from 'node:child_process';
 if (process.env.ALLODIAL_KEY) await live('realapp', 7423, async (w) => {
   // Drive makes the key, and the app gets its words.
-  const D = await w.browser(), d = await D.window(); await w.until('somebody new', () => d.js(`!!$('dialog.start')`)); await d.click(d.text('Create', 'dialog')); await w.until('gets words', () => d.js(`document.querySelectorAll('.words li').length===12`));
+  const D = await w.browser(), d = await D.window(); await w.until('somebody new', () => d.js(`!!$('dialog.start')`)); for (const t of ['This is my first one', 'Next', 'On this computer']) await d.click(d.text(t, 'dialog')); await w.until('the key is there', () => d.js(`$('dialog.start h1').textContent==='This is your Allodial Key'&&!$('.waits')`)); await d.click(d.text('Write it down', 'dialog')); await w.until('gets words', () => d.js(`document.querySelectorAll('.words li').length===12`));
   const words = await d.js(`[...document.querySelectorAll('.words li')].map(l=>l.textContent).join(' ')`); await d.js(`real.keys.choose('a password for it').then(()=>real.keys.words(${JSON.stringify(words)}))`);
   await w.until('and Drive opens', () => d.js('S.ready')); await d.add([['Test.txt', 'my own']]); await d.safe();
   const app = spawn('python3', ['-m', 'authority.app', '--software-seed', words, '--port', '47111'], { cwd: process.env.ALLODIAL_KEY, stdio: 'ignore', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
