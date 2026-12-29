@@ -2,7 +2,7 @@
 import { createServer, connect } from 'node:net';
 import { live, sleep } from './live.mjs';
 
-const PORT = +process.env.LIVE_PORT || 7717, BETWEEN = PORT + 1;
+const PORT = +process.env.PORT || 7717, BETWEEN = PORT + 1;
 await live('asks', PORT, async (w) => {
   // It stands between the browser and the host and writes down every request, in the order in which they come.
   let asked = [];

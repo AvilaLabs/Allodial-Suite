@@ -16,7 +16,7 @@ const KINDS = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function live(name, port, steps) {
-  port = +process.env.LIVE_PORT || port;
+  port = +process.env.PORT || port;
   mkdirSync(TMP, { recursive: true });
   const dir = mkdtempSync(TMP + '/live-'), out = [];
   let bad = 0, b;
