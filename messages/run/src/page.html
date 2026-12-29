@@ -35,6 +35,7 @@ button.go{background:var(--accent);color:var(--onaccent)}button.no{background:va
 </section>
 <script id="work" type="text/worker">
 'use strict';
+// There are two of these, one for the voice and one for the pictures, so that the voice never waits for a picture.
 let secret, base, screen, pen, play, over = false, thrifty = false, turn = 0, tests = false;
 const text = new TextEncoder(), words = new TextDecoder();
 async function run(...args) {
@@ -57,7 +58,7 @@ async function can() {
   const out = [];
   for (const codec of [3, 2, 1]) {
     let to = 0, from = 0;
-    for (const [kind, sizes] of [['prefer-hardware', [1080, 720]], ['no-preference', [720, 540]]]) for (const lines of sizes) {
+    for (const [kind, sizes] of [['prefer-hardware', [1080, 720]], ['no-preference', [540]]]) for (const lines of sizes) {
       if (!to && (await VideoEncoder.isConfigSupported(how(codec, lines, 1e6, kind)).catch(() => ({}))).supported) { to = lines; hard[codec] = kind; }
       if (!from && (await VideoDecoder.isConfigSupported({codec: NAMES[codec], codedWidth: wide(lines), codedHeight: lines, hardwareAcceleration: kind})
         .catch(() => ({}))).supported) from = 1080;
@@ -219,8 +220,9 @@ function stamp() {
 }
 onmessage = async e => {
   const m = e.data;
-  if (m.secret) { ({secret, base, tests} = m); await can(); postMessage({ready: true}); }
-  if (m.play) { play = m.play; screen = m.screen; pen = screen.getContext('2d', {willReadFrequently: tests}); hear().catch(() => {}); look(); }
+  if (m.secret) { ({secret, base, tests} = m); if (m.sees) await can(); }
+  if (m.play) { play = m.play; hear().catch(() => {}); }
+  if (m.screen) { screen = m.screen; pen = screen.getContext('2d', {willReadFrequently: tests}); look(); }
   if (m.voice) speak(m.voice).catch(() => {});
   if (m.pictures) film(m.pictures);
   if ('thrifty' in m) { thrifty = m.thrifty; turn = m.turn; }
@@ -262,14 +264,18 @@ async function run(...args) {
   return words.decode(r.subarray(1));
 }
 const does = (...a) => run(...a).catch(e => { $('problem').textContent = e.message; });
-let work, sound, media, now = {}, began = false, shown = '', results = {pictures: [], beeps: [], lines: 0};
+let works = [], sound, media, now = {}, began = false, shown = '', results = {pictures: [], beeps: [], lines: 0};
 function worker() {
-  work = new Worker(blob('work'));
-  work.postMessage({secret, base: location.origin, tests: !!test});
-  work.onmessage = e => {
-    if (e.data.beep) results.beeps.push((performance.timeOrigin + sound.getOutputTimestamp().performanceTime + (e.data.beep - sound.getOutputTimestamp().contextTime) * 1000) % 1000);
-    if (e.data.picture !== undefined) { results.pictures.push([Math.round(performance.now()), e.data.picture]); results.lines = e.data.lines; }
-  };
+  works = ['voice', 'pictures'].map(kind => {
+    const w = new Worker(blob('work'));
+    w.postMessage({secret, base: location.origin, tests: !!test, sees: kind === 'pictures'});
+    w.onmessage = e => {
+      const at = sound && sound.getOutputTimestamp();
+      if (e.data.beep && at) results.beeps.push((performance.timeOrigin + at.performanceTime + (e.data.beep - at.contextTime) * 1000) % 1000);
+      if (e.data.picture !== undefined) { results.pictures.push([Math.round(performance.now()), e.data.picture]); results.lines = e.data.lines; }
+    };
+    return w;
+  });
 }
 // Sound and pictures that are made here, for tests. Nothing real is used then.
 async function made() {
@@ -308,18 +314,19 @@ function begin() {
   const old = $('theirs'), c = old.cloneNode();
   old.replaceWith(c);
   const screen = c.transferControlToOffscreen();
-  work.postMessage({play: ear.port, screen}, [ear.port, screen]);
+  works[0].postMessage({play: ear.port}, [ear.port]);
+  works[1].postMessage({screen}, [screen]);
   for (const t of media.getTracks()) {
     const {readable} = new MediaStreamTrackProcessor({track: t, maxBufferSize: t.kind === 'video' ? 1 : 10});
-    work.postMessage({[t.kind === 'video' ? 'pictures' : 'voice']: readable}, [readable]);
+    works[t.kind === 'video' ? 1 : 0].postMessage({[t.kind === 'video' ? 'pictures' : 'voice']: readable}, [readable]);
   }
   if (media.getVideoTracks().length) { $('own').srcObject = media; $('own').hidden = false; does('call-picture', 1, 0); }
 }
 function close() {
-  if (work) work.postMessage({over: true});
-  const [w, a, m] = [work, sound, media];
+  works.forEach(w => w.postMessage({over: true}));
+  const [all, a, m] = [works, sound, media];
   if (m) m.getTracks().forEach(t => t.stop());
-  setTimeout(() => { if (w) w.terminate(); if (a) a.close(); }, 500);
+  setTimeout(() => { all.forEach(w => w.terminate()); if (a) a.close(); }, 500);
   $('live').hidden = $('own').hidden = true;
   $('own').srcObject = null;
   began = false; media = sound = null;
@@ -345,7 +352,7 @@ function show(s) {
   $('name').textContent = s.name;
   $('state').textContent = {calling: 'Calling', rings: 'Ringing', incoming: s.video ? 'Video call' : 'Voice call', talking: s.weak ? 'Weak connection' : s.their_muted
     ? 'Their microphone is off' : '', over: ENDS[s.why] + (s.trouble ? '. ' + s.trouble : '')}[s.state];
-  work.postMessage({thrifty: s.thrifty, turn: s.their_turn});
+  works.forEach(w => w.postMessage({thrifty: s.thrifty, turn: s.their_turn}));
   if (s.state === 'talking' && !began && media) begin();
   $('theirs').hidden = !(s.state === 'talking' && s.their_picture);
   $('call').className = $('theirs').hidden ? '' : 'seen';

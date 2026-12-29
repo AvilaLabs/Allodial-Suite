@@ -6,14 +6,14 @@
 PROGRAM is the built allodial-messages, and FOLDER is made for this and deleted at the end. It uses the ports 7640, 7642 and 7643 of 127.0.0.1. The
 picture has the time in it and there is a tone at each full second, so what arrives tells how long it took from one end to the other.
 """
-import json, os, re, shutil, subprocess, sys, threading, time
+import json, os, re, shutil, signal, subprocess, sys, threading, time
 
 program, browser, folder = sys.argv[1:4]
 seconds = int(sys.argv[4]) if len(sys.argv) > 4 else 20
 if os.path.exists(folder):
     sys.exit(f"{folder} is there already")
 os.makedirs(folder)
-running = []
+running, browsers = [], []
 
 
 class Person:
@@ -45,9 +45,10 @@ class Person:
 
 
 def page(link, name):
-    running.append(subprocess.Popen([browser, "--headless=new", f"--user-data-dir={folder}/browser-{name}", "--no-first-run", "--disable-sync",
+    # The command may be a script around the browser, so all that it starts is ended together.
+    browsers.append(subprocess.Popen([browser, "--headless=new", f"--user-data-dir={folder}/browser-{name}", "--no-first-run", "--disable-sync",
         "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", "--disable-component-update", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--window-size=1280,800", link],
-        stdout=subprocess.DEVNULL, stderr=open(f"{folder}/browser-{name}.log", "w")))
+        start_new_session=True, stdout=subprocess.DEVNULL, stderr=open(f"{folder}/browser-{name}.log", "w")))
 
 
 def middle(all, part=0.5):
@@ -93,6 +94,9 @@ try:
               f"{r['lines']} lines, longest gap {max(gaps, default=0)} ms, {sum(g > 200 for g in gaps)} over 200 ms")
         print(f"     voice {middle(tones)} ms, from {round(min(tones, default=0))} to {round(max(tones, default=0))} ms, {len(tones)} tones, {r['numbers']}")
 finally:
+    for p in browsers:
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait()
     for p in reversed(running):
         p.terminate()
     for p in running:
@@ -100,4 +104,9 @@ finally:
             p.wait(5)
         except subprocess.TimeoutExpired:
             p.kill()
-    shutil.rmtree(folder, ignore_errors=True)
+    # The browser goes on writing for a moment.
+    for _ in range(20):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not os.path.exists(folder):
+            break
+        time.sleep(0.25)
