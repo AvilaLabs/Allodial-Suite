@@ -50,8 +50,8 @@ final class Settings extends Page {
         int sealed = s.optInt("sealed"), open = s.optInt("shown");
         if (open > 0) Look.line(a, R.drawable.i_close, "Close the older messages", open + (open == 1 ? " is" : " are") + " open now.", null,
             () -> on.command("close-old"));
-        else if (sealed > 0) Look.line(a, R.drawable.i_search, "Open older messages", sealed + (sealed == 1 ? " is" : " are") + " locked. Your device opens "
-            + "them for ten minutes.", null, () -> open(on));
+        else if (sealed > 0) Look.line(a, R.drawable.i_search, "Open older messages", sealed + (sealed == 1 ? " is" : " are") + " locked. The words of your "
+            + "key open them for ten minutes.", null, () -> open(on));
 
         Look.heading(in, "This phone", 26);
         LinearLayout b = Look.card(in, 0);

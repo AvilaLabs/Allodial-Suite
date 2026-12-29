@@ -228,7 +228,7 @@ final class Person extends Page {
                 Look.add(k, Look.pill(on, Look.FULL, "It was me, continue", () -> on.command("go-on", n)), 16);
                 say(k, "If it wasn't you, set up a new phone with the words of your key. Your contacts then drop this one.", 14);
             }
-            case "needs-device" -> note(in, R.drawable.i_shield, "Your device has to sign", "It tells " + who + " that this is your phone now.");
+            case "needs-device" -> note(in, R.drawable.i_shield, "Your key has to sign", "It tells " + who + " that this is your phone now.");
             default -> trust(in, p);
         }
         if (known) more(in, p);
@@ -238,7 +238,7 @@ final class Person extends Page {
         ((TextView) ((LinearLayout) out.getChildAt(1)).getChildAt(0)).setTextColor(on.getColor(R.color.red));
         ((android.widget.ImageView) out.getChildAt(0)).setImageDrawable(Look.icon(on, R.drawable.i_trash, on.getColor(R.color.red)));
         if (known) {
-            TextView t = say(in, "Your device calls them " + p.optString("context") + ". They can see this name.", 18);
+            TextView t = say(in, "Your key knows them as " + p.optString("context") + ". They can see this name.", 18);
             t.setTextSize(13.5f);
             t.setTextColor(on.getColor(R.color.dim));
             t.setPadding(Look.dp(on, 4), 0, Look.dp(on, 4), 0);
@@ -459,7 +459,7 @@ final class Person extends Page {
         EditText e = Look.add(s.in, Look.field(on, "Name", false), 14);
         e.setSingleLine();
         e.setText(p.optString("name"));
-        Look.add(s.in, Look.text(on, "Your device keeps showing the first name.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "Your key keeps using the first name.", 14, R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Save", () -> {
             s.close();
             on.command("rename", n, e.getText());
