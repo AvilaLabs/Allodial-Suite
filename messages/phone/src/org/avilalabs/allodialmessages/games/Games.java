@@ -7,12 +7,23 @@ import org.json.JSONObject;
 final class Games {
     static final int FOUR = 1, EIGHT = 2, SEA = 3, CHESS = 4, CUPS = 5, DRAUGHTS = 6, REVERSI = 7, DOTS = 8, FIVE = 9,
         SIX = 10, SEVEN = 11, HUNT = 12, BLOCKS = 13;
-    static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS};
+    static final int ARCHERY = 17;
+    static final int[] ALL = {EIGHT, SEA, CHESS, FOUR, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, HUNT, BLOCKS,
+        ARCHERY};
 
     private Games() { }
 
     /** Whether each plays a round of their own, whenever they want. */
     static boolean rounds(int kind) { return kind >= SIX && kind <= BLOCKS; }
+
+    /** Whether something flies or rolls as soon as the finger lets go. */
+    static boolean flies(int kind) { return kind == ARCHERY; }
+
+    /** Whether there is something to watch in a move that the rules work out. */
+    static boolean rolls(int kind) { return kind == EIGHT || kind == CUPS || flies(kind); }
+
+    /** Whether both do the same thing, each when it suits, after both phones have mixed it. Then nobody begins. */
+    static boolean shared(int kind) { return rounds(kind) || kind == ARCHERY; }
 
     static String name(int kind) {
         return switch (kind) {
@@ -28,6 +39,7 @@ final class Games {
             case SIX, SEVEN -> "Anagrams";
             case HUNT -> "Word hunt";
             case BLOCKS -> "Letter blocks";
+            case ARCHERY -> "Archery";
             default -> "A new game";
         };
     }
@@ -60,6 +72,9 @@ final class Games {
                 "You both get the same letters, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
             case BLOCKS -> new String[] {"Move the blocks together into words, across or down. You have 80 seconds.",
                 "You both get the same blocks, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
+            case ARCHERY -> new String[] {"Pull the string down, move the sight, and let go before your arm gets tired.",
+                "Aim against the wind. You both get the same one, and it changes with every arrow.",
+                "Three rounds of three arrows, each farther away. You see each other's arrows after every round."};
             default -> new String[0];
         };
     }
@@ -77,6 +92,7 @@ final class Games {
             case SIX, SEVEN -> new AnagramView(on);
             case HUNT -> new HuntView(on);
             case BLOCKS -> new BlocksView(on);
+            case ARCHERY -> new ArcheryView(on);
             default -> new FiveView(on);
         };
     }
@@ -101,6 +117,7 @@ final class Games {
             default -> v.optString("other").equals("play") ? name + " is playing" : name + "'s turn";
         };
         if (e.optBoolean("tossing")) return e.optInt("begins") == 2 ? "Tossing a coin" : "Getting ready";
+        if (e.optInt("game") == ARCHERY && !e.optBoolean("turn")) return v != null && v.optString("phase").equals("show") ? "Comparing the arrows" : name + "'s turn";
         if (e.optBoolean("turn")) return v != null && v.optString("phase").equals("place") ? "Hide your ships" : "Your turn";
         if (v != null && v.optString("phase").equals("wait")) return name + " hides the ships";
         if (v != null && !v.optString("flying").isEmpty()) return "Waiting for the answer";
@@ -130,7 +147,9 @@ final class Games {
             case "both-clear" -> "Both tables are clear.";
             case "stones", "boxes" -> count(e, v);
             case "words" -> points(v);
-            case "changed" -> won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
+            case "points" -> hits(v);
+            case "changed" -> e.optInt("game") >= ARCHERY ? won ? name + "'s phone showed something else than it sent first." : "This phone showed something else than it sent first."
+                : won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
             default -> "";
         };
         if (rounds(e.optInt("game")) && !e.optBoolean("tossing")) return switch (v.optString("phase")) {
@@ -139,6 +158,7 @@ final class Games {
             case "show" -> "It goes on when " + name + "'s phone has answered.";
             default -> "";
         };
+        if (e.optInt("game") == ARCHERY && !e.optBoolean("tossing")) return archery(v, name);
         if (e.optBoolean("tossing")) return "It goes on when " + name + "'s phone has answered.";
         if (e.optInt("game") == CHESS && v.optString("offered").equals("1"))
             return e.optBoolean("turn") ? name + " offers a draw." : "You offered a draw.";
@@ -191,6 +211,26 @@ final class Games {
     private static String points(JSONObject v) {
         int n = Math.abs(v.optInt("points") - v.optInt("their_points"));
         return n == 0 ? "You have the same points." : "By " + WordView.number(n) + " points.";
+    }
+
+    /** The rounds of archery: what there is to do now. */
+    private static String archery(JSONObject v, String name) {
+        String[] far = v.optString("far").split(" "), mine = v.optString("mine").split(";");
+        int r = v.optInt("round"), shot = mine.length > r && !mine[r].isEmpty() ? mine[r].split(" ").length : 0;
+        return switch (v.optString("phase")) {
+            case "shoot" -> "Round " + (r + 1) + " of 3, " + far[Math.min(r, far.length - 1)] + " meters. " + (shot == 0 ? "Three arrows." : shot == 1 ? "Two arrows left." : "One arrow left.");
+            case "wait" -> "You see all the arrows when " + name + " has shot too.";
+            default -> "It goes on when " + name + "'s phone has answered.";
+        };
+    }
+
+    /** All that was shot, for both. */
+    private static String hits(JSONObject v) {
+        int[] n = new int[2];
+        for (int i = 0; i < 2; i++)
+            for (String a : v.optString(i == 0 ? "mine" : "theirs").split("[ ;]"))
+                if (!a.isEmpty()) n[i] += Math.max(0, Integer.parseInt(a.substring(a.lastIndexOf(',') + 1)));
+        return n[0] == n[1] ? n[0] + " to " + n[1] + ", and the tens decided." : n[0] + " to " + n[1] + ".";
     }
 
     /** They won, we won, nobody. */

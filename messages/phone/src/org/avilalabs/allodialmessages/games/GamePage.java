@@ -366,6 +366,10 @@ final class GamePage extends Page {
             try {
                 if (round[0].equals("over")) return Core.run("round-over");
                 if (round[0].equals("round")) return Core.run("round", n, id());
+                if (!move.isEmpty() && Games.flies(e.optInt("game"))) {
+                    Step.Track t = new Step.Track(Core.run("try", n, id(), move));
+                    on.main.post(() -> board.fly(t));
+                }
                 return Core.run(move.startsWith("hide") ? "hide" : "play", n, id(), move.replace("hide", ""));
             } catch (Core.Problem x) {
                 on.main.post(show::refused);

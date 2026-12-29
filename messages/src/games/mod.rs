@@ -8,8 +8,10 @@
 //! set back, the two sides hand each other their lanes. What the other one received first counts, and nobody can put
 //! a move into somebody else's lane.
 
+mod archery;
 mod board;
 mod chess;
+mod cover;
 mod cups;
 mod demo;
 mod dots;
@@ -46,6 +48,7 @@ pub const SIX: u8 = 10;
 pub const SEVEN: u8 = 11;
 pub const HUNT: u8 = 12;
 pub const BLOCKS: u8 = 13;
+pub const ARCHERY: u8 = 17;
 /// Goes up if a rule, the physics of any game or the list of words changes.
 pub const VERSION: u8 = 1;
 
@@ -69,6 +72,7 @@ pub fn name(kind: u8) -> Option<&'static str> {
         SIX | SEVEN => "Anagrams",
         HUNT => "Word hunt",
         BLOCKS => "Letter blocks",
+        ARCHERY => "Archery",
         _ => return None,
     })
 }
@@ -76,6 +80,11 @@ pub fn name(kind: u8) -> Option<&'static str> {
 /// The games in which each plays a round against the clock.
 pub fn has_rounds(kind: u8) -> bool {
     (SIX..=BLOCKS).contains(&kind)
+}
+
+/// The games in which both do the same thing, each when it suits, with what the numbers of both phones have chosen.
+fn is_shared(kind: u8) -> bool {
+    has_rounds(kind) || kind == ARCHERY
 }
 
 /// Who makes the first move.
@@ -123,6 +132,14 @@ trait Rules {
     fn answer(&self, _who: usize, _own: &Key) -> Option<Vec<u8>> {
         None
     }
+    /// What is sent of a move that a person made, if the other side may not see it yet.
+    fn cover(&self, _who: usize, _own: &Key, m: &[u8]) -> Vec<u8> {
+        m.to_vec()
+    }
+    /// What is to be seen while this move is made.
+    fn track(&self, _who: usize, _m: &[u8]) -> Option<Track> {
+        None
+    }
     /// What is needed to draw it for `me`.
     fn view(&self, me: usize, own: &Key) -> View;
 }
@@ -149,7 +166,8 @@ games!(
     Reversi(reversi::Reversi),
     Dots(dots::Dots),
     Five(four::Five),
-    Words(words::Words)
+    Words(words::Words),
+    Archery(archery::Archery)
 );
 
 impl<T: Rules> Rules for Box<T> {
@@ -164,6 +182,12 @@ impl<T: Rules> Rules for Box<T> {
     }
     fn answer(&self, who: usize, own: &Key) -> Option<Vec<u8>> {
         (**self).answer(who, own)
+    }
+    fn cover(&self, who: usize, own: &Key, m: &[u8]) -> Vec<u8> {
+        (**self).cover(who, own, m)
+    }
+    fn track(&self, who: usize, m: &[u8]) -> Option<Track> {
+        (**self).track(who, m)
     }
     fn view(&self, me: usize, own: &Key) -> View {
         (**self).view(me, own)
@@ -185,6 +209,7 @@ fn new(kind: u8, seed: &Key) -> Option<Game> {
         SEVEN => Game::Words(words::Words::new(Shape::Row(7), seed)),
         HUNT => Game::Words(words::Words::new(Shape::Grid, seed)),
         BLOCKS => Game::Words(words::Words::new(Shape::Tiles, seed)),
+        ARCHERY => Game::Archery(archery::Archery::new(seed)),
         _ => return None,
     })
 }
@@ -281,7 +306,7 @@ impl Start {
     /// Whether both have to add a number before it begins. Otherwise only one side has a say in the chance, and it is the
     /// one who doesn't begin. Where both play with the same letters, neither may have it.
     fn tossed(&self) -> bool {
-        has_rounds(self.kind) || self.begins == Begins::Coin || (self.begins == Begins::Sender && self.kind == EIGHT)
+        is_shared(self.kind) || self.begins == Begins::Coin || (self.begins == Begins::Sender && self.kind == EIGHT)
     }
 }
 
@@ -609,11 +634,24 @@ impl Play {
 
     /// What was to be seen while a move was made, for the games where things roll and fly.
     pub fn track(&self, k: usize) -> Option<Track> {
-        let (_, m) = self.step(k)?;
-        match self.after(k).game? {
-            Game::Eight(g) => g.track(m),
+        let (side, m) = self.step(k)?;
+        self.after(k).attempt(side, m)
+    }
+
+    /// The same for a move that isn't made yet, so that it is seen the moment the finger lets go.
+    pub fn attempt(&self, side: usize, m: &[u8]) -> Option<Track> {
+        match self.game.as_ref()? {
+            Game::Eight(g) => (**g).track(m),
             Game::Cups(g) => g.track(m),
-            _ => None,
+            g => g.rules().track(self.player(side)?, m),
+        }
+    }
+
+    /// What is sent of a move that a person made here.
+    pub fn cover(&self, side: usize, own: &Key, m: Vec<u8>) -> Vec<u8> {
+        match (&self.game, self.player(side)) {
+            (Some(g), Some(p)) if self.awaits(side) => g.rules().cover(p, own, &m),
+            _ => m,
         }
     }
 

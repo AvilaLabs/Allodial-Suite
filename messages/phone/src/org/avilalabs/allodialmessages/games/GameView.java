@@ -99,6 +99,9 @@ abstract class GameView extends View {
     /** For somebody who can't see it. */
     abstract String say();
 
+    /** What a move that was just made looks like. It comes before the move is written down. */
+    void fly(Step.Track t) { }
+
     /** Whether this move was already shown while the finger did it. */
     boolean shown(Step s) { return false; }
 

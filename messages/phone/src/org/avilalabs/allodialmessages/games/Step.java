@@ -27,6 +27,7 @@ final class Step {
     /** Every 128th of a second, and what happened in between. */
     static final class Track {
         static final int BALL = 0, CUSHION = 1, POCKET = 2, CUP = 3, TABLE = 4, IN = 5;
+        static final int STICK = 6, MISS = 7;
         static final short NOWHERE = Short.MIN_VALUE;
         /** When, what, which, the other one, and how hard up to 255. */
         final int[][] events;

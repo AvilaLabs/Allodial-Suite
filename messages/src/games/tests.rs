@@ -75,6 +75,7 @@ impl Phone {
         } else {
             any_move(self.play.start.kind, &v, &mut |n| d.below(n)).unwrap()
         };
+        let m = self.play.cover(self.side, &self.own, m);
         assert!(self.make(m.clone()), "{} {m:?} {v:?}", self.play.start.kind);
     }
 }
@@ -103,7 +104,8 @@ fn same(p: &[Phone; 2]) {
     assert_eq!(p[0].play.game, p[1].play.game);
 }
 
-const KINDS: std::ops::RangeInclusive<u8> = FOUR..=BLOCKS;
+const KINDS: [u8; 14] =
+    [FOUR, EIGHT, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS, ARCHERY];
 
 #[test]
 fn every_game_comes_to_an_end() {
@@ -146,7 +148,9 @@ fn every_game_comes_to_an_end() {
             for k in [0, q.order.len() / 2, q.order.len() - 1] {
                 let v = q.view(0, &OWNS[0], Some(k));
                 assert!(k < q.from() || !v.is_empty());
-                let rolls = matches!(kind, EIGHT | CUPS) && k >= q.from() && !q.step(k).unwrap().1.is_empty();
+                let m = q.step(k).unwrap().1;
+                let rolls = (matches!(kind, EIGHT | CUPS) && k >= q.from() && !m.is_empty())
+                    || (kind == ARCHERY && m.len() == 60);
                 assert_eq!(q.track(k).is_some(), rolls);
             }
         }
@@ -159,8 +163,8 @@ fn every_game_comes_to_an_end() {
 #[test]
 fn a_bad_line() {
     for round in 0..std::env::var("ROUNDS").map_or(360, |n| n.parse().expect("a number")) {
-        let kinds = [FOUR, SEA, CHESS, CUPS, DRAUGHTS, REVERSI, DOTS, FIVE, SIX, SEVEN, HUNT, BLOCKS];
-        let kind = kinds[round as usize % 12];
+        let kinds = KINDS.map(|k| if k == EIGHT { FOUR } else { k });
+        let kind = kinds[round as usize % kinds.len()];
         let mut d = Dice(round * 31 + 5);
         let mut p = two(kind, [Begins::Other, Begins::Sender, Begins::Coin][round as usize % 3], round as u8);
         let mut copies: [Vec<Play>; 2] = Default::default();

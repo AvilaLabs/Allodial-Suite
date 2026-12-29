@@ -110,6 +110,9 @@ pub enum Hit {
     Cup = 3,
     Table = 4,
     In = 5,
+    /// An arrow or a dart that stays where it arrived, and one that doesn't arrive.
+    Stick = 6,
+    Miss = 7,
 }
 
 /// What happened, and where everything was meanwhile. Times are in 128ths of a second.

@@ -46,6 +46,9 @@ pub fn demo(kind: u8) -> Option<(Play, usize)> {
     if has_rounds(kind) {
         return round(kind);
     }
+    if is_shared(kind) {
+        return shared(kind);
+    }
     let mut p = Play::new(start, 0, 0);
     let owns = [&A, &B];
     let first = p.first()?;
@@ -123,6 +126,27 @@ fn round(kind: u8) -> Option<(Play, usize)> {
     Some((p, from))
 }
 
+/// Both have done their part, and what the other one did is shown last.
+fn shared(kind: u8) -> Option<(Play, usize)> {
+    let mut p = Play::new(Start::new(kind, Begins::Sender, &A, A), 0, 0);
+    let owns = [&A, &B];
+    p.make(1, p.answer(1, &B)?, &B)?;
+    p.make(0, p.answer(0, &A)?, &A)?;
+    let arrows = [[(150, -60), (-500, 330), (40, 420)], [(-260, -330), (330, -180), (-90, 60)]];
+    for (s, all) in arrows.iter().enumerate() {
+        for (x, z) in all {
+            let m = [i16::to_be_bytes(*x), i16::to_be_bytes(*z)].concat();
+            p.make(s, p.cover(s, owns[s], m), owns[s])?;
+        }
+    }
+    for (s, own) in owns.into_iter().enumerate() {
+        p.make(s, p.answer(s, own)?, own)?;
+    }
+    p.seen = p.order.len();
+    let from = p.order.len() - 1;
+    Some((p, from))
+}
+
 /// Seeds with letters that look good in a small drawing.
 const DEMO: [u8; 4] = [1; 4];
 
@@ -132,7 +156,7 @@ mod tests {
 
     #[test]
     fn all_are_there() {
-        for kind in FOUR..=BLOCKS {
+        for kind in (FOUR..=BLOCKS).chain([ARCHERY]) {
             let (p, from) = demo(kind).unwrap_or_else(|| panic!("{kind}"));
             assert!(from < p.order.len(), "{kind}");
             println!("{kind}: {} moves, {:?}", p.order.len(), p.end());

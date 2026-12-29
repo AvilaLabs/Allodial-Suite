@@ -275,7 +275,7 @@ and have to invite again.
 
 ## 9. Games
 
-There are twelve: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, five in a row, and three with words. A game is a
+There are thirteen: eight ball, sea battle, chess, four in a row, cups, draughts, reversi, dots and boxes, five in a row, three with words, and archery. A game is a
 card in the conversation that goes along with its last move, and opens to the whole screen when you tap it. You see the moves that were made while you
 were away, one after another.
 
@@ -293,6 +293,11 @@ answered wrong has lost.
 **Balls.** In eight ball and cups a phone sends how you aimed and how hard you played, and not what came of it. Both work out the
 rest with whole numbers, so every phone gets exactly the same shot. A changed program can't invent a result, but it can aim perfectly. In the same way
 nothing stops anybody from asking a chess program.
+
+**Archery.** Both shoot at the same targets in the same wind, which comes from a number of each phone, and each of you shoots when it suits. The app
+sways the sight, and a phone sends where the sight was when the string was let go. Both work out the flight. An arrow is sent as a hash with a
+random number in it and a copy that only your own phone can read, and what is in it follows when both have shot their three. So you can't see
+how the other one did before it is your turn. A changed program can hold the sight still and correct for the wind.
 
 **Words.** Anagrams, word hunt and letter blocks are played in rounds against the clock. You both get the same letters, and each of you plays
 when it suits. The letters come from a number of each phone, as in a coin toss, so neither of you can choose them, and they are there once the other
@@ -367,7 +372,7 @@ them. You can also look around with public test words. Everybody who knows those
 | Changing and taking back, voice messages, search, forwarding, pinned and muted people | built |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
-| Twelve games | built. Eight ball, cups and letter blocks can't be played with a screen reader |
+| Thirteen games | built. Eight ball, cups, letter blocks and archery can't be played with a screen reader |
 | A real device | not connected. Section 11 says what is missing |
 | Tor, groups, payments, conversations only on the device | not built |
 | Messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |

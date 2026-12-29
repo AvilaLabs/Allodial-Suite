@@ -644,6 +644,17 @@ impl App {
                 let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
                 change(&s, |p, now| p.play(n, id, &m, now)).map(ok)
             }
+            // What a move would look like that is about to be made.
+            "try" => {
+                let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
+                let p = lock(&s.phone);
+                let e = p.contact(n).and_then(|c| c.entry(&id)).ok_or("This game isn't here any more.")?;
+                let (side, play) = (e.side(), e.play.clone().ok_or("This game isn't here any more.")?);
+                drop(p);
+                drop(i);
+                let none = "The rules don't allow this now.";
+                Ok(play.attempt(side, &m).filter(|_| play.awaits(side)).ok_or(none)?.bytes())
+            }
             "hide" => {
                 let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
                 let fleet = m[..].try_into().map_err(|_| "There are five ships.")?;

@@ -1302,7 +1302,8 @@ impl Phone {
         if rounds && !m.is_empty() {
             return Err("This game is played in rounds.");
         }
-        self.make_move(i, &game, side, m.to_vec(), &own, now).ok_or("The rules don't allow this now.")?;
+        let m = e.and_then(|e| e.play.as_ref()).map_or(m.to_vec(), |p| p.cover(side, &own, m.to_vec()));
+        self.make_move(i, &game, side, m, &own, now).ok_or("The rules don't allow this now.")?;
         self.after_move(i, &game, side, &own, now);
         let play = self.contacts[i].entry_mut(&game).and_then(|e| e.play.as_mut());
         if let Some(p) = play {

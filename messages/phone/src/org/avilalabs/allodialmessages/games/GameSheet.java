@@ -95,7 +95,7 @@ final class GameSheet extends Sheet {
         who.setBackground(Look.round(on.getColor(R.color.on), Look.dp(on, 24)));
         begins = 0;
         // Where each plays a round of their own nobody begins. The letters can be six or seven there.
-        boolean rounds = Games.rounds(kind);
+        boolean rounds = Games.shared(kind);
         String[] names = rounds ? kind == Games.SIX ? new String[] {"Six letters", "Seven letters"} : new String[0]
             : new String[] {talk.name() + " begins", "I begin", "Toss a coin"};
         TextView[] all = new TextView[names.length];
