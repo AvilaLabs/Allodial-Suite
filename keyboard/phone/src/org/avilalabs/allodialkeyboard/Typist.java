@@ -373,7 +373,13 @@ final class Typist {
 
     /** What the word would be if the finger stopped here. Nothing in the field changes yet. */
     boolean preview(float[] way, int n, float tall, boolean large) {
-        if (!open()) core.start(before);
+        // The word before it is over. If this were tried out in its place, what comes out of it later would be this one twice.
+        if (open()) {
+            to.beginBatchEdit();
+            close(" ");
+            to.endBatchEdit();
+        }
+        core.start(before);
         boolean is = core.glide(way, n, shift == LOCKED ? 2 : large ? 1 : 0, tall);
         if (is) {
             core.look();

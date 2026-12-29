@@ -59,6 +59,20 @@
         <service android:name=".Calls$CallStay" android:exported="false" android:foregroundServiceType="microphone|camera|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Ends a call that the person has declined" />
         </service>
+        <!-- The keyboard is in the window of the app and needs none of this. Only for those who want it in other apps too, the settings switch this on, and
+             then Android asks. -->
+        <service
+            android:name="org.avilalabs.allodialkeyboard.Service"
+            android:label="Allodial Keyboard"
+            android:enabled="false"
+            android:exported="true"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
+        </service>
         <!-- Only runs for those who want to receive while the app is closed. -->
         <service android:name=".Stay" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Receives messages from a server that the person chose, without a push service that would learn when something arrives" />

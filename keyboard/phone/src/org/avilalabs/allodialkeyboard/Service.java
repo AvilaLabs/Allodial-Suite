@@ -39,8 +39,13 @@ public final class Service extends InputMethodService {
         w.setNavigationBarContrastEnforced(false);
         if (!watched) Latency.watch(w);
         watched = true;
-        return panel = new Panel(this, core,
-            () -> startActivity(new android.content.Intent(this, MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)), null);
+        return panel = new Panel(this, core, this::settings, null);
+    }
+
+    /** They are in the app that this is part of. */
+    private void settings() {
+        android.content.Intent i = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (i != null) startActivity(i.putExtra("keyboard", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     @Override public void onStartInputView(EditorInfo info, boolean again) {

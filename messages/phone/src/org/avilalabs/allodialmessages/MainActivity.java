@@ -147,6 +147,7 @@ public final class MainActivity extends Activity {
                 if (p != null) push(p);
             }
             finish(true);
+            told(getIntent());
             reportFullyDrawn();
         });
     }
@@ -217,6 +218,12 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!kept("lock", false));
     }
 
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        board.focus(has);
+        if (has && front() instanceof Keyboard k) k.fresh();
+    }
+
     @Override protected void onStart() {
         super.onStart();
         guard();
@@ -239,6 +246,11 @@ public final class MainActivity extends Activity {
     }
 
     private void told(Intent i) {
+        if (i.getBooleanExtra("keyboard", false) && state.optBoolean("ready")) {
+            i.removeExtra("keyboard");
+            keyboard();
+            if (front() instanceof Keyboard k) k.outside = true;
+        }
         int n = i.getIntExtra("n", 0);
         i.removeExtra("n");
         if (n == 0 || Person.find(state, n) == null || front() instanceof Talk t && t.n == n) return;
@@ -490,7 +502,12 @@ public final class MainActivity extends Activity {
             return;
         }
         Layer l = first();
-        if (l != null) l.back();
+        // Somebody came for its settings from another app, and goes back there.
+        if (l == null && front() instanceof Keyboard k && k.outside) {
+            k.outside = false;
+            moveTaskToBack(true);
+            pop();
+        } else if (l != null) l.back();
         else if (pages.size() > 1) pop();
         else moveTaskToBack(true);
         arm();

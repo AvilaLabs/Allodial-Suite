@@ -65,6 +65,12 @@ public final class MainActivity extends Activity {
         b.putString("page", page);
     }
 
+    /** Whoever holds the comma in another app wants the settings, whatever was open here before. */
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.getBooleanExtra("keyboard", false)) show(HOME);
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (page.equals(HOME) && was != ready()) show(HOME);

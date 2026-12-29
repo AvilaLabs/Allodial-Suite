@@ -1,6 +1,12 @@
 package org.avilalabs.allodialmessages;
 
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.provider.Settings.Secure;
 import android.view.View;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -10,6 +16,9 @@ import org.avilalabs.allodialkeyboard.Inside;
 /** Which keyboard there is in this app, how it writes, and what it has learned. */
 final class Keyboard extends Page {
     private FrameLayout all;
+    /** Somebody came here from another app, by holding the comma there. */
+    boolean outside;
+    private int spread = -1;
 
     Keyboard(MainActivity on) { super(on); }
 
@@ -21,6 +30,9 @@ final class Keyboard extends Page {
         return all;
     }
 
+    /** Android's own pages can have changed something. */
+    void fresh() { if (spread >= 0 && spread != spread()) fill(); }
+
     private void fill() {
         View was = all.getChildAt(0);
         int y = was == null ? 0 : was.getScrollY();
@@ -30,12 +42,16 @@ final class Keyboard extends Page {
         all.addView(s);
         if (y > 0) s.post(() -> s.scrollTo(0, y));
         boolean ours = on.board.ours();
+        spread = spread();
         LinearLayout k = Look.card(c, 18);
         choice(k, "Allodial", "Only in Messages. Your phone's keyboard then doesn't see what you write here.", ours, Board.OURS);
         choice(k, "The phone's own", "The one you have in other apps. It sees what you write here.", !ours, Board.PHONES);
         String why = on.board.chosen() == Board.AUTO ? on.board.why() : null;
         if (why != null) say(c, why, 12);
-        if (!ours) return;
+        if (!ours) {
+            learned(Look.card(c, 22));
+            return;
+        }
         TextView t = say(c, "Voice typing and GIFs are only in your phone's own. Hold the comma and slide to the small keyboard to have it once.", 14);
         t.setTextSize(14);
         t.setTextColor(on.getColor(R.color.dim));
@@ -44,8 +60,7 @@ final class Keyboard extends Page {
         Look.heading(c, "What it learns", 26);
         k = Look.card(c, 0);
         flip(k, "Learn from what you write", "Never where messages disappear, never numbers, and never words that could be a key.", "learn", true);
-        Look.line(k, 0, "What it has learned", "It stays on this phone, sealed. Look at it, or delete it.", Look.small(on, R.drawable.i_next, R.color.dim),
-            () -> on.push(new Learned(on)));
+        learned(k);
 
         Look.heading(c, "Writing", 26);
         k = Look.card(c, 0);
@@ -69,6 +84,46 @@ final class Keyboard extends Page {
         turn(k, "Buzz", "buzz", -1, new int[] {-1, 0, 20, 40, 60, 80, 100}, i -> i < 0 ? "As the phone does" : i == 0 ? "None" : i + " %");
         flip(k, "Sound", null, "sound", false);
         turn(k, "Hold a key for", "hold", 300, new int[] {200, 250, 300, 400, 500}, i -> i + " ms");
+
+        k = Look.card(c, 26);
+        Look.line(k, 0, "Use it in other apps too", new String[] {"Off. Android asks you before it allows that.", "Android allows it. Press to choose it.",
+            "On. Press to choose another one."}[spread], Look.small(on, R.drawable.i_next, R.color.dim), this::elsewhere);
+    }
+
+    // -- in other apps
+
+    private InputMethodManager all() { return on.getSystemService(InputMethodManager.class); }
+
+    /** 0 not at all, 1 Android allows it, 2 it is the one of the whole phone. */
+    private int spread() {
+        boolean may = false;
+        for (InputMethodInfo i : all().getEnabledInputMethodList()) may |= i.getPackageName().equals(on.getPackageName());
+        String is = Secure.getString(on.getContentResolver(), Secure.DEFAULT_INPUT_METHOD);
+        return !may ? 0 : is != null && is.startsWith(on.getPackageName() + "/") ? 2 : 1;
+    }
+
+    private void elsewhere() {
+        if (spread() > 0) {
+            all().showInputMethodPicker();
+            return;
+        }
+        Sheet s = new Sheet(on, "Use it in other apps too");
+        Look.add(s.in, Look.text(on, "Android asks you to switch on \"Allodial Keyboard\", and warns that a keyboard sees everything you type. This one sends "
+            + "nothing. But it is part of Messages, and Messages can use the internet. The separate app Allodial Keyboard can't, so it is the "
+            + "safer one for this.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Open Android's settings", () -> {
+            s.close();
+            // Until now, Android doesn't list it anywhere.
+            on.getPackageManager().setComponentEnabledSetting(new ComponentName(on, "org.avilalabs.allodialkeyboard.Service"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+            on.startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+        }), 18);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    }
+
+    private void learned(LinearLayout k) {
+        Look.line(k, 0, "What it has learned", "It stays on this phone, sealed. Look at it, or delete it.", Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> on.push(new Learned(on)));
     }
 
     private void choice(LinearLayout k, String words, String more, boolean is, int which) {

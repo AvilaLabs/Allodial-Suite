@@ -83,11 +83,19 @@ final class Board implements Layer {
 
     void look() {
         int k = chosen();
+        boolean was = ours;
         ours = !once && (k == OURS || k == AUTO && why() == null);
         // With this, Android gives the window no keyboard, and the one of the phone gets no connection to the fields.
         int none = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
         on.getWindow().setFlags(ours ? none : 0, none);
         if (!ours && wanted) hide();
+        if (was || !ours || !(on.getCurrentFocus() instanceof Field f)) return;
+        // It still has the connection from before, and is asked to take one that isn't there.
+        f.setShowSoftInputOnFocus(false);
+        android.view.inputmethod.BaseInputConnection.removeComposingSpans(f.getText());
+        InputMethodManager m = on.getSystemService(InputMethodManager.class);
+        m.hideSoftInputFromWindow(f.getWindowToken(), 0);
+        m.restartInput(f);
     }
 
     /** For what only the keyboard of the phone can do, such as voice typing. Once it is closed, this one is back. */
@@ -140,7 +148,11 @@ final class Board implements Layer {
         return true;
     }
 
-    private void begin() { inside.start(to, learns = to.learns.getAsBoolean()); }
+    private void begin() {
+        to.own = true;
+        inside.start(to, learns = to.learns.getAsBoolean());
+        to.own = false;
+    }
 
     /** It may be another field now, or the same one with something else in it. */
     void again() { if (wanted && learns != to.learns.getAsBoolean()) begin(); }
@@ -168,15 +180,15 @@ final class Board implements Layer {
         });
     }
 
-    void pause() {
-        if (inside == null) return;
-        if (wanted) inside.leave();
-        else inside.save();
-    }
+    void pause() { if (inside != null) inside.save(); }
 
-    void resume() {
-        look();
-        if (wanted && ours) begin();
+    void resume() { look(); }
+
+    /** Something else is written to while another window is in front, maybe with the same keyboard. */
+    void focus(boolean has) {
+        if (!wanted) return;
+        if (has) begin();
+        else inside.leave();
     }
 
     /** With the bar of Android under it, as the insets of Android have it too. */
