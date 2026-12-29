@@ -33,6 +33,8 @@ final class People extends Page {
     private LinearLayout list, empty;
     private Pins pins;
     private TextView line, moves;
+    /** Asked until somebody has chosen, once there is somebody to hear from. */
+    private LinearLayout offer;
     private String shown = "";
     private final Map<Integer, Row> rows = new HashMap<>();
     /** The one whose buttons are open at the side. */
@@ -48,12 +50,16 @@ final class People extends Page {
         c.setClipChildren(false);
         LinearLayout says = Look.column(on);
         says.setPadding(side, 0, side, 0);
-        Look.add(says, Look.text(on, "Test version with public keys. Write nothing private.", 14, R.color.dim), 0);
+        Look.add(says, Look.text(on, on.state().optBoolean("own") ? "First version. Nobody outside has checked it yet." : "Test version with public keys. "
+            + "Write nothing private.", 14, R.color.dim), 0);
         line = Look.add(says, Look.text(on, "", 14, R.color.mid), 6);
         line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         line.setVisibility(View.GONE);
         moves = Look.pill(on, Look.FULL, "", () -> on.act(() -> Core.json("move"), on::fresh));
         Look.add(says, moves, 14);
+        offer = Look.add(says, Look.column(on), 14);
+        Look.line(Look.card(offer, 0), R.drawable.i_bell, "Get messages while the app is closed?", "Now they only arrive while it is open.",
+            Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
         Look.add(c, says, 0);
         pins = Look.add(c, new Pins(), 12);
         list = Look.add(c, Look.column(on), 8);
@@ -164,6 +170,7 @@ final class People extends Page {
         moves.setVisibility(m > 0 ? View.VISIBLE : View.GONE);
         moves.setText(m == 1 ? "Tell one contact about this phone" : "Tell " + m + " contacts about this phone");
         JSONArray all = s.optJSONArray("contacts");
+        offer.setVisibility(all != null && all.length() > 0 && !Stay.kept(on).contains("stay") ? View.VISIBLE : View.GONE);
         String now = String.valueOf(all);
         if (all == null || now.equals(shown)) return;
         boolean first = shown.isEmpty();

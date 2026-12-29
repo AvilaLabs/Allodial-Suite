@@ -32,6 +32,8 @@ final class Start extends Page {
     private FrameLayout all;
     private String host = "", invitation = "", words = "";
     private boolean lost, busy;
+    /** The camera read the invitation, and it was on the phone of the person it is from. Only then nobody can be in between. */
+    private boolean scanned, met;
 
     Start(MainActivity on) {
         super(on);
@@ -104,6 +106,13 @@ final class Start extends Page {
 
     private void room(LinearLayout c) { c.addView(new View(on), new LinearLayout.LayoutParams(1, Look.dp(on, 24), 1)); }
 
+    /** The words and the letters take all the room there is. */
+    static void whole(LinearLayout c, Typing t) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+        p.topMargin = Look.dp(t.getContext(), 20);
+        c.addView(t, p);
+    }
+
     private static void on(TextView pill, boolean is) {
         pill.setEnabled(is);
         pill.setAlpha(is ? 1 : .4f);
@@ -137,7 +146,7 @@ final class Start extends Page {
         return c;
     }
 
-    private void scan(String where) { on.camera(() -> on.push(new Scan(on, "Scan the code", where, this::got))); }
+    private void scan(String where) { on.camera(() -> on.push(new Scan(on, "Scan the code", where, t -> got(t, true)))); }
 
     private void paste() {
         Sheet s = new Sheet(on, "Paste a code");
@@ -145,13 +154,15 @@ final class Start extends Page {
         e.setMaxLines(5);
         Look.add(s.in, Look.pill(on, Look.FULL, "Use it", () -> {
             s.close();
-            got(e.getText().toString());
+            got(e.getText().toString(), false);
         }), 14);
     }
 
-    private void got(String code) {
+    private void got(String code, boolean camera) {
         on.act(() -> Core.json("check-host", code), r -> {
             host = code;
+            scanned = camera;
+            met = false;
             invitation = r.optBoolean("invitation") && !lost ? code : "";
             if (lost) typed();
             else go(this::key);
@@ -211,7 +222,7 @@ final class Start extends Page {
             }
             go(this::name);
         });
-        Look.add(c, t[0], 20);
+        whole(c, t[0]);
         return c;
     }
 
@@ -227,10 +238,9 @@ final class Start extends Page {
         });
         Typing[] t = {null};
         t[0] = new Typing(on, null, () -> complete(t[0], says, next));
-        Look.add(c, t[0], 18);
-        Look.add(c, says, 10);
-        room(c);
-        Look.add(c, next, 0);
+        whole(c, t[0]);
+        Look.add(c, says, 12).setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        Look.add(c, next, 12);
         complete(t[0], says, next);
         return c;
     }
@@ -267,6 +277,9 @@ final class Start extends Page {
         if (invited) {
             say(c, "And who invited you?", 24);
             Look.add(c, them, 12);
+            // A picture of a code can come from anybody, so the camera alone doesn't say that they met.
+            if (scanned) Toggle.line(Look.card(c, 14), R.drawable.i_shield, "I scanned it on their phone", "Leave this off if somebody sent you the code.", met,
+                is -> met = is);
         }
         say(c, "The words are forgotten now. The app asks for them again when you prove that a message is from you, or open messages that are locked.", 22)
             .setTextSize(14);
@@ -279,10 +292,11 @@ final class Start extends Page {
                 return;
             }
             String w = words, h = host, i = invitation;
+            int near = scanned && met ? 1 : 0;
             wait(go, "One moment");
             on.act(() -> attempt(() -> {
                 Core.json("begin", w, h, pace(), n);
-                return invited ? Core.json("accept", i, t, 1).optInt("n") : 0;
+                return invited ? Core.json("accept", i, t, near).optInt("n") : 0;
             }), r -> ended(go, "Begin", r, () -> {
                 if (r.n > 0) on.push(new Person(on, r.n));
             }));

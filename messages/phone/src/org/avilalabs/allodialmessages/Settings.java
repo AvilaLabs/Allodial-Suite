@@ -21,7 +21,7 @@ final class Settings extends Page {
 
     @Override void update(JSONObject s) {
         String now = s.optInt("sealed") + " " + s.optInt("shown") + " " + s.optInt("seal_days") + " " + s.optString("host") + s.optString("name")
-            + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true);
+            + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true) + Stay.name(Stay.mode(on)) + Stay.says(on);
         if (now.equals(shown)) return;
         shown = now;
         c.removeAllViews();
@@ -55,6 +55,9 @@ final class Settings extends Page {
 
         Look.heading(in, "This phone", 26);
         LinearLayout b = Look.card(in, 0);
+        Look.line(b, R.drawable.i_bell, "Receive messages", Stay.name(Stay.mode(on)), Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
+        if (Stay.mode(on) != Stay.OFF) Look.line(b, R.drawable.i_chat, "Notifications show", Stay.says(on), Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> Stay.show(on));
         Look.line(b, R.drawable.i_storage, "Storage", "What each conversation takes", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Storage(on, 0)));
         Look.line(b, R.drawable.i_server, "Server", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),

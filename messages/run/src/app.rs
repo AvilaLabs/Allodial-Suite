@@ -204,6 +204,8 @@ fn change<T>(s: &Shared, f: impl FnOnce(&mut Phone, u64) -> Result<T, Problem>) 
             return Err(format!("This couldn't be written down. {e}"));
         }
     }
+    drop(p);
+    s.news.notify_all();
     Ok(out)
 }
 
@@ -244,6 +246,7 @@ impl App {
             line: Mutex::new(Line { trouble: "not connected yet".into(), ..Default::default() }),
             stop: Mutex::new(false),
             wake: Condvar::new(),
+            news: Condvar::new(),
         });
         let (s, host) = (shared.clone(), line::at(&i.settings.host));
         i.thread = Some(std::thread::spawn(move || s.run(&host)));
@@ -681,12 +684,21 @@ impl App {
         let end = Instant::now() + Duration::from_millis(ms.min(60_000));
         loop {
             let i = lock(&self.inner);
-            let now = i.shared.as_ref().map_or(0, |s| lock(&s.phone).version);
-            if now != version || Instant::now() >= end {
+            let shared = i.shared.clone();
+            let now = shared.as_ref().map_or(0, |s| lock(&s.phone).version);
+            let left = end.saturating_duration_since(Instant::now());
+            if now != version || left.is_zero() {
                 return Ok(state(&i));
             }
             drop(i);
-            std::thread::sleep(Duration::from_millis(60));
+            // It sleeps until something happens, so a phone that lies there isn't kept busy. The app may have been stopped or set up anew
+            // since, so it looks again after a while in any case.
+            let Some(s) = shared else {
+                std::thread::sleep(left.min(Duration::from_millis(300)));
+                continue;
+            };
+            let same = |p: &mut Phone| p.version == version;
+            drop(s.news.wait_timeout_while(lock(&s.phone), left.min(Duration::from_secs(5)), same));
         }
     }
 

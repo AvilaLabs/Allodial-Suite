@@ -1,6 +1,7 @@
 package org.avilalabs.allodialmessages;
 
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -40,6 +41,8 @@ final class Typing extends LinearLayout {
         this.changed = changed;
         setOrientation(VERTICAL);
         grid = Look.add(this, Look.column(on), 0);
+        // The letters are where the thumbs are, and the words above.
+        addView(new View(on), new LayoutParams(1, 0, 1));
         LinearLayout r = Look.row(on);
         for (int i = 0; i < 3; i++) {
             TextView t = offers[i] = Look.pill(on, Look.SOFT, "", () -> { });
@@ -52,6 +55,7 @@ final class Typing extends LinearLayout {
         for (int k = 0; k < 3; k++) {
             LinearLayout line = Look.row(on);
             line.setGravity(Gravity.CENTER);
+            line.setMotionEventSplittingEnabled(true);
             line.setWeightSum(10);
             for (char ch : ROWS[k].toCharArray()) {
                 TextView t = key(String.valueOf(ch), () -> press(ch));
@@ -59,7 +63,7 @@ final class Typing extends LinearLayout {
                 line.addView(t, cell(1));
             }
             if (k == 2) {
-                View b = Look.button(on, R.drawable.i_back, on.getColor(R.color.ink), "Delete", this::back);
+                View b = Look.button(on, R.drawable.i_erase, on.getColor(R.color.ink), "Delete", this::back);
                 b.setOnLongClickListener(v -> {
                     now = "";
                     show();
@@ -86,6 +90,13 @@ final class Typing extends LinearLayout {
         Look.press(t, Look.round(on.getColor(R.color.on), Look.dp(on, 9)), Look.dp(on, 9), () -> {
             Look.tick(t);
             tap.run();
+        });
+        // It counts when the finger comes down. Whoever types fast has the next finger down before this one is up.
+        t.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) v.performClick();
+            v.setPressed(a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE);
+            return true;
         });
         t.setAccessibilityDelegate(Look.BUTTON);
         return t;
@@ -147,7 +158,6 @@ final class Typing extends LinearLayout {
         boolean[] next = new boolean[26];
         for (String w : can) if (w.length() > now.length()) next[w.charAt(now.length()) - 'a'] = true;
         for (int i = 0; i < 26; i++) {
-            keys[i].setEnabled(next[i]);
             keys[i].setAlpha(next[i] ? 1 : .32f);
         }
         String[] w = words.toArray(new String[0]);

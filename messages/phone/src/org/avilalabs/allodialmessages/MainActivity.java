@@ -209,8 +209,25 @@ public final class MainActivity extends Activity {
         if (guard == null) left = android.os.SystemClock.elapsedRealtime();
     }
 
+    /** The conversation that a notification was about. */
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        told(i);
+    }
+
+    private void told(Intent i) {
+        int n = i.getIntExtra("n", 0);
+        i.removeExtra("n");
+        if (n == 0 || Person.find(state, n) == null || front() instanceof Talk t && t.n == n) return;
+        while (!layers.isEmpty()) layers.peek().back();
+        only(new People(this));
+        push(new Talk(this, n));
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        Stay.front = true;
+        Stay.begin(this);
         hide();
         if (guard != null) main.post(() -> { if (guard != null) guard.ask(); });
         Thread t = new Thread(() -> {
@@ -237,6 +254,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        Stay.front = false;
         watch = null;
         if (Build.VERSION.SDK_INT < 33 && kept("lock", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         for (Page p : pages) if (p instanceof Talk t) t.keepDraft();

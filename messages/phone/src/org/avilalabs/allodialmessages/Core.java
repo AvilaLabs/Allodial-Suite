@@ -59,7 +59,8 @@ final class Core {
         }
     }
 
-    static void open(Context c) throws Problem {
+    /** The window and the service may both ask for it, and only the first does something. */
+    static synchronized void open(Context c) throws Problem {
         File folder = new File(c.getNoBackupFilesDir(), "messages");
         if (!folder.isDirectory() && !folder.mkdirs()) throw new Problem("There is no place for the notes.");
         run("open", folder.getPath(), key());

@@ -24,6 +24,8 @@ pub struct Shared {
     pub line: Mutex<Line>,
     pub stop: Mutex<bool>,
     pub wake: Condvar,
+    /// Something about the phone may have changed.
+    pub news: Condvar,
 }
 
 /// Seconds since 1970, by this computer's clock.
@@ -88,6 +90,7 @@ impl Shared {
             if changed {
                 self.phone.lock().unwrap_or_else(|e| e.into_inner()).version += 1;
             }
+            self.news.notify_all();
             if self.sleep(next) {
                 return;
             }

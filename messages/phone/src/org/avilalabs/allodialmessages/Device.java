@@ -62,7 +62,7 @@ final class Device implements Layer {
                 yes.setEnabled(n == 12 || n == 24);
                 yes.setAlpha(yes.isEnabled() ? 1 : .4f);
             });
-            Look.add(c, t[0], 4);
+            Start.whole(c, t[0]);
             yes.setEnabled(false);
             yes.setAlpha(.4f);
             Look.add(c, r, 18);
