@@ -411,7 +411,7 @@ final class LiarView extends GameView {
             text(c, "" + (counting ? counted : bid[0]), .455f, y, .145f * k, Stuff.clear(-1, .96f * a), Paint.Align.RIGHT);
             text(c, "\u00d7", .5f, y + .004f, .07f * k, Stuff.clear(-1, .6f * a), Paint.Align.CENTER);
             die(c, bid[1], 0, .60f, y, .115f * k, 0, a);
-            if (live) text(c, (mine ? "You" : name()) + (counting ? " said " + bid[0] : ""), .5f, y + .105f, .036f, Stuff.clear(-1, .7f * a), Paint.Align.CENTER);
+            if (live) text(c, (mine ? "You" : name()) + (counting ? " said " + bid[0] : ""), .5f, y + .092f, .034f, Stuff.clear(-1, .7f * a), Paint.Align.CENTER);
         }
         // It stays there until the other phone has told what was under its cup.
         if (doing == CALL || doing == REST && (phase.equals("show") || sent.equals("00"))) {

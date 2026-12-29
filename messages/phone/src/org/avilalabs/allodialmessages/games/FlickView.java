@@ -243,7 +243,10 @@ abstract class FlickView extends GameView {
 
     /** How fast the finger was over its last tenth of a second. A phone that is busy tells it late, so a short gap is no stop. */
     float[] speed(MotionEvent m) {
-        float[] z = way.get(way.size() - 1), a = z;
+        float[] z = way.get(way.size() - 1), a;
+        // It can have gone on since it was last heard of.
+        if (Math.hypot(m.getX() - z[1], m.getY() - z[2]) > 2 * d) way.add(z = new float[] {m.getEventTime() - from, m.getX(), m.getY()});
+        a = z;
         if (m.getEventTime() - from - z[0] > 160) return new float[2];
         for (int i = way.size() - 2; i >= 0 && z[0] - a[0] < 90; i--) a = way.get(i);
         float t = Math.max(8, z[0] - a[0]) / 1000;

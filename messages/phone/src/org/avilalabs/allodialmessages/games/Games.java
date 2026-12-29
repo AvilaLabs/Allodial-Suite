@@ -214,7 +214,8 @@ final class Games {
         if (e.optInt("game") == EIGHT) return pool(e, v, name);
         if (e.optInt("game") == SKETCH) return SketchView.more(e, v, name);
         if (e.optInt("game") == LIAR) return v.optString("phase").equals("show") ? "Both phones are needed for that, so it goes on when " + name + "'s is reached."
-            : v.optString("bids").isEmpty() ? LiarView.told(v, name) : "";
+            : !v.optString("bids").isEmpty() ? ""
+            : v.optString("round").equals("1") && e.optBoolean("turn") ? "Tap your cup to see your dice, then bid how many lie under both cups." : LiarView.told(v, name);
         if (v.optString("again").equals("1")) return (e.optBoolean("turn") ? "Into your store, so you go" : "Into the store, so " + name + " goes") + " again.";
         if (v.optString("last").equals("1") && e.optInt("game") == CUPS) return "The last two throws.";
         return "";

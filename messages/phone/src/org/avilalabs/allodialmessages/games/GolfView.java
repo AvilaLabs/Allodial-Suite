@@ -570,6 +570,18 @@ final class GolfView extends FlickView {
         return new float[] {(float) way, clamp((l / d - 10) / (PULL - 10), 0, 1)};
     }
 
+    /** How far the ball can go this way until it meets a wall. */
+    private float wall(float[] a, float ux, float uy) {
+        float near = 1e9f;
+        for (int i = 0; i + 1 < a.length; i += 2) {
+            float x = a[i] - bx, y = a[i + 1] - by_, vx = a[(i + 2) % a.length] - a[i], vy = a[(i + 3) % a.length] - a[i + 1], o = ux * vy - uy * vx;
+            if (Math.abs(o) < 1e-6f) continue;
+            float t = (x * vy - y * vx) / o, k = (x * uy - y * ux) / o;
+            if (t > 0 && k >= 0 && k <= 1) near = Math.min(near, t);
+        }
+        return near;
+    }
+
     private void aim(Canvas c) {
         float[] a = pull();
         if (a[1] <= 0) return;
@@ -580,8 +592,9 @@ final class GolfView extends FlickView {
         p.setColor(Stuff.clear(hot, .9f));
         c.drawLine(bx - ux * BALL * 1.5f, by_ - uy * BALL * 1.5f, bx - ux * (BALL * 1.5f + l), by_ - uy * (BALL * 1.5f + l), p);
         p.setStrokeCap(Paint.Cap.BUTT);
-        float far = 120 + 620 * a[1];
-        for (float t = BALL * 2; t < far; t += 9.5f * d / u) {
+        float far = 120 + 620 * a[1], wall = wall(edge, ux, uy);
+        for (float[] b : blocks) wall = Math.min(wall, wall(b, ux, uy));
+        for (float t = BALL * 2; t < Math.min(far, wall - BALL); t += 9.5f * d / u) {
             p.setColor(Stuff.clear(0xff0e2a20, .35f * (1 - t / far)));
             c.drawCircle(bx + ux * t + 2, by_ + uy * t + 3, 2.4f * d / u, p);
             p.setColor(Stuff.clear(-1, .95f * (1 - t / far)));
