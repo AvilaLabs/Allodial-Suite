@@ -54,4 +54,8 @@ await live('server-plan', port, async (w) => {
     await a.js(`Servers.pretend(${days})`); await w.until(`${days} days before the end it says so`, () => a.js(`$('#plan-line')?.textContent||''`).then((t) => says.test(t))); await a.shot(`plan-line${days}`);
   }
   await a.click(a.text('Not now', '#plan-line')); w.check('it goes away', !(await a.js(`!!$('#plan-line')`)));
+  for (const [part, says] of [[0.93, /are in use/], [1, /are full/]]) {
+    await a.js(`Servers.pretend(300); Servers.pretendFull(${part})`); await w.until(`${part * 100} percent full, it says so`, () => a.js(`$('#plan-line')?.textContent||''`).then((t) => says.test(t))); await a.shot(`plan-full${part * 100}`);
+  }
+  await a.js(`Servers.pretendFull(0.1)`); w.check('with room again it goes away', !(await a.js(`!!$('#plan-line')`)));
 });
