@@ -66,7 +66,7 @@ pub enum Why {
     Unknown,
     /// Taking back is for payments that are stuck.
     NotStuck,
-    /// A later payment uses what came back from this one.
+    /// A later payment already uses the change from this one.
     Used,
     /// Something they sent isn't right.
     Bad(Bad),
@@ -121,19 +121,19 @@ impl std::fmt::Display for Why {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Why::Short { by, fee } => {
-                write!(f, "There isn't enough. {by} sats are missing, and the fee is {fee} sats.")
+                write!(f, "You need {by} more sats. The fee is {fee} sats.")
             }
             Why::NotReady => f.write_str("They can't take payments yet."),
-            Why::Limit => f.write_str("This would go over the limit of the tab."),
-            Why::TooSmall => f.write_str("This amount is too small to be sent."),
-            Why::Changed => f.write_str("Something has changed. Look at it once more."),
-            Why::Unsure => f.write_str("Your phone has to catch up first. It may not know everything that you paid."),
+            Why::Limit => f.write_str("This is over the tab limit."),
+            Why::TooSmall => f.write_str("This amount is too small to send."),
+            Why::Changed => f.write_str("Something has changed. Check the payment again."),
+            Why::Unsure => f.write_str("Pay is still catching up on your payments. Try again in a moment."),
             Why::FeeTooHigh => f.write_str("The fee is more than a quarter of the amount."),
-            Why::Over => f.write_str("This is over already."),
-            Why::Nothing => f.write_str("There is nothing to move now."),
-            Why::Unknown => f.write_str("There is no such payment."),
+            Why::Over => f.write_str("This payment has already ended."),
+            Why::Nothing => f.write_str("There’s nothing to move."),
+            Why::Unknown => f.write_str("This payment can’t be found."),
             Why::NotStuck => f.write_str("This payment isn't stuck."),
-            Why::Used => f.write_str("A later payment uses what came back from this one."),
+            Why::Used => f.write_str("A later payment already uses the change from this one."),
             Why::Bad(b) => write!(f, "The payment isn't right: {b}."),
         }
     }

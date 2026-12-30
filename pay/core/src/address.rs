@@ -103,15 +103,15 @@ pub fn parse(s: &str) -> Result<Vec<u8>, &'static str> {
     if !mine || s.as_bytes().get(NET.prefix.len()) != Some(&b'1') {
         return Err("This isn't an address for test coins of this network. Nothing was sent.");
     }
-    let (version, program) = read(NET.prefix, s).ok_or("There is a mistake in this address.")?;
+    let (version, program) = read(NET.prefix, s).ok_or("This address isn’t valid.")?;
     match (version, program.len()) {
         (0, _) => {}
         (1, 32) => {
             if secp256k1::XOnlyPublicKey::from_slice(&program).is_err() {
-                return Err("Nobody could ever spend from this address.");
+                return Err("Bitcoin sent to this address would be lost.");
             }
         }
-        _ => return Err("This is a kind of address that doesn't exist yet."),
+        _ => return Err("Pay doesn’t support this type of address."),
     }
     Ok(script(version, &program))
 }
