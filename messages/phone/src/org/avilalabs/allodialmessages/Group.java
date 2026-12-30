@@ -209,7 +209,8 @@ final class Group extends Page {
 
     private void leave(JSONObject g) {
         Sheet s = new Sheet(on, "Leave " + g.optString("title") + "?");
-        Look.add(s.in, Look.text(on, "Everybody will see that you left. To come back, somebody has to invite you again.", 16, R.color.mid), 10);
+        Look.add(s.in, Look.text(on, "Everybody will see that you left, and this conversation is deleted from your phone. To come back, somebody has to invite you again.",
+            16, R.color.mid), 10);
         // Whoever runs it alone says who does so after them.
         String[] next = {""};
         boolean asks = g.optBoolean("asks_who_follows");
