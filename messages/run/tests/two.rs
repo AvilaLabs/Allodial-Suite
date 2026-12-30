@@ -292,7 +292,7 @@ fn own_words_and_a_host_with_a_code() {
     let q = b.id("ask");
     b.call(&["prove", "1", &q, "1"]).unwrap();
     assert!(b.call(&["approve"]).is_err());
-    assert!(b.call(&["approve", &wa]).unwrap_err().contains("another key"));
+    assert!(b.call(&["approve", &wa]).unwrap_err().contains("different key"));
     b.call(&["approve", &wb]).unwrap();
     a.until(&["talk", "1"], "\"proof\":\"proven\"");
 
