@@ -251,6 +251,7 @@ Mail.Letter = class {
         const say = (a) => async () => {
           for (const b of card.querySelectorAll('button')) b.disabled = true;
           try {
+            if (shelf) file = await shelf.read() || Calendar.blank(); // it may have changed since this was drawn, also by another invitation beside it
             const w = would(a);
             if (w?.bytes) await shelf.write(w.bytes);
             if (a) {
