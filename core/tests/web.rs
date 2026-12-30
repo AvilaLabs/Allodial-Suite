@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{seal_piece, sha256, Proof, PIECE_ROOM};
 use suite_core::drive::{Drive, Outside};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::model::{file_proof, which, Content, FileData, Id};
 use suite_core::rows::{in_use, Keep};
 use suite_core::web::{Change, New, Shown, Web};
@@ -68,8 +68,8 @@ impl Host for Line {
     fn now(&self) -> Result<u64> {
         self.up()?.now()
     }
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        self.up()?.put_block(lane, secret, number, block)
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        self.up()?.put_block(lane, by, number, block)
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.up()?.get_blocks(lanes)

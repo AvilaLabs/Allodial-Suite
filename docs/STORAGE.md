@@ -8,7 +8,7 @@ than one person.
 
 You have a folder on each of your computers, or a page open in a browser, and a host somewhere that all of them can reach. The host keeps two kinds of
 things and knows how to do very little with them. It can store one and it can give it back. It has no way to change one.
-One kind it can also delete, if somebody asks who has your key, and only 30 days later.
+It can also delete one, if somebody shows the secret that belongs to it, and only 30 days later.
 
 A *piece* is a part of a file, sealed and filled up to 64 KB or 1 MB. A file is cut into as many as it needs.
 
@@ -190,6 +190,16 @@ What is in the folders of your computers isn't touched by any of this.
 Each lane has a new name every day. The name is a hash of the key, the number of the computer and the date, so your computers can work out where to look
 and nobody else can. A key has room for 64 computers at a time.
 
+The first block of a lane also says what lets the lane go. That is the hash of a secret, and the secret is picked at random on the computer that writes
+there. It never leaves that computer, not even sealed. Whoever shows it to the host can have the lane deleted. As with a piece it takes 30 days, and until
+then the same secret takes it back. So a thief who has your key but not that computer can't delete what was said there. If the computer is lost, nobody
+can. Nobody can begin a lane again after it was deleted.
+
+Each later block has to bring the same hash. So once a computer has begun a lane, somebody who only has the key can't add anything to it. If they begin a
+lane before the computer does, the host says that it belongs to somebody else, and the computer goes on under another number.
+
+Drive doesn't ask for that yet. It is there now because a lane gets it with its first block or never.
+
 When all 64 numbers have been used, a new computer takes the one that has been quiet the longest, for three days at least. It has to have read
 everything the last owner said. If the host lost some of that, the number isn't given away until you change the key. Otherwise the new computer
 goes on in the same lane and says everything it knows again. If the last owner comes back it finds
@@ -343,7 +353,8 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 - **An Allodial Key app that is too old** shows its own error, and Drive goes on waiting.
 - **A device that you added with a code** doesn't get the next key from the one that added it. It needs the app or your words for that. The version byte
   leaves room for another way, and for the address of a host.
-- **The lanes are never cleaned up.** That is mostly filler, about 9 MB a day for a computer that is always on. The program's own notes grow too.
+- **The lanes are never cleaned up.** The host could delete one, and Drive doesn't ask for it yet. That is mostly filler, about 9 MB a day for a computer
+  that is always on. The program's own notes grow too.
 - **There is no limit** on how much somebody stores, and no way to pay.
 - **If the only copy is damaged, it is gone.** An old version is only at the host. So is what a computer said shortly before it was stolen, if no
   other computer had heard it. If the host loses that, nobody can bring it back, and only some of it can be noticed.

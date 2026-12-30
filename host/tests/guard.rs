@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use suite_core::crypto::{sha256, BLOCK};
-use suite_core::host::{Host, Put};
+use suite_core::host::{By, Host, Put, NO_NUMBER};
 use suite_core::tunnel::Way;
 use suite_core::Fail;
 use suite_host::{disk::DiskHost, guard};
@@ -69,9 +69,11 @@ fn everything_goes_over_it_and_nothing_can_be_read() {
     assert_eq!(h.get_piece(name).unwrap().unwrap(), body);
     assert_eq!(h.get_piece([1; 32]).unwrap(), None);
     let (lane, secret, block) = ([7; 32], [8; 32], vec![0x5a; BLOCK]);
-    assert!(matches!(h.put_block(lane, secret, 0, &block).unwrap(), Put::Stored));
+    assert!(matches!(h.put_block(lane, By { secret, goes: [6; 32] }, 0, &block).unwrap(), Put::Stored));
+    assert_eq!(h.put_block(lane, By { secret: [9; 32], goes: [6; 32] }, 1, &block), Ok(Put::Others));
     // What the host refuses comes back in its words.
-    assert!(matches!(h.put_block(lane, [9; 32], 1, &block), Err(Fail::Host(_))));
+    let e = h.put_block(lane, By { secret, goes: [6; 32] }, u32::MAX, &block);
+    assert_eq!(e, Err(Fail::Host(NO_NUMBER.into())));
     let seen = seen.lock().unwrap();
     for mark in [&b"easy to find"[..], &name, &lane, &secret, &[0x5a; 16], b"HTTP"] {
         assert!(!seen.windows(mark.len()).any(|w| w == mark));

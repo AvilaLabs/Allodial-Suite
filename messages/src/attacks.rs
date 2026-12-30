@@ -7,7 +7,7 @@ use crate::device::SoftDevice;
 use crate::games::{Turn as Ply, FOUR};
 use crate::turn::{Change, Keep, Turn};
 use std::sync::{Arc, Mutex};
-use suite_core::host::{Host, MemoryHost};
+use suite_core::host::{By, Host, MemoryHost};
 
 type Notes = Mutex<BTreeMap<String, Vec<u8>>>;
 
@@ -789,7 +789,7 @@ fn nobody_can_take_the_common_lane_for_themselves() {
     let named = |what: &str, day: u64, sheet: u64| hash(what, &[&day.to_be_bytes(), &sheet.to_be_bytes()]);
     for (day, sheet) in (0..10).flat_map(|d| (0..64).map(move |s| (today + d, s))) {
         // What worked before. These lanes are there, and nobody looks at them.
-        h.put_block(named("pool", day, sheet), [9; 32], 0, &[7; BLOCK]).unwrap();
+        h.put_block(named("pool", day, sheet), By { secret: [9; 32], goes: [0; 32] }, 0, &[7; BLOCK]).unwrap();
         // And what somebody could try now: to close every sheet of every day, and to begin those that aren't there yet.
         assert!(h.put_common((day, sheet as u8), u32::MAX, &[7; BLOCK]).is_err());
         assert_eq!(h.put_common((day, sheet as u8), 0, &[7; BLOCK]).is_ok(), day <= today + 1);

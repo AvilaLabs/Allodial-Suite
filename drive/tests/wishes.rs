@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 use suite_core::crypto::{Key, Proof};
 use suite_core::drive::Drive;
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 
 /// Answers this many times more, and then not at all. Below 0 it always answers.
@@ -32,8 +32,8 @@ impl Host for Tired {
     fn now(&self) -> Result<u64> {
         self.through(|h| h.now())
     }
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        self.through(|h| h.put_block(lane, secret, number, block))
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        self.through(|h| h.put_block(lane, by, number, block))
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.through(|h| h.get_blocks(lanes))
