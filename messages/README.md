@@ -98,7 +98,7 @@ no other device. With a folder at the end it leaves a picture of each page, ligh
 until it is done, so that a slow computer keeps up.
 
 `messages/phone/try_sleep.mjs` tries whether the app still rings when the phone lies there asleep, after it was restarted, updated or without a network, and
-whether it notices that Android has been told to hold it back. It takes about 40 minutes. The processor of an emulator never sleeps, so a real phone has
+whether it notices that Android has been told to hold it back. It takes about an hour. The processor of an emulator never sleeps, so a real phone has
 to be tried as well.
 
 `messages/phone/test/ReachTest.java` runs on a computer and checks what the app says when something stands in the way of a call.

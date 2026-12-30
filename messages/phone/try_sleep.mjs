@@ -4,7 +4,7 @@
 //
 // It takes the same files as try_calls.mjs and needs no browser. Android is told that the phone lies there unplugged and asleep, which cuts the
 // network of ordinary apps and holds back their alarms. The processor of an emulator never stops, though, so whether a packet wakes a real phone can only
-// be seen on one. It takes about 40 minutes.
+// be seen on one. It takes about an hour.
 import { APP, adb, apk, begin, check, end, find, hostAgain, inCall, last, on, picture, press, say, screen, sh, sleep, state, talk, until } from './calls_setup.mjs';
 
 const doze = () => { sh('input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle deep'); };
@@ -31,6 +31,18 @@ const pid = () => sh(`pidof ${APP}`).trim();
 const mine = () => Number(/userId=(\d+)|appId=(\d+)/.exec(sh(`dumpsys package ${APP} | grep -m1 -E "userId=|appId="`))?.slice(1).find(Boolean));
 /** The connections of the app to the host, by the port on this end. */
 const ports = () => [...sh(`cat /proc/net/tcp /proc/net/tcp6`).matchAll(/:([0-9A-F]{4}) [0-9A-F]+:1DD8 01 .{8}:.{8} .{11} .{8}\s+(\d+)/g)].filter((m) => Number(m[2]) === mine()).map((m) => parseInt(m[1], 16));
+/** From now on nothing gets through on the connections that the app has, and nobody is told. */
+const cut = () => {
+  const all = ports();
+  for (const p of all) for (const c of ['iptables', 'ip6tables']) sh(`${c} -A OUTPUT -p tcp --sport ${p} -j DROP; ${c} -A INPUT -p tcp --dport ${p} -j DROP`);
+  return all;
+};
+/** Seconds until the alarm of the app, or nothing if it has none. */
+const alarm = () => {
+  const now = Number(sh('cat /proc/uptime').split(' ')[0]);
+  const all = [...sh('dumpsys alarm').matchAll(/Alarm\{\S+ type 2 origWhen \d+ whenElapsed (\d+) (\S+?)\}/g)].filter((m) => m[2] === APP).map((m) => Number(m[1]) / 1000 - now);
+  return all.length ? Math.min(...all) : null;
+};
 
 try {
   await begin([]);
@@ -72,11 +84,23 @@ try {
 
   console.log('\nA quiet connection dies without a word');
   doze(); await sleep(3000);
-  { const old = ports(), t = Date.now(); console.log(`     its connections: ${old}`);
-    for (const p of old) for (const c of ['iptables', 'ip6tables']) sh(`${c} -A OUTPUT -p tcp --sport ${p} -j DROP; ${c} -A INPUT -p tcp --dport ${p} -j DROP`);
+  { const t = Date.now(), old = cut(); console.log(`     its connections: ${old}`);
     await until('the app has a new one', () => { const p = ports(); return p.length && p.some((x) => !old.includes(x)); }, 1000000);
     console.log(`     after ${Math.round((Date.now() - t) / 1000)} s`); await sleep(1500); await call('over the new one');
     sh('iptables -F; ip6tables -F'); }
+
+  console.log('\nIt dies while the phone reads the messages');
+  // The alarm says that the answer of the server is overdue. It moves on with each answer, so the connection has to die some time before.
+  doze(); await sleep(3000);
+  { let left = null; await until('the alarm is near', () => { left = alarm(); return left > 40 && left <= 60; }, 1400000);
+    const at = Date.now() + left * 1000, before = async (s) => { await sleep(Math.max(0, at - s * 1000 - Date.now())); };
+    console.log(`     ${Math.round(left)} s before the alarm, its connections: ${cut()}`);
+    // Somebody looks at the phone, so the messages have a new connection. That one dies as well, and each time the screen goes off, the app reads.
+    // The two of them take longer than somebody lets it ring.
+    await before(14); wake(); await before(8); console.log(`     and then ${cut()}`);
+    sh('input keyevent SLEEP'); await sleep(700); sh('input keyevent WAKEUP'); await sleep(700); doze(); await before(3);
+    check('the alarm is still to come', at - Date.now() > 1000, at - Date.now());
+    await call('although it reads'); sh('iptables -F; ip6tables -F'); }
 
   console.log('\nWhat happens to a phone');
   sh('svc wifi disable'); await sleep(6000); doze(); await call('without Wi-Fi, over mobile data');

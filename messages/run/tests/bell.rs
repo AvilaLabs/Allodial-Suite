@@ -232,3 +232,57 @@ fn an_old_connection_is_not_used() {
     assert!(t.elapsed() < Duration::from_secs(5), "it waited for {:?}", t.elapsed());
     assert_eq!(net.made.load(Relaxed), 2);
 }
+
+/// The alarm can come at the moment in which the phone gets into another network. That one hasn't lost anything.
+#[test]
+fn a_network_is_not_blamed_for_the_one_before() {
+    let p = Place::new("blame");
+    let (net, at) = net(p.at);
+    let blamed = Arc::new(AtomicUsize::new(0));
+    let k = blamed.clone();
+    let keep = Box::new(move |_| {
+        k.fetch_add(1, Relaxed);
+    });
+    let b = Arc::new(Bell::quick(p.over(at), &[], keep, [2, 2, 2, 2], 0));
+    let x = b.clone();
+    std::thread::spawn(move || x.run(&|_| {}));
+    for n in 1..=4u8 {
+        until("the host has the question", 5, || now(&b).contains("\"hears\":true"));
+        net.dead.store(true, Relaxed);
+        std::thread::sleep(Duration::from_millis(3200));
+        net.dead.store(false, Relaxed);
+        b.moved([n; 8]);
+        b.check();
+        until("it was cut", 5, || now(&b).contains(&format!("\"gaps\":{n}")));
+    }
+    until("the host has the question", 5, || now(&b).contains("\"hears\":true"));
+    assert_eq!(blamed.load(Relaxed), 0);
+    b.close();
+}
+
+#[test]
+fn a_connection_that_just_rang_is_not_cut() {
+    let p = Place::new("alive");
+    let b = Arc::new(Bell::quick(p.over(p.at), &[], Box::new(|_| {}), [4, 4, 4, 4], 0));
+    let (x, looks) = (b.clone(), Arc::new(AtomicBool::new(false)));
+    let l = looks.clone();
+    std::thread::spawn(move || {
+        x.run(&|all| {
+            if !all.is_empty() {
+                l.store(true, Relaxed);
+                std::thread::sleep(Duration::from_millis(2900));
+            }
+        })
+    });
+    until("the host has the question", 5, || now(&b).contains("\"hears\":true"));
+    std::thread::sleep(Duration::from_millis(2500));
+    p.ring(3);
+    until("it looks at it", 2, || looks.load(Relaxed));
+    std::thread::sleep(Duration::from_millis(2700));
+    // More than four seconds after the question, and less than three after the answer.
+    b.check();
+    std::thread::sleep(Duration::from_millis(1500));
+    let s = now(&b);
+    assert!(s.contains("\"gaps\":0") && s.contains("\"hears\":true"), "{s}");
+    b.close();
+}

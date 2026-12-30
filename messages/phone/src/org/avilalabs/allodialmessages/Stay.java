@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -63,7 +65,7 @@ public final class Stay extends Service {
                 if (!off) quietly("call-check");
             });
             // What was just written still goes out before the phone sleeps.
-            if (off && Stay.mode(c) != ALWAYS) work.execute(Stay.this::read);
+            if (off && Stay.mode(c) != ALWAYS) readSoon();
         }
     };
 
@@ -136,10 +138,11 @@ public final class Stay extends Service {
             watch = new Thread(this::watch, "stay");
             bell = new Thread(this::bell, "bell");
             watch.start();
-        } else work.execute(() -> {
-            quietly("call-check");
-            if (asleep && SystemClock.elapsedRealtime() - read > READS) read();
-        });
+        } else {
+            // Not on the thread that reads. That can take most of a minute, and until then no call would ring if the connection has died.
+            quick.execute(() -> quietly("call-check"));
+            if (asleep && SystemClock.elapsedRealtime() - read > READS) readSoon();
+        }
         return START_STICKY;
     }
 
@@ -183,22 +186,35 @@ public final class Stay extends Service {
         quietly("asleep", asleep ? 1 : 0);
     }
 
-    /** Reads all that came, and sends what waits, one after the other. This can take most of a minute, so it has a lock of its own. */
+    /** Reads all that came, and sends what waits. This can take most of a minute, so it has a thread of its own, and nothing else may wait for it. */
     private void read() {
-        synchronized (reads) {
-            awake(45_000);
-            read = SystemClock.elapsedRealtime();
-            quietly("turn");
-            quietly("rested", 40_000);
-            // Enough to tell about it.
-            awake(2_000);
+        waits.set(false);
+        reads = true;
+        awake(45_000);
+        read = SystemClock.elapsedRealtime();
+        quietly("turn");
+        quietly("rested", 40_000);
+        // Enough to tell about it.
+        awake(2_000);
+        reads = false;
+    }
+
+    /** After the one that is reading now, if there is one. More than one needn't wait. */
+    private void readSoon() {
+        if (!waits.compareAndSet(false, true)) return;
+        try {
+            work.execute(this::read);
+        } catch (RejectedExecutionException e) {
+            // It has just been turned off.
         }
     }
 
-    private final Object reads = new Object();
+    private final AtomicBoolean waits = new AtomicBoolean();
+    private volatile boolean reads;
 
     /** Looks after the connection that rings. Each time the server has said something, the time for the alarm begins again. */
     private void bell() {
+        // It sets the next alarm, so it does nothing here that takes long.
         long version = -1, gaps = 0;
         while (bell == Thread.currentThread()) {
             JSONObject s;
@@ -218,7 +234,12 @@ public final class Stay extends Service {
             long next = hears ? s.optLong("due") * 1000 : Math.min(15, 1L << Math.min(4, s.optInt("tries"))) * MINUTE;
             Ask.alarm(this, Ask.exempt(this) ? next : Math.min(next, REST), wake());
             // After a time without the server, there may be a call that was missed.
-            if (hears && asleep && (s.optLong("gaps") != gaps || SystemClock.elapsedRealtime() - read > READS)) read();
+            if (hears && asleep && (s.optLong("gaps") != gaps || SystemClock.elapsedRealtime() - read > READS)) {
+                // One that began without a network pauses longer after each try. The server is there now, so it tries again at once. Without a server
+                // this never comes here, and the pauses stay as long as they are.
+                if (reads) quietly("turn");
+                readSoon();
+            }
             if (hears) gaps = s.optLong("gaps");
         }
     }

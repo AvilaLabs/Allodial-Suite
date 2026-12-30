@@ -87,6 +87,7 @@ struct Inner {
 
 pub struct Bell {
     way: Way,
+    /// Only `run` opens it and asks over it. Everybody else can only cut it, and says why in `Inner::cut`.
     line: Line,
     inner: Mutex<Inner>,
     news: Condvar,
@@ -138,6 +139,11 @@ impl Bell {
     /// The host has the question, so it is there.
     fn hears(&self) {
         let mut i = self.lock();
+        if i.cut == Cut::Moved {
+            // The phone has moved while this connection was being made, so it may still be in the old network.
+            return self.line.cut();
+        }
+        i.cut = Cut::No;
         (i.hears, i.asked, i.tries) = (true, clock(), 0);
         i.trouble.clear();
         if let Some((place, nap)) = i.suspect.take() {
@@ -166,6 +172,8 @@ impl Bell {
             let e = match got {
                 Ok((last, blocks)) => {
                     since = last;
+                    // It was alive just now, so `check` doesn't take it for dead while this looks at what rang.
+                    self.lock().asked = clock();
                     heard(blocks);
                     self.try_longer(since);
                     continue;
@@ -263,7 +271,8 @@ impl Bell {
         if !i.hears {
             i.go = true;
             self.go.notify_all();
-        } else if clock() > i.asked + u64::from(i.nap) + self.late {
+        } else if i.cut != Cut::Moved && clock() > i.asked + u64::from(i.nap) + self.late {
+            // After the phone has moved, the connection is cut already, and how long it was quiet says nothing about the new network.
             i.cut = Cut::Late;
             self.line.cut();
         }
