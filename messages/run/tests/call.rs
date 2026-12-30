@@ -414,7 +414,7 @@ fn a_message_at_once() {
     a.call(&["write", "1", "Are you there?", "", "0", "0"]).unwrap();
     b.until(&["talk", "1"], "Are you there?");
     println!("it took {:?}", start.elapsed());
-    // They were heard a moment ago, so for ten seconds they may be awake and answer through the lane.
+    // They were heard within the last minute, so for ten seconds they may be awake and answer through the lane. After that it rings.
     assert!(start.elapsed() < Duration::from_secs(15), "{:?}", start.elapsed());
     for i in 0..5 {
         a.call(&["write", "1", &format!("Number {i}"), "", "0", "0"]).unwrap();
@@ -435,6 +435,14 @@ fn a_message_at_once() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!((3..=4).contains(&rung()), "{}", rung());
+    assert_eq!(turns(), before);
+    // Nobody has heard them for more than a minute now, and then it rings at once.
+    std::thread::sleep(Duration::from_secs(61));
+    let start = Instant::now();
+    a.call(&["write", "1", "Still there?", "", "0", "0"]).unwrap();
+    b.until(&["talk", "1"], "Still there?");
+    println!("after a minute it took {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
     assert_eq!(turns(), before);
     // A long one is only announced.
     std::thread::sleep(Duration::from_secs(31));
