@@ -161,8 +161,9 @@ and delete it in the settings. It learns nothing in a conversation with disappea
 their own letters as before.
 
 You can go back to your phone's keyboard in the settings under "Keyboard", or for once by holding the comma. That is also how you get to voice typing and GIFs, which ours
-doesn't have. If your phone isn't in English, or a screen reader is on, the phone's keyboard is the one you begin with. You can use ours in other apps too if you
-switch that on, and Android then asks you. Messages can use the internet, though, and the separate app Allodial Keyboard can't, so that one is the safer choice there.
+doesn't have. If your phone isn't in English, or a screen reader is on, the phone's keyboard is the one you begin with. You can use ours in other apps too. The first
+start offers it at its end, after a page to try it on where nothing is learned, and the settings show which keyboard your phone types with. Android asks you before it
+allows that. Messages can use the internet, though, and the separate app Allodial Keyboard can't, so that one is the safer choice there.
 
 **Voice messages** begin when you tap the microphone, and you can listen to one before you send it. Or hold it while you speak, and let go to send. The app asks for the
 microphone the first time, and Android shows when it is in use. The sound goes to the host in the same way as a picture (section 6).
