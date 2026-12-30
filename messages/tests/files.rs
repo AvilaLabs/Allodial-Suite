@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::Proof;
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::phone::{Given, How, Phone, State};
@@ -49,9 +49,9 @@ impl Host for Away {
         self.through()?;
         self.real.now()
     }
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
         self.through()?;
-        self.real.put_block(lane, secret, number, block)
+        self.real.put_block(lane, by, number, block)
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.through()?;

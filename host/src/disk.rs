@@ -1,10 +1,12 @@
 //! Everything a host keeps, as files.
 //!
-//! A lane is one file: the hash of its writer's secret, then its blocks in order, all of the same size. A sheet of a common lane is
-//! such a file in `common`, with zeros in the place of the hash, since it has no writer. A
-//! piece is one file too. Neither is ever changed. A piece that somebody lets go has a second file with the time of
-//! that, and both are deleted when it was long enough ago. One that was stored for a short time has an empty file in
-//! `soon` until somebody says that it stays.
+//! A lane is one file: the hash of its writer's secret, the hash of the secret that lets it go, then its blocks in order, all of the
+//! same size. A sheet of a common lane is such a file in `common`, with zeros in the place of both, since it has no writer. A piece is
+//! one file too. None of them is ever changed.
+//!
+//! A piece that somebody lets go has a second file with the time of that, and both are deleted when it was long enough ago. One that was
+//! stored for a short time has an empty file in `soon` until somebody says that it stays. A lane that is let go has its time in
+//! `lanes-leaving`. When it is deleted an empty file stays in `lanes-gone`, so nobody can begin it again.
 
 use std::collections::HashMap;
 use std::fs;
@@ -16,10 +18,17 @@ use std::sync::{Arc, Mutex};
 use suite_core::crypto::{sha256, th, Proof, BLOCK};
 use suite_core::disk::move_new;
 use suite_core::drive::hex;
-use suite_core::host::{common_refuses, Blocks, Have, Host, Name, Put, Sheet, LEAVING, LEAVING_SOON};
+use suite_core::host::{
+    common_refuses, Blocks, By, Have, Host, LaneIs, Name, Put, Sheet, DELETED, LEAVING, LEAVING_SOON, NO_NUMBER,
+    NUMBERS,
+};
 use suite_core::{Fail, Result};
 
 const ENTRY: u64 = 4 + BLOCK as u64;
+/// What stands before the blocks.
+const HEAD: u64 = 64;
+/// The folder has what this program writes. Until the first release, one from before isn't read.
+const FORMAT: &[u8] = b"allodial-host 2\n";
 /// The most blocks in one answer, about 4 MB.
 const LIMIT: usize = 4096;
 
@@ -35,11 +44,28 @@ pub struct DiskHost {
 
 impl DiskHost {
     pub fn open(root: &Path) -> Result<DiskHost> {
-        for d in ["lanes", "common", "pieces", "leaving", "soon", "tmp"] {
+        for d in ["lanes", "lanes-leaving", "lanes-gone", "common", "pieces", "leaving", "soon", "tmp"] {
             fs::create_dir_all(root.join(d))?;
         }
         let alone = fs::File::create(root.join("lock"))?;
         alone.try_lock().map_err(|_| Fail::Disk("another host is using this folder".into()))?;
+        let format = root.join("format");
+        match fs::read(&format) {
+            Ok(b) if b == FORMAT => {}
+            Err(e) if e.kind() == ErrorKind::NotFound && is_new(root)? => {
+                let mut f = fs::File::create(root.join("tmp/format"))?;
+                f.write_all(FORMAT)?;
+                f.sync_all()?;
+                fs::rename(root.join("tmp/format"), format)?;
+                suite_core::disk::sync_folder(root)?;
+            }
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {
+                return Err(Fail::Disk(
+                    "this folder is from another version of the program, and this one can't read it. Begin with a new folder".into(),
+                ))
+            }
+        }
         for f in fs::read_dir(root.join("tmp"))? {
             fs::remove_file(f?.path())?; // cut off while it was arriving
         }
@@ -88,7 +114,41 @@ impl DiskHost {
                 gone(fs::remove_file(mark.path()))
             })?;
         }
+        for f in fs::read_dir(self.root.join("lanes-leaving"))? {
+            let mark = f?;
+            let Some(name) = mark.file_name().to_str().and_then(name_of) else { continue };
+            self.in_turn(&name, || {
+                let Some(since) = since(&mark.path())? else { return Ok(()) };
+                if now < since.saturating_add(LEAVING) {
+                    return Ok(());
+                }
+                // If it stops in between, the lane is gone already and the next time deletes the rest.
+                fs::File::create(self.beside("lanes-gone", &name))?.sync_all()?;
+                suite_core::disk::sync_folder(&self.root.join("lanes-gone"))?;
+                gone(fs::remove_file(self.path("lanes", &name)))?;
+                gone(fs::remove_file(mark.path()))
+            })?;
+        }
         Ok(())
+    }
+
+    fn beside(&self, folder: &str, name: &Name) -> PathBuf {
+        self.root.join(folder).join(hex(name))
+    }
+
+    fn is_gone(&self, name: &Name) -> bool {
+        self.beside("lanes-gone", name).is_file()
+    }
+
+    /// Whether this lane is there, and this is what lets it go.
+    fn lets_go(&self, name: &Name, secret: &[u8; 32]) -> Result<bool> {
+        let Some(f) = open_if_there(&self.path("lanes", name))? else { return Ok(false) };
+        let mut goes = [0; 32];
+        if self.is_gone(name) || f.metadata()?.len() < HEAD {
+            return Ok(false);
+        }
+        f.read_exact_at(&mut goes, 32)?;
+        Ok(goes == sha256(secret))
     }
 
     fn sheet(&self, (day, sheet): Sheet) -> PathBuf {
@@ -99,7 +159,7 @@ impl DiskHost {
     fn put_at(
         &self,
         p: &Path,
-        writer: [u8; 32],
+        head: [[u8; 32]; 2],
         number: u32,
         block: &[u8],
         refuses: impl Fn(u32) -> Option<Fail>,
@@ -119,24 +179,24 @@ impl DiskHost {
         drop(old);
         Self::new_folder(p)?;
         let mut f = fs::File::options().read(true).append(true).create(true).open(p)?;
-        if f.metadata()?.len() < 32 {
+        if f.metadata()?.len() < HEAD {
             f.set_len(0)?;
-            f.write_all(&writer)?;
+            f.write_all(&head.concat())?;
             suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
         } else {
-            let mut w = [0; 32];
-            f.read_exact_at(&mut w, 0)?;
-            if w != writer {
-                return Err(Fail::Host("not the writer of this lane".into()));
+            let mut there = [[0; 32]; 2];
+            f.read_exact_at(there.as_flattened_mut(), 0)?;
+            if there != head {
+                return Ok(Put::Others);
             }
         }
         if there > 0 && number < next {
             let i = find(&f, number)?;
             let mut b = vec![0; BLOCK];
-            f.read_exact_at(&mut b, 32 + i * ENTRY + 4)?;
+            f.read_exact_at(&mut b, HEAD + i * ENTRY + 4)?;
             return Ok(if number_at(&f, i)? == number && b == block { Put::Stored } else { Put::Taken });
         }
-        f.set_len(32 + there * ENTRY)?;
+        f.set_len(HEAD + there * ENTRY)?;
         f.write_all(&[&number.to_be_bytes()[..], block].concat())?;
         f.sync_data()?;
         Ok(Put::Stored)
@@ -153,7 +213,7 @@ impl DiskHost {
                 out.more = n < all;
                 room -= n;
                 let mut b = vec![0; n * ENTRY as usize];
-                f.read_exact_at(&mut b, 32 + first * ENTRY)?;
+                f.read_exact_at(&mut b, HEAD + first * ENTRY)?;
                 for e in b.as_chunks::<{ ENTRY as usize }>().0 {
                     lane.push((u32::from_be_bytes(e[..4].try_into().expect("four")), e[4..].to_vec()));
                 }
@@ -223,6 +283,16 @@ impl DiskHost {
     }
 }
 
+/// Nothing was ever written there.
+fn is_new(root: &Path) -> Result<bool> {
+    for d in ["lanes", "common", "pieces"] {
+        if fs::read_dir(root.join(d))?.next().is_some() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn name_of(hex: &str) -> Option<Name> {
     let mut n = [0; 32];
     for (i, b) in n.iter_mut().enumerate() {
@@ -250,12 +320,12 @@ fn gone(r: std::io::Result<()>) -> Result<()> {
 
 /// How many whole blocks a lane has. A block that was cut off while it was written doesn't count.
 fn count(f: &fs::File) -> Result<u64> {
-    Ok(f.metadata()?.len().saturating_sub(32) / ENTRY)
+    Ok(f.metadata()?.len().saturating_sub(HEAD) / ENTRY)
 }
 
 fn number_at(f: &fs::File, i: u64) -> Result<u32> {
     let mut n = [0; 4];
-    f.read_exact_at(&mut n, 32 + i * ENTRY)?;
+    f.read_exact_at(&mut n, HEAD + i * ENTRY)?;
     Ok(u32::from_be_bytes(n))
 }
 
@@ -291,8 +361,15 @@ impl Host for DiskHost {
         Ok(now)
     }
 
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        self.in_turn(&lane, || self.put_at(&self.path("lanes", &lane), sha256(&secret), number, block, |_| None))
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        self.in_turn(&lane, || {
+            if self.is_gone(&lane) {
+                return Err(Fail::Host(DELETED.into()));
+            }
+            self.put_at(&self.path("lanes", &lane), [sha256(&by.secret), by.goes], number, block, |_| {
+                (number >= NUMBERS).then(|| Fail::Host(NO_NUMBER.into()))
+            })
+        })
     }
 
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
@@ -302,7 +379,9 @@ impl Host for DiskHost {
     fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
         let now = self.now()?;
         self.in_turn(&th("allodial-suite/v0/common", &[&sheet.0.to_be_bytes(), &[sheet.1]]), || {
-            self.put_at(&self.sheet(sheet), [0; 32], number, block, |next| common_refuses(now, sheet, number, next))
+            self.put_at(&self.sheet(sheet), [[0; 32]; 2], number, block, |next| {
+                common_refuses(now, sheet, number, next)
+            })
         })
     }
 
@@ -351,5 +430,41 @@ impl Host for DiskHost {
         }
         suite_core::disk::sync_folder(&self.root.join("soon"))?;
         suite_core::disk::sync_folder(&self.root.join("leaving"))
+    }
+
+    fn leave_lanes(&self, lanes: &[(Name, [u8; 32])], go: bool) -> Result<Vec<bool>> {
+        let now = self.now()?;
+        let mut may = Vec::new();
+        for (name, secret) in lanes {
+            may.push(self.in_turn(name, || {
+                let mark = self.beside("lanes-leaving", name);
+                if !self.lets_go(name, secret)? {
+                    return Ok(false);
+                }
+                if !go {
+                    gone(fs::remove_file(mark))?;
+                } else if since(&mark)?.is_none() {
+                    fs::write(mark, now.to_be_bytes())?;
+                }
+                Ok(true)
+            })?);
+        }
+        suite_core::disk::sync_folder(&self.root.join("lanes-leaving"))?;
+        Ok(may)
+    }
+
+    fn how_lanes(&self, names: &[Name]) -> Result<Vec<LaneIs>> {
+        let how = |n| {
+            self.in_turn(n, || {
+                Ok(if self.is_gone(n) {
+                    LaneIs::Gone
+                } else if !self.path("lanes", n).is_file() {
+                    LaneIs::No
+                } else {
+                    since(&self.beside("lanes-leaving", n))?.map_or(LaneIs::There, LaneIs::Leaving)
+                })
+            })
+        };
+        names.iter().map(how).collect()
     }
 }

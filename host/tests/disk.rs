@@ -3,8 +3,9 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use suite_core::crypto::{Seal, BLOCK};
-use suite_core::host::{Have, Host, MemoryHost, Put, LEAVING};
+use suite_core::crypto::{sha256, Seal, BLOCK};
+use suite_core::host::{By, Have, Host, LaneIs, MemoryHost, Put, DELETED, LEAVING, NO_NUMBER, NUMBERS};
+use suite_core::Fail;
 use suite_host::{client::at, disk::DiskHost, server::serve};
 
 fn folder(name: &str) -> PathBuf {
@@ -50,9 +51,10 @@ fn the_same_as_in_memory() {
                 let last = memory.lanes.lock().unwrap().get(&name).and_then(|l| l.blocks.keys().last().copied());
                 let number = if dice(4) == 0 { last.unwrap_or(0) } else { last.map_or(0, |l| l + 1 + dice(2) as u32) };
                 let secret = [name[0] + u8::from(dice(9) == 0 && last.is_some()); 32];
+                let by = By { secret, goes: [u8::from(dice(9) == 0 && last.is_some()); 32] };
                 let block = vec![dice(3) as u8; BLOCK];
-                let a = memory.put_block(name, secret, number, &block);
-                assert_eq!(a, client.put_block(name, secret, number, &block));
+                let a = memory.put_block(name, by, number, &block);
+                assert_eq!(a, client.put_block(name, by, number, &block));
             }
             2 => {
                 let ask: Vec<_> = (0..6).map(|i| ([i; 32], dice(400) as u32)).collect();
@@ -160,7 +162,9 @@ fn an_older_host_is_told_apart() {
 fn a_block_that_was_cut_off() {
     let dir = folder("cut");
     let (lane, secret) = ([1; 32], [2; 32]);
-    let put = |n: u32, b: u8| DiskHost::open(&dir).unwrap().put_block(lane, secret, n, &[b; BLOCK]).unwrap();
+    let put = |n: u32, b: u8| {
+        DiskHost::open(&dir).unwrap().put_block(lane, By { secret, goes: [3; 32] }, n, &[b; BLOCK]).unwrap()
+    };
     assert_eq!((put(0, 10), put(1, 11)), (Put::Stored, Put::Stored));
     let sub = std::fs::read_dir(dir.join("lanes")).unwrap().next().unwrap().unwrap().path();
     let file = std::fs::read_dir(sub).unwrap().next().unwrap().unwrap().path();
@@ -250,4 +254,142 @@ fn only_our_own_page_gets_past_the_host() {
         assert!(b.starts_with("HTTP/1.1 400"), "{path} {head} {b}");
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+const LANE: [u8; 32] = [1; 32];
+/// Whoever writes, and what lets the lane go.
+const SECRET: [u8; 32] = [2; 32];
+const REMOVER: [u8; 32] = [3; 32];
+
+fn by() -> By {
+    By { secret: SECRET, goes: sha256(&REMOVER) }
+}
+
+fn block(b: u8) -> Vec<u8> {
+    vec![b; BLOCK]
+}
+
+/// The first block says what lets the lane go, and nobody changes that later or gets anywhere without it.
+fn only_the_remover_counts(h: &dyn Host) {
+    assert_eq!(h.how_lanes(&[LANE]).unwrap(), [LaneIs::No]);
+    assert_eq!(h.leave_lanes(&[(LANE, REMOVER)], true).unwrap(), [false], "it isn't there");
+    assert_eq!(h.put_block(LANE, by(), 0, &block(0)), Ok(Put::Stored));
+    assert_eq!(h.put_block(LANE, by(), 0, &block(0)), Ok(Put::Stored), "the same again");
+    for goes in [[0; 32], sha256(&[4; 32]), SECRET, sha256(&SECRET)] {
+        assert_eq!(h.put_block(LANE, By { goes, ..by() }, 1, &block(1)), Ok(Put::Others));
+    }
+    assert_eq!(h.put_block(LANE, By { secret: REMOVER, ..by() }, 1, &block(1)), Ok(Put::Others));
+    assert_eq!(h.put_block(LANE, by(), NUMBERS, &block(1)), Err(Fail::Host(NO_NUMBER.into())));
+    assert_eq!(h.put_block(LANE, by(), 1, &block(1)), Ok(Put::Stored));
+    h.put_block([5; 32], By { goes: sha256(&[6; 32]), ..by() }, 0, &block(0)).unwrap();
+    // The secret of the writer, the hash itself, that of another lane, and the hash of the hash.
+    for wrong in [SECRET, sha256(&REMOVER), [6; 32], sha256(&sha256(&REMOVER)), [0; 32]] {
+        assert_eq!(h.leave_lanes(&[(LANE, wrong)], true).unwrap(), [false]);
+    }
+    assert_eq!(h.how_lanes(&[LANE, [5; 32], [7; 32]]).unwrap(), [LaneIs::There, LaneIs::There, LaneIs::No]);
+    assert_eq!(h.leave_lanes(&[(LANE, [9; 32]), ([5; 32], [6; 32])], true).unwrap(), [false, true], "each for itself");
+    assert!(matches!(h.how_lanes(&[LANE, [5; 32]]).unwrap()[..], [LaneIs::There, LaneIs::Leaving(_)]));
+    assert_eq!(h.leave_lanes(&[([5; 32], REMOVER)], false).unwrap(), [false], "nor does it stay with a wrong one");
+    assert_eq!(h.get_blocks(&[(LANE, 0)]).unwrap().lanes, [[(0, block(0)), (1, block(1))]]);
+}
+
+#[test]
+fn only_what_the_first_block_said_lets_a_lane_go() {
+    only_the_remover_counts(&MemoryHost::default());
+    let dir = folder("remover");
+    only_the_remover_counts(&DiskHost::open(&dir).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+    let dir = folder("remover-far");
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let far = at(&l.local_addr().unwrap().to_string());
+    let h = Arc::new(DiskHost::open(&dir).unwrap());
+    std::thread::spawn(move || serve(l, h, None));
+    only_the_remover_counts(&far);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_lane_goes_after_thirty_days_and_never_comes_back() {
+    let h = MemoryHost::default();
+    let later = |t: u64| *h.time.lock().unwrap() = 1_000_000 + t;
+    let go = |go: bool| assert_eq!(h.leave_lanes(&[(LANE, REMOVER)], go).unwrap(), [true]);
+    let how = || h.how_lanes(&[LANE]).unwrap()[0];
+    later(0);
+    h.put_block(LANE, by(), 0, &block(0)).unwrap();
+    go(true);
+    later(29 * 86_400);
+    go(true);
+    assert_eq!(how(), LaneIs::Leaving(1_000_000), "asking again doesn't change the time");
+    assert_eq!(h.put_block(LANE, by(), 1, &block(1)), Ok(Put::Stored), "it is a lane like any other until then");
+    go(false);
+    later(90 * 86_400);
+    assert_eq!(how(), LaneIs::There);
+    go(true);
+    later(120 * 86_400 - 1);
+    assert_eq!(how(), LaneIs::Leaving(1_000_000 + 90 * 86_400), "the 30 days begin anew");
+    assert_eq!(h.get_blocks(&[(LANE, 0)]).unwrap().lanes[0].len(), 2);
+    later(120 * 86_400);
+    assert_eq!(how(), LaneIs::Gone);
+    assert_eq!(h.get_blocks(&[(LANE, 0)]).unwrap().lanes, [[]]);
+    assert_eq!(h.leave_lanes(&[(LANE, REMOVER)], false).unwrap(), [false]);
+    assert_eq!(h.put_block(LANE, by(), 2, &block(2)), Err(Fail::Host(DELETED.into())));
+}
+
+#[test]
+fn the_same_on_a_disk_also_if_it_stops_in_between() {
+    let dir = folder("lane-goes");
+    let open = || DiskHost::open(&dir).unwrap();
+    let h = open();
+    let (now, name) = (h.now().unwrap(), suite_core::drive::hex(&LANE));
+    let (lane, mark, gone) = (
+        dir.join("lanes").join(&name[..2]).join(&name[2..]),
+        dir.join("lanes-leaving").join(&name),
+        dir.join("lanes-gone").join(&name),
+    );
+    h.put_block(LANE, by(), 0, &block(0)).unwrap();
+    // Cut off while its beginning was written. Nobody had an answer yet, so the lane begins anew.
+    drop(h);
+    std::fs::File::options().write(true).open(&lane).unwrap().set_len(40).unwrap();
+    let h = open();
+    assert_eq!(h.leave_lanes(&[(LANE, REMOVER)], true).unwrap(), [false]);
+    h.put_block(LANE, by(), 0, &block(0)).unwrap();
+    assert_eq!(h.leave_lanes(&[(LANE, REMOVER)], true).unwrap(), [true]);
+    // Taken back, and asked again.
+    assert_eq!(h.leave_lanes(&[(LANE, REMOVER)], false).unwrap(), [true]);
+    h.sweep(now + 2 * LEAVING).unwrap();
+    assert_eq!(h.how_lanes(&[LANE]).unwrap(), [LaneIs::There]);
+    assert_eq!(h.leave_lanes(&[(LANE, REMOVER)], true).unwrap(), [true]);
+    h.sweep(now + LEAVING - 100).unwrap();
+    drop(h);
+    let h = open();
+    assert!(matches!(h.how_lanes(&[LANE]).unwrap()[..], [LaneIs::Leaving(t)] if t.abs_diff(now) < 60));
+    assert_eq!(h.get_blocks(&[(LANE, 0)]).unwrap().lanes[0].len(), 1);
+    // The program stops after the first step of deleting it.
+    std::fs::write(&gone, []).unwrap();
+    assert!(lane.is_file() && mark.is_file());
+    assert_eq!(h.how_lanes(&[LANE]).unwrap(), [LaneIs::Gone]);
+    assert!(h.put_block(LANE, by(), 1, &block(1)).is_err());
+    assert_eq!(h.leave_lanes(&[(LANE, REMOVER)], false).unwrap(), [false], "too late to take it back");
+    h.sweep(now + LEAVING + 100).unwrap();
+    assert!(!lane.exists() && !mark.exists() && gone.is_file());
+    drop(h);
+    let h = open();
+    assert_eq!(h.get_blocks(&[(LANE, 0)]).unwrap().lanes, [[]]);
+    assert_eq!(h.put_block(LANE, by(), 0, &block(0)), Err(Fail::Host(DELETED.into())));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_folder_from_another_version_is_refused() {
+    let dir = folder("from-before");
+    std::fs::create_dir_all(dir.join("lanes/01")).unwrap();
+    let Err(e) = DiskHost::open(&dir) else { panic!("it was opened") };
+    assert!(e.to_string().contains("Begin with a new folder"), "{e}");
+    assert!(dir.join("lanes/01").is_dir());
+    std::fs::remove_dir_all(&dir).unwrap();
+    drop(DiskHost::open(&dir).unwrap());
+    drop(DiskHost::open(&dir).unwrap());
+    std::fs::write(dir.join("format"), "allodial-host 3\n").unwrap();
+    assert!(DiskHost::open(&dir).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
 }
