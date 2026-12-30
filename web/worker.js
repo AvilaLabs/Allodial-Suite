@@ -448,8 +448,15 @@ async function askStorage(what = '') {
 function tellPlace(s) {
   s.free &&= Math.floor(s.free / 1e8) * 1e8; // this changes all the time, and nobody needs it that exactly
   place = { ...place, ...s, can: true };
-  call('use', new Bytes().raw(unhex(s.at)));
+  call('use', new Bytes().raw(unhex(s.at)).raw(text(s.server?.way || '')));
   return s;
+}
+/** Another computer has said where the files are by now. It is only shown, since nobody here has agreed to it yet. */
+async function lookOn(code) {
+  if ((place.on?.code || null) === code) return;
+  let on = null;
+  try { if (code) on = { ...JSON.parse(await (await server('read ' + code)).text()), code }; } catch { return; }
+  place = { ...place, on };
 }
 /** Another window of the app may have changed it. Nothing begins before this is known, or Drive would take one host for the other. */
 async function lookAtStorage() {
@@ -468,7 +475,7 @@ async function moveThere() {
   const { at, word } = place.next, to = () => new Bytes().raw(unhex(at)), mine = (moves = { over: false }), off = () => mine.over || !place.next?.begun; // another window can stop it too, or be done first
   const step = few(3);
   try {
-    await patiently(async () => call('letIn', to().raw(unhex(word))), off);
+    if (AWAY.test(at)) await patiently(async () => call('letIn', to().raw(unhex(word))), off);
     for (let from = 0, all = 1, done = 0, gone = 0; from < all && !off(); ) {
       const r = await patiently(async () => told('lacks', to().num(from)), off);
       all = r.all; from = r.next;
@@ -479,14 +486,14 @@ async function moveThere() {
         if (off()) return;
         const got = await patiently(() => post(call('bring', new Bytes().num(n))), off), ask = call('pass', to().num(n).raw(got));
         if (!ask.length) gone++;
-        else if ((await patiently(() => post(ask), off))[0] !== 1) throw new Refused('The server has something else under the name of a piece.');
+        else if ((await patiently(() => post(ask), off))[0] !== 1) throw new Refused('There is something else under the name of a piece.');
         done++;
         tell();
       })));
       await sleep(0);
     }
     if (off()) return;
-    await askStorage('near'); // files that open without a connection now should go on doing so
+    if (!place.server) await askStorage('near'); // files that open without a connection now should go on doing so
     await askStorage('use');
     place = { ...place, moved: true };
   } catch (e) {
@@ -526,7 +533,8 @@ async function keepHere() {
 
 /** `look` reads a code and connects, and nothing about the files goes there. `yes` is for all that comes after. */
 async function doStorage(what, value) {
-  if (what === 'look') {
+  if (what === 'home') await askStorage('home');
+  else if (what === 'look') {
     const s = await askStorage('look ' + value.trim());
     if (!s.next) return { server: s.server, same: true };
     return { server: s.next, knows: db && how ? JSON.parse(words(call('knows', new Bytes().raw(unhex(s.next.at))))) : null };
@@ -683,6 +691,7 @@ async function main() {
       moveThere();
       const now = dirty, r = told('round'), is = told('where');
       place = { ...place, notes: is.at, trouble: is.trouble, why: is.why };
+      await lookOn(is.on);
       await keep();
       if (r.new) look();
       say({ online: r.online, safe: r.safe && now === dirty, over: r.over, newer: r.newer, generation: r.generation, number: r.number, who: r.who, notes: r.notes });

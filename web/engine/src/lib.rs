@@ -104,6 +104,10 @@ impl Carry for Page {
         AT.get()
     }
 
+    fn way(&self) -> Option<String> {
+        WAY.with_borrow(|w| Some(w.clone()).filter(|w| !w.is_empty()))
+    }
+
     fn again(&self) -> Option<Arc<dyn Carry>> {
         Some(Arc::new(Page))
     }
@@ -353,6 +357,8 @@ thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     /// The host to use by now, as the app says. It is the one on this computer until it says something else.
     static AT: std::cell::Cell<Name> = const { std::cell::Cell::new([0; 32]) };
+    /// How another computer finds that host, if one can.
+    static WAY: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn odd() -> Fail {
@@ -563,9 +569,10 @@ impl Engine {
     #[inline(never)]
     fn about_places(&mut self, what: u32, r: &mut Reader) -> Result<Vec<u8>> {
         Ok(match what {
-            // The host to use from now on. The next round goes there with everything, if the notes belong to another one.
+            // The host to use from now on, and how others find it. The next round goes there with everything, if the notes belong to another one.
             40 => {
                 AT.set(r.array().ok_or_else(odd)?);
+                WAY.set(String::from_utf8_lossy(r.0).into_owned());
                 vec![]
             }
             // Whether that host knows this key already, and how much it has for it. Nothing but the question goes there.
@@ -643,7 +650,8 @@ impl Engine {
                     Some((n, _, why)) => (n, text(why)),
                     None => (0, "null".into()),
                 };
-                format!("{{\"at\":\"{}\",\"trouble\":{n},\"why\":{why}}}", hex(&web.at())).into()
+                let on = web.gone_on().map_or("null".into(), text);
+                format!("{{\"at\":\"{}\",\"trouble\":{n},\"why\":{why},\"on\":{on}}}", hex(&web.at())).into()
             }
         })
     }

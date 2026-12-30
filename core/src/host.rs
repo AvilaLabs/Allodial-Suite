@@ -57,6 +57,11 @@ pub struct Room {
 }
 
 pub trait Host: Send + Sync {
+    /// How another program finds this host, if it is one that others can reach. It is only passed on and never read here.
+    fn way(&self) -> Option<String> {
+        None
+    }
+
     /// Which one it is. The notes of a computer say what it has read and written at one host, and at another one all of that is different.
     /// The one on the same computer has zeros, and one elsewhere a hash of the key that it proves itself with.
     fn which(&self) -> Name {

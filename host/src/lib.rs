@@ -352,6 +352,11 @@ pub trait Carry: Send + Sync {
         [0; 32]
     }
 
+    /// See `Host::way`.
+    fn way(&self) -> Option<String> {
+        None
+    }
+
     /// The same connection once more, if it can be used for the place of a key.
     fn again(&self) -> Option<Arc<dyn Carry>> {
         None
@@ -365,6 +370,10 @@ impl Carry for Arc<dyn Carry> {
 
     fn which(&self) -> Name {
         (**self).which()
+    }
+
+    fn way(&self) -> Option<String> {
+        (**self).way()
     }
 
     fn again(&self) -> Option<Arc<dyn Carry>> {
@@ -438,6 +447,10 @@ impl<C: Carry> Far<C> {
 impl<C: Carry> Host for Far<C> {
     fn which(&self) -> Name {
         self.0.which()
+    }
+
+    fn way(&self) -> Option<String> {
+        self.0.way()
     }
 
     fn place(&self, at: &Name, secret: &Key) -> Result<Option<Arc<dyn Host>>> {

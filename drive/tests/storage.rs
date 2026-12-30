@@ -432,6 +432,110 @@ fn two_computers_and_a_server_that_is_killed() {
     assert!(there.count() >= all.len() - 1, "only what the other computer wrote may be missing");
 }
 
+/// From one server to another, with the second computer coming after, and back to this computer. Servers and programs stop on the way.
+#[test]
+fn to_another_server_and_back() {
+    let f = Folder::new("on");
+    let (mut first, mut second) = (Server::new(f.0.join("first")), Server::new(f.0.join("second")));
+    let (home, dir, home2, dir2) = (f.0.join("one"), f.0.join("one's"), f.0.join("two"), f.0.join("two's"));
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir2).unwrap();
+    for i in 0..30usize {
+        fs::write(dir.join(format!("{i}.txt")), vec![i as u8; i * 9000 + 1]).unwrap();
+    }
+    let (start, start2) = (starts(&home), starts(&home2));
+    let word = |code: &str| Invitation::read(code).unwrap().word;
+    let mut s = start().unwrap();
+    s.ask(&format!("look {}", first.code)).unwrap();
+    at(&s, &first.code).1.let_in(&word(&first.code)).unwrap();
+    s.ask("first").unwrap();
+    s.ask("in").unwrap();
+    let mut one = Drive::create(&dir, vec![ROOT], outside(s.clone())).unwrap().0;
+    settle(&mut [&mut one], || true);
+    let s2 = start2().unwrap();
+    s2.ask(&format!("look {}", first.code)).unwrap();
+    s2.ask("first").unwrap();
+    s2.ask("in").unwrap();
+    let mut two = Drive::create(&dir2, vec![ROOT], outside(s2.clone())).unwrap().0;
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+
+    // Looking at another one changes nothing, and neither does a yes until all of it is there.
+    s.ask(&format!("look {}", second.code)).unwrap();
+    assert_eq!(s.which(), at(&s, &first.code).0);
+    s.ask("begin").unwrap();
+    assert_eq!(wrong(&s, "home"), "Your files are on their way somewhere else. Stop that first.");
+    at(&s, &second.code).1.let_in(&word(&second.code)).unwrap();
+    s.ask("use").unwrap();
+    assert!(!one.status.safe || one.at() != s.which());
+
+    // The old server is needed until everything was read there, also after a new start, and it is away for a while.
+    first.kill();
+    drop(one);
+    drop(s);
+    s = start().unwrap();
+    assert_eq!(s.which(), at(&s, &second.code).0);
+    fs::write(dir.join("while it moves"), b"one").unwrap();
+    fs::write(dir2.join("still at the first"), b"two").unwrap();
+    if let Ok(mut d) = Drive::open(&dir, &[ROOT], outside(s.clone())) {
+        for _ in 0..3 {
+            let _ = d.round();
+            assert!(!(d.status.safe && d.at() == s.which()), "the old one can't be read yet");
+        }
+    }
+    first.start();
+    settle(&mut [&mut two], || true);
+    one = Drive::open(&dir, &[ROOT], outside(s.clone())).unwrap();
+    settle(&mut [&mut one], || one_has(&dir, "still at the first"));
+    assert_eq!(one.at(), at(&s, &second.code).0);
+    assert_eq!(one.gone_on(), None);
+
+    // The other computer hears of it, and the code that it hears has no word in it. It goes along when somebody has agreed.
+    settle(&mut [&mut two], || true);
+    let code = two.gone_on().expect("it was said at the first server").to_string();
+    assert_eq!((word(&code), Invitation::read(&code).unwrap().way.which()), ([0; 16], one.at()));
+    let known = s2.ask(&format!("read {code}")).unwrap();
+    assert!(known.contains(&second.address), "{known}");
+    s2.ask(&format!("look {code}")).unwrap();
+    s2.ask("begin").unwrap();
+    s2.ask("use").unwrap();
+    second.kill();
+    assert!(two.round().is_err() || !two.status.safe);
+    second.start();
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+    assert_eq!((two.gone_on(), two.at()), (None, one.at()));
+    first.kill();
+    fs::write(dir.join("only at the second"), b"x").unwrap();
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+
+    // Back to this computer. The other one stays at the server and isn't told to go anywhere.
+    s.ask("home").unwrap();
+    s.ask("begin").unwrap();
+    assert!(fs::read_to_string(home.join("server.next")).unwrap().starts_with("here"));
+    s.ask("use").unwrap();
+    assert_eq!(s.which(), [0; 32]);
+    drop(one);
+    drop(s);
+    s = start().unwrap();
+    assert_eq!(s.which(), [0; 32]);
+    one = Drive::open(&dir, &[ROOT], outside(s.clone())).unwrap();
+    settle(&mut [&mut one], || true);
+    second.kill();
+    fs::write(dir.join("only here"), b"y").unwrap();
+    settle(&mut [&mut one], || true);
+    assert_eq!((one.at(), one.gone_on()), ([0; 32], None));
+    let (all, ..) = one.all_pieces();
+    let here = s.place(&[0; 32], &ROOT).unwrap().unwrap();
+    assert!(all.iter().all(|(key, hash, _)| here.get_piece(piece_name(key, hash)).unwrap().is_some()));
+    second.start();
+    settle(&mut [&mut two], || true);
+    assert_eq!(two.gone_on(), None);
+    assert!(!files(&dir2).contains_key("only here"));
+}
+
+fn one_has(dir: &Path, name: &str) -> bool {
+    dir.join(name).exists()
+}
+
 /// Prints how long moving takes with many files: FILES of them, 100,000 if it isn't said. The files are empty, as this is about what is said
 /// of each. Beside them are 2000 with something in them, for how long that takes.
 #[test]

@@ -2043,6 +2043,31 @@ impl Rows {
         self.at
     }
 
+    /// How to find the host where another computer says the files are by now. A stolen computer could say so too, so somebody has to agree
+    /// before anything goes there.
+    pub fn gone_on(&self) -> Option<&str> {
+        // The host on this computer is nobody else's, so nobody could have gone on from there.
+        let (_, host, code) = self.state.at.as_ref().filter(|_| self.at != [0; 32])?;
+        (*host != self.at && !code.is_empty() && !self.is_elsewhere()).then_some(code)
+    }
+
+    /// Tells those who are still at the old host where the files are now. A host that takes nothing new doesn't keep anybody from leaving.
+    fn say_where(&mut self, to: Name) -> Result<()> {
+        let Some(code) = self.door.way().filter(|_| self.computer != 0 && !self.forked) else { return Ok(()) };
+        let mut said = Ok(());
+        if self.state.at.as_ref().is_none_or(|a| a.1 != to) {
+            let stamp = (self.state.counter.saturating_add(1), self.computer);
+            said = self.tell(&[Op::At { stamp, host: to, code }]);
+        }
+        while said.is_ok() && self.unsent() > 0 && !self.forked {
+            said = self.tick();
+        }
+        match said {
+            Err(Fail::Host(_) | Fail::Full(_) | Fail::Closed(_) | Fail::Stranger(_)) => Ok(()),
+            r => r,
+        }
+    }
+
     /// Goes over if that is needed.
     pub(crate) fn follow(&mut self) -> Result<()> {
         match self.is_elsewhere() {
@@ -2070,6 +2095,9 @@ impl Rows {
             return Err(Fail::Host(why.into()));
         }
         let missing = self.copy_pieces((!gone).then(|| self.out.host.clone()), &*new)?;
+        if !gone {
+            self.say_where(at)?;
+        }
 
         let mine = (self.computer, self.generation, self.roots.clone(), self.state.clone(), self.at);
         let row = (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number, self.base);

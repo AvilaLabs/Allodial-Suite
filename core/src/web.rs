@@ -255,6 +255,11 @@ impl Web {
         self.rows.at()
     }
 
+    /// See `Rows::gone_on`.
+    pub fn gone_on(&self) -> Option<&str> {
+        self.rows.gone_on()
+    }
+
     /// Every piece there is, for bringing them to another host.
     pub fn all_pieces(&self) -> Vec<(Seal, [u8; 32])> {
         self.rows.all_pieces().0.into_iter().map(|(key, hash, _)| (key, hash)).collect()

@@ -405,6 +405,18 @@ it. It doesn't say that everything is safe until one of them has sent the rest, 
 connection. A piece only counts as stored when the server has it. On a computer that joins later nothing is kept, unless you turn it on under
 Storage. Then it copies everything.
 
+**Moving to another server** works the same way, and so does moving back to this computer. Drive copies every piece first, from the old server too if this
+computer doesn't have it, and only then goes over. Before that it writes into the notes at the old server where your files are now. Your other
+computers read this and show it, and each of them goes on using the old server until you press "Go along" there. A stolen computer could write the same thing, which is
+why nobody goes along without being asked. Whoever does go along has to find something under your key on the new server, or stays where they are. The address
+that is passed on has no word in it that could open a place.
+
+What is on the old server isn't removed. It stays there, encrypted, until whoever runs the server removes it. The program keeps the address and the pass of the old
+one until every part of Drive has read it to the end.
+
+If you move back to this computer, the others aren't told to follow, since they can't reach it. They go on with the server, and what you change here doesn't get to
+them any more. If you connect to the server again later, the two are joined.
+
 **If the server can't be reached,** you go on working. What you change waits on your computer and is sent later, and the line at the bottom says how much is
 waiting. The same goes for a server that is full or that doesn't take anything new from you. Drive never calls something safe that is only on
 your computer, unless there is no server at all. Then it says "Saved on this computer", or "Saved on this phone".
@@ -418,7 +430,7 @@ and nobody can change that afterwards. When the next key comes in, the one befor
 
 ## 13. What is missing
 
-- **Moving back, or from one server to another,** isn't built yet. Neither is removing the copy that stays on this computer.
+- **The copy that stays on this computer** can't be removed yet.
 - **A browser** can't use a server for files without a program on the same computer.
 - **A server at home** can be reached from outside only if you open a port in your router. Drive doesn't do that for you.
 - **The Allodial Key app has no release yet.** Until it has one, make your key in Drive. The program for the terminal only has the public test words.
@@ -477,7 +489,8 @@ and no real phone is used there.
 Going to a server is tested in three places. `core/tests/move.rs` has folders and browsers at two hosts that know nothing of each other, with the same numbers in use at
 both. They go over and back while files are written, renamed and deleted and the network fails. They are stopped at every step, and in one test the first host is gone for good. `host/tests` kills a
 server while it writes, fills up a real disk, and tries what one key can do in the place of another. `drive/tests/storage.rs` and `web/tests/server.mjs` run the finished program with
-two computers and a server between them, and kill the server while files are on their way.
+two computers and a server between them, and kill the server while files are on their way. `web/tests/server-on.mjs` moves the files to a second server and back, with a computer that
+goes along later. `phone/try-server.mjs` does it with the app for phones.
 
 No power cut has been tried on a real disk, nor very large folders.
 

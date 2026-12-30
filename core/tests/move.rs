@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{open_piece, piece_name, seal_piece, sha256, Proof, PIECE_ROOM};
 use suite_core::drive::{Drive, Outside};
@@ -46,13 +46,20 @@ struct Line {
     /// Of a thousand requests.
     fail: AtomicU64,
     dice: Mutex<Dice>,
+    /// It takes no blocks and no pieces any more.
+    closed: AtomicBool,
 }
 
 impl Line {
     fn new(which: u8, limit: usize) -> Arc<Line> {
         let host = MemoryHost { which: [which; 32], limit, ..Default::default() };
         *host.time.lock().unwrap() = START;
-        Arc::new(Line { host, fail: AtomicU64::new(0), dice: Mutex::new(Dice(which.into())) })
+        Arc::new(Line {
+            host,
+            fail: AtomicU64::new(0),
+            dice: Mutex::new(Dice(which.into())),
+            closed: AtomicBool::new(false),
+        })
     }
 
     fn through<T>(&self, f: impl FnOnce(&MemoryHost) -> Result<T>) -> Result<T> {
@@ -117,7 +124,45 @@ impl Host for Line {
     fn which(&self) -> Name {
         self.host.which
     }
-    passed_on!(self, |f: &dyn Fn(&dyn Host) -> _| self.through(|h| f(h)));
+    passed_on!(self, |f: &dyn Fn(&dyn Host) -> _| self.through(|h| match self.closed.load(Ordering::Relaxed) {
+        true => f(&Closed(h)),
+        false => f(h),
+    }));
+}
+
+struct Closed<'a>(&'a MemoryHost);
+
+impl Host for Closed<'_> {
+    fn which(&self) -> Name {
+        self.0.which
+    }
+    fn now(&self) -> Result<u64> {
+        self.0.now()
+    }
+    fn put_block(&self, _: Name, _: By, _: u32, _: &[u8]) -> Result<Put> {
+        Err(Fail::Closed("takes nothing new".into()))
+    }
+    fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
+        self.0.get_blocks(lanes)
+    }
+    fn put_common(&self, _: Sheet, _: u32, _: &[u8]) -> Result<Put> {
+        Err(Fail::Closed("takes nothing new".into()))
+    }
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        self.0.get_common(sheets)
+    }
+    fn put_piece(&self, _: Name, _: &[u8]) -> Result<Put> {
+        Err(Fail::Closed("takes nothing new".into()))
+    }
+    fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
+        self.0.get_piece(name)
+    }
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
+        self.0.have(names)
+    }
+    fn leave(&self, _: &[Proof], _: bool) -> Result<()> {
+        Err(Fail::Closed("takes nothing new".into()))
+    }
 }
 
 /// What a computer talks to, which can be another one from one moment to the next.
@@ -133,6 +178,9 @@ impl Switch {
 impl Host for Switch {
     fn which(&self) -> Name {
         self.now_at().which()
+    }
+    fn way(&self) -> Option<String> {
+        Some(format!("code of {}", self.which()[0]))
     }
     fn place(&self, at: &Name, _: &[u8; 32]) -> Result<Option<Arc<dyn Host>>> {
         let one = self.1.iter().find(|h| h.which() == *at);
@@ -382,7 +430,7 @@ impl World {
                     self.written.get_mut(&c).unwrap().safe = true;
                 }
             }
-            Ok(false) | Err(Fail::Host(_) | Fail::Lost(_)) => {}
+            Ok(false) | Err(Fail::Host(_) | Fail::Lost(_) | Fail::Closed(_)) => {}
             Err(Fail::Crash) => self.close(i),
             Err(e) => panic!("{i}: {e}\n{:#?}", self.log),
         }
@@ -723,6 +771,56 @@ fn stopped_anywhere_and_a_bad_line() {
 #[test]
 fn there_and_back() {
     seeds().for_each(|s| run(2000 + s, 25, 20, true));
+}
+
+/// Whoever goes says at the old host where to, and the others hear of it and may go along.
+#[test]
+fn it_says_where_it_went() {
+    let mut w = World::new(20);
+    let all: Vec<usize> = [false, true, true].into_iter().map(|browser| w.add(browser, 0)).collect();
+    let settle = |w: &mut World| {
+        for _ in 0..12 {
+            for &i in &all {
+                w.pass(5);
+                w.round(i, None);
+            }
+        }
+    };
+    let gone_on = |w: &World, i: usize| match &w.computers[i].kind {
+        Kind::Folder(_, d) => d.as_ref().unwrap().gone_on().map(String::from),
+        Kind::Browser(_, b) => b.as_ref().unwrap().gone_on().map(String::from),
+    };
+    (0..5).for_each(|_| all.iter().for_each(|&i| w.work(i)));
+    settle(&mut w);
+    assert!(all.iter().all(|&i| gone_on(&w, i).is_none()));
+    // The folder goes, and a browser goes along later. The third one stays for now and goes on hearing of it after a new start.
+    w.send(0, 1);
+    settle(&mut w);
+    let to = Some("code of 8".to_string());
+    assert_eq!([gone_on(&w, 0), gone_on(&w, 1), gone_on(&w, 2)], [None, to.clone(), to.clone()]);
+    w.send(1, 1);
+    w.work(2);
+    settle(&mut w);
+    w.close(2);
+    w.open(2);
+    assert_eq!([gone_on(&w, 0), gone_on(&w, 1), gone_on(&w, 2)], [None, None, to]);
+    // Back again, and the ones at the second host hear where to. The one that never left has nothing to do.
+    w.send(0, 0);
+    settle(&mut w);
+    assert_eq!([gone_on(&w, 0), gone_on(&w, 1), gone_on(&w, 2)], [None, Some("code of 7".into()), None]);
+    w.send(1, 0);
+    settle(&mut w);
+    assert!(all.iter().all(|&i| gone_on(&w, i).is_none()));
+
+    // A host that takes nothing new keeps nobody from leaving.
+    w.hosts[0].closed.store(true, Ordering::Relaxed);
+    w.send(0, 1);
+    settle(&mut w);
+    assert_eq!(gone_on(&w, 1), None);
+    match &w.computers[0].kind {
+        Kind::Folder(_, d) => assert!(!d.as_ref().unwrap().is_elsewhere() && d.as_ref().unwrap().status.safe),
+        _ => unreachable!(),
+    }
 }
 
 /// The first host is gone for good, so each computer brings what it has.
