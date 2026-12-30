@@ -375,8 +375,15 @@ and never from what a server says about itself. The word in the code opens a
 place for the first key that brings it. After that the word is used up, and the key gets in by itself. So the code is worth something to somebody else only until
 you have used it. For another person, or another key, this makes a new one, also while the server runs.
 
-    allodial-drive place FOLDER        a place without a limit
-    allodial-drive place FOLDER 200    one for 200 GB
+    allodial-drive place FOLDER           a place without a limit
+    allodial-drive place FOLDER 200       one for 200 GB
+    allodial-drive place FOLDER --void    makes every code useless that nobody has used yet
+
+The last one is for a code that somebody else may have seen. Whoever has a place already keeps it. The word is random, and only the server that made it
+has heard of it, so it opens nothing anywhere else.
+
+Whoever has a place can see how full it is. If it has no limit, they also see how much room is left on the whole disk of the server. That tells them a
+little about what everybody else there stores. With a limit they only see that much room if the disk has less left than the limit allows.
 
 **How the files get there.** Drive copies every piece that the server doesn't have, old versions included. In the meantime everything goes on as before, on this
 computer. You can stop it, or close Drive, and it goes on at the next start. When all pieces are there, the program writes down that the server is the one in use

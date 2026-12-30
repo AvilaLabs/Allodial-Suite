@@ -532,7 +532,9 @@ impl Host for DiskHost {
         let mut r = Room { time: self.now()?, free: Some(free), ..Default::default() };
         if let Some(c) = &self.room {
             (r.used, r.leaving, r.limit) = (c.used.load(Relaxed), c.leaving.load(Relaxed), c.limit);
-            r.free = Some(free.saturating_sub(RESERVE.min(all / 20)));
+            let free = free.saturating_sub(RESERVE.min(all / 20));
+            // Somebody with a limit needn't know how much room the others have left.
+            r.free = Some(r.limit.map_or(free, |l| free.min(l.saturating_sub(r.used))));
         }
         Ok(r)
     }

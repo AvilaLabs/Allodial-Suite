@@ -180,6 +180,16 @@ fn a_code_opens_one_place() {
     assert_eq!(more.way.which(), at);
     other.let_in(&more.word).unwrap();
     assert_eq!((other.how().unwrap().limit, place.how().unwrap().limit), (Some(2_000_000_000), None));
+
+    // Somebody else has seen a code, so it is made useless.
+    let seen = Invitation::read(&server.another(None)).unwrap();
+    let void = |f: &Path| Command::new(PROGRAM).arg("place").arg(f).arg("--void").output().unwrap();
+    let said = String::from_utf8(void(&server.folder).stdout).unwrap();
+    assert!(said.contains("One unused code opens nothing"), "{said}");
+    let third = s.place(&at, &place_secret(&[33; 32], &at)).unwrap().unwrap();
+    assert!(matches!(third.let_in(&seen.word), Err(Fail::Stranger(_))));
+    assert!(place.how().is_ok() && other.how().is_ok());
+    assert!(!void(&f.0.join("home")).status.success());
 }
 
 #[test]

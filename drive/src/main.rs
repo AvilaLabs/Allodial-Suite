@@ -16,7 +16,7 @@ use suite_core::model::{Content, Id, Version};
 use suite_core::tunnel::Way;
 use suite_core::{keys, qr, Fail, Result};
 use suite_host::disk::DiskHost;
-use suite_host::places::{new_word, Invitation, Places};
+use suite_host::places::{new_word, void_words, Invitation, Places};
 use suite_host::{client, guard, server};
 
 const TEST_WORDS: &str =
@@ -33,6 +33,7 @@ allodial-drive demo FOLDER [PORT]     the same, and two computers with folders b
 allodial-drive run FOLDER [ADDRESS]   one computer, with a host at an address (127.0.0.1:7390)
 allodial-drive serve FOLDER ADDRESS   a server for your files and other computers, which reach it at this address
 allodial-drive place FOLDER [GB]      a code for one more person on that server, and how much they may store
+allodial-drive place FOLDER --void    makes every code useless that nobody has used yet
 allodial-drive history FILE           every version of a file
 allodial-drive restore FILE NUMBER    puts one of them back
 allodial-drive rewind FOLDER TIME     puts everything back to how it was, for example 10m or 2h or 3d ago
@@ -61,6 +62,7 @@ fn main() {
         ["run", folder, address] => run(&[("This computer", Path::new(folder))], address, 10),
         ["serve", folder, address] => serve(Path::new(folder), address),
         ["place", folder] => another_place(Path::new(folder), None),
+        ["place", folder, "--void"] => void(Path::new(folder)),
         ["place", folder, gb] => match gb.parse().ok().filter(|n| (1..1_000_000).contains(n)) {
             Some(gb) => another_place(Path::new(folder), Some(gb)),
             None => wrong(format!("{gb} isn't a number of GB")),
@@ -152,10 +154,25 @@ fn another_place(folder: &Path, gb: Option<u64>) -> Result<()> {
     let way = guard::door(folder)?.way(&address);
     let code = Invitation { way, word: new_word(folder, gb.map(|n| n * 1_000_000_000))? }.letters();
     println!("\nThis is the code for one person. They put it into Drive, under Storage, on each of their computers.");
-    println!("Until somebody has used it, anybody who sees it can take the place.\n\n{code}\n");
+    println!("Until somebody has used it, anybody who sees it can take the place. If somebody else may have seen it:");
+    println!("  allodial-drive place {} --void\n\n{code}\n", folder.display());
     if let Some(c) = qr::write(&code.to_ascii_uppercase()) {
         println!("{}", c.text());
     }
+    Ok(())
+}
+
+/// For a code that somebody else may have seen. Whoever has a place keeps it.
+fn void(folder: &Path) -> Result<()> {
+    if !folder.join("address").is_file() {
+        return wrong(format!("{} isn't the folder of a server", folder.display()));
+    }
+    match void_words(folder)? {
+        0 => println!("There was no unused code."),
+        1 => println!("One unused code opens nothing any more."),
+        n => println!("{n} unused codes open nothing any more."),
+    }
+    println!("This makes a new one: allodial-drive place {}", folder.display());
     Ok(())
 }
 
