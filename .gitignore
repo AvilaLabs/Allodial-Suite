@@ -1,5 +1,6 @@
 /target/
 /.claude/
 /web/engine.wasm
+/web/meet/engine.wasm
 /web/mail/*.wasm
 __pycache__/

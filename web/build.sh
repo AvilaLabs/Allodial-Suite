@@ -14,4 +14,9 @@ CC_wasm32_unknown_unknown=$found AR_wasm32_unknown_unknown=$(dirname "$(command 
     cargo build --release --target wasm32-unknown-unknown -p suite-engine
 cp "${CARGO_TARGET_DIR:-target}"/wasm32-unknown-unknown/release/suite_engine.wasm web/engine.wasm
 ls -l web/engine.wasm
+# A guest in a meeting gets this one, which knows nothing of files.
+CC_wasm32_unknown_unknown=$found AR_wasm32_unknown_unknown=$(dirname "$(command -v "$found")")/llvm-ar \
+    cargo build --release --target wasm32-unknown-unknown -p meet-engine
+cp "${CARGO_TARGET_DIR:-target}"/wasm32-unknown-unknown/release/meet_engine.wasm web/meet/engine.wasm
+ls -l web/meet/engine.wasm
 sh mail/build.sh

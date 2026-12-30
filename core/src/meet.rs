@@ -98,6 +98,20 @@ impl Lead {
         Lead((0..=255).find_map(of).expect("one of them is a key"))
     }
 
+    /// For a page of its own, which gets only this and not the root.
+    pub fn write(&self) -> Key {
+        self.0.secret_bytes()
+    }
+
+    pub fn read(b: &Key) -> Option<Lead> {
+        SecretKey::from_slice(b).ok().map(Lead)
+    }
+
+    /// What the server knows those by who lead. It gets the hash of it when the meeting is opened.
+    pub fn word(&self) -> Key {
+        tag("word", &[&self.write()])
+    }
+
     pub fn link(&self, free: bool) -> Link {
         Link { free, point: self.0.x_only_public_key(curve()).0.serialize() }
     }
@@ -181,6 +195,11 @@ impl Meeting {
         self.lead.is_some()
     }
 
+    /// See `Lead::word`.
+    pub fn word(&self) -> Option<Key> {
+        self.lead.as_ref().map(Lead::word)
+    }
+
     pub fn seat(&self) -> Option<u8> {
         self.seat
     }
@@ -227,17 +246,23 @@ impl Meeting {
         Some(b)
     }
 
-    fn hash_list(&self, body: &[u8]) -> Key {
-        tag("list", &[&self.link.write(), body])
+    /// For who leads and wasn't in the meeting: the list that the others have, so that they can stay. None if it is older than `least`,
+    /// which is the last one that this computer knows of.
+    pub fn go_on(&mut self, list: &[u8], least: u64) -> Option<Vec<(u8, Point)>> {
+        let (number, seats) = self.read_list(list).filter(|l| self.leads() && l.0 >= least.max(self.list))?;
+        self.list = number;
+        Some(seats.into_iter().collect())
     }
 
-    /// Takes a list if it is newer, signed by who leads, and has my own key in it. That key was made just now, so an old list can't be
-    /// played to me. `fresh` is for my new key.
-    pub fn take_list(&mut self, list: &[u8], fresh: &Key) -> Option<Change> {
+    pub fn list(&self) -> u64 {
+        self.list
+    }
+
+    fn read_list(&self, list: &[u8]) -> Option<(u64, BTreeMap<u8, Point>)> {
         let (body, signature) = list.split_at_checked(list.len().checked_sub(64)?)?;
         let mut r = Reader(body);
         let number = u64::from_be_bytes(r.array()?);
-        if number <= self.list || !signed(&self.link.point, &self.hash_list(body), signature) {
+        if !signed(&self.link.point, &self.hash_list(body), signature) {
             return None;
         }
         let mut seats = BTreeMap::new();
@@ -247,9 +272,17 @@ impl Meeting {
                 return None;
             }
         }
-        if seats.len() > SEATS {
-            return None;
-        }
+        (seats.len() <= SEATS).then_some((number, seats))
+    }
+
+    fn hash_list(&self, body: &[u8]) -> Key {
+        tag("list", &[&self.link.write(), body])
+    }
+
+    /// Takes a list if it is newer, signed by who leads, and has my own key in it. That key was made just now, so an old list can't be
+    /// played to me. `fresh` is for my new key.
+    pub fn take_list(&mut self, list: &[u8], fresh: &Key) -> Option<Change> {
+        let (number, mut seats) = self.read_list(list).filter(|l| l.0 > self.list)?;
         let mine = seats.iter().find(|s| *s.1 == self.point).map(|s| *s.0);
         let Some(mine) = mine else {
             // I was in it and am out. A list that never had me says nothing to me.
@@ -345,6 +378,12 @@ impl Meeting {
         let plain = [&self.keys.to_be_bytes()[..], &key].concat();
         let seats: Vec<u8> = self.people.keys().copied().collect();
         seats.into_iter().filter_map(|s| Some((s, self.seal_for(s, 1, &plain)?))).collect()
+    }
+
+    /// My keys once more, for somebody who lost the connection and may have missed one.
+    pub fn give_again(&mut self, seat: u8) -> Vec<Vec<u8>> {
+        let keys = [&self.mine, &self.next].map(|m| m.as_ref().map(|m| [&m.number.to_be_bytes()[..], &m.key].concat()));
+        keys.into_iter().flatten().filter_map(|k| self.seal_for(seat, 1, &k)).collect()
     }
 
     /// From now on the new key is used. A second after it was given, everybody has it.
@@ -687,6 +726,23 @@ mod tests {
         let list = all[1].write_list(2000, &seats(&all)[..2], &k(3)).unwrap();
         assert_eq!(all[0].take_list(&list, &k(4)).unwrap().went, [2]);
         assert!(all[2].hand_over(1).is_none());
+        // Who leads and comes back with a new page finds the others there, and goes on from their list.
+        let mut new = Meeting::new(all[0].link, Lead::read(&Lead::new(&k(1), &[2; 16]).write()), &k(60)).unwrap();
+        assert_eq!(new.go_on(&list, 2001), None, "an older one than this computer knows");
+        assert_eq!(all[1].go_on(&list[1..], 0), None);
+        let mut seats = new.go_on(&list, 2000).unwrap();
+        assert_eq!(seats, [(0, all[0].point), (1, all[1].point)]);
+        seats[0].1 = new.point;
+        let list = new.write_list(5, &seats, &k(3)).unwrap();
+        assert_eq!(new.take_list(&list, &k(4)).unwrap().came, [1]);
+        let c = all[1].take_list(&list, &k(5)).unwrap();
+        assert_eq!((c.came, c.went), (vec![0], vec![0, 2]));
+        // A key that got lost comes once more.
+        assert!(new.open(1, 0, 0, &all[1].seal(0, 0, b"x").unwrap()).is_none());
+        let again = all[1].give_again(0);
+        assert!(again.len() == 1 && new.take_give(1, &again[0]));
+        assert!(new.open(1, 0, 0, &all[1].seal(0, 0, b"x").unwrap()).is_some());
+        assert!(!all[2].leads() && all[2].go_on(&list, 0).is_none());
         // Somebody who has another meeting's key doesn't lead this one.
         let other = Meeting::new(all[0].link, Some(Lead::new(&k(9), &[9; 16])), &k(8)).unwrap();
         assert!(!other.leads());
