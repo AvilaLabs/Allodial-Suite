@@ -38,7 +38,7 @@ final class Face extends View {
     /** Those of a group whose faces stand for it, or null. */
     private Face[] of;
     /** Says that there is something new to draw, if another face draws this one. */
-    private Runnable again = this::invalidate;
+    Runnable again = this::invalidate;
     /** The sign of the notes to oneself. */
     private android.graphics.drawable.Drawable note;
 
@@ -65,7 +65,10 @@ final class Face extends View {
         }
         if (note != null) invalidate();
         note = null;
-        if (group(c)) return;
+        boolean grouped = c.optBoolean("group");
+        // A group with a picture shows it in place of its people.
+        if (grouped && !c.optString("face").isEmpty()) of = null;
+        else if (group(c)) return;
         String name = People.name(c), f = c.optString("face");
         String one = name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase();
         int d = c.optInt("drawn");
@@ -78,7 +81,7 @@ final class Face extends View {
             hash = f;
             bitmap = null;
             photo.setShader(null);
-            if (!f.isEmpty()) Pictures.face(on, c.optInt("n"), f, b -> {
+            if (!f.isEmpty()) Pictures.face(on, grouped ? "group-face" : "face", c.optInt("n"), f, b -> {
                 if (!f.equals(hash)) return;
                 bitmap = b;
                 photo.setShader(null);
@@ -140,6 +143,21 @@ final class Face extends View {
             of[i].draw(c);
             c.restore();
         }
+    }
+
+    /** A picture that isn't kept anywhere yet. */
+    void show(Bitmap b) {
+        of = null;
+        hash = "shown";
+        bitmap = b;
+        photo.setShader(null);
+        invalidate();
+    }
+
+    /** The color of a name, where several write. It is that of the letter. */
+    static int color(Context c, String name) {
+        int t = Math.floorMod(name.hashCode() * 0x9e3779b1 >>> 12, TINTS.length);
+        return Look.light(c) ? LETTERS[t] : TINTS[t];
     }
 
     void draw(int which) {
