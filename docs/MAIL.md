@@ -208,6 +208,7 @@ each time.
 | `store.list()` | all files, as `{ id, name, size, ver }` |
 | `store.read(id)` `store.write(name, bytes, id)` `store.remove(id)` | one file. Without an `id`, `write` makes a new one, and it returns the `id` |
 | `store.version(id)` | the version that was read or written last |
+| `store.knows(id, ver)` | Mail has taken over this version, and the next `write` goes on from it. Optional, for a store whose files others write too. With it, `read` alone doesn't change what `write` goes on from |
 | `store.on(f)` | calls `f` when something has changed, and returns how to stop that |
 | `store.fetch(id)` | the bytes of any file that `files()` gave |
 | `files()` | files that can go into a mail. Optional |
@@ -217,6 +218,10 @@ each time.
 | `leave()` | goes back to where Mail was opened. Optional |
 
 `write` has to say which version it goes on from, and whoever keeps the files has to call `Mail.merge` if there are two. In Drive that is `drive.js`.
+`remove` leaves a file that somebody has written since Mail read it, and Mail reads it again.
+
+In one window, taking over what was read, storing and tidying up happen one after the other. None of them waits for the host while it has its
+turn, so a host that doesn't answer keeps nothing from being stored.
 
 Names are suggested from Allodial Contacts while you write an address, with `Contacts.lookup`, if it is there. Mail also knows everybody you
 have written to or heard from.

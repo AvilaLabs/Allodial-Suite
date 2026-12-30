@@ -29,6 +29,19 @@ await live('mail', 7434, async (w) => {
   await a.program('calendar'); const planned = () => a.js(`(document.querySelector('dialog.viewer .program')?.innerText||'').includes('Plan the garden')`);
   await w.until('the calendar is open', () => a.js(`!!document.querySelector('dialog.viewer .alcal-turns [aria-label=After]')`)); await sleep(800); if (!(await planned())) await a.click('dialog.viewer .alcal-turns [aria-label=After]'); await w.until('the calendar of the side bar is the same', planned); 
   const B = await w.browser(), b = await B.window(); await b.ready(); await w.until('another computer has all of it', async () => { const l = await words(b); return l.includes('Dentist') && l.includes('Plan the garden'); }, 30000);
+  // Mail in two windows of one browser, and on another computer. All of them write into the same files at once.
+  await a.key('Escape'); await a.click('.viewbar [aria-label=Close]'); await w.until('the calendar closes', () => a.js(`!$('dialog.viewer')`));
+  const c = await A.window(); await c.ready(); for (const t of [a, c, b]) await t.js('void Mail.drive.show()');
+  await w.until('Mail is open in three windows', async () => (await Promise.all([a, c, b].map((t) => t.js(`!!Mail.drive.shown&&${app}.box.ready&&${app}.box.mails.size>=46`)))).every(Boolean), 30000);
+  const me = await Promise.all([a, c, b].map((t) => t.js(`${app}.box.me`))); w.check('two windows count as one computer, and another browser as another', me[0] === me[1] && me[0] !== me[2], me);
+  w.check('and one of the two windows talks to the provider', (await Promise.all([a, c].map((t) => t.js(`!!${app}.sync`)))).filter(Boolean).length === 1);
+  await Promise.all([a, c, b].map((t, i) => t.js(`(async()=>{const b=${app}.box;for(let n=0;n<12;n++){b.set('x:${i}-'+n,1);b.keep('accounts','s:x${i}-'+n,1);const l=b.look();await b.save(true);await l;await new Promise((r)=>setTimeout(r,60))}})()`)));
+  const all36 = (t) => t.js(`(()=>{const b=${app}.box;let n=0;for(let i=0;i<3;i++)for(let k=0;k<12;k++)n+=(b.get('x:'+i+'-'+k)===1)+(b.setting('x'+i+'-'+k)===1);return n})()`);
+  for (const [t, n] of [[a, 'the first window'], [c, 'the second'], [b, 'the other computer']]) await w.until(`${n} has what all of them stored`, async () => (await all36(t)) === 72, 30000);
+  await w.until('and all mails with their places', async () => (await Promise.all([a, c, b].map((t) => t.js(`[...${app}.box.mails.values()].filter((m)=>m.at.length).length`)))).every((n) => n >= 46 && n === [...new Set(p.folder('[Gmail]/All Mail').mails)].length), 15000);
+  const kept = (t) => t.js(`[...S.files.values()].filter((f)=>f.type==='mail'&&cur(f)&&!cur(f).gone).map((f)=>cur(f).name.replace(/^New .*/,'New')).sort().join()`);
+  // The first window had no number yet when it began, and wrote into a file under a name of its own.
+  for (const t of [a, c, b]) await w.until('each file is there once', async () => /^Accounts.almail,Changes.almail,(Drafts.almail,)?New(,New)?(,State.almail)?$/.test(await kept(t)));
   w.check('there is one calendar', (await b.names()).filter((n) => n.endsWith('.alcal')).length === 1, await b.names());
   p.stop();
 });
