@@ -1320,7 +1320,7 @@ function wordsField(use, then = 'Continue') {
     ok.disabled = true;
     try { await use(area.value); area.value = ''; } catch (e) { hint.textContent = `${e.message[0].toUpperCase()}${e.message.slice(1).replace(/\.$/, '')}.`; ok.disabled = false; }
   } }, then);
-  area.addEventListener('input', () => { const n = area.value.trim().split(/\s+/).filter(Boolean).length; ok.disabled = ![12, 24].includes(n); hint.textContent = ok.disabled ? say(n) : 'Complete.'; });
+  area.addEventListener('input', () => { const n = area.value.trim().split(/\s+/).filter(Boolean).length; ok.disabled = ![12, 24].includes(n); hint.textContent = ok.disabled ? say(n) : 'Complete.'; if (!ok.disabled) ok.scrollIntoView({ block: 'nearest' }); });
   area.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!ok.disabled) ok.click(); } });
   return { area, hint, ok };
 }

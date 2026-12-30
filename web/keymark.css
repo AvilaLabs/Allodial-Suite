@@ -11,6 +11,7 @@
 /* How the pages stand in an app. */
 .start .card { width: min(504px, calc(100% - 48px)); padding: 76px 0 28px; text-wrap: pretty; }
 .start[open] { overflow-x: hidden; place-items: safe center; } /* a page that is too high begins at the top */
+.start .actions button { scroll-margin: 16px; }
 .start .card > * { flex: none; }
 .start .card p { line-height: 1.6; }
 .start .card .note { line-height: 1.55; }
@@ -37,6 +38,7 @@
   .start :is(.quiet, .solid) { min-height: 48px; font-size: 15px; }
   .start .solid { padding-inline: 26px; }
   .start .keyland.small { margin: 14px auto 10px; }
+  .start .card:has(.typed li:nth-child(13)) > p:not(.hint) { display: none; } /* 24 words need the room */
 }
 @container (max-width: 340px) { .scene .draw:has(.sheet) { display: none; } }
 @container (max-width: 380px) { .start .keyland ol { transform: scale(.88); transform-origin: 50% 44%; } }
