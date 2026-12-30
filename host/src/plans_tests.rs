@@ -120,7 +120,7 @@ fn a_plan_from_the_first_day_to_the_last() {
     assert!(matches!(a.redeem(&code(3, 4)), Err(Fail::Host(_))));
     b.redeem(&code(3, 4)).unwrap();
     // There are two places, and they are taken.
-    assert!(matches!(c.redeem(&code(3, 5)), Err(Fail::Host(m)) if m.contains("no place left")));
+    assert!(matches!(c.redeem(&code(3, 5)), Err(Fail::Host(m)) if m.contains("no free spots")));
     assert_eq!(h.many(), 2);
 
     // It is all still there after a new start.

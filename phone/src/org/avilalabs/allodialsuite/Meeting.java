@@ -120,7 +120,7 @@ public final class Meeting extends Activity {
             }
             String path = r.getUrl().getPath();
             // The rest of Drive has nothing to do here.
-            return path.startsWith("/meet/") || path.equals("/font/inter.woff2") ? Web.file(path) : Web.nothing();
+            return path.startsWith("/meet/") || path.equals("/font/inter.woff2") ? Web.file(path, null) : Web.nothing();
         }
 
         @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().equals(PAGE); }

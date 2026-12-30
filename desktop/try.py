@@ -217,7 +217,7 @@ def new_key(at: pathlib.Path):
 
     def made(a: App, name: str) -> str:
         a.until('it asks what someone has', f"{h1}==='Private file storage'")
-        a.js(press % 'I'm new')
+        a.js(press % 'I’m new')
         a.until('it says what a key is', f"{h1}==='An account you own'")
         a.js(press % 'Next')
         a.until('it says where a key opens something', f"{h1}==='One key for any website'")

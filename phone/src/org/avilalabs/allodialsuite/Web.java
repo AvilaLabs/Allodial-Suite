@@ -168,11 +168,11 @@ final class Web extends WebView {
             InputStream in = on.files.take(path.substring(7));
             return in == null ? nothing() : bytes(in);
         }
-        return on.opened() ? file(path) : nothing();
+        return on.opened() ? file(path, viewport()) : nothing();
     }
 
     /** One of the files of the page, with its rules. */
-    static WebResourceResponse file(String path) {
+    static WebResourceResponse file(String path, String viewport) {
         byte[] f = Core.good(Core.FILE, Core.bytes(path), Core.NONE);
         if (f == null) return nothing();
         int a = zero(f, 0), b = zero(f, a + 1);
@@ -180,7 +180,7 @@ final class Web extends WebView {
         // The page has its width before anything is drawn.
         if (path.equals("/")) {
             String page = new String(f, b + 1, f.length - b - 1, java.nio.charset.StandardCharsets.UTF_8);
-            body = new ByteArrayInputStream(page.replace("width=device-width, initial-scale=1, interactive-widget=resizes-content", viewport())
+            body = new ByteArrayInputStream(page.replace("width=device-width, initial-scale=1, interactive-widget=resizes-content", viewport)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
         return give(200, new String(f, 0, a), new String(f, a + 1, b - a - 1), body);
