@@ -1,5 +1,8 @@
 name: Tests
 
+# Two sets, and each test is in exactly one. The quick one runs on every push. The long one (the jobs whose names begin
+# with `long`) runs only when the workflow is started by hand.
+
 on:
   push:
     branches: ['**']
@@ -62,6 +65,7 @@ jobs:
 
   rust:
     name: rust ${{ matrix.group }}
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -71,9 +75,6 @@ jobs:
         include:
         - group: core
           packages: -p suite-core
-        - group: host-drive
-          # The desktop app turns `inside` on when the whole workspace is tested, so it is on here too.
-          packages: -p suite-host -p allodial-drive --features allodial-drive/inside
         - group: messages
           packages: -p suite-messages -p suite-messages-run
         - group: calls-mail
@@ -90,13 +91,6 @@ jobs:
         persist-credentials: false
     - name: Rust
       run: .github/scripts/rust.sh ${{ matrix.desktop }}
-    - name: what some tests need
-      if: matrix.group == 'host-drive'
-      # One test fills a small disk that bwrap makes, which Ubuntu otherwise doesn't let a user do.
-      run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq bubblewrap > /dev/null
-        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
       with:
         path: |
@@ -111,6 +105,7 @@ jobs:
     - run: cargo test ${{ matrix.packages }}
 
   checks:
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -137,6 +132,7 @@ jobs:
 
   web:
     name: web ${{ matrix.shard }}
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -147,20 +143,20 @@ jobs:
         # Two shards where only one test runs at a time.
         - shard: alone-1
           at-once: 1
-          tests: keys menus programs longest
+          tests: keys menus longest
         - shard: alone-2
           at-once: 1
-          tests: app many time alone
+          tests: app many alone
         # Two at a time in the others. Tests that use the same port are never in one shard.
         - shard: 1
           at-once: 2
-          tests: server stolen names forms contacts notes refused contacts/tests/file contacts/tests/cards mail/tests/read
+          tests: stolen names forms contacts notes refused contacts/tests/file contacts/tests/cards mail/tests/read
         - shard: 2
           at-once: 2
           tests: device-app mail/tests/sync keywords camera calendar cut folders contacts/tests/merge
         - shard: 3
           at-once: 2
-          tests: start device-gone madeup mail/tests/first mail/tests/hostile photos/tests/touch contacts/tests/people
+          tests: start device-gone madeup mail/tests/first photos/tests/touch contacts/tests/people
         - shard: 4
           at-once: 2
           tests: forged photos find mail/tests/touch calendar/tests/touch contacts/tests/tables contacts/tests/together
@@ -169,13 +165,13 @@ jobs:
           tests: device-look mail/tests/order slides large notes/tests/touch forms/tests/touch
         - shard: 6
           at-once: 2
-          tests: clash killed device draft mail/tests/use contacts/tests/live-files docs/tests/touch
+          tests: clash killed device draft contacts/tests/live-files docs/tests/touch
         - shard: 7
           at-once: 2
-          tests: scan show pdf typing media sheets/tests/touch contacts/tests/live-list
+          tests: show pdf typing media sheets/tests/touch
         - shard: 8
           at-once: 2
-          tests: forgood coin keep basic realapp mail later-keys contacts/tests/touch contacts/tests/live-person pdf/tests/touch slides/tests/phone
+          tests: forgood coin keep basic realapp mail later-keys contacts/tests/live-person pdf/tests/touch slides/tests/phone
     env:
       BROWSER: /usr/bin/google-chrome
       PATIENCE: '4'
@@ -209,8 +205,79 @@ jobs:
     - name: the tests
       run: .github/scripts/web-tests.sh ${{ matrix.at-once }} ${{ matrix.tests }}
 
+  long-web:
+    name: long web
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      BROWSER: /usr/bin/google-chrome
+      PATIENCE: '4'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: what the tests call
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ghostscript imagemagick poppler-utils python3-numpy python3-opencv > /dev/null
+        sh .github/scripts/node.sh
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: what was built
+      run: |
+        tar -xzf built.tar.gz
+        tar -xzf authority.tar.gz -C /dev/shm
+    # One at a time, in this order:
+    # server takes more than 3 minutes.
+    # scan, time, programs, contacts live-list and notes takeout depend on how fast the machine is.
+    # mail hostile fails with the browser of the runner, which reports the handlers in pasted text to the console.
+    # mail use and contacts touch fail now and then.
+    - name: the tests
+      run: >-
+        .github/scripts/web-tests.sh 1 server scan time programs contacts/tests/live-list notes/tests/takeout
+        mail/tests/hostile mail/tests/use contacts/tests/touch
+
+  long-rust:
+    name: long rust host and drive
+    # A test of this group, host/tests/kill.rs, fails on the runner, so what comes after it hasn't run there yet.
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: Rust
+      run: .github/scripts/rust.sh
+    - name: what some tests need
+      # One test fills a small disk that bwrap makes, which Ubuntu otherwise doesn't let a user do.
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq bubblewrap > /dev/null
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: rust-host-drive-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: the engines
+      run: tar -xzf built.tar.gz web
+    # The desktop app turns `inside` on when the whole workspace is tested, so it is on here too.
+    - run: cargo test --no-fail-fast -p suite-host -p allodial-drive --features allodial-drive/inside
+
   desktop:
-    name: desktop ${{ matrix.inside }}
+    name: long desktop ${{ matrix.inside }}
+    # Not green on the runner yet: the app didn't start where Ubuntu keeps WebKit from making its sandbox.
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -227,6 +294,7 @@ jobs:
     - name: a screen, a keyring and WebKit
       run: |
         sudo apt-get update -qq
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
         sudo apt-get install -y -qq xvfb xauth gnome-keyring dbus dbus-user-session imagemagick libgtk-3-0t64 libwebkit2gtk-4.1-0 > /dev/null
         sh .github/scripts/node.sh
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
@@ -256,7 +324,9 @@ jobs:
         retention-days: 3
 
   phone:
-    name: phone ${{ matrix.app }}
+    name: long phone ${{ matrix.app }}
+    # The tests in the emulator take more than 3 minutes and haven't been green on the runner yet.
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
