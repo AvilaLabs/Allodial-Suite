@@ -288,10 +288,13 @@ Mail.Box = class {
   // ---- what came from the provider ----------------------------------------------------------------------------------------------------------------
 
   place(a, f, uid, key, flags, labels, o) { this.set(`p:${a}/${f}/${uid}`, key == null ? null : labels ? [key, flags, [...labels].sort()] : [key, flags], o); }
-  /** A mail that wasn't here. It is in the memory until it is written. */
+  /** If a mail is here with its text. One can be in a list whose letters are gone, and then it only looks as if it were. */
+  whole(id) { return this.fresh.has(id) || !!this.mails.get(id)?.packs.some((p) => p.kind === 'fresh' || this.letters.has(p.id)); }
+  /** A mail that wasn't here, or not with its text. It is in the memory until it is written. */
   add(a, { key, about, words, letter, parts }) {
     const id = `${a}/${key}`;
-    if (this.mails.has(id)) return this.mails.get(id);
+    if (this.whole(id)) return this.mails.get(id);
+    this.never?.delete(id);
     this.fresh.set(id, { about, words, letter, parts, t: this.now() });
     this.unsaved = (this.unsaved || 0) + letter.length;
     const m = this.mail(id, about, null, parts ? { m: parts } : null);
@@ -309,7 +312,9 @@ Mail.Box = class {
         return { raw: await this.open_(f.more[0].subarray(x.b[0], x.b[0] + x.b[1])), parts: x.m };
       } catch (e) { this.lost = e; }
     }
-    throw F.bad('This mail isn’t on your computer yet. It comes as soon as Drive has it.');
+    throw F.bad(this.whole(m.id) ? 'This mail isn’t on your computer yet. It comes as soon as Drive has it.'
+      : this.never?.has(m.id) || !m.at.length ? 'The text of this mail is missing in Drive, and your provider doesn’t have the mail any more either.'
+        : 'The text of this mail is missing in Drive. Mail fetches it from your provider again, unless it still comes from another computer.');
   }
   async open_(b) { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); }
   /** The last few files with letters stay in the memory. */
@@ -357,7 +362,7 @@ Mail.Box = class {
   id() { return Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(5))].map((b) => (b % 36).toString(36)).join(''); }
   /** New mails go into the small file of this computer, or into a pack of their own if they are many. */
   async saveMails() {
-    const F = Mail.files, some = [...this.fresh].filter(([id]) => { const m = this.mails.get(id); return m && !m.packs.length; });
+    const F = Mail.files, some = [...this.fresh].filter(([id]) => { return this.mails.has(id) && !this.mails.get(id).packs.some((p) => p.kind === 'fresh' || this.letters.has(p.id)); });
     for (const [id] of this.fresh) if (!some.some((x) => x[0] === id)) this.fresh.delete(id);
     if (!some.length) return;
     const mine = [...this.packs.values()].find((p) => p.kind === 'fresh' && p.by === this.me), size = some.reduce((n, [, x]) => n + x.letter.length, 0);
@@ -413,11 +418,12 @@ Mail.Box = class {
     let did = false;
     // What looks deleted or left behind may only look so because of a file that can't be read, so then everything stays.
     if (this.damaged?.size) return did;
-    for (const p of lists().sort(better)) {
-      const mine = p.by === this.me, twice = (k) => this.mails.get(k)?.packs.some((o) => o !== p && o.kind === 'list' && this.letters.has(o.id) && (o.by < p.by || (mine && o.by === p.by && better(o, p) > 0)));
+    // A list without its letters only goes when all of its mails are somewhere else with their text.
+    for (const p of [...this.packs.values()].filter((x) => x.kind === 'list').sort(better)) {
+      const mine = p.by === this.me, bare = !this.letters.has(p.id), twice = (k) => this.mails.get(k)?.packs.some((o) => o !== p && o.kind === 'list' && this.letters.has(o.id) && (o.by < p.by || (mine && o.by === p.by && (bare || better(o, p) > 0))));
       if (!p.keys.some(twice)) continue;
       if (!p.keys.every(twice)) {
-        if (!mine) continue;
+        if (!mine || bare) continue;
         for (const part of this.portions((await this.takeOut(p)).filter(([k]) => !twice(k)))) await this.writePack(part);
       }
       await this.drop(p);

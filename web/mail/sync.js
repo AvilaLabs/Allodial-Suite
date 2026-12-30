@@ -240,15 +240,15 @@ Mail.Sync.Account = class {
     if (missing.length) await this.bring(id, missing);
   }
   some(uids) { const s = new Set(uids), out = []; let from = null, last = null; for (const n of [...s].sort((a, b) => a - b)) { if (last != null && n !== last + 1) { out.push(from === last ? from : `${from}:${last}`); from = n; } from ??= n; last = n; } if (last != null) out.push(from === last ? from : `${from}:${last}`); return out.join(','); }
-  /** What the server has in a folder and this mailbox hasn't. A mail that has its place there but is in no file is fetched again. The file may only
-   *  be on its way from another computer, so that takes a while, and it doesn't happen while a file can't be read. */
+  /** What the server has in a folder and this mailbox hasn't. A mail that has its place there but is in no file is fetched again, and so is one that
+   *  has lost its text. The file may only be on its way from another computer, so that takes a while, and it doesn't happen while a file can't be read. */
   missing(id) {
     const { box } = this, all = this.seen?.get(id)?.uids, have = box.in.get(id), lost = (this.lost ??= new Map()), now = box.now(), sure = !box.looking && !box.damaged?.size;
     if (!all) return [];
     return [...all].filter((n) => {
       const p = have?.get(n);
       if (!p) return true;
-      if (box.mails.has(p.mail)) { lost.delete(p.mail); return false; }
+      if (box.whole(p.mail)) { lost.delete(p.mail); return false; }
       if (!lost.has(p.mail)) lost.set(p.mail, now);
       return sure && lost.get(p.mail) <= now - 120e3 * this.sync.pause;
     }).sort((a, b) => b - a);
@@ -264,18 +264,19 @@ Mail.Sync.Account = class {
 
   /** Fetches mails. Those that are here already, from another folder or by another computer, only get their place. */
   async bring(id, uids, which = 'main', large = false) {
-    const { box, a } = this, f = box.folders.get(id), fid = id.split('/')[1], ask = (what, m) => this.line(what, { folder: f.raw, ...m }, which), taken = [];
+    const { box, a } = this, f = box.folders.get(id), fid = id.split('/')[1], ask = (what, m) => this.line(what, { folder: f.raw, ...m }, which), taken = [], again = new Map();
+    for (const n of uids) { const p = box.in.get(id)?.get(n); if (p) again.set(n, p.mail); }
     for (let i = 0; i < uids.length; i += 100) {
       const about = (await ask('about', { uids: uids.slice(i, i + 100) })).sort((x, y) => y[0] - x[0]), rest = [];
       const place = (uid, m, key) => this.put(a, fid, uid, key, this.short(m.flags), this.gmail ? m.labels || [] : null, { large });
       const maybe = [];
       for (const [uid, m] of about) {
-        if (m.gmid) { if (box.mails.has(`${a}/g${m.gmid}`)) place(uid, m, `g${m.gmid}`); else rest.push([uid, m]); } else (box.sizes.get(a)?.has(m.size) ? maybe : rest).push([uid, m]);
+        if (m.gmid) { if (box.whole(`${a}/g${m.gmid}`)) place(uid, m, `g${m.gmid}`); else rest.push([uid, m]); } else (box.sizes.get(a)?.has(m.size) ? maybe : rest).push([uid, m]);
       }
       if (maybe.length) {
         const heads = new Map(await ask('heads', { uids: maybe.map((x) => x[0]) })), l = maybe.filter(([uid]) => heads.has(uid));
         const names = await this.sync.workers.read('names', { mails: l.map(([uid, m]) => ({ raw: heads.get(uid), size: m.size })) });
-        l.forEach(([uid, m], k) => { if (box.mails.has(`${a}/${names[k]}`)) place(uid, m, names[k]); else rest.push([uid, m]); });
+        l.forEach(([uid, m], k) => { if (box.whole(`${a}/${names[k]}`)) place(uid, m, names[k]); else rest.push([uid, m]); });
       }
       rest.sort((x, y) => y[0] - x[0]);
       for (let k = 0; k < rest.length; ) {
@@ -297,7 +298,9 @@ Mail.Sync.Account = class {
       }
       if (large) await this.portion();
     }
-    if (!large && taken.length) { this.sync.keepSoon(); const fresh = taken.filter((m) => !m.seen && m.boxes.includes('inbox')); if (fresh.length && !this.first) this.sync.tell({ came: fresh }); }
+    // What was asked for again and didn't come is lost, and somebody who opens it hears that.
+    for (const m of again.values()) if (!box.whole(m)) (box.never ??= new Set()).add(m);
+    if (!large && taken.length) { this.sync.keepSoon(); const old = new Set(again.values()), fresh = taken.filter((m) => !old.has(m.id) && !m.seen && m.boxes.includes('inbox')); if (fresh.length && !this.first) this.sync.tell({ came: fresh }); }
   }
   /** One mail that can't be read doesn't keep the others away. */
   async read(mails) {

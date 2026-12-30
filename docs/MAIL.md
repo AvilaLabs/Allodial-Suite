@@ -163,8 +163,8 @@ counts on the small file `New` of another one, since that one may be putting it 
 While a file can't be read, nothing is deleted.
 
 Versions before this rule could delete both copies when two computers tidied up at the same moment. They still can when both computers have such a
-version, or one of them. Mail finds mails that have their place in a folder and are in no file, and fetches them from the provider again after two
-minutes. What isn't at the provider any more can't come back that way.
+version, or one of them. Mail finds mails that have their place in a folder and are in no file, or whose text is missing, and fetches them from the
+provider again after two minutes. What isn't at the provider any more can't come back that way, and Mail says so when you open such a mail.
 
 ### Deleting
 
