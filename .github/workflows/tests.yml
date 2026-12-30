@@ -54,7 +54,7 @@ jobs:
       run: cargo build -p allodial-drive -p allodial-drive-app --features allodial-drive-app/tried
     - name: pack them
       run: |
-        tar -czf built.tar.gz web/engine.wasm web/mail/engine.wasm web/mail/engine-tried.wasm target/debug/allodial-drive target/debug/allodial-drive-app
+        tar -czf built.tar.gz web/engine.wasm web/meet/engine.wasm web/mail/engine.wasm web/mail/engine-tried.wasm target/debug/allodial-drive target/debug/allodial-drive-app
         tar -czf authority.tar.gz -C /dev/shm allodial-mail/ca
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
       with:
