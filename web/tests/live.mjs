@@ -120,6 +120,7 @@ export async function atOnce(w, windows, name = 'Same.bin') {
   await sleep(1500); await w.until('all have heard of the same versions', async () => { const l = await Promise.all(windows.map((t) => t.js(known))); return new Set(l).size === 1 && !/null/.test(l[0]); }, 40000);
   const wrong = []; for (const [i, t] of windows.entries()) for (const [ver, says] of await t.js(`Promise.all(${same}.v.map(async(v)=>[v.ver,await(await real.blob(v)).text()]))`)) if (wrote.has(ver) && wrote.get(ver) !== says) wrong.push(`${abc[i]} reads ${says} and not ${wrote.get(ver)}`);
   w.check('each window reads what the others wrote', wrote.size === 8 * windows.length && !wrong.length, [wrote.size, wrong]);
+  for (const [i, t] of windows.entries()) await w.until(`the other versions aren’t files of their own in window ${i + 1}`, () => t.js(`${apart}.length>1&&${apart}.filter((f)=>!f.side).length===1`));
   await a.js(`remove(${apart}.map((f)=>f.id))`); for (const t of windows) await w.until('they are deleted', () => t.js(`!${apart}.length`), 40000);
 }
 

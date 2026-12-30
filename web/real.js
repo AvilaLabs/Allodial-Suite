@@ -168,15 +168,16 @@ function makeReal() {
       f.type = e.folder ? 'folder' : typeOf(theirs[3]);
       f.head = e.head;
       f.apart = e.apart;
-      f.side = false;
       f.clash = null;
       f.sync = e.moving ? { state: 'moving', p: Math.max(0.9, f.sync.p || 0) } : { state: 'safe' };
     }
     for (const [id, f] of files) if (!seen.has(id) && !f.waiting && f.sync.state !== 'stuck') files.delete(id);
+    // A file with the other version is one also while something is being saved, or a program would take it for one of its own.
+    const aside = new Set(view.files.flatMap((e) => e.sides));
+    for (const f of files.values()) if (!f.waiting || aside.has(f.id)) f.side = aside.has(f.id);
     for (const e of view.files) {
       const f = files.get(e.id), other = e.clash && files.get(e.clash);
       if (!other || f.waiting || other.waiting) continue;
-      other.side = true;
       f.clash = { ...other.v[0], file: other, base: e.base && (f.v.find((v) => v.ver === e.base) || { ver: e.base, body: body({ from: [f.id, e.base] }) }) };
     }
   }

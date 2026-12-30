@@ -72,6 +72,8 @@ pub struct Shown {
     pub head: Id,
     /// It was changed in two places, and this file has the other version.
     pub clash: Option<Id>,
+    /// All files like that one, as more than two may have changed it. They are put together one after the other.
+    pub sides: Vec<Id>,
     /// The newest version that both sides of that were made from.
     pub base: Option<Id>,
     /// Two versions count, and that isn't sorted out yet.
@@ -617,16 +619,18 @@ impl Web {
             }
             let living = f.living();
             let head = living.first().copied().or_else(|| f.heads().next()).map_or(id, |v| v.id);
-            let clash = f.versions.values().map(|v| (made("split-file", v), v)).find(|(other, _)| {
+            let mut aside = f.versions.values().map(|v| (made("split-file", v), v)).filter(|(other, _)| {
                 let other = state.files.get(other);
                 !living.is_empty()
                     && other.is_some_and(|o| !o.living().is_empty() && o.versions.len() == 1 && o.places.len() == 1)
             });
+            let clash = aside.next();
+            let sides = clash.into_iter().chain(aside).map(|c| c.0).collect();
             let base = clash.and_then(|(_, side)| both_from(f, head, side.id));
             let apart = living.iter().any(|v| !v.content.same(&living[0].content));
             let clash = clash.map(|c| c.0);
             let moving = self.said.contains_key(&id);
-            out.push(Shown { id, is_folder: t.is_folder, life, head, clash, base, apart, moving });
+            out.push(Shown { id, is_folder: t.is_folder, life, head, clash, sides, base, apart, moving });
         }
         out
     }
