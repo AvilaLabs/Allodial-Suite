@@ -346,6 +346,35 @@ final class GroupNew extends Page {
         }
     }
 
+    // -- with a link
+
+    /** The letters that somebody gave us, and the name we go by there. */
+    static final class Join extends Page {
+        Join(MainActivity on) { super(on); }
+
+        @Override View make() {
+            LinearLayout c = plain("Join with a link");
+            say(c, "Paste the letters that somebody gave you. An admin of the group has to let you in.", 10);
+            EditText letters = Look.add(c, Look.field(on, "Letters of the link", true), 18);
+            letters.setMaxLines(5);
+            letters.setSingleLine(false);
+            letters.setHorizontallyScrolling(false);
+            // The letters are shown one by one. Otherwise an x between two digits looks like a times sign.
+            letters.setFontFeatureSettings("calt 0");
+            Look.heading(c, "The name you go by", 22);
+            EditText name = Look.add(c, Look.field(on, "Your name", false), 0);
+            name.setSingleLine();
+            name.setText(on.state().optString("name"));
+            var wrong = Look.wrong(c, letters, name);
+            Look.add(c, Look.pill(on, Look.FULL, "Ask to join", () -> {
+                String l = letters.getText().toString(), me = name.getText().toString().trim();
+                on.hideKeys();
+                on.act(() -> Core.run("group-ask", l, me), r -> on.only(new People(on)), wrong);
+            }), 22);
+            return Look.scroll(c);
+        }
+    }
+
     // -- the invitation
 
     /** Somebody asks us into their group. */

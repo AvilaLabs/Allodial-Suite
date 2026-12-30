@@ -129,6 +129,7 @@ final class People extends Page {
         Sheet s = new Sheet(on, null);
         s.line(R.drawable.i_add, "Add someone", () -> on.push(new Add(on)));
         s.line(R.drawable.i_chat, "New group", () -> on.push(new GroupNew(on)));
+        s.line(R.drawable.i_link, "Join with a link", () -> on.push(new GroupNew.Join(on)));
     }
 
     /** Two bubbles that lean towards each other. */
@@ -474,7 +475,7 @@ final class People extends Page {
 
     private String aloud(JSONObject p) {
         int k = p.optInt("unread");
-        return name(p) + (p.optInt("mentions") > 0 ? ", you were mentioned" : "") + (k > 0 ? ", " + k + " unread" : "") + (p.optBoolean("muted") ? ", muted" : "") + ", " + under(p)
+        return name(p) + (p.optInt("mentions") > 0 ? ", you were mentioned" : "") + (p.optInt("asking") > 0 ? ", somebody asks to join" : "") + (k > 0 ? ", " + k + " unread" : "") + (p.optBoolean("muted") ? ", muted" : "") + ", " + under(p)
             + (p.has("at") ? ", " + Talk.when(on, p.optLong("at")) : "");
     }
 
@@ -485,7 +486,7 @@ final class People extends Page {
             @Override public CharSequence getContentDescription() { return p == null ? "" : aloud(p); }
         }, back = Look.row(on);
         private final Face face = new Face(on);
-        private final TextView name, last, time, dot = dot(), at = dot();
+        private final TextView name, last, time, dot = dot(), at = dot(), asks = dot();
         private final ImageView mute = new ImageView(on), sign = new ImageView(on), clock = new ImageView(on), read;
         private ImageView bell;
         private final Spring pull = new Spring(0, .4f, this::pulledTo);
@@ -548,6 +549,11 @@ final class People extends Page {
             at.setText("@");
             b.addView(at, q);
             q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            q.leftMargin = in;
+            asks.setMinHeight(Look.dp(on, 24));
+            asks.setText("+1");
+            b.addView(asks, q);
+            q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             q.leftMargin = Look.dp(on, 6);
             dot.setMinHeight(Look.dp(on, 22));
             b.addView(dot, q);
@@ -609,6 +615,11 @@ final class People extends Page {
             if (called && at.getVisibility() != VISIBLE) Look.pop(at, .4f);
             at.setVisibility(called ? VISIBLE : GONE);
             at.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 12)));
+            int knocks = p.optInt("asking");
+            if (knocks > 0 && asks.getVisibility() != VISIBLE) Look.pop(asks, .4f);
+            asks.setText("+" + knocks);
+            asks.setVisibility(knocks > 0 ? VISIBLE : GONE);
+            asks.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 12)));
             int s = sign(p);
             sign.setVisibility(s == 0 ? GONE : VISIBLE);
             if (s != 0) sign.setImageDrawable(Look.icon(on, s, on.getColor(unread ? R.color.ink : R.color.dim)));
@@ -737,7 +748,8 @@ final class People extends Page {
     static String standing(JSONObject p) {
         return switch (p.optString("standing")) {
             case "invited" -> "Invited. No answer yet";
-            case "answered", "waiting" -> "Waiting for their phone";
+            case "answered" -> "Waiting for their phone";
+            case "waiting" -> p.optBoolean("asked") ? "You asked to join. Waiting" : "Waiting for their phone";
             case "out" -> "You aren't in this group";
             case "group" -> "";
             case "used" -> "Someone else used this invitation";

@@ -274,6 +274,9 @@ pub fn row(j: &mut Json, p: &Phone, c: &Contact) {
     j.num("people", g.map_or(0, |g| g.state().members.len()));
     j.num("mentions", w.called);
     j.num("notify", w.notify);
+    // Somebody with the link waits to be let in, and we could do that.
+    j.num("asking", g.filter(|g| g.state().may(&g.me, may::ADD)).map_or(0, |g| g.asking().len()));
+    j.flag("asked", w.asks_at().is_some() && w.group().is_none());
     picture(j, p, c.n);
     j.list("faces", |j| {
         // Ourselves only if there aren't three others.

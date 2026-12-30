@@ -312,7 +312,7 @@ final class Talk extends Page {
         String st = p.optString("standing");
         String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
-            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? "You're in once the phone of whoever invited you has heard from yours."
+            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? p.optBoolean("asked") ? "You asked to join. You're in once an admin lets you in." : "You're in once the phone of whoever invited you has heard from yours."
             : st.equals("out") ? "You aren't in this group." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
