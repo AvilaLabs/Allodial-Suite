@@ -141,12 +141,11 @@ fn a_plan_from_the_first_day_to_the_last() {
     assert!(p.until >= later(now().unwrap() - 5, 3) && b.put_piece([7; 32], &[2; 100]).is_ok());
 
     // A thousand gigabytes in a month, and then it goes on slowly until the next one begins.
-    let place =
-        lock(&h.0.open).places.values().find(|p| lock(&p.about).paid.as_ref().unwrap().bought == 2).cloned().unwrap();
+    let place = lock(&h.0.open).ids[&sha256(&[2; 32])].clone();
     let t = now().unwrap();
     assert_eq!((place.downloads(TRAFFIC - 1000, t), b.how().unwrap().slow), (None, None));
     let next = place.downloads(2000, t).unwrap();
-    assert!(next > t && next <= t + 31 * DAY && next % DAY == 0 && month_of(next) == month_of(t) + 1);
+    assert!(next > t && next <= t + 31 * DAY && next.is_multiple_of(DAY) && month_of(next) == month_of(t) + 1);
     assert_eq!(b.how().unwrap().slow, Some(next));
     let start = std::time::Instant::now();
     assert_eq!(b.get_piece([7; 32]).unwrap().unwrap().len(), 100);

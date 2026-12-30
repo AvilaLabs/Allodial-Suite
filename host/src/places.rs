@@ -477,7 +477,8 @@ impl Place {
         });
         let mut new = if old.month == month { old } else { Traffic { month, bytes: 0, written: 0 } };
         new.bytes += bytes;
-        if new.bytes >= new.written + (1 << 30) || new.month != old.month {
+        let passes = new.bytes > TRAFFIC && new.written <= TRAFFIC;
+        if passes || new.bytes >= new.written + (1 << 30) || new.month != old.month {
             new.written = new.bytes;
             let _ = write_whole(&self.folder.join("traffic"), format!("{month} {}", new.bytes).as_bytes());
         }
