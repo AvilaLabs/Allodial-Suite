@@ -279,6 +279,12 @@ const PLACES = [['files', 'Files'], ['recent', 'Recent'], ['deleted', 'Deleted']
 const nav = h('nav', { 'aria-label': 'Places' }, PLACES.map(([id, name]) => h('button', { 'data-go': id, onclick: () => go(id) }, icon(id), h('span', {}, name))));
 const OWN = Object.entries(PROGRAMS).filter(([, p]) => p.new || p.side);
 /** Most people have one calendar and many documents, so one opens at once and the other shows a page with all of them. */
+/** A program has the color of its sign, also in the menus and questions that lie over it. */
+function tint(app = [...document.querySelectorAll('body > dialog.viewer')].pop()?.app ?? (S.view === 'app' ? PROGRAMS[S.kind]?.app : null)) {
+  const on = document.documentElement.dataset;
+  if (!app) delete on.app; else if (on.app !== app) on.app = app;
+}
+new MutationObserver(() => tint()).observe(document.body, { childList: true });
 const openApp = (k) => (PROGRAMS[k].side ? openOwn(k) : goApp(k));
 /** The favourites. All the others are behind the nine dots at the top. */
 const own = h('nav', { class: 'own', 'aria-label': 'Programs' });
@@ -423,6 +429,7 @@ function render({ from = null, fresh = false } = {}) {
   header(want);
   status();
   Me.look();
+  tint();
   for (const b of side.querySelectorAll('[data-go]')) b.toggleAttribute('aria-current', b.dataset.go === S.view);
   for (const b of own.children) b.toggleAttribute('aria-current', S.view === 'app' && b.dataset.side === S.kind);
   search.placeholder = S.view === 'app' ? `Search in ${PROGRAMS[S.kind].name}` : 'Search your files';
@@ -709,6 +716,8 @@ function view(f, history = false) {
   let tape = null, t = past, sig = '';
   const stage = h('div', { class: 'stage' }), bar = h('div', { class: 'viewbar' }), low = h('div', { class: 'viewlow' });
   const box = h('dialog', { class: 'viewer', 'aria-label': cur(f).name }, bar, stage, low);
+  box.app = PROGRAMS[f.type]?.app ?? 'drive';
+  tint(box.app); // some of them read their colors before they are on the page
   const around = [...items.keys()].map((id) => S.files.get(id)).filter((o) => !isFolder(o));
 
   let program = null;

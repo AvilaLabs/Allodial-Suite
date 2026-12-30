@@ -13,8 +13,8 @@
 .almail-tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 5px 8px; border-radius: 99px; color: var(--mid); font-size: 13px; transition: background .12s, color .12s; }
 .almail-tabs button[aria-selected=true] { background: var(--main); color: var(--ink); }
 .almail-tabs .icon svg { width: 16px; height: 16px; }
-.almail-new { display: flex; align-items: center; gap: 6px; align-self: flex-start; margin: 0 0 14px 2px; padding: 8px 18px 8px 12px; border-radius: 99px; background: var(--ink); color: var(--main); font-weight: 500; transition: background .12s; }
-.almail-new:hover { background: var(--mid); }
+.almail-new { display: flex; align-items: center; gap: 6px; align-self: flex-start; margin: 0 0 14px 2px; padding: 8px 18px 8px 12px; border-radius: 99px; background: var(--accent); color: var(--main); font-weight: 500; transition: background .12s; }
+.almail-new:hover { background: color-mix(in srgb, var(--accent) 84%, var(--ink)); }
 .almail-side nav { display: block; flex: 1; min-height: 0; overflow-y: auto; margin: 0 -10px; padding: 0 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .almail-place { display: flex; align-items: center; gap: 11px; width: 100%; padding: 7px 12px; border-radius: 99px; color: var(--mid); transition: background .12s, color .12s; }
 .almail-place span:not(.icon) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -267,7 +267,7 @@ button.almail-file:hover { background: var(--hover); }
 .almail.narrow .almail-ask { grid-template-columns: minmax(0, 1fr) auto; }
 .almail.narrow .almail-ask > span { grid-column: 1 / -1; }
 .almail-float { display: none; }
-.almail.narrow:not(.reading, .cal, .none) .almail-float { position: absolute; right: 18px; bottom: 18px; z-index: 5; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--ink); color: var(--main); box-shadow: var(--shadow); }
+.almail.narrow:not(.reading, .cal, .none) .almail-float { position: absolute; right: 18px; bottom: 18px; z-index: 5; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: var(--main); box-shadow: var(--shadow); }
 .almail.narrow .almail-toasts { left: 14px; bottom: 84px; }
 .almail-away { position: absolute; left: 14px; top: 14px; }
 .almail-viewer[open] { display: block; }
