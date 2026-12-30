@@ -82,7 +82,7 @@ export function squeeze(g, w, h, quality) {
   return out;
 }
 
-/** The kinds of damage, each as what a number gives for the camera. `size` is the smallest and the largest version. */
+/** The kinds of damage, each as what a number gives for the camera. `size` is the smallest and the largest version, and `full` fills it. */
 export const KINDS = {
   'straight, in good light': (r) => ({}),
   'turned by any angle': (r) => ({ turn: r.in(0, 360) }),
@@ -110,12 +110,13 @@ export const KINDS = {
   '320x240, 2.5 points a cell': (r) => ({ w: 320, h: 240, cell: 2.5, turn: r.in(-10, 10), blur: 0.6, noise: 4, size: [2, 12] }),
   'large, versions 18 to 25': (r) => ({ size: [18, 25], cell: 5, turn: r.in(-8, 8), tilt: r.in(-15, 15), side: r.in(-15, 15) }),
   'large, on a filmed screen': (r) => ({ size: [18, 25], cell: 5, turn: r.in(-5, 5), tilt: r.in(-12, 12), side: r.in(-12, 12), screen: 0.6, bands: 0.2, noise: 6, blur: 1.2, jpeg: 60, lens: 0.05 }),
+  'the second code of a device': (r) => ({ size: [8, 8], level: 'L', full: true, turn: r.in(-20, 20), tilt: r.in(-20, 20), side: r.in(-15, 15), screen: 0.3, noise: 5, blur: 0.8 }),
   'small and near, versions 1 to 3': (r) => ({ size: [1, 3], cell: r.in(12, 20), turn: r.in(0, 360), tilt: r.in(-30, 30), side: r.in(-30, 30) }),
 };
 /** One picture of a kind: { gray, w, h, bytes, code }. */
 export function take(Scan, kind, i) {
-  const r = random(i * 7919 + kind.length * 131), o = { ...KINDS[kind](r), seed: i * 31 + 5 }, [a, b] = o.size || [3, 14], version = r.int(a, b), level = 'LMQH'[r.int(0, version > 17 ? 1 : 3)];
-  const bytes = Uint8Array.from({ length: Math.floor(Scan.parts.holds(version, level) * r.in(0.8, 0.97)) - 3 }, () => r.int(33, 126)); // letters and signs, as OpenCV gives other bytes changed
+  const r = random(i * 7919 + kind.length * 131), o = { ...KINDS[kind](r), seed: i * 31 + 5 }, [a, b] = o.size || [3, 14], version = r.int(a, b), level = o.level || 'LMQH'[r.int(0, version > 17 ? 1 : 3)];
+  const bytes = Uint8Array.from({ length: o.full ? Scan.parts.holds(version, level) - 2 : Math.floor(Scan.parts.holds(version, level) * r.in(0.8, 0.97)) - 3 }, () => r.int(33, 126)); // letters and signs, as OpenCV gives other bytes changed
   const code = Scan.make(bytes, { level, version }), w = o.w || 1280, h = o.h || 720, most = (Math.min(w, h) * 0.98) / (code.length + 4);
   o.cell = Math.min(o.cell || 7, o.turn % 90 > 12 || o.turn % 90 < -12 ? most * 0.78 : most);
   return { gray: film(code, o), w, h, bytes, code, version, level, o };

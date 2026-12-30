@@ -58,6 +58,7 @@ import java.util.function.Consumer;
 import org.avilalabs.allodialhandover.Ask;
 import org.avilalabs.allodialhandover.Kin;
 import org.avilalabs.allodialhandover.Part;
+import org.avilalabs.allodialhandover.Same;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -408,15 +409,15 @@ public final class MainActivity extends Activity {
                     if (why != null) o.put("why", why);
                     else o.put("on", lock.asks());
                 }));
-                // What Messages gets, or has. The page hands a part over and can't have it back.
-                case "both" -> reply(n, this::both);
+                // What another app of ours gets, or has. The page hands a part over and can't have it back.
+                case "both" -> both(n, app(m));
                 case "choose" -> {
-                    Part.choose(this, m.getInt("choice"));
-                    reply(n, this::both);
+                    Part.choose(this, app(m), m.getInt("choice"));
+                    both(n, app(m));
                 }
                 case "keep" -> {
                     byte[] part = Core.unhex(m.getString("part"));
-                    boolean kept = Part.keep(this, Give.RUST, part);
+                    boolean kept = Part.keep(this, app(m), Give.RUST, part);
                     java.util.Arrays.fill(part, (byte) 0);
                     reply(n, o -> o.put("on", kept));
                 }
@@ -425,6 +426,28 @@ public final class MainActivity extends Activity {
 
                     @Override public void not(int why) { reply(n, o -> o.put("not", why)); }
                 });
+                case "people" -> {
+                    String app = app(m), name = Kin.called(app);
+                    if (on) Ask.people(this, app, why -> reply(n, o -> {
+                        o.put("on", why == Ask.YES);
+                        if (why == Ask.NONE) o.put("why", name + " isn’t set up yet, or it can’t tell whether it has the same key");
+                        else if (why == Ask.UPDATE) o.put("why", name + " and Drive are from different versions, so update both and try again");
+                        else if (why == Ask.WRONG) o.put("why", "The answer of " + name + " can’t be read");
+                    }));
+                    else {
+                        Same.stop(this, app);
+                        reply(n, o -> o.put("on", false));
+                    }
+                }
+                // Drive has a key. If it isn't from Messages, that one may still keep something that nobody needs any more, and so may Drive.
+                case "have" -> {
+                    Part.opened(this);
+                    if (on) Ask.have(this, Kin.MESSAGES);
+                }
+                case "forget" -> {
+                    Part.forget(this);
+                    reply(n, o -> o.put("on", true));
+                }
                 case "sign" -> {
                     String kind = m.getString("kind");
                     if (!KINDS.contains(kind)) return;
@@ -439,8 +462,20 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void both(JSONObject o) throws JSONException {
-        o.put("there", Kin.is(this, Kin.MESSAGES)).put("can", Part.can(this)).put("kept", Part.is(this)).put("choice", Part.choice(this));
+    private static String app(JSONObject m) throws JSONException {
+        return switch (m.getString("app")) {
+            case "messages" -> Kin.MESSAGES;
+            case "pay" -> Kin.PAY;
+            default -> throw new JSONException("no such app");
+        };
+    }
+
+    private void both(int n, String app) {
+        reply(n, o -> {
+            boolean there = Kin.is(this, app);
+            o.put("there", there).put("can", Part.can(this)).put("kept", Part.is(this, app)).put("choice", Part.choice(this, app));
+            if (there && Same.shown(this)) o.put("people", Same.is(this, app));
+        });
     }
 
     private void flag(int flag, boolean on) {

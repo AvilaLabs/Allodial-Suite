@@ -116,6 +116,7 @@
     </application>
     <queries>
         <package android:name="org.avilalabs.allodialmessages" />
+        <package android:name="org.avilalabs.allodialpay" />
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
     </queries>
 </manifest>

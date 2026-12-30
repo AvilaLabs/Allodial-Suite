@@ -7,9 +7,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{sha256, th, Lane, Proof, BLOCK};
+use suite_core::crypto::{seal_salted, sha256, th, Key, Lane, Proof, BLOCK};
 use suite_core::drive::{Drive, Outside};
 use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
+use suite_core::keys::from_words;
 use suite_core::{Fail, Result};
 
 const DAY: u64 = 86_400;
@@ -1643,4 +1644,88 @@ fn no_lane_begins_without_a_random_source() {
     let made = Drive::create(&p.dir("a"), keys(1), out);
     assert!(made.is_err() || h.lanes.lock().unwrap().is_empty());
     assert!(h.lanes.lock().unwrap().is_empty());
+}
+
+const WORDS: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+/// What `keys::from_app` makes of an answer with the generations up to `newest`, and what typed words give. That both have the same keys is
+/// tested in keys.rs.
+fn both_ways(newest: u32) -> [Vec<Key>; 2] {
+    [newest, 15].map(|n| from_words(WORDS, n).unwrap().into_iter().map(|k| k.1).collect())
+}
+
+/// It makes no difference which way somebody came in, also after the everyday key was replaced.
+#[test]
+fn through_the_app_and_with_the_words() {
+    for app_first in [true, false] {
+        let (p, h) = (Place::new(if app_first { "app-first" } else { "words-first" }), host());
+        let (a, b, c) = (p.dir("a"), p.dir("b"), p.dir("c"));
+        files(&a, 3);
+        let ways = |newest| {
+            let [app, words] = both_ways(newest);
+            if app_first {
+                [app, words]
+            } else {
+                [words, app]
+            }
+        };
+        let [one, other] = ways(0);
+        let mut da = Drive::create(&a, one.clone(), outside(&h, 1)).unwrap().0;
+        sync(&h, &mut [&mut da]);
+        let mut db = Drive::create(&b, other, outside(&h, 2)).unwrap().0;
+        sync(&h, &mut [&mut da, &mut db]);
+        assert_eq!((show(&b).len(), show(&a)), (3, show(&b)));
+        drop(da);
+        // The folder itself opens with either as well.
+        let mut da = Drive::open(&a, &ways(0)[1], outside(&h, 3)).unwrap();
+
+        let later = &both_ways(1)[0];
+        da.next_generation(later).unwrap();
+        db.next_generation(later).unwrap();
+        fs::write(a.join("new"), "under the later key").unwrap();
+        sync(&h, &mut [&mut da, &mut db]);
+        let mut dc = Drive::create(&c, ways(1)[1].clone(), outside(&h, 4)).unwrap().0;
+        sync(&h, &mut [&mut da, &mut db, &mut dc]);
+        assert_eq!((show(&c).len(), show(&c), show(&b)), (4, show(&a), show(&a)));
+        assert_eq!(dc.roots().last(), Some(&later[1]));
+    }
+}
+
+/// Somebody stole the everyday key of the first generation. With it they can make every key of that one, also one that was never used, as
+/// from before a seed was added. They leave something at the host that says it is in use. The key was replaced, so nobody goes to theirs.
+#[test]
+fn a_key_of_an_earlier_generation_is_never_the_newest() {
+    let (p, h) = (Place::new("earlier"), host());
+    let (a, b) = (p.dir("a"), p.dir("b"));
+    files(&a, 2);
+    let (first, theirs, later) = ([1; 32], [7; 32], [2; 32]);
+    let mut da = Drive::create(&a, vec![first], outside(&h, 1)).unwrap().0;
+    sync(&h, &mut [&mut da]);
+    da.next_generation(&[first, later]).unwrap();
+    sync(&h, &mut [&mut da]);
+    let at = |what, k: &Key| th(what, &[k]);
+    let says = seal_salted(&at("allodial-suite/v0/mark-key", &theirs), b"in use");
+    h.put_piece(at("allodial-suite/v0/mark-name", &theirs), &says).unwrap();
+    let mut db = Drive::create(&b, vec![first, theirs, later], outside(&h, 2)).unwrap().0;
+    sync(&h, &mut [&mut da, &mut db]);
+    assert_eq!((db.roots().last(), show(&b)), (Some(&later), show(&a)));
+}
+
+/// Notes from another version are named as that, and not as belonging to another key. Nothing is changed.
+#[test]
+fn notes_from_another_version() {
+    let (p, h) = (Place::new("old-notes"), host());
+    let a = p.dir("a");
+    files(&a, 2);
+    drop(add(&h, &a, 1));
+    let key = a.join(".allodial-drive/key");
+    let now = fs::read(&key).unwrap();
+    for before in [&now[8..], b"", b"notes 1\n"] {
+        fs::write(&key, before).unwrap();
+        let e = Drive::open(&a, &keys(8), outside(&h, 2)).err().unwrap();
+        assert!(e.to_string().contains("another version"), "{e}");
+        assert_eq!(show(&a).len(), 2);
+    }
+    fs::write(&key, now).unwrap();
+    Drive::open(&a, &keys(8), outside(&h, 2)).unwrap();
 }

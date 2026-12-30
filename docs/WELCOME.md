@@ -495,36 +495,59 @@ We take the third, and the fourth as soon as the Allodial Key app is on the phon
 
 Neither app has the words any more, and neither can work out the other's part. So the part is made at the start or not at all.
 
+Every part begins with the same things.
+
+| | |
+|---|---|
+| Its version | 3. Another one is refused with a sentence |
+| The mark of the seed | eight bytes by which two apps can tell if they have the same key |
+| The app it is for | Messages, Pay or Drive. No other one reads it |
+| For each of the three wallets CHAT, PAY and FILE | the watch-only key with its chain code, and the public half of the hash-based owner key |
+
+With the last row an app can give somebody your owner keys for all three apps on the day you meet, in whatever app that is. A wallet that a version doesn't
+know belongs to a later app and is passed over. Then comes what only this app gets.
+
 | For | What is in it | What one can do with it | What one can't |
 |---|---|---|---|
-| Drive | The number and the key that Drive encrypts with | Open and change your files | Read your messages, sign in anywhere, or find the next key of Drive |
-| Messages | The watch-only key of wallet CHAT, its everyday branch of generation 0, and the public half of SEAL | Write and answer as you in Messages | Open files, open old messages, or replace a phone |
+| Messages | The everyday branch of CHAT, and the public half of SEAL | Write and answer as you in Messages | Open files, open old messages, spend, or replace a phone |
+| Pay | The everyday branch of PAY, and the first account for test coins | Talk to people as you in Pay, and spend what is on that account | Open files, read messages, or reach savings and later accounts |
+| Drive | The everyday branch of FILE, and the number and the key that Drive encrypts with | Open and change your files, and share as you | Read your messages, sign in anywhere, or find the next key of Drive |
 
-Both also carry the mark of the seed, eight bytes by which two apps can tell if they have the same key. The words, the entropy and the root are never in
-it. What it can do is on the page where you allow it.
+All of these are of generation 0. The words, the entropy and the root are never in a part. What it can do is on the page where you allow it, for all apps in
+`handover/…/Allow.java`. No part may allow more than that page says, so the page changes first. The bytes are in `core/src/part.rs`.
 
-The steps under the owner key of CHAT aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can
-work out the private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record.
-A test makes sure that a part has exactly the fields above and that nothing in it leads further up or into another branch.
+Drive keeps its everyday branch and the watch-only keys in its notes and doesn't use them yet, and there is no app for Pay. They are in the parts now because
+nobody could add them later without the words.
+
+The steps under an owner key aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can work out
+the private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record. Every
+app has three watch-only keys now, so this counts for all three wallets. A test makes sure that a part has exactly the fields above, and that nothing in it
+leads further up, into another branch, or to the savings.
 
 The part lies in the storage of the app, sealed with ChaCha20-Poly1305. The key for that takes a secret in Android's key store that only works after your
 fingerprint or your screen lock. The app makes this secret, uses it once and puts it there, so you aren't asked for anything while you make your key.
-Without a screen lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and can't read it back. It is deleted
-after it was handed over, or if you turn it off in the settings.
+Without a screen lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and can't read it back. Each part has a
+file and a secret of its own, named after the app it's for. It is deleted after it was handed over, if you turn it off in the settings, if that app has
+its key from somewhere else by then, or if the app that keeps it forgets its key.
+
+Drive keeps a part for Messages and one for Pay. Messages keeps one for Drive and one for Pay. A new app asks Drive first and then Messages, and then you type
+the words. An app that was opened with a part has never seen the words. So it can't make parts for others, and it says so.
 
 **Another way for whoever wants one.** This is what happens if you do nothing. Built. On the page "Your key is 12 words" and on
-"Type your key" there is one quiet line on a phone, "Advanced". It opens this.
+"Type your key" there is one quiet line on a phone, "Advanced". It opens a list of our other apps, and each of them leads to a page like this.
 
 > **Messages and this key**
 > - **Keep a part for Messages.** If you install it, it opens with this key, and you don't type it. *This is how it is if you choose nothing*
 > - **Keep nothing.** Messages asks for your paper. Drive has nothing on this phone with which one could write as you
 > - **Another key for Messages.** Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after
 
-The same page is in the settings of Drive, and of Messages for the other direction. Turning it off deletes the part at once. Turning it on again takes the
+The same pages are in the settings of Drive and of Messages. Turning one off deletes the part at once. Turning it on again takes the
 words, since the app doesn't have them any more, and the page says so. "Another key" keeps no part and has Messages start with making a key.
 
 This has a cost. Drive's app now has something from which one can write as you, whether or not you ever use Messages. Somebody who takes over the phone
 *and* gets your fingerprint while the app runs would have both. We think that is worth it, since such a person could also wait until you open Messages.
+It is the same with the part for Pay, with which one can spend what is on its first account. Nothing is on that account before you use Pay, and a Pay that
+was opened with the words never uses it.
 
 The part can be too old. If you got a new key for Drive since, or moved Messages to a new phone, it no longer fits. The app that gets it notices, because it
 opens nothing or because the server has a newer address book. It then says so and asks for the paper. An old part is never used to begin anew.
@@ -534,27 +557,45 @@ opens nothing or because the server has a newer address book. It then says so an
 1. The app that asks looks if the other one is installed, under its exact name, and if it is
    signed with the same key as itself. It asks Android for both certificates and compares their SHA-256. If they differ, there is no page about it at all.
 2. It makes `t` and `T = t*G` for this one time, as the two codes do, and starts one activity of the other app by its full name, for a result. With it go a
-   version and `T`.
+   version, which is 2, and `T`.
 3. The other app asks Android who called, and checks the certificate the same way. It takes no name from the request. The package that called decides which
-   part it is.
+   part it is. It answers a version that it doesn't know with "needs an update", and the page of the app that asked says to update both.
 4. It shows a page of its own.
 
    > **Let Messages use your key?**
    > It gets its own part of your key. With that it can write and answer as you in Messages. It can't open your files.
    >
+   > It can also show people that you are the same person in our other apps.
+   >
    > The 12 words aren't on this phone, and nobody has to type them.
    > Not now / **Allow**
 
-   For Drive it says "With that it can open and change your files in Drive. It can't read your messages."
+   For Drive it says "With that it can open and change your files in Drive, and share as you. It can't read your messages." For Pay it says "With that it can
+   spend what you have in Pay, and talk to people as you there. It can't open your files or read your messages."
 5. You allow it, and Android asks for your fingerprint or screen lock. That opens the seal.
 6. The answer goes back as in section 12 of Allodial Key's PROTOCOL.md, with another tag so the two can't be mixed up.
 
        shared = SHA256(ser(e * T))
        seal   = TH("allodial-suite/v0/part", shared || T || E || len(package) || package)
-       answer = E || ChaCha20-Poly1305(seal, nonce 0, version || mark || part)
+       answer = E || ChaCha20-Poly1305(seal, nonce 0, part)
 
    `package` is the name of the one that asked, and `len` is one byte.
 7. The one that asked opens it, compares `T` and the certificate once more, and goes on where it was.
+
+Two more things go the same way, by starting the same activity, and the same check of the caller comes first.
+
+| What is asked | What goes with it | What comes back |
+|---|---|---|
+| Whether both show the same people | the mark of the key | yes or no |
+| That the part for the one who asks is deleted | nothing | whether the other app has a key too. The parts for other apps stay |
+
+**The same people.** The page that hands over a part has a switch, "Both show the same people". An app that has its key already asks for this alone, from its
+settings. If the two marks differ, the page says that the other app has another key, and nothing is joined. Each app notes the yes for itself, and only what
+both have noted counts. So you can turn it off in either app, at once and without the other. What the other app has by then stays there. The switch is only
+in builds for tests until there is something that goes from one app to the other.
+
+**An app that got its key in another way**, from the words or from another device, tells the other one to delete what it keeps for it. If the other one has a
+key too, the app that asks also deletes what it keeps for that one. So once both have a key, neither keeps a part for the other. Nothing relies on this.
 
 Android's own permissions between apps of one maker look simpler. Its documentation advises checking the certificate instead, because an app that was
 installed earlier can define the same permission first [6]. A link with a scheme of its own, such as `allodial://`, is out as well, since any app can claim

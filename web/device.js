@@ -43,7 +43,8 @@ const Device = (() => {
 
   const step = (n) => h('p', { class: 'device-step' }, `Step ${n} of 3`);
   const letters = (s) => h('p', { class: 'device-letters', 'aria-label': [...s].join(' ') }, h('span', {}, s.slice(0, 4)), h('span', {}, s.slice(4)));
-  const code = (bytes) => h('div', { class: 'device-code' }, Scan.write(bytes, { level: 'M', label: 'A code for the camera of the other device' }));
+  // The longer of the two has up to 192 bytes, which at this level just go into 49x49 cells. At level M it would take more and smaller ones.
+  const code = (bytes) => h('div', { class: 'device-code' }, Scan.write(bytes, { level: 'L', label: 'A code for the camera of the other device' }));
 
   /** Looks for a code. `use` throws if it isn't the right one, and then this goes on looking. */
   function look(me, { n, title, text, more, use, none, left }) {

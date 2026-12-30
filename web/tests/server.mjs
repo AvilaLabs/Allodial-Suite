@@ -10,7 +10,7 @@ await live('server', 7470, async (w) => {
     let server = await serve(); const code = codeIn(server.said); w.check('a new server prints a code', !!code, server.said);
     const A = await w.browser(), a = await A.window(), foot = (p) => p.js(`$('#foot').textContent`), box = (p) => p.js(`[...document.querySelectorAll('dialog[open]')].at(-1)?.textContent||''`), at = (p) => p.js(`$('.holds')?.textContent||''`);
     await a.ready(); await a.add([['One.txt', 'secret words here'], ['Large.bin', 9000000], ...Array.from({ length: 30 }, (_, i) => [`${i}.txt`, `number ${i}`])]); await a.safe();
-    w.check('it says where they are', /Saved on this computer/.test(await foot(a)), await foot(a));
+    w.check('it says where they are', /Saved on this computer/.test(await foot(a)), await foot(a)); w.check('it has what sharing takes', await a.js('S.sharing') === 'ready', await a.js('S.sharing'));
     // the sheet, and no
     await a.js(`go('storage')`); await w.until('Storage says so too', async () => /Your files are on this computer/.test(await at(a))); await a.shot('server-before');
     await a.click(a.text('Save to a server')); w.check('it says what a server is for', /still there if it breaks/.test(await box(a)), await box(a)); await a.shot('server-sheet');
@@ -26,7 +26,7 @@ await live('server', 7470, async (w) => {
     await choose(); await connect(a, code); await w.until('it connects again', async () => /Connected to 127/.test(await box(a))); await a.click(a.text('Move them', 'dialog'), { wait: 60 }); await server.kill();
     await a.add([['Meanwhile.txt', 'written while they moved']]); await sleep(1500); w.check('until all of it is there, nothing else counts', await a.js(`!/[1-9a-f]/.test(S.place.at)||!S.safe||!S.online`), await a.js('JSON.stringify(S.place)')); await a.shot('server-moving');
     server = await serve(); w.check('and no code comes by itself any more', true);
-    await w.until('they are all there', () => a.js(`/Everything is safe/.test($('#foot').textContent)&&S.place.at===S.place.notes&&/[1-9a-f]/.test(S.place.at)`), 60000); await a.js(`go('storage')`); await sleep(600); await a.shot('server-moved'); w.check('Storage says so', /Your files are on your server at 127/.test(await at(a)) && /Everything is on it, encrypted/.test(await at(a)), await at(a));
+    await w.until('they are all there', () => a.js(`/Everything is safe/.test($('#foot').textContent)&&S.place.at===S.place.notes&&/[1-9a-f]/.test(S.place.at)`), 60000); { const t = await a.js(`(()=>{const was=S.safe;S.safe=false;forgetHere();S.safe=was;const d=[...document.querySelectorAll('dialog')].pop(),t=d.innerText;d.shut();return t})()`); w.check('and forgetting speaks of the server', /Not everything has reached the server yet/.test(t), t); await sleep(500); } await a.js(`go('storage')`); await sleep(600); await a.shot('server-moved'); w.check('Storage says so', /Your files are on your server at 127/.test(await at(a)) && /Everything is on it, encrypted/.test(await at(a)), await at(a));
     // the other computer, with a program and a browser of its own
     const two = await run(['web', w.dir + '/two', String(w.port + 2)], /http:/), B = await w.browser(), b = await B.window(`http://127.0.0.1:${w.port + 2}/`);
     await w.until('it asks', () => b.js(`!!$('dialog.start')`)); await b.shot('server-first'); await b.click(b.text('My files are on a server', 'dialog')); await b.shot('server-first-code'); await connect(b, code); await w.until('it is connected', async () => /Connected to 127/.test(await box(b)));
@@ -57,7 +57,7 @@ await live('server', 7470, async (w) => {
     await w.until('and the code is used up', async () => await h1() === 'The server didn’t let you in', 30000); await c.shot('server-used');
     await connect(c, codeIn(execFileSync(bin, ['place', folder]).toString())); await w.until('a new one opens a place', () => c.js(`S.ready&&!$('dialog.start')`), 40000); w.check('with nothing of the others in it', (await c.names()).length === 0); await c.add([['Mine.txt', 'x']]); await c.safe(40000); w.check('two places', places() === 2, places());
     // the program again, and the page again
-    await w.stop(); await w.start(); await a.load(); await a.ready(); await w.until('it knows its server after a new start', async () => (await a.names()).length === 35 && await a.js(`/[1-9a-f]/.test(S.place.at)`)); await a.safe(40000);
+    await w.stop(); await w.start(); await a.load(); await a.ready(); await w.until('it knows its server after a new start', async () => (await a.names()).length === 35 && await a.js(`/[1-9a-f]/.test(S.place.at)`)); await a.safe(40000); await w.until('and it still has what sharing takes', () => a.js(`S.sharing==='ready'`), 20000);
     await a.c('Emulation.setDeviceMetricsOverride', { width: 420, height: 800, deviceScaleFactor: 2, mobile: true }); await a.js(`go('storage')`); await sleep(700); await a.shot('server-narrow');
     void two; void three;
   } finally { for (const p of others) p.kill('SIGKILL'); }

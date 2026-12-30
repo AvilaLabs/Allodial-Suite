@@ -102,5 +102,6 @@
     </application>
     <queries>
         <package android:name="org.avilalabs.allodialsuite" />
+        <package android:name="org.avilalabs.allodialpay" />
     </queries>
 </manifest>

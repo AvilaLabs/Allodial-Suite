@@ -11,8 +11,8 @@ use suite_core::crypto::{th, Key};
 
 pub type Random<'a> = &'a mut dyn FnMut(&mut [u8]);
 
-/// "PAY" in ASCII decimal. Savings under the same words are at account 0 and the ones after it.
-pub const PAY: u32 = 806_589;
+/// The first account. Savings under the same words are at account 0 and the ones after it.
+pub use suite_core::keys::PAY;
 /// As many as Allodial Key has.
 pub const GENERATIONS: u32 = 1024;
 const HARD: u32 = 1 << 31;
@@ -227,6 +227,16 @@ mod tests {
         assert_eq!(Account::read(&a.write()[..67]), None);
         assert_eq!(Account::read(&[0; 68]), None);
         assert_eq!(format!("{:?}", a.at), "Branch(..)");
+    }
+
+    /// Another app of ours makes the part for this one, and it has to be the same account that the words give here.
+    #[test]
+    fn the_first_account_is_what_a_part_has() {
+        let seed = suite_core::keys::seed(ABOUT).unwrap();
+        let coins = suite_core::part::pay(&suite_core::part::for_pay(&seed)).unwrap().own.unwrap();
+        let account = Account::new(&seed, 0);
+        assert_eq!(account.write(), [&[0; 4][..], &coins.key, &coins.chain].concat());
+        assert_eq!(NET.coin, 1, "a part has an account for test coins");
     }
 
     #[test]

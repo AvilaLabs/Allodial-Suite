@@ -5,7 +5,7 @@ if (location.host === 'allodial.invalid') importScripts('phone/send.js'); // the
 
 const EVERY = 1000, EVERY_AWAY = 10e3; // between two blocks, here and at a server. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
-const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32, drawing: 33, forMessages: 34 };
+const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32, drawing: 33, forApp: 34, share: 35 };
 
 // These are about where the files are.
 Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48 });
@@ -585,7 +585,8 @@ async function doKey(port, { do: what, id, value }) {
     else if (what === 'choose') call('password', new Bytes().raw(text(value.normalize('NFKD'))));
     else if (what === 'check') call('check', new Bytes().raw(text(value)));
     else if (what === 'drawing') got = words(call('drawing', new Bytes().raw(text(value))));
-    else if (what === 'forMessages') got = [...call('forMessages', new Bytes().raw(text(value)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    else if (what === 'forApp') got = [...call('forApp', new Bytes().byte(value[0] === 'pay' ? 2 : 1).raw(text(value[1])))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    else if (what === 'share') { got = told('share', new Bytes().raw(text(value))); await keep(); say({ ...state, sharing: got }); }
     else if (what === 'askApp') got = words(call('askApp', new Bytes().byte(value ? 1 : 0)));
     else if (what === 'device') got = signStep(port, value);
     else if (what === 'roots') got = told('roots');
@@ -717,7 +718,7 @@ async function main() {
       await lookOn(is.on);
       await keep();
       if (r.new) look();
-      say({ online: r.online, safe: r.safe && now === dirty, over: r.over, newer: r.newer, generation: r.generation, number: r.number, who: r.who, notes: r.notes });
+      say({ online: r.online, safe: r.safe && now === dirty, over: r.over, newer: r.newer, generation: r.generation, number: r.number, sharing: r.sharing, who: r.who, notes: r.notes });
       counts = now;
       if (r.online) {
         for (let n = -1; n !== dirty; ) { n = dirty; await keep(); }

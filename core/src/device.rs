@@ -5,18 +5,21 @@
 //! Drive for the two together, and shows that. The short codes beside both are for the person to compare.
 
 use crate::crypto::{self, th, Key};
-use crate::keys::{drawn, pbkdf2, Numbered};
+use crate::keys::{drawn, pbkdf2, Branch, Numbered};
+use crate::part::Fields;
 use secp256k1::ecdh::SharedSecret;
 use secp256k1::{PublicKey, Secp256k1, SecretKey};
 
-/// The first byte of both codes.
-pub const VERSION: u8 = 0;
+/// The first byte of both codes. In version 0 the second one had nothing for sharing.
+pub const VERSION: u8 = 1;
 /// The first code: the version and a point.
 pub const ONE: usize = 1 + 33;
-/// How much of the name of the old device comes along, in bytes.
-pub const NAME: usize = 40;
-/// Everything in the second code except the name: the version, a point, a generation, a key and 16 bytes that show it is whole.
-pub const TWO: usize = 1 + 33 + 4 + 32 + 16;
+/// How much of the name of the old device comes along, in bytes. With 38 the code has 192, and that is just what 49x49 cells hold.
+pub const NAME: usize = 38;
+/// The everyday branch for sharing with its generation.
+const BRANCH: usize = 4 + 64;
+/// Everything in the second code except the name: the version, a point, a generation, a key, the branch and 16 bytes that show it is whole.
+pub const TWO: usize = 1 + 33 + 4 + 32 + BRANCH + 16;
 /// What a short code takes. Without this somebody could try key pairs until one has the same.
 pub const ROUNDS: u32 = 1 << 18;
 
@@ -27,6 +30,25 @@ const LETTERS_TWO: &[u8] = b"allodial-suite/v0/device-code-2";
 const ALPHABET: &[u8; 32] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
 pub type Point = [u8; 33];
+
+/// What the new device gets.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Given {
+    pub key: Numbered,
+    /// What it shares with, and the generation of that. A Drive that was opened with the Allodial Key app has none, and then the code has
+    /// zeros in its place.
+    pub branch: Option<(u32, Branch)>,
+}
+
+impl Drop for Given {
+    fn drop(&mut self) {
+        wipe(&mut self.key.1);
+        if let Some((_, b)) = &mut self.branch {
+            wipe(&mut b.key);
+            wipe(&mut b.chain);
+        }
+    }
+}
 
 /// So that nothing of it stays in memory. The compiler can't leave it out.
 pub fn wipe(b: &mut [u8]) {
@@ -112,9 +134,9 @@ impl New {
         code_one(&self.point())
     }
 
-    /// The key in the second code, and what the old device is called. Anybody could have made that code, so it counts only once
+    /// What is in the second code, and what the old device is called. Anybody could have made that code, so it counts only once
     /// somebody has compared the letters.
-    pub fn open(&self, code: &[u8]) -> Result<(Numbered, String), &'static str> {
+    pub fn open(&self, code: &[u8]) -> Result<(Given, String), &'static str> {
         if code.len() == ONE && code[0] == VERSION {
             return Err("That is the code of a new device. This one needs the code of the device where Drive is open.");
         }
@@ -128,11 +150,21 @@ impl New {
         let plain = crypto::open(&key, &code[34..]);
         wipe(&mut key);
         let mut plain = plain.ok_or("That code is for another device, or a part of it is damaged.")?;
-        let number = u32::from_be_bytes(plain[..4].try_into().expect("four"));
-        let given = (number, plain[4..36].try_into().expect("32"));
-        let name = std::str::from_utf8(&plain[36..]).map(shown);
+        let read = |plain: &[u8]| {
+            let mut f = Fields(plain);
+            let key = (f.number()?, f.take()?);
+            let (branch, name) = f.0.split_at_checked(BRANCH)?;
+            let branch = if branch == [0; BRANCH] {
+                None
+            } else {
+                let mut f = Fields(branch);
+                Some((f.number()?, f.branch()?))
+            };
+            Some((Given { key, branch }, shown(std::str::from_utf8(name).ok()?)))
+        };
+        let out = read(&plain).ok_or(foreign);
         wipe(&mut plain);
-        Ok((given, name.map_err(|_| foreign)?))
+        out
     }
 }
 
@@ -157,15 +189,26 @@ pub fn read(code: &[u8]) -> Result<Point, &'static str> {
 }
 
 /// The second code, for the new device with this point. The key pair for it is made and forgotten in here.
-pub fn answer(new: &Point, given: &Numbered, name: &str, random: impl FnMut(&mut [u8])) -> Result<Vec<u8>, String> {
+pub fn answer(new: &Point, given: &Given, name: &str, random: impl FnMut(&mut [u8])) -> Result<Vec<u8>, String> {
     seal(&Once::new(random)?, new, given, name)
 }
 
-fn seal(once: &Once, new: &Point, (number, key): &Numbered, name: &str) -> Result<Vec<u8>, String> {
+fn seal(once: &Once, new: &Point, given: &Given, name: &str) -> Result<Vec<u8>, String> {
     let theirs = PublicKey::from_slice(new).map_err(|e| e.to_string())?;
     let old = once.point();
     let cut = (0..=NAME.min(name.len())).rev().find(|&i| name.is_char_boundary(i)).unwrap_or(0);
-    let mut plain = [&number.to_be_bytes()[..], key, &name.as_bytes()[..cut]].concat();
+    let mut plain = Vec::with_capacity(36 + BRANCH + cut); // it never grows, so no copy of the key is left behind
+    plain.extend(given.key.0.to_be_bytes());
+    plain.extend(given.key.1);
+    match &given.branch {
+        Some((generation, b)) => {
+            plain.extend(generation.to_be_bytes());
+            plain.extend(b.key);
+            plain.extend(b.chain);
+        }
+        None => plain.extend([0; BRANCH]),
+    }
+    plain.extend(&name.as_bytes()[..cut]);
     let mut shared = once.shared(&theirs, new, &old);
     let sealed = crypto::seal(&shared, &plain);
     wipe(&mut plain);
@@ -194,7 +237,9 @@ mod tests {
         Once(SecretKey::from_slice(secret).unwrap())
     }
 
-    const KEY: Numbered = (3, [0xab; 32]);
+    fn key() -> Given {
+        Given { key: (3, [0xab; 32]), branch: Some((2, Branch { key: [0xcd; 32], chain: [0xef; 32] })) }
+    }
 
     /// core/tests/device.py works these out from the description alone.
     #[test]
@@ -204,27 +249,34 @@ mod tests {
             (
                 [5; 32],
                 [9; 32],
-                (0, sha("a key")),
+                Given {
+                    key: (0, sha("a key")),
+                    branch: Some((1, Branch { key: sha("a branch"), chain: sha("its chain") })),
+                },
                 "Firefox on Linux",
                 [
-                    "000362c0a046dacce86ddd0343c6d3c7c79c2208ba0d9c9cf24a6d046d21d21f90f7",
-                    "j0t4a0lt",
-                    "000256b328b30c8bf5839e24058747879408bdb36241dc9c2e7c619faa12b292096743b6837d0099b746a498d3329288bd6f1b\
-                     7128bd1f42a95f9fadb80615026e2ac9fb43248f4a9fbf1c105e6d14777eadae728231720681f91363a9ac1b6fe4b01fbed1cd",
-                    "c97xtv9g",
+                    "010362c0a046dacce86ddd0343c6d3c7c79c2208ba0d9c9cf24a6d046d21d21f90f7",
+                    "qnhw7pd8",
+                    "010256b328b30c8bf5839e24058747879408bdb36241dc9c2e7c619faa12b292096743b6837d0099b746a498d3329288\
+                     bd6f1b7128bd1f42a95f9fadb80615026e2ac9fb4324c923eddb6f990efe3f67ee658f2c9082bdbd003e6406f1bd7797\
+                     f3a2cc8fc4ec3f02a1bd9553e77b3dd2059d76b6606b941bf64d396906d365d21622a5c50fc403f529652039507d7004\
+                     b4022bf5d2ac97185acaf289a5ad676409dec483f3b9245d413e",
+                    "w7dr59xr",
                 ],
             ),
             (
                 sha("t"),
                 sha("e"),
-                (70_000, sha("another")),
+                Given { key: (70_000, sha("another")), branch: None },
                 "",
                 [
-                    "0002a85198350d998c4764230ace5812b5c0eaa222d3a9cd814f1cbe97702d1f8504",
-                    "mjxk39nm",
-                    "000278a28d0eac9916ef46613d9dbac706acc218e64864d4b4c1fcb0c759b6205b2b3c7690d8d708b069eb6df8e68b729591c0\
-                     1b4eae1e06278aabe0aaab81b5e2a6eb3bace81e3266320aeaf14dcbcf2ad3529dfb8a",
-                    "8srhs670",
+                    "0102a85198350d998c4764230ace5812b5c0eaa222d3a9cd814f1cbe97702d1f8504",
+                    "mtzsx6nw",
+                    "010278a28d0eac9916ef46613d9dbac706acc218e64864d4b4c1fcb0c759b6205b2b3c7690d8d708b069eb6df8e68b72\
+                     9591c01b4eae1e06278aabe0aaab81b5e2a6eb3bace86769f9449a32fa5acfa374f053ab024cb890964d9963080c59b5\
+                     801ab86ac789ca6e982c5ebe5583bb15ee6ce3b8cbaa2ee6ec022d24040d77215183acc316d6cae32ec72f6533f98748\
+                     63d9b5a9e11cf736c6a5",
+                    "96xc6vj5",
                 ],
             ),
         ] {
@@ -244,17 +296,17 @@ mod tests {
         for (name, comes) in [
             ("", ""),
             ("Brave on Mac", "Brave on Mac"),
-            (&"x".repeat(50), &"x".repeat(40)),
-            (&"é".repeat(30), &"é".repeat(20)),
-            (&format!("a{}", "é".repeat(30)), &format!("a{}", "é".repeat(19))),
+            (&"x".repeat(50), &"x".repeat(38)),
+            (&"é".repeat(30), &"é".repeat(19)),
+            (&format!("a{}", "é".repeat(30)), &format!("a{}", "é".repeat(18))),
             ("Mine\u{202e}\n", "Mine"),
         ] {
-            let code = answer(&point, &KEY, name, source(1)).unwrap();
+            let code = answer(&point, &key(), name, source(1)).unwrap();
             assert!((TWO..=TWO + NAME).contains(&code.len()));
-            assert_eq!(new.open(&code), Ok((KEY, comes.into())));
+            assert_eq!(new.open(&code), Ok((key(), comes.into())));
         }
         // Two answers to one code have nothing in common, and neither have their letters.
-        let [a, b] = [1, 2].map(|n| answer(&point, &KEY, "", source(n)).unwrap());
+        let [a, b] = [1, 2].map(|n| answer(&point, &key(), "", source(n)).unwrap());
         assert_ne!(a[1..34], b[1..34]);
         assert_ne!(letters_two(&point, &a), letters_two(&point, &b));
     }
@@ -273,7 +325,7 @@ mod tests {
                 let Ok(point) = read(&other) else { continue };
                 assert!(i > 0, "another version");
                 points += 1;
-                assert!(new.open(&answer(&point, &KEY, "", source(1)).unwrap()).is_err());
+                assert!(new.open(&answer(&point, &key(), "", source(1)).unwrap()).is_err());
                 if flip == 1 {
                     assert_ne!(letters_one(&point), first);
                 }
@@ -285,7 +337,7 @@ mod tests {
     #[test]
     fn a_spoiled_second_code() {
         let new = New::new(source(0)).unwrap();
-        let code = answer(&new.point(), &KEY, "Brave on Mac", source(1)).unwrap();
+        let code = answer(&new.point(), &key(), "Brave on Mac", source(1)).unwrap();
         for i in 0..code.len() {
             for flip in 1..=255 {
                 let mut other = code.clone();
@@ -303,7 +355,7 @@ mod tests {
     #[test]
     fn not_the_right_kind_of_code() {
         let new = New::new(source(0)).unwrap();
-        let (one, two) = (new.code(), answer(&new.point(), &KEY, "", source(1)).unwrap());
+        let (one, two) = (new.code(), answer(&new.point(), &key(), "", source(1)).unwrap());
         assert!(read(&two).unwrap_err().contains("is open"));
         assert!(new.open(&one).unwrap_err().contains("new device"));
         for n in 0..ONE {
@@ -312,27 +364,62 @@ mod tests {
         assert!(read(&[&one[..], &[0]].concat()).is_err());
         // 5 isn't the x of a point, nor is a number beyond the field, and the first byte says which y it is.
         let mut off = [0; ONE];
+        off[0] = VERSION;
         off[1] = 2;
         off[ONE - 1] = 5;
         assert!(read(&off).is_err());
-        assert!(read(&[&[0, 2][..], &[0xff; 32]].concat()).is_err());
+        assert!(read(&[&[VERSION, 2][..], &[0xff; 32]].concat()).is_err());
         assert!(read(&[0; ONE]).is_err());
         for head in [0, 1, 4, 5, 6, 7] {
             let mut other = one;
             other[1] = head;
             assert!(read(&other).is_err());
         }
-        assert!(seal(&once(&[9; 32]), off[1..].try_into().unwrap(), &KEY, "").is_err());
+        assert!(seal(&once(&[9; 32]), off[1..].try_into().unwrap(), &key(), "").is_err());
         // A second code with a point that isn't one.
         let mut other = two;
         other[1..34].copy_from_slice(&off[1..]);
         assert!(new.open(&other).is_err());
     }
 
+    /// Nobody can tell from the code whether there is a branch in it, and half of one is refused.
+    #[test]
+    fn with_and_without_a_branch() {
+        let new = New::new(source(0)).unwrap();
+        let give = |branch: Option<(u32, Key, Key)>| {
+            let given =
+                Given { key: (3, [0xab; 32]), branch: branch.map(|(g, key, chain)| (g, Branch { key, chain })) };
+            let code = answer(&new.point(), &given, "Mine", source(1)).unwrap();
+            assert_eq!(code.len(), TWO + 4);
+            (new.open(&code), given)
+        };
+        for good in [None, Some((0, [1; 32], [0; 32])), Some((7, [1; 32], [2; 32]))] {
+            let (came, given) = give(good);
+            assert_eq!(came, Ok((given, "Mine".into())));
+        }
+        for half in [(0, [0; 32], [1; 32]), (1, [0; 32], [0; 32]), (1, [0xff; 32], [1; 32])] {
+            assert!(give(Some(half)).0.is_err());
+        }
+        assert_eq!((TWO, TWO + NAME), (154, 192));
+    }
+
+    /// One of the two is older. The first code shows that already, before anything is given.
+    #[test]
+    fn the_version_before_is_refused() {
+        let new = New::new(source(0)).unwrap();
+        let mut one = new.code();
+        one[0] = 0;
+        assert!(read(&one).unwrap_err().contains("another version"));
+        let mut two = answer(&new.point(), &key(), "", source(1)).unwrap();
+        two[0] = 0;
+        assert!(new.open(&two).unwrap_err().contains("another version"));
+        assert!(new.open(&two[..100]).unwrap_err().contains("another version"));
+    }
+
     #[test]
     fn a_code_for_another_device() {
         let (new, other) = (New::new(source(0)).unwrap(), New::new(source(5)).unwrap());
-        let code = answer(&other.point(), &KEY, "", source(1)).unwrap();
+        let code = answer(&other.point(), &key(), "", source(1)).unwrap();
         assert!(new.open(&code).unwrap_err().contains("another device"));
         assert!(other.open(&code).is_ok());
     }
@@ -343,7 +430,7 @@ mod tests {
         let (t, e) = ([5; 32], [9; 32]);
         let new = New(once(&t));
         let (one, point) = (new.code(), new.point());
-        let code = seal(&once(&e), &point, &KEY, "Brave on Mac").unwrap();
+        let code = seal(&once(&e), &point, &key(), "Brave on Mac").unwrap();
         let old: Point = code[1..34].try_into().unwrap();
         let shorts = [letters_one(&point), letters_two(&point, &code)];
         let seen: Vec<Vec<u8>> = vec![
@@ -387,7 +474,7 @@ mod tests {
         assert!(opens(&once(&t).shared(&PublicKey::from_slice(&old).unwrap(), &point, &old)));
         assert!(opens(&once(&e).shared(&PublicKey::from_slice(&point).unwrap(), &point, &old)));
         // Nor is there anything of the key in the codes as it is.
-        assert!(![&one[..], &code].concat().windows(8).any(|w| w == [0xab; 8]));
+        assert!(![&one[..], &code].concat().windows(8).any(|w| w == [0xab; 8] || w == [0xcd; 8] || w == [0xef; 8]));
     }
 
     #[test]
@@ -396,6 +483,6 @@ mod tests {
         assert!(New::new(|b| b.fill(7)).is_err());
         assert!(New::new(|b| b.copy_from_slice(&crypto::sha256(b"x"))).is_err());
         let point = New::new(source(0)).unwrap().point();
-        assert!(answer(&point, &KEY, "", |_| ()).is_err());
+        assert!(answer(&point, &key(), "", |_| ()).is_err());
     }
 }
