@@ -5,7 +5,7 @@
 // It takes the same files as try_calls.mjs and needs no browser. Android is told that the phone lies there unplugged and asleep, which cuts the
 // network of ordinary apps and holds back their alarms. The processor of an emulator never stops, though, so whether a packet wakes a real phone can only
 // be seen on one. It takes about an hour.
-import { APP, adb, apk, begin, check, end, find, hostAgain, inCall, last, on, picture, press, say, screen, sh, sleep, state, talk, until } from './calls_setup.mjs';
+import { APP, HERE, adb, apk, begin, check, end, find, hostAgain, inCall, last, on, picture, press, put, say, screen, sh, sleep, state, talk, until } from './calls_setup.mjs';
 
 const doze = () => { sh('input keyevent SLEEP; dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle deep'); };
 const wake = () => { sh('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard'); };
@@ -28,6 +28,8 @@ async function call(what, most = 45000) {
 /** When the last missed call was shown, by the clock of the phone. */
 const missed = () => Math.max(0, ...sh('dumpsys notification --noredact').split('NotificationRecord(').filter((n) => n.includes(APP) && /missed call/i.test(n)).map((n) => Number(/mRankingTimeMs=(\d+)/.exec(n)?.[1])));
 const pid = () => sh(`pidof ${APP}`).trim();
+/** The system ends the app, and starts it again. It reads then what shall go wrong (CallFaults.java). */
+async function again(what) { const p = pid(); sh(`kill -9 ${p}`); await until(what, () => pid() && pid() !== p, 120000); await sleep(4000); }
 const mine = () => Number(/userId=(\d+)|appId=(\d+)/.exec(sh(`dumpsys package ${APP} | grep -m1 -E "userId=|appId="`))?.slice(1).find(Boolean));
 /** The connections of the app to the host, by the port on this end. */
 const ports = () => [...sh(`cat /proc/net/tcp /proc/net/tcp6`).matchAll(/:([0-9A-F]{4}) [0-9A-F]+:1DD8 01 .{8}:.{8} .{11} .{8}\s+(\d+)/g)].filter((m) => Number(m[2]) === mine()).map((m) => parseInt(m[1], 16));
@@ -90,8 +92,11 @@ try {
     sh('iptables -F; ip6tables -F'); }
 
   console.log('\nIt dies while the phone reads the messages');
-  // The alarm says that the answer of the server is overdue. It moves on with each answer, so the connection has to die some time before.
-  doze(); await sleep(3000);
+  // Without an answer the connection gives itself up shortly before the alarm. On a phone that sleeps this time stands still with the processor, and
+  // only the alarm is left. The processor of an emulator never stops, so the app is told to act as if it did.
+  put(`${HERE}/no_backup/faults`, 'stopped 1'); await again('it runs as if the processor stopped');
+  doze(); await sleep(3000); await call('it still rings then');
+  // The alarm moves on with each answer, so the connection has to die some time before.
   { let left = null; await until('the alarm is near', () => { left = alarm(); return left > 40 && left <= 60; }, 1400000);
     const at = Date.now() + left * 1000, before = async (s) => { await sleep(Math.max(0, at - s * 1000 - Date.now())); };
     console.log(`     ${Math.round(left)} s before the alarm, its connections: ${cut()}`);
@@ -101,6 +106,7 @@ try {
     sh('input keyevent SLEEP'); await sleep(700); sh('input keyevent WAKEUP'); await sleep(700); doze(); await before(3);
     check('the alarm is still to come', at - Date.now() > 1000, at - Date.now());
     await call('although it reads'); sh('iptables -F; ip6tables -F'); }
+  sh(`rm ${HERE}/no_backup/faults`); await again('it runs as always');
 
   console.log('\nWhat happens to a phone');
   sh('svc wifi disable'); await sleep(6000); doze(); await call('without Wi-Fi, over mobile data');
@@ -113,7 +119,7 @@ try {
   doze(); await call('back in the network');
   await hostAgain(20000); await sleep(3000); await until('the server was gone for a while, and the app is back', () => ports().length > 0, 200000); await sleep(1500);
   await call('after that');
-  { const p = pid(); sh(`kill -9 ${p}`); await until('the system ended it, and it runs again', () => pid() && pid() !== p, 120000); await sleep(4000); doze(); await call('after its end'); }
+  await again('the system ended it, and it runs again'); doze(); await call('after its end');
   check('a new version is put on it', /Success/.test(adb('install', '-r', apk))); await until('it runs', () => pid(), 60000); await sleep(5000); doze(); await call('with the new version');
   adb('reboot'); await sleep(15000); adb('wait-for-device'); await until('the phone was started again', () => sh('getprop sys.boot_completed').trim() === '1', 240000);
   adb('root'); await sleep(2000); adb('wait-for-device'); sh('input keyevent WAKEUP; wm dismiss-keyguard'); await until('it runs', () => pid(), 120000); await sleep(8000); doze(); await call('after that');

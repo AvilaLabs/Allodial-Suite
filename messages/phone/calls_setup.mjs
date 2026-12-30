@@ -11,6 +11,9 @@ if (!/^emulator-\d+$/.test(serial || '') || !browser) { console.log(`node ${proc
 export const raw = (...a) => execFileSync(join(SDK, 'platform-tools/adb'), ['-s', serial, ...a], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 });
 export const adb = (...a) => { try { return raw(...a).toString(); } catch (e) { return `${e.stdout || ''}${e.stderr || ''}`; } };
 export const sh = (s) => adb('shell', s), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** The app's own folder, and a file in it that belongs to the app. */
+export const HERE = `/data/data/${APP}`;
+export const put = (path, text) => { sh(`echo '${text}' > ${path}; chown $(stat -c %u:%g ${HERE}) ${path}; restorecon ${path}`); };
 const dir = mkdtempSync(join(tmpdir(), 'calls-'));
 let bad = 0;
 export const check = (what, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'BAD '} ${what}${ok ? '' : ' ' + JSON.stringify(extra).slice(0, 600)}`); return ok; };

@@ -18,10 +18,10 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/../../target}"
 OUT="${OUT:-$CARGO_TARGET_DIR/messages-phone}"
 # The keyboard is built from where it is, and what only its own app needs is left out.
 KEYS="$HERE/../../keyboard"
-debug=()
+debug=() fail=false faults=()
 case "${1:-both}" in
     phone) kinds="arm64-v8a:aarch64-linux-android" ;;
-    emulator) kinds="x86_64:x86_64-linux-android" debug=(--debug-mode) ;;
+    emulator) kinds="x86_64:x86_64-linux-android" debug=(--debug-mode) fail=true faults=(--features faults) ;;
     closed) kinds="x86_64:x86_64-linux-android" ;;
     both) kinds="arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android" ;;
     *) echo "build.sh [phone|emulator|closed]"; exit 1 ;;
@@ -37,7 +37,9 @@ cd "$OUT/work"
     --min-sdk-version 30 --target-sdk-version 36 --version-code 1 --version-name 0.0.1 \
     --extra-packages org.avilalabs.allodialkeyboard --auto-add-overlay keys.zip -R res.zip
 
-# the code
+# the code, and whether it can be told to fail (CallFaults.java)
+echo "package org.avilalabs.allodialmessages; final class Made { static final boolean TO_FAIL = $fail; private Made() { } }" \
+    > gen/org/avilalabs/allodialmessages/Made.java
 javac --release 17 -Xlint:all,-serial,-options,-deprecation,-this-escape -XDsuppressNotes -Werror -cp "$PLATFORM" -d classes \
     $(find gen "$HERE/src" "$HERE/../../handover/src" -name '*.java') \
     $(find "$KEYS/phone/src" -name '*.java' ! -name MainActivity.java ! -name Practice.java)
@@ -49,7 +51,7 @@ for k in $kinds; do
     target="${k#*:}" cc="$clang/${k#*:}30-clang"
     name="$(echo "$target" | tr a-z- A-Z_)"
     export "CC_${target//-/_}=$cc" "AR_${target//-/_}=$clang/llvm-ar" "CARGO_TARGET_${name}_LINKER=$cc"
-    (cd "$HERE/native" && cargo build --offline --release --target "$target")
+    (cd "$HERE/native" && cargo build --offline --release --target "$target" "${faults[@]}")
     mkdir -p "apk/lib/${k%:*}"
     echo '{ global: Java_*; local: *; };' > exports
     "$cc" -O2 -fPIC -Wall -Wextra -shared -Wl,--version-script=exports -Wl,--gc-sections -Wl,-z,max-page-size=16384 \

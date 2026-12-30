@@ -4,10 +4,9 @@
 //   node messages/phone/try_faults.mjs emulator-5554 messages.apk allodial-messages brave-browser [FOLDER]
 //
 // Somebody sends back what comes, so the pictures have to go through the encoder and the decoder. The browser isn't used, and may be any word.
-import { APP, begin, check, end, inCall, isSmall, picture, say, screen, sh, sleep, talk, touch, until } from './calls_setup.mjs';
+import { APP, HERE, begin, check, end, inCall, isSmall, picture, put, say, screen, sh, sleep, talk, touch, until } from './calls_setup.mjs';
 
-const HERE = `/data/data/${APP}`, LOGS = `/sdcard/Android/data/${APP}/files`;
-const put = (path, text) => { sh(`echo '${text}' > ${path}; chown $(stat -c %u:%g ${HERE}) ${path}; restorecon ${path}`); };
+const LOGS = `/sdcard/Android/data/${APP}/files`;
 
 /** A call with these faults, and what the app wrote down about it. */
 async function call(name, faults, seconds, small = false) {

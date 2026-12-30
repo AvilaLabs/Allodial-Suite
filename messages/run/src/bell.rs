@@ -53,6 +53,22 @@ enum Cut {
     Moved,
 }
 
+/// For so many seconds the connection isn't given up after the answer was due.
+const PAST: u64 = 20;
+
+/// `PAST` stands still while the processor of a phone does, and then only `check` finds out that a connection has died. The processor of an emulator
+/// never stops, so a test there says that it does.
+#[cfg(feature = "faults")]
+pub static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn past() -> u64 {
+    #[cfg(feature = "faults")]
+    if STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
+        return 600;
+    }
+    PAST
+}
+
 /// A second connection, to see whether it can be quiet for longer.
 struct Trial {
     line: Arc<Line>,
@@ -168,7 +184,7 @@ impl Bell {
                 i.nap = i.naps.known(place).min(most);
                 i.nap
             };
-            let got = desk::wait(&self.line, since, nap, || self.hears());
+            let got = desk::wait(&self.line, since, nap, past(), || self.hears());
             let e = match got {
                 Ok((last, blocks)) => {
                     since = last;
@@ -223,7 +239,7 @@ impl Bell {
             let mut since = since;
             loop {
                 let mut asked = None;
-                let got = desk::wait(&line, since, nap, || {
+                let got = desk::wait(&line, since, nap, PAST, || {
                     asked = Some(clock());
                     bell.lock()
                         .trial

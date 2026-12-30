@@ -117,6 +117,10 @@ public final class Stay extends Service {
         f.addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED);
         registerReceiver(screen, f);
         runs = this;
+        if (Made.TO_FAIL) {
+            CallFaults.read(this);
+            if (CallFaults.now("stopped")) quick.execute(() -> quietly("call-stopped", 1));
+        }
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {

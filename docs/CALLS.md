@@ -670,7 +670,9 @@ The processor of an emulator never stops, though. Whether a packet wakes a certa
 **Nobody has measured or tried yet** whether there is an echo, how warm the phone gets, what it does to the battery, how the codecs of other phones behave, how a phone rings after a night in a pocket, and how it does in bad Wi-Fi and in mobile networks. There is no comparison with FaceTime or Signal on the same
 network, so we don't say that it is as good.
 
-**Known weaknesses.** If the app is open when a call comes in, Android shows its own notification on top of the call page for as long as it rings. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back. If the app was just reading messages when the network went away, the note about a missed call can come up to 40 s after the network is back.
+**Known weaknesses.** If the app is open when a call comes in, Android shows its own notification on top of the call page for as long as it rings. The page on a computer adds more delay than the app should. Files give way to a call, but a large one can hold up a message for some seconds. If the app was just reading messages when the network went away, the note about a missed call came up to 40 s after the network was back. It now tries again at once, which hasn't been measured yet.
+
+**A connection that dies while the app reads messages.** The check of the connection that rings waited until the reading was over, which can take most of a minute, and until then no call rang. Both run beside each other now. Only one thread opens that connection and decides why it ended, and the others can only cut it. Tests between programs show that the check neither cuts a connection that has just rung nor blames a new network for the silence of the one before. That a call rings during the reading hasn't been shown yet. An emulator hides the fault, since its processor never stops and the connection then gives itself up before the alarm. `try_sleep.mjs` therefore tells the app to act as if the processor stood still, which only a build for the emulator can do.
 
 
 ## Sources

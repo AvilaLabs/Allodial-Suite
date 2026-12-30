@@ -909,6 +909,12 @@ impl Calls {
                 let d = lock(&self.room).desk.clone().ok_or("This server can't connect calls.")?;
                 Ok(d.bell.show(num(1)?, Duration::from_millis(num(2)?.min(3_600_000))).into_bytes())
             }
+            // For tests in an emulator (`bell::STOPPED`).
+            #[cfg(feature = "faults")]
+            "call-stopped" => {
+                crate::bell::STOPPED.store(yes(1), std::sync::atomic::Ordering::Relaxed);
+                ok()
+            }
             "call-check" => {
                 let d = lock(&self.room).desk.clone();
                 d.iter().for_each(|d| d.bell.check());

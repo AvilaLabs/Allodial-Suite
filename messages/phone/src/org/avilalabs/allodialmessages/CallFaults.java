@@ -20,6 +20,8 @@ import java.util.Map;
  * <li>begin: the decoder can't begin with a whole picture
  * <li>late: the decoder has no room for a picture until a second after it began
  * <li>steady: the pictures aren't given up for the voice, which an emulator would always do
+ * <li>stopped: a connection that died isn't noticed by itself, only by the alarm, as on a phone whose processor stands still. It is read when the
+ * service begins, and isn't in a build for phones at all (Made.TO_FAIL, from build.sh)
  * </ul>
  *
  * The number says how many times.

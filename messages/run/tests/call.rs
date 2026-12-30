@@ -391,7 +391,7 @@ fn listen(root: &Path) -> impl Fn() -> usize {
     let all = rung.clone();
     std::thread::spawn(move || {
         let (line, mut since) = (suite_host::guard::Line::new(way, Duration::from_secs(60)), 0);
-        while let Ok((last, blocks)) = suite_host::calls::wait(&line, since, 60, || ()) {
+        while let Ok((last, blocks)) = suite_host::calls::wait(&line, since, 60, 20, || ()) {
             since = last;
             assert!(blocks.iter().all(|b| b.len() == 1024));
             all.lock().unwrap().extend(blocks);

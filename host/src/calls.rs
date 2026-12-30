@@ -381,9 +381,9 @@ pub fn ring_later(host: &impl Carry, block: &[u8], after: u8) -> Result<()> {
 pub type Heard = (u64, Vec<Vec<u8>>);
 
 /// Waits for blocks after a number, and gives the number for the next time. It takes up to that many seconds, so it needs a connection of its
-/// own. `asked` is done as soon as the host has the question.
-pub fn wait(line: &Line, since: u64, seconds: u16, asked: impl FnOnce()) -> Result<Heard> {
-    let patience = Duration::from_secs(u64::from(seconds) + 20);
+/// own. If the answer is overdue by `past` seconds, the connection counts as dead. `asked` is done as soon as the host has the question.
+pub fn wait(line: &Line, since: u64, seconds: u16, past: u64, asked: impl FnOnce()) -> Result<Heard> {
+    let patience = Duration::from_secs(u64::from(seconds) + past);
     heard(&line.ask(&question(since, seconds), patience, asked)?)
 }
 
