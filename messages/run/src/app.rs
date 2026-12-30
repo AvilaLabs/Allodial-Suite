@@ -3,6 +3,7 @@
 
 use crate::calls::{goes_on, Calls};
 use crate::games;
+use crate::groups;
 use crate::json::{object, Json};
 use crate::keep::Folder;
 use crate::runner::{clock, clock_ms, Line, Shared};
@@ -16,8 +17,10 @@ use suite_core::wire::{Reader, Writer};
 use suite_messages::away::{self, Found};
 use suite_messages::bell::Ended;
 use suite_messages::change::Rows;
+use suite_messages::crowd::Crowd;
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::games::Begins;
+use suite_messages::group::list::{may, Act};
 use suite_messages::phone::{
     piece_key, Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State, SELF,
 };
@@ -536,7 +539,8 @@ impl App {
                             j.put("id", &hexed(&e.id));
                             j.num("at", e.at);
                             j.flag("mine", e.mine);
-                            j.put("text", &line(e));
+                            let said = e.text().map(|_| p.spoken(n, &line(e)));
+                            j.put("text", &said.unwrap_or_else(|| line(e)));
                         });
                     }
                 };
@@ -871,6 +875,126 @@ impl App {
                 drop(i);
                 Ok(play.track(k).map(|t| t.bytes()).unwrap_or_default())
             }
+            "group-new" => {
+                let (title, name) = (a.text()?, a.text()?);
+                let n = change(&s, |p, now| p.start_group(title, name, now, r))?;
+                Ok(object(|j| j.num("n", n)).into_bytes())
+            }
+            "group-invite" => {
+                let (n, who) = (a.num()?, a.num()?);
+                let id = change(&s, |p, now| p.invite_into(n, who, now, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            "group-yes" => {
+                let (from, id, name) = (a.num()?, a.id()?, a.text()?);
+                let n = change(&s, |p, now| {
+                    let n = p.accept_into(from, &id, name, now, r)?;
+                    p.played(from, &id)?;
+                    Ok(n)
+                })?;
+                Ok(object(|j| j.num("n", n)).into_bytes())
+            }
+            // Only this phone notes it, and nobody is told.
+            "group-no" => {
+                let (from, id) = (a.num()?, a.id()?);
+                change(&s, |p, _| p.played(from, &id)).map(ok)
+            }
+            "group-page" => {
+                let n = a.num()?;
+                let p = lock(&s.phone);
+                let c = p.contact(n).filter(|c| c.crowd.is_some()).ok_or("This isn't a group.")?;
+                Ok(object(|j| groups::page(j, &p, c)).into_bytes())
+            }
+            "group-act" => {
+                let (n, act, what) = (a.num()?, a.text()?, a.text()?);
+                change(&s, |p, now| {
+                    let may_now = p.crowd(n).and_then(Crowd::group).map_or(0, |g| g.state().may);
+                    let who = || groups::unhexed(what).map_err(|_| "This person isn't in the group.");
+                    let act = match act {
+                        "admin" => Act::Admin { who: who()?, on: true },
+                        "admin-back" => Act::Admin { who: who()?, on: false },
+                        "remove" => Act::Remove(who()?),
+                        "name" => Act::Name(what.trim().into()),
+                        "about" => Act::About(what.trim().into()),
+                        "timer" => Act::Gone(what.parse().map_err(|_| "This isn't a number.")?),
+                        "all-may-add" => Act::May(may_now | may::ADD),
+                        "only-admins-add" => Act::May(may_now & !may::ADD),
+                        "close-link" => Act::Link(None),
+                        _ => return Err("There is no such command."),
+                    };
+                    p.change_group(n, act, now)
+                })
+                .map(ok)
+            }
+            "group-leave" => {
+                let (n, next) = (a.num()?, a.text()?);
+                let next = Some(next).filter(|t| !t.is_empty()).map(groups::unhexed).transpose()?;
+                change(&s, |p, now| p.leave(n, next.as_ref(), now, r)).map(ok)
+            }
+            "group-link" => {
+                let n = a.num()?;
+                change(&s, |p, now| p.open_link(n, now, r)).map(ok)
+            }
+            "group-ask" => {
+                let (letters, name) = (a.text()?, a.text()?);
+                let letters: String = letters.chars().filter(|c| !c.is_whitespace()).collect();
+                let n = change(&s, |p, now| p.ask_into(&letters.to_ascii_lowercase(), name, now, r))?;
+                Ok(object(|j| j.num("n", n)).into_bytes())
+            }
+            "group-let-in" => {
+                let (n, key, yes) = (a.num()?, groups::unhexed(a.text()?)?, a.text()? == "yes");
+                change(&s, |p, now| p.let_in(n, &key, yes, now)).map(ok)
+            }
+            "group-hide" => {
+                let (n, who, on) = (a.num()?, groups::unhexed(a.text()?)?, a.num::<u8>()? == 1);
+                change(&s, |p, _| {
+                    p.note_group(n, |w| _ = if on { w.hidden.insert(who) } else { w.hidden.remove(&who) })
+                })
+                .map(ok)
+            }
+            "group-notify" => {
+                let (n, level) = (a.num()?, a.num::<u8>()?.min(2));
+                change(&s, |p, _| p.note_group(n, |w| w.notify = level)).map(ok)
+            }
+            "group-meet" => {
+                let (n, who) = (a.num()?, groups::unhexed(a.text()?)?);
+                let k = change(&s, |p, now| p.ask_member(n, &who, now, r))?;
+                Ok(object(|j| j.num("n", k)).into_bytes())
+            }
+            "group-again" => {
+                let (n, without) = (a.num()?, a.text()?);
+                let without = Some(without).filter(|t| !t.is_empty()).map(groups::unhexed).transpose()?;
+                let new = change(&s, |p, now| p.start_again(n, without.as_ref(), now, r))?;
+                Ok(object(|j| j.num("n", new)).into_bytes())
+            }
+            "poll" => {
+                let (n, question, several) = (a.num()?, a.text()?, a.num::<u8>()? == 1);
+                let mut answers = vec![];
+                while let Ok(x) = a.text() {
+                    answers.push(x.to_string());
+                }
+                let id = change(&s, |p, now| p.poll(n, question, &answers, several, now, r))?;
+                Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
+            }
+            // The answers by their places, with commas. None takes the vote back.
+            "vote" => {
+                let (n, id, picks) = (a.num()?, a.id()?, a.text()?);
+                let picks = picks.split(',').filter(|x| !x.is_empty()).map(str::parse);
+                let picks: Vec<u8> = picks.collect::<Result<_, _>>().map_err(|_| "This isn't a number.")?;
+                change(&s, |p, now| p.vote(n, &id, &picks, now, r)).map(ok)
+            }
+            "poll-end" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, now| p.end_poll(n, &id, now, r)).map(ok)
+            }
+            "pin-message" => {
+                let (n, id, on) = (a.num()?, a.id()?, a.num::<u8>()? == 1);
+                change(&s, |p, now| p.pin_message(n, &id, on, now, r)).map(ok)
+            }
+            "remove-message" => {
+                let (n, id) = (a.num()?, a.id()?);
+                change(&s, |p, now| p.remove_message(n, &id, now, r)).map(ok)
+            }
             _ => Err("There is no such command.".into()),
         }
     }
@@ -1107,10 +1231,14 @@ fn state(i: &Inner) -> String {
         j.flag("quiet", p.is_quiet());
         j.num("shown", p.shown.len());
         j.num("shown_for", old::SHOWN / 60);
+        groups::invitations(j, &p);
         j.list("contacts", |j| {
             for c in &p.contacts {
                 j.object(|j| {
                     j.num("n", c.n);
+                    if c.crowd.is_some() {
+                        groups::row(j, &p, c);
+                    }
                     j.put("name", if c.name.is_empty() { &c.their_name } else { &c.name });
                     j.put("their_name", &c.their_name);
                     j.put("context", &c.context);
@@ -1178,7 +1306,15 @@ fn state(i: &Inner) -> String {
                         {
                             j.put("missed", if *how == Ended::Missed { "rang" } else { "late" });
                         }
-                        j.put("last", &if e.play.is_some() { games::short(&p, c.n, e) } else { short(e) });
+                        let last = match groups::short(&p, c.n, e) {
+                            _ if e.play.is_some() => games::short(&p, c.n, e),
+                            Some(said) => said,
+                            None => p.spoken(c.n, &short(e)),
+                        };
+                        j.put("last", &last);
+                        if c.crowd.is_some() {
+                            groups::writer(j, &p, c, e);
+                        }
                         j.put("last_id", &hexed(&e.id));
                         j.put("last_kind", kind(e));
                         if e.mine && e.play.is_none() {
@@ -1204,6 +1340,10 @@ fn kind(e: &Entry) -> &'static str {
         Body::Said(What::Game(_)) => "game",
         Body::Said(What::Taken) => "taken",
         Body::Said(What::Call { .. }) => "call",
+        Body::Said(What::Changed { .. }) => "change",
+        Body::Said(What::Poll { .. }) => "poll",
+        Body::Said(What::Invite { .. }) => "invite",
+        Body::Said(What::Offer { .. }) => "offer",
         Body::Said(_) => "unknown",
     }
 }
@@ -1269,7 +1409,7 @@ fn line(e: &Entry) -> String {
     }
 }
 
-fn short(e: &Entry) -> String {
+pub(crate) fn short(e: &Entry) -> String {
     match &e.body {
         Body::Note(n) => note(*n).into(),
         // Something hidden stays hidden in the list too.
@@ -1321,18 +1461,26 @@ fn note(n: Note) -> &'static str {
 }
 
 fn talk(p: &Phone, c: &Contact) -> String {
+    let follows = groups::follows(c);
+    let entry = |j: &mut Json, e: &Entry, opened| {
+        one_entry(j, p, c, e, opened, c.crowd.is_some() && !follows.contains(&e.id));
+    };
     object(|j| {
         j.num("n", c.n);
         j.list("entries", |j| {
             let old = p.shown.iter().filter(|(n, _)| *n == c.n);
-            old.for_each(|(_, e)| entry(j, p, c, e, true));
-            c.in_order().into_iter().for_each(|e| entry(j, p, c, e, false));
+            old.for_each(|(_, e)| entry(j, e, true));
+            c.in_order().into_iter().for_each(|e| entry(j, e, false));
         });
     })
 }
 
 /// What a window of the conversation needs. How far a message got follows from its number, so nothing is sent again for that.
 fn rows(p: &Phone, c: &Contact, r: &Rows) -> String {
+    let follows = groups::follows(c);
+    let entry = |j: &mut Json, e: &Entry, opened| {
+        one_entry(j, p, c, e, opened, c.crowd.is_some() && !follows.contains(&e.id));
+    };
     object(|j| {
         let (there, host) = c.reached();
         j.num("version", p.version);
@@ -1343,15 +1491,15 @@ fn rows(p: &Phone, c: &Contact, r: &Rows) -> String {
         j.list("lifted", |j| r.lifted.iter().for_each(|id| j.text(&hexed(id))));
         j.list("entries", |j| {
             if r.all && !r.more {
-                p.shown.iter().filter(|(n, e)| *n == c.n && !e.hidden()).for_each(|(_, e)| entry(j, p, c, e, true));
+                p.shown.iter().filter(|(n, e)| *n == c.n && !e.hidden()).for_each(|(_, e)| entry(j, e, true));
             }
-            r.entries.iter().for_each(|e| entry(j, p, c, e, false));
+            r.entries.iter().for_each(|e| entry(j, e, false));
         });
     })
 }
 
 /// All that it said before, the first one first.
-fn before(j: &mut Json, e: &Entry, first: &str) {
+fn before(j: &mut Json, p: &Phone, n: u32, e: &Entry, first: &str) {
     if e.edits.is_empty() {
         return;
     }
@@ -1360,7 +1508,7 @@ fn before(j: &mut Json, e: &Entry, first: &str) {
         was.take(e.edits.len()).for_each(|(at, t)| {
             j.object(|j| {
                 j.num("at", at);
-                j.put("text", t);
+                j.put("text", &p.spoken(n, t));
             });
         });
     });
@@ -1376,6 +1524,11 @@ fn until(c: &Contact, e: &Entry) -> [u64; 2] {
 }
 
 fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
+    let begins = c.crowd.is_some() && !groups::follows(c).contains(&e.id);
+    one_entry(j, p, c, e, opened, begins);
+}
+
+fn one_entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool, begins: bool) {
     j.object(|j| {
         j.put("id", &hexed(&e.id));
         j.flag("mine", e.mine);
@@ -1397,10 +1550,17 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
         let reply = |j: &mut Json, r: &Option<Id>| {
             if let Some(r) = r {
                 j.put("reply", &hexed(r));
-                j.put("reply_text", &c.entry(r).map(short).unwrap_or_default());
+                let said = c.entry(r).map(|e| p.spoken(c.n, &short(e)));
+                j.put("reply_text", &said.unwrap_or_default());
                 j.flag("reply_mine", c.entry(r).is_some_and(|e| e.mine));
             }
         };
+        if c.crowd.is_some() {
+            groups::among(j, p, c, e, begins);
+        }
+        if groups::entry(j, p, c, e) {
+            return;
+        }
         match &e.body {
             Body::Note(n) => {
                 j.put("kind", "note");
@@ -1408,8 +1568,8 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
             }
             Body::Said(What::Text { text, reply: r, effect, gone }) => {
                 j.put("kind", "text");
-                j.put("text", e.text().unwrap_or(text));
-                before(j, e, text);
+                groups::text(j, p, c.n, "text", e.text().unwrap_or(text));
+                before(j, p, c.n, e, text);
                 let until = until(c, e);
                 j.num("until", until[0]);
                 j.num("back_until", until[1]);
@@ -1427,8 +1587,8 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                     j.put("wave", &hexed(wave));
                 }
                 // Its name, and apart from that what was written to it.
-                j.put("words", e.text().unwrap_or_default());
-                before(j, e, text);
+                groups::text(j, p, c.n, "words", e.text().unwrap_or_default());
+                before(j, p, c.n, e, text);
                 j.num("effect", effect);
                 j.put("text", &file.name);
                 j.num("size", file.size);
