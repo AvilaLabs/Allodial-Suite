@@ -385,6 +385,38 @@ impl Calls {
         if let Some(d) = d {
             self.look(&d);
         }
+        self.moves();
+    }
+
+    /// Sends the moves that were just made over the call too, if it is with that person. One that can't go comes through the
+    /// conversation alone.
+    pub fn moves(&self) {
+        let Some(d) = lock(&self.room).desk.clone() else { return };
+        let all = lock(&d.shared.phone).moves_for_call();
+        if all.is_empty() {
+            return;
+        }
+        let now = self.now();
+        if let Some(l) = &mut lock(&self.room).live {
+            for (_, mut b) in all.into_iter().filter(|m| m.0 == l.n && m.1.len() < small::MOST) {
+                b.resize(small::MOST - 1, 0);
+                l.call.small(small::GAME, &b, now);
+            }
+        }
+        self.work.notify_all();
+    }
+
+    /// Moves in a game that came over the call.
+    fn moved(&self, n: u32, all: Vec<Vec<u8>>) {
+        let Some(d) = lock(&self.room).desk.clone() else { return };
+        for b in all {
+            let _ = d.shared.change(|p, now| {
+                p.move_over_call(n, &b, now, &mut random);
+                Ok(())
+            });
+        }
+        // The game may answer by itself.
+        self.moves();
     }
 
     fn incoming(self: &Arc<Calls>, d: &Arc<Desk>, rang: Rang) {
@@ -882,15 +914,26 @@ impl Calls {
                 Ok(object(|j| j.flag("sent", sent)).into_bytes())
             }
             // All that came since the last time: the kind, the length in two bytes, and the content of each.
-            "call-smalls" => self.live(|l, _| {
-                let mut out = vec![];
-                for (what, b) in l.call.smalls() {
-                    out.push(what);
-                    out.extend((b.len() as u16).to_be_bytes());
-                    out.extend(b);
-                }
-                Ok(out)
-            }),
+            // The moves in games are taken here, and the others are handed on.
+            "call-smalls" => {
+                let (mut games, mut n) = (vec![], 0);
+                let out = self.live(|l, _| {
+                    let mut out = vec![];
+                    n = l.n;
+                    for (what, b) in l.call.smalls() {
+                        if what == small::GAME {
+                            games.push(b);
+                            continue;
+                        }
+                        out.push(what);
+                        out.extend((b.len() as u16).to_be_bytes());
+                        out.extend(b);
+                    }
+                    Ok(out)
+                });
+                self.moved(n, games);
+                out
+            }
             "call-numbers" => self.live(|l, now| Ok(numbers(l, now).into_bytes())),
             // What this device can do in hardware: three numbers for each codec.
             "call-can" => {

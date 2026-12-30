@@ -247,7 +247,7 @@ fn a_list_of_any_kind_changes_nothing_else() {
     let mixed: Vec<u8> = (0..=255).rev().collect();
     let lists: [(Vec<u8>, &[u8]); 8] = [
         (vec![], &[]),
-        (vec![0, 2, 4, 200, 255], &[]),
+        (vec![0, 4, 100, 200, 255], &[]),
         (many(100, 1), &[1]),
         (many(32, 3), &[3]),
         ([many(31, 9), vec![1]].concat(), &[1]),
@@ -262,8 +262,8 @@ fn a_list_of_any_kind_changes_nothing_else() {
         assert_eq!(p.call.react(5, now), knows.contains(&1), "list {i}");
         assert_eq!(p.call.small(3, &drawing(2), now), knows.contains(&3), "list {i}");
         // Nothing that only the other one knows is sent or taken.
-        assert!(!p.call.small(2, &[0; 8], now), "list {i}");
-        note(&mut p, &mut no, Note::Small(2, vec![0; 8]));
+        assert!(!p.call.small(100, &[0; 8], now), "list {i}");
+        note(&mut p, &mut no, Note::Small(100, vec![0; 8]));
         note(&mut p, &mut no, Note::Muted(true));
         assert!(p.call.other.muted && p.call.smalls().is_empty() && p.call.came_small() == 0, "list {i}");
     }
@@ -407,6 +407,21 @@ fn what_became_of_a_line() {
     }
     let came: Vec<Vec<u8>> = p.call.smalls().into_iter().map(|s| s.1).collect();
     assert_eq!(came, all);
+}
+
+/// A move is always as long as it can be, whatever is in it.
+#[test]
+fn a_move_is_filled_up() {
+    let (mut p, mut no) = talking(39, Some(&[2]));
+    p.tell(&[Part::Noted(100)]);
+    for size in [0, 298, 300] {
+        assert!(!p.call.small(2, &vec![1; size], p.now), "{size}");
+        note(&mut p, &mut no, Note::Small(2, vec![1; size]));
+    }
+    assert!(p.call.small(2, &[1; 299], p.now));
+    assert!(p.call.smalls().is_empty());
+    note(&mut p, &mut no, Note::Small(2, vec![1; 299]));
+    assert_eq!(p.call.smalls(), [(2, vec![1; 299])]);
 }
 
 /// Nothing is taken or sent while the call waits.

@@ -95,6 +95,9 @@ final class Talk extends Page {
 
     String name() { return People.name(person); }
 
+    /** All the games, to choose one. */
+    void games() { panel.open(Panel.GAMES); }
+
     /** These are notes to oneself, and nobody else is there. */
     boolean alone() { return n == People.SELF; }
 

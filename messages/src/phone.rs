@@ -17,7 +17,9 @@ use crate::ratchet::Tag;
 use crate::seal::{hash, open, pad, seal, unpad, Key, Pair, Point, Random};
 use crate::talk::{Session, Waiting};
 use crate::tree::{renews, Branch, Owner as _, Renewal, Watch, CHAT, SEAL};
-use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, RECORD_MOST, TEXT_MOST, WAY_MOST};
+use crate::what::{
+    clean, move_read, move_write, File, Id, Record, What, NAME_MOST, PARTS_MOST, RECORD_MOST, TEXT_MOST, WAY_MOST,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use suite_core::crypto::{open_piece, piece_name, seal_piece, BLOCK, PIECE_LARGE, PIECE_ROOM, PIECE_SMALL};
 use suite_core::host::{Blocks, Name, Put, Sheet};
@@ -43,6 +45,7 @@ const LATE_ENDS: u64 = 3 * 86400;
 const HELD_MOST: u64 = 600;
 /// Of so many games the moves are sent again if the other side has lost something.
 const REMIND_MOST: usize = 12;
+const OVER_CALL: usize = 16;
 /// The parts of a file under their names, as they are kept and as the host gets them.
 pub type Sealed = Vec<(Name, Vec<u8>)>;
 /// The effect under which nothing is seen before somebody rubs over it.
@@ -314,6 +317,8 @@ pub struct Phone {
     tags: HashMap<Tag, (usize, Word)>,
     tags_for: Option<u64>,
     pub(crate) changed: BTreeMap<String, Option<Vec<u8>>>,
+    /// Moves that were just made, for a call to carry beside the conversation. Not kept.
+    over_call: Vec<(u32, Vec<u8>)>,
     pub(crate) dirty: BTreeSet<u32>,
     pub(crate) me_dirty: bool,
     pool_kept: Place,
@@ -1015,6 +1020,7 @@ impl Phone {
             tags: HashMap::new(),
             tags_for: None,
             changed: BTreeMap::new(),
+            over_call: vec![],
             dirty: BTreeSet::new(),
             me_dirty: false,
             turns: 0,
@@ -1781,6 +1787,10 @@ impl Phone {
 
     fn tell_move(&mut self, i: usize, game: &Id, sent: Sent, own: &Key, now: u64) -> Option<()> {
         let id = hash("game-move", &[own, &sent.number.to_be_bytes()])[..16].try_into().expect("16");
+        if self.over_call.len() >= OVER_CALL {
+            self.over_call.remove(0);
+        }
+        self.over_call.push((self.contacts[i].n, move_write(game, &sent)));
         let r = self.push_as(i, id, What::Move { game: *game, sent }, now);
         let p = self.contacts[i].entry_mut(game)?.play.as_mut()?;
         (p.at, p.clock) = (now, r.clock);
@@ -1903,6 +1913,29 @@ impl Phone {
         }
     }
 
+    /// The moves to send over a call, and for whom. Only once they are written down.
+    pub fn moves_for_call(&mut self) -> Vec<(u32, Vec<u8>)> {
+        if !self.changed.is_empty() || !self.dirty.is_empty() {
+            return vec![];
+        }
+        std::mem::take(&mut self.over_call)
+    }
+
+    /// A move that came over a call, ahead of its copy in the conversation, which stays the one that counts. It is left alone if the
+    /// game isn't known here, or if something before it is still on its way.
+    pub fn move_over_call(&mut self, n: u32, b: &[u8], now: u64, random: Random) {
+        let (Ok(i), Some(what @ What::Move { .. })) = (self.at(n), move_read(b)) else { return };
+        let What::Move { game, sent } = &what else { return };
+        let Some(e) = self.contacts[i].entry(game) else { return };
+        let (Some(p), them) = (&e.play, 1 - e.side()) else { return };
+        if usize::from(sent.number) > p.lanes[them].len() || usize::from(sent.seen) > p.lanes[1 - them].len() {
+            return;
+        }
+        // No number of the conversation and no clock: nothing in it counts this.
+        let r = Record { id: [0; 16], no: 0, before: 0, clock: 0, at: now, what };
+        self.made_move(i, &r, now, random);
+    }
+
     /// A move or all moves of a game came from the other side.
     fn made_move(&mut self, i: usize, r: &Record, now: u64, random: Random) -> Option<()> {
         let (What::Move { game, .. } | What::Lanes { game, .. }) = &r.what else { return None };
@@ -1923,6 +1956,9 @@ impl Phone {
         let parted = p.apart && !apart;
         if p.order.len() != steps || parted {
             (p.at, p.clock) = (now.min(r.at.max(p.at)), r.clock.max(p.clock));
+        } else if matches!(r.what, What::Move { .. }) && r.clock > p.clock {
+            // It was here from a call, and only now has its place.
+            p.clock = r.clock;
         }
         let done = p.end().is_some();
         // The secret that goes with the row as it is now, whatever became of theirs.

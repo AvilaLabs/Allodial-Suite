@@ -251,7 +251,9 @@ public final class MainActivity extends Activity {
     /** The conversation that a notification was about. */
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        told(i);
+        // One that is being built anew hears this before it has its notes. It is read when they are there.
+        if (state.has("ready")) told(i);
+        else setIntent(i);
     }
 
     private void told(Intent i) {
@@ -263,19 +265,40 @@ public final class MainActivity extends Activity {
             if (front() instanceof Keyboard k) k.outside = true;
         }
         int n = i.getIntExtra("n", 0);
+        boolean plays = i.getBooleanExtra("play", false);
         i.removeExtra("n");
+        i.removeExtra("play");
         if (n == 0 || Person.find(state, n) == null) return;
+        if (plays && front() instanceof GamePage g && g.shows(n)) return;
         if (!(front() instanceof Talk t && t.n == n)) {
             while (!layers.isEmpty()) layers.peek().back();
             only(new People(this));
             push(new Talk(this, n));
         }
+        if (plays) plays(n);
         if (Calls.speaks(n) && front() instanceof Talk t) main.postDelayed(() -> { if (front() == t) t.speak(); }, 400);
+    }
+
+    /** From a call: the game that is going on with them, or all of them to choose from. */
+    private void plays(int n) {
+        act(() -> Core.json("talk", n), c -> {
+            if (!(front() instanceof Talk t && t.n == n)) return;
+            JSONArray all = c.optJSONArray("entries");
+            JSONObject on = null;
+            for (int i = 0; all != null && i < all.length(); i++) {
+                JSONObject e = all.optJSONObject(i);
+                boolean goes = e.optString("kind").equals("game") && e.optInt("game") > 0 && !e.has("end") && !e.optBoolean("bad");
+                if (goes && (on == null || e.optLong("at") >= on.optLong("at"))) on = e;
+            }
+            if (on == null) t.games();
+            else push(new GamePage(this, n, on, t.name(), null));
+        });
     }
 
     @Override protected void onResume() {
         super.onResume();
         Stay.front = true;
+        strip.front(true);
         board.resume();
         Stay.begin(this);
         Ask.back(this);
@@ -310,6 +333,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         Stay.front = false;
+        strip.front(false);
         watch = null;
         board.pause();
         if (Build.VERSION.SDK_INT < 33 && kept("lock", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

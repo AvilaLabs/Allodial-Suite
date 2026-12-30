@@ -64,6 +64,8 @@ public final class CallPage extends Activity implements Calls.Seer {
     private ScaleGestureDetector pinch;
     private Knob speaker, picture, flip, mute, together;
     private CallFun fun;
+    /** The app has the camera and their picture now, for a game. */
+    private boolean handed;
     /** The other one draws on one's own picture, so that one fills the screen and theirs is the small one. */
     private boolean swapped;
     private CallCodec.Decoder decoder;
@@ -310,7 +312,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     private static FrameLayout.LayoutParams all() { return new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT); }
 
-    private abstract static class Place implements TextureView.SurfaceTextureListener {
+    abstract static class Place implements TextureView.SurfaceTextureListener {
         abstract void came(SurfaceTexture t);
 
         abstract void went();
@@ -388,7 +390,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         }
         if (over) films(false);
         else films(wants && !incoming && !now.optBoolean("held"));
-        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = talking && agreed && !waits && now.optBoolean("their_picture") && !now.optBoolean("their_waits");
+        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = !handed && talking && agreed && !waits && now.optBoolean("their_picture") && !now.optBoolean("their_waits");
         if (waits) Gauge.sent.rests();
         if (sees && theirs.getVisibility() != View.VISIBLE) {
             theirs.setAlpha(1);
@@ -434,6 +436,26 @@ public final class CallPage extends Activity implements Calls.Seer {
     }
 
     // -- what two do together
+
+    /** A game opens in the app, with both pictures at its top, and the call goes on. */
+    void plays() {
+        int n = s.optInt("n");
+        if (n == 0 || !Calls.is("talking")) return;
+        fun.end();
+        CallFaces.hand(of, camera != null, agreed);
+        handed = true;
+        // Both are free before the app takes them.
+        films(false);
+        theirs.setVisibility(View.GONE);
+        // Out and in again: its surface goes, and the decoder with it. The next time there is a new one.
+        int at = root.indexOfChild(theirs);
+        root.removeView(theirs);
+        root.addView(theirs, at);
+        // Or this page would go into the small window when the app comes.
+        if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(small());
+        startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", n).putExtra("play", true)
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION));
+    }
 
     boolean pictured() { return theirs.getVisibility() == View.VISIBLE || camera != null && ownBox.getVisibility() == View.VISIBLE; }
 
@@ -690,7 +712,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     /** How large their picture is here. They needn't send more, and nothing at all if nobody looks. */
     private void sees() {
-        if (!Calls.is("talking")) return;
+        if (handed || !Calls.is("talking")) return;
         int is = stopped || !agreed ? 0 : Math.min(root.getWidth(), root.getHeight());
         if (is == 0 && !stopped && agreed || is == seen) return;
         seen = is;
@@ -1074,7 +1096,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     // -- the controls come and go
 
-    private boolean hides() { return Calls.is("talking") && theirs.getVisibility() == View.VISIBLE; }
+    private boolean hides() { return !handed && Calls.is("talking") && theirs.getVisibility() == View.VISIBLE; }
 
     /** As long as there is something to decide, it stays in view. */
     private boolean asks() { return offer.getChildCount() > 0 && !offered.startsWith("beside") || fun.open(); }
@@ -1171,7 +1193,8 @@ public final class CallPage extends Activity implements Calls.Seer {
     private boolean rests() { return s.optBoolean("waits"); }
 
     private void films(boolean on) {
-        boolean may = on && !stopped;
+        // Not again while the app has it: it would say "no picture" when it goes, after the app has said that there is one.
+        boolean may = on && !stopped && !handed;
         if (may && camera == null) {
             ownBox.setVisibility(small || rests() ? View.GONE : View.VISIBLE);
             Look.rise(own, 0);
@@ -1252,6 +1275,11 @@ public final class CallPage extends Activity implements Calls.Seer {
         super.onStart();
         stopped = false;
         Calls.page = true;
+        if (handed) {
+            handed = false;
+            CallFaces.back();
+            seen = -1;
+        }
         if (Calls.is("talking") || Calls.is("calling") || Calls.is("rings")) Calls.CallStay.begin(this);
         call(Calls.now());
     }
@@ -1260,7 +1288,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     @Override protected void onStop() {
         super.onStop();
         stopped = true;
-        Calls.page = false;
+        if (!handed) Calls.page = false;
         sees();
         films(false);
         fun.end();

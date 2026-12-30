@@ -4,9 +4,11 @@ use crate::{Time, SECOND};
 
 /// The kinds of small things. These numbers never change once an app with them is out.
 pub const REACTION: u8 = 1;
+/// A move in a game of the conversation. It is filled up to the longest, so that the host can't tell it from any other.
+pub const GAME: u8 = 2;
 pub const DRAWING: u8 = 3;
 /// The ones that this app knows.
-pub const KNOWN: [u8; 2] = [REACTION, DRAWING];
+pub const KNOWN: [u8; 3] = [REACTION, GAME, DRAWING];
 /// The most that a list of them holds, and the most bytes of one thing, with the byte for its kind.
 pub const KINDS: usize = 32;
 pub const MOST: usize = 300;
@@ -35,6 +37,8 @@ pub(crate) fn fits(what: u8, b: &[u8]) -> bool {
     match what {
         // Which one, and the second of the call.
         REACTION => matches!(b, [5 | 6 | 7 | 9, _, _, _, _]),
+        // The game, and the move as the conversation has it. messages reads it.
+        GAME => b.len() == MOST - 1,
         // Whose picture, the line, the color, and points of two numbers with two bytes each. Without points, what became of a line.
         DRAWING => rubs(what, b) || b.len() >= 7 && b[0] <= 1 && b[2] <= 4 && (b.len() - 3).is_multiple_of(4),
         _ => true,

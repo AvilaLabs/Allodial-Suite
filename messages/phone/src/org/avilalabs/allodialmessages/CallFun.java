@@ -127,6 +127,8 @@ final class CallFun {
         String who = Calls.short_(s);
         if (knows(REACTION)) thing(row, R.drawable.i_smile, "React", () -> opens(REACT));
         else why(row, who + "'s app is too old for reactions.");
+        // Over a locked screen the app can't be shown.
+        if (!on.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) thing(row, R.drawable.i_game, "Play", on::plays);
         if (!knows(DRAWING)) why(row, who + "'s app is too old for drawing.");
         else if (!on.pictured()) why(row, "Turn on a camera to draw.");
         else thing(row, R.drawable.i_edit, "Draw", () -> opens(DRAW));
