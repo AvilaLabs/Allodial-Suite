@@ -153,6 +153,12 @@ fn a_plan_from_the_first_day_to_the_last() {
     *lock(&place.traffic) = None; // the program was started again
     assert!(place.downloads(0, t).is_some() && place.downloads(0, next).is_none());
 
+    let s = state(&h.0.root).unwrap();
+    assert_eq!((s.places.iter().sum::<usize>(), s.places[0], s.unread, s.copied), (h.many(), 0, 0, None));
+    fs::write(h.0.root.join("copy"), [1; 32]).unwrap();
+    assert_eq!(state(&h.0.root).unwrap().copied, Some(0));
+    assert!(h.tree(&[1; 32], "").is_ok() && state(&h.0.root).unwrap().copied.unwrap() > 0);
+
     // In the end the place goes, but only after it was over on seven days.
     days_later(&h, 92 + 104);
     for _ in 0..6 {

@@ -532,6 +532,10 @@ marks nothing and says so. If it is right, run it once with `--yes`. Each day it
 anew. A file that the server has only a part of any more is kept beside the new one as `FILE.before`. The 30 days are counted while it runs, at
 most one a day, so a clock that jumps removes nothing early.
 
+`allodial-drive state FOLDER` on the server says how much of the disk is free, how many places there are, when the second copy was last there and
+what is damaged. It ends with an error if somebody has to do something, so a timer can send you a message then. When more than 80 percent of the
+disk is in use, a server that sells plans tells its shop that all places are taken.
+
 To put a server back, make a new folder, copy `places` and `was` from the copy into it, add `door` and `address`, and start `serve` there.
 `address` is one line with what your computers find the server under, like `home.example:7390`. `door` is the key of the server, and the copy
 never gets it. Keep a copy of it somewhere safe. Without it nobody could connect any more, and whoever has it can pose as your server.

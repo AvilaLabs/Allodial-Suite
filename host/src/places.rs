@@ -10,6 +10,7 @@
 //!     places/<32 letters>/place     who may come in
 //!     plans                         where plans are sold, if they are (till.rs)
 //!     was/<id>                      how many plans a key had bought here whose place is gone
+//!     copied                        when the second copy last had the whole list
 //!     copy                          the secret of the second copy, if there is one (copy.rs)
 //! ```
 //!
@@ -23,7 +24,7 @@
 //! as before for 14 days. For 90 more days no new pieces get in, and then the place is removed.
 
 use crate::copy;
-use crate::disk::DiskHost;
+use crate::disk::{free, DiskHost};
 use crate::guard::{keep_secret, random};
 use crate::till::{Till, Worth};
 use std::collections::{BTreeMap, HashMap};
@@ -123,6 +124,45 @@ pub fn new_copy_secret(root: &Path) -> Result<Key> {
     random(&mut secret);
     keep_secret(root, "copy", &secret)?;
     Ok(secret)
+}
+
+/// How a server is doing, for the person who runs it. It is read from the files, also while the server is running.
+#[derive(Default, PartialEq, Eq, Debug)]
+pub struct State {
+    pub free: u64,
+    pub disk: u64,
+    /// Places without an end, with a plan, in the 14 days after one, and those that can only read.
+    pub places: [usize; 4],
+    /// Places whose list of keys can't be read. The server doesn't start with one.
+    pub unread: usize,
+    pub damaged: usize,
+    /// When the second copy last had the whole list of files. None if there is no second copy, and 0 if it never came.
+    pub copied: Option<u64>,
+}
+
+pub fn state(root: &Path) -> Result<State> {
+    let (now, (free, disk)) = (now()?, free(root)?);
+    let mut s = State { free, disk, ..State::default() };
+    for d in fs::read_dir(root.join("places"))? {
+        let folder = d?.path();
+        if folder.extension().is_some() {
+            continue;
+        }
+        let about = fs::read(folder.join("place")).ok().and_then(|b| About::read(&b));
+        match about.map(|a| a.paid.map(|p| p.plan())) {
+            None => s.unread += 1,
+            Some(None) => s.places[0] += 1,
+            Some(Some(p)) if now <= p.until => s.places[1] += 1,
+            Some(Some(p)) if now <= p.writes => s.places[2] += 1,
+            Some(Some(_)) => s.places[3] += 1,
+        }
+        s.damaged += fs::read_dir(folder.join("damaged")).map_or(0, |d| d.count());
+    }
+    if root.join("copy").is_file() {
+        let at = fs::read_to_string(root.join("copied")).unwrap_or_default();
+        s.copied = Some(at.trim().parse().unwrap_or(0));
+    }
+    Ok(s)
 }
 
 pub struct Places(Arc<All>);
@@ -410,7 +450,7 @@ impl Places {
 
     /// Tells the shop how many places there are, and gets its list. For once a minute.
     pub fn hear(&self) -> Result<()> {
-        self.0.till.as_ref().map_or(Ok(()), |t| t.list(self.many()).map(|_| ()))
+        self.0.till.as_ref().map_or(Ok(()), |t| t.list(self.0.sold()).map(|_| ()))
     }
 
     /// Removes the places whose time is over, with all that is in them, and says how many that were. For once a day and not more often.
@@ -454,6 +494,15 @@ impl Places {
 impl All {
     fn many(&self) -> usize {
         lock(&self.open).places.len()
+    }
+
+    /// What the shop is told about how many places there are. When the disk is getting full it hears that all are taken, so it sells no more.
+    fn sold(&self) -> usize {
+        let most = self.till.as_ref().map_or(0, |t| t.places);
+        match free(&self.root) {
+            Ok((free, all)) if free < all / 5 => self.many().max(most),
+            _ => self.many(),
+        }
     }
 
     /// The file is read each time, so that a new secret counts at once.
@@ -677,7 +726,7 @@ impl Host for Guest {
             Ok(p) => lock(&p.about).paid.as_ref().map_or(0, |p| p.bought),
             Err(_) => self.all.was(&self.id),
         };
-        Ok(Shop { page: till.page.clone(), room: till.limit, bought, list: till.list(self.all.many())? })
+        Ok(Shop { page: till.page.clone(), room: till.limit, bought, list: till.list(self.all.sold())? })
     }
 
     /// The shop crosses a code out before anything is written here. If this stops in between, the same code comes again, and the shop gives the same
@@ -839,7 +888,11 @@ impl Host for Places {
     }
     fn tree(&self, secret: &Key, after: &str) -> Result<(Vec<Filed>, bool)> {
         self.0.may_copy(secret)?;
-        copy::list(&self.0.root, after, copy::FILES_MOST)
+        let list = copy::list(&self.0.root, after, copy::FILES_MOST)?;
+        if !list.1 {
+            let _ = write_whole(&self.0.root.join("copied"), now()?.to_string().as_bytes());
+        }
+        Ok(list)
     }
     fn bytes(&self, secret: &Key, path: &str, from: u64) -> Result<Option<(u64, Vec<u8>)>> {
         self.0.may_copy(secret)?;

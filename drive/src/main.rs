@@ -16,7 +16,7 @@ use suite_core::model::{Content, Id, Version};
 use suite_core::tunnel::Way;
 use suite_core::{keys, qr, Fail, Result};
 use suite_host::disk::DiskHost;
-use suite_host::places::{new_copy_secret, new_word, void_words, CopyCode, Invitation, Places};
+use suite_host::places::{self, new_copy_secret, new_word, void_words, CopyCode, Invitation, Places};
 use suite_host::{client, guard, server};
 
 const TEST_WORDS: &str =
@@ -34,6 +34,7 @@ allodial-drive run FOLDER [ADDRESS]   one computer, with a host at an address (1
 allodial-drive serve FOLDER ADDRESS   a server for your files and other computers, which reach it at this address
 allodial-drive place FOLDER [GB]      a code for one more person on that server, and how much they may store
 allodial-drive place FOLDER --void    makes every code useless that nobody has used yet
+allodial-drive state FOLDER           says how that server is doing, and fails if somebody has to look after it
 allodial-drive copy-code FOLDER       a code for a second copy of that server, on another computer
 allodial-drive copy FOLDER [CODE]     keeps that copy in FOLDER, and fetches what is new every hour. With --once
                                       only once. With --yes it accepts that much has gone at the server
@@ -70,6 +71,7 @@ fn main() {
             Some(gb) => another_place(Path::new(folder), Some(gb)),
             None => wrong(format!("{gb} isn't a number of GB")),
         },
+        ["state", folder] => state(Path::new(folder)),
         ["copy-code", folder] => copy_code(Path::new(folder)),
         ["copy", folder, ref rest @ ..] => keep_copy(Path::new(folder), rest),
         ["history", file] => show_history(Path::new(file)),
@@ -202,6 +204,47 @@ fn void(folder: &Path) -> Result<()> {
     }
     println!("This makes a new one: allodial-drive place {}", folder.display());
     Ok(())
+}
+
+/// How a server is doing. It ends with 1 if somebody has to do something, so a timer can send a message then.
+fn state(folder: &Path) -> Result<()> {
+    if !folder.join("places").is_dir() {
+        return wrong(format!("{} isn't the folder of a server", folder.display()));
+    }
+    let s = places::state(folder)?;
+    let [own, plans, after, reading] = s.places;
+    let mut wrongs = vec![];
+    println!("Disk            {} free of {}", size(s.free), size(s.disk));
+    println!("Places          {own} without an end, {plans} with a plan, {after} in the 14 days after, {reading} only reading");
+    if s.free < s.disk / 5 {
+        wrongs.push(
+            "The disk is more than 80 percent full. The shop sells no new places until there is more room.".into(),
+        );
+    }
+    match s.copied {
+        None => println!("Second copy     none"),
+        Some(0) => wrongs.push("The second copy has never been here.".into()),
+        Some(at) => {
+            println!("Second copy     last here at {}", date(at));
+            if now().saturating_sub(at) > 3 * 3600 {
+                wrongs.push("The second copy hasn't been here for more than three hours.".into());
+            }
+        }
+    }
+    if s.damaged > 0 {
+        wrongs
+            .push(format!("{} pieces are damaged. Look at the disk, and fetch them from the second copy.", s.damaged));
+    }
+    if s.unread > 0 {
+        wrongs.push(format!("{} places have no readable file `place`, and the server won't start again.", s.unread));
+    }
+    println!("Version         {}", env!("CARGO_PKG_VERSION"));
+    if wrongs.is_empty() {
+        println!("\nAll is well.");
+        return Ok(());
+    }
+    println!("\n{}", wrongs.join("\n"));
+    std::process::exit(1);
 }
 
 /// Prints a code for the second copy. Whoever has it can read everything that is stored, sealed as it is.

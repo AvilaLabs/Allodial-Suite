@@ -135,7 +135,7 @@ const Servers = (() => {
       const go = h('a', { class: 'solid button', href: page, target: '_blank', rel: 'noreferrer', onclick: () => { begun = true; kept.set('plan-waits', String(Date.now())); go.textContent = 'Open the page again'; close.textContent = 'Close'; says.textContent = 'Waiting for your payment. You can close this, and Drive tells you when it’s there.'; } }, 'Go to the page');
       show(h('h2', {}, ours() ? 'Renew your plan' : `${words.size(r.room)} for your files`),
         h('p', {}, ours() && r.plan ? `${isOver(r.plan) ? 'It ended' : 'It goes until'} ${isOver(r.plan) ? 'on ' : ''}${date(r.plan.until)}. ${isOver(r.plan) ? 'Nothing has been removed.' : 'What you buy now is added after that, so you lose nothing by being early.'}` : `They’re kept on the server of Avila Labs. Everything is encrypted before it leaves this ${IT}, so nobody there can read it. Your ${Phone ? 'computers have' : 'other computers have'} the same files.`),
-        r.prices.length ? h('dl', { class: 'prices' }, r.prices.map((p) => h('div', {}, h('dt', {}, p.months === 12 ? 'One year' : words.count(p.months, 'month')), h('dd', {}, sats(p.sats), p.dollars ? h('span', {}, `about $${p.dollars}`) : '')))) : '',
+        r.prices.length ? h('dl', { class: 'prices' }, [...r.prices].sort((a, b) => a.months - b.months).map((p) => h('div', {}, h('dt', {}, p.months === 12 ? 'One year' : words.count(p.months, 'month')), h('dd', {}, sats(p.sats), p.dollars ? h('span', {}, `about $${p.dollars}`) : '')))) : '',
         h('p', { class: 'note' }, 'You pay on a page in your browser, with bitcoin or a card. The page gets a random number from Drive and never your key. Nothing renews by itself.'),
         says, h('div', { class: 'actions end' }, close, go));
     }
@@ -183,15 +183,27 @@ const Servers = (() => {
     const plan = ours() && full?.plan, left = plan && !plan.starting && (plan.until * 1000 - Date.now()) / DAY, old = $('#plan-line');
     const step = !plan || plan.starting || left > 30 ? null : left > 7 ? 30 : left > 1 ? 7 : left > 0 ? 1 : plan.writes * 1000 > Date.now() ? 0 : -14;
     const sig = step == null || kept.get('plan-told') === `${plan.until} ${step}` ? null : `${plan.until} ${step}`;
+    if (!sig) return fills();
+    if (old?.dataset.sig === sig) return;
+    old?.remove();
+    const text = step > 0 ? `Your plan ends on ${date(plan.until)}.` : step === 0 ? `Your plan ended on ${date(plan.until)}. Everything goes on working until ${date(plan.writes)}.` : `Your plan is over. You can open and download your files until ${date(plan.gone)}, and after that they’re removed from the server.`;
+    $('#page').before(h('div', { id: 'plan-line', role: 'status', 'data-sig': sig }, h('p', {}, text), button('Renew', buy, 'solid'), button('Not now', () => { kept.set('plan-told', sig); remind(); }, 'quiet')));
+  }
+  /** The same line at 90 percent and when it's full, if there is nothing to say about the plan. */
+  function fills() {
+    const part = full?.limit ? full.used / full.limit : 0, step = part >= 1 ? 100 : part >= 0.9 ? 90 : 0, old = $('#plan-line');
+    if (!step && full) kept.set('full-told', null);
+    const sig = step && kept.get('full-told') !== String(step) ? `full ${step}` : null;
     if ((old?.dataset.sig || null) === sig) return;
     old?.remove();
     if (!sig) return;
-    const text = step > 0 ? `Your plan ends on ${date(plan.until)}.` : step === 0 ? `Your plan ended on ${date(plan.until)}. Everything goes on working until ${date(plan.writes)}.` : `Your plan is over. You can open and download your files until ${date(plan.gone)}, and after that they’re removed from the server.`;
-    $('#page').before(h('div', { id: 'plan-line', role: 'status', 'data-sig': sig }, h('p', {}, text), button('Renew', buy, 'solid'), button('Not now', () => { kept.set('plan-told', sig); remind(); }, 'quiet')));
+    const text = step === 100 ? `Your ${words.size(full.limit)} are full. New files can’t be saved on the server until there’s room again.` : `${words.size(full.used)} of your ${words.size(full.limit)} are in use.`;
+    $('#page').before(h('div', { id: 'plan-line', role: 'status', 'data-sig': sig }, h('p', {}, text), button('See what takes the most', () => go('storage'), 'solid'), button('Not now', () => { kept.set('full-told', String(step)); fills(); }, 'quiet')));
   }
   setInterval(() => mind(), 5000);
   /** For the test, as if the plan ended in so many days. */
   const pretend = (days) => { const until = Date.now() / 1000 + days * 86400; full.plan = { until, writes: until + 14 * 86400, gone: until + 104 * 86400 }; looked = Date.now(); remind(); };
+  const pretendFull = (part) => { full.used = full.limit * part; looked = Date.now(); remind(); };
 
   let last = null;
   /** What the box says is made anew whenever the line at the bottom is, so that both say the same. Its buttons stay, as a menu may be open. */
@@ -434,5 +446,5 @@ const Servers = (() => {
   const connection = () => (away() ? `Your files are on ${ours() ? 'the server of Avila Labs' : `your server at ${address(is().server)}`}. It gets everything encrypted, and never sees what your files are or what they are called. It can see the address that you connect from and when.`
     : `Nothing leaves this ${IT}. ${Phone ? 'Drive' : 'A program here'} keeps everything encrypted.`);
 
-  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address, taken, left, mind, pretend };
+  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address, taken, left, mind, pretend, pretendFull };
 })();
