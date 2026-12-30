@@ -13,6 +13,8 @@ import org.json.JSONObject;
 /** The line at the top of the app during a call that isn't in the small window. It leads back to the call. */
 final class CallStrip extends LinearLayout implements Calls.Seer {
     private final MainActivity on;
+    private final LinearLayout top;
+    private final CallFaces faces;
     private final TextView words, time;
     private final Runnable clock = this::clock;
     private long since;
@@ -21,9 +23,12 @@ final class CallStrip extends LinearLayout implements Calls.Seer {
     CallStrip(MainActivity on) {
         super(on);
         this.on = on;
-        setGravity(Gravity.CENTER);
-        setBackgroundColor(on.getColor(R.color.accent));
+        setOrientation(VERTICAL);
         setVisibility(GONE);
+        top = Look.row(on);
+        top.setGravity(Gravity.CENTER);
+        top.setBackgroundColor(on.getColor(R.color.accent));
+        faces = new CallFaces(on);
         words = Look.weight(Look.text(on, "", 14.5f, R.color.on_accent), 550);
         words.setSingleLine();
         words.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -33,8 +38,10 @@ final class CallStrip extends LinearLayout implements Calls.Seer {
         time.setPadding(Look.dp(on, 8), 0, 0, 0);
         // It would be read out each second.
         time.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        addView(words);
-        addView(time);
+        top.addView(words);
+        top.addView(time);
+        addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        addView(faces, new LayoutParams(LayoutParams.MATCH_PARENT, CallFaces.high(this)));
         setAccessibilityDelegate(Look.BUTTON);
         setOnClickListener(v -> on.startActivity(new android.content.Intent(on, CallPage.class)));
         setLayoutParams(new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
@@ -45,9 +52,16 @@ final class CallStrip extends LinearLayout implements Calls.Seer {
 
     /** All pages begin below it. */
     Insets under(Insets bars) {
-        setPadding(bars.left, bars.top, bars.right, 0);
-        getLayoutParams().height = bars.top + high();
-        return getVisibility() == VISIBLE ? Insets.of(bars.left, bars.top + high(), bars.right, bars.bottom) : bars;
+        top.setPadding(bars.left, bars.top, bars.right, 0);
+        int all = bars.top + high() + (faces.getVisibility() == VISIBLE ? CallFaces.high(this) : 0);
+        getLayoutParams().height = all;
+        return getVisibility() == VISIBLE ? Insets.of(bars.left, all, bars.right, bars.bottom) : bars;
+    }
+
+    /** Whether the app is in front, where the camera may be open. */
+    void front(boolean is) {
+        faces.front(is);
+        requestApplyInsets();
     }
 
     @Override public void call(JSONObject s) {
@@ -55,6 +69,7 @@ final class CallStrip extends LinearLayout implements Calls.Seer {
         String id = s.optString("id");
         if (!id.equals(of)) since = 0;
         of = id;
+        if (faces.call(s)) requestApplyInsets();
         if (is) {
             words.setText(s.optString("name") + (s.optBoolean("held") || s.optBoolean("their_held") ? ", on hold" : ""));
             setContentDescription("Back to the call with " + s.optString("name"));
@@ -64,7 +79,8 @@ final class CallStrip extends LinearLayout implements Calls.Seer {
         setVisibility(is ? VISIBLE : GONE);
         requestApplyInsets();
         // The signs of the status bar have to be seen on the green, too.
-        var c = on.getWindow().getInsetsController();
+        // Asked through the decor view: this also runs while the activity is being made, before there is one.
+        var c = on.getWindow().getDecorView().getWindowInsetsController();
         int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
         if (c != null) c.setSystemBarsAppearance(is || !Look.light(on) ? 0 : light, light);
     }

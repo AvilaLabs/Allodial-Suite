@@ -54,6 +54,9 @@ final class GamePage extends Page {
     /** This is what somebody would be told about. */
     boolean shows(int n, String id) { return this.n == n && id().equals(id); }
 
+    /** Whether this is a game with them that goes on. */
+    boolean shows(int n) { return this.n == n && !Games.over(e); }
+
     @Override View make() {
         root = new Grow(on);
         LinearLayout c = Look.column(on);
@@ -432,7 +435,8 @@ final class GamePage extends Page {
 
     /** After my move there is nothing more to do here, so it goes back to the conversation, unless somebody touches the board. */
     private void home() {
-        if (!moved || stays || leaving || show.busy() || Games.over(e) || e.optBoolean("turn") || on.front() != this) return;
+        // During a call both stay at the board.
+        if (CallFaces.playing() || !moved || stays || leaving || show.busy() || Games.over(e) || e.optBoolean("turn") || on.front() != this) return;
         on.back();
     }
 
@@ -528,7 +532,7 @@ final class GamePage extends Page {
 
     /** The board only opens if there is something to do on it. Otherwise the game is a message like any other. */
     static void begun(MainActivity on, Talk talk, JSONObject e) {
-        if (e.optBoolean("turn")) on.push(new GamePage(on, talk.n, e, talk.name(), null));
+        if (e.optBoolean("turn") || CallFaces.playing()) on.push(new GamePage(on, talk.n, e, talk.name(), null));
         else talk.newest();
     }
 

@@ -28,6 +28,11 @@ impl Json {
         self.0.push('"');
     }
 
+    pub fn number(&mut self, v: impl std::fmt::Display) {
+        self.comma();
+        self.0.push_str(&v.to_string());
+    }
+
     pub fn key(&mut self, k: &str) -> &mut Json {
         self.text(k);
         self.0.push(':');
@@ -81,7 +86,11 @@ mod tests {
                 j.object(|_| ());
             });
             j.list("e", |_| ());
+            j.list("m", |j| [1, 2].iter().for_each(|n| j.number(n)));
         });
-        assert_eq!(j, "{\"a\":\"x\\\"\\\\\\u000a\\u2028é\",\"n\":5,\"l\":[\"1\",{\"t\":true},{}],\"e\":[]}");
+        assert_eq!(
+            j,
+            "{\"a\":\"x\\\"\\\\\\u000a\\u2028é\",\"n\":5,\"l\":[\"1\",{\"t\":true},{}],\"e\":[],\"m\":[1,2]}"
+        );
     }
 }

@@ -824,7 +824,11 @@ impl App {
             // Moves are written as hex, and none gives up.
             "play" => {
                 let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
-                change(&s, |p, now| p.play(n, id, &m, now)).map(ok)
+                let made = change(&s, |p, now| p.play(n, id, &m, now));
+                // A call with them carries it too.
+                drop(i);
+                self.calls.moves();
+                made.map(ok)
             }
             // What a move would look like that is about to be made.
             "try" => {
@@ -840,7 +844,10 @@ impl App {
             "hide" => {
                 let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
                 let fleet = m[..].try_into().map_err(|_| "Place all five ships.")?;
-                change(&s, |p, now| p.hide(n, id, fleet, now)).map(ok)
+                let made = change(&s, |p, now| p.hide(n, id, fleet, now));
+                drop(i);
+                self.calls.moves();
+                made.map(ok)
             }
             // A round against the clock: its beginning, a word, and its end once the time is over.
             "round" => {

@@ -304,6 +304,22 @@ impl File {
     }
 }
 
+/// A move as it goes over a call: the game, and the move as the conversation writes it.
+pub(crate) fn move_write(game: &Id, sent: &Sent) -> Vec<u8> {
+    let mut w = Writer::default();
+    What::Move { game: *game, sent: sent.clone() }.write(&mut w);
+    w.0.split_off(1)
+}
+
+/// The same read back. What follows the move has to be zeros, which only fill it up.
+pub(crate) fn move_read(b: &[u8]) -> Option<What> {
+    let mut all = vec![8];
+    all.extend_from_slice(b);
+    let mut r = Reader(&all);
+    let what = What::read(&mut r).filter(|w| matches!(w, What::Move { .. }))?;
+    r.0.iter().all(|x| *x == 0).then_some(what)
+}
+
 impl What {
     pub fn write(&self, w: &mut Writer) {
         match self {

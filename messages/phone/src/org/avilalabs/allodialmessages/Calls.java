@@ -31,6 +31,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,6 +43,9 @@ import org.json.JSONObject;
  */
 final class Calls {
     interface Seer { void call(JSONObject s); }
+
+    /** How many small things of the call had come when they were fetched the last time. */
+    private static String fetched = "";
 
     static final String RING = "ring";
     private static final String TALK = "call", MISSED = "missed";
@@ -158,6 +162,35 @@ final class Calls {
 
     static void command(Object... args) { WORK.execute(() -> run(args)); }
 
+    /** Something small to do together, for the other one. `then` learns whether it went. */
+    static void small(int what, byte[] b, java.util.function.Consumer<Boolean> then) {
+        WORK.execute(() -> {
+            boolean sent = false;
+            try {
+                sent = Core.json("call-small", what, b).optBoolean("sent");
+            } catch (Core.Problem e) {
+                // The call has ended in the meantime.
+            }
+            boolean is = sent;
+            MAIN.post(() -> then.accept(is));
+        });
+    }
+
+    /** Everything small that has come, for whoever shows it. Without the page it is gone. */
+    private static void smalls() {
+        try {
+            ByteBuffer in = ByteBuffer.wrap(Core.run("call-smalls"));
+            while (in.remaining() >= 3) {
+                int what = in.get(), size = in.getShort() & 0xffff;
+                byte[] b = new byte[Math.min(size, in.remaining())];
+                in.get(b);
+                MAIN.post(() -> { if (shows != null) shows.small(what, b); });
+            }
+        } catch (Core.Problem e) {
+            // The call has ended in the meantime.
+        }
+    }
+
     private static void run(Object... args) {
         try {
             Core.run(args);
@@ -231,6 +264,11 @@ final class Calls {
             sound.hold(held);
         }
         beside(s);
+        String came = id + " " + s.optInt("small");
+        if (s.optInt("small") > 0 && !came.equals(fetched)) {
+            fetched = came;
+            WORK.execute(Calls::smalls);
+        }
         if (CallStay.runs != null && is("talking")) CallStay.runs.shows();
         for (Seer x : new ArrayList<>(seers)) x.call(s);
     }

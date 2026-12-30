@@ -1,5 +1,6 @@
 //! What the two programs tell each other about the call. Notes arrive once and in order.
 
+use crate::small;
 use std::net::{IpAddr, SocketAddr};
 use suite_core::wire::{Reader, Writer};
 
@@ -64,6 +65,10 @@ pub enum Note {
     Sees(u16, u8),
     /// The voice from the other side arrives badly.
     Weak(bool),
+    /// The small things that the app on the other side knows (`small`).
+    Knows(Vec<u8>),
+    /// One of them, its kind and its content.
+    Small(u8, Vec<u8>),
     Unknown,
 }
 
@@ -102,6 +107,14 @@ impl Note {
                 w.byte(*each);
             }
             Note::Weak(on) => w.raw(&[13, (*on).into()]),
+            Note::Knows(all) => {
+                w.byte(14);
+                all.iter().take(small::KINDS).for_each(|k| w.byte(*k));
+            }
+            Note::Small(what, b) => {
+                w.raw(&[15, *what]);
+                w.raw(b);
+            }
             Note::Unknown => w.byte(0),
         }
         w.0
@@ -141,6 +154,16 @@ impl Note {
             Some(11) => flag(&mut r).map(Note::Held),
             Some(12) => r.array().map(|b| Note::Sees(u16::from_be_bytes(b), r.byte().unwrap_or(ALL).clamp(1, ALL))),
             Some(13) => flag(&mut r).map(Note::Weak),
+            Some(14) => {
+                let mut all = vec![];
+                for k in r.0.iter().take(small::KINDS) {
+                    if small::KNOWN.contains(k) && !all.contains(k) {
+                        all.push(*k);
+                    }
+                }
+                Some(Note::Knows(all))
+            }
+            Some(15) if r.0.len() <= small::MOST => r.byte().map(|what| Note::Small(what, r.0.to_vec())),
             _ => None,
         };
         note.unwrap_or(Note::Unknown)
@@ -206,6 +229,9 @@ mod tests {
             Note::Held(true),
             Note::Sees(540, 10),
             Note::Weak(false),
+            Note::Knows(vec![small::REACTION, small::DRAWING]),
+            Note::Small(small::REACTION, vec![5, 0, 0, 0, 9]),
+            Note::Small(2, vec![]),
         ] {
             assert_eq!(Note::read(&n.write()), n);
         }
@@ -216,6 +242,14 @@ mod tests {
         assert_eq!(Note::read(&[]), Note::Unknown);
         assert_eq!(Note::read(&[99, 1, 2]), Note::Unknown);
         assert_eq!(Note::read(&[7, 1]), Note::Unknown);
+        // Only what this app knows of the first 32, each of them once.
+        assert_eq!(Note::read(&[14]), Note::Knows(vec![]));
+        assert_eq!(Note::read(&[14, 9, 3, 3, 1, 0, 3]), Note::Knows(vec![3, 1]));
+        assert_eq!(Note::read(&[&[14][..], &[9; 32], &[1]].concat()), Note::Knows(vec![]));
+        assert_eq!(Note::read(&[15]), Note::Unknown);
+        let long = |n| Note::read(&[&[15, 2][..], &vec![0; n]].concat());
+        assert_eq!(long(299), Note::Small(2, vec![0; 299]));
+        assert_eq!(long(300), Note::Unknown);
     }
 
     #[test]

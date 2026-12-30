@@ -112,8 +112,11 @@ final class CallCamera {
 
     boolean isFront() { return front; }
 
+    /** How many quarters the picture that goes out has to be turned to stand upright. */
+    int turned() { return front ? (4 - held) % 4 : held; }
+
     /** Tells the other side how to turn the picture. Seen from the camera in front, the phone turns the other way. */
-    private void tell() { Calls.command("call-picture", 1, front ? (4 - held) % 4 : held); }
+    private void tell() { Calls.command("call-picture", 1, turned()); }
 
     void flip() {
         front = !front;

@@ -8,9 +8,11 @@ import android.app.RemoteAction;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.graphics.Matrix;
 import android.graphics.Outline;
+import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.media.AudioManager;
 import android.os.Build;
@@ -24,6 +26,7 @@ import android.view.ScaleGestureDetector;
 import android.view.TextureView;
 import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
 import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
@@ -59,7 +62,12 @@ public final class CallPage extends Activity implements Calls.Seer {
     private int seen = -1;
     private float near = 1;
     private ScaleGestureDetector pinch;
-    private Knob speaker, picture, flip, mute;
+    private Knob speaker, picture, flip, mute, together;
+    private CallFun fun;
+    /** The app has the camera and their picture now, for a game. */
+    private boolean handed;
+    /** The other one draws on one's own picture, so that one fills the screen and theirs is the small one. */
+    private boolean swapped;
     private CallCodec.Decoder decoder;
     private CallCamera camera;
     private JSONObject s = new JSONObject();
@@ -145,10 +153,15 @@ public final class CallPage extends Activity implements Calls.Seer {
             fit();
             return WindowInsets.CONSUMED;
         });
+        fun = new CallFun(this);
+        fun.ink.over(new Drawn());
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) v.post(this::fit);
         });
-        root.setOnClickListener(v -> show(knobs.getAlpha() < .5f || !hides()));
+        root.setOnClickListener(v -> {
+            if (fun.open()) fun.close();
+            else show(knobs.getAlpha() < .5f || !hides());
+        });
         root.setOnTouchListener((v, m) -> {
             pinch.onTouchEvent(m);
             // The second finger of a pinch isn't a tap.
@@ -179,6 +192,9 @@ public final class CallPage extends Activity implements Calls.Seer {
                 if (log != null) log.seen(t.getTimestamp());
             }
         });
+        theirs.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(18)); }
+        });
         root.addView(theirs, all());
         ownBox = new FrameLayout(this);
         ownBox.setOutlineProvider(new ViewOutlineProvider() {
@@ -207,6 +223,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         shade.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
             new int[] {0x88000000, 0, 0, 0x99000000}));
         root.addView(shade, all());
+        root.addView(fun.ink, all());
+        for (Sky k : fun.skies) root.addView(k, all());
 
         LinearLayout middle = Look.column(this);
         middle.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -237,6 +255,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
         knobs = Look.row(this);
         knobs.setGravity(Gravity.CENTER);
+        together = knob(knobs, R.drawable.i_spark, "React, play or draw", fun::tap);
         speaker = knob(knobs, R.drawable.i_speaker, "Speaker", this::speakers);
         picture = knob(knobs, R.drawable.i_video, "Camera", this::pictures);
         flip = knob(knobs, R.drawable.i_flip, "Switch camera", this::flips);
@@ -252,6 +271,9 @@ public final class CallPage extends Activity implements Calls.Seer {
         Look.press(zoom, Look.round(0x66303030, dp(24)), dp(24), () -> zoom(near < 1.95f ? 2 : 1));
         zoom.setAccessibilityDelegate(Look.BUTTON);
         root.addView(zoom, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+
+        root.addView(fun.tray, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        root.addView(fun.words, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
         asks = Look.row(this);
         asks.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
@@ -290,7 +312,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     private static FrameLayout.LayoutParams all() { return new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT); }
 
-    private abstract static class Place implements TextureView.SurfaceTextureListener {
+    abstract static class Place implements TextureView.SurfaceTextureListener {
         abstract void came(SurfaceTexture t);
 
         abstract void went();
@@ -368,7 +390,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         }
         if (over) films(false);
         else films(wants && !incoming && !now.optBoolean("held"));
-        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = talking && agreed && !waits && now.optBoolean("their_picture") && !now.optBoolean("their_waits");
+        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = !handed && talking && agreed && !waits && now.optBoolean("their_picture") && !now.optBoolean("their_waits");
         if (waits) Gauge.sent.rests();
         if (sees && theirs.getVisibility() != View.VISIBLE) {
             theirs.setAlpha(1);
@@ -385,11 +407,12 @@ public final class CallPage extends Activity implements Calls.Seer {
         }
         offers();
         if (camera != null) {
-            camera.little = talking && sees;
+            camera.little = talking && sees && !swapped;
             camera.rests(rests());
             ownBox.setVisibility(small || rests() ? View.GONE : View.VISIBLE);
         }
-        settle.go(talking && theirs.getVisibility() == View.VISIBLE ? 1 : 0);
+        fun.call(now);
+        arranges();
         paint();
         show(true);
         if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(small());
@@ -406,9 +429,173 @@ public final class CallPage extends Activity implements Calls.Seer {
         since = tries = 0;
         films(false);
         theirs.setVisibility(View.GONE);
+        fun.end();
         if (decoder != null) decoder.anew();
         // It was answered or taken back here, and without the camera.
         if (Calls.is("talking")) decided = true;
+    }
+
+    // -- what two do together
+
+    /** A game opens in the app, with both pictures at its top, and the call goes on. */
+    void plays() {
+        int n = s.optInt("n");
+        if (n == 0 || !Calls.is("talking")) return;
+        fun.end();
+        CallFaces.hand(of, camera != null, agreed);
+        handed = true;
+        // Both are free before the app takes them.
+        films(false);
+        theirs.setVisibility(View.GONE);
+        // Out and in again: its surface goes, and the decoder with it. The next time there is a new one.
+        int at = root.indexOfChild(theirs);
+        root.removeView(theirs);
+        root.addView(theirs, at);
+        // Or this page would go into the small window when the app comes.
+        if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(small());
+        startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", n).putExtra("play", true)
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION));
+    }
+
+    boolean pictured() { return theirs.getVisibility() == View.VISIBLE || camera != null && ownBox.getVisibility() == View.VISIBLE; }
+
+    /** The sheet has opened or closed. */
+    void funChanged() {
+        arranges();
+        paint();
+        show(true);
+    }
+
+    void small(int what, byte[] b) {
+        if (stopped || small || !Calls.is("talking") || s.optBoolean("held") || s.optBoolean("their_held")) return;
+        if (what == CallFun.REACTION) fun.came(b);
+        // Only on a picture that is there.
+        // Without points it takes something away, which is always right.
+        if (what == CallFun.DRAWING && b.length > 0 && (b.length == 3 || (b[0] == 1 ? camera != null : theirs.getVisibility() == View.VISIBLE))) fun.ink.came(b);
+    }
+
+    /** Which picture is large, after what is drawn or what is there has changed. */
+    private void arranges() {
+        boolean seen = theirs.getVisibility() == View.VISIBLE, mine = camera != null && ownBox.getVisibility() == View.VISIBLE;
+        if (!seen) fun.ink.clear(false);
+        if (camera == null) fun.ink.clear(true);
+        // Not while you draw yourself: the picture would move away under your finger.
+        boolean is = seen && mine && !fun.drawing() && fun.ink.theirs(true);
+        if (is != swapped) {
+            swapped = is;
+            if (camera != null) camera.little = !is && seen;
+            lays();
+            fill();
+        }
+        settle.go(Calls.is("talking") && seen && !swapped ? 1 : 0);
+        place();
+    }
+
+    /** Where their picture is: all of the screen, or the corner that one's own is in otherwise. */
+    private void lays() {
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) theirs.getLayoutParams(), o = (FrameLayout.LayoutParams) ownBox.getLayoutParams();
+        float[] to = swapped ? corner() : new float[2];
+        int w = swapped ? o.width : LayoutParams.MATCH_PARENT, h = swapped ? o.height : LayoutParams.MATCH_PARENT;
+        theirs.setTranslationX(to[0]);
+        theirs.setTranslationY(to[1]);
+        // It is drawn after one's own picture then, though it was there first.
+        ownBox.setTranslationZ(swapped ? -1 : 0);
+        theirs.setClipToOutline(swapped);
+        if (p.width == w && p.height == h) return;
+        p.width = w;
+        p.height = h;
+        theirs.setLayoutParams(p);
+    }
+
+    /** Where the two pictures are, and how a point of a picture is one of the screen. */
+    private final class Drawn implements CallInk.Pictures {
+        private final RectF r = new RectF();
+
+        /** The box in which one of them is seen. */
+        private boolean box(boolean mine, RectF to) {
+            if (mine) {
+                if (camera == null || ownBox.getVisibility() != View.VISIBLE || ownBox.getWidth() == 0) return false;
+                float f = ownBox.getScaleX(), w = ownBox.getWidth(), h = ownBox.getHeight();
+                float x = ownBox.getTranslationX() + w / 2, y = ownBox.getTranslationY() + h / 2;
+                to.set(x - w * f / 2, y - h * f / 2, x + w * f / 2, y + h * f / 2);
+                return true;
+            }
+            if (theirs.getVisibility() != View.VISIBLE || wide == 0) return false;
+            ViewGroup.LayoutParams p = theirs.getLayoutParams();
+            float x = theirs.getTranslationX(), y = theirs.getTranslationY();
+            to.set(x, y, x + (swapped ? p.width : root.getWidth()), y + (swapped ? p.height : root.getHeight()));
+            return true;
+        }
+
+        /** All of the picture, of which the screen may show only a part. */
+        private boolean whole(boolean mine, RectF to) {
+            if (!box(mine, to)) return false;
+            if (!mine) {
+                float pw = turn % 2 == 1 ? tall : wide, ph = turn % 2 == 1 ? wide : tall;
+                float in = Math.min(to.width() / pw, to.height() / ph), out = Math.max(to.width() / pw, to.height() / ph), f = in / out > .62f ? out : in;
+                float x = to.centerX(), y = to.centerY();
+                to.set(x - pw * f / 2, y - ph * f / 2, x + pw * f / 2, y + ph * f / 2);
+            }
+            return true;
+        }
+
+        /** Whether one's own picture is the one that fills the screen. */
+        private boolean large() { return swapped || theirs.getVisibility() != View.VISIBLE; }
+
+        /** Whether there is a second one in the corner. It is the one that doesn't fill the screen, and it lies on the other. */
+        private boolean corner() { return theirs.getVisibility() == View.VISIBLE && box(!large(), r); }
+
+        @Override public int under(float x, float y) {
+            boolean large = large();
+            if (corner() && r.contains(x, y)) return large ? 0 : 1;
+            return whole(large, r) && r.contains(x, y) ? large ? 1 : 0 : -1;
+        }
+
+        @Override public boolean clip(Canvas c, boolean mine) {
+            if (!box(mine, r)) return false;
+            c.clipRect(r);
+            if (mine == large() && corner()) c.clipOutRect(r);
+            return true;
+        }
+
+        /** Turns a point clockwise by quarters, in a picture that is 1 wide and high. */
+        private void turns(float[] p, int quarters) {
+            for (int k = quarters & 3; k > 0; k--) {
+                float x = p[0];
+                p[0] = 1 - p[1];
+                p[1] = x;
+            }
+        }
+
+        @Override public void toScreen(boolean mine, float[] p) {
+            if (mine && camera != null) {
+                // Back to the way the camera made it, mirrored like a mirror if it looks at you, and as the screen is turned.
+                turns(p, -camera.turned());
+                if (camera.isFront()) p[0] = 1 - p[0];
+                turns(p, -(getDisplay() == null ? 0 : getDisplay().getRotation()));
+            }
+            if (!whole(mine, r)) return;
+            p[0] = r.left + p[0] * r.width();
+            p[1] = r.top + p[1] * r.height();
+        }
+
+        @Override public void toPicture(boolean mine, float[] p) {
+            if (!whole(mine, r)) return;
+            p[0] = Look.clamp((p[0] - r.left) / r.width(), 0, 1);
+            p[1] = Look.clamp((p[1] - r.top) / r.height(), 0, 1);
+            if (mine && camera != null) {
+                turns(p, getDisplay() == null ? 0 : getDisplay().getRotation());
+                if (camera.isFront()) p[0] = 1 - p[0];
+                turns(p, camera.turned());
+            }
+        }
+
+        @Override public float across(boolean mine) { return whole(mine, r) ? r.width() : 0; }
+
+        @Override public void changed() {
+            arranges();
+            paint();
+        }
     }
 
     // -- what there is to decide
@@ -525,7 +712,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     /** How large their picture is here. They needn't send more, and nothing at all if nobody looks. */
     private void sees() {
-        if (!Calls.is("talking")) return;
+        if (handed || !Calls.is("talking")) return;
         int is = stopped || !agreed ? 0 : Math.min(root.getWidth(), root.getHeight());
         if (is == 0 && !stopped && agreed || is == seen) return;
         seen = is;
@@ -555,7 +742,6 @@ public final class CallPage extends Activity implements Calls.Seer {
     /** With the app lock, a call that comes in doesn't say who it is on a phone that lies around. */
     private boolean locked() { return Calls.is("incoming") && Calls.who(s).equals("Someone"); }
 
-    private boolean pictured() { return theirs.getVisibility() == View.VISIBLE || camera != null && ownBox.getVisibility() == View.VISIBLE; }
 
     void paint() {
         if (root == null || of.isEmpty()) return;
@@ -588,6 +774,9 @@ public final class CallPage extends Activity implements Calls.Seer {
         speaker.icon(way == null ? R.drawable.i_speaker : icon(way));
         speaker.setContentDescription("Sound: " + (way == null ? "Phone" : way.title()));
         lit(speaker, way != null && way.kind() != Route.Kind.EAR, over);
+        boolean waits = s.optBoolean("held") || s.optBoolean("their_held");
+        together.setVisibility(talking && !waits ? View.VISIBLE : View.GONE);
+        lit(together, fun.open(), over);
         zooms();
         picture.icon(wants ? R.drawable.i_video : R.drawable.i_video_off);
         picture.setContentDescription(wants ? "Turn the camera off" : "Turn the camera on");
@@ -676,6 +865,11 @@ public final class CallPage extends Activity implements Calls.Seer {
                 default -> "Call ended";
             };
         });
+        if (Calls.is("talking") && !s.optBoolean("held") && !s.optBoolean("their_held") && !s.optBoolean("gone")) {
+            String who = Calls.short_(s);
+            if (fun.drawing()) line.setText(fun.ink.onOwn() || theirs.getVisibility() != View.VISIBLE ? "Drawing on yourself" : "Drawing on " + who);
+            else if (fun.ink.theirs(false)) line.setText(who + " is drawing" + (fun.ink.theirs(true) ? " on you" : ""));
+        }
         if (Calls.is("talking")) {
             CallSound sound = Calls.sound();
             if (sound != null && sound.failed) more = "The microphone or the speaker is in use by another app.";
@@ -711,9 +905,11 @@ public final class CallPage extends Activity implements Calls.Seer {
         boolean over = pictured();
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) top.getLayoutParams();
         int h = root.getHeight(), side = dp(24);
-        // Five of them don't fit next to each other on every screen as large as they should be.
-        int room = root.getWidth() - bars.left - bars.right - dp(12), one = room <= 0 ? dp(58) : Math.min(dp(58), room / 5 - dp(4)),
-            gap = Math.max(dp(2), Math.min(dp(7), (room / 5 - one) / 2));
+        // They don't fit next to each other on every screen as large as they should be.
+        int shown = 0;
+        for (int i = 0; i < knobs.getChildCount(); i++) if (knobs.getChildAt(i).getVisibility() == View.VISIBLE) shown++;
+        int each = (root.getWidth() - bars.left - bars.right - dp(12)) / Math.max(5, shown), one = each <= 0 ? dp(58) : Math.min(dp(58), each - dp(4)),
+            gap = Math.max(dp(2), Math.min(dp(7), (each - one) / 2));
         int keys = one + dp(flat() ? 14 : 30);
         if (asks.getVisibility() == View.VISIBLE) {
             asks.measure(View.MeasureSpec.makeMeasureSpec(root.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
@@ -761,8 +957,28 @@ public final class CallPage extends Activity implements Calls.Seer {
             }
             corner(false);
         }
+        // The words don't run under the small picture in a corner above them. As much is left free on the other side, so that they stay in the middle.
+        boolean beside = over && !small && !low && (camera != null && ownBox.getVisibility() == View.VISIBLE);
+        int free = beside ? Math.max(0, o.width + dp(14 + 6) + Math.max(bars.left, bars.right) - side) : 0;
+        for (TextView v : new TextView[] {name, line, hint}) {
+            // What doesn't fit between them like this has the whole of the other side, and is a little off the middle then.
+            boolean tight = free > 0 && v.getPaint().measureText(v.getText().toString()) > root.getWidth() - 2 * (side + free);
+            int l = tight && !left ? 0 : free, r = tight && left ? 0 : free;
+            if (v.getPaddingLeft() != l || v.getPaddingRight() != r) v.setPadding(l, v.getPaddingTop(), r, v.getPaddingBottom());
+        }
+        // What was chosen, and a reaction in words, stand above the buttons.
+        for (View v : new View[] {fun.tray, fun.words}) {
+            FrameLayout.LayoutParams k = (FrameLayout.LayoutParams) v.getLayoutParams();
+            int below = bars.bottom + dp(flat() ? 14 : 30) + one + dp(v == fun.words && fun.open() ? 156 : 12);
+            int wide_ = v == fun.tray && fun.sheet() ? Math.min(dp(380), root.getWidth() - dp(32)) : LayoutParams.WRAP_CONTENT;
+            if (k.bottomMargin == below && k.width == wide_) continue;
+            k.bottomMargin = below;
+            k.width = wide_;
+            v.setLayoutParams(k);
+        }
         own.post(this::mirror);
         sees();
+        lays();
         fill();
         place();
     }
@@ -784,7 +1000,8 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     /** The other one fills the screen if not too much is cut off by that, and is seen whole otherwise. */
     private void fill() {
-        int w = root.getWidth(), h = root.getHeight();
+        ViewGroup.LayoutParams box = theirs.getLayoutParams();
+        int w = swapped ? box.width : root.getWidth(), h = swapped ? box.height : root.getHeight();
         if (w == 0 || wide == 0) return;
         boolean across = turn % 2 == 1;
         float pw = across ? tall : wide, ph = across ? wide : tall;
@@ -796,6 +1013,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         m.postTranslate(w / 2f, h / 2f);
         theirs.setTransform(m);
         theirs.invalidate();
+        fun.ink.invalidate();
     }
 
     private float[] corner() {
@@ -828,6 +1046,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         ownBox.setTranslationY(y0 + (y.now() - y0) * v);
         ownBox.setElevation(0);
         ownBox.invalidateOutline();
+        fun.ink.invalidate();
     }
 
     /** It goes with the finger, and into the corner that it is thrown at. */
@@ -867,6 +1086,8 @@ public final class CallPage extends Activity implements Calls.Seer {
                     float[] to = corner();
                     x.go(to[0], vx, null);
                     y.go(to[1], vy, null);
+                    // The words make room for it, or take it back.
+                    root.post(CallPage.this::fit);
                 }
                 default -> { }
             }
@@ -876,10 +1097,10 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     // -- the controls come and go
 
-    private boolean hides() { return Calls.is("talking") && theirs.getVisibility() == View.VISIBLE; }
+    private boolean hides() { return !handed && Calls.is("talking") && theirs.getVisibility() == View.VISIBLE; }
 
     /** As long as there is something to decide, it stays in view. */
-    private boolean asks() { return offer.getChildCount() > 0 && !offered.startsWith("beside"); }
+    private boolean asks() { return offer.getChildCount() > 0 && !offered.startsWith("beside") || fun.open(); }
 
     private final Runnable away = () -> { if (hides()) show(false); };
 
@@ -974,7 +1195,8 @@ public final class CallPage extends Activity implements Calls.Seer {
     private boolean rests() { return s.optBoolean("waits"); }
 
     private void films(boolean on) {
-        boolean may = on && !stopped;
+        // Not again while the app has it: it would say "no picture" when it goes, after the app has said that there is one.
+        boolean may = on && !stopped && !handed;
         if (may && camera == null) {
             ownBox.setVisibility(small || rests() ? View.GONE : View.VISIBLE);
             Look.rise(own, 0);
@@ -1024,6 +1246,10 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     @Override public void onBackPressed() {
         if (Calls.is("incoming")) return;
+        if (fun.open()) {
+            fun.close();
+            return;
+        }
         if (hides()) enterPictureInPictureMode(small());
         else if (!moveTaskToBack(true)) super.onBackPressed();
     }
@@ -1034,6 +1260,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         CallLog.tell(is ? "small" : "large");
         Calls.moves();
         ownBox.setVisibility(is || camera == null || rests() ? View.GONE : View.VISIBLE);
+        if (is) fun.end();
+        arranges();
         paint();
         show(!is);
         // Closed with the cross, and not opened again.
@@ -1049,6 +1277,11 @@ public final class CallPage extends Activity implements Calls.Seer {
         super.onStart();
         stopped = false;
         Calls.page = true;
+        if (handed) {
+            handed = false;
+            CallFaces.back();
+            seen = -1;
+        }
         if (Calls.is("talking") || Calls.is("calling") || Calls.is("rings")) Calls.CallStay.begin(this);
         call(Calls.now());
     }
@@ -1057,9 +1290,11 @@ public final class CallPage extends Activity implements Calls.Seer {
     @Override protected void onStop() {
         super.onStop();
         stopped = true;
-        Calls.page = false;
+        if (!handed) Calls.page = false;
         sees();
         films(false);
+        fun.end();
+        arranges();
     }
 
     @Override protected void onDestroy() {

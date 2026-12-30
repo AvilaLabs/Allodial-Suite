@@ -1,5 +1,6 @@
 package org.avilalabs.allodialmessages;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.Canvas;
@@ -22,7 +23,6 @@ final class Sky extends View {
     static final int[] LONG = {0, 0, 0, 0, 0, 5200, 4600, 5200, 3600, 3000, 3000, 3600};
     private static final int[] COLORS = {0xff1d8a72, 0xff63c2a8, 0xffe6b84a, 0xff5a86c4, 0xffb79be0, 0xffe0705f};
 
-    private final MainActivity on;
     private final float d;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), q = new Paint(Paint.ANTI_ALIAS_FLAG), hole = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -37,10 +37,11 @@ final class Sky extends View {
     private long began;
     private Beams beams;
     private View lit;
+    /** How dark it gets for fireworks. */
+    float dusk = .88f;
 
-    Sky(MainActivity on) {
+    Sky(Context on) {
         super(on);
-        this.on = on;
         d = on.getResources().getDisplayMetrics().density;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         hole.setBlendMode(BlendMode.DST_OUT);
@@ -62,8 +63,29 @@ final class Sky extends View {
         getLocationInWindow(here);
         from.set(0, 0, b.getWidth(), b.getHeight());
         from.offset(at[0] - here[0] + b.getX(), at[1] - here[1] + b.getY());
-        this.kind = kind;
         lit = b;
+        if (kind == HEART) of.beat();
+        if (kind == ECHO) {
+            echo = Bitmap.createBitmap(Math.max(1, b.getWidth() + dp(16)), Math.max(1, Math.min(b.getHeight() + dp(16), dp(500))), Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(echo);
+            c.translate(dp(8), dp(8));
+            b.draw(c);
+        }
+        begins(kind);
+    }
+
+    /** Over a call, where there is no message: balloons, confetti, fireworks or a heart, which begins at `at`. */
+    void go(int kind, RectF at) {
+        stop();
+        if (!Look.moves() || kind != BALLOONS && kind != CONFETTI && kind != FIREWORKS && kind != HEART) return;
+        from.set(at);
+        begins(kind);
+    }
+
+    boolean busy() { return kind != 0 && System.nanoTime() - began < LONG[kind] * 1_000_000L; }
+
+    private void begins(int kind) {
+        this.kind = kind;
         int n = switch (kind) {
             case BALLOONS -> 16;
             case CONFETTI -> 170;
@@ -79,14 +101,7 @@ final class Sky extends View {
             for (int i = 0; i < COLORS.length; i++) shaders[i] = new RadialGradient(-.32f, -.42f, 1.75f, new int[] {
                 Look.mix(COLORS[i], -1, .62f), COLORS[i], Look.mix(COLORS[i], 0xff000000, .3f)}, new float[] {0, .42f, 1}, Shader.TileMode.CLAMP);
         }
-        if (kind == ECHO) {
-            echo = Bitmap.createBitmap(Math.max(1, b.getWidth() + dp(16)), Math.max(1, Math.min(b.getHeight() + dp(16), dp(500))), Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(echo);
-            c.translate(dp(8), dp(8));
-            b.draw(c);
-        }
         if (kind == LASERS && Build.VERSION.SDK_INT >= 33) beams = new Beams();
-        if (kind == HEART) of.beat();
         began = System.nanoTime();
         invalidate();
     }
@@ -201,7 +216,7 @@ final class Sky extends View {
 
     private void fireworks(Canvas c, float t, float all) {
         float w = getWidth(), h = getHeight();
-        night(c, .88f * ease(t, 0, .5f) * (1 - ease(t, all - .7f, all)));
+        night(c, dusk * ease(t, 0, .5f) * (1 - ease(t, all - .7f, all)));
         q.setStyle(Paint.Style.STROKE);
         q.setStrokeCap(Paint.Cap.ROUND);
         p.setStyle(Paint.Style.FILL);
