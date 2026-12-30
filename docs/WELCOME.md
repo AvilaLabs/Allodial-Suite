@@ -53,7 +53,7 @@ the pages to click through all read that file, so a change there is a change in 
 **In Drive.** Built.
 
 > **Private file storage**
-> No account needed. You sign in to every Allodial app with one key that only you have.
+> No email or password needed. You sign in to every Allodial app with one key that only you have.
 > - **I've used an Allodial app before.** Sign in with the same key
 > - **I'm new.** Create your key
 >
@@ -65,10 +65,12 @@ keys. People know whether they've used an app before. They may not know whether 
 **In Messages.** Built.
 
 > **Private messages**
-> No account and no phone number. You sign in to every Allodial app with one key that only you have.
+> No email and no phone number. You sign in to every Allodial app with one key that only you have.
 > - **I've used an Allodial app before.** Sign in with the same key
 > - **I'm new.** Create your key
 > - **I have an invitation.** Scan or paste it
+>
+> To message people, you'll need an invitation or a server code.
 
 Whoever begins with an invitation gets the key after the names. For everybody else the next page comes once the key is there.
 
@@ -148,6 +150,8 @@ Built.
 > - **On a signing device.** A separate device that's never online
 >
 > For long-term security, use a signing device.
+
+Messages doesn't work with a signing device yet, so there the only way is **Create my key**, without the question. It tells about signing devices after the key is there.
 
 The cost has the first line of the page, in bright letters, and nobody gets to a key without it. All of this page has to be on the screen at normal letter
 size, on a small phone too. The simple way is the first of the two, because no signing device is recommended yet for a key that matters. That can change

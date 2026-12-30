@@ -42,10 +42,11 @@ const FIRST = {
     "body": [
       { "strong": "You write them on paper. No one can reset them." },
       { "text": "If you lose the paper and your devices, you lose everything the key opens. We can’t recover it for you." },
-      { "ask": "Where do you want to create it?" },
-      { "way": "On this {here}", "text": "Quick start. You’ll need a pen and paper", "does": "make" },
-      { "way": "On a signing device", "text": "A separate device that’s never online", "does": "signer" },
-      { "note": "For long-term security, use a signing device." }
+      { "ask": "Where do you want to create it?", "only": "Drive" },
+      { "way": "On this {here}", "text": "Quick start. You’ll need a pen and paper", "does": "make", "only": "Drive" },
+      { "way": "Create my key", "text": "You’ll need a pen and paper", "does": "make", "only": "Messages" },
+      { "way": "On a signing device", "text": "A separate device that’s never online", "does": "signer", "only": "Drive" },
+      { "note": "For long-term security, use a signing device.", "only": "Drive" }
     ]
   },
 

@@ -14,13 +14,13 @@ await live('forged', 7421, async (w) => {
   await w.until('it asks whose key that is', async () => /Did your own Allodial Key answer/.test(await says(a))); await a.shot('forged-first'); await sleep(1500);
   w.check('nothing is written down before', [await notes(a), stored() - before, await a.js('S.ready||false')].join() === '0,0,false', [await notes(a), stored() - before]);
   for (const x of ['real.nextKey(null)', 'real.keys.again()']) w.check(`${x.slice(0, 15)} doesn’t get around it`, /confirm the key first/.test(await fails(a, x)), await fails(a, x));
-  await a.load(); await w.until('it starts over if the window is closed', async () => /No account needed/.test(await says(a)));
+  await a.load(); await w.until('it starts over if the window is closed', async () => /No email or password needed/.test(await says(a)));
   await give(A, a, 'Use Allodial Key', forger, 0); await w.until('and asks again', async () => /Did your own/.test(await says(a))); await a.unwatched(() => a.click(a.text('No, or', 'dialog'), { wait: 900 }));
-  await w.until('a no forgets it', async () => /No account needed/.test(await says(a))); w.check('altogether', await notes(a) === 0 && stored() === before);
+  await w.until('a no forgets it', async () => /No email or password needed/.test(await says(a))); w.check('altogether', await notes(a) === 0 && stored() === before);
   // files of the forger, so that there is something under that key
   const [X, x] = await start(forger, 0); await sure(x); await x.add([['Welcome.txt', 'hello']]); await x.safe(); before = stored();
   await give(A, a, 'Use Allodial Key', forger, 0); await w.until('planted files are shown and not taken for granted', async () => { const s = await says(a); return /Are these your files/.test(s) && s.includes('Welcome.txt'); }); await a.shot('forged-planted');
-  w.check('still nothing written', await notes(a) === 0 && stored() === before); await a.unwatched(() => a.click(a.text('No, they', 'dialog'), { wait: 900 })); await w.until('that is a no as well', async () => /No account needed/.test(await says(a)));
+  w.check('still nothing written', await notes(a) === 0 && stored() === before); await a.unwatched(() => a.click(a.text('No, they', 'dialog'), { wait: 900 })); await w.until('that is a no as well', async () => /No email or password needed/.test(await says(a)));
   // a no in Allodial Key
   await toApp(a); url = await asked(a); await bring(A, new URL(url).searchParams.get('return') + '#allodial-key=denied'); await w.until('it hears of a no', async () => /declined in Allodial Key/.test(await says(a))); await a.shot('forged-denied');
   // Anybody could have sent that, so the answer to the same question still counts.

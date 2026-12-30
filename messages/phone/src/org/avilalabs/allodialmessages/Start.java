@@ -341,11 +341,12 @@ final class Start extends Page {
         lost = has = false;
         LinearLayout c = page();
         title(c, "Private messages", 28);
-        text(c, "No account and no phone number. You sign in to every Allodial app with one key that only you have.");
+        text(c, "No email and no phone number. You sign in to every Allodial app with one key that only you have.");
         gap(c);
         way(c, "I’ve used an Allodial app before", "Sign in with the same key", () -> go(Ask.can(on, Kin.DRIVE) ? this::mine : this::have));
         way(c, "I’m new", "Create your key", this::first);
         way(c, "I have an invitation", "Scan or paste it", () -> go(this::bring));
+        note(c, "To message people, you’ll need an invitation or a server code.");
         TextView t = note(c, "This is an early version that hasn’t had an outside review.");
         // Only a build for testing goes on to the page with the test words.
         if ((on.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
@@ -370,7 +371,6 @@ final class Start extends Page {
         });
         way(c, "I have a server code", "Then you can invite people yourself", () -> go(this::server));
         note(c, "No invitation yet? Ask someone who uses Allodial Messages to send you one.");
-        ends(c, null, null);
         return c;
     }
 
@@ -899,6 +899,8 @@ final class Start extends Page {
         has = true;
         if (draft.code.isEmpty() || draft.name.isEmpty()) {
             busy = false;
+            // Nothing leads back to the words from here, as the page before has said.
+            if (draft.code.isEmpty()) steps.clear();
             go(draft.code.isEmpty() ? this::connect : this::names);
             return;
         }

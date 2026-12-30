@@ -20,7 +20,7 @@ export async function begin({ gone = async () => {}, press, type, noKeys, screen
   await press('I’m new', 5500); await sees('it says what a key is', 'An account you own'); await picture('one');
   await press('Next', 5500); await sees('and that any website can accept it', 'One key for any website'); await picture('sites');
   await press('Next', 2500); await sees('and that no one can reset it', 'You write them on paper. No one can reset them.'); await picture('reset');
-  await press('On this phone', 4500); await sees('the words are the key', 'These 12 words are your key'); await picture('words');
+  await press('Create my key', 4500); await sees('the words are the key', 'These 12 words are your key'); await picture('words');
   const mine = [];
   for (const m of screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean)) mine[m[1] - 1] = m[2];
   await press('I wrote it down', 1500); await picture('prove');
