@@ -464,7 +464,7 @@ The session above has the steps for measuring.
 
 ### Doing something together
 
-None of this is built yet. One new button in the call opens all of it. Everything runs on the two phones and goes only over the call, sealed like the voice, and none of it needs a library. They come in this order:
+*React* and *Draw* are built. The others aren't yet. One new button in the call opens all of it. Everything runs on the two phones and goes only over the call, sealed like the voice, and none of it needs a library. They come in this order:
 
 | | How it works | What it costs |
 |---|---|---|
@@ -487,7 +487,7 @@ For all of them:
 
 #### How small things travel in a call
 
-This is planned and not built. *React* and *Play* need it. *Watch together* and the photo would use it as it is. *Draw* needs more of them to look alive, so it gets an allowance of its own.
+This is built, and `calls/src/small.rs` has the numbers. *React* and *Play* need it. *Watch together* and the photo would use it as it is. *Draw* needs more of them to look alive, so it gets an allowance of its own.
 
 A call already has notes: that somebody turned off the microphone, or hung up. They are numbered, sent again until the other side has confirmed them, and read in order. A small thing becomes one more kind of note, with a byte for what it is and its content.
 
@@ -495,6 +495,8 @@ A call already has notes: that somebody turned off the microphone, or hung up. T
 - **Rate.** At most four a second and 1 KB a second, with room for two seconds at once. At most four may wait for a confirmation, and the next one isn't taken until then. So a note that hangs up or turns off the microphone never waits behind more than four of them, and never finds the row full. A voice call takes about 62 kbit/s with everything around it. This adds 8 at most, and is counted with the rest that the call sends.
 - **Drawing.** Ten a second of at most 100 bytes while a finger is down, and at most ten unconfirmed. When a line gets bad, the drawing gives way first, then the picture, and the voice last. With a queue of more than 100 ms, or while the other side says that the voice arrives badly, it is three a second with fewer points in each line. What can't be sent within a second is left out.
 - **What arrives is counted as well**, since a changed program could send any amount. The receiver allows twice as much and throws away the rest without a word. The call goes on. It never shows more than three reactions at once.
+- **What a drawing is.** One byte for whose picture it is (0 the sender's, 1 the receiver's), one for the line, one for the color (0 white, 1 yellow, 2 red, 3 green, 4 blue), and up to 24 points of two numbers with two bytes each. A point is where it lies across and down in the picture as it was sent, upright and not mirrored, so it is at the same place on both phones. The phone keeps at most 64 lines and 4,000 points, and nothing of them after they have faded. There is no way yet to take a line back or to wipe all.
+- **A note that is lost.** Notes are read in order, and one that comes before its turn isn't kept. With drawings ten a second, one lost note would hold up all after it again and again, also that somebody hung up. So as long as a small thing waits to be confirmed, all that wait are sent again together, in one packet if they fit, when the oldest is due and as soon as there is something else to say.
 - **Age.** A reaction carries the second of the call in which it was made. After a gap in the network it is thrown away if it is older than three seconds. A move has no age, since it is right at any time.
 - **What the host sees.** It can't read any of it. In a call with voice alone, a packet that is longer than the others would show that something was tapped. So a reaction is filled up to the size of a small note, and a move to 300 bytes. That a game is being played can still be guessed from that.
 
@@ -518,6 +520,17 @@ says nothing, and then:
 2. Two different copies of a move never leave two different boards that both look fine.
 3. A list with unknown kinds, and one of any length, changes nothing but what both sides know.
 4. How long it takes until the other side notices that somebody hung up, with the row full of drawings and 5 % of the packets lost. It is measured in the simulator.
+
+**What test 4 gave,** with 300 calls each and drawings from both sides ten times a second, in milliseconds:
+
+| One way | | In the middle | 95 of 100 | 99 of 100 | Longest |
+|---|---|---|---|---|---|
+| 40 ms | without drawings | 52 | 186 | 193 | 325 |
+| | with drawings | 52 | 188 | 192 | 195 |
+| 200 ms | without drawings | 208 | 823 | 830 | 1,447 |
+| | with drawings | 209 | 823 | 828 | 1,451 |
+
+The 95th of 100 sits where the 5 lost of 100 begin, so it falls on one side or the other by chance. Over 1,000 calls, 4 to 6 in 100 were late, with drawings and without. Before the notes that wait were sent together, the middle was 185 ms with drawings and 51 ms without.
 
 
 **Left out: reactions by gesture.** Finding hands in a picture takes a network of several megabytes that runs all the time. In FaceTime they also go off when nobody meant them to, and people who use it for serious talks ask how to turn them off.
@@ -550,7 +563,7 @@ says nothing, and then:
 | The page for a computer finds out by itself which size it manages | built. Tried with headless Brave on a laptop without video hardware that was busy with other work. With one page and somebody who sends its pictures back, 23 to 29 pictures a second, longest gap 224 ms. With two pages at once and three to five times as many programs waiting as there are processors, 14 a second at 180 lines, and gaps of up to 0.5 s |
 | A part of the phone fails and begins again | built, tried in an emulator with failures made on purpose. Not seen on a phone |
 | Somebody who only sends back what comes | built, tried between two programs and with the emulator |
-| Doing something together | designed |
+| Doing something together | React and Draw built, tried in the simulator and in an emulator. The rest is designed |
 | Going directly | built, tried in the simulator only |
 | Going over the protected connection where UDP is blocked | built, tried between two programs |
 

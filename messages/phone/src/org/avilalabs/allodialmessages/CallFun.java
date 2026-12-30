@@ -16,14 +16,16 @@ import org.json.JSONObject;
  */
 final class CallFun {
     /** The kinds, as in calls/src/small.rs. */
-    static final int REACTION = 1;
-    private static final int CLOSED = 0, SHEET = 1, REACT = 2;
+    static final int REACTION = 1, DRAWING = 3;
+    private static final int CLOSED = 0, SHEET = 1, REACT = 2, DRAW = 3;
     private static final int[] SENT = {Sky.HEART, Sky.BALLOONS, Sky.CONFETTI, Sky.FIREWORKS};
     private static final int[] SIGNS = {R.drawable.i_r_heart, R.drawable.i_r_balloon, R.drawable.i_r_confetti, R.drawable.i_r_firework};
     private static final String[] NAMES = {"a heart", "balloons", "confetti", "fireworks"};
+    private static final String[] INKS = {"White", "Yellow", "Red", "Green", "Blue"};
 
     private final CallPage on;
-    /** Up to three reactions over the pictures. */
+    /** The lines, and up to three reactions over the pictures. */
+    final CallInk ink;
     final Sky[] skies = new Sky[3];
     /** The sheet, or what was chosen from it. */
     final LinearLayout tray;
@@ -36,6 +38,7 @@ final class CallFun {
 
     CallFun(CallPage on) {
         this.on = on;
+        ink = new CallInk(on);
         for (int i = 0; i < skies.length; i++) {
             skies[i] = new Sky(on);
             // The faces stay in view, also with all three at once.
@@ -55,6 +58,8 @@ final class CallFun {
 
     boolean open() { return open != CLOSED; }
 
+    boolean drawing() { return open == DRAW; }
+
     boolean sheet() { return open == SHEET; }
 
     /** The button beside the others. */
@@ -65,6 +70,7 @@ final class CallFun {
     /** The call has ended, or the page or the call isn't there to be looked at anymore. Nothing of it is kept. */
     void end() {
         close();
+        ink.clear();
         for (Sky k : skies) k.stop();
         words.removeCallbacks(gone);
         words.setVisibility(View.GONE);
@@ -86,6 +92,7 @@ final class CallFun {
     private void opens(int what) {
         if (open == what) return;
         open = what;
+        ink.draws(what == DRAW);
         built = "";
         if (what == CLOSED) {
             tray.removeAllViews();
@@ -95,7 +102,11 @@ final class CallFun {
     }
 
     private void build() {
-        String is = open + " " + knows(REACTION);
+        if (open == DRAW && (!knows(DRAWING) || !on.pictured())) {
+            opens(SHEET);
+            return;
+        }
+        String is = open + " " + knows(REACTION) + knows(DRAWING) + on.pictured() + (open == DRAW ? ink.color : 0);
         if (is.equals(built)) return;
         built = is;
         tray.removeAllViews();
@@ -104,7 +115,8 @@ final class CallFun {
         int pad = Look.dp(on, open == SHEET ? 14 : 6);
         row.setPadding(pad, pad, pad, pad);
         if (open == SHEET) sheet(row);
-        else reactions(row);
+        else if (open == REACT) reactions(row);
+        else colors(row);
         tray.addView(row, new LinearLayout.LayoutParams(open == SHEET ? LayoutParams.MATCH_PARENT : LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         tray.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, open == SHEET ? 26 : 34)));
         tray.setVisibility(View.VISIBLE);
@@ -114,6 +126,9 @@ final class CallFun {
         String who = Calls.short_(s);
         if (knows(REACTION)) thing(row, R.drawable.i_smile, "React", () -> opens(REACT));
         else why(row, who + "'s app is too old for reactions.");
+        if (!knows(DRAWING)) why(row, who + "'s app is too old for drawing.");
+        else if (!on.pictured()) why(row, "Turn on a camera to draw.");
+        else thing(row, R.drawable.i_edit, "Draw", () -> opens(DRAW));
     }
 
     private void thing(LinearLayout row, int icon, String says, Runnable tap) {
@@ -155,6 +170,27 @@ final class CallFun {
             Look.press(v, Look.round(0, Look.dp(on, 28)), Look.dp(on, 28), () -> react(which, name));
             Look.gives(v);
             row.addView(v, new LinearLayout.LayoutParams(Look.dp(on, 64), Look.dp(on, 52)));
+        }
+    }
+
+    private void colors(LinearLayout row) {
+        for (int i = 0; i < CallInk.COLORS.length; i++) {
+            int color = i;
+            View dot = new View(on);
+            boolean is = ink.color == i;
+            android.graphics.drawable.GradientDrawable d = Look.round(CallInk.COLORS[i], Look.dp(on, 20));
+            d.setStroke(Look.dp(on, 1), 0x40808080);
+            int in = Look.dp(on, is ? 7 : 12);
+            dot.setBackground(new android.graphics.drawable.InsetDrawable(d, in));
+            dot.setContentDescription(INKS[i]);
+            dot.setSelected(is);
+            dot.setAccessibilityDelegate(Look.BUTTON);
+            dot.setOnClickListener(v -> {
+                Look.tick(v);
+                ink.color = color;
+                build();
+            });
+            row.addView(dot, new LinearLayout.LayoutParams(Look.dp(on, 52), Look.dp(on, 52)));
         }
     }
 
