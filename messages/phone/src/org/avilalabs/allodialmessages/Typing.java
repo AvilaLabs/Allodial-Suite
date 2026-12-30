@@ -154,7 +154,6 @@ final class Typing extends LinearLayout {
 
     /** Whatever comes or goes above, the letters stay under the fingers. So a page that doesn't fit moves at the top. */
     void keep(LinearLayout page) {
-        if (asked != null) return;
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (ob > ot && b - t != ob - ot && page.getParent() instanceof ScrollView s) s.scrollTo(0, b - t);
         });
