@@ -66,7 +66,8 @@ try {
   console.log('\nThe buttons of the notification');
   sh('input keyevent HOME'); await sleep(1000); sh('cmd statusbar expand-notifications'); await sleep(1500); await picture('13-notification');
   // The clock in it never stands still for a second, and without that the tool that reads the screen gives nothing. So these are places.
-  const mutes = () => sh('input tap 270 455');
+  // The buttons were seen from 400 to 447. A touch at 455 went past them once, though it had met them before.
+  const mutes = () => sh('input tap 270 438');
   mutes(); await until('he sees that the microphone is off', async () => (await his()).their_muted === true);
   await sleep(1200); await picture('14-muted');
   mutes(); await until('and that it is on again', async () => (await his()).their_muted === false); sh('cmd statusbar collapse'); await sleep(800);
@@ -90,7 +91,7 @@ try {
       n = find('Recent calls');
       if (n && clear(n) && n.top === was) return true;
       was = n ? n.top : -1;
-      if (!n || !clear(n)) { sh('input swipe 270 800 270 500 400'); await sleep(600); }
+      if (!n) { sh('input swipe 270 900 270 400 300'); await sleep(600); } else if (!clear(n)) { sh('input swipe 270 800 270 600 400'); await sleep(600); }
       return false;
     });
     console.log(`     the line is from ${n?.top} to ${n?.low}`);
