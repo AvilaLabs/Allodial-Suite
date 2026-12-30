@@ -11,6 +11,8 @@ pub mod disk;
 #[cfg(unix)]
 pub mod guard;
 #[cfg(unix)]
+pub mod meet;
+#[cfg(unix)]
 pub mod near;
 #[cfg(unix)]
 pub mod places;
@@ -18,6 +20,8 @@ pub mod places;
 pub mod server;
 #[cfg(unix)]
 pub mod till;
+#[cfg(unix)]
+pub mod ws;
 
 use std::sync::Arc;
 use suite_core::crypto::Key;

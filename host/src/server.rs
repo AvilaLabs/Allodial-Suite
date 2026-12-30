@@ -179,7 +179,7 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
     })
 }
 
-fn answer(out: &mut TcpStream, status: &str, body: &[u8]) -> std::io::Result<()> {
+pub(crate) fn answer(out: &mut TcpStream, status: &str, body: &[u8]) -> std::io::Result<()> {
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",
         body.len()
@@ -187,7 +187,7 @@ fn answer(out: &mut TcpStream, status: &str, body: &[u8]) -> std::io::Result<()>
     out.write_all(&[head.as_bytes(), body].concat())
 }
 
-fn give(out: &mut TcpStream, g: &Given) -> std::io::Result<()> {
+pub(crate) fn give(out: &mut TcpStream, g: &Given) -> std::io::Result<()> {
     let head = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nContent-Security-Policy: {}\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\n\
@@ -252,6 +252,10 @@ pub(crate) struct Head {
     host: String,
     /// What the browser says about where the request came from, if it is one that says so.
     site: Option<String>,
+    /// The key of a browser that wants a WebSocket.
+    pub socket: Option<String>,
+    /// Whom a program in front of this one speaks for.
+    pub forwarded: Option<String>,
 }
 
 impl Head {
@@ -268,6 +272,11 @@ impl Head {
 }
 
 impl Head {
+    /// A page can open a WebSocket to anywhere, and its browser says where the page is from. Programs don't say anything.
+    pub fn is_same_site(&self) -> bool {
+        self.origin.as_ref().is_none_or(|o| o.split_once("://").is_some_and(|o| o.1 == self.host))
+    }
+
     /// Only for a page that a browser got from here. It has to say so, which no page of somebody else can.
     fn is_our_page(&self) -> bool {
         self.origin.is_some() && self.is_from_here(true) && self.site.as_deref().is_none_or(|s| s == "same-origin")
@@ -288,6 +297,9 @@ pub(crate) fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
                 "origin" => head.origin = Some(value.trim().to_string()),
                 "sec-fetch-site" => head.site = Some(value.trim().to_string()),
                 "host" => head.host = value.trim().to_string(),
+                "sec-websocket-key" => head.socket = Some(value.trim().to_string()),
+                // Whoever asks can write something there too, and only the last one is from the program in front.
+                "x-forwarded-for" => head.forwarded = value.rsplit(',').next().map(|v| v.trim().to_string()),
                 _ => {}
             }
         }
