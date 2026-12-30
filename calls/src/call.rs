@@ -207,7 +207,7 @@ pub struct Call {
     /// What the person here wants: to be seen, how it is turned, and how many lines of theirs somebody looks at.
     films: (bool, u8),
     looks: Option<u16>,
-    /// How much of the voice was made up and played when the step changed the last time.
+    /// How much of the voice was made up, and how much there was, when the step changed the last time.
     since_step: (u64, u64),
     /// How much of it was made up because of this phone, as it was counted the last time.
     ours: u64,
@@ -660,8 +660,8 @@ impl Call {
         if other {
             let by = if self.strain.by > 0 { format!(", up to {} ms", self.strain.by / MS) } else { String::new() };
             // Without this nobody could tell afterwards whether it was the pictures or the phone.
-            let (made, played) = (self.ear.made - self.since_step.0, self.ear.played - self.since_step.1);
-            self.since_step = (self.ear.made, self.ear.played);
+            let (made, played) = (self.ear.made - self.since_step.0, self.ear.all() - self.since_step.1);
+            self.since_step = (self.ear.made, self.ear.all());
             let voice = if played > 0 { made as f64 * 100.0 / played as f64 } else { 0.0 };
             let what = format!(
                 "step {was} to {}, {}{by}. Before it {voice:.0} % of the voice was made up",

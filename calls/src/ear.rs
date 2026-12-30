@@ -119,6 +119,8 @@ pub struct Ear {
     more: usize,
     calm: Time,
     pub bent: u64,
+    /// So many samples were taken out again to catch up, before anybody heard them.
+    cut: u64,
 }
 
 impl Default for Ear {
@@ -146,6 +148,7 @@ impl Default for Ear {
             more: 0,
             calm: 0,
             bent: 0,
+            cut: 0,
         }
     }
 }
@@ -293,6 +296,12 @@ impl Ear {
         }
     }
 
+    /// All pieces of 10 ms that there were, also those that were taken out again to catch up. What was made up is a part of these. After a long hole
+    /// it can be more than what was played.
+    pub fn all(&self) -> u64 {
+        self.played + self.cut.div_ceil(TICK as u64)
+    }
+
     /// Whether sound for the next 10 ms is here. If not, it may still be with the decoder.
     pub fn is_ready(&self) -> bool {
         self.sound.len() >= TICK || self.owed == 0
@@ -354,6 +363,7 @@ impl Ear {
         } else {
             [&s[..p], &fade(&s[p..p + FADE], &s[..FADE])[..], &s[FADE..]].concat()
         };
+        self.cut += self.sound.len().saturating_sub(new.len()) as u64;
         self.sound = new.into();
         self.bent += 1;
         self.rest = if must { 0 } else { 3 };
@@ -497,6 +507,26 @@ mod tests {
         let after = r.delays[2 * 640] / 1000;
         assert!(after < 400, "{after}");
         assert!(*r.delays.last().unwrap() / 1000 < 60, "{:?}", r.delays.last());
+    }
+
+    #[test]
+    fn what_was_made_up_is_a_part_of_all() {
+        // The other phone stands still for two seconds, and of what it recorded nearly all is lost. The rest comes at once.
+        let of = |frames| {
+            let come = |f: usize| {
+                (f < 500 || f >= 600 || f % 10 == 0).then_some(if (500..600).contains(&f) {
+                    (600 - f) as Time * 20 * MS
+                } else {
+                    5 * MS
+                })
+            };
+            let r = run(frames, 1.0, come);
+            (r.ear.made, r.ear.played, r.ear.all())
+        };
+        let (a, b) = (of(600), of(640));
+        let (made, played, all) = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
+        println!("{made} made up, {played} played, {all} in all");
+        assert!(made > played && made <= all, "{made} {played} {all}");
     }
 
     #[test]
