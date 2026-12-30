@@ -4,8 +4,8 @@ import { live, sleep } from './live.mjs';
 import { Provider } from '../mail/tests/provider.mjs';
 import { fill } from '../mail/tests/sample.mjs';
 await live('mail', 7434, async (w) => {
-  const p = await new Provider('gmail').start(7435, 7436); fill(p);
-  const app = 'Mail.drive.shown.open.app', ACCOUNT = { mail: 'ana@example.org', name: 'Ana Prado', user: 'ana@example.org', pass: 'abcd efgh ijkl mnop', imap: { host: 'localhost', port: 7435, how: 'tls' }, smtp: { host: 'localhost', port: 7436, how: 'tls' } };
+  const p = await new Provider('gmail').start(w.port + 1, w.port + 2); fill(p);
+  const app = 'Mail.drive.shown.open.app', ACCOUNT = { mail: 'ana@example.org', name: 'Ana Prado', user: 'ana@example.org', pass: 'abcd efgh ijkl mnop', imap: { host: 'localhost', port: w.port + 1, how: 'tls' }, smtp: { host: 'localhost', port: w.port + 2, how: 'tls' } };
   const words = (t) => t.js(`(async()=>{const f=[...S.files.values()].find((f)=>f.type==='calendar'&&!cur(f).gone);return f?Calendar.text(await bytesOf(f,cur(f))):''})()`), see = (t, s) => t.js(`document.querySelector('dialog.almail-viewer')?.innerText.includes(${JSON.stringify(s)})`);
   const A = await w.browser(), a = await A.window(); await a.ready();
   await a.js(`(async()=>{const b=await Contacts.imports.vcf(new TextEncoder().encode('BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nFN:Quentin Rossi\\r\\nN:Rossi;Quentin;;;\\r\\nEMAIL:quentin@example.net\\r\\nEND:VCARD\\r\\n'));add('contacts','Contacts.'+Contacts.ending,holding(Contacts,b),b.length);render()})()`); await a.safe();

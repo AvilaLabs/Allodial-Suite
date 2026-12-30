@@ -3,9 +3,12 @@
 'use strict';
 if (location.host === 'allodial.invalid') importScripts('phone/send.js'); // the app for phones
 
-const EVERY = 1000; // between two blocks. The same when nobody looks, since the host could tell otherwise
+const EVERY = 1000, EVERY_AWAY = 10e3; // between two blocks, here and at a server. The same when nobody looks, since the host could tell otherwise
 const PIECE = 1024 * 1024 - 20;
 const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32, drawing: 33, forMessages: 34 };
+
+// These are about where the files are.
+Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -27,7 +30,7 @@ const page = {
     } catch { return 0; }
     if (!x.status || !x.response) return 0;
     answer = new Uint8Array(x.response);
-    return x.status === 200 ? 1 : 2;
+    return x.status === 200 ? 1 : x.status;
   },
   answered: () => answer.length,
   take: (at) => { memory(at, answer.length).set(answer); answer = new Uint8Array(); },
@@ -50,7 +53,7 @@ class Bytes {
   bytes(b) { return this.num(b.length).raw(b); }
 }
 
-class Refused extends Error { constructor(why, later) { super(why); this.later = later; } }
+class Refused extends Error { constructor(why, later, wait) { super(why); this.later = later; this.wait = wait; } }
 
 function call(what, input = new Bytes()) {
   if (broken) throw new Refused('Something went wrong in Drive itself. Close all its windows and open it again.');
@@ -227,7 +230,7 @@ function look() {
   }, Math.max(0, next - performance.now()));
 }
 function say(next) {
-  next = { how, kept: !!lock?.length, ...next };
+  next = { how, kept: !!lock?.length, ...next, place: { ...place, waits: waiting.size ? [...waiting][0].message : null } };
   if (JSON.stringify(next) === JSON.stringify(state)) return;
   state = next;
   all({ state });
@@ -268,17 +271,25 @@ function few(n) {
 }
 const uploads = few(3), downloads = few(4);
 
+/** No connection, no room, or no place at the server for now. What was asked is all right, so it is asked again later. */
+const LATER = [401, 403, 421, 503, 507];
 async function post(b) {
   const r = await fetch('/', { method: 'POST', body: b });
   const a = new Uint8Array(await r.arrayBuffer());
+  if (LATER.includes(r.status)) throw new Refused(words(a.slice(0, 200)), true, r.status === 503 ? 5e3 : 30e3);
   if (!r.ok) throw new Refused(`The host says: ${words(a.slice(0, 200))}`);
   return a;
 }
-/** Goes on trying for as long as there is no connection. */
-async function patiently(f) {
+/** Goes on trying for as long as that is why. `until` ends it. */
+const waiting = new Set();
+async function patiently(f, until) {
   for (;;) {
-    try { return await f(); } catch (e) { if (e instanceof Refused && !e.later) throw e; }
-    await sleep(2000);
+    let why;
+    try { return await f(); } catch (e) { if (e instanceof Refused && !e.later) throw e; why = e; }
+    if (until?.()) throw new Refused(why.message, true);
+    if (why.wait) { waiting.add(why); say({ ...state }); }
+    await sleep(why.wait ?? 2000);
+    waiting.delete(why);
   }
 }
 
@@ -289,7 +300,8 @@ async function send(blob, progress, soon) {
     for (let at = 0; at < blob.size; at += PIECE) {
       const part = new Uint8Array(await blob.slice(at, at + PIECE).arrayBuffer().catch(() => { throw new Refused('The file on your computer was moved or changed while it was on its way. Add it again.'); }));
       const piece = call('part', new Bytes().num(n).raw(part));
-      const [stored] = await patiently(() => post(piece));
+      // Once the files are at another server, the rest of this isn't of any use at the old one.
+      const [stored] = await patiently(() => post(piece), () => told('stale', new Bytes().num(n)));
       if (stored !== 1) throw new Refused('The host has something else under the name of a piece.');
       progress(Math.min(1, (at + PIECE) / blob.size));
     }
@@ -310,10 +322,12 @@ function work(port, { job, changes }) {
 
 async function doIt(port, job, changes, began) {
   const sent = [];
+  // What was sent while the files moved to a server is at the old host, so it is sent once more.
+  const lacks = (c) => c.content?.[0] === 'blob' && (!c.sent || told('stale', new Bytes().num(c.sent)));
   try {
-    for (const c of changes) if (c.content?.[0] === 'blob')
-      sent.push(c.sent = await uploads(() => send(c.content[1], (p) => port.postMessage({ moving: c.file, p }), c.goesOn)));
-    const made = await patiently(() => {
+    const made = await patiently(async () => {
+      while (changes.some(lacks)) for (const c of changes) if (lacks(c))
+        sent.push(c.sent = await uploads(() => send(c.content[1], (p) => port.postMessage({ moving: c.file, p }), c.goesOn)));
       const b = new Bytes();
       for (const c of changes) {
         const { file, place, content, base, side, sent, goesOn } = c;
@@ -389,6 +403,115 @@ async function nextKey(port, { to, only }) {
   }
 }
 
+// ---- where the files are ----------------------------------------------------------------------------------------
+
+// `at` is the server that the app talks to, and zeros mean this computer. The app says so, and not every one of them has servers.
+let place = { at: null }, moves = null;
+const AWAY = /[1-9a-f]/;
+
+async function askStorage(what = '') {
+  const r = await fetch('/server', { method: 'POST', body: what }), a = await r.text();
+  if (!r.ok) throw new Refused(a || 'This Drive can’t use a server.');
+  return tellPlace(JSON.parse(a));
+}
+function tellPlace(s) {
+  s.free &&= Math.floor(s.free / 1e8) * 1e8; // this changes all the time, and nobody needs it that exactly
+  place = { ...place, ...s, can: true };
+  call('use', new Bytes().raw(unhex(s.at)));
+  return s;
+}
+/** Another window of the app may have changed it. Nothing begins before this is known, or Drive would take one host for the other. */
+async function lookAtStorage() {
+  if (place.can === false) return;
+  try { await askStorage(); } catch (e) {
+    if (place.can) return;
+    if (!(e instanceof Refused)) throw e;
+    place = { ...place, can: false };
+  }
+}
+
+/** Brings every piece to the server that somebody said yes to. All goes on as before until it is there, and then the app changes over in
+ *  one step. After that each round reads what others did here meanwhile, brings the last pieces, and says everything there. */
+async function moveThere() {
+  if (moves || !place.next?.begun || place.failed) return;
+  const { at, word } = place.next, to = () => new Bytes().raw(unhex(at)), mine = (moves = { over: false }), off = () => mine.over || !place.next?.begun; // another window can stop it too, or be done first
+  const step = few(3);
+  try {
+    await patiently(async () => call('letIn', to().raw(unhex(word))), off);
+    for (let from = 0, all = 1, done = 0, gone = 0; from < all && !off(); ) {
+      const r = await patiently(async () => told('lacks', to().num(from)), off);
+      all = r.all; from = r.next;
+      done = from - r.lacks.length;
+      const tell = () => { place = { ...place, moving: { done, all, gone } }; say({ ...state }); };
+      tell();
+      await Promise.all(r.lacks.map((n) => step(async () => {
+        if (off()) return;
+        const got = await patiently(() => post(call('bring', new Bytes().num(n))), off), ask = call('pass', to().num(n).raw(got));
+        if (!ask.length) gone++;
+        else if ((await patiently(() => post(ask), off))[0] !== 1) throw new Refused('The server has something else under the name of a piece.');
+        done++;
+        tell();
+      })));
+      await sleep(0);
+    }
+    if (off()) return;
+    await askStorage('near'); // files that open without a connection now should go on doing so
+    await askStorage('use');
+    place = { ...place, moved: true };
+  } catch (e) {
+    if (!off()) { place = { ...place, failed: e.message }; console.error(e); }
+  } finally {
+    moves = null;
+    place = { ...place, moving: null };
+    say({ ...state });
+  }
+}
+
+/** Copies what isn't on this computer yet, if somebody wants all of it here too. The app keeps what passes through it. */
+let keeping = false;
+async function keepHere() {
+  if (keeping || !place.near || !place.server) return;
+  keeping = true;
+  const here = () => new Bytes().raw(new Uint8Array(32)), step = few(2);
+  try {
+    for (let from = 0, all = 1; from < all && place.near; ) {
+      const r = told('lacks', here().num(from));
+      all = r.all; from = r.next;
+      let done = from - r.lacks.length;
+      await Promise.all(r.lacks.map((n) => step(async () => {
+        if (!place.near) return;
+        await patiently(() => post(call('bring', new Bytes().num(n))), () => !place.near);
+        place = { ...place, copying: { done: ++done, all } };
+        say({ ...state });
+      })));
+      await sleep(0);
+    }
+  } catch (e) { console.warn(e); } finally {
+    keeping = false;
+    place = { ...place, copying: null };
+    say({ ...state });
+  }
+}
+
+/** `look` reads a code and connects, and nothing about the files goes there. `yes` is for all that comes after. */
+async function doStorage(what, value) {
+  if (what === 'look') {
+    const s = await askStorage('look ' + value.trim());
+    if (!s.next) return { server: s.server, same: true };
+    return { server: s.next, knows: db && how ? JSON.parse(words(call('knows', new Bytes().raw(unhex(s.next.at))))) : null };
+  }
+  if (what === 'yes') { place = { ...place, failed: null, moved: false }; await askStorage('begin'); moveThere(); }
+  else if (what === 'stop') { if (moves) moves.over = true; place = { ...place, failed: null, chosen: false }; await askStorage('stop'); }
+  // At the first start. It is only written down once there is a key, and until then it is the one that is asked about each key.
+  else if (what === 'first') { place = { ...place, chosen: true }; call('use', new Bytes().raw(unhex(place.next.at))); }
+  else if (what === 'begin') { place = { ...place, failed: null }; sure?.(); }
+  else if (what === 'near') { await askStorage(value ? 'near' : 'far'); keepHere(); }
+  else if (what === 'address') await askStorage('address ' + value.trim());
+  else if (what === 'full') return JSON.parse(words(call('full')));
+  say({ ...state });
+  return null;
+}
+
 // ---- the key -----------------------------------------------------------------------------------------------------
 
 let given = null; // called once there is a key to open Drive with
@@ -404,6 +527,7 @@ async function doKey(port, { do: what, id, value }) {
     else if (what === 'askApp') got = words(call('askApp', new Bytes().byte(value ? 1 : 0)));
     else if (what === 'device') got = signStep(port, value);
     else if (what === 'roots') got = told('roots');
+    else if (what === 'storage') got = await doStorage(...value);
     else if (what === 'begin') { call('goOn'); (sure ?? given)?.(); }
     else if (what === 'again') got = told('key', new Bytes().byte(3)); // the same keys, as another computer may have gone on by now
     else if (what === 'keep') { call('keep', new Bytes().num(value)); await keep(); look(); }
@@ -481,12 +605,22 @@ async function main() {
       const [store, mode, computer] = (await (await fetch('/store')).text()).split('\n');
       const b = await openNotes(store);
       lock ??= await ownLock();
+      await lookAtStorage();
       const r = told('open', new Bytes().bytes(text(browser(computer))).bytes(lock).raw(new Uint8Array(await new Blob(b.list).arrayBuffer())));
       if (!r.open) {
         db.close();
+        if (r.stranger) {
+          // The server in the code has nothing under this key. Whoever typed another key by mistake sees it here.
+          await new Promise((ok) => { sure = ok; say({ online: true, safe: true, notes: [], needs: 'place' }); });
+          sure = null;
+          say({ online: true, safe: false, notes: [] });
+          try { call('letIn', new Bytes().raw(unhex(place.at)).raw(unhex(place.server.word))); } catch (e) { if (e.later) throw e; place = { ...place, failed: e.message }; }
+          continue;
+        }
         if (mode === 'try' && !r.locked) { call('key', new Bytes().byte(2)); continue; }
         await new Promise((ok) => { given = ok; say({ online: true, safe: true, notes: [], needs: r.locked || 'new', number: r.number, password: !!r.password }); });
         given = null;
+        if (place.chosen) { await askStorage('first'); place = { ...place, chosen: false }; }
         say({ online: true, safe: false, notes: [] });
         continue;
       }
@@ -507,10 +641,15 @@ async function main() {
     }
   }
   look();
+  if (place.new) askStorage('in').catch(console.warn);
+  keepHere();
   for (;;) {
     let more = false;
     try {
-      const r = told('round');
+      await lookAtStorage();
+      moveThere();
+      const r = told('round'), is = told('where');
+      place = { ...place, notes: is.at, trouble: is.trouble, why: is.why };
       await keep();
       if (r.new) look();
       say({ online: r.online, safe: r.safe, over: r.over, newer: r.newer, generation: r.generation, number: r.number, who: r.who, notes: r.notes });
@@ -522,7 +661,7 @@ async function main() {
     } catch (e) {
       if (!e.later) { console.error(e); say({ online: true, safe: false, notes: [e.message], stopped: !!broken }); }
     }
-    await sleep(more ? 0 : EVERY);
+    await sleep(more ? 0 : AWAY.test(place.at) ? EVERY_AWAY : EVERY);
   }
 }
 main();

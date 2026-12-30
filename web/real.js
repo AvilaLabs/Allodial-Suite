@@ -222,6 +222,9 @@ function makeReal() {
   for (const what of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup']) addEventListener(what, moved, { passive: true, capture: true });
   const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords', new Uint8Array(new Float64Array(moves).buffer)), check: (w) => tell('check', w), drawing: (w) => tell('drawing', w), forMessages: (w) => tell('forMessages', w), handed: (part) => tell('handed', part), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), device: (step, value) => tell('device', [step, value]), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
+  /** Where the files are. web/servers.js says what each of these does. */
+  const storage = (what, value) => tell('storage', [what, value]);
+
   // ---- drafts ---------------------------------------------------------------------------------------------------
 
   const WIN = newId(), asking = (m) => new Promise((ok, no) => { asked.set(++next, { ok, no }); port.postMessage({ ...m, id: next }); });
@@ -319,5 +322,5 @@ function makeReal() {
     return out;
   }
 
-  return { start, merge, change, arrived, open, isOpen, save, give, blob: (v, progress) => blobOf(v.body, progress), later, nextKey, letGo, keepFor, keys, drafts, desktop, withText, withFile, typeOf, newId, dropped };
+  return { start, merge, change, arrived, open, isOpen, save, give, blob: (v, progress) => blobOf(v.body, progress), later, nextKey, letGo, keepFor, keys, storage, drafts, desktop, withText, withFile, typeOf, newId, dropped };
 }
