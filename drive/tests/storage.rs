@@ -882,6 +882,60 @@ fn copies_go_when_the_server_has_them() {
     assert_eq!(left(), [1, 2, 3, 4]);
 }
 
+/// The server never comes back. Nobody can say so while it answers, and then the files go on with what is here.
+#[test]
+fn the_server_is_gone_for_good() {
+    let f = Folder::new("gone");
+    let mut server = Server::new(f.0.join("server"));
+    let (home, dir) = (f.0.join("one"), f.0.join("one's"));
+    fs::create_dir_all(&dir).unwrap();
+    for i in 0..12usize {
+        fs::write(dir.join(format!("{i}.txt")), vec![i as u8; i * 9000 + 1]).unwrap();
+    }
+    let start = starts(&home);
+    let mut s = start().unwrap();
+    s.ask(&format!("look {}", server.code)).unwrap();
+    s.ask("first").unwrap();
+    s.ask("in").unwrap();
+    let (id, host) = at(&s, &server.code);
+    host.let_in(&Invitation::read(&server.code).unwrap().word).unwrap();
+    let mut one = Drive::create(&dir, vec![ROOT], outside(s.clone())).unwrap().0;
+    settle(&mut [&mut one], || true);
+    let gone = format!("gone {}", hex(&id));
+    assert_eq!(wrong(&s, &gone), "The server answers, so it isn’t gone. Nothing was changed.");
+    assert_eq!(wrong(&s, &format!("gone {}", "00".repeat(32))), "Drive doesn’t know this server.");
+    assert_eq!((s.which(), s.is_gone(&id)), (id, false));
+    // Nothing is here, since nobody asked for copies.
+    let nothing = |d: &Drive, s: &Storage| d.lacking_at(&*s.place(&[0; 32], &ROOT).unwrap().unwrap()).unwrap();
+    assert_eq!(nothing(&one, &s).len(), 12);
+
+    server.kill();
+    fs::write(dir.join("after"), b"the server was gone").unwrap();
+    let _ = one.round();
+    s.ask(&gone).unwrap();
+    assert_eq!((s.which(), s.is_gone(&id)), ([0; 32], true));
+    // It stops right here. The next start knows it as well, and the folder brings what it has.
+    drop((one, s, host));
+    s = start().unwrap();
+    assert_eq!((s.which(), s.is_gone(&id)), ([0; 32], true));
+    one = Drive::open(&dir, &[ROOT], outside(s.clone())).unwrap();
+    settle(&mut [&mut one], || true);
+    assert_eq!((one.at(), files(&dir).len()), ([0; 32], 13));
+    assert_eq!(nothing(&one, &s), Vec::<String>::new());
+
+    // It comes back after all. Nothing goes there by itself, and somebody can choose it again.
+    server.start();
+    fs::write(dir.join("later"), b"here").unwrap();
+    settle(&mut [&mut one], || true);
+    assert_eq!(one.at(), [0; 32]);
+    s.ask(&format!("look {}", server.code)).unwrap();
+    s.ask("begin").unwrap();
+    s.ask("use").unwrap();
+    assert!(!s.is_gone(&id));
+    settle(&mut [&mut one], || true);
+    assert_eq!((one.at(), files(&dir).len()), (id, 14));
+}
+
 fn one_has(dir: &Path, name: &str) -> bool {
     dir.join(name).exists()
 }

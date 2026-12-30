@@ -112,6 +112,10 @@ impl Carry for Page {
         WAY.with_borrow(|w| Some(w.clone()).filter(|w| !w.is_empty()))
     }
 
+    fn is_gone(&self, at: &Name) -> bool {
+        GONE.with_borrow(|g| g.contains(at))
+    }
+
     fn again(&self) -> Option<Arc<dyn Carry>> {
         Some(Arc::new(Page))
     }
@@ -385,6 +389,8 @@ thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     /// The host to use by now, as the app says. It is the one on this computer until it says something else.
     static AT: std::cell::Cell<Name> = const { std::cell::Cell::new([0; 32]) };
+    /// Those that somebody has given up.
+    static GONE: RefCell<Vec<Name>> = const { RefCell::new(Vec::new()) };
     /// How another computer finds that host, if one can.
     static WAY: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -609,7 +615,7 @@ impl Engine {
                 device::scrub();
                 format!("\"{}\"", self.sharing()?).into()
             }
-            40..=50 | 52 | 55 => self.about_places(what, r)?,
+            40..=50 | 52..=55 => self.about_places(what, r)?,
             51 => {
                 // Somebody has thought better of it, so the keys that were given go.
                 self.given = None;
@@ -775,6 +781,21 @@ impl Engine {
             47 => {
                 let at = self.place()?.0;
                 how_full(&*self.web()?.host_at(&at)?)?.into()
+            }
+            // The hosts that are gone for good, as the app says.
+            53 => {
+                let mut all = Vec::new();
+                while !r.is_empty() {
+                    all.push(r.array().ok_or_else(odd)?);
+                }
+                GONE.set(all);
+                vec![]
+            }
+            // The files that aren't on this computer whole.
+            54 => {
+                let all = self.web()?.lacking_at(&[0; 32])?;
+                let some: Vec<String> = all.iter().take(200).map(|p| text(p)).collect();
+                format!("{{\"many\":{},\"some\":[{}]}}", all.len(), some.join(",")).into()
             }
             // Says at that host which key comes after the one in use, from the words. It is false if somebody else's is expected there already.
             49 => {

@@ -8,7 +8,7 @@ const PIECE = 1024 * 1024 - 20;
 const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32, drawing: 33, forApp: 34, share: 35 };
 
 // These are about where the files are.
-Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48, nameNext: 49, lacking: 50, drop: 51, free: 52, plan: 55 });
+Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48, nameNext: 49, lacking: 50, drop: 51, free: 52, gone: 53, lost: 54, plan: 55 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -474,6 +474,7 @@ function tellPlace(s) {
   s.free &&= Math.floor(s.free / 1e8) * 1e8; // this changes all the time, and nobody needs it that exactly
   place = { ...place, ...s, can: true };
   call('use', new Bytes().raw(unhex(s.at)).raw(text(s.server?.way || '')));
+  call('gone', (s.before || []).filter((b) => b.gone).reduce((w, b) => w.raw(unhex(b.at)), new Bytes()));
   return s;
 }
 /** Another computer has said where the files are by now. It is only shown, since nobody here has agreed to it yet. */
@@ -612,7 +613,9 @@ async function doStorage(what, value) {
   if (what === 'free') return freeHere();
   if (what === 'plan') return planThere();
   if (what === 'ours') return { server: (await askStorage('ours')).next };
-  if (what === 'home') await askStorage('home');
+  if (what === 'lost') return told('lost');
+  if (what === 'gone') { const used = value === place.at; await askStorage('gone ' + value); if (used) place = { ...place, failed: null, moved: true }; }
+  else if (what === 'home') await askStorage('home');
   else if (what === 'look') {
     const s = await askStorage('look ' + value.trim());
     if (!s.next) return { server: s.server, same: true };

@@ -2005,7 +2005,7 @@ impl Rows {
             Err(e) if !matches!(e, Fail::Host(_) | Fail::Closed(_) | Fail::Full(_) | Fail::Lost(_)) => return Err(e),
             _ => true,
         };
-        let missing = self.copy_pieces(reads.then(|| self.out.host.clone()), &*there)?;
+        let missing = self.copy_pieces(!reads, &*there)?;
         let before = self.before();
         self.forget_later();
         self.at = at;
@@ -2222,7 +2222,7 @@ impl Rows {
     /// Goes over if that is needed.
     pub(crate) fn follow(&mut self) -> Result<()> {
         match self.is_elsewhere() {
-            true => self.go_to(false).map(|_| ()),
+            true => self.go_to(self.door.is_gone(&self.at)).map(|_| ()),
             false => Ok(()),
         }
     }
@@ -2245,7 +2245,7 @@ impl Rows {
             let why = "has to wait. Another computer uses the next key by now, so this one has to change to that first";
             return Err(Fail::Host(why.into()));
         }
-        let missing = self.copy_pieces((!gone).then(|| self.out.host.clone()), &*new)?;
+        let missing = self.copy_pieces(gone, &*new)?;
         if !gone {
             self.say_where(at)?;
         }
@@ -2304,8 +2304,9 @@ impl Rows {
             [n, m] => format!("“{n}” and “{m}” aren’t whole"),
             [n, more @ ..] => format!("“{n}” and {} more files aren’t whole", more.len()),
         };
+        let them = if names.len() == 1 { "it" } else { "them" };
         self.note(format!(
-            "{which}, and no computer has sent what is missing yet. One that is off may have it. If none does, delete it"
+            "{which}, and no computer has sent what is missing yet. One that is off may have it. If none does, delete {them}"
         ));
         Ok(())
     }
@@ -2370,8 +2371,8 @@ impl Rows {
     }
 
     /// Brings the pieces over that the new host doesn't have, as they are. Gives the versions that neither of them has whole, except old ones
-    /// that somebody removed and those that were only saved in the middle of writing.
-    fn copy_pieces(&mut self, old: Option<Arc<dyn Host>>, new: &dyn Host) -> Result<Vec<(Id, Id)>> {
+    /// that somebody removed and those that were only saved in the middle of writing. If the old one is gone, there can still be copies here.
+    fn copy_pieces(&mut self, gone: bool, new: &dyn Host) -> Result<Vec<(Id, Id)>> {
         let (all, brief, mut missing) = self.all_pieces();
         for some in all.chunks(1000) {
             let names: Vec<Name> = some.iter().map(|(key, hash, _)| crypto::piece_name(key, hash)).collect();
@@ -2381,7 +2382,10 @@ impl Rows {
             }
             for ((name, (key, hash, whose)), _) in names.iter().zip(some).zip(have).filter(|(_, h)| *h == Have::No) {
                 self.point()?;
-                let body = old.as_ref().map_or(Ok(None), |o| o.get_piece(*name))?;
+                let body = match self.out.host.get_piece(*name) {
+                    Err(_) if gone => None,
+                    b => b?,
+                };
                 // Whoever stores a damaged one keeps the good one from ever getting there.
                 let good = body.filter(|b| crypto::open_piece(key, hash, b).is_some());
                 if good.map(|b| new.put_piece(*name, &b)).transpose()? != Some(Put::Stored) {

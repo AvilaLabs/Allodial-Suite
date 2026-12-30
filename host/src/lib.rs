@@ -495,6 +495,11 @@ pub trait Carry: Send + Sync {
         None
     }
 
+    /// See `Host::is_gone`.
+    fn is_gone(&self, _at: &Name) -> bool {
+        false
+    }
+
     /// The same connection once more, if it can be used for the place of a key.
     fn again(&self) -> Option<Arc<dyn Carry>> {
         None
@@ -512,6 +517,10 @@ impl Carry for Arc<dyn Carry> {
 
     fn way(&self) -> Option<String> {
         (**self).way()
+    }
+
+    fn is_gone(&self, at: &Name) -> bool {
+        (**self).is_gone(at)
     }
 
     fn again(&self) -> Option<Arc<dyn Carry>> {
@@ -589,6 +598,10 @@ impl<C: Carry> Host for Far<C> {
 
     fn way(&self) -> Option<String> {
         self.0.way()
+    }
+
+    fn is_gone(&self, at: &Name) -> bool {
+        self.0.is_gone(at)
     }
 
     fn place(&self, at: &Name, secret: &Key) -> Result<Option<Arc<dyn Host>>> {

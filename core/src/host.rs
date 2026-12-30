@@ -114,6 +114,10 @@ pub trait Host: Send + Sync {
             false => Err(Fail::Elsewhere("isn't the one that was meant".into())),
         }
     }
+    /// Whether somebody has said that this other host is gone for good. Then nothing is waited for that only it could give.
+    fn is_gone(&self, _at: &Name) -> bool {
+        false
+    }
     /// How full the place is.
     fn how(&self) -> Result<Room> {
         Ok(Room { time: self.now()?, ..Default::default() })

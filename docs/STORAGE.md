@@ -486,6 +486,11 @@ To sell places on your own server, put a file `plans` into its folder. The shop 
 waiting. The same goes for a server that is full or that doesn't take anything new from you. Drive never calls something safe that is only on
 your computer, unless there is no server at all. Then it says "Saved on this computer", or "Saved on this phone".
 
+**If the server never comes back,** you can say so under Storage. Drive offers that only while the server doesn't answer, and asks it once more before it believes
+you. It shows first which files aren't whole on this computer. After that it goes on with what is here, as if there had never been a server, and you can choose another one.
+Lost are the pieces that only the server had, and what your other computers sent there that this one hadn't read. Those computers may still have it, and each of them has
+to be told the same. If the server does come back one day, nothing connects to it by itself.
+
 **When there is little room.** A place with a limit takes no more pieces once it is full. The server also keeps 5 percent of its disk free, and at most 1 GB. Names,
 deletions and what your computers have to say still get through then, so you can always make room.
 

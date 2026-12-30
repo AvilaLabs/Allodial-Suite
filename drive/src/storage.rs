@@ -7,6 +7,7 @@
 //! ```text
 //!     server         the one in use. Whether it is there is all that decides it, and it is always replaced as a whole
 //!     server.next    where files are being copied to, so that it goes on after a new start. That is another server, or `here`
+//!     server.gone    the ids of those that somebody has given up, since they never come back
 //!     server.before  the ones that were in use before. A page that wasn't open since then still has to read there what it doesn't know yet
 //! ```
 
@@ -56,6 +57,8 @@ struct Known {
     new: bool,
     /// Those from before, each of them once.
     before: Vec<Server>,
+    /// Those of them that are gone for good. Nothing connects to them any more.
+    gone: Vec<Name>,
 }
 
 /// Where the files are to go.
@@ -130,8 +133,21 @@ fn wrong<T>(m: &str) -> Result<T> {
 
 impl Known {
     fn all(&self) -> impl Iterator<Item = &Server> {
+        // Going back to one that was given up is a choice like any other, and from then on it isn't gone any more.
         self.server.iter().chain(self.next.as_ref().and_then(Goal::server)).chain(&self.before)
     }
+}
+
+impl Known {
+    fn is_gone(&self, at: &Name) -> bool {
+        self.gone.contains(at) && self.server.as_ref().is_none_or(|s| s.at() != *at)
+    }
+}
+
+/// A name as it is written in hex.
+fn id(s: &str) -> Option<Name> {
+    let b: Option<Vec<u8>> = (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect();
+    b?.try_into().ok()
 }
 
 impl Storage {
@@ -166,6 +182,8 @@ impl Storage {
             Some(l) => Some(Goal::Server(server("server.next", l)?)),
             None => None,
         };
+        let ids = lines("server.gone")?;
+        known.gone = ids.iter().map(|l| id(l).ok_or_else(|| damaged("server.gone"))).collect::<Result<_>>()?;
         if known.next.as_ref().is_some_and(|n| n.at() == known.server.as_ref().map_or(HERE, Server::at)) {
             fs::remove_file(home.join("server.next"))?; // it stopped right after everything was moved
             known.next = None;
@@ -173,6 +191,9 @@ impl Storage {
         known.begun = known.next.is_some();
         known.before = lines("server.before")?.iter().map(|l| server("server.before", l)).collect::<Result<_>>()?;
         let keeps = Arc::new(AtomicBool::new(now.iter().any(|l| l == "near")));
+        for s in known.before.iter().filter(|s| known.gone.contains(&s.at())) {
+            s.lines.rest(true);
+        }
         let rests = AtomicBool::new(false);
         let s = Storage { home, here, keeps, frees: Arc::default(), dial, rests, known: Mutex::new(known) };
         s.may_free(&s.known());
@@ -190,7 +211,7 @@ impl Storage {
         let known = self.known();
         self.rests.store(on, Ordering::SeqCst);
         for s in known.all() {
-            s.lines.rest(on);
+            s.lines.rest(on || known.is_gone(&s.at()));
         }
     }
 
@@ -243,6 +264,7 @@ impl Storage {
     ///   begin          the files may go there
     ///   stop           not, or not any more
     ///   use            from here on it is the one in use
+    ///   gone ID        the server in use, or one from before, never comes back. What only it had is lost. It has to be silent at this moment
     ///   near           what is at the server is also kept here, or `far` for only what is here already
     ///   address TEXT   the server in use can be reached at another address
     pub fn ask(&self, what: &str) -> Result<String> {
@@ -339,6 +361,41 @@ impl Storage {
                 (known.server, known.next, known.begun) = (next.server().cloned(), None, false);
                 self.forget("server.next")?;
             }
+            "gone" => {
+                let at = id(more);
+                let known = self.known();
+                let Some(old) = known.server.iter().chain(&known.before).find(|s| Some(s.at()) == at).cloned() else {
+                    return wrong("Drive doesn’t know this server.");
+                };
+                let in_use = |known: &Known| known.server.as_ref().is_some_and(|s| s.at() == old.at());
+                if known.begun && in_use(&known) {
+                    return wrong("Your files are on their way somewhere else. Stop that first.");
+                }
+                drop(known);
+                // Asked anew and not taken from what was heard last. Another server at the same address isn't this one.
+                match Server::new(old.code.clone(), &self.dial).far.now() {
+                    Err(Fail::Away(_) | Fail::Elsewhere(_)) => {}
+                    _ => return wrong("The server answers, so it isn’t gone. Nothing was changed."),
+                }
+                let mut known = self.known();
+                if known.begun && in_use(&known) {
+                    return wrong("Your files are on their way somewhere else. Stop that first.");
+                }
+                if !known.gone.contains(&old.at()) {
+                    let gone: Vec<Name> = known.gone.iter().copied().chain([old.at()]).collect();
+                    self.write_lines("server.gone", &gone.iter().map(|n| hex(n)).collect::<Vec<_>>())?;
+                    known.gone = gone;
+                }
+                if in_use(&known) {
+                    self.leave_behind(&mut known, old.clone())?;
+                    // From here on the files are on this computer.
+                    self.forget("server")?;
+                    (known.server, known.new, known.next) = (None, false, None);
+                }
+                for s in known.before.iter().filter(|s| s.at() == old.at()) {
+                    s.lines.rest(true);
+                }
+            }
             "near" | "far" => {
                 self.keeps.store(what == "near", Ordering::Relaxed);
                 let known = self.known();
@@ -378,10 +435,13 @@ impl Storage {
         let server = known.server.as_ref().map_or_else(none, |s| s.json(""));
         let at = hex(&known.server.as_ref().map_or(HERE, Server::at));
         let (new, near) = (known.new, self.keeps.load(Ordering::Relaxed));
+        let before = known.before.iter().filter(|s| known.server.as_ref().is_none_or(|k| k.at() != s.at()));
+        let before: Vec<String> = before.map(|s| s.json(&format!(",\"gone\":{}", known.is_gone(&s.at())))).collect();
+        let before = before.join(",");
         let free = disk::free(&self.home).map_or_else(|_| none(), |f| f.0.to_string());
         let ours = ours().map_or_else(none, |c| format!("\"{}\"", hex(&c.way.which())));
         format!(
-            "{{\"at\":\"{at}\",\"server\":{server},\"next\":{next},\"new\":{new},\"near\":{near},\"free\":{free},\"ours\":{ours}}}"
+            "{{\"at\":\"{at}\",\"server\":{server},\"next\":{next},\"new\":{new},\"near\":{near},\"free\":{free},\"ours\":{ours},\"before\":[{before}]}}"
         )
     }
 
@@ -424,6 +484,10 @@ fn reach(s: &Server) -> Result<()> {
 impl Host for Storage {
     fn which(&self) -> Name {
         self.known().server.as_ref().map_or(HERE, Server::at)
+    }
+
+    fn is_gone(&self, at: &Name) -> bool {
+        self.known().is_gone(at)
     }
 
     fn way(&self) -> Option<String> {

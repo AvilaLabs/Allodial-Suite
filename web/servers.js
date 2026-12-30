@@ -68,9 +68,13 @@ const Servers = (() => {
     const p = is(), box = (title, text, act, ...more) => h('div', { class: 'holds' }, h('div', { class: 'holds-says' }, h('div', {}, h('h2', {}, title), [text].flat().filter(Boolean).map((t) => h('p', {}, t))), act), ...more.filter(Boolean));
     const parts = [['Files', sizes.files, 'files'], ['Old versions', sizes.old, 'old'], ['Deleted files', sizes.gone, 'gone']];
     if (p.next?.begun) return moving(p, box);
-    if (!p.server) return box(`Your files are on this ${IT}`, `On a server they’re still there if this ${IT} breaks, and your ${Phone ? 'computers' : 'other computers'} have them too.`, button('Save to a server', () => sheet('storage')), bar(parts, p.free || 0));
+    // One from before that still has something, and doesn't answer.
+    const old = p.notes !== p.at && (!S.online || p.trouble === 8) && p.before?.find((b) => b.at === p.notes && !b.gone);
+    const behind = old && `The last of it is still on ${address(old)}, which can’t be reached. Drive goes on by itself when it answers.`;
+    if (!p.server) return box(`Your files are on this ${IT}`, old ? behind : `On a server they’re still there if this ${IT} breaks, and your ${Phone ? 'computers' : 'other computers'} have them too.`, old ? button('The old server is gone for good', () => gone(old)) : button('Save to a server', () => sheet('storage')), bar(parts, p.free || 0));
     const wrong = why(p), known = full && !full.none;
     const says = wrong ? [wrong[1]]
+      : old ? [behind]
       : !S.online || p.waits && p.trouble ? ['It can’t be reached. You can go on working, and what you change is sent later.']
       : S.trouble ? [line(S.trouble)]
       : p.notes !== p.at ? ['The last of it is on its way.']
@@ -85,13 +89,14 @@ const Servers = (() => {
     if (plan && !wrong) says.push(plan.starting ? 'Your payment isn’t in a block of the blockchain yet. Your whole plan starts by itself when it is.' : `${isOver(plan) ? 'Your plan ended on' : 'Your plan goes until'} ${date(plan.until)}.`);
     if (known && full.slow) says.push(`You’ve downloaded 1 TB this month. Files come more slowly until ${date(full.slow)}.`);
     return box(wrong ? wrong[0] : ours() ? 'Your files are on the server of Avila Labs' : `Your files are on your server at ${address(p.server)}`, says,
-      h('div', { class: 'both' }, plan && button('Renew', buy, soon(plan) ? 'solid' : 'quiet edge'), p.on && button('Go along', () => own(p.on)), h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
+      h('div', { class: 'both' }, plan && button('Renew', buy, soon(plan) ? 'solid' : 'quiet edge'), p.on && button('Go along', () => own(p.on)), old && button('The old server is gone for good', () => gone(old)), h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
         ['Add another computer', another],
         !ours() && ['Change its address', newAddress],
         ['Move to another server', () => own()],
         [`Move back to this ${IT}`, home],
         [`Keep everything on this ${IT} too`, () => near(!p.near), p.near],
         !p.near && [`Remove the copies on this ${IT}`, removeCopies],
+        (!S.online || p.trouble === 8) && ['The server is gone for good', () => gone(p.server)],
         open && ['Protect it from a stolen computer', protect],
       ].filter(Boolean)) }, 'Change')),
       open && !isAway(p.at) && h('div', { class: 'holds-open' }, h('p', {}, 'If a computer of yours is stolen, whoever has it could take over your place on this server.'), button('Prevent that', protect)),
@@ -278,6 +283,27 @@ const Servers = (() => {
     const box = dialog(), size = [...S.files.values()].reduce((n, f) => n + whole(f), 0);
     box.append(h('h2', {}, `Keep everything on this ${IT} too?`), h('p', {}, `Then every file opens without a connection. It takes about ${words.size(size)} here${is().free ? `, where ${words.size(is().free)} are free` : ''}.`),
       h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), button('Keep it here too', () => { box.shut(); go(); }, 'solid')));
+    box.showModal();
+  }
+
+  /** Only for a server that doesn't answer. The app asks it once more before it believes this. */
+  function gone(server) {
+    const box = dialog(), what = h('div', {}, h('p', {}, 'Looking at what is here')), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');
+    const ok = button('It’s gone for good', async () => {
+      ok.disabled = true;
+      hint.textContent = 'Asking the server once more';
+      try { await ask('gone', server.at); box.shut(); } catch (e) { hint.textContent = line(e.message); ok.disabled = false; }
+    }, 'solid danger');
+    ok.disabled = true;
+    ask('lost').then(({ many, some }) => {
+      what.replaceChildren(...(many ? [h('p', {}, h('strong', {}, `${words.count(many, 'file')} ${many === 1 ? 'was' : 'were'} only on the server and can’t be opened after this:`)), h('ul', { class: 'lost' }, some.slice(0, 8).map((n) => h('li', {}, n)), many > 8 && h('li', {}, `and ${many - 8} more`))]
+        : [h('p', {}, `Every file that Drive shows is whole on this ${IT}.`)]));
+      ok.disabled = false;
+    }).catch((e) => { what.replaceChildren(h('p', {}, line(e.message))); });
+    box.append(h('h2', {}, `Is the server at ${address(server)} gone for good?`), h('p', {}, 'If it’s only switched off, or the connection is missing, wait. Drive goes on by itself when it answers. This is for a server that never comes back.'),
+      h('p', {}, `Your files then go on from what is on this ${IT}, and you can save them to another server.`), what,
+      h('p', { class: 'note' }, `Changes from your other computers that hadn’t arrived here can only come from those computers. Old versions and deleted files that aren’t on this ${IT} are lost too. Say the same on each of your other computers.`),
+      hint, h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), ok));
     box.showModal();
   }
 
