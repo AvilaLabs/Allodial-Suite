@@ -17,8 +17,8 @@
 .alp-nav button { display: flex; align-items: center; gap: 11px; padding: 7px 12px; border-radius: 99px; color: var(--mid); transition: background .12s, color .12s; }
 .alp-nav button:hover, .alp-nav button[aria-current] { background: var(--on); color: var(--ink); }
 .alp-nav button.over { background: var(--accent); color: var(--main); }
-.alp-nav .alp-add { align-self: flex-start; gap: 6px; margin: 0 0 12px 2px; padding: 8px 18px 8px 12px; background: var(--ink); color: var(--main); font-weight: 500; }
-.alp-nav .alp-add:hover { background: var(--mid); color: var(--main); }
+.alp-nav .alp-add { align-self: flex-start; gap: 6px; margin: 0 0 12px 2px; padding: 8px 18px 8px 12px; background: var(--accent); color: var(--main); font-weight: 500; }
+.alp-nav .alp-add:hover { background: color-mix(in srgb, var(--accent) 84%, var(--ink)); color: var(--main); }
 .alp-nav small { color: inherit; opacity: .75; font-size: 12px; font-variant-numeric: tabular-nums; }
 .alp-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; display: flex; flex-direction: column; gap: 2px; padding: 2px 2px 2px 14px; margin: 0 -2px; }
 .alp-list button { flex: none; }
@@ -40,7 +40,7 @@
 .alp-search .alp-clear { width: 24px; height: 24px; margin-right: -6px; display: none; }
 .alp-search.full .alp-clear { display: grid; }
 .alp-top .actions { flex: none; }
-.alp-new { background: var(--ink); color: var(--main); }
+.alp-new { background: var(--accent); color: var(--main); }
 .thin .alp-top { height: auto; flex-wrap: wrap; padding: 8px 10px 8px 16px; gap: 6px; }
 .thin .alp-top > .alp-title { flex: 1 1 100px; }
 .thin .alp-search { order: 3; flex: 1 0 100%; margin-right: 6px; }

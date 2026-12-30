@@ -1,5 +1,5 @@
 /* The same plain look as Allodial Key: black and white, Inter, light headings and round buttons. The greys are the ones
-   in its desktop/ui/Theme.qml. The green is Drive's own. */
+   in its desktop/ui/Theme.qml. Each program has the color of its sign in icons.js. */
 @font-face { font-family: Inter; src: url(font/inter.woff2) format('woff2'); font-weight: 100 900; }
 
 :root {
@@ -12,11 +12,22 @@
   --dim: light-dark(#737373, #8f8f8f);
   --line: light-dark(#e2e2e2, #333333);
   --red: light-dark(#c0271a, #ff8a7d);
-  --accent: light-dark(#11604f, #63c2a8);
+  --accent: light-dark(#1a73b4, #7ebdf0); --over: light-dark(#7ebdf0, #1a73b4);
   --hover: light-dark(#f6f6f6, #1f1f1f);
   --shadow: 0 8px 30px rgb(0 0 0 / .12);
   --ease: cubic-bezier(.2,.8,.2,1);
 }
+/* The color of an open program, a little darker than its sign where words would be hard to read in it. */
+[data-app=docs] { --accent: light-dark(#2459a6, #86b3f2); --over: light-dark(#86b3f2, #2459a6); }
+[data-app=sheets] { --accent: light-dark(#2d7a2f, #83cc7f); --over: light-dark(#83cc7f, #2d7a2f); }
+[data-app=slides] { --accent: light-dark(#556273, #b4c1d1); --over: light-dark(#b4c1d1, #556273); }
+[data-app=forms] { --accent: light-dark(#6b45a8, #bfa1f0); --over: light-dark(#bfa1f0, #6b45a8); }
+[data-app=notes] { --accent: light-dark(#7d6600, #e6cf57); --over: light-dark(#e6cf57, #7d6600); }
+[data-app=contacts] { --accent: light-dark(#0f6a86, #6fc3dd); --over: light-dark(#6fc3dd, #0f6a86); }
+[data-app=calendar] { --accent: light-dark(#b0324f, #f594a9); --over: light-dark(#f594a9, #b0324f); }
+[data-app=mail] { --accent: light-dark(#3a4fb0, #9fb0fa); --over: light-dark(#9fb0fa, #3a4fb0); }
+[data-app=photos] { --accent: light-dark(#9b3b94, #e79be0); --over: light-dark(#e79be0, #9b3b94); }
+[data-app=pdf] { --accent: light-dark(#a83228, #f79a8f); --over: light-dark(#f79a8f, #a83228); }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 [role=toolbar] button > b { display: none; font-weight: 400; font-size: 13px; }
@@ -47,8 +58,8 @@ aside button { display: flex; align-items: center; gap: 11px; width: 100%; paddi
 aside button:hover { background: var(--on); color: var(--ink); }
 aside button[aria-current] { background: var(--on); color: var(--ink); }
 aside button.over { background: var(--accent); color: var(--main); }
-aside .add { background: var(--ink); color: var(--main); font-weight: 500; margin: 0 0 18px 2px; width: auto; align-self: flex-start; padding: 8px 18px 8px 12px; gap: 6px; }
-aside .add:hover { background: var(--mid); color: var(--main); }
+aside .add { background: var(--accent); color: var(--main); font-weight: 500; margin: 0 0 18px 2px; width: auto; align-self: flex-start; padding: 8px 18px 8px 12px; gap: 6px; }
+aside .add:hover { background: color-mix(in srgb, var(--accent) 84%, var(--ink)); color: var(--main); }
 nav { display: contents; }
 .own { display: flex; flex-direction: column; gap: 2px; margin-top: 18px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 aside > *, aside .own button { flex: none; }
@@ -81,8 +92,9 @@ main { display: flex; flex-direction: column; min-height: 0; background: var(--m
 .quiet:hover:enabled { background: var(--on); color: var(--ink); }
 .quiet.edge { background: var(--on); color: var(--ink); }
 .quiet.edge:hover { background: var(--line); }
-.solid { background: var(--ink); color: var(--main); font-weight: 500; padding-inline: 18px; }
-.solid:hover:enabled { background: var(--mid); }
+.solid { background: var(--accent); color: var(--main); font-weight: 500; padding-inline: 18px; }
+.solid:hover:enabled { background: color-mix(in srgb, var(--accent) 84%, var(--ink)); }
+.key .solid { background: var(--ink); } .key .solid:hover:enabled { background: var(--mid); }
 .solid.danger { background: var(--red); }
 .many { color: var(--dim); padding-right: 6px; }
 .round { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: var(--mid); }
@@ -366,7 +378,7 @@ video.photo { height: auto; }
 
 #toasts { position: fixed; left: 50%; bottom: 68px; transform: translateX(-50%); z-index: 30; }
 .toast { display: flex; align-items: center; gap: 14px; padding: 10px 20px; border-radius: 99px; background: var(--ink); color: var(--main); box-shadow: var(--shadow); max-width: calc(100vw - 24px); }
-.toast button { font-weight: 500; color: light-dark(#7fd3bc, #11604f); padding: 2px 4px; border-radius: 6px; }
+.toast button { font-weight: 500; color: var(--over); padding: 2px 4px; border-radius: 6px; }
 
 .carried { position: fixed; left: 0; top: 0; z-index: 25; width: 68px; height: 52px; pointer-events: none; }
 .carried > .thumb { position: absolute; inset: 0; filter: drop-shadow(0 4px 10px rgb(0 0 0 / .22)); }
@@ -461,7 +473,7 @@ video.photo { height: auto; }
   aside button { flex-direction: column; gap: 2px; padding: 5px 4px; font-size: 11px; width: auto; min-width: 54px; }
   aside button[aria-current], aside button:hover { background: none; color: var(--ink); }
   aside button:not([aria-current], .add) { color: var(--dim); }
-  aside .add, aside .add:hover { order: 3; margin: 0; min-width: 0; width: 44px; height: 44px; padding: 0; justify-content: center; align-self: center; background: var(--ink); color: var(--main); }
+  aside .add, aside .add:hover { order: 3; margin: 0; min-width: 0; width: 44px; height: 44px; padding: 0; justify-content: center; align-self: center; background: var(--accent); color: var(--main); }
   aside .add span:last-child { display: none; }
   #top { grid-row: 1; padding: 6px 14px 0; } main { grid-row: 2; } #foot { grid-row: 3; grid-column: 1; }
   kbd { display: none; }

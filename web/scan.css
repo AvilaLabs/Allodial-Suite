@@ -8,7 +8,7 @@
 .scan-live .scan-wait, .scan-off .scan-wait, .scan-off .scan-frame { display: none; }
 .scan-frame { position: absolute; inset: 11%; pointer-events: none; color: var(--dim); transition: color .2s, inset .3s var(--ease); }
 .scan-live .scan-frame { color: #fff; filter: drop-shadow(0 0 3px rgb(0 0 0 / .45)); }
-.scan-read .scan-frame { color: #63c2a8; inset: 13%; }
+.scan-read .scan-frame { color: #7ebdf0; inset: 13%; }
 .scan-frame svg { display: block; width: 100%; height: 100%; }
 .scan-frame path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
 .scan-swap { position: absolute; right: 10px; bottom: 10px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: rgb(0 0 0 / .45); transition: background .12s; }

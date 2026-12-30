@@ -5,6 +5,6 @@
     <color name="on">#ececec</color>
     <color name="ink">#0d0d0d</color>
     <color name="mid">#5d5d5d</color>
-    <color name="accent">#11604f</color>
+    <color name="accent">#1a73b4</color>
     <bool name="light">true</bool>
 </resources>
