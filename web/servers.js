@@ -193,7 +193,7 @@ const Servers = (() => {
   function fills() {
     const part = full?.limit ? full.used / full.limit : 0, step = part >= 1 ? 100 : part >= 0.9 ? 90 : 0, old = $('#plan-line');
     if (!step && full) kept.set('full-told', null);
-    const sig = step && kept.get('full-told') !== String(step) ? `full ${step}` : null;
+    const sig = step && S.view !== 'storage' && kept.get('full-told') !== String(step) ? `full ${step}` : null;
     if ((old?.dataset.sig || null) === sig) return;
     old?.remove();
     if (!sig) return;

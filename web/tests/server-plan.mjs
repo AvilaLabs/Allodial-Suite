@@ -27,7 +27,7 @@ await live('server-plan', port, async (w) => {
   await a.add([['One.txt', 'secret words here'], ['Large.bin', 3000000]]); await a.safe();
   await a.js(`go('storage')`); await a.click(a.text('Save to a server')); await a.shot('plan-sheet');
   await a.click(a.text('See the plan', 'dialog'));
-  await w.until('the plan and its prices are there', async () => /200 GB for your files.*One year.*sats.*3 months/s.test(await box(a))); await a.shot('plan-offer');
+  await w.until('the plan and its prices are there', async () => /200 GB for your files.*3 months.*sats.*One year.*sats/s.test(await box(a))); await a.shot('plan-offer');
   const link = await a.js(`$('dialog a.solid').href`); w.check('the page gets a secret behind the #', /\/plan#from=[0-9a-f]{32}$/.test(link), link);
   /** A customer who goes through the shop's pages and pays with bitcoin. The pretend customer there sends it after three seconds. */
   const pays = async (link, months) => {
@@ -54,6 +54,7 @@ await live('server-plan', port, async (w) => {
     await a.js(`Servers.pretend(${days})`); await w.until(`${days} days before the end it says so`, () => a.js(`$('#plan-line')?.textContent||''`).then((t) => says.test(t))); await a.shot(`plan-line${days}`);
   }
   await a.click(a.text('Not now', '#plan-line')); w.check('it goes away', !(await a.js(`!!$('#plan-line')`)));
+  await a.js(`go('files')`);
   for (const [part, says] of [[0.93, /are in use/], [1, /are full/]]) {
     await a.js(`Servers.pretend(300); Servers.pretendFull(${part})`); await w.until(`${part * 100} percent full, it says so`, () => a.js(`$('#plan-line')?.textContent||''`).then((t) => says.test(t))); await a.shot(`plan-full${part * 100}`);
   }
