@@ -48,7 +48,8 @@ public final class CallPage extends Activity implements Calls.Seer {
     private View shade;
     private Face face;
     private JSONObject them;
-    private LinearLayout top, knobs, asks;
+    private LinearLayout knobs, asks;
+    private CallRoom top;
     private TextView name, line, hint, zoom;
     /** Something to decide during the call: a second one, a camera, going on. */
     private LinearLayout offer;
@@ -209,7 +210,6 @@ public final class CallPage extends Activity implements Calls.Seer {
 
         LinearLayout middle = Look.column(this);
         middle.setGravity(Gravity.CENTER_HORIZONTAL);
-        top = middle;
         face = new Face(this);
         middle.addView(face, new LinearLayout.LayoutParams(dp(116), dp(116)));
         name = Look.weight(Look.text(this, "", 27, R.color.ink), 420);
@@ -232,7 +232,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         offer.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         offer.setVisibility(View.GONE);
         Look.add(middle, offer, 16);
-        root.addView(middle, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        top = new CallRoom(this, middle, face);
+        root.addView(top, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         knobs = Look.row(this);
         knobs.setGravity(Gravity.CENTER);
@@ -707,17 +708,20 @@ public final class CallPage extends Activity implements Calls.Seer {
         boolean over = pictured();
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) top.getLayoutParams();
         int h = root.getHeight(), side = dp(24);
-        int above = small ? 0 : over ? bars.top + dp(14) : bars.top + Math.round(h * (flat() ? .06f : .13f));
-        int face = small ? Math.max(1, Math.min(root.getWidth(), h) * 6 / 10) : dp(flat() ? 72 : 116);
-        LinearLayout.LayoutParams f = (LinearLayout.LayoutParams) this.face.getLayoutParams();
-        if (f.width != face) {
-            f.width = f.height = face;
-            this.face.setLayoutParams(f);
+        // Five of them don't fit next to each other on every screen as large as they should be.
+        int room = root.getWidth() - bars.left - bars.right - dp(12), one = room <= 0 ? dp(58) : Math.min(dp(58), room / 5 - dp(4)),
+            gap = Math.max(dp(2), Math.min(dp(7), (room / 5 - one) / 2));
+        int keys = one + dp(flat() ? 14 : 30);
+        if (asks.getVisibility() == View.VISIBLE) {
+            asks.measure(View.MeasureSpec.makeMeasureSpec(root.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+            keys = asks.getMeasuredHeight() + dp(flat() ? 14 : 44);
         }
-        int gravity = small ? Gravity.CENTER : Gravity.TOP;
-        if (p.topMargin != above || p.leftMargin != side || p.gravity != gravity) {
+        int above = small ? 0 : bars.top + dp(14), below_ = small ? 0 : bars.bottom + keys + dp(10), gravity = small ? Gravity.CENTER : Gravity.TOP;
+        top.wants(small || over ? 0 : Math.max(0, Math.round(h * (flat() ? .06f : .13f)) - dp(14)),
+            small ? Math.max(1, Math.min(root.getWidth(), h) * 6 / 10) : dp(flat() ? 72 : 116));
+        if (p.topMargin != above || p.bottomMargin != below_ || p.leftMargin != (small ? 0 : side) || p.gravity != gravity) {
             p.gravity = gravity;
-            p.setMargins(small ? 0 : side, above, small ? 0 : side, 0);
+            p.setMargins(small ? 0 : side, above, small ? 0 : side, below_);
             top.setLayoutParams(p);
         }
         FrameLayout.LayoutParams z = (FrameLayout.LayoutParams) zoom.getLayoutParams();
@@ -733,9 +737,6 @@ public final class CallPage extends Activity implements Calls.Seer {
             k.bottomMargin = below;
             v.setLayoutParams(k);
         }
-        // Five of them don't fit next to each other on every screen as large as they should be.
-        int room = root.getWidth() - bars.left - bars.right - dp(12), one = room <= 0 ? dp(58) : Math.min(dp(58), room / 5 - dp(4)),
-            gap = Math.max(dp(2), Math.min(dp(7), (room / 5 - one) / 2));
         for (int i = 0; i < knobs.getChildCount(); i++) {
             LinearLayout.LayoutParams k = (LinearLayout.LayoutParams) knobs.getChildAt(i).getLayoutParams();
             if (k.width == one && k.leftMargin == gap) continue;

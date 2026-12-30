@@ -76,24 +76,33 @@ try {
   check('Android has no call left', !/mState=(ACTIVE|ON_HOLD|RINGING)/.test(telecom()));
 
   console.log('\nThe list of calls');
-  sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
-  while (!find('Settings')) { sh('input keyevent BACK'); await sleep(1200); }
-  await press('Settings', 1500); await until('there is a line for it', async () => { if (find('Recent calls')) return true; sh('input swipe 270 900 270 400 300'); await sleep(600); return false; });
-  await press('Recent calls', 1500); await picture('15-list'); check('the calls are in it', screen().filter((n) => /^(Voice call|Missed call|They|You|No answer)/.test(n.says)).length >= 3, screen().map((n) => n.says));
+  const list = async () => {
+    for (let i = 0; i < 12 && !find('Settings'); i++) {
+      if (i) { sh('input keyevent BACK'); await sleep(1200); }
+      sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
+    }
+    await press('Settings', 1500);
+    await until('there is a line for it', async () => { if (find('Recent calls')) return true; sh('input swipe 270 900 270 400 300'); await sleep(600); return false; });
+    await press('Recent calls', 1500);
+  };
+  await list(); await picture('15-list'); check('the calls are in it', screen().filter((n) => /^(Voice call|Missed call|They|You|No answer)/.test(n.says)).length >= 3, screen().map((n) => n.says));
 
+  /** No button lies under another one, however large the letters are. */
+  const apart = (words) => {
+    const all = screen(), n = [...words, 'Hang up'].map((w) => find(w, all));
+    check('its buttons are apart', n.every(Boolean) && n.every((a, i) => n.every((b, k) => i >= k || a.right <= b.left || b.right <= a.left || a.low <= b.top || b.low <= a.top)), n);
+  };
   // The page that answers for him still runs.
   for (const [name, on, off] of [['dark', 'cmd uimode night yes', 'cmd uimode night no'], ['large', 'settings put system font_scale 2.0; wm density 280', 'settings put system font_scale 1.0; wm density 210']]) {
     console.log(`\nPages: ${name}`);
-    sh(on); await sleep(2500); await picture(`20-${name}-list`);
+    sh(on); await sleep(2500); await list(); await picture(`20-${name}-list`);
     // The app stays open. What rings on top of the first page is only in the picture 14 of try_calls.mjs, since its window can't be read.
     await say('call-start|1|0'); await until('it rings', () => find('Answer'), 20000); await press('Answer', 500); await until('they talk', () => inCall('talking'), 20000);
-    await say('call-picture|1|0'); await until('it is asked first', () => find('Watch'), 20000); await picture(`21-${name}-camera`); await say('call-picture|0|0'); await sleep(800);
-    await cem('call-start|1|0'); await until('it knocks', () => find('Hold and answer'), 20000); await picture(`22-${name}-second`);
+    await say('call-picture|1|0'); await until('it is asked first', () => find('Watch'), 20000); apart(['Watch', 'Turn on mine too']); await picture(`21-${name}-camera`); await say('call-picture|0|0'); await sleep(800);
+    await cem('call-start|1|0'); await until('it knocks', () => find('Hold and answer'), 20000); apart(['Hold and answer', 'End and answer', 'Decline']); await picture(`22-${name}-second`);
     await press('Hold and answer', 1500); await picture(`23-${name}-one-waits`);
     sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1800); await picture(`24-${name}-strip`);
     await cem('call-end').catch(() => {}); await sleep(1500); await say('call-end').catch(() => {}); await none(); sh(off); await sleep(2500);
-    while (!find('Recent calls')) { sh('input keyevent BACK'); await sleep(1200); if (find('Settings')) await press('Settings', 1500); }
-    await press('Recent calls', 1500);
   }
 
   const crash = sh('logcat -d -b crash');

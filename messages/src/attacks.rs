@@ -866,6 +866,11 @@ fn pass(h: &MemoryHost, seconds: u64) {
     *h.time.lock().unwrap() += seconds;
 }
 
+/// How many blocks everybody has put.
+fn in_the_lane(h: &MemoryHost) -> usize {
+    h.common.lock().unwrap().values().map(|l| l.len()).sum()
+}
+
 /// All that two people show the host while they write or don't: how many blocks and pieces there are, and who rang when.
 fn shown(talk: bool, quiet: [bool; 2]) -> (usize, usize, Vec<(usize, u64)>) {
     let h = host();
@@ -891,7 +896,8 @@ fn shown(talk: bool, quiet: [bool; 2]) -> (usize, usize, Vec<(usize, u64)>) {
             rings.extend(x.knocks().iter().map(|_| (who, h.now().unwrap() - start)));
         }
     }
-    let blocks = h.lanes.lock().unwrap().values().map(|l| l.blocks.len()).sum();
+    let blocks = in_the_lane(&h);
+    assert!(blocks > 300);
     let pieces = h.pieces.lock().unwrap().len();
     (blocks, pieces, rings)
 }
@@ -972,15 +978,14 @@ fn a_message_reaches_a_phone_that_sleeps() {
     // The one who wrote doesn't know it yet, since the phone that sleeps says nothing.
     assert!(!a.phone.lock().unwrap().contact(n).unwrap().queue.is_empty());
     // When it looks the next time, it does as much as one that got nothing.
-    let count = || h.lanes.lock().unwrap().values().map(|l| l.blocks.len()).sum::<usize>();
     for x in [&mut b, &mut c] {
-        let before = count();
+        let before = in_the_lane(&h);
         let mut times = 0;
         while times == 0 || x.phone.lock().unwrap().is_busy(h.now().unwrap()) {
             x.turn();
             times += 1;
         }
-        assert_eq!((times, count() - before), (1, 1));
+        assert_eq!((times, in_the_lane(&h) - before), (1, 1));
     }
     turns(&mut [&mut a], 3);
     assert!(a.phone.lock().unwrap().contact(n).unwrap().queue.is_empty());
