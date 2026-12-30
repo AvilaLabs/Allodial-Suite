@@ -59,7 +59,8 @@ public final class CallPage extends Activity implements Calls.Seer {
     private int seen = -1;
     private float near = 1;
     private ScaleGestureDetector pinch;
-    private Knob speaker, picture, flip, mute;
+    private Knob speaker, picture, flip, mute, together;
+    private CallFun fun;
     private CallCodec.Decoder decoder;
     private CallCamera camera;
     private JSONObject s = new JSONObject();
@@ -145,10 +146,14 @@ public final class CallPage extends Activity implements Calls.Seer {
             fit();
             return WindowInsets.CONSUMED;
         });
+        fun = new CallFun(this);
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) v.post(this::fit);
         });
-        root.setOnClickListener(v -> show(knobs.getAlpha() < .5f || !hides()));
+        root.setOnClickListener(v -> {
+            if (fun.open()) fun.close();
+            else show(knobs.getAlpha() < .5f || !hides());
+        });
         root.setOnTouchListener((v, m) -> {
             pinch.onTouchEvent(m);
             // The second finger of a pinch isn't a tap.
@@ -207,6 +212,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         shade.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
             new int[] {0x88000000, 0, 0, 0x99000000}));
         root.addView(shade, all());
+        for (Sky k : fun.skies) root.addView(k, all());
 
         LinearLayout middle = Look.column(this);
         middle.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -237,6 +243,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
         knobs = Look.row(this);
         knobs.setGravity(Gravity.CENTER);
+        together = knob(knobs, R.drawable.i_spark, "Do something together", fun::tap);
         speaker = knob(knobs, R.drawable.i_speaker, "Speaker", this::speakers);
         picture = knob(knobs, R.drawable.i_video, "Camera", this::pictures);
         flip = knob(knobs, R.drawable.i_flip, "Turn the camera around", this::flips);
@@ -252,6 +259,9 @@ public final class CallPage extends Activity implements Calls.Seer {
         Look.press(zoom, Look.round(0x66303030, dp(24)), dp(24), () -> zoom(near < 1.95f ? 2 : 1));
         zoom.setAccessibilityDelegate(Look.BUTTON);
         root.addView(zoom, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+
+        root.addView(fun.tray, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        root.addView(fun.words, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
         asks = Look.row(this);
         asks.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
@@ -389,6 +399,7 @@ public final class CallPage extends Activity implements Calls.Seer {
             camera.rests(rests());
             ownBox.setVisibility(small || rests() ? View.GONE : View.VISIBLE);
         }
+        fun.call(now);
         settle.go(talking && theirs.getVisibility() == View.VISIBLE ? 1 : 0);
         paint();
         show(true);
@@ -406,9 +417,23 @@ public final class CallPage extends Activity implements Calls.Seer {
         since = tries = 0;
         films(false);
         theirs.setVisibility(View.GONE);
+        fun.end();
         if (decoder != null) decoder.anew();
         // It was answered or taken back here, and without the camera.
         if (Calls.is("talking")) decided = true;
+    }
+
+    // -- what two do together
+
+    /** The sheet has opened or closed. */
+    void funChanged() {
+        paint();
+        show(true);
+    }
+
+    void small(int what, byte[] b) {
+        if (stopped || small || !Calls.is("talking") || s.optBoolean("held") || s.optBoolean("their_held")) return;
+        if (what == CallFun.REACTION) fun.came(b);
     }
 
     // -- what there is to decide
@@ -555,6 +580,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     /** With the app lock, a call that comes in doesn't say who it is on a phone that lies around. */
     private boolean locked() { return Calls.is("incoming") && Calls.who(s).equals("Somebody"); }
 
+
     private boolean pictured() { return theirs.getVisibility() == View.VISIBLE || camera != null && ownBox.getVisibility() == View.VISIBLE; }
 
     void paint() {
@@ -588,6 +614,9 @@ public final class CallPage extends Activity implements Calls.Seer {
         speaker.icon(way == null ? R.drawable.i_speaker : icon(way));
         speaker.setContentDescription("Sound: " + (way == null ? "Phone" : way.title()));
         lit(speaker, way != null && way.kind() != Route.Kind.EAR, over);
+        boolean waits = s.optBoolean("held") || s.optBoolean("their_held");
+        together.setVisibility(talking && !waits ? View.VISIBLE : View.GONE);
+        lit(together, fun.open(), over);
         zooms();
         picture.icon(wants ? R.drawable.i_video : R.drawable.i_video_off);
         picture.setContentDescription(wants ? "Turn the camera off" : "Turn the camera on");
@@ -710,9 +739,11 @@ public final class CallPage extends Activity implements Calls.Seer {
         boolean over = pictured();
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) top.getLayoutParams();
         int h = root.getHeight(), side = dp(24);
-        // Five of them don't fit next to each other on every screen as large as they should be.
-        int room = root.getWidth() - bars.left - bars.right - dp(12), one = room <= 0 ? dp(58) : Math.min(dp(58), room / 5 - dp(4)),
-            gap = Math.max(dp(2), Math.min(dp(7), (room / 5 - one) / 2));
+        // They don't fit next to each other on every screen as large as they should be.
+        int shown = 0;
+        for (int i = 0; i < knobs.getChildCount(); i++) if (knobs.getChildAt(i).getVisibility() == View.VISIBLE) shown++;
+        int each = (root.getWidth() - bars.left - bars.right - dp(12)) / Math.max(5, shown), one = each <= 0 ? dp(58) : Math.min(dp(58), each - dp(4)),
+            gap = Math.max(dp(2), Math.min(dp(7), (each - one) / 2));
         int keys = one + dp(flat() ? 14 : 30);
         if (asks.getVisibility() == View.VISIBLE) {
             asks.measure(View.MeasureSpec.makeMeasureSpec(root.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
@@ -759,6 +790,16 @@ public final class CallPage extends Activity implements Calls.Seer {
                 low = false;
             }
             corner(false);
+        }
+        // What was chosen, and a reaction in words, stand above the buttons.
+        for (View v : new View[] {fun.tray, fun.words}) {
+            FrameLayout.LayoutParams k = (FrameLayout.LayoutParams) v.getLayoutParams();
+            int below = bars.bottom + dp(flat() ? 14 : 30) + one + dp(v == fun.words && fun.open() ? 156 : 12);
+            int wide_ = v == fun.tray && fun.sheet() ? Math.min(dp(380), root.getWidth() - dp(32)) : LayoutParams.WRAP_CONTENT;
+            if (k.bottomMargin == below && k.width == wide_) continue;
+            k.bottomMargin = below;
+            k.width = wide_;
+            v.setLayoutParams(k);
         }
         own.post(this::mirror);
         sees();
@@ -878,7 +919,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     private boolean hides() { return Calls.is("talking") && theirs.getVisibility() == View.VISIBLE; }
 
     /** As long as there is something to decide, it stays in view. */
-    private boolean asks() { return offer.getChildCount() > 0 && !offered.startsWith("beside"); }
+    private boolean asks() { return offer.getChildCount() > 0 && !offered.startsWith("beside") || fun.open(); }
 
     private final Runnable away = () -> { if (hides()) show(false); };
 
@@ -1022,6 +1063,10 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     @Override public void onBackPressed() {
         if (Calls.is("incoming")) return;
+        if (fun.open()) {
+            fun.close();
+            return;
+        }
         if (hides()) enterPictureInPictureMode(small());
         else if (!moveTaskToBack(true)) super.onBackPressed();
     }
@@ -1032,6 +1077,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         CallLog.tell(is ? "small" : "large");
         Calls.moves();
         ownBox.setVisibility(is || camera == null || rests() ? View.GONE : View.VISIBLE);
+        if (is) fun.end();
         paint();
         show(!is);
         // Closed with the cross, and not opened again.
@@ -1058,6 +1104,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         Calls.page = false;
         sees();
         films(false);
+        fun.end();
     }
 
     @Override protected void onDestroy() {
