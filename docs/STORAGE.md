@@ -443,9 +443,9 @@ time for a server that Drive doesn't know yet. Drive leaves it whenever it has t
 and when your files move to a server. For that the page asks for your words once, before the first piece is sent, and wipes them from its engine right after. You can leave that
 out. Then Storage says so, with a button for doing it later.
 
-**If you only use the Allodial Key app,** this stays open. The app gives the key in use and earlier ones, and no key ahead of time. If your words are on paper, you can type them
-under Storage. If they have only ever been on a signing device, leave them there, and put the line in Storage away. The same goes after each change of the key with the app.
-What it means is that whoever steals a computer with your key can take your place on that server.
+**If you only use the Allodial Key app,** this stays open. The app gives the key in use and earlier ones, and no key ahead of time. Drive doesn't ask for your words then, because
+they belong in the app or on your signing device and nowhere else. What it means is that whoever steals a computer with your key can take your place on that server. You can
+still lock that computer out, and move your files to another server.
 
 The server tells only the key in use whether a hash is there, and only yes or no. A thief who left one makes that a yes too, so you'd notice it when you use your words: when you
 lock a computer out, or when you press that button. You also notice it when their key comes in, because the server takes nothing from yours any more, and Drive says that your

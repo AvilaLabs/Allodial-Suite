@@ -233,14 +233,17 @@ pub struct Rows {
     pub stop_after: Option<u32>,
 }
 
+type Numbers = BTreeMap<(u8, u64), u32>;
+type Lanes = (HashMap<u8, Incoming>, BTreeMap<u8, Place>, u64, BTreeMap<u8, (u64, u64)>);
+
 /// What `Rows::before` keeps.
 struct Before {
     key: (u8, u32, Vec<Key>),
     state: State,
     host: (Name, Arc<dyn Host>),
     row: (Vec<u8>, BTreeSet<u64>, u64, u64, u32, u64),
-    lanes: (HashMap<u8, Incoming>, BTreeMap<u8, Place>, u64, BTreeMap<u8, (u64, u64)>),
-    blocks: (BTreeMap<(u8, u64), u32>, BTreeMap<(u8, u64), u32>),
+    lanes: Lanes,
+    blocks: (Numbers, Numbers),
     clocks: (u64, Option<i64>, bool, bool),
 }
 

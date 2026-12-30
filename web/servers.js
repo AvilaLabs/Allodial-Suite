@@ -76,7 +76,7 @@ const Servers = (() => {
     if (p.copying) says.push(`Copying what isn’t on this ${IT} yet, ${p.copying.done} of ${p.copying.all} pieces.`);
     if (known && full.leaving) parts.push(['Removed, gone within 30 days', full.leaving, 'leaving']);
     const free = known ? (full.limit == null ? full.free : Math.max(0, Math.min(full.limit - full.used, full.free ?? Infinity))) : null;
-    const open = known && !wrong && full.next === false && S.how !== 'try' && !S.over; // nobody has said there which key comes next
+    const open = known && !wrong && full.next === false && S.how === 'words' && !S.over; // nobody has said there which key comes next
     return box(wrong ? wrong[0] : `Your files are on your server at ${address(p.server)}`, says,
       h('div', { class: 'both' }, p.on && button('Go along', () => own(p.on)), h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
         ['Add another computer', another],
@@ -100,13 +100,13 @@ const Servers = (() => {
   /** Somebody can say that they know, and then the line doesn't come back for this server. */
   const isAway = (at) => { try { return !!localStorage.getItem('server-open ' + at); } catch { return false; } };
   const ONCE = 'If a computer of yours is stolen, only your words can then take the files over.';
+  /** Only for somebody who opens Drive with words. Words that are kept in the Allodial Key app or on a signing device don't belong in here. */
   function protect() {
-    const box = dialog('server'), at = is().at, asked = S.how === 'words';
+    const box = dialog('server'), at = is().at;
     const f = wordsField(async (w) => { await ask('next', w); forget(); box.shut(); toast('Only your words can take this server over now'); render(); }, 'Use them');
     const never = button('Don’t show this again', () => { try { localStorage.setItem('server-open ' + at, '1'); } catch {} box.shut(); render(); }, 'link');
     box.append(h('h2', {}, 'Protect this server from a stolen computer'), h('p', {}, `Drive tells the server now which key of yours comes next. ${ONCE}`),
-      asked ? h('p', { class: 'note' }, 'Drive uses your words once and then forgets them.') : h('p', {}, 'The Allodial Key app can’t give that key ahead of time. If your words are on paper, you can type them here. Drive uses them once and then forgets them.'),
-      asked ? '' : h('p', {}, 'If your words have only ever been on a signing device, leave them there. Typing them anywhere else would undo what it is for. This stays open then, and if somebody ever takes your place on the server, you move your files to another one.'),
+      h('p', { class: 'note' }, 'Drive uses your words once and then forgets them.'),
       h('div', { class: 'typing' }, f.area, f.hint), isAway(at) ? '' : never, h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), f.ok));
     box.showModal();
   }

@@ -35,7 +35,7 @@ await live('server-taken', 7485, async (w) => {
     await press(a, 'Move them'); await is(a, 'Type your key once'); w.check('it says why', /only your words can then take the files over/.test(await box(a)), await box(a)); await look(a, 'taken-words');
     await press(a, 'Leave it out'); await w.until('they are on the server all the same', () => there(a, P), 60000);
     await w.until('Storage says that this is open', async () => /could take over your place/.test(await holds(a))); await look(a, 'taken-open');
-    await a.js(`S.how='app';document.querySelector('.holds-open button').click()`); await sleep(300); w.check('with the app, words that were only on a signing device stay there', /only ever been on a signing device, leave them there/.test(await box(a)), await box(a)); await look(a, 'taken-protect-app'); await press(a, 'Not now'); await a.js(`S.how='words'`);
+    await a.js(`S.how='app';render()`); await sleep(300); w.check('somebody with the app isn’t asked for words', !/could take over/.test(await holds(a)), await holds(a)); await a.js(`S.how='words';render()`); await sleep(300);
     await a.click(a.text('Prevent that', '.holds')); await look(a, 'taken-protect'); await press(a, 'Don’t show this again'); await sleep(300);
     w.check('the line can be put away', !/could take over/.test(await holds(a))); await a.click(a.text('Change', '.holds')); w.check('and it can still be done', await a.js(`!!${a.text('Protect it', '.popup')}`)); await a.key('Escape');
 
