@@ -83,9 +83,10 @@ final class People extends Page {
         t.setTextSize(24);
         t.setGravity(Gravity.CENTER);
         Look.add(empty, t, 26);
-        TextView m = say(empty, "Scan each other’s codes in person, or send an invitation.", 10);
+        TextView m = say(empty, "Send a friend an invitation. Once they open it in Messages, you can chat.", 10);
         m.setGravity(Gravity.CENTER);
-        Look.add(empty, Look.pill(on, Look.FULL, "Add someone", () -> on.push(new Add(on))), 26);
+        Look.add(empty, Look.pill(on, Look.FULL, "Invite a friend", () -> Add.far(on)), 26);
+        Look.add(empty, Look.pill(on, Look.PLAIN, "Other ways to add someone", () -> on.push(new Add(on))), 6);
         empty.setVisibility(View.GONE);
         Look.add(c, empty, 0);
         android.widget.ScrollView s = Look.scroll(c);
@@ -776,7 +777,8 @@ final class People extends Page {
 
     /** The server, with its code for others and for the piece of paper with the words. */
     static void host(MainActivity on) {
-        if (!on.state().optBoolean("guarded")) {
+        // The code of ours is in every app already, so there is nothing to keep.
+        if (!on.state().optBoolean("guarded") || Server.is(on, on.state().optString("host"))) {
             another(on);
             return;
         }

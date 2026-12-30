@@ -88,6 +88,11 @@ final class Add extends Page {
         on.act(() -> Core.json("invite", name), r -> instead(new Person(on, r.optInt("n"), far ? Person.FAR : Person.NEAR)));
     }
 
+    /** Straight from the empty list. */
+    static void far(MainActivity on) {
+        name(on, "Who is it for?", "Create invitation", n -> on.act(() -> Core.json("invite", n), r -> on.push(new Person(on, r.optInt("n"), Person.FAR))));
+    }
+
     /** This page has done its work, so the way back leads to the list. */
     private void instead(Page p) {
         if (on.front() == this) on.swap(p);

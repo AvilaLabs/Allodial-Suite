@@ -20,8 +20,9 @@ const FIRST = {
     "drawing": "login",
     "title": "An account you own",
     "body": [
-      { "text": "When you sign in with an email, a company controls the account. It can reset, lock or close it." },
-      { "text": "An Allodial Key belongs to you. No company issues it, and none can take it away." }
+      { "text": "Messages uses an Allodial Key instead of your phone number. No company issues it, and none can take it away.", "only": "Messages" },
+      { "text": "When you sign in with an email, a company controls the account. It can reset, lock or close it.", "only": "Drive" },
+      { "text": "An Allodial Key belongs to you. No company issues it, and none can take it away.", "only": "Drive" }
     ],
     "next": "Next"
   },
@@ -30,8 +31,10 @@ const FIRST = {
     "drawing": "sites",
     "title": "One key for any website",
     "body": [
-      { "text": "Any website can accept it instead of an email and password, without asking us. Each site sees a different key, so your accounts can’t be linked by it." },
-      { "text": "Today it works with the Allodial apps. Other websites have to add support for it, and none has yet." }
+      { "text": "Any website can accept it instead of an email and password, without asking us. Each site sees a different key, so your accounts can’t be linked by it.", "only": "Drive" },
+      { "text": "Today it works with the Allodial apps. Other websites have to add support for it, and none has yet.", "only": "Drive" },
+      { "text": "You only do this once. The same key signs you in to every Allodial app, and any website can accept it instead of an email and password.", "only": "Messages" },
+      { "text": "No website outside of our apps accepts it yet.", "only": "Messages" }
     ],
     "next": "Next"
   },
@@ -73,8 +76,8 @@ const FIRST = {
   "hot": {
     "title": "This is a hot seed",
     "body": [
-      { "text": "A hot seed is a key created on a device that goes online, like this {here}. It’s fine to start with." },
-      { "text": "For long-term security, you’ll want a key that has never been online. A signing device creates one. It’s a small device just for keys, and it stays offline." },
+      { "text": "Your key was created on a {here} that goes online. That’s called a hot seed, and it’s fine to start with." },
+      { "text": "For long-term security, use a key from a signing device. That’s a small device just for keys, and it stays offline." },
       { "when": "later", "text": "You’ll be able to move everything to a new key on a signing device. We’re still building that." },
       { "when": "now", "text": "You can move everything to a new key on a signing device at any time, in Settings." },
       { "strong": "Don’t enter these 12 words on a signing device. They’ve already been on a {here}, so you’d need a new key." },

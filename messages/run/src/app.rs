@@ -419,9 +419,6 @@ impl App {
                 };
                 let device = i.device(Some(words))?;
                 if what == "begin" {
-                    if i.settings.name.is_empty() {
-                        return Err("Enter the name others will see.".into());
-                    }
                     // Two phones with the same words would write over each other's address book, and the empty one could win.
                     if let Some((f, _)) = self.last(&i, &device, None)? {
                         return Ok(object(|j| {
@@ -429,6 +426,10 @@ impl App {
                             j.num("contacts", f.contacts());
                         })
                         .into_bytes());
+                    }
+                    // Whoever comes back has a name in their address book, so only somebody new is asked for one.
+                    if i.settings.name.is_empty() {
+                        return Ok(object(|j| j.flag("nameless", true)).into_bytes());
                     }
                     let g = given(&answers(&device, &Given::requests(0, 0))?, 0, 0)?;
                     let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
@@ -451,9 +452,6 @@ impl App {
                     pace: a.num::<u64>()?.clamp(1, 60),
                     name: a.text()?.trim().into(),
                 };
-                if i.settings.name.is_empty() {
-                    return Err("Enter the name others will see.".into());
-                }
                 let branch = Branch { key: p.branch.key, chain: p.branch.chain };
                 // A phone that uses this key began with the same branch. Taking its place needs the next one, and so the words.
                 let there = away::find(&branch, i.settings.pace, &line::at(&i.settings.host), clock(), None);
@@ -463,6 +461,9 @@ impl App {
                         j.num("contacts", f.contacts());
                     })
                     .into_bytes());
+                }
+                if i.settings.name.is_empty() {
+                    return Ok(object(|j| j.flag("nameless", true)).into_bytes());
                 }
                 let g = Given { watches: p.watches, branch, generation: 0, old: None, seal: p.own, seal_generation: 0 };
                 let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());

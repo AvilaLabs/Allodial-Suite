@@ -67,7 +67,7 @@ final class Settings extends Page {
             () -> on.push(new Keyboard(on)));
         Look.line(b, R.drawable.i_storage, "Storage", "Manage storage by chat", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Storage(on, 0)));
-        Look.line(b, R.drawable.i_server, "Server", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
+        Look.line(b, R.drawable.i_server, "Server", (Server.is(on, s.optString("host")) ? "Allodial" : s.optString("host")) + (s.optBoolean("online") ? "" : ", not connected"),
             Look.small(on, R.drawable.i_next, R.color.dim), () -> People.host(on));
         if (s.optBoolean("own")) for (String app : ForApp.ALL) Look.line(b, R.drawable.key, ForApp.title(app), ForApp.now(on, app), Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new ForApp(on, app)));
@@ -79,7 +79,7 @@ final class Settings extends Page {
             () -> on.push(new People.Limits(on)));
 
         TextView t = say(in, s.optBoolean("own") ? "You are " + s.optString("name") + ". If you lose this phone, you can restore your "
-            + "contacts with your key and the server code." : "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
+            + "contacts with your key" + (Server.is(on, s.optString("host")) ? "." : " and the server code.") : "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
             + switch (s.optInt("generation")) {
                 case 0 -> "never replaced";
                 case 1 -> "replaced once";

@@ -70,18 +70,16 @@ keys. People know whether they've used an app before. They may not know whether 
 > - **I'm new.** Create your key
 > - **I have an invitation.** Scan or paste it
 >
-> To message people, you'll need an invitation or a server code.
+> Advanced
 
-Whoever begins with an invitation gets the key after the names. For everybody else the next page comes once the key is there.
+The app comes with the code of our server (`SERVER` in `messages/phone/build.sh`) and uses it by itself. **Advanced** is for somebody who runs a server of
+their own, and nobody else is ever asked about one. After "I'm new" the name comes once the key is there, and nothing leads back to the words from that page.
+After "I've used an Allodial app before" the app looks for an address book of this key first. If there is one, it offers to restore the contacts, and
+otherwise it asks for the name. Whoever begins with an invitation gets the key after the names.
 
-> **Connect with people**
-> - **I have an invitation.** Scan or paste it
-> - **I've used Messages before.** Restore your contacts *(not after a new key)*
-> - **I have a server code.** Then you can invite people yourself
->
-> No invitation yet? Ask someone who uses Allodial Messages to send you one.
+The list of conversations is empty then, and its button is **Invite a friend**.
 
-There is no public server yet, so a new key alone can't reach anybody. Once there is one, this page goes away for whoever has no invitation.
+A build without a code asks for a server after the key, on a page called *Connect with people*. That is only for trying things out.
 
 **When another Allodial app is on this phone.** Built. These two ways then stand there in place of the others. In Messages they come after "I've used an Allodial app before", or after the names of an invitation.
 

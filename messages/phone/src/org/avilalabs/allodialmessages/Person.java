@@ -460,8 +460,7 @@ final class Person extends Page {
 
     private void invited(LinearLayout in, JSONObject p) {
         String l = p.optString("letters"), who = People.name(p);
-        LinearLayout k = note(in, R.drawable.i_forward, "Send " + who + " the invitation", "It works once and expires in 14 days. When " + who + " has used it, compare four words on a call to make sure no one else got it "
-            + "first.");
+        LinearLayout k = note(in, R.drawable.i_forward, "Send " + who + " the invitation", "It works once and expires in 14 days.");
         LinearLayout r = Look.row(on);
         Look.add(r, Look.pill(on, Look.FULL, "Send", () -> on.startActivity(Intent.createChooser(
             new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Draft.message(l)), null))), 0, 0, 1);
