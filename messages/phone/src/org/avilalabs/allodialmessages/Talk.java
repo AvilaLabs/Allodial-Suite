@@ -115,6 +115,15 @@ final class Talk extends Page {
     /** These are notes to oneself, and nobody else is there. */
     boolean alone() { return n == People.SELF; }
 
+    /** The card of a poll, kept so that its bars grow from where they were when a vote comes. */
+    Poll.Card ballot(String id) {
+        Poll.Card c = polls.computeIfAbsent(id, k -> new Poll.Card(this, k));
+        if (c.getParent() instanceof ViewGroup g) g.removeView(c);
+        return c;
+    }
+
+    private final HashMap<String, Poll.Card> polls = new HashMap<>();
+
     /** The card of a game. Those that were shown last are kept, so their boards aren't painted again when one scrolls. */
     GameCard card(String id) {
         GameCard c = cards.computeIfAbsent(id, k -> new GameCard(this));
@@ -1426,6 +1435,11 @@ final class Talk extends Page {
     void lower() {
         on.hideKeys();
         panel.close();
+    }
+
+    void poll() {
+        lower();
+        on.push(new Poll(on, n));
     }
 
     void files() {

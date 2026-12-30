@@ -1443,6 +1443,7 @@ pub(crate) fn short(e: &Entry) -> String {
         // Something hidden stays hidden in the list too.
         Body::Said(What::Text { effect: 4, .. } | What::File { effect: 4, .. }) => "Hidden message".into(),
         Body::Said(_) if e.text().is_some() => e.text().unwrap_or_default().chars().take(120).collect(),
+        Body::Said(What::Poll { question, .. }) => question.clone(),
         Body::Said(What::Taken) => if e.mine { "You unsent a message" } else { "They unsent a message" }.into(),
         Body::Said(What::File { file, .. }) if file.voice.is_some() => "Voice message".into(),
         Body::Said(What::File { file, .. }) if video(file) => "Video".into(),

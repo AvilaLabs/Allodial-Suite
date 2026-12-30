@@ -327,6 +327,7 @@ final class People extends Page {
             case "voice" -> R.drawable.i_mic;
             case "file" -> R.drawable.i_file;
             case "game" -> R.drawable.i_game;
+            case "poll" -> R.drawable.i_poll;
             case "ask" -> R.drawable.i_shield;
             default -> 0;
         };

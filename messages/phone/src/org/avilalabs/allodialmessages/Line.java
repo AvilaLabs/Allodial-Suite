@@ -166,6 +166,7 @@ final class Line extends ViewGroup {
             case "game" -> n == card && body.getParent() == this ? body : game();
             case "invite" -> n == card ? body : invite();
             case "offer" -> n == card ? body : offer();
+            case "poll" -> n == card && body.getParent() == this ? body : poll();
             default -> words();
         };
         card = n;
@@ -888,6 +889,12 @@ final class Line extends ViewGroup {
                 ink.bold.setColor(ink.ink);
             }
         }
+    }
+
+    private View poll() {
+        Poll.Card c = talk.ballot(u.n.id);
+        c.set(u.n);
+        return c;
     }
 
     private View game() {
