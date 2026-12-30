@@ -355,6 +355,30 @@ If both of you replace your phones twice within about an hour, and neither has h
 and have to invite again.
 
 
+### The other apps
+
+You meet somebody once, in Messages. After that you can use Pay with them, or share a document in Drive, without scanning anything again. Messages carries
+three records for this, and none of them makes a phone ring.
+
+    46 introduction  wallet || invitation of that app || way to the server || row, or nothing
+    47 document      number || name || 1 to read, 2 to change || sealed box
+    48 rows          count || for each: wallet || row
+    row              1 || generation || new everyday key || its hash-based half || signature of the owner key
+
+A row says that somebody has changed their key in that app. The other program checks it against the owner key from the day you met. The name that was signed isn't in
+the row, so it can't be about somebody else.
+
+- A signed key counts if it's a later one than the last that was signed. Old signatures do nothing, whoever sends them again.
+- A key that only comes with an introduction rests on the word of the other phone. A thief who has that phone can send one too. So it never takes the place of a signed key, and the first signed key puts
+  it right.
+- A row with another first byte is from a later version. The key that's there stays, and the app says that it needs an update.
+
+You're asked under your own name for the person. If you say no, nothing is sent, and nobody can tell it from a phone that lies in a drawer. The question goes away after 14 days, and it can't be
+asked again before that. Messages keeps one question and one row for each app, and checks at most 60 rows from a contact in an hour, so nobody can fill your phone with them.
+
+The app of Pay and the sharing in Drive don't use this yet.
+
+
 ## 9. Games
 
 There are twenty: eight ball, sea battle, chess, four in a row, cups, checkers, reversi, dots and boxes, five in a row, mancala, liar's dice, draw and
