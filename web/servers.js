@@ -116,7 +116,7 @@ const Servers = (() => {
     box.showModal();
     async function look() {
       let r = null, wait = 10000;
-      try { r = await ask('plan'); } catch (e) { says.textContent = line(e.message); }
+      try { r = await ask('plan'); } catch (e) { says.textContent = /^can.t reach/.test(e.message) ? `The server ${line(e.message).replace(/^C/, 'c')}` : line(e.message); }
       if (timer === -1) return; // closed meanwhile
       if (r) {
         forget();
@@ -170,7 +170,7 @@ const Servers = (() => {
         if (ours()) full = await ask('full');
         else {
           await ask('stop');
-          if (r.place) toast('Your plan is there', 'Use it', buy);
+          if (r.place) toast('Your plan is ready', 'Use it', buy);
         }
         if (ours() && r.plan && before && r.plan.until > before.until && !r.plan.starting) toast(`Your plan goes until ${date(r.plan.until)} now`);
       }
@@ -363,7 +363,7 @@ const Servers = (() => {
     }, again = setInterval(count, 500);
     count();
     box.addEventListener('close', () => clearInterval(again));
-    box.replaceChildren(h('h2', {}, plan ? 'Your plan is there' : `Connected to ${address(server)}`), h('p', {}, plan && !knows?.used ? `You have ${words.size(knows?.limit || 0)} on the server of Avila Labs.` : knows ? `Your key has a place on it already, with ${words.size(knows.used)}. What is there and what is here come together.` : 'This server has no files of yours yet.'),
+    box.replaceChildren(h('h2', {}, plan ? 'Your plan is ready' : `Connected to ${address(server)}`), h('p', {}, plan && !knows?.used ? `You have ${words.size(knows?.limit || 0)} on the server of Avila Labs.` : knows ? `Your key has a place on it already, with ${words.size(knows.used)}. What is there and what is here come together.` : 'This server has no files of yours yet.'),
       what, away() ? h('p', { class: 'note' }, `Your other computers hear where your files are, and each one asks before it goes along. What is on ${address(is().server)} stays there, encrypted, until whoever runs it removes it.`) : '', tight, h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), move));
     function lastly() {
       clearInterval(again);

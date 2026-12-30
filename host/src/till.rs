@@ -48,7 +48,7 @@ pub enum Worth {
 }
 
 fn away() -> Fail {
-    Fail::Host("can't reach the shop at the moment, so nothing was used up. It is tried again".into())
+    Fail::Host("can't reach the shop at the moment, so your code wasn't used. Drive tries it again".into())
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -129,7 +129,10 @@ impl Till {
                 *l = Some((Instant::now(), b.clone()));
                 Ok(b)
             }
-            _ => l.as_ref().filter(|(at, _)| at.elapsed() < STALE).map(|(_, b)| b.clone()).ok_or_else(away),
+            _ => {
+                let old = l.as_ref().filter(|(at, _)| at.elapsed() < STALE).map(|(_, b)| b.clone());
+                old.ok_or_else(|| Fail::Host("can't reach the shop at the moment. Drive tries it again".into()))
+            }
         }
     }
 

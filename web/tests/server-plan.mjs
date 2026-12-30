@@ -36,10 +36,10 @@ await live('server-plan', port, async (w) => {
     await s.js(`[...document.querySelectorAll('button')].find((b) => /bitcoin/i.test(b.textContent) || /bitcoin/i.test(b.value)).click()`); await sleep(500);
     return s;
   };
-  await a.js(`$('dialog a.solid').addEventListener('click', (e) => e.preventDefault())`); await a.click(a.text('Go to the page', 'dialog'));
+  await a.js(`$('dialog a.solid').addEventListener('click', (e) => e.preventDefault())`); await a.js(`$('dialog a.solid').click()`);
   w.check('it waits for the payment', /Waiting for your payment/.test(await box(a)), await box(a));
   const s = await pays(link, 12); await s.shot('plan-shop');
-  await w.until('Drive notices that it was paid for', async () => /Your plan is there/.test(await box(a)), 100000); await a.shot('plan-there');
+  await w.until('Drive notices that it was paid for', async () => /Your plan is ready/.test(await box(a)), 100000); await a.shot('plan-there');
   await a.click(a.text('Move them', 'dialog')); if (/Type your key once/.test(await box(a))) await a.click(a.text('Leave it out', 'dialog'));
   await w.until('the files are on the server', () => a.js(`S.place.server&&S.place.at===S.place.ours&&S.place.notes===S.place.at&&S.safe`), 60000);
   await w.until('Storage says how long it goes and how full it is', async () => /server of Avila Labs.*200 GB used/s.test(await says(a)), 30000); await a.shot('plan-storage');
@@ -47,7 +47,7 @@ await live('server-plan', port, async (w) => {
   await w.until('the whole plan begins by itself', () => a.js(`Servers.mind(true).then(()=>/Your plan goes until/.test($('.holds')?.textContent))`), 120000); await a.shot('plan-year');
   await a.click(a.text('Renew', '.holds')); await w.until('it can be renewed', async () => /Renew your plan.*It goes until/s.test(await box(a)));
   const again = await a.js(`$('dialog a.solid').href`); w.check('that is another secret, and the page lets somebody in who has a place', /renew=[0-9a-f]{16}#from=/.test(again) && again.split('=').pop() !== link.split('=').pop(), again);
-  await a.js(`$('dialog a.solid').addEventListener('click', (e) => e.preventDefault())`); await a.click(a.text('Go to the page', 'dialog')); await pays(again, 3);
+  await a.js(`$('dialog a.solid').addEventListener('click', (e) => e.preventDefault())`); await a.js(`$('dialog a.solid').click()`); await pays(again, 3);
   await w.until('three months more', async () => /Your plan goes until/.test(await box(a)), 120000); await a.shot('plan-renewed'); await a.click(a.text('Done', 'dialog'));
   // As if the end were near.
   for (const [days, says] of [[29, /Your plan ends on/], [-3, /Your plan ended on.*goes on working until/], [-20, /Your plan is over/]]) {
