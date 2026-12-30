@@ -1,4 +1,4 @@
-import { live, sleep, F, textOf, setText } from './live.mjs';
+import { live, sleep, F, textOf, setText, atOnce, lettersAtOnce } from './live.mjs';
 await live('clash', 7403, async (w) => {
   const A = await w.browser(), B = await w.browser(), a = await A.window(), b = await B.window(); await a.ready(); await b.ready();
   await a.add([['Letter.txt', 'Dear Ana,\nhello'], ['Pic.bin', 'v1']]); await a.safe(); await w.until('there', async () => (await b.names()).length === 2);
@@ -36,4 +36,7 @@ await live('clash', 7403, async (w) => {
   await b.js(`remove([${F('Letter.txt')}.id])`); await sleep(4500);
   await w.until('what is written outlives deleting', async () => (await b.names()).includes('Letter.txt') && (await textOf(b, 'Letter.txt')).includes('!!'));
   await a.safe(); await b.safe();
+  // Two windows of one computer and another computer at once.
+  await a.key('Escape'); const c = await A.window(); await c.ready(); await w.until('the text is closed', () => a.js(`!$('dialog.viewer')`)); const windows = [a, b, c];
+  await atOnce(w, windows); await lettersAtOnce(w, windows, 'doc'); await lettersAtOnce(w, windows, 'sheet');
 });
