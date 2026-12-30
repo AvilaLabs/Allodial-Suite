@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{sha256, Proof as Remover};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::crowd::{is_group, mention, Link, EVERYONE};
@@ -33,6 +33,8 @@ struct Person {
     /// When the notes were last set back, or the phone replaced.
     broken: u64,
     replaced: u64,
+    /// When they last left, by their own hand.
+    left: Option<u64>,
     /// Whether they ever got old notes, and who they are in the group if that phone was replaced later.
     old: bool,
     double: Option<Mid>,
@@ -93,6 +95,7 @@ impl World {
                 who: HashMap::new(),
                 broken: 0,
                 replaced: 0,
+                left: None,
                 old: false,
                 double: None,
                 since: 0,
@@ -446,8 +449,17 @@ fn how_a_group_is_run() {
     let id = w.write(3, None).unwrap();
     w.all_turn(300);
     (0..5).for_each(|i| w.with(i, |p, now, _| p.looked(at[i], now)));
+    // Until then the text is in the conversation and among the records that are kept for the others. It leaves both at once, though records
+    // otherwise stay a day longer than everybody needs them.
+    let kept = |w: &World, i: usize| {
+        let notes = w.people[i].notes.all.lock().unwrap();
+        let with = notes.iter().filter(|(_, v)| v.windows(6).any(|x| x == b"3 says"));
+        with.map(|(k, _)| k.starts_with("g/")).collect::<std::collections::HashSet<bool>>().len()
+    };
+    (0..5).for_each(|i| assert_eq!(kept(&w, i), 2, "{i}"));
     w.pass(3700);
     w.all_turn(5);
+    (0..5).for_each(|i| assert_eq!(kept(&w, i), 0, "{i}"));
     for i in 0..5 {
         let p = w.people[i].phone.lock().unwrap();
         assert!(p.contact(at[i]).unwrap().entry(&id).is_none(), "{i}");
@@ -760,7 +772,9 @@ impl World {
                 }
             }
             (18, _) if d.chance(10) => {
-                let _ = self.with(i, |p, now, _| p.leave(n, now));
+                if self.with(i, |p, now, _| p.leave(n, now)).is_ok() {
+                    self.people[i].left = Some(self.now());
+                }
                 self.people[i].since = 0;
             }
             (_, any) => {
@@ -899,7 +913,10 @@ impl World {
                 let have = texts.contains(&text[..]);
                 let there = s.to.contains(&me[&i]) && reader.since <= s.at && reader.replaced < s.at;
                 let back = |p: &Person| p.broken >= s.at;
-                if s.gone.is_some() && have && !back(writer) {
+                // Somebody left and got notes from before that. What they delete then doesn't count for whoever knows that they left.
+                let outside =
+                    |(k, at): (usize, u64)| !inside.contains(&k) && self.people[k].left.is_some_and(|l| l <= at);
+                if s.gone.is_some_and(|g| !outside(g)) && have && !back(writer) {
                     out.push(format!(
                         "{seed}: {i} still has {text:.20}, which {:?} deleted",
                         s.gone.expect("just seen")

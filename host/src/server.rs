@@ -4,7 +4,7 @@
 //! It can give out a page as well, for trying things on one computer.
 
 pub use crate::LARGEST;
-use crate::{write_blocks, write_put, Ask};
+use crate::{write_blocks, write_how, write_put, Ask};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -108,7 +108,7 @@ pub fn reply(body: &[u8], host: &dyn Host) -> (&'static str, Vec<u8>) {
 fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
     Ok(match a {
         Ask::Now => host.now()?.to_be_bytes().to_vec(),
-        Ask::PutBlock { lane, secret, number, block } => write_put(host.put_block(lane, secret, number, &block)?),
+        Ask::PutBlock { lane, by, number, block } => write_put(host.put_block(lane, by, number, &block)?),
         Ask::GetBlocks(lanes) => write_blocks(&host.get_blocks(&lanes)?),
         Ask::PutCommon { sheet, number, block } => write_put(host.put_common(sheet, number, &block)?),
         Ask::GetCommon(sheets) => write_blocks(&host.get_common(&sheets)?),
@@ -123,6 +123,8 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
             host.leave(&pieces, go)?;
             vec![]
         }
+        Ask::LeaveLanes(lanes, go) => host.leave_lanes(&lanes, go)?.into_iter().map(u8::from).collect(),
+        Ask::HowLanes(names) => write_how(&host.how_lanes(&names)?),
     })
 }
 

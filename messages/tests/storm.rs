@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{sha256, Proof as Remover};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::device::{Answer, Request, SoftDevice};

@@ -7,9 +7,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{sha256, th, Lane, Proof};
+use suite_core::crypto::{sha256, th, Lane, Proof, BLOCK};
 use suite_core::drive::{Drive, Outside};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 
 const DAY: u64 = 86_400;
@@ -129,9 +129,9 @@ impl Host for Hook {
         self.go("now", &[0; 32])?;
         self.real.now()
     }
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
         self.go("put_block", &lane)?;
-        self.real.put_block(lane, secret, number, block)
+        self.real.put_block(lane, by, number, block)
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.go("get_blocks", &[0; 32])?;
@@ -267,8 +267,8 @@ impl Host for Collector {
     fn now(&self) -> Result<u64> {
         self.real.now()
     }
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        self.real.put_block(lane, secret, number, block)
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        self.real.put_block(lane, by, number, block)
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.real.get_blocks(lanes)
@@ -1204,8 +1204,8 @@ impl Host for Endless {
     fn now(&self) -> Result<u64> {
         self.0.now()
     }
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        self.0.put_block(lane, secret, number, block)
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        self.0.put_block(lane, by, number, block)
     }
     fn get_blocks(&self, _: &[(Name, u32)]) -> Result<Blocks> {
         if self.1.fetch_add(1, Ordering::SeqCst) > 5000 {
@@ -1253,8 +1253,8 @@ impl Host for Clock {
     fn now(&self) -> Result<u64> {
         Ok(u64::MAX)
     }
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        self.0.put_block(lane, secret, number, block)
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        self.0.put_block(lane, by, number, block)
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.0.get_blocks(lanes)
@@ -1480,4 +1480,134 @@ fn a_new_computer_while_the_hosts_clock_was_behind() {
             }
         }
     }
+}
+
+/// Every lane says from its first block on what lets it go. That is made from something only this computer has. It is in its notes and in
+/// nothing that the host got, also not inside what is sealed there.
+#[test]
+fn what_lets_a_lane_go_never_leaves_the_computer() {
+    let (p, h) = (Place::new("remover"), host());
+    let (a, b) = (p.dir("a"), p.dir("b"));
+    files(&a, 3);
+    let (mut da, mut db) = (add(&h, &a, 1), add(&h, &b, 2));
+    for _ in 0..3 {
+        sync(&h, &mut [&mut da, &mut db]);
+        pass(&h, DAY);
+    }
+    let journals = [&a, &b].map(|d| fs::read(d.join(".allodial-drive/journal")).unwrap());
+    let opens = |x: &[u8], name: &Name, goes: &[u8; 32]| {
+        sha256(&th("allodial-suite/v0/lane-remover", &[x, name])) == *goes || sha256(x) == *goes
+    };
+    let (mut plain, mut seen) = (vec![], [0; 2]);
+    let lanes = h.lanes.lock().unwrap();
+    for (d, i) in [(&da, 0), (&db, 1)] {
+        for day in 1_800_000_000 / DAY..1_800_000_000 / DAY + 4 {
+            let lane = Lane::new(&[1; 32], d.computer(), day);
+            let Some(l) = lanes.get(&lane.name) else { continue };
+            seen[i] += 1;
+            let here = |j: &Vec<u8>| j.windows(32).filter(|x| opens(x, &lane.name, &l.goes)).count();
+            assert_eq!([here(&journals[i]), here(&journals[1 - i])], [1, 0], "in the notes of this computer, once");
+            plain.extend(l.blocks.iter().map(|(n, b)| lane.open(*n, b).unwrap()));
+            plain.extend(l.blocks.values().cloned());
+        }
+    }
+    assert!(seen.iter().all(|n| *n > 1), "{seen:?}");
+    plain.extend(h.pieces.lock().unwrap().values().cloned());
+    let one = Lane::new(&[1; 32], da.computer(), 1_800_000_000 / DAY).name;
+    let two = Lane::new(&[1; 32], db.computer(), 1_800_000_000 / DAY).name;
+    for x in plain.iter().flat_map(|b| b.windows(32)) {
+        assert!(!opens(x, &one, &lanes[&one].goes) && !opens(x, &two, &lanes[&two].goes));
+    }
+}
+
+/// Somebody has the key from another computer and begins the lanes of the next days before their owner does.
+#[test]
+fn a_thief_who_begins_the_next_lanes_first() {
+    for (name, secret, block) in
+        [("begun", None, true), ("begun-rubbish", None, false), ("begun-other", Some([8; 32]), true)]
+    {
+        begun_by_a_thief(name, secret, block);
+    }
+}
+
+fn begun_by_a_thief(name: &str, secret: Option<[u8; 32]>, right: bool) {
+    let (p, h) = (Place::new(name), host());
+    let (a, b) = (p.dir("a"), p.dir("b"));
+    files(&a, 2);
+    let (mut da, mut db) = (add(&h, &a, 1), add(&h, &b, 2));
+    sync(&h, &mut [&mut da, &mut db]);
+    let was = da.computer();
+    for day in 1..5 {
+        let lane = Lane::new(&[1; 32], was, *h.time.lock().unwrap() / DAY + day);
+        let by = By { secret: secret.unwrap_or(lane.secret), goes: [9; 32] };
+        let block = if right { lane.seal(0, [3; 24], b"") } else { vec![5; BLOCK] };
+        h.put_block(lane.name, by, 0, &block).unwrap();
+        // Once a computer has begun a lane, the thief can't add to it, whatever number they try.
+        if day == 1 {
+            let today = Lane::new(&[1; 32], was, *h.time.lock().unwrap() / DAY);
+            assert_eq!(
+                h.put_block(today.name, By { secret: today.secret, goes: [9; 32] }, 9999, &block),
+                Ok(Put::Others)
+            );
+        }
+    }
+    for i in 0..4 {
+        pass(&h, DAY);
+        fs::write(a.join(format!("day{i}")), format!("day {i}")).unwrap();
+        sync(&h, &mut [&mut da, &mut db]);
+        assert_eq!(show(&a), show(&b), "on day {i}");
+    }
+    assert!(da.computer() != was && da.status.safe, "{:?}", da.status);
+}
+
+/// The same just before the key is replaced, which has to be said in a lane of the old one first.
+#[test]
+fn a_thief_who_begins_the_lane_in_which_the_key_is_replaced() {
+    let (p, h) = (Place::new("begun-over"), host());
+    let (a, b) = (p.dir("a"), p.dir("b"));
+    files(&a, 2);
+    let (mut da, mut db) = (add(&h, &a, 1), add(&h, &b, 2));
+    sync(&h, &mut [&mut da, &mut db]);
+    pass(&h, DAY);
+    for c in [da.computer(), db.computer()] {
+        let lane = Lane::new(&[1; 32], c, *h.time.lock().unwrap() / DAY);
+        h.put_block(lane.name, By { secret: lane.secret, goes: [9; 32] }, 0, &[5; BLOCK]).unwrap();
+    }
+    da.next_generation(&keys(2)).unwrap();
+    db.next_generation(&keys(2)).unwrap();
+    fs::write(a.join("new"), "x").unwrap();
+    sync(&h, &mut [&mut da, &mut db]);
+    assert_eq!((show(&a), show(&b).len()), (show(&b), 3));
+}
+
+/// Where Drive notes the keys from before there is something else already. Nobody could open the older files with the new key alone then.
+#[test]
+fn nothing_goes_over_if_the_keys_from_before_cant_be_noted() {
+    let (p, h) = (Place::new("planted"), host());
+    let (a, b) = (p.dir("a"), p.dir("b"));
+    files(&a, 2);
+    let mut da = add(&h, &a, 1);
+    sync(&h, &mut [&mut da]);
+    let name = th("allodial-suite/v0/mark-name", &[&[2; 32]]);
+    h.put_piece(name, b"something else").unwrap();
+    let e = da.next_generation(&keys(2)).unwrap_err();
+    assert!(e.to_string().contains("keys from before"), "{e}");
+    assert_eq!(da.roots(), &keys(1)[..], "it goes on under the old one");
+    h.pieces.lock().unwrap().remove(&name);
+    da.next_generation(&keys(2)).unwrap();
+    sync(&h, &mut [&mut da]);
+    let mut db = Drive::create(&b, vec![[2; 32]], outside(&h, 2)).unwrap().0;
+    sync(&h, &mut [&mut db]);
+    assert_eq!(show(&a), show(&b));
+}
+
+/// Without a random source there would be a lane that anybody can have deleted.
+#[test]
+fn no_lane_begins_without_a_random_source() {
+    let (p, h) = (Place::new("no-dice"), host());
+    let mut out = outside(&h, 1);
+    out.random = Box::new(|b| b.fill(7));
+    let made = Drive::create(&p.dir("a"), keys(1), out);
+    assert!(made.is_err() || h.lanes.lock().unwrap().is_empty());
+    assert!(h.lanes.lock().unwrap().is_empty());
 }

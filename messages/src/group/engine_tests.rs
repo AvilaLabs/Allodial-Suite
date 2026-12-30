@@ -1534,6 +1534,17 @@ fn whoever_left_is_taken_out_even_if_that_was_lost() {
 /// the other side names at the door.
 #[test]
 fn two_sides_find_each_other_though_neither_knows_the_last_change_of_the_other() {
+    apart(90);
+}
+
+/// After more than a day too. Whoever was removed on one side doesn't come back when the other side counts.
+#[test]
+fn somebody_removed_stays_out_though_the_sides_were_apart_for_days() {
+    apart(3 * 1440);
+}
+
+/// Two sides, each with a change that the other never heard, for so many minutes. Then they hear each other again.
+fn apart(minutes: usize) {
     let mut w = World::new(11, 4, 0);
     w.calm(60);
     let (one, gone) = (w.all[1].id(), w.all[3].id());
@@ -1544,8 +1555,8 @@ fn two_sides_find_each_other_though_neither_knows_the_last_change_of_the_other()
     let two = |w: &mut World, a: usize, b: usize, kind: Kind| {
         let first = w.lane.len();
         w.all[a].group.as_mut().unwrap().wish(kind, w.now);
-        for _ in 0..90 {
-            w.now += 60;
+        for _ in 0..minutes / 5 {
+            w.now += 300;
             w.turn(a, &t);
             w.turn(b, &t);
         }
@@ -1566,7 +1577,46 @@ fn two_sides_find_each_other_though_neither_knows_the_last_change_of_the_other()
     // The side of the one who started the group counts, and the removal is made again on it.
     assert!(knows(&w, 1, &a) && knows(&w, 2, &a));
     let g = w.all[0].group.as_ref().unwrap();
-    assert!(g.among_them() && g.state().member(&gone).is_none() && g.state().name == "One side");
+    assert!(g.among_them() && g.state().name == "One side", "{}", g.state().name);
+    assert!(g.state().member(&gone).is_none(), "whoever was removed is back");
+}
+
+/// Two get a new phone one after the other, and neither hears of the other. The only one who knew both is off from then on. So each names a
+/// change that nobody else has.
+#[test]
+fn two_new_phones_find_each_other_though_nobody_is_left_who_knew_both() {
+    let mut w = World::new(12, 3, 0);
+    w.quiet(48, 300);
+    let (old, t) = (notes_of(&w, 2), Trouble::default());
+    let new_phone = |w: &mut World, i: usize| {
+        let first = w.lane.len();
+        w.replace(i);
+        // Long enough that this side gets a group key of its own.
+        for _ in 0..200 {
+            w.now += 900;
+            w.turn(i, &t);
+            w.turn(2, &t);
+        }
+        assert!(w.all[i].group.as_ref().is_some_and(|g| g.is_member()), "{i} was let in");
+        first..w.lane.len()
+    };
+    let unseen = new_phone(&mut w, 0);
+    w.all[1].hidden.extend(unseen);
+    set_back(&mut w, 2, old);
+    let unseen = new_phone(&mut w, 1);
+    w.all[0].hidden.extend(unseen);
+    w.all[2].until = u64::MAX;
+    let head = |w: &World, i: usize| *w.all[i].group.as_ref().unwrap().chain.head();
+    let knows = |w: &World, i: usize, c: &Cid| w.all[i].group.as_ref().unwrap().chain.knows(c);
+    let (a, b) = (head(&w, 0), head(&w, 1));
+    assert!(!knows(&w, 0, &b) && !knows(&w, 1, &a));
+    w.quiet(8 * 288, 300);
+    assert_eq!(head(&w, 0), head(&w, 1), "both have the same list");
+    assert!((0..2).all(|i| w.all[i].group.as_ref().unwrap().among_them()));
+    w.write(0);
+    let text = text_by(&w, 0);
+    w.quiet(48, 300);
+    all_have(&w, &text, &[0, 1]);
 }
 
 /// Too slow for every time: `cargo test -- --ignored fifty`.

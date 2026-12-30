@@ -84,7 +84,8 @@ The same holds for a message of your own that waited, for instance because your 
 were in the group then and still are. Somebody who joined in between sees that there was something, and not what.
 
 If nobody has a record any more, it is skipped after two days, and the conversation shows that something is missing there. Records are kept until everybody has them and a day longer, at most
-30 days.
+30 days. A message that disappears or is deleted doesn't stay longer because of that. Its text leaves the records at the same moment as the
+conversation, and only its hash stays.
 
 **Order.** Messages are sorted by their clock and then by their number, as between two people. Whoever has the same messages sees them in the same order.
 A record or change whose clock is more than 15 minutes ahead waits until then.
@@ -105,7 +106,8 @@ anybody, because it can't sign.
 > became admins, then the others in the order in which they joined. If it is the same person on both sides, their newer key counts, then the later
 > clock, and then the smaller hash. A member's own word that they leave goes above everything else that the same key wrote.
 
-A change on the side that lost is made again on the other by the program that made it, if it still makes sense. Whoever finds that they aren't
+A change on the side that lost is made again on the other by the program that made it, if it still makes sense. For most changes that holds
+for a day. A removal, or taking an admin's rights away, is kept in mind until every member is known to have it, for at most 30 days. Whoever finds that they aren't
 in the list any more asks once more, since another side may win.
 
 The order in the lane doesn't decide, because anybody can put a block into yesterday's lane, and the host can hold blocks back. Somebody who was
@@ -240,7 +242,7 @@ learn that there is a group, how large it is, who is in it, or who writes. Three
 - **The member who lets a phone back in may not have everything.** If they joined a short while ago, or have a new phone themselves, they don't know of what was
   written just before that, and the phone they let in doesn't hear of it either. Such members wait 15 minutes, so that somebody else can answer first.
 - **A deleted message stays deleted,** even if the one who deleted it turns out to have been a thief with an old phone. The text is gone from every phone that heard
-  of it. Reactions, votes and pins of such a phone are undone.
+  of it. Reactions, votes and pins of such a phone are undone. A phone that hears of the deletion only after it stopped counting keeps the message.
 - **An invitation hangs on the one who sent it.** If they lose their phone after you said yes and before you got the keys, their new phone or another member has to
   invite you again.
 - **All phones lost at once.** A new phone is let back in by a member whose phone still works. If there is none, the group is gone, and somebody has to start a

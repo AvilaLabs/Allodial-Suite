@@ -12,7 +12,7 @@ pub mod guard;
 pub mod server;
 
 use suite_core::crypto::Proof;
-use suite_core::host::{Blocks, Have, Host, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Sheet};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
 
@@ -26,7 +26,7 @@ pub enum Ask {
     Now,
     PutBlock {
         lane: Name,
-        secret: [u8; 32],
+        by: By,
         number: u32,
         block: Vec<u8>,
     },
@@ -46,6 +46,8 @@ pub enum Ask {
     GetPiece(Name),
     Have(Vec<Name>),
     Leave(Vec<Proof>, bool),
+    LeaveLanes(Vec<(Name, [u8; 32])>, bool),
+    HowLanes(Vec<Name>),
 }
 
 impl Ask {
@@ -53,10 +55,11 @@ impl Ask {
         let mut w = Writer::default();
         match self {
             Ask::Now => w.byte(0),
-            Ask::PutBlock { lane, secret, number, block } => {
+            Ask::PutBlock { lane, by, number, block } => {
                 w.byte(1);
                 w.raw(lane);
-                w.raw(secret);
+                w.raw(&by.secret);
+                w.raw(&by.goes);
                 w.raw(&number.to_be_bytes());
                 w.raw(block);
             }
@@ -100,6 +103,15 @@ impl Ask {
                 w.byte((*go).into());
                 pieces.iter().for_each(|p| w.raw(&[p.secret, p.inner].concat()));
             }
+            Ask::LeaveLanes(lanes, go) => {
+                w.byte(14);
+                w.byte((*go).into());
+                lanes.iter().for_each(|(name, secret)| w.raw(&[*name, *secret].concat()));
+            }
+            Ask::HowLanes(names) => {
+                w.byte(15);
+                names.iter().for_each(|n| w.raw(n));
+            }
         }
         w.0
     }
@@ -110,7 +122,7 @@ impl Ask {
             0 if r.is_empty() => Ask::Now,
             1 => Ask::PutBlock {
                 lane: r.array()?,
-                secret: r.array()?,
+                by: By { secret: r.array()?, goes: r.array()? },
                 number: u32::from_be_bytes(r.array()?),
                 block: Some(r.0.to_vec()).filter(|b| b.len() == suite_core::crypto::BLOCK)?,
             },
@@ -153,19 +165,38 @@ impl Ask {
                 }
                 Ask::Leave(pieces, go)
             }
+            14 => {
+                let (go, mut lanes) = (r.byte()? == 1, Vec::new());
+                while !r.is_empty() {
+                    lanes.push((r.array()?, r.array()?));
+                }
+                Ask::LeaveLanes(lanes, go)
+            }
+            15 => {
+                let mut names = Vec::new();
+                while !r.is_empty() {
+                    names.push(r.array()?);
+                }
+                Ask::HowLanes(names)
+            }
             _ => return None,
         })
     }
 }
 
 pub fn write_put(p: Put) -> Vec<u8> {
-    vec![u8::from(p == Put::Stored)]
+    vec![match p {
+        Put::Taken => 0,
+        Put::Stored => 1,
+        Put::Others => 2,
+    }]
 }
 
 pub fn read_put(b: &[u8]) -> Option<Put> {
     match b {
         [1] => Some(Put::Stored),
         [0] => Some(Put::Taken),
+        [2] => Some(Put::Others),
         _ => None,
     }
 }
@@ -181,6 +212,37 @@ pub fn write_blocks(b: &Blocks) -> Vec<u8> {
         }
     }
     w.0
+}
+
+pub fn write_how(all: &[LaneIs]) -> Vec<u8> {
+    let mut w = Writer::default();
+    for l in all {
+        match l {
+            LaneIs::No => w.byte(0),
+            LaneIs::There => w.byte(1),
+            LaneIs::Leaving(since) => {
+                w.byte(2);
+                w.raw(&since.to_be_bytes());
+            }
+            LaneIs::Gone => w.byte(3),
+        }
+    }
+    w.0
+}
+
+pub fn read_how(b: &[u8], many: usize) -> Option<Vec<LaneIs>> {
+    let mut r = Reader(b);
+    let mut one = || {
+        Some(match r.byte()? {
+            0 => LaneIs::No,
+            1 => LaneIs::There,
+            2 => LaneIs::Leaving(u64::from_be_bytes(r.array()?)),
+            3 => LaneIs::Gone,
+            _ => return None,
+        })
+    };
+    let all = (0..many).map(|_| one()).collect::<Option<Vec<_>>>()?;
+    r.is_empty().then_some(all)
 }
 
 /// No program asks for more lanes than this in one request.
@@ -254,8 +316,8 @@ impl<C: Carry> Host for Far<C> {
         sense(self.ask(&Ask::Now)?.try_into().ok()).map(u64::from_be_bytes)
     }
 
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
-        sense(read_put(&self.ask(&Ask::PutBlock { lane, secret, number, block: block.to_vec() })?))
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        sense(read_put(&self.ask(&Ask::PutBlock { lane, by, number, block: block.to_vec() })?))
     }
 
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
@@ -297,5 +359,14 @@ impl<C: Carry> Host for Far<C> {
 
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
         sense(self.ask(&Ask::Leave(pieces.to_vec(), go))?.is_empty().then_some(()))
+    }
+
+    fn leave_lanes(&self, lanes: &[(Name, [u8; 32])], go: bool) -> Result<Vec<bool>> {
+        let b = self.ask(&Ask::LeaveLanes(lanes.to_vec(), go))?;
+        sense((b.len() == lanes.len() && b.iter().all(|b| *b < 2)).then(|| b.iter().map(|b| *b == 1).collect()))
+    }
+
+    fn how_lanes(&self, names: &[Name]) -> Result<Vec<LaneIs>> {
+        sense(read_how(&self.ask(&Ask::HowLanes(names.to_vec()))?, names.len()))
     }
 }

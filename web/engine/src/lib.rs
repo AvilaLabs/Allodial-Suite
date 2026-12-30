@@ -11,7 +11,7 @@ use suite_core::cut::cut;
 use suite_core::device;
 use suite_core::keys::Numbered;
 use suite_core::model::{FileData, Id};
-use suite_core::rows::{hex, in_use, known_keys, note_keys, Keep, Outside};
+use suite_core::rows::{hex, in_use, is_readable, known_keys, note_keys, Keep, Outside};
 use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, part, Fail, Result};
@@ -90,6 +90,9 @@ struct Notes {
 
 /// These aren't sealed under `key`, since they are what it takes to get to it.
 const OUTSIDE: [&str; 5] = ["key", "seal", "how", "root", "pass"];
+const OLD_NOTES: &str =
+    "What Drive has noted on this device is from another test version, and this one can’t read it. Delete the data of \
+                         this page, or delete the app and install it again. Then sign in with your key.";
 
 /// A key that comes from a password, with what it takes to make it again.
 #[derive(Clone)]
@@ -767,6 +770,9 @@ impl Engine {
             todo: vec![],
         };
         let fresh = note.is_none();
+        if note.is_some_and(|n| !is_readable(n)) {
+            return Err(Fail::Disk(OLD_NOTES.into()));
+        }
         let (roots, first) = if let Some(note) = note {
             let (how, number) = kept.and_then(|b| b.split_first()).ok_or_else(damaged)?;
             n.how = HOW.get(usize::from(*how)).ok_or_else(damaged)?.0;

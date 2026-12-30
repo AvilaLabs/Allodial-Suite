@@ -3,7 +3,8 @@
 //! It knows nothing about folders. `drive` puts one on top of it, and `web` a browser, which has none.
 
 use crate::crypto::{self, sha256, th, Key, Lane, Proof, Seal, BLOCK, PIECE_ROOM};
-use crate::host::{Have, Host, Name, Put, LEAVING};
+use crate::host::{By, Have, Host, Name, Put, LEAVING, NUMBERS};
+use crate::keys::drawn;
 use crate::model::*;
 use crate::stream::{record, Incoming, Message, Seen, APART, HEAD};
 use crate::wire::{Reader, Writer};
@@ -87,16 +88,29 @@ pub trait Keep: Send {
     }
 }
 
+/// What the notes are written as. Until the first release this program reads no others.
+const NOTES: &[u8; 8] = b"notes 2\n";
+
 /// What the notes say about the keys. Only somebody who has the last one gets anything out of it.
 pub fn note_keys(roots: &[Key]) -> Vec<u8> {
     let (last, before) = roots.split_last().expect("there is always one in use");
     let sealed = crypto::seal_salted(&th("allodial-suite/v0/keys-before", &[last]), &before.concat());
-    [&th("allodial-suite/v0/key-in-use", &[last])[..], &sealed].concat()
+    [&NOTES[..], &th("allodial-suite/v0/key-in-use", &[last]), &sealed].concat()
+}
+
+/// What has to be shown to the host to have a lane deleted.
+fn lane_remover(remover: &Key, lane: &Name) -> Key {
+    th("allodial-suite/v0/lane-remover", &[remover, lane])
+}
+
+/// Whether this program can read these notes at all. If not, it has to say that, and not that the key is another one.
+pub fn is_readable(note: &[u8]) -> bool {
+    note.starts_with(NOTES)
 }
 
 /// All the keys that are needed with these notes, if the one in use is among those that somebody has.
 pub fn known_keys(have: &[Key], note: &[u8]) -> Option<Vec<Key>> {
-    let (name, sealed) = note.split_at_checked(32)?;
+    let (name, sealed) = note.strip_prefix(NOTES)?.split_at_checked(32)?;
     let last = have.iter().find(|k| th("allodial-suite/v0/key-in-use", &[*k]) == *name)?;
     let before = crypto::open_salted(&th("allodial-suite/v0/keys-before", &[last]), sealed)?;
     Some([before.as_chunks::<32>().0, &[*last]].concat())
@@ -107,6 +121,8 @@ pub struct Rows {
     pub(crate) roots: Vec<Key>,
     pub(crate) generation: u32,
     pub(crate) computer: u8,
+    /// See `Event::Fresh`.
+    remover: Key,
     /// What this computer is called, which the others are told.
     pub name: Option<String>,
     pub state: State,
@@ -203,12 +219,15 @@ pub(crate) enum Event {
     Got { computer: u8, to: u64, ops: Vec<u8> },
     /// This computer writes under a new number from here on, and from `base` on in its row. 0 if there was none
     /// left.
-    Fresh { computer: u8, base: u64 },
+    ///
+    /// `remover` is what the secrets are made from that let its lanes go. It is random and stays on this computer. No lane, backup or
+    /// code for another device has it, so whoever steals the key alone can't delete what was said here.
+    Fresh { computer: u8, base: u64, remover: Key },
     /// These paths are about to be changed by us. If the index isn't saved after this, nobody knows whether
     /// what is there now comes from us or from the person.
     Changing { paths: Vec<Path> },
     /// From here on another generation of the key is used, and this is everything that is known.
-    Moved { generation: u32, computer: u8, base: u64, ops: Vec<u8> },
+    Moved { generation: u32, computer: u8, base: u64, remover: Key, ops: Vec<u8> },
     /// The host's clock was set back. What comes before this happened before, whatever time it has.
     SetBack,
     /// Somebody else had said this first, and the person had made the same here. So it counts as said here too when the key is
@@ -258,7 +277,15 @@ impl Rows {
         mut each: impl FnMut(u64, &Event),
     ) -> Result<Rows> {
         let other = || Fail::Disk("this belongs to another key".into());
-        let roots = known_keys(have, &keep.load("key")?).ok_or_else(other)?;
+        let note = keep.load("key")?;
+        if !is_readable(&note) {
+            return Err(Fail::Disk(
+                "the program's own notes are from another version of it, and this one can't read them. Your files are as they were. \
+                 Remove .allodial-drive from the folder they are in, and set that folder up again"
+                    .into(),
+            ));
+        }
+        let roots = known_keys(have, &note).ok_or_else(other)?;
         let mut rows = Rows::blank(keep, roots, out);
         let bytes = rows.keep.entries()?;
         let (events, good) = read_journal(&bytes);
@@ -294,14 +321,14 @@ impl Rows {
                     rows.learn(&ops);
                 }
                 Event::Changing { .. } | Event::SetBack => {}
-                Event::Fresh { computer, base } => {
-                    (rows.computer, rows.base) = (computer, base);
+                Event::Fresh { computer, base, remover } => {
+                    (rows.computer, rows.base, rows.remover) = (computer, base, remover);
                     rows.newly = Some(std::mem::take(&mut rows.named));
                     rows.own.clear();
                     rows.own_starts.clear();
                 }
-                Event::Moved { generation, computer, base, ops } => {
-                    (rows.generation, rows.computer, rows.base) = (generation, computer, base);
+                Event::Moved { generation, computer, base, remover, ops } => {
+                    (rows.generation, rows.computer, rows.base, rows.remover) = (generation, computer, base, remover);
                     rows.newly = Some(std::mem::take(&mut rows.named));
                     rows.own.clear();
                     rows.own_starts.clear();
@@ -323,6 +350,7 @@ impl Rows {
             roots,
             generation: 0,
             computer: 0,
+            remover: [0; 32],
             state: State::default(),
             own: vec![],
             base: 0,
@@ -560,7 +588,7 @@ impl Rows {
                     && got.lanes.iter().zip(&names).all(|(l, name)| {
                         l.windows(2).all(|w| w[0].0 < w[1].0)
                             && l.first().is_none_or(|b| b.0 >= name.1)
-                            && l.last().is_none_or(|b| b.0 < 1 << 24)
+                            && l.last().is_none_or(|b| b.0 < NUMBERS)
                     });
                 if !right {
                     return Err(Fail::Host("answered something else".into()));
@@ -593,7 +621,10 @@ impl Rows {
         if self.astray {
             self.note("one of the clocks was wrong, so everything is told again".into());
         } else if self.forked {
-            self.note("another copy of this folder uses the same number, so this one takes a new one".into());
+            self.note(
+                "somebody else uses the number of this computer, maybe a copy of this folder, so it takes a new one"
+                    .into(),
+            );
         }
         if self.forked || self.astray {
             // Somebody else writes under this number: a copied folder, or this one came out of an old
@@ -975,7 +1006,7 @@ impl Rows {
                 self.owe(1);
                 Ok(())
             }
-            Put::Taken => Err(Fail::Lost("has something else under the name of a piece".into())),
+            Put::Taken | Put::Others => Err(Fail::Lost("has something else under the name of a piece".into())),
         }
     }
 
@@ -1039,7 +1070,8 @@ impl Rows {
         let block = lane.seal(self.number, salt, &message);
         debug_assert_eq!(block.len(), BLOCK);
         self.point()?;
-        let put = self.out.host.put_block(lane.name, lane.secret, self.number, &block)?;
+        let by = By { secret: lane.secret, goes: sha256(&lane_remover(&self.remover, &lane.name)) };
+        let put = self.out.host.put_block(lane.name, by, self.number, &block)?;
         self.point()?;
         self.number += 1;
         if (self.out.clock)().abs_diff(started) > LATE / 2 {
@@ -1047,6 +1079,8 @@ impl Rows {
             // everything is said again.
             self.forked = true;
         }
+        // Another computer has this number by now, or somebody with the key was here first. Nothing gets into this lane any more.
+        self.forked |= put == Put::Others;
         if put == Put::Stored {
             self.sent += sent;
             self.rewound.1 += 1;
@@ -1487,7 +1521,7 @@ impl Rows {
             self.forget_troubles();
         }
         let ops = write_ops(&self.state.dump());
-        self.write_event(Event::Moved { generation, computer: 0, base: 0, ops })?;
+        self.write_event(Event::Moved { generation, computer: 0, base: 0, remover: [0; 32], ops })?;
         Ok(damaged)
     }
 
@@ -1661,14 +1695,21 @@ impl Rows {
     pub(crate) fn start_fresh(&mut self) -> Result<()> {
         let (computer, base) = self.free_number()?.unwrap_or((0, 0));
         self.put_mark()?;
-        self.write_event(Event::Fresh { computer, base })?;
-        self.begin(computer, base)
+        let remover = self.new_remover()?;
+        self.write_event(Event::Fresh { computer, base, remover })?;
+        self.begin(computer, base, remover)
     }
 
-    fn begin(&mut self, computer: u8, base: u64) -> Result<()> {
+    /// Nothing is written if the random source doesn't work, since a lane that begins can't get another one later.
+    fn new_remover(&mut self) -> Result<Key> {
+        let (one, two) = drawn(&mut self.out.random).map_err(Fail::Disk)?;
+        Ok(th("allodial-suite/v0/remover", &[&one, &two]))
+    }
+
+    fn begin(&mut self, computer: u8, base: u64, remover: Key) -> Result<()> {
         (self.sorted_out, self.caught_up) = (false, true);
         self.newly = Some(if self.copied { (0, 0) } else { std::mem::take(&mut self.named) });
-        (self.computer, self.base) = (computer, base);
+        (self.computer, self.base, self.remover) = (computer, base, remover);
         self.own.clear();
         self.own_starts.clear();
         (self.sent, self.day, self.number) = (base, self.time / DAY, 0);
@@ -1724,7 +1765,7 @@ impl Rows {
         self.roots.truncate(self.generation as usize + 1);
         let moved = self.cross_over(new, &mine.3, read);
         match moved {
-            Ok((computer, base)) => self.begin(computer, base),
+            Ok((computer, base, remover)) => self.begin(computer, base, remover),
             Err(e) => {
                 (self.computer, self.generation, self.roots, self.state) = mine;
                 (self.own, self.own_starts, self.sent, self.day, self.number, self.base) = row;
@@ -1754,14 +1795,15 @@ impl Rows {
             if me >= self.may_say() || self.over_at.is_none() {
                 return Ok(()); // or another computer has said it
             }
-            while self.unsent() > 0 {
+            while self.unsent() > 0 && !self.forked {
                 self.tick()?;
             }
         }
         Err(Fail::Host("doesn't give back what it was given".into()))
     }
 
-    fn cross_over(&mut self, new: &Key, mine: &State, read: BTreeMap<u8, u64>) -> Result<(u8, u64)> {
+    fn cross_over(&mut self, new: &Key, mine: &State, read: BTreeMap<u8, u64>) -> Result<(u8, u64, Key)> {
+        let before = self.roots.len() - 1;
         // There may have been others in between, and files that are sealed under them.
         let between = self.keys_before(new)?;
         self.roots.extend(between.into_iter().filter(|k| !self.roots.contains(k)).collect::<Vec<_>>());
@@ -1777,14 +1819,18 @@ impl Rows {
         there.dump().iter().for_each(|o| all.apply(o));
         self.state = all;
         let none = || Fail::Host(format!("all {COMPUTERS} computer numbers of the next key are in use"));
-        let (computer, base) = self.free_number()?.ok_or_else(none)?;
+        let ((computer, base), remover) = (self.free_number()?.ok_or_else(none)?, self.new_remover()?);
         self.put_mark()?;
+        // A computer that comes later finds the older files by this alone. If something else is there, nothing goes over.
+        if !self.keys_before(new)?.contains(&self.roots[before]) {
+            return Err(Fail::Host("has something else in the place where Drive notes the keys from before".into()));
+        }
         self.point()?;
         self.keep.keys(&self.roots)?;
         let ops = write_ops(&self.state.dump());
-        self.write_event(Event::Moved { generation: self.generation, computer, base, ops })?;
+        self.write_event(Event::Moved { generation: self.generation, computer, base, remover, ops })?;
         self.over_at = None;
-        Ok((computer, base))
+        Ok((computer, base, remover))
     }
 
     /// What was said here, and of the others what they said before the first computer moved.
@@ -1957,20 +2003,22 @@ impl Rows {
                 w.num(*to);
                 w.bytes(ops);
             }
-            Event::Fresh { computer, base } => {
+            Event::Fresh { computer, base, remover } => {
                 w.byte(3);
                 w.byte(*computer);
                 w.num(*base);
+                w.raw(remover);
             }
             Event::Changing { paths } => {
                 w.byte(4);
                 paths.iter().for_each(|p| w.bytes(p));
             }
-            Event::Moved { generation, computer, base, ops } => {
+            Event::Moved { generation, computer, base, remover, ops } => {
                 w.byte(5);
                 w.num((*generation).into());
                 w.byte(*computer);
                 w.num(*base);
+                w.raw(remover);
                 w.bytes(ops);
             }
             Event::SetBack => w.byte(6),
@@ -2231,7 +2279,7 @@ fn read_event(body: &[u8]) -> Option<(u64, Event)> {
             index: b.bytes()?.to_vec(),
         },
         2 => Event::Got { computer: b.byte()?, to: b.num()?, ops: b.bytes()?.to_vec() },
-        3 => Event::Fresh { computer: b.byte()?, base: b.num()? },
+        3 => Event::Fresh { computer: b.byte()?, base: b.num()?, remover: b.array()? },
         4 => {
             let mut paths = Vec::new();
             while !b.is_empty() {
@@ -2243,6 +2291,7 @@ fn read_event(body: &[u8]) -> Option<(u64, Event)> {
             generation: b.num()?.try_into().ok()?,
             computer: b.byte()?,
             base: b.num()?,
+            remover: b.array()?,
             ops: b.bytes()?.to_vec(),
         },
         6 => Event::SetBack,

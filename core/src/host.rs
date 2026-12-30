@@ -1,6 +1,5 @@
-//! What a host does. It keeps blocks and pieces and gives them back. It has no way to delete a block. A piece goes
-//! when somebody asks who can show that they may, and only after a while, so that somebody who steals a computer
-//! can't destroy anything before its owner notices.
+//! What a host does. It keeps blocks and pieces and gives them back. A piece or a whole lane goes when somebody asks who can show that
+//! they may, and only after a while, so that somebody who steals a computer can't destroy anything before its owner notices.
 
 use crate::crypto::{sha256, Proof};
 use crate::{Fail, Result};
@@ -14,7 +13,12 @@ pub enum Put {
     Stored,
     /// Something else is already there, and it stays.
     Taken,
+    /// Only for a lane. Somebody else began it, so nothing from here is ever added to it.
+    Others,
 }
+
+/// A lane has numbers below this one.
+pub const NUMBERS: u32 = 1 << 24;
 
 /// How long a piece stays after somebody asked for it to go.
 pub const LEAVING: u64 = 30 * 86_400;
@@ -42,7 +46,8 @@ pub struct Blocks {
 pub trait Host: Send + Sync {
     /// Seconds since 1970, by the host's clock.
     fn now(&self) -> Result<u64>;
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put>;
+    /// The first block of a lane says who writes it and what lets it go, and the later ones have to say the same.
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put>;
     /// For each lane, its blocks from a number on, in order. A long answer comes in parts.
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks>;
     /// Puts a block into a lane that everybody shares. It has a day and a sheet and no writer, so nobody can begin one with a secret
@@ -62,7 +67,39 @@ pub trait Host: Send + Sync {
     fn have(&self, names: &[Name]) -> Result<Vec<Have>>;
     /// Lets pieces go, or says that they stay. Whoever stores one again says that as well.
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()>;
+    /// The same for lanes, with the secret of each that `By::goes` was made from. For each it says whether that was the right one. Asking
+    /// again doesn't begin the time anew.
+    fn leave_lanes(&self, _lanes: &[(Name, [u8; 32])], _go: bool) -> Result<Vec<bool>> {
+        Err(Fail::Host("doesn't delete lanes".into()))
+    }
+    fn how_lanes(&self, _names: &[Name]) -> Result<Vec<LaneIs>> {
+        Err(Fail::Host("doesn't delete lanes".into()))
+    }
 }
+
+/// Whoever adds to a lane shows `secret`, and the host keeps its hash. `goes` is the hash of another secret, and whoever shows that one
+/// can have the lane deleted. It was never in the words of a key, so a thief who has the key but not this computer can't do it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct By {
+    pub secret: [u8; 32],
+    pub goes: [u8; 32],
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum LaneIs {
+    /// Nobody has written there.
+    No,
+    There,
+    /// It is there until 30 days after this time.
+    Leaving(u64),
+    /// It was there and was deleted. Nobody can begin it again.
+    Gone,
+}
+
+/// Why a block with a number that is too high isn't taken. Programs wouldn't believe an answer that has one.
+pub const NO_NUMBER: &str = "a lane has no number as high as that";
+/// Why nothing can be added to a lane that was deleted.
+pub const DELETED: &str = "this lane was deleted";
 
 /// The day since 1970 and the sheet of it.
 pub type Sheet = (u64, u8);
@@ -89,6 +126,11 @@ pub fn common_refuses(now: u64, (day, sheet): Sheet, number: u32, next: u32) -> 
 #[derive(Default)]
 pub struct MemoryLane {
     pub writer: [u8; 32],
+    pub goes: [u8; 32],
+    /// When somebody let it go.
+    pub leaving: Option<u64>,
+    /// It has no blocks any more and never gets any.
+    pub gone: bool,
     pub blocks: BTreeMap<u32, Vec<u8>>,
 }
 
@@ -163,15 +205,27 @@ impl Host for MemoryHost {
             }
             stays
         });
+        for l in self.lanes.lock().unwrap().values_mut() {
+            if l.leaving.is_some_and(|since| now >= since + LEAVING) {
+                *l = MemoryLane { gone: true, ..Default::default() };
+            }
+        }
         Ok(now)
     }
 
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        self.now()?;
+        if number >= NUMBERS {
+            return Err(Fail::Host(NO_NUMBER.into()));
+        }
         let mut lanes = self.lanes.lock().unwrap();
-        let writer = sha256(&secret);
-        let l = lanes.entry(lane).or_insert_with(|| MemoryLane { writer, blocks: BTreeMap::new() });
-        if l.writer != writer {
-            return Err(Fail::Host("not the writer of this lane".into()));
+        let (writer, goes) = (sha256(&by.secret), by.goes);
+        let l = lanes.entry(lane).or_insert_with(|| MemoryLane { writer, goes, ..Default::default() });
+        if l.gone {
+            return Err(Fail::Host(DELETED.into()));
+        }
+        if (l.writer, l.goes) != (writer, goes) {
+            return Ok(Put::Others);
         }
         Ok(put_in(&mut l.blocks, number, block))
     }
@@ -249,5 +303,28 @@ impl Host for MemoryHost {
             }
         }
         Ok(())
+    }
+
+    fn leave_lanes(&self, lanes: &[(Name, [u8; 32])], go: bool) -> Result<Vec<bool>> {
+        let (now, mut all) = (self.now()?, self.lanes.lock().unwrap());
+        let mut one = |(name, secret): &(Name, [u8; 32])| match all.get_mut(name) {
+            Some(l) if !l.gone && l.goes == sha256(secret) => {
+                l.leaving = go.then(|| l.leaving.unwrap_or(now));
+                true
+            }
+            _ => false,
+        };
+        Ok(lanes.iter().map(&mut one).collect())
+    }
+
+    fn how_lanes(&self, names: &[Name]) -> Result<Vec<LaneIs>> {
+        self.now()?;
+        let all = self.lanes.lock().unwrap();
+        let how = |n| match all.get(n) {
+            None => LaneIs::No,
+            Some(l) if l.gone => LaneIs::Gone,
+            Some(l) => l.leaving.map_or(LaneIs::There, LaneIs::Leaving),
+        };
+        Ok(names.iter().map(how).collect())
     }
 }

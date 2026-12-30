@@ -1206,6 +1206,11 @@ impl Group {
         matches!(k, Kind::Leave { .. } | Kind::Phone { .. })
     }
 
+    /// Whether it takes something away from somebody.
+    fn shuts_out(k: &Kind) -> bool {
+        matches!(k, Kind::Remove { .. } | Kind::Admin { on: false, .. })
+    }
+
     /// A change that lost isn't told any more, so an admin may not know that somebody left. Whoever knows it says so, once with each key.
     fn tell_left(&mut self, now: u64) {
         let Some(e) = self.current().filter(|_| self.is_member()) else { return };
@@ -1249,8 +1254,14 @@ impl Group {
             let w = self.wishes[i].clone();
             let line = |c: &Cid| self.noted.contains(c);
             if w.made.as_ref().is_some_and(line) || (w.made.is_none() && self.is_so(&w.kind)) {
-                // It could still be lost to somebody who changed something at the same moment.
-                if now > w.since + DAY || (w.made.is_none() && !Group::lasting(&w.kind)) {
+                // It could still be lost to somebody who changed something at the same moment, or to a side that wasn't heard for days. Whoever was
+                // removed mustn't come back that way, so that is kept in mind until everybody knows it, unless they were let in again.
+                let known = if Group::shuts_out(&w.kind) {
+                    !self.is_so(&w.kind) || now > w.since + if self.all_know() { DAY } else { RECORDS_TIME }
+                } else {
+                    now > w.since + DAY
+                };
+                if known || (w.made.is_none() && !Group::lasting(&w.kind)) {
                     self.wishes.remove(i);
                     self.mark_dirty("main");
                 } else {
@@ -2572,7 +2583,8 @@ impl Group {
                 let no = log.base + 1;
                 // Its writer can't say that it is from another day than its clock, which can't be ahead.
                 let at = r.signed.front.at.min(r.signed.front.clock >> CLOCK_SECOND);
-                if at + STAY_TIME > now || (no > all && at + RECORDS_TIME > now) {
+                let stays = at + STAY_TIME > now;
+                if stays || (no > all && at + RECORDS_TIME > now) {
                     break;
                 }
                 for t in told.iter_mut().flat_map(|t| t.iter_mut()).filter(|t| t.1 + 1 == no) {

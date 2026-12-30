@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::Proof;
 use suite_core::drive::{Drive, Outside};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::model::{Content, State};
 use suite_core::{Fail, Result};
 
@@ -76,12 +76,12 @@ impl Host for BadHost {
         let wrong = self.trouble.lock().unwrap().wrong;
         self.through(|| self.real.now()).map(|t| t.saturating_add_signed(wrong))
     }
-    fn put_block(&self, lane: Name, secret: [u8; 32], number: u32, block: &[u8]) -> Result<Put> {
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
         let p = self.trouble.lock().unwrap().drop_block;
         if self.dice.lock().unwrap().next() % 1000 < p {
             return Ok(Put::Stored); // a lie
         }
-        self.through(|| self.real.put_block(lane, secret, number, block))
+        self.through(|| self.real.put_block(lane, by, number, block))
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.through(|| self.real.get_blocks(lanes))
