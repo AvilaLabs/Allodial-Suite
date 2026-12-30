@@ -372,7 +372,7 @@ final class Line extends ViewGroup {
         return yes;
     }
 
-    boolean canSwipe() { return !u.n.is("note") && !u.n.small() && !u.n.opened && !talk.selecting(); }
+    boolean canSwipe() { return !talk.closed() && !u.n.is("note") && !u.n.small() && !u.n.opened && !talk.selecting(); }
 
     /** Something inside follows the finger to the side, so the list keeps out of it. */
     boolean drags(float x, float y) {

@@ -544,6 +544,10 @@ impl App {
                             j.flag("mine", e.mine);
                             let said = e.text().map(|_| p.spoken(n, &line(e)));
                             j.put("text", &said.unwrap_or_else(|| line(e)));
+                            // In a group, who of them wrote it.
+                            if let Some(a) = e.among.as_ref().filter(|_| !e.mine) {
+                                j.put("writer", &groups::name(&p, n, &a.by));
+                            }
                         });
                     }
                 };

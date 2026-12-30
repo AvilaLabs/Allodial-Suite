@@ -52,6 +52,9 @@ final class Talk extends Page {
     private LinearLayout pinned;
     private TextView pinnedText;
     private int shownPin;
+    /** Whose messages aren't shown here. */
+    private String hidden;
+    private boolean shut;
     private String pins = "";
     /** Something that would be good to do, and that nobody has to. */
     private LinearLayout offer;
@@ -349,12 +352,12 @@ final class Talk extends Page {
         String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? p.optBoolean("asked") ? "You asked to join. You're in once an admin lets you in." : "You're in once the phone of whoever invited you has heard from yours."
-            : st.equals("out") ? "You aren't in this group." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
+            : st.equals("out") ? "You aren't in this group." : closed() ? "Only admins can write here." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
         offer(p, st);
         // Nobody can write who isn't in it.
-        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") ? View.VISIBLE : View.INVISIBLE);
+        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") && !closed() ? View.VISIBLE : View.INVISIBLE);
         write.tray.keep(p.optJSONArray("tray"));
         pull();
         if (group()) Group.fetch(on, n, g -> {
@@ -368,7 +371,23 @@ final class Talk extends Page {
     }
 
     private void grouped() {
+        // Only now it is known whether there is a field to write in.
+        if (closed() != shut) {
+            shut = !shut;
+            update(on.state());
+        }
         named(info.optJSONArray("members"));
+        JSONArray members = info.optJSONArray("members");
+        StringBuilder unwanted = new StringBuilder();
+        for (int i = 0; members != null && i < members.length(); i++) {
+            if (members.optJSONObject(i).optBoolean("hidden")) unwanted.append(members.optJSONObject(i).optString("id"));
+        }
+        // What they wrote didn't change, so it is all read again.
+        if (hidden != null && !hidden.contentEquals(unwanted)) {
+            version = 0;
+            pull();
+        }
+        hidden = unwanted.toString();
         write.knows();
         write.newcomers(info.optJSONArray("fresh"));
         JSONArray all = info.optJSONArray("pinned");
@@ -431,6 +450,9 @@ final class Talk extends Page {
         }), 18);
         Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
     }
+
+    /** Whether the group lets only others write. */
+    boolean closed() { return info != null && info.optBoolean("in") && !may("write"); }
 
     boolean isPinned(String id) {
         JSONArray all = info == null ? null : info.optJSONArray("pinned");
@@ -702,7 +724,7 @@ final class Talk extends Page {
             if (!quiet && (line.u.n.effect == 0 || line.u.n.effect == Sky.HIDDEN || line.u.n.mine)) line.enter();
         });
         String st = person.optString("standing");
-        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") ? View.VISIBLE : View.INVISIBLE);
+        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") && !closed() ? View.VISIBLE : View.INVISIBLE);
     }
 
     private int stateOf(Note x) { return x.no <= there ? Note.THERE : x.no <= host ? Note.HOST : Note.WAY; }

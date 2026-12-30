@@ -25,7 +25,7 @@ fn me(p: &Phone, n: u32) -> Option<Mid> {
     p.crowd(n).and_then(Crowd::group).map(|g| g.me)
 }
 
-fn name(p: &Phone, n: u32, m: &Mid) -> String {
+pub fn name(p: &Phone, n: u32, m: &Mid) -> String {
     let name = p.name_of(n, m).0;
     if name.is_empty() {
         "Somebody".into()
@@ -250,7 +250,7 @@ pub fn among(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, begins: bool) {
     j.flag("twin", a.twin);
     j.flag("pinned", w.pinned().contains(&e.id));
     if let Some(m) = &a.removed {
-        j.put("removed_by", &name(p, n, m));
+        j.put("removed_by", &if me(p, n) == Some(*m) { "you".into() } else { name(p, n, m) });
     }
     if e.mine {
         let meant = w.meant(e);

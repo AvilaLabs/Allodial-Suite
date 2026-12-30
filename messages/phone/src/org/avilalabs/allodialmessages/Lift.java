@@ -140,7 +140,7 @@ final class Lift extends FrameLayout implements Layer {
     private void items() {
         long now = System.currentTimeMillis() / 1000;
         boolean own = n.mine && !n.opened, whole = n.e.optBoolean("whole"), sent = n.is("file") || n.is("voice");
-        if (!n.is("taken") && !n.opened) item(R.drawable.i_reply, "Reply", () -> talk.answer(n), false);
+        if (!n.is("taken") && !n.opened && !talk.closed()) item(R.drawable.i_reply, "Reply", () -> talk.answer(n), false);
         boolean said = !n.words.isEmpty();
         if (said) item(R.drawable.i_copy, "Copy", () -> {
             People.copy(on, n.words);
