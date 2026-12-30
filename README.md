@@ -5,6 +5,13 @@ its name and its folder before anything is sent. You open it with your
 [Allodial Key](https://github.com/AvilaLabs/Allodial-Key), so there are no accounts or passwords.
 
 <picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/key-still.png">
+  <img src="docs/key.webp" alt="A shop, a bank, a school and five other kinds of websites around the Allodial apps. Their logins turn into a key, one after the other">
+</picture>
+
+One key opens every program here. Any website could accept it too, without asking us, but we know of none that does yet.
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/drive-dark.png">
   <img src="docs/drive-light.png" alt="Allodial Drive with folders, pictures and documents">
 </picture>

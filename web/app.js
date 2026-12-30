@@ -1064,12 +1064,12 @@ function gone(ids) {
 }
 /** What all the versions of a file take, where the same contents count once. */
 const whole = (f) => [...new Map(f.v.filter((v) => v.body).map((v) => [v.body, v.size || 0])).values()].reduce((n, s) => n + s, 0);
-const LATER = 'The host waits 30 days before it deletes anything, so nobody who steals a computer of yours can destroy your files before you notice. After that they can’t be brought back, not even with your words.';
+const LATER = 'The host waits 30 days before it deletes anything, so nobody who steals a computer of yours can destroy your files before you notice. After that they can’t be brought back, not even with your key.';
 
 function forGood(ids) {
   const all = gone(ids), n = all.reduce((s, f) => s + whole(f), 0), one = ids.length === 1;
   const what = one ? cur(S.files.get(ids[0])).name : words.count(ids.length, 'file');
-  ask(`Remove ${what} for good?`, real ? `This frees ${words.size(n)}. ${LATER}` : `This frees ${words.size(n)}. Nobody can bring ${one ? 'it' : 'them'} back after that, not even with your words.`, 'Remove for good', () => {
+  ask(`Remove ${what} for good?`, real ? `This frees ${words.size(n)}. ${LATER}` : `This frees ${words.size(n)}. Nobody can bring ${one ? 'it' : 'them'} back after that, not even with your key.`, 'Remove for good', () => {
     S.picked.clear();
     if (real) return letGo(all.map((f) => f.id), `${what} removed for good`);
     all.forEach((f) => S.files.delete(f.id));
@@ -1098,7 +1098,7 @@ async function letGo(ids, said) {
 function computersPage() {
   page.className = 'computers';
   if (real) return realComputers();
-  page.replaceChildren(h('p', { class: 'sum' }, 'These can open your files. Add another by opening Drive on it with your key or your words.'),
+  page.replaceChildren(h('p', { class: 'sum' }, 'These can open your files. Add another by opening Drive on it with your key.'),
     h('div', { class: 'rows' }, S.computers.map((c) => h('div', { class: 'row' }, icon('computers'),
       h('div', {}, h('strong', {}, c.name), h('span', {}, c.what)),
       h('span', { class: 'seen' }, c.seen ? `Last seen ${words.when(now() - c.seen * HOUR).replace(/^[TYJ]/, (x) => x.toLowerCase())}` : 'You are here'),
@@ -1120,10 +1120,32 @@ function realComputers() {
   page.replaceChildren(h('p', { class: 'sum' }, 'These have changed something here, or keep a copy in a folder. Another one joins by opening Drive with the same Allodial Key. A browser that has forgotten its storage counts as a new one.'),
     rows,
     Device.section(),
+    ...[Kind.section()].filter(Boolean),
     ...(real.desktop ? [folderHere()] : []),
     h('div', { class: 'conn' }, h('strong', {}, 'Connection'), h('p', {}, 'The host is a program on this computer. It gets everything sealed, and never sees what your files are or what they are called.')),
     h('div', { class: 'conn' }, h('strong', {}, HERE), h('p', {}, ['words', 'device'].includes(S.how) && !S.kept ? 'Your key is kept here, locked with your password, and Drive asks for that each time it starts. While it’s open, somebody else who can use it can read your files.' : S.kept ? 'The key to your files is in the keyring of this computer, which opens with your login. Somebody else who can use your computer after that can read them.' : 'It doesn’t keep the key to your files, so Drive asks for it each time it starts. While it’s open, somebody else who can use it can read them.'), h('button', { class: 'quiet edge', onclick: forgetHere }, 'Forget everything here')));
 }
+
+/** What the settings say about the key: where it was made, as far as this app knows. A browser that has lost its note says less. */
+const Kind = (() => {
+  const NOTE = 'allodial-key-kind', it = Phone ? 'phone' : 'computer';
+  const is = (kind) => { try { kind ? localStorage.setItem(NOTE, kind) : localStorage.removeItem(NOTE); } catch {} };
+  const now = () => { if (S.how !== 'words') return S.how; try { return localStorage.getItem(NOTE) || 'used'; } catch { return 'used'; } };
+  function what() {
+    const box = dialog(), p = (t) => h('p', {}, t);
+    box.append(h('h2', {}, FIRST.kinds.what), p(`It is a small piece of hardware with its own screen and buttons, used for nothing else. Your key shows up there and nowhere else, so a program that takes over your ${it} never sees it. You can make one from a small board that anybody can buy.`),
+      p('It’s also as new as this, and the project doesn’t recommend it for a key that matters yet.'), h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.shut() }, 'Close')));
+    box.showModal();
+  }
+  /** `move` is what leads away from a hot seed, once there is a way. */
+  function section(move) {
+    if (S.how === 'try') return null;
+    const k = FIRST.kind(now(), 'Drive', it);
+    return h('div', { class: 'conn kind' }, h('strong', {}, FIRST.kinds.title), h('p', {}, h('b', {}, k.title)), h('p', {}, k.text, k.later && ` ${k.later}`), h('p', {}, `Keep it on paper. ${FIRST.asked}`),
+      k.move && move && h('button', { class: 'quiet edge', onclick: move }, k.move), h('button', { class: 'link', onclick: what }, FIRST.kinds.what));
+  }
+  return { is, section };
+})();
 
 /** The folder that the desktop app keeps the same. */
 function folderHere() {
@@ -1137,8 +1159,8 @@ function folderHere() {
 }
 
 function forgetHere(unsure) {
-  const back = { words: 'You can open them again with your words.', app: 'You can open them again with your Allodial Key.', device: 'You can open them again with your words, or with another device where Drive is open.' }[S.how] || '';
-  ask('Forget everything here?', `${unsure ? 'What hasn’t reached the server yet is lost. ' : S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', real.keys.leave);
+  const back = { words: 'You can open them again with your key.', app: 'You can open them again with your Allodial Key.', device: 'You can open them again with your key, or with another device where Drive is open.' }[S.how] || '';
+  ask('Forget everything here?', `${unsure ? 'What hasn’t reached the server yet is lost. ' : S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', () => { Kind.is(null); return real.keys.leave(); });
 }
 
 function stolen(c) {
@@ -1153,8 +1175,8 @@ function stolen(c) {
   tape.to(t);
   function second() {
     if (real) return theNextKey(box, it, lock);
-    box.replaceChildren(h('h2', {}, 'Make a new key'), h('p', {}, `The new key comes from your seed words, and those aren’t on ${it}. What was already on it can still be read by whoever has it. Nothing new can.`),
-      h('div', { class: 'ways' }, h('button', { class: 'way', onclick: work }, h('strong', {}, 'Use Allodial Key'), h('span', {}, 'The app asks if Drive may have it')), h('button', { class: 'way', onclick: work }, h('strong', {}, 'Type my words'), h('span', {}, 'They are used once and forgotten'))),
+    box.replaceChildren(h('h2', {}, 'Make a new key'), h('p', {}, `Drive gets a new one out of your Allodial Key, and that isn’t on ${it}. What was already on it can still be read by whoever has it. Nothing new can.`),
+      h('div', { class: 'ways' }, h('button', { class: 'way', onclick: work }, h('strong', {}, 'Use Allodial Key'), h('span', {}, 'The app asks if Drive may have it')), h('button', { class: 'way', onclick: work }, h('strong', {}, 'Type my key'), h('span', {}, 'It’s used once and then forgotten'))),
       h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel')));
   }
   function lock(trouble) {
@@ -1182,7 +1204,7 @@ function stolen(c) {
       if (i < steps.length - 1) return;
       S.computers = S.computers.filter((o) => o !== c);
       if (list.length) change(list, 'put back');
-      box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${list.length ? words.count(list.length, 'file') + ' went back to how they were.' : 'No file had to be put back.'} Your other computers ask for your key or your words once, and then go on as before.`),
+      box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${list.length ? words.count(list.length, 'file') + ' went back to how they were.' : 'No file had to be put back.'} Your other computers ask for your key once, and then go on as before.`),
         h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => { box.shut(); render(); } }, 'Done')));
       render();
     }, 700 * (i + 1)));
@@ -1196,10 +1218,10 @@ function theNextKey(box, it, then, how = S.how) {
   const cancel = h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), only = it ? `, and those aren’t on ${it}` : '';
   // This one got its key from another device, so nobody knows yet where the words are.
   if (how === 'device' && Phone) how = 'words'; // the app isn't there on a phone
-  if (how === 'device') return void box.replaceChildren(h('h2', {}, 'Where is your key?'), h('p', {}, `The new key comes from your Allodial Key${only}.`), h('div', { class: 'ways' }, way('In the Allodial Key app', 'Also if you have a signing device', () => theNextKey(box, it, then, 'app')), way('On paper', 'Type your 12 or 24 words', () => theNextKey(box, it, then, 'words'))), h('div', { class: 'actions end' }, cancel));
+  if (how === 'device') return void box.replaceChildren(h('h2', {}, 'Where is your key?'), h('p', {}, `The new key comes from your Allodial Key${only}.`), h('div', { class: 'ways' }, way('In the Allodial Key app', 'Also if you have a signing device', () => theNextKey(box, it, then, 'app')), way('On paper', 'Type your key, which is 12 or 24 words', () => theNextKey(box, it, then, 'words'))), h('div', { class: 'actions end' }, cancel));
   if (how === 'words') {
     const f = wordsField(async (w) => { await real.keys.words(w); then(); });
-    box.replaceChildren(h('h2', {}, 'Type your words'), h('p', {}, `The new key comes from your words${only}. They are used once and then forgotten.`), h('div', { class: 'typing' }, f.area, f.hint), h('div', { class: 'actions end' }, cancel, f.ok));
+    box.replaceChildren(h('h2', {}, 'Type your key'), h('p', {}, `The new one for Drive comes from it${only}. The app uses it once and then forgets it.`), h('p', { class: 'note' }, FIRST.asked), h('div', { class: 'typing' }, f.area, f.hint), h('div', { class: 'actions end' }, cancel, f.ok));
     return f.area.focus();
   }
   const spot = h('div', { class: 'typing' }), show = (...kids) => spot.replaceChildren(...kids);
@@ -1216,7 +1238,7 @@ function theNextKey(box, it, then, how = S.how) {
     const missing = m.missing.filter((n) => !tried.has(n));
     if (is === 'older') {
       if (!tried.has(S.number)) return tell('The key you have now is missing', 'Drive only takes a new key if the one you have now comes with it, because that shows that both are yours. Allodial Key can look for it, and your signing device may ask you to confirm it.', 'Ask for it', () => ask([S.number]));
-      return tell('This doesn’t have your key', `Whatever answered as Allodial Key doesn’t have the key that your files are under, so nothing was changed. Try it with the Allodial Key that you use for Drive. If you replaced a seed and no computer has the old key any more, download your files now while Drive is open${S.kept ? '' : ', because it can’t open them again after that'}.`, 'Try again', () => { tried.clear(); ask(); });
+      return tell('This doesn’t have your key', `Whatever answered as Allodial Key doesn’t have the key that your files are under, so nothing was changed. Try it with the Allodial Key that you use for Drive. If you have another Allodial Key by now and no computer has the old one any more, download your files now while Drive is open${S.kept ? '' : ', because it can’t open them again after that'}.`, 'Try again', () => { tried.clear(); ask(); });
     }
     if (is === 'between' && missing.length) return tell('Your key was replaced more than once', 'Your other computers may have one from in between, and Allodial Key can give those too. If they come from your signing device, you confirm each of them.', 'Ask for them', () => ask(missing));
     waiting(m);
@@ -1231,7 +1253,7 @@ function theNextKey(box, it, then, how = S.how) {
   }
   act = () => ask();
   const actions = h('div', { class: 'actions end' }, cancel, next);
-  const title = h('h2', {}, it ? 'Replace the key in Allodial Key first' : 'Say yes in the Allodial Key app'), why = h('p', {}, it ? `Do that on its Device page. The new key comes from your signing device or your words${only}. Then come back here.` : 'It has the new key, and it asks if Allodial Suite may have it.');
+  const title = h('h2', {}, it ? 'Replace the key in Allodial Key first' : 'Say yes in the Allodial Key app'), why = h('p', {}, it ? `Do that on its Device page. The new one comes from your signing device or from the key on your paper${only}. Then come back here.` : 'It has the new key, and it asks if Allodial Suite may have it.');
   box.replaceChildren(title, why, spot, actions);
   next.focus();
 }
@@ -1288,9 +1310,9 @@ async function fromApp(show, ok, no, but, earlier, shows) {
 
 /** Words that somebody types in. `use` gets them, and what it throws is shown. */
 function wordsField(use, then = 'Continue') {
-  const area = Phone ? KeyWords.pad() : h('textarea', { rows: 3, placeholder: 'Your words, with spaces between them', 'aria-label': 'Your words', autofocus: true, spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off' });
+  const area = Phone ? KeyWords.pad() : h('textarea', { rows: 3, placeholder: 'The words, with spaces between them', 'aria-label': 'Your key', autofocus: true, spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off' });
   const say = (n) => (real ? `${words.count(n, 'word')}. There should be 12 or 24.` : `${words.count(n, 'word')}. There should be 12 or 24. Don’t type real ones here.`);
-  const hint = h('p', { class: 'hint', 'aria-live': 'polite' }, real ? '\u00a0' : 'This is a try-out. Don’t type real words here.');
+  const hint = h('p', { class: 'hint', 'aria-live': 'polite' }, real ? '\u00a0' : 'This is a try-out. Don’t type a real key here.');
   const ok = h('button', { class: 'solid', disabled: true, onclick: async () => {
     ok.disabled = true;
     try { await use(area.value); area.value = ''; } catch (e) { hint.textContent = `${e.message[0].toUpperCase()}${e.message.slice(1).replace(/\.$/, '')}.`; ok.disabled = false; }
@@ -1328,7 +1350,7 @@ function firstStart(how, number) {
   const back = (to) => h('button', { class: 'quiet', onclick: to }, 'Back');
   let fresh = real ? null : EXAMPLE; // the words of a new key, and never the example ones for somebody's own files
   let asked = []; // which of them were asked for
-  let mark = real ? null : KeyMark.read('194072edd49d7aaa9e1a9893e1633828'), seen = false; // what the drawing of the key is made from, and whether somebody has seen it take shape
+  let mark = real ? null : KeyMark.read('194072edd49d7aaa9e1a9893e1633828'), seen = false; // what the drawing of the key is made from, and whether somebody has seen its words come
   const it = Phone ? 'phone' : 'computer';
 
   let near = null; // whether Messages is on this phone, which can have the same key
@@ -1336,7 +1358,7 @@ function firstStart(how, number) {
     room(false);
     if (Phone && real && !near) return Phone.both.look().then((is) => { near = is; if (box.isConnected && !card.firstChild) welcome(); });
     const say = [h('h1', {}, 'Your files, and only yours'), h('p', {}, 'You don’t sign up with anybody here. One key of your own opens every Allodial app.')];
-    if (near?.there) return step(say, h('div', { class: 'ways' }, way('Use the key from Allodial Messages', 'It’s on this phone, and you don’t type any words', fetched), way('Use another key', null, other)), early());
+    if (near?.there) return step(say, h('div', { class: 'ways' }, way('Use the key from Allodial Messages', 'It’s on this phone, and you don’t type your key', fetched), way('Use another key', null, other)), early());
     step(say,
       h('div', { class: 'ways' }, way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Get your Allodial Key. Have a pen and paper ready', first)), early());
   }
@@ -1358,17 +1380,17 @@ function firstStart(how, number) {
   function none(why) {
     room(false);
     step(h('h1', {}, why === 2 ? 'You wanted another key here' : why === 3 ? 'The answer of Messages can’t be read' : 'Messages has nothing for Drive'),
-      h('p', {}, why === 2 ? 'That’s what you chose in Messages. So Drive gets a key of its own, with its own sheet of paper.' : why === 3 ? 'Nothing was used of it. The 12 words on your paper open Drive too.'
-        : 'Maybe Messages isn’t set up yet, or it has given Drive its part before. It also keeps none if the phone had no screen lock, or if you turned it off. The 12 words on your paper open Drive too.'),
-      h('div', { class: 'ways' }, why === 2 && way('Get another key', 'Have a pen and paper ready', first), way('Type my words', 'From the paper of the key that you want to use here', () => typed(back(() => none(why)))), why !== 2 && way('I have no key yet', 'Get your Allodial Key. Have a pen and paper ready', first)),
+      h('p', {}, why === 2 ? 'That’s what you chose in Messages. So Drive gets a key of its own, with its own sheet of paper.' : why === 3 ? 'Nothing was used of it. The key on your paper opens Drive too.'
+        : 'Maybe Messages isn’t set up yet, or it has given Drive its part before. It also keeps none if the phone had no screen lock, or if you turned it off. The key on your paper opens Drive too.'),
+      h('div', { class: 'ways' }, why === 2 && way('Get another key', 'Have a pen and paper ready', first), way('Type my key', 'From the paper with the one that you want to use here', () => typed(back(() => none(why)))), why !== 2 && way('I have no key yet', 'Get your Allodial Key. Have a pen and paper ready', first)),
       h('div', { class: 'actions' }, back(welcome)));
   }
   /** The key came from Messages, and nobody has seen the words here. */
   function too(ready) {
     room(false);
-    scene(KeyMark.opened(mark, APPS.drive.svg), h('h1', {}, 'Your Allodial Key opens this too'), h('p', {}, 'It’s the same key as in Messages. Drive got its own part of it, and nobody had to type the words.'),
-      h('p', {}, 'They’re still only on your paper. Nobody from Avila Labs will ever ask you for them. Whoever does wants your key.'),
-      h('p', { class: 'note' }, 'For now your files are only on this phone. The paper brings back the key and not the files, so keep another copy of them.'),
+    scene(KeyMark.opened(mark, APPS.drive.svg), h('h1', {}, 'Your Allodial Key opens this too'), h('p', {}, 'It’s the same key as in Messages. Drive got its own part of it, and you didn’t have to type it.'),
+      h('p', {}, 'Your key is still only on your paper. We never ask you for it.'),
+      h('p', { class: 'note' }, 'For now your files are only on this phone. Your key doesn’t bring them back, so keep another copy of them.'),
       h('div', { class: 'actions' }, h('span', {}), h('button', { class: 'solid', autofocus: true, onclick: () => (ready() ? done() : opening()) }, 'Open Drive')));
   }
   /** One quiet line. Whoever doesn't press it has the part kept. */
@@ -1379,29 +1401,36 @@ function firstStart(how, number) {
     step(h('h1', {}, 'Messages and this key'), h('p', {}, is.can ? 'Messages is another app from us. This is about what it gets if you install it.' : Phone.both.LOCK),
       h('div', { class: 'ways' }, Phone.both.CHOICES.map(([name, small], i) => { const w = way(name, small, async () => { await Phone.both.choose(i); to(); }); w.setAttribute('aria-pressed', String(i === is.choice)); return w; })), h('div', { class: 'actions' }, back(to)));
   }
-  function first() {
-    room(true);
-    scene(KeyMark.map(APPS), h('h1', {}, 'An account you own'),
-      h('p', {}, 'Your accounts belong to the companies behind them. They can lock one, lose it or hand it to somebody else. An Allodial Key belongs to you.'),
-      h('p', {}, 'It opens every Allodial app today. Any site can accept it too, without asking us. Each one gets a key of its own, so the keys don’t tell them that you’re the same person.'),
-      h('p', { class: 'note' }, 'The rest of the web doesn’t yet. You’re early.'), h('div', { class: 'actions' }, back(welcome), h('button', { class: 'solid', autofocus: true, onclick: where }, 'Next')));
-    card.classList.add('mapped');
+  /** The page that comes `by` pages after this one. web/first.js has the order and what they say. */
+  const beside = (name, by) => FIRST.order[FIRST.order.indexOf(name) + by];
+  const turn = (name) => (name === 'words' ? create() : name === 'prove' ? prove() : plain(name));
+  const first = () => turn(FIRST.order[0]);
+  const DRAWN = { login: KeyArt.login, sites: () => KeyArt.sites(APPS, box.clientWidth <= 560 && box.clientHeight <= 790 ? 2 : 3), sheet: KeyMark.sheet, opened: () => [KeyMark.opened(mark, APPS.drive.svg)],
+    words: () => KeyWords.land(fresh, KeyMark.land(mark).corners) };
+  /** One of them with its drawing. `does` is what its choices do, and `low` stands at the bottom. */
+  function page(name, does, more, ...low) {
+    const p = FIRST.page(name, 'Drive', it), drawing = more.drawing || DRAWN[p.drawing]?.(), all = [KeyArt.says(p, does), more.also, h('div', { class: 'actions' }, low.flat())].flat();
+    if (!drawing) return step(all);
+    scene(drawing, all);
+    if (p.caption) card.querySelector('.draw').append(h('div', { class: 'caption' }, p.caption));
+    card.classList.add(`on-${p.drawing}`);
+    return drawing;
   }
-  function where() {
+  const next = (name, to) => h('button', { class: 'solid', autofocus: true, onclick: to }, FIRST.page(name, 'Drive', it).next);
+  function plain(name) {
     room(true);
-    scene(KeyMark.sheet(), h('h1', {}, 'Nobody can reset it'),
-      h('p', {}, 'You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.'),
-      h('p', { class: 'ask' }, 'Where do you want to make it?'),
-      h('div', { class: 'ways' }, way(`On this ${it}`, 'The simple way, with a pen and paper', create), way('On a signing device', 'Separate hardware that’s never on the internet', signer)),
-      h('p', { class: 'note' }, `What has to stay safe for many years needs a key that was made on a signing device. One that was made on a ${it} has been there, and copying its words over later doesn’t change that.`),
-      h('div', { class: 'actions' }, back(first), advanced(where)));
+    const here = () => plain(name), on = () => turn(beside(name, 1));
+    page(name, { make: on, signer }, {}, back(beside(name, -1) ? () => turn(beside(name, -1)) : welcome), FIRST[name].next ? next(name, on) : advanced(here));
   }
-  function signer() {
+  const where = () => turn('where');
+  /** `to` is where somebody came from who has a key already. */
+  function signer(to) {
+    if (typeof to !== 'function') to = null;
     step(h('h1', {}, 'What a signing device is'),
-      h('p', {}, `It is a small piece of hardware with its own screen and buttons, used for nothing else. The words show up there and nowhere else, so a program that takes over your ${it} never sees them. You can make one from a small board that anybody can buy.`),
-      h('p', {}, Phone ? 'You prepare it once on a computer, with the Allodial Key app, and open Drive there with it. After that you can add this phone from there, and you don’t type the words on either.' : 'The Allodial Key app on this computer prepares the board and leads you through writing the words down. Come back here when it’s done.'),
+      h('p', {}, `It is a small piece of hardware with its own screen and buttons, used for nothing else. Your key shows up there and nowhere else, so a program that takes over your ${it} never sees it. You can make one from a small board that anybody can buy.`),
+      !to && h('p', {}, Phone ? 'You prepare it once on a computer, with the Allodial Key app, and open Drive there with it. After that you can add this phone from there, and you don’t type your key on either.' : 'The Allodial Key app on this computer prepares the board and leads you through writing your key down. Come back here when it’s done.'),
       h('p', { class: 'note' }, 'It’s for what has to stay safe for many years. It’s also as new as this, and the project doesn’t recommend it for a key that matters yet.'),
-      h('div', { class: 'actions' }, back(where), h('button', { class: 'solid', onclick: Phone ? device : key }, 'It’s ready')));
+      h('div', { class: 'actions' }, back(to || where), !to && h('button', { class: 'solid', onclick: Phone ? device : key }, 'It’s ready')));
   }
   async function create() {
     if (!fresh) try {
@@ -1410,26 +1439,24 @@ function firstStart(how, number) {
     } catch (e) {
       return step(h('h1', {}, 'No key was made'), h('p', { role: 'alert' }, `It didn’t work, because ${e.message}. Try it in another browser or on another computer.`), h('div', { class: 'actions' }, back(where)));
     }
-    made();
+    theWords();
   }
-  /** The moment in which somebody gets their key. Its drawing takes shape once and is there from then on. */
-  function made() {
-    const w = box.clientWidth, high = box.clientHeight, big = KeyMark.large(mark, w > 560 ? { width: 400, height: 400, size: 320 } : { width: Math.min(348, w - 44), height: high <= 700 ? 200 : high <= 790 ? 256 : 320, size: high <= 700 ? 170 : high <= 790 ? 214 : 262 });
-    scene(big, h('h1', {}, 'This is your Allodial Key'),
-      h('p', {}, `It was made on this ${it} just now, and nobody else has it. This drawing comes from your key and looks the same in every Allodial app.`),
-      h('p', {}, `Yours is one of about 340 trillion trillion trillion possible keys, so nobody guesses it. What can happen is that somebody sees your words, or that a program on this ${it} takes them.`),
-      !real && h('p', { class: 'note' }, 'This one is an example, the same for everybody.'),
-      h('div', { class: 'actions' }, back(where), h('button', { class: 'solid', autofocus: true, onclick: write }, 'Write it down')));
-    if (seen) return big.draw();
+  /** The moment in which somebody gets their key. 128 points become the words, once, because the words are the key. */
+  function theWords() {
+    const example = !real && h('p', { class: 'note' }, 'These are example words, the same for everybody.');
+    room(true);
+    const land = page('words', {}, { also: example }, back(() => turn(beside('words', -1))), next('words', () => turn(beside('words', 1))));
+    if (!real) card.querySelector('.says > .note').remove(); // nobody picked them just now
+    if (seen) return [1, 2, 3, 4].forEach((n) => setTimeout(() => land.set(n), still() ? 0 : 60 + n * 110));
     seen = true;
     const says = card.querySelector('.says');
-    says.classList.add('waits');
-    big.form(() => { says.classList.remove('waits'); if (Phone) Phone.tick(); });
+    if (!still()) says.classList.add('waits');
+    requestAnimationFrame(() => KeyArt.become(land, () => { says.classList.remove('waits'); if (Phone) Phone.tick(); }));
   }
   function have() {
     room(true);
-    step(h('h1', {}, 'Where is your key?'), h('div', { class: 'ways' }, !Phone && way('In the Allodial Key app, or on a signing device', 'The app on this computer asks if Drive may open', key), real && way('In Drive on another device', 'Each of the two reads a code from the other', device), way('On paper', 'Type the 12 or 24 words', typed), way('I’m not sure', 'What to look for', unsure)),
-      Phone && h('p', { class: 'note' }, 'Is it on a signing device? Open Drive with it on your computer, and choose the first way here. Don’t type its words into this phone.'), h('div', { class: 'actions' }, back(welcome)));
+    step(h('h1', {}, 'Where is your key?'), h('div', { class: 'ways' }, !Phone && way('In the Allodial Key app, or on a signing device', 'The app on this computer asks if Drive may open', key), real && way('In Drive on another device', 'Each of the two reads a code from the other', device), way('On paper', 'Type your key, which is 12 or 24 words', typed), way('I’m not sure', 'What to look for', unsure)),
+      Phone && h('p', { class: 'note' }, 'Is it on a signing device? Open Drive with it on your computer, and choose the first way here. Don’t type its key into this phone.'), h('div', { class: 'actions' }, back(welcome)));
   }
   function unsure() {
     step(h('h1', {}, 'What to look for'), h('p', {}, 'A sheet of paper with 12 or 24 words in a row, or a small device with a screen.'), h('p', {}, 'Or an Allodial app that still opens, on any phone or computer that you’ve used. It can let this one in.'),
@@ -1448,7 +1475,7 @@ function firstStart(how, number) {
     const no = (why) => show(h('p', { class: 'hint', role: 'alert' }, why), h('button', { class: 'quiet edge', onclick: () => asking(title, now, to, but, earlier, instead) }, 'Try again'));
     fromApp(show, opening, no, (is, m) => { const why = but(is, m); if (why) { no(why); if (instead) spot.lastChild.onclick = instead; } }, earlier).catch((e) => no(e.message));
   }
-  const CONFIRM = 'Say yes in the Allodial Key app', MAY = 'It asks if Allodial Suite may open here. Your words stay in the app.';
+  const CONFIRM = 'Say yes in the Allodial Key app', MAY = 'It asks if Allodial Suite may open here. Your key stays where it is.';
   function key() {
     if (real) return asking(CONFIRM, MAY, back(have), (_, m) => unused(m));
     step(h('h1', {}, CONFIRM), h('p', {}, MAY), waitingFor('Waiting for your key'), h('div', { class: 'actions' }, back(have)));
@@ -1487,21 +1514,15 @@ function firstStart(how, number) {
     room(false);
     const [big, small] = m.newest > number ? ['Your key was replaced', 'What is here is still under an earlier one. Drive needs that one a last time, and then goes on with the new one.'] : ['That key doesn’t open your files', 'If this is the Allodial Key that you use for Drive, it may have another key with the same number, and Drive can ask for that.'];
     step(h('h1', {}, big), h('p', {}, `${small} Your signing device may ask you to confirm it.`),
-      h('div', { class: 'actions' }, back(again), h('button', { class: 'solid', autofocus: true, onclick: () => asking('Confirm the earlier key', 'Drive opens your files with it.', back(again), () => 'This Allodial Key doesn’t have the key that your files here are under. That is so if it’s somebody else’s, or if a seed was replaced. If Drive is open on another computer, use the new key there first, and then forget everything here and open it again.', [number], again) }, 'Continue')));
-  }
-  function write() {
-    step(h('h1', {}, 'Write these words on paper'), h('p', {}, 'These 12 words are your key, for every app. If you lose them, nobody can give them back. Put “Allodial Key” at the top of the sheet, so you know what it is years from now.'),
-      KeyWords.land(fresh, KeyMark.land(mark).corners),
-      h('p', { class: 'note' }, `${real ? '' : 'These are example words, the same for everybody. '}Take no photo and make no file of them. Whoever reads these words has your key.`),
-      h('div', { class: 'actions' }, back(made), h('button', { class: 'solid', onclick: prove }, 'They’re on my paper')));
+      h('div', { class: 'actions' }, back(again), h('button', { class: 'solid', autofocus: true, onclick: () => asking('Confirm the earlier key', 'Drive opens your files with it.', back(again), () => 'This Allodial Key doesn’t have the key that your files here are under. That is so if it’s somebody else’s, or if your Allodial Key was replaced by another one. If Drive is open on another computer, use the new key there first, and then forget everything here and open it again.', [number], again) }, 'Continue')));
   }
   /** A few of them have to come back from the paper, and others each time somebody has looked at the words again. */
   function prove() {
     asked = KeyWords.some(12, 3, asked);
     const f = Phone ? KeyWords.pad(asked) : KeyWords.fields(asked), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');
-    const wrong = () => f.list().findIndex((w, i) => w !== fresh[asked[i] - 1]), go = () => choose(fresh.join(' '), write, true);
+    const wrong = () => f.list().findIndex((w, i) => w !== fresh[asked[i] - 1]), go = () => choose(fresh.join(' '), create, true), says = FIRST.page('prove', 'Drive', it, asked);
     const tell = (i) => { const w = f.list()[i]; hint.textContent = w ? `“${w}” isn’t word ${asked[i]}. Look at your paper, or go back to the words.` : `Word ${asked[i]} is missing, or it isn’t one that a key can have.`; f.wrong(i); };
-    const ok = h('button', { class: 'solid', onclick: () => { const i = wrong(); if (i < 0) go(); else tell(i); } }, 'Continue');
+    const ok = h('button', { class: 'solid', onclick: () => { const i = wrong(); if (i < 0) go(); else tell(i); } }, says.next);
     // With the letters of the page a word is whole or not there. It says at once if one is wrong, and goes on by itself after the last.
     f.addEventListener('input', () => {
       hint.textContent = '\u00a0';
@@ -1510,21 +1531,29 @@ function firstStart(how, number) {
       if (i >= 0) tell(i); else if (wrong() < 0) setTimeout(() => f.isConnected && fresh && wrong() < 0 && go(), still() ? 0 : 450);
     });
     f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
-    step(h('h1', {}, 'Look at your paper'), h('p', {}, `Type word ${asked[0]}, word ${asked[1]} and word ${asked[2]}. After that the app forgets all 12, and nobody can show them to you again.`), f, hint, h('div', { class: 'actions' }, back(write), !Phone && ok));
+    step(KeyArt.says(says), f, hint, h('div', { class: 'actions' }, back(() => turn(beside('prove', -1))), !Phone && ok));
   }
-  /** The key is in use by now, and nothing here has the words any more. */
+  /** The key is in use by now, and nothing here has the words any more. What comes next is in the order of web/first.js too. */
+  function after(ready, name = beside('prove', 1)) {
+    if (name === 'opens') return opens(ready);
+    room(true);
+    page(name, { signer: () => signer(() => after(ready, name)) }, {}, h('span', {}), next(name, () => after(ready, beside(name, 1))));
+  }
   function opens(ready) {
     room(false);
-    scene(KeyMark.opened(mark, APPS.drive.svg), h('h1', {}, 'Your key now opens Drive'), h('p', {}, 'Use it in the next Allodial app too, and anywhere else that accepts it.'),
-      h('p', {}, 'The app has forgotten the words, so they’re only on your paper. Keep it with the papers that you can’t replace. Nobody from Avila Labs will ever ask you for them. Whoever does wants your key.'),
-      Phone && h('p', { class: 'note' }, 'For now your files are only on this phone. The paper brings back the key and not the files, so keep another copy of them.'),
-      h('div', { class: 'actions' }, h('span', {}), h('button', { class: 'solid', autofocus: true, onclick: () => (ready() ? done() : opening()) }, 'Open Drive')));
+    page('opens', { shop: () => shop(ready) }, {}, h('span', {}), next('opens', () => (ready() ? done() : opening())));
+  }
+  /** Signing in to a site that doesn't exist. Nobody has to come here, and nothing of the key is used. */
+  function shop(ready, inside) {
+    const name = inside ? 'shopped' : 'shop';
+    room(false);
+    page(name, {}, { drawing: KeyArt.shop(inside ? null : () => shop(ready, true)) }, inside ? [h('span', {}), next(name, () => (ready() ? done() : opening()))] : back(() => opens(ready)));
   }
   /** Words that open nothing may be the wrong ones, and only the drawing says so. */
   function nothing() {
     if (S.files.size || !S.online || S.computers.some((c) => !c.here)) return done();
     room(false);
-    scene(KeyMark.opened(mark, APPS.drive.svg), h('h1', {}, 'Your Allodial Key opens this too'), h('p', {}, 'Is this the drawing that you know from your other apps? If it’s another one, you typed the words of another key.'),
+    scene(KeyMark.opened(mark, APPS.drive.svg), h('h1', {}, 'Your Allodial Key opens this too'), h('p', {}, 'Is this the drawing that you know from your other apps? If it’s another one, you typed another key.'),
       h('p', {}, 'There are no files here yet. For now each phone and computer keeps its own.'),
       h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: real.keys.leave }, 'Try another key'), h('button', { class: 'solid', autofocus: true, onclick: done }, 'Open Drive')));
   }
@@ -1536,7 +1565,8 @@ function firstStart(how, number) {
     // What Messages needs can only be made as long as the words are here. Nothing here depends on it.
     if (Phone && !how && typeof list === 'string') await real.keys.forMessages(list).then(Phone.both.keep).catch(console.warn);
     fresh = null;
-    const then = made ? () => (typeof made === 'function' ? made : opens)(() => ready) : typeof list === 'string' && !how ? nothing : done;
+    Kind.is(typeof list === 'function' ? 'given' : made ? 'made' : 'typed');
+    const then = made ? () => (typeof made === 'function' ? made : after)(() => ready) : typeof list === 'string' && !how ? nothing : done;
     if (ready || made) return then();
     opening();
     starting = then;
@@ -1555,7 +1585,7 @@ function firstStart(how, number) {
       try { await real.keys.choose(p); one.value = two.value = ''; await use(list, made); } catch (e) { hint.textContent = e.message; ok.disabled = false; }
     } }, 'Continue');
     for (const f of [one, two]) f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); f === one && !two.value ? two.focus() : ok.click(); } });
-    step(h('h1', {}, 'Choose a password'), h('p', {}, `It opens Drive in this ${real?.desktop ? 'app' : 'browser'} from now on, so you don’t need your words each time. If you forget it, your words still open everything.`), one, two, hint, h('div', { class: 'actions' }, back(to), ok));
+    step(h('h1', {}, 'Choose a password'), h('p', {}, `It opens Drive in this ${real?.desktop ? 'app' : 'browser'} from now on, so you don’t type your key each time. If you forget it, your key still opens everything.`), one, two, hint, h('div', { class: 'actions' }, back(to), ok));
   }
   function unlock() {
     room(false);
@@ -1572,12 +1602,12 @@ function firstStart(how, number) {
   /** Whoever signed in with another device may not have the words here. */
   function forgot() {
     room(false);
-    step(h('h1', {}, 'Without the password'), h('div', { class: 'ways' }, way('Type your words', 'The 12 or 24 words of your Allodial Key', () => typed(back(forgot)), true), way('Sign in with another device again', `${HERE} has to forget everything first`, () => { S.how = how; forgetHere(true); })), h('div', { class: 'actions' }, back(again)));
+    step(h('h1', {}, 'Without the password'), h('div', { class: 'ways' }, way('Type your key', 'It’s 12 or 24 words', () => typed(back(forgot)), true), way('Sign in with another device again', `${HERE} has to forget everything first`, () => { S.how = how; forgetHere(true); })), h('div', { class: 'actions' }, back(again)));
   }
   function typed(left) {
     const to = left instanceof Node ? left : back(have);
     const f = wordsField(async (list) => { if (real) { await real.keys.check(list); mark = KeyMark.read(await real.keys.drawing(list)); } choose(list, () => typed(left)); });
-    step(h('h1', {}, 'Type your words'), h('p', {}, Phone ? 'These keys belong to the app, so no other app sees the words. If yours are for a signing device, leave them on paper. This app can’t use one yet.' : 'The 12 or 24 words of your key. If they are for a signing device, use the Allodial Key app and leave the words on paper.'), f.area, f.hint, h('div', { class: 'actions' }, to, !how && advanced(() => typed(left)), f.ok));
+    step(h('h1', {}, 'Type your key'), h('p', {}, Phone ? 'These letters belong to the app, so no other app sees your key. If it’s for a signing device, leave it on paper. This app can’t use one yet.' : 'It’s 12 or 24 words. If it’s for a signing device, use the Allodial Key app and leave the key on paper.'), h('p', { class: 'note' }, FIRST.asked), f.area, f.hint, h('div', { class: 'actions' }, to, !how && advanced(() => typed(left)), f.ok));
   }
   function opening() {
     room(false);

@@ -36,7 +36,7 @@ If you have a key already, there are three ways.
   public half in the link. The app asks you, and seals the encryption key for that public half. The browser carries the answer back behind a `#`, and that
   part of an address isn't sent to any server. Drive takes it out of the address bar at once, and only the program that asked can open it. The app has to
   be on the same computer. How it answers is in section 12 of its protocol. If you say no there, Drive hears of it and stops waiting.
-- **With your words.** You type them once and choose a password.
+- **With the key on your paper.** You type it once and choose a password.
 - **With another device** where Drive is open. Each reads a code from the screen of the other. How that works is at the end of this section.
 
 **Where the words come from.** They are 128 random bits, which is as strong as the keys of Bitcoin are. Drive takes 512 bits from the random source of

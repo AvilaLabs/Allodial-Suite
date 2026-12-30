@@ -69,6 +69,8 @@ files! {
     "typing.js" SCRIPT;
     "keywords.js" SCRIPT;
     "keymark.js" SCRIPT;
+    "keyart.js" SCRIPT;
+    "first.js" SCRIPT;
     "data.js" SCRIPT;
     "tape.js" SCRIPT;
     "zip.js" SCRIPT;
