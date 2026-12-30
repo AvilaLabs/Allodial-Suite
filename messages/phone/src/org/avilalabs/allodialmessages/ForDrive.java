@@ -13,8 +13,8 @@ final class ForDrive extends Page {
     static final String LOCK = "This phone has no screen lock, so nothing is kept for Drive, whatever you choose. Set one in Android's settings first.";
     static final String[] NAMES = {"Keep a part for Drive", "Keep nothing", "Another key for Drive"};
     static final String[] SAYS = {
-        "If you install it, it opens with this key and asks for no words. This is how it is if you choose nothing.",
-        "Drive asks for your paper. Messages has nothing on this phone with which somebody could open your files.",
+        "If you install it, it opens with this key, and you don't type it. This is how it is if you choose nothing.",
+        "Drive asks for your key. Messages has nothing on this phone with which somebody could open your files.",
         "Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after."};
 
     private FrameLayout all;
@@ -39,7 +39,7 @@ final class ForDrive extends Page {
         boolean is = Part.is(on);
         int choice = Part.choice(on);
         say(c, !can(on) ? LOCK : is ? "There is a part for Drive. It's sealed, and opens with your fingerprint or your screen lock. With it, Drive can open and change your files. "
-            + "It's deleted as soon as Drive has it." : choice == Part.KEEP ? "There is no part for Drive now. Drive has it already, or it couldn't be kept when the words were typed."
+            + "It's deleted as soon as Drive has it." : choice == Part.KEEP ? "There is no part for Drive now. Drive has it already, or it couldn't be kept when you typed your key."
             : "There is no part for Drive.", 12);
         LinearLayout k = Look.card(c, 18);
         for (int i = 0; i < 3; i++) {
@@ -63,9 +63,9 @@ final class ForDrive extends Page {
 
     /** The app doesn't have the words any more, so they are needed once to make the part. */
     private void type() {
-        Sheet s = new Sheet(on, "Type your words once");
-        Look.add(s.in, Look.text(on, "The app has forgotten them, and the part for Drive can only be made from them. It forgets them again right after.", 15, R.color.mid), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Type them", () -> {
+        Sheet s = new Sheet(on, "Type your key once");
+        Look.add(s.in, Look.text(on, "The app has forgotten it, and the part for Drive can only be made from it. It forgets it again right after.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Type it", () -> {
             s.close();
             Typing.ready(on, () -> on.push(new Type(on, this)));
         }), 18);
@@ -85,7 +85,8 @@ final class ForDrive extends Page {
         @Override boolean secret() { return true; }
 
         @Override View make() {
-            LinearLayout c = plain("Type your words");
+            LinearLayout c = plain("Type your key");
+            say(c, First.asked(on), 8);
             TextView hint = say(c, "", 8);
             hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             Typing[] t = {null};

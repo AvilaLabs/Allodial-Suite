@@ -38,7 +38,7 @@
 .als-text { outline: 0; resize: none; background: none; position: relative; overflow: hidden auto; scrollbar-width: none; }
 .als-paint { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .painted > .als-text { color: transparent; caret-color: var(--ink); }
-.painted > .als-text::selection { color: transparent; background: light-dark(#11604f33, #63c2a844); }
+.painted > .als-text::selection { color: transparent; background: light-dark(#2d7a2f33, #83cc7f44); }
 .als-r0 { color: var(--als-r0); } .als-r1 { color: var(--als-r1); } .als-r2 { color: var(--als-r2); } .als-r3 { color: var(--als-r3); } .als-r4 { color: var(--als-r4); } .als-r5 { color: var(--als-r5); }
 .als-bar-field { flex: 1; min-width: 0; height: 32px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 .als-bar-field:focus-within { box-shadow: inset 0 0 0 1px var(--dim); }
@@ -108,7 +108,7 @@
 .als-fields, .als-zone { display: flex; flex-direction: column; gap: 4px; }
 .als-fields { max-height: 190px; overflow: auto; scrollbar-width: thin; }
 .als-zone { min-height: 40px; padding: 4px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .12s, background .12s; }
-.als-zone.over { box-shadow: inset 0 0 0 1.5px var(--accent); background: light-dark(#11604f0a, #63c2a812); }
+.als-zone.over { box-shadow: inset 0 0 0 1.5px var(--accent); background: light-dark(#2d7a2f0a, #83cc7f12); }
 .als-zone .als-hint { padding: 6px 10px; }
 .als-field-chip { touch-action: none; cursor: grab; border-radius: 10px; background: var(--hover); transition: opacity .12s; user-select: none; }
 .als-field-chip button { display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; padding: 0 6px 0 12px; border-radius: 10px; cursor: inherit; }

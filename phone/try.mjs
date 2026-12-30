@@ -117,20 +117,21 @@ try {
   const fits = () => js(`(() => { const d = document.querySelector('dialog.start'); return d.scrollHeight <= d.clientHeight + 1 && [...d.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return !r.width || r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }); })()`);
   await sleep(800); shot('start');
   await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'An account you own'); await sleep(4500); shot('one'); check('it fits', await fits());
-  await touch(button('Next')); await until('it says that nobody can reset it', async () => await title() === 'Nobody can reset it'); await sleep(1500); shot('where'); check('it fits', await fits(), await js(`(() => { const d = document.querySelector('dialog.start'); return [d.scrollHeight, d.clientHeight, innerHeight, ...[...d.querySelectorAll('button')].map((b) => [b.textContent.slice(0, 12), Math.round(b.getBoundingClientRect().bottom)])]; })()`));
-  await touch(button('On this phone')); await until('the key takes shape', async () => await title() === 'This is your Allodial Key' && await js(`!document.querySelector('.waits')`)); await sleep(1500); shot('made'); check('it fits', await fits());
-  await touch(button('Write it down')); await until('there are words', async () => await title() === 'Write these words on paper'); check('it fits', await fits()); shot('words');
+  await touch(button('Next')); await until('and that any website can accept it', async () => await title() === 'One key for any website'); await sleep(4500); shot('sites'); check('it fits', await fits());
+  await touch(button('Next')); await until('it says that nobody can reset it', async () => await title() === 'Your key is 12 words'); await sleep(1500); shot('where'); check('it fits', await fits(), await js(`(() => { const d = document.querySelector('dialog.start'); return [d.scrollHeight, d.clientHeight, innerHeight, ...[...d.querySelectorAll('button')].map((b) => [b.textContent.slice(0, 12), Math.round(b.getBoundingClientRect().bottom)])]; })()`));
+  await touch(button('On this phone')); await until('the points become the words', async () => await title() === 'These 12 words are your key' && await js(`!document.querySelector('.waits')`)); await sleep(1500); shot('words'); check('it fits', await fits());
   const made = await js(`[...document.querySelectorAll('.words li')].map((l) => l.textContent)`);
-  await touch(button('They’re on my paper')); await until('three are asked for', async () => await title() === 'Look at your paper'); check('it fits', await fits());
+  await touch(button('My key is on paper')); await until('three are asked for', async () => await title() === 'Type three words of your key'); check('it fits', await fits());
   for (const n of await js(`[...document.querySelectorAll('.typed i')].map((e) => +e.textContent)`)) {
     const w = made[n - 1];
     for (const c of w.slice(0, 4)) await touch(`[...document.querySelectorAll('.letters button')].find((b) => b.textContent === '${c}')`);
     if (await js(`![...document.querySelectorAll('.typed button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
   }
   // The page goes on by itself after the third right word, and that can be sooner than this looks.
-  const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'Your key now opens Drive', typed);
+  const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'This is a hot seed', typed);
   check('and the keyboard of the phone never came up', !keyboard()); shot('three');
-  await until('it goes on by itself, and the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
+  await until('it goes on by itself, and says what a hot seed is', async () => await title() === 'This is a hot seed'); await sleep(700); shot('hot'); check('it fits', await fits());
+  await touch(button('Continue')); await until('the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
   await touch(button('Open Drive')); await ready('Drive opens with the new key'); await until('and its first page is gone', () => js(`!document.querySelector('dialog.start')`));
   await js(`real.keys.leave()`); await sleep(1500); await until('that key is thrown away', async () => { await attach(); return await title() === 'Your files, and only yours'; });
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I’ve used/.test(b.textContent)).click()`);

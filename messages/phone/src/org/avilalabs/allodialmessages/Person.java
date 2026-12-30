@@ -227,7 +227,7 @@ final class Person extends Page {
                     + "Either an old copy of the app's data was put back, or somebody copied your phone. Their phone could do it too, if it isn't as it should be. "
                     + "Nothing is sent until you decide.");
                 Look.add(k, Look.pill(on, Look.FULL, "It was me, continue", () -> on.command("go-on", n)), 16);
-                say(k, "If it wasn't you, set up a new phone with the words of your key. Your contacts then drop this one.", 14);
+                say(k, "If it wasn't you, set up a new phone with your key. Your contacts then drop this one.", 14);
             }
             case "needs-device" -> note(in, R.drawable.i_shield, "Your key has to sign", "It tells " + who + " that this is your phone now.");
             default -> trust(in, p);
@@ -326,6 +326,8 @@ final class Person extends Page {
         if (met || compared) {
             LinearLayout k = note(in, R.drawable.i_shield, met ? "Checked in person" : "Checked by phone", met ? "You scanned the code on " + who + "'s phone, so nobody is in between."
                 : "You both had the same four words, so nobody is in between.");
+            say(k, "Your messages are only on your two phones. If you lose this one, your key brings back your contacts for up to 90 days, and not the messages.", 9)
+                .setTextSize(13.5f);
             if (met && p.has("confirm")) Look.add(k, Look.pill(on, Look.SOFT, "Let " + who + " scan you too", () -> {
                 Sheet s = new Sheet(on, "Let " + who + " scan this");
                 code(s.in, p.optString("confirm"));

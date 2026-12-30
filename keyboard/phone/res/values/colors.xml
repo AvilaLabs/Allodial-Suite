@@ -10,8 +10,8 @@
     <color name="dim">#737373</color>
     <color name="line">#e2e2e2</color>
     <color name="red">#c0271a</color>
-    <color name="accent">#11604f</color>
+    <color name="accent">#45494e</color>
     <color name="on_accent">#ffffff</color>
-    <color name="icon_back">#11604f</color>
+    <color name="icon_back">#45494e</color>
     <bool name="light">true</bool>
 </resources>

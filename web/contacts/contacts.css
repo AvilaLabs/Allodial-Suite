@@ -39,8 +39,8 @@
 .alc-find .search.full kbd { display: none; }
 .alc-clear { display: grid; place-items: center; width: 24px; height: 24px; margin-right: -6px; border-radius: 50%; color: var(--dim); }
 .alc-clear:hover { color: var(--ink); background: var(--on); }
-.alc-new { background: var(--ink); color: var(--main); }
-.alc-new:hover { background: var(--mid); color: var(--main); }
+.alc-new { background: var(--accent); color: var(--main); }
+.alc-new:hover { background: color-mix(in srgb, var(--accent) 84%, var(--ink)); color: var(--main); }
 .alc-over { display: flex; align-items: center; min-height: 46px; padding: 4px 10px 4px 14px; }
 .alc-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border-radius: 10px; font-size: 17px; letter-spacing: -.01em; opacity: 1 !important; }
 .alc-title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -8,7 +8,7 @@ const APPS = (() => {
   const line = (d, w = 2) => `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
   // light, dark, drawing
   const all = {
-    drive: ['Drive', '#11604f', '#63c2a8', land('M6 8.5 20.5 5 23 21.5 7.5 23z') + stones([6, 8.5, 3], [20.5, 5, 3], [23, 21.5, 3], [7.5, 23, 3])],
+    drive: ['Drive', '#1f7fc4', '#7ebdf0', land('M6 8.5 20.5 5 23 21.5 7.5 23z') + stones([6, 8.5, 3], [20.5, 5, 3], [23, 21.5, 3], [7.5, 23, 3])],
     docs: ['Docs', '#2459a6', '#86b3f2', land('M6.500 4.500H16.500L21.500 9.500V23.500H6.500z') + line('M11 13.300h6M11 17.800h6') + stones([6.5, 4.5], [21.5, 9.5], [21.5, 23.5], [6.5, 23.5])],
     sheets: ['Sheets', '#2d7a2f', '#83cc7f', land('M4.500 5.500H23.500V22.500H4.500z') + line('M4.500 11.500h19M4.500 17h19M12 5.500v17') + stones([4.5, 5.5], [23.5, 5.5], [23.5, 22.5], [4.5, 22.5])],
     slides: ['Slides', '#556273', '#b4c1d1', land('M4 5.500H24V18.500H4z') + line('M14 18.500v5M9.500 23.500h9') + stones([4, 5.5], [24, 5.5], [24, 18.5], [4, 18.5])],

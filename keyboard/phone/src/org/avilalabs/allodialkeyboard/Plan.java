@@ -47,10 +47,13 @@ final class Plan {
     /** The sign of money that is at hand. The others are behind it. */
     private final char money;
 
+    /** The sign for sats. Our letters have a drawing of their own for it, and other apps show a circled S. */
+    static final char SATS = 'Ⓢ';
+
     private static final String[] ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
     /** The signs that lie at the same places on the next page. Where the first one of money is, the chosen one is put. */
     private static final String[] UNDER = {"1234567890", "@#₿_&-+()", "*\"':;!?"};
-    private static final String[] ONE = {"1234567890", "@#₿_&-+()/", "*\"':;!?"}, TWO = {"~`|•√π÷×§∆", "£¢€¥^°={}\\", "%©®™✓[]"};
+    private static final String[] ONE = {"1234567890", "@#₿_&-+()/", "*\"':;!?"}, TWO = {"~`|•√π÷×§^", "£Ⓢ¢€¥°={}\\", "%©®™✓[]"};
 
     Plan(int page, boolean digits, int kind) { this(page, digits, kind, false, '₿'); }
 
@@ -102,7 +105,7 @@ final class Plan {
 
     private void sign(char c, float x, float y) {
         // On the next page, the same sign has nothing behind it.
-        String more = c == money && page == SIGNS ? "₿$€£¥¢₹₩".replace(String.valueOf(c), "") : around(c);
+        String more = c == money && page == SIGNS ? "₿$€£¥Ⓢ¢₹₩".replace(String.valueOf(c), "") : around(c);
         add(c, x, y, 1, more, String.valueOf(c), null);
     }
 
@@ -173,6 +176,7 @@ final class Plan {
             case '<' -> "≤«‹";
             case '•' -> "♪♥♠♦♣";
             case '^' -> "↑↓←→";
+            case 'π' -> "∆";
             case '°' -> "′″";
             case '&' -> "§";
             case '/' -> "\\";

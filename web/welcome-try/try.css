@@ -23,6 +23,8 @@ button:disabled { opacity: .35; cursor: default; }
 #size button { padding: 4px 12px; border-radius: 99px; }
 #size [aria-pressed=true] { background: var(--main); color: var(--ink); }
 #fill { padding: 6px 12px; border-radius: 99px; background: var(--on); color: var(--ink); }
+#letters { padding: 6px 12px; border-radius: 99px; color: var(--mid); }
+#letters[aria-pressed=true] { background: var(--on); color: var(--ink); }
 #state { margin-left: auto; color: var(--dim); max-width: 74ch; }
 #stage { display: grid; place-items: center; min-height: 0; overflow: hidden; }
 
@@ -185,109 +187,3 @@ h1 { font-size: 28px; font-weight: 400; letter-spacing: -.02em; line-height: 1.2
 .pad .letters { margin: 0; font-family: inherit; letter-spacing: 0; }
 .card.scene, .card { overflow-x: clip; }
 @container (max-width: 380px) { .land:not(.small) ol { transform: scale(.88); transform-origin: 50% 44%; } }
-
-/* ---- the second version ---- */
-#app { --point: #e39468; }
-.points { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
-.card .strong { color: var(--ink); }
-.later { margin: 0 0 0 auto; color: var(--dim); }
-
-.login { position: relative; width: 300px; height: 246px; }
-.login .old { position: absolute; inset: 0; display: grid; align-content: center; gap: 9px; padding: 0 4px; }
-.login b { font-size: 19px; font-weight: 400; margin-bottom: 3px; }
-.login .f { display: flex; align-items: center; height: 42px; padding: 0 16px; border-radius: 10px; box-shadow: inset 0 0 0 1.4px #5d534d; color: var(--dim); font-size: 15px; }
-.login .go { justify-content: center; background: #4a423d; box-shadow: none; color: var(--ink); }
-.login small { font-size: 13px; color: var(--mid); text-decoration: underline; text-underline-offset: 3px; }
-.login .new { position: absolute; left: 0; right: 0; top: calc(50% - 29px); height: 58px; border-radius: 99px; display: flex; align-items: center; justify-content: center; gap: 11px; font-size: 15.5px; font-weight: 500; color: #1a110c; background: var(--key); opacity: 0; transition: opacity .32s; white-space: nowrap; }
-.login .new svg, .withkey svg { width: 20px; height: 20px; fill: currentColor; }
-.login.breaks .old { opacity: 0; transition: opacity .16s; }
-.login.changed .new { opacity: 1; }
-.login.changed .old { opacity: 0; }
-
-.sites { width: 100%; height: 100%; }
-.sites svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.sites .far { fill: none; stroke: #4d4039; stroke-width: .9; opacity: .6; }
-.sites .plot { fill: #0f0d0c; stroke: #6d5a4e; stroke-width: 1; transition: stroke .5s var(--turn), stroke-width .5s var(--turn); }
-.sites text { font: 400 9.6px Inter, system-ui, sans-serif; fill: var(--mid); }
-.sites .page { fill: #1c1816; stroke: #453b35; }
-.sites .rule { stroke: #453b35; }
-.sites .sign { color: #8d8079; }
-.sites .ask rect { fill: none; stroke: #8d8079; stroke-width: 1; transition: opacity .3s var(--turn); }
-.sites .ask .go { fill: #8d8079; stroke: none; }
-.sites .takes { opacity: 0; transition: opacity .4s var(--turn); }
-.sites .takes rect { fill: none; stroke: var(--key); stroke-width: 1.4; }
-.sites .takes path { fill: var(--key); }
-.sites .takes > path { stroke: var(--key); stroke-width: 2.4; stroke-linecap: round; }
-.sites.lit .ask rect { opacity: 0; }
-.sites.lit .takes { opacity: 1; }
-.sites.lit .site .plot { stroke: var(--key); stroke-width: 1.5; }
-.sites .ours .plot { fill: #2c1f18; stroke: var(--key); stroke-width: 2; }
-.sites .ours text { fill: var(--ink); }
-
-.land.forms li > * { opacity: 0; transition: opacity .3s; }
-.land.forms li > .there { opacity: 1; }
-.why { list-style: none; padding: 0; display: grid; gap: 12px; margin: 6px 0; }
-.why li { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: center; font-size: 15px; line-height: 1.45; color: var(--mid); }
-.why strong { font-weight: 500; color: var(--ink); }
-.why svg { width: 44px; color: var(--dim); }
-.why .mine { stroke: var(--key); }
-.why g.mine[stroke=none] { stroke: none; fill: var(--key); }
-
-/* Somebody else's site, so it doesn't look like us. */
-.shop { width: 300px; border-radius: 16px; overflow: hidden; background: #f4f1ea; color: #23201c; }
-.shop .top { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #dfe8df; font-size: 13px; }
-.shop .top b { font: 600 15px Georgia, serif; }
-.shop .mid { display: grid; place-items: center; align-content: center; gap: 12px; height: 158px; padding: 0 14px; text-align: center; }
-.card .shop p { color: #5c554c; font-size: 14px; }
-.shop code { font: 16px ui-monospace, 'DejaVu Sans Mono', monospace; }
-.withkey { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 50px; border-radius: 99px; background: #1a110c; color: #f6c5a6; font-size: 14.5px; font-weight: 500; white-space: nowrap; }
-
-.of { font-size: 12.5px; color: var(--dim); text-align: center; margin-top: 26px; text-wrap: balance; }
-.scene .draw { position: relative; }
-@container (min-width: 561px) {
-  #app .webbed .draw { height: min(640px, 84cqh); margin: 0 -24px 0 -56px; }
-  #app .card.webbed { overflow: visible; }
-  #app .sites { padding: 0 16px; }
-  #app .sites svg { clip-path: inset(-400px -16px -400px -900px); }
-  #app .given .land { width: min(460px, 100%); margin: 0; }
-  #app :is(.login, .shop) { zoom: 1.15; }
-}
-@container (max-width: 560px) {
-  #app .scene .draw:has(.login), #app .scene .draw:has(.shop) { height: 262px; }
-  #app .card.webbed { overflow: visible; }
-  #app .scene .draw:has(.sites) { height: 366px; margin: -72px -22px 6px; padding: 60px 10px 18px; overflow: hidden; mask-image: linear-gradient(#0000, #000 17%, #000 calc(100% - 14px), #0000); }
-  #app .scene .draw:has(.sheet) { height: 128px; margin: 0 0 8px; }
-  #app .sheet svg { width: 116px; }
-  #app .scene .draw:has(.land) { height: auto; margin: 0 0 6px; }
-  #app .given .land { margin: 6px auto; width: min(372px, 100%); }
-  #app .gives .draw:has(.opened) { height: 112px; margin: 0 0 4px; }
-  #app .gives .draw .of { margin-top: 0; font-size: 12px; }
-  #app .gives .opened .mark { width: 76px; height: 76px; }
-  #app .gives .opened .sign svg { width: 56px; height: 56px; }
-}
-@container (max-width: 560px) and (max-height: 790px) {
-  #app .scene .draw:has(.sites) { height: 280px; }
-  #app .scene .draw:has(.login), #app .scene .draw:has(.shop) { height: 226px; }
-  #app :is(.login, .shop) { zoom: .88; }
-  #app .why { gap: 8px; } #app .why li { font-size: 14px; }
-}
-@container (max-width: 560px) and (max-height: 700px) {
-  #app .scene .draw:has(.login), #app .scene .draw:has(.shop) { height: 190px; }
-  #app :is(.login, .shop) { zoom: .76; }
-  #app .given .land { width: min(268px, 100%); margin: 0 auto; }
-  #app .given .land ol { transform: none; inset: 11% 6% 10% 10%; }
-  #app .given .land li > * { min-height: 22px; font-size: 15px; line-height: 20px; padding-block: 0; }
-  #app .given.scene p { font-size: 13.5px; line-height: 1.42; }
-  #app .given.scene .note { font-size: 12px; }
-  #app .scene .draw:has(.sites) { height: 236px; margin-top: -58px; padding-top: 52px; }
-  #app .scene .draw:has(.sheet) { height: 84px; margin: 0; }
-  #app .sheet svg { width: 78px; }
-  #app .card:not(.scene) h1 { font-size: 23px; }
-  #app .card:not(.scene) p { font-size: 14px; line-height: 1.45; }
-  #app .card:has(.pad) { gap: 6px; }
-  #app .card .hint { min-height: 18px; }
-  #app .pad { gap: 6px; margin-top: 0; }
-  #app .gives .draw:has(.opened) { display: none; }
-  #app .why { gap: 6px; } #app .why li { font-size: 13px; grid-template-columns: 34px 1fr; gap: 10px; line-height: 1.4; } #app .why svg { width: 34px; }
-}
-@container (max-width: 560px) and (max-height: 620px) { #app .scene .draw:has(.sheet) { display: none; } }

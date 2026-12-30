@@ -26,7 +26,7 @@ Forms.share(function sent(Forms) {
     Forms.page = page;
   };
   Forms.PAGE_STYLE = `
-:root { color-scheme: light dark; --main: light-dark(#ffffff, #171717); --side: light-dark(#f9f9f9, #0d0d0d); --on: light-dark(#ececec, #262626); --ink: light-dark(#0d0d0d, #ececec); --mid: light-dark(#5d5d5d, #b4b4b4); --dim: light-dark(#6e6e6e, #8f8f8f); --line: light-dark(#e2e2e2, #333333); --red: light-dark(#c0271a, #ff8a7d); --accent: light-dark(#11604f, #63c2a8); --hover: light-dark(#f6f6f6, #1f1f1f); }
+:root { color-scheme: light dark; --main: light-dark(#ffffff, #171717); --side: light-dark(#f9f9f9, #0d0d0d); --on: light-dark(#ececec, #262626); --ink: light-dark(#0d0d0d, #ececec); --mid: light-dark(#5d5d5d, #b4b4b4); --dim: light-dark(#6e6e6e, #8f8f8f); --line: light-dark(#e2e2e2, #333333); --red: light-dark(#c0271a, #ff8a7d); --accent: light-dark(#6b45a8, #bfa1f0); --hover: light-dark(#f6f6f6, #1f1f1f); }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html, body { min-height: 100%; background: var(--main); }

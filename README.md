@@ -1,55 +1,59 @@
 # Allodial Suite
 
-Allodial Suite keeps your files on a server that can't read them. Your computer encrypts each file,
-its name and its folder before anything is sent. You open it with your
-[Allodial Key](https://github.com/AvilaLabs/Allodial-Key), so there are no accounts or passwords.
+Allodial Suite is a set of programs for your files, documents, photos and mail, kept on a server that can't read them. It's meant to
+replace the kind of suite you get from Google or Microsoft, and you open all of it with one [Allodial Key](https://github.com/AvilaLabs/Allodial-Key).
+
+When you keep your files with one of those companies, the account belongs to them. They can read most of what's in it, and they can
+close it. Here your computer encrypts each file before it's sent, together with its name and its folder. The server stores the pieces
+and gives them back. It never has the key.
+
+There's no account to make either, and no password that a server could check or reset. You have 12 words, and those words are your key.
+Nobody can shut you out, and nobody can help you if you lose them.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/key-still.png">
+  <img src="docs/key.webp" alt="A shop, a bank, a school and five other kinds of websites around the Allodial apps. Their logins turn into a key, one after the other">
+</picture>
+
+The key isn't only for this suite. Any website could accept it in place of an email address, without asking us. We know of none that
+does yet, and that's a reason for the suite. It gives you somewhere to use your key today.
+
+> [!WARNING]
+> The suite is new, and nobody outside the project has reviewed it. Don't keep your only copy of anything in it. The server only runs
+> on your own computer for now.
+
+
+## The programs
+
+Drive is where everything is kept, and most of the other programs open inside it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/drive-dark.png">
   <img src="docs/drive-light.png" alt="Allodial Drive with folders, pictures and documents">
 </picture>
 
-Allodial Drive keeps your files. It works in your browser and as an app for Linux, which can also keep a
-folder on your computer the same. Old versions and deleted files can be brought back for 30 days,
-or longer if you like. If you change a file on two computers at once, it keeps both.
+| Program | What you can do with it | What to know |
+|---|---|---|
+| **Drive** | Keep files, and get old versions and deleted files back for 30 days or longer | If you change a file on two computers at once, it keeps both |
+| **[Docs](docs/DOCS.md)** and **[Sheets](docs/SHEETS.md)** | Write in the same document on two computers at once | They open and save Word and Excel files, but not everything in them comes along |
+| **[Slides](docs/SLIDES.md)** | Make presentations and show them, with your notes in a second window | The same goes for PowerPoint files |
+| **[Forms](docs/FORMS.md)** | Make forms and surveys, and collect the answers | You send a form as a file. The answers that come back aren't encrypted on the way |
+| **[Notes](docs/NOTES.md)** | Keep notes, checklists and drawings on a board | It takes in your notes from Google Keep. Reminders only show while it's open |
+| **[Photos](docs/PHOTOS.md)** | See your pictures by date, search them and edit them | It takes in what Google Photos gives you. There's no backup from a phone yet |
+| **[PDF](docs/PDF.md)** | Fill in forms, write on pages, and black out words for good | It doesn't sign files |
+| **[Mail](docs/MAIL.md)** | Read and write the email you already have | Your provider still sees it. It hasn't been tried with a real account yet |
+| **[Calendar](docs/CALENDAR.md)** | Plan days, and type events in plain English | It reminds you only while it's open |
+| **[Contacts](docs/CONTACTS.md)** | Keep your address book | It reads and writes the files of other address books, but doesn't sync with them |
+| **[Messages](docs/MESSAGES.md)** | Write to friends and call them, in an Android app of its own | It's [there to try out](messages/README.md) and uses test words, so write nothing private in it |
 
-Allodial Docs and Allodial Sheets open inside Drive. You can write in the same document on two computers
-at once, and both end with the same text. They open and save Word and Excel files too, though not
-everything in those comes along.
 
-Allodial Slides makes presentations and shows them, with your notes in a second window. It opens and saves
-PowerPoint files, though not everything in those comes along.
+## What the server still learns
 
-Allodial Forms makes forms and surveys. People fill them in on your computer, or you send the form as a file
-and they send their answers back. Those answers aren't encrypted on the way. There is no link to a form yet.
+It can't see what's in your files, what they're called or how many there are. It does learn roughly how much you store, when you save
+something and when each of your computers is on. [Storage](docs/STORAGE.md) has the whole list and explains how it works.
 
-Allodial Notes is a board for notes, checklists, pictures and drawings. It can take in your notes from Google
-Keep. Reminders only show while the board is open.
-
-Allodial Photos shows the pictures in your Drive by date, with albums, search and editing. It takes in the zips that Google Photos
-gives you, with their dates and captions. It has no backup from a phone yet.
-
-Allodial PDF opens PDF files. You can fill in forms, write on pages, put pages in another order, and black out words so that they are
-really gone from the file. Files with a password open too, but if you change one, the new version is saved without the
-password. It doesn't sign files.
-
-Allodial Mail reads and writes the email you already have, from Gmail, iCloud, Yahoo or another provider with IMAP. Your computer
-talks to the provider itself. The provider still sees your mail, but what Drive keeps of it is encrypted. So far it has only been
-tried with a stand-in for those providers, never with a real account. Outlook.com doesn't work yet.
-
-Allodial Calendar has a day, a week, a month and a list, understands events typed in plain English, and reads and writes the
-.ics files of Google, Apple and Outlook. It reminds you only while it is open. You also find it as a tab
-in Mail, where an invitation goes into it when you say yes.
-
-Allodial Contacts is an address book. It reads and writes the contact files of Google, Apple, Outlook and
-Android phones, but it doesn't sync with any of them.
-
-Allodial Messages is a messenger for Android. For now it is only there to try out, with test words that
-everybody knows, so write nothing private in it. [How to try it](messages/README.md) is next to its code.
-
-**Don't keep your only copy of anything in it yet.** It's new and nobody outside the project has
-reviewed it. The server has to be on the same computer. The Allodial Key app has no release yet, but you don't
-need it. Drive makes an Allodial Key with you when you begin.
+If you open Drive in a browser, the page itself comes from the server. That's fine while the server is your own computer. A dishonest
+server could send you a page that steals your files, so the desktop app has its page built in.
 
 
 ## Trying it
@@ -60,38 +64,27 @@ You need Linux, Rust, and clang with llvm-ar.
     web/build.sh
     cargo run -p allodial-drive -- demo ~/allodial-demo
 
-Then open http://127.0.0.1:7391. The `laptop` and `desktop` folders in `~/allodial-demo` stand for two
-computers, and `host` has everything the server gets to see. The demo uses test words that everybody
-knows. To open it with your own Allodial Key, run `web` instead of `demo`, with another folder.
+Then open http://127.0.0.1:7391. In `~/allodial-demo` the folders `laptop` and `desktop` stand for two computers, and `host` has
+everything that the server gets to see. The demo uses test words that everybody knows. To use a key of your own, run `web` in place of
+`demo`, with another folder. If you don't have a key yet, Drive makes one with you.
 
-The app needs the GTK 3 and WebKitGTK 4.1 packages for developers, which are called `libgtk-3-dev` and
-`libwebkit2gtk-4.1-dev` on Debian and Ubuntu. This builds it and puts it with your other apps:
+For the desktop app you also need the developer packages of GTK 3 and WebKitGTK 4.1, which Debian and Ubuntu call `libgtk-3-dev` and
+`libwebkit2gtk-4.1-dev`. This builds it and puts it with your other apps.
 
     desktop/linux/install.sh
 
-There is an early app for Android too, and [Phone](docs/PHONE.md) says how to build it. Its files stay on the phone for now.
+There's an early [app for Android](docs/PHONE.md) too. It keeps its files on the phone for now.
 
 
 ## What's missing
 
-- A release of the Allodial Key app
-- Your own key for the folder program in the terminal, which only has the test words
-- A server on another computer
+- A server on another computer, which is what most people would want
+- Sharing with other people. [Sharing](docs/SHARING.md) has the plan
+- The desktop app for macOS and Windows
 - Searching inside pictures and scanned pages
-- Cleaning up what your computers told each other long ago
-- The app on macOS and Windows
+- A release of the Allodial Key app, which you need for a signing device
 
-Sharing with other people comes after that.
-
-
-## More to read
-
-- [Storage](docs/STORAGE.md), how it works and what the server still learns
-- [Docs](docs/DOCS.md), [Sheets](docs/SHEETS.md), [Slides](docs/SLIDES.md), [Forms](docs/FORMS.md), [Notes](docs/NOTES.md), [Photos](docs/PHOTOS.md), [PDF](docs/PDF.md), [Mail](docs/MAIL.md), [Calendar](docs/CALENDAR.md) and [Contacts](docs/CONTACTS.md), their files and what they can't do yet
-- [Messages](docs/MESSAGES.md), how it works and what it doesn't stop
-- [Design](docs/DESIGN.md), what each program should do
-- [Sharing](docs/SHARING.md), the plan for more than one person
-- [Security](SECURITY.md), how to report a weakness
+If you find a weakness, [Security](SECURITY.md) says how to report it privately.
 
 
 ## License

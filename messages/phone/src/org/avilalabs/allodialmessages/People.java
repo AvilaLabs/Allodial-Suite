@@ -706,7 +706,7 @@ final class People extends Page {
         on.act(() -> Core.json("host-code").optString("code"), code -> {
             Sheet h = new Sheet(on, "Your server");
             Look.add(h.in, Look.text(on, "Somebody who scans this can use the same server. You need it yourself if you lose this phone, so keep it with "
-                + "your words.", 15, R.color.mid), 8);
+                + "the paper that has your key.", 15, R.color.mid), 8);
             Person.Code v = new Person.Code(on);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(on, 240), Look.dp(on, 240));
             p.gravity = Gravity.CENTER_HORIZONTAL;
@@ -772,13 +772,13 @@ final class People extends Page {
                     ? "It runs only while it is open. When you close it, nothing arrives, and the host sees that you are away."
                     : on.state().optBoolean("quiet") ? "Messages arrive while it is closed too. The host sees whenever your phone is connected to it."
                     : "Messages arrive while it is closed too. The host sees whenever your phone is connected to it, and when you write to somebody.",
-                own ? "Somebody who has broken into your phone reads what you read. If you type the words of your key then, they get those too."
+                own ? "Somebody who has broken into your phone reads what you read. If you type your key then, they get that too."
                     : "Somebody who has broken into your phone reads what you read. Only what the signing device shows is safe from them.",
                 "The other person can show your messages to anybody. Those that disappear too, if they take a picture first.",
-                own ? "Anybody who has the words of your key can be you. The app doesn't keep them."
+                own ? "Anybody who has your key can be you. The app doesn't keep it."
                     : "The words behind this try-out are test words. Anybody who knows them can be you.",
                 "The host doesn't learn who writes to whom, and it can see your address and when the app is open.",
-                "Messages are only on the two phones. If one is lost, its messages are gone, and the words of your key don't bring them back.",
+                "Messages are only on the two phones. If one is lost, its messages are gone, and your key doesn't bring them back.",
                 "Nobody outside the project has reviewed any of this."})
                 say(c, s, 14);
             return Look.scroll(c);
