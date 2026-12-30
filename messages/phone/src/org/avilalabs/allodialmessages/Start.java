@@ -306,14 +306,15 @@ final class Start extends Page {
             p.leftMargin = -Look.dp(x, 14);
             r.addView(b, p);
         }
-        r.addView(new View(x), new LinearLayout.LayoutParams(0, 1, 1));
+        var rest = new android.widget.FrameLayout(x); // so that long words on the button have only the room that is left
+        r.addView(rest, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         TextView n = null;
         if (words != null) {
             n = Look.pill(x, Look.FULL, words, next);
             Look.press(n, Look.round(x.getColor(R.color.ink), Look.dp(x, 25)), Look.dp(x, 25), next);
             n.setTextColor(x.getColor(R.color.main));
             n.setPadding(Look.dp(x, 26), Look.dp(x, 10), Look.dp(x, 26), Look.dp(x, 10));
-            r.addView(n);
+            rest.addView(n, new android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.END));
         }
         Look.add(c, r, 0);
         return n;
