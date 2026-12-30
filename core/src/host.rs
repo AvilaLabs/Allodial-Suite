@@ -57,6 +57,8 @@ pub struct Room {
     /// Whether somebody has said which key comes after the one in use. Only that one hears it, and not which it is.
     pub next: Option<bool>,
     pub plan: Option<Plan>,
+    /// Until when pieces come slowly, because so much was downloaded in this month.
+    pub slow: Option<u64>,
 }
 
 /// What somebody has bought from whoever runs the host.

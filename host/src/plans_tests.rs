@@ -140,6 +140,20 @@ fn a_plan_from_the_first_day_to_the_last() {
     let p = b.redeem(&code(3, 6)).unwrap().plan.unwrap();
     assert!(p.until >= later(now().unwrap() - 5, 3) && b.put_piece([7; 32], &[2; 100]).is_ok());
 
+    // A thousand gigabytes in a month, and then it goes on slowly until the next one begins.
+    let place =
+        lock(&h.0.open).places.values().find(|p| lock(&p.about).paid.as_ref().unwrap().bought == 2).cloned().unwrap();
+    let t = now().unwrap();
+    assert_eq!((place.downloads(TRAFFIC - 1000, t), b.how().unwrap().slow), (None, None));
+    let next = place.downloads(2000, t).unwrap();
+    assert!(next > t && next <= t + 31 * DAY && next % DAY == 0 && month_of(next) == month_of(t) + 1);
+    assert_eq!(b.how().unwrap().slow, Some(next));
+    let start = std::time::Instant::now();
+    assert_eq!(b.get_piece([7; 32]).unwrap().unwrap().len(), 100);
+    assert!(place.slowly(SLOW / 10).is_ok() && start.elapsed().as_millis() >= 100);
+    *lock(&place.traffic) = None; // the program was started again
+    assert!(place.downloads(0, t).is_some() && place.downloads(0, next).is_none());
+
     // In the end the place goes, but only after it was over on seven days.
     days_later(&h, 92 + 104);
     for _ in 0..6 {

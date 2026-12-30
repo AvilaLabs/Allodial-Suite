@@ -1321,9 +1321,9 @@ fn how_full(host: &dyn Host) -> Result<String> {
     let or = |n: Option<u64>| n.map_or("null".into(), |n| n.to_string());
     let (used, leaving, limit, free) = (r.used, r.leaving, or(r.limit), or(r.free));
     let next = r.next.map_or("null".into(), |n| n.to_string());
-    let plan = plan_text(r.plan);
+    let (plan, slow) = (plan_text(r.plan), or(r.slow));
     Ok(format!(
-        "{{\"used\":{used},\"leaving\":{leaving},\"limit\":{limit},\"free\":{free},\"next\":{next},\"plan\":{plan}}}"
+        "{{\"used\":{used},\"leaving\":{leaving},\"limit\":{limit},\"free\":{free},\"next\":{next},\"plan\":{plan},\"slow\":{slow}}}"
     ))
 }
 

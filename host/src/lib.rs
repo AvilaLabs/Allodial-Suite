@@ -347,6 +347,7 @@ pub fn write_room(r: &Room) -> Vec<u8> {
         (7, r.plan.map(|p| p.writes)),
         (8, r.plan.map(|p| p.gone)),
         (9, r.plan.map(|p| p.starting.into())),
+        (10, r.slow),
     ] {
         if let Some(n) = n {
             w.byte(kind);
@@ -371,6 +372,7 @@ pub fn read_room(b: &[u8]) -> Option<Room> {
             7 => room.plan.get_or_insert_default().writes = n,
             8 => room.plan.get_or_insert_default().gone = n,
             9 => room.plan.get_or_insert_default().starting = n == 1,
+            10 => room.slow = Some(n),
             _ => {}
         }
     }

@@ -83,6 +83,7 @@ const Servers = (() => {
     const open = known && !wrong && full.next === false && S.how === 'words' && !S.over; // nobody has said there which key comes next
     const plan = known && full.plan;
     if (plan && !wrong) says.push(plan.starting ? 'Your payment isn’t in a block of the blockchain yet. Your whole plan starts by itself when it is.' : `${isOver(plan) ? 'Your plan ended on' : 'Your plan goes until'} ${date(plan.until)}.`);
+    if (known && full.slow) says.push(`You’ve downloaded 1 TB this month. Files come more slowly until ${date(full.slow)}.`);
     return box(wrong ? wrong[0] : ours() ? 'Your files are on the server of Avila Labs' : `Your files are on your server at ${address(p.server)}`, says,
       h('div', { class: 'both' }, plan && button('Renew', buy, soon(plan) ? 'solid' : 'quiet edge'), p.on && button('Go along', () => own(p.on)), h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
         ['Add another computer', another],

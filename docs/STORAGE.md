@@ -472,6 +472,8 @@ full your place is. Drive reminds you 30 days, 7 days and 1 day before the end, 
 After the last day everything works as before for 14 more days. For another 90 days you can open, download and remove files and move them away, and new ones wait on your computer. After that the place is removed. The server counts those days itself, on seven
 days in a row, so a clock that is wrong for a moment removes nothing. If you renew before that, all of it goes on.
 
+A plan has 1 TB of downloads in a month. After that files come at 1 Mbit/s until the next month begins, and names and changes as fast as before. It never costs more than you paid.
+
 To sell places on your own server, put a file `plans` into its folder. The shop has to be on the same computer.
 
     till http://127.0.0.1:7600      where the shop is

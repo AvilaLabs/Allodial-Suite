@@ -28,7 +28,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 use suite_core::crypto::{sha256, th, Key, Proof};
 use suite_core::disk::{sync_folder, write_whole};
 use suite_core::drive::hex;
@@ -49,6 +51,11 @@ const EXTRA: u64 = 14 * DAY;
 const READS: u64 = 90 * DAY;
 /// How far ahead somebody can buy.
 const AHEAD: u64 = 457 * DAY;
+/// What a place with a plan can download in a calendar month, and how many bytes come in a second after that.
+const TRAFFIC: u64 = 1_000_000_000_000;
+const SLOW: u64 = 125_000;
+/// How many slow downloads of a place wait for each other. More are told to come later, or one place could take every connection.
+const QUEUE: usize = 3;
 /// On how many days in a row the time has to be over before a place is removed. A clock that jumped is noticed before that.
 const SURE: u8 = 7;
 
@@ -105,6 +112,18 @@ struct Place {
     about: Mutex<About>,
     /// It is opened when somebody first asks for something in it, since it is counted then.
     disk: Mutex<Option<Arc<DiskHost>>>,
+    traffic: Mutex<Option<Traffic>>,
+    /// Slow downloads go through here one after the other.
+    slow: Mutex<()>,
+    waiting: AtomicUsize,
+}
+
+/// What was downloaded since this month began. It is written now and then into the file `traffic`, and a few bytes too few don't matter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Traffic {
+    month: u64,
+    bytes: u64,
+    written: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,22 +151,44 @@ struct Paid {
     over: u8,
 }
 
-/// The same day so many months later, or the last one of a shorter month.
-fn later(t: u64, months: u32) -> u64 {
-    // The days as in the calendar, counted from 1 March of the year 0 (Howard Hinnant's `civil_from_days`).
-    let z = t / DAY + 719_468;
+/// Days are counted from 1 March of the year 0, so that the day of a leap year comes last. This is how many there were before 1970.
+const EPOCH: u64 = 719_468;
+
+/// The months since then, and the day in the month from 0 (Howard Hinnant's `civil_from_days`).
+fn month_and_day(t: u64) -> (u64, u64) {
+    let z = t / DAY + EPOCH;
     let (era, doe) = (z / 146_097, z % 146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5;
-    let start = |all: u64| {
-        let (y, m) = (all / 12, all % 12);
-        y * 365 + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5
-    };
-    let all = (era * 400 + yoe) * 12 + mp + u64::from(months);
-    let day = start(all) + day.min(start(all + 1) - start(all) - 1);
-    (day - 719_468) * DAY + t % DAY
+    ((era * 400 + yoe) * 12 + mp, doy - (153 * mp + 2) / 5)
+}
+
+fn month_of(t: u64) -> u64 {
+    month_and_day(t).0
+}
+
+/// The first day of a month.
+fn days_before(month: u64) -> u64 {
+    let (y, m) = (month / 12, month % 12);
+    y * 365 + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5
+}
+
+/// The same day so many months later, or the last one of a shorter month.
+fn later(t: u64, months: u32) -> u64 {
+    let (month, day) = month_and_day(t);
+    let to = month + u64::from(months);
+    let day = days_before(to) + day.min(days_before(to + 1) - days_before(to) - 1);
+    (day - EPOCH) * DAY + t % DAY
+}
+
+/// One less waits when this goes.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
+    }
 }
 
 impl Paid {
@@ -315,7 +356,7 @@ impl Places {
                 Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
                 _ => {}
             }
-            known.add(Arc::new(Place { folder, about: Mutex::new(about), disk: Mutex::new(None) }));
+            known.add(Place::new(folder, about));
         }
         sync_folder(&root.join("words"))?;
         let till = Till::open(root)?;
@@ -400,7 +441,7 @@ impl All {
         write_whole(&half.join("place"), &about.write())?;
         fs::rename(&half, &folder)?;
         sync_folder(&self.root.join("places"))?;
-        known.add(Arc::new(Place { folder, about: Mutex::new(about), disk: Mutex::new(None) }));
+        known.add(Place::new(folder, about));
         Ok(())
     }
 }
@@ -418,6 +459,43 @@ impl Known {
 }
 
 impl Place {
+    fn new(folder: PathBuf, about: About) -> Arc<Place> {
+        let (about, disk, traffic, slow) = (Mutex::new(about), Mutex::new(None), Mutex::new(None), Mutex::new(()));
+        Arc::new(Place { folder, about, disk, traffic, slow, waiting: AtomicUsize::new(0) })
+    }
+
+    /// Counts what is downloaded, and gives when the next month begins if it is too much for this one. Only a place with a plan has a limit.
+    fn downloads(&self, bytes: u64, now: u64) -> Option<u64> {
+        lock(&self.about).paid.as_ref()?;
+        let month = month_of(now);
+        let mut t = lock(&self.traffic);
+        let old = t.unwrap_or_else(|| {
+            let file = fs::read_to_string(self.folder.join("traffic")).unwrap_or_default();
+            let numbers = file.split_once(' ').and_then(|(m, b)| Some((m.parse().ok()?, b.trim().parse().ok()?)));
+            let (month, bytes) = numbers.unwrap_or((month, 0));
+            Traffic { month, bytes, written: bytes }
+        });
+        let mut new = if old.month == month { old } else { Traffic { month, bytes: 0, written: 0 } };
+        new.bytes += bytes;
+        if new.bytes >= new.written + (1 << 30) || new.month != old.month {
+            new.written = new.bytes;
+            let _ = write_whole(&self.folder.join("traffic"), format!("{month} {}", new.bytes).as_bytes());
+        }
+        *t = Some(new);
+        (new.bytes > TRAFFIC).then(|| (days_before(month + 1) - EPOCH) * DAY)
+    }
+
+    /// Waits as long as so many bytes take when they come slowly.
+    fn slowly(&self, bytes: u64) -> Result<()> {
+        let _ends = Waiting(&self.waiting);
+        if self.waiting.fetch_add(1, Relaxed) >= QUEUE {
+            return Err(Fail::Away("sends files slowly for the rest of this month".into()));
+        }
+        let _one = lock(&self.slow);
+        std::thread::sleep(Duration::from_millis(bytes * 1000 / SLOW));
+        Ok(())
+    }
+
     fn disk(&self) -> Result<Arc<DiskHost>> {
         let mut d = lock(&self.disk);
         if d.is_none() {
@@ -538,7 +616,8 @@ impl Host for Guest {
         let may = p.may(&self.id)?;
         let next = (may == May::All).then(|| lock(&p.about).next.is_some());
         let plan = lock(&p.about).paid.as_ref().map(Paid::plan);
-        Ok(Room { next, plan, ..p.disk()?.how()? })
+        let slow = p.downloads(0, now()?);
+        Ok(Room { next, plan, slow, ..p.disk()?.how()? })
     }
 
     fn let_in(&self, word: &Word) -> Result<Room> {
@@ -663,7 +742,12 @@ impl Host for Guest {
     }
 
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
-        self.reads()?.get_piece(name)
+        let piece = self.reads()?.get_piece(name)?;
+        let (n, p) = (piece.as_ref().map_or(0, Vec::len) as u64, self.place()?);
+        if n > 0 && p.downloads(n, now()?).is_some() {
+            p.slowly(n)?;
+        }
+        Ok(piece)
     }
 
     fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
