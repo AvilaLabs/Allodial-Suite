@@ -45,6 +45,7 @@ final class CallFun {
             skies[i].dusk = .3f;
         }
         tray = Look.column(on);
+        tray.setGravity(Gravity.CENTER_HORIZONTAL);
         tray.setClickable(true);
         tray.setElevation(Look.dp(on, 6));
         tray.setVisibility(View.GONE);
@@ -114,10 +115,10 @@ final class CallFun {
         row.setGravity(Gravity.CENTER);
         int pad = Look.dp(on, open == SHEET ? 14 : 6);
         row.setPadding(pad, pad, pad, pad);
+        tray.addView(row, new LinearLayout.LayoutParams(open == SHEET ? LayoutParams.MATCH_PARENT : LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         if (open == SHEET) sheet(row);
         else if (open == REACT) reactions(row);
         else colors(row);
-        tray.addView(row, new LinearLayout.LayoutParams(open == SHEET ? LayoutParams.MATCH_PARENT : LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         tray.setBackground(Look.round(on.getColor(R.color.sheet), Look.dp(on, open == SHEET ? 26 : 34)));
         tray.setVisibility(View.VISIBLE);
     }
@@ -174,13 +175,15 @@ final class CallFun {
     }
 
     private void colors(LinearLayout row) {
+        // On a narrow screen the last two go below.
+        LinearLayout more = on.getResources().getDisplayMetrics().widthPixels < Look.dp(on, 7 * 48 + 28) ? Look.row(on) : row;
         for (int i = 0; i < CallInk.COLORS.length; i++) {
             int color = i;
             View dot = new View(on);
             boolean is = ink.color == i;
             android.graphics.drawable.GradientDrawable d = Look.round(CallInk.COLORS[i], Look.dp(on, 20));
             d.setStroke(Look.dp(on, 1), 0x40808080);
-            int in = Look.dp(on, is ? 7 : 12);
+            int in = Look.dp(on, is ? 6 : 10);
             dot.setBackground(new android.graphics.drawable.InsetDrawable(d, in));
             dot.setContentDescription(INKS[i]);
             dot.setSelected(is);
@@ -190,8 +193,22 @@ final class CallFun {
                 ink.color = color;
                 build();
             });
-            row.addView(dot, new LinearLayout.LayoutParams(Look.dp(on, 52), Look.dp(on, 52)));
+            row.addView(dot, new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
         }
+        tool(more, R.drawable.i_undo, "Undo", ink::undo);
+        tool(more, R.drawable.i_erase, "Wipe all you drew", ink::wipe);
+        if (more != row) {
+            more.setGravity(Gravity.CENTER);
+            tray.addView(more, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    private void tool(LinearLayout row, int icon, String says, Runnable tap) {
+        ImageView v = Look.button(on, icon, on.getColor(R.color.ink), says, () -> {
+            Look.tick(row);
+            tap.run();
+        });
+        row.addView(v, new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 52)));
     }
 
     // -- reactions

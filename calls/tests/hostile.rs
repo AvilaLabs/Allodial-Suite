@@ -388,6 +388,27 @@ fn a_flood_of_small_things() {
     assert_eq!((p.call.came_small(), p.call.smalls().len()), (32, 32));
 }
 
+/// A drawing without points ends a line, takes one back or all. Nothing else is three bytes long, and none is thinned or counts its bytes.
+#[test]
+fn what_became_of_a_line() {
+    let (mut p, mut no) = talking(38, Some(&[3]));
+    note(&mut p, &mut no, Note::Weak(true));
+    p.tell(&[Part::Noted(100)]);
+    let now = p.now;
+    for bad in [&[0, 1, 252][..], &[2, 1, 255], &[0, 1], &[0, 1, 255, 0], &[0, 1, 253, 0, 1, 0, 1]] {
+        assert!(!p.call.small(3, bad, now), "{bad:?}");
+        note(&mut p, &mut no, Note::Small(3, bad.to_vec()));
+    }
+    assert!(p.call.smalls().is_empty());
+    let all = [vec![0, 7, 253], vec![1, 7, 254], vec![0, 0, 255]];
+    for b in &all {
+        assert!(p.call.small(3, b, p.now), "{b:?}");
+        note(&mut p, &mut no, Note::Small(3, b.clone()));
+    }
+    let came: Vec<Vec<u8>> = p.call.smalls().into_iter().map(|s| s.1).collect();
+    assert_eq!(came, all);
+}
+
 /// Nothing is taken or sent while the call waits.
 #[test]
 fn nothing_small_on_hold() {

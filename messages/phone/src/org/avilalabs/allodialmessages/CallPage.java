@@ -448,7 +448,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         if (stopped || small || !Calls.is("talking") || s.optBoolean("held") || s.optBoolean("their_held")) return;
         if (what == CallFun.REACTION) fun.came(b);
         // Only on a picture that is there.
-        if (what == CallFun.DRAWING && b.length > 0 && (b[0] == 1 ? camera != null : theirs.getVisibility() == View.VISIBLE)) fun.ink.came(b);
+        // Without points it takes something away, which is always right.
+        if (what == CallFun.DRAWING && b.length > 0 && (b.length == 3 || (b[0] == 1 ? camera != null : theirs.getVisibility() == View.VISIBLE))) fun.ink.came(b);
     }
 
     /** Which picture is large, after what is drawn or what is there has changed. */
@@ -933,6 +934,15 @@ public final class CallPage extends Activity implements Calls.Seer {
             }
             corner(false);
         }
+        // The words don't run under the small picture in a corner above them. As much is left free on the other side, so that they stay in the middle.
+        boolean beside = over && !small && !low && (camera != null && ownBox.getVisibility() == View.VISIBLE);
+        int free = beside ? Math.max(0, o.width + dp(14 + 6) + Math.max(bars.left, bars.right) - side) : 0;
+        for (TextView v : new TextView[] {name, line, hint}) {
+            // What doesn't fit between them like this has the whole of the other side, and is a little off the middle then.
+            boolean tight = free > 0 && v.getPaint().measureText(v.getText().toString()) > root.getWidth() - 2 * (side + free);
+            int l = tight && !left ? 0 : free, r = tight && left ? 0 : free;
+            if (v.getPaddingLeft() != l || v.getPaddingRight() != r) v.setPadding(l, v.getPaddingTop(), r, v.getPaddingBottom());
+        }
         // What was chosen, and a reaction in words, stand above the buttons.
         for (View v : new View[] {fun.tray, fun.words}) {
             FrameLayout.LayoutParams k = (FrameLayout.LayoutParams) v.getLayoutParams();
@@ -1053,6 +1063,8 @@ public final class CallPage extends Activity implements Calls.Seer {
                     float[] to = corner();
                     x.go(to[0], vx, null);
                     y.go(to[1], vy, null);
+                    // The words make room for it, or take it back.
+                    root.post(CallPage.this::fit);
                 }
                 default -> { }
             }

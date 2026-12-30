@@ -780,8 +780,9 @@ impl Call {
         }
         // The voice goes first, then the picture, then a drawing: with fewer lines and fewer points while the line is bad.
         let bad = drawn && (self.control.queue() > 100 * MS || self.other.weak);
-        let bytes = if bad { small::thin(bytes, 8) } else { bytes.to_vec() };
-        let size = 1 + bytes.len();
+        let rubs = small::rubs(what, bytes);
+        let bytes = if bad && !rubs { small::thin(bytes, 8) } else { bytes.to_vec() };
+        let size = if rubs { 0 } else { 1 + bytes.len() };
         let gives = &mut self.gives[usize::from(drawn)];
         let may = gives.take_at(
             size,
@@ -829,7 +830,8 @@ impl Call {
         if self.state != State::Talking || self.rests() || !fits {
             return;
         }
-        if !self.takes[usize::from(what == small::DRAWING)].take(size, now) {
+        let taken = if small::rubs(what, &bytes) { 0 } else { size };
+        if !self.takes[usize::from(what == small::DRAWING)].take(taken, now) {
             return;
         }
         if what == small::REACTION {

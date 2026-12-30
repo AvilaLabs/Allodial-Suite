@@ -11,6 +11,10 @@ pub const KNOWN: [u8; 2] = [REACTION, DRAWING];
 pub const KINDS: usize = 32;
 pub const MOST: usize = 300;
 pub const MOST_DRAWN: usize = 100;
+/// A drawing without points says this where the color is: the line of this number has ended, is taken back, or all of the sender's lines are.
+pub const END: u8 = 253;
+pub const UNDO: u8 = 254;
+pub const WIPE: u8 = 255;
 /// So many may wait to be confirmed. A note that hangs up waits behind them.
 pub(crate) const UNCONFIRMED: usize = 4;
 pub(crate) const UNCONFIRMED_DRAWN: usize = 10;
@@ -31,10 +35,15 @@ pub(crate) fn fits(what: u8, b: &[u8]) -> bool {
     match what {
         // Which one, and the second of the call.
         REACTION => matches!(b, [5 | 6 | 7 | 9, _, _, _, _]),
-        // Whose picture, the line, the color, and points of two numbers with two bytes each.
-        DRAWING => b.len() >= 7 && b[0] <= 1 && b[2] <= 4 && (b.len() - 3).is_multiple_of(4),
+        // Whose picture, the line, the color, and points of two numbers with two bytes each. Without points, what became of a line.
+        DRAWING => rubs(what, b) || b.len() >= 7 && b[0] <= 1 && b[2] <= 4 && (b.len() - 3).is_multiple_of(4),
         _ => true,
     }
+}
+
+/// A drawing without points. It is never thinned, and counts as one thing with no bytes.
+pub(crate) fn rubs(what: u8, b: &[u8]) -> bool {
+    what == DRAWING && matches!(b, [0 | 1, _, END..=WIPE])
 }
 
 /// Every other point of a line, and its last one, until there are no more than so many.

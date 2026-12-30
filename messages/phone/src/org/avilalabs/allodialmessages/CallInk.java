@@ -40,25 +40,32 @@ final class CallInk extends View {
 
     static final int[] COLORS = {0xffffffff, 0xffe6b44c, 0xffc8503c, 0xff11604f, 0xff5f8fb0};
     private static final int LINES = 64, POINTS = 4000, BATCH = 24;
+    /** In the place of the color, without points, as in calls/src/small.rs. */
+    private static final int END = 253, UNDO = 254, WIPE = 255;
     /** How long a line stays and fades, and how often what was drawn is sent. What can't go within a second is left out. */
     private static final long STAYS = 6000, FADES = 1000, EACH = 100, LATE = 1000;
 
     private static final class Line {
         /** Drawn by the other one, and on one's own picture. */
-        boolean theirs, own;
+        boolean theirs, own, ended;
+        /** Something of it has left, so taking it back has to be told. */
+        boolean told;
         int no, color;
         long at;
         /** Across in the upper half, down in the lower one. */
         final ArrayList<Integer> points = new ArrayList<>();
     }
 
-    /** Points that wait to be sent. */
+    /** Points that wait to be sent, or without points what became of a line. Those are tried until they have gone. */
     private static final class Out {
         byte whose, no, color;
         long at;
         final ArrayList<Integer> points = new ArrayList<>();
+        Line line;
 
-        boolean goesOn(Out o) { return whose == o.whose && no == o.no && color == o.color; }
+        boolean rubs() { return (color & 255) >= END; }
+
+        boolean goesOn(Out o) { return !rubs() && whose == o.whose && no == o.no && color == o.color; }
     }
 
     int color = 1;
@@ -73,6 +80,8 @@ final class CallInk extends View {
     /** The line under the finger, its finger, and where the last point was on the screen. */
     private Line now;
     private int finger, no;
+    /** Changes when nothing that was on its way is wanted anymore. */
+    private int age;
     private float lastX, lastY;
 
     CallInk(Context c) {
@@ -105,7 +114,8 @@ final class CallInk extends View {
     /** One of the pictures has gone, and what was drawn on it goes too. */
     void clear(boolean own) {
         if (now != null && now.own == own) now = null;
-        waits.removeIf(o -> (o.whose == 0) == own);
+        waits.removeIf(o -> !o.rubs() && (o.whose == 0) == own);
+        if (own) onOwn = false;
         if (lines.removeIf(l -> l.own == own)) {
             invalidate();
             post(this::tell);
@@ -115,24 +125,101 @@ final class CallInk extends View {
     void clear() {
         clear(true);
         clear(false);
+        waits.clear();
+        age++;
+    }
+
+    // -- taking back
+
+    /** Takes back the newest line that you drew and still see. */
+    void undo() {
+        Line l = null;
+        for (int i = lines.size() - 1; i >= 0 && l == null; i--) if (!lines.get(i).theirs) l = lines.get(i);
+        if (l == null) return;
+        Line gone = l;
+        lines.remove(gone);
+        if (now == gone) now = null;
+        waits.removeIf(o -> o.line == gone);
+        // Told about a line that never got there, the other one would have nothing to take away.
+        if (gone.told) rubs((byte) (gone.own ? 0 : 1), (byte) gone.no, UNDO);
+        invalidate();
+    }
+
+    /** Takes away all that you drew, on both pictures. */
+    void wipe() {
+        lines.removeIf(l -> !l.theirs);
+        now = null;
+        // Whatever still waits is taken back by this too.
+        waits.clear();
+        age++;
+        rubs((byte) 0, (byte) 0, WIPE);
+        invalidate();
+    }
+
+    private void rubs(byte whose, byte line, int what) {
+        Out o = new Out();
+        o.whose = whose;
+        o.no = line;
+        o.color = (byte) what;
+        waits.add(o);
+        ticks();
+    }
+
+    private void ticks() {
+        if (ticks) return;
+        ticks = true;
+        postDelayed(send, EACH);
+    }
+
+    /** The finger has left the line. */
+    private void ends() {
+        if (now != null && !now.points.isEmpty()) rubs((byte) (now.own ? 0 : 1), (byte) now.no, END);
+        now = null;
     }
 
     private void tell() { if (pictures != null) pictures.changed(); }
 
     /** What has come from the other one: whose picture, the line, the color, and the points. */
     void came(byte[] b) {
-        if (b.length < 7 || b.length > 99 || (b.length - 3) % 4 != 0 || b[0] < 0 || b[0] > 1 || b[2] < 0 || b[2] >= COLORS.length) return;
+        if (b.length < 3 || b.length > 99 || (b.length - 3) % 4 != 0 || b[0] < 0 || b[0] > 1) return;
         // Their own picture is the other one here.
-        boolean own = b[0] == 1, had = theirs(own);
+        boolean own = b[0] == 1;
+        if (b.length == 3) {
+            rubbed(own, b[1], b[2] & 255);
+            return;
+        }
+        if (b[2] < 0 || b[2] >= COLORS.length) return;
+        boolean had = theirs(own);
         Line l = null;
         for (int i = lines.size() - 1; i >= 0 && l == null; i--) if (lines.get(i).theirs) l = lines.get(i);
-        if (l == null || l.no != b[1] || l.color != b[2] || l.own != own) l = line(true, own, b[1], b[2]);
+        if (l == null || l.ended || l.no != b[1] || l.color != b[2] || l.own != own) l = line(true, own, b[1], b[2]);
         ByteBuffer in = ByteBuffer.wrap(b, 3, b.length - 3);
         while (in.remaining() >= 4) l.points.add(in.getInt());
         l.at = SystemClock.uptimeMillis();
         bounded();
         invalidate();
         if (!had) tell();
+    }
+
+    /** What they did with a line of theirs, or with all of them. Yours aren't touched. */
+    private void rubbed(boolean own, int line, int what) {
+        if (what == WIPE) {
+            if (!lines.removeIf(l -> l.theirs)) return;
+        } else if (what == END || what == UNDO) {
+            Line l = null;
+            for (int i = lines.size() - 1; i >= 0 && l == null; i--) {
+                Line at = lines.get(i);
+                if (at.theirs && at.own == own && at.no == line) l = at;
+            }
+            if (l == null) return;
+            if (what == END) {
+                l.ended = true;
+                return;
+            }
+            lines.remove(l);
+        } else return;
+        invalidate();
+        tell();
     }
 
     private Line line(boolean theirs, boolean own, int no, int color) {
@@ -178,8 +265,8 @@ final class CallInk extends View {
                 add(m.getX(i), m.getY(i), false);
             }
             // A second finger does nothing, and the line ends with the first one.
-            case MotionEvent.ACTION_POINTER_UP -> { if (m.getPointerId(m.getActionIndex()) == finger) now = null; }
-            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> now = null;
+            case MotionEvent.ACTION_POINTER_UP -> { if (m.getPointerId(m.getActionIndex()) == finger) ends(); }
+            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> ends();
             default -> { }
         }
         return true;
@@ -198,8 +285,9 @@ final class CallInk extends View {
         Out o = waits.peekLast();
         // The other one is told whose picture it is from where they are.
         byte whose = (byte) (now.own ? 0 : 1);
-        if (o == null || o.whose != whose || o.no != (byte) now.no || o.color != (byte) now.color) {
+        if (o == null || o.line != now) {
             o = new Out();
+            o.line = now;
             o.whose = whose;
             o.no = (byte) now.no;
             o.color = (byte) now.color;
@@ -210,10 +298,7 @@ final class CallInk extends View {
         o.points.add(point);
         bounded();
         invalidate();
-        if (!ticks) {
-            ticks = true;
-            postDelayed(send, EACH);
-        }
+        ticks();
     }
 
     // -- sending, only while there is something
@@ -222,7 +307,7 @@ final class CallInk extends View {
 
     private void send() {
         long at = SystemClock.uptimeMillis();
-        while (!waits.isEmpty() && at - waits.peekFirst().at > LATE) waits.removeFirst();
+        waits.removeIf(o -> !o.rubs() && at - o.at > LATE);
         Out o = sending ? null : waits.pollFirst();
         if (o != null) {
             while (!waits.isEmpty() && waits.peekFirst().goesOn(o)) o.points.addAll(waits.removeFirst().points);
@@ -231,10 +316,13 @@ final class CallInk extends View {
             // If there are more, they are taken evenly from all of them, with the last one.
             for (int i = 0; i < n; i++) b.putInt(o.points.get((i + 1) * o.points.size() / n - 1));
             Out out = o;
+            int of = age;
             sending = true;
+            if (out.line != null) out.line.told = true;
             Calls.small(CallFun.DRAWING, b.array(), sent -> {
                 sending = false;
-                if (!sent && draws) waits.addFirst(out);
+                // Points that didn't go are worth another try only while their line is there.
+                if (!sent && of == age && (out.rubs() || draws && lines.contains(out.line))) waits.addFirst(out);
             });
         }
         ticks = !waits.isEmpty() || sending;
