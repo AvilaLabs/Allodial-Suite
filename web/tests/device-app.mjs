@@ -3,7 +3,7 @@
 import { live, sleep, textOf } from './live.mjs';
 import { keyapp, everyday } from './keyapp.mjs';
 import { signing } from './signing.mjs';
-import { createServer, request } from 'node:http';
+import { appDoor } from './app-door.mjs';
 import { createHash, createHmac, pbkdf2Sync } from 'node:crypto';
 /** The part for Drive from the words, as docs/WELCOME.md has it: a version, the mark, the number of the key and the key. Drive doesn't look at the mark. */
 function drivePart(words) {
@@ -43,14 +43,8 @@ await live('device-app', 7466, async (w) => {
   await sleep(1500); await c.load(); await is(c, 'Welcome back'); await c.js(`(()=>{const f=$('dialog .secret');f.value='four quiet hedgehogs'})()`); await press(c, 'Open'); await w.until('the password opens the new key too', async () => await opened(c)() && await c.js('S.number===2'));
 
   // ---- a phone ----
-  // The page is under the address that it has in the app. `send.js` puts what is sent into a header for Android, and there is no Android here.
-  const door = createServer((q, r) => {
-    if (q.url === '/lock') return r.end(Buffer.alloc(32, 7));
-    if (q.url === '/phone/send.js') { r.setHeader('content-type', 'text/javascript'); return r.end(''); }
-    const there = `127.0.0.1:${w.port}`, to = request({ host: '127.0.0.1', port: w.port, path: q.url, method: q.method, headers: { ...q.headers, host: there, ...(q.headers.origin && { origin: `http://${there}` }) } }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
-    to.on('error', () => r.destroy()); r.on('close', () => to.destroy()); q.pipe(to);
-  });
-  await new Promise((ok) => door.listen(0, '127.0.0.1', ok));
+  // The page is under the address that it has in the app.
+  const door = await appDoor(w.port);
   const hand = async (more = {}) => {
     const B = await w.browser(null, [`--host-resolver-rules=MAP allodial.invalid 127.0.0.1:${door.address().port}`, '--unsafely-treat-insecure-origin-as-secure=http://allodial.invalid']);
     const p = await B.window('http://allodial.invalid/'); await p.c('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 2, mobile: true });

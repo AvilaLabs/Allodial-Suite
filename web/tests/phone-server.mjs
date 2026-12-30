@@ -2,22 +2,13 @@
 // of sight is counted at the door, since every request goes through there.
 import { live, R, sleep, F, textOf } from './live.mjs';
 import { spawn } from 'node:child_process';
-import { createServer, request } from 'node:http';
+import { appDoor } from './app-door.mjs';
 import { createServer as silent } from 'node:net';
 await live('phone-server', 7446, async (w) => {
   const bin = (process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', others = [], where = `127.0.0.1:${w.port + 1}`;
   const serve = async () => { const p = spawn(bin, ['serve', w.dir + '/server', where], { stdio: ['ignore', 'pipe', 'inherit'] }); let s = ''; p.stdout.on('data', (d) => (s += d)); others.push(p); for (let i = 0; i < 100 && !/Stop with/.test(s); i++) await sleep(50); return { code: /allodrive1\S+/.exec(s)?.[0], kill: () => new Promise((r) => { p.once('exit', r); p.kill('SIGKILL'); }) }; };
-  // The app passes on bytes, and here it has to refuse the same things.
-  const BYTES = `{const f=self.fetch;self.fetch=async(to,o)=>{if(o?.body!=null&&!(o.body instanceof Uint8Array))throw new TypeError('only bytes');return f(to,o)}}`;
   let asked = 0;
-  const door = createServer((q, r) => {
-    if (q.url === '/lock') return r.end(Buffer.alloc(32, 7));
-    if (q.url === '/phone/send.js') { r.setHeader('content-type', 'text/javascript'); return r.end(BYTES); }
-    if (q.method === 'POST') asked++;
-    const there = `127.0.0.1:${w.port}`, to = request({ host: '127.0.0.1', port: w.port, path: q.url, method: q.method, headers: { ...q.headers, host: there, ...(q.headers.origin && { origin: `http://${there}` }) } }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
-    to.on('error', () => r.destroy()); r.on('close', () => to.destroy()); q.pipe(to);
-  });
-  await new Promise((ok) => door.listen(0, '127.0.0.1', ok));
+  const door = await appDoor(w.port, () => asked++);
   try {
     let server = await serve();
     const phone = async () => {
