@@ -5,12 +5,14 @@
 //!
 //! The phone has the public half of the first branch and one generation of the second.
 
-use crate::seal::{curve, hmac512, Pair, Point};
+use crate::seal::{curve, hmac512, signed, Pair, Point};
 use secp256k1::{PublicKey, Scalar, SecretKey};
 use suite_core::crypto::{th, Key};
+pub use suite_core::keys::CHAT;
+use suite_core::keys::WALLETS;
+use suite_core::slhdsa;
 
-/// "CHAT" and "SEAL" in ASCII decimal, as Allodial Key makes its own purpose number from "KEYS".
-pub const CHAT: u32 = 67_726_584;
+/// "SEAL" in ASCII decimal, as Allodial Key makes its own purpose number from "KEYS".
 pub const SEAL: u32 = 83_696_576;
 /// The device signs no generation above this.
 pub const GENERATIONS: u32 = 1023;
@@ -24,12 +26,16 @@ pub struct Branch {
     pub chain: Key,
 }
 
-/// The watch-only key: a compressed public key and its chain code.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Watch {
-    pub key: [u8; 33],
-    pub chain: Key,
+/// The watch-only key of a wallet, with the hash-based owner key.
+pub use suite_core::keys::Watched as Watch;
+
+/// The three of a seed, in the order of the wallets.
+pub fn watches(seed: &[u8; 64]) -> [Watch; 3] {
+    WALLETS.map(|w| Branch::watch(seed, w))
 }
+
+/// What the phone keeps when a key took the place of another: the hash-based half of the new one, and the owner's signature.
+pub type Renewal = [u8; 96];
 
 fn add(half: &[u8]) -> Scalar {
     Scalar::from_be_bytes(half.try_into().expect("half")).expect("fails once in 2^127")
@@ -64,21 +70,32 @@ impl Branch {
     }
 
     pub fn watch(seed: &[u8; 64], wallet: u32) -> Watch {
-        let b = Branch::wallet(seed, wallet).step(HARD);
-        let key = SecretKey::from_slice(&b.key).expect("a private key").public_key(curve());
-        Watch { key: key.serialize(), chain: b.chain }
+        suite_core::keys::watched(seed, wallet)
     }
 
     /// The everyday key for a context, from an everyday branch.
     pub fn at(&self, context: &str) -> Pair {
-        let b = words(context).into_iter().fold(self.clone(), |b, w| b.step(w | HARD));
-        Pair::from(&b.key).expect("a private key")
+        Pair::from(&self.end(context).key).expect("a private key")
+    }
+
+    /// The hash-based half of the same key. Its secret comes from the chain code too, which nobody learns who only broke the curve.
+    pub fn half(&self, context: &str) -> Key {
+        let b = self.end(context);
+        slhdsa::Secret::from(&th("authority/v0/everyday-hash", &[&b.key, &b.chain])).public()
+    }
+
+    fn end(&self, context: &str) -> Branch {
+        words(context).into_iter().fold(self.clone(), |b, w| b.step(w | HARD))
     }
 }
 
-impl Watch {
-    /// The public half of the owner key for a context. None if this isn't a key.
-    pub fn owner(&self, context: &str) -> Option<Point> {
+/// The public half of the owner key for a context. None if this isn't a key.
+pub trait Owner {
+    fn owner(&self, context: &str) -> Option<Point>;
+}
+
+impl Owner for Watch {
+    fn owner(&self, context: &str) -> Option<Point> {
         let (mut key, mut chain) = (PublicKey::from_slice(&self.key).ok()?, self.chain);
         for w in words(context) {
             let h = hmac512(&chain, &[&key.serialize(), &w.to_be_bytes()]);
@@ -107,7 +124,7 @@ pub fn is_text(t: &str) -> bool {
         && t.bytes().all(|b| (0x20..0x7f).contains(&b))
         && t.trim() == t
         && !t.contains("  ")
-        && !["sign up", "sign in", "contact", "chain", "swap", "move"]
+        && !["sign up", "sign in", "contact", "chain", "swap", "move", "other ways in"]
             .iter()
             .any(|w| t.strip_prefix(w).is_some_and(|r| r.is_empty() || r.starts_with(' ')))
 }
@@ -117,8 +134,16 @@ pub fn text_hash(context: &str, text: &str) -> Key {
 }
 
 /// "The everyday key for this context is now this one."
-pub fn replace_hash(context: &str, generation: u32, key: &Point) -> Key {
-    th("authority/v0/replace", &[&[context.len() as u8], context.as_bytes(), &generation.to_be_bytes(), key])
+pub fn replace_hash(context: &str, generation: u32, key: &Point, half: &Key) -> Key {
+    let context = [&[context.len() as u8], context.as_bytes()].concat();
+    th("authority/v0/replace", &[&context, &generation.to_be_bytes(), key, half])
+}
+
+/// Whether the owner has signed that this key is the one of that generation.
+pub fn renews(owner: &Point, context: &str, generation: u32, key: &Point, renewal: &Renewal) -> bool {
+    let (half, signature) = renewal.split_first_chunk::<32>().expect("longer than that");
+    let signature = signature.try_into().expect("the rest");
+    signed(owner, &replace_hash(context, generation, key, half), signature)
 }
 
 #[cfg(test)]

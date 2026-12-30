@@ -1,4 +1,5 @@
 use super::*;
+use crate::tree::replace_hash;
 use std::collections::BTreeSet;
 
 pub struct Dice(pub u64);
@@ -178,7 +179,8 @@ impl People {
         let new = self.pair();
         let (key, box_key) = (new.point, new.point);
         let (owner, context) = &self.owners[&p.who];
-        let proof = owner.sign(&replace_hash(context, generation, &key), &mut |b| self.d.fill(b));
+        let signature = owner.sign(&replace_hash(context, generation, &key, &[9; 32]), &mut |b| self.d.fill(b));
+        let proof = [&[9; 32][..], &signature].concat().try_into().unwrap();
         self.keys.insert(key, new);
         self.act(p, Act::Phone { generation, key, box_key, proof, upto: vec![(generation - 1, 10)] })
     }

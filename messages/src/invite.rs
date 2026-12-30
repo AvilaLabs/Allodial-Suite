@@ -2,16 +2,27 @@
 //! once, the key you will be known by, and a commitment to a random number that is told later.
 
 use crate::seal::{hash, Key, Pair, Point, Random};
+use crate::tree::CHAT;
+use suite_core::keys::{FILE, PAY};
 use suite_core::letters::{from_letters, letters};
 use suite_core::wire::Reader;
 
 /// The part in front of the letters.
 const NAME: &str = "allo";
-const VERSION: u8 = 0;
+const VERSION: u8 = 1;
+
+/// The first bytes of a hash of the server's key, or zeros if it has none.
+pub type Server = [u8; 8];
+
+pub fn server(key: &[u8; 33]) -> Server {
+    hash("server", &[key])[..8].try_into().expect("eight")
+}
 
 /// What the other person gets.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Invitation {
+    /// Which server both of them have to use.
+    pub server: Server,
     pub secret: [u8; 16],
     pub once: Point,
     pub known: Point,
@@ -21,21 +32,28 @@ pub struct Invitation {
 /// What the one who invites keeps.
 #[derive(Clone)]
 pub struct Mine {
+    pub server: Server,
     pub secret: [u8; 16],
     pub once: Pair,
     pub number: [u8; 16],
 }
 
 impl Mine {
-    pub fn new(random: Random) -> Mine {
+    pub fn new(server: Server, random: Random) -> Mine {
         let (mut secret, mut number) = ([0; 16], [0; 16]);
         random(&mut secret);
         random(&mut number);
-        Mine { secret, number, once: Pair::new(random) }
+        Mine { server, secret, number, once: Pair::new(random) }
     }
 
     pub fn invitation(&self, known: Point) -> Invitation {
-        Invitation { secret: self.secret, once: self.once.point, known, commit: commit(&self.number) }
+        Invitation {
+            server: self.server,
+            secret: self.secret,
+            once: self.once.point,
+            known,
+            commit: commit(&self.number),
+        }
     }
 }
 
@@ -45,21 +63,50 @@ pub fn commit(number: &[u8; 16]) -> [u8; 16] {
 
 impl Invitation {
     pub fn bytes(&self) -> Vec<u8> {
-        [&[VERSION], &self.secret[..], &self.once, &self.known, &self.commit].concat()
+        let front = [&[VERSION], &CHAT.to_be_bytes()[..], &self.server].concat();
+        [&front[..], &self.secret, &self.once, &self.known, &self.commit].concat()
+    }
+
+    /// Goes into the first hello. If anybody changed something in between, like the server, the answer can't be opened.
+    pub fn whole(&self) -> Key {
+        hash("whole-invitation", &[&self.bytes()])
     }
 
     pub fn letters(&self) -> String {
         letters(NAME, &self.bytes())
     }
 
-    pub fn read(s: &str) -> Option<Invitation> {
-        let b = from_letters(NAME, s)?;
-        let mut r = Reader(&b);
-        if r.byte()? != VERSION {
-            return None;
+    pub fn read(s: &str) -> Result<Invitation, &'static str> {
+        let damaged = "This isn't a whole invitation. A letter may be wrong or missing.";
+        let b = from_letters(NAME, s).ok_or(damaged)?;
+        match b.first() {
+            Some(&VERSION) => {}
+            Some(0) => return Err("This invitation is from an older version of the app. Ask for a new one."),
+            _ => return Err("This invitation is from a newer version of the app. Update yours first."),
         }
-        let i = Invitation { secret: r.array()?, once: r.array()?, known: r.array()?, commit: r.array()? };
-        r.is_empty().then_some(i)
+        Invitation::from_bytes(&b)?.ok_or(damaged)
+    }
+
+    fn from_bytes(b: &[u8]) -> Result<Option<Invitation>, &'static str> {
+        let mut r = Reader(b);
+        let Some((_, wallet)) = r.byte().zip(r.array()) else { return Ok(None) };
+        match u32::from_be_bytes(wallet) {
+            CHAT => {}
+            PAY => return Err("This invitation is for Allodial Pay. Open it there."),
+            FILE => return Err("This invitation is for Allodial Drive. Open it there."),
+            _ => return Err("This invitation is for an app that this version doesn't know."),
+        }
+        let mut read = || {
+            let (server, secret, once) = (r.array()?, r.array()?, r.array()?);
+            Some(Invitation { server, secret, once, known: r.array()?, commit: r.array()? })
+        };
+        let i = read();
+        Ok(i.filter(|_| r.is_empty()))
+    }
+
+    /// One that was written down.
+    pub fn kept(b: &[u8]) -> Option<Invitation> {
+        (b.first() == Some(&VERSION)).then(|| Invitation::from_bytes(b).ok()?)?
     }
 }
 
@@ -117,21 +164,31 @@ mod tests {
                 *x = n;
             })
         };
-        let i = Mine::new(&mut random).invitation([3; 32]);
+        let i = Mine::new([6; 8], &mut random).invitation([3; 32]);
         let s = i.letters();
-        assert_eq!(s.len(), 4 + 1 + 156 + 6);
-        assert_eq!(Invitation::read(&s), Some(i.clone()));
-        assert_eq!(Invitation::read(&s.to_ascii_uppercase()), Some(i.clone()));
-        assert_eq!(Invitation::read(&format!(" {} \n{}", &s[..50], &s[50..])), Some(i));
+        assert_eq!(s.len(), 4 + 1 + 175 + 6);
+        assert_eq!(Invitation::read(&s), Ok(i.clone()));
+        assert_eq!(Invitation::read(&s.to_ascii_uppercase()), Ok(i.clone()));
+        assert_eq!(Invitation::read(&format!(" {} \n{}", &s[..50], &s[50..])), Ok(i.clone()));
         for k in 0..s.len() {
             let mut b = s.clone().into_bytes();
             b[k] = if b[k] == b'q' { b'p' } else { b'q' };
-            assert_eq!(Invitation::read(&String::from_utf8(b).unwrap()), None);
-            assert_eq!(Invitation::read(&s[..k]), None);
+            assert!(Invitation::read(&String::from_utf8(b).unwrap()).is_err());
+            assert!(Invitation::read(&s[..k]).is_err());
         }
-        assert_eq!(Invitation::read("allo1é"), None);
+        assert!(Invitation::read("allo1é").is_err());
+        assert_eq!(Invitation::kept(&i.bytes()), Some(i.clone()));
+        // Another version or another app says which one it is.
+        let with = |at: usize, b: &[u8]| {
+            let mut all = i.bytes();
+            all[at..at + b.len()].copy_from_slice(b);
+            Invitation::read(&letters(NAME, &all)).unwrap_err()
+        };
+        assert!(with(0, &[2]).contains("newer") && with(0, &[0]).contains("older"));
+        assert!(with(1, &PAY.to_be_bytes()).contains("Pay") && with(1, &FILE.to_be_bytes()).contains("Drive"));
+        assert!(with(1, &[0, 0, 0, 9]).contains("doesn't know"));
         assert_eq!(read_confirm(&confirm(&[1; 16])), Some([1; 16]));
-        assert_eq!((read_confirm(&s), Invitation::read(&confirm(&[1; 16]))), (None, None));
+        assert!(read_confirm(&s).is_none() && Invitation::read(&confirm(&[1; 16])).is_err());
         assert_ne!(words(&[1; 32], &[0; 16]), words(&[1; 32], &[1; 16]));
     }
 }

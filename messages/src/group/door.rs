@@ -11,6 +11,7 @@ use super::row::ROOM;
 use crate::pool::DAY;
 use crate::ratchet::Tag;
 use crate::seal::{hash, open, pad, seal, signed, unpad, Key, Pair, Point, Random};
+use crate::tree::Renewal;
 use std::collections::{BTreeMap, HashSet};
 use suite_core::crypto::BLOCK;
 use suite_core::wire::{Reader, Writer};
@@ -28,7 +29,7 @@ const AGAIN_MOST: u64 = DAY / 2;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Who {
     /// A member. With a new phone, `proof` is what the device has signed for its key.
-    Back { by: Mid, generation: u32, key: Point, box_key: Point, proof: Option<[u8; 64]> },
+    Back { by: Mid, generation: u32, key: Point, box_key: Point, proof: Option<Renewal> },
     /// Somebody with a link asks to join.
     Ask(Card),
 }
@@ -324,7 +325,7 @@ mod tests {
     fn an_answer_comes_in_any_order_and_from_several() {
         let mut d = Dice(1);
         let me = Pair::new(&mut |b| d.fill(b));
-        let who = Who::Back { by: [1; 8], generation: 2, key: me.point, box_key: [3; 32], proof: Some([4; 64]) };
+        let who = Who::Back { by: [1; 8], generation: 2, key: me.point, box_key: [3; 32], proof: Some([4; 96]) };
         let mut c = Caller::new([7; 32], [8; 32], who, &mut |b| d.fill(b));
         let (tag, b) = c.knock(&me, 5 * DAY, &mut |b| d.fill(b));
         assert!(knock_tags(&[8; 32], 5).contains(&tag) && knock_tags(&[8; 32], 6).contains(&tag));

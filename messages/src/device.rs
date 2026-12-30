@@ -5,13 +5,16 @@
 //! take long or never come.
 
 use crate::seal::{signed, Point, Random};
-use crate::tree::{self, is_context, is_text, replace_hash, text_hash, Branch, Watch, CHAT, GENERATIONS, SEAL};
+use crate::tree::{
+    is_context, is_text, renews, replace_hash, text_hash, Branch, Owner, Renewal, Watch, CHAT, GENERATIONS, SEAL,
+};
+use suite_core::keys::WALLETS;
 use suite_core::wire::{Reader, Writer};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     /// `authority_get_watchonly`
-    Watch,
+    Watch { wallet: u32 },
     /// `authority_get_everyday`
     Everyday { wallet: u32, generation: u32 },
     /// `authority_sign`
@@ -28,7 +31,7 @@ pub enum Answer {
     Signature([u8; 64]),
     Replaced {
         key: Point,
-        signature: [u8; 64],
+        renewal: Renewal,
     },
 }
 
@@ -36,7 +39,7 @@ impl Request {
     /// What is on the device's screen, line by line. The phone can show it too, so that you can compare.
     pub fn screen(&self) -> Vec<String> {
         match self {
-            Request::Watch => vec![format!("Share the watch-only key of identity #{CHAT}?")],
+            Request::Watch { wallet } => vec![format!("Share the watch-only key of identity #{wallet}?")],
             Request::Everyday { wallet, generation } => vec![
                 format!("Give this computer the everyday key of identity #{wallet}, generation #{generation}?"),
                 "It can sign as you until the key is replaced.".into(),
@@ -51,7 +54,10 @@ impl Request {
     pub fn write(&self) -> Vec<u8> {
         let mut w = Writer::default();
         match self {
-            Request::Watch => w.byte(0),
+            Request::Watch { wallet } => {
+                w.byte(0);
+                w.num((*wallet).into());
+            }
             Request::Everyday { wallet, generation } => {
                 w.byte(1);
                 w.num((*wallet).into());
@@ -75,7 +81,7 @@ impl Request {
         let mut r = Reader(b);
         let text = |b: &[u8]| String::from_utf8(b.to_vec()).ok();
         let q = match r.byte()? {
-            0 => Request::Watch,
+            0 => Request::Watch { wallet: r.num()?.try_into().ok()? },
             1 => Request::Everyday { wallet: r.num()?.try_into().ok()?, generation: r.num()?.try_into().ok()? },
             2 => Request::Sign { context: text(r.bytes()?)?, text: text(r.bytes()?)? },
             3 => Request::Replace { context: text(r.bytes()?)?, generation: r.num()?.try_into().ok()? },
@@ -88,13 +94,13 @@ impl Request {
     pub fn fits(&self, a: &Answer, watch: Option<&Watch>) -> bool {
         let owner = |c: &str| watch.and_then(|w| w.owner(c));
         match (self, a) {
-            (Request::Watch, Answer::Watch(w)) => w.owner("chat/").is_some(),
+            (Request::Watch { wallet }, Answer::Watch(w)) => w.wallet == *wallet && w.owner("chat/").is_some(),
             (Request::Everyday { .. }, Answer::Everyday(b)) => crate::seal::Pair::from(&b.key).is_some(),
             (Request::Sign { context, text }, Answer::Signature(s)) => {
                 owner(context).is_some_and(|o| signed(&o, &text_hash(context, text), s))
             }
-            (Request::Replace { context, generation }, Answer::Replaced { key, signature }) => {
-                owner(context).is_some_and(|o| signed(&o, &replace_hash(context, *generation, key), signature))
+            (Request::Replace { context, generation }, Answer::Replaced { key, renewal }) => {
+                owner(context).is_some_and(|o| renews(&o, context, *generation, key, renewal))
             }
             _ => false,
         }
@@ -104,20 +110,25 @@ impl Request {
 impl Answer {
     pub fn write(&self) -> Vec<u8> {
         match self {
-            Answer::Watch(w) => [&[0], &w.key[..], &w.chain].concat(),
+            Answer::Watch(w) => [&[0], &w.wallet.to_be_bytes()[..], &w.key, &w.chain, &w.hash_owner].concat(),
             Answer::Everyday(b) => [&[1], &b.key[..], &b.chain].concat(),
             Answer::Signature(s) => [&[2], &s[..]].concat(),
-            Answer::Replaced { key, signature } => [&[3], &key[..], signature].concat(),
+            Answer::Replaced { key, renewal } => [&[3], &key[..], renewal].concat(),
         }
     }
 
     pub fn read(b: &[u8]) -> Option<Answer> {
         let mut r = Reader(b);
         let a = match r.byte()? {
-            0 => Answer::Watch(Watch { key: r.array()?, chain: r.array()? }),
+            0 => Answer::Watch(Watch {
+                wallet: u32::from_be_bytes(r.array()?),
+                key: r.array()?,
+                chain: r.array()?,
+                hash_owner: r.array()?,
+            }),
             1 => Answer::Everyday(Branch { key: r.array()?, chain: r.array()? }),
             2 => Answer::Signature(r.array()?),
-            3 => Answer::Replaced { key: r.array()?, signature: r.array()? },
+            3 => Answer::Replaced { key: r.array()?, renewal: r.array()? },
             _ => return None,
         };
         r.is_empty().then_some(a)
@@ -133,7 +144,12 @@ impl SoftDevice {
     pub fn answer(&self, q: &Request, random: Random) -> Result<Answer, String> {
         let seed = &self.0;
         Ok(match q {
-            Request::Watch => Answer::Watch(Branch::watch(seed, CHAT)),
+            Request::Watch { wallet } => {
+                if !WALLETS.contains(wallet) {
+                    return Err("the device doesn't give this key".into());
+                }
+                Answer::Watch(Branch::watch(seed, *wallet))
+            }
             Request::Everyday { wallet, generation } => {
                 if !matches!(*wallet, CHAT | SEAL) || *generation > GENERATIONS {
                     return Err("the device doesn't give this key".into());
@@ -150,9 +166,11 @@ impl SoftDevice {
                 if !is_context(context) || *generation > GENERATIONS {
                     return Err("the device doesn't sign this".into());
                 }
-                let key = Branch::everyday(seed, CHAT, *generation).at(context).point;
-                let hash = tree::replace_hash(context, *generation, &key);
-                Answer::Replaced { key, signature: Branch::owner(seed, CHAT, context).sign(&hash, random) }
+                let next = Branch::everyday(seed, CHAT, *generation);
+                let (key, half) = (next.at(context).point, next.half(context));
+                let signature =
+                    Branch::owner(seed, CHAT, context).sign(&replace_hash(context, *generation, &key, &half), random);
+                Answer::Replaced { key, renewal: [&half[..], &signature].concat().try_into().expect("both") }
             }
         })
     }
@@ -178,9 +196,12 @@ mod tests {
         let want = "f601a947ee9004ae902cc248a495c1443463a3fa364c09fbbad44cee8003ca2dd366cf2c3c8f8310555eeea481bf5e9e\
                     69e72c88ea50d123864751cb7492bc2c";
         assert_eq!(hex(&s), want);
-        let everyday = Branch::everyday(&seed, 0, 0).at("shop.example").point;
-        let h = replace_hash("shop.example", 1, &everyday);
-        assert_eq!(hex(&h), "d17bb7457bc841dbbab37a0a783b039707544f4d547f4b5d2d35c1faff8247b4");
+        let next = Branch::everyday(&seed, 0, 1);
+        let (key, half) = (next.at("shop.example").point, next.half("shop.example"));
+        assert_eq!(hex(&key), "f425edcf748873b6f30922f9d1d8edf34c96cfebbf372673eab8c4222a7271ed");
+        assert_eq!(hex(&half), "ebb73dc2acbf01ba831cb93209011b5e5eb5ad3f8b84947f088fec6ef12186de");
+        let h = replace_hash("shop.example", 1, &key, &half);
+        assert_eq!(hex(&h), "ab8cec114e91a0d4789c3333fb61bf2c31d9e4841adb20e9ce90e71024306d78");
     }
 
     /// Prints cases for tests/allodial_key.py, which holds them against the Python in the Allodial Key repository.
@@ -204,11 +225,13 @@ mod tests {
             let (wallet, context) = (if i % 3 == 0 { SEAL } else { CHAT }, format!("chat/ana/{}", hex(&b)));
             let text = crate::prove::text(&format!("case {i} of \"many\""), &[i as u8; 8]);
             let owner = Branch::owner(&seed, wallet, &context);
-            let everyday = Branch::everyday(&seed, wallet, i % 5 + 1).at(&context).point;
+            let next = Branch::everyday(&seed, wallet, i % 5 + 1);
+            let (everyday, half) = (next.at(&context).point, next.half(&context));
             let signed = owner.sign(&text_hash(&context, &text), &mut random);
-            let replaced = owner.sign(&replace_hash(&context, i % 5 + 1, &everyday), &mut random);
+            let replaced = owner.sign(&replace_hash(&context, i % 5 + 1, &everyday, &half), &mut random);
             let w = Branch::watch(&seed, wallet);
-            let (o, s, g, e, r) = (hex(&owner.point), hex(&signed), i % 5 + 1, hex(&everyday), hex(&replaced));
+            let (o, s, g, e, r) =
+                (hex(&owner.point), hex(&signed), i % 5 + 1, hex(&[everyday, half].concat()), hex(&replaced));
             println!("X|{words}|{wallet}|{context}|{text}|{o}|{s}|{g}|{e}|{r}|{}|{}", hex(&w.chain), hex(&w.key));
         }
     }
@@ -217,10 +240,11 @@ mod tests {
     fn answers_fit_their_requests() {
         let d = SoftDevice(suite_core::keys::seed(ABOUT).unwrap());
         let mut random = |b: &mut [u8]| b.fill(7);
-        let Ok(Answer::Watch(watch)) = d.answer(&Request::Watch, &mut random) else { panic!() };
+        let Ok(Answer::Watch(watch)) = d.answer(&Request::Watch { wallet: CHAT }, &mut random) else { panic!() };
         let sign = |t: &str| Request::Sign { context: "chat/ana/x".into(), text: t.into() };
         let all = [
-            Request::Watch,
+            Request::Watch { wallet: CHAT },
+            Request::Watch { wallet: WALLETS[1] },
             Request::Everyday { wallet: CHAT, generation: 3 },
             Request::Everyday { wallet: SEAL, generation: 0 },
             sign("Prove it"),
