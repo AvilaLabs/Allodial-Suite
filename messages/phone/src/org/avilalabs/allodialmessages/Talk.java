@@ -403,6 +403,22 @@ final class Talk extends Page {
         return info != null && info.optJSONObject("buttons") != null && info.optJSONObject("buttons").optBoolean(what);
     }
 
+    boolean admin() {
+        JSONArray all = info == null ? null : info.optJSONArray("members");
+        for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i).optBoolean("me")) return all.optJSONObject(i).optBoolean("admin");
+        return false;
+    }
+
+    void deleteForAll(Note x) {
+        Sheet s = new Sheet(on, "Delete for everybody?");
+        Look.add(s.in, Look.text(on, "It goes away on everybody's phone, and a line says that you deleted it. Somebody may have seen it already.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
+            s.close();
+            on.command("remove-message", n, x.id);
+        }), 18);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    }
+
     boolean isPinned(String id) {
         JSONArray all = info == null ? null : info.optJSONArray("pinned");
         for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i).optString("id").equals(id)) return true;

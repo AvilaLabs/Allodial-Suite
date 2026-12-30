@@ -163,6 +163,10 @@ final class Lift extends FrameLayout implements Layer {
         }
         gap();
         item(R.drawable.i_trash, talk.alone() ? "Delete" : "Delete for me", () -> talk.delete(java.util.List.of(n)), true);
+        // An admin can take away what somebody else wrote.
+        if (talk.group() && !n.mine && !n.small() && !n.opened && talk.admin()) {
+            item(R.drawable.i_trash, "Delete for everybody", "Removes it from everybody's phone", () -> talk.deleteForAll(n), true);
+        }
     }
 
     private void gap() {
