@@ -4,7 +4,7 @@
 //! It can give out a page as well, for trying things on one computer.
 
 pub use crate::LARGEST;
-use crate::{from_within, write_blocks, write_how, write_put, write_room, Ask};
+use crate::{from_within, write_blocks, write_how, write_part, write_put, write_room, write_tree, Ask};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -170,6 +170,8 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
             w.0
         }
         Ask::Redeem(code) => write_room(&host.redeem(&code)?),
+        Ask::Tree { secret, after } => write_tree(&host.tree(&secret, &after)?),
+        Ask::Bytes { secret, path, from } => write_part(host.bytes(&secret, &path, from)?),
         Ask::NextKey(id) => {
             host.next_key(&id)?;
             vec![]

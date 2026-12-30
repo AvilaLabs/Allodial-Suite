@@ -8,6 +8,15 @@ use std::sync::{Arc, Mutex};
 
 pub type Name = [u8; 32];
 
+/// A file of a server, as its second copy is told of it.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Filed {
+    pub path: String,
+    pub size: u64,
+    /// When it was last changed, in nanoseconds since 1970.
+    pub time: u64,
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Put {
     Stored,
@@ -120,6 +129,14 @@ pub trait Host: Send + Sync {
     /// Uses the code of a plan for this key, and opens a place if there is none.
     fn redeem(&self, _code: &crate::plan::Code) -> Result<Room> {
         Err(Fail::Host("doesn't sell anything".into()))
+    }
+    /// For the second copy of a server: its files after `after`, and whether there are more.
+    fn tree(&self, _secret: &Key, _after: &str) -> Result<(Vec<Filed>, bool)> {
+        Err(Fail::Host("doesn't give out a copy".into()))
+    }
+    /// For the same: a part of one file from there on, and its size now. None if it isn't there.
+    fn bytes(&self, _secret: &Key, _path: &str, _from: u64) -> Result<Option<(u64, Vec<u8>)>> {
+        Err(Fail::Host("doesn't give out a copy".into()))
     }
     /// Says by its id which key comes after this one. Nobody can say another one later, so whoever steals this key can't take the place.
     fn next_key(&self, _id: &Name) -> Result<()> {

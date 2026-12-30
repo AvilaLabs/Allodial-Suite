@@ -48,20 +48,23 @@ pub fn door(folder: &Path) -> Result<Door> {
             .and_then(|b| Door::from(&b))
             .ok_or_else(|| Fail::Disk(format!("{} is damaged", file.display()))),
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            let (d, new) = (Door::new(&mut random), folder.join("door.new"));
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                let mut f =
-                    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?;
-                f.write_all(&d.bytes())?;
-                f.sync_all()?;
-            }
-            std::fs::rename(&new, &file)?;
-            suite_core::disk::sync_folder(folder)?;
+            let d = Door::new(&mut random);
+            keep_secret(folder, "door", &d.bytes())?;
             Ok(d)
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// Writes a secret, whole or not at all, into a file that nobody else on the computer can read.
+pub fn keep_secret(folder: &Path, name: &str, secret: &[u8]) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let new = folder.join(format!("{name}.new"));
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?;
+    f.write_all(secret)?;
+    f.sync_all()?;
+    std::fs::rename(&new, folder.join(name))?;
+    suite_core::disk::sync_folder(folder)
 }
 
 /// Where to listen, for an address that other devices use. If it is one of this computer, only there. A name, or the address of a router

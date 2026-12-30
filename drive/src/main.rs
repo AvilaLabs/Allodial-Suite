@@ -3,12 +3,12 @@
 
 use allodial_drive::storage::Storage;
 use allodial_drive::wishes::{self, Wish};
-use allodial_drive::{now, page};
+use allodial_drive::{copy, now, page};
 use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use suite_core::crypto::Key;
 use suite_core::disk::write_whole;
 use suite_core::drive::{history, peek, Drive, Found, Outside};
@@ -16,7 +16,7 @@ use suite_core::model::{Content, Id, Version};
 use suite_core::tunnel::Way;
 use suite_core::{keys, qr, Fail, Result};
 use suite_host::disk::DiskHost;
-use suite_host::places::{new_word, void_words, Invitation, Places};
+use suite_host::places::{new_copy_secret, new_word, void_words, CopyCode, Invitation, Places};
 use suite_host::{client, guard, server};
 
 const TEST_WORDS: &str =
@@ -34,6 +34,9 @@ allodial-drive run FOLDER [ADDRESS]   one computer, with a host at an address (1
 allodial-drive serve FOLDER ADDRESS   a server for your files and other computers, which reach it at this address
 allodial-drive place FOLDER [GB]      a code for one more person on that server, and how much they may store
 allodial-drive place FOLDER --void    makes every code useless that nobody has used yet
+allodial-drive copy-code FOLDER       a code for a second copy of that server, on another computer
+allodial-drive copy FOLDER [CODE]     keeps that copy in FOLDER, and fetches what is new every hour. With --once
+                                      only once. With --yes it accepts that much has gone at the server
 allodial-drive history FILE           every version of a file
 allodial-drive restore FILE NUMBER    puts one of them back
 allodial-drive rewind FOLDER TIME     puts everything back to how it was, for example 10m or 2h or 3d ago
@@ -67,6 +70,8 @@ fn main() {
             Some(gb) => another_place(Path::new(folder), Some(gb)),
             None => wrong(format!("{gb} isn't a number of GB")),
         },
+        ["copy-code", folder] => copy_code(Path::new(folder)),
+        ["copy", folder, ref rest @ ..] => keep_copy(Path::new(folder), rest),
         ["history", file] => show_history(Path::new(file)),
         ["restore", file, number] => restore(Path::new(file), number),
         ["rewind", folder, time] => rewind(Path::new(folder), false, time),
@@ -197,6 +202,93 @@ fn void(folder: &Path) -> Result<()> {
     }
     println!("This makes a new one: allodial-drive place {}", folder.display());
     Ok(())
+}
+
+/// Prints a code for the second copy. Whoever has it can read everything that is stored, sealed as it is.
+fn copy_code(folder: &Path) -> Result<()> {
+    let Ok(address) = fs::read_to_string(folder.join("address")) else {
+        return wrong(format!("{} isn't the folder of a server", folder.display()));
+    };
+    let way = guard::door(folder)?.way(&address);
+    let code = CopyCode { way, secret: new_copy_secret(folder)? }.letters();
+    println!("This is the code for the second copy of this server. A code from before doesn't work any more.");
+    println!("On a computer at another company:\n\n  allodial-drive copy FOLDER {code}\n");
+    println!("Keep a copy of the file {} somewhere safe.", folder.join("door").display());
+    println!("Without it nobody could connect any more after this server is lost, and whoever has it can pose as this");
+    println!("server. That is why the second copy never gets it.");
+    Ok(())
+}
+
+/// Keeps the second copy of a server, until it is stopped or with `--once` for one round.
+fn keep_copy(folder: &Path, rest: &[&str]) -> Result<()> {
+    let (flags, codes): (Vec<&str>, Vec<&str>) = rest.iter().partition(|a| a.starts_with("--"));
+    if codes.len() > 1 || flags.iter().any(|f| !matches!(*f, "--once" | "--yes")) {
+        return wrong("write it like this: allodial-drive copy FOLDER [CODE] [--once] [--yes]");
+    }
+    let (once, mut yes) = (flags.contains(&"--once"), flags.contains(&"--yes"));
+    let code = match codes.first() {
+        Some(code) => code.to_string(),
+        None => match fs::read_to_string(folder.join("code")) {
+            Ok(code) => code,
+            Err(_) => return wrong(format!("give the code, or put it into {}", folder.join("code").display())),
+        },
+    };
+    let Some(code) = CopyCode::read(code.trim()) else {
+        return wrong("this isn't the code of a copy. `allodial-drive copy-code` makes one at the server");
+    };
+    fs::create_dir_all(folder)?;
+    let mut before = Instant::now();
+    loop {
+        // Only the time that this has been running counts, so that a clock that jumps removes nothing early.
+        let ran = before.elapsed().as_secs();
+        before = Instant::now();
+        let t = now();
+        let r = copy::round(folder, &code, yes, t / 86_400, (!once).then_some(ran));
+        // A yes is for what is gone now, and not for whatever goes later.
+        yes = false;
+        let (line, well) = match r {
+            Ok(done) => (done_line(&done), done.refused.is_none() && done.failed == 0),
+            Err(e) => (format!("The round didn't finish, and it is tried again next time: {e}"), false),
+        };
+        let line = format!("{} {line}", date(t));
+        println!("{line}");
+        write_whole(&folder.join("last"), format!("{line}\n").as_bytes())?;
+        if once {
+            if !well {
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+fn done_line(d: &copy::Done) -> String {
+    let mut line = match &d.refused {
+        Some(why) => format!("{why} "),
+        None => String::new(),
+    };
+    line += &format!("{} files and {} came, {} wait to be removed", d.files, size(d.bytes), d.waiting);
+    line += &format!(", {} were damaged.", d.damaged);
+    if d.kept > 0 {
+        line += &format!(" The server has lost part of {} files, and what was there is kept as .before.", d.kept);
+    }
+    if d.failed > 0 {
+        line += &format!(" {} files couldn't be fetched.", d.failed);
+    }
+    line
+}
+
+/// The day and the time in words that sort, by the calendar (Howard Hinnant's `civil_from_days`).
+fn date(t: u64) -> String {
+    let z = t / 86_400 + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (day, month) = (doy - (153 * mp + 2) / 5 + 1, (mp + 2) % 12 + 1);
+    let year = era * 400 + yoe + u64::from(month <= 2);
+    format!("{year}-{month:02}-{day:02} {:02}:{:02} UTC", t / 3600 % 24, t / 60 % 60)
 }
 
 /// The way to the mail providers, which only the page may use.
