@@ -240,7 +240,19 @@ Mail.Sync.Account = class {
     if (missing.length) await this.bring(id, missing);
   }
   some(uids) { const s = new Set(uids), out = []; let from = null, last = null; for (const n of [...s].sort((a, b) => a - b)) { if (last != null && n !== last + 1) { out.push(from === last ? from : `${from}:${last}`); from = n; } from ??= n; last = n; } if (last != null) out.push(from === last ? from : `${from}:${last}`); return out.join(','); }
-  missing(id) { const all = this.seen?.get(id)?.uids, have = this.box.in.get(id); return all ? [...all].filter((n) => !have?.has(n)).sort((a, b) => b - a) : []; }
+  /** What the server has in a folder and this mailbox hasn't. A mail that has its place there but is in no file is fetched again. The file may only
+   *  be on its way from another computer, so that takes a while, and it doesn't happen while a file can't be read. */
+  missing(id) {
+    const { box } = this, all = this.seen?.get(id)?.uids, have = box.in.get(id), lost = (this.lost ??= new Map()), now = box.now(), sure = !box.looking && !box.damaged?.size;
+    if (!all) return [];
+    return [...all].filter((n) => {
+      const p = have?.get(n);
+      if (!p) return true;
+      if (box.mails.has(p.mail)) { lost.delete(p.mail); return false; }
+      if (!lost.has(p.mail)) lost.set(p.mail, now);
+      return sure && lost.get(p.mail) <= now - 120e3 * this.sync.pause;
+    }).sort((a, b) => b - a);
+  }
 
   static FLAGS = { '\\seen': 's', '\\flagged': 'f', '\\answered': 'a', $forwarded: 'w', '\\draft': 'd', '\\deleted': 'x' };
   short(flags) { return [...new Set(flags.map((f) => Mail.Sync.Account.FLAGS[f.toLowerCase()]).filter(Boolean))].sort().join(''); }
@@ -319,7 +331,8 @@ Mail.Sync.Account = class {
       for (const most of [300, Infinity]) for (const id of this.list) for (let l; this.up && (l = this.missing(id).filter((n) => !this.bad?.has(`${id} ${n}`)).slice(0, Math.min(most, 1000))).length; ) {
         await this.bring(id, l, 'bulk', true);
         // What the server lists and then doesn't give isn't asked for again and again.
-        for (const n of l) if (!box.in.get(id)?.has(n)) (this.bad ??= new Set()).add(`${id} ${n}`);
+        const still = new Set(this.missing(id));
+        for (const n of l) if (still.has(n)) (this.bad ??= new Set()).add(`${id} ${n}`);
         if (most < Infinity) break;
       }
       await this.portion(true);

@@ -41,6 +41,7 @@ Mail.Box = class {
   async lookNow() {
     const files = (await this.store.list()).filter((f) => f.name.endsWith('.almail')), F = Mail.files, there = new Set(files.map((f) => f.id));
     this.files = files;
+    for (const [id, ver] of this.damaged ?? []) if (!files.some((f) => f.id === id && f.ver === ver)) this.damaged.delete(id);
     const known = (f) => Object.values(this.one).some((o) => o.id === f.id && o.ver === f.ver) || this.packs.get(f.id)?.ver === f.ver || [...this.letters.values()].some((l) => l.id === f.id) || this.parts?.has(f.id);
     const some = files.filter((f) => !known(f) && !(this.damaged?.get(f.id) === f.ver));
     const rank = (f) => (/^(Accounts|State|Changes|Drafts)/.test(f.name) ? 0 : /^New/.test(f.name) ? 1 : / list/.test(f.name) ? 2 : 3);
@@ -362,8 +363,9 @@ Mail.Box = class {
     const mine = [...this.packs.values()].find((p) => p.kind === 'fresh' && p.by === this.me), size = some.reduce((n, [, x]) => n + x.letter.length, 0);
     const old = mine ? await this.takeOut(mine) : [];
     if (size + (mine?.size || 0) > Mail.Box.FRESH || some.length + old.length > 200) {
-      // Another computer may have them by now.
-      const all = [...old.filter(([id]) => !this.mails.get(id)?.packs.some((p) => p !== mine)), ...some];
+      // Those that are in a pack by now stay out. That they are in the small file of another computer isn't enough, since that one may leave them
+      // out at this moment for the same reason, and then nobody has them. What is stored twice after this is tidied up later.
+      const all = [...old.filter(([id]) => !this.mails.get(id)?.packs.some((p) => p.kind === 'list' && this.letters.has(p.id))), ...some];
       for (const part of this.portions(all)) await this.writePack(part);
       if (mine) { this.unpack(mine); await this.store.remove(mine.file); }
     } else {
@@ -377,12 +379,13 @@ Mail.Box = class {
     this.unsaved = 0;
   }
   *portions(all) { let part = [], n = 0; for (const x of all) { if (part.length && (part.length >= Mail.Box.MOST || n + x[1].letter.length > Mail.Box.PACK)) { yield part; part = []; n = 0; } part.push(x); n += x[1].letter.length; } if (part.length) yield part; }
-  async writePack(all) {
+  /** `by` is the computer that it counts as, which stays the same when another one takes something out of its pack. */
+  async writePack(all, by = this.me) {
     const F = Mail.files, id = this.id(), rows = new Map(), list = new Map(), bodies = [];
     all.sort((a, b) => (a[0] < b[0] ? -1 : 1));
     let at = 0;
     for (const [k, x] of all) { rows.set(k, [0, JSON.stringify({ b: [at, x.letter.length], ...(x.parts ? { m: x.parts } : {}) })]); list.set(k, [0, JSON.stringify(x.about)]); bodies.push(x.letter); at += x.letter.length; }
-    const tier = at > 4 << 20 || all.length >= Mail.Box.MOST ? 3 : at > 1 << 20 ? 2 : 1, head = { id, tier, by: this.me, made: this.now() };
+    const tier = at > 4 << 20 || all.length >= Mail.Box.MOST ? 3 : at > 1 << 20 ? 2 : 1, head = { id, tier, by, made: this.now() };
     const letters = await F.writeSmall(F.make('letters', rows, [F.join(bodies)], head)), l = F.make('list', list, F.index(all.map(([, x]) => x.words)), head), lb = await F.writeSmall(l);
     const lid = await this.store.write(`Mail ${id} letters.almail`, letters);
     this.letters.set(id, { id: lid, size: letters.length });
@@ -399,18 +402,29 @@ Mail.Box = class {
     return out;
   }
 
-  /** Small packs become larger ones, and nothing stays twice. Called now and then by the window that talks to the providers. */
-  async tidy() {
-    const lists = () => [...this.packs.values()].filter((p) => p.kind === 'list');
-    // Of two that have the same mail, one is preferred, and it is the same one on every computer.
-    const better = (a, b) => a.tier - b.tier || (a.id < b.id ? 1 : -1);
+  /** Small packs become larger ones, and what is stored twice becomes one. Called now and then by the window that talks to the providers.
+   *
+   *  Several computers do this at the same time, and each sees what the others did a while later. So a mail only leaves a pack for one of a computer
+   *  whose name comes earlier, or for another one of the same computer, and that only the computer itself decides. The first of all that have a mail
+   *  never lets go of it for somebody else, however old the news are that the others go by. In doubt a mail stays twice. */
+  tidy() { return (this.tidying = (this.tidying ?? Promise.resolve()).catch(() => {}).then(() => this.tidyNow())); }
+  async tidyNow() {
+    const lists = () => [...this.packs.values()].filter((p) => p.kind === 'list' && this.letters.has(p.id)), better = (a, b) => a.tier - b.tier || (a.id < b.id ? 1 : -1);
     let did = false;
+    // What looks deleted or left behind may only look so because of a file that can't be read, so then everything stays.
+    if (this.damaged?.size) return did;
     for (const p of lists().sort(better)) {
-      if (!this.letters.has(p.id)) continue;
-      if (p.keys.every((k) => this.mails.get(k)?.packs.some((o) => o !== p && o.kind === 'list' && this.letters.has(o.id) && better(o, p) > 0))) { did = true; await this.drop(p); }
+      const mine = p.by === this.me, twice = (k) => this.mails.get(k)?.packs.some((o) => o !== p && o.kind === 'list' && this.letters.has(o.id) && (o.by < p.by || (mine && o.by === p.by && better(o, p) > 0)));
+      if (!p.keys.some(twice)) continue;
+      if (!p.keys.every(twice)) {
+        if (!mine) continue;
+        for (const part of this.portions((await this.takeOut(p)).filter(([k]) => !twice(k)))) await this.writePack(part);
+      }
+      await this.drop(p);
+      did = true;
     }
     for (const [tier, many] of [[1, 8], [2, 5]]) {
-      const some = lists().filter((p) => p.tier === tier && p.by === this.me && this.letters.has(p.id));
+      const some = lists().filter((p) => p.tier === tier && p.by === this.me);
       if (some.length < many) continue;
       const all = [], seen = new Set(), old = this.now() - 30 * 864e5;
       // What has been nowhere for a month was deleted for good.
@@ -421,15 +435,15 @@ Mail.Box = class {
     }
     // What was deleted for good has to go out of the large packs too. One at a time, and only once something in it is gone for a month.
     const past = this.now() - 30 * 864e5, gone = (k) => { const m = this.mails.get(k); return !m || !m.at.length; };
-    const worn = did || this.mails.size === 0 ? null : lists().find((p) => p.made < past && (p.by === this.me || p.made < past - 30 * 864e5) && this.letters.has(p.id) && p.keys.some(gone));
+    const worn = did || this.mails.size === 0 ? null : lists().find((p) => p.made < past && (p.by === this.me || p.made < past - 30 * 864e5) && p.keys.some(gone));
     if (worn) {
       const rest = (await this.takeOut(worn)).filter(([k]) => !gone(k));
-      for (const part of this.portions(rest)) await this.writePack(part);
+      for (const part of this.portions(rest)) await this.writePack(part, worn.by);
       await this.drop(worn);
       did = true;
     }
     // Letters whose list never came were left by a computer that was stopped in between.
-    const have = new Set(lists().map((p) => p.id));
+    const have = new Set([...this.packs.values()].filter((p) => p.kind === 'list').map((p) => p.id));
     for (const [id, l] of this.letters) if (!have.has(id) && parseInt(id.slice(0, 8), 36) < this.now() - 2 * 864e5) { this.letters.delete(id); await this.store.remove(l.id); }
     return did;
   }
@@ -441,7 +455,7 @@ Mail.Box = class {
       const mine = p.keys.filter((k) => k.startsWith(`${a}/`)).length;
       if (!mine) continue;
       const rest = mine === p.keys.length ? [] : (await this.takeOut(p)).filter(([k]) => !k.startsWith(`${a}/`));
-      for (const part of this.portions(rest)) await this.writePack(part);
+      for (const part of this.portions(rest)) await this.writePack(part, p.by);
       if (p.kind === 'list') await this.drop(p); else { this.unpack(p); await this.store.remove(p.file); }
     }
     this.tell();
