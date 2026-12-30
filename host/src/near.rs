@@ -7,7 +7,8 @@ use crate::disk::DiskHost;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use suite_core::crypto::Proof;
-use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet, Shop};
+use suite_core::plan::Code;
 use suite_core::Result;
 
 pub struct Near {
@@ -37,6 +38,14 @@ impl Host for Near {
 
     fn let_in(&self, word: &[u8; 16]) -> Result<Room> {
         self.far.let_in(word)
+    }
+
+    fn plans(&self) -> Result<Shop> {
+        self.far.plans()
+    }
+
+    fn redeem(&self, code: &Code) -> Result<Room> {
+        self.far.redeem(code)
     }
 
     fn next_key(&self, id: &Name) -> Result<()> {

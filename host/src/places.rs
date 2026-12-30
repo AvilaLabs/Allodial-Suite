@@ -8,6 +8,8 @@
 //!     words/<hash>                  a word that opens one new place, and what that may hold
 //!     places/<32 letters>/          the folder of a `DiskHost`
 //!     places/<32 letters>/place     who may come in
+//!     plans                         where plans are sold, if they are (till.rs)
+//!     was/<id>                      how many plans a key had bought here whose place is gone
 //! ```
 //!
 //! `place` is always replaced as a whole. It is the only list of ids, so there is no other one that could say something else.
@@ -15,19 +17,24 @@
 //! After a key was changed the place goes to the next one. Its id is left here ahead of time by the key before, or somebody who stole that
 //! could take the place with a key of their own. From the first thing that the next key stores, the one before can only read and add to
 //! its lanes, for 30 days, so that the other computers hear of the change.
+//!
+//! If plans are sold here, the code of one opens a place too, or gives more time to the one that is there. When the time is over, everything works
+//! as before for 14 days. For 90 more days it can be read, and then the place is removed.
 
 use crate::disk::DiskHost;
 use crate::guard::random;
+use crate::till::{Till, Worth};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use suite_core::crypto::{sha256, Key, Proof};
+use suite_core::crypto::{sha256, th, Key, Proof};
 use suite_core::disk::{sync_folder, write_whole};
 use suite_core::drive::hex;
-use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet, LEAVING};
+use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Plan, Put, Room, Sheet, Shop, LEAVING};
 use suite_core::letters::{from_letters, letters};
+use suite_core::plan::Code;
 use suite_core::tunnel::Way;
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
@@ -35,6 +42,15 @@ use suite_core::{Fail, Result};
 const FORMAT: &[u8] = b"allodial-place 1\n";
 /// How long the key before the one in use still gets in.
 const BEFORE: u64 = LEAVING;
+
+const DAY: u64 = 86_400;
+/// How long everything goes on after the end of a plan, and how long it can still be read after that.
+const EXTRA: u64 = 14 * DAY;
+const READS: u64 = 90 * DAY;
+/// How far ahead somebody can buy.
+const AHEAD: u64 = 457 * DAY;
+/// On how many days in a row the time has to be over before a place is removed. A clock that jumped is noticed before that.
+const SURE: u8 = 7;
 
 const UNKNOWN: &str = "doesn't know this key";
 
@@ -73,6 +89,7 @@ struct All {
     root: PathBuf,
     /// See `Host::which`.
     which: Name,
+    till: Option<Till>,
     open: Mutex<Known>,
     _alone: fs::File,
 }
@@ -99,6 +116,94 @@ struct About {
     /// Those from before, and until when they get in.
     old: Vec<(Name, u64)>,
     limit: Option<u64>,
+    /// None if nobody pays for it, and then it has no end.
+    paid: Option<Paid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Paid {
+    until: u64,
+    /// In the first days, before the payment is in a block: from when the whole time will count.
+    from: Option<u64>,
+    bought: u32,
+    /// The hashes of the last codes, so that one that comes again changes nothing.
+    codes: Vec<Name>,
+    /// On how many days in a row the end of everything was seen.
+    over: u8,
+}
+
+/// The same day so many months later, or the last one of a shorter month.
+fn later(t: u64, months: u32) -> u64 {
+    // The days as in the calendar, counted from 1 March of the year 0 (Howard Hinnant's `civil_from_days`).
+    let z = t / DAY + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5;
+    let start = |all: u64| {
+        let (y, m) = (all / 12, all % 12);
+        y * 365 + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5
+    };
+    let all = (era * 400 + yoe) * 12 + mp + u64::from(months);
+    let day = start(all) + day.min(start(all + 1) - start(all) - 1);
+    (day - 719_468) * DAY + t % DAY
+}
+
+impl Paid {
+    /// From when a plan counts that is bought now. The days after the end belong to it if somebody was late.
+    fn next(&self, now: u64) -> u64 {
+        let end = self.from.unwrap_or(self.until);
+        if now <= end + EXTRA {
+            end
+        } else {
+            now
+        }
+    }
+
+    fn add(&mut self, code: Name, worth: Worth, now: u64) {
+        if self.codes.contains(&code) {
+            return;
+        }
+        let from = self.next(now);
+        match worth {
+            Worth::Days(n) => {
+                self.from = Some(from);
+                self.until = self.until.max(now + u64::from(n) * DAY);
+            }
+            Worth::Months(n) => {
+                self.from = None;
+                self.until = later(from, n);
+                self.bought += 1;
+            }
+        }
+        self.over = 0;
+        self.codes.push(code);
+        let many = self.codes.len();
+        self.codes.drain(..many.saturating_sub(8));
+    }
+
+    fn plan(&self) -> Plan {
+        let writes = self.until + EXTRA;
+        Plan { until: self.until, writes, gone: writes + READS, starting: self.from.is_some_and(|f| f < self.until) }
+    }
+
+    fn write(&self, w: &mut Writer) {
+        w.num(self.until);
+        w.byte(self.from.is_some().into());
+        w.num(self.from.unwrap_or(0));
+        w.num(self.bought.into());
+        w.byte(self.over);
+        w.num(self.codes.len() as u64);
+        self.codes.iter().for_each(|c| w.raw(c));
+    }
+
+    fn read(r: &mut Reader) -> Option<Paid> {
+        let (until, has, from) = (r.num()?, r.byte()? == 1, r.num()?);
+        let (bought, over) = (r.num()?.try_into().ok()?, r.byte()?);
+        let codes = (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?;
+        Some(Paid { until, from: has.then_some(from), bought, codes, over })
+    }
 }
 
 impl About {
@@ -115,6 +220,9 @@ impl About {
         }
         w.byte(self.limit.is_some().into());
         w.num(self.limit.unwrap_or(0));
+        if let Some(p) = &self.paid {
+            p.write(&mut w);
+        }
         let sum = sha256(&w.0);
         w.raw(&sum);
         w.0
@@ -130,7 +238,8 @@ impl About {
         };
         let old = (0..r.num()?).map(|_| Some((r.array()?, r.num()?))).collect::<Option<_>>()?;
         let (has, limit) = (r.byte()? == 1, r.num()?);
-        Some(About { word, id, next, old, limit: has.then_some(limit) })
+        let paid = if r.is_empty() { None } else { Some(Paid::read(&mut r)?) };
+        Some(About { word, id, next, old, limit: has.then_some(limit), paid })
     }
 }
 
@@ -209,12 +318,90 @@ impl Places {
             known.add(Arc::new(Place { folder, about: Mutex::new(about), disk: Mutex::new(None) }));
         }
         sync_folder(&root.join("words"))?;
-        Ok(Places(Arc::new(All { root: root.to_path_buf(), which, open: Mutex::new(known), _alone: alone })))
+        let till = Till::open(root)?;
+        Ok(Places(Arc::new(All { root: root.to_path_buf(), which, till, open: Mutex::new(known), _alone: alone })))
     }
 
     /// How many there are.
     pub fn many(&self) -> usize {
-        lock(&self.0.open).places.len()
+        self.0.many()
+    }
+
+    /// Whether plans are sold here.
+    pub fn sells(&self) -> bool {
+        self.0.till.is_some()
+    }
+
+    /// Tells the shop how many places there are, and gets its list. For once a minute.
+    pub fn hear(&self) -> Result<()> {
+        self.0.till.as_ref().map_or(Ok(()), |t| t.list(self.many()).map(|_| ()))
+    }
+
+    /// Removes the places whose time is over, with all that is in them, and says how many that were. For once a day and not more often.
+    pub fn tidy(&self) -> Result<usize> {
+        let (now, all) = (now()?, &self.0);
+        let mut known = lock(&all.open);
+        let mut gone = vec![];
+        for p in known.places.values() {
+            let over = |a: &About| a.paid.as_ref().is_some_and(|p| now > p.plan().gone);
+            p.change(|a| {
+                let yes = over(a);
+                if let Some(p) = &mut a.paid {
+                    p.over = if yes { p.over.saturating_add(1) } else { 0 };
+                }
+                Ok(())
+            })?;
+            if lock(&p.about).paid.as_ref().is_some_and(|p| p.over >= SURE) {
+                gone.push(p.clone());
+            }
+        }
+        for p in &gone {
+            let (ids, bought) = {
+                let a = lock(&p.about);
+                let ids: Vec<Name> = a.old.iter().map(|o| o.0).chain(a.next).chain([a.id]).collect();
+                (ids, a.paid.as_ref().map_or(0, |p| p.bought))
+            };
+            fs::create_dir_all(all.root.join("was"))?;
+            for id in &ids {
+                write_whole(&all.root.join("was").join(hex(id)), bought.to_string().as_bytes())?;
+            }
+            let away = p.folder.with_extension("gone");
+            fs::rename(&p.folder, &away)?; // from here on it is gone, and the next start removes what is left
+            known.places.remove(&p.folder);
+            ids.iter().for_each(|id| _ = known.ids.remove(id));
+            fs::remove_dir_all(away)?;
+        }
+        Ok(gone.len())
+    }
+}
+
+impl All {
+    fn many(&self) -> usize {
+        lock(&self.open).places.len()
+    }
+
+    fn till(&self) -> Result<&Till> {
+        self.till.as_ref().ok_or_else(|| Fail::Host("doesn't sell plans".into()))
+    }
+
+    /// How many plans a key had bought whose place is gone.
+    fn was(&self, id: &Name) -> u32 {
+        let n = fs::read_to_string(self.root.join("was").join(hex(id)));
+        n.ok().and_then(|n| n.trim().parse().ok()).unwrap_or(0)
+    }
+
+    /// Makes a place, and `known` is held until it is there.
+    fn make(&self, known: &mut Known, about: About) -> Result<()> {
+        let mut name = [0; 16];
+        random(&mut name);
+        let folder = self.root.join("places").join(hex(&name));
+        let half = folder.with_extension("new");
+        fs::create_dir(&half)?;
+        write_whole(&half.join("place"), &about.write())?;
+        fs::rename(&half, &folder)?;
+        sync_folder(&self.root.join("places"))?;
+        known.add(Arc::new(Place { folder, about: Mutex::new(about), disk: Mutex::new(None) }));
+        Ok(())
     }
 }
 
@@ -302,6 +489,9 @@ impl Guest {
             }
             May::Old => return Err(Fail::Closed("has these files under a later key by now".into())),
         }
+        if lock(&p.about).paid.as_ref().is_some_and(|p| now().is_ok_and(|n| n > p.plan().writes)) {
+            return Err(Fail::Closed("takes nothing new, since the plan is over".into()));
+        }
         p.disk()
     }
 
@@ -321,17 +511,8 @@ impl Guest {
                 )),
                 Err(e) => return Err(e.into()),
             };
-        let mut name = [0; 16];
-        random(&mut name);
-        let folder = self.all.root.join("places").join(hex(&name));
-        let half = folder.with_extension("new");
-        fs::create_dir(&half)?;
-        let about = About { word: hash, id: self.id, next: None, old: vec![], limit };
-        write_whole(&half.join("place"), &about.write())?;
-        fs::rename(&half, &folder)?;
-        sync_folder(&self.all.root.join("places"))?;
+        self.all.make(&mut known, About { word: hash, id: self.id, next: None, old: vec![], limit, paid: None })?;
         // From here on the place is there. If it stops now, the word is crossed out at the next start.
-        known.add(Arc::new(Place { folder, about: Mutex::new(about), disk: Mutex::new(None) }));
         match fs::remove_file(&file) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
             _ => {} // or somebody has crossed it out in this moment
@@ -349,11 +530,70 @@ impl Host for Guest {
         let p = self.place()?;
         let may = p.may(&self.id)?;
         let next = (may == May::All).then(|| lock(&p.about).next.is_some());
-        Ok(Room { next, ..p.disk()?.how()? })
+        let plan = lock(&p.about).paid.as_ref().map(Paid::plan);
+        Ok(Room { next, plan, ..p.disk()?.how()? })
     }
 
     fn let_in(&self, word: &Word) -> Result<Room> {
         self.open_new(word)?;
+        self.how()
+    }
+
+    fn plans(&self) -> Result<Shop> {
+        let till = self.all.till()?;
+        let bought = match self.place() {
+            Ok(p) => lock(&p.about).paid.as_ref().map_or(0, |p| p.bought),
+            Err(_) => self.all.was(&self.id),
+        };
+        Ok(Shop { page: till.page.clone(), room: till.limit, bought, list: till.list(self.all.many())? })
+    }
+
+    /// The shop crosses a code out before anything is written here. If this stops in between, the same code comes again, and the shop gives the same
+    /// answer to whoever has this key.
+    fn redeem(&self, code: &Code) -> Result<Room> {
+        let (till, now, hash) = (self.all.till()?, now()?, sha256(code));
+        let place = self.place().ok();
+        let mut paid = match &place {
+            None if self.all.many() >= till.places => {
+                return Err(Fail::Host(
+                    "has no place left at the moment. Your code stays good until one is free".into(),
+                ));
+            }
+            None => Paid { until: now, bought: self.all.was(&self.id), ..Paid::default() },
+            Some(p) => {
+                if p.may(&self.id)? == May::Old {
+                    return Err(Fail::Closed("has these files under a later key by now".into()));
+                }
+                let paid = lock(&p.about).paid.clone();
+                paid.ok_or_else(|| Fail::Host("keeps your files without an end already, so you need no plan".into()))?
+            }
+        };
+        if paid.codes.contains(&hash) {
+            return self.how();
+        }
+        if later(paid.next(now), code[0].into()) > now + AHEAD {
+            return Err(Fail::Host(
+                "can't take a plan that ends more than 15 months from now. Use the code later".into(),
+            ));
+        }
+        let whose = th("allodial-suite/v0/whose-code", &[&self.id, code]);
+        let worth = till.redeem(code, &hex(&whose[..16]))?;
+        let mut known = lock(&self.all.open);
+        match known.ids.get(&self.id).cloned() {
+            Some(p) => p.change(|a| {
+                if let Some(paid) = &mut a.paid {
+                    paid.add(hash, worth, now);
+                }
+                Ok(())
+            })?,
+            None => {
+                paid.add(hash, worth, now);
+                let limit = Some(till.limit);
+                let about = About { word: hash, id: self.id, next: None, old: vec![], limit, paid: Some(paid) };
+                self.all.make(&mut known, about)?;
+            }
+        }
+        drop(known);
         self.how()
     }
 
@@ -481,3 +721,7 @@ impl Host for Places {
         nobody()
     }
 }
+
+#[cfg(test)]
+#[path = "plans_tests.rs"]
+mod plans_tests;

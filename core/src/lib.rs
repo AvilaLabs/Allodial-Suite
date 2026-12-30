@@ -13,6 +13,7 @@ pub mod keys;
 pub mod letters;
 pub mod model;
 pub mod part;
+pub mod plan;
 pub mod qr;
 pub mod rows;
 pub mod share;

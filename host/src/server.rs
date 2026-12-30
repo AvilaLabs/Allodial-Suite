@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use suite_core::host::Host;
+use suite_core::wire::Writer;
 use suite_core::{Fail, Result};
 
 const AT_ONCE: usize = 256;
@@ -151,6 +152,16 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
         Ask::HowLanes(names) => write_how(&host.how_lanes(&names)?),
         Ask::How => write_room(&host.how()?),
         Ask::LetIn(word) => write_room(&host.let_in(&word)?),
+        Ask::Plans => {
+            let shop = host.plans()?;
+            let mut w = Writer::default();
+            w.bytes(shop.page.as_bytes());
+            w.num(shop.room);
+            w.num(shop.bought.into());
+            w.raw(&shop.list);
+            w.0
+        }
+        Ask::Redeem(code) => write_room(&host.redeem(&code)?),
         Ask::NextKey(id) => {
             host.next_key(&id)?;
             vec![]

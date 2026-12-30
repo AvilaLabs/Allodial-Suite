@@ -56,6 +56,32 @@ pub struct Room {
     pub free: Option<u64>,
     /// Whether somebody has said which key comes after the one in use. Only that one hears it, and not which it is.
     pub next: Option<bool>,
+    pub plan: Option<Plan>,
+}
+
+/// What somebody has bought from whoever runs the host.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Plan {
+    /// The last second of it.
+    pub until: u64,
+    /// When the host takes nothing new any more, and about when it lets go of everything.
+    pub writes: u64,
+    pub gone: u64,
+    /// These are the first days, and the payment isn't in a block yet.
+    pub starting: bool,
+}
+
+/// Where the plans for a host are sold.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Shop {
+    /// The address of the page.
+    pub page: String,
+    /// How much somebody with a plan can keep here.
+    pub room: u64,
+    /// How many plans this key has bought here so far. The secret for the next one is made from this number.
+    pub bought: u32,
+    /// All orders, the same for everybody, as `plan::List` reads them.
+    pub list: Vec<u8>,
 }
 
 pub trait Host: Send + Sync {
@@ -84,6 +110,14 @@ pub trait Host: Send + Sync {
     /// Has a place opened for this key with a word that is good for one.
     fn let_in(&self, _word: &[u8; 16]) -> Result<Room> {
         self.how()
+    }
+    /// Where a plan can be bought, also for a key that has no place yet.
+    fn plans(&self) -> Result<Shop> {
+        Err(Fail::Host("doesn't sell anything".into()))
+    }
+    /// Uses the code of a plan for this key, and opens a place if there is none.
+    fn redeem(&self, _code: &crate::plan::Code) -> Result<Room> {
+        Err(Fail::Host("doesn't sell anything".into()))
     }
     /// Says by its id which key comes after this one. Nobody can say another one later, so whoever steals this key can't take the place.
     fn next_key(&self, _id: &Name) -> Result<()> {

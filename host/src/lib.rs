@@ -14,11 +14,14 @@ pub mod near;
 pub mod places;
 #[cfg(unix)]
 pub mod server;
+#[cfg(unix)]
+pub mod till;
 
 use std::sync::Arc;
 use suite_core::crypto::Key;
 use suite_core::crypto::Proof;
-use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet, Shop};
+use suite_core::plan::Code;
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
 
@@ -85,6 +88,9 @@ pub enum Ask {
     How,
     LetIn([u8; 16]),
     NextKey(Name),
+    /// And these two are for a host that people pay for.
+    Plans,
+    Redeem(Code),
 }
 
 impl Ask {
@@ -158,6 +164,11 @@ impl Ask {
                 w.byte(19);
                 w.raw(id);
             }
+            Ask::Plans => w.byte(22),
+            Ask::Redeem(code) => {
+                w.byte(23);
+                w.raw(code);
+            }
         }
         w.0
     }
@@ -228,6 +239,8 @@ impl Ask {
             17 if r.is_empty() => Ask::How,
             18 => Ask::LetIn(r.0.try_into().ok()?),
             19 => Ask::NextKey(r.0.try_into().ok()?),
+            22 if r.is_empty() => Ask::Plans,
+            23 => Ask::Redeem(r.0.try_into().ok()?),
             _ => return None,
         })
     }
@@ -304,6 +317,10 @@ pub fn write_room(r: &Room) -> Vec<u8> {
         (3, r.limit),
         (4, r.free),
         (5, r.next.map(u64::from)),
+        (6, r.plan.map(|p| p.until)),
+        (7, r.plan.map(|p| p.writes)),
+        (8, r.plan.map(|p| p.gone)),
+        (9, r.plan.map(|p| p.starting.into())),
     ] {
         if let Some(n) = n {
             w.byte(kind);
@@ -324,6 +341,10 @@ pub fn read_room(b: &[u8]) -> Option<Room> {
             3 => room.limit = Some(n),
             4 => room.free = Some(n),
             5 => room.next = Some(n == 1),
+            6 => room.plan.get_or_insert_default().until = n,
+            7 => room.plan.get_or_insert_default().writes = n,
+            8 => room.plan.get_or_insert_default().gone = n,
+            9 => room.plan.get_or_insert_default().starting = n == 1,
             _ => {}
         }
     }
@@ -473,6 +494,18 @@ impl<C: Carry> Host for Far<C> {
 
     fn let_in(&self, word: &[u8; 16]) -> Result<Room> {
         sense(read_room(&self.ask(&Ask::LetIn(*word))?))
+    }
+
+    fn plans(&self) -> Result<Shop> {
+        let b = self.ask(&Ask::Plans)?;
+        let mut r = Reader(&b);
+        let page = r.bytes().and_then(|p| String::from_utf8(p.to_vec()).ok());
+        let numbers = r.num().zip(r.num().and_then(|n| n.try_into().ok()));
+        sense(page.zip(numbers).map(|(page, (room, bought))| Shop { page, room, bought, list: r.0.to_vec() }))
+    }
+
+    fn redeem(&self, code: &Code) -> Result<Room> {
+        sense(read_room(&self.ask(&Ask::Redeem(*code))?))
     }
 
     fn next_key(&self, id: &Name) -> Result<()> {

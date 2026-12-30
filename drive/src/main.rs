@@ -142,7 +142,25 @@ fn serve(folder: &Path, address: &str) -> Result<()> {
         n => println!("{n} people have a place here. For another code: allodial-drive place {}", folder.display()),
     }
     println!("Stop with Ctrl-C at any moment. Starting it again goes on where it was.");
-    guard::serve(l, Arc::new(places), door);
+    let places = Arc::new(places);
+    if places.sells() {
+        println!("Plans are sold here. `plans` in the folder says where.");
+        let places = places.clone();
+        std::thread::spawn(move || {
+            for minute in 1.. {
+                let _ = places.hear(); // whoever asks for the list is told what is wrong
+                std::thread::sleep(Duration::from_secs(60));
+                if minute % (24 * 60) == 0 {
+                    match places.tidy() {
+                        Ok(0) => {}
+                        Ok(n) => println!("{n} places were removed, since their plans ended more than 104 days ago."),
+                        Err(e) => eprintln!("What is over wasn't removed: {e}"),
+                    }
+                }
+            }
+        });
+    }
+    guard::serve(l, places, door);
     Ok(())
 }
 
