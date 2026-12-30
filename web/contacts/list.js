@@ -23,7 +23,7 @@ class List {
       const r = e.target.closest('.alc-row'); if (e.pointerType !== 'touch' || !e.isPrimary || !r) return;
       const end = () => { clearTimeout(wait); for (const n of ['pointerup', 'pointercancel']) removeEventListener(n, end); removeEventListener('pointermove', move); setTimeout(() => { this.held = undefined; }, 60); }, move = (m) => { if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 9) clearTimeout(wait); };
       this.held = false;
-      const wait = setTimeout(() => { this.held = true; if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); this.on.click(r.dataset.id, { toggle: true }); }, 420);
+      const wait = stays(() => { this.held = true; if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); this.on.click(r.dataset.id, { toggle: true }); }, 420);
       for (const n of ['pointerup', 'pointercancel']) addEventListener(n, end);
       addEventListener('pointermove', move);
     });

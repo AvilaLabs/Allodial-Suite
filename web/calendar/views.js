@@ -59,7 +59,7 @@ function track(app, el, e, o) {
   const L = [['pointermove', move], ['pointerup', up], ['pointercancel', cancel]];
   for (const [t, f] of L) el.addEventListener(t, f);
   el.addEventListener('touchmove', hush, { passive: false }); L.push(['touchmove', hush]);
-  if (touch) hold = setTimeout(begin, 380);
+  if (touch) hold = stays(begin, 380);
   app.stopDrag = () => end(false);
 }
 

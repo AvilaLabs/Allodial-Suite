@@ -76,7 +76,7 @@ class Side {
   /** A click chooses, pulling moves. */
   grab(e) {
     const c = e.target.closest('.alpdf-small'); if (!c || e.button !== 0) return; const id = c.dataset.id, all = [...this.list.children], { view } = this.app, touch = e.pointerType === 'touch';
-    let moving = false, at = null, line = null, hold = touch ? null : true; const timer = touch && setTimeout(() => { hold = true; this.mark(this.chosen.has(id) ? this.chosen : this.app.phone ? [...this.chosen, id] : [id]); navigator.vibrate?.(8); }, 380);
+    let moving = false, at = null, line = null, hold = touch ? null : true; const timer = touch && stays(() => { hold = true; this.mark(this.chosen.has(id) ? this.chosen : this.app.phone ? [...this.chosen, id] : [id]); navigator.vibrate?.(8); }, 380);
     const move = (q) => {
       if (!moving && Math.hypot(q.clientX - e.clientX, q.clientY - e.clientY) < 5) return;
       if (!hold || this.app.readonly) { if (touch) end(); return; }

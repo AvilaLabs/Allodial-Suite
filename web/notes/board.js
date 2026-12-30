@@ -273,7 +273,7 @@
       const over = () => { end.abort(); clearTimeout(hold); this.lifted = false; };
       let aside = 0; // how far the finger has pulled the card to the side, to the archive or out of it
       const settle = (gone) => { const x = aside; aside = 0; if (!x) return; this.quiet = true; c.style.translate = c.style.opacity = ''; if (gone) this.app.away([id], 'away'); else if (!this.app.still()) c.animate([{ translate: `${x}px 0` }, { translate: '0 0' }], { duration: 180, easing: EASE }); };
-      const hold = touch ? setTimeout(() => { this.lifted = true; c.classList.add('lifted'); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8); }, 380) : 0;
+      const hold = touch ? stays(() => { this.lifted = true; c.classList.add('lifted'); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8); }, 380) : 0;
       addEventListener('pointermove', (m) => {
         if (m.pointerId !== e.pointerId) return;
         const far = Math.hypot(m.clientX - at[0], m.clientY - at[1]);

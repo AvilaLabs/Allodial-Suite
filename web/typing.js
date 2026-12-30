@@ -91,6 +91,28 @@ const Hand = (() => {
   return { get on() { return on; }, get finger() { return finger.matches; }, sheet };
 })();
 
+/** Calls `f` once a finger has stayed where it is for `ms`. It is used like setTimeout, and clearTimeout ends it. A page that was busy may not have
+ *  heard yet that the finger is gone, and then a short tap would count as one that stays. So it only counts when the page has just kept up for a moment. */
+const stays = (() => {
+  let gone = 0, from = null;
+  const listen = (what, f) => addEventListener(what, f, { capture: true, passive: true });
+  listen('pointerdown', (e) => { if (e.isPrimary) from = [e.clientX, e.clientY]; });
+  listen('pointermove', (e) => { if (from && e.isPrimary && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8) { from = null; gone++; } });
+  for (const what of ['pointerup', 'pointercancel']) listen(what, () => { from = null; gone++; });
+  return (f, ms) => {
+    const began = performance.now(), n = gone;
+    let last = began, calm = 0;
+    const id = setInterval(() => {
+      const t = performance.now();
+      calm = t - last < 40 ? calm + 1 : 0;
+      last = t;
+      if (n !== gone) clearInterval(id);
+      else if (t - began >= ms - 5 && (calm > 1 || t - began > ms + 500)) { clearInterval(id); f(); }
+    }, 30);
+    return id;
+  };
+})();
+
 /** Shows the buttons `extra` in a bar as far as there is room. `rest` opens a list with all of them, and goes when none is missing.
  *  Gives a function that looks again, for when something else in the bar came or went. */
 function fitBar(bar, extra, rest) {

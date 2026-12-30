@@ -328,7 +328,7 @@ Object.assign(Sheet.prototype, {
       cancelAnimationFrame(run); if (e.button || e.target.closest('button') || !e.isPrimary) return; if (v.editing && !v.commit()) return;
       e.preventDefault(); el.setPointerCapture(e.pointerId);
       from = { x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, t: e.timeStamp, vx: 0, vy: 0, k: document.activeElement === el ? e.target.dataset?.k : null, at: Sheets.chartSpot(v.sheet.charts.get(id)) };
-      if (!from.k) hold = setTimeout(() => { from.lift = true; el.focus({ preventScroll: true }); el.classList.add('als-lifted'); }, 420);
+      if (!from.k) hold = stays(() => { from.lift = true; el.focus({ preventScroll: true }); el.classList.add('als-lifted'); }, 420);
     });
     el.addEventListener('pointermove', (e) => {
       if (!from) return;

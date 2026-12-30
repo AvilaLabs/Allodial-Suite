@@ -699,7 +699,7 @@ class View {
         const p = pull(x, y), k = !p && knob(x, y); from = [x, y];
         if (p) { const A = p[0] === 'cols' ? this.sheet.C : this.sheet.R; e.preventDefault(); start({ size: p[0], p: p[1], at: p[2], was: A.sizeAt(p[1]), line: p[0] === 'cols' ? { x: g.colX(p[1]) + A.sizeAt(p[1]) } : { y: g.rowY(p[1]) + A.sizeAt(p[1]) } }, e); return; }
         if (k) { e.preventDefault(); start({ grow: k.stay, off: k.off, from }, e); }
-        press = setTimeout(() => { this.drag = null; held = performance.now(); swallow(); openMenu(e.clientX, e.clientY); }, 520); return;
+        press = stays(() => { this.drag = null; held = performance.now(); swallow(); openMenu(e.clientX, e.clientY); }, 520); return;
       } // the finger scrolls, a tap selects, and staying on a cell opens its menu
       e.preventDefault();
       if (e.button === 1) return;

@@ -30,7 +30,7 @@ Mail.ui = (() => {
       from = { x: t.screenX, y: t.screenY, target: e.target };
       // What is touched hears of the finger to the end, also when it was drawn again and isn't in the page any more.
       for (const [n, f] of all) e.target.addEventListener(n, f, { passive: false });
-      if (hold) wait = setTimeout(() => { if (from && !run && hold(from.target)) { held = true; from = null; if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } }, 450);
+      if (hold) wait = stays(() => { if (from && !run && hold(from.target)) { held = true; from = null; if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); } }, 450);
     }, { passive: true });
     const move = (e) => {
       if (held) { if (e.cancelable) e.preventDefault(); return; }

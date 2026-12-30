@@ -95,7 +95,7 @@
       const { id } = item.dataset, end = new AbortController(), o = { signal: end.signal };
       let last = e;
       const stop = () => { clearTimeout(timer); end.abort(); };
-      const timer = setTimeout(() => {
+      const timer = stays(() => {
         stop();
         if (desk.shut || !item.isConnected) return;
         this.touched = null; lifts = 1;

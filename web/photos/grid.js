@@ -174,7 +174,7 @@ class Grid {
       if (!id || e.button) return;
       this.setKeys(false);
       down = { id, x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
-      if (down.touch) held = setTimeout(() => { if (!down) return; skip = true; this.cursor = this.from = id; const i = this.index.get(id); draw = { from: i, at: i, on: !this.app.picked.has(id), was: [...this.app.picked], x: down.x, y: down.y }; this.app.pick([id], draw.on); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8); down = null; roll(); }, 420);
+      if (down.touch) held = stays(() => { if (!down) return; skip = true; this.cursor = this.from = id; const i = this.index.get(id); draw = { from: i, at: i, on: !this.app.picked.has(id), was: [...this.app.picked], x: down.x, y: down.y }; this.app.pick([id], draw.on); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8); down = null; roll(); }, 420);
     });
     addEventListener('pointermove', (e) => {
       if (!down) return;

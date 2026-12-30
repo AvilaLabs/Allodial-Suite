@@ -117,7 +117,7 @@ class Tools {
     if (kind === 'select' || TEXTUAL.has(kind)) {
       const had = kind === 'select' && this.hit(p, touch ? 12 : 4);
       if (had && !TEXTUAL.has(had.m.kind) && (this.on?.num === had.num || !touch)) { e.preventDefault(); this.pick(had); start({ kind: 'mark', o: had }); return; }
-      if (touch) { start({ kind: 'wait', had }); this.act.timer = setTimeout(() => { if (!this.act || this.act.kind !== 'wait') return; const l = this.view.letter(p.i, p.x, p.y); if (!l || l.far > 3) return; const [a, z] = this.view.word(l); this.view.select({ i: p.i, at: a }, { i: p.i, at: z }); this.act = { ...this.act, kind: 'sel', word: true }; navigator.vibrate?.(8); }, 420); return; }
+      if (touch) { start({ kind: 'wait', had }); this.act.timer = stays(() => { if (!this.act || this.act.kind !== 'wait') return; const l = this.view.letter(p.i, p.x, p.y); if (!l || l.far > 3) return; const [a, z] = this.view.word(l); this.view.select({ i: p.i, at: a }, { i: p.i, at: z }); this.act = { ...this.act, kind: 'sel', word: true }; navigator.vibrate?.(8); }, 420); return; }
       e.preventDefault();
       const now = performance.now(), again = this.click && now - this.click.t < 450 && Math.hypot(e.clientX - this.click.x, e.clientY - this.click.y) < 5 ? this.click.n % 3 + 1 : 1; this.click = { t: now, x: e.clientX, y: e.clientY, n: again };
       const l = this.view.letter(p.i, p.x, p.y);
