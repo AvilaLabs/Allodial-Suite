@@ -289,5 +289,6 @@ needs LibreOffice and uses a profile of its own.
 | `book.mjs` `merge.mjs` `axis.mjs` | Random edits, undone, saved and merged, and small files made to cost a lot |
 | `filter.mjs` `filtered.mjs` | Edits while a filter hides rows, each kind, at random and by key |
 | `typing.mjs` `kept.mjs` | What becomes of `007`, long numbers and `1-2`, and what is said about it |
+| `again.mjs` | A formula that goes down a column is read once, and that gives the same as reading each one |
 | `xlsx.mjs` `left.mjs` | Excel files and CSV there and back, bad ones, and what is said to be left out |
 | `grid.mjs` `open.mjs` `parts.mjs` `tools.mjs` `touch.mjs` `hands.mjs` | The page in a browser, by key, mouse and finger, and random commands |

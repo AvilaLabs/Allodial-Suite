@@ -152,6 +152,7 @@ class Book {
     for (const [k, v] of s.charts) sheet.charts.set(k, this.readChart(sheet, v));
     for (const kind in s.things) for (const [k, v] of s.things[kind]) sheet.things[kind].set(k, this.readThing(sheet, v));
     const cols = new Map(), irregular = !sheet.R.plain;
+    this.known = [];
     for (const r in s.cells) {
       const rid = Sheets.readName(r, ROWS), p = irregular ? sheet.R.pos(rid) : rid, row = s.cells[r];
       if (p < 0) continue;
@@ -162,8 +163,17 @@ class Book {
       }
       if (this.room < 0) throw new Error(SPREAD);
     }
+    this.known = null;
   }
   places = (id) => this.byId.get(id)?.slots;
+  /** A formula of the file. While a sheet is read, the text of one that goes down a column is there again in every row, and is read once. */
+  decode(src, cell) {
+    const here = this.known && (this.known[cell.c] ??= new Map()), had = here?.get(src);
+    if (had && cell.r >= had.lo && cell.r <= had.hi) return had;
+    const got = Sheets.decode(src, cell.sheet.id, cell.r, cell.c, this.places, this.formulas);
+    if (here && got.lo < Infinity) here.set(src, got);
+    return got;
+  }
   /** Gives a cell what the file says about it. */
   put(cell, e, f) {
     cell.f = null; cell.src = null; cell.lost = false;
@@ -173,7 +183,7 @@ class Book {
       const h = v.charCodeAt(0);
       if (h === 61) {
         const err = v.length < 12 && v[1] === '#' && Sheets.ERRORS.get(v.slice(1));
-        if (err) v = err; else if (f) { cell.f = f; cell.src = v; v = null; } else { const { f, lost } = Sheets.decode(v, cell.sheet.id, cell.r, cell.c, this.places, this.formulas); cell.f = f; cell.src = v; cell.lost = lost; v = null; }
+        if (err) v = err; else if (f) { cell.f = f; cell.src = v; v = null; } else { const { f, lost } = this.decode(v, cell); cell.f = f; cell.src = v; cell.lost = lost; v = null; }
       } else if (h === 39) v = v.slice(1);
     }
     cell.v = v ?? null;

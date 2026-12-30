@@ -341,11 +341,12 @@ function encode(f, own, r, c, places) {
 }
 const TAKE = /"(?:[^"]|"")*"?|\[([^\]"]*)\]/g;
 const ENDS = /^(?:([0-9A-Za-z]{1,20})!)?(?:(\$?)(\.|-?[\w+]+))?(?:,(\$?)(\.|-?[\w+]+))?(?::(?:(\$?)(\.|-?[\w+]+))?(?:,(\$?)(\.|-?[\w+]+))?)?$/;
-/** Reads one. `lost` in the result is true if a place it names isn't there any more. */
+/** Reads one. `lost` in the result is true if a place it names isn't there any more. The same text in the same column means the same formula
+    in the rows from `lo` to `hi`, and in no other row if `lo` is infinite. */
 function decode(src, own, r, c, places, known) {
-  if (src[1] === '!') return { f: broken(src.slice(2), 'This formula can’t be read.'), lost: false };
+  if (src[1] === '!') return { f: broken(src.slice(2), 'This formula can’t be read.'), lost: false, lo: Infinity };
   const parts = [], t = src;
-  let at = 1, lost = false, m;
+  let at = 1, lost = false, lo = 0, hi = ROWS, m;
   TAKE.lastIndex = 1;
   while ((m = TAKE.exec(t))) {
     if (m[1] === undefined) continue;
@@ -353,16 +354,17 @@ function decode(src, own, r, c, places, known) {
     at = TAKE.lastIndex;
     const got = readRef(m[1], own, r, c, places);
     if (got.lost) lost = true;
+    lo = Math.max(lo, got.lo); hi = Math.min(hi, got.hi);
     parts.push(got.ref);
   }
   if (at < t.length) parts.push(t.slice(at));
   const f = make(parts.flatMap((p) => (typeof p === 'string' && /#REF!/i.test(p) ? pieces(p, 0, 0, () => null) : [p])), known);
-  return f.wrong ? { f: broken(textOf(f, r, c, () => null).slice(1), f.wrong), lost: false } : { f, lost };
+  return f.wrong ? { f: broken(textOf(f, r, c, () => null).slice(1), f.wrong), lost: false, lo: Infinity } : { f, lost, lo: lost ? Infinity : lo, hi };
 }
 const GONE = { k: 'gone', s: null };
 function readRef(s, own, r, c, places) {
   const m = ENDS.exec(s), at = m && places(m[1] ?? own);
-  if (!at) return { ref: GONE, lost: true };
+  if (!at) return { ref: GONE, lost: true, lo: Infinity };
   const sheet = m[1] ?? null, two = s.includes(':');
   const get = (t, axis, me, up) => {
     if (t === '.') return me;
@@ -372,24 +374,28 @@ function readRef(s, own, r, c, places) {
     if (!live) lost = true;
     return live ? i : two ? (up ? i - 1 : i) : NaN;
   };
-  let lost = false, k = 'cell', c1 = 0, c2 = COLS - 1, r1 = 0, r2 = ROWS - 1;
+  // A row that is named without a $ is as far from each cell as its number says, so the same text means something else in every row.
+  const any = (t, abs) => t === undefined || t === '.' || abs;
+  let lost = false, lo = any(m[5], m[4]) && any(m[9], m[8]) ? 0 : Infinity, hi = ROWS, k = 'cell', c1 = 0, c2 = COLS - 1, r1 = 0, r2 = ROWS - 1;
   if (two) k = m[3] === undefined ? 'rows' : m[5] === undefined ? 'cols' : 'range';
   if (m[3] !== undefined) c1 = get(m[3], at.cols, c, false);
   if (m[5] !== undefined) r1 = get(m[5], at.rows, r, false);
-  if (!two) { if (m[3] === undefined || m[5] === undefined) return { ref: GONE, lost: true }; c2 = c1; r2 = r1; }
+  if (!two) { if (m[3] === undefined || m[5] === undefined) return { ref: GONE, lost: true, lo: Infinity }; c2 = c1; r2 = r1; }
   else {
-    if ((m[3] === undefined) !== (m[7] === undefined) || (m[5] === undefined) !== (m[9] === undefined)) return { ref: GONE, lost: true };
+    if ((m[3] === undefined) !== (m[7] === undefined) || (m[5] === undefined) !== (m[9] === undefined)) return { ref: GONE, lost: true, lo: Infinity };
     if (m[7] !== undefined) c2 = get(m[7], at.cols, c, true);
     if (m[9] !== undefined) r2 = get(m[9], at.rows, r, true);
+    // From the fixed end on, the other one is always on the same side of it.
+    if (r1 > r2) lo = Infinity; else if (m[4] && !m[8]) lo = Math.max(lo, r1); else if (m[8] && !m[4]) hi = r2;
     // Ends that a sort has turned around still mean the cells between them.
     if (r1 > r2 && !lost) [r1, r2] = [r2, r1];
     if (c1 > c2 && !lost) [c1, c2] = [c2, c1];
   }
-  if (!(r1 <= r2 && c1 <= c2 && inside(r1, c1) && inside(r2, c2))) return { ref: GONE, lost: true };
+  if (!(r1 <= r2 && c1 <= c2 && inside(r1, c1) && inside(r2, c2))) return { ref: GONE, lost: true, lo: Infinity };
   const R1 = k === 'cols' || !!m[4], C1 = k === 'rows' || !!m[2], R2 = k === 'cols' || !!m[8], C2 = k === 'rows' || !!m[6];
   const ref = { k, s: sheet, r1: R1 ? r1 : r1 - r, R1, c1: C1 ? c1 : c1 - c, C1 };
   if (two) Object.assign(ref, { r2: R2 ? r2 : r2 - r, R2, c2: C2 ? c2 : c2 - c, C2 });
-  return { ref, lost };
+  return { ref, lost, lo, hi };
 }
 
 /** Pieces from the way Google Sheets writes formulas to the clipboard, R[-1]C[0]*2. */

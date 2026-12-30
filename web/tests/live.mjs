@@ -32,7 +32,7 @@ export async function live(name, port, steps) {
   console.log(`== ${name}: ${bad} bad\n${out.join('\n')}\nerrors: ${w.errors.length ? w.errors.slice(0, 8).join('\n  ') : 'none'}`);
   bad += w.errors.length;
   end();
-  await sleep(500); rmSync(dir, { recursive: true, force: true });
+  await sleep(500); try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} // the browser may still write its last files
   process.exit(bad ? 1 : 0);
 }
 async function browser(w, procs, port, old, more = []) {
