@@ -63,7 +63,7 @@ fn three_people_in_a_group() {
         std::fs::create_dir_all(root.join(name)).unwrap();
         let o = One(App::open(&root.join(name), [7; 32]).unwrap());
         o.call(&["setup", n, &at, "1", name]);
-        (0..3).for_each(|_| drop(o.call(&["approve"])));
+        (0..5).for_each(|_| drop(o.call(&["approve"])));
         o
     });
     // Ana is connected with both. To each of them she is contact 1.
