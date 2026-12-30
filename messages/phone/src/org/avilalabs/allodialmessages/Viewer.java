@@ -107,7 +107,7 @@ final class Viewer extends FrameLayout implements Layer {
     private Note now() { return all.get(at); }
 
     private void told() {
-        String who = now().mine ? "You" : talk.name();
+        String who = talk.who(now());
         says.setText(who + ", " + Talk.full(on, now().at));
         stage.setContentDescription("Picture " + (at + 1) + " of " + all.size() + ", from " + (now().mine ? "you" : who) + ", " + Talk.full(on, now().at));
     }

@@ -248,6 +248,24 @@ pub fn among(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, begins: bool) {
     });
 }
 
+/// Who was meant to get a message, and when we heard that they have it.
+pub fn delivered(j: &mut Json, p: &Phone, c: &Contact, e: &Entry) {
+    let (n, Some(a), Some(w)) = (c.n, &e.among, p.crowd(c.n)) else { return };
+    j.list("people", |j| {
+        for m in w.meant(e) {
+            j.object(|j| {
+                j.put("name", &name(p, n, &m));
+                if let Some(k) = p.name_of(n, &m).1 {
+                    j.num("n", k);
+                }
+                if let Some(at) = a.had.get(&m) {
+                    j.num("at", at);
+                }
+            });
+        }
+    });
+}
+
 /// What the list of conversations has for a group.
 pub fn row(j: &mut Json, p: &Phone, c: &Contact) {
     j.flag("group", true);
@@ -307,16 +325,16 @@ pub fn invitations(j: &mut Json, p: &Phone) {
     });
 }
 
-/// How many of the unread in a chat are invitations that stand in the list by themselves.
-pub fn counted_apart(p: &Phone, c: &Contact) -> u32 {
+/// How many of the unread in a chat are invitations. Each has a row of its own until it is answered, and after that
+/// there is nothing left to read.
+pub fn counted_apart(c: &Contact) -> u32 {
     if c.crowd.is_some() || c.unread == 0 {
         return 0;
     }
     let mut theirs: Vec<&Entry> = c.log.values().filter(|e| !e.mine && !e.hidden()).collect();
     theirs.sort_by_key(|e| std::cmp::Reverse(e.place()));
     let apart = theirs.iter().take(c.unread as usize);
-    apart.filter(|e| !e.played && matches!(e.what(), Some(What::Invite { group, .. }) if !joined(p, group))).count()
-        as u32
+    apart.filter(|e| matches!(e.what(), Some(What::Invite { .. }))).count() as u32
 }
 
 /// The group's picture, named by what is in it.

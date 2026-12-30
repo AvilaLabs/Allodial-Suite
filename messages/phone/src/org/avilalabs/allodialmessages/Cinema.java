@@ -67,7 +67,7 @@ final class Cinema extends FrameLayout implements Layer {
         top = Look.row(on);
         int one = Look.dp(on, 48);
         top.addView(Look.button(on, R.drawable.i_close, -1, "Close", this::close), new LinearLayout.LayoutParams(one, one));
-        android.widget.TextView says = Look.weight(Look.text(on, (n.mine ? "You" : talk.name()) + ", " + Talk.full(on, n.at), 15, R.color.main), 500);
+        android.widget.TextView says = Look.weight(Look.text(on, talk.who(n) + ", " + Talk.full(on, n.at), 15, R.color.main), 500);
         says.setTextColor(-1);
         says.setGravity(Gravity.CENTER);
         top.addView(says, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));

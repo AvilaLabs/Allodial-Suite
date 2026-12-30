@@ -42,6 +42,11 @@ final class Line extends ViewGroup {
     private Note card;
 
     private StaticLayout head, note, late, quote;
+    /** In a group: the name over the first of somebody's messages, and their face beside the last. */
+    private StaticLayout name;
+    private Face who;
+    private TextPaint color;
+    private float nameY;
     private boolean quoteMine;
     private String said = "", was = "";
     private float quoteY, bodyY, saidY, noteY, lateY;
@@ -107,7 +112,10 @@ final class Line extends ViewGroup {
 
     private int side() { return dp(16); }
 
-    private int most() { return Math.min(dp(480), Math.round((getWidth() > 0 ? getWidth() : talk.width()) * .76f)); }
+    /** Where somebody else's bubble begins. In a group their face stands in front of it. */
+    private int in() { return side() + (talk.group() ? dp(36) : 0); }
+
+    private int most() { return Math.min(dp(480), Math.round((getWidth() > 0 ? getWidth() : talk.width()) * .76f) - (talk.group() && !mine() ? dp(30) : 0)); }
 
     // -- what it shows
 
@@ -135,12 +143,29 @@ final class Line extends ViewGroup {
             quote = Ink.lay((s.isEmpty() ? "This message was deleted" : s).replace('\n', ' '), ink.quote, most() - dp(40), 2);
             quoteMine = to != null ? to.mine : n.e.optBoolean("reply_mine");
         }
+        name = null;
+        boolean theirs = talk.group() && !n.mine && note == null;
+        if (theirs && !now.above && !n.writer.isEmpty()) {
+            if (color == null) color = Ink.pen(on, 12.5f, Face.color(on, n.writer), 620);
+            color.setColor(Face.color(on, n.writer));
+            name = StaticLayout.Builder.obtain(n.writer, 0, n.writer.length(), color, Math.max(1, most())).setMaxLines(1)
+                .setEllipsize(android.text.TextUtils.TruncateAt.END).setIncludePad(false).build();
+        }
+        if (theirs && !now.below) {
+            if (who == null) {
+                who = new Face(on);
+                who.again = this::invalidate;
+            }
+            who.set(talk.writer(n));
+        } else who = null;
         View b = null;
         if (note == null) b = switch (n.kind) {
             case "file" -> n.picture() ? photos(now) : both(now, file());
             case "voice" -> voice();
             case "ask" -> n == card ? body : ask();
             case "game" -> n == card && body.getParent() == this ? body : game();
+            case "invite" -> n == card ? body : invite();
+            case "offer" -> n == card ? body : offer();
             default -> words();
         };
         card = n;
@@ -197,7 +222,10 @@ final class Line extends ViewGroup {
             case Note.HOST -> "Sent";
             default -> "Delivered";
         };
-        return s.isEmpty() ? state : s + ", " + state.toLowerCase();
+        // A group says how many of its phones have it.
+        int of = u.w.e.optInt("of"), has = u.w.e.optInt("delivered");
+        if (of > 0 && u.state != Note.WAY) state = has == 0 ? "Sent" : has < of ? "Delivered to " + has + " of " + of : "Delivered";
+        return s.isEmpty() ? state : s + ", " + state.substring(0, 1).toLowerCase() + state.substring(1);
     }
 
     private StaticLayout centre(String s, TextPaint p, int wide) {
@@ -257,6 +285,10 @@ final class Line extends ViewGroup {
             setMeasuredDimension(w, Math.round(noteY + note.getHeight() + dp(7)));
             return;
         }
+        if (name != null) {
+            nameY = y + dp(2);
+            y = nameY + name.getHeight() + dp(3);
+        }
         if (quote != null) {
             quoteY = y + dp(4);
             y = quoteY + quote.getHeight() + dp(14) + dp(5);
@@ -276,7 +308,7 @@ final class Line extends ViewGroup {
 
     @Override protected void onLayout(boolean c, int l, int t, int r, int b) {
         if (body == null) return;
-        int w = body.getMeasuredWidth(), x = mine() ? getWidth() - side() - w : side(), y = Math.round(bodyY);
+        int w = body.getMeasuredWidth(), x = mine() ? getWidth() - side() - w : in(), y = Math.round(bodyY);
         body.layout(x, y, x + w, y + body.getMeasuredHeight());
         body.setPivotX(mine() ? w : 0);
         body.setPivotY(body.getMeasuredHeight());
@@ -443,7 +475,7 @@ final class Line extends ViewGroup {
         if (note != null) lay(c, note, x, noteY);
         if (quote != null) {
             float w = Ink.wide(quote) + dp(26), h = quote.getHeight() + dp(14), s = shift();
-            float qx = mine() ? getWidth() - side() - w + s : side() + s;
+            float qx = mine() ? getWidth() - side() - w + s : in() + s;
             r.set(qx, quoteY, qx + w, quoteY + h);
             ink.stroke.setStrokeWidth(ink.d);
             ink.stroke.setColor(ink.line);
@@ -452,6 +484,15 @@ final class Line extends ViewGroup {
             ink.fill.setColor(quoteMine ? ink.accent : ink.dim);
             c.drawRoundRect(qx + dp(9), quoteY + dp(9), qx + dp(11.5f), quoteY + h - dp(9), dp(2), dp(2), ink.fill);
             lay(c, quote, qx + dp(18), quoteY + dp(7));
+        }
+        if (name != null) lay(c, name, in() + dp(12) + shift(), nameY);
+        if (who != null && body != null) {
+            int d = dp(28);
+            who.layout(0, 0, d, d);
+            c.save();
+            c.translate(side() - dp(6) + shift(), bodyY + body.getHeight() - d);
+            who.draw(c);
+            c.restore();
         }
         float b = back.now();
         if (b > dp(4) && body != null) {
@@ -509,7 +550,7 @@ final class Line extends ViewGroup {
     private void label(Canvas c, String s, float y, float shift, float a) {
         TextPaint p = ink.small;
         p.setAlpha((int) (255 * Look.clamp(a, 0, 1)));
-        c.drawText(s, mine() ? getWidth() - side() - dp(4) - p.measureText(s) + shift : side() + dp(4) + shift, y, p);
+        c.drawText(s, mine() ? getWidth() - side() - dp(4) - p.measureText(s) + shift : in() + dp(4) + shift, y, p);
         p.setAlpha(255);
     }
 
@@ -636,6 +677,12 @@ final class Line extends ViewGroup {
             talk.again(u.w.e.optBoolean("video"));
             return;
         }
+        // Their face, or their name, leads to what is known of them.
+        if (talk.group() && !mine() && body != null && (who != null && x < in() + body.getTranslationX() && y > bodyY + body.getHeight() - dp(36)
+            || name != null && y >= nameY && y < nameY + name.getHeight() && x < in() + Ink.wide(name) + dp(24))) {
+            on.push(new Member(on, talk.n, u.n.by));
+            return;
+        }
         if (u.w.e.has("before") && y > bodyY + (body == null ? 0 : body.getHeight()) && !said.isEmpty()) {
             talk.history(u.w);
             return;
@@ -666,7 +713,7 @@ final class Line extends ViewGroup {
         if (!u.head.isEmpty()) s.append(u.head).append(". ");
         Note n = u.n;
         if (n.is("note")) return s.append(n.text);
-        s.append(mine() ? "You" : talk.name()).append(": ");
+        s.append(talk.who(n)).append(": ");
         if (u.notes.length > 1) s.append(u.notes.length).append(" photos");
         else if (n.is("voice")) s.append("Voice message, ").append(Voice.time(n.e.optLong("long")));
         else if (game != null && body == game) s.append(game.says());
@@ -676,7 +723,7 @@ final class Line extends ViewGroup {
         if (!n.reply.isEmpty() && quote != null) s.append(". Reply to ").append(quote.getText());
         Note m = mark(u);
         if (!m.marks[0].isEmpty()) s.append(". You reacted with ").append(m.marks[0]);
-        if (!m.marks[1].isEmpty()) s.append(". ").append(talk.name()).append(" reacted with ").append(m.marks[1]);
+        if (!m.marks[1].isEmpty()) s.append(". ").append(talk.group() ? "Somebody else" : talk.name()).append(" reacted with ").append(m.marks[1]);
         s.append(". ").append(Talk.clock(on, n.at));
         if (!said.isEmpty() && (!talk.alone() || u.w.e.has("before"))) s.append(". ").append(talk.alone() ? "Edited" : said);
         if (talk.selecting() && talk.chosen(u)) s.append(". Selected");
@@ -779,6 +826,38 @@ final class Line extends ViewGroup {
             Look.add(c, Look.pill(on, Look.FULL, "Confirm it's me", () -> on.act(() -> Core.json("prove", talk.n, id, 1), on::fresh)), 14);
             Look.add(c, Look.pill(on, Look.PLAIN, "Not now", () -> on.command("prove", talk.n, id, 0)), 2);
         }
+        return c;
+    }
+
+    /** Somebody was asked into a group, in a conversation between two. */
+    private View invite() {
+        Note n = u.n;
+        LinearLayout c = card();
+        c.setMinimumWidth(Math.min(most(), dp(250)));
+        Look.add(c, Look.weight(Look.text(on, n.text, 16.5f, R.color.ink), 580), 0, LayoutParams.WRAP_CONTENT, 0);
+        boolean answered = n.e.optBoolean("answered");
+        Look.add(c, Look.text(on, n.mine ? "You invited " + talk.name() + " to this group." : talk.name() + " invites you to this group.", 14.5f, R.color.mid), 4,
+            LayoutParams.WRAP_CONTENT, 0);
+        if (n.mine || answered) Look.add(c, Look.text(on, n.mine ? "Invited" : "Answered", 13, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
+        else Look.add(c, Look.pill(on, Look.FULL, "See the invitation", () -> on.push(new GroupNew.Invitation(on, talk.n, n.id))), 12);
+        return c;
+    }
+
+    /** What came through a group for us alone: a way into their contacts, or into a new group. */
+    private View offer() {
+        Note n = u.n;
+        boolean group = n.e.optBoolean("group");
+        LinearLayout c = card();
+        c.setMinimumWidth(Math.min(most(), dp(250)));
+        Look.add(c, Look.text(on, n.writer + (group ? " invites you to a new group." : " wants to add you to their contacts."), 15.5f, R.color.ink), 0,
+            LayoutParams.WRAP_CONTENT, 0);
+        if (n.played) Look.add(c, Look.text(on, "Answered", 13, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
+        else Look.add(c, Look.pill(on, Look.FULL, group ? "Join" : "Add to my contacts", () -> on.act(() -> {
+            int k = group ? Core.json("group-ask", n.e.optString("letters"), on.state().optString("name")).optInt("n")
+                : Core.json("accept", n.e.optString("letters"), n.writer).optInt("n");
+            Core.run("group-no", talk.n, n.id);
+            return k;
+        }, k -> on.push(group ? new Talk(on, k) : new Person(on, k)))), 12);
         return c;
     }
 

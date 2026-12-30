@@ -45,6 +45,8 @@ final class GroupNew extends Page {
 
     private record Row(View view, Check check) { }
 
+    @Override String tag() { return to == 0 ? "new-group" : null; }
+
     @Override View make() {
         LinearLayout c = plain(to == 0 ? "Who should be in it?" : "Add people");
         next = Look.pill(on, Look.PLAIN, to == 0 ? "Next" : "Invite", this::next);

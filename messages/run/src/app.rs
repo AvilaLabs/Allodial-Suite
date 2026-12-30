@@ -908,6 +908,13 @@ impl App {
                 let c = p.contact(n).filter(|c| c.crowd.is_some()).ok_or("This isn't a group.")?;
                 Ok(object(|j| groups::page(j, &p, c)).into_bytes())
             }
+            "delivered" => {
+                let (n, id) = (a.num()?, a.id()?);
+                let p = lock(&s.phone);
+                let c = p.contact(n).filter(|c| c.crowd.is_some()).ok_or("This isn't a group.")?;
+                let e = c.entry(&id).ok_or("This message isn't here any more.")?;
+                Ok(object(|j| groups::delivered(j, &p, c, e)).into_bytes())
+            }
             "group-act" => {
                 let (n, act) = (a.num()?, a.text()?);
                 // A picture comes as it is, everything else as words.
@@ -1263,8 +1270,8 @@ fn state(i: &Inner) -> String {
                     if c.is_alone() {
                         j.flag("begun", c.begun());
                     }
-                    // An invitation that has a row of its own is counted there.
-                    j.num("unread", c.unread.saturating_sub(groups::counted_apart(&p, c)));
+                    // An invitation is counted in its own row and not in the chat.
+                    j.num("unread", c.unread.saturating_sub(groups::counted_apart(c)));
                     j.flag("coming", p.is_coming(c.n));
                     // How many of them are calls that nobody took, also those that came too late to ring.
                     if c.unread > 0 {
