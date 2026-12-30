@@ -101,7 +101,7 @@ await live('start', 7414, async (w) => {
   await sleep(2000); await a.load(); await w.until('the password goes along with the new key', async () => await h1() === 'Welcome back'); await fill(a, pass); await a.click(a.text('Open', 'dialog')); await w.until('and opens it', async () => await opened(a)() && await a.js('S.generation===1'));
   // forgetting. Without a server nothing speaks of one.
   const asks = (p, x) => p.js(`(()=>{const was=S.safe;S.safe=false;forgetHere(${x});S.safe=was;const d=[...document.querySelectorAll('dialog')].pop(),t=d.innerText;d.shut();return t})()`);
-  for (const x of [false, true]) { const t = await asks(b, x); w.check('it says that something isn’t saved yet', /isn’t saved yet is lost|isn’t is lost/.test(t) && !/server/.test(t), t); }
+  for (const x of [false, true]) { const t = await asks(b, x); w.check('it says that something isn’t saved yet', /They will be lost/.test(t) && !/server/.test(t), t); }
   await sleep(500);
   await b.js(`go('computers')`); await sleep(400); await b.js(`${b.text('Forget everything here', '#page')}.scrollIntoView()`); await b.shot('start-forget'); await b.click(b.text('Forget everything here', '#page')); await b.unwatched(() => b.click(b.text('Sign out', 'dialog'), { wait: 900 }));
   await w.until('it asks again', async () => await h1(b) === 'Private file storage');

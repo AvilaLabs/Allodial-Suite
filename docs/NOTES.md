@@ -10,6 +10,7 @@ of a program. Open `web/notes/index.html` in a browser to try it without Drive.
 | `edit.js` | every change to a note or a board, as plain functions |
 | `find.js` | which notes are shown, finding, and when a reminder is due |
 | `convert.js` | Google Keep, Markdown, HTML and text, and how pictures are made smaller |
+| `../shrink.js` | makes pictures smaller in a worker, since on a page encoding one can wait a second for the page to be idle |
 | `draw.js` | cards, lines and drawings as elements |
 | `board.js` | the cards in their columns, and moving them |
 | `writer.js` | the open note |

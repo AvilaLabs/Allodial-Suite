@@ -77,7 +77,7 @@
       this.writer?.pen?.close();
       while (this.saving || (this.dirty && !this.readonly)) { await this.save(); if (this.failed) throw new Error('Couldn’t save. Trying again in a moment.'); }
       this.shut = true;
-      this.writer?.end.abort();
+      this.writer?.end.abort(); C.rest();
       this.end.abort(); this.sizes?.disconnect(); this.view?.end();
       clearTimeout(this.alarm); clearTimeout(this.timer);
       this.root.remove();
@@ -575,6 +575,7 @@
         large ||= p.bytes.length < f.size * 0.9;
         out.push({ ...p, id: F.nameOf(p.bytes) });
       }
+      C.rest();
       if (full) this.say(`This board has reached its ${FULL / 1e6} MB limit. Use another board for more images`);
       else if (odd) this.say(odd === 1 ? 'One file isn’t a supported image' : `${odd} files aren’t supported images`);
       else if (large && !this.prefs.smaller) { this.prefer('smaller', true); this.say('Images are resized. Keep the original in Drive if you need it', null, 9000); }

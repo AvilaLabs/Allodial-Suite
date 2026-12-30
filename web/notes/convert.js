@@ -301,6 +301,26 @@ const close = (m, from) => {
   // ---- pictures ------------------------------------------------------------------------------------------------------------------------
 
   const SIDE = 1280, HEAVY = 320e3;
+  // The worker that makes pictures smaller, for as long as there is something for it to do.
+  const HERE = typeof document === 'undefined' ? '' : document.currentScript?.src, waits = new Map();
+  let hand = null, asked = 0;
+  function rest() { hand?.terminate(); hand = null; for (const ok of waits.values()) ok(null); waits.clear(); }
+  /** What the worker says. Null if there is none, or it died or says nothing, and then the page does it itself. */
+  function ask(message, over = []) {
+    if (!HERE || typeof Worker === 'undefined') return Promise.resolve(null);
+    try {
+      if (!hand) {
+        hand = new Worker(new URL('../shrink.js', HERE));
+        hand.onmessage = ({ data }) => waits.get(data.n)?.(data);
+        hand.onerror = (e) => { e.preventDefault?.(); rest(); };
+      }
+      return new Promise((ok) => {
+        const n = ++asked, late = setTimeout(rest, 20000);
+        waits.set(n, (x) => { clearTimeout(late); waits.delete(n); ok(x?.failed ? null : x); });
+        hand.postMessage({ ...message, n }, over);
+      });
+    } catch { return Promise.resolve(null); }
+  }
   /**
    * A picture as it goes into a board. It is drawn again and smaller, so it saves quickly, and where and with what it was taken
    * isn't in it any more. Gives null for what isn't a picture.
@@ -309,8 +329,10 @@ const close = (m, from) => {
     const p = F.picture(bytes);
     if (p?.type === 'image/gif' && bytes.length < 600e3) return { ...p, bytes };
     if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return p && bytes.length < 4e6 ? { ...p, bytes } : null;
+    const blob = given || new Blob([bytes], { type: p?.type || '' }), made = await ask({ blob, type: p?.type, side: SIDE, heavy: HEAVY });
+    if (made) { const q = made.bytes && F.picture(made.bytes); return q ? { ...q, bytes: made.bytes } : null; }
     let map;
-    try { map = await createImageBitmap(given || new Blob([bytes], { type: p?.type || '' })); } catch { return null; }
+    try { map = await createImageBitmap(blob); } catch { return null; }
     if (!map.width || !map.height) return null;
     const draw = (side) => {
       const k = Math.min(1, side / Math.max(map.width, map.height)), c = new OffscreenCanvas(Math.max(1, Math.round(map.width * k)), Math.max(1, Math.round(map.height * k))), g = c.getContext('2d');
@@ -484,7 +506,9 @@ const close = (m, from) => {
    * that aren't there or can't be read, and `odd` files that aren't notes. Once the pictures have `most` bytes, `over` counts those
    * that are left out. The newest notes come first, so those keep theirs. `stop` can say that no one waits for it any more.
    */
-  async function gather(files, progress = () => {}, { most = Infinity, stop = () => false } = {}) {
+  // The worker for the pictures ends with the reading.
+  async function gather(...all) { try { return await gathered(...all); } finally { rest(); } }
+  async function gathered(files, progress = () => {}, { most = Infinity, stop = () => false } = {}) {
     const all = [], out = { missed: 0, odd: 0, over: 0 }, pictures = new Map(), have = new Set(files.map((f) => f.name));
     for (const f of files) if (/^(png|jpe?g|gif|webp|bmp|heic|avif)$/.test(ending(f.name))) for (const k of [f.name, base(f.name), stem(f.name)]) if (!pictures.has(k)) pictures.set(k, f);
     let n = 0;
@@ -615,7 +639,7 @@ const close = (m, from) => {
     return zipper().zip(files, { pack: true });
   }
 
-  N.convert = { fromText, toText, toMarkdown, noteMarkdown, fromMarkdown, fromHtml, toHtml, tree, fromKeep, fromKeepHtml, shrink, fromData, linked, gather, inZip, bring, addAll, weight, spread, pictureless, boardMarkdown, boardZip, path, svgOf, PENS, SIDE, ending, stem };
+  N.convert = { fromText, toText, toMarkdown, noteMarkdown, fromMarkdown, fromHtml, toHtml, tree, fromKeep, fromKeepHtml, shrink, fromData, rest, linked, gather, inZip, bring, addAll, weight, spread, pictureless, boardMarkdown, boardZip, path, svgOf, PENS, SIDE, ending, stem };
   const one = (kind) => async (bytes, name = '') => F.write((await bring([{ name: `${name || 'Notes'}.${kind}`, get: async () => (bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)) }])).board);
   N.imports = Object.fromEntries(['zip', 'json', 'html', 'md', 'markdown', 'txt'].map((k) => [k, one(k)]));
   N.exports = { md: async (bytes) => new Blob([boardMarkdown(F.read(bytes))], { type: 'text/markdown' }), zip: async (bytes) => boardZip(F.read(bytes)) };

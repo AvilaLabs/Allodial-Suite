@@ -20,6 +20,7 @@ would tell a server where you were.
 | `given.js` | What Drive asks for without opening Photos |
 | `plan.js` | What a slide show does next, and what it loads when |
 | `unzip.js` `takeout.js` | Large zip files, and what comes out of Google Photos |
+| `../shrink.js` | Makes the small pictures in a worker, since on a page encoding one can wait a second for the page to be idle |
 | `ui.js` `library.js` `known.js` `grid.js` `editor.js` `viewer.js` `albums.js` `show.js` `bring.js` `photos.js` | What you see |
 | `photos.css` | How it looks |
 | `drive.js` | What Photos gets to see of Drive |
