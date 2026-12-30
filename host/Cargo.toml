@@ -6,6 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Only to ask how much of the disk is free, which the standard library can't.
+libc = "0.2"
 suite-calls = { path = "../calls" }
 suite-core = { path = "../core" }
 

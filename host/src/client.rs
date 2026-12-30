@@ -1,7 +1,7 @@
 //! The other end of the conversation, as the programs on your computers use it.
 
 use crate::server::{read_head, read_line};
-use crate::{refusal, Carry, Far};
+use crate::{refused, Carry, Far};
 use std::io::{BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Mutex;
@@ -24,7 +24,7 @@ pub struct Line {
 }
 
 fn trouble(e: impl std::fmt::Display) -> Fail {
-    Fail::Host(e.to_string())
+    Fail::Away(e.to_string())
 }
 
 impl Line {
@@ -40,15 +40,14 @@ impl Line {
         Ok(BufReader::new(s))
     }
 
-    fn judge(ok: bool, answer: Vec<u8>) -> Result<Vec<u8>> {
-        if ok {
-            Ok(answer)
-        } else {
-            Err(refusal(&answer))
+    fn judge(status: u16, answer: Vec<u8>) -> Result<Vec<u8>> {
+        match status {
+            200 => Ok(answer),
+            _ => Err(refused(status, &answer)),
         }
     }
 
-    fn once(c: &mut BufReader<TcpStream>, body: &[u8]) -> std::io::Result<(bool, Vec<u8>)> {
+    fn once(c: &mut BufReader<TcpStream>, body: &[u8]) -> std::io::Result<(u16, Vec<u8>)> {
         let bad = |m: &str| std::io::Error::other(m.to_string());
         let head = format!("POST / HTTP/1.1\r\nHost: host\r\nContent-Length: {}\r\n\r\n", body.len());
         c.get_mut().write_all(&[head.as_bytes(), body].concat())?;
@@ -63,7 +62,9 @@ impl Line {
         if answer.len() != len {
             return Err(bad("the answer was cut off"));
         }
-        Ok((status.starts_with("200"), answer))
+        let number =
+            status.get(..3).and_then(|n| n.parse().ok()).ok_or_else(|| bad("an answer that makes no sense"))?;
+        Ok((number, answer))
     }
 }
 
@@ -73,14 +74,14 @@ impl Carry for Line {
         // The host may have closed a connection that was quiet for long. Everything that is asked can be
         // asked twice.
         if let Some(mut c) = open.take() {
-            if let Ok((ok, answer)) = Self::once(&mut c, body) {
+            if let Ok((status, answer)) = Self::once(&mut c, body) {
                 *open = Some(c);
-                return Self::judge(ok, answer);
+                return Self::judge(status, answer);
             }
         }
         let mut c = self.connect()?;
-        let (ok, answer) = Self::once(&mut c, body).map_err(trouble)?;
+        let (status, answer) = Self::once(&mut c, body).map_err(trouble)?;
         *open = Some(c);
-        Self::judge(ok, answer)
+        Self::judge(status, answer)
     }
 }

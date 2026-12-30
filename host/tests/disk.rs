@@ -229,7 +229,7 @@ fn only_our_own_page_gets_past_the_host() {
     let host = Arc::new(DiskHost::open(&dir).unwrap());
     let beside =
         suite_host::server::Beside { path: "/mail", largest: 8, answer: Arc::new(|b| Ok([b"got ", b].concat())) };
-    std::thread::spawn(move || suite_host::server::serve_beside(l, host, None, Some(beside)));
+    std::thread::spawn(move || suite_host::server::serve_beside(l, host, None, vec![beside]));
     let ask = |path: &str, head: &str, body: &str| {
         let mut s = std::net::TcpStream::connect(at).unwrap();
         write!(s, "POST {path} HTTP/1.1\r\n{head}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
@@ -389,7 +389,45 @@ fn a_folder_from_another_version_is_refused() {
     std::fs::remove_dir_all(&dir).unwrap();
     drop(DiskHost::open(&dir).unwrap());
     drop(DiskHost::open(&dir).unwrap());
-    std::fs::write(dir.join("format"), "allodial-host 3\n").unwrap();
+    std::fs::write(dir.join("format"), "allodial-host 4\n").unwrap();
     assert!(DiskHost::open(&dir).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A piece that isn't what was stored any more counts as not there, and whoever sends it again repairs it.
+#[test]
+fn a_damaged_piece_is_noticed_and_replaced() {
+    let dir = folder("damaged");
+    for counted in [false, true] {
+        let _ = std::fs::remove_dir_all(&dir);
+        let open = || if counted { DiskHost::open_counted(&dir, None) } else { DiskHost::open(&dir) }.unwrap();
+        let h = open();
+        let (name, body) = ([0xab; 32], vec![5; 70_000]);
+        assert_eq!(h.put_piece(name, &body), Ok(Put::Stored));
+        let hex = suite_core::drive::hex(&name);
+        let file = dir.join("pieces").join(&hex[..2]).join(&hex[2..]);
+        let good = std::fs::read(&file).unwrap();
+        let used = h.how().unwrap().used;
+        let mut turned = good.clone();
+        turned[33_333] ^= 1;
+        for bad in [&turned[..], &good[..50_000], &good[..10], &[]] {
+            std::fs::write(&file, bad).unwrap();
+            assert_eq!(h.get_piece(name), Ok(None));
+            assert_eq!(h.have(&[name]), Ok(vec![Have::No]));
+            // It was only read wrongly, and the next time it is right.
+            std::fs::write(&file, &good).unwrap();
+            assert_eq!(h.get_piece(name).unwrap().unwrap(), body);
+            assert_eq!(h.have(&[name]), Ok(vec![Have::Yes]));
+            // Or it really is damaged, and nobody has read it yet.
+            std::fs::write(&file, bad).unwrap();
+            assert_eq!(h.put_piece(name, &body), Ok(Put::Stored));
+            assert_eq!(std::fs::read(&file).unwrap(), good);
+            assert_eq!(h.have(&[name]), Ok(vec![Have::Yes]));
+            assert_eq!(h.put_piece(name, b"something else"), Ok(Put::Taken));
+            std::fs::write(&file, &good).unwrap();
+        }
+        drop(h);
+        assert_eq!(open().how().unwrap().used, used);
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

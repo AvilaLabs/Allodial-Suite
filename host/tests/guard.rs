@@ -103,7 +103,7 @@ fn a_change_on_the_way_never_gets_through() {
             }
         });
         let h = guard::at(Way { address: there, ..way.clone() });
-        assert!(matches!(h.get_piece(name), Err(Fail::Host(_))), "{up} {at}");
+        assert!(matches!(h.get_piece(name), Err(Fail::Away(_))), "{up} {at}");
     }
     assert_eq!(direct.get_piece(name).unwrap().unwrap(), body);
     std::fs::remove_dir_all(p).unwrap();

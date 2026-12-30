@@ -4,7 +4,7 @@
 //! It can give out a page as well, for trying things on one computer.
 
 pub use crate::LARGEST;
-use crate::{write_blocks, write_how, write_put, Ask};
+use crate::{from_within, write_blocks, write_how, write_put, write_room, Ask};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -38,11 +38,11 @@ pub struct Beside {
 }
 
 pub fn serve(listener: TcpListener, host: Arc<dyn Host>, page: Option<Page>) {
-    serve_beside(listener, host, page, None)
+    serve_beside(listener, host, page, vec![])
 }
 
-pub fn serve_beside(listener: TcpListener, host: Arc<dyn Host>, page: Option<Page>, beside: Option<Beside>) {
-    let open = Arc::new(AtomicUsize::new(0));
+pub fn serve_beside(listener: TcpListener, host: Arc<dyn Host>, page: Option<Page>, beside: Vec<Beside>) {
+    let (open, beside) = (Arc::new(AtomicUsize::new(0)), Arc::new(beside));
     for s in listener.incoming() {
         let Ok(s) = s else {
             std::thread::sleep(Duration::from_millis(100));
@@ -54,13 +54,13 @@ pub fn serve_beside(listener: TcpListener, host: Arc<dyn Host>, page: Option<Pag
         }
         let (host, open, page, beside) = (host.clone(), open.clone(), page.clone(), beside.clone());
         std::thread::spawn(move || {
-            let _ = talk(s, &*host, page.as_ref(), beside.as_ref());
+            let _ = talk(s, &*host, page.as_ref(), &beside);
             open.fetch_sub(1, Ordering::SeqCst);
         });
     }
 }
 
-fn talk(s: TcpStream, host: &dyn Host, page: Option<&Page>, beside: Option<&Beside>) -> std::io::Result<()> {
+fn talk(s: TcpStream, host: &dyn Host, page: Option<&Page>, beside: &[Beside]) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(60)))?;
     s.set_write_timeout(Some(Duration::from_secs(60)))?;
     s.set_nodelay(true)?;
@@ -96,12 +96,36 @@ fn talk(s: TcpStream, host: &dyn Host, page: Option<&Page>, beside: Option<&Besi
 
 /// What the host answers to the body of a request, with the status of HTTP.
 pub fn reply(body: &[u8], host: &dyn Host) -> (&'static str, Vec<u8>) {
-    match Ask::read(body).map(|a| do_it(a, host)) {
-        Some(Ok(b)) => ("200 OK", b),
-        Some(Err(Fail::Host(m))) => ("409 Conflict", m.into_bytes()),
+    let r = match from_within(body) {
+        // A host that has no places is the same for every key.
+        Some((at, secret, body)) => Ask::read(body).map(|a| match host.place(&at, &secret)? {
+            Some(place) => do_it(a, &*place),
+            None => do_it(a, host),
+        }),
+        None => Ask::read(body).map(|a| do_it(a, host)),
+    };
+    let e = match r {
+        Some(Ok(b)) => return ("200 OK", b),
+        Some(Err(e)) => e,
+        None => return ("400 Bad Request", crate::UNKNOWN.into()),
+    };
+    if let Some((_, number, why)) = e.kind() {
+        return (status(number), why.into());
+    }
+    match e {
+        Fail::Host(m) => ("409 Conflict", m.into_bytes()),
         // What went wrong on this disk is nobody else's business.
-        Some(Err(_)) => ("500 Internal Server Error", b"the host has trouble with its disk".to_vec()),
-        None => ("400 Bad Request", crate::UNKNOWN.into()),
+        _ => ("500 Internal Server Error", b"the host has trouble with its disk".to_vec()),
+    }
+}
+
+fn status(number: u16) -> &'static str {
+    match number {
+        401 => "401 Unauthorized",
+        403 => "403 Forbidden",
+        421 => "421 Misdirected Request",
+        507 => "507 Insufficient Storage",
+        _ => "503 Service Unavailable",
     }
 }
 
@@ -125,6 +149,12 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
         }
         Ask::LeaveLanes(lanes, go) => host.leave_lanes(&lanes, go)?.into_iter().map(u8::from).collect(),
         Ask::HowLanes(names) => write_how(&host.how_lanes(&names)?),
+        Ask::How => write_room(&host.how()?),
+        Ask::LetIn(word) => write_room(&host.let_in(&word)?),
+        Ask::NextKey(id) => {
+            host.next_key(&id)?;
+            vec![]
+        }
     })
 }
 
@@ -157,7 +187,7 @@ enum Request<'a> {
     Beside(Vec<u8>, &'a Beside),
 }
 
-fn read_request<'a>(r: &mut impl BufRead, beside: Option<&'a Beside>) -> std::io::Result<Request<'a>> {
+fn read_request<'a>(r: &mut impl BufRead, beside: &'a [Beside]) -> std::io::Result<Request<'a>> {
     let first = read_line(r)?;
     if first.is_empty() {
         return Ok(Request::Over);
@@ -172,7 +202,7 @@ fn read_request<'a>(r: &mut impl BufRead, beside: Option<&'a Beside>) -> std::io
             Ok(read_body(r, len)?.map_or(Request::Unknown, Request::Ask))
         }
         (["POST", path, "HTTP/1.1"], Some(len)) if head.is_our_page() => {
-            match beside.filter(|b| b.path == *path && len <= b.largest) {
+            match beside.iter().find(|b| b.path == *path && len <= b.largest) {
                 Some(b) => Ok(read_body(r, len)?.map_or(Request::Unknown, |body| Request::Beside(body, b))),
                 None => Ok(Request::Unknown),
             }

@@ -105,14 +105,14 @@ fn web(folder: &Path, port: u16) -> Result<()> {
     println!("Open this in a browser:\n  http://127.0.0.1:{port}/");
     println!("What the host gets to see is in {}", folder.join("host").display());
     println!("Stop with Ctrl-C at any moment. Starting it again goes on where it was.");
-    server::serve_beside(l, host, Some(page), Some(mail()));
+    server::serve_beside(l, host, Some(page), vec![mail()]);
     Ok(())
 }
 
 fn demo(folder: &Path, port: u16) -> Result<()> {
     let (l, host, page) = host(folder, port, true)?;
     let address = l.local_addr()?.to_string();
-    std::thread::spawn(move || server::serve_beside(l, host, Some(page), Some(mail())));
+    std::thread::spawn(move || server::serve_beside(l, host, Some(page), vec![mail()]));
     let (laptop, desktop) = (folder.join("laptop"), folder.join("desktop"));
     println!("Put files in either of these and they appear in the other:");
     println!("  {}\n  {}", laptop.display(), desktop.display());
