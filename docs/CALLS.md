@@ -295,11 +295,11 @@ stops, the page says that the connection is weak, and the voice goes on.
 | 4 | none, and the camera is closed | 180 lines |
 | 5 | none | none |
 
-A single stop of the phone changes nothing. After 15 seconds without trouble it goes one step back up. If that was too early, it waits twice as long before the next try, up to two minutes. Without any picture of ours the first try comes after 3 seconds,
+A single stop of the phone changes nothing. It doesn't put off the way back either, and it doesn't end a try, since a phone that stands still for a moment every few seconds would never get its picture back then. After a long rush only the last few seconds of it count. After 15 seconds without trouble it goes one step back up. If that was too early, it waits twice as long before the next try, up to two minutes. Without any picture of ours the first try comes after 3 seconds,
 since much begins at once with a call and may be over by then. The next ones come after 12 and 48 seconds, and then every two minutes. From step 4 on the page says that the phone has too much to do and that the picture waits. The other person reads that their phone has too much to do and that the picture comes back by itself, or that their network
 is too slow for one. An older app only takes it as a camera that was turned off.
 
-Each step is written down, with the time and the reason. The hidden page with the numbers has the list below each call, and the tests on the emulator print it.
+Each step is written down, with the time, the reason, and how late the sound or the packets came at the most. The hidden page with the numbers has the list below each call, and the tests on the emulator print it.
 
 How quickly that happens, in the simulator:
 
@@ -310,8 +310,9 @@ How quickly that happens, in the simulator:
 | 0.3 s in every second, for five seconds | step 2, so there still is a picture, and all of it is back 29 s after the last stop |
 | Much too slow for 30 s | the first step after 2 to 4 s |
 | Much too slow for the first 15 s of a call, so that all pictures were given up under the rule before | the next picture 0.6 s later at the most, once the phone had recovered for 5 s. Under the rule before it took more than 25 s |
-| So slow that one picture takes a second or more, for five minutes | our picture goes once, after 9 to 19 s, and doesn't come back for a moment again and again. After the first half minute 0.4 to 1.2 % of the voice is made up. Until then it is 28 to 67 %, since the simulator lets the pictures go before the voice, which a phone doesn't |
-| Much too slow for ten minutes | 10 to 15 changes in that time. It tries to go up after 15 s, and later about every two minutes |
+| So slow that one picture takes a second or more, for five minutes | our picture goes once, after 9 to 19 s, and doesn't come back for a moment again and again. After the first half minute 0.7 to 1.3 % of the voice is made up. Until then it is 31 to 67 %, since the simulator lets the pictures go before the voice, which a phone doesn't |
+| Much too slow for the first 15 s, and after that it stands still for 0.2 s every 2.5 s | the next picture comes 0.8 s later at the most, counted from 5 s after the rush, and then all of it step by step |
+| Much too slow for ten minutes | 13 to 15 changes in that time. It tries to go up after 15 s, and later about every two minutes |
 
 **Together with the voice.** Both carry the time at which they were recorded. The picture waits if it is early. If it is late, the voice waits up to 40 ms for it and no more.
 
@@ -536,7 +537,7 @@ says nothing, and then:
 | Ordinary calls beside ours, silencing with the volume key, declining with a message, calling back, the list of calls | built, tried in an emulator with Android 15 |
 | Headphones, headsets, cars, everything that section 10 calls *written* | built, not tried |
 | The page with what a call takes, fewer pictures when the phone is warm | built, not tried |
-| The pictures give way when the phone has too much to do | built, tried in the simulator and in an emulator, which is always too slow and got to step 4. Not seen on a phone |
+| The pictures give way when the phone has too much to do | built, tried in the simulator and in an emulator, which is too slow when the laptop is busy and got to step 5. Not seen on a phone |
 | The page for a computer finds out by itself which size it manages | built. Tried with headless Brave on a laptop without video hardware that was busy with other work. With one page and somebody who sends its pictures back, 23 to 29 pictures a second, longest gap 224 ms. With two pages at once and three to five times as many programs waiting as there are processors, 14 a second at 180 lines, and gaps of up to 0.5 s |
 | A part of the phone fails and begins again | built, tried in an emulator with failures made on purpose. Not seen on a phone |
 | Somebody who only sends back what comes | built, tried between two programs and with the emulator |

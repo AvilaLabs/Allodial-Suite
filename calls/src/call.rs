@@ -648,7 +648,8 @@ impl Call {
         let was = self.strain.step();
         let other = self.strain.sent(now, pictures && begun && self.means.yields);
         if other {
-            self.note_step(now, format!("step {was} to {}, {}", self.strain.step(), self.strain.why));
+            let by = if self.strain.by > 0 { format!(", up to {} ms", self.strain.by / MS) } else { String::new() };
+            self.note_step(now, format!("step {was} to {}, {}{by}", self.strain.step(), self.strain.why));
         }
         if less {
             let lines = self.lag.lines();

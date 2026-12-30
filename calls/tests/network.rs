@@ -436,6 +436,19 @@ fn a_rush_at_the_beginning() {
     }
 }
 
+/// The camera opens again when the picture comes back, and the phone may stand still for a moment then.
+#[test]
+fn a_stop_at_the_try_does_not_end_it() {
+    let stops = (0..100).map(|k| (15 * SECOND + k * 2500 * MS, 200 * MS)).take_while(|s| s.0 < 60 * SECOND).collect();
+    let plan = Plan { slow: Some((0, 15 * SECOND, 1500.0)), stops, ..Plan::new(5e6, 40 * MS) };
+    let (w, all) = steps(plan, 60);
+    let gap = without(&w, 20 * SECOND, 60 * SECOND);
+    println!("{gap} ms without a picture from 20 s on, {all:?}, {:#?}", w.phones[0].call.story());
+    assert!(gap < 5000, "{gap}");
+    // All of it comes back, since the same stops are no reason to give way in the first place.
+    assert!(all.last().is_some_and(|s| s.1 < 3), "{all:?}");
+}
+
 /// One that is really too slow doesn't show a picture, take it away, and show it again every few seconds.
 #[test]
 fn a_phone_that_is_always_too_slow_does_not_swing() {

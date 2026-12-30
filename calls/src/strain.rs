@@ -33,13 +33,17 @@ struct Late {
     at: Time,
     /// When it was last late.
     last: Time,
+    /// The longest one since the last step, beyond what is usual.
+    longest: Time,
 }
 
 impl Late {
     fn add(&mut self, now: Time, late: Time) {
         let again = self.last > 0 && now.saturating_sub(late) < self.last + SECOND;
-        self.much = self.now(now) + late.min(if again { 2 * MUCH } else { ONE });
+        // No more than some seconds of it are kept. After the last step it would add up, and what is long over would keep the picture away.
+        self.much = (self.now(now) + late.min(if again { 2 * MUCH } else { ONE })).min(2 * MUCH);
         self.at = now;
+        self.longest = self.longest.max(late);
         if late > 0 {
             self.last = now;
         }
@@ -59,6 +63,8 @@ pub struct Strain {
     changes: u32,
     /// Why it changed the last time.
     pub why: &'static str,
+    /// How late it came at the most, if that was the reason.
+    pub by: Time,
     since: Time,
     rest: Time,
     /// When it last went back up, and whether that has been too early already. Several steps down after one try count once.
@@ -85,6 +91,7 @@ impl Default for Strain {
             most: 0,
             changes: 0,
             why: "",
+            by: 0,
             since: 0,
             rest: REST,
             rose: 0,
@@ -132,12 +139,12 @@ impl Strain {
         let gap = self.sent.replace(now).map_or(0, |s| now.saturating_sub(s + 60 * MS + self.slack));
         self.out.add(now, gap);
         let was = self.step;
-        let (much, what) = [
+        let (much, what, longest) = [
             (&self.voice, "the microphone came late"),
             (&self.ear, "the speaker came late"),
             (&self.out, "packets went out late"),
         ]
-        .map(|(l, what)| (l.now(now), what))
+        .map(|(l, what)| (l.now(now), what, l.longest))
         .into_iter()
         .max_by_key(|x| x.0)
         .unwrap_or_default();
@@ -146,7 +153,10 @@ impl Strain {
         let near = |t: Time| t > 0 && now < t + 5 * SECOND;
         let tries = near(self.rose) || self.step > 0 && near(self.since);
         let limit = match self.step {
-            _ if near(self.rose) => MUCH / 3,
+            // The small picture may stay for longer, since the camera opens then, which can take a few stops.
+            3 | 4 if near(self.rose) => MUCH,
+            // More than a single stop.
+            _ if near(self.rose) => ONE,
             1 if tries => MUCH / 3,
             _ if tries => MUCH * 3 / 4,
             _ => MUCH,
@@ -156,7 +166,7 @@ impl Strain {
         let lasts = tries || now >= self.bad + LASTS && now < last + SECOND;
         if !pictures {
             // There is nothing that could give way.
-            (self.step, self.rest, self.why) = (0, REST, "there are no pictures");
+            (self.step, self.rest, self.why, self.by) = (0, REST, "there are no pictures", 0);
             self.clear();
         } else if now < self.since + SETTLES {
             self.clear();
@@ -164,14 +174,18 @@ impl Strain {
             if self.rose > 0 && now < self.rose + self.rest && !self.early {
                 (self.rest, self.early) = ((self.rest * 2).min(REST_MOST), true);
             }
-            (self.step, self.since, self.why) = (self.step + 1, now, what);
+            (self.step, self.since, self.why, self.by) = (self.step + 1, now, what, longest);
             self.clear();
-        } else if much > MUCH / 4 {
-            // Not good enough for more.
+        } else if much > ONE {
+            // Not good enough for more. A single stop is no reason to stay down, since it is none to go down either. Otherwise a phone that
+            // often stands still for a moment would never get its picture back.
             self.since = self.since.max(now.saturating_sub(self.rest() / 2));
         } else if self.step > 0 && now > self.since + self.rest() {
             (self.step, self.since, self.rose, self.early) = (self.step - 1, now, now, false);
-            self.why = "it went well";
+            (self.why, self.by) = ("it went well", 0);
+            for l in [&mut self.voice, &mut self.ear, &mut self.out] {
+                l.longest = 0;
+            }
         }
         self.most = self.most.max(self.step);
         self.changes += u32::from(self.step != was);
@@ -188,7 +202,9 @@ impl Strain {
     }
 
     fn clear(&mut self) {
-        (self.voice.much, self.ear.much, self.out.much) = (0, 0, 0);
+        for l in [&mut self.voice, &mut self.ear, &mut self.out] {
+            (l.much, l.longest) = (0, 0);
+        }
     }
 
     /// 0 if all is well, and up to 5.
@@ -280,6 +296,30 @@ mod tests {
         }
         assert!(times.len() < 14, "{times:?}");
         assert!(times.windows(2).last().is_some_and(|w| w[1] - w[0] > 60), "{times:?}");
+    }
+
+    #[test]
+    fn one_that_often_stands_still_for_a_moment() {
+        // As long as here it is no reason to go down, so it may not keep the picture away either.
+        let mut s = Strain::default();
+        run(&mut s, 10, 12, 40 * MS, 400 * MS, true);
+        assert_eq!(s.step(), 5);
+        let mut all = vec![];
+        for k in 0..60 {
+            all.extend(run(&mut s, 22 + k * 3, 1, 40 * MS, 200 * MS, true));
+            all.extend(run(&mut s, 23 + k * 3, 2, 40 * MS, 0, true));
+        }
+        assert!(all[20] < 4 && all.last() == Some(&0), "{all:?}");
+    }
+
+    #[test]
+    fn a_long_rush_does_not_count_for_long() {
+        let mut s = Strain::default();
+        run(&mut s, 10, 200, 40 * MS, 600 * MS, true);
+        assert_eq!(s.step(), 5);
+        // The tries were two minutes apart by then, and no more than that is waited.
+        let all = run(&mut s, 210, 200, 40 * MS, 0, true);
+        assert!(all[130] < 5, "{all:?}");
     }
 
     #[test]
