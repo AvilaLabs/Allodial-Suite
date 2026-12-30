@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- There is no permission for the internet here, so nothing that is typed can leave the phone, whatever the code says. The only one is for how
-     strong the short buzz under a key is. The keyboard is there before the phone is unlocked for the first time, since the password is typed then. -->
+<!-- There is no permission for the internet here, so Android lets this app open no connection, whatever the code says. What Android doesn't stop is
+     an app that hands something to another one. This one gives what is typed only to the app that somebody types in, and that is up to the code.
+     The only permission is for how strong the short buzz under a key is. The keyboard is there before the phone is unlocked for the first
+     time, since the password is typed then. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.avilalabs.allodialkeyboard">
     <uses-permission android:name="android.permission.VIBRATE" />
     <application

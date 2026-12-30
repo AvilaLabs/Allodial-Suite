@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{sha256, Proof as Remover};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
+use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::device::{Answer, Request, SoftDevice};
@@ -636,7 +636,7 @@ fn storms() {
 #[test]
 fn replaced_twice_during_a_game() {
     let old = Games { kinds: 9, toss: true };
-    for (seed, games) in [(881, ALL), (1114, ALL), (1859, old), (2003, old)] {
+    for (seed, games) in [(3221, ALL), (3376, ALL), (1859, old), (2003, old)] {
         assert!(storm(seed, true, games) > 0, "{seed}: this isn't the storm that it was");
     }
 }

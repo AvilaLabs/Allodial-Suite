@@ -82,26 +82,94 @@ pub fn from_password(password: &str, salt: &[u8; 16], rounds: u32) -> Key {
     pbkdf2(password.as_bytes(), salt, rounds)[..32].try_into().expect("half")
 }
 
-/// The everyday key for a context. Every step is hardened, so it only takes private keys.
-pub fn everyday(seed: &[u8; 64], identity: u32, generation: u32, context: &str) -> Key {
-    let h = th("authority/v0/context", &[context.as_bytes()]);
-    let words = h[..16].chunks(4).map(|c| u32::from_be_bytes(c.try_into().expect("four")) & !HARD);
+/// The private key and the chain code at a path from the seed, as BIP32 has it. Only `for_messages` gives a chain code to anybody.
+fn derive(seed: &[u8; 64], path: impl IntoIterator<Item = u32>) -> (SecretKey, Key) {
     let i = hmac512(b"Bitcoin seed", &[seed]);
     let mut key = SecretKey::from_slice(&i[..32]).expect("fails once in 2^127");
     let mut chain: [u8; 32] = i[32..].try_into().expect("half");
-    for step in [PURPOSE, identity, 1, generation].into_iter().chain(words) {
-        let i = hmac512(&chain, &[&[0], &key.secret_bytes(), &(step | HARD).to_be_bytes()]);
+    for step in path {
+        let i = if step >= HARD {
+            hmac512(&chain, &[&[0], &key.secret_bytes(), &step.to_be_bytes()])
+        } else {
+            let public = key.public_key(&Secp256k1::signing_only()).serialize();
+            hmac512(&chain, &[&public, &step.to_be_bytes()])
+        };
         let add = Scalar::from_be_bytes(i[..32].try_into().expect("half")).expect("fails once in 2^127");
         key = key.add_tweak(&add).expect("fails once in 2^256");
         chain = i[32..].try_into().expect("half");
     }
-    key.secret_bytes()
+    (key, chain)
+}
+
+/// The four steps that stand for a context.
+fn context_steps(context: &str) -> [u32; 4] {
+    let h = th("authority/v0/context", &[context.as_bytes()]);
+    std::array::from_fn(|i| u32::from_be_bytes(h[4 * i..4 * i + 4].try_into().expect("four")) & !HARD)
+}
+
+/// The everyday key for a context. Every step is hardened, so it only takes private keys.
+pub fn everyday(seed: &[u8; 64], identity: u32, generation: u32, context: &str) -> Key {
+    let path = [PURPOSE, identity, 1, generation].into_iter().chain(context_steps(context));
+    derive(seed, path.map(|s| s | HARD)).0.secret_bytes()
+}
+
+/// What Allodial Key calls the mark of a seed: the first 8 bytes of a public key of it that nothing else uses. It is no secret, and
+/// two apps can tell by it if they have the same key.
+pub fn mark(seed: &[u8; 64]) -> [u8; 8] {
+    let path = [PURPOSE | HARD, HARD, HARD].into_iter().chain(context_steps("allodial-key.mark"));
+    let key = derive(seed, path).0.x_only_public_key(&Secp256k1::signing_only()).0;
+    key.serialize()[..8].try_into().expect("eight")
+}
+
+/// What the drawing of a key is made from (web/keymark.js). It comes from the mark alone, so whoever has the mark can draw it.
+pub fn drawing(mark: &[u8; 8]) -> [u8; 16] {
+    th("allodial-suite/v0/drawing", &[mark])[..16].try_into().expect("half")
+}
+
+/// "CHAT" and "SEAL" in ASCII decimal, the wallets that Messages has in the tree of the key (messages/src/tree.rs).
+const CHAT: u32 = 67_726_584;
+const SEAL: u32 = 83_696_576;
+
+/// All that Messages gets from a key that another app was opened with.
+///
+/// The steps under the owner branch aren't hardened. Whoever has the watch-only key, its chain code and the private owner key of any
+/// one context can work out the private key of the whole branch. So no private owner key may ever be in here or beside it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Messages {
+    /// The public key and the chain code of the owner branch.
+    pub watch: ([u8; 33], Key),
+    /// The private key and the chain code of generation 0 of the everyday keys. Every step above and below is hardened.
+    pub branch: (Key, Key),
+    /// The public key that old messages are sealed for.
+    pub seal: Key,
+}
+
+pub(crate) fn for_messages(seed: &[u8; 64]) -> Messages {
+    let secp = Secp256k1::signing_only();
+    let (owner, owner_chain) = derive(seed, [PURPOSE, CHAT, 0].map(|s| s | HARD));
+    let (branch, branch_chain) = derive(seed, [PURPOSE, CHAT, 1, 0].map(|s| s | HARD));
+    Messages {
+        watch: (owner.public_key(&secp).serialize(), owner_chain),
+        branch: (branch.secret_bytes(), branch_chain),
+        seal: old_messages(seed).x_only_public_key(&secp).0.serialize(),
+    }
+}
+
+/// What opens old messages. Only its public half goes to an app.
+fn old_messages(seed: &[u8; 64]) -> SecretKey {
+    let path = [PURPOSE, SEAL, 1, 0].into_iter().chain(context_steps("chat/old"));
+    derive(seed, path.map(|s| s | HARD)).0
+}
+
+/// The key that Drive encrypts with, and its number.
+pub(crate) fn for_drive(seed: &[u8; 64], generation: u32) -> Numbered {
+    (generation, encryption_key(&everyday(seed, 0, generation, CONTEXT)))
 }
 
 /// The keys from words, for each generation up to `newest`. The oldest is first.
 pub fn from_words(words: &str, newest: u32) -> Result<Vec<Numbered>, String> {
     let seed = seed(words)?;
-    Ok((0..=newest).map(|g| (g, encryption_key(&everyday(&seed, 0, g, CONTEXT)))).collect())
+    Ok((0..=newest).map(|g| for_drive(&seed, g)).collect())
 }
 
 fn encryption_key(everyday: &Key) -> Key {
@@ -136,7 +204,13 @@ fn new_words(random: &[u8; 16]) -> String {
     let sum = u128::from(crypto::sha256(random)[0] >> 4);
     let list: Vec<&str> = WORDS.split_whitespace().collect();
     // 128 bits and 4 more to check them, 11 for each word.
-    let word = |i: u32| if i < 11 { (all >> (117 - 11 * i)) & 2047 } else { (all & 127) << 4 | sum };
+    let word = |i: u32| {
+        if i < 11 {
+            (all >> (117 - 11 * i)) & 2047
+        } else {
+            (all & 127) << 4 | sum
+        }
+    };
     (0..12).map(|i| list[word(i) as usize]).collect::<Vec<_>>().join(" ")
 }
 
@@ -187,6 +261,94 @@ mod tests {
         ] {
             let k = SecretKey::from_slice(&everyday(&s, identity, 0, "shop.example")).unwrap();
             assert_eq!(hex(&k.x_only_public_key(&secp).0.serialize()), want);
+        }
+    }
+
+    /// Against what Allodial Key's own code gives (host/authority/keys.py there).
+    #[test]
+    fn same_marks_as_allodial_key() {
+        let other = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+        for (words, want, drawn) in [
+            (ABOUT, "0b64ebfc287ba56f", "2e34986266b3855a7b297d6c5bfb2763"),
+            (other, "3b32e028bdeeb6c5", "194072edd49d7aaa9e1a9893e1633828"),
+        ] {
+            let m = mark(&seed(words).unwrap());
+            assert_eq!((hex(&m), hex(&drawing(&m))), (want.into(), drawn.into()));
+        }
+    }
+
+    /// Goes up from what may be the private owner key of a context to the private key of the owner branch, with nothing but the
+    /// watch-only key and its chain code. This is why no such key may be in a part.
+    fn climbs(watch: &([u8; 33], Key), leaf: &[u8], context: &str) -> Option<SecretKey> {
+        let secp = Secp256k1::new();
+        let (mut point, mut chain, mut tweaks) = (PublicKey::from_slice(&watch.0).unwrap(), watch.1, vec![]);
+        for step in context_steps(context) {
+            let i = hmac512(&chain, &[&point.serialize(), &step.to_be_bytes()]);
+            let add = SecretKey::from_slice(&i[..32]).unwrap();
+            point = point.add_exp_tweak(&secp, &add.into()).unwrap();
+            chain = i[32..].try_into().unwrap();
+            tweaks.push(add);
+        }
+        // The public half has one sign only, so both are tried.
+        let leaf = SecretKey::from_slice(leaf).ok()?;
+        [leaf, leaf.negate()].into_iter().find_map(|k| {
+            let up = tweaks.iter().try_fold(k, |k, t| k.add_tweak(&t.negate().into())).ok()?;
+            (up.public_key(&secp).serialize() == watch.0).then_some(up)
+        })
+    }
+
+    #[test]
+    fn a_part_has_only_its_fields_and_leads_nowhere_else() {
+        let (seed, secp) = (seed(ABOUT).unwrap(), Secp256k1::signing_only());
+        let (m, d) = (crate::part::for_messages(&seed), crate::part::for_drive(&seed));
+        let parts = for_messages(&seed);
+        let first = [&[1][..], &mark(&seed)].concat();
+        let fields = [&parts.watch.0[..], &parts.watch.1, &parts.branch.0, &parts.branch.1, &parts.seal].concat();
+        assert_eq!(m, [&first[..], &fields].concat());
+        assert_eq!(d, [&first[..], &[0; 4], &from_words(ABOUT, 0).unwrap()[0].1].concat());
+
+        // What somebody would like to have, as a private key.
+        let at = |path: &[u32]| derive(&seed, path.iter().map(|s| s | HARD));
+        let mut never = vec![at(&[]), at(&[PURPOSE]), (old_messages(&seed), [0; 32])];
+        for wallet in [0, 1, CHAT, SEAL] {
+            // The chain code of CHAT's owner branch is one of the fields, and its private key isn't.
+            let owner = at(&[PURPOSE, wallet, 0]);
+            never.extend([at(&[PURPOSE, wallet]), (owner.0, if wallet == CHAT { [0; 32] } else { owner.1 })]);
+            never.push(at(&[PURPOSE, wallet, 1]));
+            never.push(at(&[PURPOSE, wallet, 1, 1]));
+            if wallet != CHAT {
+                never.push(at(&[PURPOSE, wallet, 1, 0]));
+            }
+        }
+        never.push((SecretKey::from_slice(&for_drive(&seed, 1).1).unwrap(), [0; 32]));
+        never.push((SecretKey::from_slice(&everyday(&seed, 0, 0, CONTEXT)).unwrap(), [0; 32]));
+        let contexts = ["chat/old", "allodial-key.mark", CONTEXT, "chat"];
+        let chains = [parts.watch.1, parts.branch.1];
+        for part in [&m, &d] {
+            for w in part.windows(32) {
+                let Ok(k) = SecretKey::from_slice(w) else {
+                    continue;
+                };
+                assert!(never.iter().all(|n| n.0 != k && n.0 != k.negate() && n.1[..] != w[..]));
+                assert!(contexts.iter().all(|c| climbs(&parts.watch, w, c).is_none()));
+                // One step down from anything in it, with either chain code, isn't one of them either.
+                for (chain, step) in chains.iter().flat_map(|c| [0, 1, 2, SEAL, CHAT].map(|s| (c, s))) {
+                    for (step, from) in
+                        [(step, &k.public_key(&secp).serialize()[..]), (step | HARD, &[&[0], w].concat())]
+                    {
+                        let i = hmac512(chain, &[from, &step.to_be_bytes()]);
+                        let child = k.add_tweak(&Scalar::from_be_bytes(i[..32].try_into().unwrap()).unwrap()).unwrap();
+                        assert!(never.iter().all(|n| n.0 != child));
+                    }
+                }
+            }
+        }
+
+        // The way up is there as soon as one private owner key is, so the test would see it.
+        for c in contexts {
+            let path = [PURPOSE | HARD, CHAT | HARD, HARD].into_iter().chain(context_steps(c));
+            let leaf = derive(&seed, path).0.secret_bytes();
+            assert_eq!(climbs(&parts.watch, &leaf, c), Some(at(&[PURPOSE, CHAT, 0]).0));
         }
     }
 

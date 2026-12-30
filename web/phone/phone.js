@@ -211,7 +211,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     if (typeof S === 'undefined') return;
     tell('deep', { on: !!deep() });
     tell('bars', { top: colorAt(1), bottom: colorAt(innerHeight - 2) });
-    tell('secret', { on: !!document.querySelector('dialog.start[open] :is(.words, textarea, .choices, .secret)') });
+    tell('secret', { on: !!document.querySelector('dialog[open] .pad, dialog.start[open] :is(.words, textarea, .secret)') });
     awake();
     tell('whole', { on: !!document.querySelector('dialog.sl-show[open]') }); // a box can't ask for the whole screen itself
     if (!S.ready) return;
@@ -294,9 +294,53 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     return [h('div', { class: 'conn' }, h('strong', {}, 'Only on this phone'), h('p', {}, 'Your files are in this app, encrypted, and nowhere else. Android doesn’t back them up. If you lose the phone or remove the app they are gone, so keep a copy of what matters somewhere else. This version can’t reach your Drive on a computer yet.')),
       Device.section(),
       h('div', { class: 'conn' }, h('strong', {}, 'Opening Drive'), switch_('Ask who it is', hello.can ? 'With your fingerprint or your screen lock, each time it starts and after a minute away' : 'Set a screen lock on this phone first', !!hello.lock, async (on) => { const r = await ask('lock', { on }); if (r.on !== undefined) hello.lock = r.on; return r; })),
+      ...(S.how === 'try' ? [] : [shared()]),
       h('div', { class: 'conn' }, h('strong', {}, 'Programs among your apps'), h('p', {}, 'Each program can have a sign of its own beside Drive. It opens straight there.'),
         h('div', { class: 'signs' }, OWN.map(([k, p]) => { const b = switch_(p.name, '', !!hello.signs?.[p.app], async (on) => { const r = await ask('sign', { kind: p.app, on }); if (r.on !== undefined) (hello.signs ??= {})[p.app] = r.on; return r; }); b.prepend(signOf(k)); return b; })))];
   }
 
-  return { ready, panel, camera, film, settings, save, look: watch, get lock() { return hello.lock; } };
+  // ---- Messages, which can have the same key ---------------------------------------------------------------------------
+
+  const CHOICES = [['Keep a part for Messages', 'If you install it, it opens with this key and asks for no words. This is how it is if you choose nothing.'],
+    ['Keep nothing', 'Messages asks for your paper. Drive has nothing on this phone with which somebody could write as you.'],
+    ['Another key for Messages', 'Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after.']];
+  const LOCK = 'This phone has no screen lock, so nothing is kept for Messages, whatever you choose. Set one in Android’s settings first.';
+  /** `there` is whether Messages is on this phone, `can` whether there is a screen lock, `kept` whether there is a part, and `choice` what somebody wants. The page can
+   *  put a part there and never gets it back. */
+  const both = { CHOICES, LOCK, look: () => ask('both'), choose: (choice) => ask('choose', { choice }), keep: (part) => ask('keep', { part }), fetch: () => ask('fetch') };
+  function shared() {
+    const box = h('div', { class: 'conn' });
+    const show = async () => {
+      const is = await both.look(), on = is.kept ? 0 : is.choice || -1;
+      box.replaceChildren(h('strong', {}, 'Messages and this key'), h('p', {}, !is.can ? LOCK : is.kept ? 'There is a part for Messages. It’s sealed, and opens with your fingerprint or your screen lock. With it, Messages can write and answer as you. It’s deleted as soon as Messages has it.'
+        : is.choice ? 'There is no part for Messages.' : 'There is no part for Messages now. Messages has it already, or it couldn’t be kept when the words were typed.'),
+      h('div', { class: 'ways' }, CHOICES.map(([name, small], i) => h('button', { class: 'way', 'aria-pressed': String(i === on), onclick: async () => {
+        if (i) { await both.choose(i); return show(); }
+        if (is.kept) return;
+        if (!is.can) return toast('Set a screen lock in Android’s settings first');
+        type(show);
+      } }, h('strong', {}, name), h('span', {}, small)))));
+    };
+    show();
+    return box;
+  }
+  /** The app doesn't have the words any more, so they are needed once to make the part. */
+  function type(then) {
+    const box = dialog();
+    const f = wordsField(async (list) => {
+      await real.keys.check(list);
+      await both.choose(0);
+      const r = await both.keep(await real.keys.forMessages(list));
+      if (!r.on) throw new Error('The phone’s key store doesn’t work');
+      box.shut();
+      then();
+    }, 'Keep a part for Messages');
+    box.append(h('h2', {}, 'Type your words once'), h('p', {}, 'The app has forgotten them, and the part for Messages can only be made from them. It forgets them again right after.'), f.area, f.hint,
+      h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: box.shut }, 'Cancel'), f.ok));
+    box.showModal();
+  }
+
+  /** One short beat under the finger, as when a key turns. */
+  const tick = () => say('tick');
+  return { both, ready, panel, camera, film, settings, save, tick, look: watch, get lock() { return hello.lock; } };
 })();

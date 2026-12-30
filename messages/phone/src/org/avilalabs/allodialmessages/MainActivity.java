@@ -209,7 +209,7 @@ public final class MainActivity extends Activity {
      * Whether pictures of the screen can be taken. Never of a page that shows the words of a key, except in a build for testing, which has none
      * that matter.
      */
-    private void hide() {
+    void hide() {
         Page p = pages.peek();
         boolean tests = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0, words = p != null && p.secret() || device != null;
         if (words && !tests || !kept("shots", true)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -659,13 +659,16 @@ public final class MainActivity extends Activity {
     // -- work
 
     /** Does something away from the screen and comes back with it. What goes wrong is said in words. */
-    <T> void act(Job<T> job, Consumer<T> then) {
+    <T> void act(Job<T> job, Consumer<T> then) { act(job, then, this::tell); }
+
+    /** `wrong` gets the reason why it didn't work. */
+    <T> void act(Job<T> job, Consumer<T> then, Consumer<String> wrong) {
         WORK.execute(() -> {
             try {
                 T t = job.run();
                 main.post(() -> { if (!isDestroyed()) then.accept(t); });
             } catch (Core.Problem e) {
-                main.post(() -> { if (!isDestroyed()) tell(e.getMessage()); });
+                main.post(() -> { if (!isDestroyed()) wrong.accept(e.getMessage()); });
             }
         });
     }

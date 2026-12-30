@@ -409,8 +409,8 @@ impl World {
             p.notes = BTreeMap::new();
             self.knock(i, way, None);
         }
+        let (d, p) = (&mut self.d, &mut self.all[i]);
         if let Some(g) = &p.group {
-            let d = &mut self.d;
             g.ask_further(&mut p.caller, now, &mut |b| d.fill(b));
         }
         let lost = self.all[i].group.as_ref().filter(|_| self.all[i].caller.is_none()).and_then(|g| g.is_lost(now));
@@ -1357,7 +1357,7 @@ fn a_number_used_again_after_all_have_cleared_it() {
         w.write(1);
         w.calm(4);
     }
-    w.quiet(40, 300);
+    w.quiet(340, 300);
     assert!([0, 2, 3].iter().all(|i| base(&w, *i, 1) >= 5));
     set_back(&mut w, 1, old);
     let text = write_alone(&mut w, 1);
@@ -1408,7 +1408,7 @@ fn a_difference_that_nobody_can_explain_is_left_alone() {
         w.write(1);
         w.calm(4);
     }
-    w.quiet(40, 300);
+    w.quiet(340, 300);
     let by = w.all[1].id();
     let log = w.all[2].group.as_mut().unwrap().logs.get_mut(&(by, 0)).unwrap();
     assert!(log.base >= 5);
@@ -1563,7 +1563,8 @@ fn two_sides_find_each_other_though_neither_knows_the_last_change_of_the_other()
     assert!(head(&w, 2) == b && !knows(&w, 0, &b) && !knows(&w, 1, &a) && !knows(&w, 2, &a));
     w.quiet(6 * 288, 300);
     assert!((1..3).all(|i| head(&w, i) == head(&w, 0)), "{:?}", [0, 1, 2].map(|i| head(&w, i)[0]));
-    assert!(knows(&w, 1, &a) && knows(&w, 0, &b));
+    // The side of the one who started the group counts, and the removal is made again on it.
+    assert!(knows(&w, 1, &a) && knows(&w, 2, &a));
     let g = w.all[0].group.as_ref().unwrap();
     assert!(g.among_them() && g.state().member(&gone).is_none() && g.state().name == "One side");
 }

@@ -2,14 +2,16 @@
 
 use crate::address::taproot;
 use crate::block::{Block, Proof};
-use crate::chain::Header;
+use crate::chain::{Chain, Header};
 use crate::common::*;
-use crate::keys::{Account, Random};
+use crate::keys::{Account, Mark, Random};
 use crate::net::NET;
 use crate::note::Note;
-use crate::purse::{Asked, Status};
+use crate::purse::{Asked, Purpose, Status};
 use crate::rail::{Bad, Id, Rail, State, Want, Why};
+use crate::tab::{read_some, write_some, Entry, Marks, One, Tab, ROW_MOST};
 use crate::tx::{put_bytes, sighash, Hash, In, Out, Point, Tx};
+use crate::wallet::{write_body, Wallet};
 use suite_core::wire::Writer;
 
 /// Mallory writes everything by hand, with keys that are nobody else's.
@@ -46,20 +48,19 @@ impl Mallory {
     }
 }
 
+/// With the mark that Ben gave out for the first address in it.
 fn body(tx: &Tx, coins: &[Out]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.bytes(&tx.write());
-    for c in coins {
-        w.num(c.value);
-        w.raw(&c.script[2..]);
-    }
-    w.0
+    write_body(tx, coins, &mark_of(&tx.outs[0].script[2..]))
+}
+
+fn mark_of(key: &[u8]) -> Mark {
+    Account::new(&seed(1), 0).mark("allodial-suite/v0/pay/given", &[key])
 }
 
 fn payment(kind: u8, id: Id, request: Option<Id>, amount: u64, body: &[u8]) -> Vec<u8> {
     let mut w = Writer::default();
     w.raw(&[kind, 1]);
-    (id, request, amount).put(&mut w);
+    (id, (request.map_or(Purpose::Nothing, Purpose::Request), Mark::default()), amount).put(&mut w);
     (String::new(), body.to_vec()).put(&mut w);
     w.0
 }
@@ -74,8 +75,51 @@ fn more(id: Id, body: Vec<u8>) -> Vec<u8> {
 fn addresses(keys: &[[u8; 32]]) -> Vec<u8> {
     let mut w = Writer::default();
     w.raw(&[1, 1]);
-    (false, keys.concat()).put(&mut w);
+    let body: Vec<u8> = keys.iter().flat_map(|k| [&k[..], &[7; 8]].concat()).collect();
+    (false, body).put(&mut w);
     w.0
+}
+
+/// Ana paid Ben, and then Ben lost the phone. Anybody can see her payment in the chain, but only she can say that it was hers.
+#[test]
+fn a_payment_of_somebody_else_after_a_lost_phone() {
+    for blocks in [1, 4] {
+        let mut t = Two::rich(100_000);
+        let id = t.a.pay(1, 20_000).unwrap();
+        t.talk();
+        t.mine(blocks);
+        let tx = t.w.all_txs().into_iter().find(|t| t.outs.iter().any(|o| o.value == 20_000)).unwrap();
+        let from =
+            |i: &In| t.w.all_txs().into_iter().find(|t| t.id() == i.from.tx).unwrap().outs[i.from.n as usize].clone();
+        let coins: Vec<Out> = tx.ins.iter().map(from).collect();
+        let wallet = Wallet::restore(&seed(1), Some(1), Chain::default());
+        t.b = Person::with("Ben", 1, wallet, 2);
+        let mut r = t.b.random();
+        t.b.purse.contact(1, true, &mut r);
+        t.b.purse.contact(2, true, &mut r);
+        t.b.sync(&t.w);
+        // Mallory is faster than Ana.
+        for (n, mark) in
+            [[0; 8], Account::new(&seed(2), 0).mark("allodial-suite/v0/pay/given", &[&tx.outs[0].script[2..]])]
+                .into_iter()
+                .enumerate()
+        {
+            let claim = payment(6, [n as u8; 16], None, 20_000, &write_body(&tx, &coins, &mark));
+            assert_eq!(t.b.heard(2, &claim), Err(Why::Bad(Bad::Address)));
+        }
+        assert!(t.b.purse.payments().all(|p| p.1.who != Some(2) || p.1.refused.is_some()));
+        t.b.write();
+        for (n, who, b) in t.b.purse.out() {
+            if who == 1 {
+                let _ = t.a.heard(1, &b);
+            }
+            t.b.purse.handed(n);
+        }
+        t.talk();
+        t.sync();
+        assert_eq!(t.b.purse.payment(&id).map(|p| p.who), Some(Some(1)));
+        assert_eq!(t.b.have(), t.b.truth(&t.w));
+    }
 }
 
 /// Ben's wallet, and the addresses that he gave to Mallory, who is number 1, and to Cleo, who is number 2.
@@ -91,7 +135,8 @@ fn ben() -> (World, Person, Vec<[u8; 32]>, Vec<[u8; 32]>) {
     let keys: Vec<[u8; 32]> = (0..8).map(|n| a.address(false, n)).collect();
     let out = b.purse.out();
     assert_eq!((out[0].1, out[1].1), (1, 2));
-    assert!(out[0].2.ends_with(&keys[3]) && out[1].2.ends_with(&keys[7]));
+    let ends = |n: usize, k: &[u8; 32]| out[n].2.ends_with(&[&k[..], &mark_of(k)].concat());
+    assert!(ends(0, &keys[3]) && ends(1, &keys[7]));
     (w, b, keys[..4].to_vec(), keys[4..].to_vec())
 }
 
@@ -304,15 +349,19 @@ fn addresses_do_not_run_out() {
     let mut m = Mallory::new();
     let mut keys = mine;
     let mut got = 0;
+    let mut used = std::collections::BTreeSet::new();
     while let Some(k) = keys.pop() {
         got += 1;
+        used.insert(k);
         let c = (m.nothing(), 50_000, 0);
         let (tx, from) = m.tx(&[c], vec![to(&k, 40_000)], |_| ());
         b.heard(1, &payment(6, [got; 16], None, 40_000, &body(&tx, &from))).unwrap();
         b.write();
         for (n, who, r) in b.purse.out() {
             if who == 1 && r[0] == 1 && got > 0 {
-                keys.extend(r[4..].as_chunks::<32>().0.iter().filter(|k| b.keys.contains(*k)));
+                let each =
+                    r[r.len() % 40..].as_chunks::<40>().0.iter().map(|k| -> [u8; 32] { k[..32].try_into().unwrap() });
+                keys.extend(each.filter(|k| b.keys.contains(k) && !used.contains(k)));
             }
             b.purse.handed(n);
         }
@@ -455,4 +504,293 @@ fn rubbish_from_a_contact() {
     put_bytes(&mut raw, &[1]);
     assert!(Proof::read(&mut suite_core::wire::Reader(&raw)).is_none());
     assert_ne!(Header([0; 80]).id(), [0; 32]);
+}
+
+// ---- the tab ----
+
+/// A part of a row, written by hand.
+fn row(round: u32, yours: bool, from: u32, before: [u8; 32], ones: &[One]) -> Vec<u8> {
+    let mut w = Writer::default();
+    (13u8, round, yours).put(&mut w);
+    (false, from, before).put(&mut w);
+    write_some(ones).put(&mut w);
+    w.0
+}
+
+fn one(n: u8, what: Entry) -> One {
+    One { id: [n; 8], what, mark: [n; 8], got: 0 }
+}
+
+fn debt(n: u8, amount: u64) -> One {
+    one(n, Entry::Line { to_me: true, amount, note: "Lunch".into(), at: 5 })
+}
+
+fn empty(round: u32) -> [u8; 32] {
+    Tab::new(round).mine.end().1
+}
+
+/// Ben, who has said that up to 50,000 are fine with Mallory, and with Cleo.
+fn ben_with_tabs() -> Person {
+    let (_, mut b, _, _) = ben();
+    b.purse.person(1, [1; 32]);
+    b.purse.person(2, [3; 32]);
+    b.limit(1, 50_000).unwrap();
+    b.limit(2, 50_000).unwrap();
+    for who in [1, 2] {
+        b.heard(who, &row(0, false, 0, empty(0), &[one(0, Entry::Limit(50_000))])).unwrap();
+    }
+    b
+}
+
+fn after(b: &Person, who: u32) -> (u32, [u8; 32]) {
+    b.purse.tab(who).unwrap().ends()[1]
+}
+
+fn next(b: &mut Person, ones: &[One]) -> Result<(), Why> {
+    let (n, h) = after(b, 1);
+    b.heard(1, &row(0, false, n, h, ones))
+}
+
+#[test]
+fn lines_that_are_wrong() {
+    let mut b = ben_with_tabs();
+    next(&mut b, &[debt(1, 4_000)]).unwrap();
+    assert_eq!(b.purse.owed(1), Some(-4_000));
+    let was = after(&b, 1);
+    let long = Entry::Line { to_me: true, amount: 5, note: "x".repeat(121), at: 5 };
+    for bad in [debt(2, 0), debt(2, 100_000_001), one(2, long), one(2, Entry::Before { to_me: true, amount: u64::MAX })]
+    {
+        assert_eq!(next(&mut b, &[bad]), Err(Why::Bad(Bad::Form)));
+    }
+    // The same line written in another way would have another hash. Here the number 1 has a byte too many.
+    let mut w = Writer(row(0, false, was.0, was.1, &[]));
+    w.0.pop();
+    [&[4u8][..], &[2; 8], &[2, 0x81, 0], &[2; 8]].concat().put(&mut w);
+    let raw = w.0;
+    assert_eq!(b.heard(1, &raw), Err(Why::Bad(Bad::Form)));
+    // Something cut off, and something added.
+    let good = row(0, false, was.0, was.1, &[debt(2, 700)]);
+    for n in 0..good.len() {
+        assert!(b.heard(1, &good[..n]).is_err());
+    }
+    assert!(b.heard(1, &[&good[..], &[0]].concat()).is_err());
+    assert_eq!((after(&b, 1), b.purse.owed(1)), (was, Some(-4_000)));
+    // The same number for two lines, and a line that takes the place of the first.
+    next(&mut b, &[debt(1, 9_000)]).unwrap();
+    assert_eq!(b.purse.owed(1), Some(-4_000));
+    b.heard(1, &row(0, false, 1, *b.purse.tab(1).unwrap().theirs.hash(1).unwrap(), &[debt(1, 30_000)])).unwrap();
+    assert_eq!(b.purse.owed(1), Some(-4_000));
+    // Mallory's lines are Mallory's. They aren't in Cleo's tab, and Ben can still say no.
+    assert_eq!(b.purse.owed(2), Some(0));
+    b.word(1, false, [1; 8], false).unwrap();
+    assert_eq!(b.purse.owed(1), Some(0));
+    // Whoever says "gone through" is bound by it alone.
+    next(&mut b, &[debt(3, 40_000), one(4, Entry::Through(100))]).unwrap();
+    b.word(1, false, [3; 8], false).unwrap();
+    assert_eq!(b.purse.owed(1), Some(0));
+}
+
+#[test]
+fn a_newer_program() {
+    let mut b = ben_with_tabs();
+    next(&mut b, &[debt(1, 4_000)]).unwrap();
+    next(&mut b, &[one(2, Entry::Other(77, vec![1, 2, 3]))]).unwrap();
+    assert_eq!((b.purse.owed(1), b.purse.tab(1).unwrap().lines()), (None, None));
+    assert_eq!(b.line(1, true, 5), Err(Why::Unsure));
+    b.write();
+    b.restart();
+    assert_eq!(b.purse.owed(1), None);
+    assert!(b.purse.listed().iter().all(|l| l.0 != 1), "no sum goes into the list");
+}
+
+#[test]
+fn tabs_out_of_nowhere() {
+    let mut b = ben_with_tabs();
+    for round in [2, 5, 999, u32::MAX] {
+        assert!(b.heard(1, &row(round, false, 0, empty(round), &[one(1, Entry::Limit(5))])).is_err());
+    }
+    // The next one is only a wish until Ben agrees, and there is no second one after it.
+    next(&mut b, &[debt(1, 4_000)]).unwrap();
+    let wish = [one(1, Entry::Before { to_me: true, amount: 45_000 }), one(2, Entry::Limit(50_000))];
+    b.heard(1, &row(1, false, 0, empty(1), &wish)).unwrap();
+    assert!(b.heard(1, &row(2, false, 0, empty(2), &wish)).is_err());
+    assert_eq!((b.purse.tab(1).unwrap().round, b.purse.owed(1)), (0, Some(-4_000)));
+    assert_eq!(b.next(1, -45_000), Err(Why::Changed), "Ben's own number is another");
+    b.line(1, true, 1_000).unwrap();
+    // Mallory agrees to the right one, and changes it afterwards.
+    b.next(1, -3_000).unwrap();
+    let (n, h) = b.purse.next_tab(1).unwrap().ends()[1];
+    b.heard(1, &row(1, false, n, h, &[one(3, Entry::Before { to_me: true, amount: 3_000 })])).unwrap();
+    assert_eq!((b.purse.tab(1).unwrap().round, b.purse.owed(1)), (1, Some(-3_000)));
+    let (n, h) = after(&b, 1);
+    b.heard(1, &row(1, false, n, h, &[one(4, Entry::Before { to_me: true, amount: 45_000 })])).unwrap();
+    assert_eq!(b.purse.owed(1), Some(-3_000));
+}
+
+/// Mallory has other rows each time, to make Ben send his again and again.
+#[test]
+fn rows_again_and_again() {
+    let mut b = ben_with_tabs();
+    for n in 0..200 {
+        b.line(1, n % 2 == 0, 1_000).unwrap();
+    }
+    b.write();
+    b.purse.out().into_iter().for_each(|o| b.purse.handed(o.0));
+    let mut have = Writer::default();
+    (14u8, 0u32, true).put(&mut have);
+    ((1u32, [7u8; 32]), (1u32, [7u8; 32])).put(&mut have);
+    for _ in 0..1_000 {
+        let _ = b.heard(1, &have.0);
+        let _ = b.heard(1, &row(0, false, 0, [8; 32], &[]));
+        let _ = b.heard(1, &row(0, true, 900, [8; 32], &[]));
+    }
+    b.write();
+    assert!(b.purse.out().len() < 200, "{}", b.purse.out().len());
+    assert_eq!(b.purse.owed(1), Some(0));
+    // More than fits.
+    let many: Vec<One> = (0..250).map(|n| debt(n as u8, 1)).collect();
+    let mut all = Ok(());
+    for _ in 0..100 {
+        all = next(&mut b, &many);
+    }
+    assert_eq!(all, Err(Why::Bad(Bad::TooMany)));
+    assert!(after(&b, 1).0 <= 20_200);
+}
+
+/// Ben has a new phone, and Mallory gives back what Ben wrote, with changes.
+#[test]
+fn a_row_that_is_given_back() {
+    let mut b = ben_with_tabs();
+    for n in 1..5 {
+        b.line(1, true, n * 1_000).unwrap();
+    }
+    b.line(2, false, 9_000).unwrap();
+    let ones = |b: &Person, who: u32| {
+        let t = b.purse.tab(who).unwrap();
+        read_some(&t.mine.parts(0)[0].2).unwrap()
+    };
+    let (mine, cleo) = (ones(&b, 1), ones(&b, 2));
+    let list = b.purse.listed()[0].1;
+    let try_it = |who: u32, round: u32, ones: &[One]| {
+        let mut n = Person::with("Ben", 1, Wallet::restore(&seed(1), Some(1), Chain::default()), 2);
+        n.meet(1, 0, true);
+        n.meet(2, 2, true);
+        n.purse.person(1, [1; 32]);
+        n.sync(&World::new());
+        let r = n.heard(who, &row(round, true, 0, empty(round), ones));
+        let have = n.purse.tab(who).map_or(0, |t| t.ends()[0].0);
+        assert_eq!(n.purse.gave_wrong(who), r.is_err());
+        (have, r.is_ok(), n.purse.whole(who, &list)[0])
+    };
+    assert_eq!(try_it(1, 0, &mine), (5, true, true));
+    let mut other = mine.clone();
+    other[2].what = Entry::Line { to_me: false, amount: 2_000, note: "Lunch".into(), at: 1000 };
+    assert_eq!(try_it(1, 0, &other), (2, false, false), "a line was changed");
+    let mut other = mine.clone();
+    other.remove(2);
+    assert_eq!(try_it(1, 0, &other), (2, false, false), "a line was left out");
+    let mut other = mine.clone();
+    other.swap(1, 2);
+    assert_eq!(try_it(1, 0, &other), (1, false, false), "another order");
+    let mut other = mine.clone();
+    other.push(debt(9, 40_000));
+    assert_eq!(try_it(1, 0, &other), (5, false, true), "one that Ben never wrote");
+    assert_eq!(try_it(1, 1, &mine), (0, false, false), "it was another tab");
+    assert_eq!(try_it(2, 0, &mine), (0, false, false), "it was with somebody else");
+    assert_eq!(try_it(1, 0, &cleo).0, 0);
+    // Only at the end nobody can see it from the rows, and the list shows it.
+    assert_eq!(try_it(1, 0, &mine[..3]), (3, true, false));
+}
+
+/// What a payment was for is said once.
+#[test]
+fn what_a_payment_was_for() {
+    let mut t = Two::rich(200_000);
+    t.a.limit(1, 50_000).unwrap();
+    t.b.limit(1, 50_000).unwrap();
+    t.talk();
+    t.a.line(1, true, 20_000).unwrap();
+    t.talk();
+    let record = |p: &mut Person| {
+        p.write();
+        p.purse.out().into_iter().map(|o| o.2).find(|r| r[0] == 6).unwrap()
+    };
+    let id = t.b.settle(1, 20_000, 2_000).unwrap();
+    let mut said = record(&mut t.b);
+    t.talk();
+    t.mine(1);
+    assert_eq!(t.a.purse.owed(1), Some(0));
+    // The kind of the record and of the rail, and 16 bytes of the number. Then what it is for.
+    assert_eq!(said[18..20], [2, 0], "for the first tab");
+    said.splice(18..20, [0]);
+    t.a.heard(1, &said).unwrap();
+    assert_eq!(t.a.purse.owed(1), Some(0), "the first word counts");
+    // Ben loses the phone, and Ana says it was for nothing.
+    let mut n = Person::with("Ben", 1, Wallet::restore(&seed(1), Some(1), Chain::default()), 2);
+    n.meet(1, 0, true);
+    n.sync(&t.w);
+    said[0] = 11;
+    n.heard(1, &said).unwrap();
+    assert_eq!(n.purse.payment(&id).unwrap().purpose, Purpose::Unclear);
+}
+
+impl Marks for Account {
+    fn mark(&self, parts: &[&[u8]]) -> Mark {
+        Account::mark(self, "allodial-suite/v0/pay/line", parts)
+    }
+    fn ours(&self, _: &[&[u8]], _: &Mark) -> bool {
+        false
+    }
+}
+
+/// A row is full. A new tab begins with what is left, when both say the same.
+#[test]
+fn a_full_row() {
+    let mut t = Two::new();
+    // Ana's row as she would have written it, given back to her and to Ben.
+    let (ana, ben) = (Account::new(&seed(0), 0), [2; 32]);
+    let mut full = Tab::new(0);
+    full.add(&ana, &ben, [0; 8], Entry::Limit(50_000));
+    for n in 1..ROW_MOST as u64 {
+        full.add(&ana, &ben, n.to_be_bytes(), Entry::Line { to_me: true, amount: 1, note: "Lunch".into(), at: n });
+    }
+    let begin = std::time::Instant::now();
+    for (from, before, body) in full.mine.parts(0) {
+        let ones = read_some(&body).unwrap();
+        t.a.heard(1, &row(0, true, from, before, &ones)).unwrap();
+        t.b.heard(1, &row(0, false, from, before, &ones)).unwrap();
+    }
+    println!("two phones take {ROW_MOST} entries: {:?}", begin.elapsed());
+    t.b.limit(1, 50_000).unwrap();
+    t.talk();
+    let begin = std::time::Instant::now();
+    let sum = t.a.purse.owed(1).unwrap();
+    println!("the sum: {:?}", begin.elapsed());
+    let begin = std::time::Instant::now();
+    t.a.write();
+    println!("looking for what has changed: {:?}", begin.elapsed());
+    assert_eq!((sum, t.b.purse.owed(1)), (ROW_MOST as i64 - 1, Some(-sum)));
+    assert_eq!((t.a.line(1, true, 5), t.b.line(1, true, 5)), (Err(Why::Over), Err(Why::Over)));
+    assert_eq!(t.a.next(1, sum + 1), Err(Why::Changed));
+    t.a.next(1, sum).unwrap();
+    t.talk();
+    assert_eq!(t.a.purse.owed(1), Some(sum), "until Ben agrees nothing changes");
+    // Ben says no to one line. Then the number isn't right any more, and he says another.
+    t.b.word(1, false, 3u64.to_be_bytes(), false).unwrap();
+    assert_eq!(t.b.next(1, -sum), Err(Why::Changed));
+    t.b.next(1, 1 - sum).unwrap();
+    assert_eq!(t.b.word(1, false, 4u64.to_be_bytes(), false), Err(Why::Over));
+    t.talk();
+    assert_eq!(t.a.purse.tab(1).unwrap().round, 0);
+    t.a.next(1, sum - 1).unwrap();
+    t.talk();
+    for _ in 0..2 {
+        assert_eq!((t.a.purse.tab(1).unwrap().round, t.b.purse.tab(1).unwrap().round), (1, 1));
+        assert_eq!((t.a.purse.owed(1), t.b.purse.owed(1)), (Some(sum - 1), Some(1 - sum)));
+        t.a.restart();
+        t.b.restart();
+    }
+    t.a.line(1, false, 5).unwrap();
+    t.talk();
+    assert_eq!(t.b.purse.owed(1), Some(6 - sum));
 }

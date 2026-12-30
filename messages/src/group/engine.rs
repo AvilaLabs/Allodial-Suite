@@ -32,6 +32,9 @@ const OLD_KEYS: u64 = 3 * DAY;
 const EPOCHS_MOST: usize = 100;
 /// How long something is waited for that others came after.
 const GAP_TIME: u64 = 2 * DAY;
+/// So long a record stays after everybody has it. Somebody's new phone can still say that it doesn't count, because whoever let it in didn't
+/// have it yet, and then it goes everywhere. And whoever has notes from a few hours ago gets it all back.
+const STAY_TIME: u64 = DAY;
 const RECORDS_TIME: u64 = 30 * DAY;
 const DOORS_TIME: u64 = 90 * DAY;
 const DOORS_MOST: usize = 64;
@@ -1840,6 +1843,9 @@ impl Group {
             }
             self.once_more(all, 0);
             let log = self.logs.entry(mine).or_default();
+            // What we wrote under these numbers is on the phones of the others and not on this one.
+            let (by, generation, from) = (mine.0, mine.1, log.count() + 1);
+            self.dos.push(Do::Missing { by, generation, from, to: all });
             let old: Vec<u32> = log.raw.range(..=all).map(|(n, _)| *n).collect();
             self.dirty.extend(old.iter().filter_map(|n| log.raw.remove(n)).map(|r| raw_key(&r)));
             self.dirty.extend(log.twins.iter().filter(|t| t.signed.front.spot.no <= all).map(raw_key));
@@ -2564,7 +2570,9 @@ impl Group {
             let all = others.iter().zip(&has).map(of).min().unwrap_or(u32::MAX).min(asked);
             while let Some(r) = log.raw.get(&(log.base + 1)).filter(|_| log.base < log.shown) {
                 let no = log.base + 1;
-                if no > all && r.signed.front.at + RECORDS_TIME > now {
+                // Its writer can't say that it is from another day than its clock, which can't be ahead.
+                let at = r.signed.front.at.min(r.signed.front.clock >> CLOCK_SECOND);
+                if at + STAY_TIME > now || (no > all && at + RECORDS_TIME > now) {
                     break;
                 }
                 for t in told.iter_mut().flat_map(|t| t.iter_mut()).filter(|t| t.1 + 1 == no) {

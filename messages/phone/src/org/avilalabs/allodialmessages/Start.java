@@ -1,23 +1,38 @@
 package org.avilalabs.allodialmessages;
 
-import android.graphics.Insets;
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsetsController;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
+import java.util.stream.IntStream;
+import org.avilalabs.allodialhandover.Ask;
+import org.avilalabs.allodialhandover.Kin;
+import org.avilalabs.allodialhandover.Part;
+import org.avilalabs.allodialhandover.Rust;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
- * The first start: a server, a key and a name. One step is shown at a time, and back leads to the one before. The words of the key are only
- * here, and the core forgets them when it has made what the phone needs from them.
+ * The first start: a server or an invitation, the names, and a key. One step is shown at a time, and back leads to the one before. The words of the key
+ * are only here, and the core forgets them when it has made what the phone needs from them. docs/WELCOME.md has the pages and the reasons.
  */
 final class Start extends Page {
     private interface Step { View make(); }
@@ -30,15 +45,23 @@ final class Start extends Page {
     /** Where and when somebody touched the screen. It is mixed into a new key, which doesn't depend on it. */
     private final MessageDigest touches;
     private FrameLayout all;
-    private String host = "", invitation = "", words = "";
+    /** What the pages look like, which is another thing where the key is than in the app. */
+    private Context look;
+    private Draft draft = new Draft();
     private boolean lost, busy;
-    /** What the one who invited is called, if the words turn out to be in use already. */
-    private String inviter = "";
-    /** The camera read the invitation, and it was on the phone of the person it is from. Only then nobody can be in between. */
-    private boolean scanned, met;
+    /**
+     * The words, and what their drawing is made from. They are only in memory, and they stay there when Android builds the window anew, for example because
+     * it gets dark outside. Somebody may have them on paper already.
+     */
+    private static String words = "", drawing = "";
+    /** Whether they were made here, and whether somebody has seen the drawing take shape. */
+    private static boolean fresh, seen;
+    /** What Drive gave instead of words, or null. */
+    private static byte[] given;
 
     Start(MainActivity on) {
         super(on);
+        look = on;
         try {
             touches = MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
@@ -46,7 +69,10 @@ final class Start extends Page {
         }
     }
 
-    @Override boolean secret() { return true; }
+    /** Only what shows words, or takes them or a code. The drawing of a key tells nothing about the key, and the other pages are the same for everybody. */
+    private boolean secret, code;
+
+    @Override boolean secret() { return secret || code; }
 
     @Override Layer layer() { return steps.size() > 1 ? layer : null; }
 
@@ -59,10 +85,16 @@ final class Start extends Page {
             }
         };
         go(this::welcome);
+        // Somebody brought an invitation, and then the app was closed.
+        if (Draft.is(on)) on.act(() -> Draft.kept(on), d -> {
+            if (d == null || steps.size() > 1) return;
+            draft = d;
+            go(this::names);
+        });
         return all;
     }
 
-    @Override void fit(Insets bars, int keys) { super.fit(bars, keys); }
+    @Override void gone() { bars(on, Look.light(on)); }
 
     // -- from step to step
 
@@ -79,7 +111,9 @@ final class Start extends Page {
 
     private void show(float from) {
         on.hideKeys();
-        View v = Look.scroll(steps.peek().make());
+        secret = false;
+        ScrollView v = goesOn(Look.scroll(steps.peek().make()));
+        on.hide(); // before anything of it can be seen
         all.removeAllViews();
         all.addView(v, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         if (Look.moves()) {
@@ -90,29 +124,151 @@ final class Start extends Page {
         on.arm();
     }
 
-    /** A column with a title. What is added after `room` stands at the bottom of the screen. */
-    private LinearLayout page(String title, String says) {
-        LinearLayout c = Look.column(on);
-        int side = Look.dp(on, 22);
-        c.setPadding(side, Look.dp(on, 4), side, Look.dp(on, 22));
-        if (steps.size() > 1) {
-            View b = Look.button(on, R.drawable.i_back, on.getColor(R.color.ink), "Back", this::back);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(on, 48), Look.dp(on, 48));
-            p.leftMargin = -Look.dp(on, 14);
-            c.addView(b, p);
-        }
-        Look.add(c, Look.title(on, title), steps.size() > 1 ? 4 : 52);
-        if (says != null) say(c, says, 12);
+    /** Where a page goes on below the edge there is a shade, so that anybody can see it. */
+    static ScrollView goesOn(ScrollView s) {
+        s.setVerticalFadingEdgeEnabled(true);
+        s.setFadingEdgeLength(Look.dp(s.getContext(), 56));
+        return s;
+    }
+
+    /** Whoever is busy with their key is with Allodial Key, and it is dark there. The app and its light come back afterwards. */
+    private void room(boolean ofKey) {
+        if (ofKey == (look != on)) return;
+        look = ofKey ? dark(on) : on;
+        light(all, on.getColor(R.color.main), look.getColor(R.color.main), ofKey);
+        bars(on, Look.light(look));
+    }
+
+    /** The colors of Allodial Key, which are kept for a country that isn't there. Everything else is as on this phone. */
+    static Context dark(MainActivity on) {
+        var c = new android.view.ContextThemeWrapper(on, R.style.App);
+        Configuration is = new Configuration();
+        is.fontScale = 0; // as it is
+        is.mcc = 999;
+        c.applyOverrideConfiguration(is);
         return c;
     }
 
-    private void room(LinearLayout c) { c.addView(new View(on), new LinearLayout.LayoutParams(1, Look.dp(on, 24), 1)); }
+    /** The light goes out, or comes back. */
+    static void light(View v, int app, int key, boolean out) {
+        ValueAnimator a = ValueAnimator.ofFloat(0, 1).setDuration(700);
+        int to = out ? key : app;
+        if (!Look.moves()) {
+            v.setBackgroundColor(to);
+            return;
+        }
+        int from = v.getBackground() instanceof ColorDrawable d ? d.getColor() : app;
+        a.addUpdateListener(x -> v.setBackgroundColor(Look.mix(from, to, x.getAnimatedFraction())));
+        a.setInterpolator(Look.EASE);
+        a.start();
+    }
 
-    /** The words and the letters take all the room there is. */
-    static void whole(LinearLayout c, Typing t) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-        p.topMargin = Look.dp(t.getContext(), 20);
-        c.addView(t, p);
+    private static void bars(MainActivity on, boolean light) {
+        int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        var c = on.getWindow().getInsetsController();
+        if (c != null) c.setSystemBarsAppearance(light ? both : 0, both);
+    }
+
+    // -- what a page is made of
+
+    /** How high the page is, in dp. The drawings are smaller where there isn't much room. */
+    private float high() {
+        float px = all.getHeight() == 0 ? on.getResources().getDisplayMetrics().heightPixels * .92f : all.getHeight() - all.getPaddingTop() - all.getPaddingBottom();
+        return px / on.getResources().getDisplayMetrics().density;
+    }
+
+    private int room(int large, int less, int small) { return high() <= 700 ? small : high() <= 790 ? less : large; }
+
+    /** A page with the sign of the app at the top, or that of Allodial Key. */
+    private LinearLayout page() { return page(look, look != on, draft.invitation && steps.size() > 1 && !lost); }
+
+    static LinearLayout page(Context c, boolean ofKey, boolean kept) {
+        LinearLayout p = Look.column(c), top = Look.row(c);
+        p.setPadding(Look.dp(c, 22), Look.dp(c, 18), Look.dp(c, 22), Look.dp(c, 18));
+        p.setClipToPadding(false);
+        ImageView i = Look.small(c, ofKey ? R.drawable.key : R.drawable.app_messages, ofKey ? R.color.key : R.color.accent);
+        top.addView(i, new LinearLayout.LayoutParams(Look.dp(c, 24), Look.dp(c, 24)));
+        TextView name = Look.weight(Look.text(c, ofKey ? "Allodial Key" : "Allodial Messages", 14, R.color.ink), 520);
+        name.setPadding(Look.dp(c, 10), 0, 0, 0);
+        Look.add(top, name, 0, 0, 1);
+        if (kept) {
+            TextView k = Look.text(c, "Invitation kept", 13, R.color.mid);
+            k.setBackground(Look.round(c.getColor(R.color.on), Look.dp(c, 14)));
+            k.setPadding(Look.dp(c, 12), Look.dp(c, 4), Look.dp(c, 12), Look.dp(c, 4));
+            top.addView(k);
+        }
+        top.setMinimumHeight(Look.dp(c, 28));
+        top.setZ(1); // the map lies under it
+        p.addView(top);
+        return p;
+    }
+
+    private void title(LinearLayout c, String words, int above) { title(c, words, above, high() <= 700); }
+
+    static void title(LinearLayout c, String words, int above, boolean small) {
+        TextView t = Look.title(c.getContext(), words);
+        t.setTextSize(small ? 24 : 28);
+        Look.add(c, t, above);
+    }
+
+    private void text(LinearLayout c, String words) { text(c, words, high() <= 790); }
+
+    static void text(LinearLayout c, String words, boolean small) {
+        TextView t = Look.add(c, Look.text(c.getContext(), words, small ? 14.5f : 15.5f, R.color.mid), small ? 8 : 10);
+        t.setLineSpacing(0, small ? 1.2f : 1.28f);
+    }
+
+    static TextView note(LinearLayout c, CharSequence words) { return Look.add(c, Look.text(c.getContext(), words, 13, R.color.dim), 12); }
+
+    private void picture(LinearLayout c, View v, int height) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(look, height));
+        p.topMargin = Look.dp(look, 14);
+        c.addView(v, p);
+    }
+
+    /** Its height is fixed, since a bare view would take all the room that is left on the page. */
+    private void gap(LinearLayout c) { c.addView(new View(on), new LinearLayout.LayoutParams(1, Look.dp(on, 6))); }
+
+    /** One of several ways to go on. */
+    private void way(LinearLayout c, String words, String more, Runnable tap) {
+        LinearLayout w = Look.column(look);
+        int side = Look.dp(look, 18), up = Look.dp(look, high() <= 700 ? 10 : 14);
+        w.setPadding(side, up, side, up);
+        Look.add(w, Look.weight(Look.text(look, words, 16, R.color.ink), 520), 0);
+        if (more != null) Look.add(w, Look.text(look, more, 14, R.color.mid), 2);
+        GradientDrawable shape = Look.round(look.getColor(R.color.side), Look.dp(look, 16));
+        shape.setStroke(Look.dp(look, 1), look.getColor(R.color.line));
+        Look.press(w, shape, Look.dp(look, 16), tap);
+        w.setAccessibilityDelegate(Look.BUTTON);
+        Look.gives(w);
+        Look.add(c, w, 8);
+    }
+
+    /** The way back at the left, and the way on at the right or null. They stand at the bottom. */
+    private void ends(LinearLayout c, String words, Runnable next) { ends(c, steps.size() > 1 ? "Back" : null, this::back, words, next); }
+
+    static TextView ends(LinearLayout c, String left, Runnable back, String words, Runnable next) {
+        Context x = c.getContext();
+        c.addView(new View(x), new LinearLayout.LayoutParams(1, Look.dp(x, 16), 1));
+        LinearLayout r = Look.row(x);
+        if (left != null) {
+            TextView b = Look.pill(x, Look.PLAIN, left, back);
+            b.setTextColor(x.getColor(R.color.mid));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            p.leftMargin = -Look.dp(x, 14);
+            r.addView(b, p);
+        }
+        r.addView(new View(x), new LinearLayout.LayoutParams(0, 1, 1));
+        TextView n = null;
+        if (words != null) {
+            n = Look.pill(x, Look.FULL, words, next);
+            Look.press(n, Look.round(x.getColor(R.color.ink), Look.dp(x, 25)), Look.dp(x, 25), next);
+            n.setTextColor(x.getColor(R.color.main));
+            n.setPadding(Look.dp(x, 26), Look.dp(x, 10), Look.dp(x, 26), Look.dp(x, 10));
+            r.addView(n);
+        }
+        Look.add(c, r, 0);
+        return n;
     }
 
     private static void on(TextView pill, boolean is) {
@@ -120,130 +276,481 @@ final class Start extends Page {
         pill.setAlpha(is ? 1 : .4f);
     }
 
-    // -- the server
+    /** The words and the letters have the room that they need, and nearly all that is left. */
+    static void whole(LinearLayout c, Typing t) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 9);
+        p.topMargin = Look.dp(t.getContext(), 14);
+        c.addView(t, p);
+    }
+
+    // -- the server and the invitation
 
     private View welcome() {
+        room(false);
         lost = false;
-        LinearLayout c = page("Allodial Messages", "Messages that only you and the other person can read. The server between you doesn't learn who writes "
-            + "to whom.");
-        LinearLayout a = Look.card(c, 28);
-        Look.line(a, R.drawable.i_scan, "Scan a code", "An invitation from somebody, or the code of a server", null, () -> scan("Point it at the code"));
-        Look.line(a, R.drawable.i_edit, "Paste a code", "If somebody sent you the letters", null, this::paste);
-        LinearLayout b = Look.card(c, 14);
-        Look.line(b, R.drawable.i_undo, "Replace a lost phone", "Your words bring your contacts back", null, () -> {
+        LinearLayout c = page();
+        title(c, "Messages that only the two of you can read", 28);
+        text(c, "You don't sign up with anybody here, and nobody needs your phone number. One key of your own opens every Allodial app.");
+        gap(c);
+        way(c, "Somebody invited me", "Scan their code, or paste what they sent", () -> go(this::bring));
+        way(c, "I've used Messages before", "Your contacts come back with your key", () -> {
             lost = true;
             go(this::where);
         });
-        room(c);
-        Look.add(c, Look.pill(on, Look.PLAIN, "Look around with test words", () -> go(this::tests)), 0);
+        way(c, "I want to invite somebody", "You need the code of a server for that", () -> go(this::server));
+        var early = new android.text.SpannableStringBuilder("This is an early version that nobody outside the project has reviewed. You can also ");
+        int from = early.length();
+        early.append("look around");
+        early.setSpan(new android.text.style.UnderlineSpan(), from, early.length(), 0);
+        early.append(" with test words that everybody knows.");
+        TextView t = note(c, early);
+        t.setMinHeight(Look.dp(on, 48));
+        t.setOnClickListener(v -> go(this::tests));
+        t.setAccessibilityDelegate(Look.BUTTON);
+        return c;
+    }
+
+    private View bring() {
+        room(false);
+        LinearLayout c = page();
+        title(c, "Bring in the invitation", 28);
+        gap(c);
+        way(c, "Scan it", "If you're together, it's on their phone", () -> scan("Point it at the code on their phone"));
+        way(c, "Paste it", "Copy the whole message that they sent you", this::paste);
+        ends(c, null, null);
+        return c;
+    }
+
+    private View server() {
+        room(false);
+        LinearLayout c = page();
+        title(c, "Which server?", 28);
+        text(c, "It passes your messages on and can't read them. Whoever runs one gives you its code.");
+        gap(c);
+        way(c, "Scan the code", null, () -> scan("Point it at the code of the server"));
+        way(c, "Paste the code", null, this::paste);
+        ends(c, null, null);
         return c;
     }
 
     private View where() {
-        LinearLayout c = page("Which server?", "Your contacts are kept there, sealed. Scan or paste the code of the server that you used before. "
-            + "Everybody on it finds the code in the settings of the app.");
-        LinearLayout a = Look.card(c, 24);
-        Look.line(a, R.drawable.i_scan, "Scan the code", null, null, () -> scan("Point it at the code of the server"));
-        Look.line(a, R.drawable.i_edit, "Paste the code", null, null, this::paste);
+        room(false);
+        LinearLayout c = page();
+        title(c, "Which server?", 28);
+        text(c, "Your contacts are kept there, sealed. Scan or paste the code of the server that you used before. Everybody on it finds the code in the settings "
+            + "of the app.");
+        gap(c);
+        way(c, "Scan the code", null, () -> scan("Point it at the code of the server"));
+        way(c, "Paste the code", null, this::paste);
+        ends(c, null, null);
         return c;
     }
 
-    private void scan(String where) { on.camera(() -> on.push(new Scan(on, "Scan the code", where, t -> got(t, true)))); }
+    private void scan(String where) { on.camera(() -> on.push(new Scan<>(on, "Scan the code", where, t -> bring(t, true), this::got))); }
 
     private void paste() {
-        Sheet s = new Sheet(on, "Paste a code");
-        EditText e = Look.add(s.in, Look.field(on, "allo…", true), 14);
+        Sheet s = new Sheet(on, "Paste it here");
+        EditText e = Look.add(s.in, Look.field(on, "The whole message, or only the letters", true), 14);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         e.setMaxLines(5);
+        // As long as there can be a code in it. The page that comes next decides for itself.
+        e.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { hidden(true); }
+            @Override public void onViewDetachedFromWindow(View v) { hidden(false); }
+            private void hidden(boolean is) {
+                code = is;
+                on.hide();
+            }
+        });
+        var wrong = Look.wrong(s.in, e);
         Look.add(s.in, Look.pill(on, Look.FULL, "Use it", () -> {
-            s.close();
-            got(e.getText().toString(), false);
+            String all = e.getText().toString();
+            on.act(() -> bring(all, false), d -> {
+                s.close();
+                got(d);
+            }, wrong);
         }), 14);
     }
 
-    private void got(String code, boolean camera) {
-        on.act(() -> Core.json("check-host", code), r -> {
-            host = code;
-            scanned = camera;
-            met = false;
-            invitation = r.optBoolean("invitation") && !lost ? code : "";
-            if (lost) typed();
-            else go(this::key);
+    /** Reads what somebody brought and keeps it. */
+    private Draft bring(String code, boolean camera) throws Core.Problem {
+        Draft d = camera ? Draft.scanned(code) : Draft.read(code);
+        d.scanned = camera;
+        if (lost) d.invitation = false;
+        else d.keep(on);
+        return d;
+    }
+
+    private void got(Draft d) {
+        d.name = draft.name;
+        draft = d;
+        if (lost) typed();
+        else go(this::names);
+    }
+
+    /** The names come before the key, so that after it nothing is left to be done. */
+    private View names() {
+        room(false);
+        LinearLayout c = page();
+        title(c, draft.invitation ? "Your invitation is here" : "Your name", 28);
+        text(c, draft.invitation ? "It's safe on this phone and good for 14 days from when it was made. Who are the two of you?"
+            : "Others see it when you connect with them. The server doesn't.");
+        EditText name = Look.add(c, Look.field(on, "Your name", false), 16), them = Look.field(on, "Who invited you?", false);
+        name.setText(draft.name);
+        them.setText(draft.them);
+        if (draft.invitation) {
+            Look.add(c, them, 10);
+            note(c, "The person you write with sees your name. The server sees neither.");
+            // A picture of a code can come from anybody, so the camera alone doesn't say that they met.
+            if (draft.scanned) Toggle.line(Look.card(c, 12), R.drawable.i_shield, "I scanned it on their phone", "Leave this off if they sent it to you.", draft.met,
+                is -> draft.met = is);
+            TextView drop = Look.add(c, Look.text(on, "Delete this invitation", 13, R.color.dim), 4);
+            drop.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            drop.setMinHeight(Look.dp(on, 48));
+            drop.setPaintFlags(drop.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+            drop.setAccessibilityDelegate(Look.BUTTON);
+            drop.setOnClickListener(v -> {
+                Draft.drop(on);
+                draft = new Draft();
+                while (steps.size() > 1) steps.pop();
+                show(-18);
+            });
+        }
+        ends(c, "Next", () -> {
+            draft.name = name.getText().toString().trim();
+            draft.them = them.getText().toString().trim();
+            if (draft.name.isEmpty() || draft.invitation && draft.them.isEmpty()) {
+                on.tell(draft.name.isEmpty() ? "Write your name first." : "Write what you call the person who invited you.");
+                return;
+            }
+            Draft d = draft;
+            on.act(() -> {
+                d.keep(on);
+                return d;
+            }, x -> go(this::key));
+        });
+        return c;
+    }
+
+    private View key() {
+        room(false);
+        LinearLayout c = page();
+        title(c, "All you need now is a key", 28);
+        text(c, draft.invitation ? "Take your time. The invitation waits here, also if you close the app." : "One key of your own opens every Allodial app.");
+        gap(c);
+        if (Ask.can(on, Kin.DRIVE)) {
+            way(c, "Use the key from Allodial Drive", "It's on this phone, and you don't type any words", this::ask);
+            way(c, "Use another key", null, () -> go(this::ways));
+        } else ways(c);
+        ends(c, null, null);
+        return c;
+    }
+
+    private void ways(LinearLayout c) {
+        way(c, "I've used an Allodial app before", "On this or any other device. Use the same key", () -> go(this::have));
+        way(c, "This is my first one", "Get your Allodial Key. Have a pen and paper ready", () -> go(this::first));
+    }
+
+    private View ways() {
+        room(false);
+        LinearLayout c = page();
+        title(c, "Another key", 28);
+        gap(c);
+        ways(c);
+        ends(c, null, null);
+        return c;
+    }
+
+    // -- the key that Drive has already
+
+    private void ask() {
+        if (busy) return;
+        busy = true;
+        Ask.start(on, Give.RUST, Kin.DRIVE, new Ask.Then() {
+            @Override public void got(byte[] from, byte[] part) {
+                StringBuilder s = new StringBuilder();
+                for (byte b : from) s.append(String.format("%02x", b));
+                drawing = s.toString();
+                given = part;
+                begin();
+            }
+
+            @Override public void not(int why) {
+                busy = false;
+                if (why != Ask.NO) go(() -> none(why));
+            }
         });
     }
 
-    // -- the key
+    private View none(int why) {
+        room(false);
+        LinearLayout c = page();
+        boolean another = why == Ask.ANOTHER;
+        title(c, another ? "You wanted another key here" : why == Ask.WRONG ? "Drive's answer can't be read" : "Drive has nothing for Messages", 28);
+        text(c, another ? "That's what you chose in Drive. So Messages gets a key of its own, with its own sheet of paper."
+            : why == Ask.WRONG ? "Nothing was used of it. The 12 words on your paper open Messages too."
+            : "Maybe Drive isn't set up yet, or it has given Messages its part before. It also keeps none if the phone had no screen lock, or if you turned it off. "
+            + "The 12 words on your paper open Messages too.");
+        gap(c);
+        if (another) way(c, "Get another key", "Have a pen and paper ready", () -> go(this::first));
+        way(c, "Type my words", "From the paper of the key that you want to use here", this::typed);
+        if (!another) way(c, "I have no key yet", "Get your Allodial Key. Have a pen and paper ready", () -> go(this::first));
+        ends(c, null, null);
+        return c;
+    }
 
-    private View key() {
-        LinearLayout c = page("Your key", "An Allodial Key is 12 words. It seals and signs what you send, and whoever has the words can be you.");
-        LinearLayout a = Look.card(c, 24);
-        Look.line(a, R.drawable.i_plus, "Create a key", "Have paper and a pen ready", null, () -> on.act(() -> {
+    // -- getting a key, which belongs to Allodial Key and not to this app
+
+    private View first() {
+        room(true);
+        LinearLayout c = page();
+        View map = new KeyArt.Map(look, high() <= 700 ? 2.05f : 2.62f, high() <= 700 ? 1 : 1.16f);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(look, room(338, 262, 210)));
+        p.setMargins(-Look.dp(look, 22), -Look.dp(look, 46), -Look.dp(look, 22), 0);
+        c.addView(map, p);
+        title(c, "An account you own", 6);
+        text(c, "Your accounts belong to the companies behind them. They can lock one, lose it or hand it to somebody else. An Allodial Key belongs to you.");
+        text(c, "It opens every Allodial app today. Any site can accept it too, without asking us. Each one gets a key of its own, so the keys don't tell them that "
+            + "you're the same person.");
+        note(c, "The rest of the web doesn't yet. You're early.");
+        ends(c, "Next", () -> go(this::reset));
+        return c;
+    }
+
+    private View reset() {
+        room(true);
+        LinearLayout c = page();
+        // All of this page has to be on the screen, so on a small phone it goes without the drawing.
+        if (high() > 700) picture(c, new KeyArt.Paper(look), room(190, 88, 0));
+        title(c, "Nobody can reset it", 18);
+        text(c, "You write it down as 12 words on paper. If you lose them and your devices, what the key opens is lost too.");
+        Look.add(c, Look.text(look, "Where do you want to make it?", 15.5f, R.color.ink), room(16, 12, 8));
+        way(c, "On this phone", "The simple way, with a pen and paper", this::create);
+        way(c, "On a signing device", "Separate hardware that's never on the internet", () -> go(this::signer));
+        note(c, "What has to stay safe for many years needs a key that was made on a signing device. One that was made on a phone has been there, and copying its "
+            + "words over later doesn't change that.");
+        ends(c, null, null);
+        ((LinearLayout) c.getChildAt(c.getChildCount() - 1)).addView(quiet());
+        return c;
+    }
+
+    private View signer() {
+        room(true);
+        LinearLayout c = page();
+        title(c, "What a signing device is", 28);
+        text(c, "It is a small piece of hardware with its own screen and buttons, used for nothing else. The words show up there and nowhere else, so a program that "
+            + "takes over your phone never sees them. You can make one from a small board that anybody can buy.");
+        text(c, "Messages can't use one yet. Don't type the words of a signing device into this phone. For Messages you need another key until then.");
+        note(c, "It's for what has to stay safe for many years. It's also as new as this, and the project doesn't recommend it for a key that matters yet.");
+        ends(c, null, null);
+        return c;
+    }
+
+    /** One quiet line. Whoever doesn't press it has the part kept. */
+    private void advanced(LinearLayout c) { Look.add(c, quiet(), 2); }
+
+    private TextView quiet() {
+        TextView t = Look.text(look, "Advanced", 13, R.color.dim);
+        t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        t.setMinHeight(Look.dp(look, 48));
+        t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        t.setAccessibilityDelegate(Look.BUTTON);
+        t.setOnClickListener(v -> go(this::share));
+        return t;
+    }
+
+    private View share() {
+        room(true);
+        LinearLayout c = page();
+        title(c, ForDrive.TITLE, 28);
+        text(c, ForDrive.can(on) ? "Drive is another app from us. This is about what it gets if you install it." : ForDrive.LOCK);
+        gap(c);
+        for (int i = 0; i < 3; i++) {
+            int k = i;
+            way(c, ForDrive.NAMES[i], ForDrive.SAYS[i], () -> {
+                Part.choose(on, k);
+                back();
+            });
+            View w = c.getChildAt(c.getChildCount() - 1);
+            w.setSelected(Part.choice(on) == i);
+            if (w.isSelected()) ((GradientDrawable) ((android.graphics.drawable.RippleDrawable) w.getBackground()).getDrawable(0)).setStroke(Look.dp(look, 2), look.getColor(R.color.key));
+        }
+        ends(c, null, null);
+        return c;
+    }
+
+    private void create() {
+        if (busy) return;
+        given = null;
+        if (fresh && !words.isEmpty()) {
+            go(this::made);
+            return;
+        }
+        busy = true;
+        on.act(() -> {
             byte[] more = new byte[64];
             new SecureRandom().nextBytes(more);
             touches.update(more);
-            return Core.json("new-words", (Object) touches.digest());
+            try {
+                return Core.json("new-words", (Object) touches.digest());
+            } catch (Core.Problem e) {
+                return new JSONObject(java.util.Map.of("wrong", e.getMessage()));
+            }
         }, r -> {
-            words = r.optString("words");
-            go(this::made);
-        }));
-        Look.line(a, R.drawable.i_edit, "I have an Allodial Key", "Type its 12 or 24 words", null, this::typed);
-        say(c, "Use the key that you have in Allodial Drive too, if you like. Neither of the two apps can open the other one.", 18).setTextSize(14);
-        return c;
-    }
-
-    private View made() {
-        LinearLayout c = page("Write these down", "On paper, in this order. They bring your contacts back when you lose this phone, and nobody can "
-            + "tell them to you again.");
-        String[] w = words.split(" ");
-        int[] n = new int[w.length];
-        for (int i = 0; i < n.length; i++) n[i] = i + 1;
-        Typing.fill(on, Look.add(c, Look.column(on), 22), n, i -> w[i], -1);
-        room(c);
-        Look.add(c, Look.pill(on, Look.FULL, "I wrote them down", () -> Typing.ready(on, () -> {
-            ask = three(w.length);
-            go(this::check);
-        })), 0);
-        return c;
-    }
-
-    private int[] ask;
-
-    private static int[] three(int of) {
-        return new SecureRandom().ints(0, of).distinct().limit(3).sorted().map(i -> i + 1).toArray();
-    }
-
-    private View check() {
-        LinearLayout c = page("Look at your paper", "Which words are these?");
-        String[] w = words.split(" ");
-        Typing[] t = {null};
-        t[0] = new Typing(on, ask, () -> {
-            if (!t[0].full()) return;
-            for (int i = 0; i < ask.length; i++) if (!w[ask[i] - 1].equals(t[0].words().get(i))) {
-                on.tell("Word " + ask[i] + " is another one. Look at your paper again, or go back to the words.");
-                t[0].clear();
+            busy = false;
+            if (r.has("wrong")) {
+                on.tell(r.optString("wrong"));
                 return;
             }
-            go(this::name);
+            words = r.optString("words");
+            drawing = r.optString("drawing");
+            fresh = true;
+            seen = false;
+            go(this::made);
         });
-        whole(c, t[0]);
+    }
+
+    /** The moment in which somebody gets their key. Its drawing takes shape once and is there from then on. */
+    private View made() {
+        room(true);
+        LinearLayout c = page(), says = Look.column(look);
+        boolean first = !seen && Look.moves();
+        seen = true;
+        View key = new KeyArt.Large(look, drawing, room(262, 214, 170), !first, first ? () -> {
+            for (int i = 0; i < says.getChildCount(); i++) says.getChildAt(i).animate().alpha(1).translationY(0).setDuration(500).setInterpolator(Look.EASE);
+            says.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+        } : null);
+        picture(c, key, room(320, 256, 200));
+        title(says, "This is your Allodial Key", 0);
+        text(says, "It was made on this phone just now, and nobody else has it. This drawing comes from your key and looks the same in every Allodial app.");
+        text(says, "Yours is one of about 340 trillion trillion trillion possible keys, so nobody guesses it. What can happen is that somebody sees your words, or that "
+            + "a program on this phone takes them.");
+        ends(says, "Write it down", () -> go(this::write));
+        if (first) for (int i = 0; i < says.getChildCount(); i++) {
+            says.getChildAt(i).setAlpha(0);
+            says.getChildAt(i).setTranslationY(Look.dp(look, 6));
+        }
+        c.addView(says, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         return c;
     }
 
-    private void typed() { Typing.ready(on, () -> go(this::type)); }
+    private View write() {
+        room(true);
+        secret = true;
+        LinearLayout c = page();
+        title(c, "Write these words on paper", 28);
+        text(c, "These 12 words are your key, for every app. If you lose them, nobody can give them back. Put “Allodial Key” at the top of the sheet, so you know "
+            + "what it is years from now.");
+        Look.add(c, new KeyArt.Words(look, drawing, words.split(" ")), 14);
+        note(c, "Take no photo and make no file of them. Whoever reads these words has your key.");
+        ends(c, "They're on my paper", () -> Typing.ready(on, () -> {
+            ask = three(ask);
+            go(this::prove);
+        }));
+        return c;
+    }
+
+    private int[] ask = {};
+
+    /** Three of the twelve, and none of those that were asked for before. */
+    private static int[] three(int[] before) {
+        return new SecureRandom().ints(1, 13).filter(n -> IntStream.of(before).noneMatch(b -> b == n)).distinct().limit(3).sorted().toArray();
+    }
+
+    /** A few of them have to come back from the paper. */
+    private View prove() {
+        room(true);
+        secret = true;
+        LinearLayout c = page();
+        String[] w = words.split(" ");
+        title(c, "Look at your paper", 28);
+        text(c, "Type word " + ask[0] + ", word " + ask[1] + " and word " + ask[2] + ". After that the app forgets all 12, and nobody can show them to you again.");
+        TextView hint = Look.add(c, Look.text(look, "", 14, R.color.red), 6);
+        hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        hint.setMinLines(2);
+        Typing[] t = {null};
+        int[] had = {0};
+        t[0] = new Typing(look, ask, () -> {
+            int n = t[0].words().size();
+            boolean more = n > had[0];
+            had[0] = n;
+            hint.setText("");
+            if (!more) return;
+            String last = t[0].words().get(n - 1);
+            if (!last.equals(w[ask[n - 1] - 1])) {
+                hint.setText("“" + last + "” isn't word " + ask[n - 1] + ". Look at your paper, or go back to the words.");
+                t[0].drop();
+                had[0]--;
+            } else if (n == ask.length) {
+                busy = true;
+                hint.setTextColor(look.getColor(R.color.mid));
+                hint.setText("One moment");
+                on.main.postDelayed(this::begin, Look.moves() ? 450 : 0);
+            }
+        });
+        whole(c, t[0]);
+        ends(c, null, null);
+        return c;
+    }
+
+    // -- having a key
+
+    private View have() {
+        room(true);
+        LinearLayout c = page();
+        title(c, "Where is your key?", 28);
+        gap(c);
+        way(c, "On paper", "Type the 12 or 24 words", this::typed);
+        way(c, "I'm not sure", "What to look for", () -> go(this::unsure));
+        note(c, "Is it on a signing device? Messages can't use one yet. Leave its words on paper, and make another key for Messages.");
+        ends(c, null, null);
+        return c;
+    }
+
+    private View unsure() {
+        room(true);
+        LinearLayout c = page();
+        title(c, "What to look for", 28);
+        text(c, "A sheet of paper with 12 or 24 words in a row. It's the same sheet for every Allodial app.");
+        gap(c);
+        way(c, "I found it", null, this::typed);
+        way(c, "There is nothing anywhere", null, () -> go(this::nowhere));
+        ends(c, null, null);
+        return c;
+    }
+
+    private View nowhere() {
+        room(true);
+        LinearLayout c = page();
+        title(c, "Then nobody can bring it back", 28);
+        text(c, "What that key opened stays closed. We can't open it either, and anybody who says they can is lying to you.");
+        text(c, "You can make a new key. It starts with nothing in it.");
+        ends(c, "Make a new key", () -> go(this::first));
+        return c;
+    }
+
+    private void typed() {
+        given = null;
+        Typing.ready(on, () -> go(this::type));
+    }
 
     private View type() {
-        LinearLayout c = page("Type your words", null);
-        TextView says = Look.text(on, "", 14, R.color.dim);
+        room(true);
+        secret = true;
+        LinearLayout c = page();
+        title(c, "Type your words", 18);
+        text(c, "These keys belong to the app, so no other app sees the words." + (high() <= 700 ? "" : " If yours are for a signing device, leave them on paper. This app can't use one yet."));
+        TextView says = Look.add(c, Look.text(look, "", 14, R.color.dim), 6);
         says.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        TextView next = Look.pill(on, Look.FULL, "Go on", () -> {
-            if (lost) go(this::when);
-            else go(this::name);
-        });
         Typing[] t = {null};
-        t[0] = new Typing(on, null, () -> complete(t[0], says, next));
+        TextView[] next = {null};
+        t[0] = new Typing(look, null, () -> { if (next[0] != null) complete(t[0], says, next[0]); });
         whole(c, t[0]);
-        Look.add(c, says, 12).setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        Look.add(c, next, 12);
-        complete(t[0], says, next);
+        advanced(c);
+        next[0] = ends(c, "Back", this::back, "Continue", () -> go(this::same));
+        complete(t[0], says, next[0]);
+        // If the letters don't all fit, they come up by themselves, and what was read goes out at the top.
+        c.postDelayed(() -> { if (c.getParent() instanceof ScrollView s && c.getHeight() > s.getHeight()) s.smoothScrollTo(0, c.getHeight()); }, 700);
         return c;
     }
 
@@ -251,105 +758,136 @@ final class Start extends Page {
     private void complete(Typing t, TextView says, TextView next) {
         on(next, false);
         int n = t.words().size();
-        says.setText(n == 0 ? "The phone's own keyboard isn't used, so no other app sees them." : n < 12 ? n + " of 12" : n == 12 || n == 24 ? "" : n + " of 24");
+        says.setText(n == 0 ? "" : n < 12 ? n + " of 12" : n == 12 || n == 24 ? "" : n + " of 24");
         if (n != 12 && n != 24) return;
         String all = String.join(" ", t.words());
+        String[] is = {""};
         on.act(() -> {
             try {
                 Core.run("check-words", all);
+                is[0] = new String(Core.run("drawing", all), StandardCharsets.UTF_8);
                 return "";
             } catch (Core.Problem e) {
                 return e.getMessage();
             }
         }, wrong -> {
             if (!all.equals(String.join(" ", t.words()))) return;
-            if (wrong.isEmpty()) words = all;
+            if (wrong.isEmpty()) {
+                words = all;
+                drawing = is[0];
+                fresh = false;
+            }
             on(next, wrong.isEmpty());
             says.setText(wrong.isEmpty() ? "These words fit together." : n == 12 ? "If your key has 24 words, go on typing. If it has 12, " + wrong + "."
                 : Character.toUpperCase(wrong.charAt(0)) + wrong.substring(1) + ".");
         });
     }
 
-    // -- the name, and the end
+    /** Words can fit together and still be those of another key, and only the drawing says so. */
+    private View same() {
+        room(false);
+        LinearLayout c = page();
+        picture(c, new KeyArt.Opened(on, drawing), room(196, 170, 140));
+        title(c, "Your Allodial Key opens this too", 18);
+        text(c, "Is this the drawing that you know from your other apps? If it's another one, you typed the words of another key.");
+        text(c, "The app uses the words once now and then forgets them.");
+        ends(c, "Try another key", this::back, "Continue", () -> {
+            if (lost) go(this::when);
+            else begin();
+        });
+        return c;
+    }
 
-    private View name() {
-        boolean invited = !invitation.isEmpty();
-        LinearLayout c = page("Your name", "Others see it when you connect with them. The server doesn't.");
-        EditText name = Look.add(c, Look.field(on, "Your name", false), 20), them = Look.field(on, "What you call them", false);
-        if (invited) {
-            say(c, "And who invited you?", 24);
-            Look.add(c, them, 12);
-            // A picture of a code can come from anybody, so the camera alone doesn't say that they met.
-            if (scanned) Toggle.line(Look.card(c, 14), R.drawable.i_shield, "I scanned it on their phone", "Leave this off if somebody sent you the code.", met,
-                is -> met = is);
-        }
-        say(c, "The words are forgotten now. The app asks for them again when you prove that a message is from you, or open messages that are locked.", 22)
-            .setTextSize(14);
-        room(c);
-        TextView go = Look.pill(on, Look.FULL, "Begin", () -> { });
-        go.setOnClickListener(v -> {
-            String n = name.getText().toString().trim(), t = them.getText().toString().trim();
-            if (n.isEmpty() || invited && t.isEmpty()) {
-                on.tell(n.isEmpty() ? "Write your name first." : "Write what you call the person who invited you.");
+    // -- the end
+
+    /** The words are used here, once. Or it is the part that Drive gave. */
+    private void begin() {
+        busy = true;
+        String w = words;
+        byte[] part = given;
+        Draft d = draft;
+        on.act(() -> attempt(() -> {
+            if ((part != null ? Core.json("begin-part", part, d.code, pace(), d.name) : Core.json("begin", w, d.code, pace(), d.name)).optBoolean("before")) return BEFORE;
+            if (part == null) keep(w);
+            return d.invitation ? Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n") : 0;
+        }), r -> {
+            if (r.n != BEFORE) {
+                ended(r, () -> go(() -> failed(r.wrong)));
                 return;
             }
-            String w = words, h = host, i = invitation;
-            int near = scanned && met ? 1 : 0;
-            wait(go, "One moment");
-            on.act(() -> attempt(() -> {
-                if (Core.json("begin", w, h, pace(), n).optBoolean("before")) return BEFORE;
-                return invited ? Core.json("accept", i, t, near).optInt("n") : 0;
-            }), r -> {
-                if (r.n == BEFORE) {
-                    busy = false;
-                    inviter = t;
-                    go(this::before);
-                } else ended(go, "Begin", r, () -> {
-                    if (r.n > 0) on.push(new Person(on, r.n));
-                });
-            });
+            busy = false;
+            go(this::before);
         });
-        Look.add(c, go, 0);
+    }
+
+    /** What Drive needs, for when somebody installs it. It can only be made as long as the words are here. */
+    private void keep(String words) {
+        byte[] part = Give.RUST.run(Rust.DRIVE, words.getBytes(StandardCharsets.UTF_8), new byte[0]);
+        Part.keep(on, Give.RUST, part);
+        if (part != null) java.util.Arrays.fill(part, (byte) 0);
+    }
+
+    private View failed(String why) {
+        LinearLayout c = page();
+        title(c, "That didn't work yet", 28);
+        text(c, why == null ? "Try it again." : why);
+        text(c, "Nothing is lost. The words on your paper are still right.");
+        ends(c, "Try again", () -> {
+            if (busy) return;
+            steps.pop();
+            begin();
+        });
         return c;
     }
 
     /** These words have an address book on this server, so there is or was a phone that uses them. */
     private View before() {
-        LinearLayout c = page("You've used Messages with this key", "Your list of contacts is on this server. You can bring it to this phone. The other "
-            + "phone then stops working with them.");
-        say(c, "Messages works on one phone at a time for now. If you still have the other one, you can go on using it and leave this one.", 18);
-        room(c);
-        Look.add(c, Look.pill(on, Look.FULL, "Move to this phone", () -> go(this::when)), 0);
+        room(false);
+        LinearLayout c = page();
+        title(c, "You've used Messages with this key", 28);
+        text(c, "Your contacts are kept for it, and they can come to this phone. One phone at a time can use Messages, so the other one stops.");
+        text(c, draft.invitation ? "Your invitation is answered right after." : "The messages themselves stay on the other phone.");
+        // The part that Drive gave can't replace a phone. Whoever has only that can't lock somebody out.
+        if (given != null) text(c, "For this, Messages needs the words from your paper once.");
+        ends(c, given != null ? "Type my words" : "Move to this phone", given != null ? () -> {
+            given = null;
+            lost = true;
+            typed();
+        } : () -> go(this::when));
         return c;
     }
 
     private View when() {
-        LinearLayout c = page("When was it lost?", "Whoever has the old phone may have changed your list of contacts since. With the number of days, the app takes "
-            + "the list from before. Leave it empty if nobody else has the phone.");
-        EditText days = Look.add(c, Look.field(on, "Days since then", true), 20);
+        room(false);
+        LinearLayout c = page();
+        title(c, "When did you last have the other phone?", 28);
+        text(c, "If somebody else may have it, say how many days ago you lost it. Your contacts then come back as they were before that. If you still have it, leave "
+            + "this empty.");
+        EditText days = Look.add(c, Look.field(on, "Days since then", true), 16);
         days.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        say(c, "Your contacts are told that this is your phone now. The messages were only on the old one and don't come back.", 18).setTextSize(14);
-        room(c);
-        TextView go = Look.pill(on, Look.FULL, "Bring my contacts back", () -> { });
-        go.setOnClickListener(v -> {
-            String w = words, h = host, d = days.getText().toString().trim();
-            String i = invitation, t = inviter;
-            int near = scanned && met ? 1 : 0;
-            wait(go, "Looking for them");
+        note(c, "Your contacts are told that this is your phone now. The messages were only on the other one and don't come along.");
+        TextView[] go = {null};
+        go[0] = ends(c, "Back", this::back, "Bring my contacts here", () -> {
+            if (busy) return;
+            String w = words, d = days.getText().toString().trim();
+            Draft x = draft;
+            busy = true;
+            on.hideKeys();
+            on(go[0], false);
             on.act(() -> attempt(() -> {
-                var r = Core.json("back", w, h, pace(), "", d.isEmpty() ? "0" : d);
+                var r = Core.json("back", w, x.code, pace(), "", d.isEmpty() ? "0" : d);
                 JSONArray out = r.optJSONArray("left_out");
                 int k = r.optInt("contacts");
                 left = (k == 0 ? "The list is there, and nobody is in it." : k == 1 ? "One contact is back." : k + " contacts are back.")
                     + (out == null || out.length() == 0 ? "" : " " + out.length()
                     + " more didn't agree with what was written when you added them, and are left out.");
-                return i.isEmpty() || t.isEmpty() ? 0 : Core.json("accept", i, t, near).optInt("n");
-            }), r -> ended(go, "Bring my contacts back", r, () -> {
-                on.tell(left);
-                if (r.n > 0) on.push(new Person(on, r.n));
+                keep(w);
+                return x.invitation ? Core.json("accept", x.code, x.them, x.scanned && x.met ? 1 : 0).optInt("n") : 0;
+            }), r -> ended(r, () -> {
+                on(go[0], true);
+                on.tell(r.wrong == null ? "That didn't work. Try it again." : r.wrong);
             }));
         });
-        Look.add(c, go, 0);
         return c;
     }
 
@@ -369,34 +907,87 @@ final class Start extends Page {
         }
     }
 
-    private void wait(TextView pill, String says) {
-        busy = true;
-        on.hideKeys();
-        pill.setText(says);
-        on(pill, false);
+    private void ended(Result r, Runnable bad) {
+        on.act(() -> Core.json("state"), s -> {
+            busy = false;
+            if (!s.optBoolean("ready")) {
+                bad.run();
+                return;
+            }
+            // An invitation can turn out to be used or too old. The rest is done then, and another one can be answered later.
+            String of = drawing;
+            boolean made = fresh, from = given != null;
+            words = drawing = "";
+            given = null;
+            fresh = seen = false;
+            Draft.drop(on);
+            draft = new Draft();
+            on.fresh(s);
+            if (r.n > 0) on.push(new Person(on, r.n));
+            if (made || from) on.push(new Opened(on, of, r.wrong, from));
+            else if (r.wrong != null) on.tell(r.wrong);
+            else if (!left.isEmpty()) on.tell(left);
+        });
     }
 
-    private void ended(TextView pill, String says, Result r, Runnable good) {
-        busy = false;
-        on.act(() -> Core.json("state"), s -> {
-            // An invitation can turn out to be used or too old. The rest is done then, and another one can be answered later.
-            if (s.optBoolean("ready")) {
-                words = host = invitation = "";
-                on.fresh(s);
-                good.run();
-            } else {
-                pill.setText(says);
-                on(pill, true);
+    /** The key is in use by now, and nothing here has the words any more. It lies over the app, which is there when it goes. */
+    private static final class Opened extends Page {
+        private final String drawing, wrong;
+        /** Drive gave a part of the key, and nobody has seen the words here. */
+        private final boolean given;
+
+        Opened(MainActivity on, String drawing, String wrong, boolean given) {
+            super(on);
+            this.given = given;
+            this.drawing = drawing;
+            this.wrong = wrong;
+        }
+
+        @Override View make() {
+            FrameLayout all = new FrameLayout(on);
+            LinearLayout c = page(on, false, false);
+            float px = on.getResources().getDisplayMetrics().heightPixels / on.getResources().getDisplayMetrics().density;
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(on, px < 760 ? 140 : 196));
+            p.topMargin = Look.dp(on, 14);
+            c.addView(new KeyArt.Opened(on, drawing), p);
+            boolean small = px < 760;
+            title(c, given ? "Your Allodial Key opens this too" : "Your key now opens Messages", 18, small);
+            text(c, given ? "It's the same key as in Drive. Messages got its own part of it, and nobody had to type the words."
+                : "Use it in the next Allodial app too, and anywhere else that accepts it.", small);
+            text(c, given ? "They're still only on your paper. Nobody from Avila Labs will ever ask you for them. Whoever does wants your key."
+                : "The app has forgotten the words, so they're only on your paper. Keep it with the papers that you can't replace. Nobody from Avila Labs will ever ask "
+                + "you for them. Whoever does wants your key.", small);
+            if (wrong != null) text(c, "The invitation couldn't be answered, and your key is not affected. " + wrong, small);
+            note(c, "If you lose this phone, the paper brings back your contacts for up to 90 days. Your messages are only on this phone. The app itself asks for the "
+                + "words only when you prove that a message is from you, or open messages that are locked.");
+            ends(c, null, null, "Open Messages", on::pop);
+            all.addView(goesOn(Look.scroll(c)));
+            return all;
+        }
+
+        /** The light comes back, and nothing slides. */
+        @Override boolean enter(Runnable then) {
+            int key = dark(on).getColor(R.color.main), app = on.getColor(R.color.main);
+            view.setBackgroundColor(key);
+            light(view, app, key, false);
+            View in = ((FrameLayout) view).getChildAt(0);
+            if (Look.moves()) {
+                in.setAlpha(0);
+                in.animate().alpha(1).setDuration(500).setInterpolator(Look.EASE);
             }
-            if (r.wrong != null) on.tell(r.wrong);
-        });
+            then.run();
+            return true;
+        }
     }
 
     // -- looking around
 
     private View tests() {
-        LinearLayout c = page("Look around", "These four sets of words are for trying things out. Everybody knows them, so everybody can read what you write. "
-            + "Write nothing private, and take another set on each phone.");
+        room(false);
+        LinearLayout c = page();
+        title(c, "Look around", 28);
+        text(c, "These four sets of words are for trying things out. Everybody knows them, so everybody can read what you write. Write nothing private, and take "
+            + "another set on each phone.");
         TextView shown = Look.text(on, "", 14, R.color.dim);
         TextView[] pills = new TextView[4];
         int[] person = {0};
@@ -426,10 +1017,8 @@ final class Start extends Page {
         EditText name = Look.add(c, Look.field(on, "Your name, as others will see it", false), 20);
         EditText at = Look.add(c, Look.field(on, "Code or address of the server", true), 10);
         at.setText("127.0.0.1:7600");
-        room(c);
-        Look.add(c, Look.pill(on, Look.FULL, "Begin", () -> on.act(() ->
-            Core.json("setup", person[0], at.getText(), pace(), name.getText()), on::fresh)), 0);
         Look.add(c, Look.pill(on, Look.PLAIN, "This phone replaces another", () -> replace(person[0], at)), 6);
+        ends(c, "Begin", () -> on.act(() -> Core.json("setup", person[0], at.getText(), pace(), name.getText()), on::fresh));
         return c;
     }
 

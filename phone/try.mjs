@@ -25,6 +25,15 @@ async function until(what, f, ms = 20000) {
   return v;
 }
 
+const taps = new Map(); // each button, how often it was pressed and how often that took another tap
+const tapped = (b, more) => { const t = taps.get(b) || [0, 0]; taps.set(b, [t[0] + 1, t[1] + (more > 0)]); if (more) console.log(`     tapped ${more + 1} times: ${b}`); };
+/** A lost tap happens to any button. One that never works at the first tap has something wrong with it. */
+function countTaps() {
+  const again = [...taps].filter(([, t]) => t[1]);
+  console.log(`     ${again.reduce((n, [, t]) => n + t[1], 0)} of ${[...taps.values()].reduce((n, t) => n + t[0], 0)} presses took another tap${again.length ? `: ${again.map(([b, t]) => `${b} (${t[1]} of ${t[0]})`).join(', ')}` : ''}`);
+  for (const [b, t] of again) if (t[0] > 1 && t[0] === t[1]) check(`${b} works at the first tap`, false, t);
+}
+
 // ---- the page, as the tools for developers show it. Only the build for the emulator lets them in.
 
 const errors = [];
@@ -94,11 +103,43 @@ try {
   await until('the first question is there', async () => { if (!page) await attach(); return js(`!!document.querySelector('dialog.start[open] h1')`); }, 40000);
   const first = await js(`document.querySelector('dialog.start').innerText`);
   check('it offers no app with keys, since there is none on a phone', !/Allodial Key app|on this computer/i.test(first), first);
-  await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I have/.test(b.textContent)).click()`);
+  // Somebody makes a key, with a finger. The words that come here are thrown away afterwards. Android would take no pictures of them, but it
+  // does in this build, since a test has to see.
+  const PICS = process.env.SHOTS, shot = (n) => { if (PICS) writeFileSync(join(PICS, `phone-${n}.png`), raw('exec-out', 'screencap', '-p')); };
+  const title = () => js(`document.querySelector('dialog.start h1')?.textContent`), touch = async (e) => { const name = await js(`(${e})?.textContent?.slice(0, 40)`) || e; const at = await js(`(() => { const r = (${e}).getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()`); await js(`window.clicks === undefined && (window.clicks = 0, addEventListener('click', () => window.clicks++, true)), window.clicks = 0`);
+    // On a busy computer the finger comes up so late that Android takes it for a long press. Then it taps again, as anybody would.
+    let i = 0;
+    for (; i < 4 && !await js('window.clicks'); i++) { sh(`input tap ${at.map(Math.round).join(' ')}`); for (let k = 0; k < 20 && !await js('window.clicks'); k++) await sleep(150); }
+    tapped(name, i - 1);
+    await sleep(350);
+  };
+  const button = (t) => `[...document.querySelectorAll('dialog.start button')].find((b) => b.textContent.startsWith(${JSON.stringify(t)}))`, keyboard = () => /mInputShown=true/.test(sh('dumpsys input_method'));
+  const fits = () => js(`(() => { const d = document.querySelector('dialog.start'); return d.scrollHeight <= d.clientHeight + 1 && [...d.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return !r.width || r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }); })()`);
+  await sleep(800); shot('start');
+  await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'An account you own'); await sleep(4500); shot('one'); check('it fits', await fits());
+  await touch(button('Next')); await until('it says that nobody can reset it', async () => await title() === 'Nobody can reset it'); await sleep(1500); shot('where'); check('it fits', await fits(), await js(`(() => { const d = document.querySelector('dialog.start'); return [d.scrollHeight, d.clientHeight, innerHeight, ...[...d.querySelectorAll('button')].map((b) => [b.textContent.slice(0, 12), Math.round(b.getBoundingClientRect().bottom)])]; })()`));
+  await touch(button('On this phone')); await until('the key takes shape', async () => await title() === 'This is your Allodial Key' && await js(`!document.querySelector('.waits')`)); await sleep(1500); shot('made'); check('it fits', await fits());
+  await touch(button('Write it down')); await until('there are words', async () => await title() === 'Write these words on paper'); check('it fits', await fits()); shot('words');
+  const made = await js(`[...document.querySelectorAll('.words li')].map((l) => l.textContent)`);
+  await touch(button('They’re on my paper')); await until('three are asked for', async () => await title() === 'Look at your paper'); check('it fits', await fits());
+  for (const n of await js(`[...document.querySelectorAll('.typed i')].map((e) => +e.textContent)`)) {
+    const w = made[n - 1];
+    for (const c of w.slice(0, 4)) await touch(`[...document.querySelectorAll('.letters button')].find((b) => b.textContent === '${c}')`);
+    if (await js(`![...document.querySelectorAll('.typed button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
+  }
+  // The page goes on by itself after the third right word, and that can be sooner than this looks.
+  const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'Your key now opens Drive', typed);
+  check('and the keyboard of the phone never came up', !keyboard()); shot('three');
+  await until('it goes on by itself, and the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
+  await touch(button('Open Drive')); await ready('Drive opens with the new key'); await until('and its first page is gone', () => js(`!document.querySelector('dialog.start')`));
+  await js(`real.keys.leave()`); await sleep(1500); await until('that key is thrown away', async () => { await attach(); return await title() === 'Your files, and only yours'; });
+  await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I’ve used/.test(b.textContent)).click()`);
   await until('it asks where the key is', () => js(`!![...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent))`));
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent)).click()`);
-  await until('the words can be typed', () => js(`!!document.querySelector('dialog textarea')`));
-  await js(`{ const f = document.querySelector('dialog textarea'); f.value = ${JSON.stringify(WORDS)}; f.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Continue').click(); }`);
+  await until('the words can be typed, with letters of the page', () => js(`!!document.querySelector('dialog .pad') && !document.querySelector('dialog textarea')`));
+  await js(`{ const f = document.querySelector('dialog .pad'); f.value = ${JSON.stringify(WORDS)}; f.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Continue').click(); }`);
+  await until('it says that nothing is here yet', () => js(`/Your Allodial Key opens this too/.test(document.querySelector('dialog.start')?.innerText)`));
+  await js(`[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Open Drive').click()`);
   await ready('typed words open it');
 
   console.log('\nA document');
@@ -169,10 +210,12 @@ try {
   await until('the address book is open', () => js(`!!document.querySelector('.viewer .alc-listbox, .viewer .alc-scroll')`));
   await js(`[...document.querySelectorAll('.viewer button')].find((b) => /^Add somebody/.test(b.ariaLabel || b.textContent)).click()`);
   await sleep(800);
+  await until('there is a form in it', () => js(`!!document.querySelector('.alc-form')`));
   await js('document.activeElement.blur()');
-  await sleep(800);
+  // A keyboard that is still open, or only on its way, takes the first Back for itself, as anywhere in Android.
+  await sleep(1500); await until('the keyboard is gone', () => { if (!/mInputShown=true/.test(sh('dumpsys input_method'))) return true; sh('input keyevent BACK'); return false; });
   await back();
-  await until('in a program it closes the inner page first', () => js(`!document.querySelector('.alc-form') && !!document.querySelector('dialog.viewer[open]')`));
+  if (!await until('in a program it closes the inner page first', () => js(`!document.querySelector('.alc-form') && !!document.querySelector('dialog.viewer[open]')`))) console.log('     form, viewer, front:', await js(`[!!document.querySelector('.alc-form'), !!document.querySelector('dialog.viewer[open]')]`), front());
   await back();
   await until('and then the file', () => js(`!document.querySelector('dialog.viewer[open]')`));
 
@@ -271,5 +314,6 @@ try {
 check('the page had no errors', !errors.filter((e) => !/example\.com|10\.0\.2\.2|1\.1\.1\.1/.test(e)).length, errors);
 page?.ws.close();
 rmSync(dir, { recursive: true });
+countTaps();
 console.log(bad ? `\n${bad} bad` : '\nall fine');
 process.exit(bad ? 1 : 0);

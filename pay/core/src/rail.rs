@@ -1,7 +1,7 @@
 //! What a way to move money has to be able to do. The conversation, the requests and the screens know only this. The Bitcoin chain is the
 //! first one behind it (wallet.rs), and another can come beside it.
 
-use crate::keys::Random;
+use crate::keys::{Mark, Random};
 use std::collections::BTreeMap;
 
 /// The number of a contact, as the messenger has it.
@@ -48,6 +48,8 @@ pub enum Why {
     Short { by: u64, fee: u64 },
     /// They have given nothing to pay to.
     NotReady,
+    /// It would go over what the two have agreed for their tab.
+    Limit,
     /// The amount is too small to be sent at all.
     TooSmall,
     /// Something is different from what was shown, so it has to be shown again.
@@ -122,6 +124,7 @@ impl std::fmt::Display for Why {
                 write!(f, "There isn't enough. {by} sats are missing, and the fee is {fee} sats.")
             }
             Why::NotReady => f.write_str("They can't take payments yet."),
+            Why::Limit => f.write_str("This would go over the limit of the tab."),
             Why::TooSmall => f.write_str("This amount is too small to be sent."),
             Why::Changed => f.write_str("Something has changed. Look at it once more."),
             Why::Unsure => f.write_str("Your phone has to catch up first. It may not know everything that you paid."),
@@ -233,15 +236,23 @@ pub trait Rail {
 
     /// What should be told about payments: to whom, which one, and what.
     fn tell(&mut self) -> Vec<(Who, Id, Vec<u8>)>;
+    /// The other side has forgotten what it was told about this payment.
+    fn tell_again(&mut self, id: &Id);
     fn hear(&mut self, who: Who, id: &Id, b: &[u8]) -> Result<(), Why>;
     /// Payments that nobody told us about, and from whom if that is known. Each is given once.
     fn found(&mut self) -> Vec<(Option<Who>, Id, u64)>;
+
+    /// A mark that only this person's phones can make and check. `what` says what it is for.
+    fn mark(&self, what: &str, parts: &[&[u8]]) -> Mark;
+    fn ours(&self, what: &str, parts: &[&[u8]], mark: &Mark) -> bool;
 
     fn balance(&self) -> Balance;
     /// Counts up as time goes on, about once in ten minutes.
     fn time(&self) -> u32;
     /// Whether everything up to now was looked at.
     fn caught_up(&self) -> bool;
+    /// There were only words, and what belongs to them is still being looked for.
+    fn searching(&self) -> bool;
     /// Something of ours was spent that this phone knows nothing about. It is said once.
     fn strange(&mut self) -> bool;
     /// The notes are from before.

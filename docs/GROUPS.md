@@ -83,7 +83,7 @@ phone that lacks it. So nothing reaches a person who was removed, or an old phon
 The same holds for a message of your own that waited, for instance because your phone was off. If the list has changed since you wrote it, it goes only to those who
 were in the group then and still are. Somebody who joined in between sees that there was something, and not what.
 
-If nobody has a record any more, it is skipped after two days, and the conversation shows that something is missing there. Records are kept until everybody has them, at most
+If nobody has a record any more, it is skipped after two days, and the conversation shows that something is missing there. Records are kept until everybody has them and a day longer, at most
 30 days.
 
 **Order.** Messages are sorted by their clock and then by their number, as between two people. Whoever has the same messages sees them in the same order.
@@ -230,6 +230,8 @@ learn that there is a group, how large it is, who is in it, or who writes. Three
   hears that the others have something else under its numbers, it sends what it wrote again under new ones, for those who came into the group after the
   old number or have cleared it away. That can take until every member was heard. If the phone is replaced before that, somebody can end up without
   one of the two, and the app doesn't show that anything is missing.
+- **What you wrote after an old copy** of the app's notes was made comes back from the others, if they still have it. A day after everybody had it, they clear
+  it away for sending. It stays in their conversations, and yours says that something is missing.
 - **The last message of somebody who was removed** can be lost on the way, because nobody sends it again. The others see that something is missing.
 - **A member can say that a message was deleted** to somebody who doesn't have it yet. That phone goes on asking the others for a day.
 - **Somebody who was removed** still knows the last door of the group for a while, where phones ask for the way back. There they can learn that a member got a new

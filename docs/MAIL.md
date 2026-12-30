@@ -205,7 +205,7 @@ each time.
 | `store.fetch(id)` | the bytes of any file that `files()` gave |
 | `files()` | files that can go into a mail. Optional |
 | `keep(name, bytes)` | saves an attachment. Optional |
-| `calendar` | `read()`, `write(bytes)` and `open(element, { me, send })` of a calendar. Optional |
+| `calendar` | `read()`, `write(bytes)` and `open(element, { me, send, show })` of a calendar. Optional |
 | `contacts` | `version()`, which is another one after a change, and `read()` with the bytes of all address books. Optional |
 | `leave()` | goes back to where Mail was opened. Optional |
 
@@ -221,7 +221,7 @@ Only one window of a computer talks to the providers. The others follow through 
 
 If a mail has an invitation, a card shows what it is about, whether you have something else at that time, and Yes, Maybe and No. The calendar
 changes when you press one of them and never before. Answers of guests and events that were called off are written into the calendar in the
-same way, only if you say so.
+same way, only if you say so. An event that is in your calendar has a button that shows it there, whatever week it is in.
 
 
 ## What isn't there yet

@@ -379,9 +379,10 @@ video.photo { height: auto; }
 /* The first start */
 .start { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--main); }
 .start[open] { display: grid; place-items: center; }
+.start[open] { overflow-y: auto; }
 .start .brand { position: fixed; left: 32px; top: 24px; }
 .card { width: min(504px, calc(100vw - 48px)); min-height: 420px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
-.card h1 { font-size: 28px; }
+.card h1 { font-size: 28px; text-wrap: balance; }
 .card p { color: var(--mid); font-size: 15px; line-height: 1.7; }
 .card p strong { color: var(--ink); }
 .card .actions { justify-content: space-between; margin: 18px 0 0 -14px; }
@@ -398,15 +399,49 @@ video.photo { height: auto; }
 .way input::placeholder { color: var(--dim); }
 .found { list-style: none; padding: 0; margin: 10px 0 4px; }
 .found li { font-size: 17px; padding: 5px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.words { list-style: none; counter-reset: w; padding: 0; margin: 14px 0 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 24px; }
+.words { list-style: none; counter-reset: w; padding: 0; margin: 0; position: absolute; inset: 14% 8% 11% 13%; display: grid; grid-template: repeat(3, 1fr) 8% repeat(3, 1fr) / 1fr 1fr; align-items: center; }
 .words li { counter-increment: w; font-size: 17px; }
 .words li::before { content: counter(w); display: inline-block; width: 28px; font-size: 14px; color: var(--dim); }
+.keyland { position: relative; width: min(400px, 100%); aspect-ratio: 40 / 29; margin: 10px auto 4px; }
+.keyland.small { width: 180px; margin: 0 0 14px; }
+.keyland svg { width: 100%; height: 100%; overflow: visible; fill: var(--accent); }
+.keyland .ground { opacity: .12; animation: fade .7s .5s backwards; }
+.keyland .side { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-dasharray: 1; animation: draw .5s .1s var(--ease) backwards; }
+.keyland circle { transform-box: fill-box; transform-origin: center; animation: stone .4s cubic-bezier(.3, 1.5, .5, 1) backwards; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@keyframes stone { from { transform: scale(0); } }
+.card .asks { color: var(--ink); margin: 8px 0 -10px; }
+.askfor { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.askfor label { display: flex; align-items: center; border-radius: 99px; padding: 0 16px; box-shadow: inset 0 0 0 1px var(--line); cursor: text; }
+.askfor label:focus-within { box-shadow: inset 0 0 0 1px var(--dim); }
+.askfor i { flex: none; min-width: 24px; font-style: normal; font-size: 14px; color: var(--dim); }
+.askfor input { width: 100%; min-width: 0; border: 0; outline: 0; background: none; padding: 12px 0; font-size: 16px; }
+@media (max-width: 480px) { .askfor { grid-template-columns: 1fr; } }
+/* Letters of the page's own, for the words of a key on a phone. */
+.pad { outline: 0; margin-top: 6px; display: grid; gap: 10px; }
+.typed { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 6px; }
+.typed.few { grid-template-columns: 1fr; gap: 6px; }
+.typed li { display: flex; align-items: center; min-width: 0; height: 30px; padding: 0 6px; border-radius: 8px; font-size: 15px; }
+.typed.few li { height: 42px; padding: 0 16px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line); font-size: 17px; }
+.typed i { flex: none; width: 23px; font-style: normal; font-size: 13px; color: var(--dim); }
+.typed.few i { width: 30px; }
+.typed b { font-weight: 400; }
+.typed button { flex: 1; padding: 0; height: 100%; }
+.typed .now { background: var(--on); }
+.typed .now b::after { content: ''; display: inline-block; width: 1.5px; height: 17px; margin-left: 1px; vertical-align: -3px; background: var(--accent); }
+.offers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.offers button { height: 40px; border-radius: 99px; background: var(--on); text-align: center; font-size: 15px; }
+.offers button:disabled { visibility: hidden; }
+.letters { display: grid; gap: 5px; margin: 0 -8px; }
+.letters div { display: flex; justify-content: center; gap: 4px; }
+.letters button { flex: 0 1 9.4%; height: 44px; padding: 0; border-radius: 9px; background: var(--side); box-shadow: inset 0 0 0 1px var(--line); text-align: center; font-size: 18px; }
+.letters button:active { background: var(--on); }
+.letters button:disabled { opacity: .28; }
+.letters .less { flex-basis: 14.6%; font-size: 14px; }
+@media (max-height: 700px) { .typed li { height: 26px; } .typed.few li { height: 34px; } .offers button { height: 34px; } .letters button { height: 38px; } }
 .secret { width: 100%; border: 0; outline: 0; border-radius: 99px; padding: 13px 20px; margin-top: 10px; background: none; box-shadow: inset 0 0 0 1px var(--line); font-size: 16px; }
 .secret:focus { box-shadow: inset 0 0 0 1px var(--dim); }
 .card .note, .card .hint { font-size: 13px; color: var(--dim); }
-.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
-.choices button { background: var(--on); padding: 11px; border-radius: 99px; text-align: center; font-size: 15px; }
-.choices button:hover { background: var(--line); }
 :is(.card, .typing) textarea { border: 0; outline: 0; border-radius: 20px; padding: 14px 18px; margin-top: 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); resize: none; }
 :is(.card, .typing) textarea:focus { box-shadow: inset 0 0 0 1px var(--dim); }
 .link { padding: 0; text-decoration: underline; text-underline-offset: 3px; }

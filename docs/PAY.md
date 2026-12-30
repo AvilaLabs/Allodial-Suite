@@ -43,6 +43,11 @@ transactions and the chain, and there is no "paid" flag that could be left over.
 **Asking.** A request has an amount and a note. The other person pays it with one tap and the fingerprint, or declines. You can take a request back as long as it
 isn't paid. A request can be paid once. If a payment for it is under way, you can only raise its fee, or take it back once it is stuck.
 
+**What a payment is for** is said when it is made, and goes along with it. That is nothing, one request, or the tab. The phone that gets it keeps the first answer. The payer's phone puts a mark on it that only it can make. So if you lose your phone, a contact can't tell the new one that your
+payment was for something else.
+
+**A tab.** Two people can keep a list of small things together and settle it now and then with one payment. No line on it moves money. `pay/TAB.md` has the rules.
+
 **Somebody who hasn't switched payments on** sees that you want to send them something. Nothing is signed, and you can cancel it. When their addresses arrive your phone asks you again,
 because the fee may be another by then.
 
@@ -66,10 +71,10 @@ a block has spent them in some other way it says *Taken back*.
 keys for messages are in another part of the tree (MESSAGES.md section 2). All of them are separated by hardened steps, so the key of this account says nothing about any other.
 1' is the number for test coins.
 
-The phone keeps the private key of this one account, sealed with a key from Android's key store. It doesn't keep the words.
+The phone keeps the private key of its own account, and of the accounts of your earlier phones if there were any, sealed with a key from Android's key store. It doesn't keep the words.
 
 **A new phone gets a new account.** This is why the generation is in the number. If the old phone was stolen, the thief has the key of its account. They can't work out the next one from it. It also means that two phones never give out
-the same address, even if the first one gave out some that nobody has paid yet. The new phone keeps looking after the old accounts, since somebody may still pay to an address of them.
+the same address, even if the first one gave out some that nobody has paid yet. The new phone keeps looking after all the old accounts, since somebody may still pay to an address of them.
 
 Moving the money to the new account costs a fee, so it depends on what happened to the old phone.
 
@@ -109,15 +114,16 @@ Every record is short and goes like any other message, so the host can't tell a 
 
 | Record | What is in it |
 |---|---|
-| Addresses | up to twelve output keys of 32 bytes |
+| Addresses | up to twelve output keys of 32 bytes, each with a mark of 8 bytes |
 | Request | an id, an amount in satoshis, a note |
 | Withdraw, Decline | the id of a request |
 | Wish | "I'd like to send you this much", to somebody who has given no addresses |
-| Payment | an id, the request it pays, a note, the signed transaction, and the amount and script of each coin it spends |
+| Payment | an id, what it is for with the payer's mark, a note, the mark that came with the address, the signed transaction, and the amount and script of each coin it spends |
 | Proof | a transaction, where it is in a block, and what is needed to check that |
 | Refusal | the id of a payment and what was wrong with it |
 | Taken back | the id of a payment, and the transaction that took its place |
 | What do you know, and I know | for a phone whose notes are from before (section 8) |
+| Lines, Have | the rows of a tab, and how long they are (`pay/TAB.md` section 7) |
 
 A record that comes twice changes nothing the second time. A record with an id that is already taken by another one is dropped.
 
@@ -125,11 +131,15 @@ A record that comes twice changes nothing the second time. A record with an id t
 you an address that is your own, or one that another contact gave you first, it is dropped. An address is used for one payment. It stays marked as used even if the
 payment is taken back.
 
+**The mark** is for the time after a phone was lost. The new phone knows its old addresses from the words, but not whom each was given to, and everybody can see in the chain that one of them was paid. So the phone that gives out an address adds eight bytes that are made from the
+address with a key of the account. The payer sends them back with the payment. Only phones with the same words can make them, and they are never on the chain. So whoever shows the right ones was given this address, or has it from somebody who was. It isn't written down which contact that is, since the
+new phone may know its contacts under other numbers.
+
 
 ## 5. What the receiver checks
 
 - The bytes are one transaction and nothing after it, at most 20 KB, version 2, with all the usual limits on amounts.
-- Exactly one output pays an address that this phone gave to this contact, and the amount is the one that is claimed.
+- Exactly one output pays an address that this phone gave to this contact, or that an earlier one gave out, and the amount is the one that is claimed. The mark of the address is right.
 - Every coin it spends is a taproot coin spent with one signature, and each signature is right for the amounts and scripts that were claimed for the coins.
 - It is final. It has no lock of any kind. A lock to a block that has passed would do no harm, but a phone that was off for two days can't know whether it has.
 - The fee is at least what the network passes on.
@@ -156,12 +166,14 @@ reads as two hashes, and hang an invented transaction under it. The first transa
 | Sender | pays, gets the goods, then takes it back | **works** until it is in a block. The screen says so all that time. For something you hand over at once, wait for the block |
 | Sender | proves a payment with a block they made up | the header has to be in the chain with the most work that this phone knows |
 | Sender | shows a payment to Ben as theirs | the address was given to Ben, so it is refused |
+| Contact | says that a payment in the chain was theirs, after you lost your phone | they don't have the mark of that address, so it is refused. If you got the money from somebody who doesn't say so, it is in the balance without a name |
 | Sender | sends the same payment twice as two | the second has the same coins and the same address, so it is refused |
+| Receiver | says, after you lost your phone, that your payment was for something else | your mark on it doesn't fit, and the program says that it isn't clear what it was for |
 | Sender | pays 330 satoshis and says that it is for your request of 20,000 | the request stays open |
 | Receiver | says that nothing came | the sender has the transaction and the proof. A block doesn't lie |
 | Receiver | gives an address that isn't theirs | the money goes there, and they have none. They can only cheat themselves. If it is one that somebody else gave you, or your own, it is dropped |
 | Receiver | asks again for what was paid | it is a new request with its own id. The page of the contact lists what you paid, and the person has to notice |
-| Receiver | sends thousands of requests or records | 20 open requests and 40 unfinished payments for each contact. What comes above that is dropped |
+| Receiver | sends thousands of requests or records | 20 open requests and 40 unfinished payments for each contact. What comes above that is dropped. While your new phone waits for their answer there can be 200 more, and each of them needs an address that you gave out once, with its mark |
 | Receiver | asks for new addresses for ever | nobody can ask. New ones come when one was paid in a block, and at most 12 unpaid ones are out for each contact |
 | Contact's hacked phone | gives the thief's addresses | **works.** The conversation is as safe as the phone at its other end. *Prove it* and a look at the amount help with large sums |
 | Your hacked phone | pays the thief | **works,** up to what is in the wallet |
@@ -230,7 +242,8 @@ The wallet can also notice by itself. If it finds a payment in the chain that wa
 
 If an old copy is put back and nobody notices, there is still a way to pay twice: the request is paid again within the minutes before the first payment is in a block. The receiver's phone sees two payments for one request then, and says so.
 
-**A new phone** brought back from the words is in the same place, and does the same. A payment that the old phone signed can still get into a block later. So the new one reads the filter of every block for a day, and for as long as there is money left
+**A new phone** brought back from the words is in the same place, and does the same. It asks its contacts when it has looked through the chain, since before that it couldn't tell whether a payment they speak of is its own. They tell it what it paid them, and also what they paid it, up to the
+newest 200 of each kind. So the money that was found in the chain gets its names and notes back. If a fee was raised just before the phone was lost, the contact may only know the version from before. The wallet finds the other one in the chain, and sees that it is the same payment. If both phones of a conversation are lost, nobody knows them any more, and the money is there without a name. A payment that the old phone signed can still get into a block later. So the new one reads the filter of every block for a day, and for as long as there is money left
 in the old account.
 
 **Two phones with the same words** have different accounts when they come one after the other. If somebody forces two to run on one account, they can spend the same coin twice, and only one of the two payments counts. The other is shown as taken back. No money is lost by it, and both phones say that
@@ -296,7 +309,7 @@ For something that should feel like handing over cash, Lightning is the better w
 
 | Folder | What is in it |
 |---|---|
-| `pay/core` | the wallet and the payments: keys, transactions, headers, proofs, filters, coin choice, the records of section 4, and the messages of Bitcoin's network. It opens no file and no connection |
+| `pay/core` | the wallet and the payments: keys, transactions, headers, proofs, filters, coin choice, the records of section 4, the tab, and the messages of Bitcoin's network. It opens no file and no connection |
 | `pay/run` | a folder for the notes that survives a stop at any moment, connections to nodes on this computer, and a program for the terminal |
 | `pay/look` | drawings of the screens, light and dark, and the script that makes them |
 
@@ -310,11 +323,11 @@ No app uses it yet.
 
 - *Official examples:* the test vectors of BIP32, BIP86, BIP158, BIP340, BIP341 and BIP350.
 - *Against Bitcoin Core 32.1* on regtest: it accepts the payments, a higher fee in place of a lower one, the coin that pulls a payment along, and the one that takes it back. It derives the same addresses from the words, and with the two descriptors of section 3 it finds the same money.
-  Blocks were replaced by others, and a wallet was brought back from its words alone.
+  Blocks were replaced by others, and a wallet was brought back from its words alone. A tab with ten lines was settled with one payment, and was the same on a new phone.
 - *Section 6:* most of its rows, as somebody hostile would try them, and thousands of damaged records. Several peers that disagree were only tried without a network.
-- *Storms:* three people pay, ask, decline, raise and take back in random order. Meanwhile programs stop between any two steps, records come late or twice, fees change, blocks are replaced, old copies of the notes are put back and phones are lost. At the end every
-  balance has to be what is on the chain, no request may be paid twice, no address may be used twice, and both sides have to say the same. One run had 200 storms with 3,172 payments, 5,055 stops, 291 lost phones, 185 old copies and 1,063 times when blocks were replaced. Earlier runs found
-  several errors, which are fixed.
+- *Storms:* three people pay, ask, decline, raise, take back and keep tabs in random order. Meanwhile programs stop between any two steps, records come late or twice, fees change, blocks are replaced, old copies of the notes are put back and phones are lost. Now and then somebody claims a payment of somebody else that is in the
+  chain. At the end every balance has to be what is on the chain, no request may be paid twice, no address may be used twice, both sides have to say the same, and whoever was paid has to know by whom, also on a new phone. The last 500 storms had 5,055 payments, 16,307 stops, 778 lost phones, 515 old copies, 1,714 false claims and 2,685 times when blocks were replaced.
+  Earlier runs found several errors, which are fixed. One of them showed up only once in 135 storms, so there may be others that are rarer.
 - *A stop at each step of writing:* afterwards all changes are there or none.
 - *The real network:* its addresses, its headers and its messages are refused.
 

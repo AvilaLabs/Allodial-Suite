@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{sha256, th, Lane, Proof};
 use suite_core::drive::{Drive, Outside};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
+use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 
 const DAY: u64 = 86_400;
@@ -136,6 +136,12 @@ impl Host for Hook {
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.go("get_blocks", &[0; 32])?;
         self.real.get_blocks(lanes)
+    }
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        self.real.put_common(sheet, number, block)
+    }
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        self.real.get_common(sheets)
     }
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
         self.go("put_piece", &name)?;
@@ -266,6 +272,12 @@ impl Host for Collector {
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.real.get_blocks(lanes)
+    }
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        self.real.put_common(sheet, number, block)
+    }
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        self.real.get_common(sheets)
     }
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
         if self.backups.contains(&name) {
@@ -1201,6 +1213,12 @@ impl Host for Endless {
         }
         Ok(Blocks { lanes: vec![vec![(0, vec![0; 1024])]], more: true })
     }
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        self.0.put_common(sheet, number, block)
+    }
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        self.0.get_common(sheets)
+    }
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
         self.0.put_piece(name, body)
     }
@@ -1240,6 +1258,12 @@ impl Host for Clock {
     }
     fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
         self.0.get_blocks(lanes)
+    }
+    fn put_common(&self, sheet: Sheet, number: u32, block: &[u8]) -> Result<Put> {
+        self.0.put_common(sheet, number, block)
+    }
+    fn get_common(&self, sheets: &[(Sheet, u32)]) -> Result<Blocks> {
+        self.0.get_common(sheets)
     }
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
         self.0.put_piece(name, body)

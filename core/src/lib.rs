@@ -12,6 +12,7 @@ pub mod host;
 pub mod keys;
 pub mod letters;
 pub mod model;
+pub mod part;
 pub mod rows;
 pub mod stream;
 pub mod tunnel;

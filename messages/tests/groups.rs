@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use suite_core::crypto::{sha256, Proof as Remover};
-use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put};
+use suite_core::host::{Blocks, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 use suite_messages::away;
 use suite_messages::crowd::{is_group, mention, Link, EVERYONE};
@@ -48,7 +48,8 @@ struct Sent {
     /// The members that the writer knew.
     to: Vec<Mid>,
     /// It was taken back, or an admin deleted it.
-    gone: bool,
+    /// Who deleted it, and when.
+    gone: Option<(usize, u64)>,
 }
 
 struct World {
@@ -239,7 +240,7 @@ impl World {
         let (to, me) = (self.members(i), self.me(i));
         let how = How { reply, ..Default::default() };
         let id = self.with(i, |p, now, r| p.write(n, &text, how, now, r)).ok()?;
-        self.sent.insert(text, Sent { by: i, me, at: self.now(), to, gone: false });
+        self.sent.insert(text, Sent { by: i, me, at: self.now(), to, gone: None });
         Some(id)
     }
 
@@ -709,12 +710,12 @@ impl World {
             }
             (6, Some((id, true, Some(text), 1))) => {
                 if self.with(i, |p, now, r| p.take_back(n, &id, now, r)).is_ok() {
-                    self.gone(&text);
+                    self.gone(i, &text);
                 }
             }
             (7, Some((id, false, Some(text), 1))) => {
                 if self.with(i, |p, now, r| p.remove_message(n, &id, now, r)).is_ok() {
-                    self.gone(&text);
+                    self.gone(i, &text);
                 }
             }
             (8, _) => {
@@ -789,9 +790,10 @@ impl World {
         }
     }
 
-    fn gone(&mut self, text: &str) {
+    fn gone(&mut self, i: usize, text: &str) {
+        let now = self.now();
         let first = text.split(" changed ").next().expect("one");
-        self.sent.get_mut(first).expect("sent").gone = true;
+        self.sent.get_mut(first).expect("sent").gone = Some((i, now));
     }
 
     /// What somebody sees of each message: the text, the reactions, the votes, and so on.
@@ -897,14 +899,24 @@ impl World {
                 let have = texts.contains(&text[..]);
                 let there = s.to.contains(&me[&i]) && reader.since <= s.at && reader.replaced < s.at;
                 let back = |p: &Person| p.broken >= s.at;
-                if s.gone && have && !back(writer) {
-                    out.push(format!("{seed}: {i} still has {text:.20}, which is gone"));
+                if s.gone.is_some() && have && !back(writer) {
+                    out.push(format!(
+                        "{seed}: {i} still has {text:.20}, which {:?} deleted",
+                        s.gone.expect("just seen")
+                    ));
                 }
                 // Not even what was still on its way when they came in.
                 if have && !s.to.contains(&me[&i]) {
                     out.push(format!("{seed}: {i} came later and has {text:.20}, sent at {}", s.at));
                 }
-                if !s.gone && !have && there && !back(writer) && !back(reader) && !gap && me.get(&s.by) == Some(&s.me) {
+                if s.gone.is_none()
+                    && !have
+                    && there
+                    && !back(writer)
+                    && !back(reader)
+                    && !gap
+                    && me.get(&s.by) == Some(&s.me)
+                {
                     out.push(format!("{seed}: {i} doesn't have {text:.20}, sent at {}", s.at));
                 }
             }
@@ -943,7 +955,12 @@ impl World {
             };
             let (x, y) = (both(x, y), both(y, x));
             // Somebody who is told that something is missing may lack a reaction, a vote or an edit, and not a different message.
-            let told = [i, a].iter().any(|k| !whole(&k));
+            // Here it counts whoever it was from, also somebody who is gone.
+            let told = [i, a].iter().any(|k| {
+                let p = self.people[*k].phone.lock().unwrap();
+                let c = p.contact(self.g_of(&p)).unwrap();
+                c.log.values().any(|e| matches!(e.body, Body::Note(Note::Gap | Note::Missed)))
+            });
             let first = |v: String| v.split([' ', '.']).take(3).collect::<Vec<_>>().join(" ");
             let short = |v: Vec<(Id, String)>| v.into_iter().map(|(id, t)| (id, if told { first(t) } else { t }));
             let taken =
