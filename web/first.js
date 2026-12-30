@@ -108,7 +108,7 @@ const FIRST = {
     "body": [
       { "only": "Messages", "why": "number", "title": "No phone number and no email.", "text": "So no one can get in by taking over your number." },
       { "only": "Messages", "why": "sealed", "title": "Only the two of you can read it.", "text": "The server can’t." },
-      { "only": "Messages", "why": "apart", "title": "Each contact sees a different key.", "text": "There’s no directory where people can look you up." },
+      { "only": "Messages", "why": "apart", "title": "No directory.", "text": "People can’t look you up. They can only message you once you’ve connected." },
       { "only": "Drive", "why": "reset", "title": "No email and no reset.", "text": "So no one can get your files by resetting your password." },
       { "only": "Drive", "why": "file", "title": "Your files are locked with your key.", "text": "The server that stores them can’t open them." },
       { "only": "Drive", "why": "paper", "title": "No one can take your key away.", "text": "If a server drops you, you still have your key and your copies." },

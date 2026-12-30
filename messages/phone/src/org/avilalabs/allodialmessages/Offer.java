@@ -186,8 +186,8 @@ final class Offer extends Page {
 
     private LinearLayout tried(LinearLayout bar) {
         LinearLayout c = Start.page(on, false, false);
-        Start.title(c, "Try the keyboard", 28, small());
-        Start.text(c, "This is the keyboard in Messages. Nothing you type here is sent or saved.", small());
+        Start.title(c, "Messages has its own keyboard", 28, small());
+        Start.text(c, "Other keyboards can send what you type to their maker. This one doesn’t. Try it here.", small());
         Field e = write(c);
         TextView hint = Look.add(c, Look.text(on, "You can also swipe from letter to letter.", 14, R.color.dim), 8);
         hint.setPadding(Look.dp(on, 4), 0, 0, 0);

@@ -33,7 +33,7 @@ final class Add extends Page {
         say(c, "One of you shows a code and the other scans it. Then you switch.", 14).setTextSize(14.5f);
         Look.heading(c, "You’re apart", 30);
         LinearLayout k = Look.card(c, 0);
-        Look.line(k, R.drawable.i_forward, "Send an invitation", "Send it through any app. Afterward, you compare four words on a call.", Look.small(on, R.drawable.i_next, R.color.dim),
+        Look.line(k, R.drawable.i_forward, "Send an invitation", "Send it through any app.", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> name(on, "Who is it for?", "Create invitation", n -> invite(n, true)));
         Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message you received.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
         return Look.scroll(c);

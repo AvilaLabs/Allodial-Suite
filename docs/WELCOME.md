@@ -307,7 +307,7 @@ In Messages the three lines are
 
 > - **No phone number and no email.** So no one can get in by taking over your number.
 > - **Only the two of you can read it.** The server can't.
-> - **Each contact sees a different key.** There's no directory where people can look you up.
+> - **No directory.** People can't look you up. They can only message you once you've connected.
 
 They say what follows from the key, and not that no other app can do it, because others work without a number too. What happens if you lose the phone stands
 where you've compared the four words with somebody, since that is when there is something to lose.

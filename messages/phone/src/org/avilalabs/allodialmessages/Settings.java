@@ -69,7 +69,7 @@ final class Settings extends Page {
             () -> on.push(new Storage(on, 0)));
         Look.line(b, R.drawable.i_server, "Server", (Server.is(on, s.optString("host")) ? "Allodial" : s.optString("host")) + (s.optBoolean("online") ? "" : ", not connected"),
             Look.small(on, R.drawable.i_next, R.color.dim), () -> People.host(on));
-        if (s.optBoolean("own")) for (String app : ForApp.ALL) Look.line(b, R.drawable.key, ForApp.title(app), ForApp.now(on, app), Look.small(on, R.drawable.i_next, R.color.dim),
+        if (s.optBoolean("own")) for (String app : ForApp.ALL) if (org.avilalabs.allodialhandover.Kin.is(on, app)) Look.line(b, R.drawable.key, ForApp.title(app), ForApp.now(on, app), Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new ForApp(on, app)));
         if (s.optBoolean("own")) {
             First.Kind k = First.kind(on, on.kept("kind", "used"));

@@ -749,7 +749,7 @@ final class People extends Page {
 
     static String standing(JSONObject p) {
         return switch (p.optString("standing")) {
-            case "invited" -> "Invitation sent";
+            case "invited" -> "Hasn’t joined yet"; // the app can't know whether it was sent
             case "answered" -> "Waiting for their phone";
             case "waiting" -> p.optBoolean("asked") ? "Request sent" : "Waiting for their phone";
             case "out" -> "You’re not in this group";
