@@ -1082,7 +1082,8 @@ impl Engine {
             out += &format!("{comma}{{\"id\":\"{}\",\"folder\":{folder},\"moving\":{moving},", hex(&f.id));
             out += &format!("\"apart\":{},\"base\":{},", f.apart, id(&f.base));
             let sides: Vec<String> = f.sides.iter().map(|s| id(&Some(*s))).collect();
-            out += &format!("\"clash\":{clash},\"sides\":[{}],\"head\":\"{}\",\"life\":[", sides.join(","), hex(&f.head));
+            out +=
+                &format!("\"clash\":{clash},\"sides\":[{}],\"head\":\"{}\",\"life\":[", sides.join(","), hex(&f.head));
             for (i, m) in f.life.iter().enumerate() {
                 let comma = if i > 0 { "," } else { "" };
                 let (name, folder) = (text(&m.name), id(&m.folder));
