@@ -350,5 +350,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
 
   /** One short beat under the finger, as when a key turns. */
   const tick = () => say('tick');
-  return { both, ready, panel, camera, film, settings, save, tick, look: watch, get lock() { return hello.lock; } };
+  /** A meeting has a window and a process of its own, so what it needs is handed over. */
+  async function meeting(give) { try { const o = await give(); if (o) say('meeting', { given: JSON.stringify(o) }); } catch (e) { toast(e.message); } }
+  return { both, ready, panel, camera, film, settings, save, tick, meeting, look: watch, get lock() { return hello.lock; } };
 })();

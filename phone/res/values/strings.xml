@@ -12,6 +12,9 @@
     <string name="contacts">Contacts</string>
     <string name="forms">Forms</string>
     <string name="pdf">PDF</string>
+    <string name="meetings">Meetings</string>
+    <string name="meeting">Meeting</string>
+    <string name="meeting_on">You’re in a meeting</string>
     <string name="open">Open</string>
     <string name="closed">Drive is locked</string>
 </resources>

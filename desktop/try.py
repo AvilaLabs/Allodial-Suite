@@ -20,7 +20,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROGRAM = pathlib.Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')) / 'debug/allodial-drive-app'
 PICTURES = sys.argv[1:] and pathlib.Path(sys.argv[1]).resolve()
-PARTS = ('app', 'key', 'new', 'server')  # they run at once
+PARTS = ('app', 'key', 'new', 'server', 'meet')  # they run at once
 PORT = int(os.environ.get('PORT', 47118)) + PARTS.index(os.environ.get('INSIDE', 'app'))
 FILE = "[...S.files.values()].find(f=>cur(f)?.name===%s)"
 
@@ -286,7 +286,8 @@ def new_key(at: pathlib.Path):
 
 class Server:
     """A server of somebody's own, as the program for the terminal runs it."""
-    def __init__(self, folder: pathlib.Path):
+    def __init__(self, folder: pathlib.Path, meetings=()):
+        self.meetings = meetings
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             self.address = '127.0.0.1:%d' % s.getsockname()[1]
@@ -294,7 +295,7 @@ class Server:
         self.code = next(line for line in self.start() if line.startswith('allodrive1'))
 
     def start(self):
-        self.p = subprocess.Popen([PROGRAM.with_name('allodial-drive'), 'serve', self.folder, self.address], stdout=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([PROGRAM.with_name('allodial-drive'), 'serve', self.folder, self.address, *self.meetings], stdout=subprocess.PIPE, text=True)
         said = []
         while not (said and said[-1].startswith('Stop with')):
             said.append(self.p.stdout.readline().strip())
@@ -303,6 +304,35 @@ class Server:
     def kill(self):
         self.p.kill()
         self.p.wait()
+
+
+def meeting(at: pathlib.Path):
+    """A meeting has a window of its own, with the page that is inside of the app."""
+    server = Server(at / 'server', ['http://127.0.0.1:7392'])
+    try:
+        a = App(at / 'one')
+        a.js('real.keys.look()')
+        a.until('it opens', "S.ready&&!document.querySelector('dialog.start')")
+        a.js("(go('storage'),Servers.sheet('storage'),1)")
+        a.js(BUTTON % 'Use my own server')
+        a.js(f"(document.querySelector('textarea.server-code').value='{server.code}',1)")
+        a.js(BUTTON % 'Connect')
+        a.until('it connects', "!!document.querySelector('dialog.server')&&/sent there|Connected/.test(document.querySelector('dialog.server').innerText)")
+        a.js("([...document.querySelectorAll('dialog.server button')].find(b=>/^(Move|Use|Go|Done|Connect)/.test(b.textContent))?.click(),1)")
+        a.until('its files are there', "!!Servers.away()&&S.safe", 60)
+        a.js("(window.was=window.open,window.open=(...x)=>window.itsWindow=was.call(window,...x),Meetings.start(),1)")
+        a.until('the window opens as the one who leads', "/Your meeting/.test(window.itsWindow?.document?.body?.innerText)")
+        a.until('it hears and sees', "!!itsWindow.meeting.media.tracks.voice&&!!itsWindow.meeting.media.tracks.camera")
+        a.js("((i,w)=>{i.value='Ann';i.dispatchEvent(new w.Event('input'));i.form.requestSubmit();return 1})(itsWindow.document.querySelector('input'),itsWindow)")
+        a.until('it is in', "!!itsWindow.document.querySelector('.room')")
+        time.sleep(2)
+        a.picture('meeting')
+        a.js("(itsWindow.meeting.leave(),1)")
+        a.until('and out again', "/You left/.test(itsWindow.document.body.innerText)")
+        a.js("(itsWindow.close(),1)")
+        a.close()
+    finally:
+        server.kill()
 
 
 def two_computers(at: pathlib.Path):
@@ -554,7 +584,7 @@ if __name__ == '__main__':
         sys.exit(max([p.wait() for p in runs]))
     folder = pathlib.Path(tempfile.mkdtemp(prefix='allodial-app-'))
     try:
-        {'app': main, 'key': own_key, 'new': new_key, 'server': two_computers}[os.environ['INSIDE']](folder)
+        {'app': main, 'key': own_key, 'new': new_key, 'server': two_computers, 'meet': meeting}[os.environ['INSIDE']](folder)
     except BaseException:
         print(*[p.read_text()[-1500:] for p in folder.rglob('log')], file=sys.stderr)
         raise

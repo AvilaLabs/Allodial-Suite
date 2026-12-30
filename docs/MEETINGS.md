@@ -17,8 +17,9 @@ The kind is part of the link. If you change it, you get another link.
 Inside you can turn off the microphone and the camera, share a screen, raise a hand, and write to everybody. What is written is gone when the meeting is over. Whoever runs the
 meeting can take somebody out, let somebody else run it too, and end it for everybody.
 
-It works in browsers that have WebCodecs, such as Chrome, Edge and Brave. A browser that lacks something says so before anything else happens. The apps for the phone and the desktop can't open the page of a
-meeting yet.
+It works in browsers that have WebCodecs, such as Chrome, Edge and Brave. A browser that lacks something says so before anything else happens. The apps for the
+phone and the desktop open a meeting in a window of its own, with the page that came with the app and not the one from the server. On a phone it goes on while you use something
+else, and Android shows that it does. A link that somebody sends you opens in the browser.
 
 ## 2. Running a server for meetings
 

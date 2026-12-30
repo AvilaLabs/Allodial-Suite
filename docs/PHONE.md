@@ -32,11 +32,14 @@ The page, the engine and the host are all inside the app. There is no open port,
 ## 2. The network
 
 Mail needs the internet, and so do your files if they are on a server of yours. Android gives that permission to a whole app, but an app can take it
-away from some of its processes, and this one does. The process that shows the page can't make a connection. A second, small process does that.
+away from some of its processes, and this one does. The process that shows Drive can't make a connection. A second, small process does that.
 
 - **For Mail** it carries the encrypted bytes between Mail and your provider, and it only connects to the ports for mail.
 - **For your files** it opens a connection to the address in the code of your server and hands it over to the process that has the files. Everything that goes
   through is encrypted there, so the small process only learns the address. It never has the code, the key or a file.
+
+A meeting has a third process, with a window of its own. It connects to the server that the meeting is on. It gets the keys of that one meeting when it starts,
+and it has no way to your files, your key or the code of your server.
 
 So with a server the process with the page has connections after all, but each of them ends at the server whose key is in a code that somebody gave to Drive.
 If something in the page were able to make up a code, it could reach the server in that. The rules that the page has on the desktop are there to prevent that.
@@ -90,8 +93,9 @@ Everything Drive stores is encrypted. These are the exceptions.
 ## 5. The camera
 
 Android asks you about the camera when it is needed for the first time, to take a photo or to read a code from another screen. Only Drive's own
-page gets the picture, and the picture stays inside the app. Nothing in the app can use the microphone, since it never asks Android for it. The
-camera goes off when you leave the app. If you said no and changed your mind, you can allow it in Android's settings, and Drive shows a button that
+page gets the picture, and the picture stays inside the app. The camera goes off when you leave the app. A meeting is the exception. It uses the camera and
+the microphone and encrypts what they give for the people in the meeting. When you leave the app the others still hear you, but don't see you until you're back. Android asks you
+about the microphone before your first one, and nothing else in the app uses it. If you said no and changed your mind, you can allow it in Android's settings, and Drive shows a button that
 opens them.
 
 
@@ -121,13 +125,18 @@ For the tests, `phone/build.sh emulator` builds one for the emulator that can be
     node phone/try.mjs emulator-5554 target/phone/allodial-suite-emulator.apk
 
 That deletes what the app has in the emulator. It checks the first start, a document that survives a kill, files from and to other apps, the back
-button, the camera, rotation, dark and light, coming back after Android ended the app, the icons, that nothing but Mail's process may use the network, that
+button, the camera, rotation, dark and light, coming back after Android ended the app, the icons, that only the processes for connections and meetings may use the network, that
 nothing readable is in the storage, and that a backup gets nothing.
 
     node phone/try-server.mjs emulator-5554 target/phone/allodial-suite-emulator.apk target/debug/allodial-drive
 
 This one starts a server on your computer and moves the files of the app there. It leaves the app while a file is on its way, takes the network away and
 kills the server. It counts what goes through the connection, so that nothing is sent before you agree or while you use something else.
+
+
+    node phone/try-meeting.mjs emulator-5554 target/phone/allodial-suite-emulator.apk
+
+This one holds a meeting between the app and a browser on your computer.
 
 
 ## 8. What it can't do yet

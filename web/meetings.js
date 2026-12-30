@@ -7,8 +7,8 @@ window.Meetings = (() => {
   const letters = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
   const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)), unhex = (s) => Uint8Array.from(s.match(/../g), (x) => parseInt(x, 16));
 
-  /** Whether this Drive can open the page. The app on a phone and the one for the desktop can't yet. */
-  const can = () => !!real && !Phone && location.protocol !== 'allodial:';
+  /** Whether this Drive can open the page. The one that only shows how it would be can't. */
+  const can = () => !!real;
   /**
    * Opens a meeting at the server. `lead` is what an event keeps, one byte for the kind of link and then the key, in letters. Without it a new one
    * is made. Gives { link, lead }, or null if there is no server for it, and then somebody has been told.
@@ -22,15 +22,16 @@ window.Meetings = (() => {
   const other = (lead, free) => { const b = bytes(lead); b[0] = +free; return make({ lead: letters(b) }); };
   const isFree = (lead) => bytes(lead)[0] === 1;
 
-  /** Opens the page in a window of its own, which asks for what it needs with the name it was given. */
+  /** Opens the page in a window of its own, which asks for what it needs with the name it was given. The app on a phone hands it over. */
   function show(give) {
+    if (Phone) return Phone.meeting(give);
     const name = `meeting-${++n}-${Date.now()}`; open.set(name, give);
     if (!window.open(`/version-${document.documentElement.dataset.version}/meet/`, name)) { open.delete(name); toast('The browser didn’t open the window. Allow it beside the address'); }
   }
   function start(lead) {
     if (!Servers.away()) return Servers.sheet('meet');
     let made = null;
-    show(async () => { made = await make({ lead: made?.lead || lead }); if (!made) throw new Error('Drive has no server now'); const b = bytes(made.lead); return { ...of(made.link), lead: b.subarray(1) }; });
+    show(async () => { made = await make({ lead: made?.lead || lead }); if (!made) throw new Error('Drive has no server now'); const b = bytes(made.lead); return { ...of(made.link), lead: [...b.subarray(1)] }; });
   }
   const of = (link) => { const m = LINK.exec(link); return m && { link: m[2], url: m[1].replace(/^http/, 'ws') + '/meet/line', invite: link, name: Me.name() || '' }; };
   /** Somebody else's meeting. True if it is one. */

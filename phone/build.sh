@@ -19,12 +19,13 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/../target}"
 OUT="${OUT:-$CARGO_TARGET_DIR/phone}"
 KEY="${KEY:-$HOME/.local/share/allodial-suite-try/suite-try.keystore}"
 debug=()
-case "${1:-phone}" in
+set -- "${1:-phone}"
+case "$1" in
     phone) kind="arm64-v8a" target="aarch64-linux-android" name="allodial-suite.apk" ;;
     emulator) kind="x86_64" target="x86_64-linux-android" name="allodial-suite-emulator.apk" debug=(--debug-mode) ;;
     *) echo "build.sh [phone|emulator]"; exit 1 ;;
 esac
-for engine in engine.wasm mail/engine.wasm; do
+for engine in engine.wasm meet/engine.wasm mail/engine.wasm; do
     [ -s "$HERE/../web/$engine" ] || { echo "web/$engine isn't there. web/build.sh makes it." >&2; exit 1; }
 done
 rm -rf "$OUT/work"
@@ -35,7 +36,10 @@ cd "$OUT/work"
 node "$HERE/icons.mjs" signs
 "$TOOLS/aapt2" compile --dir "$HERE/res" -o res.zip
 "$TOOLS/aapt2" compile --dir signs -o signs.zip
-"$TOOLS/aapt2" link -o base.apk -I "$PLATFORM" --manifest "$HERE/AndroidManifest.xml" --java gen "${debug[@]}" \
+# A meeting in a test goes to a server on this computer, which has no certificate.
+cp "$HERE/AndroidManifest.xml" .
+[ "$1" != emulator ] || sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' AndroidManifest.xml
+"$TOOLS/aapt2" link -o base.apk -I "$PLATFORM" --manifest AndroidManifest.xml --java gen "${debug[@]}" \
     --min-sdk-version 30 --target-sdk-version 36 --version-code "${CODE:-1}" --version-name 0.0.1 res.zip signs.zip
 
 # the code

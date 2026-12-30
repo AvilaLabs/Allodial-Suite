@@ -396,6 +396,7 @@ public final class MainActivity extends Activity {
                     alone = on;
                     edges();
                 }
+                case "meeting" -> Meeting.open(this, m.getString("given"));
                 case "leave" -> moveTaskToBack(true);
                 case "tick" -> web.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                 case "print" -> print(Files.clean(m.getString("name")), m.optDouble("w", 210), m.optDouble("h", 297));

@@ -141,9 +141,9 @@ final class Web extends WebView {
         return new WebResourceResponse(k[0], k.length > 1 ? k[1] : null, status, status == 200 ? "OK" : "No", h, body);
     }
 
-    private static WebResourceResponse nothing() { return give(404, "text/plain", NOTHING, new ByteArrayInputStream(Core.NONE)); }
+    static WebResourceResponse nothing() { return give(404, "text/plain", NOTHING, new ByteArrayInputStream(Core.NONE)); }
 
-    private static WebResourceResponse bytes(InputStream b) { return give(200, "application/octet-stream", NOTHING, b); }
+    static WebResourceResponse bytes(InputStream b) { return give(200, "application/octet-stream", NOTHING, b); }
 
     private WebResourceResponse answer(WebResourceRequest r) {
         Uri u = r.getUrl();
@@ -156,7 +156,11 @@ final class Web extends WebView {
             InputStream in = on.files.take(path.substring(7));
             return in == null ? nothing() : bytes(in);
         }
-        if (!on.opened()) return nothing();
+        return on.opened() ? file(path) : nothing();
+    }
+
+    /** One of the files of the page, with its rules. */
+    static WebResourceResponse file(String path) {
         byte[] f = Core.good(Core.FILE, Core.bytes(path), Core.NONE);
         if (f == null) return nothing();
         int a = zero(f, 0), b = zero(f, a + 1);

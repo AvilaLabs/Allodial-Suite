@@ -36,6 +36,8 @@ struct App {
     key: Obj,
     /// The second window of the page, while there is one. Slides has your notes in it.
     second: Obj,
+    /// The window of a meeting, while there is one.
+    meeting: Obj,
     orders: mpsc::Sender<Order>,
     host: Arc<Storage>,
     pass: Arc<Pass>,
@@ -171,6 +173,7 @@ unsafe fn begin(app: Obj, home: PathBuf) -> Result<()> {
             view,
             key: null_mut(),
             second: null_mut(),
+            meeting: null_mut(),
             orders,
             host,
             pass: Arc::default(),
@@ -444,16 +447,25 @@ unsafe extern "C" fn decide(_: Obj, decision: Obj, kind: c_int, _: Obj) -> c_int
     1
 }
 
-/// Our own page may use the camera, to read a code from the screen of another device. The sound, the picture of the
-/// screen, and everything else that a page can ask for are refused, and so is every other window.
+/// Whether this is the address of the page for meetings.
+fn meets(uri: &str) -> bool {
+    uri.strip_prefix(PAGE)
+        .and_then(|p| p.split_once('/'))
+        .is_some_and(|(v, p)| v.starts_with("version-") && p == "meet/")
+}
+
+/// Our own page may use the camera, to read a code from the screen of another device, and that of a meeting also the sound and
+/// the picture of the screen, which the system asks about by itself. Everything else that a page can ask for is refused.
 unsafe extern "C" fn allow(view: Obj, request: Obj, _: Obj) -> c_int {
     unsafe {
         let ours = text(webkit_web_view_get_uri(view)).starts_with(PAGE);
-        let films = g_type_check_instance_is_a(request, webkit_user_media_permission_request_get_type()) != 0
-            && webkit_user_media_permission_is_for_video_device(request) != 0
-            && webkit_user_media_permission_is_for_audio_device(request) == 0
-            && webkit_user_media_permission_is_for_display_device(request) == 0;
-        if ours && films {
+        let media = g_type_check_instance_is_a(request, webkit_user_media_permission_request_get_type()) != 0;
+        let films = || {
+            webkit_user_media_permission_is_for_video_device(request) != 0
+                && webkit_user_media_permission_is_for_audio_device(request) == 0
+                && webkit_user_media_permission_is_for_display_device(request) == 0
+        };
+        if ours && media && (meets(&text(webkit_web_view_get_uri(view))) || films()) {
             webkit_permission_request_allow(request);
         } else {
             webkit_permission_request_deny(request);
@@ -545,6 +557,9 @@ unsafe extern "C" fn key_gone(window: Obj, _: Obj) {
 /// The page opens an empty window and writes into it. It has to be related to the first one, or the page couldn't reach it.
 unsafe extern "C" fn second(view: Obj, action: Obj, _: Obj) -> Obj {
     let uri = unsafe { text(webkit_uri_request_get_uri(webkit_navigation_action_get_request(action))) };
+    if meets(&uri) {
+        return unsafe { meeting(view) };
+    }
     if !matches!(&uri[..], "" | "about:blank") || with(|a| a.second.is_null()) != Some(true) {
         return null_mut();
     }
@@ -566,6 +581,62 @@ unsafe extern "C" fn second(view: Obj, action: Obj, _: Obj) -> Obj {
         with(|a| a.second = window);
         child
     }
+}
+
+/// A meeting. It has the page that is inside of this program, and gets from the first window what it needs.
+unsafe fn meeting(view: Obj) -> Obj {
+    if let Some(w) = with(|a| a.meeting).filter(|w| !w.is_null()) {
+        unsafe { gtk_window_present(w) };
+        return null_mut();
+    }
+    unsafe {
+        let child = webkit_web_view_new_with_related_view(view);
+        let window = gtk_window_new(0);
+        gtk_window_set_title(window, c("Meeting").as_ptr());
+        gtk_window_set_icon_name(window, c(ID).as_ptr());
+        gtk_window_set_default_size(window, 1100, 720);
+        gtk_container_add(window, child);
+        type Decide = unsafe extern "C" fn(Obj, Obj, c_int, Obj) -> c_int;
+        connect(child, "decide-policy", std::mem::transmute::<Decide, Callback>(stay_there), null_mut());
+        type Asks = unsafe extern "C" fn(Obj, Obj, Obj) -> c_int;
+        connect(child, "permission-request", std::mem::transmute::<Asks, Callback>(allow), null_mut());
+        type One = unsafe extern "C" fn(Obj, Obj);
+        connect(child, "ready-to-show", std::mem::transmute::<One, Callback>(meeting_ready), null_mut());
+        connect(child, "close", std::mem::transmute::<One, Callback>(meeting_over), null_mut());
+        connect(window, "destroy", std::mem::transmute::<One, Callback>(meeting_gone), null_mut());
+        with(|a| a.meeting = window);
+        child
+    }
+}
+
+unsafe extern "C" fn stay_there(_: Obj, decision: Obj, kind: c_int, _: Obj) -> c_int {
+    if kind != NAVIGATE && kind != NEW_WINDOW || kind == NAVIGATE && meets(&unsafe { goes_to(decision) }) {
+        return 0;
+    }
+    unsafe { webkit_policy_decision_ignore(decision) };
+    1
+}
+
+unsafe extern "C" fn meeting_ready(_: Obj, _: Obj) {
+    if let Some(w) = with(|a| a.meeting).filter(|w| !w.is_null()) {
+        unsafe { gtk_widget_show_all(w) };
+    }
+}
+
+unsafe extern "C" fn meeting_over(_: Obj, _: Obj) {
+    later(|| {
+        if let Some(w) = with(|a| a.meeting).filter(|w| !w.is_null()) {
+            unsafe { gtk_widget_destroy(w) };
+        }
+    });
+}
+
+unsafe extern "C" fn meeting_gone(window: Obj, _: Obj) {
+    with(|a| {
+        if a.meeting == window {
+            a.meeting = null_mut();
+        }
+    });
 }
 
 /// Nothing is ever loaded into it.
