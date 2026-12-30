@@ -55,6 +55,10 @@ their order.
 ₿ is where other keyboards have the dollar sign. Hold it for the dollar and other currencies. If you want another one there, choose it under "Money
 sign" in the settings, and ₿ is behind that one.
 
+There is a sign for sats as well, before the cent on the second page of signs and when you hold ₿. In our apps it's a slanted S in a ring that stands
+high after the number, as in 16,000Ⓢ. What the key writes is the circled S of Unicode, U+24C8, so another app shows a plain Ⓢ there. Nobody has agreed on a
+sign for sats yet, and this one is ours. `keyboard/data/sats.py` draws it into the Inter font.
+
 The small signs in the corners of the letters are off in the beginning, and you can turn them on in the settings. There you can also give the ground
 under the keys a tint, or let it take the colors that your phone has from its wallpaper.
 

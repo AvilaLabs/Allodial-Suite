@@ -434,6 +434,11 @@ final class Skin {
     }
 
     private void glyph(Canvas c, String s, float x, float y, float size, float low, int color) {
+        if (s.length() == 1 && s.charAt(0) == Plan.SATS) {
+            // In a text it is small and stands high. On a key it is as large as the other signs, and in the middle.
+            size *= 1.5f;
+            low = .66f;
+        }
         letter.setTextSize(size);
         letter.setColor(color);
         c.drawText(s, x, y + size * low, letter);
