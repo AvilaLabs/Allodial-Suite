@@ -70,11 +70,9 @@ try {
   sh('settings put system user_rotation 0'); await sleep(3000);
   // The sentence is only in view together with the buttons.
   await shows('Hang up');
-  const waits = !!find(/too much to do/);
   sh('input keyevent HOME');
-  // Without a picture of theirs it goes to the back like a call with the voice only. try_faults.mjs has a window with a picture.
-  if (waits) console.log('     no small window, since the pictures are given up');
-  else await until('it is a small window', isSmall, 15000);
+  // With their picture, or with one's own if that was given up here.
+  await until('it is a small window', isSmall, 15000);
   await sleep(2500); await picture('08-small');
   check('it goes on in the small window', (await measure('small window', 5000)).heard > 25);
   sh(`am start -n ${APP}/.CallPage`); await sleep(2500);

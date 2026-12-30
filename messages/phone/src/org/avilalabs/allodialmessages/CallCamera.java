@@ -401,7 +401,7 @@ final class CallCamera {
         // Like in a mirror.
         // In its corner it is small, and half of the pictures look the same. Each one makes the screen put everything together again.
         odd = little && !odd;
-        if (!odd && (own == null || !draw(own, matrix, 0))) shows();
+        if (!odd && !unseen && (own == null || !draw(own, matrix, 0))) shows();
         rest = System.nanoTime();
         cost += (Math.min(rest - now, 200_000_000) - cost) / 8;
     }
@@ -525,6 +525,8 @@ final class CallCamera {
     private boolean encodesTall, odd;
     /** One's own picture is the small one. */
     volatile boolean little;
+    /** One's own picture isn't on the screen, as in the small window, so it isn't drawn. */
+    volatile boolean unseen;
     /** The person has asked Android to save power. */
     private volatile boolean saves;
 

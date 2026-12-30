@@ -409,13 +409,13 @@ public final class CallPage extends Activity implements Calls.Seer {
         if (camera != null) {
             camera.little = talking && sees && !swapped;
             camera.rests(rests());
-            ownBox.setVisibility(small || rests() ? View.GONE : View.VISIBLE);
         }
+        mine();
         fun.call(now);
         arranges();
         paint();
         show(true);
-        if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(small());
+        tells();
     }
 
     /** Another call is in front now, and nothing of the last one goes on in it. */
@@ -452,7 +452,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         root.removeView(theirs);
         root.addView(theirs, at);
         // Or this page would go into the small window when the app comes.
-        if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(small());
+        tells();
         startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", n).putExtra("play", true)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION));
     }
@@ -711,10 +711,20 @@ public final class CallPage extends Activity implements Calls.Seer {
     }
 
     /** How large their picture is here. They needn't send more, and nothing at all if nobody looks. */
-    private void sees() {
+    private void sees() { sees(false); }
+
+    private final Runnable less = () -> sees(true);
+
+    private void sees(boolean now) {
+        root.removeCallbacks(less);
         if (handed || !Calls.is("talking")) return;
         int is = stopped || !agreed ? 0 : Math.min(root.getWidth(), root.getHeight());
         if (is == 0 && !stopped && agreed || is == seen) return;
+        // Their encoder begins again with another size. That would fall into the moment in which the page becomes the small window.
+        if (is > 0 && is < seen && !now) {
+            root.postDelayed(less, 2000);
+            return;
+        }
         seen = is;
         Calls.command("call-sees", is);
     }
@@ -753,7 +763,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         line.setTextColor(mid);
         hint.setTextColor(over ? 0xccffffff : getColor(R.color.dim));
         name.setTextSize(over ? 20 : 27);
-        face.setVisibility(over && !small ? View.GONE : View.VISIBLE);
+        face.setVisibility(over ? View.GONE : View.VISIBLE);
         if (s.optBoolean("trial") || locked()) face.sign(R.drawable.i_call);
         else if (them != null && them.optInt("n") == s.optInt("n")) face.set(them);
         offer.setVisibility(small || offer.getChildCount() == 0 ? View.GONE : View.VISIBLE);
@@ -1014,6 +1024,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         theirs.setTransform(m);
         theirs.invalidate();
         fun.ink.invalidate();
+        tells();
     }
 
     private float[] corner() {
@@ -1198,7 +1209,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         // Not again while the app has it: it would say "no picture" when it goes, after the app has said that there is one.
         boolean may = on && !stopped && !handed;
         if (may && camera == null) {
-            ownBox.setVisibility(small || rests() ? View.GONE : View.VISIBLE);
+            mine();
             Look.rise(own, 0);
             near = 1;
             camera = new CallCamera(this, () -> {
@@ -1221,11 +1232,49 @@ public final class CallPage extends Activity implements Calls.Seer {
 
     // -- in the corner of other apps
 
+    /** Whether the call goes on in the small window when you leave: with their picture, or with your own while they have none or still have to answer. */
+    private boolean leaves() {
+        return !handed && (theirs.getVisibility() == View.VISIBLE || camera != null) && (Calls.is("talking") || Calls.is("calling") || Calls.is("rings"));
+    }
+
+    /** One's own picture is in the corner of the page. The small window has room for one, and that is theirs if there is one. */
+    private void mine() {
+        boolean theirsOnly = small && theirs.getVisibility() == View.VISIBLE;
+        ownBox.setVisibility(camera == null || rests() || theirsOnly ? View.GONE : View.VISIBLE);
+        if (camera != null) camera.unseen = theirsOnly;
+    }
+
+    private String told = "";
+
+    /** Android has to know before you leave what the small window will be like. It is only told if something has changed. */
+    private void tells() {
+        if (Build.VERSION.SDK_INT < 31 || root == null || of.isEmpty()) return;
+        String is = shape() + " " + place(shape()) + " " + s.optBoolean("muted") + wants + leaves();
+        if (is.equals(told)) return;
+        told = is;
+        setPictureInPictureParams(small());
+    }
+
+    /** The shape of the small window, which is that of the picture in it. */
+    private Rational shape() {
+        boolean across = turn % 2 == 1, seen = theirs.getVisibility() == View.VISIBLE;
+        int w = !seen ? 0 : across ? tall : wide, h = across ? wide : tall;
+        return w == 0 || h == 0 ? new Rational(9, 16) : new Rational(Math.max(w, h * 10 / 23), Math.max(h, w * 10 / 23));
+    }
+
+    /** The part of the page that becomes the small window: the middle of the picture, in the same shape. Then it shrinks to its place without a jump. */
+    private android.graphics.Rect place(Rational shape) {
+        int w = root.getWidth(), h = root.getHeight();
+        if (small || w == 0 || h == 0) return null;
+        float f = shape.floatValue();
+        int pw = Math.min(w, Math.round(h * f)), ph = Math.min(h, Math.round(w / f));
+        return new android.graphics.Rect((w - pw) / 2, (h - ph) / 2, (w + pw) / 2, (h + ph) / 2);
+    }
+
     private PictureInPictureParams small() {
-        boolean across = turn % 2 == 1;
-        int w = across ? tall : wide, h = across ? wide : tall;
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
-        b.setAspectRatio(w == 0 || h == 0 ? new Rational(9, 16) : new Rational(Math.max(w, h * 10 / 23), Math.max(h, w * 10 / 23)));
+        Rational shape = shape();
+        b.setAspectRatio(shape).setSourceRectHint(place(shape));
         java.util.ArrayList<RemoteAction> all = new java.util.ArrayList<>();
         boolean muted = s.optBoolean("muted");
         all.add(action(muted ? R.drawable.i_mic_off : R.drawable.i_mic, muted ? "Turn the microphone on" : "Turn the microphone off", 7, "mute"));
@@ -1234,7 +1283,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         all.add(action(R.drawable.i_speaker, "Speaker", 9, "speaker"));
         all.add(action(R.drawable.i_flip, "Switch camera", 10, "flip"));
         b.setActions(all.subList(0, Math.min(all.size(), Math.max(1, getMaxNumPictureInPictureActions()))));
-        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(hides()).setSeamlessResizeEnabled(true);
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(leaves()).setSeamlessResizeEnabled(true);
         return b.build();
     }
 
@@ -1242,7 +1291,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         return new RemoteAction(android.graphics.drawable.Icon.createWithResource(this, icon), says, says, Calls.stay(no, what));
     }
 
-    @Override protected void onUserLeaveHint() { if (Build.VERSION.SDK_INT < 31 && hides()) enterPictureInPictureMode(small()); }
+    @Override protected void onUserLeaveHint() { if (Build.VERSION.SDK_INT < 31 && leaves()) enterPictureInPictureMode(small()); }
 
     @Override public void onBackPressed() {
         if (Calls.is("incoming")) return;
@@ -1250,7 +1299,7 @@ public final class CallPage extends Activity implements Calls.Seer {
             fun.close();
             return;
         }
-        if (hides()) enterPictureInPictureMode(small());
+        if (leaves()) enterPictureInPictureMode(small());
         else if (!moveTaskToBack(true)) super.onBackPressed();
     }
 
@@ -1259,7 +1308,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         small = is;
         CallLog.tell(is ? "small" : "large");
         Calls.moves();
-        ownBox.setVisibility(is || camera == null || rests() ? View.GONE : View.VISIBLE);
+        mine();
         if (is) fun.end();
         arranges();
         paint();
@@ -1304,6 +1353,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         Calls.moves();
         root.removeCallbacks(clock);
         root.removeCallbacks(away);
+        root.removeCallbacks(less);
         films(false);
     }
 }

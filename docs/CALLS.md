@@ -347,7 +347,7 @@ The ideas are from Google Congestion Control [19], SCReAM [20], NADA [21], BBR a
 ## 10. The app
 
 The call page follows what people know. The other person fills the screen, your own picture is small and can be moved to any corner, and the buttons fade away after some seconds.
-Leaving the page makes the call a small window. A call that rings is shown over the lock screen, with the name only if notifications may show who wrote.
+Leaving the page of a video call makes it a small window, also while it still rings, and also while only your own camera is on. It shows the other person's picture, or yours if there is none. The page shrinks into it from where the picture is, their phone sends a smaller picture two seconds later, and your own isn't drawn while nobody sees it. A call that rings is shown over the lock screen, with the name only if notifications may show who wrote.
 
 Section 4 says when the phone rings. Somebody whose conversation you have muted can still call you. The call is then shown without a sound, and they aren't told.
 
