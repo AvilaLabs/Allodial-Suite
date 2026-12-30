@@ -83,14 +83,17 @@ try {
     }
     await press('Settings', 1500);
     // It is touched only once it stands still and is clear of the system's own buttons. Otherwise the touch may go to those, and home.
-    let was = -1;
+    // The system's buttons begin at 1116 with large letters, and lower otherwise.
+    const clear = (n) => (n.top + n.low) / 2 < 1090;
+    let was = -1, n;
     await until('there is a line for it', async () => {
-      const n = find('Recent calls');
-      if (n && n.low < 1080 && n.top === was) return true;
+      n = find('Recent calls');
+      if (n && clear(n) && n.top === was) return true;
       was = n ? n.top : -1;
-      if (!n || n.low >= 1080) { sh('input swipe 270 800 270 500 400'); await sleep(600); }
+      if (!n || !clear(n)) { sh('input swipe 270 800 270 500 400'); await sleep(600); }
       return false;
     });
+    console.log(`     the line is from ${n?.top} to ${n?.low}`);
     await press('Recent calls', 1500);
   };
   await list(); await picture('15-list'); check('the calls are in it', screen().filter((n) => /^(Voice call|Missed call|They|You|No answer)/.test(n.says)).length >= 3, screen().map((n) => n.says));
