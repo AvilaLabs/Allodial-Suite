@@ -49,7 +49,7 @@ export async function live(name, port, steps, { size = '1360,860', patch = {} } 
 }
 
 async function start(dir, port, size, errors) {
-  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir + '/prof', '--no-first-run', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--password-store=basic', '--window-size=' + size, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir + '/prof', '--no-first-run', '--disable-background-networking', '--disable-component-update', '--disable-component-update', '--disable-sync', '--password-store=basic', '--window-size=' + size, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   const url = await new Promise((ok, no) => { let s = ''; b.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 20000).unref(); });
   const ws = new WebSocket(url); await new Promise((r) => (ws.onopen = r));
   let n = 0; const wait = new Map(), seen = new Map();

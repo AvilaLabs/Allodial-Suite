@@ -26,6 +26,7 @@ export async function live(name, port, steps) {
   };
   // Stopped from outside, it takes its browsers and its host with it.
   const end = () => { for (const p of procs) try { p.group ? process.kill(-p.pid) : p.kill(); } catch {} };
+  process.on('exit', () => { for (const p of procs) try { p.group ? process.kill(-p.pid, 'SIGKILL') : p.kill('SIGKILL'); } catch {} try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} }); // also when the test itself breaks
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { end(); process.stdout.on('error', () => {}); console.log(`== ${name}: STOPPED from outside\n${out.join('\n')}`); setTimeout(() => { rmSync(dir, { recursive: true, force: true }); process.exit(1); }, 500); });
   try { await w.start(); await steps(w); } catch (e) { bad++; out.push('STOPPED ' + e.stack.split('\n').slice(0, 4).join(' | ')); let i = 0; for (const p of w.pages || []) await p.shot(`${name}-stopped${i++}`).catch(() => {}); }
   console.log(`== ${name}: ${bad} bad\n${out.join('\n')}\nerrors: ${w.errors.length ? w.errors.slice(0, 8).join('\n  ') : 'none'}`);
@@ -40,7 +41,7 @@ async function browser(w, procs, port, old, more = []) {
   b.group = true; procs.push(b);
   const url = await new Promise((ok, no) => { let s = ''; b.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 15000); });
   const ws = new WebSocket(url); await new Promise((r) => (ws.onopen = r));
-  let n = 0, B = null; const wait = new Map(), { errors } = w;
+  let n = 0, B = null, watching = null, loading = false; const wait = new Map(), { errors } = w;
   const raw = (method, params = {}, sessionId) => new Promise((r) => { const id = ++n; wait.set(id, r); setTimeout(() => wait.has(id) && B?.late?.(sessionId), 3000).unref(); setTimeout(() => wait.delete(id) && r({ error: 'no answer in 15 s' }), 15000).unref(); ws.send(JSON.stringify({ id, method, params, sessionId })); });
   const note = (s) => { if (!w.quiet || !w.quiet.test(s)) errors.push(s); };
   ws.onmessage = (m) => { const d = JSON.parse(m.data), p = d.params;
@@ -50,16 +51,18 @@ async function browser(w, procs, port, old, more = []) {
     else if (d.method === 'Page.javascriptDialogOpening') { note('dialog: ' + p.type); raw('Page.handleJavaScriptDialog', { accept: true }, d.sessionId); }
     else if (d.method === 'Log.entryAdded' && p.entry.level === 'error') note('log: ' + p.entry.text + ' ' + (p.entry.url || ''));
     else if (d.method === 'HeapProfiler.addHeapSnapshotChunk') B.chunk?.(p.chunk);
-    else if (d.method === 'Target.targetCreated' && p.targetInfo.type === 'shared_worker') watch(p.targetInfo.targetId);
+    else if (d.method === 'Target.targetCreated' && p.targetInfo.type === 'shared_worker') { if (!loading) watching = watch(p.targetInfo.targetId); }
     else B?.heard?.(d);
   };
   const watch = async (targetId) => { const r = await raw('Target.attachToTarget', { targetId, flatten: true }); if (!r.result) return; B.worker = r.result.sessionId; for (const x of ['Runtime', 'Log']) raw(x + '.enable', {}, B.worker); };
-  // A worker that somebody watches doesn't end with its last window, and then there is no new one either.
+  // A worker that somebody watches doesn't end with its last window, and then there is no new one either. So it is let go first, and nothing
+  // is watched while a page loads.
   const loaded = async (go) => {
+    await watching;
     if (B.worker) await raw('Target.detachFromTarget', { sessionId: B.worker });
-    B.worker = null;
-    await go();
-    const t = (await raw('Target.getTargets')).result.targetInfos.find((t) => t.type === 'shared_worker');
+    B.worker = null; loading = true;
+    try { await go(); } finally { loading = false; }
+    const t = (await raw('Target.getTargets')).result.targetInfos.findLast((t) => t.type === 'shared_worker');
     if (t && !B.worker) await watch(t.targetId);
   };
   await raw('Target.setDiscoverTargets', { discover: true });
