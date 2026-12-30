@@ -1141,7 +1141,7 @@ impl Browser {
     fn next_key(&mut self, to: usize) -> Result<()> {
         let from = self.web().roots().len() - 1;
         self.offer(true);
-        let r = self.web().next_key(&ROOTS[from..to]);
+        let r = self.web().next_key(&ROOTS[from..to], None);
         self.offer(false);
         r
     }

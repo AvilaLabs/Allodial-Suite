@@ -11,7 +11,7 @@ const at = (...path) => path.reduce((i, step) => {
   const next = hmac(i.subarray(32), Buffer.from([0]), i.subarray(0, 32), four(step | 0x80000000)), sum = (BigInt('0x' + next.subarray(0, 32).toString('hex')) + BigInt('0x' + i.subarray(0, 32).toString('hex'))) % N;
   return Buffer.concat([Buffer.from(sum.toString(16).padStart(64, '0'), 'hex'), next.subarray(32)]);
 }, root);
-const context = th('authority/v0/context', 'program:allodial-suite'), own = (g) => th('authority/v0/encryption-key', at(75698983, 0, 1, g, ...[0, 4, 8, 12].map((n) => context.readUInt32BE(n))).subarray(0, 32));
+const context = th('authority/v0/context', 'program:allodial-suite'), own = (g) => th('authority/v0/encryption-key-2', th('authority/v0/everyday-hash', at(75698983, 0, 1, g, ...[0, 4, 8, 12].map((n) => context.readUInt32BE(n)))));
 
 await live('server-taken', 7485, async (w) => {
   const bin = (process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', others = [], { eyes, press, own: typed, title, is } = signing(w);
