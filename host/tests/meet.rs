@@ -176,8 +176,10 @@ fn coming_in() {
     lead.send(&[4, 100, 1]);
     sam.until("in", |m| m == [0, 1, 0, 0]);
     lead.until("the new number", |m| m == [4, 100, 4, 1]);
-    sam.picture(0, 0, b"voice");
-    lead.until("a voice", |m| m == [&[2, 1, 0, 0, 3][..], b"voice"].concat());
+    sam.picture(0, 0, b"number 0001 voice");
+    sam.picture(0, 0, b"number 0001 again");
+    lead.until("a voice", |m| m == [&[2, 1, 0, 0, 3][..], b"number 0001 voice"].concat());
+    assert!(!lead.has(|m| m.ends_with(b"again")), "each voice once");
     std::thread::sleep(Duration::from_millis(100));
     assert!(!ann.has(|m| m[0] != 0), "who waits hears nothing: {:?}", ann.short());
     assert!(!lead.has(|m| m[0] == 2 && m[1] == 100));
@@ -355,7 +357,7 @@ fn somebody_with_a_slow_line() {
     all[1].until("only voice", |m| m == [5, 1]);
     all[1].forget();
     all[0].picture(1, 1, &[1; 100]);
-    all[0].picture(0, 0, b"still here");
+    all[0].picture(0, 0, b"the number, still here");
     all[1].until("voice", |m| m.ends_with(b"still here"));
     assert!(!all[1].pictures().iter().any(|p| p.2 == 1));
 }

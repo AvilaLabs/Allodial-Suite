@@ -16,10 +16,10 @@ for (const kind of kinds) {
   const p = spawn((process.env.CARGO_TARGET_DIR || R + 'target') + '/debug/examples/meet', [at, 'free', hex(first.slice(32, 48)), createHash('sha256').update(first.slice(48)).digest('hex')], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r) => p.stdout.once('data', r));
   net(`tc qdisc replace dev lo root netem delay ${ms}ms loss ${loss}% limit 10000${rate ? ` rate ${rate}` : ''}`);
-  const late = [[], [], []], sent = [0, 0, 0], all = []; let measure = false, need = true;
+  const late = [[], [], []], sent = [0, 0, 0], all = []; let measure = false, need = true; const wants = [];
   for (let i = 0; i < 4; i++) {
     const heard = new Map(), x = { gaps: [], seen: new Map() };
-    x.line = new Meet.Line({ ask: await Meet.engine(wasm), url: `ws://127.0.0.1:${at}/meet/line`, link, name: 'P' + i, on: { changed() {}, chat() {}, over: (w) => console.log('over', w), send: (s, how) => { if (i === 0 && s === 2 && how === 2) need = true; },
+    x.line = new Meet.Line({ ask: await Meet.engine(wasm), url: `ws://127.0.0.1:${at}/meet/line`, link, name: 'P' + i, on: { changed() {}, chat() {}, over: (w) => console.log('over', w), send: (s, how) => { if (i === 0 && s === 2 && how === 2) need = true; if (s === 1 && how === 2) wants[i] = true; },
       frame: (seat, stream, flags, b) => { if (!measure) return; const l = performance.now() - new DataView(b.buffer, b.byteOffset).getFloat64(0); late[stream].push(l); if (stream === 0) { const k = heard.get(seat) || []; k.push([performance.now(), l]); heard.set(seat, k); } } } });
     x.heard = heard; all.push(x);
   }
@@ -31,8 +31,8 @@ for (const kind of kinds) {
   const start = performance.now(); let n = 0;
   while (performance.now() - start < seconds * 1000 + 3000) {
     measure = performance.now() - start > 3000;
-    for (const x of all) { say(x, 0, 0, 80); if (n % 3 === 0) say(x, 1, n % 90 === 0 ? 1 : n % 6 ? 2 : 0, n % 90 === 0 ? 6000 : 1200); }
-    if (n % 2 === 0) { say(all[0], 2, need ? 1 : n % 4 ? 2 : 0, need ? 40000 : 6000); need = false; }
+    for (const [i, x] of all.entries()) { say(x, 0, 0, 80); if (n % 3 === 0) { const whole = wants[i]; wants[i] = false; say(x, 1, whole ? 1 : n % 6 ? 2 : 0, whole ? 6000 : 1200); } }
+    if (n % 2 === 0) { const good = all[0].line.share, whole = need; need = false; say(all[0], 2, whole ? 1 : n % 4 ? 2 : 0, Math.round((whole ? 40000 : 6000) * good)); }
     n++; await sleep(Math.max(0, start + n * 20 - performance.now()));
   }
   await sleep(1500);
@@ -46,7 +46,7 @@ for (const kind of kinds) {
   });
   console.log(`== ${ms} ms one way, ${loss} % lost${rate ? ', ' + rate : ''}`);
   ['voice', 'small', 'big'].forEach((s, i) => console.log(`${s}: ${(late[i].length / (sent[i] * receivers[i] / (i === 2 ? 1 : 4)) * 100).toFixed(1)} % came, half within ${part(late[i], 0.5)}, 95 % ${part(late[i], 0.95)}, 99 % ${part(late[i], 0.99)}, all ${part(late[i], 1)} ms`));
-  console.log('missing with this much ready, and holes over 200 ms: ' + ready.join(' | '));
+  console.log('missing with this much ready, and holes over 200 ms: ' + ready.join(' | ') + ` | large ones at ${Math.round(all[0].line.share * 100)} %`);
   for (const x of all) x.line.leave();
   net('tc qdisc del dev lo root'); await sleep(300); p.kill();
 }
