@@ -12,6 +12,7 @@
 //!     6 whole      seat, stream: I need a whole picture
 //!     7 goodbye
 //!     8 I lead     the leader's word (32)
+//!     10 voice     the hello of a connection for voice alone: room (16), the same number of its own (16)
 //!
 //! To a browser:
 //!
@@ -21,6 +22,10 @@
 //!     3 send       stream, and 0 nobody wants it, 1 somebody does, 2 send a whole picture
 //!     4 somebody   who, and 0 went, 1 came, 2 is away, 3 is back, 4 has another number now, which follows
 //!     5 notice     1 only voice for the rest of the month, 2 you were sent away, 3 it is full, 4 there is no such meeting, 5 pictures again
+//!     6 arrived    how many bytes have come in all since the hello (8), so that a browser knows how late its own line is
+//!
+//! A connection stands still for a moment when a packet of it is lost. So everybody has two more for voice alone, and each voice goes over both.
+//! What comes first counts. A voice begins with twelve bytes that only ever rise (`Meeting::seal`), so the second one is known by them.
 //!
 //! Numbers from 0 to 9 are seats. From 100 on they wait.
 
@@ -43,6 +48,8 @@ const WAIT_MOST: usize = 20;
 const VOICE: u8 = 0;
 const BIG: u8 = 2;
 const WORDS: u8 = 4;
+/// So many connections for voice alone has each.
+const VOICES: usize = 2;
 /// What a flag of a picture means.
 const WHOLE: u8 = 1;
 const SPARE: u8 = 2;
@@ -295,6 +302,9 @@ struct Member {
     again: Name,
     leads: bool,
     line: Option<Arc<Line>>,
+    voices: Vec<Arc<Line>>,
+    /// The number of their last voice.
+    last: [u8; 12],
     since: Instant,
     wants: HashSet<(u8, u8)>,
     /// The parts of a picture that isn't complete yet.
@@ -400,9 +410,7 @@ impl Inside {
     fn out(&mut self, who: u8, now: Instant) {
         self.want(who, HashSet::new(), now);
         let Some(m) = self.people.remove(&who) else { return };
-        if let Some(l) = m.line {
-            l.end();
-        }
+        m.line.iter().chain(&m.voices).for_each(|l| l.end());
         for (n, m) in &mut self.people {
             m.wants.retain(|w| w.0 != who);
             if let Some(l) = m.line.as_ref().filter(|_| *n < WAITING) {
@@ -457,8 +465,11 @@ impl Room {
         }
         let mut i = lock(&self.inside);
         let i = &mut *i;
-        let mine = |m: &Member| m.again == *again && m.line.as_ref().is_some_and(|l| Arc::ptr_eq(l, line));
-        let (&me, m) = i.people.iter_mut().find(|p| mine(p.1))?;
+        let (&me, m) = i.people.iter_mut().find(|p| p.1.again == *again)?;
+        let is = |l: &Arc<Line>| Arc::ptr_eq(l, line);
+        if !(m.line.iter().any(is) || m.voices.iter().any(is) && b.first() == Some(&VOICE) && *kind == 2) {
+            return None;
+        }
         let leads = m.leads;
         match kind {
             1 => {
@@ -482,6 +493,13 @@ impl Room {
                     return Some(());
                 }
                 let whole = std::mem::take(parts);
+                if stream == VOICE {
+                    let number = whole.first_chunk::<12>()?;
+                    if *number <= m.last {
+                        return Some(());
+                    }
+                    m.last = *number;
+                }
                 let words = stream == VOICE || stream == WORDS;
                 if m.room.0 < 0.0 || !words && self.thin.load(Relaxed) {
                     m.need[stream as usize] = true;
@@ -491,7 +509,8 @@ impl Room {
                     let b = [&[2, me, stream, flags, 3], &whole[..]].concat();
                     for (n, m) in i.people.iter().filter(|(n, _)| **n < WAITING && **n != me) {
                         match &m.line {
-                            Some(l) if stream == VOICE => l.voice(b.clone(), now),
+                            Some(l) if stream == VOICE && m.voices.is_empty() => l.voice(b.clone(), now),
+                            _ if stream == VOICE => m.voices.iter().for_each(|l| l.voice(b.clone(), now)),
                             _ => i.say(*n, &b),
                         }
                     }
@@ -580,7 +599,7 @@ impl Rooms {
         g.retain(|_, (t, _)| now - *t < Duration::from_secs(60));
         let n = &mut g.entry(from).or_insert((now, 0)).1;
         *n += 1;
-        *n <= 60 // a whole office can have one address
+        *n <= 180 // a whole office can have one address, and everybody comes with three connections
     }
 
     /// Once a second: whoever didn't come back is out.
@@ -615,6 +634,7 @@ impl Rooms {
                 m.leads |= leads;
                 m.wants.clear();
                 m.parts = Default::default();
+                m.voices.drain(..).for_each(|l| l.end());
                 if let Some(old) = m.line.replace(line.clone()) {
                     old.end();
                 }
@@ -628,7 +648,9 @@ impl Rooms {
                 };
                 let (wants, parts, need, asked) = Default::default();
                 let (line, room) = (Some(line.clone()), (3.0 * RATE, now));
-                i.people.insert(n, Member { again, leads, line, since: now, wants, parts, need, asked, room });
+                let (voices, last) = Default::default();
+                let since = now;
+                i.people.insert(n, Member { again, leads, line, voices, last, since, wants, parts, need, asked, room });
                 i.tell(n, &[4, n, 1]);
                 n
             }
@@ -642,6 +664,21 @@ impl Rooms {
         Some((room, again))
     }
 
+    /// One of somebody's connections for voice.
+    fn enter_voice(&self, hello: &[u8], line: &Arc<Line>) -> Option<(Arc<Room>, Name)> {
+        let hello: &[u8; 33] = hello.try_into().ok().filter(|h: &&[u8; 33]| h[0] == 10)?;
+        let (name, again): (Name, Name) = (hello[1..17].try_into().ok()?, hello[17..].try_into().ok()?);
+        let room = lock(&self.rooms).get(&name).cloned()?;
+        let mut i = lock(&room.inside);
+        let m = i.people.values_mut().find(|m| m.again == again && m.line.is_some())?;
+        if m.voices.len() == VOICES {
+            m.voices.remove(0).end();
+        }
+        m.voices.push(line.clone());
+        drop(i);
+        Some((room, again))
+    }
+
     /// A browser whose WebSocket is open. Returns when it is over.
     pub fn talk(&self, s: TcpStream, r: &mut BufReader<TcpStream>) -> std::io::Result<()> {
         s.set_read_timeout(Some(SILENT))?;
@@ -649,7 +686,9 @@ impl Rooms {
         s.set_nodelay(true)?;
         let Some(hello) = ws::read(r, 65)? else { return Ok(()) };
         let line = Arc::new(Line::new(s));
-        let Some((room, again)) = self.enter(&hello, &line) else {
+        let voice = hello.first() == Some(&10);
+        let entered = if voice { self.enter_voice(&hello, &line) } else { self.enter(&hello, &line) };
+        let Some((room, again)) = entered else {
             line.end();
             return line.write(|_| {});
         };
@@ -659,7 +698,13 @@ impl Rooms {
                 line.end();
                 let _ = line.socket.shutdown(Shutdown::Both);
             });
+            let (mut came, mut told) = (0u64, Instant::now());
             while let Ok(Some(b)) = ws::read(r, 64 * 1024 + 8) {
+                came += b.len() as u64;
+                if !voice && told.elapsed() > Duration::from_millis(50) {
+                    told = Instant::now();
+                    line.say([&[6], &came.to_be_bytes()[..]].concat());
+                }
                 if room.take(&again, &line, &b, Instant::now()).is_none() {
                     break;
                 }
@@ -668,6 +713,7 @@ impl Rooms {
         });
         // The seat stays for a while, if it is still this one's.
         let mut i = lock(&room.inside);
+        i.people.values_mut().for_each(|m| m.voices.retain(|l| !Arc::ptr_eq(l, &line)));
         let me = i.people.iter().find(|p| p.1.line.as_ref().is_some_and(|l| Arc::ptr_eq(l, &line))).map(|p| *p.0);
         if let Some(me) = me {
             i.want(me, HashSet::new(), Instant::now());

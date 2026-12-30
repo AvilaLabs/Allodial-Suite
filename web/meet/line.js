@@ -52,6 +52,8 @@ Meet.Line = class {
     this.names = new Map(); // what somebody said before the list with them came
     this.early = []; // keys that came before the list with their sender
     this.mine = { mic: false, cam: false, hand: false, screen: false };
+    this.voices = [null, null]; // two connections for voice alone, and each voice goes over both
+    this.sent = []; this.out = 0; this.least1 = Infinity; this.cut = {}; this.share = 1; this.shared = 0;
     this.got = 0; this.told = 0; this.tries = 0; this.parts = new Map(); this.wants = [];
     this.connect();
     this.timer = setInterval(() => this.tick(), 1000);
@@ -63,11 +65,22 @@ Meet.Line = class {
   connect() {
     const s = this.socket = new WebSocket(this.url);
     s.binaryType = 'arraybuffer';
-    s.onopen = () => { this.got = this.told = 0; this.parts.clear(); s.send(join(0, this.room, this.again, this.word)); };
+    s.onopen = () => { this.got = this.told = this.out = 0; this.sent = []; this.parts.clear(); s.send(join(0, this.room, this.again, this.word)); };
     s.onmessage = (e) => { if (s !== this.socket) return; const b = new Uint8Array(e.data); this.got += b.length; try { this.take(b); } catch (x) { console.warn(x); } this.arrived(); };
     s.onclose = () => { if (s !== this.socket || this.over) return; this.open = false; this.on.changed(); setTimeout(() => { if (!this.over && s === this.socket) this.connect(); }, Math.min(8000, 300 * 2 ** this.tries++)); };
   }
-  put(...parts) { if (this.socket.readyState === 1) this.socket.send(join(...parts)); }
+  /** One of the connections for voice. If it doesn't stay open, voices go over the other one or with everything else. */
+  voice(k) {
+    if (this.over) return;
+    const s = this.voices[k] = new WebSocket(this.url); s.binaryType = 'arraybuffer'; s.got = 0;
+    s.onopen = () => s.send(join(10, this.room, this.again));
+    s.onmessage = (e) => { const b = new Uint8Array(e.data); s.got += b.length; if (b[0] === 2 && b[2] === 0) this.take(b); };
+    s.onclose = () => { this.voices[k] = null; if (this.open) setTimeout(() => { if (this.open && !this.voices[k]) this.voice(k); }, 3000); };
+  }
+  put(...parts) { if (this.socket.readyState !== 1) return; const b = join(...parts); this.socket.send(b); if (b[0]) { this.out += b.length; this.sent.push([this.out, performance.now()]); } }
+  /** How many milliseconds what I send waits on its way, more than it has to. */
+  get late() { return this.sent.length ? Math.max(0, performance.now() - this.sent[0][1] - (this.least1 === Infinity ? 200 : this.least1) - 60) : 0; }
+  confirmed(n) { const now = performance.now(); let t = null; while (this.sent.length && this.sent[0][0] <= n) t = this.sent.shift()[1]; if (t != null) this.least1 = Math.min(this.least1, now - t); }
   to(seat, what, bytes) { if (bytes) this.put(1, seat, what, bytes); }
   /** The server goes by this when it decides how much it sends. */
   arrived(now) {
@@ -78,6 +91,7 @@ Meet.Line = class {
   tick() {
     const t = Date.now();
     if (this.open) this.put(5, number(this.got)); // also a sign of life
+    for (const s of this.voices) if (s?.readyState === 1) s.send(join(5, number(s.got)));
     if (this.leads && this.seat != null && t - (this.beaten || 0) >= 5000) { this.beaten = t; const b = this.ask(ASK.beat); for (const s of this.people.keys()) this.to(s, BEAT, b); }
     const lost = !this.leads && !this.free && this.seat != null && t - (this.heard || t) > 15000;
     if (lost !== !!this.lost) { this.lost = lost; this.on.changed(); }
@@ -87,6 +101,7 @@ Meet.Line = class {
     this.over = why;
     clearInterval(this.timer); clearTimeout(this.telling);
     if (this.socket.readyState === 1) { if (why === 'left') this.put(7); this.socket.close(); }
+    for (const s of this.voices) s?.close();
     this.on.over(why);
   }
   /** Also when the page is closed, so that nobody waits a minute for somebody who is gone. */
@@ -111,6 +126,7 @@ Meet.Line = class {
     if (kind === 3) return this.on.send(b[1], b[2]);
     if (kind === 4) return this.somebody(who, b[2], b[3]);
     if (kind === 5) return this.notice(who);
+    if (kind === 6) return this.confirmed(Number(new DataView(b.buffer, b.byteOffset).getBigUint64(1)));
     if (kind === 0) return this.here(who, b.subarray(2));
   }
   notice(n) {
@@ -126,6 +142,7 @@ Meet.Line = class {
     const seats = [...this.there.keys()].filter((n) => n < WAITING);
     for (const n of this.waiting.keys()) if (!this.there.has(n)) this.waiting.delete(n);
     for (const s of seats) this.to(s, KNOCK, this.ask(ASK.knock, utf8.encode(this.name)));
+    this.voices.forEach((s, k) => { if (!s) this.voice(k); });
     if (me >= WAITING) return this.on.changed();
     if (back) for (const s of this.people.keys()) this.giveAgain(s);
     this.want(this.wants);
@@ -260,11 +277,25 @@ Meet.Line = class {
 
   // ---- to all ----
 
-  /** Sends to all. Flags: 1 for a whole picture, 2 for one that can be left out. False if nobody would get it. */
+  /**
+   * Sends to all. Flags: 1 for a whole picture, 2 for one that can be left out. False if nobody would get it.
+   * When the line is slow, pictures are left out here, so that nothing waits behind them. `share` says how good the large ones may be.
+   */
   send(stream, flags, bytes) {
     if (!this.open || this.seat == null) return false;
+    if (stream > 0 && stream < WORDS) {
+      const late = this.late, now = performance.now();
+      if (late > 150 && now - this.shared > 500) { this.share = Math.max(0.07, this.share * 0.6); this.shared = now; }
+      else if (late < 50 && now - this.shared > 2000) { this.share = Math.min(1, this.share * 1.15); this.shared = now; }
+      if (late > (stream === 1 ? 500 : 250)) this.cut[stream] = true;
+      if (flags & 1 && late < 100) this.cut[stream] = false;
+      if (this.cut[stream]) { if (late < 100 && now - (this.asked || 0) > 500) { this.asked = now; this.on.send(stream, 2); } return false; }
+      if (flags & 2 && late > 100) return false;
+    }
     const b = this.ask(ASK.seal, stream, flags, bytes);
     if (!b) return false;
+    const voices = stream ? [] : this.voices.filter((s) => s?.readyState === 1 && s.bufferedAmount < 8000);
+    if (voices.length) { const v = join(2, 0, flags, 1, b); for (const s of voices) s.send(v); return true; }
     for (let i = 0; i < b.length; i += PART) this.put(2, stream, flags, i + PART >= b.length ? 1 : 0, b.subarray(i, i + PART));
     return true;
   }

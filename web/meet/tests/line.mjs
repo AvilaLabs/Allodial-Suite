@@ -41,6 +41,7 @@ await meeting(false, async ({ come }) => {
   await sleep(1100); ben.says('hello'); ann.says('welcome');
   await until('they hear each other', () => ann.hears('hello') && ben.hears('welcome'));
   check('who waits hears nothing', !cat.frames.length);
+  check('two connections for voices, and each comes once', ben.line.voices.every((s) => s?.readyState === 1) && ann.frames.length === 1, ann.frames.length);
   ann.line.letIn(of('Cat'));
   await until('all three', () => [ann, ben, cat].every((x) => x.line.people.size === 2));
   await until('with names', () => cat.names() === 'Ann,Ben' && ben.names() === 'Ann,Cat');
