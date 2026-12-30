@@ -572,9 +572,9 @@ final class Start extends Page {
         switch (p.drawing()) {
             case "login" -> picture(c, new KeyArt.Login(look), room(262, 226, 190));
             case "sites" -> {
-                // It lies behind the name at the top and runs off the page.
-                View v = new KeyArt.Sites(look, high() <= 790 ? 2 : 3, high() <= 700 ? 40 : 34);
-                LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(look, room(340, 254, 224)));
+                // Its lines run off the page, also behind the name at the top. The first sites are below the name.
+                View v = new KeyArt.Sites(look, high() <= 790 ? 2 : 3, 48);
+                LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(look, room(354, 268, 232)));
                 at.setMargins(-Look.dp(look, 22), -Look.dp(look, 46), -Look.dp(look, 22), 0);
                 c.addView(v, at);
             }
