@@ -385,9 +385,9 @@ fn polls_pins_and_files() {
     }
     w.with(3, |p, now, r| p.pin_message(at[3], &ids[2], false, now, r).unwrap());
     w.all_turn(5);
-    for i in 0..4 {
+    for (i, n) in at.iter().enumerate() {
         let p = w.people[i].phone.lock().unwrap();
-        assert_eq!(p.crowd(at[i]).unwrap().pinned(), [ids[3], ids[1], ids[0]], "{i}");
+        assert_eq!(p.crowd(*n).unwrap().pinned(), [ids[3], ids[1], ids[0]], "{i}");
     }
     // A picture with words, which everybody gets without asking.
     let bytes: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
@@ -426,8 +426,8 @@ fn how_a_group_is_run() {
     w.all_turn(30);
     w.with(1, |p, now, _| p.change_group(at[1], Kind::May(may::NAME | may::PIN), now).unwrap());
     w.all_turn(30);
-    for i in 0..5 {
-        assert_eq!(w.people[i].phone.lock().unwrap().contact(at[i]).unwrap().name, "Another name", "{i}");
+    for (i, n) in at.iter().enumerate() {
+        assert_eq!(w.people[i].phone.lock().unwrap().contact(*n).unwrap().name, "Another name", "{i}");
     }
     assert!(w.write(2, None).is_none() && w.write(1, None).is_some());
     let e = w.with(2, |p, now, r| p.write(at[2], "no", How::default(), now, r));
@@ -460,9 +460,9 @@ fn how_a_group_is_run() {
     w.pass(3700);
     w.all_turn(5);
     (0..5).for_each(|i| assert_eq!(kept(&w, i), 0, "{i}"));
-    for i in 0..5 {
+    for (i, n) in at.iter().enumerate() {
         let p = w.people[i].phone.lock().unwrap();
-        assert!(p.contact(at[i]).unwrap().entry(&id).is_none(), "{i}");
+        assert!(p.contact(*n).unwrap().entry(&id).is_none(), "{i}");
         let notes = w.people[i].notes.all.lock().unwrap();
         assert!(!notes.values().any(|v| v.windows(6).any(|x| x == b"3 says")), "{i}");
     }

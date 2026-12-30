@@ -785,7 +785,7 @@ impl Phone {
         let all: Vec<Spot> = all.collect();
         let first = of((a.generation, a.no));
         if let Some(g) = c.crowd.as_mut().and_then(|w| w.group.as_mut()) {
-            all.iter().for_each(|s| g.forget(s, Some(id).filter(|_| *s == first)));
+            all.iter().for_each(|s| g.forget(s, (*s == first).then_some(id)));
         }
         self.touch(i);
     }

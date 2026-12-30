@@ -229,6 +229,9 @@ struct Raw {
 type Sum = [u8; 8];
 /// For each phone, how many of its records somebody has without a gap, and the hash over them if they said it.
 type Counts = BTreeMap<(Mid, u32), (u32, Option<Sum>)>;
+/// What others said of the records of one person's phone: who, up to which number, and their hash.
+type Differs = BTreeMap<(Mid, u32), Vec<(Mid, u32, Sum)>>;
+
 const FIRST_SUM: Sum = [1; 8];
 
 /// All zeros stand for a sum that isn't known, because what came before isn't here. Then all that follow aren't known either.
@@ -642,7 +645,7 @@ pub struct Group {
     doubts: BTreeMap<(Mid, Mid, u32), (u64, u8)>,
     /// Differences that nobody asks about any more. For each phone who had another hash, up to which number, and which one. It goes on with the records
     /// that come after, so that a new difference shows.
-    differs: BTreeMap<(Mid, u32), Vec<(Mid, u32, Sum)>>,
+    differs: Differs,
     /// All others have that many of ours and we don't, and until when somebody could still give them to us.
     behind: Option<(u32, u64)>,
     dos: Vec<Do>,
@@ -2900,9 +2903,13 @@ impl Group {
         Some((group, best, last.map_or(known, |l| line[l]), self.boxes.get(&self.me)?.2))
     }
 
-    /// If nobody answers whoever stands at the door with this group, maybe those who are left don't know the change that was named. It was
-    /// on a side that lost, and whoever had it too has a new phone or old notes since. Then one from before it is named, further back each
-    /// day, and in the end the last one again. The changes in an answer are only added to ours, so it doesn't matter who gives it.
+    /// If nobody answers whoever stands at the door with this group, maybe those who are left don't know the change that was named. Then one
+    /// from before it is named, further back each day, and in the end the last one again. The changes in an answer are only added to ours, so
+    /// it doesn't matter who gives it.
+    ///
+    /// The order of events that it is for: two sides both stand at the door, and each names a change that one other person had confirmed, who
+    /// got old notes back since. A storm once ended that way. No test shows that this is needed: the same order made by hand
+    /// (`two_find_each_other_though_nobody_else_knows_what_either_names`) comes out well without it too.
     pub fn ask_further(&self, at: &mut Option<(Caller, Key)>, now: u64, random: Random) {
         let Some((c, _)) = at.as_mut().filter(|c| c.0.is_alone(now)) else { return };
         let line = self.chain.line();

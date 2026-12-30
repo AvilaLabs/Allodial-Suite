@@ -1019,8 +1019,8 @@ impl World {
             d.fill(&mut junk);
             frames.push(junk);
         }
-        let mut n = row.next + d.below(AHEAD as usize) as u32;
-        for mut f in frames {
+        let n = row.next + d.below(AHEAD as usize) as u32;
+        for (n, mut f) in (n..).zip(frames) {
             f.truncate(ROOM);
             if d.chance(20) && f.len() + MARK_ROOM <= ROOM {
                 write_mark(&mut f, &group, &e.id, n, me, &mut |b| d.fill(b));
@@ -1028,7 +1028,6 @@ impl World {
             if let Some(b) = row.seal(n, &f, &mut |b| d.fill(b)) {
                 self.put(b);
             }
-            n += 1;
         }
     }
 }
@@ -1581,42 +1580,47 @@ fn apart(minutes: usize) {
     assert!(g.state().member(&gone).is_none(), "whoever was removed is back");
 }
 
-/// Two get a new phone one after the other, and neither hears of the other. The only one who knew both is off from then on. So each names a
-/// change that nobody else has.
+/// Two hear one change, and two others another one. Then one of each two is off for good. Each of those who are left names a change that
+/// nobody else has.
 #[test]
-fn two_new_phones_find_each_other_though_nobody_is_left_who_knew_both() {
+fn two_find_each_other_though_nobody_else_knows_what_either_names() {
+    let w = left_over(200);
+    let head = |i: usize| *w.all[i].group.as_ref().unwrap().chain.head();
+    assert_eq!(head(0), head(1), "both have the same list");
+    all_have(&w, &text_by(&w, 0), &[0, 1]);
+}
+
+/// The third one is with one side for so many minutes, and with notes from before that with the other. Everybody writes, so each side has a
+/// key of its own if that is more than an hour.
+fn left_over(minutes: usize) -> World {
     let mut w = World::new(12, 3, 0);
     w.quiet(48, 300);
     let (old, t) = (notes_of(&w, 2), Trouble::default());
-    let new_phone = |w: &mut World, i: usize| {
+    let side = |w: &mut World, i: usize, name: &str| {
         let first = w.lane.len();
-        w.replace(i);
-        // Long enough that this side gets a group key of its own.
-        for _ in 0..200 {
-            w.now += 900;
+        w.all[i].group.as_mut().unwrap().wish(Kind::Name(name.into()), w.now);
+        for n in 0..minutes {
+            if n % 60 == 5 {
+                w.write(i);
+            }
+            w.now += 60;
             w.turn(i, &t);
             w.turn(2, &t);
         }
-        assert!(w.all[i].group.as_ref().is_some_and(|g| g.is_member()), "{i} was let in");
         first..w.lane.len()
     };
-    let unseen = new_phone(&mut w, 0);
+    let unseen = side(&mut w, 0, "One side");
     w.all[1].hidden.extend(unseen);
     set_back(&mut w, 2, old);
-    let unseen = new_phone(&mut w, 1);
+    let unseen = side(&mut w, 1, "Other side");
     w.all[0].hidden.extend(unseen);
     w.all[2].until = u64::MAX;
-    let head = |w: &World, i: usize| *w.all[i].group.as_ref().unwrap().chain.head();
-    let knows = |w: &World, i: usize, c: &Cid| w.all[i].group.as_ref().unwrap().chain.knows(c);
-    let (a, b) = (head(&w, 0), head(&w, 1));
-    assert!(!knows(&w, 0, &b) && !knows(&w, 1, &a));
+    let of = |w: &World, i: usize| w.all[i].group.as_ref().unwrap().state().name.clone();
+    assert!(of(&w, 0) == "One side" && of(&w, 1) == "Other side" && w.all[..2].iter().all(|p| p.caller.is_none()));
     w.quiet(8 * 288, 300);
-    assert_eq!(head(&w, 0), head(&w, 1), "both have the same list");
-    assert!((0..2).all(|i| w.all[i].group.as_ref().unwrap().among_them()));
     w.write(0);
-    let text = text_by(&w, 0);
     w.quiet(48, 300);
-    all_have(&w, &text, &[0, 1]);
+    w
 }
 
 /// Too slow for every time: `cargo test -- --ignored fifty`.
