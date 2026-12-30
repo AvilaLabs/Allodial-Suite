@@ -30,7 +30,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * The first start: a server or an invitation, the names, and a key. One step is shown at a time, and back leads to the one before. The words of the key
+ * The first start: a key, then an invitation or a server, and the names. Whoever begins with an invitation gets the key last. One step is shown at a time, and back leads to the one before. The words of the key
  * are only here, and the core forgets them when it has made what the phone needs from them. docs/WELCOME.md has the pages and the reasons.
  */
 final class Start extends Page {
@@ -48,6 +48,8 @@ final class Start extends Page {
     private Context look;
     private Draft draft = new Draft();
     private boolean lost, busy;
+    /** The key is there, and has been proven or looked at. */
+    private boolean has;
     /**
      * The words, and what their drawing is made from. They are only in memory, and they stay there when Android builds the window anew, for example because
      * it gets dark outside. Somebody may have them on paper already.
@@ -336,17 +338,14 @@ final class Start extends Page {
 
     private View welcome() {
         room(false);
-        lost = false;
+        lost = has = false;
         LinearLayout c = page();
         title(c, "Private messages", 28);
         text(c, "No account and no phone number. You sign in to every Allodial app with one key that only you have.");
         gap(c);
+        way(c, "I’ve used an Allodial app before", "Sign in with the same key", () -> go(Ask.can(on, Kin.DRIVE) ? this::mine : this::have));
+        way(c, "I’m new", "Create your key", this::first);
         way(c, "I have an invitation", "Scan or paste it", () -> go(this::bring));
-        way(c, "I’ve used Messages before", "Restore your contacts with your key", () -> {
-            lost = true;
-            go(this::where);
-        });
-        way(c, "I want to invite someone", "You\'ll need a server code", () -> go(this::server));
         TextView t = note(c, "This is an early version that hasn’t had an outside review.");
         // Only a build for testing goes on to the page with the test words.
         if ((on.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
@@ -354,6 +353,24 @@ final class Start extends Page {
             t.setOnClickListener(v -> go(this::tests));
             t.setAccessibilityDelegate(Look.BUTTON);
         }
+        return c;
+    }
+
+    /** The key is there. Without a server nobody could be reached with it. */
+    private View connect() {
+        room(false);
+        lost = false;
+        LinearLayout c = page();
+        title(c, "Connect with people", 28);
+        gap(c);
+        way(c, "I have an invitation", "Scan or paste it", () -> go(this::bring));
+        if (!fresh) way(c, "I’ve used Messages before", "Restore your contacts", () -> {
+            lost = true;
+            go(this::where);
+        });
+        way(c, "I have a server code", "Then you can invite people yourself", () -> go(this::server));
+        note(c, "No invitation yet? Ask someone who uses Allodial Messages to send you one.");
+        ends(c, null, null);
         return c;
     }
 
@@ -385,7 +402,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "Which server?", 28);
         text(c, "Your contacts are stored there, encrypted. Scan or paste the code of the server you used before. Others on that server "
-            + "can find it in their app\'s settings.");
+            + "can find it in their app’s settings.");
         gap(c);
         way(c, "Scan the code", null, () -> scan("Scan the server code"));
         way(c, "Paste the code", null, this::paste);
@@ -432,8 +449,9 @@ final class Start extends Page {
     private void got(Draft d) {
         d.name = draft.name;
         draft = d;
-        if (lost) typed();
-        else go(this::names);
+        if (!lost) go(this::names);
+        else if (has && given == null) go(this::when);
+        else typed();
     }
 
     /** The names come before the key, so that after it nothing is left to be done. */
@@ -476,7 +494,10 @@ final class Start extends Page {
             on.act(() -> {
                 d.keep(on);
                 return d;
-            }, x -> go(this::key));
+            }, x -> {
+                if (has) begin();
+                else go(this::key);
+            });
         });
         return c;
     }
@@ -499,6 +520,18 @@ final class Start extends Page {
     private void ways(LinearLayout c) {
         way(c, "I’ve used an Allodial app before", "Sign in with the same key", () -> go(this::have));
         way(c, "I’m new", "Create your key", this::first);
+    }
+
+    /** Drive is on this phone, so the key may be there. */
+    private View mine() {
+        room(false);
+        LinearLayout c = page();
+        title(c, "Where is your key?", 28);
+        gap(c);
+        way(c, "Use your key from Allodial Drive", "You don’t have to enter it again", this::ask);
+        way(c, "Enter my key", "Enter it from your paper", () -> go(this::have));
+        ends(c, null, null);
+        return c;
     }
 
     private View ways() {
@@ -603,7 +636,7 @@ final class Start extends Page {
 
     /** What a signing device is, also for somebody who has a key already. */
     static void about(LinearLayout c) {
-        text(c, "A small device with its own screen and buttons that keeps your key offline, so malware on your phone can\'t get it. You "
+        text(c, "A small device with its own screen and buttons that keeps your key offline, so malware on your phone can’t get it. You "
             + "can build one from an inexpensive board.", false);
         text(c, "Messages doesn’t support signing devices yet. Don’t enter a signing device’s key on this phone. Use a different key for "
             + "now.", false);
@@ -863,6 +896,12 @@ final class Start extends Page {
 
     /** The words are used here, once. Or it is the part that Drive gave. */
     private void begin() {
+        has = true;
+        if (draft.code.isEmpty() || draft.name.isEmpty()) {
+            busy = false;
+            go(draft.code.isEmpty() ? this::connect : this::names);
+            return;
+        }
         busy = true;
         String w = words;
         byte[] part = given;
@@ -907,7 +946,7 @@ final class Start extends Page {
             + "out.");
         text(c, draft.invitation ? "Your invitation will be answered next." : "Your messages stay on the other phone.");
         // The part that Drive gave can't replace a phone. Whoever has only that can't lock somebody out.
-        if (given != null) text(c, "You\'ll need to enter the key from your paper.");
+        if (given != null) text(c, "You’ll need to enter the key from your paper.");
         ends(c, given != null ? "Enter my key" : "Move to this phone", given != null ? () -> {
             given = null;
             lost = true;

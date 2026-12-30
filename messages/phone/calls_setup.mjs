@@ -185,7 +185,7 @@ export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICAT
   sh('settings put secure accessibility_interactive_ui_timeout_ms 60000');
   console.log('\nThe first start');
   sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
-  await start({ press, type, noKeys, screen, touch, sleep, sees: (what, t) => until(what, () => find(t)) }, theirs, 'Ann');
+  await start({ press, type, noKeys, screen, touch, sleep, sees: (what, t) => until(what, () => find(t)), picture }, theirs, 'Ann');
   await meets('Ben', say);
 }
 

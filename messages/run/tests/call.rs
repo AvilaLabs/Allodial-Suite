@@ -268,7 +268,7 @@ fn two_people_call_each_other() {
     a.call(&["call-start", "1", "0"]).unwrap();
     b.state("incoming");
     a.call(&["call-end"]).unwrap();
-    a.until(&["talk", "1"], "The call didn't get through");
+    a.until(&["talk", "1"], "The call didn’t get through");
     b.state("over");
     std::thread::sleep(Duration::from_secs(3));
     b.call(&["call-seen"]).unwrap();

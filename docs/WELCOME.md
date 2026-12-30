@@ -66,11 +66,22 @@ keys. People know whether they've used an app before. They may not know whether 
 
 > **Private messages**
 > No account and no phone number. You sign in to every Allodial app with one key that only you have.
+> - **I've used an Allodial app before.** Sign in with the same key
+> - **I'm new.** Create your key
 > - **I have an invitation.** Scan or paste it
-> - **I've used Messages before.** Restore your contacts with your key
-> - **I want to invite someone.** You'll need a server code
 
-**When another Allodial app is on this phone.** Built. These two ways then stand there in place of the others, in Messages after the names.
+Whoever begins with an invitation gets the key after the names. For everybody else the next page comes once the key is there.
+
+> **Connect with people**
+> - **I have an invitation.** Scan or paste it
+> - **I've used Messages before.** Restore your contacts *(not after a new key)*
+> - **I have a server code.** Then you can invite people yourself
+>
+> No invitation yet? Ask someone who uses Allodial Messages to send you one.
+
+There is no public server yet, so a new key alone can't reach anybody. Once there is one, this page goes away for whoever has no invitation.
+
+**When another Allodial app is on this phone.** Built. These two ways then stand there in place of the others. In Messages they come after "I've used an Allodial app before", or after the names of an invitation.
 
 > - **Use your key from Allodial Messages.** You don't have to enter it again
 > - **Use another key**
