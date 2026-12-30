@@ -190,6 +190,8 @@ final class Calls {
         if (s.optLong("version") < now.optLong("version")) return;
         // Somebody calls, and nothing has come from them yet. Perhaps they are gone already.
         if (s.optString("state").equals("comes")) {
+            // It takes the place of one that still rang. Nothing of that may stay, and least of all that somebody has silenced it.
+            if (is("incoming")) quiet();
             now = new JSONObject();
             id = state = side = "";
             return;
@@ -200,7 +202,7 @@ final class Calls {
         id = s.optString("id");
         state = s.optString("state");
         if (other || !state.equals(before)) {
-            if (!is("incoming")) quiet();
+            if (other || !is("incoming")) quiet();
             switch (state) {
                 case "incoming" -> {
                     // One that waited behind the last call. For Android it begins only now.
