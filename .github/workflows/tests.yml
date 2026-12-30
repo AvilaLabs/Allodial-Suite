@@ -36,10 +36,16 @@ jobs:
           ~/.cargo/registry
           target
         key: build-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    # mail/tests/authority.sh gives a certificate dates in the past, which openssl can do from 3.4 on. Ubuntu 24.04 has 3.0,
+    # so a newer one comes from the Homebrew that is on the runner.
+    - name: a newer openssl
+      run: |
+        HOMEBREW_NO_AUTO_UPDATE=1 /home/linuxbrew/.linuxbrew/bin/brew install --quiet openssl@3
+        /home/linuxbrew/.linuxbrew/opt/openssl@3/bin/openssl version
     - name: the engines
       run: |
         sh web/build.sh
-        sh mail/build.sh tried
+        PATH="/home/linuxbrew/.linuxbrew/opt/openssl@3/bin:$PATH" sh mail/build.sh tried
     - name: the programs
       run: cargo build -p allodial-drive -p allodial-drive-app --features allodial-drive-app/tried
     - name: pack them
