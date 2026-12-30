@@ -28,7 +28,7 @@ await live('meetings', port, async (w) => {
   await page.js(`(()=>{const i=document.querySelector('input');i.value='Ann';i.dispatchEvent(new Event('input'));i.form.requestSubmit()})()`); await w.until('it is in', () => page.js(`!!document.querySelector('.room')`)); await sleep(500); await page.shot('meeting-alone');
   const B = await w.browser(undefined, FAKE), b = await B.window(made.link); await w.until('a guest gets the page from the server', () => b.js(`/You’re invited/.test(document.body.textContent)`));
   await b.js(`(()=>{const i=document.querySelector('input');i.value='Ben';i.dispatchEvent(new Event('input'));i.form.requestSubmit()})()`); await w.until('and waits', () => page.js(`/Ben wants to join/.test(document.body.textContent)`)); await page.js(`[...document.querySelectorAll('button')].find((x)=>x.textContent==='Let in').click()`); await w.until('and is in', () => b.js(`!!document.querySelector('.room')&&meeting.s.people.length===1`));
-  w.quiet = /meet\/line' failed/; // the windows that are open try until the server is there again
+  w.quiet = /Failed to load|status of (401|403|404|409|503)|meet\/line' failed/; // the windows that are open try until the server is there again
   server.removeAllListeners('exit'); server.kill('SIGKILL'); await sleep(300); await serve();
   const c = await B.window(free.link); await c.js(`(()=>{const i=document.querySelector('input');i.value='Cat';i.dispatchEvent(new Event('input'));i.form.requestSubmit()})()`); await w.until('the open kind is there after a new start of the server, without who made it', () => c.js(`!!document.querySelector('.room')`));
 });
