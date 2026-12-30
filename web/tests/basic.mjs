@@ -7,6 +7,8 @@ await live('basic', 7401, async (w) => {
   await w.until('three files', async () => (await a.names()).length === 3);
   await a.safe();
   await a.shot('live-three');
+  const mark = await a.js(`(()=>{const e=document.querySelector('.item .mark.safe'),r=e.getBoundingClientRect(),d=document.createElement('i');d.style.color='light-dark(#c4c4c4, #5a5a5a)';document.body.append(d);const gray=getComputedStyle(d).color;d.remove();return [Math.round(r.width),Math.round(r.height),getComputedStyle(e).color===gray].join()})()`);
+  w.check('the mark for a safe file is small and gray', mark === '14,14,true', mark);
   // the second window
   const b = await A.window();
   await b.ready();
