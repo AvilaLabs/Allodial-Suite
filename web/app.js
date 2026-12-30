@@ -1164,8 +1164,9 @@ function folderHere() {
 /** What is kept for the other apps goes with the key. */
 async function leaveKey() { if (Phone) await Phone.both.forget(); return real.keys.leave(); }
 function forgetHere(unsure) {
+  const away = Servers.away();
   const back = { words: 'You can open them again with your key.', app: 'You can open them again with your Allodial Key.', device: 'You can open them again with your key, or with another device where Drive is open.' }[S.how] || '';
-  ask('Forget everything here?', `${unsure ? 'What hasn’t reached the server yet is lost. ' : S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', () => { Kind.is(null); return leaveKey(); });
+  ask('Forget everything here?', `${unsure ? `What ${away ? 'hasn’t reached the server' : 'isn’t saved'} yet is lost. ` : S.safe && S.online ? '' : away ? 'Not everything has reached the server yet, and what hasn’t is lost. ' : 'Not everything is saved yet, and what isn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', () => { Kind.is(null); return leaveKey(); });
 }
 
 function stolen(c) {
@@ -1194,7 +1195,7 @@ function stolen(c) {
       box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), t == null ? 'Changing the key' : only ? 'Putting files back' : 'Changing the key and putting files back')));
       let n;
       try { n = await real.nextKey(t, only); } catch (e) { if (!only) return lock(e.message); n = -1; }
-      if (n < 0) return void box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', { role: 'alert' }, 'The files couldn’t be put back yet, maybe because the server didn’t answer. The key is changed all the same.'), h('p', {}, others),
+      if (n < 0) return void box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', { role: 'alert' }, `The files couldn’t be put back yet${Servers.away() ? ', maybe because the server didn’t answer' : ''}. The key is changed all the same.`), h('p', {}, others),
         h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Leave them'), h('button', { class: 'solid', onclick: () => go(null, true) }, 'Put them back')));
       box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${n ? `${words.count(n, 'file')} and folders went back to how they were.`.replace('1 file and folders', '1 file') : 'No file had to be put back.'} ${others}`),
         h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.shut() }, 'Done')));

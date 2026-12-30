@@ -96,7 +96,10 @@ await live('start', 7414, async (w) => {
   await b.click(b.text('Use the new key', 'dialog')); await type(b, words.join(' ')); await w.until('and has it', () => b.js(`!$('dialog')&&!S.over`), 15000); await b.add([['After.txt', 'y']]); await b.safe();
   await w.until('they go on together', async () => { await a.js(`S.view==='files'||go('files')`); return (await a.names()).includes('After.txt'); }, 15000);
   await sleep(2000); await a.load(); await w.until('the password goes along with the new key', async () => await h1() === 'Welcome back'); await fill(a, pass); await a.click(a.text('Open', 'dialog')); await w.until('and opens it', async () => await opened(a)() && await a.js('S.generation===1'));
-  // forgetting
+  // forgetting. Without a server nothing speaks of one.
+  const asks = (p, x) => p.js(`(()=>{const was=S.safe;S.safe=false;forgetHere(${x});S.safe=was;const d=[...document.querySelectorAll('dialog')].pop(),t=d.innerText;d.shut();return t})()`);
+  for (const x of [false, true]) { const t = await asks(b, x); w.check('it says that something isn’t saved yet', /isn’t saved yet is lost|isn’t is lost/.test(t) && !/server/.test(t), t); }
+  await sleep(500);
   await b.js(`go('computers')`); await sleep(400); await b.js(`${b.text('Forget everything here', '#page')}.scrollIntoView()`); await b.shot('start-forget'); await b.click(b.text('Forget everything here', '#page')); await b.unwatched(() => b.click(b.text('Forget it', 'dialog'), { wait: 900 }));
   await w.until('it asks again', async () => await h1(b) === 'Your files, and only yours');
   const left = await b.js(`(async()=>{let n=0;for(const {name} of await indexedDB.databases()){const d=await new Promise(r=>{const q=indexedDB.open(name);q.onsuccess=()=>r(q.result)});for(const s of d.objectStoreNames)n+=await new Promise(r=>{const q=d.transaction(s).objectStore(s).count();q.onsuccess=()=>r(q.result)});d.close()}return n})()`);
