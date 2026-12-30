@@ -1123,3 +1123,6 @@ fn a_wish_is_kept() {
     b.hears(&[call]);
     assert_eq!(b.phone.lock().unwrap().rang().len(), 1);
 }
+
+#[path = "kin_tests.rs"]
+mod kin_tests;
