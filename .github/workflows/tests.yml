@@ -1,0 +1,207 @@
+name: Tests
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: always
+  # Without debugging information the target folders stay small enough to be cached. A panic still says its file and line.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  # For web/build.sh and mail/build.sh. This clang knows WebAssembly and has llvm-ar beside it.
+  CLANG: /usr/lib/llvm-18/bin/clang
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: Rust
+      run: .github/scripts/rust.sh desktop --target wasm32-unknown-unknown --target wasm32-wasip1
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: build-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    - name: the engines
+      run: |
+        sh web/build.sh
+        sh mail/build.sh tried
+    - name: the programs
+      run: cargo build -p allodial-drive -p allodial-drive-app --features allodial-drive-app/tried
+    - name: pack them
+      run: |
+        tar -czf built.tar.gz web/engine.wasm web/mail/engine.wasm web/mail/engine-tried.wasm target/debug/allodial-drive target/debug/allodial-drive-app
+        tar -czf authority.tar.gz -C /dev/shm allodial-mail/ca
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      with:
+        name: built
+        path: |
+          built.tar.gz
+          authority.tar.gz
+        retention-days: 1
+
+  rust:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - group: core
+          packages: -p suite-core
+        - group: host-drive
+          # The desktop app turns `inside` on when the whole workspace is tested, so it is on here too.
+          packages: -p suite-host -p allodial-drive --features allodial-drive/inside
+        - group: messages
+          packages: -p suite-messages -p suite-messages-run
+        - group: calls-mail
+          packages: -p suite-calls -p allodial-mail
+        - group: rest
+          # Everything that no other group names, so that a new package is in here by itself.
+          packages: >-
+            --workspace --exclude suite-core --exclude suite-host --exclude allodial-drive --exclude suite-messages
+            --exclude suite-messages-run --exclude suite-calls --exclude allodial-mail --exclude suite-messages-phone
+          desktop: desktop
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: Rust
+      run: .github/scripts/rust.sh ${{ matrix.desktop }}
+    - name: what some tests need
+      if: matrix.group == 'host-drive'
+      # One test fills a small disk that bwrap makes, which Ubuntu otherwise doesn't let a user do.
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq bubblewrap > /dev/null
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: rust-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: the engines
+      run: tar -xzf built.tar.gz web
+    - run: cargo test ${{ matrix.packages }}
+
+  checks:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: Rust
+      run: .github/scripts/rust.sh desktop --component clippy,rustfmt
+    - run: cargo fmt --all -- --config max_width=120,use_small_heuristics=Max --check
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: checks-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: the engines
+      run: tar -xzf built.tar.gz web
+    - run: cargo clippy --workspace --all-targets --exclude suite-messages-phone -- -D warnings
+    - run: cargo test --workspace --exclude suite-messages-phone --doc
+
+  web:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        # Two shards where only one test runs at a time.
+        - shard: alone-1
+          at-once: 1
+          tests: keys menus programs longest
+        - shard: alone-2
+          at-once: 1
+          tests: app many time alone
+        # Two at a time in the others. Tests that use the same port are never in one shard.
+        - shard: 1
+          at-once: 2
+          tests: server stolen names forms contacts notes refused contacts/tests/file contacts/tests/cards mail/tests/read
+        - shard: 2
+          at-once: 2
+          tests: device-app mail/tests/sync keywords camera calendar cut folders contacts/tests/merge
+        - shard: 3
+          at-once: 2
+          tests: start device-gone madeup mail/tests/first mail/tests/hostile photos/tests/touch contacts/tests/people
+        - shard: 4
+          at-once: 2
+          tests: forged photos find mail/tests/touch calendar/tests/touch contacts/tests/tables contacts/tests/together
+        - shard: 5
+          at-once: 2
+          tests: device-look mail/tests/order slides large notes/tests/touch forms/tests/touch
+        - shard: 6
+          at-once: 2
+          tests: clash killed device draft mail/tests/use contacts/tests/live-files docs/tests/touch
+        - shard: 7
+          at-once: 2
+          tests: scan show pdf typing media sheets/tests/touch contacts/tests/live-list
+        - shard: 8
+          at-once: 2
+          tests: forgood coin keep basic realapp mail later-keys contacts/tests/touch contacts/tests/live-person pdf/tests/touch slides/tests/phone
+    env:
+      BROWSER: /usr/bin/google-chrome
+      PATIENCE: '4'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: what the tests call
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ghostscript imagemagick poppler-utils python3-numpy python3-opencv > /dev/null
+        sh .github/scripts/node.sh
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: what was built
+      run: |
+        tar -xzf built.tar.gz
+        tar -xzf authority.tar.gz -C /dev/shm
+    # One test opens Drive with the Allodial Key app, which is in a repository of its own.
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      if: contains(matrix.tests, 'realapp')
+      with:
+        repository: AvilaLabs/Allodial-Key
+        path: allodial-key
+        persist-credentials: false
+    - name: the Allodial Key app
+      if: contains(matrix.tests, 'realapp')
+      run: |
+        mv allodial-key ../Allodial-Key
+        cd ../Allodial-Key
+        git submodule update --init --recursive --depth 1 components/libwally-core/upstream
+        bash host/curve/build.sh
+        echo "ALLODIAL_KEY=$PWD/host" >> "$GITHUB_ENV"
+    - name: the tests
+      run: .github/scripts/web-tests.sh ${{ matrix.at-once }} ${{ matrix.tests }}
