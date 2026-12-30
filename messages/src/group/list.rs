@@ -7,8 +7,10 @@
 //! at. Whoever ends somebody's right also says which of their words still count. A word that is dated back is not among those, so it
 //! changes nothing. docs/GROUPS.md has all of the rule.
 
+use crate::kin::Owners;
+use crate::rows::Both;
 use crate::seal::{hash, signed, Pair, Point, Random};
-use crate::tree::{is_context, renews, Renewal, GENERATIONS};
+use crate::tree::{is_context, CHAT, GENERATIONS};
 use crate::what::{clean, NAME_MOST};
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -57,12 +59,17 @@ pub fn short(c: &Cid) -> Short {
 pub struct Card {
     pub owner: Point,
     pub key: Point,
-    /// The name of their keys for this group, which their owner key signs for if they get a new phone.
+    /// Hides their second owner key, which is hash-based (`kin::owner_hash`). Both sign for the key of a new phone.
+    pub hash_owner: [u8; 32],
+    /// The name of their keys for this group, which their owner keys sign for if they get a new phone.
     pub context: String,
     pub name: String,
     pub box_key: Point,
     pub signature: [u8; 64],
 }
+
+/// Somebody's two owner keys for a group, the second one hidden.
+pub type Owned = (Point, [u8; 32]);
 
 fn text(r: &mut Reader, most: usize) -> Option<String> {
     let s = std::str::from_utf8(r.bytes().filter(|b| b.len() <= most)?).ok()?;
@@ -71,9 +78,17 @@ fn text(r: &mut Reader, most: usize) -> Option<String> {
 
 impl Card {
     /// `group` is zero in the first word, which isn't a group yet.
-    pub fn new(group: &Cid, owner: Point, me: &Pair, context: &str, name: &str, box_key: Point, r: Random) -> Card {
-        let mut c =
-            Card { owner, key: me.point, context: context.into(), name: name.into(), box_key, signature: [0; 64] };
+    pub fn new(group: &Cid, owner: Owned, me: &Pair, context: &str, name: &str, box_key: Point, r: Random) -> Card {
+        let (owner, hash_owner) = owner;
+        let mut c = Card {
+            owner,
+            hash_owner,
+            key: me.point,
+            context: context.into(),
+            name: name.into(),
+            box_key,
+            signature: [0; 64],
+        };
         c.signature = me.sign(&c.hash(group), r);
         c
     }
@@ -94,6 +109,7 @@ impl Card {
     fn front(&self) -> Vec<u8> {
         let mut w = Writer::default();
         w.raw(&self.owner);
+        w.raw(&self.hash_owner);
         w.raw(&self.key);
         w.bytes(self.context.as_bytes());
         w.bytes(self.name.as_bytes());
@@ -109,12 +125,18 @@ impl Card {
     pub fn read(r: &mut Reader) -> Option<Card> {
         Some(Card {
             owner: r.array()?,
+            hash_owner: r.array()?,
             key: r.array()?,
             context: text(r, 64).filter(|c| is_context(c))?,
             name: text(r, NAME_MOST)?,
             box_key: r.array()?,
             signature: r.array()?,
         })
+    }
+
+    /// Whether both owner keys have signed for this key of theirs.
+    fn has_signed(&self, row: &Both) -> bool {
+        row.holds(CHAT, &self.context, &Owners { m: 1, seeds: vec![(self.owner, self.hash_owner)] })
     }
 
     fn sum(&self) -> [u8; 32] {
@@ -134,12 +156,10 @@ pub enum Act {
         on: bool,
     },
     Leave,
-    /// `proof` is the signature of the owner key for this key. `upto` is what the others said how much each of the old phones wrote.
+    /// `row` has the new key and what both owner keys signed for it. `upto` is what the others said how much each of the old phones wrote.
     Phone {
-        generation: u32,
-        key: Point,
+        row: Box<Both>,
         box_key: Point,
-        proof: Renewal,
         upto: Ends,
     },
     /// "That was me": what came from their old phone and wasn't known when the new one was signed.
@@ -170,12 +190,10 @@ impl Act {
                 w.byte((*on).into());
             }
             Act::Leave => w.byte(3),
-            Act::Phone { generation, key, box_key, proof, upto } => {
+            Act::Phone { row, box_key, upto } => {
                 w.byte(4);
-                w.num((*generation).into());
-                w.raw(key);
+                w.bytes(&row.write());
                 w.raw(box_key);
-                w.raw(proof);
                 write_ends(w, upto);
             }
             Act::Keep => w.byte(5),
@@ -212,13 +230,7 @@ impl Act {
             1 => Act::Remove(r.array()?),
             2 => Act::Admin { who: r.array()?, on: r.byte()? == 1 },
             3 => Act::Leave,
-            4 => Act::Phone {
-                generation: num(r)?,
-                key: r.array()?,
-                box_key: r.array()?,
-                proof: r.array()?,
-                upto: read_ends(r)?,
-            },
+            4 => Act::Phone { row: Box::new(Both::read(r.bytes()?)?), box_key: r.array()?, upto: read_ends(r)? },
             5 => Act::Keep,
             6 => Act::Name(text(r, NAME_MOST)?),
             7 => Act::About(text(r, ABOUT_MOST)?),
@@ -294,12 +306,13 @@ pub enum Kind {
     Leave {
         upto: u32,
     },
-    /// Signed with the new key. The proof is that of the owner key.
+    /// Signed with the new key, which is in the row that both owner keys signed. The row is always there. Only its hash is signed here, so a
+    /// later version could leave out those of phones that were replaced long ago.
     Phone {
         generation: u32,
         key: Point,
         box_key: Point,
-        proof: Renewal,
+        row: Box<Both>,
         upto: Ends,
     },
     Keep {
@@ -324,6 +337,10 @@ impl Kind {
 
     pub fn picture(p: Vec<u8>) -> Kind {
         Kind::Picture { sum: hash("picture-sum", &[&p]), picture: Some(p) }
+    }
+
+    pub fn phone(row: Box<Both>, box_key: Point, upto: Ends) -> Kind {
+        Kind::Phone { generation: row.generation, key: row.key, box_key, row, upto }
     }
 
     /// The words it names.
@@ -501,12 +518,13 @@ impl Word {
                 w.byte(9);
                 w.num((*upto).into());
             }
-            Kind::Phone { generation, key, box_key, proof, upto } => {
+            Kind::Phone { box_key, row, upto, .. } => {
                 w.byte(10);
-                w.num((*generation).into());
-                w.raw(key);
                 w.raw(box_key);
-                w.raw(proof);
+                match big {
+                    true => w.bytes(&row.write()),
+                    false => w.raw(&row.sum()),
+                }
                 write_ends(w, upto);
             }
             Kind::Keep { upto } => {
@@ -559,13 +577,10 @@ impl Word {
             7 => Kind::Open,
             8 => Kind::Shut { open: n.get(r)?, keeps: n.all(r)? },
             9 => Kind::Leave { upto: num(r)? },
-            10 => Kind::Phone {
-                generation: num(r)?,
-                key: r.array()?,
-                box_key: r.array()?,
-                proof: r.array()?,
-                upto: read_ends(r)?,
-            },
+            10 => {
+                let (box_key, row) = (r.array()?, Box::new(Both::read(r.bytes()?)?));
+                Kind::phone(row, box_key, read_ends(r)?)
+            }
             11 => Kind::Keep { upto: read_ends(r)? },
             12 => Kind::Name(text(r, NAME_MOST)?),
             13 => Kind::About(text(r, ABOUT_MOST)?),
@@ -1000,14 +1015,12 @@ impl Words {
                 let e = &self.all[self.at[&w.key]];
                 return Taken::Waits(vec![if e.word.kind.is_bare() { w.key } else { e.word.key }]);
             };
-            if let Kind::Phone { generation, key, proof, .. } = &w.kind {
-                if !renews(&card.owner, &card.context, *generation, key, proof) {
-                    return Taken::Bad;
-                }
-            }
             let new = |c: &Card| c.holds(&self.group);
             let good = !matches!(&w.kind, Kind::Add { card: Some(c), .. } if !new(c));
             if !good || !signed(key, &id, &w.signature) {
+                return Taken::Bad;
+            }
+            if matches!(&w.kind, Kind::Phone { row, .. } if !card.has_signed(row)) {
                 return Taken::Bad;
             }
         }
@@ -1304,15 +1317,13 @@ impl Words {
                 one(Kind::Take { card, keeps: self.last_of(who), upto: ends(who) })
             }
             Act::Leave => one(Kind::Leave { upto: upto(&ends(me), mine.generation) }),
-            Act::Phone { generation, key, box_key, proof, upto: told } => {
+            Act::Phone { row, box_key, upto: told } => {
                 // The new phone has nothing yet, so what the others said counts. An old phone that was replaced before keeps its end.
                 let here = ends(me);
                 let of = |g: u32| upto(told, g).max(upto(&here, g)).min(self.limit(me, g).unwrap_or(0));
                 let first = mine.generation.saturating_sub(ENDS_MOST);
                 let all = (first..=mine.generation).map(|g| (g, of(g))).filter(|e| e.1 > 0).collect();
-                let (generation, key, box_key, proof) = (*generation, *key, *box_key, *proof);
-                let new = generation > mine.generation;
-                new.then(|| vec![Kind::Phone { generation, key, box_key, proof, upto: all }])
+                (row.generation > mine.generation).then(|| vec![Kind::phone(row.clone(), *box_key, all)])
             }
             Act::Keep => {
                 let mut all = ends(me);

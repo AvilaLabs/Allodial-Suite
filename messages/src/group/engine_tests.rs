@@ -1,7 +1,7 @@
 use super::super::list::{tests::Dice, Why as Out};
 use super::super::row::Row;
 use super::*;
-use crate::tree::{replace_hash, Renewal};
+use crate::rows::{quick, Both};
 
 /// As the host names them: the day and then the number, which goes on over the days here.
 fn place(time: u64, number: u64) -> Place {
@@ -68,6 +68,7 @@ struct Somebody {
     /// What there was before they knocked.
     old: Option<Box<Group>>,
     generation: u32,
+    row: Option<Both>,
     /// Since when they have this phone, and since when they were back after a long time.
     phone: u64,
     returned: u64,
@@ -225,6 +226,7 @@ impl World {
                 caller: None,
                 old: None,
                 generation: 0,
+                row: None,
                 phone: 0,
                 returned: 0,
                 told: 0,
@@ -232,7 +234,10 @@ impl World {
             })
             .collect();
         let a = &mut all[0];
-        let g = Group::start(&a.context, a.owner.point, "Zero", "A group", &a.key, now, &mut |b| d.fill(b));
+        let g =
+            Group::start(&a.context, quick::owned(&a.owner, &a.context), "Zero", "A group", &a.key, now, &mut |b| {
+                d.fill(b)
+            });
         a.ids.push(g.me);
         a.group = Some(g);
         a.save();
@@ -263,10 +268,13 @@ impl World {
         let p = &mut self.all[who];
         let pair = Pair::new(&mut |b| d.fill(b));
         let name = format!("Number {who}");
-        let card = Card::new(&group, p.owner.point, &p.key, &p.context, &name, pair.point, &mut |b| d.fill(b));
+        let card =
+            Card::new(&group, quick::owned(&p.owner, &p.context), &p.key, &p.context, &name, pair.point, &mut |b| {
+                d.fill(b)
+            });
         p.waiting = Some((card.clone(), pair.secret()));
         p.ids.push(card.id());
-        p.generation = 0;
+        (p.generation, p.row) = (0, None);
         let now = self.now;
         self.all[by].group.as_mut().unwrap().wish(Act::Add(card), now);
         self.all[by].save();
@@ -385,21 +393,21 @@ impl World {
         let Some(book) = p.book.filter(|_| p.group.as_ref().is_some_and(|g| g.is_member())) else { return };
         p.generation += 1;
         p.key = Pair::new(&mut |b| d.fill(b));
-        let signature =
-            p.owner.sign(&replace_hash(&p.context, p.generation, &p.key.point, &[9; 32]), &mut |b| d.fill(b));
-        let proof = [&[9; 32][..], &signature].concat().try_into().unwrap();
+        let row = quick::row(&p.owner, &p.context, p.generation, p.key.point, &mut |b| d.fill(b));
         if std::env::var("TELL").is_ok() {
             println!("{now} {i} has a new phone, and had {}", p.group.as_ref().map_or(String::new(), Group::inside));
         }
         (p.group, p.old, p.older, p.pending) = (None, None, None, None);
         (p.view, p.notes, p.read) = (View::new(), BTreeMap::new(), end);
         (p.phone, p.back, p.returned) = (now, now, now);
-        self.knock(i, book, Some(proof));
+        self.knock(i, book, Some(row));
     }
 
-    fn knock(&mut self, i: usize, (group, door, by): (Cid, Key, Mid), proof: Option<Renewal>) {
+    fn knock(&mut self, i: usize, (group, door, by): (Cid, Key, Mid), row: Option<Both>) {
         let d = &mut self.d;
         let p = &mut self.all[i];
+        let proof = row.as_ref().map(Both::renewal);
+        p.row = row;
         let pair = Pair::new(&mut |b| d.fill(b));
         let (generation, key) = (p.generation, p.key.point);
         let who = Who::Back { by, generation, key, box_key: pair.point, proof };
@@ -433,7 +441,9 @@ impl World {
             }
             let pair = Pair::from(secret).unwrap();
             let g = match &c.who {
-                Who::Back { .. } => Group::come_back(&p.context, c, pair, &b, p.old.as_deref(), now, random),
+                Who::Back { .. } => {
+                    Group::come_back(&p.context, c, (pair, p.row.as_ref()), &b, p.old.as_deref(), now, random)
+                }
                 Who::Ask(_) => Group::let_in_by(&p.context, c, pair, &b, now, random),
             };
             if std::env::var("TELL").is_ok() {
@@ -466,7 +476,7 @@ impl World {
             let way = g.way_back().unwrap();
             (p.old, p.pending, p.read, p.returned) = (Some(Box::new(g)), None, self.lane.len(), now);
             p.notes = BTreeMap::new();
-            self.knock(i, way, None);
+            self.knock(i, way, self.all[i].row.clone());
         }
         let (d, p) = (&mut self.d, &mut self.all[i]);
         if let Some(g) = &p.group {
@@ -477,7 +487,7 @@ impl World {
             if std::env::var("TELL").is_ok() {
                 println!("{now} {i} hears nobody");
             }
-            self.knock(i, (group, door, self.all[i].id()), None);
+            self.knock(i, (group, door, self.all[i].id()), self.all[i].row.clone());
         }
         self.at_the_door(i);
         let end = self.lane.len();
@@ -962,7 +972,10 @@ fn with_a_link() {
         let d = &mut w.d;
         let p = &mut w.all[3];
         let pair = Pair::new(&mut |b| d.fill(b));
-        let card = Card::new(&group, p.owner.point, &p.key, &p.context, "Three", pair.point, &mut |b| d.fill(b));
+        let card =
+            Card::new(&group, quick::owned(&p.owner, &p.context), &p.key, &p.context, "Three", pair.point, &mut |b| {
+                d.fill(b)
+            });
         p.ids.push(card.id());
         let c = Caller::new(group, link_door(&group, secret), Who::Ask(card), &mut |b| d.fill(b));
         (p.caller, p.read) = (Some((c, pair.secret())), w.lane.len());
@@ -1224,6 +1237,8 @@ fn a_ghost(name: &str, thief: bool) {
             w.all[0].group.as_mut().unwrap().wish(Act::Remove(id), now);
         }
         let (mut from, mut wrote, mut known) = (w.lane.len(), vec![], None);
+        // When each one had it. The word of a new phone takes about twenty blocks, so some have it long after the first.
+        let mut told: HashMap<Mid, u64> = HashMap::new();
         for k in 0..400 {
             if k < 300 {
                 w.step(&t)
@@ -1235,6 +1250,9 @@ fn a_ghost(name: &str, thief: bool) {
             let over = |g: &Group| g.state().member(&id).is_none_or(|m| m.generation > generation);
             if known.is_none() && w.all.iter().filter_map(|p| p.group.as_ref()).any(over) {
                 known = Some(now);
+            }
+            for p in w.all.iter().filter(|p| p.group.as_ref().is_some_and(over)) {
+                told.entry(p.id()).or_insert(now);
             }
             let mut d = Dice(w.d.next());
             let r: Random = &mut |b| d.fill(b);
@@ -1285,7 +1303,7 @@ fn a_ghost(name: &str, thief: bool) {
             }
             w.all[i].view.retain(|_, v| !v.1.starts_with("ghost"));
         }
-        // The old phone may hear of the word that ends it, and of none that somebody said who knew that one, or after the first phone did.
+        // The old phone may hear of the word that ends it, and of none that somebody said who knew that one, or after their phone did.
         let Some(g) = w.members().into_iter().find_map(|i| w.all[i].group.as_ref()) else {
             // Only if every phone that was in it is gone. Whoever is left would let the others in.
             println!("{name} {seed}: all phones were replaced, and the group is gone");
@@ -1294,7 +1312,8 @@ fn a_ghost(name: &str, thief: bool) {
             }
             continue;
         };
-        let late = |c: &Cid| known.is_some_and(|k| g.words.word(c).is_some_and(|w| w.clock >> CLOCK_SECOND > k));
+        let late =
+            |c: &Cid| g.words.word(c).is_some_and(|w| told.get(&w.by).is_some_and(|k| w.clock >> CLOCK_SECOND > *k));
         let after =
             |c: &&Cid| !g.words.is_for(c, &id, generation) && (late(c) || g.words.knew_the_end(c, &id, generation));
         let knows = |c: &&Cid| ghost.words.knows(c) || deaf.words.knows(c);
@@ -1439,7 +1458,7 @@ fn a_number_used_again_reaches_a_phone_that_begins_after_it() {
     w.invite(0, 3);
     w.calm(40);
     w.replace(2);
-    for _ in 0..100 {
+    for _ in 0..200 {
         w.now += 10;
         w.turn(2, &Trouble::default());
         w.turn(3, &Trouble::default());

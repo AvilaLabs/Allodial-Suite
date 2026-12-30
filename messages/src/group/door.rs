@@ -20,15 +20,18 @@ use suite_core::wire::{Reader, Writer};
 const SLOTS: u8 = 4;
 const SALT: usize = 24;
 /// An answer has at most this many slices.
-pub const SLICES_MOST: usize = 1000;
+pub const SLICES_MOST: usize = 4000;
 const SLICE: usize = ROOM - 32 - 4;
+/// The rest of a knock needs the room too. Slices behind these are just sent again.
+const BITS_MOST: usize = 125;
 /// How long until somebody knocks again, at first and at most.
 const AGAIN: u64 = 1200;
 const AGAIN_MOST: u64 = DAY / 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Who {
-    /// A member. With a new phone, `proof` is what the device has signed for its key.
+    /// A member. With a new phone, `proof` is the first of the two signatures for its key. The second one doesn't fit into a block. It comes with
+    /// the first word that the new phone says, and before that it isn't in the list.
     Back { by: Mid, generation: u32, key: Point, box_key: Point, proof: Option<Renewal> },
     /// Somebody with a link asks to join.
     Ask(Card),
@@ -240,8 +243,8 @@ impl Caller {
     pub fn knock(&mut self, me: &Pair, now: u64, random: Random) -> (Tag, Vec<u8>) {
         let most = self.got.iter().max_by_key(|(h, g)| (g.1.len(), *h));
         let have = most.map(|(h, (n, got))| {
-            let mut bits = vec![0; n.div_ceil(8)];
-            got.keys().for_each(|i| bits[i / 8] |= 1 << (i % 8));
+            let mut bits = vec![0; n.div_ceil(8).min(BITS_MOST)];
+            got.keys().filter(|i| **i < BITS_MOST.min(n.div_ceil(8)) * 8).for_each(|i| bits[i / 8] |= 1 << (i % 8));
             (*h, bits)
         });
         let k = Knock { once: self.once.point, who: self.who.clone(), have };
@@ -368,7 +371,8 @@ mod tests {
         let mut d = Dice(2);
         let [owner, me, boxes] = std::array::from_fn(|_| Pair::new(&mut |b| d.fill(b)));
         let name = "x".repeat(64);
-        let card = Card::new(&[7; 32], owner.point, &me, "chat/group/1", &name, boxes.point, &mut |b| d.fill(b));
+        let card =
+            Card::new(&[7; 32], (owner.point, [0; 32]), &me, "chat/group/1", &name, boxes.point, &mut |b| d.fill(b));
         let mut c = Caller::new([7; 32], k_door(), Who::Ask(card.clone()), &mut |b| d.fill(b));
         let (_, b) = c.knock(&me, 5 * DAY, &mut |b| d.fill(b));
         assert_eq!(Knock::open(&k_door(), &b).map(|k| k.who), Some(Who::Ask(card)));

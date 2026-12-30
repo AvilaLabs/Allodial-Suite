@@ -5,7 +5,7 @@
 //! pause, unless another one was faster.
 
 use super::door::{answer_from, answer_tags, knock_tags, link_door, Answer, Caller, Knock, Who};
-use super::list::{may, roster, short, Act, Card, Cid, Ends, Kind, Member, Mid, Short, State, Word, Words};
+use super::list::{may, roster, short, Act, Card, Cid, Ends, Kind, Member, Mid, Owned, Short, State, Word, Words};
 use super::record::{
     id_of, mark_hash, news_hash, read_frames, write_mark, write_news, write_sums, Body, Digest, Frame, Front, Part,
     Signed, Spot, Why, MARK_ROOM,
@@ -13,6 +13,7 @@ use super::record::{
 use super::row::{Boxes, Eid, Epoch, Row, AHEAD, BEHIND, ROOM};
 use crate::pool::{day_of, Place, DAY};
 use crate::ratchet::Tag;
+use crate::rows::Both;
 use crate::seal::{hash, open, seal, signed, Key, Pair, Point, Random};
 use crate::tree::renews;
 use crate::what::Id;
@@ -767,7 +768,7 @@ impl Group {
     }
 
     /// Begins a group with nobody else in it yet.
-    pub fn start(context: &str, owner: Point, name: &str, title: &str, me: &Pair, now: u64, random: Random) -> Group {
+    pub fn start(context: &str, owner: Owned, name: &str, title: &str, me: &Pair, now: u64, random: Random) -> Group {
         let pair = Pair::new(random);
         let card = Card::new(&[0; 32], owner, me, context, name, pair.point, random);
         let id = card.id();
@@ -1208,7 +1209,7 @@ impl Group {
             Act::Remove(who) => s.member(who).is_none(),
             Act::Admin { who, on } => s.is_admin(who) == *on || s.member(who).is_none(),
             Act::Leave => s.member(&self.me).is_none(),
-            Act::Phone { key, .. } => s.member(&self.me).is_none_or(|m| m.key == *key),
+            Act::Phone { row, .. } => s.member(&self.me).is_none_or(|m| m.key == row.key),
             Act::Keep => self.words.unclaimed(&self.me).is_empty(),
             Act::Name(n) => s.name == *n,
             Act::About(n) => s.about == *n,
@@ -3125,16 +3126,17 @@ impl Group {
     }
 
     /// The same phone or a new one comes back with what somebody answered at the door. The old notes, if there are any, know what we wrote.
+    /// A new one needs the row that both owner keys signed for its key.
     pub fn come_back(
         context: &str,
         c: &Caller,
-        pair: Pair,
+        (pair, row): (Pair, Option<&Both>),
         b: &[u8],
         old: Option<&Group>,
         now: u64,
         random: Random,
     ) -> Option<Group> {
-        let Who::Back { by, generation, key, box_key, proof } = &c.who else { return None };
+        let Who::Back { by, generation, key, box_key, .. } = &c.who else { return None };
         let t = Told::read(context, by, *generation, b, Some(&c.group))?;
         let last: Ends = t.logs.iter().filter(|l| l.0 .0 == *by).map(|l| (l.0 .1, l.1)).collect();
         let mut g = Group::from_told(context, *by, *generation, pair, t, now, random)?;
@@ -3145,8 +3147,9 @@ impl Group {
             g.boxes.insert(*by, (*generation, no, *box_key));
             g.pairs[0].0 = no;
         } else {
-            let (generation, key, box_key, proof) = (*generation, *key, *box_key, (*proof)?);
-            g.wish(Act::Phone { generation, key, box_key, proof, upto: last }, now);
+            let row = row.filter(|r| (r.generation, r.key) == (*generation, *key))?;
+            let (generation, box_key) = (*generation, *box_key);
+            g.wish(Act::Phone { row: Box::new(row.clone()), box_key, upto: last }, now);
             g.logs.insert((*by, generation), Log::default());
             // The word about it is the first thing that is shown.
             g.from = g.tick(now);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::tree::replace_hash;
+use crate::rows::{quick, ROW_MOST};
 use std::collections::BTreeSet;
 
 pub struct Dice(pub u64);
@@ -136,7 +136,9 @@ impl People {
         let mut end = [0; 8];
         self.d.fill(&mut end);
         let context = format!("chat/group/{}", end.map(|b| char::from(b'a' + b % 16)).iter().collect::<String>());
-        let c = Card::new(&self.group, owner.point, &key, &context, name, key.point, &mut |b| self.d.fill(b));
+        let c = Card::new(&self.group, quick::owned(&owner, &context), &key, &context, name, key.point, &mut |b| {
+            self.d.fill(b)
+        });
         self.names.insert(c.id(), name.into());
         self.owners.insert(c.id(), (owner, context));
         self.keys.insert(key.point, key);
@@ -179,10 +181,9 @@ impl People {
         let new = self.pair();
         let (key, box_key) = (new.point, new.point);
         let (owner, context) = &self.owners[&p.who];
-        let signature = owner.sign(&replace_hash(context, generation, &key, &[9; 32]), &mut |b| self.d.fill(b));
-        let proof = [&[9; 32][..], &signature].concat().try_into().unwrap();
+        let row = Box::new(quick::row(owner, context, generation, key, &mut |b| self.d.fill(b)));
         self.keys.insert(key, new);
-        self.act(p, Act::Phone { generation, key, box_key, proof, upto: vec![(generation - 1, 10)] })
+        self.act(p, Act::Phone { row, box_key, upto: vec![(generation - 1, 10)] })
     }
 
     fn join(&self, p: &Phone, who: Mid) -> Phone {
@@ -529,7 +530,8 @@ fn nobody_brings_somebody_in_with_another_key() {
     card.signature = mine.sign(&card.hash(&p.group), &mut |b| p.d.fill(b));
     assert!(card.holds(&p.group) && card.id() != dan.who);
     // A card for another group, and one that somebody changed.
-    let other = Card::new(&[9; 32], mine.point, &mine, "chat/group/x", "x", mine.point, &mut |b| p.d.fill(b));
+    let other =
+        Card::new(&[9; 32], (mine.point, [0; 32]), &mine, "chat/group/x", "x", mine.point, &mut |b| p.d.fill(b));
     assert!(p.act(&mut ben, Act::Add(other)).is_none());
     card.name = "Another".into();
     assert!(p.act(&mut ben, Act::Add(card)).is_none());
@@ -602,8 +604,13 @@ fn a_word_says_what_it_says() {
     }
     assert_eq!(same(&one), same(&ann.w));
     let told = Words::told(&mut Reader(&again(&ann.w))).unwrap();
+    let rows = ann.w.all.iter().filter(|e| matches!(e.word.kind, Kind::Phone { .. })).count();
     // The first picture isn't told any more.
-    assert!(same(&told) == same(&ann.w) && told.head() == ann.w.head() && again(&ann.w).len() < 3000 + 4000);
+    assert!(
+        same(&told) == same(&ann.w)
+            && told.head() == ann.w.head()
+            && again(&ann.w).len() < 3000 + 4000 + rows * ROW_MOST
+    );
     assert_eq!(told.state().picture, vec![8; 3000]);
     let notes: Vec<Vec<u8>> = (0..).map_while(|n| ann.w.note(n)).collect();
     assert_eq!(same(&Words::open(notes.iter().map(|n| &n[..])).unwrap()), same(&ann.w));

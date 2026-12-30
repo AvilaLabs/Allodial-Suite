@@ -4,11 +4,13 @@
 use crate::change::{in_time, EDITS_MOST};
 use crate::group::door::{link_door, Caller, Who};
 use crate::group::engine::{Do, Group, ADMIN};
-use crate::group::list::{may, Act, Card, Cid, Kind, Mid};
+use crate::group::list::{may, Act, Card, Cid, Kind, Mid, Owned};
 use crate::group::record::{id_of, Front, Spot};
+use crate::kin::owner_hash;
 use crate::phone::{Body, Contact, Entry, How, Note, Phone, Problem, Standing, State};
 use crate::pool::{Place, DAY};
 use crate::ratchet::Tag;
+use crate::rows::Both;
 use crate::seal::{hash, Key, Pair, Point, Random};
 use crate::tree::{Owner, Renewal};
 use crate::what::{
@@ -965,7 +967,10 @@ impl Phone {
         }
         let (context, Some(pair)) = (&self.contacts[i].context, Pair::from(secret)) else { return };
         let g = match &c.who {
-            Who::Back { .. } => Group::come_back(context, c, pair, b, w.group.as_ref(), now, random),
+            Who::Back { .. } => {
+                let mine = (pair, self.contacts[i].moved.as_ref());
+                Group::come_back(context, c, mine, b, w.group.as_ref(), now, random)
+            }
             Who::Ask(_) => Group::let_in_by(context, c, pair, b, now, random),
         };
         if g.is_some() {
@@ -1004,7 +1009,7 @@ impl Phone {
             }
             let me = self.pair(i);
             let mut w = self.contacts[i].crowd.take().expect("just seen");
-            self.stand_at_door(&mut w, &me, now, random);
+            self.stand_at_door(i, &mut w, &me, now, random);
             let mut ask = None;
             if let Some(j) = w.joining.as_mut().filter(|j| j.asked + DAY < now) {
                 j.asked = now;
@@ -1038,7 +1043,7 @@ impl Phone {
         over.into_iter().for_each(|n| self.remove(n).unwrap_or_default());
     }
 
-    fn stand_at_door(&self, w: &mut Crowd, me: &Pair, now: u64, random: Random) {
+    fn stand_at_door(&self, i: usize, w: &mut Crowd, me: &Pair, now: u64, random: Random) {
         if w.group().is_some_and(|g| g.is_settled(now)) {
             w.caller = None;
         }
@@ -1049,17 +1054,19 @@ impl Phone {
             return;
         }
         let (key, pair) = (me.point, Pair::new(random));
-        let back = |by, generation, box_key, proof| Who::Back { by, generation, key, box_key, proof };
+        // Whoever has a new phone shows the signature each time. The others may never have got the word that says it.
+        let proof = self.contacts[i].moved.as_ref().map(Both::renewal);
+        let back = |by, generation, box_key| Who::Back { by, generation, key, box_key, proof };
         let (way, who) = match (&w.group, w.back, w.proof) {
             (Some(g), ..) if w.away => {
                 let Some(way) = g.way_back() else { return };
-                (way, back(g.me, g.generation, pair.point, None))
+                (way, back(g.me, g.generation, pair.point))
             }
             (Some(g), ..) => {
                 let Some((group, door, box_key)) = g.is_lost(now) else { return };
-                ((group, door, g.me), back(g.me, g.generation, box_key, None))
+                ((group, door, g.me), back(g.me, g.generation, box_key))
             }
-            (None, Some(way), proof @ Some(_)) => (way, back(way.2, self.me.generation, pair.point, proof)),
+            (None, Some(way), Some(_)) => (way, back(way.2, self.me.generation, pair.point)),
             _ => return,
         };
         w.caller = Some((Caller::new(way.0, way.1, who, random), pair.secret()));
@@ -1603,6 +1610,12 @@ impl Phone {
         i
     }
 
+    /// Our two owner keys for a group, as they are on our card.
+    fn owned(&self, context: &str) -> Result<Owned, Problem> {
+        let w = &self.me.watches[0];
+        Ok((w.owner(context).ok_or("The key for this group can't be made.")?, owner_hash(w, context)))
+    }
+
     fn room_for_group(&self, random: Random) -> Result<String, Problem> {
         if self.contacts.iter().filter(|c| c.crowd.is_some()).count() >= GROUPS_MOST {
             return Err("There is room for 50 groups in this version.");
@@ -1618,7 +1631,7 @@ impl Phone {
     pub fn start_group(&mut self, title: &str, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
         let (title, name) = (short(title).ok_or("The group needs a name.")?, short(name).ok_or("Say what you go by.")?);
         let context = self.room_for_group(random)?;
-        let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
+        let owner = self.owned(&context)?;
         let me = self.me.branch.at(&context);
         let g = Group::start(&context, owner, &name, &title, &me, now, random);
         let i = self.new_group(&title, Crowd { group: Some(g), ..Default::default() }, context, now, random);
@@ -1692,7 +1705,7 @@ impl Phone {
             return Err("You are in this group already, or on your way into it.");
         }
         let context = self.room_for_group(random)?;
-        let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
+        let owner = self.owned(&context)?;
         let (me, pair) = (self.me.branch.at(&context), Pair::new(random));
         let card = Card::new(&group, owner, &me, &context, &name, pair.point, random);
         let joining = Joining { from, group, card: card.clone(), secret: pair.secret(), asked: now, got: (0, vec![]) };
@@ -1818,7 +1831,7 @@ impl Phone {
             return Err("You are in this group already, or on your way into it.");
         }
         let context = self.room_for_group(random)?;
-        let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
+        let owner = self.owned(&context)?;
         let (me, pair) = (self.me.branch.at(&context), Pair::new(random));
         let card = Card::new(&l.group, owner, &me, &context, &name, pair.point, random);
         let caller = Caller::new(l.group, link_door(&l.group, &l.secret), Who::Ask(card), random);

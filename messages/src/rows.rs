@@ -137,8 +137,49 @@ impl Both {
             }
         }
         let top = self.up.iter().fold(leaf(&change), |a, b| node(&a, b));
-        who.len() >= owners.m.into()
-            && self.seals.iter().all(|s| slhdsa::verify(&s.hash_owner, &over(wallet, &top), &s.hash))
+        who.len() >= owners.m.into() && self.seals.iter().all(|s| verify(&s.hash_owner, &over(wallet, &top), &s.hash))
+    }
+}
+
+#[cfg(not(test))]
+use slhdsa::verify;
+
+#[cfg(test)]
+fn verify(hash_owner: &Key, message: &[u8], signature: &[u8]) -> bool {
+    match *hash_owner == quick::HASH_OWNER {
+        true => signature == quick::sign(message),
+        false => slhdsa::verify(hash_owner, message, signature),
+    }
+}
+
+/// For the simulations of groups, in which thousands of phones are replaced. Their second owner key signs with a plain hash, since the real
+/// one takes long. Only the unit tests of this crate know it.
+#[cfg(test)]
+pub(crate) mod quick {
+    use super::*;
+    use crate::seal::Pair;
+
+    pub const HASH_OWNER: Key = [0xaa; 32];
+
+    pub fn sign(message: &[u8]) -> Vec<u8> {
+        sha256(message).repeat(slhdsa::SIGNATURE / 32 + 1)[..slhdsa::SIGNATURE].to_vec()
+    }
+
+    fn blind(context: &str) -> Key {
+        sha256(context.as_bytes())
+    }
+
+    /// The two owner keys, as they are on a card.
+    pub fn owned(owner: &Pair, context: &str) -> (Point, Key) {
+        (owner.point, hidden(&blind(context), &HASH_OWNER))
+    }
+
+    pub fn row(owner: &Pair, context: &str, generation: u32, key: Point, random: Random) -> Both {
+        let half = [9; 32];
+        let change = replace_hash(context, generation, &key, &half);
+        let hash = sign(&over(crate::tree::CHAT, &leaf(&change)));
+        let seal = Seal { hash_owner: HASH_OWNER, blind: blind(context), curve: owner.sign(&change, random), hash };
+        Both { generation, key, half, up: vec![], seals: vec![seal] }
     }
 }
 
