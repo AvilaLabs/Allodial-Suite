@@ -144,7 +144,9 @@ final class ForApp extends Page {
             t[0] = new Typing(on, null, () -> {
                 int n = t[0].words().size();
                 hint.setText(n == 0 ? "" : n < 12 ? n + " of 12" : "");
-                if (go[0] != null) ready(go[0], n == 12 || n == 24);
+                if (go[0] == null) return;
+                ready(go[0], n == 12 || n == 24);
+                if (n == 12 || n == 24) Typing.reach(go[0]);
             });
             Start.whole(c, t[0]);
             go[0] = Look.add(c, Look.pill(on, Look.FULL, names(from.app)[Part.KEEP], () -> {
