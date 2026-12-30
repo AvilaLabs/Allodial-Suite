@@ -12,6 +12,7 @@ use suite_host::disk::DiskHost;
 
 pub mod page;
 pub mod pass;
+pub mod storage;
 pub mod wishes;
 
 pub fn now() -> u64 {
@@ -43,4 +44,18 @@ pub fn host(folder: &Path) -> Result<(DiskHost, String)> {
         suite_core::disk::write_whole(&name, hex(&b).as_bytes())?;
     }
     Ok((host, fs::read_to_string(name)?))
+}
+
+/// A string as JSON has it.
+pub fn quoted(s: &str) -> String {
+    let mut out = String::from('"');
+    for ch in s.chars() {
+        match ch {
+            '"' | '\\' => out.extend(['\\', ch]),
+            // The last two end a line in JavaScript.
+            ch if ch.is_control() || ch == '\u{2028}' || ch == '\u{2029}' => out += &format!("\\u{:04x}", ch as u32),
+            ch => out.push(ch),
+        }
+    }
+    out + "\""
 }

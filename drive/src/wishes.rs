@@ -90,7 +90,7 @@ pub fn carry_out(d: &mut Drive, dir: &Path, roots: &[Key]) -> Result<(Vec<String
         }
         match one(d, &w, roots) {
             Err(Fail::Crash) => return Err(Fail::Crash),
-            Err(e @ Fail::Host(_)) => return Ok((done, Some(e.to_string()))),
+            Err(e) if e.passes() || matches!(e, Fail::Host(_)) => return Ok((done, Some(e.to_string()))),
             r => done.push(r.unwrap_or_else(|e| e.to_string())),
         }
         fs::remove_file(p)?;

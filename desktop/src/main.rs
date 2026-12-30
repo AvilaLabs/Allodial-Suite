@@ -8,6 +8,7 @@ mod keyring;
 
 use allodial_drive::page;
 use allodial_drive::pass::Pass;
+use allodial_drive::storage::Storage;
 use folder::{quoted, Folder, Order};
 use gtk::*;
 use std::cell::RefCell;
@@ -16,7 +17,6 @@ use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::{mpsc, Arc};
 use suite_core::crypto::Key;
-use suite_core::host::Host;
 use suite_core::{Fail, Result};
 use suite_host::server::{self, Given};
 
@@ -37,7 +37,7 @@ struct App {
     /// The second window of the page, while there is one. Slides has your notes in it.
     second: Obj,
     orders: mpsc::Sender<Order>,
-    host: Arc<dyn Host>,
+    host: Arc<Storage>,
     pass: Arc<Pass>,
     store: String,
     home: PathBuf,
@@ -99,7 +99,7 @@ unsafe fn begin(app: Obj, home: PathBuf) -> Result<()> {
         return Err(Fail::Disk("this program was built without its engine".into()));
     }
     let (host, name) = allodial_drive::host(&home)?;
-    let host: Arc<dyn Host> = Arc::new(host);
+    let host = Arc::new(Storage::open(home.clone(), Arc::new(host))?);
     let computer = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
     let computer = Some(computer.trim()).filter(|c| !c.is_empty()).unwrap_or("Computer").to_string();
     let (orders, theirs) = mpsc::channel();
@@ -207,7 +207,7 @@ unsafe extern "C" fn ask(request: Obj, _: Obj) {
     if path == "/lock" {
         return unsafe { give_lock(request) };
     }
-    if method != "POST" || !["/", "/mail"].contains(&path) {
+    if method != "POST" || !["/", "/mail", "/server"].contains(&path) {
         let given = match path {
             "/store" => with(|a| page::store(&a.store)),
             _ => page::find(path),
@@ -217,18 +217,22 @@ unsafe extern "C" fn ask(request: Obj, _: Obj) {
     }
     let body = unsafe { read_all(webkit_uri_scheme_request_get_http_body(request)) };
     let Some((host, pass)) = with(|a| (a.host.clone(), a.pass.clone())) else { return };
-    let mail = path == "/mail";
+    let path = path.to_string();
     let request = unsafe { g_object_ref(request) } as usize;
     std::thread::spawn(move || {
-        let (status, body) = if mail {
-            // Bytes for a mail provider. The page's own address only exists in here, so nobody else can ask.
-            match pass.answer(&body) {
-                Ok(b) => (200, b),
-                Err(why) => (409, why.into_bytes()),
+        // The page's own address only exists in here, so nobody else can ask for any of this.
+        let beside = match &path[..] {
+            "/mail" => Some(pass.answer(&body)), // bytes for a mail provider
+            "/server" => Some((host.beside().answer)(&body)),
+            _ => None,
+        };
+        let (status, body) = match beside {
+            Some(Ok(b)) => (200, b),
+            Some(Err(why)) => (409, why.into_bytes()),
+            None => {
+                let (status, body) = server::reply(&body, &*host);
+                (status[..3].parse().expect("a number first"), body)
             }
-        } else {
-            let (status, body) = server::reply(&body, &*host);
-            (status[..3].parse().expect("a number first"), body)
         };
         later(move || unsafe {
             answer(request as Obj, status, Given { kind: "application/octet-stream", body, ..nothing() });
