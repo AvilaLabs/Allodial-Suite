@@ -134,6 +134,21 @@ export function steps() {
   shown = id;
 }
 
+/** The clock of the phone, in seconds. */
+export const clock = () => Number(sh('date +%s'));
+/** At which steps the app was between two moments of its last call, by its own account of that call. Nothing if it has none. */
+export function stepsIn(from, to) {
+  let g;
+  try { [g] = JSON.parse(sh(`cat /data/data/${APP}/no_backup/gauge.json`)); } catch { /* there was no call that was long enough */ }
+  if (!g?.steps || g.at > from) return [];
+  let step = 0;
+  const at = [];
+  for (const [, s, next] of g.steps.map((l) => /^([\d.]+) s: step \d to (\d)/.exec(l)).filter(Boolean)) at.push([Number(s), Number(next)]);
+  const all = new Set();
+  for (const [s, next] of at) { if (s > to - g.at) break; if (s > from - g.at) all.add(step); step = next; }
+  return [...all.add(step)];
+}
+
 /** A host, somebody on this computer, and the app from its first start until the two are connected. Without `allowed`, Android still has to be asked. */
 export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICATIONS']) {
   if (shots) mkdirSync(shots, { recursive: true });

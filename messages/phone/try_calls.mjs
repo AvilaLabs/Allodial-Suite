@@ -7,7 +7,7 @@
 // ports 7640 (host) and 7642 (page) of 127.0.0.1. The emulator gets to the first one, over UDP as well, as 10.0.2.2.
 import { readFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
-import { APP, adb, begin, check, end, find, inCall, isSmall, last, none, on, page, picture, press, say, screen, seen, sh, sleep, talk, touch, until } from './calls_setup.mjs';
+import { APP, adb, begin, check, clock, end, find, inCall, isSmall, last, none, on, page, picture, press, say, screen, seen, sh, sleep, stepsIn, talk, touch, until } from './calls_setup.mjs';
 
 try {
   await begin();
@@ -62,7 +62,8 @@ try {
   if (why.length) console.log(`     the browser was told: ${[...new Set(why)].join(', ')}. The load is ${loadavg()[0]} with ${cpus().length} processors`);
   await sleep(3000); await picture('04-video');
   // An emulator can't keep up on a busy computer. Then the picture gives way, and the voice has to be there.
-  { const r = await measure('video'), off = !(await last()).their_picture; check(off ? 'the voice goes on without a picture' : 'the picture moves', off ? r.heard > 40 : r.pictures > 3, [r, off]); }
+  const from = clock(), film = await measure('video'), to = clock(), load = loadavg()[0], off = !(await last()).their_picture;
+  if (off) check('the voice goes on without a picture', film.heard > 40, film);
   await shows('Hang up'); await picture('05-video-keys');
   sh('settings put system user_rotation 1'); await sleep(4000); await picture('06-wide');
   sh('input tap 600 270'); await sleep(700); await picture('07-wide-keys');
@@ -83,6 +84,12 @@ try {
   await say('call-end'); await sleep(700); await picture('10-they-hung-up');
   // The page says so for two seconds, and reading the screen takes longer here. The picture shows it.
   await none();
+  if (!off) {
+    // The app writes its steps down when the call is over. At step 3 it sends three pictures a second, so then no more than that can come.
+    const at = stepsIn(from, to), few = at.length === 1 && at[0] === 3 && load > 8, least = few ? 2 : 3;
+    console.log(`     the app was at step ${at.join(' and ') || '?'} and the load ${load}, so more than ${least} pictures a second are asked for`);
+    check('the picture moved', film.pictures > least, [film, at]);
+  }
 
   console.log('\nThe other one calls');
   await page(link, '');
