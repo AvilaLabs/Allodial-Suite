@@ -622,12 +622,7 @@ final class Start extends Page {
         LinearLayout c = page();
         First.One p = First.page(on, name);
         switch (p.drawing()) {
-            case "login" -> {
-                // It looks like a button, so it goes on like one.
-                View v = new KeyArt.Login(look);
-                v.setOnClickListener(x -> after(name));
-                picture(c, v, room(262, 226, 190));
-            }
+            case "login" -> picture(c, new KeyArt.Login(look), room(262, 226, 190));
             case "sites" -> {
                 // Its lines run off the page, also behind the name at the top. The first sites are below the name.
                 View v = new KeyArt.Sites(look, high() <= 790 ? 2 : 3, 48);
@@ -659,8 +654,8 @@ final class Start extends Page {
     static void about(LinearLayout c) {
         text(c, "A small device with its own screen and buttons that keeps your key offline, so malware on your phone can’t get it. You "
             + "can build one from an inexpensive board.", false);
-        text(c, "Messages doesn’t support signing devices yet. Don’t enter a signing device’s key on this phone. Use a different key for "
-            + "now.", false);
+        text(c, "Messages doesn’t support signing devices yet. When you get one, create a new key on it. The words from this phone don’t "
+            + "belong on the device, and the device’s words don’t belong on this phone.", false);
         note(c, "It’s meant for long-term security, but it’s also new, and we don’t recommend it for important keys yet.");
     }
 

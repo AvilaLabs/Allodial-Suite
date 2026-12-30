@@ -8,7 +8,7 @@
 // `only` limits a part to Drive, Messages, phone or computer, or to two of them with a space between. {app} is Drive or Messages, {here} is phone or
 // computer, and {1} to {3} are numbers of words. `when` limits a part to "now" or "later", and `movable` says which of the two it is. It is the one
 // switch for everything that offers to move to a key on a signing device. As long as it is off, the pages only say that this isn’t built.
-// `asked` is for every place where somebody types their key, and for the settings. `kinds` is what the settings say about the key. It has to stay JSON from the first brace to the last, since Messages reads it like that.
+// `titles` has another title for an app. `asked` is for every place where somebody types their key, and for the settings. `kinds` is what the settings say about the key. It has to stay JSON from the first brace to the last, since Messages reads it like that.
 'use strict';
 
 const FIRST = {
@@ -18,11 +18,11 @@ const FIRST = {
 
   "account": {
     "drawing": "login",
+    "only": "Drive",
     "title": "An account you own",
     "body": [
-      { "text": "Messages uses an Allodial Key instead of your phone number. No company issues it, and none can take it away.", "only": "Messages" },
-      { "text": "When you sign in with an email, a company controls the account. It can reset, lock or close it.", "only": "Drive" },
-      { "text": "An Allodial Key belongs to you. No company issues it, and none can take it away.", "only": "Drive" }
+      { "text": "When you sign in with an email, a company controls the account. It can reset, lock or close it." },
+      { "text": "An Allodial Key belongs to you. No company issues it, and none can take it away." }
     ],
     "next": "Next"
   },
@@ -30,11 +30,12 @@ const FIRST = {
   "sites": {
     "drawing": "sites",
     "title": "One key for any website",
+    "titles": { "Messages": "An account you own" },
     "body": [
       { "text": "Any website can accept it instead of an email and password, without asking us. Each site sees a different key, so your accounts can’t be linked by it.", "only": "Drive" },
       { "text": "Today it works with the Allodial apps. Other websites have to add support for it, and none has yet.", "only": "Drive" },
-      { "text": "You only do this once. The same key signs you in to every Allodial app, and any website can accept it instead of an email and password.", "only": "Messages" },
-      { "text": "No website outside of our apps accepts it yet.", "only": "Messages" }
+      { "text": "Messages uses an Allodial Key instead of your phone number. No company issues it, and none can take it away.", "only": "Messages" },
+      { "text": "The same key signs you in to every Allodial app. Any website can accept it too, but none outside of our apps does yet.", "only": "Messages" }
     ],
     "next": "Next"
   },
@@ -57,9 +58,8 @@ const FIRST = {
     "drawing": "words",
     "title": "These 12 words are your key",
     "body": [
-      { "text": "The words don’t unlock your key. They are your key. Anyone who has them has your key, on any phone or computer." },
+      { "text": "The words don’t unlock your key. They are your key. Anyone who has them has your key, so never share them." },
       { "text": "Write them on paper and put “Allodial Key” at the top. Don’t take a photo or save them in a file." },
-      { "text": "Never share them. Anyone who asks for them is trying to steal your key." },
       { "note": "They were generated at random on this {here} just now." }
     ],
     "next": "I wrote it down"
@@ -74,13 +74,12 @@ const FIRST = {
   },
 
   "hot": {
-    "title": "This is a hot seed",
+    "title": "Your key is ready",
     "body": [
-      { "text": "Your key was created on a {here} that goes online. That’s called a hot seed, and it’s fine to start with." },
-      { "text": "For long-term security, use a key from a signing device. That’s a small device just for keys, and it stays offline." },
+      { "text": "It was created on a {here} that goes online, so it’s called a hot seed. That’s fine to start with." },
+      { "text": "For long-term security, use a key from a signing device, which is a small device that stays offline." },
       { "when": "later", "text": "You’ll be able to move everything to a new key on a signing device. We’re still building that." },
       { "when": "now", "text": "You can move everything to a new key on a signing device at any time, in Settings." },
-      { "strong": "Don’t enter these 12 words on a signing device. They’ve already been on a {here}, so you’d need a new key." },
       { "link": "What’s a signing device?", "does": "signer" }
     ],
     "next": "Continue"
