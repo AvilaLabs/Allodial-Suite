@@ -1009,7 +1009,8 @@ pub unsafe extern "C" fn call(what: u32, at: *mut u8, len: usize) -> u32 {
         Err(Fail::Host(m)) => (2, m.into()),
         Err(Fail::Lost(m)) => (1, format!("The host {m}").into()),
         Err(Fail::Disk(m)) => (1, m.into()),
-        Err(Fail::Crash) => (1, vec![]),
+        Err(e) if e.passes() => (2, e.kind().map_or(vec![], |k| k.2.into())),
+        Err(_) => (1, vec![]),
     };
     OUT.with(|o| *o.borrow_mut() = out);
     how

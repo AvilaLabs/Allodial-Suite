@@ -4,10 +4,12 @@
 //! asked for by a person here, so nothing has to be looked for.
 
 use crate::crypto::{Key, Seal};
+use crate::host::{Host, Name};
 use crate::model::*;
 use crate::rows::{Keep, Outside, Rows, Status};
 use crate::{Fail, Result};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub struct Web {
     rows: Rows,
@@ -95,7 +97,11 @@ impl Web {
     /// yet, it begins under the key at `first`.
     pub fn open(keep: Box<dyn Keep>, roots: Vec<Key>, first: u32, out: Outside, name: &str) -> Result<Web> {
         let mut rows = match keep.entries()?.is_empty() {
-            true => Rows::start(keep, roots, first, out)?.0,
+            true => {
+                let mut rows = Rows::start(keep, roots, first, out)?.0;
+                rows.save_places()?; // the page may be closed before its first round
+                rows
+            }
             false => Rows::open(keep, &roots, out, |_, _| {})?,
         };
         rows.name = Some(name.to_string());
@@ -142,12 +148,20 @@ impl Web {
     fn all(&mut self) -> Result<()> {
         let rows = &mut self.rows;
         rows.status = Status::default();
-        let r = rows.receive();
+        let was = rows.at();
+        let r = rows.follow().and_then(|()| rows.receive());
+        if rows.at() != was {
+            self.all_said_again();
+        }
+        let rows = &mut self.rows;
         rows.status.online = r.is_ok();
         rows.keep_going(r, "receiving")?;
-        rows.needs.clear(); // only somebody with the file can send it again
-        if !rows.status.online || rows.computer() == 0 {
+        if !rows.status.online {
             return Ok(());
+        }
+        if rows.computer() == 0 {
+            let r = rows.look_through().and_then(|()| rows.name_what_is_lacking());
+            return rows.keep_going(r, "asking for what is missing");
         }
         let r = rows.say_everything().and_then(|()| rows.introduce());
         if r.is_err() {
@@ -160,7 +174,10 @@ impl Web {
         rows.keep_going(r, "settling")?;
         let mark = if rows.new_day() { rows.put_mark() } else { Ok(()) };
         let r = mark.and_then(|()| rows.repeat()).and_then(|()| rows.upkeep());
-        rows.keep_going(r, "upkeep")
+        rows.keep_going(r, "upkeep")?;
+        // Only somebody with the file can send it again, so here it is said that it isn't whole.
+        let r = rows.name_what_is_lacking();
+        rows.keep_going(r, "asking for what is missing")
     }
 
     /// The page has stored this many pieces.
@@ -217,6 +234,33 @@ impl Web {
         self.rows.next_generation(roots)?;
         self.all_said_again();
         Ok(())
+    }
+
+    /// Takes everything over to the host that is to be used by now, as `Rows::go_to` says. A round does so by itself, unless the old host is
+    /// gone for good.
+    pub fn go_to(&mut self, gone: bool) -> Result<Vec<(Id, Id)>> {
+        let missing = self.rows.go_to(gone);
+        self.all_said_again();
+        missing
+    }
+
+    pub fn is_elsewhere(&self) -> bool {
+        self.rows.is_elsewhere()
+    }
+
+    /// The host that the notes belong to.
+    pub fn at(&self) -> Name {
+        self.rows.at()
+    }
+
+    /// Every piece there is, for bringing them to another host.
+    pub fn all_pieces(&self) -> Vec<(Seal, [u8; 32])> {
+        self.rows.all_pieces().0.into_iter().map(|(key, hash, _)| (key, hash)).collect()
+    }
+
+    /// Another host, for the place of the key in use.
+    pub fn host_at(&self, at: &Name) -> Result<Arc<dyn Host>> {
+        self.rows.host_for(at, self.rows.root())
     }
 
     /// Puts everything back to how it was at a moment, and says how much that was.

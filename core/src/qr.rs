@@ -261,6 +261,25 @@ fn format_places(n: usize) -> [[(usize, usize); 15]; 2] {
     [a, b]
 }
 
+impl Code {
+    /// For a terminal, two rows of squares in each line. It is light on dark, since most terminals are dark, and has its margin.
+    pub fn text(&self) -> String {
+        let n = self.side as i32;
+        let dark = |x: i32, y: i32| (0..n).contains(&x) && (0..n).contains(&y) && self.dark[(y * n + x) as usize];
+        let mut out = String::new();
+        for y in (-2..n + 2).step_by(2) {
+            out.extend((-2..n + 2).map(|x| match (dark(x, y), dark(x, y + 1)) {
+                (false, false) => '\u{2588}',
+                (false, true) => '\u{2580}',
+                (true, false) => '\u{2584}',
+                (true, true) => ' ',
+            }));
+            out.push('\n');
+        }
+        out
+    }
+}
+
 pub fn write(text: &str) -> Option<Code> {
     let signs: Vec<u32> =
         text.bytes().map(|b| SIGNS.iter().position(|s| *s == b).map(|p| p as u32)).collect::<Option<_>>()?;
