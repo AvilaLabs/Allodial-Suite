@@ -11,6 +11,7 @@
 //! of `Numbered`.
 
 use crate::crypto::{self, th, Key};
+use crate::hashsig;
 use hmac::{Hmac, Mac};
 use secp256k1::ecdh::SharedSecret;
 use secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey};
@@ -84,8 +85,8 @@ pub fn from_password(password: &str, salt: &[u8; 16], rounds: u32) -> Key {
     pbkdf2(password.as_bytes(), salt, rounds)[..32].try_into().expect("half")
 }
 
-/// The private key and the chain code at a path from the seed, as BIP32 has it. Only `for_messages` gives a chain code to anybody, and
-/// `for_drive` something made from one.
+/// The private key and the chain code at a path from the seed, as BIP32 has it. Only `watched` and
+/// `branch` give a chain code to anybody, and `for_drive` something made from one.
 fn derive(seed: &[u8; 64], path: impl IntoIterator<Item = u32>) -> (SecretKey, Key) {
     let i = hmac512(b"Bitcoin seed", &[seed]);
     let mut key = SecretKey::from_slice(&i[..32]).expect("fails once in 2^127");
@@ -135,33 +136,71 @@ pub fn drawing(mark: &[u8; 8]) -> [u8; 16] {
     th("allodial-suite/v0/drawing", &[mark])[..16].try_into().expect("half")
 }
 
-/// "CHAT" and "SEAL" in ASCII decimal, the wallets that Messages has in the tree of the key (messages/src/tree.rs).
-const CHAT: u32 = 67_726_584;
+/// The wallets of our apps in the tree of the key: "CHAT", "PAY" and "FILE" in ASCII decimal. Drive has the last one, for sharing.
+pub const CHAT: u32 = 67_726_584;
+pub const PAY: u32 = 806_589;
+pub const FILE: u32 = 70_737_669;
+/// "SEAL", for old messages.
 const SEAL: u32 = 83_696_576;
+/// Those in which somebody has an owner key for each contact. Every app has the public half of all three, because a contact gets their
+/// owner keys on the day they meet, in whatever app that is.
+pub const WALLETS: [u32; 3] = [CHAT, PAY, FILE];
 
-/// All that Messages gets from a key that another app was opened with.
+/// The public half of the owner branch of one wallet. With it an app works out the owner key for a new contact by itself.
 ///
-/// The steps under the owner branch aren't hardened. Whoever has the watch-only key, its chain code and the private owner key of any
-/// one context can work out the private key of the whole branch. So no private owner key may ever be in here or beside it.
+/// The steps under the owner branch aren't hardened. Whoever has this and the private owner key of any one context can work out the
+/// private key of the whole branch. So no private owner key may ever be in a part or beside it.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Messages {
-    /// The public key and the chain code of the owner branch.
-    pub watch: ([u8; 33], Key),
-    /// The private key and the chain code of generation 0 of the everyday keys. Every step above and below is hardened.
-    pub branch: (Key, Key),
-    /// The public key that old messages are sealed for.
-    pub seal: Key,
+pub struct Watched {
+    pub wallet: u32,
+    pub key: [u8; 33],
+    pub chain: Key,
+    /// The hash-based owner key. There is one for the whole wallet, and nobody gets it before a replacement.
+    pub hash_owner: Key,
 }
 
-pub(crate) fn for_messages(seed: &[u8; 64]) -> Messages {
-    let secp = Secp256k1::signing_only();
-    let (owner, owner_chain) = derive(seed, [PURPOSE, CHAT, 0].map(|s| s | HARD));
-    let (branch, branch_chain) = derive(seed, [PURPOSE, CHAT, 1, 0].map(|s| s | HARD));
-    Messages {
-        watch: (owner.public_key(&secp).serialize(), owner_chain),
-        branch: (branch.secret_bytes(), branch_chain),
-        seal: old_messages(seed).x_only_public_key(&secp).0.serialize(),
+/// A private key and its chain code.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Branch {
+    pub key: Key,
+    pub chain: Key,
+}
+
+impl std::fmt::Debug for Branch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Branch(..)")
     }
+}
+
+pub(crate) fn watched(seed: &[u8; 64], wallet: u32) -> Watched {
+    let (owner, chain) = derive(seed, [PURPOSE, wallet, 0].map(|s| s | HARD));
+    let hashed = derive(seed, [PURPOSE, wallet, 7].map(|s| s | HARD)).0;
+    Watched {
+        wallet,
+        key: owner.public_key(&Secp256k1::signing_only()).serialize(),
+        chain,
+        hash_owner: hashsig::public(&hashed.secret_bytes()),
+    }
+}
+
+fn branch(seed: &[u8; 64], path: &[u32]) -> Branch {
+    let (key, chain) = derive(seed, path.iter().map(|s| s | HARD));
+    Branch { key: key.secret_bytes(), chain }
+}
+
+/// Generation 0 of the everyday keys of a wallet. Every step above and below is hardened.
+pub(crate) fn first_branch(seed: &[u8; 64], wallet: u32) -> Branch {
+    branch(seed, &[PURPOSE, wallet, 1, 0])
+}
+
+/// The first account of Pay, for test coins (BIP86). An app that was opened with typed words uses the ones after it.
+pub(crate) fn first_account(seed: &[u8; 64]) -> Branch {
+    branch(seed, &[86, 1, PAY])
+}
+
+/// The public key that old messages are sealed for.
+pub(crate) fn seal_for(seed: &[u8; 64]) -> Key {
+    old_messages(seed).x_only_public_key(&Secp256k1::signing_only()).0.serialize()
 }
 
 /// What opens old messages. Only its public half goes to an app.
@@ -257,6 +296,7 @@ pub fn from_app(secret: &[u8; 32], answer: &[u8]) -> Option<Vec<Numbered>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     const ABOUT: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
@@ -292,11 +332,52 @@ mod tests {
         }
     }
 
-    /// Goes up from what may be the private owner key of a context to the private key of the owner branch, with nothing but the
-    /// watch-only key and its chain code. This is why no such key may be in a part.
-    fn climbs(watch: &([u8; 33], Key), leaf: &[u8], context: &str) -> Option<SecretKey> {
+    /// Against docs/examples.json in the Allodial Key repository, whose own code made these.
+    #[test]
+    fn the_same_hash_based_keys() {
+        for (identity, want) in [
+            (0, "8d07e8b15fa1e9eb51a2b5c6afaa8fbdeab7d79d5989b667405f15cf9ebc8abd"),
+            (1, "c6d88ebcc9c847c6ec3a15967f55114f9e0737b16693060d98b5c9762c24aa94"),
+        ] {
+            let path = [PURPOSE, identity, 2].into_iter().chain(context_steps("shop.example"));
+            let secret = derive(&seed(ABOUT).unwrap(), path.map(|s| s | HARD)).0.secret_bytes();
+            assert_eq!(hex(&hashsig::public(&secret)), want);
+        }
+    }
+
+    /// The values that Allodial Key's own code gives for our three wallets. They were worked out once more with a third program.
+    #[test]
+    fn what_an_app_has_of_each_wallet() {
+        let want = [
+            (
+                "d304c4977a436be942030d35e1e131ba8fad1ab09b5ba872cfa0fb41102028d2",
+                "089097c662abdad656298abad7e1e289f5d0dd3480c084772f1529b3550fe20a",
+                "ddffe48f4fc3249d7441d5cf598d5e29c13c4f810aabdc989b2d33ddb91be622",
+            ),
+            (
+                "0c4e5fae1917c93ecf279b371873a1510aae6199fbd8dd055669fd5c58f7a4e7",
+                "979fc3b81de67ea72e09ec132cb8180f314ae7a53ec44c89fde8d7c8e86d45e6",
+                "5f8488c4160e0ee37172d5f9bae660ffda2e01e1aec66e61efb50bdd75efe0b2",
+            ),
+            (
+                "ef00aeb9a801e6a11ebb8468be5a68e10fc42940d7460a4ded71c30b4798069b",
+                "768b55af5041329417fb36e8454dda44f41576c7ca1fbd8f20063717c0df47c6",
+                "12297270caa467e8110f1fe2e7a230c954c722d3c7ba7efc76d6fc1ede966dee",
+            ),
+        ];
+        for ((wallet, front), (chain, hash_owner, owner)) in WALLETS.into_iter().zip(["chat", "pay", "file"]).zip(want)
+        {
+            let w = watched(&seed(ABOUT).unwrap(), wallet);
+            assert_eq!((hex(&w.chain), hex(&w.hash_owner)), (chain.into(), hash_owner.into()));
+            let key = down(&w, &format!("{front}/ben/k7q2m4xa")).0;
+            assert_eq!(hex(&key.x_only_public_key().0.serialize()), owner);
+        }
+    }
+
+    /// From the public half of an owner branch down to that of a context, and what was added on the way.
+    fn down(w: &Watched, context: &str) -> (PublicKey, Vec<SecretKey>) {
         let secp = Secp256k1::new();
-        let (mut point, mut chain, mut tweaks) = (PublicKey::from_slice(&watch.0).unwrap(), watch.1, vec![]);
+        let (mut point, mut chain, mut tweaks) = (PublicKey::from_slice(&w.key).unwrap(), w.chain, vec![]);
         for step in context_steps(context) {
             let i = hmac512(&chain, &[&point.serialize(), &step.to_be_bytes()]);
             let add = SecretKey::from_slice(&i[..32]).unwrap();
@@ -304,66 +385,180 @@ mod tests {
             chain = i[32..].try_into().unwrap();
             tweaks.push(add);
         }
+        (point, tweaks)
+    }
+
+    /// Goes up from what may be the private owner key of a context to the private key of the owner branch, with nothing but the
+    /// watch-only key and its chain code. This is why no such key may be in a part.
+    fn climbs(tweaks: &[SecretKey], watch: &Watched, leaf: SecretKey) -> Option<SecretKey> {
         // The public half has one sign only, so both are tried.
-        let leaf = SecretKey::from_slice(leaf).ok()?;
         [leaf, leaf.negate()].into_iter().find_map(|k| {
             let up = tweaks.iter().try_fold(k, |k, t| k.add_tweak(&t.negate().into())).ok()?;
-            (up.public_key(&secp).serialize() == watch.0).then_some(up)
+            (up.public_key(&Secp256k1::signing_only()).serialize() == watch.key).then_some(up)
         })
+    }
+
+    const CONTEXTS: [&str; 7] = [
+        "chat/old",
+        "allodial-key.mark",
+        CONTEXT,
+        "chat",
+        "chat/ben/k7q2m4xa",
+        "pay/ben/k7q2m4xa",
+        "file/ben/k7q2m4xa",
+    ];
+
+    /// What may not be in a part, and what nothing in it may lead to.
+    struct Never {
+        /// Private keys, each with what it is. A key and its negative are as good as each other.
+        keys: HashMap<Key, &'static str>,
+        /// Chain codes and other secrets.
+        others: Vec<(Vec<u8>, &'static str)>,
+        /// Each owner branch that a part can watch, with the steps down to some contexts.
+        ways: Vec<(Watched, Vec<Vec<SecretKey>>)>,
+    }
+
+    impl Never {
+        fn key(&mut self, key: SecretKey, what: &'static str) {
+            self.keys.extend([key, key.negate()].map(|k| (k.secret_bytes(), what)));
+        }
+
+        /// For the part of the app with this wallet.
+        fn of(seed: &[u8; 64], app: u32) -> Never {
+            let mut n = Never { keys: HashMap::new(), others: vec![], ways: vec![] };
+            let mut paths: Vec<(Vec<u32>, &str)> =
+                vec![(vec![], "the root"), (vec![PURPOSE], "the root of all wallets")];
+            for wallet in [0, 1, SEAL].into_iter().chain(WALLETS) {
+                let mut add = |rest: &[u32], what| paths.push(([&[PURPOSE, wallet][..], rest].concat(), what));
+                add(&[], "a whole wallet");
+                add(&[1], "all generations");
+                add(&[1, 1], "the next generation");
+                add(&[7], "the hash-based owner key");
+                if wallet != app {
+                    add(&[1, 0], "the everyday keys of another wallet");
+                }
+                if !WALLETS.contains(&wallet) {
+                    add(&[0], "the owner keys of a wallet");
+                }
+                for c in CONTEXTS {
+                    let steps = context_steps(c);
+                    add(&[&[1, 0][..], &steps].concat(), "an everyday key");
+                    add(&[&[2][..], &steps].concat(), "the hash-based owner key for a context");
+                }
+            }
+            for path in [&[86][..], &[86, 0], &[86, 1], &[86, 0, 0], &[86, 0, 1], &[86, 1, 0], &[86, 1, 1]] {
+                paths.push((path.to_vec(), "savings"));
+            }
+            for path in [[86, 0, PAY], [86, 1, PAY + 1], [86, 1, PAY]] {
+                if (app, path) != (PAY, [86, 1, PAY]) {
+                    paths.push((path.to_vec(), "another account of Pay"));
+                }
+            }
+            for (path, what) in paths {
+                let b = branch(seed, &path);
+                n.key(SecretKey::from_slice(&b.key).unwrap(), what);
+                n.others.push((b.chain.to_vec(), what));
+            }
+            for wallet in WALLETS {
+                // The chain code of this one is in every part, and its private key in none.
+                let owner = derive(seed, [PURPOSE, wallet, 0].map(|s| s | HARD)).0;
+                n.key(owner, "the owner keys of a wallet");
+                for c in CONTEXTS {
+                    let path = [PURPOSE | HARD, wallet | HARD, HARD].into_iter().chain(context_steps(c));
+                    n.key(derive(seed, path).0, "an owner key");
+                }
+                let hashed = derive(seed, [PURPOSE, wallet, 7].map(|s| s | HARD)).0.secret_bytes();
+                for what in ["sk", "prf"] {
+                    let half = th(&format!("authority/v0/hashsig/{what}"), &[&hashed])[..16].to_vec();
+                    n.others.push((half, "the hash-based owner key"));
+                }
+                let w = watched(seed, wallet);
+                n.ways.push((w.clone(), CONTEXTS.iter().map(|c| down(&w, c).1).collect()));
+            }
+            n.key(old_messages(seed), "what opens old messages");
+            let first = if app == FILE { 1 } else { 0 };
+            n.others.extend((first..3).map(|g| (for_drive(seed, g).1.to_vec(), "a key of Drive")));
+            n
+        }
+
+        /// The first of them that is in here, or that something in here leads to with these chain codes.
+        fn found(&self, part: &[u8], chains: &[Key]) -> Option<&'static str> {
+            if let Some(o) = self.others.iter().find(|o| part.windows(o.0.len()).any(|w| w == o.0)) {
+                return Some(o.1);
+            }
+            let secp = Secp256k1::signing_only();
+            part.windows(32).filter_map(|w| SecretKey::from_slice(w).ok()).find_map(|k| {
+                if let Some(what) = self.keys.get(&k.secret_bytes()) {
+                    return Some(*what);
+                }
+                if self.ways.iter().any(|(w, ways)| ways.iter().any(|t| climbs(t, w, k).is_some())) {
+                    return Some("the way up to an owner branch");
+                }
+                let public = k.public_key(&secp).serialize();
+                let steps = [0, 1, 2, 7, 86, CHAT, SEAL, PAY, PAY + 1, FILE, PURPOSE];
+                chains.iter().flat_map(|c| steps.map(|s| (c, s))).find_map(|(chain, step)| {
+                    [(step, &public[..]), (step | HARD, &[&[0], &k.secret_bytes()[..]].concat())].iter().find_map(
+                        |(step, from)| {
+                            let i = hmac512(chain, &[from, &step.to_be_bytes()]);
+                            let add = Scalar::from_be_bytes(i[..32].try_into().unwrap()).unwrap();
+                            self.keys.get(&k.add_tweak(&add).unwrap().secret_bytes()).copied()
+                        },
+                    )
+                })
+            })
+        }
     }
 
     #[test]
     fn a_part_has_only_its_fields_and_leads_nowhere_else() {
-        let (seed, secp) = (seed(ABOUT).unwrap(), Secp256k1::signing_only());
-        let (m, d) = (crate::part::for_messages(&seed), crate::part::for_drive(&seed));
-        let parts = for_messages(&seed);
-        let first = |version| [&[version][..], &mark(&seed)].concat();
-        let fields = [&parts.watch.0[..], &parts.watch.1, &parts.branch.0, &parts.branch.1, &parts.seal].concat();
-        assert_eq!(m, [&first(1)[..], &fields].concat());
-        assert_eq!(d, [&first(2)[..], &[0; 4], &from_words(ABOUT, 0).unwrap()[0].1].concat());
-
-        // What somebody would like to have, as a private key.
-        let at = |path: &[u32]| derive(&seed, path.iter().map(|s| s | HARD));
-        let mut never = vec![at(&[]), at(&[PURPOSE]), (old_messages(&seed), [0; 32])];
-        for wallet in [0, 1, CHAT, SEAL] {
-            // The chain code of CHAT's owner branch is one of the fields, and its private key isn't.
-            let owner = at(&[PURPOSE, wallet, 0]);
-            never.extend([at(&[PURPOSE, wallet]), (owner.0, if wallet == CHAT { [0; 32] } else { owner.1 })]);
-            never.push(at(&[PURPOSE, wallet, 1]));
-            never.push(at(&[PURPOSE, wallet, 1, 1]));
-            if wallet != CHAT {
-                never.push(at(&[PURPOSE, wallet, 1, 0]));
+        let seed = seed(ABOUT).unwrap();
+        let watches: Vec<Watched> = WALLETS.iter().map(|w| watched(&seed, *w)).collect();
+        let front = |app: u8| {
+            let one = |w: &Watched| [&w.wallet.to_be_bytes()[..], &w.key, &w.chain, &w.hash_owner].concat();
+            [&[3][..], &mark(&seed), &[app, 3], &watches.iter().flat_map(one).collect::<Vec<u8>>(), &[0; 4]].concat()
+        };
+        let (coins, key) = (first_account(&seed), from_words(ABOUT, 0).unwrap()[0].1);
+        for (app, number, part, rest, chain) in [
+            (CHAT, 1, crate::part::for_messages(&seed), seal_for(&seed).to_vec(), None),
+            (PAY, 2, crate::part::for_pay(&seed), [&[1][..], &coins.key, &coins.chain].concat(), Some(coins.chain)),
+            (FILE, 3, crate::part::for_drive(&seed), [&[0; 4][..], &key].concat(), None),
+        ] {
+            let b = first_branch(&seed, app);
+            assert_eq!(part, [&front(number)[..], &b.key, &b.chain, &rest].concat());
+            let chains: Vec<Key> = watches.iter().map(|w| w.chain).chain([b.chain]).chain(chain).collect();
+            let never = Never::of(&seed, app);
+            assert_eq!(never.found(&part, &chains), None, "{app}");
+            // It would be seen if one of them were in it, forward or backward.
+            for (k, what) in &never.keys {
+                assert_eq!(never.found(k, &[]), Some(*what));
+            }
+            for (o, what) in &never.others {
+                assert_eq!(never.found(&[&part[..], o].concat(), &[]), Some(*what));
             }
         }
-        never.push((SecretKey::from_slice(&for_drive(&seed, 1).1).unwrap(), [0; 32]));
-        never.push(at(&[&[PURPOSE, 0, 1, 0][..], &context_steps(CONTEXT)].concat()));
-        let contexts = ["chat/old", "allodial-key.mark", CONTEXT, "chat"];
-        let chains = [parts.watch.1, parts.branch.1];
-        for part in [&m, &d] {
-            for w in part.windows(32) {
-                let Ok(k) = SecretKey::from_slice(w) else {
-                    continue;
-                };
-                assert!(never.iter().all(|n| n.0 != k && n.0 != k.negate() && n.1[..] != w[..]));
-                assert!(contexts.iter().all(|c| climbs(&parts.watch, w, c).is_none()));
-                // One step down from anything in it, with either chain code, isn't one of them either.
-                for (chain, step) in chains.iter().flat_map(|c| [0, 1, 2, SEAL, CHAT].map(|s| (c, s))) {
-                    for (step, from) in
-                        [(step, &k.public_key(&secp).serialize()[..]), (step | HARD, &[&[0], w].concat())]
-                    {
-                        let i = hmac512(chain, &[from, &step.to_be_bytes()]);
-                        let child = k.add_tweak(&Scalar::from_be_bytes(i[..32].try_into().unwrap()).unwrap()).unwrap();
-                        assert!(never.iter().all(|n| n.0 != child));
-                    }
-                }
+    }
+
+    /// So that the test above can be believed: each way out of a part is there as soon as the wrong key is in it.
+    #[test]
+    fn the_ways_out_of_a_part_would_be_seen() {
+        let seed = seed(ABOUT).unwrap();
+        let mut never = Never::of(&seed, CHAT);
+        for (i, wallet) in WALLETS.into_iter().enumerate() {
+            let owner = derive(&seed, [PURPOSE, wallet, 0].map(|s| s | HARD)).0;
+            for (c, way) in CONTEXTS.iter().zip(&never.ways[i].1) {
+                let path = [PURPOSE | HARD, wallet | HARD, HARD].into_iter().chain(context_steps(c));
+                let leaf = derive(&seed, path).0;
+                assert_eq!(climbs(way, &never.ways[i].0, leaf), Some(owner));
+                assert_eq!(climbs(way, &never.ways[i].0, leaf.negate()), Some(owner));
             }
         }
-
-        // The way up is there as soon as one private owner key is, so the test would see it.
-        for c in contexts {
-            let path = [PURPOSE | HARD, CHAT | HARD, HARD].into_iter().chain(context_steps(c));
-            let leaf = derive(&seed, path).0.secret_bytes();
-            assert_eq!(climbs(&parts.watch, &leaf, c), Some(at(&[PURPOSE, CHAT, 0]).0));
+        // Only the next step is forbidden here, so that it is the step that is seen and not the key itself.
+        for (path, step) in [(&[PURPOSE, PAY][..], 7), (&[PURPOSE, FILE, 1][..], 1), (&[86, 1][..], PAY)] {
+            let b = branch(&seed, path);
+            never.keys.clear();
+            never.key(derive(&seed, path.iter().chain([&step]).map(|s| s | HARD)).0, "one step down");
+            assert_eq!(never.found(&b.key, &[b.chain]), Some("one step down"));
+            assert_eq!(never.found(&b.key, &[]), None);
         }
     }
 

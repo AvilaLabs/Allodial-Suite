@@ -495,20 +495,33 @@ We take the third, and the fourth as soon as the Allodial Key app is on the phon
 
 Neither app has the words any more, and neither can work out the other's part. So the part is made at the start or not at all.
 
+Every part begins with the same things.
+
+| | |
+|---|---|
+| Its version | 3. Another one is refused with a sentence |
+| The mark of the seed | eight bytes by which two apps can tell if they have the same key |
+| The app it is for | Messages, Pay or Drive. No other one reads it |
+| For each of the three wallets CHAT, PAY and FILE | the watch-only key with its chain code, and the public half of the hash-based owner key |
+
+With the last row an app can give somebody your owner keys for all three apps on the day you meet, in whatever app that is. A wallet that a version doesn't
+know belongs to a later app and is passed over. Then comes what only this app gets.
+
 | For | What is in it | What one can do with it | What one can't |
 |---|---|---|---|
-| Drive | The number and the key that Drive encrypts with | Open and change your files | Read your messages, sign in anywhere, or find the next key of Drive |
-| Messages | The watch-only key of wallet CHAT, its everyday branch of generation 0, and the public half of SEAL | Write and answer as you in Messages | Open files, open old messages, or replace a phone |
+| Messages | The everyday branch of CHAT, and the public half of SEAL | Write and answer as you in Messages | Open files, open old messages, spend, or replace a phone |
+| Pay | The everyday branch of PAY, and the first account for test coins | Talk to people as you in Pay, and spend what is on that account | Open files, read messages, or reach savings and later accounts |
+| Drive | The everyday branch of FILE, and the number and the key that Drive encrypts with | Open and change your files, and share as you | Read your messages, sign in anywhere, or find the next key of Drive |
 
-Both also carry the mark of the seed, eight bytes by which two apps can tell if they have the same key. The words, the entropy and the root are never in
-it. What it can do is on the page where you allow it.
+All of these are of generation 0. The words, the entropy and the root are never in a part. What it can do is on the page where you allow it. The bytes are
+in `core/src/part.rs`.
 
-A part begins with its version, 1 for Messages and 2 for Drive. Version 1 for Drive had a key that was made in another way, and Drive refuses it with a
-sentence.
+Drive doesn't use its everyday branch yet, and there is no app for Pay. They are in the parts now because nobody could add them later without the words.
 
-The steps under the owner key of CHAT aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can
-work out the private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record.
-A test makes sure that a part has exactly the fields above and that nothing in it leads further up or into another branch.
+The steps under an owner key aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can work out
+the private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record. Every
+app has three watch-only keys now, so this counts for all three wallets. A test makes sure that a part has exactly the fields above, and that nothing in it
+leads further up, into another branch, or to the savings.
 
 The part lies in the storage of the app, sealed with ChaCha20-Poly1305. The key for that takes a secret in Android's key store that only works after your
 fingerprint or your screen lock. The app makes this secret, uses it once and puts it there, so you aren't asked for anything while you make your key.
@@ -554,7 +567,7 @@ opens nothing or because the server has a newer address book. It then says so an
 
        shared = SHA256(ser(e * T))
        seal   = TH("allodial-suite/v0/part", shared || T || E || len(package) || package)
-       answer = E || ChaCha20-Poly1305(seal, nonce 0, version || mark || part)
+       answer = E || ChaCha20-Poly1305(seal, nonce 0, part)
 
    `package` is the name of the one that asked, and `len` is one byte.
 7. The one that asked opens it, compares `T` and the certificate once more, and goes on where it was.

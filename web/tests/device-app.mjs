@@ -4,19 +4,22 @@ import { live, sleep, textOf } from './live.mjs';
 import { keyapp, everyday } from './keyapp.mjs';
 import { signing } from './signing.mjs';
 import { createServer, request } from 'node:http';
-import { createHash, createHmac, pbkdf2Sync } from 'node:crypto';
-/** The part for Drive from the words, as docs/WELCOME.md has it: a version, the mark, the number of the key and the key. Drive doesn't look at the mark. */
+import { createECDH, createHash, createHmac, pbkdf2Sync } from 'node:crypto';
+/** The part for Drive from the words, as core/src/part.rs has it. Drive doesn't look at the mark, nor yet at the hash-based keys. */
 function drivePart(words) {
   const sha = (...b) => { const h = createHash('sha256'); b.forEach((x) => h.update(x)); return h.digest(); }, th = (tag, ...b) => sha(sha(tag), sha(tag), ...b);
   const hmac = (key, ...b) => { const h = createHmac('sha512', key); b.forEach((x) => h.update(x)); return h.digest(); }, N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
-  let i = hmac('Bitcoin seed', pbkdf2Sync(words, 'mnemonic', 2048, 64, 'sha512'));
-  const context = th('authority/v0/context', 'program:allodial-suite'), path = [75698983, 0, 1, 0, 0, 4, 8, 12].map((n, k) => (k < 4 ? n : context.readUInt32BE(n)));
-  for (const step of path) {
-    const at = Buffer.alloc(4); at.writeUInt32BE((step | 0x80000000) >>> 0);
-    const key = i.subarray(0, 32), next = hmac(i.subarray(32), Buffer.from([0]), key, at), sum = (BigInt('0x' + next.subarray(0, 32).toString('hex')) + BigInt('0x' + key.toString('hex'))) % N;
-    i = Buffer.concat([Buffer.from(sum.toString(16).padStart(64, '0'), 'hex'), next.subarray(32)]);
-  }
-  return Buffer.concat([Buffer.from([2]), Buffer.alloc(8, 9), Buffer.alloc(4), th('authority/v0/encryption-key-2', th('authority/v0/everyday-hash', i))]).toString('hex');
+  const four = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; }, root = hmac('Bitcoin seed', pbkdf2Sync(words, 'mnemonic', 2048, 64, 'sha512'));
+  /** The private key and the chain code at a path, where every step is hardened. */
+  const at = (...path) => path.reduce((i, step) => {
+    const key = i.subarray(0, 32), next = hmac(i.subarray(32), Buffer.from([0]), key, four(step | 0x80000000)), sum = (BigInt('0x' + next.subarray(0, 32).toString('hex')) + BigInt('0x' + key.toString('hex'))) % N;
+    return Buffer.concat([Buffer.from(sum.toString(16).padStart(64, '0'), 'hex'), next.subarray(32)]);
+  }, root);
+  const KEYS = 75698983, [CHAT, PAY, FILE] = [67726584, 806589, 70737669], context = th('authority/v0/context', 'program:allodial-suite');
+  const watch = (wallet) => { const o = at(KEYS, wallet, 0), e = createECDH('secp256k1'); e.setPrivateKey(o.subarray(0, 32)); return Buffer.concat([four(wallet), e.getPublicKey(null, 'compressed'), o.subarray(32), Buffer.alloc(32, 7)]); };
+  const own = at(KEYS, 0, 1, 0, ...[0, 4, 8, 12].map((n) => context.readUInt32BE(n)));
+  return Buffer.concat([Buffer.from([3]), Buffer.alloc(8, 9), Buffer.from([3, 3]), ...[CHAT, PAY, FILE].map(watch), four(0), at(KEYS, FILE, 1, 0), four(0),
+    th('authority/v0/encryption-key-2', th('authority/v0/everyday-hash', own))]).toString('hex');
 }
 await live('device-app', 7466, async (w) => {
   const { asked, reply, earlier, says, give, sure, start, opened } = keyapp(w), { lit, letters, opened: isOpen, eyes, window, is, press, begin, add, meet, choose, see, shown } = signing(w);
@@ -68,7 +71,7 @@ await live('device-app', 7466, async (w) => {
   await g.js(`(()=>{const p=document.querySelector('.pad');p.value=${JSON.stringify(made.join(' '))};p.dispatchEvent(new Event('input'))})()`); await press(g, 'Continue'); await w.until('the typed words open it', async () => await isOpen(g)() || /Your Allodial Key opens this too/.test(await says(g))); 
   // Messages gets its part, which the page made while it had the words, and nothing of the words goes with it.
   const kept = (p) => p.js(`app.filter(m=>m.what==='keep').map(m=>m.part)`), [part] = await kept(f);
-  w.check('there is a part for Messages', /^01[0-9a-f]{338}$/.test(part), part); w.check('typed words give the same one', (await kept(g)).join() === part);
+  w.check('there is a part for Messages', /^03[0-9a-f]{16}0103[0-9a-f]{806}$/.test(part), part); w.check('typed words give the same one', (await kept(g)).join() === part);
   // With Messages on the phone, it has the key already. The part is made up here from the words, in the way that Allodial Key has it.
   const own = drivePart(made.join(' ')), drawing = 'c3'.repeat(16), [, m] = await hand({ there: true });
   await is(m, 'Your files, and only yours'); await m.shot('phone-shared'); await press(m, 'Use the key from Allodial Messages'); await sleep(300); await is(m, 'Your files, and only yours'); w.check('a no changes nothing', !(await m.js('S.ready')));

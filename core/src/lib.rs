@@ -8,6 +8,7 @@ pub mod device;
 pub mod disk;
 #[cfg(unix)]
 pub mod drive;
+mod hashsig;
 pub mod host;
 pub mod keys;
 pub mod letters;

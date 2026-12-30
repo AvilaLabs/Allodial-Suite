@@ -676,8 +676,8 @@ impl Engine {
             }
             // What another app of ours handed over on this phone. The app has checked who it was.
             5 => {
-                let (_, key) = part::drive(r.0).ok_or_else(|| Fail::Disk(OLD_PART.into()))?;
-                (How::Words, vec![key])
+                let part = part::drive(r.0).ok_or_else(|| Fail::Disk(OLD_PART.into()))?;
+                (How::Words, vec![part.own])
             }
             _ => self.offered.take().ok_or_else(odd)?, // the same ones again, as something may have changed at the host
         };

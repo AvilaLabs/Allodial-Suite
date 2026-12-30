@@ -417,7 +417,7 @@ impl App {
                 if i.shared.is_some() {
                     return Err("The app is set up already.".into());
                 }
-                let (_, p) = suite_core::part::messages(a.bytes()?).ok_or("This part of a key can't be read.")?;
+                let p = suite_core::part::messages(a.bytes()?).ok_or("This part of a key can't be read.")?;
                 i.settings = Settings {
                     person: OWN,
                     host: host_in(a.text()?)?,
@@ -427,7 +427,7 @@ impl App {
                 if i.settings.name.is_empty() {
                     return Err("Write the name that others will see.".into());
                 }
-                let branch = Branch { key: p.branch.0, chain: p.branch.1 };
+                let branch = Branch { key: p.branch.key, chain: p.branch.chain };
                 // A phone that uses this key began with the same branch. Taking its place needs the next one, and so the words.
                 let there = away::find(&branch, i.settings.pace, &line::at(&i.settings.host), clock(), None);
                 if let Some(f) = there.map_err(|e| e.to_string())? {
@@ -437,8 +437,8 @@ impl App {
                     })
                     .into_bytes());
                 }
-                let watch = Watch { key: p.watch.0, chain: p.watch.1 };
-                let g = Given { watch, branch, generation: 0, old: None, seal: p.seal, seal_generation: 0 };
+                let watch = Watch { key: p.watches[0].key, chain: p.watches[0].chain };
+                let g = Given { watch, branch, generation: 0, old: None, seal: p.own, seal_generation: 0 };
                 let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
                 self.settle(&mut i, phone)?;
                 return Ok(state(&i).into_bytes());

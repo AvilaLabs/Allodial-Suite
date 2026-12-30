@@ -200,7 +200,7 @@ try {
   check('there is a screen lock now', /set to/.test(sh(`locksettings set-pin ${PIN}`)));
   clear(DRIVE); clear(MESSAGES);
   await startDrive(); await sees('Drive offers the key of Messages', /^Use the key from Allodial Messages/); await picture('drive-ask'); await press('Use another key'); await typeInDrive(WORDS);
-  await until('a part is kept, with a salt and a seal', () => kept(DRIVE) === 32 + 170 + 16, 8000);
+  await until('a part is kept, with a salt and a seal', () => kept(DRIVE) === 32 + 414 + 16, 8000);
   await toKey(); await press('Use the key from Allodial Drive', 2000);
   await sees('Drive asks', 'Let Messages use your key?'); check('and it is Drive', front().startsWith(DRIVE), front()); await picture('drive-allow');
   await press('Not now'); check('a no changes nothing', !!(await sees('Messages is back', 'All you need now is a key')) && kept(DRIVE) > 0);
