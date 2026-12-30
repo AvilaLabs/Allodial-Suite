@@ -20,7 +20,7 @@ use suite_messages::change::Rows;
 use suite_messages::crowd::Crowd;
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::games::Begins;
-use suite_messages::group::list::{may, Act};
+use suite_messages::group::list::{may, Act, PICTURE_MOST};
 use suite_messages::invite;
 use suite_messages::phone::{
     piece_key, Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State, SELF,
@@ -909,7 +909,15 @@ impl App {
                 Ok(object(|j| groups::page(j, &p, c)).into_bytes())
             }
             "group-act" => {
-                let (n, act, what) = (a.num()?, a.text()?, a.text()?);
+                let (n, act) = (a.num()?, a.text()?);
+                // A picture comes as it is, everything else as words.
+                let (picture, what) = match act {
+                    "picture" => (a.bytes()?, ""),
+                    _ => (&[][..], a.text()?),
+                };
+                if picture.len() > PICTURE_MOST {
+                    return Err("This picture is too large.".into());
+                }
                 change(&s, |p, now| {
                     let may_now = p.crowd(n).and_then(Crowd::group).map_or(0, |g| g.state().may);
                     let who = || groups::unhexed(what).map_err(|_| "This person isn't in the group.");
@@ -920,14 +928,30 @@ impl App {
                         "name" => Act::Name(what.trim().into()),
                         "about" => Act::About(what.trim().into()),
                         "timer" => Act::Gone(what.parse().map_err(|_| "This isn't a number.")?),
-                        "all-may-add" => Act::May(may_now | may::ADD),
-                        "only-admins-add" => Act::May(may_now & !may::ADD),
+                        "picture" => Act::Picture(picture.to_vec()),
+                        "may" => {
+                            let (right, on) = what.split_once(' ').ok_or("There is no such command.")?;
+                            let bit = match right {
+                                "write" => may::WRITE,
+                                "add" => may::ADD,
+                                "name" => may::NAME,
+                                "pin" => may::PIN,
+                                _ => return Err("There is no such command."),
+                            };
+                            Act::May(if on == "1" { may_now | bit } else { may_now & !bit })
+                        }
                         "close-link" => Act::Link(None),
                         _ => return Err("There is no such command."),
                     };
                     p.change_group(n, act, now)
                 })
                 .map(ok)
+            }
+            "group-face" => {
+                let n = a.num()?;
+                let p = lock(&s.phone);
+                let g = p.crowd(n).and_then(Crowd::group).ok_or("This isn't a group.")?;
+                Ok(g.state().picture.clone())
             }
             "group-leave" => {
                 let (n, next) = (a.num()?, a.text()?);
@@ -1239,7 +1263,8 @@ fn state(i: &Inner) -> String {
                     if c.is_alone() {
                         j.flag("begun", c.begun());
                     }
-                    j.num("unread", c.unread);
+                    // An invitation that has a row of its own is counted there.
+                    j.num("unread", c.unread.saturating_sub(groups::counted_apart(&p, c)));
                     j.flag("coming", p.is_coming(c.n));
                     // How many of them are calls that nobody took, also those that came too late to ring.
                     if c.unread > 0 {

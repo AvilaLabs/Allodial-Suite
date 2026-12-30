@@ -110,8 +110,8 @@ fn changed(p: &Phone, n: u32, by: &Mid, kind: u8, who: &Mid, text: &str) -> Stri
             Ok(s) => format!("{a} set messages to disappear after {}", span(s)),
         },
         11 => format!("{a} changed what people may do"),
-        12 => format!("{a} switched on the invitation link"),
-        13 => format!("{a} switched off the invitation link"),
+        12 => format!("{a} turned on the invitation link"),
+        13 => format!("{a} turned off the invitation link"),
         14 => format!("{a} let everybody add people"),
         15 => format!("{a} let only admins add people"),
         _ if you => "Your removal doesn't count any more".into(),
@@ -256,6 +256,7 @@ pub fn row(j: &mut Json, p: &Phone, c: &Contact) {
     j.num("people", g.map_or(0, |g| g.state().members.len()));
     j.num("mentions", w.called);
     j.num("notify", w.notify);
+    picture(j, p, c.n);
     j.list("faces", |j| {
         // Ourselves only if there aren't three others.
         let mut all: Vec<&Member> = g.iter().flat_map(|g| &g.state().members).collect();
@@ -306,6 +307,27 @@ pub fn invitations(j: &mut Json, p: &Phone) {
     });
 }
 
+/// How many of the unread in a chat are invitations that stand in the list by themselves.
+pub fn counted_apart(p: &Phone, c: &Contact) -> u32 {
+    if c.crowd.is_some() || c.unread == 0 {
+        return 0;
+    }
+    let mut theirs: Vec<&Entry> = c.log.values().filter(|e| !e.mine && !e.hidden()).collect();
+    theirs.sort_by_key(|e| std::cmp::Reverse(e.place()));
+    let apart = theirs.iter().take(c.unread as usize);
+    apart.filter(|e| !e.played && matches!(e.what(), Some(What::Invite { group, .. }) if !joined(p, group))).count()
+        as u32
+}
+
+/// The group's picture, named by what is in it.
+fn picture(j: &mut Json, p: &Phone, n: u32) {
+    let Some(g) = p.crowd(n).and_then(Crowd::group) else { return };
+    let picture = &g.state().picture;
+    if !picture.is_empty() {
+        j.put("face", &hexed(&suite_core::crypto::sha256(picture)[..8]));
+    }
+}
+
 /// The page of a group.
 pub fn page(j: &mut Json, p: &Phone, c: &Contact) {
     let n = c.n;
@@ -317,6 +339,7 @@ pub fn page(j: &mut Json, p: &Phone, c: &Contact) {
     j.flag("in", g.is_some());
     let Some(g) = g else { return };
     let s = g.state();
+    picture(j, p, n);
     j.put("about", &s.about);
     j.put("me", &hexed(&g.me));
     j.num("people", s.members.len());
