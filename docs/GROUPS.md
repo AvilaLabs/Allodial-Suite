@@ -224,10 +224,15 @@ The small preview inside the record has at most 2 KB, so that it goes out in a f
 ## 8. What the host learns
 
 It sees when each program is connected, that each puts a block every so often, and the public notices of files. From the blocks it doesn't
-learn that there is a group, how large it is, who is in it, or who writes. Three things need care.
+learn that there is a group, how large it is, who is in it, or who writes. Four things need care.
 
 - Somebody who watches for weeks sees which programs come and go at similar times. Groups don't change that.
 - A notice for a file doesn't say for whom it is. The host sees that some program stored something and that all fetched it.
+- A message in a group rings the bell of the host, so that it reaches phones that sleep. It is one ring for the whole group, with a block that
+  goes to every phone on the host and looks like any other. Each phone finds out by itself whether it can open it. The host sees which connection rang, and so
+  that something was written there, as it does with messages between two people. It doesn't see that it was for a group. Somebody who chose *Now and then*
+  doesn't ring. Rings are at least 30 seconds apart, and further when nobody answers. The message goes through the common lane as well, so
+  nothing depends on the ring.
 - A member who works together with the host can match what somebody writes with the moment at which a program put a block. After enough messages they know which
   connection belongs to which member. One such member is enough for all others.
 

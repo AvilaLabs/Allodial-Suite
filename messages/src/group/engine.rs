@@ -507,12 +507,17 @@ struct Job {
     open: usize,
 }
 
+/// A phone that sleeps looks into the lane more often than this, in seconds.
+const LOOKS: u64 = 1200;
+
 /// How something came: where the block stands, who had its key, and which key that was.
 #[derive(Clone, Copy)]
 struct Came {
     at: Place,
     roster: Cid,
     under: Eid,
+    /// By the bell and not in the lane, so it is nowhere that somebody else could read it later.
+    rung: bool,
 }
 
 /// Under this a key, a record or a word stands in `seen`.
@@ -1553,7 +1558,7 @@ impl Group {
         let Some(plain) = row.open(n, block) else { return };
         let (who, generation, next) = (row.who, row.generation, row.next);
         let ours = who == self.me && generation == self.generation;
-        let came = Came { at, roster, under: eid };
+        let came = Came { at, roster, under: eid, rung: false };
         let frames = read_frames(&plain);
         if let Some(Frame::Mark { signature, upto }) = frames.last() {
             let hash = mark_hash(&self.words.group, &eid, n, &plain[..*upto]);
@@ -1563,13 +1568,7 @@ impl Group {
                     // This phone has read everything, so another one is at work with the same key.
                     self.copied = true;
                 }
-                let row = &mut self.epochs[k].rows[i];
-                let before = row.tags(AHEAD);
-                row.used(n, BEHIND);
-                let new = row.tags(AHEAD);
-                self.tags.retain(|t, _| !before.iter().any(|b| b.0 == *t));
-                self.tags.extend(new.into_iter().map(|(t, n)| (t, (eid, i, n))));
-                self.mark_dirty(&format!("e/{}", hexed(&eid)));
+                self.goes_on(k, i, n);
             }
         }
         // What the phones say about themselves doesn't wear a key out. Messages do.
@@ -1658,6 +1657,9 @@ impl Group {
     }
 
     fn saw(&mut self, what: [u8; 32], came: &Came) {
+        if came.rung {
+            return;
+        }
         let (first, last) = self.seen.entry((what, came.under)).or_insert((came.at, came.at));
         (*first, *last) = (came.at.min(*first), came.at.max(*last));
     }
@@ -2812,6 +2814,89 @@ impl Group {
         self.caught && !self.copied && self.fly.len() < FLYING && there && self.news_due.is_some_and(|d| d <= now)
     }
 
+    /// A block for phones that sleep, which the host hands to all at once: what we wrote after the number `after` and not long ago, as much as
+    /// fits, and the number of the last one in it. All of it goes through the lane too.
+    ///
+    /// The block takes a number in our row like any other. It isn't signed as a whole, only the records in it are, so nobody's row goes on with
+    /// it, and what stands before it in the lane can still be read.
+    pub fn ring(&mut self, after: u32, now: u64, random: Random) -> Option<(u32, Vec<u8>)> {
+        if !self.caught || self.copied || !self.is_member() {
+            return None;
+        }
+        let newest = self.current()?.id;
+        // A phone that sleeps may not have the newest key yet. The one before it does, if the same people have it.
+        let roster = self.state().roster;
+        let ours = self.epochs.iter().filter(|e| e.roster == roster && self.mine_in(e).is_some());
+        let known = ours.filter(|e| e.since + LOOKS <= now).max_by_key(|e| (e.clock, e.id));
+        let eid = known.map_or(newest, |e| e.id);
+        let (group, mut plain, mut last) = (self.words.group, vec![], None);
+        let log = self.logs.get(&(self.me, self.generation))?;
+        for (no, r) in log.raw.range(after + 1..).filter(|(_, r)| r.signed.front.at + LOOKS > now) {
+            // One that was written for other people than those of now waits for the lane, which knows for whom it is.
+            if self.own_key(*no) != Some((newest, true)) || !matches!(r.signed.body, Body::Whole(_)) {
+                continue;
+            }
+            let frames: Vec<_> = (0..r.signed.slices()).map(|s| r.signed.frame(&group, s)).collect();
+            let fits = plain.len() + frames.iter().map(Vec::len).sum::<usize>() <= ROOM;
+            if !fits && last.is_some() {
+                break;
+            }
+            // Of a long one the beginning says that it is there.
+            for f in frames {
+                if plain.len() + f.len() <= ROOM {
+                    plain.extend(f);
+                }
+            }
+            last = Some(*no);
+            if !fits {
+                break;
+            }
+        }
+        let last = last?;
+        let k = self.epochs.iter().position(|e| e.id == eid)?;
+        let i = self.mine_in(&self.epochs[k])?;
+        let n = self.epochs[k].rows[i].next;
+        let block = self.epochs[k].rows[i].seal(n, &plain, random)?;
+        self.goes_on(k, i, n);
+        self.mark_dirty("main");
+        Some((last, block))
+    }
+
+    /// A block that rang. None if it isn't from this group, and otherwise whether something in it can't be shown yet. `read` is how far the
+    /// lane was read.
+    pub fn rung(&mut self, read: Place, block: &[u8], now: u64, random: Random) -> Option<bool> {
+        let &(eid, i, n) = self.tags.get(block.first_chunk::<16>()?)?;
+        let e = self.epochs.iter().find(|e| e.id == eid)?;
+        let plain = e.rows[i].open(n, block)?;
+        let came = Came { at: read, roster: e.roster, under: eid, rung: true };
+        let mut in_it = vec![];
+        if e.rows[i].who != self.me {
+            for f in read_frames(&plain) {
+                if let Frame::First(p) = &f {
+                    in_it.push(p.front.spot);
+                }
+                if matches!(f, Frame::First(_) | Frame::Slice { .. }) {
+                    self.slice(f, came, now, random);
+                }
+            }
+        }
+        self.pass_on(now);
+        // It may have come through the lane before.
+        Some(in_it.iter().any(|s| self.logs.get(&(s.by, s.generation)).is_none_or(|l| l.shown < s.no)))
+    }
+
+    /// The number `n` of a row was used, by us or surely by its writer.
+    fn goes_on(&mut self, k: usize, i: usize, n: u32) {
+        let eid = self.epochs[k].id;
+        let row = &mut self.epochs[k].rows[i];
+        let before = row.tags(AHEAD);
+        row.used(n, BEHIND);
+        let new = row.tags(AHEAD);
+        self.tags.retain(|t, _| !before.iter().any(|b| b.0 == *t));
+        self.tags.extend(new.into_iter().map(|(t, n)| (t, (eid, i, n))));
+        self.mark_dirty(&format!("e/{}", hexed(&eid)));
+    }
+
     /// The next block. It is full of what fits under the same key.
     pub fn next(&mut self, read: Place, me: &Pair, now: u64, random: Random) -> Option<(Tag, Vec<u8>)> {
         self.ready(me, now, random);
@@ -2871,16 +2956,10 @@ impl Group {
             write_mark(&mut plain, &group, &eid, n, me, random);
             self.unmarked = 0;
         }
-        let row = &mut self.epochs[k].rows[i];
-        let before = row.tags(AHEAD);
-        let block = row.seal(n, &plain, random)?;
-        row.used(n, BEHIND);
-        let new = row.tags(AHEAD);
-        self.tags.retain(|t, _| !before.iter().any(|b| b.0 == *t));
-        self.tags.extend(new.into_iter().map(|(t, n)| (t, (eid, i, n))));
+        let block = self.epochs[k].rows[i].seal(n, &plain, random)?;
+        self.goes_on(k, i, n);
         let tag: Tag = block[..16].try_into().expect("16");
         self.fly.push(Fly { tag, sum: hash("block", &[&block]), parts, answer: None });
-        self.mark_dirty(&format!("e/{}", hexed(&eid)));
         self.mark_dirty("main");
         Some((tag, block))
     }

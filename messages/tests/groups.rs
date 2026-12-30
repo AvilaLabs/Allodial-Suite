@@ -360,6 +360,75 @@ fn what_people_do_in_a_group() {
     }
 }
 
+/// Everybody's phone gets the block of a ring, and one that sleeps knows what was written before it looks into the lane.
+#[test]
+fn a_message_rings_for_the_whole_group() {
+    let mut w = World::calm(3, 4);
+    w.all_turn(300);
+    let at: Vec<u32> = (0..4).map(|i| w.g(i)).collect();
+    let how = || How { reply: None, effect: 0, gone: 0 };
+    let read = |w: &World, i: usize, id: &Id| {
+        let p = w.people[i].phone.lock().unwrap();
+        let text = p.contact(at[i]).unwrap().entry(id).and_then(|e| e.text().map(str::len));
+        (text, p.is_coming(at[i]))
+    };
+    let mut rings = vec![];
+    let mut say = |w: &mut World, text: &str| {
+        let id = w.with(0, |p, now, r| p.write(at[0], text, how(), now, r).unwrap());
+        for _ in 0..200 {
+            w.pass(1);
+            w.turn(0);
+            if let Some((n, block)) = w.with(0, |p, now, r| p.knock(now, r)) {
+                assert_eq!((n, block.len()), (at[0], 1024));
+                w.with(0, |p, now, _| p.knocked(n, true, now));
+                rings.push(block.clone());
+                return (id, block);
+            }
+        }
+        panic!("nobody rang");
+    };
+    let ring = |w: &mut World, i: usize, b: &[u8]| w.with(i, |p, now, r| p.bell(b, now, r));
+    // Two that sleep. The one who rang gets it back like everybody else.
+    let (one, block) = say(&mut w, "hello");
+    (0..3).for_each(|i| ring(&mut w, i, &block));
+    assert_eq!((read(&w, 1, &one), read(&w, 2, &one)), ((Some(5), false), (Some(5), false)));
+    assert_eq!(w.people[1].phone.lock().unwrap().contact(at[1]).unwrap().unread, 1);
+    assert_eq!(read(&w, 3, &one), (None, false));
+    // One that has it through the lane already learns nothing new, and neither does one that hears the same ring again.
+    w.turn(3);
+    assert_eq!(read(&w, 3, &one).0, Some(5));
+    [1, 3].into_iter().for_each(|i| ring(&mut w, i, &block));
+    assert_eq!((read(&w, 1, &one), read(&w, 3, &one)), ((Some(5), false), (Some(5), false)));
+    assert_eq!(w.people[1].phone.lock().unwrap().contact(at[1]).unwrap().unread, 1);
+    // Of a long one the ring only says that it is there.
+    let (two, block) = say(&mut w, &"long ".repeat(700));
+    ring(&mut w, 1, &block);
+    assert_eq!(read(&w, 1, &two), (None, true));
+    // Everything comes through the lane as well, once.
+    w.all_turn(120);
+    for (i, n) in at.iter().enumerate() {
+        assert_eq!((read(&w, i, &one), read(&w, i, &two)), ((Some(5), false), (Some(3499), false)), "{i}");
+        let p = w.people[i].phone.lock().unwrap();
+        assert_eq!(p.contact(*n).unwrap().log.values().filter(|e| e.text().is_some()).count(), 2);
+    }
+    // When everybody has it, nobody is rung for it again, also not after a new start.
+    w.with(0, |p, now, _| p.wake_knocks(now));
+    assert!(w.with(0, |p, now, r| p.knock(now, r)).is_none());
+    // One that isn't in the group can do nothing with it, and a changed one is nothing.
+    let mut bad = block.clone();
+    bad[500] ^= 1;
+    ring(&mut w, 2, &bad);
+    assert!(!read(&w, 2, &two).1);
+    // Whoever doesn't want rings makes none.
+    w.with(0, |p, now, r| p.set_quiet(true, now, r));
+    w.with(0, |p, now, r| p.write(at[0], "quietly", how(), now, r).unwrap());
+    for _ in 0..100 {
+        w.pass(1);
+        w.turn(0);
+        assert!(w.with(0, |p, now, r| p.knock(now, r)).is_none());
+    }
+}
+
 #[test]
 fn polls_pins_and_files() {
     let mut w = World::calm(2, 4);

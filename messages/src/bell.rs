@@ -95,6 +95,8 @@ impl Phone {
         if let Some(i) = self.contacts.iter().position(knows) {
             self.heard(i, block, now, random);
             self.was_rung(i);
+        } else {
+            self.crowd_rung(block, now, random);
         }
     }
 

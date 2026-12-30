@@ -944,6 +944,22 @@ impl Phone {
         hit
     }
 
+    /// A block that the host handed to everybody. True if it was from a group.
+    pub(crate) fn crowd_rung(&mut self, block: &[u8], now: u64, random: Random) -> bool {
+        let read = self.pool.read_to();
+        for i in 0..self.contacts.len() {
+            let Some(w) = self.contacts[i].crowd.as_mut().filter(|w| !w.away && w.left.is_none()) else { continue };
+            let Some(g) = w.group.as_mut() else { continue };
+            if let Some(lacks) = g.rung(read, block, now, random) {
+                self.did(i, now, random);
+                self.rang_in_group(self.contacts[i].n, lacks);
+                self.touch(i);
+                return true;
+            }
+        }
+        false
+    }
+
     /// Somebody answered at the door.
     fn answer(&self, i: usize, w: &mut Crowd, b: &[u8], now: u64, random: Random) {
         let Some((c, secret)) = &w.caller else { return };
@@ -1114,7 +1130,10 @@ impl Phone {
             match x {
                 Do::Said { front, id, body, gone, may, twin } => self.said(i, front, id, body, gone, may, twin, now),
                 Do::Undo { by, generation, from } => self.undo(i, &by, generation, from),
-                Do::Got { who, upto } => self.got(i, &who, upto, now),
+                Do::Got { who, upto } => {
+                    self.knocks.heard(self.contacts[i].n, now);
+                    self.got(i, &who, upto, now)
+                }
                 Do::Noted(c) => self.noted(i, &c, now, random),
                 Do::Unnoted(c) => self.erase_change(i, &c),
                 Do::Again { who, by } => self.again(i, who, by, now),
@@ -1241,12 +1260,15 @@ impl Phone {
             if a.sum == [0; 8] || a.sum == among.sum {
                 // Our own, which has a number now, or one that is told again.
                 let new = (generation, no, among.sum, a.twin || twin);
+                let numbered = mine && a.no == 0;
                 if (a.generation, a.no, a.sum, a.twin) != new {
                     (a.generation, a.no, a.sum, a.twin) = new;
                     let gone = matches!(e.what(), Some(What::Taken));
                     self.keep(i, &id);
                     if gone {
                         self.forget(i, &id);
+                    } else if numbered {
+                        self.wants_group_knock(self.contacts[i].n, no.into(), &what, now);
                     }
                 }
                 return;
@@ -1284,6 +1306,11 @@ impl Phone {
             c.unread += 1;
             w.called += u32::from(calls);
         }
+        let n = c.n;
+        if !mine {
+            self.knocks.heard(n, now);
+        }
+        self.knocks.came(n);
         self.done_to(i, &id, now);
     }
 

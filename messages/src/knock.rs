@@ -7,7 +7,7 @@
 //! moves, and after a few messages it would know the two. The message also goes through the lane like any other, and is confirmed there.
 
 use crate::bell::MARK;
-use crate::phone::{Contact, Phone, SELF};
+use crate::phone::{Contact, Phone, Standing, State, SELF};
 use crate::seal::Random;
 use crate::talk::Session;
 use crate::what::What;
@@ -98,6 +98,7 @@ fn is_worth(what: &What) -> bool {
         what,
         What::Text { .. }
             | What::File { .. }
+            | What::Poll { .. }
             | What::Ask { .. }
             | What::Proof { .. }
             | What::Game(_)
@@ -176,9 +177,26 @@ impl Phone {
         }
     }
 
+    /// In a group what we write has a number later, and the numbers begin again at 1 when we are somebody else there.
+    pub(crate) fn wants_group_knock(&mut self, n: u32, no: u64, what: &What, now: u64) {
+        if is_worth(what) && self.knocks.due.get(&n).is_none_or(|d| d.want == 0 || no <= d.want) {
+            self.knocks.due.insert(n, Due { rung: no - 1, want: no - 1, ..Due::default() });
+        }
+        self.wants_knock(n, no, what, now);
+    }
+
     /// After a new start of the program. Whatever they haven't confirmed and isn't old may not have been rung for.
     pub fn wake_knocks(&mut self, now: u64) {
         for c in &self.contacts {
+            if c.crowd.is_some() {
+                let new = |e: &&crate::phone::Entry| e.mine && e.at + OLD > now && c.state(e) != State::Arrived;
+                let own = c.log.values().filter(new).filter(|e| e.what().is_some_and(is_worth));
+                let all = || own.clone().filter_map(|e| Some(u64::from(e.among.as_ref()?.no))).filter(|no| *no > 0);
+                if let (Some(first), Some(want)) = (all().min(), all().max()) {
+                    self.knocks.due.insert(c.n, Due { want, rung: first - 1, since: now, ..Due::default() });
+                }
+                continue;
+            }
             // The number of a record has the time in it.
             let new = |no: &u64| *no > c.confirmed && (no >> 12) + OLD > now;
             let last = c
@@ -197,6 +215,9 @@ impl Phone {
     /// When to ring for this one, if at all.
     fn knock_time(&self, c: &Contact) -> Option<u64> {
         let d = self.knocks.due.get(&c.n)?;
+        if c.crowd.is_some() {
+            return self.group_time(c, d);
+        }
         let done = d.want <= c.confirmed || d.want <= d.rung && d.kept.is_none();
         if self.knocks.quiet || self.knocks.theirs.contains(&c.n) || done || !c.can_talk() {
             return None;
@@ -215,6 +236,22 @@ impl Phone {
         Some(t)
     }
 
+    /// In a group one ring is for all, and each phone finds out by itself that it is for it. So what single members wish doesn't count here,
+    /// only whether this phone rings at all.
+    fn group_time(&self, c: &Contact, d: &Due) -> Option<u64> {
+        let rung = d.want <= d.rung && d.kept.is_none();
+        let own = |e: &&crate::phone::Entry| e.mine && e.among.as_ref().is_some_and(|a| u64::from(a.no) == d.want);
+        let there = || c.log.values().rev().take(200).find(own).is_some_and(|e| c.state(e) == State::Arrived);
+        if self.knocks.quiet || rung || c.standing() != Standing::Group || there() {
+            return None;
+        }
+        if d.kept.is_none() && d.count >= UNHEARD {
+            return None;
+        }
+        let gap = |last| last + (GAP << d.count.saturating_sub(CLOSE)).min(GAP_MOST);
+        Some(d.not_before.max(d.since).max(d.last.filter(|_| d.kept.is_none()).map_or(0, gap)))
+    }
+
     /// When the next ring for a message is due.
     pub fn next_knock(&self) -> Option<u64> {
         self.contacts.iter().filter_map(|c| self.knock_time(c)).min()
@@ -226,6 +263,21 @@ impl Phone {
         let (_, i) = self.contacts.iter().enumerate().filter_map(due).min()?;
         let n = self.contacts[i].n;
         let d = self.knocks.due.get_mut(&n)?;
+        if let Some(w) = &mut self.contacts[i].crowd {
+            // The host didn't get it, so the same block goes once more.
+            let kept = d.kept.take().map(|k| (d.rung, k.1));
+            let new = || w.group.as_mut()?.ring(d.rung as u32, now, random).map(|(no, b)| (no.into(), b));
+            let fresh = kept.is_none();
+            let Some((no, block)) = kept.or_else(new) else {
+                d.rung = d.want; // it is too old by now, or the group is another one
+                return None;
+            };
+            (d.rung, d.last, d.kept) = (no, Some(now), Some((no, block.clone())));
+            d.count += u32::from(fresh);
+            d.not_before = now + GAP;
+            self.touch(i);
+            return Some((n, block));
+        }
         // The same block again, unless there is more to say by now.
         let block = match d.kept.take().filter(|k| k.0 == d.want || d.count >= UNHEARD) {
             Some((_, b)) => b,
@@ -264,6 +316,14 @@ impl Phone {
             self.knocks.coming.insert(c.n);
             self.version += 1;
         }
+    }
+
+    /// The same in a group.
+    pub(crate) fn rang_in_group(&mut self, n: u32, lacks: bool) {
+        if lacks {
+            self.knocks.coming.insert(n);
+        }
+        self.version += 1;
     }
 
     /// The ring says that there is something, and not what.
