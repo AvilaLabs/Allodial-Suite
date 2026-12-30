@@ -14,7 +14,7 @@ final class ForDrive extends Page {
     static final String[] NAMES = {"Keep a part for Drive", "Keep nothing", "Another key for Drive"};
     static final String[] SAYS = {
         "If you install it, it opens with this key, and you don't type it. This is how it is if you choose nothing.",
-        "Drive asks for your key. Messages has nothing on this phone with which somebody could open your files.",
+        "Drive asks for your key. Messages has nothing on this phone with which somebody could open your files or share as you.",
         "Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after."};
 
     private FrameLayout all;
@@ -38,7 +38,7 @@ final class ForDrive extends Page {
         all.addView(Look.scroll(c));
         boolean is = Part.is(on);
         int choice = Part.choice(on);
-        say(c, !can(on) ? LOCK : is ? "There is a part for Drive. It's sealed, and opens with your fingerprint or your screen lock. With it, Drive can open and change your files. "
+        say(c, !can(on) ? LOCK : is ? "There is a part for Drive. It's sealed, and opens with your fingerprint or your screen lock. With it, Drive can open and change your files, and share as you. "
             + "It's deleted as soon as Drive has it." : choice == Part.KEEP ? "There is no part for Drive now. Drive has it already, or it couldn't be kept when you typed your key."
             : "There is no part for Drive.", 12);
         LinearLayout k = Look.card(c, 18);

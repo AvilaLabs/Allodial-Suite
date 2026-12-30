@@ -561,7 +561,7 @@ opens nothing or because the server has a newer address book. It then says so an
    > The 12 words aren't on this phone, and nobody has to type them.
    > Not now / **Allow**
 
-   For Drive it says "With that it can open and change your files in Drive. It can't read your messages."
+   For Drive it says "With that it can open and change your files in Drive, and share as you. It can't read your messages."
 5. You allow it, and Android asks for your fingerprint or screen lock. That opens the seal.
 6. The answer goes back as in section 12 of Allodial Key's PROTOCOL.md, with another tag so the two can't be mixed up.
 

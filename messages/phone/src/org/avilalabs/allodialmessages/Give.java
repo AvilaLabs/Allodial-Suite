@@ -18,5 +18,5 @@ public final class Give extends Allow {
 
     @Override protected String name() { return "Drive"; }
 
-    @Override protected String does() { return "With that it can open and change your files in Drive. It can't read your messages."; }
+    @Override protected String does() { return "With that it can open and change your files in Drive, and share as you. It can't read your messages."; }
 }
