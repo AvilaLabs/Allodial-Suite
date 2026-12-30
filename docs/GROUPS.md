@@ -159,9 +159,9 @@ changes nothing, and you come back only if somebody adds you again. Until then y
   group with the same people.
 
 **A new phone.** The address book has a second page of 64 KB for groups. It holds your place in each group and a secret under which you can ask there. Every phone
-writes this page each hour, in a group or not, so the host learns nothing from it. The new phone shows the group its new key, signed with the
-owner key by Allodial Key, one approval for each group. The first member's program that sees this answers with how the group is now, and a new group key is made
-that the old phone doesn't get. Your earlier messages aren't in the book, as between two people.
+writes this page each hour, in a group or not, so the host learns nothing from it. The new phone shows the group its new key, signed with both
+owner keys by Allodial Key. One approval covers all groups and contacts, up to 256 of them. The first member's program that sees this answers with how the group is now, and a new group key is made
+that the old phone doesn't get. The word that says this carries the whole signed row, about 17 KB, and every phone checks both signatures before the word counts. Your earlier messages aren't in the book, as between two people.
 
 **When a phone hears nobody any more.** If half of the others were silent for a day, for example because an old copy of the app's notes was put back, the phone asks
 at the door like a new one, with the key that it already has. If the answer names another group key than its own, it makes a new one and sends it through the
@@ -242,6 +242,9 @@ learn that there is a group, how large it is, who is in it, or who writes. Four 
 - **A member can pass on everything.** They can also prove it, because records are signed. Between two people that isn't so. The signature shows
   that a key of this group wrote it, and not whose seed that key belongs to, unless that person shows it.
 - **A stolen, unlocked phone** shows what is on it and can write in your name until your new phone is known to the group, or an admin removes you.
+- **A new phone takes a moment to be known.** Its word is about twenty blocks long. Until a member has all of them, what they write can still be read with the old phone.
+- **The door answers on the signature on the curve alone.** A knock is one block and has no room for the other one. Whoever breaks the curve, and knows the door, gets
+  the answer: who is in the group, its name and picture, and how many messages each one wrote, but no key that opens a message. They can't take your place in the list, because the word for that needs both signatures.
 - **Keys that were copied without your knowledge** open what is written until a new group key was made after your next new box key. That takes about a day. If the
   thief also signs with your everyday key, it lasts until you replace the phone.
 - **Somebody who was removed** reads what is written by phones that haven't heard of it.
@@ -278,6 +281,7 @@ learn that there is a group, how large it is, who is in it, or who writes. Four 
   invite you again.
 - **All phones lost at once.** A new phone is let back in by a member whose phone still works. If there is none, the group is gone, and somebody has to start a
   new one. If the only door that somebody knows is on phones that are gone, they have to be invited again.
+- **Each new phone adds about 17 KB** to what a group keeps and to what somebody new has to fetch.
 - **A group with very many words** takes long to join. They come through the conversation with whoever invites you, about 150 blocks for 1,000 of them.
 - **Somebody who records everything today** and has a quantum computer one day could open the groups. Two people who met in person mix in a secret that such
   a computer doesn't give away. A group has none.

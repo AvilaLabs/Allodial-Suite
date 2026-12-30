@@ -326,11 +326,14 @@ for up to 90 days back. A book that a newer version wrote isn't read by an older
 
 1. The device gives the new phone the old everyday branch, and the phone finds the book.
 2. The device gives it the next generation, which the old phone doesn't have.
-3. For each contact, the device signs that the everyday key is now the one of that generation (`authority_replace`). That covers both
-   halves of the key, the one on the curve and the hash-based one. It works them out itself, so the phone can't put in another. You approve this once for each contact.
-4. The new phone says hello to each contact with that signature. Their program checks it against your owner key, takes the new key, and
-   drops the old phone. They see a line that says you have a new phone. There is nothing to click away.
-5. Their program sends its owner keys again. The new phone has only the hash of them, and takes the keys if they fit it.
+3. For each contact, the device signs that the everyday key is now the one of that generation (`authority_replace_many`). That covers both
+   halves of the key, the one on the curve and the hash-based one. It works them out itself, so the phone can't put in another. You approve this once for up to
+   256 contacts.
+4. The new phone says hello to each contact. The hello has room for the signature on the curve only. Their program checks it against your owner key and opens a
+   conversation with the new key on the side, where nothing goes but what follows. The old key stays in use.
+5. The new phone sends the whole row, which has both signatures and takes about twenty blocks. Once their program has checked both against your owner keys from the
+   day you met, it takes the new key and drops the old phone. They see a line that says you have a new phone. There is nothing to click away.
+6. Their program sends its owner keys again. The new phone has only the hash of them, and takes the keys if they fit it.
 
 This hello is the pattern IK of Noise, and the first turn of the ratchet is its second half. It is sealed for the key of your contact, so the thief
 can't read it or answer it. What your contacts wrote and the old phone never
@@ -343,7 +346,10 @@ Whether you compared the words is taken from the newest book, though, and so is 
 the new one how many days ago that was, and it takes a book from before. If the thief has written the next book already, your phone notices
 and says on each contact's page that they aren't in it.
 
-The signature that is sent for this is still only the one on the curve.
+Somebody who has only broken the curve can say hello as your new phone, and gets no further than that. The row doesn't come, the old key stays, and after 14 days
+their program forgets the attempt. What you write in the meantime goes to the old key. A real new phone is held up only until its row has arrived.
+
+The address book keeps the signature on the curve of each contact's last change and not the whole row, because rows for all contacts wouldn't fit into 64 KB.
 
 A contact can also have their key split over several devices. You can write with them, but this version can't check a new phone of theirs yet, so
 you would have to add each other again. Their page says so.
@@ -364,15 +370,17 @@ three records for this, and none of them makes a phone ring.
     46 introduction  wallet || invitation of that app || way to the server || row, or nothing
     47 document      number || name || 1 to read, 2 to change || sealed box
     48 rows          count || for each: wallet || row
-    row              1 || generation || new everyday key || its hash-based half || signature of the owner key
+    row              2 || generation || new everyday key || its hash-based half || height || way up || number of seeds
+                       || for each seed: hash-based owner key || blind || signature on the curve || hash-based signature
 
-A row says that somebody has changed their key in that app. The other program checks it against the owner key from the day you met. The name that was signed isn't in
+A row says that somebody has changed their key in that app. The other program checks both signatures against the owner keys from the day you met, and takes the key only if both are good. A row is about 17 KB, nearly all of it the hash-based signature. That one is made once for all contacts, and the way up shows that the change for this contact is among what it signs. The name that was signed isn't in
 the row, so it can't be about somebody else.
 
 - A signed key counts if it's a later one than the last that was signed. Old signatures do nothing, whoever sends them again.
 - A key that only comes with an introduction rests on the word of the other phone. A thief who has that phone can send one too. So it never takes the place of a signed key, and the first signed key puts
   it right.
-- A row with another first byte is from a later version. The key that's there stays, and the app says that it needs an update.
+- A row with first byte 1 had only the signature on the curve. It isn't taken any more.
+- A row with a higher first byte is from a later version. The key that's there stays, and the app says that it needs an update.
 
 You're asked under your own name for the person. If you say no, nothing is sent, and nobody can tell it from a phone that lies in a drawer. The question goes away after 14 days, and it can't be
 asked again before that. Messages keeps one question and one row for each app, and checks at most 60 rows from a contact in an hour, so nobody can fill your phone with them.
