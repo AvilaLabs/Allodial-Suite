@@ -110,7 +110,7 @@ try {
     sh(on); await sleep(2500); await list(); await picture(`20-${name}-list`);
     // The app stays open. What rings on top of the first page is only in the picture 14 of try_calls.mjs, since its window can't be read.
     await say('call-start|1|0'); await until('it rings', () => find('Answer'), 20000); await press('Answer', 500); await until('they talk', () => inCall('talking'), 20000);
-    await say('call-picture|1|0'); await until('it is asked first', () => find('Watch'), 20000); apart(['Watch', 'Turn on mine too']); await picture(`21-${name}-camera`); await say('call-picture|0|0'); await sleep(800);
+    await say('call-picture|1|0'); await until('it is asked first', () => find('Watch'), 20000); apart(['Watch', 'Turn on my camera']); await picture(`21-${name}-camera`); await say('call-picture|0|0'); await sleep(800);
     await cem('call-start|1|0'); await until('it knocks', () => find('Hold and answer'), 20000); apart(['Hold and answer', 'End and answer', 'Decline']); await picture(`22-${name}-second`);
     await press('Hold and answer', 1500); await picture(`23-${name}-one-waits`);
     sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1800); await picture(`24-${name}-strip`);

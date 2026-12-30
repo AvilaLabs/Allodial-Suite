@@ -77,7 +77,7 @@
       this.settle();
       while (this.saving || (this.dirty && !this.readonly)) {
         await this.save();
-        if (this.failed) throw new Error('It couldn’t be saved. It is tried again in a moment.');
+        if (this.failed) throw new Error('Couldn’t save. Trying again in a moment.');
       }
       this.shut = true;
       this.end.abort();
@@ -135,7 +135,7 @@
       bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       if (this.last && !M.order(this.last, bytes)) return;
       let other;
-      try { other = this.alike(F.read(bytes)); } catch (e) { this.tell('says', `What another computer saved can’t be read. ${e.message}`); return; }
+      try { other = this.alike(F.read(bytes)); } catch (e) { this.tell('says', `The version from another computer can’t be read. ${e.message}`); return; }
       this.number();
       const mine = this.doc, doc = this.readonly ? other : M.meet(this.had, mine, other);
       if (doc === mine) { if (M.order(F.write(mine), bytes)) this.unsaved(); return; }
@@ -828,7 +828,7 @@
       const pics = files.filter((f) => /^image\//.test(f.type));
       const part = html ? D.read.html(html) : null;
       if (pics.length && !(part && part.blocks.some((b) => F.factsOf(b).text.trim()))) return this.addPics(pics);
-      if (part?.blocks.length) { put(part); if (part.missed) this.tell('says', part.missed === 1 ? 'A picture is only on the web, so it was left out' : `${part.missed} pictures are only on the web, so they were left out`); return; }
+      if (part?.blocks.length) { put(part); if (part.missed) this.tell('says', part.missed === 1 ? 'An image linked from the web was left out' : `${part.missed} images linked from the web were left out`); return; }
       if (!text) return;
       // One address on a selection makes a link of it.
       const url = !/\s/.test(text.trim()) && F.link(text.trim());
@@ -873,7 +873,7 @@
   const unbase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   /** A picture from a file. Very large ones are made smaller, as they would make the document slow to save. */
   async function picture(file) {
-    const bytes = new Uint8Array(await file.arrayBuffer()), p = F.picture(bytes), no = () => new Error('This kind of picture can’t be shown in a document.');
+    const bytes = new Uint8Array(await file.arrayBuffer()), p = F.picture(bytes), no = () => new Error('This image type isn’t supported.');
     if (p && p.w && p.h && Math.max(p.w, p.h) <= 2600) return { bytes, ...p };
     let map;
     try { map = await createImageBitmap(file); } catch { throw no(); }

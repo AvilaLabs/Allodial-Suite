@@ -331,7 +331,8 @@ for up to 90 days back. A book that a newer version wrote isn't read by an older
    256 contacts.
 4. The new phone says hello to each contact. The hello has room for the signature on the curve only. Their program checks it against your owner key and opens a
    conversation with the new key on the side, where nothing goes but what follows. The old key stays in use.
-5. The new phone sends the whole row, which has both signatures and takes about twenty blocks. Once their program has checked both against your owner keys from the
+5. The new phone sends the whole row, which has both signatures and takes about twenty blocks. Nothing else is sent before the row has arrived, so nothing counts as delivered while
+   the key isn't taken yet. Once their program has checked both against your owner keys from the
    day you met, it takes the new key and drops the old phone. They see a line that says you have a new phone. There is nothing to click away.
 6. Their program sends its owner keys again. The new phone has only the hash of them, and takes the keys if they fit it.
 
@@ -512,7 +513,7 @@ Every record has a kind, and a program that doesn't know one says so in its plac
 
 This is a first version, and nobody outside has checked it. You create a key in the app or type the words of one that you have. The app forgets the words after
 that, and asks for them again when you prove a message or open old ones. You type them on keys that belong to the app, so no other keyboard sees
-them. You can also look around with public test words. Everybody who knows those can read what you write with them. [How to run it](../messages/README.md) is described next to the code.
+them. A build for testing can also start with public test words, and everybody who knows those can read what you write with them. [How to run it](../messages/README.md) is described next to the code.
 
 | Part | State |
 |---|---|

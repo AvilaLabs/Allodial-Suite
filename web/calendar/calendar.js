@@ -63,7 +63,7 @@ class App {
     this.find = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search events', autocomplete: 'off', spellcheck: 'false' });
     this.find.addEventListener('input', () => this.searchSoon()); this.find.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); this.find.value = ''; this.search(''); this.root.focus({ preventScroll: true }); } else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); this.asks?.(); this.view.el.querySelector('.alcal-ev')?.focus(); } });
     this.adder = h('button', { type: 'button', class: 'solid alcal-new', title: touch() ? 'New event' : 'New event (c)', onclick: () => this.quick() }, mark('add'), h('span', {}, 'New'));
-    this.bar = h('div', { class: 'alcal-bar' }, round('menu', 'Calendars', () => this.sideShow(), { class: 'round alcal-b-side' }), h('button', { type: 'button', class: 'quiet edge alcal-b-today', title: touch() ? 'Today' : 'Today (t)', onclick: () => this.toToday() }, 'Today'), h('div', { class: 'alcal-turns' }, round('back', 'Before', () => this.turn(-1)), round('next', 'After', () => this.turn(1))), this.title, h('span', { class: 'alcal-gap' }), h('label', { class: 'alcal-search' }, mark('search'), this.find, h('button', { type: 'button', 'aria-label': 'Close the search', onclick: (e) => { e.preventDefault(); this.find.value = ''; this.search(''); this.root.focus(); } }, mark('close'))), seg, round('more', 'More', (e) => this.menu(e.currentTarget), { class: 'round alcal-b-more' }), !this.readonly && this.adder);
+    this.bar = h('div', { class: 'alcal-bar' }, round('menu', 'Calendars', () => this.sideShow(), { class: 'round alcal-b-side' }), h('button', { type: 'button', class: 'quiet edge alcal-b-today', title: touch() ? 'Today' : 'Today (t)', onclick: () => this.toToday() }, 'Today'), h('div', { class: 'alcal-turns' }, round('back', 'Before', () => this.turn(-1)), round('next', 'After', () => this.turn(1))), this.title, h('span', { class: 'alcal-gap' }), h('label', { class: 'alcal-search' }, mark('search'), this.find, h('button', { type: 'button', 'aria-label': 'Close search', onclick: (e) => { e.preventDefault(); this.find.value = ''; this.search(''); this.root.focus(); } }, mark('close'))), seg, round('more', 'More', (e) => this.menu(e.currentTarget), { class: 'round alcal-b-more' }), !this.readonly && this.adder);
     this.side = h('div', { class: 'alcal-side' }); this.stage = h('div', { class: 'alcal-stage' }); this.panel = h('div', { class: 'alcal-panel', hidden: true }); this.veil = h('div', { class: 'alcal-veil', onclick: () => this.sideShow(false) }); this.ringer = h('div', { class: 'alcal-bells', role: 'alert' });
     this.stage.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); } }); this.stage.addEventListener('drop', (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.length && !this.readonly) { e.preventDefault(); e.stopPropagation(); this.importing(f); } });
     this.root.append(this.bar, h('div', { class: 'alcal-body' }, this.side, this.veil, this.stage, this.panel), this.ringer, this.live);
@@ -247,13 +247,13 @@ class App {
     this.focusOn = `${to.id}|${to.key ?? ''}`; this.kept(); this.see(to);
     const e = this.book.events.get(to.id), s = this.book.shown(to.id, to.key);
     if (s) this.undoable(change.at !== undefined ? `${say} to ${whenWords(s, { clock: this.clock, today: this.today })}` : say === 'Changed' ? 'Saved' : say);
-    if (e && this.tells(e, change, before)) this.ask(e, 'Tell your guests?', 'Your guests still have the event as it was.');
+    if (e && this.tells(e, change, before)) this.ask(e, 'Notify your guests?', 'Your guests still have the old version of the event.');
   }
   tells(e, change, before) { const g = Object.keys(e.guests || {}).some((m) => !this.isMe(m)); return g && this.options.send && this.me.length && (!e.by || this.isMe(e.by.mail)) && (!before?.guests || ['at', 'repeat', 'place', 'title', 'guests', 'link'].some((k) => k in change)); }
   added(e) {
     const x = this.book.add(e); this.focusOn = keyOfShown(this.book.shown(x.id)); this.closeForm(true); this.kept(); this.see({ id: x.id, key: null });
     this.undoable(`Added on ${whenWords(this.book.shown(x.id), { clock: this.clock, today: this.today })}`);
-    if (this.tells(x, {}, null)) this.ask(x, 'Invite your guests?', 'They don’t know about this event yet.');
+    if (this.tells(x, {}, null)) this.ask(x, 'Send invitations?', 'They haven’t been invited yet.');
   }
   see(at) { const s = this.book.shown(at.id, at.key); if (!s || this.query) return; const d = div(s.a / DAY); if (lastDay(s) < this.view.from || d >= this.view.to) this.go(d); else if (this.view.below) this.pick(d); this.view.see?.(s); }
   async remove(s, near) {
@@ -262,8 +262,8 @@ class App {
     const many = several(e) && !e.part, scope = many ? await this.which('Delete', near || this.view.el.querySelector(`[data-k="${CSS.escape(keyOfShown(s))}"]`) || this.adder) : e.part ? 'one' : 'all';
     if (!scope) return;
     this.layer.closeAll(); this.closeForm(true);
-    const told = scope !== 'later' && this.tells(e, { at: 1 }, null); this.book.remove(s.id, s.key, scope); this.kept(); this.undoable(many && scope !== 'one' ? 'Deleted, with its other dates' : 'Deleted');
-    if (told) this.ask(e, 'Tell your guests?', 'Your guests don’t know that you have canceled this.', { method: 'CANCEL', date: many && scope === 'one' ? s.key : undefined });
+    const told = scope !== 'later' && this.tells(e, { at: 1 }, null); this.book.remove(s.id, s.key, scope); this.kept(); this.undoable(many && scope !== 'one' ? 'Deleted all dates' : 'Deleted');
+    if (told) this.ask(e, 'Notify your guests?', 'Your guests haven’t been told that you canceled this.', { method: 'CANCEL', date: many && scope === 'one' ? s.key : undefined });
   }
   ask(e, title, text, o = {}) { const box = this.layer.dialog(title, h('p', {}, text), [button('Not now', () => box.close()), button('Write the email', () => { box.close(); this.write(e, o); }, 'solid')], { back: this.root }); }
   /** Opens an email to the guests, if there is a program for that around this one. */
@@ -273,8 +273,8 @@ class App {
   }
   answer(s, how) {
     const e = this.book.events.get(s.id), who = this.me.find((p) => s.e.guests?.[p.mail]), g = who && { guests: { ...s.e.guests, [who.mail]: { ...s.e.guests[who.mail], answer: how } } };
-    this.layer.closeAll(false); this.book.change(s.id, s.key, e.part ? 'one' : 'all', { mine: how, ...g }, 'Answer'); this.kept(); this.undoable({ yes: 'Kept as coming', maybe: 'Kept as maybe', no: 'Kept as not coming' }[how]);
-    if (this.options.send && this.me.length && e.by) { const inv = Calendar.invitation(Calendar.writeIcs([this.book.events.get(s.id)], { method: 'REQUEST', mail: true })), me = who || this.me[0]; if (inv) this.options.send({ method: 'REPLY', ics: Calendar.answer(inv, me, how), to: [{ ...e.by }], subject: `${{ yes: 'Coming', maybe: 'Maybe', no: 'Not coming' }[how]}: ${e.title || 'No title'}`, text: '', event: e }); }
+    this.layer.closeAll(false); this.book.change(s.id, s.key, e.part ? 'one' : 'all', { mine: how, ...g }, 'Answer'); this.kept(); this.undoable({ yes: 'Marked as going', maybe: 'Marked as maybe', no: 'Marked as not going' }[how]);
+    if (this.options.send && this.me.length && e.by) { const inv = Calendar.invitation(Calendar.writeIcs([this.book.events.get(s.id)], { method: 'REQUEST', mail: true })), me = who || this.me[0]; if (inv) this.options.send({ method: 'REPLY', ics: Calendar.answer(inv, me, how), to: [{ ...e.by }], subject: `${{ yes: 'Coming', maybe: 'Maybe', no: 'Not going' }[how]}: ${e.title || 'No title'}`, text: '', event: e }); }
   }
   settle(s, field, value, use) { const e = this.book.events.get(s.id), others = s.e.others.filter(([k, v]) => !(k === field && same(v, value))); this.layer.closeAll(); this.book.change(s.id, s.key, e.part || (several(e) && e.changed?.[s.key]?.others) ? 'one' : 'all', { others: others.length ? others : undefined, ...(use && (field === 'when' ? { to: undefined, zone: undefined, toZone: undefined, ...value } : { [field]: value ?? undefined })) }); this.kept(); }
   eventMenu(s, near, inside) {
@@ -283,11 +283,11 @@ class App {
   }
   undoable(text) { this.layer.toast(text, 'Undo', () => this.undo()); }
   undo() { this.step(this.book.undo(), 'Undone'); }
-  redo() { this.step(this.book.redo(), 'Done again'); }
+  redo() { this.step(this.book.redo(), 'Redone'); }
   step(r, word) {
-    if (!r) { this.layer.toast(word === 'Undone' ? 'There is nothing to undo' : 'There is nothing to do again'); return; }
+    if (!r) { this.layer.toast(word === 'Undone' ? 'Nothing to undo' : 'Nothing to redo'); return; }
     this.panelForm?.renew(); this.kept(); const id = r.ids.find((x) => this.book.events.has(x)), v = this.view; if (id && !this.query && !this.list(v.from, v.to).some((s) => r.ids.includes(s.id))) this.see({ id, key: null });
-    this.layer.toast(r.left ? 'Somebody else has changed this since, so some of it was left as it is' : `${word}: ${r.say[0].toLowerCase()}${r.say.slice(1)}`);
+    this.layer.toast(r.left ? 'Someone else changed this, so not everything was undone' : `${word}: ${r.say[0].toLowerCase()}${r.say.slice(1)}`);
   }
   nudge(s, e) {
     const grow = e.shiftKey, by = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 }[e.key], up = e.key === 'ArrowUp' || e.key === 'ArrowDown', hours = this.view instanceof Days, d = up ? (above(s) ? (hours ? 0 : 7 * DAY) : hours ? 15 : 7 * DAY) : DAY, a = grow ? s.a : s.a + by * d, b = s.b + by * d;
@@ -337,7 +337,7 @@ class App {
     if (act) { done(); act(); }
   }
   keysHelp() {
-    const L = [['New event', 'C'], ['Today', 'T'], ['Later, earlier', 'N and P'], ['Day, week, month, list', 'D, W, M, A'], ['Go to a day', 'G'], ['Search', '/'], ['Choose a place', 'Arrow keys, then Enter'], ['Go through the events', 'Tab'], ['Edit, delete', 'E, Del'], ['Move an event', K('Alt+arrow keys')], ['Make it longer or shorter', K('Alt+Shift+arrow keys')], ['Undo, redo', `${K('Ctrl+Z')}, ${K('Ctrl+Shift+Z')}`]];
+    const L = [['New event', 'C'], ['Today', 'T'], ['Later, earlier', 'N and P'], ['Day, week, month, list', 'D, W, M, A'], ['Go to a day', 'G'], ['Search', '/'], ['Choose a place', 'Arrow keys, then Enter'], ['Move between events', 'Tab'], ['Edit, delete', 'E, Del'], ['Move an event', K('Alt+arrow keys')], ['Change the duration', K('Alt+Shift+arrow keys')], ['Undo, redo', `${K('Ctrl+Z')}, ${K('Ctrl+Shift+Z')}`]];
     const box = this.layer.dialog('Keys', h('dl', { class: 'alcal-keys' }, L.map(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])), [button('Done', () => box.close(), 'solid')]);
   }
 
@@ -358,7 +358,7 @@ class App {
     if (on) this.side.querySelector(`[data-cal="${CSS.escape(on)}"]`)?.focus();
   }
   toggleCal(id) { const c = this.book.cals.get(id); this.book.setCal(id, { off: c.off ? undefined : true }, { quiet: true }); this.kept(); }
-  menu2(near) { this.layer.menu(near, [['New calendar', () => this.calDialog(null), { icon: 'calendar' }], ['Take in a file', () => this.pickFile(), { icon: 'add' }]], { right: true }); }
+  menu2(near) { this.layer.menu(near, [['New calendar', () => this.calDialog(null), { icon: 'calendar' }], ['Import a file', () => this.pickFile(), { icon: 'add' }]], { right: true }); }
   calMenu(c, near) {
     const others = this.book.calsInOrder().filter((x) => x.cal !== c.cal), ro = this.readonly;
     this.layer.menu(near, [!ro && h('div', { class: 'alcal-menu-colours' }, colours(c.color, (x) => { this.layer.closeAll(); this.book.setCal(c.cal, { color: x }); this.kept(); })), !ro && null, !ro && ['Change', () => this.calDialog(c), { icon: 'edit' }], others.length > 0 && ['Show only this one', () => { this.book.run('', this.book.calsInOrder().filter((x) => !!x.off !== (x.cal !== c.cal)).map((x) => ['cals', x.cal, Calendar.cleanCal({ ...x, off: x.cal !== c.cal || undefined })]), { quiet: true }); this.kept(); }, { icon: 'eye' }], others.some((x) => x.off) && ['Show all', () => { this.book.run('', this.book.calsInOrder().filter((x) => x.off).map((x) => ['cals', x.cal, Calendar.cleanCal({ ...x, off: undefined })]), { quiet: true }); this.kept(); }, { icon: 'eye' }], ['Save as a file', () => this.give(Calendar.calendarIcs(this.book.data, c), `${c.name || 'Calendar'}.ics`), { icon: 'down' }], others.length > 0 && !ro && null, others.length > 0 && !ro && ['Delete', () => this.calDelete(c), { icon: 'drop', danger: true }]], { right: true });
@@ -375,7 +375,7 @@ class App {
   // ---- the menu, settings and files
   menu(near) {
     const b = this.book, ro = this.readonly;
-    this.layer.menu(near, [!ro && ['Undo', () => this.undo(), { icon: 'undo', keys: K('Ctrl+Z'), off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: K('Ctrl+Shift+Z'), off: !b.redos.length }], null, !ro && ['Take in a file', () => this.pickFile(), { icon: 'add' }], ['Save all as files', () => this.giveAll(), { icon: 'down' }], ['Print', () => this.print(), { icon: 'notes', keys: K('Ctrl+P') }], null, !ro && ['Settings', () => this.settings(), { icon: 'gear' }], typeof Servers !== 'undefined' && Servers.entry('Have it on my other computers', 'others') || false, !touch() && ['Keys', () => this.keysHelp(), { icon: 'more', keys: '?' }]], { right: true });
+    this.layer.menu(near, [!ro && ['Undo', () => this.undo(), { icon: 'undo', keys: K('Ctrl+Z'), off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: K('Ctrl+Shift+Z'), off: !b.redos.length }], null, !ro && ['Import a file', () => this.pickFile(), { icon: 'add' }], ['Save all as files', () => this.giveAll(), { icon: 'down' }], ['Print', () => this.print(), { icon: 'notes', keys: K('Ctrl+P') }], null, !ro && ['Settings', () => this.settings(), { icon: 'gear' }], typeof Servers !== 'undefined' && Servers.entry('Sync to my other computers', 'others') || false, !touch() && ['Keys', () => this.keysHelp(), { icon: 'more', keys: '?' }]], { right: true });
   }
   give(data, name) { const a = h('a', { href: URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'text/calendar' })), download: name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').slice(0, 150) }); this.root.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   async giveAll() { const l = this.book.calsInOrder(); if (l.length === 1) this.give(Calendar.calendarIcs(this.book.data, l[0]), `${l[0].name || 'Calendar'}.ics`); else this.give(await Calendar.exports.zip(this.book.bytes(), this.file.name || 'Calendars'), `${this.file.name || 'Calendars'}.zip`); }
@@ -386,13 +386,13 @@ class App {
     for (const f of files) try { if (f.size > 200e6) throw new Error('It is too large.'); const r = await Calendar.readFiles(new Uint8Array(await f.arrayBuffer()), f.name); for (const c of r.calendars) calendars.push({ ...c, name: c.name || f.name.replace(/\.\w+$/, '') }); left.push(...r.left); } catch (e) { bad.push(`${f.name} can’t be read. ${e.message || ''}`); }
     if (this.gone) return;
     const n = calendars.reduce((a, c) => a + c.events.length, 0), note = [...bad, ...left];
-    if (!n) { const box = this.layer.dialog('Nothing to take in', h('div', {}, h('p', {}, bad.length ? '' : 'There are no events in this file.'), this.notes(note)), [button('Done', () => box.close(), 'solid')]); return; }
+    if (!n) { const box = this.layer.dialog('Nothing to import', h('div', {}, h('p', {}, bad.length ? '' : 'No events in this file.'), this.notes(note)), [button('Done', () => box.close(), 'solid')]); return; }
     const say = calendars.length === 1 ? `${plural(n, 'event')} in ${calendars[0].name}.` : `${plural(n, 'event')} in ${plural(calendars.length, 'calendar')}, ${Calendar.listWords(calendars.slice(0, 6).map((c) => c.name))}${calendars.length > 6 ? ' and more' : ''}.`;
     let into = ''; const where = choice([['', calendars.length === 1 ? 'A new calendar' : 'New calendars'], ...this.book.calsInOrder().map((c) => [c.cal, c.name || 'No name'])], '', 'Where they go', (v) => { into = v; });
-    const box = this.layer.dialog('Take in these events?', h('div', { class: 'alcal-fields' }, h('p', {}, say), h('label', { class: 'alcal-labelled' }, h('span', {}, 'They go into'), where), this.notes(note)), [button('Cancel', () => box.close()), button('Take in', () => {
+    const box = this.layer.dialog('Import these events?', h('div', { class: 'alcal-fields' }, h('p', {}, say), h('label', { class: 'alcal-labelled' }, h('span', {}, 'They go into'), where), this.notes(note)), [button('Cancel', () => box.close()), button('Take in', () => {
       box.close(); const r = Calendar.takeIn(this.book.data, calendars, { ...(into && { into }), me: this.me }), list = [];
       for (const k of ['cals', 'events']) for (const [id, x] of r.data[k]) if (this.book[k].get(id) !== x) list.push([k, id, x]);
-      this.book.run('Events taken in', list); this.kept();
+      this.book.run('Events imported', list); this.kept();
       const parts = [r.added && `${plural(r.added, 'event')} came in.`, r.changed && `${plural(r.changed, 'event')} ${r.changed === 1 ? 'was' : 'were'} there already and ${r.changed === 1 ? 'is' : 'are'} newer now.`, r.same && `${plural(r.same, 'event')} ${r.same === 1 ? 'was' : 'were'} there already, just the same.`].filter(Boolean).join(' ') || 'Nothing has changed.';
       const end = this.layer.dialog('Done', h('div', {}, h('p', {}, parts), this.notes(note)), [list.length > 0 && button('Undo', () => { end.close(); this.undo(); }), button('Done', () => end.close(), 'solid')].filter(Boolean));
     }, 'solid')]);
@@ -403,17 +403,17 @@ class App {
     const draw = () => {
       const x = this.book.head, work = x.work || null, days = x.days || [1, 2, 3, 4, 5];
       body.replaceChildren(
-        row('The week begins on', choice([['', `${NAMES[habits.first]}, as usual here`], ...[1, 0, 6].map((n) => [n, NAMES[n]])], x.first ?? '', 'The week begins on', (v) => put({ first: v === '' ? undefined : +v }))),
-        row('Clock', choice([['', `${clock(870, habits.clock)}, as usual here`], [24, '14:30'], [12, '2:30 pm']], x.clock ?? '', 'Clock', (v) => put({ clock: v === '' ? undefined : +v }))),
-        row('A new event takes', choice([15, 20, 25, 30, 45, 50, 60, 90, 120].map((n) => [n, long(n)]), this.long, 'A new event takes', (v) => put({ long: +v === 60 ? undefined : +v }))),
-        row('Reminder for new events', choice([['', 'None'], ...REMIND.slice(0, 8).map((m) => [m, remindWords(m, false, this.clock)])], x.remind?.[0] ?? '', 'Reminder for new events', (v) => put({ remind: v === '' ? undefined : [+v] }))),
-        row('Time zone', zoneField(this, x.zone, 'Time zone', (z) => put({ zone: z }), touch() ? 'The one of this device' : 'The one of this computer')),
-        row('A second time zone', zoneField(this, x.beside, 'A second time zone', (z) => put({ beside: z }), 'None')),
-        row('', tick('Show the numbers of the weeks', x.weeks, (v) => put({ weeks: v || undefined }))),
-        row('', tick('Show when you work', work, (v) => { put({ work: v ? [540, 1020] : undefined }); draw(); })),
-        ...(work ? [row('From', h('div', { class: 'alcal-inline' }, timeField(this, work[0], 'Work begins at', (m) => { const w = this.book.head.work; put({ work: [m, Math.max(m + 15, w[1])] }); draw(); }).el, 'to', timeField(this, work[1] % DAY, 'Work ends at', (m) => { const w = this.book.head.work; put({ work: [Math.min(w[0], (m || DAY) - 15), m || DAY] }); draw(); }).el)), row('On', h('div', { class: 'alcal-weekdays', role: 'group', 'aria-label': 'Days on which you work' }, Array.from({ length: 7 }, (_, i) => { const w = (this.first + i) % 7; return h('button', { type: 'button', 'aria-pressed': String(days.includes(w)), 'aria-label': NAMES[w], onclick: (e) => { const l = this.book.head.days || [1, 2, 3, 4, 5], n = l.includes(w) ? l.filter((y) => y !== w) : [...l, w].sort(); put({ days: n }); e.currentTarget.setAttribute('aria-pressed', String(n.includes(w))); } }, NAMES[w].slice(0, 2)); })))] : []),
-        ...('Notification' in globalThis && isSecureContext && Notification.permission !== 'denied' ? [row('', tick('Reminders also outside of this window', own.read().outside && Notification.permission === 'granted', (v) => this.outside(v, draw)))] : []),
-        h('p', { class: 'alcal-hint' }, 'You are reminded while a calendar is open. When none is open, nothing can remind you.'));
+        row('Week starts on', choice([['', `${NAMES[habits.first]}(default)`], ...[1, 0, 6].map((n) => [n, NAMES[n]])], x.first ?? '', 'Week starts on', (v) => put({ first: v === '' ? undefined : +v }))),
+        row('Clock', choice([['', `${clock(870, habits.clock)}(default)`], [24, '14:30'], [12, '2:30 pm']], x.clock ?? '', 'Clock', (v) => put({ clock: v === '' ? undefined : +v }))),
+        row('Default event length', choice([15, 20, 25, 30, 45, 50, 60, 90, 120].map((n) => [n, long(n)]), this.long, 'Default event length', (v) => put({ long: +v === 60 ? undefined : +v }))),
+        row('Default reminder', choice([['', 'None'], ...REMIND.slice(0, 8).map((m) => [m, remindWords(m, false, this.clock)])], x.remind?.[0] ?? '', 'Default reminder', (v) => put({ remind: v === '' ? undefined : [+v] }))),
+        row('Time zone', zoneField(this, x.zone, 'Time zone', (z) => put({ zone: z }), touch() ? 'Device time zone' : 'Computer time zone')),
+        row('Second time zone', zoneField(this, x.beside, 'Second time zone', (z) => put({ beside: z }), 'None')),
+        row('', tick('Show week numbers', x.weeks, (v) => put({ weeks: v || undefined }))),
+        row('', tick('Show working hours', work, (v) => { put({ work: v ? [540, 1020] : undefined }); draw(); })),
+        ...(work ? [row('From', h('div', { class: 'alcal-inline' }, timeField(this, work[0], 'Work starts at', (m) => { const w = this.book.head.work; put({ work: [m, Math.max(m + 15, w[1])] }); draw(); }).el, 'to', timeField(this, work[1] % DAY, 'Work ends at', (m) => { const w = this.book.head.work; put({ work: [Math.min(w[0], (m || DAY) - 15), m || DAY] }); draw(); }).el)), row('On', h('div', { class: 'alcal-weekdays', role: 'group', 'aria-label': 'Working days' }, Array.from({ length: 7 }, (_, i) => { const w = (this.first + i) % 7; return h('button', { type: 'button', 'aria-pressed': String(days.includes(w)), 'aria-label': NAMES[w], onclick: (e) => { const l = this.book.head.days || [1, 2, 3, 4, 5], n = l.includes(w) ? l.filter((y) => y !== w) : [...l, w].sort(); put({ days: n }); e.currentTarget.setAttribute('aria-pressed', String(n.includes(w))); } }, NAMES[w].slice(0, 2)); })))] : []),
+        ...('Notification' in globalThis && isSecureContext && Notification.permission !== 'denied' ? [row('', tick('Desktop notifications', own.read().outside && Notification.permission === 'granted', (v) => this.outside(v, draw)))] : []),
+        h('p', { class: 'alcal-hint' }, 'Reminders only show while a calendar is open.'));
     };
     draw(); void d;
     const box = this.layer.dialog('Settings', body, [button('Done', () => box.close(), 'solid')]);
@@ -421,8 +421,8 @@ class App {
   /** Asks the browser, and tries it at once. If it doesn't work here, that is said and not kept. */
   async outside(on, draw) {
     if (!on) { own.write({ outside: false }); return; }
-    let ok = false; try { ok = await Notification.requestPermission() === 'granted'; if (ok) new Notification('Reminders come here', { body: 'As long as a calendar is open.' }); } catch { ok = false; }
-    if (this.gone) return; own.write({ outside: ok }); if (!ok) this.layer.toast('This browser doesn’t show reminders outside of its window'); draw();
+    let ok = false; try { ok = await Notification.requestPermission() === 'granted'; if (ok) new Notification('Reminders come here', { body: 'Only while a calendar is open.' }); } catch { ok = false; }
+    if (this.gone) return; own.write({ outside: ok }); if (!ok) this.layer.toast('This browser doesn’t support notifications'); draw();
   }
 
   // ---- reminders
@@ -444,7 +444,7 @@ class App {
   }
   bell(k, s) {
     const away = () => { el.remove(); this.bells.delete(k); }, close = () => { own.write({ away: [...(own.read().away || []), k].slice(-60) }); away(); }, dot = h('i', { class: 'alcal-dot' }); dot.style.setProperty('--c', ink(s.e.color || this.book.calOf(s.e)?.color));
-    const el = h('div', { class: 'alcal-bell' }, mark('bell'), h('div', {}, h('strong', {}, s.e.title || 'No title'), h('span', {}, whenWords(s, { clock: this.clock, today: this.today })), s.e.place && h('span', {}, s.e.place)), h('div', { class: 'actions' }, button('In 5 minutes', () => { away(); const t = setTimeout(() => { this.laters.delete(t); if (!this.gone) this.bell(k, s); }, 5 * MS); (this.laters ??= new Set()).add(t); }), button('Put away', close, 'quiet edge')));
+    const el = h('div', { class: 'alcal-bell' }, mark('bell'), h('div', {}, h('strong', {}, s.e.title || 'No title'), h('span', {}, whenWords(s, { clock: this.clock, today: this.today })), s.e.place && h('span', {}, s.e.place)), h('div', { class: 'actions' }, button('In 5 minutes', () => { away(); const t = setTimeout(() => { this.laters.delete(t); if (!this.gone) this.bell(k, s); }, 5 * MS); (this.laters ??= new Set()).add(t); }), button('Dismiss', close, 'quiet edge')));
     this.bells.set(k, el); this.ringer.append(el);
     if (!still()) el.animate([{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
   }
@@ -461,7 +461,7 @@ class App {
     if (this.saving) { await this.saving; return this.flush(); }
     if (!this.unsavedBook || this.readonly) return;
     this.unsavedBook = false; this.since = undefined; const data = this.book.data, bytes = this.book.toSave();
-    this.saving = (async () => { try { await this.file.save(bytes); this.base = bytes; this.failed = false; } catch { this.unsavedBook = true; if (!this.failed && !this.gone) this.layer.toast('This couldn’t be saved. It is tried again'); this.failed = true; void data; clearTimeout(this.wait); if (!this.gone) this.wait = setTimeout(() => this.flush(), 5000); } })();
+    this.saving = (async () => { try { await this.file.save(bytes); this.base = bytes; this.failed = false; } catch { this.unsavedBook = true; if (!this.failed && !this.gone) this.layer.toast('Couldn’t save. Trying again'); this.failed = true; void data; clearTimeout(this.wait); if (!this.gone) this.wait = setTimeout(() => this.flush(), 5000); } })();
     await this.saving; this.saving = null;
   }
   /** Writes down everything at once, also what is only in the form so far. The form stays open. */
@@ -478,7 +478,7 @@ class App {
   }
   async close() {
     if (this.gone) return;
-    if (!this.dead) { await this.saveAll(); if (this.unsaved) throw new Error('This couldn’t be saved, so it is still open.'); }
+    if (!this.dead) { await this.saveAll(); if (this.unsaved) throw new Error('Couldn’t save, so this is still open.'); }
     this.end();
   }
   end() {

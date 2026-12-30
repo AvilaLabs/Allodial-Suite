@@ -147,7 +147,7 @@ function fieldsOver(t, from, roots, map, go, drain) {
   const fonts = was?.dict('DR')?.dict('Font'), copied = fonts && go(fonts); drain();
   t.edit(form, (d) => { d.set('Fields', [...(d.get('Fields') || []), ...add]); if (!d.has('DA') && typeof was?.get('DA') === 'string') d.set('DA', was.get('DA')); if (copied) { const dr = (d.dict('DR') || t.dict()).copy(), f = (dr.dict('Font') || t.dict()).copy(); for (const [k, v] of copied.map) if (!f.has(k)) f.set(k, v); dr.set('Font', f); d.set('DR', dr); } });
 }
-/** Layers that are switched off there stay switched off here. */
+/** Hidden layers there stay switched off here. */
 function layersOver(t, from, map) {
   const p = from.root.dict('OCProperties'); if (!p) return;
   const all = (p.get('OCGs') || []).filter((r) => r instanceof Ref && map.has(r.num)), hid = new Set(); if (!all.length) return;

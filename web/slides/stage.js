@@ -433,7 +433,7 @@
     // ---- something new --------------------------------------------------------------------------------------------------------------------
 
     /** Takes up a tool, such as { kind: 'shape', form: 'ellipse' }. The next drag draws it, and a click puts one of the usual size. */
-    take(tool) { this.unwrite(); this.tool = tool; this.area.classList.toggle('draws', !!tool); if (tool) { this.desk.select([]); this.focus(); this.desk.tell('spoken', 'Drag on the slide to draw it. Press Enter to put it in the middle.'); } this.desk.tell('tool'); }
+    take(tool) { this.unwrite(); this.tool = tool; this.area.classList.toggle('draws', !!tool); if (tool) { this.desk.select([]); this.focus(); this.desk.tell('spoken', 'Drag on the slide to draw. Press Enter to center it.'); } this.desk.tell('tool'); }
     usual({ kind, form }) { return kind === 'text' ? [260, 30] : kind === 'line' ? [200, 0] : ['rightArrow', 'leftArrow', 'leftRightArrow', 'chevron', 'homePlate', 'wedgeRectCallout', 'wedgeRoundRectCallout', 'wedgeEllipseCallout', 'parallelogram', 'roundRect', 'rect', 'cloud'].includes(form) ? [180, 110] : form === 'leftBrace' || form === 'rightBrace' ? [30, 140] : [130, 130]; }
     make({ kind, form, a = {} }, box) {
       const id = F.newId();

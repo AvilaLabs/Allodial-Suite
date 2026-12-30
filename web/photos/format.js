@@ -150,7 +150,7 @@ function write(doc) {
   if (Object.keys(doc.show).length) head.show = doc.show;
   return new TextEncoder().encode([JSON.stringify(Object.assign(head, doc.more)), ...all.map(lineOf), ''].join('\n'));
 }
-const damaged = (why) => new Error(`This file of Photos is damaged. ${why} Your pictures aren’t in it, and nothing happened to them.`);
+const damaged = (why) => new Error(`This file of Photos is damaged. ${why} Your photos aren’t affected.`);
 function read(bytes) {
   if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes || 0);
   if (!bytes.length) return make();

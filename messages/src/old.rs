@@ -93,7 +93,7 @@ impl Phone {
     /// Opens all of it for ten minutes, and seals it again for the next key.
     pub fn open_old(&mut self, now_key: &Answer, next_key: &Answer, now: u64, random: Random) -> Result<(), Problem> {
         let (Answer::Everyday(this), Answer::Everyday(next)) = (now_key, next_key) else {
-            return Err("This isn't an answer to it.");
+            return Err("This isn't the right code.");
         };
         let (this, next) = (this.at(OLD_CONTEXT), next.at(OLD_CONTEXT).point);
         if this.point != self.me.seal {

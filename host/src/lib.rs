@@ -574,7 +574,7 @@ impl Carry for Within {
 pub struct Far<C>(pub C);
 
 fn sense<T>(t: Option<T>) -> Result<T> {
-    t.ok_or_else(|| Fail::Host("gave an answer that makes no sense".into()))
+    t.ok_or_else(|| Fail::Host("gave an invalid response".into()))
 }
 
 /// What a host says to a request that came after its time.

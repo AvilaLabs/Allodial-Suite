@@ -251,8 +251,8 @@ final class Panel {
         TextView t = Look.weight(Look.text(on, "Disappearing messages", 17, R.color.ink), 560);
         t.setAccessibilityHeading(true);
         Look.add(c, t, 0);
-        Look.add(c, Look.text(on, talk.alone() ? "New notes are deleted this long after you write them."
-            : "New messages are deleted from both phones this long after they arrive.", 14, R.color.dim), 3);
+        Look.add(c, Look.text(on, talk.alone() ? "New notes are deleted after this time."
+            : "New messages are deleted from both phones after this time.", 14, R.color.dim), 3);
         LinearLayout all = Look.card(c, 12);
         all.setBackground(Look.round(ink.main, Look.dp(on, 22)));
         for (int i = 0; i < Talk.TIMES.length; i++) {

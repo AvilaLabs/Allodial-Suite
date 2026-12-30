@@ -185,7 +185,7 @@
       bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       if (this.last && !M.order(this.last, bytes)) return;
       let other;
-      try { other = this.alike(F.read(bytes)); } catch (e) { this.tell('says', `What another computer saved can’t be read. ${e.message}`); return; }
+      try { other = this.alike(F.read(bytes)); } catch (e) { this.tell('says', `The version from another computer can’t be read. ${e.message}`); return; }
       this.number();
       const mine = this.deck, deck = this.readonly ? other : M.meet(this.had, mine, other);
       if (deck === mine) { if (M.order(F.write(mine), bytes)) this.unsaved(); return; }
@@ -214,7 +214,7 @@
       this.tell('settle');
       while (this.saving || (this.dirty && !this.readonly)) {
         await this.save();
-        if (this.failed) throw new Error('It couldn’t be saved. It is tried again in a moment.');
+        if (this.failed) throw new Error('Couldn’t save. Trying again in a moment.');
       }
       if (this.shut) return;
       this.shut = true;

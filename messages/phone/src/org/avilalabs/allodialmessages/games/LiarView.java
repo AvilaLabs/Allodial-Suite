@@ -243,7 +243,7 @@ final class LiarView extends GameView {
         time = 0;
         sound(Tones.THUMP, .9f, .8f);
         feel(true);
-        if (!mine) announce(name() + " says that you are lying");
+        if (!mine) announce(name() + " called you a liar");
         wake();
     }
 

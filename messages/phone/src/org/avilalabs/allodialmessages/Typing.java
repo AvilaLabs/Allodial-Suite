@@ -235,7 +235,7 @@ final class Typing extends LinearLayout {
             t.setSingleLine();
             fit(third(on, grid) - c.getPaddingLeft() - c.getPaddingRight(), n, t);
             c.addView(t);
-            c.setContentDescription("Word " + numbers[i] + (w.isEmpty() ? i == here ? ", to be written now" : ", empty" : ", " + w));
+            c.setContentDescription("Word " + numbers[i] + (w.isEmpty() ? i == here ? ", current" : ", empty" : ", " + w));
             Look.add(r, c, 0, 0, 1);
             if (i % 3 > 0) ((LayoutParams) c.getLayoutParams()).leftMargin = Look.dp(on, 6);
         }

@@ -72,12 +72,12 @@ await it('sending, with TLS from the start and with STARTTLS', () => live(new Pr
   assert.deepEqual(p.sent.map((m) => [m.to.length, m.raw]), [[2, 'Subject: x\r\n\r\n.\r\n..a\r\nend\r\n'], [1, 'Subject: x\r\n\r\n.\r\n..a\r\nend\r\n']]);
   assert.ok(p.log.includes('SMTP EHLO [127.0.0.1]') && !p.log.includes('IN THE CLEAR'));
   await refuses(w.line('send', { server: server({ port: 465 }), from: USER, to: ['nobody@example.com'], bytes }), /nobody@example.com\. Nothing was sent/);
-  await refuses(w.line('send', { server: server({ port: 465 }), from: USER, to: ['a@b.c>\r\nDATA'], bytes }), /isn’t an address/);
-  await refuses(w.line('send', { server: server({ port: 465, pass: 'wrong' }), from: USER, to: ['b@example.com'], bytes }), /doesn’t take this address/, 'login');
+  await refuses(w.line('send', { server: server({ port: 465 }), from: USER, to: ['a@b.c>\r\nDATA'], bytes }), /isn’t a valid email address/);
+  await refuses(w.line('send', { server: server({ port: 465, pass: 'wrong' }), from: USER, to: ['b@example.com'], bytes }), /didn’t accept this address/, 'login');
   p.odd.size = 10;
   await refuses(w.line('send', { server: server({ port: 465 }), from: USER, to: ['b@example.com'], bytes }), /too large/, 'no');
   p.odd.size = 0; p.odd.cutAfter = true;
-  await refuses(w.line('send', { server: server({ port: 465 }), from: USER, to: ['b@example.com'], bytes }), /isn’t sure/, 'unsure');
+  await refuses(w.line('send', { server: server({ port: 465 }), from: USER, to: ['b@example.com'], bytes }), /may or may not/, 'unsure');
   p.odd.bare = true;
   await refuses(w.line('send', { server: server({ port: 587, later: true }), from: USER, to: ['b@example.com'], bytes }), /encrypted connection/);
   assert.equal(p.sent.length, 3);
@@ -90,7 +90,7 @@ await it('IMAP with STARTTLS', () => live(new Provider('dovecot'), async (w, p) 
   assert.ok((await w.line('folders', { id: 'a' })).length > 3 && !p.log.includes('IN THE CLEAR'));
 }));
 await it('words that are put in before TLS end the connection', () => live(new Provider('dovecot', { odd: { injected: '* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] hi\r\nm1 OK x\r\n' } }), (w) => refuses(w.line('connect', { id: 'a', server: server({ port: 143, later: true }) }), /Nothing was sent|TLS|encrypted|certificate/i)));
-await it('a wrong password', () => live(new Provider('gmail'), (w) => refuses(w.line('connect', { id: 'a', server: server({ pass: 'nope' }) }), /doesn’t take this address with this password/, 'login')));
+await it('a wrong password', () => live(new Provider('gmail'), (w) => refuses(w.line('connect', { id: 'a', server: server({ pass: 'nope' }) }), /didn’t accept this address and password/, 'login')));
 await it('a server that says the password back', () => live(new Provider('dovecot', { odd: { AUTHENTICATE: (c, tag, rest) => `${tag} NO I don’t know ${rest} ${PASS}\r\n` } }), (w) => refuses(w.line('connect', { id: 'a', server: server() }), /doesn’t take/, 'login')));
 for (const cert of ['old', 'other', 'self']) await it(`a certificate that is ${cert}`, () => live(new Provider('gmail', { cert }), async (w, p) => { await refuses(w.line('connect', { id: 'a', server: server() }), /certificate.*Nothing was sent/); assert.equal(p.log.length, 0); }));
 
@@ -99,9 +99,9 @@ const odd = (name, odd, f) => it(name, () => live(new Provider('dovecot', { odd 
 const into = (w) => w.line('connect', { id: 'a', server: server() });
 await odd('it hangs up in the middle', { 'UID FETCH': (c) => { c.write('* 1 FETCH (UID 1 BODY[] {5000}\r\nabc'); c.socket.destroy(); return ''; } }, async (w) => { await into(w); await refuses(w.line('mails', { id: 'a', folder: 'INBOX', uids: [1] }), /cut/, 'cut'); });
 await odd('it announces a huge piece', { 'UID FETCH': '* 1 FETCH (UID 1 BODY[] {99999999999}\r\n' }, async (w) => { await into(w); await refuses(w.line('mails', { id: 'a', folder: 'INBOX', uids: [1] }), /too large/); });
-await odd('it sends a line without an end', { 'UID SEARCH': (c) => { for (let i = 0; i < 200; i++) c.write('x'.repeat(50000)); return ''; } }, async (w) => { await into(w); await refuses(w.line('search', { id: 'a', folder: 'INBOX', where: { all: 1 } }), /never ends/); });
+await odd('it sends a line without an end', { 'UID SEARCH': (c) => { for (let i = 0; i < 200; i++) c.write('x'.repeat(50000)); return ''; } }, async (w) => { await into(w); await refuses(w.line('search', { id: 'a', folder: 'INBOX', where: { all: 1 } }), /invalid response/); });
 await odd('it counts wrongly', { count: 4000000, 'UID SEARCH': '* SEARCH 1 2 2 abc 99999999999999999999 4\r\n* ESEARCH (TAG "x") UID ALL 1:4000000000\r\nTAG OK x\r\n' }, async (w) => { await into(w); const l = await w.line('search', { id: 'a', folder: 'INBOX', where: { all: 1 } }); assert.ok(l.length <= 1000010); });
-await odd('it answers what nobody asked', { 'UID FETCH': '* 1 FETCH (UID 77 FLAGS (\\Seen))\r\n* 2 FETCH NIL\r\n* 3 FETCH ((((\r\n* garbage\r\nzz OK x\r\nTAG OK x\r\n' }, async (w) => { await into(w); assert.deepEqual(await w.line('mails', { id: 'a', folder: 'INBOX', uids: [1] }), []); });
+await odd('it answers what no one asked', { 'UID FETCH': '* 1 FETCH (UID 77 FLAGS (\\Seen))\r\n* 2 FETCH NIL\r\n* 3 FETCH ((((\r\n* garbage\r\nzz OK x\r\nTAG OK x\r\n' }, async (w) => { await into(w); assert.deepEqual(await w.line('mails', { id: 'a', folder: 'INBOX', uids: [1] }), []); });
 await odd('it says no', { SELECT: 'TAG NO [UNAVAILABLE] later\r\n' }, async (w) => { await into(w); await refuses(w.line('place', { id: 'a', folder: 'INBOX' }), /refused \(later\)/, 'no'); assert.ok((await w.line('folders', { id: 'a' })).length); });
 await odd('names of folders with a line in them', {}, async (w, p) => { await into(w); await w.line('folder', { id: 'a', how: 'make', raw: 'x"\r\nm9 DELETE INBOX\r\n' }); assert.ok(p.folder('INBOX') && p.folder('x"\r\nm9 DELETE INBOX\r\n')); });
 await it('something else is there', () => live(new Provider('gmail', { odd: { hello: 'HTTP/1.1 400 Bad Request\r\n\r\n' } }), (w) => { const t = setTimeout(() => w.stop(), 1500); return refuses(into(w), /closed|answer|want/).finally(() => clearTimeout(t)); }));

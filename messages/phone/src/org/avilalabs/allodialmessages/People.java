@@ -79,11 +79,11 @@ final class People extends Page {
         empty.setGravity(Gravity.CENTER_HORIZONTAL);
         empty.addView(new Two(on), new LinearLayout.LayoutParams(Look.dp(on, 220), Look.dp(on, 168)));
         ((LinearLayout.LayoutParams) empty.getChildAt(0).getLayoutParams()).topMargin = Look.dp(on, 54);
-        TextView t = Look.title(on, "Who do you want to write to?");
+        TextView t = Look.title(on, "Who do you want to message?");
         t.setTextSize(24);
         t.setGravity(Gravity.CENTER);
         Look.add(empty, t, 26);
-        TextView m = say(empty, "It takes two phones side by side and a few seconds. If you're apart, send an invitation.", 10);
+        TextView m = say(empty, "Scan each other's codes in person, or send an invitation.", 10);
         m.setGravity(Gravity.CENTER);
         Look.add(empty, Look.pill(on, Look.FULL, "Add someone", () -> on.push(new Add(on))), 26);
         empty.setVisibility(View.GONE);
@@ -108,7 +108,7 @@ final class People extends Page {
         int ink = on.getColor(R.color.ink), one = Look.dp(on, 48);
         r.addView(Look.button(on, R.drawable.i_search, ink, "Search", () -> on.push(new Find(on, 0))), new LinearLayout.LayoutParams(one, one));
         r.addView(Look.button(on, R.drawable.i_more, ink, "Settings", () -> on.push(new Settings(on))), new LinearLayout.LayoutParams(one, one));
-        r.addView(Look.button(on, R.drawable.i_plus, ink, "Add someone or make a group", this::plus), new LinearLayout.LayoutParams(one, one));
+        r.addView(Look.button(on, R.drawable.i_plus, ink, "Add a contact or create a group", this::plus), new LinearLayout.LayoutParams(one, one));
         p = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.END);
         p.rightMargin = Look.dp(on, 8);
         top.addView(r, p);
@@ -176,8 +176,8 @@ final class People extends Page {
 
     @Override void update(JSONObject s) {
         // After a start the list is there before the state is.
-        if (s.has("own")) version.setText(s.optBoolean("own") ? "First version. Nobody outside has checked it yet."
-            : "Test version with public keys. Write nothing private.");
+        if (s.has("own")) version.setText(s.optBoolean("own") ? "Early version, not yet reviewed"
+            : "Test version with public keys. Don't share anything private.");
         // A short gap isn't worth a word. The list would only move for it.
         boolean away = !s.optBoolean("online");
         if (away && offline == 0) {
@@ -187,7 +187,7 @@ final class People extends Page {
         said();
         int m = s.optInt("moves");
         moves.setVisibility(m > 0 ? View.VISIBLE : View.GONE);
-        moves.setText(m == 1 ? "Tell one contact about this phone" : "Tell " + m + " contacts about this phone");
+        moves.setText(m == 1 ? "Tell 1 contact about your new phone" : "Tell " + m + " contacts about your new phone");
         JSONArray all = s.optJSONArray("contacts");
         boolean others = all != null && all.length() > (Person.find(s, SELF) == null ? 0 : 1);
         offer(others ? Ask.tells(on) : null);
@@ -242,7 +242,7 @@ final class People extends Page {
 
     private void said() {
         boolean show = offline > 0 && android.os.SystemClock.uptimeMillis() - offline > 4000;
-        if (show) line.setText("No connection. What you write is sent when it's back.");
+        if (show) line.setText("No connection. Messages will send when you're back online.");
         line.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
@@ -476,7 +476,7 @@ final class People extends Page {
 
     private String aloud(JSONObject p) {
         int k = p.optInt("unread");
-        return name(p) + (p.optInt("mentions") > 0 ? ", you were mentioned" : "") + (p.optInt("asking") > 0 ? ", somebody asks to join" : "") + (k > 0 ? ", " + k + " unread" : "") + (p.optBoolean("muted") ? ", muted" : "") + ", " + under(p)
+        return name(p) + (p.optInt("mentions") > 0 ? ", you were mentioned" : "") + (p.optInt("asking") > 0 ? ", new join request" : "") + (k > 0 ? ", " + k + " unread" : "") + (p.optBoolean("muted") ? ", muted" : "") + ", " + under(p)
             + (p.has("at") ? ", " + Talk.when(on, p.optLong("at")) : "");
     }
 
@@ -748,18 +748,18 @@ final class People extends Page {
 
     static String standing(JSONObject p) {
         return switch (p.optString("standing")) {
-            case "invited" -> "Invited. No answer yet";
+            case "invited" -> "Invitation sent";
             case "answered" -> "Waiting for their phone";
-            case "waiting" -> p.optBoolean("asked") ? "You asked to join. Waiting" : "Waiting for their phone";
-            case "out" -> "You aren't in this group";
+            case "waiting" -> p.optBoolean("asked") ? "Request sent" : "Waiting for their phone";
+            case "out" -> "You're not in this group";
             case "group" -> "";
             case "used" -> "Someone else used this invitation";
             case "expired" -> "The invitation has expired";
-            case "needs-device" -> "Your key has to sign first";
+            case "needs-device" -> "Confirm with your key";
             case "copied" -> "Someone else is using your key";
             case "self" -> "Only on this phone";
             default -> p.optBoolean("second") ? "Two people answered your invitation"
-                : p.optBoolean("met") ? "Checked in person" : p.optBoolean("compared") ? "Checked by phone" : "Not checked yet";
+                : p.optBoolean("met") ? "Verified in person" : p.optBoolean("compared") ? "Verified by phone" : "Not verified";
         };
     }
 
@@ -782,15 +782,15 @@ final class People extends Page {
         }
         on.act(() -> Core.json("host-code").optString("code"), code -> {
             Sheet h = new Sheet(on, "Your server");
-            Look.add(h.in, Look.text(on, "Somebody who scans this can use the same server. You need it yourself if you lose this phone, so keep it with "
-                + "the paper that has your key.", 15, R.color.mid), 8);
+            Look.add(h.in, Look.text(on, "Anyone who scans this can use your server. Keep a copy with your key, because you’ll need it if "
+                + "you lose this phone.", 15, R.color.mid), 8);
             Person.Code v = new Person.Code(on);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Look.dp(on, 240), Look.dp(on, 240));
             p.gravity = Gravity.CENTER_HORIZONTAL;
             p.topMargin = Look.dp(on, 18);
             h.in.addView(v, p);
             on.act(() -> Core.run("code", code), v::set);
-            Look.add(h.in, Look.pill(on, Look.SOFT, "Copy the letters", () -> {
+            Look.add(h.in, Look.pill(on, Look.SOFT, "Copy code", () -> {
                 copy(on, code);
                 on.tell("Copied");
             }), 18);
@@ -803,8 +803,8 @@ final class People extends Page {
 
     private static void another(MainActivity on) {
         Sheet h = new Sheet(on, "Use another server");
-        Look.add(h.in, Look.text(on, "What is on the way at the old one stays there. The people you write to have to change too.", 15, R.color.mid), 8);
-        EditText host = Look.add(h.in, Look.field(on, "Code of the server", true), 14);
+        Look.add(h.in, Look.text(on, "Undelivered messages stay on the old server. Your contacts have to switch too.", 15, R.color.mid), 8);
+        EditText host = Look.add(h.in, Look.field(on, "Server code", true), 14);
         var wrong = Look.wrong(h.in, host);
         Look.add(h.in, Look.pill(on, Look.FULL, "Use it", () -> {
             String all = host.getText().toString();
@@ -812,8 +812,8 @@ final class People extends Page {
         }), 14);
         Look.add(h.in, Look.pill(on, Look.SOFT, "Scan the code", () -> {
             h.close();
-            on.camera(() -> on.push(new Scan<>(on, "Scan the code", "Point it at the code of the server", t -> Core.json("host", Draft.scanned(t).code), r -> on.tell(
-                "This is your server now."))));
+            on.camera(() -> on.push(new Scan<>(on, "Scan the code", "Scan the server code", t -> Core.json("host", Draft.scanned(t).code), r -> on.tell(
+                "Server changed."))));
         }), 8);
     }
 
@@ -833,8 +833,8 @@ final class People extends Page {
         offered = n;
         offers = again;
         offer.removeAllViews();
-        Look.line(Look.card(offer, 0), R.drawable.i_bell, again ? "Calls may not reach you" : "Let calls and messages reach you",
-            again ? Reach.why(n) : "Android wants you to allow it first.", Look.small(on, R.drawable.i_next, R.color.dim), () -> Ask.show(on));
+        Look.line(Look.card(offer, 0), R.drawable.i_bell, again ? "You may miss calls" : "Turn on notifications",
+            again ? Reach.why(n) : "Android needs your permission first.", Look.small(on, R.drawable.i_next, R.color.dim), () -> Ask.show(on));
     }
 
     /** What nobody should have to find out by themselves. */
@@ -842,21 +842,23 @@ final class People extends Page {
         Limits(MainActivity on) { super(on); }
 
         @Override View make() {
-            LinearLayout c = plain("What it doesn't do");
+            LinearLayout c = plain("Good to know");
             boolean own = on.state().optBoolean("own");
             for (String s : new String[] {
                 Stay.mode(on) == Stay.OFF
-                    ? "It runs only while it is open. When you close it, nothing arrives, and the host sees that you are away."
-                    : on.state().optBoolean("quiet") ? "Messages arrive while it is closed too. The host sees whenever your phone is connected to it."
-                    : "Messages arrive while it is closed too. The host sees whenever your phone is connected to it, and when you write to somebody.",
-                own ? "Somebody who has broken into your phone reads what you read. If you type your key then, they get that too."
-                    : "Somebody who has broken into your phone reads what you read. Only what the signing device shows is safe from them.",
-                "The other person can show your messages to anybody. Those that disappear too, if they take a picture first.",
-                own ? "Anybody who has your key can be you. The app doesn't keep it."
-                    : "The words behind this try-out are test words. Anybody who knows them can be you.",
-                "The host doesn't learn who writes to whom, and it can see your address and when the app is open.",
-                "Messages are only on the two phones. If one is lost, its messages are gone, and your key doesn't bring them back.",
-                "Nobody outside the project has reviewed any of this."})
+                    ? "You only get messages while the app is open. The server can see when you\'re online."
+                    : on.state().optBoolean("quiet") ? "You get messages while the app is closed. The server can see when your phone is "
+                        + "connected."
+                    : "You get messages while the app is closed. The server can see when your phone is connected and when you send "
+                        + "something.",
+                own ? "If your phone is hacked, the attacker can read your messages. If you enter your key on it, they can get that too."
+                    : "If your phone is hacked, the attacker can read your messages. They can\'t get the key on your signing device.",
+                "The other person can share your messages or take screenshots, even of disappearing ones.",
+                own ? "Anyone who has your key can act as you. The app doesn't store it."
+                    : "This phone uses public test words. Anyone can read what you write.",
+                "The server can't see who you talk to. It can see your IP address and when the app is open.",
+                "Messages are stored only on your phones. Your key can't restore them if you lose yours.",
+                "This app hasn\'t had an outside review yet."})
                 say(c, s, 14);
             return Look.scroll(c);
         }

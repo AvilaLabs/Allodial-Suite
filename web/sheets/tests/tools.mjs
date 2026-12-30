@@ -44,7 +44,7 @@ await live('tools', 7611, async (w) => {
   w.same('a rule grows with a fill', [(await things('rules')).map((r) => r.on), await s.vals('A7 A8')], [[['A1:A8']], [7, 8]]);
   await p.click(await s.head('2'), { button: 'right' }); await s.menu('Insert row above'); await sleep(60); w.same('and with a new row', (await things('rules')).map((r) => r.on), [['A1:A9']]);
 
-  // What may be typed
+  // Data validation
   await s.fresh(); await s.go('B2'); await p.js(`${S}.newCheck({type:'list',items:['Yes','No','Maybe']})`); await sleep(60); await p.js(`${V}.cell.focus()`); await p.key('ArrowDown', 1); await sleep(80); w.check('a list opens', await p.js(`!!document.querySelector('.als-choose')`)); await p.key('ArrowDown'); await p.key('Enter'); await sleep(60); w.check('and gives its value', ['Yes', 'No'].includes(await s.val('B2')), await s.val('B2'));
   await s.go('B2'); await p.type('Perhaps'); await p.key('Enter'); await sleep(60); w.check('something else is not taken', await p.js(`!!${V}.editing||${V}.book.read(${V}.sheet,1,1)!=='Perhaps'`)); await p.shot('refused'); await p.key('Escape'); await p.key('Escape');
   await s.go('D2'); await p.js(`${S}.newCheck({type:'box'});${V}.cell.focus()`); await sleep(60); await p.key(' '); await sleep(40); w.same('a tick by key', await s.val('D2'), true); await p.key(' '); await sleep(40); w.same('and off', await s.val('D2'), false);
@@ -63,7 +63,7 @@ await live('tools', 7611, async (w) => {
   // A view of my own
   await s.fresh(); await s.go('A1'); await s.paste(null, rows); await s.go('A1'); await p.js(`${S}.newView()`); await sleep(80); const vb = await p.js(`(()=>{const g=${V}.grid,b=g.buttons.find((x)=>x.c===1),o=g.el.getBoundingClientRect();return [o.left+b.x+9,o.top+b.y+9]})()`); await p.click(vb); await sleep(60);
   await p.js(`[...document.querySelectorAll('.als-values label')].find((l)=>l.textContent.startsWith('Food')).click()`); await p.click('.als-filter .solid'); await sleep(60); w.same('filtered here', await p.js(`[1,2,3,4].map((r)=>!!${V}.sheet.hidden(r))`), [false, true, false, true]);
-  w.same('and for nobody else', await p.js(`(()=>{const b=Sheets.Book.open(${V}.book.bytes?${V}.book.bytes():Sheets.write(${V}.book));const t=b.sheets[0];return [1,2,3,4].map((r)=>!!t.hidden(r))})()`).catch((e) => String(e).slice(0, 200)), [false, false, false, false]);
+  w.same('and for no one else', await p.js(`(()=>{const b=Sheets.Book.open(${V}.book.bytes?${V}.book.bytes():Sheets.write(${V}.book));const t=b.sheets[0];return [1,2,3,4].map((r)=>!!t.hidden(r))})()`).catch((e) => String(e).slice(0, 200)), [false, false, false, false]);
   await say('Leave', '.als-strip button'); await sleep(60); w.same('all there again', await p.js(`[1,2,3,4].map((r)=>!!${V}.sheet.hidden(r))`), [false, false, false, false]);
 
   // A pivot table, by dragging
@@ -74,7 +74,7 @@ await live('tools', 7611, async (w) => {
 
   // Tools for data
   await s.fresh(); await s.go('A1'); await s.paste(null, 'Ada Lovelace\nAlan Turing\nGrace Hopper'); await p.drag(await s.at('A1'), await s.at('A3')); await p.js(`${S}.splitting()`); await sleep(60); await say('Split'); await sleep(60); w.same('split into columns', await s.vals('A1 B1 A3 B3'), ['Ada', 'Lovelace', 'Grace', 'Hopper']);
-  await s.fresh(); await s.go('A1'); await s.paste(null, 'n\tk\na\t1\nb\t2\nA\t1\na\t1'); await p.drag(await s.at('A1'), await s.at('B5')); await p.js(`${S}.duplicates()`); await sleep(60); await say('Take them out'); await sleep(60); w.same('duplicates out', await p.js(`(()=>{const v=${V};return [0,1,2,3].map((r)=>v.book.read(v.sheet,r,0))})()`), ['n', 'a', 'b', null]);
+  await s.fresh(); await s.go('A1'); await s.paste(null, 'n\tk\na\t1\nb\t2\nA\t1\na\t1'); await p.drag(await s.at('A1'), await s.at('B5')); await p.js(`${S}.duplicates()`); await sleep(60); await say('Remove them'); await sleep(60); w.same('duplicates out', await p.js(`(()=>{const v=${V};return [0,1,2,3].map((r)=>v.book.read(v.sheet,r,0))})()`), ['n', 'a', 'b', null]);
   await s.fresh(); await s.put('A1', ['abc-12', 'def-7', 'x']); await p.key('h', 2); await sleep(60); await box('.als-find input', '([a-z]+)-(\\d+)'); await p.js(`[...document.querySelectorAll('.als-find label')].find((l)=>l.textContent==='Pattern').click()`); await box('.als-find input[aria-label^="Replace"], .als-find input:nth-of-type(2)', '$2 $1').catch(() => {}); await p.shot('pattern');
   await p.js(`(()=>{const f=${S}.finding;f.by.value='$2 $1';${S}.look(false)})()`); await say('All', '.als-find button').catch(() => say('Replace all', '.als-find button')); await sleep(80); w.same('replaced by a pattern', await s.vals('A1 A2 A3'), ['12 abc', '7 def', 'x']); await p.key('Escape');
 
@@ -82,12 +82,12 @@ await live('tools', 7611, async (w) => {
 
   // Filling, and changing how
   await s.fresh(); await s.put('A1', ['1', '2']); await p.drag(await s.at('A1'), await s.at('A2')); const hd = await p.js(`(()=>{const v=${V},b=v.grid.box(v.range),o=v.grid.el.getBoundingClientRect();return [o.left+b.x+b.w,o.top+b.y+b.h]})()`); await p.drag(hd, await s.at('A5')); await sleep(80); w.same('a series', await s.vals('A3 A4 A5'), [3, 4, 5]);
-  await p.click('.als-filled'); await sleep(60); await s.menu('The other way'); await sleep(80); w.same('copied instead', await s.vals('A3 A4 A5'), [1, 2, 1]);
+  await p.click('.als-filled'); await sleep(60); await s.menu('Switch between copy and fill series'); await sleep(80); w.same('copied instead', await s.vals('A3 A4 A5'), [1, 2, 1]);
 
   // What is wrong, and mending it
   await s.fresh(); await s.put('A1', ['4', '0', '=A1/A2', '=SUMM(A1:A2)']); await s.go('A3'); await sleep(40); w.check('the bar asks what is wrong', await p.js(`/What is wrong/.test(document.querySelector('.als-context').textContent)`)); await p.click('.als-context button'); await sleep(60); await say('Show 0', '.als-explain button'); await sleep(60); w.same('mended', [await s.val('A3'), await s.text('A3')], [0, '=IFERROR(A1/A2,0)']);
   await s.go('A4'); await p.js(`${S}.explain()`); await sleep(60); const help = await p.js(`document.querySelector('.als-explain').textContent`); w.check('a name spelled wrong', /SUM\b/.test(help), help); await p.key('Escape');
-  await s.go('C1'); await p.type('=C2'); await p.key('Enter'); await p.type('=C1'); await p.key('Enter'); await sleep(80); w.same('circles are told', await p.js(`document.querySelector('.als-state').textContent`), 'Going in circles'); await p.click('.als-state'); await sleep(80); w.check('and shown', await p.js(`/C1/.test(document.querySelector('.als-popup')?.textContent||'')`), await p.js(`document.querySelector('.als-popup')?.textContent`)); await p.key('Escape');
+  await s.go('C1'); await p.type('=C2'); await p.key('Enter'); await p.type('=C1'); await p.key('Enter'); await sleep(80); w.same('circles are told', await p.js(`document.querySelector('.als-state').textContent`), 'Circular formulas'); await p.click('.als-state'); await sleep(80); w.check('and shown', await p.js(`/C1/.test(document.querySelector('.als-popup')?.textContent||'')`), await p.js(`document.querySelector('.als-popup')?.textContent`)); await p.key('Escape');
 
   // The wheel over a chart scrolls the sheet and leaves the chart alone
   await s.fresh('Sheets.sample()'); const drawn = () => p.js(`document.querySelector('.als-chart svg').innerHTML`), pic = await drawn(), over = await p.pos('.als-chart'); await p.c('Input.dispatchMouseEvent', { type: 'mouseWheel', x: over[0], y: over[1], deltaX: 0, deltaY: 240 }); await sleep(300);

@@ -20,7 +20,7 @@ await live('mail', 7434, async (w) => {
   await a.click(button('Yes')); await w.until('a yes puts it into the calendar of Drive', async () => (await words(a)).includes('Plan the garden'), 15000); await a.shot('mail-invited');
   w.check('and the other one is still there', (await words(a)).includes('Choir'));
   // The calendar as a tab over the same file. The invitation is for five days from now, so it can lie in the week after the one that shows first.
-  await w.until('the way to it is there', () => a.js(`!!${button('Show in the calendar')}`)); await a.click(button('Show in the calendar')); await w.until('the tab shows it', () => a.js(`[...document.querySelectorAll('.almail-viewer .program')].some((e)=>e.innerText.includes('Plan the garden'))`), 10000); await sleep(400); await a.shot('mail-calendar');
+  await w.until('the way to it is there', () => a.js(`!!${button('Show in calendar')}`)); await a.click(button('Show in calendar')); await w.until('the tab shows it', () => a.js(`[...document.querySelectorAll('.almail-viewer .program')].some((e)=>e.innerText.includes('Plan the garden'))`), 10000); await sleep(400); await a.shot('mail-calendar');
   await a.js(`document.querySelector('.almail-viewer .program').querySelector('[tabindex]')?.focus()`); await a.key('c'); await sleep(400); await a.type('Dentist tomorrow 15:00'); await sleep(200); await a.key('Enter'); await sleep(300); await a.key('Escape');
   await w.until('what is written there is saved', async () => (await words(a)).includes('Dentist'), 15000); w.check('and Mail is still open', await a.js(`!!Mail.drive.shown`));
   await a.click(button('Mail', '.almail-tabs')); await sleep(400);

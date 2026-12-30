@@ -39,7 +39,7 @@ await live('touch', 7470, async (w) => {
 
   // How it looks.
   await word(1, 4, 9); await tap('Bold'); check('bold', (await t.md()).includes('**quick**')); check('no second bar at the selection', !await there('.docs-mini'));
-  await tap('How the text looks'); check('the keyboard makes room', await js(`Docs.now().edit.inputMode==='none'&&document.activeElement===Docs.now().edit`)); check('the text is still there', await js(`document.querySelector('.docs-scroll').clientHeight>300`));
+  await tap('Text style'); check('the keyboard makes room', await js(`Docs.now().edit.inputMode==='none'&&document.activeElement===Docs.now().edit`)); check('the text is still there', await js(`document.querySelector('.docs-scroll').clientHeight>300`));
   let l = await small('.docs-format'); check('all of it can be touched', !l.length, l); await t.shot('touch-text');
   await tap('Text colorUsual'); await tap('Red'); check('a color', await js(`Docs.now().now().color==='#b3261e'`)); check('the panel is still there', await there('.docs-format'));
   await tap('Larger'); check('larger', await js(`Docs.now().now().size===12`)); await tap('Paragraph'); await tap('Center'); check('in the middle', await js(`Docs.edit.get(Docs.now().doc,Docs.now().sel.h.id).a.align==='center'`)); await t.shot('touch-paragraph');
@@ -67,7 +67,7 @@ await live('touch', 7470, async (w) => {
 
   // Nothing moves sideways, and on its side the text fits the window.
   await phone(915, 412); check('the text fits a phone on its side', await js(`Docs.now().flowing&&document.querySelector('.docs-scroll').scrollWidth<=innerWidth`)); await t.shot('touch-side');
-  await tap('How the text looks'); check('some of the text is seen beside the panel', await js(`document.querySelector('.docs-scroll').clientHeight>80`)); await back(); await phone(412, 915);
+  await tap('Text style'); check('some of the text is seen beside the panel', await js(`document.querySelector('.docs-scroll').clientHeight>80`)); await back(); await phone(412, 915);
   await t.look(true); await t.open(''); l = await small('.docs-starts'); check('the beginnings can be touched', !l.length, l); await t.shot('touch-empty'); await tap('Report'); await js(`document.querySelector('.docs-scroll').scrollTop=0`); check('contents', await js(`[...document.querySelectorAll('.docs-edit .toc a')].every(e=>e.offsetHeight===44)`));
   await js(`Docs.now().around.sheets()`); check('and on paper they are as they were', await js(`[...document.querySelectorAll('.docs-print .toc a')].every(e=>parseFloat(getComputedStyle(e).height)===24)`)); await js(`Docs.now().around.unprint()`);
 });

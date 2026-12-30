@@ -50,7 +50,7 @@ const KINDS = [
   [/^(?:archived?)$/, 'Archived', (x) => x.hide],
   [/^(?:edited)$/, 'Edited', (x) => x.edited],
   [/^(?:panoramas?)$/, 'Panoramas', (x) => x.fact?.w > 2.2 * x.fact?.h],
-  [/^(?:undated)$/, 'Without a date of their own', (x) => x.how === P.HOW.file || !x.how],
+  [/^(?:undated)$/, 'No date', (x) => x.how === P.HOW.file || !x.how],
   [/^(?:gifs?|animations?)$/, 'GIF', (x) => /\.gif$/i.test(x.name)],
   [/^(?:duplicates?|copies)$/, 'Exact copies', (x, more) => !!more.twin],
   [/^(?:albumless)$/, 'Not in an album', (x, more) => !!more.loose],

@@ -16,7 +16,7 @@ Mail.workers = (make = (name) => new Worker(`mail/${name}`)) => {
       if (m.at) console.warn(m.at);
       if (q) { if ('why' in m) q[1](Mail.trouble(m.why, m.kind, m.at)); else q[0](m.ok); }
     });
-    w.addEventListener('error', (e) => { e.preventDefault?.(); more({ broken: 'A part of Mail couldn’t start.' }); });
+    w.addEventListener('error', (e) => { e.preventDefault?.(); more({ broken: 'Part of Mail couldn’t start.' }); });
     return {
       w, wait,
       ask: (what, m = {}, give = []) => new Promise((ok, no) => { wait.set(++n, [ok, no]); w.postMessage({ n, ask: what, ...m }, give); }),
@@ -39,7 +39,7 @@ Mail.workers = (make = (name) => new Worker(`mail/${name}`)) => {
     async read(what, m, ms = 15e3) {
       const r = await startReader();
       let t;
-      try { return await Promise.race([r.ask(what, m), new Promise((_, no) => { t = setTimeout(() => no(Mail.trouble('This mail takes too long to read.', 'no')), ms); })]); } catch (e) { if ((/too long/.test(e.message) || e.kind === 'broken') && reader === r) { reader = null; r.stop(Mail.trouble('Reading was stopped.', 'again')); } throw e; } finally { clearTimeout(t); }
+      try { return await Promise.race([r.ask(what, m), new Promise((_, no) => { t = setTimeout(() => no(Mail.trouble('This email took too long to load.', 'no')), ms); })]); } catch (e) { if ((/too long/.test(e.message) || e.kind === 'broken') && reader === r) { reader = null; r.stop(Mail.trouble('Reading was stopped.', 'again')); } throw e; } finally { clearTimeout(t); }
     },
     on: (f) => { hears.add(f); return () => hears.delete(f); },
     stop() { const e = Mail.trouble('Mail was closed.', 'cut'); line?.stop(e); reader?.stop(e); line = reader = module = null; known = new Promise((r) => (know = r)); },

@@ -8,7 +8,7 @@ const seed = +process.argv[2] || 3;
 await live('pages', 7504, async (w) => {
   const t = await w.window(), { check, say } = w;
   await t.js(`{let s=${seed};window.rnd=(n)=>{s=(Math.imul(s,1103515245)+12345)>>>0;return (s>>>8)%n};window.pick=(l)=>l[rnd(l.length)];
-    const W='the garden behind our house was made of gravel and nobody ever went there because it was hot extraordinarily long-lasting https://example.org/a/very/long/address/that/has/to/break/somewhere 日本語の文章です Straße 😀'.split(' ');
+    const W='the garden behind our house was made of gravel and no one ever went there because it was hot extraordinarily long-lasting https://example.org/a/very/long/address/that/has/to/break/somewhere 日本語の文章です Straße 😀'.split(' ');
     window.words=(n)=>Array.from({length:n},()=>pick(W)).join(' ');
     window.make=(n,notes=true)=>{const F=Docs.format,id=F.newId,out=[],N=new Map();const P=(a,k)=>{const runs=[F.run(words(k))];if(rnd(5)===0)runs.push(F.run(' '+words(1+rnd(9)),F.look(pick([{b:1},{size:22},{code:1},{link:'https://e.org/'},{size:8},{up:'super'}]))));if(notes&&rnd(9)===0){const q=id();N.set(q,[F.para(id(),F.NORMAL,[F.run(words(rnd(6)===0?500+rnd(500):1+rnd(40)))])]);runs.push(F.run(F.OBJECT,F.PLAIN,F.thing({note:q})));runs.push(F.run(' '+words(1+rnd(30))))}return F.para(id(),F.shape(a),F.join(runs))};
       for(let i=0;i<n;i++){const k=rnd(40);if(k===0)out.push({id:id(),kind:'break'});else if(k<4){const c=1+rnd(4);out.push({id:id(),kind:'table',cols:Array.from({length:c},()=>({id:id(),w:50+rnd(200)})),rows:Array.from({length:1+rnd(12)},()=>({id:id(),cells:Array.from({length:c},()=>Array.from({length:1+rnd(2)},()=>P({},rnd(30)===0?600:rnd(14))))}))})}

@@ -8,8 +8,8 @@ live('read', 7850, async (w) => {
   const n = (await t.js(`${app}.items.length`));
   // What is in the bin is found too, if one wants
   await t.click(t.row('Quince jam')); await t.key('#'); await w.until('in the bin', async () => !(await t.list()).includes('Quince jam'));
-  await t.key('/'); await t.type('jam'); await w.until('it says that there is more', () => t.see('1 more in the bin or junk', '.almail-bar')); await t.shot('elsewhere');
-  await t.click(t.button('1 more in the bin or junk')); await w.until('and shows it', async () => (await t.list()).includes('Quince jam')); await sleep(100); await t.click(t.row('Quince jam')); await sleep(300); await t.shot('any'); await w.until('it opens', () => t.see('Quince jam', '.almail-pane h2'));
+  await t.key('/'); await t.type('jam'); await w.until('it says that there is more', () => t.see('1 more in trash or junk', '.almail-bar')); await t.shot('elsewhere');
+  await t.click(t.button('1 more in trash or junk')); await w.until('and shows it', async () => (await t.list()).includes('Quince jam')); await sleep(100); await t.click(t.row('Quince jam')); await sleep(300); await t.shot('any'); await w.until('it opens', () => t.see('Quince jam', '.almail-pane h2'));
   await t.key('z'); await t.key('Escape'); await t.key('Escape'); await t.key('g'); await t.key('i'); await w.until('and is back', async () => (await t.list()).includes('Quince jam'));
   // Every mail on its own
   await t.click(t.button('Settings', '.almail-side')); await sleep(200); await t.click('.almail-later.on input'); await t.shot('apart'); await t.click(t.button('Done', 'dialog'));

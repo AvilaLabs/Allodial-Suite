@@ -44,9 +44,9 @@ const grid = (t) => (E.regionsOf(t)?.at || t.rows.map((r) => r.cells.map(() => n
   check('and apart again', grid(table(E.splitCells(j.doc, at).doc)) === 'o o o o|o o o o|o o o o|o o o o');
   check('Tab passes what is covered', E.nextCell(j.doc, at, 1).sel.h.id === 'x13');
   const wrote = E.type(d, { a: { id: 'x22', at: 2 }, h: { id: 'x22', at: 2 } }, ' new'), m = F.read(D.merge(F.write(d), F.write(j.doc), F.write(wrote.doc)));
-  check('somebody wrote in a cell that is covered now', said(m).includes('new'), () => [grid(table(m)), said(m)]);
+  check('someone wrote in a cell that is covered now', said(m).includes('new'), () => [grid(table(m)), said(m)]);
   const col = F.read(D.merge(F.write(d), F.write(j.doc), F.write(E.addColumn(d, cells(0, 1, 0, 1), 1).doc)));
-  check('a column that somebody else put in the middle', said(col).split('\n').length === said(j.doc).split('\n').length && E.places(col).all.length > 0, grid(table(col)));
+  check('a column that someone else put in the middle', said(col).split('\n').length === said(j.doc).split('\n').length && E.places(col).all.length > 0, grid(table(col)));
   const num = doc({ ...T(4, 1), rows: ['10', '9,5', '', '1.200,00 €'].map((t, i) => ({ id: 'r' + i, cells: [[P('x' + i, t)]] })) }, P('e', ''));
   check('in order by number', F.factsOf(table(E.sortRows(num, E.caret('x0'), 1).doc)).text.replace(/\t/g, '') === '9,5\n10\n1.200,00 €\n', F.factsOf(table(E.sortRows(num, E.caret('x0'), 1).doc)).text);
 }
@@ -115,7 +115,7 @@ for (const go = until(0.4); go();) {
 // Two versions beside each other: from what is shown, both can be had again.
 let pairs = 0;
 for (const go = until(0.2); go();) {
-  const old = doc(P('a', 'The garden behind the house is large.'), P('b', 'Nobody has been there for years, they say.'), T(3, 2), P('c', 'And the third.')); let now = old; const typed = []; let whole = true;
+  const old = doc(P('a', 'The garden behind the house is large.'), P('b', 'No one has been there for years, they say.'), T(3, 2), P('c', 'And the third.')); let now = old; const typed = []; let whole = true;
   for (let n = 0; n < 1 + rnd(6); n++) { const out = act(now, typed, false); now = out.doc; if (/olumn|join|apart|sort/.test(out.name)) whole = false; }
   if (rnd(2)) now = { ...now, blocks: now.blocks.map((b) => (b.kind === 'p' ? { ...b, id: F.newId() } : b)) };
   const c = R.compare(old, now), squash = (d) => said(d).replace(/\s+/g, ' ').trim();

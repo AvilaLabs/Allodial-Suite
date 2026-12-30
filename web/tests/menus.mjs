@@ -31,7 +31,7 @@ await live('menus', 7438, async (w) => {
   const names = () => a.js(`[...document.querySelectorAll('.menus button')].map(b=>b.dataset.name)`);
   const lines = (n) => a.js(`(()=>{closePopup();const b=document.querySelector('.menus [data-name="${n}"]');b.click();const l=[...document.querySelectorAll('.popup .menu button')].map(x=>[x.querySelector('span:not(.icon)')?.textContent??x.textContent,x.disabled]);return l})()`);
   // Every line of every menu is there for a reason: none is empty, twice there, or does harm when it is chosen.
-  const leaves = /^(New (document|spreadsheet|presentation|slides?)$|All of|Make a copy|Move to|Delete$|Download|Print|Rename|History|Bring in|Picture|Writing mode|Present)/;
+  const leaves = /^(New (document|spreadsheet|presentation|slides?)$|All of|Make a copy|Move to|Delete$|Download|Print|Rename|History|Import|Picture|Writing mode|Present)/;
   for (const [kind, ready] of [['doc', '.docs-edit'], ['sheet', '.als-tools'], ['deck', '.sl-bar']]) {
     if (kind !== 'doc') { await a.js(`document.querySelector('dialog.viewer').leave(true)`); await sleep(400); await a.js(`newFile('${kind}'),1`); await w.until(kind, () => a.js(`!!document.querySelector('${ready}')&&document.querySelectorAll('.menus button').length>3`)); await sleep(300); }
     const all = await names(); console.log(kind, all.join(' '));

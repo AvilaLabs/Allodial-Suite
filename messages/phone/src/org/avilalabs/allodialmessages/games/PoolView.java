@@ -755,7 +755,7 @@ final class PoolView extends GameView {
                 if (i < 8) full++;
                 else striped++;
             }
-        return (g == 0 ? "" : g == 1 ? "You have the full balls. " : "You have the striped balls. ") + full + " full and " + striped
-            + " striped balls are on the table.";
+        return (g == 0 ? "" : g == 1 ? "You’re solids. " : "You\'re stripes. ") + full + " solids and " + striped
+            + " stripes are left.";
     }
 }

@@ -21,12 +21,12 @@ await live('server-copies', 7480, async (w) => {
 
     await a.js(`real.storage('near',true)`); await w.until('everything is to be kept here too', () => a.js(`S.place.near===true`));
     const offered = await menu(a); w.check('then removing isn’t offered', !/Remove the copies/.test(offered), offered);
-    const no = await free(a); w.check('and the app doesn’t do it either', /to be kept on this computer too/.test(no) && here().length === before, [no, here().length]);
+    const no = await free(a); w.check('and the app doesn’t do it either', /set to keep a copy of everything/.test(no) && here().length === before, [no, here().length]);
     await a.js(`real.storage('near',false)`); await w.until('not any more', () => a.js(`S.place.near===false`));
 
     // one piece is damaged at the server, so its copy has to stay
     const there = pieces(`${w.dir}/first/places/${readdirSync(w.dir + '/first/places')[0]}/pieces`); truncateSync(there.find((f) => statSync(f).size < 100000), 5000);
-    await pick(a, 'Remove the copies on this computer'); w.check('it says what that means', /only open here with a connection/.test(await box(a)) && /has shown that it has the same/.test(await box(a)), await box(a)); await a.shot('server-free');
+    await pick(a, 'Remove the copies on this computer'); w.check('it says what that means', /need a connection to open them here/.test(await box(a)) && /checked against the server/.test(await box(a)), await box(a)); await a.shot('server-free');
     await a.click(a.text('Cancel', 'dialog')); await sleep(500); w.check('a no is a no', here().length === before, here().length);
     await a.add([['Waiting.bin', 9000000]]); const early = await free(a); w.check('not while something is on its way', /Not everything is on the server yet/.test(early) && here().length >= before, early); await a.safe(60000); await a.js(`go('storage')`);
     await pick(a, 'Remove the copies on this computer'); await a.click(a.text('Remove them', 'dialog')); 

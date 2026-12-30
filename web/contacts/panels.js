@@ -14,7 +14,7 @@ function askCsv(bytes, name) {
   let table = C.csv.look(bytes);
   return new Promise((done) => {
     let yes = false;
-    const grid = h('div', { class: 'alc-table', tabindex: '0', role: 'region', 'aria-label': 'The first rows' }), sum = h('p', { role: 'status' }), days = h('span', {}), go = button('Bring them in', () => { yes = true; box.close(); }, 'solid');
+    const grid = h('div', { class: 'alc-table', tabindex: '0', role: 'region', 'aria-label': 'The first rows' }), sum = h('p', { role: 'status' }), days = h('span', {}), go = button('Import', () => { yes = true; box.close(); }, 'solid');
     const draw = () => {
       const some = table.rows.filter((r) => r.some((c) => c.trim())).slice(0, 4), found = C.csv.people(table);
       const groups = new Map(); for (const [to, words, g] of C.csv.TARGETS) groups.set(g || '', [...(groups.get(g || '') || []), [to, words]]);
@@ -38,8 +38,8 @@ const readCsv = async (bytes, name, table) => { const found = C.csv.people(table
 function askCards(r, name) {
   return new Promise((done) => {
     let yes = null, label = ''; const some = C.finding.usual().arrange(r.people).slice(0, 60).map((x) => x.p);
-    const box = dialog(r.people.length ? `${count(r.people.length, 'person', 'people')} to bring in` : 'Nobody to bring in', h('div', {}, h('p', {}, [`From ${name}.`, ...r.said.slice(1)].join(' ')), some.length > 0 && h('div', { class: 'alc-some' }, some.map((p) => h('span', {}, avatar(p, 'small'), h('span', { dir: 'auto' }, F.nameOf(p) || 'No name'))), r.people.length > some.length && h('span', { class: 'alc-dim' }, `and ${(r.people.length - some.length).toLocaleString('en')} more`)), r.people.length > 1 && check('Give all of them a label, so that you find them again', false, (on) => { label = on ? F.line(name.replace(/\.\w+$/, ''), 100) : ''; })),
-      r.people.length ? [button('Cancel', () => box.close()), button('Bring them in', () => { yes = { label }; box.close(); }, 'solid')] : [button('Close', () => box.close(), 'solid')]);
+    const box = dialog(r.people.length ? `${count(r.people.length, 'person', 'people')} to bring in` : 'Nothing to import', h('div', {}, h('p', {}, [`From ${name}.`, ...r.said.slice(1)].join(' ')), some.length > 0 && h('div', { class: 'alc-some' }, some.map((p) => h('span', {}, avatar(p, 'small'), h('span', { dir: 'auto' }, F.nameOf(p) || 'No name'))), r.people.length > some.length && h('span', { class: 'alc-dim' }, `and ${(r.people.length - some.length).toLocaleString('en')} more`)), r.people.length > 1 && check('Add a label to all of them', false, (on) => { label = on ? F.line(name.replace(/\.\w+$/, ''), 100) : ''; })),
+      r.people.length ? [button('Cancel', () => box.close()), button('Import', () => { yes = { label }; box.close(); }, 'solid')] : [button('Close', () => box.close(), 'solid')]);
     box.addEventListener('close', () => done(yes));
   });
 }
@@ -49,7 +49,7 @@ function report(said) { const box = dialog(said[0].replace(/\.$/, ''), said.leng
 
 /** Shows what was found in a text. `take` gets what somebody left ticked, as what goes into a person. */
 function askText(text, person, take) {
-  const area = h('textarea', { class: 'alc-in alc-pasted', rows: '6', placeholder: 'Paste the end of an email or an address here', 'aria-label': 'The text', dir: 'auto' }), list = h('div', { class: 'alc-found', role: 'group', 'aria-label': 'What was found' }), go = button('Fill in', () => { fill(); box.close(); }, 'solid');
+  const area = h('textarea', { class: 'alc-in alc-pasted', rows: '6', placeholder: 'Paste an email signature or address here', 'aria-label': 'The text', dir: 'auto' }), list = h('div', { class: 'alc-found', role: 'group', 'aria-label': 'What was found' }), go = button('Fill in', () => { fill(); box.close(); }, 'solid');
   area.value = text; let rows = [];
   const KIND = [['name', 'Name'], ['work.title', 'Job title'], ['work.company', 'Company'], ['work.department', 'Department'], ['tel', 'Phone'], ['mail', 'Email'], ['addr', 'Address'], ['web', 'Website'], ['note', 'Note']];
   const look = () => {
@@ -66,7 +66,7 @@ function askText(text, person, take) {
       tick.addEventListener('change', () => turn(tick.checked)); kind.addEventListener('change', () => { r.what = kind.value; r.label = ''; label.textContent = ''; turn(true); }); value.addEventListener('input', () => { r.value = value.value; turn(!!value.value.trim()); });
       return el;
     }));
-    if (area.value.trim() && !rows.length) list.append(h('p', { class: 'alc-dim' }, 'Nothing was found in it.'));
+    if (area.value.trim() && !rows.length) list.append(h('p', { class: 'alc-dim' }, 'No contact details found.'));
     go.disabled = !rows.some((r) => r.on);
   };
   const fill = () => {
@@ -83,7 +83,7 @@ function askText(text, person, take) {
     take(c);
   };
   area.addEventListener('input', look);
-  const box = dialog(text ? 'Is this right?' : 'Paste an address or signature', h('div', {}, h('p', {}, text ? 'This was found in what you pasted. Take out what you don’t want.' : 'You see what is found in it before anything is filled in.'), area, list), [button('Cancel', () => box.close()), go]);
+  const box = dialog(text ? 'Is this right?' : 'Paste an address or signature', h('div', {}, h('p', {}, text ? 'Found these details. Remove any you don’t want.' : 'You can review the details before they’re added.'), area, list), [button('Cancel', () => box.close()), go]);
   area.addEventListener('paste', () => setTimeout(look)); look(); (text ? go : area).focus();
 }
 
@@ -98,7 +98,7 @@ function compare(app, group) {
     const said = (p, k) => (k === 'note' ? [p.note].filter(Boolean) : k === 'labels' ? p.labels.map((l) => app.book.doc.labels.get(l)?.name).filter(Boolean) : k === 'nick' ? [p.name.nick].filter(Boolean) : p[k].map((x) => line(k, x) + (x.label ? `\n${x.label}` : '')));
     const rows = ['nick', 'work', 'tel', 'mail', 'chat', 'addr', 'web', 'date', 'rel', 'own', 'labels', 'note'].filter((k) => cols.some((p) => said(p, k).length)), values = (p, k) => (KINDS.includes(k) ? p[k].map((x) => C.same.valueKey(k, x.value)) : said(p, k)), alike = (a, b) => (a?.digits && b?.digits ? C.finding.sameNumber(a, b) : JSON.stringify(a) === JSON.stringify(b));
     const cell = (p, k, i, r) => { const others = people.filter((q) => q !== p).flatMap((q) => values(q, k)), mine = values(p, k); return h('div', { class: `alc-cell ${p === one ? 'one' : ''}`, style: `--c:${i + 2};--r:${r}`, role: 'cell' }, said(p, k).map((s, n) => { const [v, l] = [s.slice(0, s.lastIndexOf('\n') < 0 || !KINDS.includes(k) ? undefined : s.lastIndexOf('\n')), KINDS.includes(k) && s.includes('\n') ? s.slice(s.lastIndexOf('\n') + 1) : '']; return h('p', { dir: 'auto', class: p !== one && !others.some((o) => alike(o, mine[n])) ? 'only' : '' }, v, l && h('small', {}, l)); })); };
-    box.replaceChildren(h('header', { class: 'alc-comparehead' }, h('h1', { tabindex: '-1' }, 'Is this the same person?'), h('p', {}, group.why ? `They have ${group.why}. ` : '', 'Nothing gets lost when you join them, and you can undo it.')),
+    box.replaceChildren(h('header', { class: 'alc-comparehead' }, h('h1', { tabindex: '-1' }, 'Is this the same person?'), h('p', {}, group.why ? `They have ${group.why}. ` : '', 'Merging keeps all details, and you can undo it.')),
       h('div', { class: 'alc-side2', role: 'table', 'aria-label': 'Side by side', style: `--n:${cols.length}` },
         cols.map((p, i) => h('div', { class: `alc-cell head ${p === one ? 'one' : ''}`, style: `--c:${i + 2};--r:1`, role: 'columnheader' }, h('small', {}, p === one ? 'Together' : ' '), avatar(p, 'mid'), h('b', { dir: 'auto' }, F.nameOf(p) || 'No name'), people.length > 2 && p !== one && check('Join', on.has(p.id), (y) => { if (y) on.add(p.id); else on.delete(p.id); draw(); }))),
         rows.flatMap((k, r) => [h('div', { class: 'alc-cell what', style: `--c:1;--r:${r + 2}`, role: 'rowheader' }, k === 'nick' ? 'Nickname' : k === 'labels' ? 'Labels' : k === 'note' ? 'Note' : TITLE[k]), ...cols.map((p, i) => cell(p, k, i, r + 2))])),
@@ -115,22 +115,22 @@ function qr(p) {
   const { text, less } = C.given.forPhone(p), code = Scan.write(text, { level: Scan.parts.holds(6, 'M') > text.length + 2 ? 'M' : 'L', label: `QR code with ${F.nameOf(p)}` });
   if (!code) { toast('This is too much for a QR code'); return; }
   const pic = h('div', { class: 'alc-qr' }, code);
-  const box = dialog(F.nameOf(p) || 'QR code', h('div', { class: 'alc-qrbox' }, pic, h('p', {}, `Point the camera of a phone at it to add ${F.nameOf(p) || 'them'} there. ${less ? 'Only the most important numbers and addresses are in it. ' : ''}Notes and pictures are not in it.`)), [button('Close', () => box.close(), 'solid')]);
+  const box = dialog(F.nameOf(p) || 'QR code', h('div', { class: 'alc-qrbox' }, pic, h('p', {}, `Scan with a phone to add ${F.nameOf(p) || 'this contact'}. ${less ? 'Only the main numbers and addresses are included. ' : ''}Notes and photos aren’t included.`)), [button('Close', () => box.close(), 'solid')]);
 }
 
 // ---- cutting a picture -------------------------------------------------------------------------------------------------------------------------
 
 async function crop(file, take) {
   let image; const type = file.type || 'image/jpeg';
-  try { if (file.size > 60e6) throw 0; image = await createImageBitmap(file); } catch { toast('This picture can’t be read'); return; }
-  const V = 260, c = h('canvas', { width: V * 2, height: V * 2, class: 'alc-cut', tabindex: '0', role: 'img', 'aria-label': 'The part of the picture that is kept. Move it with the arrow keys.' }), g = c.getContext('2d'), least = Math.min(image.width, image.height);
+  try { if (file.size > 60e6) throw 0; image = await createImageBitmap(file); } catch { toast('This image can’t be read'); return; }
+  const V = 260, c = h('canvas', { width: V * 2, height: V * 2, class: 'alc-cut', tabindex: '0', role: 'img', 'aria-label': 'Crop area. Move it with the arrow keys.' }), g = c.getContext('2d'), least = Math.min(image.width, image.height);
   let side = least, x = (image.width - side) / 2, y = Math.max(0, (image.height - side) * 0.35);
   const draw = () => { x = Math.max(0, Math.min(image.width - side, x)); y = Math.max(0, Math.min(image.height - side, y)); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, V * 2, V * 2); g.drawImage(image, x, y, side, side, 0, 0, V * 2, V * 2); };
   const zoom = h('input', { type: 'range', min: '1', max: '5', step: '0.01', value: '1', 'aria-label': 'Closer' });
   zoom.addEventListener('input', () => { const mx = x + side / 2, my = y + side / 2; side = Math.max(24, least / +zoom.value); x = mx - side / 2; y = my - side / 2; draw(); });
   let from = null; c.addEventListener('pointerdown', (e) => { from = [e.clientX, e.clientY, x, y]; c.setPointerCapture(e.pointerId); }); c.addEventListener('pointermove', (e) => { if (!from) return; const k = side / c.clientWidth; x = from[2] - (e.clientX - from[0]) * k; y = from[3] - (e.clientY - from[1]) * k; draw(); }); for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, () => { from = null; });
   c.addEventListener('keydown', (e) => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { e.preventDefault(); x += d[0] * side / 20; y += d[1] * side / 20; draw(); } });
-  const box = dialog('Picture', h('div', { class: 'alc-cutbox' }, c, h('label', {}, h('span', {}, 'Closer'), zoom)), [button('Cancel', () => box.close()), button('Use it', async () => { const pic = await C.given.small({ type, data: new Uint8Array(await file.arrayBuffer()) }, { x, y, side }); box.close(); if (pic) take(pic); else toast('This picture can’t be read'); }, 'solid')]);
+  const box = dialog('Picture', h('div', { class: 'alc-cutbox' }, c, h('label', {}, h('span', {}, 'Closer'), zoom)), [button('Cancel', () => box.close()), button('Use it', async () => { const pic = await C.given.small({ type, data: new Uint8Array(await file.arrayBuffer()) }, { x, y, side }); box.close(); if (pic) take(pic); else toast('This image can’t be read'); }, 'solid')]);
   draw(); c.focus();
 }
 
@@ -139,7 +139,7 @@ async function crop(file, take) {
 function print(app, people, title) {
   let how = 'list';
   const pick = (v, w, about) => { const i = h('input', { type: 'radio', name: 'alc-how', value: v, checked: v === how }); i.addEventListener('change', () => { how = v; }); return h('label', { class: 'alc-tickline' }, i, h('span', {}, w, h('small', {}, about))); };
-  const box = dialog('Print', h('div', {}, h('p', {}, `${title}, ${count(people.length, 'person', 'people')}.`), h('div', { class: 'alc-hows' }, pick('list', 'As a list', 'One line for each, to keep by the phone'), pick('cards', 'As cards', 'Everything there is about each'), pick('addresses', 'Addresses only', 'To cut out for letters'))), [button('Cancel', () => box.close()), button('Print', () => { box.close(); paper(app, people, title, how); }, 'solid')]);
+  const box = dialog('Print', h('div', {}, h('p', {}, `${title}, ${count(people.length, 'person', 'people')}.`), h('div', { class: 'alc-hows' }, pick('list', 'As a list', 'One line per contact'), pick('cards', 'As cards', 'All details'), pick('addresses', 'Addresses only', 'Address labels'))), [button('Cancel', () => box.close()), button('Print', () => { box.close(); paper(app, people, title, how); }, 'solid')]);
 }
 function paper(app, people, title, how) {
   document.querySelector('.alc-print')?.remove();
@@ -148,7 +148,7 @@ function paper(app, people, title, how) {
   if (how !== 'addresses') out.append(h('h1', {}, title));
   if (how === 'list') out.append(h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Phone', 'Email', 'Address', 'Birthday'].map((s) => h('th', {}, s)))), h('tbody', {}, all.map(({ p }) => h('tr', {}, h('td', {}, h('b', {}, F.nameOf(p)), p.work[0]?.value.company && !F.isCompany(p) && h('small', {}, p.work[0].value.company)), h('td', {}, two(p.tel, (x) => C.ui.phoneSaid(x.value))), h('td', {}, two(p.mail)), h('td', {}, p.addr.map((a) => h('div', {}, F.addressLines(a.value).join(', ')))), h('td', {}, p.date.filter((d) => d.label === 'birthday').map((d) => dateSaid(d.value))))))));
   else if (how === 'cards') out.append(h('div', { class: 'cards' }, all.map(({ p }) => h('section', {}, h('div', { class: 'who' }, p.pics[0] && h('img', { src: C.ui.urlOf(p.pics[0]), alt: '' }), h('div', {}, h('b', {}, F.nameOf(p)), p.work[0] && h('div', {}, F.isCompany(p) ? '' : line('work', p.work[0])))), KINDS.filter((k) => k !== 'work').flatMap((k) => p[k].map((x) => h('p', {}, h('small', {}, upper(x.label || TITLE[k])), h('span', {}, line(k, x))))), p.note && h('p', {}, h('small', {}, 'Note'), h('span', {}, p.note))))));
-  else { const l = all.flatMap(({ p }) => p.addr.map((a) => [p, a])); if (!l.length) { toast('Nobody here has an address'); return; } out.append(h('div', { class: 'cards' }, l.map(([p, a]) => h('section', {}, [F.nameOf(p), ...F.addressLines(a.value)].map((s) => h('div', {}, s)))))); }
+  else { const l = all.flatMap(({ p }) => p.addr.map((a) => [p, a])); if (!l.length) { toast('No contacts with an address'); return; } out.append(h('div', { class: 'cards' }, l.map(([p, a]) => h('section', {}, [F.nameOf(p), ...F.addressLines(a.value)].map((s) => h('div', {}, s)))))); }
   document.body.append(out);
   const end = () => { out.remove(); removeEventListener('afterprint', end); };
   addEventListener('afterprint', end);

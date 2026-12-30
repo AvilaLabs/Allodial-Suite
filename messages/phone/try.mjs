@@ -224,7 +224,7 @@ all: try {
   await picture('2-add');
   await press('I got an invitation');
   await press('Name'); await type('Ben'); await noKeys();
-  await press('Letters of the invitation'); await type(letters.slice(0, 90)); await noKeys();
+  await press('Invitation code'); await type(letters.slice(0, 90)); await noKeys();
   await press('Add', 1500);
   await sees('half an invitation is told as such', PART); await picture('3-half');
   await press(letters.slice(0, 90)); sh('input keyevent MOVE_END'); await type(letters.slice(90)); await away('the rest of it takes that away', PART); await noKeys();
@@ -276,9 +276,9 @@ all: try {
   const keyboard = async () => { await list(); await press('Settings', 1000); await press(/^Keyboard/, 1000); };
   const ben1 = async () => { await list(); await press(/^Ben/, 1200); };
   const down = async (words) => { for (let i = 0; i < 6 && !find(words); i++) { sh('input swipe 540 1700 540 900 300'); await sleep(700); } };
-  await keyboard(); await down('Show the key over the finger');
-  await sees('the sign of money is ₿ until another one is chosen', /^(Money sign\n)?₿/);
-  await press(/^Money sign/, 800);
+  await keyboard(); await down('Pop-up on key press');
+  await sees('the sign of money is ₿ until another one is chosen', /^(Currency symbol\n)?₿/);
+  await press(/^Currency symbol/, 800);
   await ben1(); await press('Message', 1300); await fingers('signs');
   check('the chosen one takes its key', keys() && key('$') && !key('bitcoin sign'), board.map((k) => k.says).join(' '));
   await fingers('$', '$');
@@ -286,8 +286,8 @@ all: try {
   await holdKey('$');
   await sees('₿ is behind it', '$$₿');
   await empty('$$₿'); await noKeys();
-  await keyboard(); await down('Show the key over the finger'); for (let i = 0; i < 9 && !find(/^(Money sign\n)?₿/); i++) await press(/^Money sign/, 500);
-  await sees('and it can be put back', /^(Money sign\n)?₿/);
+  await keyboard(); await down('Pop-up on key press'); for (let i = 0; i < 9 && !find(/^(Currency symbol\n)?₿/); i++) await press(/^Currency symbol/, 500);
+  await sees('and it can be put back', /^(Currency symbol\n)?₿/);
   await ben1();
 
   console.log('\nWriting');
@@ -410,7 +410,7 @@ all: try {
   if (game) await say(`play|1|${game.id}|03`).catch((e) => check('the other one can move', false, e.message));
 
   console.log('\nIs it really Ben?');
-  await press('Check who it is', 1500);
+  await press('Verify', 1500);
   if (!find(/^Ask Ben/)) await press(/^Check that it's really Ben/, 1200);
   await picture('9-check');
   await press(/^Your question/, 900); await type('Is this your new number?'); await noKeys();
@@ -423,7 +423,7 @@ all: try {
   }
 
   console.log('\nWhat the keyboard learns');
-  const learned = async () => { await keyboard(); await press(/^What it has learned/, 1500); const s = screen().map((n) => n.says).join(' / '); await ben1(); return s; };
+  const learned = async () => { await keyboard(); await press(/^Learned words/, 1500); const s = screen().map((n) => n.says).join(' / '); await ben1(); return s; };
   const word = async (w) => { await press('Message', 1300); for (let i = 0; i < 3; i++) await fingers(...w, 'space'); await press(SEND, 1200); await noKeys(); };
   const gone = async (time) => { await plus(); await press('Disappearing messages', 900); await press(time, 900); await press('Back to the keyboard', 1200); await noKeys(); };
   await ben1();
@@ -435,9 +435,9 @@ all: try {
   knows = await learned();
   check('but not where messages disappear', /zorblat/i.test(knows) && !/quimbly/i.test(knows), knows);
   await gone('Off');
-  await keyboard(); await picture('11-keyboard'); await press(/^What it has learned/, 1500); await picture('12-learned');
-  await down('Delete all of it'); await press('Delete all of it', 1200); await press('Delete', 1500);
-  check('all of it can be deleted', !find(/zorblat/i) && find(/^(What it has learned|Words you use)/));
+  await keyboard(); await picture('11-keyboard'); await press(/^Learned words/, 1500); await picture('12-learned');
+  await down('Delete all'); await press('Delete all', 1200); await press('Delete', 1500);
+  check('all of it can be deleted', !find(/zorblat/i) && find(/^(Learned words|Words you use)/));
   await keyboard(); await press(/^The phone's own/, 900); await ben1(); await press('Message', 1800);
   check('whoever wants the one of the phone gets it', theirs() && !keys());
   await back(900); await keyboard(); await press(/^Allodial/, 900);
@@ -461,7 +461,7 @@ all: try {
   await press('Send', 1200); await noKeys();
   await sees('it stands here', /(^|\. )You: Rent 20₿/);
   await plus();
-  check('nothing is offered that takes another person', !['Games', 'Send with an effect', 'Check who it is'].some((s) => find(s)));
+  check('nothing is offered that takes another person', !['Games', 'Send with an effect', 'Verify'].some((s) => find(s)));
   await press('Photos and videos', 1500); await press(/^Photo, /, 1200);
   await press('Add a message', 1200); await type('The meter'); await press('Send', 2500); await noKeys();
   await sees('a photo with words is one note', /(^|\. )You: Photo\. The meter/);
@@ -539,7 +539,7 @@ all: try {
   // The tool that reads the screen writes down what it sees. That isn't the app.
   const log = sh('logcat -d').split('\n').filter((l) => !l.includes('AccessibilityNodeInfoDumper')).join('\n');
   check('it never crashed', !new RegExp(`FATAL EXCEPTION[\\s\\S]{0,200}${APP}|ANR in ${APP}`).test(log), /FATAL EXCEPTION[\s\S]{0,900}/.exec(log)?.[0]);
-  check('and wrote no words of anybody into the log', !/half a thought|See you at eight/.test(log));
+  check('and wrote no words of anyone into the log', !/half a thought|See you at eight/.test(log));
 } catch (e) {
   check('it went through', false, e.stack);
 } finally {

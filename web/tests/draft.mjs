@@ -10,7 +10,7 @@ await live('draft', 7431, async (w) => {
   await count(A); await a.js(`(async()=>{const t='Beginning\\n'+Array.from({length:900},()=>'The hedge is ours. '+Array.from({length:30},()=>Math.random().toString(36).slice(2,8)).join(' ')).join('\\n');const b=await Docs.imports.txt(new TextEncoder().encode(t));putBeside('doc','Large.aldoc',b,null)})()`); await a.safe();
   await open(a, 'Large'); await a.js(`Object.defineProperty(cur(${F('Large')}),'size',{value:5e6,configurable:true}),1`);
   await a.key('Home', 2); await a.type('Apricot '); await w.until('it says that it isn’t saved', async () => (await says(a)) === 'Not saved yet', 3000); await a.shot('draft-owed');
-  await w.until('and then that there is a draft', async () => (await says(a)) === 'Draft kept on this computer', 12000); await a.shot('draft-kept');
+  await w.until('and then that there is a draft', async () => (await says(a)) === 'Draft saved on this computer', 12000); await a.shot('draft-kept');
   const first = await count(A); await a.type('Bramble '); await sleep(4500); await a.type('Cherry '); await sleep(4500); const more = await count(A);
   w.check('later ones only write what is new', more > 0 && more < first * 0.8, [first, more]); console.log('written', first, more);
   w.check('nothing of it is saved in Drive', !(await words(a, 'Large')).includes('Apricot'));
@@ -23,7 +23,7 @@ await live('draft', 7431, async (w) => {
   await open(b, 'Large'); await b.key('End', 2); await b.type(' Walnut'); await b.js(`document.querySelector('dialog.viewer').leave(true)`); await b.safe();
   A = await w.browser(A.prof); a = await A.window(); await a.ready();
   await w.until('after the crash the words are back', async () => { const t = await words(a, 'Large'); return ['Apricot', 'Bramble', 'Cherry'].every((x) => t.includes(x)); }); await a.shot('draft-back');
-  await w.until('it says so', () => a.js(`document.querySelector('#toasts').textContent.includes('What you last wrote in Large is back')`), 5000);
+  await w.until('it says so', () => a.js(`document.querySelector('#toasts').textContent.includes('Restored your last changes in Large')`), 5000);
   for (const [n, p] of [['here', a], ['there', b]]) await w.until(`and what the other one wrote as well, ${n}`, async () => { const t = await words(p, 'Large'); return ['Apricot', 'Cherry', 'Walnut'].every((x) => t.split(x).length === 2); });
   w.check('it is one file', (await a.names()).join() === 'Large.aldoc' && await a.js(`!${F('Large')}.clash&&!${F('Large')}.apart`), await a.names());
   await a.safe(); await w.until('the draft is gone', async () => (await stored(A)) === '0 0', 5000);

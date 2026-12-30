@@ -24,7 +24,7 @@
   /** Asks before something that isn't saved goes away. */
   function leave(then) {
     if (kept) return then();
-    const box = h('dialog', { class: 'box' }, h('h2', {}, 'It isn’t saved'), h('p', {}, 'What you wrote is only in this window.'), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { box.close(); then(); } }, 'Go on without it'), h('button', { class: 'solid', onclick: async () => { box.close(); await save(); if (kept) then(); } }, 'Save')));
+    const box = h('dialog', { class: 'box' }, h('h2', {}, 'Not saved'), h('p', {}, 'Your changes are only in this window.'), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { box.close(); then(); } }, 'Continue without saving'), h('button', { class: 'solid', onclick: async () => { box.close(); await save(); if (kept) then(); } }, 'Save')));
     box.addEventListener('close', () => box.remove());
     document.body.append(box);
     box.showModal();
@@ -57,7 +57,7 @@
       await show(await D.imports[kind](b, n, { left }), n);
       kept = false; state();
       if (left.length) {
-        const box = h('dialog', { class: 'box' }, h('h2', {}, 'Not everything came along'), h('p', {}, 'Your file has these things, and Docs leaves them out or shows them in another way. The file itself is as it was.'), h('ul', { class: 'docs-left' }, left.map((t) => h('li', {}, t))), h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.close() }, 'All right')));
+        const box = h('dialog', { class: 'box' }, h('h2', {}, 'Some things didn’t import'), h('p', {}, 'Docs can’t show these exactly as they were in your file. The original file is unchanged.'), h('ul', { class: 'docs-left' }, left.map((t) => h('li', {}, t))), h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.close() }, 'All right')));
         box.addEventListener('close', () => { box.remove(); shown?.editor.focus(); });
         document.body.append(box);
         box.showModal();
@@ -76,7 +76,7 @@ This is a made-up document to try things out with. Write in it, change it, or op
 
 ## What we want
 
-The courtyard behind the house has been gravel for years. Four families look down on it, and nobody goes there. With **about forty square metres** and *six hours of sun* in summer, there is room for more than a place to keep bicycles[^1].
+The courtyard behind the house has been gravel for years. Four families look down on it, and no one goes there. With **about forty square metres** and *six hours of sun* in summer, there is room for more than a place to keep bicycles[^1].
 
 - Beds along the south wall, for herbs and tomatoes
 - One tree that stays small
@@ -93,14 +93,14 @@ The courtyard behind the house has been gravel for years. Four families look dow
 | The tree | 85 | all of us |
 | Table and benches, used | 150 | Emil |
 
-That is 705 together, or about 176 for each family. The soil comes by lorry, so somebody has to be there to open the gate.
+That is 705 together, or about 176 for each family. The soil comes by lorry, so someone has to be there to open the gate.
 
 ## Before the first day
 
 - [x] Ask the owner
 - [x] Look where the water pipe runs
 - [ ] Order the soil
-- [ ] Find somebody with a van
+- [ ] Find someone with a van
 
 > The best time to plant a tree was twenty years ago. The second best is a Saturday when everyone is home.
 

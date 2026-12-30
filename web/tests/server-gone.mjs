@@ -18,14 +18,14 @@ await live('server-gone', 7480, async (w) => {
     await a.js(`go('storage')`); await a.click(a.text('Save to a server')); await a.click(a.text('Use my own server', 'dialog')); await connect(a, code); await w.until('it connects', async () => /Connected to/.test(await box(a))); await a.click(a.text('Move them', 'dialog'));
     await w.until('the files are on the server', () => a.js(`!!S.place.server&&S.place.at===S.place.notes&&S.safe&&S.online`), 60000);
     const before = here().length; w.check('the copies are still here', before >= 14, before);
-    w.check('nobody offers to give up a server that answers', !/gone for good/.test(await menu(a)));
-    const r = await a.js(`real.storage('gone',S.place.at).then(()=>'given up',(e)=>e.message)`); w.check('and the app doesn’t either', /answers, so it isn’t gone/.test(r) && await a.js(`!!S.place.server`), r);
+    w.check('no one offers to give up a server that answers', !/permanently gone/.test(await menu(a)));
+    const r = await a.js(`real.storage('gone',S.place.at).then(()=>'given up',(e)=>e.message)`); w.check('and the app doesn’t either', /is online, so nothing was changed/.test(r) && await a.js(`!!S.place.server`), r);
 
     // whoever moves to a server keeps everything here too, until they say otherwise
     w.check('it is all kept here too', /Keep everything on this computer too/.test(await menu(a)) && !/Remove the copies/.test(await menu(a))); await a.js(`real.storage('near',false)`); await w.until('not any more', () => a.js(`S.place.near===false`));
     // one piece is damaged at the server, so its copy has to stay
     const there = pieces(`${w.dir}/first/places/${readdirSync(w.dir + '/first/places')[0]}/pieces`), bad = there.find((f) => statSync(f).size < 100000); truncateSync(bad, 5000);
-    await pick(a, 'Remove the copies on this computer'); w.check('it says what that means', /only open here with a connection/.test(await box(a)) && /has shown that it has the same/.test(await box(a)), await box(a)); await a.shot('server-free');
+    await pick(a, 'Remove the copies on this computer'); w.check('it says what that means', /need a connection to open them here/.test(await box(a)) && /checked against the server/.test(await box(a)), await box(a)); await a.shot('server-free');
     await a.click(a.text('Cancel', 'dialog')); await sleep(500); w.check('a no is a no', here().length === before, here().length);
     await a.add([['Waiting.bin', 9000000]]); w.check('not while something is on its way', /Not everything is on the server yet/.test(await a.js(`real.storage('free').then(()=>'',(e)=>e.message)`)) && here().length >= before); await a.safe(60000); await a.js(`go('storage')`);
     await pick(a, 'Remove the copies on this computer'); await a.click(a.text('Remove them', 'dialog')); const kept = () => here().some((f) => f.endsWith(bad.split('/').at(-1))); await w.until('the copies are gone', async () => here().length <= 5, 30000); w.check('but not the one that is damaged there', kept(), here().length); const few = here().length; await sleep(300); await a.shot('server-freed');
@@ -34,17 +34,17 @@ await live('server-gone', 7480, async (w) => {
 
     // the server never comes back
     await one.kill(); await w.until('it can’t be reached', async () => /can’t be reached/.test(await foot(a)), 60000);
-    await pick(a, 'The server is gone for good'); await w.until('it says what is lost', async () => /were only on the server and can’t be opened after this/.test(await box(a)) && /and \d+ more/.test(await box(a))); await a.shot('server-gone-ask');
+    await pick(a, 'The server is permanently gone'); await w.until('it says what is lost', async () => /were only on the server and can’t be opened after this/.test(await box(a)) && /and \d+ more/.test(await box(a))); await a.shot('server-gone-ask');
     await a.click(a.text('Cancel', 'dialog')); await sleep(500); w.check('a no changes nothing', await a.js(`!!S.place.server`));
-    one = await serve(); await pick(a, 'The server is gone for good').catch(() => {}); if (/gone for good/.test(await box(a))) { await w.until('it has looked', async () => /only on the server/.test(await box(a))); await a.click(a.text('It’s gone for good', 'dialog')); await w.until('it answers after all', async () => /answers, so it isn’t gone/.test(await box(a)), 40000); await a.click(a.text('Cancel', 'dialog')); }
+    one = await serve(); await pick(a, 'The server is permanently gone').catch(() => {}); if (/permanently gone/.test(await box(a))) { await w.until('it has looked', async () => /only on the server/.test(await box(a))); await a.click(a.text('It’s permanently gone', 'dialog')); await w.until('it answers after all', async () => /is online, so nothing was changed/.test(await box(a)), 40000); await a.click(a.text('Cancel', 'dialog')); }
     w.check('so nothing was given up', await a.js(`!!S.place.server`)); await a.safe(60000); await a.js(`go('storage')`);
     // keep all but a few of them here again, by opening them
     await a.js(`real.storage('near',true)`); const missing = () => { const all = new Set(here().map((f) => f.split('/').at(-1))); return pieces(`${w.dir}/first/places/${readdirSync(w.dir + '/first/places')[0]}/pieces`).filter((f) => !all.has(f.split('/').at(-1))); };
     await w.until('everything is here again', async () => !missing().length, 60000); await a.js(`real.storage('near',false)`); await a.add([['Only there.bin', 3000000]]); await a.safe(60000);
     await one.kill(); await w.until('it can’t be reached again', async () => /can’t be reached/.test(await foot(a)), 60000); await a.js(`go('storage')`);
-    await pick(a, 'The server is gone for good'); await w.until('now it is only one or two', async () => /files? (was|were) only on the server/.test(await box(a)) && /Only there\.bin/.test(await box(a)) && !/more/.test(await a.js(`$('.lost').textContent`))); await a.shot('server-gone-few');
-    await a.click(a.text('It’s gone for good', 'dialog')); await w.until('the files go on here', () => a.js(`!S.place.server&&S.place.at===S.place.notes&&S.online`), 60000); await sleep(500); await a.shot('server-gone');
-    w.check('they open', await textOf(a, '7.txt') === 'number 7' && await textOf(a, 'One.txt') === 'secret words here'); await a.js(`go('files')`); await sleep(300); w.check('what is lost stays in the list, so that somebody can tell', (await a.names()).includes('Only there.bin'));
+    await pick(a, 'The server is permanently gone'); await w.until('now it is only one or two', async () => /files? (was|were) only on the server/.test(await box(a)) && /Only there\.bin/.test(await box(a)) && !/more/.test(await a.js(`$('.lost').textContent`))); await a.shot('server-gone-few');
+    await a.click(a.text('It’s permanently gone', 'dialog')); await w.until('the files go on here', () => a.js(`!S.place.server&&S.place.at===S.place.notes&&S.online`), 60000); await sleep(500); await a.shot('server-gone');
+    w.check('they open', await textOf(a, '7.txt') === 'number 7' && await textOf(a, 'One.txt') === 'secret words here'); await a.js(`go('files')`); await sleep(300); w.check('what is lost stays in the list, so that someone can tell', (await a.names()).includes('Only there.bin'));
     await a.js(`go('storage')`); await a.add([['After.txt', 'after it']]); await w.until('it says what is missing, and the new file is kept', () => a.js(`/(isn|aren)’t whole/.test($('#foot').textContent)&&[...S.files.values()].every((f)=>f.sync.state==='safe')&&[...S.files.values()].some((f)=>cur(f).name==='After.txt')`));
     await w.stop(); await w.start(); await a.load(); await a.ready(); w.check('also after a new start', await textOf(a, 'After.txt') === 'after it' && await a.js(`!S.place.server`));
     void toast; void at;

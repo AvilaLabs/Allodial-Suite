@@ -16,6 +16,7 @@ The page, the engine and the host are all inside the app. There is no open port,
   one, as on the desktop (section 12 there).
 - **The bodies of requests.** WebView doesn't show an app what a request carries, so the worker puts it in a header (`web/phone/send.js`). Large
   files go through in pieces of 1 MB and never as one long text.
+- **Large letters.** If letters are set larger in Android, the whole page is enlarged, as far as it can be while it stays at least 320 wide.
 - **What only an app can do.** The app gives the page one end of a message channel when it has loaded, and only to that address. Choosing where
   to save, the camera, printing, the lock and the icons go through it as short messages, which `MainActivity.heard` lists. There is no
   JavaScript interface that a page could look for.
@@ -55,8 +56,8 @@ app it can't.
 
 ## 3. Your key
 
-On the first start you can create an Allodial Key, sign in with another device where Drive is open, type the words of a key you have, or look around
-with test words that everybody knows. The Allodial Key app and a signing device can't be used on a phone yet.
+On the first start you can create an Allodial Key, sign in with another device where Drive is open, type the words of a key you have, or try a
+demo that anyone can open. The Allodial Key app and a signing device can't be used on a phone yet.
 
 Signing in with another device takes no words. The two read a code from each other's screen, and [STORAGE.md](STORAGE.md) has the protocol in
 section 2. It works the other way round too, so a phone can add a laptop. Whoever holds the phone while Drive is open can do that, since the app doesn't

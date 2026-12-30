@@ -23,7 +23,7 @@ addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLow
 /** Asks first if something would be lost. */
 function leave(go) {
   if (!dirty) { go(); return; }
-  const box = ui.dialog('Leave this one?', h('p', {}, 'What you have changed isn’t saved to your computer yet.'), [button('Stay', () => box.close()), button('Leave it', () => { box.close(); go(); }, 'solid')]);
+  const box = ui.dialog('Leave this one?', h('p', {}, 'Your changes aren’t saved to your computer yet.'), [button('Stay', () => box.close()), button('Leave it', () => { box.close(); go(); }, 'solid')]);
 }
 async function read(f) {
   const end = /\.(\w+)$/.exec(f.name)?.[1].toLowerCase(), title = f.name.replace(/\.\w+$/, '');
@@ -33,7 +33,7 @@ async function read(f) {
     const left = [], own = end === 'alsheet' ? bytes : text ? await Sheets.readCsv(bytes, f.name, o) : await (Sheets.imports[end] || Sheets.imports.csv)(bytes, f.name, { left });
     Sheets.readFile(own); // says what is wrong before the open sheet is gone
     await show(own, title);
-    if (left.length) { const box = ui.dialog('Not everything came along', [h('p', {}, 'These things in the file are missing here or work differently. The file itself isn’t changed.'), h('ul', { class: 'als-left' }, left.map((t) => h('li', {}, t[0].toUpperCase() + t.slice(1))))], [button('Close', () => box.close(), 'solid')]); }
+    if (left.length) { const box = ui.dialog('Some things didn’t import', [h('p', {}, 'These are missing or work differently here. The original file is unchanged.'), h('ul', { class: 'als-left' }, left.map((t) => h('li', {}, t[0].toUpperCase() + t.slice(1))))], [button('Close', () => box.close(), 'solid')]); }
   } catch (e) { ui.toast(`${f.name} can’t be opened. ${e.message}`); }
 }
 async function show(bytes, title) {
@@ -46,7 +46,7 @@ async function show(bytes, title) {
   await now.program.ready;
 }
 function saving(near) {
-  ui.menu(near, [['As an Allodial sheet', () => save('alsheet'), { keys: '.alsheet' }], ['For Excel', () => save('xlsx'), { keys: '.xlsx' }], ['This sheet as text', () => save('csv'), { keys: '.csv' }]], { right: true });
+  ui.menu(near, [['As an Allodial sheet', () => save('alsheet'), { keys: '.alsheet' }], ['For Excel', () => save('xlsx'), { keys: '.xlsx' }], ['This sheet as CSV', () => save('csv'), { keys: '.csv' }]], { right: true });
 }
 async function save(end) {
   const { view } = now.program.sheet;

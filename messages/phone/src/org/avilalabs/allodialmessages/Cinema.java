@@ -61,7 +61,7 @@ final class Cinema extends FrameLayout implements Layer {
         };
         film.failed = () -> {
             close();
-            on.tell("This phone can't play this video. You can save it and open it in another app.");
+            on.tell("This phone can't play this video. Save it and open it in another app.");
         };
         addView(film, new LayoutParams(1, 1));
         top = Look.row(on);
@@ -250,7 +250,7 @@ final class Cinema extends FrameLayout implements Layer {
         Bar() {
             super(on);
             words.setFontFeatureSettings("tnum");
-            setContentDescription("Place in the video");
+            setContentDescription("Position in the video");
         }
 
         private float room() { return words.measureText("00:00") + Look.dp(on, 10); }

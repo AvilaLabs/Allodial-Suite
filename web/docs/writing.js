@@ -68,7 +68,7 @@
       this.b.write?.setAttribute('aria-pressed', String(on));
       this.stale = true; this.soon();
       ed.focus();
-      ed.tell('spoken', on ? 'Writing mode. Escape leaves it.' : 'Writing mode is off');
+      ed.tell('spoken', on ? 'Writing mode. Press Esc to exit.' : 'Writing mode is off');
     },
     /** The whole screen, where that is allowed. Where it isn't, the text still fills the window. */
     async fullScreen() {
@@ -107,7 +107,7 @@
 
     makeStrip() {
       const b = (name, label, act, k, o = {}) => h('button', { type: 'button', 'data-do': name, 'aria-label': label, title: k ? `${label}  ${key(k)}` : label, onclick: (e) => act(e.currentTarget), ...o }, pic(name));
-      const strip = h('div', { class: 'docs-strip', role: 'toolbar', 'aria-label': 'Writing mode' }, this.addCard && b('pin', 'Note beside the text', () => this.addCard(), 'Ctrl+Alt+N'), b('letters', 'How it looks', (e) => this.writePanel(e), '', { 'aria-haspopup': 'true', 'aria-expanded': 'false' }), b('leave', 'Leave the writing mode', () => this.write(false), 'Esc'));
+      const strip = h('div', { class: 'docs-strip', role: 'toolbar', 'aria-label': 'Writing mode' }, this.addCard && b('pin', 'Side note', () => this.addCard(), 'Ctrl+Alt+N'), b('letters', 'How it looks', (e) => this.writePanel(e), '', { 'aria-haspopup': 'true', 'aria-expanded': 'false' }), b('leave', 'Exit writing mode', () => this.write(false), 'Esc'));
       strip.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
       strip.addEventListener('keydown', (e) => { const all = [...strip.children], i = all.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1 }[e.key]; if (to !== undefined && i >= 0) { e.preventDefault(); all[(to + all.length) % all.length].focus(); } });
       return strip;
@@ -127,7 +127,7 @@
       const says = h('b', { 'aria-live': 'polite' }), step = (d) => { const i = SIZES.indexOf(this.writeAs.size) + d; if (SIZES[i]) this.writeLook({ size: SIZES[i] }); show(); }, less = h('button', { type: 'button', 'aria-label': 'Smaller text', onclick: () => step(-1) }, 'A'), larger = h('button', { type: 'button', class: 'large', 'aria-label': 'Larger text', onclick: () => step(1) }, 'A');
       const show = () => { const i = SIZES.indexOf(this.writeAs.size); says.textContent = `${Math.round(this.writeAs.size * 100)}%`; less.disabled = !i; larger.disabled = i === SIZES.length - 1; };
       show();
-      this.pop(near, h('div', { class: 'docs-writes' }, row('Text size', h('div', { class: 'docs-steps' }, less, says, larger)), row('Length of lines', pick('column')), row('Typeface', pick('face')), row('Colors', pick('tone')), row('Show clearly', pick('dim')), turn('Keep the line in the middle', 'middle'), turn('Show the number of words', 'count')), { end: true });
+      this.pop(near, h('div', { class: 'docs-writes' }, row('Text size', h('div', { class: 'docs-steps' }, less, says, larger)), row('Line length', pick('column')), row('Typeface', pick('face')), row('Colors', pick('tone')), row('Focus', pick('dim')), turn('Keep current line centered', 'middle'), turn('Show word count', 'count')), { end: true });
     },
 
     // ---- dimming ----------------------------------------------------------------------------------------------------------------------

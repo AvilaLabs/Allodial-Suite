@@ -43,8 +43,8 @@ public abstract class Allow extends Activity {
     private static String does(String app) {
         return switch (app) {
             case Kin.DRIVE -> "With that it can open and change your files in Drive, and share as you. It can't read your messages.";
-            case Kin.PAY -> "With that it can spend what you have in Pay, and talk to people as you there. It can't open your files or read your messages.";
-            default -> "With that it can write and answer as you in Messages. It can't open your files.";
+            case Kin.PAY -> "With that it can spend your money in Pay, and talk to people as you there. It can't open your files or read your messages.";
+            default -> "With that it can send messages as you in Messages. It can't open your files.";
         };
     }
 
@@ -98,7 +98,7 @@ public abstract class Allow extends Activity {
         text(c, "The 12 words aren't on this phone, and nobody has to type them.", 15.5f, MID, 10);
         if (too && Same.shown(this)) {
             people = new Switch(this);
-            people.setText("Both show the same people");
+            people.setText("Sync contacts");
             people.setTextSize(15.5f);
             people.setTextColor(INK);
             people.setChecked(true);

@@ -62,7 +62,7 @@ has('share', '=PIVOT($A$1:$C$5,"[Who]",,"sum [Hours] % of all")', (g) => near(g.
 has('PERCENTOF', '=GROUPBY($B$2:$B$5,$C$2:$C$5,PERCENTOF,0,0)', (g) => near(g.find((l) => l[0] === 'Bo')?.[1], 0.5));
 has('filter', '=PIVOT($A$1:$C$5,"[Who]",,"sum [Hours]","[Who] = ""Ann""")', (g) => g.flat().includes(10) && !g.flat().includes('Bo'));
 has('by year', '=PIVOT($A$1:$C$5,"[Date] year",,"count [Hours]")', (g) => g.some((l) => String(l[0]) === '2026' && l[1] === 3));
-has('a field that isn’t there', '=PIVOT($A$1:$C$5,"[Nobody]",,"sum [Hours]")', (g) => String(g[0][0])[0] === '#');
+has('a field that isn’t there', '=PIVOT($A$1:$C$5,"[No one]",,"sum [Hours]")', (g) => String(g[0][0])[0] === '#');
 
 // What is written is what is read, over random choices.
 const name = () => ['Region', 'A ]b', 'Say "x"', 'Date', 'Amount', 'a; b', '[x'][R(7)], some = (k, f) => Array.from({ length: R(k) }, f), parts = Object.keys(S.PIVOT_PARTS), hows = Object.keys(S.PIVOT_TOTALS), ways = Object.keys(S.PIVOT_SHOWN);

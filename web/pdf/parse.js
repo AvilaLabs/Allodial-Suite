@@ -136,7 +136,7 @@ class Reader {
     if (c === 91) {
       this.at++;
       const out = [];
-      if (deep > MOST.depth) throw new Trouble('Its parts lie too deep in each other.');
+      if (deep > MOST.depth) throw new Trouble('This file’s structure is too complex.');
       for (;;) {
         const x = this.next(deep + 1);
         if (x === END) break;
@@ -148,7 +148,7 @@ class Reader {
     if (c === 60) {
       this.at += 2;
       const d = new Dict(this.doc);
-      if (deep > MOST.depth) throw new Trouble('Its parts lie too deep in each other.');
+      if (deep > MOST.depth) throw new Trouble('This file’s structure is too complex.');
       for (;;) {
         const k = this.next(deep + 1);
         if (k === END) break;
@@ -192,7 +192,7 @@ class Doc {
     if (this.trailer) this.unlock();
     if (!this.trailer || !this.good()) this.repair();
     this.password = null;
-    if (!this.root) throw new Trouble('Nothing in this file can be read any more.', 'broken');
+    if (!this.root) throw new Trouble('This file can’t be read.', 'broken');
   }
   get root() { const r = this.trailer?.get('Root'); return r instanceof Dict ? r : null; }
   good() { try { const p = this.root?.get('Pages'); return p instanceof Dict && (p.has('Kids') || p.has('Type')); } catch { return false; } }

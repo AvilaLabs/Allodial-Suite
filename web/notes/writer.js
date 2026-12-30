@@ -18,7 +18,7 @@
     constructor(w, q) {
       Object.assign(this, { w, hits: [], hit: null });
       const act = (name, label, f, keys) => D.knob(name, label, f, { keys: key(keys) });
-      this.input = h('input', { type: 'text', value: q, placeholder: 'Find in this note', 'aria-label': 'Find in this note', spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'search', maxlength: 200, oninput: () => { this.hit = null; this.look(); this.nearest(); } });
+      this.input = h('input', { type: 'text', value: q, placeholder: 'Find in note', 'aria-label': 'Find in note', spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'search', maxlength: 200, oninput: () => { this.hit = null; this.look(); this.nearest(); } });
       this.says = h('span', { 'aria-live': 'polite' });
       this.bar = h('div', { class: 'nt-seek', role: 'search' }, D.pic('search'), this.input, this.says, this.up = act('up', 'Previous', () => this.step(-1), 'Shift+Enter'), this.down = act('down', 'Next', () => this.step(1), 'Enter'), act('close', 'Close', () => this.close(true), 'Escape'));
       this.bar.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // the cursor stays where it is
@@ -130,10 +130,10 @@
       this.chips = h('div', { class: 'nt-chips' });
       this.scroll = h('div', { class: 'nt-in' }, this.pics, this.title, this.text, this.chips);
       const look = (k, name, label, keys) => b(name, label, () => this.look(k), keys, { 'aria-pressed': 'false' }), kind = (is, name, label, keys) => b(name, label, () => this.kind(is), keys, { 'aria-pressed': 'false' });
-      this.format = ro ? null : h('div', { class: 'nt-format', role: 'toolbar', 'aria-label': 'Text', hidden: !app.prefs.format }, look('b', 'bold', 'Bold', 'Ctrl+B'), look('i', 'italic', 'Italic', 'Ctrl+I'), look('u', 'underline', 'Underline', 'Ctrl+U'), look('s', 'strike', 'Strike through', 'Ctrl+Shift+X'), h('i'), kind('h1', 'h1', 'Heading', 'Ctrl+Alt+1'), kind('h2', 'h2', 'Small heading', 'Ctrl+Alt+2'), h('i'), kind('bullet', 'bullet', 'Bulleted list', 'Ctrl+Shift+8'), kind('number', 'number', 'Numbered list', 'Ctrl+Shift+7'), h('i'), b('link', 'Link', () => this.askLink(), 'Ctrl+K'));
+      this.format = ro ? null : h('div', { class: 'nt-format', role: 'toolbar', 'aria-label': 'Text', hidden: !app.prefs.format }, look('b', 'bold', 'Bold', 'Ctrl+B'), look('i', 'italic', 'Italic', 'Ctrl+I'), look('u', 'underline', 'Underline', 'Ctrl+U'), look('s', 'strike', 'Strikethrough', 'Ctrl+Shift+X'), h('i'), kind('h1', 'h1', 'Heading', 'Ctrl+Alt+1'), kind('h2', 'h2', 'Small heading', 'Ctrl+Alt+2'), h('i'), kind('bullet', 'bullet', 'Bulleted list', 'Ctrl+Shift+8'), kind('number', 'number', 'Numbered list', 'Ctrl+Shift+7'), h('i'), b('link', 'Link', () => this.askLink(), 'Ctrl+K'));
       this.when = h('span', { class: 'nt-when' });
       const one = () => [this.id], shut = h('button', { type: 'button', class: 'quiet nt-shut', onclick: () => this.close() }, 'Close');
-      this.foot = h('div', { class: 'nt-foot', role: 'toolbar', 'aria-label': 'Note' }, ro ? (n.gone && !app.readonly ? [h('button', { type: 'button', class: 'quiet edge', onclick: () => { app.back([this.id]); this.close(); } }, 'Put back'), h('button', { type: 'button', class: 'quiet', onclick: () => app.forGood([this.id]) }, 'Delete for good')] : []).concat(b('search', 'Find in this note', () => this.find(), 'Ctrl+F')) : [
+      this.foot = h('div', { class: 'nt-foot', role: 'toolbar', 'aria-label': 'Note' }, ro ? (n.gone && !app.readonly ? [h('button', { type: 'button', class: 'quiet edge', onclick: () => { app.back([this.id]); this.close(); } }, 'Restore'), h('button', { type: 'button', class: 'quiet', onclick: () => app.forGood([this.id]) }, 'Delete permanently')] : []).concat(b('search', 'Find in note', () => this.find(), 'Ctrl+F')) : [
         kind('check', 'check', 'Checklist', 'Ctrl+Shift+9'), b('text', 'Text', () => this.toggleFormat(), '', { 'aria-pressed': String(!!app.prefs.format) }), b('picture', 'Add a picture', () => app.choosePics((files) => this.addPics(files))), b('draw', 'Draw', () => this.draw()), h('i'),
         D.touch() ? null : b('remind', 'Remind me', (e) => app.remindMenu(one(), e.currentTarget), '', menu), b('colour', 'Color', (e) => app.colourMenu(one(), e.currentTarget), '', menu), b('label', 'Labels', (e) => app.labelMenu(one(), e.currentTarget), '', menu), b('more', 'More', (e) => app.noteMenu(one(), e.currentTarget, this), '', menu)], this.when, D.touch() ? null : shut);
       // With fingers the way back and what is done to the whole note stand on top, and what is done to the text stands at the bottom.
@@ -233,7 +233,7 @@
       if (!out) return;
       this.pending = null;
       const { body } = this.note, grown = out.body !== body && length(out.body.flatMap((l) => l.runs)) > FULL && length(out.body.flatMap((l) => l.runs)) > length(body.flatMap((l) => l.runs));
-      if (grown) { this.app.say('This note is full. Begin another one'); return this.show(); }
+      if (grown) { this.app.say('This note is full. Start another one'); return this.show(); }
       if (out.body === body) { this.sel = out.sel; this.show(o); this.follow(); return; }
       this.set({ body: out.body }, { how, sel: out.sel, ...o });
       this.follow();
@@ -270,7 +270,7 @@
       const all = n.media.filter(D.seen);
       if (this.shownPics === n.media) return;
       this.shownPics = n.media;
-      this.pics.replaceChildren(...all.map((m) => h('div', { class: 'nt-one' }, h('button', { type: 'button', class: 'nt-see', 'aria-label': m.draw ? 'Open the drawing' : `Open the picture${m.alt ? `, ${m.alt}` : ''}`, onclick: () => (m.draw ? this.draw(m.draw) : this.app.seePic(this, m)) }, D.media(m, this.app.url)), this.readonly ? null : D.knob('close', m.draw ? 'Remove the drawing' : 'Remove the picture', () => { this.set({ media: this.note.media.filter((x) => F.thingId(x) !== F.thingId(m)) }); this.goOn(); }))));
+      this.pics.replaceChildren(...all.map((m) => h('div', { class: 'nt-one' }, h('button', { type: 'button', class: 'nt-see', 'aria-label': m.draw ? 'Open drawing' : `Open the picture${m.alt ? `, ${m.alt}` : ''}`, onclick: () => (m.draw ? this.draw(m.draw) : this.app.seePic(this, m)) }, D.media(m, this.app.url)), this.readonly ? null : D.knob('close', m.draw ? 'Remove the drawing' : 'Remove the picture', () => { this.set({ media: this.note.media.filter((x) => F.thingId(x) !== F.thingId(m)) }); this.goOn(); }))));
       this.pics.hidden = !all.length;
       this.pics.dataset.n = Math.min(all.length, 3);
     }
@@ -347,7 +347,7 @@
       const l = E.get(this.body, this.sel.h.id), a = { ...E.common(this.body, this.sel, this.folded), ...(this.pending || {}) }, set = (name, on) => { const b = this.root.querySelector(`[data-do=${name}]`); if (b && b.getAttribute('aria-pressed') !== String(!!on)) b.setAttribute('aria-pressed', String(!!on)); };
       set('bold', a.b); set('italic', a.i); set('underline', a.u); set('strike', a.s); set('link', a.link);
       for (const k of F.KINDS) set(k, l?.a.is === k);
-      if (this.head) { const n = this.note, put = (name, label) => { const x = this.head.querySelector(`[data-do=${name}]`); x.title = label; x.setAttribute('aria-label', label); return x; }; set('pin', n.pin); put('pin', n.pin ? 'Unpin' : 'Pin'); put('away', n.away ? 'Take out of the archive' : 'Archive'); put('undo', 'Undo').disabled = UNDO(this, this.app.undos); put('redo', 'Redo').disabled = UNDO(this, this.app.redos); }
+      if (this.head) { const n = this.note, put = (name, label) => { const x = this.head.querySelector(`[data-do=${name}]`); x.title = label; x.setAttribute('aria-label', label); return x; }; set('pin', n.pin); put('pin', n.pin ? 'Unpin' : 'Pin'); put('away', n.away ? 'Unarchive' : 'Archive'); put('undo', 'Undo').disabled = UNDO(this, this.app.undos); put('redo', 'Redo').disabled = UNDO(this, this.app.redos); }
     }
     toggleFormat() { const on = this.format.hidden; this.format.hidden = !on; this.app.prefer('format', on); this.root.querySelector('[data-do=text]').setAttribute('aria-pressed', String(on)); this.goOn(); }
     /** Goes on writing. With fingers that is only so if somebody was writing, as the keyboard would come over what they look at. */
@@ -412,7 +412,7 @@
     merged(before) {
       if (this.fresh && !E.find(this.app.board, this.id)) return;
       const n = E.find(this.app.board, this.id);
-      if (!n || (n.gone && !this.readonly)) { this.app.say(n ? 'This note was put in the trash on another computer' : 'This note was deleted on another computer'); return this.close(); }
+      if (!n || (n.gone && !this.readonly)) { this.app.say(n ? 'This note was moved to trash on another computer' : 'This note was deleted on another computer'); return this.close(); }
       if (before && before.body !== n.body && before.body.length && n.body.length) { this.sel = { a: M.follows(before.body, n.body, this.sel.a), h: M.follows(before.body, n.body, this.sel.h) }; this.seek?.moved(before.body, n.body); }
       if (this.titling) this.titling = false;
       this.show();
@@ -562,7 +562,7 @@
       this.app.closeGroup();
       this.set({ body: E.tick(this.body, id) }, { moves: true });
       if (!this.root.contains(document.activeElement)) this.focus();
-      this.app.speak(on ? 'Ticked' : 'Not ticked');
+      this.app.speak(on ? 'Ticked' : 'Unchecked');
     }
 
     onKeys(e) {
@@ -621,7 +621,7 @@
     linkBox(had, id, near) {
       const { app } = this, sel = had ? { a: { id, at: had.from }, h: { id, at: had.to } } : this.sel, at = near || (() => { const s = this.spot(sel.h), r = new Range(); r.setStart(...s); const b = r.getBoundingClientRect(); return b.height ? b : this.lines.get(sel.h.id).getBoundingClientRect(); })();
       if (this.readonly) return;
-      const input = h('input', { type: 'text', inputmode: 'url', placeholder: 'https://', value: had?.link || '', 'aria-label': 'Address', spellcheck: 'false' }), no = h('p', { class: 'nt-hint', hidden: true, role: 'alert' }, 'That isn’t an address of a page or an e-mail address.');
+      const input = h('input', { type: 'text', inputmode: 'url', placeholder: 'https://', value: had?.link || '', 'aria-label': 'Address', spellcheck: 'false' }), no = h('p', { class: 'nt-hint', hidden: true, role: 'alert' }, 'That isn’t a web or email address.');
       const done = () => {
         const v = input.value.trim(), url = F.link(v) || F.link(/^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(v) ? `mailto:${v}` : /^[^\s/:]+\.[^\s]+$/.test(v) ? `https://${v}` : '');
         if (v && !url) { no.hidden = false; return; }
@@ -658,7 +658,7 @@
       this.app.closeGroup();
       const inside = (page?.pics || []).map((p) => C.fromData(p.src)).filter(Boolean).slice(0, 20), web = (page?.pics.length || 0) - inside.length;
       if (inside.length) await this.addPics(inside.map((b) => new Blob([b])));
-      if (web) this.app.say(web === 1 ? 'A picture is only on the web, so it was left out' : `${web} pictures are only on the web, so they were left out`);
+      if (web) this.app.say(web === 1 ? 'An image linked from the web was left out' : `${web} images linked from the web were left out`);
     }
     onDrop(e) {
       if (this.seek?.bar.contains(e.target)) return e.stopPropagation();

@@ -168,7 +168,7 @@ struct Notes {
 /// These aren't sealed under `key`, since they are what it takes to get to it.
 const OUTSIDE: [&str; 5] = ["key", "seal", "how", "root", "pass"];
 /// What Messages kept is from a version that this one doesn't know. Nothing of it is used.
-const OLD_PART: &str = "Messages kept this for another version of Drive, so type the key from your paper once.";
+const OLD_PART: &str = "The version of Messages doesn't match. Enter the key from your paper.";
 /// Drive can't tell the two apart. With several seeds the key is made from all of them, and one alone gives another.
 const OTHER_WORDS: &str = "These words aren’t the key that Drive was opened with. If your key is made from more than one seed, the words of one of them \
                            aren’t enough. Then use the Allodial Key app, which puts them together.";
@@ -397,7 +397,7 @@ thread_local! {
 }
 
 fn odd() -> Fail {
-    Fail::Disk("the page asked for something that makes no sense".into())
+    Fail::Disk("something went wrong. Reload the page".into())
 }
 
 impl Engine {
@@ -407,7 +407,7 @@ impl Engine {
 
     fn call(&mut self, what: u32, r: &mut Reader) -> Result<Vec<u8>> {
         if self.unsure && what != 19 {
-            return Err(Fail::Disk("nobody has said yet whose key this is".into()));
+            return Err(Fail::Disk("confirm the key first".into()));
         }
         Ok(match what {
             0 => self.open(r)?.into(),
@@ -471,7 +471,7 @@ impl Engine {
                 let (key, f) = self.pieces(r)?;
                 let hash = r.num().and_then(|n| f.parts.get(n as usize)).ok_or_else(odd)?;
                 let body = read_piece(r.0.to_vec()).flatten();
-                let body = body.ok_or_else(|| Fail::Lost("doesn't have all of this file any more".into()))?;
+                let body = body.ok_or_else(|| Fail::Lost("no longer has all of this file".into()))?;
                 open_piece(&key, hash, &body).ok_or_else(|| Fail::Lost("gave back a damaged piece".into()))?
             }
             12 => {
@@ -882,7 +882,7 @@ impl Engine {
     fn sign_in(&mut self, what: u32, r: &mut Reader) -> Result<Vec<u8>> {
         let now = unsafe { clock() };
         let no = |m: &str| Fail::Disk(m.into());
-        let over = || no("This took too long or was used already. Start again.");
+        let over = || no("This expired or was already used. Start again.");
         if self.signing.until < now {
             self.signing = Signing::default();
         }
@@ -892,7 +892,7 @@ impl Engine {
                 *s = Signing::default();
                 if self.web.is_some() || self.locked.is_some() {
                     return Err(no(
-                        "This device already has a Drive. It can’t join another one yet, and nothing was changed.",
+                        "This device already has a Drive and can’t join another one yet. Nothing was changed.",
                     ));
                 }
                 let new = device::New::new(|b| unsafe { random(b.as_mut_ptr(), b.len()) }).map_err(Fail::Disk)?;
@@ -917,7 +917,7 @@ impl Engine {
             28 => {
                 if self.web.is_some() || self.locked.is_some() {
                     return Err(no(
-                        "This device already has a Drive. It can’t join another one yet, and nothing was changed.",
+                        "This device already has a Drive and can’t join another one yet. Nothing was changed.",
                     ));
                 }
                 let given = &s.brought.as_ref().filter(|b| b.2).ok_or_else(over)?.0;
@@ -931,7 +931,7 @@ impl Engine {
                 *s = Signing::default();
                 let over = self.web.as_ref().ok_or_else(|| no("it isn't open yet"))?.state().over;
                 if over {
-                    return Err(no("There is a new key, and it isn’t here yet. Use the new key here first, and then add the device."));
+                    return Err(no("You have a new key. Use it here first, then add the device."));
                 }
                 let password = self.notes()?.password.clone();
                 let (needs, may) = match &password {
@@ -942,7 +942,7 @@ impl Engine {
                         let same = key.iter().zip(&p.key).fold(0, |n, (a, b)| n | (a ^ b)) == 0;
                         device::wipe(&mut key);
                         if !same {
-                            return Err(no("That isn't the password."));
+                            return Err(no("Wrong password."));
                         }
                         ("", true)
                     }
@@ -959,7 +959,7 @@ impl Engine {
                 }
                 let to = device::read(r.0).map_err(no)?;
                 if self.answered.contains(&to) {
-                    return Err(no("That code was used already. Start again on the new device."));
+                    return Err(no("That code was already used. Start again on the new device."));
                 }
                 s.to = Some(to);
                 device::letters_one(&to).into()
@@ -969,7 +969,7 @@ impl Engine {
                 self.signing = Signing::default();
                 let web = self.web()?;
                 if web.state().over {
-                    return Err(no("There is a new key, and it isn’t here yet. Use the new key here first, and then add the device."));
+                    return Err(no("You have a new key. Use it here first, then add the device."));
                 }
                 let key = (self.number(), *self.web()?.roots().last().expect("there is always one in use"));
                 let branch = self.notes()?.sharing.as_ref().map(|s| (s.generation, s.branch.clone()));
@@ -1007,7 +1007,7 @@ impl Engine {
         }
         let key = keys::from_password(password, &salt, rounds);
         let root = open_note(&key, b"pass", r.0).and_then(|b| b.try_into().ok());
-        let root = root.ok_or_else(|| Fail::Disk("That isn't the password.".into()))?;
+        let root = root.ok_or_else(|| Fail::Disk("Wrong password.".into()))?;
         self.password = Some(Password { salt, rounds, key });
         Ok(root)
     }
@@ -1152,8 +1152,7 @@ impl Engine {
             return Ok("ready");
         }
         let Some(later) = self.after(keys) else {
-            let m =
-                "Allodial Key still has the key from before. Replace the everyday key there first, on its Device page";
+            let m = "Allodial Key still has the old key. Replace the everyday key on its Device page first";
             return Err(Fail::Disk(m.into()));
         };
         if web.state().over && !used_there(&web.at(), &later, &later[1..])? {

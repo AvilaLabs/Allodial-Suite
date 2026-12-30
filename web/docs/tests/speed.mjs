@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 await live('speed', 7502, async (w) => {
   const t = await w.window(), { check, say } = w;
   say(`load of this computer: ${readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3).join(' ')}`);
-  await t.js(`{const words='the garden behind our house was made of gravel and nobody ever went there because it was hot in summer and wet in winter so four families met one evening to talk about soil and trees and who would water them'.split(' ');
+  await t.js(`{const words='the garden behind our house was made of gravel and no one ever went there because it was hot in summer and wet in winter so four families met one evening to talk about soil and trees and who would water them'.split(' ');
     let s=7;const r=(n)=>{s=(s*1103515245+12345)%2147483648;return s%n};const line=(n)=>Array.from({length:n},()=>words[r(words.length)]).join(' ');
     let md='';for(let i=0;i<2150;i++){if(i%12===0)md+='## '+line(4)+'\\n\\n';if(i%40===7)md+='| '+line(2)+' | '+line(3)+' |\\n| --- | --- |\\n'+Array.from({length:5},()=>'| '+line(5)+' | '+line(6)+' |\\n').join('')+'\\n';
       if(i%9===3)md+='- '+line(9)+'\\n- '+line(14)+'\\n- '+line(4)+'\\n\\n';md+=line(30+r(70))+(i%15===2?' **'+line(3)+'** and *'+line(2)+'*':'')+(i%30===5?'[^n'+i+']':'')+'\\n\\n'}
@@ -53,7 +53,7 @@ await live('speed', 7502, async (w) => {
   await step('everything bold', `{const s=e.sel;const a=Docs.edit.places(e.doc).all.filter(p=>!p.story);e.sel={a:{id:a[0].id,at:0},h:{id:a[a.length-1].id,at:0}};e.look('b')}`);
   await step('and back', `e.undo()`);
   if (process.env.WHO) { await t.js(`window.WHO={}`); await t.c('Profiler.enable'); await t.c('Profiler.start'); }
-  await step('changes from somebody else', `{const d=Docs.edit.type(e.doc,Docs.edit.caret(e.doc.blocks[500].id,3),'theirs').doc;window.B=Docs.format.write({...d,seen:{...d.seen,x1:1}})};const a2=performance.now();e.changed(B)`);
+  await step('changes from someone else', `{const d=Docs.edit.type(e.doc,Docs.edit.caret(e.doc.blocks[500].id,3),'theirs').doc;window.B=Docs.format.write({...d,seen:{...d.seen,x1:1}})};const a2=performance.now();e.changed(B)`);
   if (process.env.WHO) {
     const { profile: { nodes, samples, timeDeltas } } = await t.c('Profiler.stop'), own = new Map();
     samples.forEach((n, i) => own.set(n, (own.get(n) || 0) + timeDeltas[i] / 1000));

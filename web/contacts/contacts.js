@@ -10,13 +10,13 @@ class App {
     Object.assign(this, { file, view: { kind: 'all' }, q: '', cur: null, picked: new Set(), end: new AbortController(), arranged: null });
     this.book = new C.Book(file, bytes);
     this.list = new C.List({ click: (id, how) => this.click(id, how), menu: (id, at) => this.rowMenu(id, at) });
-    this.nav = h('nav', { class: 'alc-nav', 'aria-label': 'What to show' });
-    this.search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search everybody', spellcheck: 'false', autocomplete: 'off', maxlength: '200' });
-    this.clear = h('button', { type: 'button', class: 'alc-clear', 'aria-label': 'Clear the search', hidden: true, onclick: () => { this.find(''); this.search.focus(); } }, mark('close'));
+    this.nav = h('nav', { class: 'alc-nav', 'aria-label': 'Views' });
+    this.search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search contacts', spellcheck: 'false', autocomplete: 'off', maxlength: '200' });
+    this.clear = h('button', { type: 'button', class: 'alc-clear', 'aria-label': 'Clear search', hidden: true, onclick: () => { this.find(''); this.search.focus(); } }, mark('close'));
     this.title = h('button', { type: 'button', class: 'alc-title', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, [...this.places().map((x) => (x ? [x.text, x.act, { icon: x.icon, on: x.on, num: x.n }] : null)), !this.book.readonly && ['New label', () => this.newLabel(), { icon: 'add' }]]) });
     this.tools = h('div', { class: 'alc-tools' });
     this.middle = h('section', { class: 'alc-middle', 'aria-label': 'List' },
-      h('div', { class: 'alc-find' }, h('label', { class: 'search' }, mark('search'), this.search, this.clear, h('kbd', { 'aria-hidden': 'true' }, '/')), !this.book.readonly && h('button', { type: 'button', class: 'round alc-new', 'aria-label': 'Add somebody', title: touch() ? 'Add somebody' : 'Add somebody (Alt+N)', onclick: () => this.add() }, mark('add'))),
+      h('div', { class: 'alc-find' }, h('label', { class: 'search' }, mark('search'), this.search, this.clear, h('kbd', { 'aria-hidden': 'true' }, '/')), !this.book.readonly && h('button', { type: 'button', class: 'round alc-new', 'aria-label': 'Add contact', title: touch() ? 'Add contact' : 'Add someone (Alt+N)', onclick: () => this.add() }, mark('add'))),
       h('div', { class: 'alc-over' }, this.title, this.tools), this.list.el);
     this.bar = h('div', { class: 'alc-personbar' }); this.pane = h('div', { class: 'alc-pane' });
     this.right = h('section', { class: 'alc-right2', 'aria-label': 'Person' }, this.bar, this.pane);
@@ -60,26 +60,26 @@ class App {
       const out = [], had = new Map(), now = new Date(); let head = '';
       for (const u of C.given.upcoming(alive(this.book.doc))) {
         const date = new Date(u.on), again = u.days > 300 && date.getUTCMonth() === now.getMonth(), month = new Intl.DateTimeFormat(C.ui.locale(), { month: 'long', ...(again && { year: 'numeric' }), timeZone: 'UTC' }).format(date);
-        const name = u.days === 0 ? 'Today' : u.days === 1 ? 'Tomorrow' : u.days < 7 ? 'In the next days' : month, n = had.get(u.p.id) || 0; had.set(u.p.id, n + 1);
+        const name = u.days === 0 ? 'Today' : u.days === 1 ? 'Tomorrow' : u.days < 7 ? 'Coming up' : month, n = had.get(u.p.id) || 0; had.set(u.p.id, n + 1);
         if (name !== head) out.push({ head: (head = name) });
         const day = new Intl.DateTimeFormat(C.ui.locale(), { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(date), born = S.fold(u.label) === 'birthday';
         out.push({ id: u.p.id + (n ? `+${n}` : ''), p: u.p, name: F.nameOf(u.p), sub: [day, born ? (u.turns ? `turns ${u.turns}` : '') : upper(u.label || 'Date') + (u.turns ? `, ${count(u.turns, 'year')}` : '')].filter(Boolean).join(', ') });
       }
-      return { rows: out, title: 'Birthdays', empty: 'No birthdays yet. Add one to somebody and you see here when it comes round.' };
+      return { rows: out, title: 'Birthdays', empty: 'No birthdays yet. Birthdays you add to contacts will show up here.' };
     }
-    if (kind === 'same') { const g = this.groups ||= C.same.find(this.book.doc); return { rows: g.map((x) => ({ id: x.people[0].id, p: x.people[0], p2: x.people[1], name: F.nameOf(x.people[0]) || 'No name', sub: `${x.people.length > 2 ? `${x.people.length} people with ` : ''}${x.why}` })), title: 'Duplicates', empty: 'Nobody is in here twice, as far as one can tell.' }; }
-    if (kind === 'gone') return { rows: [...this.book.doc.people.values()].filter((p) => p.gone).sort((a, b) => b.gone - a.gone || F.order(a.id, b.id)).map((p) => ({ id: p.id, p, name: F.nameOf(p), sub: p.into && this.book.get(p.into) ? `Joined with ${F.nameOf(this.book.get(p.into))}` : `Kept for ${this.left(p)}` })), title: 'Deleted', empty: `Nobody is deleted. Who you delete stays here for ${C.KEPT} days.` };
+    if (kind === 'same') { const g = this.groups ||= C.same.find(this.book.doc); return { rows: g.map((x) => ({ id: x.people[0].id, p: x.people[0], p2: x.people[1], name: F.nameOf(x.people[0]) || 'No name', sub: `${x.people.length > 2 ? `${x.people.length} people with ` : ''}${x.why}` })), title: 'Duplicates', empty: 'No duplicates found.' }; }
+    if (kind === 'gone') return { rows: [...this.book.doc.people.values()].filter((p) => p.gone).sort((a, b) => b.gone - a.gone || F.order(a.id, b.id)).map((p) => ({ id: p.id, p, name: F.nameOf(p), sub: p.into && this.book.get(p.into) ? `Joined with ${F.nameOf(this.book.get(p.into))}` : `Kept for ${this.left(p)}` })), title: 'Deleted', empty: `No deleted contacts. Deleted contacts stay here for ${C.KEPT} days.` };
     let all = this.everybody();
     if (kind === 'star') all = all.filter((x) => x.p.star); else if (kind === 'label') all = all.filter((x) => x.p.labels.includes(label));
-    const title = kind === 'star' ? 'Favorites' : kind === 'label' ? this.book.doc.labels.get(label)?.name || 'Label' : 'Everybody';
+    const title = kind === 'star' ? 'Favorites' : kind === 'label' ? this.book.doc.labels.get(label)?.name || 'Label' : 'Everyone';
     const out = []; let head;
     for (const x of all) { if (x.letter !== head && all.length > 12) out.push({ head: x.letter }); head = x.letter; const { p } = x, app = this; out.push({ id: p.id, p, get name() { return F.nameOf(p); }, get sub() { return app.sub(p); }, get right() { return star(p); } }); }
-    return { rows: out, title, letters: true, empty: kind === 'star' ? `No favorites yet. ${touch() ? 'Tap' : 'Click'} the star of somebody you often need.` : kind === 'label' ? 'Nobody has this label yet.' : null };
+    return { rows: out, title, letters: true, empty: kind === 'star' ? `No favorites yet. ${touch() ? 'Tap' : 'Click'} the star on a contact to add it here.` : kind === 'label' ? 'No contacts with this label.' : null };
   }
   found() {
     // Only the rows in sight are asked for their words.
     const app = this, q = S.query(this.q), hits = S.search(this.everybody().map((x) => x.p), this.q);
-    return { title: hits.length ? count(hits.length, 'person', 'people') : 'Nobody', words: q.words, empty: h('div', {}, h('p', {}, `Nobody has “${this.q.trim()}”.`), !this.book.readonly && button('Add somebody', () => this.add(this.q.trim()), 'quiet edge')), rows: hits.map((p) => ({ id: p.id, p, get name() { return F.nameOf(p); }, get said() { const why = hits.length < 2000 ? S.reason(p, q) : null; return why && !(why[0] === 'work' && F.isCompany(p)) && (why[0] === 'note' ? why[1] : C.person.line(...why).replace(/\n/g, ', ')); }, get sub() { return this.said || app.sub(p); }, get subMarked() { return !!this.said; }, get right() { return p.star && mark('starred'); } })) };
+    return { title: hits.length ? count(hits.length, 'person', 'people') : 'No one', words: q.words, empty: h('div', {}, h('p', {}, `No one has “${this.q.trim()}”.`), !this.book.readonly && button('Add contact', () => this.add(this.q.trim()), 'quiet edge')), rows: hits.map((p) => ({ id: p.id, p, get name() { return F.nameOf(p); }, get said() { const why = hits.length < 2000 ? S.reason(p, q) : null; return why && !(why[0] === 'work' && F.isCompany(p)) && (why[0] === 'note' ? why[1] : C.person.line(...why).replace(/\n/g, ', ')); }, get sub() { return this.said || app.sub(p); }, get subMarked() { return !!this.said; }, get right() { return p.star && mark('starred'); } })) };
   }
   /** Draws the list again, with whoever is at the top still there. */
   refresh() {
@@ -93,21 +93,21 @@ class App {
     this.drawTop(); this.drawNav();
   }
   welcome() {
-    if (this.book.readonly) return 'Nobody is in this book yet.';
-    return h('div', {}, h('p', {}, 'Nobody is in this book yet.'), button('Add somebody', () => this.add(), 'solid'), button('Import a file', () => this.choose(), 'quiet edge'), h('small', {}, 'A vCard or CSV file from Google, Apple, Outlook or a phone.' + (touch() ? '' : ' You can also drop it here.')));
+    if (this.book.readonly) return 'No contacts yet.';
+    return h('div', {}, h('p', {}, 'No contacts yet.'), button('Add contact', () => this.add(), 'solid'), button('Import a file', () => this.choose(), 'quiet edge'), h('small', {}, 'A vCard or CSV file from Google, Apple, Outlook or a phone.' + (touch() ? '' : ' You can also drop it here.')));
   }
   places() {
     const { kind, label } = this.view, d = this.book.doc, n = (f) => { let k = 0; for (const p of d.people.values()) if (f(p)) k++; return k ? k.toLocaleString('en') : ''; }, at = (k, icon, text, num) => ({ kind: k, icon, text, n: num, on: !this.q && kind === k, act: () => this.go({ kind: k }) });
     const per = new Map(); for (const p of d.people.values()) if (!p.gone) for (const l of p.labels) per.set(l, (per.get(l) || 0) + 1);
     const labels = [...d.labels.values()].sort((a, b) => S.usual().compare(a.name, b.name) || F.order(a.id, b.id));
-    return [at('all', 'people', 'Everybody', n((p) => !p.gone)), at('star', 'star', 'Favorites', n((p) => p.star && !p.gone)), at('birthdays', 'cake', 'Birthdays', ''), at('same', 'same', 'Duplicates', this.groups?.length ? String(this.groups.length) : ''), at('gone', 'bin', 'Deleted', n((p) => p.gone)), null,
+    return [at('all', 'people', 'Everyone', n((p) => !p.gone)), at('star', 'star', 'Favorites', n((p) => p.star && !p.gone)), at('birthdays', 'cake', 'Birthdays', ''), at('same', 'same', 'Duplicates', this.groups?.length ? String(this.groups.length) : ''), at('gone', 'bin', 'Deleted', n((p) => p.gone)), null,
       ...labels.map((l) => ({ icon: 'label', text: l.name, n: per.get(l.id) ? per.get(l.id).toLocaleString('en') : '', on: !this.q && kind === 'label' && label === l.id, act: () => this.go({ kind: 'label', label: l.id }), label: l }))];
   }
   drawNav() {
     if (this.size !== 'wide') return;
     const now = [this.book.doc, this.view, !this.q, this.groups]; if (this.navs?.every((x, i) => x === now[i])) return; this.navs = now; // a search changes nothing in it
     const ro = this.book.readonly, focus = this.nav.contains(document.activeElement) ? document.activeElement.dataset.place : null, top = this.nav.querySelector('.alc-places')?.scrollTop || 0;
-    this.nav.replaceChildren(...[!ro && button('Add somebody', () => this.add(), 'solid alc-add1', 'add'), h('div', { class: 'alc-places' }, this.places().map((x) => (x ? h('div', { class: 'alc-place' }, h('button', { type: 'button', 'data-place': x.label?.id || x.kind, 'aria-current': x.on ? 'page' : null, onclick: x.act }, mark(x.icon), h('span', { class: 'alc-grow', dir: 'auto' }, x.text), h('small', {}, x.n)), x.label && !ro && h('button', { type: 'button', class: 'alc-dots', 'aria-label': `Change the label ${x.text}`, 'aria-haspopup': 'menu', onclick: (e) => this.labelMenu(e.currentTarget, x.label) }, mark('more'))) : h('h2', {}, 'Labels'))), !ro && h('div', { class: 'alc-place' }, h('button', { type: 'button', class: 'alc-soft', onclick: () => this.newLabel() }, mark('add'), h('span', {}, 'New label')))), !ro && button('Import a file', () => this.choose(), 'quiet', 'into')].filter(Boolean));
+    this.nav.replaceChildren(...[!ro && button('Add contact', () => this.add(), 'solid alc-add1', 'add'), h('div', { class: 'alc-places' }, this.places().map((x) => (x ? h('div', { class: 'alc-place' }, h('button', { type: 'button', 'data-place': x.label?.id || x.kind, 'aria-current': x.on ? 'page' : null, onclick: x.act }, mark(x.icon), h('span', { class: 'alc-grow', dir: 'auto' }, x.text), h('small', {}, x.n)), x.label && !ro && h('button', { type: 'button', class: 'alc-dots', 'aria-label': `Change the label ${x.text}`, 'aria-haspopup': 'menu', onclick: (e) => this.labelMenu(e.currentTarget, x.label) }, mark('more'))) : h('h2', {}, 'Labels'))), !ro && h('div', { class: 'alc-place' }, h('button', { type: 'button', class: 'alc-soft', onclick: () => this.newLabel() }, mark('add'), h('span', {}, 'New label')))), !ro && button('Import a file', () => this.choose(), 'quiet', 'into')].filter(Boolean));
     this.nav.querySelector('.alc-places').scrollTop = top;
     if (focus) this.nav.querySelector(`[data-place="${CSS.escape(focus)}"]`)?.focus();
   }
@@ -116,17 +116,17 @@ class App {
     this.title.replaceChildren(...[h('span', { dir: 'auto' }, n ? `${n.toLocaleString('en')} chosen` : this.titled), !n && !this.q.trim() && this.n > 0 && h('small', {}, this.n.toLocaleString('en')), !n && mark('down')].filter(Boolean));
     this.title.disabled = !!n || this.size === 'wide';
     const l = [...this.picked];
-    if (n && this.view.kind === 'gone' && !this.q) this.tools.replaceChildren(button('Restore', () => this.restore(l)), round('close', 'Choose nobody', () => this.pickNone(), { keys: 'Esc' }));
-    else if (n) this.tools.replaceChildren(...[!ro && round('star', 'Favorite', () => this.star(l)), !ro && round('label', 'Labels', (e) => menu(e.currentTarget, this.labelEntries(l.map((id) => this.book.get(id)), null)), { menu: true }), round('mail', 'Write to all of them', () => this.write(l)), round('more', 'More', (e) => menu(e.currentTarget, this.manyMenu(l), { right: true }), { menu: true }), round('close', 'Choose nobody', () => this.pickNone(), { keys: 'Esc' })].filter(Boolean));
+    if (n && this.view.kind === 'gone' && !this.q) this.tools.replaceChildren(button('Restore', () => this.restore(l)), round('close', 'Clear selection', () => this.pickNone(), { keys: 'Esc' }));
+    else if (n) this.tools.replaceChildren(...[!ro && round('star', 'Favorite', () => this.star(l)), !ro && round('label', 'Labels', (e) => menu(e.currentTarget, this.labelEntries(l.map((id) => this.book.get(id)), null)), { menu: true }), round('mail', 'Email all', () => this.write(l)), round('more', 'More', (e) => menu(e.currentTarget, this.manyMenu(l), { right: true }), { menu: true }), round('close', 'Clear selection', () => this.pickNone(), { keys: 'Esc' })].filter(Boolean));
     else this.tools.replaceChildren(round('more', 'More', (e) => menu(e.currentTarget, this.mainMenu(), { right: true }), { menu: true }));
     this.clear.hidden = !this.q; this.search.closest('label').classList.toggle('full', !!this.q);
   }
   mainMenu() {
     const ro = this.book.readonly, b = this.book, shown = () => this.list.ids.map((id) => b.get(id)), some = this.list.ids.length > 0 && this.view.kind !== 'same';
-    return [!ro && ['Import a file', () => this.choose(), { icon: 'into' }], some && ['Export', () => this.export(shown(), this.titled), { icon: 'out' }], some && ['Print', () => this.print(), { icon: 'print', keys: `${CTRL}P` }], some && ['Choose all of them', () => this.pickAll(), { icon: 'check', keys: `${CTRL}A` }], !ro && this.view.kind === 'gone' && some && ['Delete all of them for good', () => this.erase([...this.list.ids]), { icon: 'bin', danger: true }], null, ...(!ro && !this.q && this.view.kind === 'label' && this.size !== 'wide' ? this.labelLines(b.doc.labels.get(this.view.label)) : []), null, 'In order of', ['First name', () => this.change({ sort: undefined }, { what: 'the order' }), { on: this.sort === 'first' }], ['Last name', () => this.change({ sort: 'last' }, { what: 'the order' }), { on: this.sort === 'last' }], null, !ro && ['Undo', () => this.undo(), { icon: 'undo', keys: `${CTRL}Z`, off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: MAC ? '⇧⌘Z' : 'Ctrl+Y', off: !b.redos.length }], typeof Servers !== 'undefined' && Servers.entry('Have it on my other computers', 'others') || false, !touch() && ['Keyboard', () => this.help(), { icon: 'own' }]].filter((x) => x !== false);
+    return [!ro && ['Import a file', () => this.choose(), { icon: 'into' }], some && ['Export', () => this.export(shown(), this.titled), { icon: 'out' }], some && ['Print', () => this.print(), { icon: 'print', keys: `${CTRL}P` }], some && ['Select all', () => this.pickAll(), { icon: 'check', keys: `${CTRL}A` }], !ro && this.view.kind === 'gone' && some && ['Permanently delete all', () => this.erase([...this.list.ids]), { icon: 'bin', danger: true }], null, ...(!ro && !this.q && this.view.kind === 'label' && this.size !== 'wide' ? this.labelLines(b.doc.labels.get(this.view.label)) : []), null, 'In order of', ['First name', () => this.change({ sort: undefined }, { what: 'the order' }), { on: this.sort === 'first' }], ['Last name', () => this.change({ sort: 'last' }, { what: 'the order' }), { on: this.sort === 'last' }], null, !ro && ['Undo', () => this.undo(), { icon: 'undo', keys: `${CTRL}Z`, off: !b.undos.length }], !ro && ['Redo', () => this.redo(), { icon: 'redo', keys: MAC ? '⇧⌘Z' : 'Ctrl+Y', off: !b.redos.length }], typeof Servers !== 'undefined' && Servers.entry('Sync to my other computers', 'others') || false, !touch() && ['Keyboard', () => this.help(), { icon: 'own' }]].filter((x) => x !== false);
   }
-  manyMenu(l) { const ro = this.book.readonly, all = l.map((id) => this.book.get(id)); return [!ro && l.length > 1 && l.length < 9 && ['Join them', () => this.beside({ people: all }), { icon: 'join' }], ['Export', () => this.export(all, 'Chosen people'), { icon: 'out' }], ['Print', () => P.print(this, all, 'Chosen people'), { icon: 'print' }], null, !ro && ['Delete', () => this.remove(l), { icon: 'bin', danger: true }]]; }
-  rowMenu(id, at) { const p = this.book.get(id), ro = this.book.readonly; if (this.view.kind === 'same') return; if (p.gone) { menu(at, [!ro && ['Restore', () => this.restore([id])], !ro && ['Delete for good', () => this.erase([id]), { danger: true }]]); return; } menu(at, [['Open', () => this.open(id, true)], !ro && ['Edit', () => { this.open(id, true); this.edit(); }, { icon: 'edit' }], !ro && [p.star ? 'No favorite any more' : 'Favorite', () => this.star([id]), { icon: p.star ? 'starred' : 'star' }], ['QR code', () => P.qr(p), { icon: 'qr' }], ['Choose', () => this.click(id, { toggle: true }), { icon: 'check' }], null, !ro && ['Delete', () => this.remove([id]), { icon: 'bin', danger: true }]]); }
+  manyMenu(l) { const ro = this.book.readonly, all = l.map((id) => this.book.get(id)); return [!ro && l.length > 1 && l.length < 9 && ['Merge', () => this.beside({ people: all }), { icon: 'join' }], ['Export', () => this.export(all, 'Selected contacts'), { icon: 'out' }], ['Print', () => P.print(this, all, 'Selected contacts'), { icon: 'print' }], null, !ro && ['Delete', () => this.remove(l), { icon: 'bin', danger: true }]]; }
+  rowMenu(id, at) { const p = this.book.get(id), ro = this.book.readonly; if (this.view.kind === 'same') return; if (p.gone) { menu(at, [!ro && ['Restore', () => this.restore([id])], !ro && ['Delete permanently', () => this.erase([id]), { danger: true }]]); return; } menu(at, [['Open', () => this.open(id, true)], !ro && ['Edit', () => { this.open(id, true); this.edit(); }, { icon: 'edit' }], !ro && [p.star ? 'Removed from favorites' : 'Favorite', () => this.star([id]), { icon: p.star ? 'starred' : 'star' }], ['QR code', () => P.qr(p), { icon: 'qr' }], ['Choose', () => this.click(id, { toggle: true }), { icon: 'check' }], null, !ro && ['Delete', () => this.remove([id]), { icon: 'bin', danger: true }]]); }
 
   // ---- the person ------------------------------------------------------------------------------------------------------------------
 
@@ -142,7 +142,7 @@ class App {
     this.drawBar();
     if (this.form) { if (this.form.el.parentNode !== this.pane) this.pane.replaceChildren(this.form.el); } else if (this.group) this.pane.replaceChildren(P.compare(this, this.group));
     else if (p) this.pane.replaceChildren(C.person.show(this, p));
-    else this.pane.replaceChildren(h('p', { class: 'alc-nobody' }, this.book.doc.people.size ? 'Choose somebody from the list' : ''));
+    else this.pane.replaceChildren(h('p', { class: 'alc-nobody' }, this.book.doc.people.size ? 'Select a contact' : ''));
     this.pane.scrollTop = top;
     if (fade && !still() && this.size !== 'thin') this.pane.firstChild?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
   }
@@ -260,26 +260,26 @@ class App {
   remove(l) {
     if (this.book.readonly || !l.length) return;
     if (this.form) this.done();
-    const next = this.next(l), at = Date.now(), name = l.length === 1 ? F.nameOf(this.book.get(l[0])) || 'This entry' : '';
+    const next = this.next(l), at = Date.now(), name = l.length === 1 ? F.nameOf(this.book.get(l[0])) || 'This contact' : '';
     this.cur = next; this.picked.clear(); this.change({ people: l.map((id) => F.with(this.book.get(id), { gone: at })) }, { what: 'deleting' });
     this.drawPane(true); this.side('list'); this.said(name ? `${name} was deleted` : `${count(l.length, 'person', 'people')} were deleted`);
   }
-  restore(l) { this.picked.clear(); const next = this.next(l); this.cur = next; this.change({ people: l.map((id) => F.with(this.book.get(id), { gone: undefined, into: undefined })) }, { what: 'restoring' }); this.drawPane(true); if (!next) this.side('list'); this.said(l.length === 1 ? `${F.nameOf(this.book.get(l[0])) || 'It'} is back` : `${l.length} people are back`); }
-  erase(l) { const box = dialog(l.length === 1 ? 'Delete for good?' : `Delete ${l.length} people for good?`, h('p', {}, `This also takes them out of the other ${touch() ? 'devices' : 'computers'} that have this book. Older versions of the file in Drive still have them.`), [button('Keep', () => box.close()), button('Delete', () => { box.close(); this.picked.clear(); this.cur = this.next(l); this.change({ away: l }, { what: 'deleting for good' }); this.drawPane(true); if (!this.cur) this.side('list'); }, 'solid danger')]); }
+  restore(l) { this.picked.clear(); const next = this.next(l); this.cur = next; this.change({ people: l.map((id) => F.with(this.book.get(id), { gone: undefined, into: undefined })) }, { what: 'restoring' }); this.drawPane(true); if (!next) this.side('list'); this.said(l.length === 1 ? `${F.nameOf(this.book.get(l[0])) || 'It'} is back` : `${l.length} contacts restored`); }
+  erase(l) { const box = dialog(l.length === 1 ? 'Delete permanently?' : `Delete ${l.length} contacts permanently?`, h('p', {}, `They’ll also be deleted on your other ${touch() ? 'devices' : 'computers'}. Older versions of the file in Drive still have them.`), [button('Keep', () => box.close()), button('Delete', () => { box.close(); this.picked.clear(); this.cur = this.next(l); this.change({ away: l }, { what: 'deleting for good' }); this.drawPane(true); if (!this.cur) this.side('list'); }, 'solid danger')]); }
   join(chosen, one) {
     const at = Date.now(), [first, ...others] = chosen, was = this.view.kind, group = this.group;
     this.picked.clear(); if (was !== 'same') { this.group = null; this.cur = first.id; }
     this.change({ people: [one, ...others.map((p) => F.with(p, { gone: at, into: first.id }))] }, { what: 'joining' });
     if (this.group === group && was === 'same') { this.group = this.groups[0] || null; this.cur = this.group?.people[0].id || null; this.list.mark(this.cur, this.picked); }
-    this.drawPane(true); if (this.size === 'thin') this.side(was === 'same' ? 'list' : 'person'); this.said(`${F.nameOf(one)} is one person now`);
+    this.drawPane(true); if (this.size === 'thin') this.side(was === 'same' ? 'list' : 'person'); this.said(`${F.nameOf(one)} merged`);
   }
   apart(people) {
     const pairs = [...this.book.doc.apart]; people.forEach((a, i) => people.slice(i + 1).forEach((b) => pairs.push([a.id, b.id])));
     this.change({ apart: pairs }, { what: 'keeping them apart' }); if (this.view.kind !== 'same') { this.group = null; this.cur = people[0].id; }
-    this.drawPane(true); if (this.size === 'thin') this.side('list'); this.said('You aren’t asked about them again');
+    this.drawPane(true); if (this.size === 'thin') this.side('list'); this.said('You won’t be asked about them again');
   }
   beside(group) { this.group = group; this.picked.clear(); this.pickDrawn(); this.drawPane(true); this.side('person'); }
-  write(l) { const all = l.map((id) => this.book.get(id)).filter((p) => p.mail.length), to = all.map((p) => p.mail[0].value).filter((m) => C.person.LINK.mail(m)); if (!to.length) { toast('None of them has an email address'); return; } if (to.length < l.length) toast(`${count(l.length - to.length, 'person has', 'people have')} no email address`); h('a', { href: to.length > 1 ? `mailto:?bcc=${to.map(encodeURI).join(',')}` : `mailto:${encodeURI(to[0])}` }).click(); }
+  write(l) { const all = l.map((id) => this.book.get(id)).filter((p) => p.mail.length), to = all.map((p) => p.mail[0].value).filter((m) => C.person.LINK.mail(m)); if (!to.length) { toast('None of them have an email address'); return; } if (to.length < l.length) toast(`${count(l.length - to.length, 'person has', 'people have')} no email address`); h('a', { href: to.length > 1 ? `mailto:?bcc=${to.map(encodeURI).join(',')}` : `mailto:${encodeURI(to[0])}` }).click(); }
   qr(id) { P.qr(this.book.get(id)); }
 
   // ---- labels ---------------------------------------------------------------------------------------------------------------------------------
@@ -293,7 +293,7 @@ class App {
   ask(title, value, go, act) { const i = h('input', { class: 'alc-in', value, 'aria-label': title, maxlength: '100', dir: 'auto' }), yes = () => { const v = F.line(i.value, F.LIMIT.label).trim(); if (!v) return; box.close(); act(v); }; i.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); yes(); } }); const box = dialog(title, h('div', {}, i), [button('Cancel', () => box.close()), button(go, yes, 'solid')]); i.focus(); i.select(); }
   newLabel(then) { this.ask('New label', '', 'Make it', (name) => { const has = [...this.book.doc.labels.values()].find((l) => l.name.toLowerCase() === name.toLowerCase()), id = has?.id || F.itemId(); if (!has) this.change({ labels: new Map(this.book.doc.labels).set(id, { id, name }) }, { what: 'the new label' }); if (typeof then === 'function') then(id); else this.go({ kind: 'label', label: id }); }); }
   labelMenu(near, l) { menu(near, this.labelLines(l)); }
-  labelLines(l) { return [['Rename', () => this.ask('Rename the label', l.name, 'Rename', (name) => this.change({ labels: new Map(this.book.doc.labels).set(l.id, { ...l, name }) }, { what: 'the label' })), { icon: 'edit' }], ['Delete the label', () => { const m = new Map(this.book.doc.labels); m.delete(l.id); this.change({ labels: m }, { what: 'deleting the label' }); this.said(`The label ${l.name} is gone. The people are still here`); }, { icon: 'bin', danger: true }]]; }
+  labelLines(l) { return [['Rename', () => this.ask('Rename label', l.name, 'Rename', (name) => this.change({ labels: new Map(this.book.doc.labels).set(l.id, { ...l, name }) }, { what: 'the label' })), { icon: 'edit' }], ['Delete label', () => { const m = new Map(this.book.doc.labels); m.delete(l.id); this.change({ labels: m }, { what: 'deleting the label' }); this.said(`Label ${l.name} deleted. Your contacts are still here`); }, { icon: 'bin', danger: true }]]; }
 
   // ---- in and out ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -318,12 +318,12 @@ class App {
   }
   export(people, title, kind) {
     const book = { ...this.book.doc, people: new Map(people.map((p) => [p.id, F.with(p, { gone: undefined })])) }, name = this.view.kind === 'all' && !this.q && people.length > 1 ? this.file.name.replace(/\.alcontacts$/, '') : title;
-    const save = (k) => { let blob; if (k === 'csv') { const { text, guarded, left } = C.csv.write(book); blob = new Blob(['\ufeff', text], { type: C.given.KIND.csv }); const s = [guarded && `${count(guarded, 'field')} got a ’ in front, because a spreadsheet could have run ${guarded === 1 ? 'it' : 'them'} as a formula`, left && 'Pictures and a few other things don’t fit into a table'].filter(Boolean); if (s.length) toast(s.join('. ')); } else blob = new Blob([C.vcard.write(book, { version: k === 'vcf4' ? 4 : 3 })], { type: C.given.KIND.vcf }); C.ui.give(blob, `${name}.${k === 'csv' ? 'csv' : 'vcf'}`); };
+    const save = (k) => { let blob; if (k === 'csv') { const { text, guarded, left } = C.csv.write(book); blob = new Blob(['\ufeff', text], { type: C.given.KIND.csv }); const s = [guarded && `${count(guarded, 'field')} got a ’ in front, because a spreadsheet could have run ${guarded === 1 ? 'it' : 'them'} as a formula`, left && 'Photos and a few other fields aren’t included'].filter(Boolean); if (s.length) toast(s.join('. ')); } else blob = new Blob([C.vcard.write(book, { version: k === 'vcf4' ? 4 : 3 })], { type: C.given.KIND.vcf }); C.ui.give(blob, `${name}.${k === 'csv' ? 'csv' : 'vcf'}`); };
     if (kind) { save(kind); return; }
     const pick = (k, text, about) => h('button', { type: 'button', class: 'alc-choice', onclick: () => { box.close(); save(k); } }, h('b', {}, text), h('small', {}, about));
-    const box = dialog(`Export ${count(people.length, 'person', 'people')}`, h('div', { class: 'alc-choices' }, pick('vcf', 'vCard', 'For phones, Google, Apple and Outlook, with pictures'), pick('vcf4', 'vCard 4.0', 'The newest kind, which fewer programs read'), pick('csv', 'Table', 'A CSV file for a spreadsheet')), [button('Cancel', () => box.close())]);
+    const box = dialog(`Export ${count(people.length, 'person', 'people')}`, h('div', { class: 'alc-choices' }, pick('vcf', 'vCard', 'For phones, Google, Apple and Outlook, with pictures'), pick('vcf4', 'vCard 4.0', 'Newest format, supported by fewer programs'), pick('csv', 'Table', 'A CSV file for a spreadsheet')), [button('Cancel', () => box.close())]);
   }
-  print() { const l = (this.picked.size ? [...this.picked] : this.list.ids).map((id) => this.book.get(id)); if (l.length) P.print(this, l, this.picked.size ? 'Chosen people' : this.q ? `“${this.q.trim()}”` : this.titled); }
+  print() { const l = (this.picked.size ? [...this.picked] : this.list.ids).map((id) => this.book.get(id)); if (l.length) P.print(this, l, this.picked.size ? 'Selected contacts' : this.q ? `“${this.q.trim()}”` : this.titled); }
   /** Something was pasted. It goes into the person who is open in the form, or into a new one. */
   paste(text) { if (!this.form) this.add(); const f = this.form; P.askText(text, f.p, (c) => { if (this.form !== f) return; f.write(c); for (const k of Object.keys(f.p.name)) if (k !== 'order') f.names0.add(k); f.drawNames(); f.drawRows(); f.drawNote(); f.drawMore(); f.drawFace(); }); }
 
@@ -369,7 +369,7 @@ class App {
     else return false;
     return true;
   }
-  help() { const row = (a, b) => h('div', {}, h('kbd', {}, a), h('span', {}, b)), box = dialog('Keyboard', h('div', { class: 'alc-keys' }, [['/', 'Search, or just type'], ['Alt+N', 'Add somebody'], ['↑ ↓', 'Go through the list'], ['Enter', 'Go to the person'], ['F2', 'Edit'], [`${CTRL}Enter`, 'Done with editing, and so does Esc'], ['Space', 'Choose'], ['Shift+↑ ↓', 'Choose several'], [`${CTRL}A`, 'Choose all of them'], ['Delete', 'Delete'], [`${CTRL}Z`, 'Undo'], [`${CTRL}P`, 'Print']].map((x) => row(...x))), [button('Close', () => box.close(), 'solid')]); }
+  help() { const row = (a, b) => h('div', {}, h('kbd', {}, a), h('span', {}, b)), box = dialog('Keyboard', h('div', { class: 'alc-keys' }, [['/', 'Search'], ['Alt+N', 'Add contact'], ['↑ ↓', 'Move through the list'], ['Enter', 'Open contact'], ['F2', 'Edit'], [`${CTRL}Enter`, 'Finish editing (or Esc)'], ['Space', 'Choose'], ['Shift+↑ ↓', 'Select multiple'], [`${CTRL}A`, 'Select all'], ['Delete', 'Delete'], [`${CTRL}Z`, 'Undo'], [`${CTRL}P`, 'Print']].map((x) => row(...x))), [button('Close', () => box.close(), 'solid')]); }
 
   async close() {
     if (this.form) this.done();

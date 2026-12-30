@@ -81,7 +81,7 @@ const there = () => { try { return readdirSync(join(folder, 'places')).reduce((n
 const silent = (on) => sh(`iptables -${on ? 'I' : 'D'} OUTPUT -o lo -p tcp --dport ${PORT} -j DROP; iptables -${on ? 'I' : 'D'} INPUT -i lo -p tcp --sport ${PORT} -j DROP`);
 /** Looks at the line again and again until it says safe, and it may never say so before the server has that much. */
 let early = null;
-const safe = (what, least, ms = 90000) => until(what, async () => { const f = await foot(), n = there(); if (!/Everything is safe/.test(f)) return false; if (n < least) early ??= [f, n, least]; return true; }, ms);
+const safe = (what, least, ms = 90000) => until(what, async () => { const f = await foot(), n = there(); if (!/All changes saved/.test(f)) return false; if (n < least) early ??= [f, n, least]; return true; }, ms);
 const quiet = async (what) => { await sleep(14000); const [a, b] = [bytes, open]; await sleep(15000); check(what, bytes === a && open === 0 && b === 0, [bytes - a, b, open]); };
 
 try {
@@ -104,7 +104,7 @@ try {
   await ready('Drive is open');
   await add('First.bin', 3000000);
   await until('it is saved on this phone', async () => /Saved on this phone/.test(await foot()));
-  check('nobody has connected to anything', bytes === 0 && open === 0, [bytes, open]);
+  check('no one has connected to anything', bytes === 0 && open === 0, [bytes, open]);
 
   console.log('\nA server');
   await js(`go('storage')`); await sleep(700); shot('storage');
@@ -134,7 +134,7 @@ try {
   silent(false); await safe('online again, it is sent by itself', before + 4000000, 120000);
   // Offline and out of sight, and online again before somebody looks
   before = there(); silent(true); await add('Tunnel.bin', 4000000); await sleep(1500); leave(); await sleep(13000); silent(false); await quiet('nothing goes on by itself out of sight');
-  start(); await sleep(400); check('the line says what is true when somebody looks', there() >= before + 4000000 || !/safe/i.test(await foot()), await foot()); await safe('and then it is sent', before + 4000000, 120000);
+  start(); await sleep(400); check('the line says what is true when someone looks', there() >= before + 4000000 || !/safe/i.test(await foot()), await foot()); await safe('and then it is sent', before + 4000000, 120000);
   // The network goes in the middle of a file
   before = there(); await add('Middle.bin', 30000000); await until('it is on its way', () => there() > before + 2000000, 30000); silent(true); await sleep(5000); check('it isn’t called safe', there() >= before + 30000000 || !/safe/i.test(await foot()), await foot()); silent(false); await safe('it goes on where it stopped', before + 30000000, 180000);
   check('it never said safe before the server had it', !early, early);

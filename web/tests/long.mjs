@@ -34,7 +34,7 @@ await live('long', 7712, async (w) => {
   await a.click(a.item('note 0001.txt')); check('a click picks one', (await picked()).join() === 'note 0001.txt');
   await key('ArrowRight'); check('an arrow goes on', (await picked()).join() === 'note 0002.txt');
   await key('End'); check('End goes to the last', (await picked()).join() === `note ${two(N - 1)}.txt` && await inSight(`note ${two(N - 1)}.txt`), await picked()); { const h = await heard(); check('a screen reader hears it', h?.[0]?.includes(`note ${two(N - 1)}.txt`) && h[1] === N + 1, h); }
-  await a.js(`$('#scroll').scrollTop=0`); await sleep(200); { const h = await heard(); check('also after somebody scrolls away from it', h?.[0]?.includes(`note ${two(N - 1)}.txt`) && h[1] === N + 1 && await numbered(), h); }
+  await a.js(`$('#scroll').scrollTop=0`); await sleep(200); { const h = await heard(); check('also after someone scrolls away from it', h?.[0]?.includes(`note ${two(N - 1)}.txt`) && h[1] === N + 1 && await numbered(), h); }
   await key('ArrowUp'); check('and the arrows from there', (await picked()).length === 1 && await seen());
   await key('Home'); check('Home to the first', (await picked()).join() === 'Aside' && await inSight('Aside'), await picked());
   for (const c of 'note 21') await a.key(c === ' ' ? ' ' : c); await sleep(200);

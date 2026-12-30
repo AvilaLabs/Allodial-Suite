@@ -28,7 +28,7 @@ await live('find', 7807, async (w) => {
   await type('milk bread'); await same('words that aren’t together are found one by one', async () => (await says()).split(' of ')[1], '4'); await type('"<b>'); await same('signs are only signs', says, 'Nothing found'); await type(' '); await same('a space alone finds nothing', says, '');
   await t.key('Tab'); await t.key('Tab'); await t.key('Escape'); await t.key('Escape'); await sleep(250);
   // The More menu.
-  await t.click(t.card('Shopping')); await sleep(250); await t.click(t.button('More', '.nt-note')); await t.click(t.button('Find in this note', '.nt-pop')); await sleep(80); w.check('it is in the menu', await inBar()); await t.key('Escape'); await t.key('Escape'); await sleep(250);
+  await t.click(t.card('Shopping')); await sleep(250); await t.click(t.button('More', '.nt-note')); await t.click(t.button('Find in note', '.nt-pop')); await sleep(80); w.check('it is in the menu', await inBar()); await t.key('Escape'); await t.key('Escape'); await sleep(250);
   // The search of the board.
   await t.key('f', CTRL); w.check('on the board Ctrl+F is its search', await t.js(`document.activeElement.type==='search'||document.activeElement.closest('.nt-bar')!==null`)); await t.type('number'); await sleep(200); await t.click(t.card('Cafe list')); await sleep(300);
   w.check('a note opens with the word marked', await t.js(`document.querySelector('.nt-seek input')?.value==='number'`) && await marked() === 5, await marked()); await same('at the first place', says, '1 of 5'); w.check('with the cursor in the text', await inText()); await t.shot('find-from-board');

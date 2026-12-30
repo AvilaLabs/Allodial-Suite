@@ -25,9 +25,9 @@ pub fn short(p: &Phone, n: u32, e: &Entry) -> String {
         Some(end) => match end.won {
             Some(w) if w == e.side() => "You won",
             Some(_) => "They won",
-            None => "Nobody won",
+            None => "No one won",
         },
-        None if !play.start.is_known() => "It needs a newer version",
+        None if !play.start.is_known() => "Update the app to play",
         None if p.my_turn(n, e) => "Your turn",
         None => "Their turn",
     };

@@ -107,7 +107,7 @@ function ruleSay(book, s, x) {
     case 'cell': return `${cap(OPS[x.op] || 'is')} ${p('a')}${x.op === 'between' || x.op === 'outside' ? ` and ${p('b')}` : ''}`;
     case 'text': return `${cap(TEXTS[x.op] || 'contains')} ${p('a')}`; case 'date': return `Is ${DATES[x.op] || 'today'}`; case 'formula': return p('f');
     case 'top': return `The ${x.op === 'bottom' ? 'smallest' : 'largest'} ${x.n || 10}${x.percent ? '%' : ''}`; case 'average': return x.op === 'below' ? 'Below average' : 'Above average';
-    case 'twice': return x.op === 'once' ? 'Values that are there once' : 'Values that are there twice'; case 'blank': return x.op === 'not' ? 'Not empty' : 'Empty'; case 'error': return x.op === 'not' ? 'No error' : 'Errors';
+    case 'twice': return x.op === 'once' ? 'Unique values' : 'Duplicate values'; case 'blank': return x.op === 'not' ? 'Not empty' : 'Empty'; case 'error': return x.op === 'not' ? 'No error' : 'Errors';
     default: return RULES[x.type] || 'Rule';
   }
 }
@@ -115,7 +115,7 @@ const cap = (t) => t[0].toUpperCase() + t.slice(1);
 
 // ---- what may be typed ---------------------------------------------------------------------------------------------------------------------
 
-const CHECKS = { list: 'One from a list', box: 'Tick box', number: 'Number', whole: 'Whole number', date: 'Date', time: 'Time', length: 'Length of the text', text: 'Text', formula: 'Formula' };
+const CHECKS = { list: 'From a list', box: 'Checkbox', number: 'Number', whole: 'Whole number', date: 'Date', time: 'Time', length: 'Length of the text', text: 'Text', formula: 'Formula' };
 const checkAt = (s, r, c) => { if (!s.things.checks.size) return null; let hit = null; for (const [id, x] of s.things.checks) if (within(x, r, c) && (!hit || (x.order ?? 0) > (hit[1].order ?? 0) || ((x.order ?? 0) === (hit[1].order ?? 0) && id > hit[0]))) hit = [id, x]; return hit && hit[1]; };
 /** What a list offers, as [text, value]. */
 function choices(book, s, x, r, c) {
@@ -125,19 +125,19 @@ function choices(book, s, x, r, c) {
 /** What is wrong with a value, in words, or null if it is fine. */
 function checked(book, s, x, r, c, v) {
   const f = (k) => part(book, s, x, k, r, c), say = (k) => { const y = f(k); return isErr(y) || y === null ? '…' : x.type === 'date' && num(y) ? Sheets.show(y, 'yyyy-mm-dd').text : x.type === 'time' && num(y) ? Sheets.show(y, 'h:mm AM/PM').text : Sheets.plainText(y); };
-  if (blank(v)) return x.need ? 'Something has to be here.' : null;
+  if (blank(v)) return x.need ? 'This cell can’t be empty.' : null;
   if (isErr(v)) return null;
   const range = (what, y) => { if (!x.op) return null; if (test(x.op, y, f('a'), x.op === 'between' || x.op === 'outside' ? f('b') : null)) return null; return `${what} ${x.op === 'between' ? `between ${say('a')} and ${say('b')}` : x.op === 'outside' ? `that isn’t between ${say('a')} and ${say('b')}` : `that ${OPS[x.op]} ${say('a')}`} belongs here.`; };
   switch (x.type) {
     case 'list': { const t = lower(typeof v === 'string' ? v : Sheets.plainText(v)), l = choices(book, s, x, r, c), many = x.many ? t.split(/,\s*/) : [t]; if (many.every((m) => l.some(([a, b]) => lower(a) === m || b === v || lower(Sheets.plainText(b)) === m))) return null; return l.length && l.length < 8 ? `Choose ${l.length === 1 ? l[0][0] : `${l.slice(0, -1).map((y) => y[0]).join(', ')} or ${l.at(-1)[0]}`}.` : 'Choose something from the list.'; }
-    case 'box': { const yes = x.yes ?? true, no = x.no ?? false; return v === yes || v === no || typeof v === 'boolean' ? null : 'This is a box to tick.'; }
-    case 'whole': if (!num(v) || !Number.isInteger(v)) return 'A whole number belongs here.'; return range('A whole number', v);
-    case 'number': return num(v) ? range('A number', v) : 'A number belongs here.';
-    case 'date': return num(v) && v >= 0 ? range('A date', x.op === '=' || x.op === '<=' ? Math.floor(v) : v) : 'A date belongs here.';
-    case 'time': return num(v) && v >= 0 ? range('A time', v % 1) : 'A time belongs here.';
+    case 'box': { const yes = x.yes ?? true, no = x.no ?? false; return v === yes || v === no || typeof v === 'boolean' ? null : 'This cell is a checkbox.'; }
+    case 'whole': if (!num(v) || !Number.isInteger(v)) return 'Enter a whole number.'; return range('A whole number', v);
+    case 'number': return num(v) ? range('A number', v) : 'Enter a number.';
+    case 'date': return num(v) && v >= 0 ? range('A date', x.op === '=' || x.op === '<=' ? Math.floor(v) : v) : 'Enter a date.';
+    case 'time': return num(v) && v >= 0 ? range('A time', v % 1) : 'Enter a time.';
     case 'length': { const why = range('A text with a length', Array.from(Sheets.plainText(v)).length); return why && why.replace('A text with a length that is', 'A text whose length is'); }
-    case 'text': { const t = lower(Sheets.plainText(v)), a = x.op === 'mail' || x.op === 'link' ? '' : lower(String(Sheets.plainText(f('a') ?? '') ?? '')); const ok = x.op === 'mail' ? /^[^\s@]+@[^\s@]+\.[^\s@.]+$/.test(t) : x.op === 'link' ? /^https?:\/\/[^\s.]+\.\S+$/.test(t) : x.op === 'not' ? !t.includes(a) : x.op === 'is' ? t === a : x.op === 'begins' ? t.startsWith(a) : x.op === 'ends' ? t.endsWith(a) : x.op === 'pattern' ? (() => { try { return Sheets.regex(String(x.a ?? '')).test(Sheets.plainText(v)); } catch { return true; } })() : t.includes(a); return ok ? null : x.op === 'mail' ? 'An email address belongs here.' : x.op === 'link' ? 'A link belongs here.' : x.op === 'pattern' ? 'This text doesn’t have the right form.' : `A text that ${TEXTS[x.op] || 'contains'} “${a}” belongs here.`; }
-    case 'formula': { const k = f('f'); return k === true || (num(k) && k !== 0) ? null : 'This doesn’t fit the rule for this cell.'; }
+    case 'text': { const t = lower(Sheets.plainText(v)), a = x.op === 'mail' || x.op === 'link' ? '' : lower(String(Sheets.plainText(f('a') ?? '') ?? '')); const ok = x.op === 'mail' ? /^[^\s@]+@[^\s@]+\.[^\s@.]+$/.test(t) : x.op === 'link' ? /^https?:\/\/[^\s.]+\.\S+$/.test(t) : x.op === 'not' ? !t.includes(a) : x.op === 'is' ? t === a : x.op === 'begins' ? t.startsWith(a) : x.op === 'ends' ? t.endsWith(a) : x.op === 'pattern' ? (() => { try { return Sheets.regex(String(x.a ?? '')).test(Sheets.plainText(v)); } catch { return true; } })() : t.includes(a); return ok ? null : x.op === 'mail' ? 'Enter an email address.' : x.op === 'link' ? 'Enter a link.' : x.op === 'pattern' ? 'This text isn’t in the right format.' : `A text that ${TEXTS[x.op] || 'contains'} “${a}” belongs here.`; }
+    case 'formula': { const k = f('f'); return k === true || (num(k) && k !== 0) ? null : 'This value doesn’t match the rule for this cell.'; }
   }
   return null;
 }

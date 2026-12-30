@@ -100,7 +100,7 @@ impl World {
                 let device = SoftDevice(s);
                 let mut d = Dice(dice.next());
                 let g = give(given(&device, &Given::requests(0, 0), &mut |b| d.fill(b)), 0, 0);
-                let phone = Phone::new("Somebody", g, PACE, real.now().unwrap());
+                let phone = Phone::new("Someone", g, PACE, real.now().unwrap());
                 Person {
                     device,
                     phone: Mutex::new(phone),

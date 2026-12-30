@@ -388,7 +388,7 @@ abstract class WordView extends GameView {
             asked = 0;
             sound(Tones.TIME, .6f, 1);
             feel(true);
-            announce("The time is over");
+            announce("Time’s up");
             out.accept("over");
             changed.run();
         } else if (closed) {
@@ -691,7 +691,7 @@ abstract class WordView extends GameView {
             String[] left = split(now.optString("left"));
             if (left.length > 0) {
                 y += sp(split > 0 ? 14 : 0);
-                list.add(new Line("Nobody found", b.left, y, 0, dim, -1));
+                list.add(new Line("No one found", b.left, y, 0, dim, -1));
                 y = flow(left, b, y + line, line, color(R.color.accent));
             }
             y += sp(8);
@@ -812,12 +812,12 @@ abstract class WordView extends GameView {
         String name = who;
         String[] a = split(now.optString("mine")), b = split(now.optString("theirs")), left = split(now.optString("left"));
         return switch (phase) {
-            case "mix" -> "The letters are being mixed.";
-            case "ready" -> "The letters lie face down until you start.";
-            case "play" -> "Your round is on. " + many(found.size()) + " so far.";
+            case "mix" -> "Shuffling…";
+            case "ready" -> "The letters are hidden until you start.";
+            case "play" -> "Go! " + many(found.size()) + " so far.";
             default -> "You found " + many(a.length) + " for " + now.optString("points", "0") + " points. " + String.join(", ", a) + ". "
                 + (now.has("theirs") ? name + " found " + many(b.length) + " for " + now.optString("their_points") + " points. " + String.join(", ", b)
-                + ". " + (left.length == 0 ? "" : "Nobody found " + String.join(", ", left) + ".") : "");
+                + ". " + (left.length == 0 ? "" : "No one found " + String.join(", ", left) + ".") : "");
         };
     }
 

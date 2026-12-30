@@ -11,7 +11,7 @@
 const { Sheets } = globalThis;
 const NS = 'http://www.w3.org/2000/svg', COLOURS = 8;
 const el = (tag, at, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in at) if (at[k] !== null && at[k] !== undefined) e.setAttribute(k, at[k]); for (const c of kids.flat()) if (c) e.append(c); return e; };
-const CHARTS = { column: 'Columns', bar: 'Bars', line: 'Lines', area: 'Area', combo: 'Columns and lines', scatter: 'Points', pie: 'Pie', ring: 'Ring', histogram: 'Spread of values' };
+const CHARTS = { column: 'Columns', bar: 'Bars', line: 'Lines', area: 'Area', combo: 'Columns and lines', scatter: 'Points', pie: 'Pie', ring: 'Ring', histogram: 'Histogram' };
 const TRENDS = { line: 'Straight line', curve: 'Growing curve', average: 'Moving average' };
 
 const scale = Sheets.chartScale;
@@ -50,7 +50,7 @@ function chart(book, c, w, h, say) {
   if (c.title) { svg.append(words(P, P + 13, cut(String(c.title), w - 2 * P - 28, 15), { class: 'als-c-title' })); top += 32; }
   svg.setAttribute('aria-label', `${CHARTS[type]}${c.title ? ', ' + c.title : ''}. ${d.series.slice(0, 8).map((s) => { const l = s.values.filter((v) => v !== null); return `${s.name}: ${l.length} values from ${full(l.reduce((a, b) => Math.min(a, b), Infinity), s.format)} to ${full(l.reduce((a, b) => Math.max(a, b), -Infinity), s.format)}`; }).join('. ')}`);
   const empty = (t) => { svg.append(words(w / 2, h / 2, t, { 'text-anchor': 'middle' })); return svg; };
-  if (!d.series.length || !d.labels.length) return empty(c.range ? 'There are no numbers in these cells' : 'The cells of this chart are gone');
+  if (!d.series.length || !d.labels.length) return empty(c.range ? 'No numbers in these cells' : 'This chart’s data was deleted');
   /** The colour of a series. The ninth and later ones are drawn weaker, and as broken lines. */
   const tint = (k) => { const x = own(k).colour; return HEX.test(x) ? (isDark() ? Sheets.ui.dark(x) : x) : `var(--als-c${k % COLOURS})`; }, fill = (k) => `fill:${tint(k)}${k >= COLOURS ? ';fill-opacity:.6' : ''}`, line = (k) => `stroke:${tint(k)}${k >= COLOURS ? ';stroke-dasharray:6 3' : ''}`;
   /** Names of the series in a row at the top. */
@@ -60,7 +60,7 @@ function chart(book, c, w, h, say) {
   if (type === 'pie' || type === 'ring') {
     const s = d.series[0]; let l = s.values.map((v, i) => ({ v: Math.max(0, v || 0), name: d.labels[i], k: i })).filter((x) => x.v > 0);
     const sum = l.reduce((a, x) => a + x.v, 0);
-    if (!sum) return empty('There is nothing above zero to show');
+    if (!sum) return empty('No values above zero');
     if (l.length > COLOURS) { const small = new Set(l.slice().sort((a, b) => b.v - a.v).slice(COLOURS - 1)); l = [...l.filter((x) => !small.has(x)), { v: [...small].reduce((a, x) => a + x.v, 0), name: 'The rest', rest: true }]; }
     l.forEach((x, i) => { x.k = i; });
     const share = (x) => `${((x.v / sum) * 100).toFixed(1)}%`, side = w > h * 1.15, room = side ? Math.min(w * 0.46, 46 + Math.max(...l.map((x) => wide(x.name) + wide(share(x)) + 12))) : 0, line2 = side ? 0 : 20 * Math.ceil(l.length / 2), low = h - P - (side ? 0 : line2), r = Math.max(10, Math.min(low - top, w - room - 2 * P) / 2), x0 = side ? P + (w - room - 2 * P) / 2 : w / 2, y0 = top + (low - top) / 2, hole = type === 'ring' ? r * 0.62 : 0;
@@ -138,7 +138,7 @@ function chart(book, c, w, h, say) {
   marks.setAttribute('clip-path', `url(#${id})`);
 
   if (points) {
-    const xs = d.xs, some = xs.filter((v) => v !== null); if (!some.length) return empty('The first column has to be numbers');
+    const xs = d.xs, some = xs.filter((v) => v !== null); if (!some.length) return empty('The first column must be numbers');
     const X0 = scale(some.reduce((a, b) => Math.min(a, b)), some.reduce((a, b) => Math.max(a, b)), Math.max(2, Math.floor((x1 - x0) / 80))), X = (v) => x0 + X0.to(v) * (x1 - x0), tick = X0.at.map(shorter(X0, d.xFormat));
     X0.at.forEach((v, i) => svg.append(el('path', { d: `M${X(v)} ${top}V${y1}`, class: 'als-c-line' }), words(Math.min(X(v), w - 10 - wide(tick[i]) / 2), y1 + 17, tick[i], { 'text-anchor': 'middle' })));
     svg.append(marks);
@@ -225,7 +225,7 @@ async function picture(svg, kind = 'png', times = 2) {
   if (kind === 'svg') return file;
   const img = new Image(), url = URL.createObjectURL(file);
   try {
-    await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error('The picture couldn’t be made')); img.src = url; });
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error('The image couldn’t be created')); img.src = url; });
     const c = document.createElement('canvas'); c.width = w * times; c.height = h * times; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     return await new Promise((ok) => c.toBlob(ok, 'image/png'));
   } finally { URL.revokeObjectURL(url); }

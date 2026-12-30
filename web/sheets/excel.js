@@ -128,11 +128,11 @@ function pageOut(s) {
 }
 /** Comments with replies. */
 function talksOut(s, X) {
-  const cells = new Map(), people = X.people, who = (n) => { const k = String(n || 'Somebody'); if (!people.has(k)) people.set(k, guid(0xa0000, people.size + 1)); return people.get(k); }, when = (t) => (/^\d{4}-\d\d-\d\dT[\d:.]+/.exec(t)?.[0] || '2026-01-01T00:00:00').replace(/(\.\d\d)\d*$/, '$1');
+  const cells = new Map(), people = X.people, who = (n) => { const k = String(n || 'Someone'); if (!people.has(k)) people.set(k, guid(0xa0000, people.size + 1)); return people.get(k); }, when = (t) => (/^\d{4}-\d\d-\d\dT[\d:.]+/.exec(t)?.[0] || '2026-01-01T00:00:00').replace(/(\.\d\d)\d*$/, '$1');
   for (const [, x, r, c] of Sheets.talks(s)) { const k = cellName(r, c); if (!cells.has(k)) cells.set(k, { r, c, l: [] }); const y = cells.get(k); y.l.push([x.by, x.when, x.text, x.done]); for (const [, by, w, text] of Sheets.replies(x)) y.l.push([by, w, text]); }
   for (const y of cells.values()) { const n = s.cell(y.r, y.c)?.n; if (n) y.l.push(['Note', '', n]); } // a cell has either a note or comments there
   let out = ''; const old = [];
-  for (const [ref, y] of cells) { const root = guid(0xc0000 + X.sheet, X.count('talk')); y.l.forEach(([by, w, text, done], i) => { out += `<threadedComment ref="${ref}" dT="${when(w)}" personId="${who(by)}" id="${i ? guid(0xc0000 + X.sheet, X.count('talk')) : root}"${i ? ` parentId="${root}"` : done ? ' done="1"' : ''}><text>${X.escText(text)}</text></threadedComment>`; }); old.push({ r: y.r, c: y.c, root, text: y.l.map(([by, , t]) => `${by || 'Somebody'}: ${t}`).join('\n') }); }
+  for (const [ref, y] of cells) { const root = guid(0xc0000 + X.sheet, X.count('talk')); y.l.forEach(([by, w, text, done], i) => { out += `<threadedComment ref="${ref}" dT="${when(w)}" personId="${who(by)}" id="${i ? guid(0xc0000 + X.sheet, X.count('talk')) : root}"${i ? ` parentId="${root}"` : done ? ' done="1"' : ''}><text>${X.escText(text)}</text></threadedComment>`; }); old.push({ r: y.r, c: y.c, root, text: y.l.map(([by, , t]) => `${by || 'Someone'}: ${t}`).join('\n') }); }
   return { xml: out && `<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">${out}</ThreadedComments>`, old };
 }
 
@@ -392,7 +392,7 @@ function gathered(cells) {
 /** Comments with replies, by cell. */
 function talksIn(sheet, x, people, X) {
   const l = []; let c = null, buf = null;
-  X.walk(x, (n, a) => { if (n === 'threadedComment') l.push((c = { at: X.area(X.att(a, 'ref')), when: (X.att(a, 'dT') || '').slice(0, 30), by: people.get(X.att(a, 'personId')) || 'Somebody', id: X.att(a, 'id'), up: X.att(a, 'parentId'), done: X.att(a, 'done') === '1', text: '' })); else if (n === 'text') buf = ''; }, (t) => { if (buf !== null) buf += t; }, (n) => { if (n === 'text' && c) { c.text = X.unescText(buf).slice(0, Sheets.LONG); buf = null; } });
+  X.walk(x, (n, a) => { if (n === 'threadedComment') l.push((c = { at: X.area(X.att(a, 'ref')), when: (X.att(a, 'dT') || '').slice(0, 30), by: people.get(X.att(a, 'personId')) || 'Someone', id: X.att(a, 'id'), up: X.att(a, 'parentId'), done: X.att(a, 'done') === '1', text: '' })); else if (n === 'text') buf = ''; }, (t) => { if (buf !== null) buf += t; }, (n) => { if (n === 'text' && c) { c.text = X.unescText(buf).slice(0, Sheets.LONG); buf = null; } });
   const roots = new Map(); let k = 0;
   for (const q of l.slice(0, 50000)) { if (!q.at) continue; if (q.up && roots.has(q.up)) { const t = roots.get(q.up); t['+' + String(Object.keys(t).length).padStart(3, '0')] = [q.by, q.when, q.text]; } else { const t = { cell: `${sheet.C.id(q.at.c1)},${sheet.R.id(q.at.r1)}`, by: q.by, when: q.when, text: q.text, ...(q.done && { done: true }) }; roots.set(q.id, t); sheet.things.talks.set(`t${++k}`, t); } }
   return new Set([...roots.values()].map((t) => t.cell));

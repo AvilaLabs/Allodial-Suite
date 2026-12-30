@@ -13,7 +13,7 @@ import org.json.JSONObject;
 
 /** A group: who is in it, and what there is to do. */
 final class Group extends Page {
-    private static final String[] NOTIFY = {"All messages", "Only when somebody mentions you", "Nothing"};
+    private static final String[] NOTIFY = {"All messages", "Only when you\'re mentioned", "Nothing"};
 
     private final int n;
     private LinearLayout c;
@@ -68,11 +68,11 @@ final class Group extends Page {
         Look.add(in, title, 14);
         if (!here) {
             boolean asked = p.optBoolean("asked"), waits = p.optString("standing").equals("waiting");
-            say(in, asked ? "You asked to join. You're in once an admin lets you in." : "You aren't in this group.", 8).setGravity(Gravity.CENTER);
+            say(in, asked ? "Request sent. An admin has to let you in." : "You're not in this group.", 8).setGravity(Gravity.CENTER);
             LinearLayout k = Look.card(in, 22);
             // What we are still on the way into has to be left, and nothing else is there to delete.
-            if (waits) red(k, "Don't join after all", () -> on.act(() -> Core.run("group-leave", n, ""), r -> on.only(new People(on))));
-            else red(k, "Delete the group and its messages", () -> Person.remove(on, p));
+            if (waits) red(k, "Cancel request", () -> on.act(() -> Core.run("group-leave", n, ""), r -> on.only(new People(on))));
+            else red(k, "Delete group and messages", () -> Person.remove(on, p));
             return in;
         }
         int people = g.optInt("people");
@@ -83,7 +83,7 @@ final class Group extends Page {
         pinned(in, g);
         LinearLayout k = Look.card(in, 12);
         if (named) Look.line(k, R.drawable.i_edit, "Name and description", null, next(), () -> rename(g));
-        Look.line(k, R.drawable.i_shield, "What people may do", null, next(), () -> on.push(new May(on, n)));
+        Look.line(k, R.drawable.i_shield, "Member permissions", null, next(), () -> on.push(new May(on, n)));
         int timer = g.optInt("timer");
         Look.line(k, R.drawable.i_clock, "Disappearing messages", timer == 0 ? "Off" : "After " + Talk.timeName(timer), buttons.optBoolean("timer") ? next() : null,
             buttons.optBoolean("timer") ? () -> times(timer) : null);
@@ -190,7 +190,7 @@ final class Group extends Page {
         for (int i = 0; all != null && i < all.length(); i++) {
             JSONObject m = all.optJSONObject(i);
             boolean me = m.optBoolean("me"), known = m.has("contact"), checked = !m.optString("checked").isEmpty();
-            String more = m.optBoolean("admin") ? m.optBoolean("founder") ? "Admin. Started the group" : "Admin"
+            String more = m.optBoolean("admin") ? m.optBoolean("founder") ? "Admin, created the group" : "Admin"
                 : me ? null : known ? "Your contact" : m.has("added_by") ? "Added by " + m.optString("added_by") + ". Not in your contacts" : "Not in your contacts";
             TextView end = me || !known ? null : Look.text(on, checked ? "Checked" : "Compare", 13.5f, checked ? R.color.dim : R.color.accent);
             GroupNew.person(k, face(on, m), me ? m.optString("name") + " (you)" : m.optString("name"), more, end,
@@ -205,13 +205,13 @@ final class Group extends Page {
     }
 
     private void picture(boolean has) {
-        Sheet s = new Sheet(on, "Picture of the group");
-        Look.add(s.in, Look.text(on, "Everybody in the group sees it.", 14, R.color.dim), 6);
-        Look.add(s.in, Look.pill(on, Look.SOFT, "Choose a picture", () -> {
+        Sheet s = new Sheet(on, "Group picture");
+        Look.add(s.in, Look.text(on, "Everyone in the group can see it.", 14, R.color.dim), 6);
+        Look.add(s.in, Look.pill(on, Look.SOFT, "Choose an image", () -> {
             s.close();
             Pictures.choose(on, u -> Pictures.small(on, u, (b, bytes) -> on.command("group-act", n, "picture", bytes)));
         }), 14);
-        if (has) Look.add(s.in, Look.pill(on, Look.PLAIN, "Remove the picture", () -> {
+        if (has) Look.add(s.in, Look.pill(on, Look.PLAIN, "Remove photo", () -> {
             s.close();
             on.command("group-act", n, "picture", new byte[0]);
         }), 4);
@@ -222,7 +222,7 @@ final class Group extends Page {
         EditText name = Look.add(s.in, Look.field(on, "Name", false), 14);
         name.setSingleLine();
         name.setText(g.optString("title"));
-        EditText about = Look.add(s.in, Look.field(on, "What it is for", false), 10);
+        EditText about = Look.add(s.in, Look.field(on, "Description", false), 10);
         about.setText(g.optString("about"));
         Look.add(s.in, Look.pill(on, Look.FULL, "Save", () -> {
             String a = name.getText().toString().trim(), b = about.getText().toString().trim();
@@ -235,7 +235,7 @@ final class Group extends Page {
 
     private void times(int now) {
         Sheet s = new Sheet(on, "Disappearing messages");
-        Look.add(s.in, Look.text(on, "New messages are deleted from everybody's phone this long after they arrive. Nothing stops anybody from taking a picture of the screen.",
+        Look.add(s.in, Look.text(on, "New messages are deleted from everyone's phone after this time. People can still take screenshots.",
             14.5f, R.color.mid), 8);
         for (int i = 0; i < Talk.TIMES.length; i++) {
             int seconds = Talk.TIMES[i];
@@ -247,14 +247,15 @@ final class Group extends Page {
 
     private void leave(JSONObject g) {
         Sheet s = new Sheet(on, "Leave " + g.optString("title") + "?");
-        Look.add(s.in, Look.text(on, "Everybody will see that you left, and this conversation is deleted from your phone. To come back, somebody has to invite you again.",
+        Look.add(s.in, Look.text(on, "Everyone will see that you left, and this chat will be deleted from your phone. To come back, you’ll "
+            + "need a new invitation.",
             16, R.color.mid), 10);
         // Whoever runs it alone says who does so after them.
         String[] next = {""};
         boolean asks = g.optBoolean("asks_who_follows");
         TextView[] leave = new TextView[1];
         if (asks) {
-            Look.heading(s.in, "Who runs it after you?", 18);
+            Look.heading(s.in, "Choose a new admin", 18);
             LinearLayout k = Look.card(s.in, 0);
             JSONArray all = g.optJSONArray("members");
             java.util.List<GroupNew.Check> checks = new java.util.ArrayList<>();
@@ -300,7 +301,7 @@ final class Group extends Page {
 
         @Override View make() {
             LinearLayout c = plain("Invitation link");
-            say(c, "Whoever has it can ask to join. Nobody gets in before an admin says yes.", 10);
+            say(c, "Anyone with the link can ask to join. An admin has to approve them.", 10);
             in = Look.column(on);
             Look.add(c, in, 0);
             return Look.scroll(c);
@@ -317,8 +318,8 @@ final class Group extends Page {
                 asking(g, buttons);
                 String link = g.optString("link");
                 if (link.isEmpty()) {
-                    if (buttons.optBoolean("open_link")) Look.add(in, Look.pill(on, Look.FULL, "Turn on the link", () -> on.command("group-link", n)), 22);
-                    else say(in, "There is no link now.", 22);
+                    if (buttons.optBoolean("open_link")) Look.add(in, Look.pill(on, Look.FULL, "Create link", () -> on.command("group-link", n)), 22);
+                    else say(in, "No link", 22);
                     return;
                 }
                 Look.heading(in, "The link", 22);
@@ -335,11 +336,11 @@ final class Group extends Page {
                 }), 16);
                 Look.add(k, Look.pill(on, Look.PLAIN, "Share", () -> on.startActivity(android.content.Intent.createChooser(
                     new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link), null))), 6);
-                TextView t = say(in, "It ends by itself in 14 days.", 12);
+                TextView t = say(in, "Expires in 14 days", 12);
                 t.setTextSize(13.5f);
                 t.setTextColor(on.getColor(R.color.dim));
                 if (buttons.optBoolean("close_link")) {
-                    TextView off = Look.pill(on, Look.PLAIN, "Turn off the link", () -> on.command("group-act", n, "close-link", ""));
+                    TextView off = Look.pill(on, Look.PLAIN, "Turn off link", () -> on.command("group-act", n, "close-link", ""));
                     off.setTextColor(on.getColor(R.color.red));
                     Look.add(in, off, 12);
                 }
@@ -369,7 +370,7 @@ final class Group extends Page {
                 t.setPadding(Look.dp(on, 13), 0, 0, 0);
                 Look.add(who, t, 0, 0, 1);
                 k.addView(who);
-                say(k, "Anybody can type this name. Ask " + name + " in another way if this was really " + name + ".", 10).setTextSize(14.5f);
+                say(k, "Anyone can use this name. Check with " + name + " another way that this is really " + name + ".", 10).setTextSize(14.5f);
                 LinearLayout both = Look.row(on);
                 both.addView(Look.pill(on, Look.SOFT, "No", () -> on.command("group-let-in", n, key, "no")), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
                 LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f);
@@ -396,7 +397,7 @@ final class Group extends Page {
         }
 
         @Override View make() {
-            LinearLayout c = plain("What people may do");
+            LinearLayout c = plain("Member permissions");
             in = Look.column(on);
             Look.add(c, in, 0);
             return Look.scroll(c);
@@ -410,7 +411,7 @@ final class Group extends Page {
                 shown = key;
                 in.removeAllViews();
                 if (g.optJSONObject("buttons").optBoolean("may")) {
-                    Look.heading(in, "Everybody", 22);
+                    Look.heading(in, "Everyone", 22);
                     LinearLayout k = Look.card(in, 0);
                     JSONObject may = g.optJSONObject("everybody");
                     for (String[] right : RIGHTS)
@@ -428,7 +429,8 @@ final class Group extends Page {
                     JSONObject m = all.optJSONObject(i);
                     if (m.optBoolean("admin")) GroupNew.person(k, face(on, m), m.optBoolean("me") ? m.optString("name") + " (you)" : m.optString("name"), null, null, null);
                 }
-                TextView t = say(in, "An admin can remove everybody except those who were admins before them. If the last admin leaves, nobody can be added any more.", 14);
+                TextView t = say(in, "Admins can remove anyone except admins who came before them. If the last admin leaves, no one can be "
+                    + "added.", 14);
                 t.setTextSize(13.5f);
                 t.setTextColor(on.getColor(R.color.dim));
             });

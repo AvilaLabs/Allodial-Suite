@@ -19,7 +19,8 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   });
   function hear(m) {
     if (m.n) { const w = waits.get(m.n); waits.delete(m.n); if (m.why != null) w?.[0]({ why: m.why }); else w?.[0](m); return; }
-    if (m.what === 'hello') { hello = m; if (popped?.phone) popped.phone(); }
+    if (m.what === 'letters') document.querySelector('meta[name=viewport]').content = m.viewport;
+    else if (m.what === 'hello') { hello = m; if (popped?.phone) popped.phone(); }
     else if (m.what === 'back') back();
     else if (m.what === 'go') go_(m.kind);
     else if (m.what === 'given') given(m);
@@ -139,7 +140,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   /** Closes what Escape closes in a program on a computer, such as a note or what was found, and says if there was anything. Drive keeps
    *  Escape from closing the file itself, which counts as nothing. */
   async function escape(box) {
-    const keep = $$('button[aria-label="Keep what was typed"]', box).find(there); // Escape would throw it away
+    const keep = $$('button[aria-label="Enter"]', box).find(there); // Escape would throw it away
     if (keep) { keep.click(); return true; }
     const el = box.program?.el || box.firstElementChild, a = document.activeElement, e = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
     let used = false, kept = 0;
@@ -293,23 +294,23 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     return b;
   };
   function panel() {
-    return [Servers.away() ? h('div', { class: 'conn' }, h('strong', {}, 'On your server'), h('p', {}, Servers.connection()), h('p', {}, 'Drive only sends and gets something while it’s open. When you leave it, it goes on for ten seconds at most, and with the rest when you’re back.'))
-        : h('div', { class: 'conn' }, h('strong', {}, 'Only on this phone'), h('p', {}, 'Your files are in this app, encrypted, and nowhere else. Android doesn’t back them up. If you lose the phone or remove the app they are gone, unless they’re on a server too.'), Servers.can() && h('button', { class: 'quiet edge', onclick: () => Servers.sheet('storage') }, 'Save to a server')),
+    return [Servers.away() ? h('div', { class: 'conn' }, h('strong', {}, 'On your server'), h('p', {}, Servers.connection()), h('p', {}, 'Drive only syncs while it’s open. If you leave, it continues for up to ten seconds and finishes when you come back.'))
+        : h('div', { class: 'conn' }, h('strong', {}, 'Only on this phone'), h('p', {}, 'Your files are encrypted and stored only in this app. Android doesn’t back them up. If you lose the phone or remove the app, they’re gone unless you use a server.'), Servers.can() && h('button', { class: 'quiet edge', onclick: () => Servers.sheet('storage') }, 'Save to a server')),
       Device.section(),
       ...[Kind.section()].filter(Boolean),
-      h('div', { class: 'conn' }, h('strong', {}, 'Opening Drive'), switch_('Ask who it is', hello.can ? 'With your fingerprint or your screen lock, each time it starts and after a minute away' : 'Set a screen lock on this phone first', !!hello.lock, async (on) => { const r = await ask('lock', { on }); if (r.on !== undefined) hello.lock = r.on; return r; })),
+      h('div', { class: 'conn' }, h('strong', {}, 'Opening Drive'), switch_('App lock', hello.can ? 'Require your fingerprint or screen lock at start and after 1 minute away' : 'Set a screen lock on this phone first', !!hello.lock, async (on) => { const r = await ask('lock', { on }); if (r.on !== undefined) hello.lock = r.on; return r; })),
       ...(S.how === 'try' ? [] : Object.keys(APPS).map(shared)),
-      h('div', { class: 'conn' }, h('strong', {}, 'Programs among your apps'), h('p', {}, 'Each program can have a sign of its own beside Drive. It opens straight there.'),
+      h('div', { class: 'conn' }, h('strong', {}, 'Home screen icons'), h('p', {}, 'Add a separate icon for each program.'),
         h('div', { class: 'signs' }, OWN.map(([k, p]) => { const b = switch_(p.name, '', !!hello.signs?.[p.app], async (on) => { const r = await ask('sign', { kind: p.app, on }); if (r.on !== undefined) (hello.signs ??= {})[p.app] = r.on; return r; }); b.prepend(signOf(k)); return b; })))];
   }
 
   // ---- our other apps, which can have the same key ---------------------------------------------------------------------
 
-  const other = (name, can, could) => ({ name, can, lock: `This phone has no screen lock, so nothing is kept for ${name}, whatever you choose. Set one in Android’s settings first.`,
-    choices: [[`Keep a part for ${name}`, 'If you install it, it opens with this key, and you don’t type it. This is how it is if you choose nothing.'],
-      ['Keep nothing', `${name} asks for your key. Drive has nothing on this phone with which somebody could ${could}.`],
-      [`Another key for ${name}`, 'Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after.']] });
-  const APPS = { messages: other('Messages', 'write and answer as you', 'write as you'), pay: other('Pay', 'spend what you have there, and talk to people as you', 'spend what you have in Pay') };
+  const other = (name, can, could) => ({ name, can, lock: `This phone has no screen lock, so it can’t share your key with ${name}. Set a screen lock in Android’s settings first.`,
+    choices: [[`Keep a part for ${name}`, 'It will open with this key, so you don’t have to enter your words again.'],
+      ['Keep nothing', `${name} will ask for your key. Someone with access to Drive won’t be able to ${could}.`],
+      [`Another key for ${name}`, 'The two apps can’t be linked to each other. You’ll have a second set of words to keep safe.']] });
+  const APPS = { messages: other('Messages', 'send messages as you', 'write as you'), pay: other('Pay', 'spend your money and contact people as you', 'spend your money in Pay') };
   /** `there` is whether that app is on this phone, `can` whether there is a screen lock, `kept` whether there is a part, `choice` what somebody wants, and `people`
    *  whether both show the same people, if that can be said yet. The page can put a part there and never gets it back. */
   const both = { APPS, look: (app) => ask('both', { app }), choose: (app, choice) => ask('choose', { app, choice }), keep: (app, part) => ask('keep', { app, part }), fetch: () => ask('fetch'),
@@ -318,16 +319,16 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     const o = APPS[app], box = h('div', { class: 'conn' });
     const show = async () => {
       const is = await both.look(app), on = is.kept ? 0 : is.choice || -1;
-      box.replaceChildren(h('strong', {}, `${o.name} and this key`), h('p', {}, !is.can ? o.lock : is.kept ? `There is a part for ${o.name}. It’s sealed, and opens with your fingerprint or your screen lock. With it, ${o.name} can ${o.can}. It’s deleted as soon as ${o.name} has it.`
-        : is.choice ? `There is no part for ${o.name}.` : !['made', 'typed', 'used'].includes(Kind.now()) ? `There is no part for ${o.name}. Drive has never seen your words on this phone, so it couldn’t make any.`
-          : `There is no part for ${o.name} now. ${o.name} has it already, or it couldn’t be kept when you typed your key.`),
+      box.replaceChildren(h('strong', {}, `${o.name} and this key`), h('p', {}, !is.can ? o.lock : is.kept ? `Your key is shared with ${o.name}. It’s encrypted and protected by your fingerprint or screen lock. With it, ${o.name} can ${o.can}. It’s deleted once ${o.name} has it.`
+        : is.choice ? `Your key isn’t shared with ${o.name}.` : !['made', 'typed', 'used'].includes(Kind.now()) ? `Your key isn’t shared with ${o.name}. Drive got its key from another app or device, so it can’t share it.`
+          : `Your key isn’t shared with ${o.name} now. ${o.name} may already have it.`),
       h('div', { class: 'ways' }, o.choices.map(([name, small], i) => h('button', { class: 'way', 'aria-pressed': String(i === on), onclick: async () => {
         if (i) { await both.choose(app, i); return show(); }
         if (is.kept) return;
         if (!is.can) return toast('Set a screen lock in Android’s settings first');
         type(app, show);
       } }, h('strong', {}, name), h('span', {}, small)))),
-      ...(is.people === undefined ? [] : [switch_('Both show the same people', `Whoever you add in Drive shows up in ${o.name}, and the other way round. Turning it off ends that at once. Whoever is in ${o.name} by then stays there.`, is.people, (yes) => both.people(app, yes))]));
+      ...(is.people === undefined ? [] : [switch_('Sync contacts', `People you add in Drive also appear in ${o.name}, and vice versa. If you turn this off, people already in ${o.name} stay there.`, is.people, (yes) => both.people(app, yes))]));
     };
     show();
     return box;
@@ -339,11 +340,11 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
       await real.keys.check(list);
       await both.choose(app, 0);
       const r = await both.keep(app, await real.keys.forApp(app, list));
-      if (!r.on) throw new Error('The phone’s key store doesn’t work');
+      if (!r.on) throw new Error('This phone’s secure storage isn’t working');
       box.shut();
       then();
     }, o.choices[0][0]);
-    box.append(h('h2', {}, 'Type your key once'), h('p', {}, `The app has forgotten it, and the part for ${o.name} can only be made from it. It forgets it again right after.`), h('p', { class: 'note' }, FIRST.asked), f.area, f.hint,
+    box.append(h('h2', {}, 'Enter your key'), h('p', {}, `Drive doesn’t store your words, so to share your key with ${o.name}, enter them again. They aren’t saved.`), h('p', { class: 'note' }, FIRST.asked), f.area, f.hint,
       h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: box.shut }, 'Cancel'), f.ok));
     box.showModal();
   }

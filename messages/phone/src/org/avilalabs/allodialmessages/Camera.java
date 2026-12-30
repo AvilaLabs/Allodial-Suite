@@ -120,7 +120,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         said.setGravity(Gravity.CENTER);
         top.addView(said, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         flash = Look.button(on, R.drawable.i_flash, -1, "Flash is off", this::light);
-        save = Look.button(on, R.drawable.i_save, -1, "Save to the photos of this phone", this::keep);
+        save = Look.button(on, R.drawable.i_save, -1, "Save to this phone", this::keep);
         save.setVisibility(GONE);
         top.addView(flash, new LinearLayout.LayoutParams(one, one));
         top.addView(save, new LinearLayout.LayoutParams(one, one));
@@ -274,7 +274,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         flash.setImageDrawable(Look.icon(on, R.drawable.i_flash, lit ? 0xffffd35c : -1));
         flash.setContentDescription(lit ? "Flash is on" : "Flash is off");
         if (!filming) said.setText(looking ? "" : films ? "Up to 2 minutes" : "");
-        shutter.setContentDescription(films ? filming ? "Stop" : "Start filming" : "Take a photo. Hold to film");
+        shutter.setContentDescription(films ? filming ? "Stop" : "Start filming" : "Tap for photo, hold for video");
         shutter.invalidate();
     }
 
@@ -480,7 +480,8 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         if (to && !sound) {
             // Without the microphone it films all the same, but without sound.
             sound = true;
-            on.allow(new String[] {android.Manifest.permission.RECORD_AUDIO}, false, () -> mode(true), "Videos have no sound without the microphone.");
+            on.allow(new String[] {android.Manifest.permission.RECORD_AUDIO}, false, () -> mode(true), "Allow the microphone to record "
+                + "sound.");
             if (on.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
             if (films) return;
         }
@@ -630,7 +631,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         still.setImageBitmap(live.getBitmap());
         shut();
         if (b == null) {
-            on.tell("That was too short.");
+            on.tell("Too short.");
             retake();
             return;
         }
@@ -718,7 +719,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
             } catch (IOException | RuntimeException e) {
                 if (u != null) on.getContentResolver().delete(u, null, null);
             }
-            String s = good ? "Saved to your photos" : "It couldn't be saved.";
+            String s = good ? "Saved to your photos" : "Couldn't save it.";
             on.main.post(() -> on.tell(s));
         });
     }

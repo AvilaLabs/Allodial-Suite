@@ -6,7 +6,7 @@ live('first', 7950, async (w) => {
   fill(p);
   await t.shot('first');
   w.check('two ways, and one is for later', await t.js(`[...document.querySelectorAll('.almail-choice')].map(e=>e.disabled).join()`) === 'false,true');
-  await t.click(t.button('Connect your emailGmail, iCloud, Yahoo or any other with IMAP. It stays at your provider, and you read and write it here.'));
+  await t.click(t.button('Connect your emailGmail, iCloud, Yahoo or any other IMAP account.'));
   await t.shot('connect');
   await t.click(`([...document.querySelectorAll('.way')].at(-2))`);
   await t.js(`document.querySelector('.almail-setup details').open=true`);
@@ -29,7 +29,7 @@ live('first', 7950, async (w) => {
   await w.until('a picture in it', () => t.js(`document.querySelector('.almail-pane iframe')?.contentDocument.querySelector('img')?.naturalWidth===8`));
   await sleep(200); await t.shot('files');
   await t.click(t.row('order')); await w.until('it says what it did not load', () => t.see('wanted to load', '.almail-pane')); await sleep(200); await t.shot('shop');
-  await t.click(t.row('account will')); await w.until('it warns', () => t.see('leads to another', '.almail-pane')); await sleep(200); await t.shot('warn');
+  await t.click(t.row('account will')); await w.until('it warns', () => t.see('goes to a different address', '.almail-pane')); await sleep(200); await t.shot('warn');
   await t.click(t.row('Plan the garden')); await w.until('the invitation', () => t.see('Kitchen table', '.almail-pane')); await sleep(200); await t.shot('invited');
   await t.look(true); await sleep(300); await t.shot('invited-dark');
   await t.click(t.row('order')); await sleep(500); await t.shot('shop-dark');

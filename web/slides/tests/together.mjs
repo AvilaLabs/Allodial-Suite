@@ -24,7 +24,7 @@ while (Date.now() < until || cases < 3000) {
 check('it doesn’t matter which is the first', !ways, ways);
 check('what only one did is the result', !only, only);
 check('the result can be read', !unread, unread);
-check('nothing that somebody wrote is lost', !lost, lost);
+check('nothing that someone wrote is lost', !lost, lost);
 check('a slide that one side changed is as they left it', !alone, alone);
 say(`${cases} merges, ${twice} letters twice`);
 // ---- together ----

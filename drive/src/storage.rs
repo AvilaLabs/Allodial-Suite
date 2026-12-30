@@ -274,17 +274,15 @@ impl Storage {
             "look" | "ours" => {
                 let ours = if what == "ours" { ours() } else { None };
                 let Some(code) = ours.or_else(|| Invitation::read(more)) else {
-                    return wrong(
-                        "That isn’t the code of a server. It begins with allodrive1, and all of it is needed.",
-                    );
+                    return wrong("That isn’t a server code. Copy the whole code, starting with allodrive1.");
                 };
                 let new = Server::new(code, &self.dial);
                 let known = self.known();
                 if known.new && known.server.as_ref().is_some_and(|s| s.at() != new.at()) {
-                    return wrong("Drive is about to begin on another server. Go on without that one first.");
+                    return wrong("Drive is already switching to another server. Cancel that first.");
                 }
                 if known.begun && known.next.as_ref().is_some_and(|n| n.at() != new.at()) {
-                    return wrong("Your files are on their way somewhere else. Stop that first.");
+                    return wrong("Your files are already being moved. Cancel that first.");
                 }
                 drop(known);
                 reach(&new)?;
@@ -304,22 +302,22 @@ impl Storage {
             "home" => {
                 let mut known = self.known();
                 if known.server.is_none() || known.new {
-                    return wrong("Your files are on this computer already.");
+                    return wrong("Your files are already on this computer.");
                 }
                 if known.begun {
-                    return wrong("Your files are on their way somewhere else. Stop that first.");
+                    return wrong("Your files are already being moved. Cancel that first.");
                 }
                 known.next = Some(Goal::Here);
             }
             "read" => {
-                let Some(code) = Invitation::read(more) else { return wrong("This isn’t the code of a server.") };
+                let Some(code) = Invitation::read(more) else { return wrong("That isn’t a server code.") };
                 let (at, address) = (hex(&code.way.which()), quoted(&code.way.address));
                 return Ok(format!("{{\"at\":\"{at}\",\"address\":{address}}}"));
             }
             "first" => {
                 let mut known = self.known();
                 let Some(Goal::Server(next)) = known.next.clone().filter(|_| known.server.is_none()) else {
-                    return wrong("There is no server to begin with.");
+                    return wrong("No server is set up.");
                 };
                 self.write(&next.code, true)?;
                 (known.server, known.next, known.begun, known.new) = (Some(next), None, false, true);
@@ -333,7 +331,7 @@ impl Storage {
             }
             "begin" => {
                 let mut known = self.known();
-                let Some(next) = &known.next else { return wrong("There is no server to begin with.") };
+                let Some(next) = &known.next else { return wrong("No server is set up.") };
                 *self.frees.lock().unwrap_or_else(|e| e.into_inner()) = None; // before anybody counts on what is here
                 self.write_lines("server.next", &[next.line()])?;
                 known.begun = true;
@@ -349,7 +347,7 @@ impl Storage {
             }
             "use" => {
                 let mut known = self.known();
-                let Some(next) = known.next.clone() else { return wrong("There is no server to begin with.") };
+                let Some(next) = known.next.clone() else { return wrong("No server is set up.") };
                 if let Some(s) = known.server.clone() {
                     self.leave_behind(&mut known, s)?;
                 }
@@ -365,21 +363,21 @@ impl Storage {
                 let at = id(more);
                 let known = self.known();
                 let Some(old) = known.server.iter().chain(&known.before).find(|s| Some(s.at()) == at).cloned() else {
-                    return wrong("Drive doesn’t know this server.");
+                    return wrong("Drive doesn’t recognize this server.");
                 };
                 let in_use = |known: &Known| known.server.as_ref().is_some_and(|s| s.at() == old.at());
                 if known.begun && in_use(&known) {
-                    return wrong("Your files are on their way somewhere else. Stop that first.");
+                    return wrong("Your files are already being moved. Cancel that first.");
                 }
                 drop(known);
                 // Asked anew and not taken from what was heard last. Another server at the same address isn't this one.
                 match Server::new(old.code.clone(), &self.dial).far.now() {
                     Err(Fail::Away(_) | Fail::Elsewhere(_)) => {}
-                    _ => return wrong("The server answers, so it isn’t gone. Nothing was changed."),
+                    _ => return wrong("The server is online, so nothing was changed."),
                 }
                 let mut known = self.known();
                 if known.begun && in_use(&known) {
-                    return wrong("Your files are on their way somewhere else. Stop that first.");
+                    return wrong("Your files are already being moved. Cancel that first.");
                 }
                 if !known.gone.contains(&old.at()) {
                     let gone: Vec<Name> = known.gone.iter().copied().chain([old.at()]).collect();
@@ -404,7 +402,7 @@ impl Storage {
                 }
             }
             "address" => {
-                let Some(old) = self.known().server.clone() else { return wrong("There is no server yet.") };
+                let Some(old) = self.known().server.clone() else { return wrong("No server is set up yet.") };
                 let port = old.code.way.address.rsplit_once(':').map_or("", |a| a.1);
                 let whole = match more.parse::<std::net::Ipv6Addr>() {
                     Ok(ip) => format!("[{ip}]:{port}"),
@@ -413,7 +411,7 @@ impl Storage {
                 };
                 let way = Way { address: whole, ..old.code.way };
                 if Way::read(&way.letters()).is_none() {
-                    return wrong("This isn’t an address. Write it like 192.168.1.20 or home.example.");
+                    return wrong("Enter an address like 192.168.1.20 or home.example.");
                 }
                 let new = Server::new(Invitation { way, ..old.code }, &self.dial);
                 reach(&new)?;
@@ -422,7 +420,7 @@ impl Storage {
                 self.write(&new.code, known.new)?;
                 known.server = Some(new);
             }
-            _ => return wrong("The page asked for something that makes no sense."),
+            _ => return wrong("Something went wrong. Reload the page."),
         }
         self.may_free(&self.known());
         Ok(self.json())
@@ -449,7 +447,7 @@ impl Storage {
     pub fn beside(self: &Arc<Self>) -> Beside {
         let s = self.clone();
         let answer = move |b: &[u8]| {
-            let what = std::str::from_utf8(b).map_err(|_| "This can’t be read.".to_string())?;
+            let what = std::str::from_utf8(b).map_err(|_| "This file can’t be read.".to_string())?;
             s.ask(what).map(String::into_bytes).map_err(|e| match e {
                 Fail::Disk(m) => m,
                 e => e.to_string(),

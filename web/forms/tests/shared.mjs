@@ -17,7 +17,7 @@ await live('shared', 7755, async (w) => {
 
   // The same back and forth many times, while somebody types.
   await p.js(`page.app.builder.open(${JSON.stringify(first)})`); await p.js(`(()=>{let i=0;window.busy=setInterval(()=>{if(++i>30){clearInterval(busy);window.over=1;return}page.now.program.changed(far((d)=>Forms.edit.addAnswer(d,{[${JSON.stringify(first)}]:'n'+i},Date.now()+i,'farmany'+String(i).padStart(9,'0'))))},25)})()`);
-  const words = ' quite a long title that somebody types without looking up'; for (const c of words) { await p.type(c); await sleep(12); } await w.until('they are done', () => p.js('window.over')); w.same('not a letter is lost', await p.js('document.activeElement.value'), 'Your name' + words); w.same('nor an answer', await p.js('Object.keys(page.app.doc.answers).length'), 39);
+  const words = ' quite a long title that someone types without looking up'; for (const c of words) { await p.type(c); await sleep(12); } await w.until('they are done', () => p.js('window.over')); w.same('not a letter is lost', await p.js('document.activeElement.value'), 'Your name' + words); w.same('nor an answer', await p.js('Object.keys(page.app.doc.answers).length'), 39);
   await p.js('page.now.program.save()'); await p.js('page.now.program.save()'); w.check('nothing is left to save', !(await p.js('page.now.program.unsaved')));
 
   // The place on the page.

@@ -291,7 +291,7 @@ mod tests {
         assert!(hidden(&A, &[0, 1, 20, 30, 40]).is_none() && hidden(&A, &[6, 10, 20, 30, 40]).is_none());
         let mut s = ready();
         assert_eq!(s.water[0].fleet(&A).unwrap().0, FA);
-        assert!(s.water[0].fleet(&B).is_none(), "nobody else can read it");
+        assert!(s.water[0].fleet(&B).is_none(), "no one else can read it");
         assert!(!s.play(0, &[1, 1, 2]) && !s.play(0, &[1, 2]) && !s.play(0, &[1, 2, 100]));
         let on: Vec<u8> = (0..5).flat_map(|i| squares(i, FB[i]).unwrap()).map(|s| s as u8).collect();
         let (mut mine, mut water) = (on.chunks(3), (50..100u8).collect::<Vec<_>>());

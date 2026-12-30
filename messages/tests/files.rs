@@ -154,7 +154,7 @@ impl World {
                 .collect();
             let g = Given::from(&a, 0, 0).unwrap();
             w.people.push(Person {
-                phone: Mutex::new(Phone::new("Somebody", g, 2, real.now().unwrap())),
+                phone: Mutex::new(Phone::new("Someone", g, 2, real.now().unwrap())),
                 notes: Notes::default(),
                 host: Away { real: real.clone(), sick: sick.clone(), gone: Mutex::default(), asked: Mutex::default() },
                 dice,

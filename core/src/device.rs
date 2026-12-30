@@ -138,9 +138,9 @@ impl New {
     /// somebody has compared the letters.
     pub fn open(&self, code: &[u8]) -> Result<(Given, String), &'static str> {
         if code.len() == ONE && code[0] == VERSION {
-            return Err("That is the code of a new device. This one needs the code of the device where Drive is open.");
+            return Err("That code is from a new device. Scan the one on the device where Drive is open.");
         }
-        let foreign = "That isn’t a code for signing in, or it is from another version of the suite.";
+        let foreign = "That isn’t a sign-in code, or it’s from a different version.";
         if !(TWO..=TWO + NAME).contains(&code.len()) || code[0] != VERSION {
             return Err(foreign);
         }
@@ -149,7 +149,7 @@ impl New {
         let mut key = self.0.shared(&theirs, &self.point(), &old);
         let plain = crypto::open(&key, &code[34..]);
         wipe(&mut key);
-        let mut plain = plain.ok_or("That code is for another device, or a part of it is damaged.")?;
+        let mut plain = plain.ok_or("That code is for a different device, or it’s damaged.")?;
         let read = |plain: &[u8]| {
             let mut f = Fields(plain);
             let key = (f.number()?, f.take()?);
@@ -180,9 +180,9 @@ fn shown(name: &str) -> String {
 /// The point in the first code, if it is one.
 pub fn read(code: &[u8]) -> Result<Point, &'static str> {
     if (TWO..=TWO + NAME).contains(&code.len()) && code[0] == VERSION {
-        return Err("That is the code of a device where Drive is open. This one needs the code of the new device.");
+        return Err("That code is from a device where Drive is open. Scan the one on the new device.");
     }
-    let foreign = "That isn’t a code for signing in, or it is from another version of the suite.";
+    let foreign = "That isn’t a sign-in code, or it’s from a different version.";
     let point = code.strip_prefix(&[VERSION]).and_then(|p| Point::try_from(p).ok()).ok_or(foreign)?;
     PublicKey::from_slice(&point).map_err(|_| foreign)?;
     Ok(point)
@@ -409,18 +409,18 @@ mod tests {
         let new = New::new(source(0)).unwrap();
         let mut one = new.code();
         one[0] = 0;
-        assert!(read(&one).unwrap_err().contains("another version"));
+        assert!(read(&one).unwrap_err().contains("different version"));
         let mut two = answer(&new.point(), &key(), "", source(1)).unwrap();
         two[0] = 0;
-        assert!(new.open(&two).unwrap_err().contains("another version"));
-        assert!(new.open(&two[..100]).unwrap_err().contains("another version"));
+        assert!(new.open(&two).unwrap_err().contains("different version"));
+        assert!(new.open(&two[..100]).unwrap_err().contains("different version"));
     }
 
     #[test]
     fn a_code_for_another_device() {
         let (new, other) = (New::new(source(0)).unwrap(), New::new(source(5)).unwrap());
         let code = answer(&other.point(), &key(), "", source(1)).unwrap();
-        assert!(new.open(&code).unwrap_err().contains("another device"));
+        assert!(new.open(&code).unwrap_err().contains("different device"));
         assert!(other.open(&code).is_ok());
     }
 

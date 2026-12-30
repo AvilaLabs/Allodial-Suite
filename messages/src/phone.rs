@@ -467,7 +467,7 @@ pub fn piece_key(name: &Name) -> String {
 fn words(text: &str) -> Result<String, Problem> {
     let text = clean(text.trim_end(), true);
     if text.len() > TEXT_MOST {
-        return Err("This is too long for one message. Send it as a file.");
+        return Err("This message is too long. Send it as a file instead.");
     }
     Ok(text)
 }
@@ -1314,7 +1314,7 @@ impl Phone {
     /// Where somebody else is. Everything that needs another person looks them up with this, so it is refused for notes to oneself.
     pub(crate) fn at(&self, n: u32) -> Result<usize, Problem> {
         if n == SELF {
-            return Err("This takes another person.");
+            return Err("You need another person for this.");
         }
         if is_group(n) {
             return Err("This doesn't work in a group.");
@@ -1324,7 +1324,7 @@ impl Phone {
 
     /// Where a conversation is, for what also goes with notes to oneself.
     pub(crate) fn here(&self, n: u32) -> Result<usize, Problem> {
-        self.contacts.iter().position(|c| c.n == n).ok_or("There is no such contact.")
+        self.contacts.iter().position(|c| c.n == n).ok_or("That contact doesn't exist.")
     }
 
     pub fn contact(&self, n: u32) -> Option<&Contact> {
@@ -1369,7 +1369,7 @@ impl Phone {
 
     fn add(&mut self, name: &str, first: bool, now: u64, random: Random) -> Result<usize, Problem> {
         if self.contacts.iter().filter(|c| !c.is_alone() && c.crowd.is_none()).count() >= CONTACTS_MOST {
-            return Err("You have 128 people here, which is the most this version can keep. Delete somebody first.");
+            return Err("You\'ve reached the limit of 128 contacts. Delete one first.");
         }
         let n = self.me.next_contact;
         self.me.next_contact += 1;
@@ -1409,14 +1409,14 @@ impl Phone {
     pub fn accept(&mut self, letters: &str, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
         let inv = Invitation::read(letters)?;
         if inv.server != self.server {
-            return Err("This invitation is for another server than yours, and both of you have to use the same one.");
+            return Err("This invitation is for a different server. You both have to use the same one.");
         }
         let own = |c: &Contact| c.mine.as_ref().is_some_and(|m| m.secret == inv.secret);
         if self.contacts.iter().any(own) {
             return Err("This is your own invitation. The other person has to open it.");
         }
         if self.contacts.iter().any(|c| c.answering.as_ref() == Some(&inv) || c.theirs == Some(inv.known)) {
-            return Err("You have answered this invitation already.");
+            return Err("You already answered this invitation.");
         }
         let i = self.add(name, false, now, random)?;
         let c = &mut self.contacts[i];
@@ -1432,7 +1432,7 @@ impl Phone {
 
     /// The one who invited scans the second code.
     pub fn scan_confirm(&mut self, n: u32, letters: &str) -> Result<bool, Problem> {
-        let code = invite::read_confirm(letters).ok_or("This isn't the code that the other phone shows.")?;
+        let code = invite::read_confirm(letters).ok_or("This isn't the code on the other phone.")?;
         let i = self.at(n)?;
         let c = &mut self.contacts[i];
         if !c.first {
@@ -1446,7 +1446,7 @@ impl Phone {
         } else {
             c.second = true;
             self.touch(i);
-            return Err("This doesn't fit. Somebody else has answered your invitation, or is in between. Remove this contact and invite \
+            return Err("This doesn't fit. Someone else has answered your invitation, or is in between. Remove this contact and invite \
                         again.");
         }
         let met = self.contacts[i].met;
@@ -1583,10 +1583,10 @@ impl Phone {
         let i = self.here(n)?;
         let text = clean(text.trim_end(), true);
         if text.is_empty() {
-            return Err("There is nothing to send.");
+            return Err("Nothing to send.");
         }
         if text.len() > TEXT_MOST {
-            return Err("This is too long for one message. Send it as a file.");
+            return Err("This message is too long. Send it as a file instead.");
         }
         self.may_say(i, may::WRITE)?;
         let How { reply, effect, gone } = self.how(i, how);
@@ -1601,7 +1601,7 @@ impl Phone {
         let mark: String = clean(mark, false).chars().take(8).collect();
         self.may_say(i, 0)?;
         let e = self.contacts[i].entry_mut(&to).filter(|e| e.what() != Some(&What::Taken));
-        e.ok_or("This message isn't here any more.")?.marks[0] = mark.clone();
+        e.ok_or("This message no longer exists.")?.marks[0] = mark.clone();
         self.keep(i, &to);
         let r = self.push(i, What::React { to, mark }, now, random);
         self.did_own(i, &r, now);
@@ -1709,7 +1709,7 @@ impl Phone {
     /// have.
     pub fn attach(&mut self, n: u32, file: File, random: Random) -> Result<Id, Problem> {
         if self.aside(n).tray.len() >= TRAY_MOST {
-            return Err("Up to 20 at once.");
+            return Err("You can add up to 20 at a time.");
         }
         let i = self.here(n)?;
         self.fits(i, &file)?;
@@ -1733,10 +1733,10 @@ impl Phone {
         self.may_say(i, may::WRITE)?;
         let mut files = vec![];
         for id in ids {
-            let k = tray.iter().position(|t| t.id == *id).ok_or("This isn't attached any more.")?;
+            let k = tray.iter().position(|t| t.id == *id).ok_or("This attachment was removed.")?;
             files.push(tray.remove(k));
         }
-        let last = files.len().checked_sub(1).ok_or("There is nothing to send.")?;
+        let last = files.len().checked_sub(1).ok_or("Nothing to send.")?;
         self.set_aside(n, |a| a.tray = tray)?;
         for (k, t) in files.into_iter().enumerate() {
             let how = How {
@@ -1812,11 +1812,11 @@ impl Phone {
     pub fn ask_proof(&mut self, n: u32, about: &str, now: u64, random: Random) -> Result<Id, Problem> {
         let i = self.at(n)?;
         if self.contacts[i].owner.is_none() {
-            return Err("Their device's key isn't here yet. It comes with their first message.");
+            return Err("You can do this after their first message arrives.");
         }
         let about = prove::plain(about);
         if about.is_empty() {
-            return Err("Say what it is about, so that they know what they approve.");
+            return Err("Enter what they should confirm.");
         }
         let mut code = [0; 8];
         random(&mut code[..]);
@@ -1841,7 +1841,7 @@ impl Phone {
             None => None,
             Some(a) if !q.fits(a, Some(&self.me.watches[0])) => return Err("This isn't your device's answer to it."),
             Some(Answer::Signature(s)) => Some(*s),
-            Some(_) => return Err("This isn't an answer to it."),
+            Some(_) => return Err("This isn't the right code."),
         };
         let i = self.at(n)?;
         let e = self.contacts[i].entry_mut(id).expect("just seen");
@@ -1883,7 +1883,7 @@ impl Phone {
     pub fn play(&mut self, n: u32, game: Id, m: &[u8], now: u64) -> Result<(), Problem> {
         let i = self.at(n)?;
         let e = self.contacts[i].entry(&game).filter(|e| e.play.is_some());
-        let side = e.ok_or("This game isn't here any more.")?.side();
+        let side = e.ok_or("This game no longer exists.")?.side();
         let own = self.own(i, &game);
         let rounds = e.and_then(|e| e.play.as_ref()).is_some_and(|p| games::has_rounds(p.start.kind));
         if rounds && !m.is_empty() {
@@ -1949,10 +1949,10 @@ impl Phone {
     pub fn begin_round(&mut self, n: u32, game: Id, now: u64, ms: u64) -> Result<(), Problem> {
         let i = self.at(n)?;
         let own = self.own(i, &game);
-        let e = self.contacts[i].entry_mut(&game).ok_or("This game isn't here any more.")?;
+        let e = self.contacts[i].entry_mut(&game).ok_or("This game no longer exists.")?;
         let side = e.side();
         let sent =
-            e.play.as_mut().and_then(|p| p.begin_round(side, &own, ms)).ok_or("This round has begun already.")?;
+            e.play.as_mut().and_then(|p| p.begin_round(side, &own, ms)).ok_or("This round has already started.")?;
         self.tell_move(i, &game, sent, &own, now);
         self.after_move(i, &game, side, &own, now);
         self.watched(n, &game)
@@ -1961,7 +1961,7 @@ impl Phone {
     /// Notes a word that was found in a round. False if it doesn't count.
     pub fn find_word(&mut self, n: u32, game: Id, word: &str, ms: u64) -> Result<bool, Problem> {
         let i = self.at(n)?;
-        let e = self.contacts[i].entry_mut(&game).ok_or("This game isn't here any more.")?;
+        let e = self.contacts[i].entry_mut(&game).ok_or("This game no longer exists.")?;
         let side = e.side();
         let good = e.play.as_mut().is_some_and(|p| p.find(side, word, ms));
         if good {
@@ -2159,7 +2159,7 @@ impl Phone {
     /// Fetches a file for us alone. The host sees that.
     pub fn want(&mut self, n: u32, id: &Id) -> Result<(), Problem> {
         let i = self.here(n)?;
-        let e = self.contacts[i].entry_mut(id).ok_or("This message isn't here any more.")?;
+        let e = self.contacts[i].entry_mut(id).ok_or("This message no longer exists.")?;
         let f = e.file().ok_or("This isn't a file.")?.clone();
         e.wanted = true;
         for h in &f.parts {
@@ -3110,7 +3110,7 @@ impl Phone {
         }
         let c = &mut self.contacts[i];
         if !c.kin.may_ask(wallet, now) {
-            return Err("You asked them less than two weeks ago.");
+            return Err("You already asked them in the last two weeks.");
         }
         let row = row.map(|r| r.write()).unwrap_or_default();
         self.push(i, What::Introduce { wallet, invitation: invitation.to_vec(), way: way.to_vec(), row }, now, random);
@@ -3149,7 +3149,7 @@ impl Phone {
         let i = self.here(n)?;
         let c = &self.contacts[i];
         match c.is_alone() || c.crowd.is_some() || c.owner.is_none() {
-            true => Err("This only works with somebody you've connected with."),
+            true => Err("You have to be connected with them first."),
             false => Ok(i),
         }
     }
@@ -3194,7 +3194,7 @@ impl Phone {
     pub fn moved(&mut self, ns: &[u32], a: &Answer) -> Result<(), Problem> {
         let all = ns.iter().map(|n| self.here(*n)).collect::<Result<Vec<_>, _>>()?;
         let names: Vec<String> = all.iter().map(|i| self.contacts[*i].context.clone()).collect();
-        let Answer::Replaced(rows) = a else { return Err("This isn't an answer to it.") };
+        let Answer::Replaced(rows) = a else { return Err("This isn't the right code.") };
         let ours = |(name, row): (&String, &Both)| {
             row.key == self.me.branch.at(name).point && row.half == self.me.branch.half(name)
         };

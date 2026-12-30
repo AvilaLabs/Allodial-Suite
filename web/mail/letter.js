@@ -23,7 +23,7 @@ Mail.contents = (app, m) => {
       const fetch = (f) => {
         if (!parts) return app.workers.read('part', { raw, path: f.path });
         const a = app.sync?.accounts.get(m.acct);
-        return a ? a.part(m, f.path, f.encoding || '8bit') : Promise.reject(Mail.trouble('This file is still at your provider, and this window has no connection to it.'));
+        return a ? a.part(m, f.path, f.encoding || '8bit') : Promise.reject(Mail.trouble('This attachment hasn’t been downloaded, and you’re offline.'));
       };
       const bytes = (f) => (f.bytes ??= fetch(f).catch((e) => { f.bytes = null; throw e; })), used = new Set(shown.flatMap((s) => s.pictures));
       return { raw, whole: !parts, shown, look, bytes, files, attached: files.filter((f) => !(f.id && used.has(f.id)) && f.kind !== 'application/pgp-signature' && !(f.kind === 'text/calendar' && !f.name)), of: (id) => files.find((f) => f.id === id) };
@@ -145,7 +145,7 @@ Mail.Letter = class {
       return;
     }
     const names = [...about.t || [], ...about.c || []].map((p) => (app.mine(p[0]) ? 'you' : nameOf(p)));
-    const who = h('button', { type: 'button', class: 'almail-to', 'aria-expanded': 'false', title: 'Show all addresses', onclick: () => { all.hidden = !all.hidden; who.setAttribute('aria-expanded', String(!all.hidden)); } }, names.length ? `to ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}` : 'It doesn’t say to whom');
+    const who = h('button', { type: 'button', class: 'almail-to', 'aria-expanded': 'false', title: 'Show all addresses', onclick: () => { all.hidden = !all.hidden; who.setAttribute('aria-expanded', String(!all.hidden)); } }, names.length ? `to ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}` : 'No recipient listed');
     const row = (n, l) => (l?.length ? h('div', {}, h('dt', {}, n), h('dd', {}, l.map(([a, name]) => h('span', {}, name ? `${name} <${a}>` : a)))) : null);
     const all = h('dl', { class: 'almail-people', hidden: true }, row('From', about.f), row('To', about.t), row('Cc', about.c), row('Bcc', about.b), row('Answers to', about.y), h('div', {}, h('dt', {}, 'Date'), h('dd', {}, long(about.d))));
     this.body = h('div', { class: 'almail-body' }, h('p', { class: 'almail-wait' }));
@@ -160,21 +160,21 @@ Mail.Letter = class {
     this.marks();
     this.fill();
   }
-  marks() { if (!this.open) return; const n = Mail.ui.round(this.m.star ? 'starred' : 'star', this.m.star ? 'Take the star away' : 'Star', () => this.app.act([this.m], { star: +!this.m.star })); this.starred.replaceWith(n); this.starred = n; }
+  marks() { if (!this.open) return; const n = Mail.ui.round(this.m.star ? 'starred' : 'star', this.m.star ? 'Remove star' : 'Star', () => this.app.act([this.m], { star: +!this.m.star })); this.starred.replaceWith(n); this.starred = n; }
   more(near) {
     const { app, m } = this;
     app.layer.menu(near, [['Reply', () => app.answer(m, 'reply')], ['Reply to all', () => app.answer(m, 'all')], ['Forward', () => app.answer(m, 'forward')], null,
-      ['Unread from here', () => app.unreadFrom(m)], ['Move this mail to the bin', () => app.act([m], { to: 'trash' }, 'Moved to the bin')], null, ['Show how it came', () => this.source()], ['Save it as a file', () => this.saveRaw()], ['Print', () => app.print([m])]]);
+      ['Mark unread from here', () => app.unreadFrom(m)], ['Move to trash', () => app.act([m], { to: 'trash' }, 'Moved to trash')], null, ['View original', () => this.source()], ['Save it as a file', () => this.saveRaw()], ['Print', () => app.print([m])]]);
   }
   async source() {
     const { app, m } = this;
-    try { const { raw } = await Mail.contents(app, m), box = app.layer.dialog('How it came', h('pre', { class: 'almail-source', tabindex: 0 }, new TextDecoder().decode(raw.subarray(0, 300e3))), [button('Close', () => box.close())], { wide: true }); } catch (e) { app.layer.toast(e.message); }
+    try { const { raw } = await Mail.contents(app, m), box = app.layer.dialog('Original email', h('pre', { class: 'almail-source', tabindex: 0 }, new TextDecoder().decode(raw.subarray(0, 300e3))), [button('Close', () => box.close())], { wide: true }); } catch (e) { app.layer.toast(e.message); }
   }
   async saveRaw() {
     const { app, m } = this;
     try {
       const c = await Mail.contents(app, m);
-      if (!c.whole) app.layer.toast('The files in this mail are still at your provider, so they aren’t in the saved one');
+      if (!c.whole) app.layer.toast('The attachments haven’t been downloaded, so they aren’t included in the saved file');
       app.give(new Blob([c.raw], { type: 'message/rfc822' }), `${m.about.s.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim().slice(0, 80) || 'Mail'}.eml`);
     } catch (e) { app.layer.toast(e.message); }
   }
@@ -185,13 +185,13 @@ Mail.Letter = class {
     clearTimeout(slow);
     if (body !== this.body || !this.open) return;
     const out = [], remote = c.shown.reduce((n, s) => n + s.remote, 0), lies = c.shown.reduce((n, s) => n + s.lies, 0);
-    if (lies) out.push(h('p', { class: 'almail-note warn' }, pic('warn'), lies === 1 ? 'A link in this mail says one address and leads to another. The real one is written behind it.' : `${lies} links in this mail say one address and lead to another. The real ones are written behind them.`));
+    if (lies) out.push(h('p', { class: 'almail-note warn' }, pic('warn'), lies === 1 ? 'One link in this email goes to a different address than it shows. The real address is next to it.' : `${lies} links in this email go to different addresses than they show. The real addresses are next to them.`));
     if (remote) out.push(h('p', { class: 'almail-note' }, `This mail wanted to load ${remote === 1 ? 'something' : many(remote, 'thing')} from the internet. Mail didn’t, so the sender can’t see that you opened it.`));
     const dates = c.files.filter((f) => Mail.kindOf(f) === 'text/calendar' || f.kind === 'text/calendar'), cards = h('div', {});
     out.push(cards);
     for (const s of c.shown) if (s.html.trim()) out.push(Mail.frame(s, { picture: async (id) => { const f = c.of(id); return f && PICTURE.test(f.kind) ? new Blob([await c.bytes(f)], { type: f.kind }) : null; }, onmail: (u) => app.mailto(u), finger: (d, wide) => app.sideways(d, wide) }));
-    if (c.shown.some((s) => s.cut)) out.push(h('p', { class: 'almail-note' }, 'This mail is very long, and only the beginning is shown.'));
-    if (!c.shown.some((s) => s.html.trim()) && !c.attached.length) out.push(h('p', { class: 'almail-none' }, 'There is no text in this mail.'));
+    if (c.shown.some((s) => s.cut)) out.push(h('p', { class: 'almail-note' }, 'This email is very long. Only the beginning is shown.'));
+    if (!c.shown.some((s) => s.html.trim()) && !c.attached.length) out.push(h('p', { class: 'almail-none' }, 'This email has no text.'));
     if (c.attached.length) out.push(this.files(c));
     body.replaceChildren(...out);
     if (dates.length && typeof Calendar === 'object') this.invited(c, dates, cards).catch((e) => console.warn(e));
@@ -213,13 +213,13 @@ Mail.Letter = class {
   keepMenu(near, c, l) {
     const { app } = this;
     const each = async (f) => { try { for (const [x, name] of l) await f(await c.bytes(x), name); return true; } catch (e) { app.layer.toast(e.message); return false; } };
-    app.layer.menu(near, [app.shelf.keep ? ['Save to Drive', async () => { if (await each((b, name) => app.shelf.keep(name, b))) app.layer.toast(l.length === 1 ? `${l[0][1]} is in your files` : `${l.length} files are in your files`); }] : undefined, [`Save to ${Mail.ui.here()}`, () => each((b, name) => app.give(new Blob([b]), name))]]);
+    app.layer.menu(near, [app.shelf.keep ? ['Save to Drive', async () => { if (await each((b, name) => app.shelf.keep(name, b))) app.layer.toast(l.length === 1 ? `${l[0][1]} saved to your files` : `${l.length} files saved to your files`); }] : undefined, [`Save to ${Mail.ui.here()}`, () => each((b, name) => app.give(new Blob([b]), name))]]);
   }
   async show(c, f, name) {
     const { app } = this, kind = Mail.kindOf(f), save = button('Save', (e) => this.keepMenu(e.currentTarget, c, [[f, name]]), 'quiet edge');
     const pdf = kind === 'application/pdf' && Mail.ui.touch() && navigator.pdfViewerEnabled === false; // most phones show none in a page
     if (pdf || (!PICTURE.test(kind) && kind !== 'application/pdf' && !kind.startsWith('text/'))) {
-      const box = app.layer.dialog(name, h('p', {}, pdf ? `To read this PDF, save it to ${app.shelf.keep ? 'Drive and open it there' : Mail.ui.here()}.` : 'Mail can’t show this kind of file. Save it only if you know who sent it and what it is.'), [save, button('Close', () => box.close(), 'solid')]);
+      const box = app.layer.dialog(name, h('p', {}, pdf ? `To read this PDF, save it to ${app.shelf.keep ? 'Drive and open it there' : Mail.ui.here()}.` : 'Mail can’t preview this file. Only save it if you trust the sender.'), [save, button('Close', () => box.close(), 'solid')]);
       return;
     }
     const holder = h('div', { class: 'almail-look' }, h('p', { class: 'almail-wait' }, 'Opening'));
@@ -243,7 +243,7 @@ Mail.Letter = class {
       if (!inv || seen.has(`${inv.uid} ${inv.kind}`)) continue;
       seen.add(`${inv.uid} ${inv.kind}`);
       const guest = inv.guests.find((g) => app.mine(g.mail)), me = { mail: guest?.mail || acct.mail, name: guest?.name || acct.name || '' }, sender = m.about.f[0]?.[0] || null, asks = ['invitation', 'change'].includes(inv.kind) && inv.by && !app.mine(inv.by.mail);
-      const card = h('section', { class: 'almail-date', 'aria-label': 'Invitation' }), KIND = { invitation: 'Invitation', change: 'Changed invitation', cancellation: 'Called off', answer: 'Answer to your invitation', event: 'Event' };
+      const card = h('section', { class: 'almail-date', 'aria-label': 'Invitation' }), KIND = { invitation: 'Invitation', change: 'Changed invitation', cancellation: 'Canceled', answer: 'Answer to your invitation', event: 'Event' };
       const draw = async () => {
         let file = null;
         if (shelf) try { file = await shelf.read() || Calendar.blank(); } catch { file = null; }
@@ -257,19 +257,19 @@ Mail.Letter = class {
             if (a) {
               const word = { yes: 'Accepted', maybe: 'Maybe', no: 'Declined' }[a];
               app.box.keep('accounts', `s:c:${inv.uid}`, a);
-              app.post({ acct: m.acct, to: [inv.by.name ? [inv.by.mail, inv.by.name] : [inv.by.mail]], subject: `${word}: ${inv.title}`, text: `${me.name || me.mail}: ${word}\n${inv.title}\n${inv.when}`, calendar: ['REPLY', Calendar.answer(inv, me, a)], of: m.id, how: 'date', answers: m.about.i, before: [m.about.i].filter(Boolean) }, `${inv.by.name || inv.by.mail} gets your answer`);
-            } else app.layer.toast('Your calendar has it now');
+              app.post({ acct: m.acct, to: [inv.by.name ? [inv.by.mail, inv.by.name] : [inv.by.mail]], subject: `${word}: ${inv.title}`, text: `${me.name || me.mail}: ${word}\n${inv.title}\n${inv.when}`, calendar: ['REPLY', Calendar.answer(inv, me, a)], of: m.id, how: 'date', answers: m.about.i, before: [m.about.i].filter(Boolean) }, `${inv.by.name || inv.by.mail} will get your reply`);
+            } else app.layer.toast('Added to your calendar');
           } catch (e) { app.layer.toast(e.message); }
           draw();
         };
-        const buttons = asks ? [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']].map(([k, n]) => button(n, say(k), had === k ? 'solid' : 'quiet edge', { 'aria-pressed': String(had === k) })) : plan?.bytes ? [button({ cancellation: 'Take it out of the calendar', answer: 'Write it into the calendar' }[inv.kind] || 'Add it to the calendar', say(null), 'quiet edge')] : [];
-        if (plan?.before) buttons.push(button('Show in the calendar', () => app.tab('Calendar', inv.uid), 'quiet'));
+        const buttons = asks ? [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']].map(([k, n]) => button(n, say(k), had === k ? 'solid' : 'quiet edge', { 'aria-pressed': String(had === k) })) : plan?.bytes ? [button({ cancellation: 'Remove from calendar', answer: 'Add to calendar' }[inv.kind] || 'Add to calendar', say(null), 'quiet edge')] : [];
+        if (plan?.before) buttons.push(button('Show in calendar', () => app.tab('Calendar', inv.uid), 'quiet'));
         const dim = (...t) => h('p', { class: 'dim' }, ...t);
         card.replaceChildren(h('div', { class: 'almail-datehead' }, pic('calendar'), KIND[inv.kind] || 'Event'), h('h3', {}, inv.title || 'Without a title'), h('p', {}, `${inv.when}${inv.repeats ? `. ${inv.repeats}` : ''}`),
           inv.place ? dim(inv.place) : '', inv.by ? dim(`From ${inv.by.name ? `${inv.by.name} (${inv.by.mail})` : inv.by.mail}${inv.guests.length > 1 ? `, ${many(inv.guests.length, 'guest')}` : ''}`) : '',
           inv.who ? h('p', {}, `${inv.who.name || inv.who.mail} says ${inv.who.answer}${inv.who.words ? `. “${inv.who.words}”` : ''}`) : '',
           free && !free.free ? dim(`At that time you have ${free.busy.slice(0, 2).map((b) => `“${b.title}” (${b.when})`).join(' and ')}${free.busy.length > 2 ? ` and ${free.busy.length - 2} more` : ''}.`) : '',
-          plan?.say && !asks ? dim(plan.say) : '', plan && plan.sure === false ? h('div', { class: 'almail-signs' }, h('p', {}, pic('warn'), `This came from ${sender || 'somebody who isn’t named'}, and not from who the invitation says.`)) : '', buttons.length ? h('div', { class: 'actions' }, buttons) : '');
+          plan?.say && !asks ? dim(plan.say) : '', plan && plan.sure === false ? h('div', { class: 'almail-signs' }, h('p', {}, pic('warn'), `This came from ${sender || 'someone who isn’t named'}, not from the person in the invitation.`)) : '', buttons.length ? h('div', { class: 'actions' }, buttons) : '');
       };
       await draw();
       holder.append(card);

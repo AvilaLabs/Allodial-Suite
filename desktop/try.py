@@ -119,7 +119,7 @@ def read(p: pathlib.Path):
 
 
 class Key:
-    """Somebody's Allodial Key app, or what answers in its place."""
+    """Someone's Allodial Key app, or what answers in its place."""
     def __init__(self, who: str):
         self.p = subprocess.Popen(['node', pathlib.Path(__file__).parent.parent / 'web/tests/standin.mjs', str(PORT), who])
         wait(f'Allodial Key of {who} runs', lambda: socket.socket().connect_ex(('127.0.0.1', PORT)) == 0)
@@ -133,7 +133,7 @@ class Key:
 
 
 def own_key(at: pathlib.Path):
-    """With a key that isn't kept, as anybody's own would be: first with a keyring and then without."""
+    """With a key that isn't kept, as anyone's own would be: first with a keyring and then without."""
     files = at / 'Files'
     files.mkdir(parents=True)
     mine = hmac.new(b'me', b'0', 'sha256').digest()  # what the stand-in gives
@@ -163,7 +163,7 @@ def own_key(at: pathlib.Path):
     (files / 'More.txt').write_text('more')
     a = App(at)
     a.until('with a keyring it opens again without asking', "S.ready&&!document.querySelector('dialog.start')&&S.how==='app'")
-    check('and says where the key is', a.js("(go('computers'),document.querySelector('#page').innerText)").count('in the keyring') == 1)
+    check('and says where the key is', a.js("(go('computers'),document.querySelector('#page').innerText)").count('in this computer’s keyring') == 1)
     a.until('and so does the folder', f"!!{FILE % '`More.txt`'}")
     check('the next key has to come from there too', 'new key' in a.js('real.nextKey(null).catch(e=>e.message)'))
     a.close()
@@ -172,7 +172,7 @@ def own_key(at: pathlib.Path):
     a.until('without one it asks', f"{h1}==='Open your files'")
     a.until('and the folder waits', 'real.desktop.folder?.at&&real.desktop.folder.id==null&&!real.desktop.folder.trouble')
     a.picture('locked')
-    with Key('somebody else'):
+    with Key('someone else'):
         a.js(again)
         a.until('another Allodial Key doesn’t do', f"/That key doesn’t open your files/.test({says})")
         check('and opens nothing', a.js('!S.ready'))
@@ -187,7 +187,7 @@ def own_key(at: pathlib.Path):
     a = App(at, ring=False)
     a.until('it asks the next time too', f"{h1}==='Open your files'")
     a.js('real.keys.leave()')
-    a.until('and can forget everything without the key', f"{h1}==='Your files, and only yours'")
+    a.until('and can forget everything without the key', f"{h1}==='Private file storage'")
     wait('the folder as well', lambda: not (files / '.allodial-drive').exists())
     check('whose files stay', sorted(p.name for p in files.iterdir()) == ['Mine.txt', 'More.txt', 'Third.txt'])
     # A key that is made here, without the app of Allodial Key
@@ -201,7 +201,7 @@ def own_key(at: pathlib.Path):
     a.until('the password is asked for', f"{h1}==='Welcome back'")
     a.picture('password')
     a.js("real.keys.password('something else 1').catch(e=>{window.said=e.message})")
-    a.until('another one doesn’t do', "/isn't the password/.test(window.said)")
+    a.until('another one doesn’t do', "/Wrong password/.test(window.said)")
     a.js("real.keys.password('four quiet hedgehogs')")
     a.until('the right one does', f"S.ready&&!!{FILE % '`Password.txt`'}")
     a.js("loaded('form').then(()=>Forms.exports.html(Forms.write(Forms.sample()),'x')).then(b=>b.text()).then(t=>{window.sent=t})")
@@ -210,26 +210,26 @@ def own_key(at: pathlib.Path):
 
 
 def new_key(at: pathlib.Path):
-    """Somebody makes a key on the pages of the first start, with a keyring and then without one."""
+    """Someone makes a key on the pages of the first start, with a keyring and then without one."""
     h1, page = "document.querySelector('dialog.start h1')?.textContent", "document.querySelector('dialog.start')?.innerText"
     press = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('%s')).click(),1)"
     answer = "(document.querySelectorAll('.askfor input').forEach((f,i)=>{f.value=%s[i]}),1)"
 
     def made(a: App, name: str) -> str:
-        a.until('it asks what somebody has', f"{h1}==='Your files, and only yours'")
-        a.js(press % 'This is my first one')
+        a.until('it asks what someone has', f"{h1}==='Private file storage'")
+        a.js(press % 'I’m new')
         a.until('it says what a key is', f"{h1}==='An account you own'")
         a.js(press % 'Next')
         a.until('it says where a key opens something', f"{h1}==='One key for any website'")
         a.js(press % 'Next')
-        check('it says that nobody can reset it', 'nobody can reset them' in a.js(page))
+        check('it says that no one can reset it', 'no one can reset them' in a.js(page))
         a.picture(f'{name}-where')
         a.js(press % 'On this computer')
         a.until('there are words', f"{h1}==='These 12 words are your key'&&!document.querySelector('.waits')")
         words = a.js("[...document.querySelectorAll('.words li')].map(l=>l.textContent)")
         check('twelve of them', len(words) == 12)
         a.picture(f'{name}-words')
-        a.js(press % 'My key is on paper')
+        a.js(press % 'I wrote it down')
         numbers = a.js("[...document.querySelectorAll('.askfor i')].map(e=>+e.textContent)")
         check('three are asked for', len(set(numbers)) == 3)
         right = [words[n - 1] for n in numbers]
@@ -285,7 +285,7 @@ def new_key(at: pathlib.Path):
 
 
 class Server:
-    """A server of somebody's own, as the program for the terminal runs it."""
+    """A server of someone's own, as the program for the terminal runs it."""
     def __init__(self, folder: pathlib.Path, meetings=()):
         self.meetings = meetings
         with socket.socket() as s:
@@ -317,7 +317,7 @@ def meeting(at: pathlib.Path):
         a.js(BUTTON % 'Use my own server')
         a.js(f"(document.querySelector('textarea.server-code').value='{server.code}',1)")
         a.js(BUTTON % 'Connect')
-        a.until('it connects', "!!document.querySelector('dialog.server')&&/sent there|Connected/.test(document.querySelector('dialog.server').innerText)")
+        a.until('it connects', "!!document.querySelector('dialog.server')&&/will be uploaded|Connected/.test(document.querySelector('dialog.server').innerText)")
         a.js("([...document.querySelectorAll('dialog.server button')].find(b=>/^(Move|Use|Go|Done|Connect)/.test(b.textContent))?.click(),1)")
         a.until('its files are there', "!!Servers.away()&&S.safe", 60)
         a.js("(window.was=window.open,window.open=(...x)=>window.itsWindow=was.call(window,...x),Meetings.start(),1)")
@@ -363,7 +363,7 @@ def two_computers(at: pathlib.Path):
         a.js(BUTTON % 'Use my own server')
         a.js(code)
         a.js(BUTTON % 'Connect')
-        a.until('it connects and asks first', "/21 files, .* will be sent there, encrypted/.test(document.querySelector('dialog.server')?.innerText)")
+        a.until('it connects and asks first', "/21 files, .* will be will be uploaded, encrypted/.test(document.querySelector('dialog.server')?.innerText)")
         a.picture('server')
         a.js(BUTTON % 'Move them')
         time.sleep(0.4)
@@ -372,7 +372,7 @@ def two_computers(at: pathlib.Path):
         time.sleep(3)
         server.start()
         a.until('they are on the server, those of the folder too',
-                f"/[1-9a-f]/.test(S.place.at)&&S.place.at===S.place.notes&&S.safe&&real.desktop.folder.safe&&!!{FILE % '`Meanwhile.txt`'}&&{foot}.includes('Everything is safe')", 120)
+                f"/[1-9a-f]/.test(S.place.at)&&S.place.at===S.place.notes&&S.safe&&real.desktop.folder.safe&&!!{FILE % '`Meanwhile.txt`'}&&{foot}.includes('All changes saved')", 120)
         a.picture('moved')
 
         b = App(two)
@@ -399,7 +399,7 @@ def two_computers(at: pathlib.Path):
         a.close()
         b.close()
         a = App(one)
-        a.until('it knows its server the next time', f"{opened}&&/[1-9a-f]/.test(S.place.at)&&{foot}.includes('Everything is safe')", 60)
+        a.until('it knows its server the next time', f"{opened}&&/[1-9a-f]/.test(S.place.at)&&{foot}.includes('All changes saved')", 60)
         a.close()
     finally:
         server.kill()
@@ -460,7 +460,7 @@ def main(at: pathlib.Path):
     a.until('it is shown', "!!window.theShow")
     a.js("(theShow.speak(),1)")
     a.until('the notes get a window', "!!theShow.other&&!theShow.other.closed&&Slides.apart===false")
-    a.until('which asks first, as everybody sees this screen', "/screen that only you see/.test(theShow.other.document.body.innerText)")
+    a.until('which asks first, as everyone sees this screen', "/private screen/.test(theShow.other.document.body.innerText)")
     a.picture('notes')
     a.js("(theShow.speak(),1)")
     a.until('and it closes again', "!theShow.other")
@@ -475,7 +475,7 @@ def main(at: pathlib.Path):
     a.js(f"(view({FILE % '`Untitled.aldoc`'}),Object.defineProperty(cur({FILE % '`Untitled.aldoc`'}),'size',{{value:6e6,configurable:true}}),1)")
     a.until('the document is open again', "!!document.querySelector('.viewer .docs-edit')")
     a.js("(document.querySelector('.docs-edit').focus(),document.querySelector('.docs-edit').dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:'Just before the crash. ',bubbles:true,cancelable:true})),1)")
-    a.until('a draft is kept', "document.querySelector('.saves').textContent==='Draft kept on this computer'")
+    a.until('a draft is kept', "document.querySelector('.saves').textContent==='Draft saved on this computer'")
     time.sleep(1)
     check('it isn’t saved', 'before the crash' not in read(files / 'Untitled.aldoc'))
     stop_hard(at)
@@ -501,7 +501,7 @@ def main(at: pathlib.Path):
     a.js('real.desktop.choose()')
     a.until('it can begin again', '!!real.desktop.folder.at&&real.desktop.folder.files===6')
     a.js('real.keys.leave()')
-    a.until('forgetting asks again at the start', "document.querySelector('dialog.start h1')?.textContent==='Your files, and only yours'")
+    a.until('forgetting asks again at the start', "document.querySelector('dialog.start h1')?.textContent==='Private file storage'")
     wait('and the folder has no key any more', lambda: not (files / '.allodial-drive').exists())
     # Allodial Key, first when it isn't running
     a.js(FIRST)
@@ -518,7 +518,7 @@ def main(at: pathlib.Path):
             a.picture('key')
             press = "(webkit.messageHandlers.drive.postMessage(`inkey document.querySelector('form[action=\"/%s\"] button').click()`),1)"
             a.js(press % 'deny')
-            a.until('it hears of a no', "/said no in Allodial Key/.test(document.querySelector('dialog.start').innerText)")
+            a.until('it hears of a no', "/declined in Allodial Key/.test(document.querySelector('dialog.start').innerText)")
             a.js(BUTTON % 'Try again')
             time.sleep(2)
             a.js(press % 'approve')
@@ -564,14 +564,14 @@ def long_answers(a: App):
             if not own:
                 a.js("(window.went=false,theNextKey(dialog(),null,()=>window.went=true),document.querySelector('dialog.box').showModal(),1)")
                 a.js(BUTTON % 'Continue')
-                a.until('300 keys without the one in use are not taken', f"/key you have now is missing/.test({says})")
+                a.until('300 keys without the one in use are not taken', f"/current key is missing/.test({says})")
                 a.js(BUTTON % 'Ask for it')
                 a.until('nor the second time', f"/doesn’t have your key/.test({says})")
                 check('and nothing has moved', a.js('!window.went&&S.generation===0'))
             else:
                 a.js(BUTTON % 'Try again')
                 # Another computer went on above, and its key isn't one of these.
-                a.until('300 keys with it arrive whole', f"/isn’t done yet|a key that isn’t here/.test({says})")
+                a.until('300 keys with it arrive whole', f"/isn’t finished yet|a key that isn’t here/.test({says})")
         finally:
             app.kill()
             app.wait()

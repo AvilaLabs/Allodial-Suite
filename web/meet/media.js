@@ -8,8 +8,8 @@ Meet.readLink = (s) => { try { const b = Uint8Array.from(atob(s.replace(/-/g, '+
 
 /** What this browser lacks, in words, or nothing. */
 Meet.lacks = () => {
-  if (!window.isSecureContext || !navigator.mediaDevices) return 'A browser gives out the camera and the microphone only on a page with https.';
-  if (!window.VideoEncoder || !window.AudioEncoder || !window.AudioWorkletNode || !HTMLCanvasElement.prototype.transferControlToOffscreen) return 'This browser is too old for meetings. A current Chrome, Edge, Brave, Firefox or Safari works.';
+  if (!window.isSecureContext || !navigator.mediaDevices) return 'The camera and microphone only work on a page with https.';
+  if (!window.VideoEncoder || !window.AudioEncoder || !window.AudioWorkletNode || !HTMLCanvasElement.prototype.transferControlToOffscreen) return 'Your browser is too old for meetings. Use a current version of Chrome, Edge, Brave, Firefox or Safari.';
   return '';
 };
 

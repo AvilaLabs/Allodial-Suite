@@ -34,7 +34,7 @@ await meeting(false, async ({ come }) => {
   const ann = await come('Ann', true), ben = await come('Ben'), cat = await come('Cat');
   await until('both knock', () => ann.line.waiting.size === 2);
   check('with their names', [...ann.line.waiting.values()].map((w) => w.name).sort().join() === 'Ben,Cat');
-  check('and nobody else knows', ben.line.people.size === 0 && ben.line.seat == null);
+  check('and no one else knows', ben.line.people.size === 0 && ben.line.seat == null);
   const of = (name) => [...ann.line.waiting].find((w) => w[1].name === name)[0];
   ann.line.letIn(of('Ben'));
   await until('Ben is in', () => ben.names() === 'Ann' && ann.names() === 'Ben');
@@ -75,10 +75,10 @@ await meeting(false, async ({ come }) => {
   check('and Cat hears nothing', cat.frames.length === n);
   dan.line.leave(); await until('Dan leaves', () => !ann2.names().includes('Dan') && !ben.names().includes('Dan'));
   const big = randomBytes(200000); ben.line.want([[ann2.line.seat, 2]]);
-  await until('somebody wants the large picture', () => ann2.sends.some((s) => s[0] === 2 && s[1] === 2)); ann2.line.send(2, 1, big);
+  await until('someone wants the large picture', () => ann2.sends.some((s) => s[0] === 2 && s[1] === 2)); ann2.line.send(2, 1, big);
   await until('a large one arrives whole', () => ben.frames.some((f) => f[1] === 2 && Buffer.from(f[3]).equals(big)));
 });
-console.log('== anybody with the link');
+console.log('== anyone with the link');
 await meeting(true, async ({ come, link }) => {
   const all = []; for (const n of ['Ann', 'Ben', 'Cat', 'Dan']) all.push(await come(n));
   await until('all are in', () => all.every((x) => x.line.people.size === 3));

@@ -14,7 +14,7 @@
   self.fetch = async (to, o) => {
     if (o?.method !== 'POST') return ask(to, o);
     const r = await ask(to, { method: 'POST', headers: { [HEAD]: letters(o.body) } }), b = new Uint8Array(await r.arrayBuffer());
-    if (!b.length) throw new TypeError('The app didn’t answer.');
+    if (!b.length) throw new TypeError('The app didn’t respond.');
     return new Response(b.subarray(1), { status: STATUS[b[0]] ?? 500 });
   };
   const send = XMLHttpRequest.prototype.send;

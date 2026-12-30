@@ -205,7 +205,7 @@ Forms.share(function base(Forms) {
   /** A number as people write it. 1,234 could be two numbers, so it isn't guessed. */
   function readNumber(s) {
     s = s.replace(/[\s\u00a0\u202f'’]/g, '').replace('−', '-');
-    if (/^[-+]?\d{1,3},\d{3}$/.test(s) && !/^[-+]?0/.test(s)) return { wrong: `Write ${s.replace(',', '')} or ${s.replace(',', '.')}, so that it’s clear which one you mean.` };
+    if (/^[-+]?\d{1,3},\d{3}$/.test(s) && !/^[-+]?0/.test(s)) return { wrong: `Write ${s.replace(',', '')} or ${s.replace(',', '.')}.` };
     if (/^[-+]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, ''); else if (/^[-+]?[1-9]\d{0,2}(\.\d{3})+,\d+$/.test(s) || /^[-+]?[1-9]\d{0,2}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(',', '.');
     if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(s) || number(+s) === undefined) return { wrong: 'Write a number, such as 12 or 3.5.' };
     return { value: number(+s) };
@@ -224,10 +224,10 @@ Forms.share(function base(Forms) {
       case 'letters': return /^[\p{L}\p{M}\s'’-]+$/u.test(v.trim()) ? '' : 'Write only letters.';
       case 'phone': return /^[\d\s+()/.-]+$/.test(v.trim()) && v.replace(/\D/g, '').length >= 5 ? '' : 'Write a phone number, such as +1 555 010 0199.';
       case 'web': return /^(https?:\/\/)?[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/i.test(v.trim()) ? '' : 'Write a web address, such as example.org.';
-      case 'has': return low(v).includes(low(t)) ? '' : `“${t}” has to be in it.`;
+      case 'has': return low(v).includes(low(t)) ? '' : `“${t}” is required in the answer.`;
       case 'lacks': return !t || !low(v).includes(low(t)) ? '' : `Write it without “${t}”.`;
-      case 'starts': return low(v.trim()).startsWith(low(t)) ? '' : `It has to begin with “${t}”.`;
-      case 'ends': return low(v.trim()).endsWith(low(t)) ? '' : `It has to end with “${t}”.`;
+      case 'starts': return low(v.trim()).startsWith(low(t)) ? '' : `It must start with “${t}”.`;
+      case 'ends': return low(v.trim()).endsWith(low(t)) ? '' : `It must end with “${t}”.`;
       case 'shape': return !t || looksLike(v.trim(), t) ? '' : `Write it like ${t}.`;
       case 'range': return !out(v) ? '' : `Write a number ${span(min, max)}.`;
       case 'count': return !out(v.length) ? '' : min !== undefined && v.length < min ? `Choose at least ${min}. You have ${v.length} now.` : `Choose at most ${max}. You have ${v.length} now.`;

@@ -25,7 +25,7 @@ const ana2 = P({ id: 'a2', name: { first: 'Ana', middle: 'María', last: 'Ruiz',
 t.same('the same person', groups(ana, ana2), [[2, 'the same email address and the same phone number']]);
 t.same('two people at one phone', groups(P({ name: { first: 'Eva', last: 'Berg' }, tel: [{ value: '040 1234567' }] }), P({ name: { first: 'Tom', last: 'Berg' }, tel: [{ value: '040 1234567' }] })), []);
 t.same('another birthday', groups(ana, P({ name: { first: 'Ana', last: 'Ruiz' }, date: [{ label: 'birthday', value: '1960-01-01' }] })), []); t.same('the same name, the other way round', groups(ana, P({ name: { first: 'Ruiz', last: 'Ana' } })), [[2, 'the same name']]);
-t.same('somebody said that they aren’t', C.same.find({ ...book(ana, ana2), apart: [['a1', 'a2']] }), []); t.same('deleted ones don’t count', groups(ana, F.with(ana2, { gone: 5 })), []);
+t.same('someone said that they aren’t', C.same.find({ ...book(ana, ana2), apart: [['a1', 'a2']] }), []); t.same('deleted ones don’t count', groups(ana, F.with(ana2, { gone: 5 })), []);
 const joined = C.same.join([ana, ana2]);
 t.same('joined', [F.nameOf(joined), joined.tel.map((x) => [x.label, x.value]), joined.mail.map((x) => [x.label, x.value]), joined.note, joined.labels, joined.star, joined.vcard, joined.id], ['Ana María Ruiz', [['mobile', '+34 600 123 456'], ['work', '911 111 111']], [['home', 'ana@example.org']], 'one\n\ntwo', ['x', 'y'], 1, ['UID:1', 'X-A:1', 'X-FORMER-UID:2'], 'a1']);
 { // Nothing is lost, whoever is joined with whomever

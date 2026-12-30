@@ -350,7 +350,7 @@ final class ChessView extends Tiles {
             return;
         }
         if (Math.max(last.length, 0) == 0) return;
-        row.accept(Look.pill(on, Look.SOFT, offer ? "Draw goes with your move" : "Offer a draw", () -> {
+        row.accept(Look.pill(on, Look.SOFT, offer ? "Offer a draw with your move" : "Offer a draw", () -> {
             offer = !offer;
             changed.run();
         }));

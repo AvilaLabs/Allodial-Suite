@@ -50,7 +50,7 @@ one('one text into many cells', (v) => pick(v, 'C2:C8').pasted('', 'p'), C, ['p'
 one('two rows, twice', (v) => pick(v, 'C2:C8').pasted('', 'p\nq'), C, ['p', 2, 'q', 4, 'p', 6, 'q', null, null]);
 one('more rows than the filter shows', (v) => pick(v, 'C6').pasted('', 'p\nq\nr'), C, [1, 2, 3, 4, 'p', 6, 'q', 'r', null]);
 one('own cells', (v) => { pick(v, 'D2:D4'); const d = copy(v); pick(v, 'C4').pasted('', d.get('text/plain')); }, C, [1, 2, 10, 4, 30, 6, 7, null, null]);
-one('looks only', (v) => { v.style({ bold: true }, [area('A1')]); pick(v, 'A1'); copy(v); pick(v, 'C2:C8').pasteOwn(v.clip, 1, 2, { looks: true }); }, (v) => [bold(v, 'C', 2, 8), ...C(v).slice(0, 3)], ['1010101', 1, 2, 3]);
+one('formatting only', (v) => { v.style({ bold: true }, [area('A1')]); pick(v, 'A1'); copy(v); pick(v, 'C2:C8').pasteOwn(v.clip, 1, 2, { looks: true }); }, (v) => [bold(v, 'C', 2, 8), ...C(v).slice(0, 3)], ['1010101', 1, 2, 3]);
 one('cut and paste below', (v) => { pick(v, 'C2:C8'); copy(v, true); pick(v, 'F2').pasteOwn(v.clip, 1, 5); }, (v) => [C(v).slice(0, 7), col(v, 'F', 2, 8)], [[null, 2, null, 4, null, 6, null], [1, null, 3, null, 5, null, 7]]);
 one('formulas follow what was cut, one by one', (v) => { write(v, 'H1', [['=C4', '=C5', '=SUM(C2:C8)', '=SUM(C4:C4)']]); pick(v, 'C2:C8'); copy(v, true); pick(v, 'F10').pasteOwn(v.clip, 9, 5); }, (v) => [7, 8, 9, 10].map((c) => v.book.formulaText(v.sheet.cell(0, c))), ['=F11', '=C5', '=SUM(C2:C8)', '=SUM(F11:F11)']);
 one('and cover it where rows are in between now', (v) => { write(v, 'F20', [[1], [2], [3]]); write(v, 'H1', [['=SUM(F20:F22)']]); pick(v, 'F20:F22'); copy(v, true); pick(v, 'C2').pasteOwn(v.clip, 1, 2); }, (v) => [v.book.formulaText(v.sheet.cell(0, 7)), C(v).slice(0, 6)], ['=SUM(C2:C6)', [1, 2, 2, 4, 3, 6]]);
@@ -125,7 +125,7 @@ for (let seed = FIRST; seed < FIRST + N; seed++) {
     // Somebody else typed into the hidden rows meanwhile. Both are there afterwards, whoever comes first.
     const o = S.Book.open(base), id = R.of(ids); o.apply([{ t: 'cell', s: o.sheets[0].id, r: id, c: o.sheets[0].C.id(5), e: 'theirs' }]); o.run();
     const mine = v.book.bytes(), a = S.merge(base, mine, o.bytes()), b = S.merge(base, o.bytes(), mine), m = S.Book.open(a), s = m.sheets[0]; merges++;
-    check(`seed ${seed}: merged the same both ways`, text(a) === text(b), log); check(`seed ${seed}: what somebody else typed is kept`, s.cell(s.R.pos(id), s.C.pos(o.sheets[0].C.id(5)))?.v === 'theirs', log);
+    check(`seed ${seed}: merged the same both ways`, text(a) === text(b), log); check(`seed ${seed}: what someone else typed is kept`, s.cell(s.R.pos(id), s.C.pos(o.sheets[0].C.id(5)))?.v === 'theirs', log);
     const end = text(v.book.bytes()); let k = 0; while (v.undos.length > u) { v.undo(); k++; } check(`seed ${seed}: undone`, text(v.book.bytes()) === first, log); while (k--) v.redo(); check(`seed ${seed}: done again`, text(v.book.bytes()) === end, log);
   } catch (e) { check(`seed ${seed}`, false, [log, e.stack.split('\n').slice(0, 4)]); }
 }

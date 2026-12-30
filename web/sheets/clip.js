@@ -109,10 +109,10 @@ Object.assign(View.prototype, {
   copy(e, cut = false) {
     if (this.editing) return; // the browser copies the text
     e.preventDefault();
-    if (this.ranges.length > 1) { ui.toast('Only one area can be copied at a time'); return; }
+    if (this.ranges.length > 1) { ui.toast('You can only copy one range at a time'); return; }
     if (cut && this.file.readonly) cut = false;
     const s = this.sheet, a = this.grown(this.trimmed(this.range));
-    if ((a.r2 - a.r1 + 1) * (a.c2 - a.c1 + 1) > MOST) { ui.toast('That is too much to copy at once'); return; }
+    if ((a.r2 - a.r1 + 1) * (a.c2 - a.c1 + 1) > MOST) { ui.toast('That’s too much to copy at once'); return; }
     this.book.run();
     const rows = [];
     for (let r = a.r1; r <= a.r2; r++) if (s.hidden(r) !== 2) rows.push(r); // what a filter hides isn't copied or cut
@@ -172,8 +172,8 @@ Object.assign(View.prototype, {
   /** Cells from somewhere else. A selection that is a multiple of their size is filled with them. Rows that a filter hides are passed over. */
   pasteCells(rows, merged = []) {
     const s = this.sheet, { book } = this, a = this.trimmed(this.range), h0 = rows.length, w0 = rows.reduce((m, l) => Math.max(m, l.length), 1), [th, tw] = this.times(a, h0, w0);
-    if (h0 * th * w0 * tw > MOST) { ui.toast('That is too much to paste at once'); return false; }
-    const into = this.rowsFrom(a.r1, h0 * th); if (into.length < h0 * th || a.c1 + w0 * tw > COLS) { ui.toast('There is no room for it here'); return false; }
+    if (h0 * th * w0 * tw > MOST) { ui.toast('That’s too much to paste at once'); return false; }
+    const into = this.rowsFrom(a.r1, h0 * th); if (into.length < h0 * th || a.c1 + w0 * tw > COLS) { ui.toast('It doesn’t fit here'); return false; }
     const to = { r1: into[0], c1: a.c1, r2: into[into.length - 1], c2: a.c1 + w0 * tw - 1 }, [cut, over] = this.mergesAt(s, into, to.c1, to.c2);
     if (h0 * w0 > 1 && over) { ui.toast('Merged cells are in the way'); return false; }
     const steps = [], wrap = [];
@@ -222,9 +222,9 @@ Object.assign(View.prototype, {
       return true;
     }
     const h0 = rows.length, w0 = a.c2 - a.c1 + 1, sel = this.trimmed(this.range), [th, tw] = r === sel.r1 && c === sel.c1 ? this.times(sel, h0, w0) : [1, 1];
-    if (h0 * th * w0 * tw > MOST) { ui.toast('That is too much to paste at once'); return false; }
+    if (h0 * th * w0 * tw > MOST) { ui.toast('That’s too much to paste at once'); return false; }
     const into = this.rowsFrom(r, h0 * th), to = { r1: into[0], c1: c, r2: into[into.length - 1], c2: c + w0 * tw - 1 };
-    if (into.length < h0 * th || to.c2 >= COLS) { ui.toast('There is no room for it here'); return false; }
+    if (into.length < h0 * th || to.c2 >= COLS) { ui.toast('It doesn’t fit here'); return false; }
     const [cut, over] = this.mergesAt(s, into, to.c1, to.c2);
     if (h0 * w0 > 1 && over) { ui.toast('Merged cells are in the way'); return false; }
     const steps = [];
@@ -251,7 +251,7 @@ Object.assign(View.prototype, {
       const l = await navigator.clipboard.read(); let html = '', text = '';
       for (const x of l) { if (x.types.includes('text/html') && !how) html = await (await x.getType('text/html')).text(); if (x.types.includes('text/plain')) text = await (await x.getType('text/plain')).text(); }
       this.pasted(html, text.replace(/\r\n?/g, '\n'));
-    } catch { ui.toast(`Your browser wants you to press ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}V for this`); }
+    } catch { ui.toast(`Press ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}V to paste`); }
   },
 });
 Object.assign(Sheets, { pastedTable: table, cssLook: look });

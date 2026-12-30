@@ -32,7 +32,7 @@ await live('build', 7751, async (w) => {
 
   // Every kind.
   await fresh();
-  for (const [name, kind] of [['Short text', 'short'], ['Long text', 'long'], ['One choice', 'choice'], ['Several choices', 'choices'], ['Dropdown', 'dropdown'], ['Scale', 'scale'], ['Stars', 'rating'], ['Grid', 'grid'], ['Number', 'number'], ['Email address', 'email'], ['Date', 'date'], ['Time', 'time']]) { await p.click('[data-k=add]'); await menu(name); await p.type(name); const l = await doc('L.at(-1)[1]'); if (l.kind !== kind || l.title !== name) w.check(name, false, l); }
+  for (const [name, kind] of [['Short text', 'short'], ['Long text', 'long'], ['One choice', 'choice'], ['Multiple choices', 'choices'], ['Dropdown', 'dropdown'], ['Scale', 'scale'], ['Stars', 'rating'], ['Grid', 'grid'], ['Number', 'number'], ['Email address', 'email'], ['Date', 'date'], ['Time', 'time']]) { await p.click('[data-k=add]'); await menu(name); await p.type(name); const l = await doc('L.at(-1)[1]'); if (l.kind !== kind || l.title !== name) w.check(name, false, l); }
   w.check('all twelve kinds', (await doc('L.length')) === 12); await p.key('Escape'); await sleep(250);
   w.check('no text runs out of a card', await p.js('[...document.querySelectorAll(".alf-card *")].every((e)=>e.getBoundingClientRect().right<=e.closest(".alf-card").getBoundingClientRect().right+1)')); await p.shot('kinds');
 
@@ -48,7 +48,7 @@ await live('build', 7751, async (w) => {
   const plain = await p.js(`(()=>{const t=document.querySelector('.alf-card.on .alf-one:last-child input');t.focus();const c=new DataTransfer();c.setData('text/plain','Four\\nFive\\n\\nSix');t.dispatchEvent(new ClipboardEvent('paste',{clipboardData:c,bubbles:true,cancelable:true}));return Forms.listed(Forms.listed(page.app.doc.items)[2][1].options).map(([,x])=>x.text)})()`); w.same('several lines become several options', plain.slice(-3), ['Four', 'Five', 'Six']);
 
   // Kinds, limits, required, copying.
-  await p.click('.alf-card.on .alf-kind'); await menu('Several choices'); w.check('another kind keeps the options', (await doc('L[2][1].kind')) === 'choices' && (await o()).includes('Three')); await p.click('.alf-card.on [data-k$=":need"]'); w.check('needs an answer', (await doc('L[2][1].need')) === 1);
+  await p.click('.alf-card.on .alf-kind'); await menu('Multiple choices'); w.check('another kind keeps the options', (await doc('L[2][1].kind')) === 'choices' && (await o()).includes('Three')); await p.click('.alf-card.on [data-k$=":need"]'); w.check('needs an answer', (await doc('L[2][1].need')) === 1);
   await p.click('.alf-card.on [data-k$=":limits"]'); await p.type('2'); w.same('at least two', await doc('L[2][1].check'), { how: 'count', min: 2 }); w.check('the cursor stays', (await at()).endsWith(':min'), await at());
   await p.js('document.querySelector(".alf-card.on [aria-label^=Copy]").click()'); w.same('a copy', await doc('[L.length, L[3][1].kind, L[3][1].check.min, L[3][1].need, L[2][0]!==L[3][0]]'), [13, 'choices', 2, 1, true]);
 
@@ -56,10 +56,10 @@ await live('build', 7751, async (w) => {
   await p.js('page.show(Forms.write(Forms.TEMPLATES[1].make()),"Event")'); await sleep(150); const n0 = await doc('L.length');
   await p.click('.alf-adder button:nth-child(3)'); await p.type('The end'); await p.key('Escape'); const c = await doc('L.findIndex(([,o])=>o.kind==="choice")+1');
   await p.click(`.alf-card:nth-child(${c}) .alf-edit`); await sleep(200);
-  if (!(await p.js('!!document.querySelector(".alf-card.on .alf-go")'))) { await p.click('.alf-card.on [data-k$=":more"]'); await menu('Go to a part depending on the answer'); }
+  if (!(await p.js('!!document.querySelector(".alf-card.on .alf-go")'))) { await p.click('.alf-card.on [data-k$=":more"]'); await menu('Go to section based on answer'); }
   const end = await doc('L.at(-1)[0]'); await p.js(`(()=>{const s=[...document.querySelectorAll('.alf-card.on .alf-go')].at(-1);s.value=${JSON.stringify(end)};s.dispatchEvent(new Event('change'))})()`);
   w.same('the last option goes to the last part', await doc(`Forms.listed(L[${c - 1}][1].options).at(-1)[1].go`), end); await p.key('Escape'); await p.js('page.app.builder.open(null)'); w.check('it says so', await p.js('[...document.querySelectorAll("[data-go]")].some((e)=>e.textContent.includes("The end"))'));
-  await p.js(`page.app.builder.open(${JSON.stringify(end)})`); await p.click('.alf-card.on [data-k$=":drop"]'); await p.js('page.app.builder.open(null)'); w.check('without the part nobody is sent there', await p.js('![...document.querySelectorAll("[data-go]")].some((e)=>e.textContent.includes("The end"))')); w.check('the part is out', (await doc('L.length')) === n0);
+  await p.js(`page.app.builder.open(${JSON.stringify(end)})`); await p.click('.alf-card.on [data-k$=":drop"]'); await p.js('page.app.builder.open(null)'); w.check('without the part no one is sent there', await p.js('![...document.querySelectorAll("[data-go]")].some((e)=>e.textContent.includes("The end"))')); w.check('the part is out', (await doc('L.length')) === n0);
 
   // A picture is made smaller and loses what else is in the file.
   const pic = await p.js(`(async()=>{const c=document.createElement('canvas');c.width=3000;c.height=1500;c.getContext('2d').fillRect(0,0,900,900);const b=await new Promise((r)=>c.toBlob(r,'image/jpeg'));const id=Forms.listed(page.app.doc.items)[0][0];page.app.builder.open(id);await page.app.builder.putPicture(id,new File([b,'GPS 47.1'],'a.jpg',{type:'image/jpeg'}));const o=page.app.doc.items[id],[t,s]=page.app.doc.pictures[o.pic];const i=await createImageBitmap(await (async()=>new Blob([Uint8Array.from(atob(s),(c)=>c.charCodeAt(0))],{type:t}))());return [t,i.width,i.height,atob(s).includes('GPS')]})()`); w.same('a picture', pic, ['image/webp', 1600, 800, false]);

@@ -42,7 +42,7 @@ pub const PEOPLE: [&str; 4] = [
 /// words themselves are typed each time the owner's key is needed, and forgotten after it.
 const OWN: u8 = 255;
 /// What Drive kept is from a version that this one doesn't know.
-const OLD: &str = "Drive kept this for another version of Messages, so type the key from your paper once.";
+const OLD: &str = "Drive’s version doesn’t match. Enter the key from your paper.";
 
 type Out = Result<Vec<u8>, String>;
 
@@ -120,7 +120,7 @@ fn drawn(words: &str) -> Result<String, String> {
 }
 
 fn id(s: &str) -> Result<Id, String> {
-    let bad = || "This message isn't here any more.".to_string();
+    let bad = || "This message no longer exists.".to_string();
     if s.len() != 32 || !s.is_ascii() {
         return Err(bad());
     }
@@ -149,12 +149,12 @@ fn apart(s: &str) -> (String, Option<String>) {
 
 /// The host in what somebody scanned or typed: its code, an invitation with it, or an address on this computer.
 fn host_in(s: &str) -> Result<String, String> {
-    let bad = "This isn't the code of a server.";
+    let bad = "This isn't a server code.";
     match apart(s) {
         (_, Some(h)) => Way::read(&h).map(|_| h).ok_or_else(|| bad.into()),
         (h, None) if h.contains(':') => Ok(h),
         (h, None) if h.starts_with("allo1") => {
-            Err("This invitation doesn't say which server it is for. Ask them for the code of their server.".into())
+            Err("This invitation has no server in it. Ask them for their server code.".into())
         }
         _ => Err(bad.into()),
     }
@@ -196,12 +196,12 @@ impl Inner {
     /// What answers in the place of a signing device. With a key of their own, somebody has to type the words for it.
     fn device(&self, words: Option<&str>) -> Result<SoftDevice, String> {
         if self.settings.person == OWN {
-            let d = SoftDevice(suite_core::keys::seed(words.ok_or("Type the words of your key.")?)?);
+            let d = SoftDevice(suite_core::keys::seed(words.ok_or("Enter the words of your key.")?)?);
             let ours = |s: &Arc<Shared>| lock(&s.phone).is_owner(&Branch::watch(&d.0, CHAT));
             return if self.shared.as_ref().is_none_or(ours) {
                 Ok(d)
             } else {
-                Err("These are the words of another key.".into())
+                Err("These words belong to a different key.".into())
             };
         }
         let words = PEOPLE.get(usize::from(self.settings.person)).ok_or("There are four sets of test words.")?;
@@ -223,7 +223,7 @@ fn with_file<T>(
 ) -> Result<T, String> {
     let (file, parts) = Phone::cut(like, bytes, &mut random).map_err(said)?;
     let parts: Vec<Change> = parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))).collect();
-    let r = (s.keep.write(&parts).map_err(|e| format!("This couldn't be written down. {e}")))
+    let r = (s.keep.write(&parts).map_err(|e| format!("Couldn't save. {e}")))
         .and_then(|()| change(s, |p, now| f(p, file, now)));
     if r.is_err() {
         // Nothing names them, so they would lie there for ever.
@@ -274,9 +274,11 @@ impl App {
             if let Some(s) = all.get("settings") {
                 let settings = Settings::read(s).ok_or("The settings can't be read.")?;
                 if !all.contains_key("common") {
-                    return Err("These notes are from an earlier test version, and this one can't open them. Delete the app and install it again.".into());
+                    return Err(
+                        "This data is from an earlier test version. Uninstall the app and install it again.".into()
+                    );
                 }
-                let mut phone = Phone::open(all, &|k| keep.there(k)).ok_or("The notes can't be read.")?;
+                let mut phone = Phone::open(all, &|k| keep.there(k)).ok_or("The saved messages can't be read.")?;
                 // What disappeared while the app was closed isn't seen again. The loop writes it down.
                 phone.tick_alone(clock(), &mut random);
                 let mut i = lock(&app.inner);
@@ -357,7 +359,7 @@ impl App {
             "state" => return Ok(state(&i).into_bytes()),
             "setup" | "replace" => {
                 if i.shared.is_some() {
-                    return Err("The app is set up already.".into());
+                    return Err("The app is already set up.".into());
                 }
                 i.settings = Settings {
                     person: a.num()?,
@@ -368,7 +370,7 @@ impl App {
                 i.device(None)?;
                 if what == "setup" {
                     if i.settings.name.is_empty() {
-                        return Err("Write the name that others will see.".into());
+                        return Err("Enter the name others will see.".into());
                     }
                     i.asking = Some(Asking { why: Why::Setup, requests: Given::requests(0, 0), answers: vec![] });
                 } else {
@@ -376,7 +378,7 @@ impl App {
                     let days: f64 = a.num()?;
                     i.lost = (days > 0.0).then(|| clock().saturating_sub((days * 86_400.0) as u64));
                     if i.generation >= GENERATIONS {
-                        return Err("The device knows no more generations.".into());
+                        return Err("The device can\'t replace this key again.".into());
                     }
                     let q = Request::Everyday { wallet: CHAT, generation: i.generation };
                     i.asking = Some(Asking { why: Why::Find, requests: vec![q], answers: vec![] });
@@ -406,7 +408,7 @@ impl App {
             }
             "begin" | "back" => {
                 if i.shared.is_some() {
-                    return Err("The app is set up already.".into());
+                    return Err("The app is already set up.".into());
                 }
                 let words = a.text()?;
                 i.settings = Settings {
@@ -418,7 +420,7 @@ impl App {
                 let device = i.device(Some(words))?;
                 if what == "begin" {
                     if i.settings.name.is_empty() {
-                        return Err("Write the name that others will see.".into());
+                        return Err("Enter the name others will see.".into());
                     }
                     // Two phones with the same words would write over each other's address book, and the empty one could win.
                     if let Some((f, _)) = self.last(&i, &device, None)? {
@@ -440,7 +442,7 @@ impl App {
             // Drive has given its part of the key, so nobody has typed any words (docs/WELCOME.md section 6).
             "begin-part" => {
                 if i.shared.is_some() {
-                    return Err("The app is set up already.".into());
+                    return Err("The app is already set up.".into());
                 }
                 let p = suite_core::part::messages(a.bytes()?).ok_or(OLD)?;
                 i.settings = Settings {
@@ -450,7 +452,7 @@ impl App {
                     name: a.text()?.trim().into(),
                 };
                 if i.settings.name.is_empty() {
-                    return Err("Write the name that others will see.".into());
+                    return Err("Enter the name others will see.".into());
                 }
                 let branch = Branch { key: p.branch.key, chain: p.branch.chain };
                 // A phone that uses this key began with the same branch. Taking its place needs the next one, and so the words.
@@ -515,20 +517,20 @@ impl App {
             "talk" => {
                 let n = a.num()?;
                 let p = lock(&s.phone);
-                let c = p.contact(n).ok_or("There is no such contact.")?;
+                let c = p.contact(n).ok_or("That contact doesn't exist.")?;
                 Ok(talk(&p, c).into_bytes())
             }
             "rows" => {
                 let (n, since, most) = (a.num()?, a.num()?, a.num()?);
                 let from = Some(a.text()?).filter(|t| !t.is_empty()).map(id).transpose()?;
                 let p = lock(&s.phone);
-                let r = p.rows(n, since, most, from).ok_or("There is no such contact.")?;
+                let r = p.rows(n, since, most, from).ok_or("That contact doesn't exist.")?;
                 Ok(rows(&p, p.contact(n).expect("just seen"), &r).into_bytes())
             }
             "earlier" => {
                 let (n, before, most) = (a.num()?, a.id()?, a.num()?);
                 let p = lock(&s.phone);
-                let r = p.earlier(n, &before, most).ok_or("This message isn't here any more.")?;
+                let r = p.earlier(n, &before, most).ok_or("This message no longer exists.")?;
                 Ok(rows(&p, p.contact(n).expect("just seen"), &r).into_bytes())
             }
             "find" => {
@@ -604,11 +606,13 @@ impl App {
                     let p = lock(&s.phone);
                     let shown = p.shown.iter().find(|(k, e)| *k == n && e.id == id).map(|(_, e)| e);
                     let e =
-                        p.contact(n).and_then(|c| c.entry(&id)).or(shown).ok_or("This message isn't here any more.")?;
+                        p.contact(n).and_then(|c| c.entry(&id)).or(shown).ok_or("This message no longer exists.")?;
                     (e.text().map(str::to_string), e.file().cloned())
                 };
                 let whole = match &file {
-                    Some(f) => Phone::join(f, &mut |k| s.keep.get(k).ok()?).ok_or("The file isn't all here yet.")?,
+                    Some(f) => {
+                        Phone::join(f, &mut |k| s.keep.get(k).ok()?).ok_or("The file hasn't fully arrived yet.")?
+                    }
                     None => vec![],
                 };
                 if to == SELF {
@@ -621,7 +625,7 @@ impl App {
                         with_file(&s, f, &whole, |p, f, now| p.send_cut(to, f, text, how, now, r))?
                     }
                     (Some(t), _) => change(&s, |p, now| p.write(to, t, how, now, r))?,
-                    _ => return Err("This can't be sent on.".into()),
+                    _ => return Err("This can't be forwarded.".into()),
                 };
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
@@ -657,10 +661,7 @@ impl App {
                 if theirs
                     .is_some_and(|t| Way::read(&i.settings.host).is_none_or(|o| (o.key, o.pass) != (t.key, t.pass)))
                 {
-                    return Err(
-                        "This invitation is for another server than yours, and both of you have to use the same one."
-                            .into(),
-                    );
+                    return Err("This invitation is for a different server. You both have to use the same one.".into());
                 }
                 let scanned = a.num::<u8>().is_ok_and(|x| x == 1);
                 let n = change(&s, |p, now| {
@@ -751,11 +752,11 @@ impl App {
             }
             "small" | "whole" => {
                 let (n, id) = (a.num()?, a.id()?);
-                let f = file_of(&lock(&s.phone), n, &id).ok_or("This file isn't here any more.")?;
+                let f = file_of(&lock(&s.phone), n, &id).ok_or("This file no longer exists.")?;
                 if what == "small" {
                     return Ok(f.picture.map(|p| p.2).unwrap_or_default());
                 }
-                Phone::join(&f, &mut |k| s.keep.get(k).ok()?).ok_or_else(|| "The file isn't all here yet.".into())
+                Phone::join(&f, &mut |k| s.keep.get(k).ok()?).ok_or_else(|| "The file hasn't fully arrived yet.".into())
             }
             "want" => {
                 let (n, id) = (a.num()?, a.id()?);
@@ -816,7 +817,7 @@ impl App {
             }
             "game" => {
                 let (n, kind, begins) = (a.num()?, a.num()?, a.num()?);
-                let begins = Begins::from(begins).ok_or("Somebody has to begin.")?;
+                let begins = Begins::from(begins).ok_or("Someone has to begin.")?;
                 let id = change(&s, |p, now| p.start_game(n, kind, begins, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
@@ -829,8 +830,8 @@ impl App {
             "try" => {
                 let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
                 let p = lock(&s.phone);
-                let e = p.contact(n).and_then(|c| c.entry(&id)).ok_or("This game isn't here any more.")?;
-                let (side, play) = (e.side(), e.play.clone().ok_or("This game isn't here any more.")?);
+                let e = p.contact(n).and_then(|c| c.entry(&id)).ok_or("This game no longer exists.")?;
+                let (side, play) = (e.side(), e.play.clone().ok_or("This game no longer exists.")?);
                 drop(p);
                 drop(i);
                 let none = "The rules don't allow this now.";
@@ -838,7 +839,7 @@ impl App {
             }
             "hide" => {
                 let (n, id, m) = (a.num()?, a.id()?, bytes(a.text()?)?);
-                let fleet = m[..].try_into().map_err(|_| "There are five ships.")?;
+                let fleet = m[..].try_into().map_err(|_| "Place all five ships.")?;
                 change(&s, |p, now| p.hide(n, id, fleet, now)).map(ok)
             }
             // A round against the clock: its beginning, a word, and its end once the time is over.
@@ -863,14 +864,14 @@ impl App {
             "one" => {
                 let (n, id) = (a.num()?, a.id()?);
                 let p = lock(&s.phone);
-                let c = p.contact(n).ok_or("There is no such contact.")?;
-                let e = c.entry(&id).ok_or("This game isn't here any more.")?;
+                let c = p.contact(n).ok_or("That contact doesn't exist.")?;
+                let e = c.entry(&id).ok_or("This game no longer exists.")?;
                 Ok(object(|j| j.list("entries", |j| entry(j, &p, c, e, false))).into_bytes())
             }
             // The game before its move number K with that move, and what rolled and flew in it.
             "game-at" | "track" => {
                 let (n, id, k) = (a.num()?, a.id()?, a.num()?);
-                let (p, gone) = (lock(&s.phone), "This game isn't here any more.");
+                let (p, gone) = (lock(&s.phone), "This game no longer exists.");
                 let shown = p.shown.iter().find(|(m, e)| *m == n && e.id == id).map(|(_, e)| e);
                 let e = p.contact(n).and_then(|c| c.entry(&id)).or(shown).ok_or(gone)?;
                 if what == "game-at" {
@@ -916,7 +917,7 @@ impl App {
                 let (n, id) = (a.num()?, a.id()?);
                 let p = lock(&s.phone);
                 let c = p.contact(n).filter(|c| c.crowd.is_some()).ok_or("This isn't a group.")?;
-                let e = c.entry(&id).ok_or("This message isn't here any more.")?;
+                let e = c.entry(&id).ok_or("This message no longer exists.")?;
                 Ok(object(|j| groups::delivered(j, &p, c, e)).into_bytes())
             }
             "group-act" => {
@@ -1102,7 +1103,7 @@ impl App {
                 Ok(())
             }
             Why::Restore => {
-                let found = i.found.take().ok_or("The address book isn't here any more.")?;
+                let found = i.found.take().ok_or("The address book was deleted.")?;
                 let g = given(&asking.answers, i.generation + 1, found.book.seal_generation)?;
                 let phone = found.phone(g, clock(), r).map_err(|e| e.to_string())?;
                 self.settle(i, phone)
@@ -1147,7 +1148,7 @@ impl App {
     fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
         let (found, generation) = self
             .last(i, device, lost)?
-            .ok_or("This server has no address book for these words. Is it the server that you used before?")?;
+            .ok_or("This server has no contacts for this key. Is it the server you used before?")?;
         let (contacts, left_out) = (found.contacts(), found.left_out.clone());
         let g = given(&answers(device, &found.requests(generation + 1))?, generation + 1, found.book.seal_generation)?;
         let phone = found.phone(g, clock(), &mut random).map_err(|e| e.to_string())?;
@@ -1190,7 +1191,7 @@ fn shown_host(host: &str) -> String {
 
 fn find(old: &Branch, pace: u64, host: &impl suite_core::host::Host, lost: Option<u64>) -> Result<Found, String> {
     let found = away::find(old, pace, host, clock(), lost).map_err(|e| e.to_string())?;
-    found.ok_or_else(|| "The host has no address book for this key. Was the phone replaced before?".into())
+    found.ok_or_else(|| "No address book found for this key. Have you replaced your phone before?".into())
 }
 
 fn standing(c: &Contact) -> &'static str {
@@ -1212,7 +1213,7 @@ fn standing(c: &Contact) -> &'static str {
 /// The device shows this name when it signs something for them. Without one, nobody could tell there who asks.
 fn named(name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
-        return Err("Write what you call them. Your device shows that name.".into());
+        return Err("Enter a name for them.".into());
     }
     if !prove::plain(name).contains(|c: char| c.is_ascii_alphanumeric()) {
         return Err("Your device can only show the letters A to Z and digits. Write the name with those. You can change it in the \
@@ -1466,7 +1467,7 @@ pub(crate) fn short(e: &Entry) -> String {
         Body::Said(What::Ask { .. }) => "Check who it is".into(),
         Body::Said(What::Call { video, ended, .. }) => called(e, *video, *ended).into(),
         Body::Said(What::Game(s)) => suite_messages::games::name(s.kind).unwrap_or("A game").into(),
-        Body::Said(_) => "Something this version doesn't know".into(),
+        Body::Said(_) => "Update the app to see this".into(),
     }
 }
 
@@ -1494,12 +1495,12 @@ fn called(e: &Entry, video: bool, ended: Ended) -> &'static str {
 
 fn note(n: Note) -> &'static str {
     match n {
-        Note::Gap => "Something that was sent before this isn't here.",
-        Note::Missed => "Something that was written here is missing. Nobody has it any more.",
-        Note::Erased => "Something that was written here was deleted.",
-        Note::NewPhone => "They have a new phone. Their device signed for it.",
-        Note::Restored => "This is a new phone. What came before is on the old one.",
-        Note::Again => "The conversation began again here.",
+        Note::Gap => "An earlier message is missing.",
+        Note::Missed => "A message is missing and can’t be recovered.",
+        Note::Erased => "A message was deleted.",
+        Note::NewPhone => "They have a new phone, confirmed with their key.",
+        Note::Restored => "You’re on a new phone. Earlier messages are on the old one.",
+        Note::Again => "The chat was restarted.",
     }
 }
 
@@ -1679,7 +1680,7 @@ fn one_entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool, begi
             }
             Body::Said(_) => {
                 j.put("kind", "unknown");
-                j.put("text", "This was sent by a newer version, and this one can't show it.");
+                j.put("text", "Update the app to see this message.");
             }
         }
     });

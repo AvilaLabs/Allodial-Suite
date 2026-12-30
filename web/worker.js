@@ -56,7 +56,7 @@ class Bytes {
 class Refused extends Error { constructor(why, later, wait) { super(why); this.later = later; this.wait = wait; } }
 
 function call(what, input = new Bytes()) {
-  if (broken) throw new Refused('Something went wrong in Drive itself. Close all its windows and open it again.');
+  if (broken) throw new Refused('Something went wrong in Drive. Close all its windows and open it again.');
   const n = input.list.reduce((s, b) => s + b.length, 0), at = engine.room(n);
   let to = at;
   for (const b of input.list) { memory(to, b.length).set(b); to += b.length; }
@@ -200,7 +200,7 @@ async function leftDrafts(port) {
 }
 async function draftBytes({ key, list }) {
   const s = db.transaction('drafts').objectStore('drafts'), all = await Promise.all(list.map((n) => done(s.get(`${key}/${n}`))));
-  if (all.includes(undefined)) throw new Error('A part of the draft is missing.');
+  if (all.includes(undefined)) throw new Error('Part of the draft is missing.');
   return new Blob(all.map((b, i) => call('openDraft', placeOf(`${key}/${list[i]}`).raw(b))));
 }
 async function doDraft(port, m) {
@@ -342,11 +342,11 @@ async function send(blob, progress, soon) {
   const n = +words(call('begin', new Bytes().byte(soon ? 1 : 0)));
   try {
     for (let at = 0; at < blob.size; at += PIECE) {
-      const part = new Uint8Array(await blob.slice(at, at + PIECE).arrayBuffer().catch(() => { throw new Refused('The file on your computer was moved or changed while it was on its way. Add it again.'); }));
+      const part = new Uint8Array(await blob.slice(at, at + PIECE).arrayBuffer().catch(() => { throw new Refused('The file was moved or changed during the upload. Add it again.'); }));
       const piece = call('part', new Bytes().num(n).raw(part));
       // Once the files are at another server, the rest of this isn't of any use at the old one.
       const [stored] = await patiently(() => post(piece), () => told('stale', new Bytes().num(n)));
-      if (stored !== 1) throw new Refused('The host has something else under the name of a piece.');
+      if (stored !== 1) throw new Refused('Some data on the server is damaged.');
       progress(Math.min(1, (at + PIECE) / blob.size));
     }
     return n;
@@ -384,7 +384,7 @@ async function doIt(port, job, changes, began) {
         else b.byte(4).raw(unhex(content[1])).raw(unhex(content[2]));
         // A window that writes again before it heard back goes on from what it wrote before.
         const from = c.from = base === 'mine' || !base && content?.[0] === 'blob' ? port.made.get(file) : base;
-        if (base === 'mine' && !from) throw new Refused('What came before it couldn’t be saved.');
+        if (base === 'mine' && !from) throw new Refused('An earlier change couldn’t be saved.');
         if (from && side) b.byte(2).raw(unhex(from)).raw(unhex(side)); else if (from) b.byte(1).raw(unhex(from)); else b.byte(0);
         b.byte(goesOn ? 1 : 0);
       }
@@ -404,7 +404,7 @@ const bringFile = (file, version, progress) => downloads(async () => {
   const which = () => new Bytes().raw(unhex(file)).raw(unhex(version)), n = +words(call('count', which())), parts = [];
   for (let i = 0; i < n; i++) {
     const want = call('want', which().num(i));
-    const got = await post(want).catch((e) => { throw e instanceof Refused ? e : new Refused('No connection. It opens once there is one.', true); });
+    const got = await post(want).catch((e) => { throw e instanceof Refused ? e : new Refused('You’re offline. It will open when you’re back online.', true); });
     parts.push(new Blob([call('unseal', which().num(i).raw(got))]));
     if (n > 4) progress?.((i + 1) / n);
   }
@@ -467,7 +467,7 @@ const server = (what) => fetch('/server', { method: 'POST', body: text(what) });
 
 async function askStorage(what = '') {
   const r = await server(what), a = await r.text();
-  if (!r.ok) throw new Refused(a || 'This Drive can’t use a server.');
+  if (!r.ok) throw new Refused(a || 'This version of Drive can’t use a server.');
   return tellPlace(JSON.parse(a));
 }
 function tellPlace(s) {
@@ -516,7 +516,7 @@ async function moveThere() {
         // Only a server that can't be reached is asked again then. A no stays a no.
         const got = await patiently(() => post(call('bring', new Bytes().num(n))).catch((e) => { if (!kept || !(e instanceof Refused) || e.wait === 5e3) throw e; }), off), ask = got ? call('pass', to().num(n).raw(got)) : '';
         if (!ask.length) gone++;
-        else if ((await patiently(() => post(ask), off))[0] !== 1) throw new Refused('There is something else under the name of a piece.');
+        else if ((await patiently(() => post(ask), off))[0] !== 1) throw new Refused('Some data is damaged.');
         done++;
         tell();
       })));
@@ -583,7 +583,7 @@ async function keepHere() {
 async function freeHere() {
   const ready = () => place.server && !place.near && !moves && !place.next?.begun && place.notes === place.at && state.online && state.safe && counts === dirty && !last.size;
   const wait = 'Not everything is on the server yet, so nothing was removed.';
-  if (place.near) throw new Refused('Everything is to be kept on this computer too, so nothing was removed.');
+  if (place.near) throw new Refused('Nothing was removed, because this computer is set to keep a copy of everything.');
   if (!ready()) throw new Refused(wait);
   let bytes = 0, stay = 0;
   try {
@@ -602,7 +602,7 @@ async function freeHere() {
 /** What is known about a plan at the server of Avila Labs. If it was paid for, there is a place for this key after this. */
 async function planThere() {
   const { ours } = place;
-  if (!ours) throw new Refused('No plans are sold yet');
+  if (!ours) throw new Refused('Plans aren’t available yet');
   if (place.at !== ours && place.next?.at !== ours) await askStorage('ours');
   const r = told('plan', new Bytes().raw(unhex(ours)));
   return { ...r, server: place.at === ours ? place.server : place.next, knows: r.place && db && how ? JSON.parse(words(call('knows', new Bytes().raw(unhex(ours))))) : null };
@@ -634,7 +634,7 @@ async function doStorage(what, value) {
   else if (what === 'next') {
     const at = unhex((place.next && !place.next.begun ? place.next : place).at);
     if (place.next && !place.next.begun) call('letIn', new Bytes().raw(at).raw(unhex(place.next.word)));
-    if (!told('nameNext', new Bytes().raw(at).raw(text(value)))) throw new Refused('This server expects another key already, and not the next one from your words. So somebody else who has your key was there first. Look under Computers for one that you don’t know, and lock it out');
+    if (!told('nameNext', new Bytes().raw(at).raw(text(value)))) throw new Refused('Someone else with your key has already changed this server’s protection. Check Computers for one you don’t recognize, and lock it out');
   }
   else if (what === 'lacking') return told('lacking', HOME());
   else if (what === 'leave') await leaveServer();
@@ -665,7 +665,7 @@ async function doKey(port, { do: what, id, value }) {
     else if (what === 'keep') { call('keep', new Bytes().num(value)); await keep(); look(); }
     else {
       // Anybody can send a browser here with a no in the address, so it does nothing but end the waiting.
-      if (what === 'answer' && value === 'denied') throw new Refused('You said no in Allodial Key, so nothing was opened.');
+      if (what === 'answer' && value === 'denied') throw new Refused('You declined in Allodial Key, so nothing was opened.');
       // 300 keys are 21,698 characters.
       if (what === 'answer' && (value.length % 2 || value.length > 1e5 || !/^[0-9a-f]+$/.test(value))) throw new Refused('The answer from Allodial Key can’t be read.');
       const r = told('key', what === 'words' ? new Bytes().byte(0).raw(text(value)) : what === 'password' ? new Bytes().byte(4).raw(text(value.normalize('NFKD'))) : what === 'answer' ? new Bytes().byte(1).raw(unhex(value)) : what === 'handed' ? new Bytes().byte(5).raw(unhex(value)) : new Bytes().byte(2));
@@ -695,7 +695,7 @@ function signOver() {
 function signStep(port, [step, value]) {
   if (step === 'over') { if (signing?.port === port) signOver(); return null; }
   if (step === 'new' || step === 'may') { if (signing) signOver(); signing = { port }; }
-  if (signing?.port !== port) throw new Refused('This was stopped, because it was begun in another window or took too long. Start again.');
+  if (signing?.port !== port) throw new Refused('This timed out or was started in another window. Start again.');
   signSoon(step === 'yes' ? 10 : 3);
   const out = call({ new: 'signNew', read: 'signRead', yes: 'signYes', use: 'signUse', may: 'signMay', look: 'signLook', give: 'signGive' }[step], new Bytes().raw(typeof value === 'string' ? text(value.normalize('NFKD')) : value || new Uint8Array()));
   if (step === 'use') { signOver(); given?.(); return null; }

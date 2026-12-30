@@ -137,7 +137,7 @@
   // ---- the notes -----------------------------------------------------------------------------------------------------------------
 
   Around.more.push(function notes(desk) {
-    const body = this.notes = h('div', { class: 'sl-notes-text', tabindex: desk.readonly ? null : 0, 'aria-label': 'Notes' }), edge = h('div', { class: 'sl-notes-edge', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Height of the notes', tabindex: 0 }), box = h('div', { class: 'sl-notes' }, edge, body);
+    const body = this.notes = h('div', { class: 'sl-notes-text', tabindex: desk.readonly ? null : 0, 'aria-label': 'Notes' }), edge = h('div', { class: 'sl-notes-edge', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Resize notes', tabindex: 0 }), box = h('div', { class: 'sl-notes' }, edge, body);
     this.main.append(box);
     const height = (v) => { const n = Math.max(44, Math.min(window.innerHeight * 0.5, v)); box.style.height = `${n}px`; prefs.notesTall = n; };
     this.notesOn = (on = box.hidden) => { prefer('notes', on); box.hidden = !on; if (on && !this.hand) body.focus(); else this.stage.focus(); };
@@ -156,7 +156,7 @@
       body.style.color = '';
       D.paras(body, deck, st, s.notes);
       const bare = !F.docs.plain(s.notes.flatMap((q) => q.runs)) && s.notes.length === 1;
-      body.classList.toggle('bare', bare); body.dataset.prompt = desk.readonly ? 'No notes' : 'Notes for yourself. They aren’t on the slides.';
+      body.classList.toggle('bare', bare); body.dataset.prompt = desk.readonly ? 'No notes' : 'Speaker notes. They don’t appear on the slides.';
       this.notesWriter?.showSel();
     };
     const shut = () => { const w = this.notesWriter; if (!w) return; this.notesWriter = null; if (desk.writer === w) desk.writer = null; w.close(); body.setAttribute('aria-label', 'Notes'); body.tabIndex = 0; desk.pause(); desk.tell('selection'); };
@@ -239,8 +239,8 @@
       });
       const palettes = T.themeOf(deck).palettes.map(([n, c]) => { const all = { ...T.themeOf(deck).colours, ...c }, on = JSON.stringify(Object.entries(c).sort()) === JSON.stringify(Object.entries(own).sort()); return h('button', { type: 'button', class: 'palette', 'aria-pressed': String(on), 'aria-label': n, title: n, onclick: () => set({ ...desk.deck.theme, colours: Object.keys(c).length ? c : undefined }) }, ['bg', 'ink', 'a1', 'a2', 'a3', 'soft'].map((k) => h('i', { style: `background:${all[k]}` }))); });
       const wells = T.SLOTS.map((k) => { const w = h('input', { type: 'color', value: T.colour(deck, k), 'aria-label': T.SLOT_NAMES[k], title: T.SLOT_NAMES[k], onchange: () => set({ ...desk.deck.theme, colours: { ...desk.deck.theme.colours, [k]: w.value } }) }); return w; });
-      const faces = (k) => select(k === 'head' ? 'Typeface of titles' : 'Typeface of text', [[undefined, `As in the theme`], ...T.FACES], deck.theme[k], (v) => set({ ...desk.deck.theme, [k]: v }));
-      return [kept && h('p', { class: 'hint' }, 'This deck has layouts of its own, from the file it was made from. Another theme replaces them.'), h('div', { class: 'cards' }, cards), h('h3', {}, 'Colors'), h('div', { class: 'palettes' }, palettes), h('div', { class: 'wells' }, wells), h('h3', {}, 'Typefaces'), h('div', { class: 'pairs' }, h('span', {}, 'Titles'), faces('head'), h('span', {}, 'Text'), faces('body'))];
+      const faces = (k) => select(k === 'head' ? 'Heading font' : 'Body font', [[undefined, `As in the theme`], ...T.FACES], deck.theme[k], (v) => set({ ...desk.deck.theme, [k]: v }));
+      return [kept && h('p', { class: 'hint' }, 'This presentation has its own layouts. Changing the theme replaces them.'), h('div', { class: 'cards' }, cards), h('h3', {}, 'Colors'), h('div', { class: 'palettes' }, palettes), h('div', { class: 'wells' }, wells), h('h3', {}, 'Typefaces'), h('div', { class: 'pairs' }, h('span', {}, 'Titles'), faces('head'), h('span', {}, 'Text'), faces('body'))];
     };
 
     /** How a slide comes in, and what appears on it one after the other. */
@@ -251,14 +251,14 @@
         const o = s.objects.find((x) => x.id === st.a.on), on = desk.sel.includes(st.a.on);
         if (!o) return null;
         return h('li', { class: on ? 'on' : null }, h('div', { class: 'head' }, h('button', { type: 'button', class: 'which', onclick: () => { desk.select([o.id]); } }, nameOf(o)), button('forward', 'Earlier', () => move(i, -1), { disabled: i === 0 }), button('backward', 'Later', () => move(i, 1), { disabled: i === s.steps.length - 1 }), button('close', 'Remove', () => steps((l) => l.filter((x) => x.id !== st.id)))),
-          h('div', { class: 'pairs' }, h('span', {}, 'How'), select('How', [['appear', 'At once'], ['fade', 'Fade'], ['move', 'Move']], st.a.how || 'appear', (v) => change(st, { how: v })), h('span', {}, 'What'), select('What', [[undefined, 'Comes'], [1, 'Goes away']], st.a.out, (v) => change(st, { out: v })), (st.a.how === 'move') && h('span', {}, 'From'), (st.a.how === 'move') && select('From', [['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']], st.a.from || 'bottom', (v) => change(st, { from: v })), h('span', {}, 'When'), select('When', [[undefined, 'On a click'], ['with', 'With the one before'], ['after', 'After the one before']], st.a.start, (v) => change(st, { start: v }))),
+          h('div', { class: 'pairs' }, h('span', {}, 'How'), select('How', [['appear', 'At once'], ['fade', 'Fade'], ['move', 'Move']], st.a.how || 'appear', (v) => change(st, { how: v })), h('span', {}, 'What'), select('What', [[undefined, 'Comes'], [1, 'Goes away']], st.a.out, (v) => change(st, { out: v })), (st.a.how === 'move') && h('span', {}, 'From'), (st.a.how === 'move') && select('From', [['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']], st.a.from || 'bottom', (v) => change(st, { from: v })), h('span', {}, 'When'), select('When', [[undefined, 'On a click'], ['with', 'With previous'], ['after', 'After previous']], st.a.start, (v) => change(st, { start: v }))),
           o.text && o.text.length > 1 && check('One paragraph at a time', st.a.by === 'para', (v) => change(st, { by: v ? 'para' : undefined })));
       };
       const add = () => steps((l) => [...l, ...sel.map((id) => ({ id: F.newId(), a: { on: id, how: 'fade', ...(l.some((x) => x.a.on === id && !x.a.out) ? { out: 1 } : {}) } }))]);
-      const wait = field('Goes on by itself after', a.wait || '', (n) => set({ wait: n > 0 ? n : undefined }), { name: 'Seconds until the next slide' });
+      const wait = field('Advance automatically after', a.wait || '', (n) => set({ wait: n > 0 ? n : undefined }), { name: 'Seconds until the next slide' });
       wait.append(h('span', {}, 's'));
-      return [h('h3', {}, desk.picked.length > 1 ? 'How these slides come in' : 'How this slide comes in'), choice('How this slide comes in', [[undefined, 'At once'], ['fade', 'Fade'], ['push', 'Push'], ['move', 'Glide']], a.trans, (v) => set({ trans: v })), a.trans === 'move' && h('p', { class: 'hint' }, 'What is on both slides glides from its old place to the new one. Duplicate a slide and move things on the copy.'), wait, desk.deck.slides.length > 1 && h('button', { type: 'button', class: 'plainly', onclick: () => { desk.apply(X.slideProps(desk.deck, desk.deck.slides.map((x) => x.id), { trans: a.trans, wait: a.wait })); this.say('Every slide comes in like this now'); } }, 'Use it for every slide'),
-        h('h3', {}, 'On the slide'), s.steps.length ? h('ol', { class: 'builds' }, s.steps.map(line)) : h('p', { class: 'hint' }, 'Everything is there at once. Select something and let it come in on a click.'), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'quiet', disabled: !sel.length, onclick: add }, 'Add the selected'), h('button', { type: 'button', class: 'quiet', onclick: () => this.present() }, 'Try it'))];
+      return [h('h3', {}, desk.picked.length > 1 ? 'Slide transition' : 'Slide transition'), choice('Slide transition', [[undefined, 'At once'], ['fade', 'Fade'], ['push', 'Push'], ['move', 'Glide']], a.trans, (v) => set({ trans: v })), a.trans === 'move' && h('p', { class: 'hint' }, 'Objects on both slides move smoothly to their new position. Duplicate a slide and move things on the copy.'), wait, desk.deck.slides.length > 1 && h('button', { type: 'button', class: 'plainly', onclick: () => { desk.apply(X.slideProps(desk.deck, desk.deck.slides.map((x) => x.id), { trans: a.trans, wait: a.wait })); this.say('Applied to all slides'); } }, 'Apply to all slides'),
+        h('h3', {}, 'On the slide'), s.steps.length ? h('ol', { class: 'builds' }, s.steps.map(line)) : h('p', { class: 'hint' }, 'No animations. Select an object to animate it.'), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'quiet', disabled: !sel.length, onclick: add }, 'Add selected'), h('button', { type: 'button', class: 'quiet', onclick: () => this.present() }, 'Try it'))];
     };
 
     /** Numbers for place and size, and how things lie to each other. */
@@ -268,14 +268,14 @@
       const b = one ? T.boxOf(deck, s, one) : X.boundsOf(deck, s, list), r1 = (n) => Math.round(n * 10) / 10, turn = one?.a.turn || 0, act = (f) => () => desk.apply(f()), D0 = () => desk.deck;
       const place = (i) => (n) => { const to = [...b]; if (i > 1) n = Math.max(1, n); to[i] = n; const next = i < 2 ? X.moveBy(D0(), sid, ids, to[0] - b[0], to[1] - b[1]) : one && one.kind !== 'line' ? X.change(D0(), sid, ids, (o) => ({ ...o, box: to.map(F.round), a: o.text && i === 3 && T.styleOf(deck, s, o).fit === 'grow' ? X.sided(o.a, { fit: 'shrink' }) : o.a })) : X.stretch(D0(), sid, ids, b, to); desk.apply(next); };
       const al = (how, label, icon) => button(icon, label, act(() => X.align(D0(), sid, ids, how))), n = X.pieces(s, ids).length, order = (how, label, icon) => button(icon, label, act(() => X.stack(D0(), sid, ids, how)));
-      const texts = list.filter((o) => o.text), fit = one?.text && T.styleOf(deck, s, one).fit, see = h('input', { type: 'range', min: 0, max: 100, value: list[0].a.see ?? 100, 'aria-label': 'How solid it is', oninput: () => { for (const id of ids) { const e = stage.element(id); if (e) e.style.opacity = see.value / 100; } }, onchange: () => this.props({ see: +see.value >= 100 ? undefined : +see.value }) });
-      const alt = one && ['pic', 'shape', 'line', 'table'].includes(one.kind) && h('textarea', { rows: 2, 'aria-label': 'Description', placeholder: 'What is to be seen, for people who can’t see it', onchange: () => this.props({ alt: alt.value.trim() || undefined }) });
+      const texts = list.filter((o) => o.text), fit = one?.text && T.styleOf(deck, s, one).fit, see = h('input', { type: 'range', min: 0, max: 100, value: list[0].a.see ?? 100, 'aria-label': 'Opacity', oninput: () => { for (const id of ids) { const e = stage.element(id); if (e) e.style.opacity = see.value / 100; } }, onchange: () => this.props({ see: +see.value >= 100 ? undefined : +see.value }) });
+      const alt = one && ['pic', 'shape', 'line', 'table'].includes(one.kind) && h('textarea', { rows: 2, 'aria-label': 'Description', placeholder: 'Alt text', onchange: () => this.props({ alt: alt.value.trim() || undefined }) });
       if (alt) alt.value = one.a.alt || '';
       return [h('div', { class: 'fields' }, field('Left', r1(b[0]), place(0)), field('Top', r1(b[1]), place(1)), field('Width', r1(b[2]), place(2)), field('Height', r1(b[3]), place(3)), one && one.kind !== 'line' && field('Turned', r1(turn), (v) => desk.apply(X.turnBy(D0(), sid, ids, v - turn)))),
-        h('h3', {}, n > 1 ? 'Line up' : 'Line up with the slide'), h('div', { class: 'set' }, al('left', 'Left', 'alLeft'), al('center', 'Center', 'alCenter'), al('right', 'Right', 'alRight'), al('top', 'Top', 'alTop'), al('middle', 'Middle', 'alMiddle'), al('bottom', 'Bottom', 'alBottom'), n > 2 && button('spreadX', 'Same space across', act(() => X.distribute(D0(), sid, ids, 'x'))), n > 2 && button('spreadY', 'Same space down', act(() => X.distribute(D0(), sid, ids, 'y')))),
-        h('h3', {}, 'Order'), h('div', { class: 'set' }, order('front', 'To the front', 'front'), order('up', 'Forward', 'forward'), order('down', 'Backward', 'backward'), order('back', 'To the back', 'back'), button('flipH', 'Flip left to right', act(() => X.flip(D0(), sid, ids, 'h'))), button('flipV', 'Flip top to bottom', act(() => X.flip(D0(), sid, ids, 'v')))),
+        h('h3', {}, n > 1 ? 'Line up' : 'Align to slide'), h('div', { class: 'set' }, al('left', 'Left', 'alLeft'), al('center', 'Center', 'alCenter'), al('right', 'Right', 'alRight'), al('top', 'Top', 'alTop'), al('middle', 'Middle', 'alMiddle'), al('bottom', 'Bottom', 'alBottom'), n > 2 && button('spreadX', 'Distribute horizontally', act(() => X.distribute(D0(), sid, ids, 'x'))), n > 2 && button('spreadY', 'Distribute vertically', act(() => X.distribute(D0(), sid, ids, 'y')))),
+        h('h3', {}, 'Order'), h('div', { class: 'set' }, order('front', 'To the front', 'front'), order('up', 'Forward', 'forward'), order('down', 'Backward', 'backward'), order('back', 'To the back', 'back'), button('flipH', 'Flip horizontal', act(() => X.flip(D0(), sid, ids, 'h'))), button('flipV', 'Flip vertical', act(() => X.flip(D0(), sid, ids, 'v')))),
         h('h3', {}, 'How solid'), see, list.some((o) => o.kind !== 'line' && o.kind !== 'table') && check('Shadow', list.every((o) => o.a.shade), (v) => this.props({ shade: v ? 1 : undefined })),
-        texts.length > 0 && h('h3', {}, 'Text in its box'), texts.length > 0 && choice('Where the text is', [['top', 'Top', 'top'], ['middle', 'Middle', 'middle'], ['bottom', 'Bottom', 'bottom']], T.styleOf(deck, s, texts[0]).across, (v) => this.props({ across: v })), fit && select('If it is too long', [['shrink', 'Make the letters smaller to fit'], ['grow', 'Make the box as high as the text'], ['none', 'Leave both as they are']], fit, (v) => this.props({ fit: v })),
+        texts.length > 0 && h('h3', {}, 'Text box'), texts.length > 0 && choice('Text position', [['top', 'Top', 'top'], ['middle', 'Middle', 'middle'], ['bottom', 'Bottom', 'bottom']], T.styleOf(deck, s, texts[0]).across, (v) => this.props({ across: v })), fit && select('If text is too long', [['shrink', 'Shrink text to fit'], ['grow', 'Resize box to fit text'], ['none', 'Don’t resize']], fit, (v) => this.props({ fit: v })),
         alt && h('h3', {}, 'Description'), alt];
     };
   });
@@ -291,7 +291,7 @@
       this.bar.append(...(desk.readonly ? [] : [
         b('undo', 'Undo', () => desk.undo()), b('redo', 'Redo', () => desk.redo()),
         b('text', 'Text box', () => this.tool({ kind: 'text' })), b('insert', 'Insert', (e) => this.handInsert(e), { draw: 'add', ...ask }), b('slide', 'This slide', (e) => this.handSlide(e), { draw: 'theme', ...ask }),
-        b('fill', 'Fill', (e) => this.fills(e), ask), b('stroke', 'Line color', (e) => this.strokes(e), ask), b('crop', 'Crop', () => { this.stage.cropOn(desk.sel[0]); this.soon(); }), b('swap', 'Replace the picture', () => this.pickPic(), { draw: 'picture' }),
+        b('fill', 'Fill', (e) => this.fills(e), ask), b('stroke', 'Line color', (e) => this.strokes(e), ask), b('crop', 'Crop', () => { this.stage.cropOn(desk.sel[0]); this.soon(); }), b('swap', 'Replace image', () => this.pickPic(), { draw: 'picture' }),
         b('bold', 'Bold', () => this.toggle('bold'), state), b('ink', 'Text color', (e) => this.inks(e), ask), b('bullet', 'Bulleted list', () => this.lists('bullet'), state),
         b('look', 'How it looks', () => this.panel('looks'), state), b('remove', 'Delete', () => desk.apply(this.stage.removed(desk.sel), { sel: [] })),
       ]), b('search', 'Find', () => this.findOpen()), b('more', 'More', (e) => this.handMenu(e), ask), b('show', 'Present', () => this.present(), { draw: 'play', class: 'solid' }), b('done', 'Done', () => this.handDone(), { class: 'solid' }));
@@ -356,8 +356,8 @@
       if (list.length) {
         const pic = one?.kind === 'pic' && one.a.pic, tied = list.some((o) => o.a.group), locked = list.every((o) => o.a.lock);
         this.menu(near, [['Cut', () => this.hold(true)], ['Copy', () => this.hold()], paste, ['Duplicate', () => this.double()], null,
-          pic && ['Replace picture', () => this.pickPic(), open], pic && one.a.crop && ['Whole picture', () => this.uncrop(one)], one && (one.text || one.table) && ['Edit the text', () => this.stage.write(one.id), open],
-          !stage.adding && s.objects.length > 1 && ['Select more', () => { stage.adding = true; this.soon(); this.say('Tap what else you want to select'); }], list.length > 1 && ['Group', () => this.group()], tied && ['Ungroup', () => this.group(true)],
+          pic && ['Replace image', () => this.pickPic(), open], pic && one.a.crop && ['Reset crop', () => this.uncrop(one)], one && (one.text || one.table) && ['Edit the text', () => this.stage.write(one.id), open],
+          !stage.adding && s.objects.length > 1 && ['Select more', () => { stage.adding = true; this.soon(); this.say('Tap other objects to select them'); }], list.length > 1 && ['Group', () => this.group()], tied && ['Ungroup', () => this.group(true)],
           ['Link', () => this.link(), open], ['Motion', () => this.panel('motion', true), open], ['Arrange', () => this.panel('arrange', true), open], [locked ? 'Unlock' : 'Lock', () => this.props({ lock: locked ? undefined : 1 })]].filter((l) => l !== false && l !== undefined && l !== 0));
         return;
       }
@@ -378,14 +378,14 @@
           o && row(...[['top', 'Text at the top'], ['middle', 'Text in the middle'], ['bottom', 'Text at the bottom']].map(([k, t]) => press(k, t, at === k, () => this.props({ across: k })))),
           h('div', { class: 'sl-goes' }, h('span', {}, 'Size'), h('div', { class: 'sl-steps' }, h('button', { type: 'button', 'aria-label': 'Smaller', onclick: () => this.grow(-1) }, '−'), h('b', {}, String(n.pt)), h('button', { type: 'button', 'aria-label': 'Larger', onclick: () => this.grow(1) }, '+'))),
           goes('Typeface', T.FACES.find(([k]) => k === n.face)?.[1] || n.face, (e) => this.faces(e)), goes('Text color', dot(n.ink), (e) => this.inks(e)),
-          goes('Space between lines', { 1: 'Close', 1.6: 'Open', 2: 'Double' }[gap] || 'Usual', (e) => this.menu(e, [['Close', 1], ['Usual', undefined], ['Open', 1.6], ['Double', 2]].map(([t, v]) => [t, () => this.paras({ line: v }), { on: v ? gap === v : ![1, 1.6, 2].includes(gap) }]))));
+          goes('Line spacing', { 1: 'Close', 1.6: 'Open', 2: 'Double' }[gap] || 'Usual', (e) => this.menu(e, [['Close', 1], ['Usual', undefined], ['Open', 1.6], ['Double', 2]].map(([t, v]) => [t, () => this.paras({ line: v }), { on: v ? gap === v : ![1, 1.6, 2].includes(gap) }]))));
       }
       if (w && list[0]?.table) out.push(goes('Rows and columns', null, (e) => this.cells(e)), goes('Cell color', dot(this.cellLook()?.paint, 'None'), (e) => this.fills(e)));
       if (!w) {
         const face = list.find((o) => o.kind === 'shape' || o.kind === 'text'), edge = list.find((o) => ['shape', 'text', 'line', 'pic'].includes(o.kind));
         if (face) out.push(goes('Fill color', dot(face.a.fill, 'None'), (e) => this.fills(e)));
         if (edge && !list.some((o) => o.kind === 'table')) out.push(goes('Line color', dot(edge.a.stroke, 'None'), (e) => this.strokes(e)), goes('Line style', null, (e) => this.weights(e)));
-        out.push(goes('Size, place and order', null, () => this.panel('arrange')));
+        out.push(goes('Size, position and order', null, () => this.panel('arrange')));
       }
       return out;
     },

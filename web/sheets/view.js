@@ -57,7 +57,7 @@ class View {
     const guard = this.guarded(steps);
     if (guard) { this.told?.('guard', { ...guard, again: () => { this.open.add(guard.id); this.run(steps, { after }); } }); return false; }
     const was = this.where(), before = this.book.room, back = this.book.apply(steps);
-    if (this.book.room < 6e7 && this.book.room < before - 1e6) { this.book.apply(back); this.book.measure(); this.clamp(); this.work(); ui.toast('These cells would be too far apart'); return false; } // a file like that wouldn't open again
+    if (this.book.room < 6e7 && this.book.room < before - 1e6) { this.book.apply(back); this.book.measure(); this.clamp(); this.work(); ui.toast('These cells are too far apart'); return false; } // a file like that wouldn't open again
     if (this.clip && steps.some((x) => x.t === 'insert' || x.t === 'remove' || x.t === 'order' || x.t === 'sheet')) this.clip = null; // it was somewhere else
     if (!back.length) return false;
     if (!this.book.byId.has(this.sheet.id)) this.go(this.book.sheets[0]);
@@ -92,7 +92,7 @@ class View {
     if (s !== this.sheet) this.go(s);
     this.at = { ...u.was.at }; this.end = { ...u.was.at }; this.ranges = u.was.ranges.map((a) => ({ ...a }));
     this.clamp(); this.grid.see(this.at.r, this.at.c); this.work(); this.save(); this.told?.('sheets');
-    if (!steps.length) ui.toast('Somebody else has changed this since, so it was left as it is');
+    if (!steps.length) ui.toast('Someone else changed this, so it wasn’t undone');
   }
   undo() { this.back(this.undos, this.redos); }
   redo() { this.back(this.redos, this.undos); }
@@ -482,7 +482,7 @@ class View {
     return steps.length ? this.book.apply(steps) : steps;
   }
   /** Every cell of what is selected, without those that a filter hides. */
-  cells(most = MANY) { const out = []; for (const a of this.ranges) { const b = this.trimmed(a), rows = this.rowsOf(b.r1, b.r2); if (out.length + rows.length * (b.c2 - b.c1 + 1) > most) { ui.toast('That is too much at once. Select fewer cells.'); return []; } for (const r of rows) for (let c = b.c1; c <= b.c2; c++) out.push([r, c]); } return out; }
+  cells(most = MANY) { const out = []; for (const a of this.ranges) { const b = this.trimmed(a), rows = this.rowsOf(b.r1, b.r2); if (out.length + rows.length * (b.c2 - b.c1 + 1) > most) { ui.toast('That’s too much at once. Select fewer cells.'); return []; } for (const r of rows) for (let c = b.c1; c <= b.c2; c++) out.push([r, c]); } return out; }
 
   // ---- references by click ------------------------------------------------------------------------------------------------------------------------
 
@@ -609,14 +609,14 @@ class View {
   trace(back) {
     const s = this.sheet, x = s.cell(this.at.r, this.at.c), l = [];
     if (back) { if (x?.f) this.book.precedents(x, (o, q) => { if (o === s) l.push({ r1: q.r1, c1: q.c1, r2: q.r2, c2: q.c2 }); }); } else { const add = (y) => { if (y.sheet === s && !l.some((a) => a.r1 === y.r && a.c1 === y.c)) l.push({ r1: y.r, c1: y.c, r2: y.r, c2: y.c }); }; if (x?.deps) { if (x.deps instanceof Set) x.deps.forEach(add); else add(x.deps); } for (const o of this.book.sheets) o.ranges.pass++; s.ranges.over(this.at.r, this.at.c, add); }
-    if (!l.length) { ui.toast(back ? 'No cells of this sheet are used here' : 'No formula in this sheet uses this cell'); return; }
+    if (!l.length) { ui.toast(back ? 'This formula doesn’t use any cells on this sheet' : 'No formulas on this sheet use this cell'); return; }
     this.ranges = l.slice(0, 500); const a = l[0]; this.at = { r: a.r1, c: a.c1 }; this.end = { r: a.r2, c: a.c2 }; this.ranges.push(this.ranges.shift()); this.chosen([a.r1, a.c1]);
   }
   /** Moves cells aside to make room, or closes the gap where some are taken away. */
   shiftCells(make, side) {
     const s = this.sheet, a = this.trimmed(this.range), [uh, uw] = s.used(), h2 = a.r2 - a.r1 + 1, w = a.c2 - a.c1 + 1, n = this.undos.length;
     const rest = side ? { r1: a.r1, r2: a.r2, c1: make ? a.c1 : a.c2 + 1, c2: uw - 1 } : { c1: a.c1, c2: a.c2, r1: make ? a.r1 : a.r2 + 1, r2: uh - 1 };
-    if (!side && this.veiled(a.r1, uh - 1).length) { ui.toast('Cells can’t go up or down past rows that a filter hides'); return; }
+    if (!side && this.veiled(a.r1, uh - 1).length) { ui.toast('You can’t move cells past rows hidden by a filter'); return; }
     const rows = this.rowsOf(rest.r1, Math.min(rest.r2, ROWS - 1)); if (!make) this.clearAll(a);
     if (rows.length && rest.c1 <= rest.c2 && !this.move(s, rest, s, side ? rest.r1 : rest.r1 + (make ? h2 : -h2), side ? rest.c1 + (make ? w : -w) : rest.c1, ...(side ? [rows, rows] : []))) { if (this.undos.length > n) this.undo(); return; }
     this.together(n); this.choose(a);
@@ -628,7 +628,7 @@ class View {
     const s = this.sheet, A = axis === 'rows' ? s.R : s.C, list = this.lines(axis), what = axis === 'rows' ? 'level' : 'clevel';
     if (list.length > 100000) { ui.toast(`Select the ${axis === 'rows' ? 'rows' : 'columns'} that belong together`); return; }
     const steps = list.map((p) => { const id = A.id(p), n = A.level.get(id) || 0; return [id, n, Math.max(0, Math.min(7, n + d))]; }).filter((x) => x[1] !== x[2]).map(([id, , n]) => ({ t: 'prop', s: s.id, what, id, v: n || null }));
-    if (!steps.length) { ui.toast(d < 0 ? 'These aren’t in a group' : 'That is as deep as groups go'); return; }
+    if (!steps.length) { ui.toast(d < 0 ? 'These aren’t in a group' : 'You can’t add more group levels'); return; }
     this.run(steps); this.grid.resize();
   }
   /** Shuts the group that ends before `p`, or opens it again. */
@@ -661,7 +661,7 @@ class View {
     const typed = rows.filter((x) => x[2] !== null), some = typed.filter((x) => typeof x[2] !== 'boolean' && x[1].some(Boolean)), fit = (l) => Sheets.byExample(l.map((x) => [x[1], String(x[2])]));
     let rule = some.length && fit(some); if (!rule && some.length > 1 && typed[0][0] === a.r1) rule = fit(some.slice(1)); // the first may be a heading
     const steps = []; let skipped = 0; if (rule) for (const [r, l, v, f] of rows) { if (v !== null || f) continue; const t = rule(l); if (t !== null && t !== '') { if (s.hidden(r) === 2) { skipped++; continue; } const e = this.entry(s, r, c, t); steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: e.e }); } }
-    if (!steps.length) { ui.toast('Type one or two examples beside the data first, then press this again'); return; }
+    if (!steps.length) { ui.toast('Enter one or two examples next to the data first, then try again'); return; }
     this.run(steps); ui.toast(`${count(steps.length, 'cell')} filled like the examples${this.leftOut(skipped)}`, 'Undo', () => this.undo());
   }
   all(first) { const a = first && this.region(this.at.r, this.at.c), now = this.range; if (a && (a.r1 !== a.r2 || a.c1 !== a.c2) && !(a.r1 === now.r1 && a.r2 === now.r2 && a.c1 === now.c1 && a.c2 === now.c2) && !wholeCols(now)) this.choose(a, this.at); else this.choose({ r1: 0, c1: 0, r2: ROWS - 1, c2: COLS - 1 }, this.at); }
@@ -826,7 +826,7 @@ class View {
   clear() {
     const s = this.sheet, steps = [];
     for (const a of this.ranges) { const b = this.trimmed(a); for (let r = s.next(b.r1); r <= b.r2; r = s.next(r + 1)) { const l = s.hidden(r) === 2 ? null : s.rows[r]?.cells; if (l) for (let c = b.c1; c <= Math.min(b.c2, l.length - 1); c++) { const x = l[c]; if (x && (x.v !== null || x.f || x.x)) steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: Sheets.pack(null, x.s, x.n) }); } } }
-    if (!steps.length && this.sheet.cell(this.at.r, this.at.c)?.from) ui.toast(`This comes from the formula in ${cellName(this.sheet.cell(this.at.r, this.at.c).from.r, this.sheet.cell(this.at.r, this.at.c).from.c)}. Clear that one.`);
+    if (!steps.length && this.sheet.cell(this.at.r, this.at.c)?.from) ui.toast(`This is from the formula in ${cellName(this.sheet.cell(this.at.r, this.at.c).from.r, this.sheet.cell(this.at.r, this.at.c).from.c)}. Clear that cell instead.`);
     this.run(steps);
   }
   /** Changes how everything selected looks. `change` may be a function of the row and column. */
@@ -837,11 +837,11 @@ class View {
     const held = (r, c) => { const x = s.cell(r, c); return !!(x && (x.s || x.v !== null || x.f)) || s.R.style.has(s.R.id(r)); };
     for (let a of ranges) {
       if (veil.length && wholeCols(a) && wholeRows(a)) a = { ...a, r2: Math.max(uh, 1) - 1 };
-      if (veil.length && wholeCols(a) && typeof change !== 'function') { const rows = this.rowsOf(0, uh - 1); for (let c = a.c1; c <= a.c2; c++) { const free = veil.every((r) => held(r, c)); if (free) steps.push({ t: 'prop', s: s.id, what: 'cstyle', id: s.C.id(c), v: restyle(s.C.style.get(s.C.id(c)) || '', change) }); for (const r of rows) if (!free || (s.cell(r, c) && !s.cell(r, c).empty)) cell(r, c); if (steps.length > MANY) { ui.toast('That is too much at once. Select fewer columns.'); return; } } continue; }
+      if (veil.length && wholeCols(a) && typeof change !== 'function') { const rows = this.rowsOf(0, uh - 1); for (let c = a.c1; c <= a.c2; c++) { const free = veil.every((r) => held(r, c)); if (free) steps.push({ t: 'prop', s: s.id, what: 'cstyle', id: s.C.id(c), v: restyle(s.C.style.get(s.C.id(c)) || '', change) }); for (const r of rows) if (!free || (s.cell(r, c) && !s.cell(r, c).empty)) cell(r, c); if (steps.length > MANY) { ui.toast('That’s too much at once. Select fewer columns.'); return; } } continue; }
       if (wholeCols(a) && typeof change !== 'function') { const last = wholeRows(a) ? Math.max(uw + 26, 100) : a.c2; for (let c = a.c1; c <= last; c++) steps.push({ t: 'prop', s: s.id, what: 'cstyle', id: s.C.id(c), v: restyle(s.C.style.get(s.C.id(c)) || '', change) }); if (wholeRows(a)) for (const [id, v] of s.R.style) steps.push({ t: 'prop', s: s.id, what: 'style', id, v: restyle(v, change) }); for (let r = s.next(0); r < Infinity; r = s.next(r + 1)) { const l = s.rows[r]?.cells; if (l) for (let c = a.c1; c <= Math.min(last, l.length - 1); c++) if (l[c] && !l[c].empty) cell(r, c); } continue; }
       if (wholeRows(a) && typeof change !== 'function') { for (const r of this.rowsOf(a.r1, a.r2)) { steps.push({ t: 'prop', s: s.id, what: 'style', id: s.R.id(r), v: restyle(s.R.style.get(s.R.id(r)) || '', change) }); const l = s.rows[r]?.cells; if (l) for (let c = 0; c < l.length; c++) if (l[c] && !l[c].empty) cell(r, c); } continue; }
       const b = this.trimmed(a), rows = this.rowsOf(b.r1, b.r2);
-      if (rows.length * (b.c2 - b.c1 + 1) > MANY) { ui.toast('That is too much at once. Select fewer cells, or whole columns.'); return; }
+      if (rows.length * (b.c2 - b.c1 + 1) > MANY) { ui.toast('That’s too much at once. Select fewer cells or whole columns.'); return; }
       for (const r of rows) for (let c = b.c1; c <= b.c2; c++) cell(r, c);
     }
     const rows = change.wrap || change.size ? this.lines('rows').slice(0, 2000) : null;
@@ -881,9 +881,9 @@ class View {
     const s = this.sheet, a = this.grown(this.trimmed(this.range)), inside = s.merged.filter((m) => m.r1 >= a.r1 && m.r2 <= a.r2 && m.c1 >= a.c1 && m.c2 <= a.c2 && this.rowsOf(m.r1, m.r2).length);
     if (inside.length) { this.run([this.mergeStep(s, s.merged.filter((m) => !inside.includes(m)))]); return; }
     if (a.r1 === a.r2 && a.c1 === a.c2) { ui.toast('Select more than one cell to merge them'); return; }
-    if (a.r2 - a.r1 > 5000) { ui.toast('That is too large to be merged'); return; }
-    if (s.filter && a.r1 <= s.filter.range.r2 && a.r2 >= s.filter.range.r1 && a.c1 <= s.filter.range.c2 && a.c2 >= s.filter.range.c1 && a.r1 !== a.r2) { ui.toast('Cells in a filtered table can’t be merged over several rows'); return; }
-    if (this.veiled(a.r1, a.r2).length) { ui.toast('Cells can’t be merged over rows that a filter hides'); return; }
+    if (a.r2 - a.r1 > 5000) { ui.toast('That’s too large to merge'); return; }
+    if (s.filter && a.r1 <= s.filter.range.r2 && a.r2 >= s.filter.range.r1 && a.c1 <= s.filter.range.c2 && a.c2 >= s.filter.range.c1 && a.r1 !== a.r2) { ui.toast('You can’t merge rows in a filtered table'); return; }
+    if (this.veiled(a.r1, a.r2).length) { ui.toast('You can’t merge over rows hidden by a filter'); return; }
     const steps = []; let lost = 0, first = null;
     for (let r = a.r1; r <= a.r2; r++) for (let c = a.c1; c <= a.c2; c++) { const x = s.cell(r, c); if (!x || x.empty) continue; if (x.v !== null || x.f) { if (!first) first = x; else lost++; } if (r !== a.r1 || c !== a.c1) steps.push({ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e: null }); }
     if (first && (first.r !== a.r1 || first.c !== a.c1)) { const e = this.book.pack(first), f = first.f && Sheets.moved(first.f, { s: s.id, r: first.r, c: first.c }, { s: s.id, r: a.r1, c: a.c1 }, '', a, s.id, 0, 0, this.book.formulas); steps.push({ t: 'cell', s: s.id, r: s.R.id(a.r1), c: s.C.id(a.c1), e: f ? Sheets.pack(Sheets.encode(f, s.id, a.r1, a.c1, this.book.places), first.s, first.n) : e, ...(f && { f }) }); }
@@ -897,7 +897,7 @@ class View {
   insert(axis, after = false, n) {
     const s = this.sheet, rows = axis === 'rows', A = rows ? s.R : s.C, a = this.range, seen = rows ? this.rowsOf(a.r1, a.r2) : [], p1 = rows ? seen[0] ?? a.r1 : a.c1, p2 = rows ? seen[seen.length - 1] ?? a.r2 : a.c2;
     n ??= rows ? seen.length || 1 : p2 - p1 + 1;
-    if (n > (rows ? 20000 : 500)) { ui.toast(`That is too many ${rows ? 'rows' : 'columns'} at once`); return; }
+    if (n > (rows ? 20000 : 500)) { ui.toast(`That’s too many ${rows ? 'rows' : 'columns'} at once`); return; }
     const [uh, uw] = s.used(true);
     if ((rows ? uh : uw) + n > A.most || (after ? p2 + 1 : p1) + n > A.most) { ui.toast(`There is no room for more ${rows ? 'rows' : 'columns'}`); return; }
     const at = after ? p2 + 1 : p1, ids = Sheets.between(at ? A.slot(at - 1) : null, A.slot(at), n), like = after ? p2 : Math.max(0, p1 - 1), cells = [], look = p1 || after;
@@ -916,7 +916,7 @@ class View {
   hide(axis, on) {
     const s = this.sheet, A = axis === 'rows' ? s.R : s.C, what = axis === 'rows' ? 'hidden' : 'chidden', list = on ? this.lines(axis) : [];
     if (!on) for (const a of this.ranges) { const p = axis === 'rows' ? [a.r1, a.r2] : [a.c1, a.c2]; for (const id of A.hidden) { const q = A.pos(id); if (q >= p[0] - 1 && q <= p[1] + 1) list.push(q); } for (const d of [-1, 1]) for (let q = p[d < 0 ? 0 : 1] + d; q >= 0 && q < A.most && A.hidden.has(A.id(q)); q += d) list.push(q); }
-    if (list.length > 100000 || (on && list.length >= A.most)) { ui.toast('That is too much to hide'); return; }
+    if (list.length > 100000 || (on && list.length >= A.most)) { ui.toast('That’s too much to hide'); return; }
     if (!list.length) return;
     this.run([...new Set(list)].filter((p) => axis !== 'rows' || s.hidden(p) !== 2).map((p) => ({ t: 'prop', s: s.id, what, id: A.id(p), v: on })));
     if (on) { const p = list[list.length - 1]; const q = this.step(A, p, 1); if (axis === 'rows') this.pick(q, this.at.c); else this.pick(this.at.r, q); }
@@ -946,7 +946,7 @@ class View {
     const a = this.trimmed(this.range), s = this.sheet, steps = [], rows = this.rowsOf(a.r1, a.r2);
     let { c1 } = a;
     if (way === 'down') { if (rows.length === 1) { let r = rows[0] - 1; while (r >= 0 && s.hidden(r) === 2) r--; if (r < 0) return; rows.unshift(r); } } else if (a.c1 === a.c2) { if (!c1) return; c1--; }
-    if (rows.length * (a.c2 - c1 + 1) > MANY) { ui.toast('That is too much at once'); return; }
+    if (rows.length * (a.c2 - c1 + 1) > MANY) { ui.toast('That’s too much at once'); return; }
     for (const r of rows) for (let c = c1; c <= a.c2; c++) if (way === 'down' ? r > rows[0] : c > c1) steps.push(this.copied(way === 'down' ? s.cell(rows[0], c) : s.cell(r, c1), s, r, c));
     this.run(steps);
   }
@@ -967,7 +967,7 @@ class View {
   fill(from, to, ctrl) {
     const s = this.sheet, { down, src: own, put, across } = this.filling(from, to), n = own.length, steps = [];
     if (!n) return false;
-    if (across.length * put.size > MANY) { ui.toast('That is too much at once'); return; }
+    if (across.length * put.size > MANY) { ui.toast('That’s too much at once'); return; }
     if (s.merged.some((m) => m.r1 <= to.r2 && m.r2 >= to.r1 && m.c1 <= to.c2 && m.c2 >= to.c1)) { ui.toast('Merged cells are in the way'); return; }
     for (const k of across) {
       const cells = own.map((p) => (down ? s.cell(p, k) : s.cell(k, p))), next = Sheets.series(cells.map((x) => (x && !x.f && !x.from ? { v: x.v, date: Sheets.isDate(styleOf(x.s).format) } : null)), ctrl);
@@ -1017,8 +1017,8 @@ class View {
   move(from, a, to, r, c, src = Array.from({ length: a.r2 - a.r1 + 1 }, (_, i) => a.r1 + i), dst = src.map((_, i) => r + i)) {
     const dc = c - a.c1, b = { c1: c, c2: c + a.c2 - a.c1 }, { book } = this, done = new Map(), key = (s, i, k) => `${s.id}!${i},${k}`;
     if (!src.length) return false;
-    if (src.length * (a.c2 - a.c1 + 1) > MANY) { ui.toast('That is too much at once'); return false; }
-    if (dst.length < src.length || dst[dst.length - 1] >= ROWS || b.c2 >= COLS) { ui.toast('There is no room for it there'); return false; }
+    if (src.length * (a.c2 - a.c1 + 1) > MANY) { ui.toast('That’s too much at once'); return false; }
+    if (dst.length < src.length || dst[dst.length - 1] >= ROWS || b.c2 >= COLS) { ui.toast('It doesn’t fit there'); return false; }
     // Which of the rows one is, and pieces that stay together. Rows from one to another are now where the first and the last of them are, if all of them went.
     const nth = new Map(src.map((p, i) => [p, i])), into = new Set(dst), parts = []; src.forEach((p, i) => { const l = parts[parts.length - 1]; if (l && p === l.r2 + 1 && dst[i] === dst[i - 1] + 1) l.r2 = p; else parts.push({ r1: p, r2: p, c1: a.c1, c2: a.c2, r: dst[i] }); });
     const now = (r1, r2) => { const i = nth.get(r1), k = nth.get(r2); return i === undefined || k === undefined || k - i !== r2 - r1 ? null : [dst[i], dst[k]]; }, went = (x) => (x.c1 >= a.c1 && x.c2 <= a.c2 ? now(x.r1, x.r2) : null);
@@ -1049,7 +1049,7 @@ class View {
   sort(a, keys) {
     const s = this.sheet, [, uw] = s.used(), { book } = this;
     if (a.r1 >= a.r2) return;
-    if (s.merged.some((m) => m.r1 <= a.r2 && m.r2 >= a.r1 && m.c1 <= a.c2 && m.c2 >= a.c1)) { ui.toast('Take the merged cells apart before you sort'); return; }
+    if (s.merged.some((m) => m.r1 <= a.r2 && m.r2 >= a.r1 && m.c1 <= a.c2 && m.c2 >= a.c1)) { ui.toast('Unmerge cells before sorting'); return; }
     book.run();
     const rows = [];
     for (let r = a.r1; r <= a.r2; r++) { if (s.hidden(r) === 2) continue; rows.push([r, keys.map((k) => book.read(s, r, k.c))]); }
@@ -1057,10 +1057,10 @@ class View {
     const kind = (v) => (v === null || v === '' ? 9 : typeof v === 'number' ? 0 : typeof v === 'string' ? 1 : typeof v === 'boolean' ? 2 : 3);
     const compare = (x, y, down) => { const p = kind(x), q = kind(y); if (p === 9 || q === 9) return p === q ? 0 : p === 9 ? 1 : -1; const d = p - q || (p === 1 ? Sheets.textOrder(x, y) : p === 3 ? 0 : x - y); return down ? -d : d; };
     const sorted = rows.slice().sort((x, y) => { for (let i = 0; i < keys.length; i++) { const d = compare(x[1][i], y[1][i], keys[i].down); if (d) return d; } return x[0] - y[0]; });
-    if (sorted.every((x, i) => x[0] === rows[i][0])) { ui.toast('These rows are in that order already'); return; }
+    if (sorted.every((x, i) => x[0] === rows[i][0])) { ui.toast('Already sorted'); return; }
     // If everything in these rows is sorted, the rows themselves move, and what somebody else types into one of them goes along.
     if (a.c1 === 0 && a.c2 >= uw - 1) { this.run([{ t: 'order', s: s.id, at: sorted.map((x, i) => [s.R.id(x[0]), s.R.slot(rows[i][0])]) }], { after: () => book.refilter(s) }); return; }
-    if (rows.length * (a.c2 - a.c1 + 1) > MANY) { ui.toast('That is too much at once'); return; }
+    if (rows.length * (a.c2 - a.c1 + 1) > MANY) { ui.toast('That’s too much at once'); return; }
     const steps = [];
     sorted.forEach(([from], i) => { const to = rows[i][0]; if (from !== to) for (let c = a.c1; c <= a.c2; c++) steps.push(this.copied(s.cell(from, c), s, to, c)); });
     this.run(steps);

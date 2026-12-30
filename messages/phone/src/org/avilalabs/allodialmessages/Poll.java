@@ -42,8 +42,8 @@ final class Poll extends Page {
         answer();
         answer();
         LinearLayout k = Look.card(c, 16);
-        Toggle.line(k, 0, "People may choose several", null, several, is -> several = is);
-        TextView t = say(c, "Everybody sees who chose what. A poll can't be changed once it is sent.", 14);
+        Toggle.line(k, 0, "Allow multiple answers", null, several, is -> several = is);
+        TextView t = say(c, "Everyone can see who voted for what. Polls can't be edited after sending.", 14);
         t.setTextSize(13.5f);
         t.setTextColor(on.getColor(R.color.dim));
         send = Look.pill(on, Look.FULL, "Send", this::send);
@@ -70,7 +70,7 @@ final class Poll extends Page {
     }
 
     private EditText answer() {
-        EditText e = field(answers.size() < 2 ? "Answer " + (answers.size() + 1) : "Add another one");
+        EditText e = field(answers.size() < 2 ? "Answer " + (answers.size() + 1) : "Add another");
         answers.add(e);
         Look.add(fields, e, answers.size() == 1 ? 0 : 8);
         return e;
@@ -150,7 +150,7 @@ final class Poll extends Page {
             note = x;
             boolean ended = x.e.has("ended_by");
             question.setText(x.text);
-            how.setText(ended ? "Ended" : x.e.optBoolean("several") ? "Choose as many as you like" : "Choose one");
+            how.setText(ended ? "Ended" : x.e.optBoolean("several") ? "Select one or more" : "Choose one");
             JSONArray all = x.e.optJSONArray("answers");
             int voters = x.e.optInt("voters"), k = all == null ? 0 : all.length();
             if (rows.size() != k) {
@@ -163,7 +163,7 @@ final class Poll extends Page {
                 JSONObject a = all.optJSONObject(i);
                 rows.get(i).set(a.optString("text"), a.optInt("count"), a.optInt("count") / (float) Math.max(1, voters), a.optBoolean("mine"), ended, moving);
             }
-            voted.setText(voters == 0 ? "Nobody has voted yet" : voters == 1 ? "1 person voted" : voters + " people voted");
+            voted.setText(voters == 0 ? "No votes yet" : voters == 1 ? "1 person voted" : voters + " people voted");
             voted.setEnabled(voters > 0);
             voted.setTextColor(on.getColor(voters > 0 ? R.color.accent : R.color.dim));
             end.setVisibility(x.e.optBoolean("may_end") ? VISIBLE : GONE);
@@ -194,7 +194,7 @@ final class Poll extends Page {
                 JSONArray who = a.optJSONArray("who");
                 Look.heading(s.in, a.optString("text"), 18);
                 if (who == null || who.length() == 0) {
-                    Look.add(s.in, Look.text(on, "Nobody", 14.5f, R.color.dim), 2).setPadding(dp(4), 0, 0, 0);
+                    Look.add(s.in, Look.text(on, "No one", 14.5f, R.color.dim), 2).setPadding(dp(4), 0, 0, 0);
                     continue;
                 }
                 LinearLayout k = Look.card(s.in, 0);
@@ -207,7 +207,7 @@ final class Poll extends Page {
 
         private void ask() {
             Sheet s = new Sheet(on, "End the poll?");
-            Look.add(s.in, Look.text(on, "Nobody can vote after that, and it can't be opened again.", 16, R.color.mid), 10);
+            Look.add(s.in, Look.text(on, "No one can vote after that, and you can't reopen it.", 16, R.color.mid), 10);
             Look.add(s.in, Look.pill(on, Look.FULL, "End the poll", () -> {
                 s.close();
                 on.command("poll-end", talk.n, id);

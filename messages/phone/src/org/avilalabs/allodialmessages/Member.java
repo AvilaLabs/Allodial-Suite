@@ -43,7 +43,7 @@ final class Member extends Page {
         LinearLayout in = plain("");
         in.removeViewAt(in.getChildCount() - 1);
         if (m == null) {
-            say(in, "Not in this group any more.", 30).setGravity(Gravity.CENTER);
+            say(in, "No longer in this group", 30).setGravity(Gravity.CENTER);
             return in;
         }
         String who = m.optString("name"), title = g.optString("title");
@@ -58,14 +58,15 @@ final class Member extends Page {
         String came = m.optBoolean("founder") ? who + " started the group." : by.isEmpty() ? "" : (by.equals("you") ? "You" : by) + " added " + who + ".";
         say(in, (known ? "In " + title + ". " : "Goes by this name in " + title + ". ") + came, 6).setGravity(Gravity.CENTER);
         if (!known) {
-            LinearLayout k = note(in, "You haven't checked who this is", "Everybody in a group can choose any name. To be sure, add " + who
-                + " to your contacts and compare four words on a call. The app then shows here that you did.");
+            LinearLayout k = note(in, "Not verified", "Anyone can use any name in a group. To verify, add " + who
+                + " to your contacts and compare four words on a call.");
             Look.add(k, Look.pill(on, Look.FULL, "Add " + who + " to my contacts", () -> on.act(() -> Core.run("group-meet", n, id),
                 r -> on.tell("Asked " + who + ". You're connected when " + who + "'s phone answers."))), 16);
         } else {
             int contact = m.optInt("contact");
             LinearLayout k = Look.card(in, 22);
-            Look.line(k, R.drawable.i_shield, checked ? m.optString("checked").equals("person") ? "Checked in person" : "Checked by phone" : "Not checked yet",
+            Look.line(k, R.drawable.i_shield, checked ? m.optString("checked").equals("person") ? "Verified in person" : "Verified by phone" : "Not "
+                + "verified",
                 checked ? null : "Compare four words with " + who + ".", Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Person(on, contact)));
             Look.line(k, R.drawable.i_chat, "Write to " + who, null, Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Talk(on, contact)));
         }
@@ -82,10 +83,6 @@ final class Member extends Page {
             ((TextView) ((LinearLayout) r.getChildAt(1)).getChildAt(0)).setTextColor(on.getColor(R.color.red));
             ((android.widget.ImageView) r.getChildAt(0)).setImageDrawable(Look.icon(on, R.drawable.i_trash, on.getColor(R.color.red)));
         }
-        TextView t = say(in, "You can do this because you are an admin.", 12);
-        t.setTextSize(13.5f);
-        t.setTextColor(on.getColor(R.color.dim));
-        t.setPadding(Look.dp(on, 4), 0, Look.dp(on, 4), 0);
         return in;
     }
 
@@ -106,7 +103,7 @@ final class Member extends Page {
 
     private void remove(String who) {
         Sheet s = new Sheet(on, "Remove " + who + "?");
-        Look.add(s.in, Look.text(on, who + " can't read what is written from now on, as soon as each phone has heard of it. " + who + " keeps what is already there.", 16,
+        Look.add(s.in, Look.text(on, who + " won't get new messages. " + who + " keeps the existing ones.", 16,
             R.color.mid), 10);
         Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> {
             s.close();

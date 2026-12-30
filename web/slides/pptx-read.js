@@ -322,7 +322,7 @@
     for (let x of kids(tree)) {
       if (x.n === 'AlternateContent') { const f = kid(x, 'Fallback'), c = kid(x, 'Choice'), what = f && kids(f).length && newer(c); if (what) sc.r.miss(what + ([...all(f, 'blip')].length ? 'Pic' : 'Gone'), x); await shapes(sc, f && kids(f).length ? f : c || { k: [] }, out, path); continue; }
       if (!['sp', 'cxnSp', 'pic', 'grpSp', 'graphicFrame'].includes(x.n)) { if (x.n === 'contentPart') sc.r.miss('inkGone', x); continue; }
-      if (--sc.r.budget < 0) throw new Error('This PowerPoint file has too much in it to be opened here.');
+      if (--sc.r.budget < 0) throw new Error('This PowerPoint file is too large to open.');
       const id = nameIn(x);
       if (id.hidden) { if (sc.number) sc.r.miss('hidden', x); continue; }
       if (x.n === 'grpSp') { await group(sc, x, out, path); continue; }
@@ -407,7 +407,7 @@
     const pic = await sc.r.picture(sc.rels.get(kid(f, 'blip')?.a['r:embed'] || kid(f, 'blip')?.a['r:link']), quiet), role = inh?.role?.startsWith('picture') && !sc.taken.has(inh.role) ? inh.role : undefined;
     if (role) sc.taken.add(role);
     const alpha = kid(f, 'blip', 'alphaModFix')?.a.amt;
-    return F.object({ id: 'x', kind: 'pic', box: role && !moved ? null : fr.box.map(F.round), a: { role, pic: pic || undefined, crop: cropOf(kid(f, 'srcRect')), ...(geo.form !== 'rect' ? geo : {}), ...sc.line(kid(pr, 'ln')), start: undefined, end: undefined, turn: fr.turn || undefined, flip: fr.flip || undefined, see: alpha ? Math.min(99, Math.round(part(alpha) * 100)) : undefined, alt: id.alt || (pic ? undefined : 'A picture that couldn’t be brought along') } });
+    return F.object({ id: 'x', kind: 'pic', box: role && !moved ? null : fr.box.map(F.round), a: { role, pic: pic || undefined, crop: cropOf(kid(f, 'srcRect')), ...(geo.form !== 'rect' ? geo : {}), ...sc.line(kid(pr, 'ln')), start: undefined, end: undefined, turn: fr.turn || undefined, flip: fr.flip || undefined, see: alpha ? Math.min(99, Math.round(part(alpha) * 100)) : undefined, alt: id.alt || (pic ? undefined : 'An image that couldn’t be imported') } });
   }
 
   // ---- tables, charts, diagrams --------------------------------------------------------------------------------------------------------
@@ -601,7 +601,7 @@
     const r = new Reader(files), top = [...(await r.rels('')).values()].find((q) => q.type === 'officeDocument')?.path || 'ppt/presentation.xml', x = kid(await r.xml(top) || { k: [] }, 'presentation');
     if (!x) throw bad();
     const rels = await r.rels(top), z = kid(x, 'sldSz')?.a, W = pt(z?.cx) || 960, H = pt(z?.cy) || 540, styles = kid(await r.xml([...rels.values()].find((q) => q.type === 'tableStyles')?.path || '') || { k: [] }, 'tblStyleLst');
-    if (Math.min(W, H) < 100 || Math.max(W, H) > 5000) throw new Error('The slides of this file have a size that can’t be shown here.');
+    if (Math.min(W, H) < 100 || Math.max(W, H) > 5000) throw new Error('This slide size isn’t supported.');
     r.size = [W, H].map(F.round);
     r.ours = wordsIn(kid(await r.xml('docProps/app.xml') || { k: [] }, 'Properties', 'Application')) === 'Allodial Slides'; // our own names of typefaces were written as others
     r.usual = (sc) => levels(sc, kid(x, 'defaultTextStyle'));
@@ -612,7 +612,7 @@
       return { whole: {}, band: {}, first: {}, lines: 'none' };
     };
     const list = kids(kid(x, 'sldIdLst'), 'sldId').map((s) => ({ id: 's' + (s.a.id || ''), path: rels.get(s.a['r:id'])?.path })).filter((s) => s.path);
-    if (list.length > F.MOST.slides) throw new Error('This presentation has too many slides to be opened here.');
+    if (list.length > F.MOST.slides) throw new Error('This presentation has too many slides to open.');
     r.order = list.map((s) => s.id);
     r.slideId = new Map(list.map((s) => [s.path, s.id]));
     const slides = [], feet = [];

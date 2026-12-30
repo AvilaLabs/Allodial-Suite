@@ -44,7 +44,7 @@ const r = dice(3), enc = (s) => new TextEncoder().encode(s), parts = C.icsParts;
   const d = C.readIcs(enc(CUSTOM)), [x, y] = d.calendars[0].events;
   same('an unknown zone is found by what it does', [y.zone && C.ahead(y.zone, C.readDay('2027-07-05') * 1440), C.ahead(y.zone, C.readDay('2027-01-05') * 1440), y.at, y.to], [120, 60, '2027-07-05T14:00', '15:30']);
   same('from midnight to midnight is a whole day', [x.at, x.to, x.free], ['2027-07-05', undefined, true]);
-  same('what stayed out is said', d.left, ['1 to-do stayed out, as this calendar only has events.']);
+  same('what stayed out is said', d.left, ['1 to-do was skipped. Calendar only supports events.']);
 }
 const cal = (s) => C.readIcs(crlf(`BEGIN:VCALENDAR\nVERSION:2.0\n${s}\nEND:VCALENDAR\n`)), ev = (s) => cal(`BEGIN:VEVENT\nUID:u\n${s}\nEND:VEVENT`).calendars[0].events[0];
 same('no end', [ev('DTSTART:20270101T100000'), ev('DTSTART;VALUE=DATE:20270101')], [{ id: 'u', at: '2027-01-01T10:00' }, { id: 'u', at: '2027-01-01' }]);
@@ -153,7 +153,7 @@ for (let i = 0; i < 2500; i++) { const b = r.of(all).slice(); for (let k = 0; k 
   const two = C.takeIn(d, C.readIcs(enc(APPLE)).calendars).data, z = new Uint8Array(await (await C.exports.zip(C.writeFile(two))).arrayBuffer()), back = C.readFile(await C.imports.zip(z, 'all'));
   same('a zip there and back', [back.cals.size, back.events.size, [...back.cals.values()].map((c) => c.name).sort()], [2, 5, ['Home', 'ana@example.org']]);
   const g = await Zip.zip([{ name: 'Takeout/Calendar/ana@example.org.ics', data: GOOGLE }, { name: 'Takeout/Calendar/Copy.ics', data: GOOGLE.replace('X-WR-CALNAME:ana@example.org', 'X-WR-CALNAME:Copy') }, { name: 'Takeout/Calendar/empty.ics', data: 'hello' }, { name: 'Takeout/archive_browser.html', data: 'x' }], { pack: true }), rf = await C.readFiles(new Uint8Array(await g.arrayBuffer()), 'takeout');
-  same('Google’s zip', [rf.calendars.map((c) => c.name), rf.left], [['ana@example.org', 'Copy'], ['empty couldn’t be read. There is no calendar in this file.']]);
+  same('Google’s zip', [rf.calendars.map((c) => c.name), rf.left], [['ana@example.org', 'Copy'], ['empty couldn’t be read. No calendar in this file.']]);
   const m = C.takeIn(C.readFile(C.blank()), rf.calendars).data; same('the same event in two calendars', [m.events.size, [...m.events.values()].filter((e) => (e.uid || e.id) === 'weekly123@google.com').length], [6, 2]);
   same('and out again under its own name', C.readIcs(await (await C.exports.ics(C.writeFile(m), 'x')).text()).raw.filter((x) => x.uid === 'weekly123@google.com').length, 4);
 }

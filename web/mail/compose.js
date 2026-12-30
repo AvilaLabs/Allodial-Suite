@@ -84,12 +84,12 @@ Mail.Writer = class {
     const finger = Mail.ui.touch(), stay = { onpointerdown: (e) => e.preventDefault() }, cmd = (n, name, c, k, v) => round(n, name, () => this.command(c, v), k, stay);
     this.tools = h('div', { class: 'almail-tools', role: 'toolbar', 'aria-label': 'Text' }, cmd('bold', 'Bold', 'bold', 'Ctrl+B'), cmd('italic', 'Italic', 'italic', 'Ctrl+I'), cmd('underline', 'Underlined', 'underline', 'Ctrl+U'), cmd('bullet', 'List', 'insertUnorderedList', 'Ctrl+Shift+8'), cmd('number', 'Numbered list', 'insertOrderedList', 'Ctrl+Shift+7'), cmd('quote', 'Quote', 'formatBlock', 'Ctrl+Shift+9', 'blockquote'), round('link', 'Link', (e) => this.link(e.currentTarget), 'Ctrl+K', stay), cmd('plain', 'Without formatting', 'removeFormat', 'Ctrl+\\'));
     this.title = h('span', { class: 'almail-title' }, this.name());
-    this.el = h('section', { class: 'almail-writer', role: 'dialog', 'aria-label': 'Write a mail' },
+    this.el = h('section', { class: 'almail-writer', role: 'dialog', 'aria-label': 'New email' },
       // On a phone the keyboard covers the lower half, so what is needed is at the top.
-      finger ? h('header', {}, round('back', 'Close and keep as a draft', () => this.close()), h('span', { class: 'almail-titles' }, this.title, this.state), round('clip', 'Add files', (e) => this.files(e.currentTarget), '', stay), round('more', 'More', (e) => { const near = e.currentTarget; app.layer.menu(near, [['Send later', () => this.later(near)], ['Throw this draft away', () => this.discard()]], { focus: false }); }, '', stay), button('Send', () => this.send(), 'solid'))
-        : h('header', { ondblclick: () => this.small() }, this.title, round('min', 'Make it small', () => this.small()), round('close', 'Close and keep as a draft', () => this.close(), 'Esc')),
+      finger ? h('header', {}, round('back', 'Close and keep as a draft', () => this.close()), h('span', { class: 'almail-titles' }, this.title, this.state), round('clip', 'Add files', (e) => this.files(e.currentTarget), '', stay), round('more', 'More', (e) => { const near = e.currentTarget; app.layer.menu(near, [['Send later', () => this.later(near)], ['Discard draft', () => this.discard()]], { focus: false }); }, '', stay), button('Send', () => this.send(), 'solid'))
+        : h('header', { ondblclick: () => this.small() }, this.title, round('min', 'Minimize', () => this.small()), round('close', 'Close and keep as a draft', () => this.close(), 'Esc')),
       h('div', { class: 'almail-fields' }, this.from ? h('div', { class: 'almail-row' }, h('span', { class: 'almail-rowname' }, 'From'), this.from) : null, this.to.el, this.cc.el, this.bcc.el, h('div', { class: 'almail-row' }, this.subject), this.text, this.old, this.list),
-      finger ? h('footer', {}, this.tools) : h('footer', {}, h('div', { class: 'almail-send' }, button('Send', () => this.send(), 'solid', { title: key('Ctrl+Enter') }), round('clock', 'Send later', (e) => this.later(e.currentTarget))), this.tools, round('clip', 'Add files', (e) => this.files(e.currentTarget)), this.state, round('trash', 'Throw this draft away', () => this.discard())), this.pick);
+      finger ? h('footer', {}, this.tools) : h('footer', {}, h('div', { class: 'almail-send' }, button('Send', () => this.send(), 'solid', { title: key('Ctrl+Enter') }), round('clock', 'Send later', (e) => this.later(e.currentTarget))), this.tools, round('clip', 'Add files', (e) => this.files(e.currentTarget)), this.state, round('trash', 'Discard draft', () => this.discard())), this.pick);
     this.text.append(R.into(this.d.html, (c) => this.picture(c)));
     if (!this.text.childNodes.length) this.text.append(h('div', {}, h('br')));
     this.el.addEventListener('keydown', (e) => this.keys(e));
@@ -100,7 +100,7 @@ Mail.Writer = class {
     this.drawFiles(); this.drawOld(); this.pictures();
     this.first = this.key();
   }
-  name() { return { reply: 'Reply', all: 'Reply to all', forward: 'Forward' }[this.d.how] || 'New mail'; }
+  name() { return { reply: 'Reply', all: 'Reply to all', forward: 'Forward' }[this.d.how] || 'New email'; }
   focus() {
     document.execCommand('styleWithCSS', false, false); document.execCommand('defaultParagraphSeparator', false, 'div');
     if (!this.to.list.length) return this.to.input.focus();
@@ -137,7 +137,7 @@ Mail.Writer = class {
       if (r) { s.removeAllRanges(); s.addRange(r); }
       if (a && s.isCollapsed) s.selectAllChildren(a);
       if (!u) document.execCommand('unlink');
-      else if (!R.good(u)) this.app.layer.toast('A link has to begin with https:// or be an address');
+      else if (!R.good(u)) this.app.layer.toast('Enter a link that starts with https:// or an email address');
       else if (s.isCollapsed) document.execCommand('insertHTML', false, `<a href="${R.esc(u)}">${R.esc(u.replace(/^(https?:\/\/|mailto:)/, ''))}</a>`);
       else document.execCommand('createLink', false, u);
       this.changed();
@@ -161,7 +161,7 @@ Mail.Writer = class {
     layer.menu(near, [[`From ${Mail.ui.here()}`, () => this.pick.click()], ['From Drive', drive]], { above: !Mail.ui.touch() });
   }
   get weight() { return this.d.files.reduce((n, f) => n + f.size, 0); }
-  heavy() { if (this.weight > LARGEST) this.app.layer.toast(`These files are ${size(this.weight)} together. Most providers take about 18 MB in one mail.`); }
+  heavy() { if (this.weight > LARGEST) this.app.layer.toast(`These files are ${size(this.weight)} together. Most providers allow about 18 MB per email.`); }
   put(f) { this.d.files.push(f); this.drawFiles(); this.changed(); this.heavy(); }
   async attach(list, inside = false) {
     const { box, layer } = this.app, F = Mail.files;
@@ -205,10 +205,10 @@ Mail.Writer = class {
     const { old } = this.d;
     if (!old) return void this.old.replaceChildren();
     let frame = null;
-    const show = h('button', { type: 'button', class: 'almail-dots', 'aria-expanded': 'false', 'aria-label': 'Show the mail that goes along', title: 'Show the mail that goes along', onclick: () => { if (frame) { frame.gone(); frame.remove(); frame = null; } else this.old.append(frame = Mail.frame({ html: old.html, sheet: '', colored: false, pictures: [] }, { title: 'The mail that goes along' })); show.setAttribute('aria-expanded', String(!!frame)); } }, '•••');
-    this.old.replaceChildren(h('div', { class: 'almail-oldbar' }, show, h('span', {}, this.d.how === 'forward' ? 'The mail goes along' : old.line),
-      button('Leave it out', () => { this.d.old = null; this.drawOld(); this.changed(); this.app.layer.toast('Left out', 'Undo', () => { this.d.old = old; this.drawOld(); this.changed(); }); }),
-      button('Put it into the text', () => { this.d.old = null; this.drawOld(); this.text.focus(); getSelection().selectAllChildren(this.text); getSelection().collapseToEnd(); document.execCommand('insertHTML', false, `<div><br></div><div>${R.esc(old.line)}</div><blockquote>${R.plain(old.text)}</blockquote>`); this.changed(); })));
+    const show = h('button', { type: 'button', class: 'almail-dots', 'aria-expanded': 'false', 'aria-label': 'Show quoted email', title: 'Show quoted email', onclick: () => { if (frame) { frame.gone(); frame.remove(); frame = null; } else this.old.append(frame = Mail.frame({ html: old.html, sheet: '', colored: false, pictures: [] }, { title: 'Quoted email' })); show.setAttribute('aria-expanded', String(!!frame)); } }, '•••');
+    this.old.replaceChildren(h('div', { class: 'almail-oldbar' }, show, h('span', {}, this.d.how === 'forward' ? 'Quoted email included' : old.line),
+      button('Skip it', () => { this.d.old = null; this.drawOld(); this.changed(); this.app.layer.toast('Quoted text removed', 'Undo', () => { this.d.old = old; this.drawOld(); this.changed(); }); }),
+      button('Insert into the message', () => { this.d.old = null; this.drawOld(); this.text.focus(); getSelection().selectAllChildren(this.text); getSelection().collapseToEnd(); document.execCommand('insertHTML', false, `<div><br></div><div>${R.esc(old.line)}</div><blockquote>${R.plain(old.text)}</blockquote>`); this.changed(); })));
   }
 
   // ---- keeping and sending --------------------------------------------------------------------------------------------------------------------------
@@ -229,13 +229,13 @@ Mail.Writer = class {
     this.first = this.key();
     const { t, id, ...d } = this.d;
     this.app.box.keep('drafts', `d:${this.id}`, { ...d, files: d.files.filter((f) => !f.busy) });
-    this.state.textContent = 'Kept as a draft';
+    this.state.textContent = 'Draft saved';
   }
   end() { this.over = true; clearTimeout(this.timer); for (const u of this.urls.values()) URL.revokeObjectURL(u); for (const f of this.el.querySelectorAll('iframe')) f.gone?.(); this.app.closed(this); }
   close() {
     for (const k of ['to', 'cc', 'bcc']) this[k].take();
     if (this.empty && !this.d.of) this.app.box.keep('drafts', `d:${this.id}`, null);
-    else if (this.touched) { this.save(); this.app.layer.toast('Kept in Drafts'); }
+    else if (this.touched) { this.save(); this.app.layer.toast('Saved to Drafts'); }
     this.end();
   }
   discard() {
@@ -245,12 +245,12 @@ Mail.Writer = class {
     if (!this.touched && !d.files.length) return;
     // The files stay until it is sure that nobody wants the draft back.
     const t = setTimeout(() => d.files.forEach((f) => this.drop(f)), 9000);
-    app.layer.toast('The draft is gone', 'Undo', () => { clearTimeout(t); app.box.keep('drafts', `d:${id}`, d); app.write(id, d); });
+    app.layer.toast('Draft discarded', 'Undo', () => { clearTimeout(t); app.box.keep('drafts', `d:${id}`, d); app.write(id, d); });
   }
   send(when = 0) {
     const { app } = this, ok = ['to', 'cc', 'bcc'].map((k) => this[k].take()).every(Boolean), d = this.read();
     if (!ok) return app.layer.toast('One of the addresses isn’t right');
-    if (!d.to.length && !d.cc.length && !d.bcc.length) { app.layer.toast('Who should get it?'); return this.to.input.focus(); }
+    if (!d.to.length && !d.cc.length && !d.bcc.length) { app.layer.toast('Add a recipient'); return this.to.input.focus(); }
     if (d.files.some((f) => f.busy)) return app.layer.toast('A file is still being added');
     const go = () => {
       const { old, html, ...rest } = d, on = d.how === 'forward', body = R.text(this.text);
@@ -262,15 +262,15 @@ Mail.Writer = class {
     };
     const missing = !d.files.length && /\b(attached|attachment)\b/i.test(this.text.textContent);
     if (d.subject.trim() && !missing) return go();
-    const b = app.layer.dialog(missing ? 'Send it without a file?' : 'Send it without a subject?', h('p', {}, missing ? 'You wrote about something that is attached, but there is no file.' : 'The subject is empty.'), [button('Go back', () => b.close()), button('Send', () => { b.close(); go(); }, 'solid')]);
+    const b = app.layer.dialog(missing ? 'Send it without a file?' : 'Send it without a subject?', h('p', {}, missing ? 'You mentioned an attachment, but there’s no file.' : 'The subject is empty.'), [button('Go back', () => b.close()), button('Send', () => { b.close(); go(); }, 'solid')]);
   }
   later(near) {
     const { layer } = this.app, at = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.getTime(); }, monday = ((8 - new Date().getDay()) % 7) || 7;
-    const day = (t) => `${new Date(t).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}, ${Mail.ui.time(t)}`, must = `Mail has to be open on ${Mail.ui.here()} then. Otherwise it goes as soon as you open it again.`;
+    const day = (t) => `${new Date(t).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}, ${Mail.ui.time(t)}`, must = `Mail has to be open on ${Mail.ui.here()} at that time. Otherwise it will send the next time you open it.`;
     const own = () => {
       const t = new Date(at(1, 9)), z = (n) => String(n).padStart(2, '0'), input = h('input', { type: 'datetime-local', class: 'almail-when', 'aria-label': 'When' });
       input.value = `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}T09:00`;
-      const box = layer.dialog('When should it go?', [input, h('p', {}, must)], [button('Cancel', () => box.close()), button('Send then', () => { const n = new Date(input.value).getTime(); if (n > Date.now()) { box.close(); this.send(n); } }, 'solid')]);
+      const box = layer.dialog('Schedule send', [input, h('p', {}, must)], [button('Cancel', () => box.close()), button('Send then', () => { const n = new Date(input.value).getTime(); if (n > Date.now()) { box.close(); this.send(n); } }, 'solid')]);
     };
     const times = [...(new Date().getHours() < 16 ? [['This evening', at(0, 18)]] : []), ['Tomorrow morning', at(1, 8)], ['Monday morning', at(monday, 8)]];
     layer.menu(near, [...times.map(([n, t]) => [n, () => this.send(t), { note: day(t) }]), ['Another time', own], null, [must, () => {}, { off: true }]], { above: !Mail.ui.touch() });

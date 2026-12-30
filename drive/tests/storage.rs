@@ -162,9 +162,9 @@ fn a_code_opens_one_place() {
     let f = Folder::new("code");
     let server = Server::new(f.0.join("server"));
     let s = storage(&f.0.join("home"));
-    assert!(wrong(&s, "look nonsense").contains("isn’t the code"));
+    assert!(wrong(&s, "look nonsense").contains("isn’t a server code"));
     let half = &server.code[..server.code.len() - 3];
-    assert!(wrong(&s, &format!("look {half}")).contains("isn’t the code"));
+    assert!(wrong(&s, &format!("look {half}")).contains("isn’t a server code"));
     // A camera reads capital letters.
     let looked = s.ask(&format!("look {}", server.code.to_ascii_uppercase())).unwrap();
     assert!(looked.contains("\"server\":null") && looked.contains("\"begun\":false"), "{looked}");
@@ -265,7 +265,7 @@ fn it_goes_on_where_it_stopped() {
     // A look isn't a yes, so it is forgotten.
     start().unwrap().ask(&look).unwrap();
     assert!(start().unwrap().ask("").unwrap().contains("\"next\":null"));
-    assert!(wrong(&start().unwrap(), "begin").contains("no server"));
+    assert!(wrong(&start().unwrap(), "begin").contains("No server is set up"));
     // After a yes it goes on, until somebody stops it.
     let s = start().unwrap();
     s.ask(&look).unwrap();
@@ -463,7 +463,7 @@ fn to_another_server_and_back() {
     s.ask(&format!("look {}", second.code)).unwrap();
     assert_eq!(s.which(), at(&s, &first.code).0);
     s.ask("begin").unwrap();
-    assert_eq!(wrong(&s, "home"), "Your files are on their way somewhere else. Stop that first.");
+    assert_eq!(wrong(&s, "home"), "Your files are already being moved. Cancel that first.");
     at(&s, &second.code).1.let_in(&word(&second.code)).unwrap();
     s.ask("use").unwrap();
     assert!(!one.status.safe || one.at() != s.which());
@@ -902,8 +902,8 @@ fn the_server_is_gone_for_good() {
     let mut one = Drive::create(&dir, vec![ROOT], outside(s.clone())).unwrap().0;
     settle(&mut [&mut one], || true);
     let gone = format!("gone {}", hex(&id));
-    assert_eq!(wrong(&s, &gone), "The server answers, so it isn’t gone. Nothing was changed.");
-    assert_eq!(wrong(&s, &format!("gone {}", "00".repeat(32))), "Drive doesn’t know this server.");
+    assert_eq!(wrong(&s, &gone), "The server is online, so nothing was changed.");
+    assert_eq!(wrong(&s, &format!("gone {}", "00".repeat(32))), "Drive doesn’t recognize this server.");
     assert_eq!((s.which(), s.is_gone(&id)), (id, false));
     // Nothing is here, since nobody asked for copies.
     let nothing = |d: &Drive, s: &Storage| d.lacking_at(&*s.place(&[0; 32], &ROOT).unwrap().unwrap()).unwrap();

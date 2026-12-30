@@ -116,8 +116,8 @@ const KeyArt = (() => {
   /** A page of somebody else, so it doesn't look like ours. `go` is what its button does, and without it somebody is signed in already. */
   function shop(go) {
     const button = go && h('button', { class: 'withkey', autofocus: true, onclick: go, html: `<svg viewBox="0 0 96 96" aria-hidden="true">${LOGO}</svg>Continue with your Allodial Key` });
-    return h('div', { class: 'shop' }, h('div', { class: 'top' }, h('b', {}, 'A made-up shop'), h('span', {}, go ? 'Sign in' : 'You’re signed in')),
-      h('div', { class: 'mid' }, go ? [h('p', {}, 'No email and no password needed'), button] : [h('p', {}, 'Welcome. The shop knows you as'), h('code', {}, '7c1e 09ab f3d2 58e0'), h('p', {}, 'That’s a key for this shop alone.')]));
+    return h('div', { class: 'shop' }, h('div', { class: 'top' }, h('b', {}, 'Sample shop'), h('span', {}, go ? 'Sign in' : 'You’re signed in')),
+      h('div', { class: 'mid' }, go ? [h('p', {}, 'No email and no password needed'), button] : [h('p', {}, 'Welcome. The shop knows you as'), h('code', {}, '7c1e 09ab f3d2 58e0'), h('p', {}, 'This key is only for this shop.')]));
   }
 
   /** The title and the body of a page of web/first.js. `does` has a function for each choice and link. */

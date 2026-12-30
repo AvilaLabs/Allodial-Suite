@@ -27,22 +27,22 @@ await live('phone-server', 7446, async (w) => {
     w.check('the line says where they are', /Saved on this phone/.test(await foot(a)), await foot(a));
     await a.js(`go('storage')`); await w.until('Storage says so too', async () => /Your files are on this phone/.test(await at(a))); await a.shot('phone-server-before');
     await a.click(a.text('Save to a server')); await a.shot('phone-server-sheet'); await a.click(a.text('Use my own server', 'dialog')); await a.shot('phone-server-code');
-    await connect(a, server.code); await w.until('it says what would be sent', async () => /13 files, .* will be sent there, encrypted/.test(await box(a)), 20000); await a.shot('phone-server-yes');
+    await connect(a, server.code); await w.until('it says what would be sent', async () => /13 files, .* will be will be uploaded, encrypted/.test(await box(a)), 20000); await a.shot('phone-server-yes');
     await a.click(a.text('Move them', 'dialog'));
-    await w.until('they are on the server', () => a.js(`/Everything is safe/.test($('#foot').textContent)&&S.place.at===S.place.notes&&/[1-9a-f]/.test(S.place.at)`), 60000); await sleep(500); await a.shot('phone-server-after');
+    await w.until('they are on the server', () => a.js(`/All changes saved/.test($('#foot').textContent)&&S.place.at===S.place.notes&&/[1-9a-f]/.test(S.place.at)`), 60000); await sleep(500); await a.shot('phone-server-after');
     await a.js(`go('computers')`); await sleep(400); w.check('the page about the phone says so', /On your server/.test(await a.js(`$('#page').textContent`)), await a.js(`$('#page').textContent`)); await a.shot('phone-server-page');
 
     // out of sight, with nothing left to do
     await a.safe(); await see(a, false); await sleep(1500);
-    let before = asked; await sleep(25000); w.check('it asks for nothing while nobody sees it', asked === before, [before, asked]);
+    let before = asked; await sleep(25000); w.check('it asks for nothing while no one sees it', asked === before, [before, asked]);
     // the computer writes something meanwhile, and it is there soon after somebody comes back
     const C = await w.browser(), two = spawn(bin, ['web', w.dir + '/two', String(w.port + 2)], { stdio: 'ignore' }); others.push(two); await sleep(800);
     const c = await C.window(`http://127.0.0.1:${w.port + 2}/`); await w.until('a computer asks', () => c.js(`!!$('dialog.start')`)); await c.click(c.text('My files are on a server', 'dialog')); await connect(c, server.code); await w.until('it is connected', async () => /Connected to 127/.test(await box(c)));
     await c.ready(); await w.until('it has the files of the phone', async () => (await c.names()).length === 13); await c.add([['From the computer.txt', 'hello phone']]); await c.safe(40000);
-    before = asked; await see(a, true); await w.until('the phone has it as soon as somebody looks', async () => { await a.js(`go('files')`); return (await a.names()).includes('From the computer.txt'); }, 8000); w.check('and its text', await textOf(a, 'From the computer.txt') === 'hello phone');
+    before = asked; await see(a, true); await w.until('the phone has it as soon as someone looks', async () => { await a.js(`go('files')`); return (await a.names()).includes('From the computer.txt'); }, 8000); w.check('and its text', await textOf(a, 'From the computer.txt') === 'hello phone');
 
     // somebody writes something and leaves at once
-    await a.add([['Quick.txt', 'written and gone']]); await sleep(300); await see(a, false); await w.until('what was written last is still sent', async () => /Everything is safe/.test(await foot(a)), 9000); before = asked; await sleep(12000); w.check('and then it is quiet', asked === before, [before, asked]);
+    await a.add([['Quick.txt', 'written and gone']]); await sleep(300); await see(a, false); await w.until('what was written last is still sent', async () => /All changes saved/.test(await foot(a)), 9000); before = asked; await sleep(12000); w.check('and then it is quiet', asked === before, [before, asked]);
     await w.until('the computer has it', async () => (await c.names()).includes('Quick.txt'), 30000); await see(a, true);
 
     // out of sight without a connection, with something that waits
@@ -54,7 +54,7 @@ await live('phone-server', 7446, async (w) => {
     w.check('and goes on saying so while it tries again', [...said].every((s) => /The server can’t be reached\. 1 change is waiting here/.test(s)), [...said]); mute.close(); others.at(-1).kill(); for (const o of others) if (!o.pid) o.kill();
     await see(a, false); await sleep(11500); before = asked; await sleep(20000); w.check('it doesn’t go on trying', asked === before, [before, asked]);
     server = await serve(); await sleep(6000); w.check('also not once the server is back', asked === before, [before, asked]);
-    await see(a, true); await w.until('it sends the rest when somebody looks', async () => /Everything is safe/.test(await foot(a)), 40000); await w.until('and the computer gets it', async () => (await c.names()).includes('Waits.bin'), 40000);
+    await see(a, true); await w.until('it sends the rest when someone looks', async () => /All changes saved/.test(await foot(a)), 40000); await w.until('and the computer gets it', async () => (await c.names()).includes('Waits.bin'), 40000);
     // left in the middle of sending
     await a.add([['Long.bin', 60000000]]); await sleep(150); await see(a, false); await sleep(12000); before = asked; await sleep(4000); w.check('what is on its way stops too', asked === before, [before, asked]); await see(a, true); await a.safe(60000);
     await w.until('the computer has it whole', () => c.js(`(async()=>{const f=${F('Long.bin')};if(!f)return false;const x=new Uint8Array(await (await real.blob(cur(f))).arrayBuffer());return x.length===60000000&&x.every((v,i)=>v===(i*7+(i>>8)&255))})()`), 60000);

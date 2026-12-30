@@ -62,14 +62,14 @@ impl Phone {
         let i = self.at(n)?;
         let c = &self.contacts[i];
         if c.standing() != Standing::Connected || !c.session.as_ref().is_some_and(|s| s.sure) {
-            return Err("You can call them once they have written to you.");
+            return Err("You can call them once they’ve messaged you.");
         }
         let unheard = c
             .log
             .values()
             .filter(|e| e.mine && matches!(e.what(), Some(What::Call { .. })) && c.state(e) != State::Arrived);
         if unheard.count() >= UNHEARD {
-            return Err("Their phone hasn't been reached for a long time.");
+            return Err("Their phone hasn't been online for a long time.");
         }
         let id = ring[..16].try_into().expect("16");
         let what = What::Call { ring: Some(Box::new(*ring)), video, ended: Ended::Open, seconds: 0 };

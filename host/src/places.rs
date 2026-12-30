@@ -642,7 +642,7 @@ impl Place {
     fn slowly(&self, bytes: u64) -> Result<()> {
         let _ends = Waiting(&self.waiting);
         if self.waiting.fetch_add(1, Relaxed) >= QUEUE {
-            return Err(Fail::Away("sends files slowly for the rest of this month".into()));
+            return Err(Fail::Away("is sending files slowly for the rest of this month".into()));
         }
         let _one = lock(&self.slow);
         std::thread::sleep(Duration::from_millis(bytes * 1000 / SLOW));
@@ -718,7 +718,7 @@ impl Guest {
                     Ok(())
                 })?;
             }
-            May::Old => return Err(Fail::Closed("has these files under a later key by now".into())),
+            May::Old => return Err(Fail::Closed("has these files under a newer key".into())),
         }
         p.disk()
     }
@@ -727,7 +727,7 @@ impl Guest {
     fn adds(&self) -> Result<Arc<DiskHost>> {
         let disk = self.writes()?;
         match self.place()?.is_over() {
-            true => Err(Fail::Closed("takes nothing new, since the plan is over".into())),
+            true => Err(Fail::Closed("isn't accepting new files because the plan has ended".into())),
             false => Ok(disk),
         }
     }
@@ -743,7 +743,7 @@ impl Guest {
             match fs::read_to_string(&file) {
                 Ok(l) => l.trim().parse().ok().filter(|l| *l > 0),
                 Err(e) if e.kind() == ErrorKind::NotFound => return Err(Fail::Stranger(
-                    "doesn't know this key, and the word in the code was used already. Its owner can make another code"
+                    "doesn't recognize this key, and the code was already used. Ask the server's owner for a new code"
                         .into(),
                 )),
                 Err(e) => return Err(e.into()),
@@ -793,7 +793,7 @@ impl Host for Guest {
             .all
             .meetings
             .get()
-            .ok_or_else(|| Fail::Host("doesn't hold meetings yet. Whoever runs it can turn them on".into()))?;
+            .ok_or_else(|| Fail::Host("doesn't have meetings turned on. Ask the server's owner".into()))?;
         let p = self.place()?;
         let k = p.keeps(*word);
         match rooms.open(k.whose, *room, *word, free, k.count.clone()) {
@@ -804,7 +804,7 @@ impl Host for Guest {
                 }
                 Ok(address.clone())
             }
-            false => Err(Fail::Host("holds two of your meetings already. End one of them first".into())),
+            false => Err(Fail::Host("already has two of your meetings running. End one first".into())),
         }
     }
 
@@ -816,16 +816,18 @@ impl Host for Guest {
         let mut paid = match &place {
             None if self.all.many() >= till.places => {
                 return Err(Fail::Host(
-                    "has no place left at the moment. Your code stays good until one is free".into(),
+                    "has no free spots right now. Your code will still work when one opens up".into(),
                 ));
             }
             None => Paid { until: now, bought: self.all.was(&self.id), ..Paid::default() },
             Some(p) => {
                 if p.may(&self.id)? == May::Old {
-                    return Err(Fail::Closed("has these files under a later key by now".into()));
+                    return Err(Fail::Closed("has these files under a newer key".into()));
                 }
                 let paid = lock(&p.about).paid.clone();
-                paid.ok_or_else(|| Fail::Host("keeps your files without an end already, so you need no plan".into()))?
+                paid.ok_or_else(|| {
+                    Fail::Host("already stores your files with no end date, so you don't need a plan".into())
+                })?
             }
         };
         if paid.codes.contains(&hash) {
@@ -861,10 +863,10 @@ impl Host for Guest {
         let p = self.place()?;
         let mut known = lock(&self.all.open);
         if p.may(&self.id)? != May::All {
-            return Err(Fail::Closed("has these files under a later key by now".into()));
+            return Err(Fail::Closed("has these files under a newer key".into()));
         }
         if known.ids.get(id).is_some_and(|q| !Arc::ptr_eq(q, &p)) {
-            return Err(Fail::Closed("has other files under that key already".into()));
+            return Err(Fail::Closed("already has other files under that key".into()));
         }
         p.change(|a| match a.next {
             Some(n) if n != *id => Err(Fail::Closed("expects another key after this one".into())),
@@ -957,7 +959,7 @@ impl Host for Places {
 
     fn place(&self, at: &Name, secret: &Key) -> Result<Option<Arc<dyn Host>>> {
         if *at != self.0.which {
-            return Err(Fail::Elsewhere("isn't the one that was meant".into()));
+            return Err(Fail::Elsewhere("isn't the right server".into()));
         }
         Ok(Some(Arc::new(Guest { all: self.0.clone(), id: sha256(secret) })))
     }

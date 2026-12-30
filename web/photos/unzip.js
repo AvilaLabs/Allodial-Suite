@@ -5,7 +5,7 @@
 (() => {
 const P = globalThis.Photos;
 const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
-const BIG = 0xffffffff, bad = (why = 'It isn’t a whole zip file.') => new Error(why);
+const BIG = 0xffffffff, bad = (why = 'This zip file is incomplete.') => new Error(why);
 const read = async (blob, at, n) => { const b = new Uint8Array(await blob.slice(at, at + n).arrayBuffer()); return [b, new DataView(b.buffer)]; };
 const long = (v, at) => v.getUint32(at, true) + v.getUint32(at + 4, true) * 2 ** 32;
 function named(b, utf) { if (!utf) { try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('latin1').decode(b); } } return new TextDecoder().decode(b); }

@@ -156,7 +156,7 @@ var Notes = globalThis.Notes || { ending: 'alnotes' };
 
   // ---- reading ---------------------------------------------------------------------------------------------------------
 
-  const NOT = 'This isn’t a board of Allodial Notes.', LARGE = 'This board is larger than Allodial Notes can read.';
+  const NOT = 'This isn’t a board of Allodial Notes.', LARGE = 'This board is too large to open.';
   const bad = (why = 'This board is damaged, and can’t be read.') => new Error(why), newer = 'This board was made by a newer version of Allodial Notes.';
   /** `ids` has every id so far. If somebody made a file with the same one twice, the second gets another. */
   function own(id, ids) {

@@ -34,9 +34,8 @@ final class Device implements Layer {
         int side = Look.dp(on, 22);
         c.setPadding(side, own ? side : side * 2, side, side);
         Look.add(c, Look.title(on, own ? "This needs your key" : "Your device"), 0);
-        Look.add(c, Look.text(on, own ? "Type the words from your paper. The phone forgets them again right after." : "This page stands in for a signing "
-            + "device. The real one has its own screen and buttons, so a phone that somebody has broken into can't press them. This one has test words "
-            + "that everybody knows.", 15, R.color.mid), 10);
+        Look.add(c, Look.text(on, own ? "Enter the words from your paper. They aren\'t saved on this phone." : "This page stands in "
+            + "for a signing device, for testing. It uses public test words.", 15, R.color.mid), 10);
         found = Look.add(c, Look.text(on, "", 16, R.color.ink), 18);
         screen = Look.column(on);
         screen.setBackground(Look.round(own ? on.getColor(R.color.side) : 0xff0d0d0d, Look.dp(on, 18)));
@@ -116,10 +115,10 @@ final class Device implements Layer {
         int n = s.optInt("found");
         JSONArray out = s.optJSONArray("left_out");
         found.setVisibility(s.has("found") ? View.VISIBLE : View.GONE);
-        found.setText((n == 0 ? "The address book at the server is there, and nobody is in it. Contacts from the last hour before the phone was lost "
-            + "are missing, and you have to invite each other again." : n == 1 ? "One contact was found in the address book at the server."
-            : n + " contacts were found in the address book at the server.") + (out == null || out.length() == 0 ? ""
-            : " These don't agree with what was written when you added them, so they are left out: " + out + "."));
+        found.setText((n == 0 ? "Your address book is empty. Contacts added in the last hour before you lost the phone are missing. Invite "
+            + "them again." : n == 1 ? "1 contact restored."
+            : n + " contacts restored.") + (out == null || out.length() == 0 ? ""
+            : " These were left out because their details changed after you added them: " + out + "."));
         int of = d.optInt("of");
         step.setText(!own && of > 1 ? d.optInt("step") + " of " + of : "");
         step.setVisibility(step.length() == 0 ? View.GONE : View.VISIBLE);

@@ -581,7 +581,7 @@ fn how_a_group_is_run() {
     }
     assert_eq!(
         w.with(3, |p, now, r| p.write(at[3], "still here?", How::default(), now, r)),
-        Err("You aren't in this group.")
+        Err("You're not in this group.")
     );
     // Somebody leaves, and their texts and the keys of the group are gone at once. Only sealed blocks are left until the host has them.
     assert_eq!(w.with(2, |p, _, _| p.remove(at[2])), Err("Leave the group first."));

@@ -47,5 +47,5 @@ let ready, go;
 ready = new Promise((r) => (go = r));
 self.onmessage = async ({ data: { n, ask, module, ...m } }) => {
   if (module) return void Engine.start(module).then(go);
-  try { await ready; postMessage({ n, ok: await DO[ask](m) }); } catch (e) { postMessage({ n, why: e instanceof Trouble ? e.message : 'This mail can’t be read.', kind: Engine.broken != null ? 'broken' : 'no', at: String(Engine.broken ?? e.stack).slice(0, 600) }); }
+  try { await ready; postMessage({ n, ok: await DO[ask](m) }); } catch (e) { postMessage({ n, why: e instanceof Trouble ? e.message : 'This email can’t be opened.', kind: Engine.broken != null ? 'broken' : 'no', at: String(Engine.broken ?? e.stack).slice(0, 600) }); }
 };

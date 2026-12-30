@@ -3,7 +3,7 @@
 'use strict';
 
 Photos.drive = (self, { readonly = false } = {}) => {
-  const { kindOf } = Photos.given, FOLDER = 'Previews of Photos', ears = new Set(), made = new Map();
+  const { kindOf } = Photos.given, FOLDER = 'Photo previews', ears = new Set(), made = new Map();
   const file = (id) => { const f = S.files.get(id); if (!f) throw new Error('This file isn’t in Drive any more.'); return f; };
   const tell = () => { for (const f of ears) f(); };
   let drawing = 0;
@@ -29,8 +29,8 @@ Photos.drive = (self, { readonly = false } = {}) => {
   }
   async function made_up(f, v) {
     if (v.body.blob) return v.body.blob;
-    if (f.type === 'video') throw new Error('This video is only made up, so there is nothing to play.');
-    if (v.body.seed === undefined) throw new Error('This one is only made up.');
+    if (f.type === 'video') throw new Error('This is a sample video. There’s nothing to play.');
+    if (v.body.seed === undefined) throw new Error('This is a sample.');
     const key = `${f.id} ${v.body.seed}`;
     if (!made.has(key)) made.set(key, Photos.drawn(photo(v.body.seed), v.body.seed, v.t));
     return made.get(key);
@@ -89,7 +89,7 @@ Photos.drive = (self, { readonly = false } = {}) => {
     bringBack: (ids) => act(ids.filter((id) => S.files.has(id)).map((id) => [file(id), home(file(id))]), 'brought back'),
     versions(id) { const f = file(id); return f.v.filter((v) => !v.gone && v.body).map((v) => ({ t: v.t, is: small(f, v), size: v.size, act: v.act, name: v.name })); },
     /** Goes back to the newest version with this content. */
-    back(id, is) { const f = file(id), v = f.v.findLast((x) => !x.gone && x.body && small(f, x) === is); if (!v) throw new Error('The version from before isn’t there any more.'); return act([[f, { ...(cur(f).gone ? home(f) : {}), body: v.body, size: v.size, ver: v.ver, name: v.name === cur(f).name ? v.name : freeName(v.name, cur(f).parent, f) }]], 'put back'); },
+    back(id, is) { const f = file(id), v = f.v.findLast((x) => !x.gone && x.body && small(f, x) === is); if (!v) throw new Error('The previous version is no longer available.'); return act([[f, { ...(cur(f).gone ? home(f) : {}), body: v.body, size: v.size, ver: v.ver, name: v.name === cur(f).name ? v.name : freeName(v.name, cur(f).parent, f) }]], 'put back'); },
     // `n` says which version it is. Whoever writes says which one that goes on from, as the newest may be one that nobody here has read.
     own: {
       list(ending) { const up = folders(), out = []; for (const f of S.files.values()) { const v = cur(f); if (v && !v.gone && !f.side && f.id !== self.id && v.name.endsWith(`.${ending}`) && up(v.parent)) out.push({ id: f.id, name: v.name, size: v.size, n: which(v) }); } return out; },

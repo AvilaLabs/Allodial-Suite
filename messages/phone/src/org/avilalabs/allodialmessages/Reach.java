@@ -77,29 +77,29 @@ final class Reach {
 
     static String title(Need n) {
         return switch (n) {
-            case CLOSED -> "Receive while the app is closed";
+            case CLOSED -> "Receive messages in the background";
             case NOTICES -> "Show notifications";
-            case RINGING -> "Let calls make a sound";
-            case STRICT -> "Run while you do something else";
+            case RINGING -> "Turn on call sounds";
+            case STRICT -> "Run in the background";
             case SLEEP -> "Stay connected while the phone sleeps";
-            case SCREEN -> "Show calls on the locked screen";
+            case SCREEN -> "Show calls on the lock screen";
             case LINE -> "No connection to your server";
             case DISTURB -> "Do Not Disturb is on";
-            case SILENT -> "The phone is on silent";
+            case SILENT -> "Your phone is on silent";
         };
     }
 
     static String why(Need n) {
         return switch (n) {
-            case CLOSED -> "Now nothing arrives once you close it.";
-            case NOTICES -> "Without them you don't see or hear that somebody calls.";
-            case RINGING -> "Incoming calls are turned down in Android's settings for this app.";
-            case STRICT -> "The battery use of this app is restricted in Android's settings, so it can't stay connected.";
-            case SLEEP -> "Otherwise Android cuts the connection after a while, and you only see later that somebody called.";
-            case SCREEN -> "Otherwise a call is only a small line on it.";
-            case LINE -> "Nobody can call you until it is back. The app keeps trying.";
-            case DISTURB -> "Calls are shown and make no sound, unless you let them through in Android's settings.";
-            case SILENT -> "Calls are shown and make no sound.";
+            case CLOSED -> "You won't get anything while the app is closed.";
+            case NOTICES -> "You won't see or hear incoming calls.";
+            case RINGING -> "Incoming calls are turned off for this app in Android's settings.";
+            case STRICT -> "Battery use is restricted for this app, so it can't stay connected.";
+            case SLEEP -> "Otherwise Android disconnects after a while, and you’ll miss calls.";
+            case SCREEN -> "Otherwise calls only show as a small notification.";
+            case LINE -> "You can’t get calls until it’s back. Trying to reconnect.";
+            case DISTURB -> "Calls show without sound unless you allow them in Android's settings.";
+            case SILENT -> "Calls show without sound.";
         };
     }
 }

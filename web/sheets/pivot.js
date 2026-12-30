@@ -10,7 +10,7 @@ const { E, Err, Arr, Ref, Fn, isErr, def, toNum, toText, toBool, toArr, deref, e
 
 const PARTS = { year: 'Year', quarter: 'Quarter', month: 'Month', week: 'Week', day: 'Day', weekday: 'Weekday', 'month name': 'Month name' };
 const TOTALS = { sum: 'Sum', count: 'Count', average: 'Average', min: 'Smallest', max: 'Largest', median: 'Median', product: 'Product', unique: 'Different values', numbers: 'Count of numbers', stdev: 'Spread' };
-const SHOWN = { '% of all': 'Share of everything', '% of row': 'Share of its row', '% of column': 'Share of its column', running: 'Running total' };
+const SHOWN = { '% of all': 'Share of total', '% of row': 'Share of its row', '% of column': 'Share of its column', running: 'Running total' };
 
 /** Cuts a text at `mark`, but not inside of [ ] or " ". */
 function cut(text, mark) { const out = ['']; let q = null; for (const c of text) { if (q) { if (c === q) q = null; } else if (c === '[') q = ']'; else if (c === '"') q = '"'; else if (c === mark) { out.push(''); continue; } out[out.length - 1] += c; } return out.map((s) => s.trim()).filter(Boolean); }
@@ -147,7 +147,7 @@ def('SPARKLINE', '!a/aeee', 'range, [line, area, column, bar or win], [colour], 
 
 // ---- Excel's own two ------------------------------------------------------------------------------------------------------------------------
 
-def('PERCENTOF', '!mm', 'part, everything', 'How large a part is of everything.', (X, a, b) => { const s = (m) => m.d.reduce((n, x) => (isErr(x) ? (() => { throw x; })() : typeof x === 'number' ? n + x : n), 0), all = s(b); return all ? s(a) / all : E.DIV; });
+def('PERCENTOF', '!mm', 'part, everything', 'Share of the total.', (X, a, b) => { const s = (m) => m.d.reduce((n, x) => (isErr(x) ? (() => { throw x; })() : typeof x === 'number' ? n + x : n), 0), all = s(b); return all ? s(a) / all : E.DIV; });
 function grouped(X, by, m, keep) { // rows with the same values, as { key, rows }
   const got = new Map(); for (const r of keep) { const l = by.d.slice(r * by.w, (r + 1) * by.w), k = l.map(keyOf).join('\u0000'); let g = got.get(k); if (!g) got.set(k, (g = { l, rows: [] })); g.rows.push(r); } return [...got.values()];
 }

@@ -239,7 +239,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         knobs.setGravity(Gravity.CENTER);
         speaker = knob(knobs, R.drawable.i_speaker, "Speaker", this::speakers);
         picture = knob(knobs, R.drawable.i_video, "Camera", this::pictures);
-        flip = knob(knobs, R.drawable.i_flip, "Turn the camera around", this::flips);
+        flip = knob(knobs, R.drawable.i_flip, "Switch camera", this::flips);
         mute = knob(knobs, R.drawable.i_mic, "Microphone", () -> Calls.command("call-mute", s.optBoolean("muted") ? 0 : 1));
         knob(knobs, R.drawable.i_hang, "Hang up", this::end).paint(0xffd23b2c, -1);
         if (CallLog.wanted(this)) logs();
@@ -417,7 +417,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         JSONObject x = s.optJSONObject("side");
         boolean talking = Calls.is("talking"), comes = talking && x != null && x.optString("state").equals("incoming");
         String who = Calls.short_(s), them = x == null ? "" : Calls.who(x);
-        String kind = Calls.is("incoming") ? s.optBoolean("trial") || locked() || s.optBoolean("quiet") && Calls.who(s).equals("Somebody") ? "" : "words"
+        String kind = Calls.is("incoming") ? s.optBoolean("trial") || locked() || s.optBoolean("quiet") && Calls.who(s).equals("Someone") ? "" : "words"
             : comes ? "second" : !talking ? "" : s.optBoolean("held") ? "held"
             : s.optBoolean("their_picture") && !agreed ? "picture" : x != null && x.optString("state").equals("talking") ? "beside" : "";
         String key = kind + who + them;
@@ -436,7 +436,7 @@ public final class CallPage extends Activity implements Calls.Seer {
             case "picture" -> {
                 says(who + " has turned on the camera");
                 pill("Watch", () -> agrees(false));
-                pill("Turn on mine too", () -> agrees(true));
+                pill("Turn on my camera", () -> agrees(true));
             }
             case "beside" -> {
                 says(them + " is on hold");
@@ -475,7 +475,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         android.widget.PopupMenu m = new android.widget.PopupMenu(this, offer, Gravity.CENTER_HORIZONTAL);
         String[] all = {"I can't talk now. What is it?", "I'll call you back.", "I'm on my way."};
         for (String w : all) m.getMenu().add(w);
-        m.getMenu().add("Write something else");
+        m.getMenu().add("Other message…");
         m.setOnMenuItemClickListener(i -> {
             int n = s.optInt("n");
             String w = String.valueOf(i.getTitle());
@@ -486,7 +486,7 @@ public final class CallPage extends Activity implements Calls.Seer {
                     JSONObject p = Person.find(Core.json("state"), n);
                     Core.json("write", n, w, "", 0, p == null ? 0 : p.optInt("gone"));
                 } catch (Core.Problem e) {
-                    Calls.MAIN.post(() -> android.widget.Toast.makeText(getApplicationContext(), "The message couldn't be written.", android.widget.Toast.LENGTH_LONG).show());
+                    Calls.MAIN.post(() -> android.widget.Toast.makeText(getApplicationContext(), "The message couldn't be sent.", android.widget.Toast.LENGTH_LONG).show());
                 }
             }, "words").start();
             else startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", n).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -553,7 +553,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     }
 
     /** With the app lock, a call that comes in doesn't say who it is on a phone that lies around. */
-    private boolean locked() { return Calls.is("incoming") && Calls.who(s).equals("Somebody"); }
+    private boolean locked() { return Calls.is("incoming") && Calls.who(s).equals("Someone"); }
 
     private boolean pictured() { return theirs.getVisibility() == View.VISIBLE || camera != null && ownBox.getVisibility() == View.VISIBLE; }
 
@@ -575,7 +575,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         for (View v : new View[] {name, line, hint}) if (small) v.setVisibility(View.GONE);
         if (!small) name.setVisibility(View.VISIBLE);
         if (!small) line.setVisibility(View.VISIBLE);
-        name.setText(s.optBoolean("trial") ? "Test call" : locked() ? "Somebody" : s.optString("name"));
+        name.setText(s.optBoolean("trial") ? "Test call" : locked() ? "Someone" : s.optString("name"));
         says();
         View decor = getWindow().getDecorView();
         int light = dark ? 0 : android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -679,24 +679,25 @@ public final class CallPage extends Activity implements Calls.Seer {
         if (Calls.is("talking")) {
             CallSound sound = Calls.sound();
             if (sound != null && sound.failed) more = "The microphone or the speaker is in use by another app.";
-            else if (s.optBoolean("held")) more = "They hear and see nothing of you.";
+            else if (s.optBoolean("held")) more = "They can’t see or hear you.";
             else if (s.optBoolean("their_held")) more = Calls.short_(s) + " will be back.";
-            else if (s.optBoolean("gone")) more = "Nothing comes through. It goes on by itself.";
-            else if (rests() && camera != null || s.optBoolean("their_waits") && s.optBoolean("their_picture")) more = "This phone has too much to do. "
-                + (camera == null ? "Their picture waits" : s.optBoolean("their_waits") && s.optBoolean("their_picture") ? "The pictures wait" : "Your picture waits") + ", so that the voice goes on.";
-            else if (s.optBoolean("narrow") && camera != null) more = "The network is too slow for your picture. The voice goes on.";
-            else if (s.optBoolean("their_busy")) more = "Their phone has too much to do. Their picture comes back by itself.";
-            else if (s.optBoolean("their_narrow")) more = "Their network is too slow for a picture. It comes back by itself.";
+            else if (s.optBoolean("gone")) more = "Reconnecting…";
+            else if (rests() && camera != null || s.optBoolean("their_waits") && s.optBoolean("their_picture")) more = "Your phone is "
+                + "busy. "
+                + (camera == null ? "Their video is paused" : s.optBoolean("their_waits") && s.optBoolean("their_picture") ? "The pictures wait" : "Your video is paused") + ", so that the voice goes on.";
+            else if (s.optBoolean("narrow") && camera != null) more = "Your connection is too slow for video. Audio still works.";
+            else if (s.optBoolean("their_busy")) more = "Their phone is busy. Their video will come back.";
+            else if (s.optBoolean("their_narrow")) more = "Their connection is too slow for video.";
             else if (s.optBoolean("weak")) more = "Weak connection";
             else if (s.optBoolean("their_weak")) more = "Their connection is weak";
-            else if (sound != null && sound.lost()) more = "Hold the phone to your ear, or turn on the speaker.";
+            else if (sound != null && sound.lost()) more = "Hold the phone to your ear or turn on the speaker.";
             else if (s.optBoolean("their_muted")) more = "Their microphone is off";
-        } else if (lost) more = "It may be off or without a network. This goes on trying.";
+        } else if (lost) more = "Their phone may be off or offline. Still trying.";
         else if (Calls.is("over")) {
             more = s.optString("trouble");
             // It came from the server and not from this phone, so it took the way of a real one.
-            if (s.optBoolean("trial")) more = s.optLong("late") < 5000 ? "A call would ring like this." : "But it came " + s.optLong("late") / 1000 + " seconds late.";
-            if (more.isEmpty() && Calls.leaves(s)) more = "They will see that you called.";
+            if (s.optBoolean("trial")) more = s.optLong("late") < 5000 ? "This is how a call rings." : "But it came " + s.optLong("late") / 1000 + " seconds late.";
+            if (more.isEmpty() && Calls.leaves(s)) more = "They\'ll see that you called.";
         }
         if (!more.contentEquals(hint.getText())) hint.setText(more);
         hint.setVisibility(more.isEmpty() || small ? View.GONE : View.VISIBLE);
@@ -946,7 +947,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         super.onRequestPermissionsResult(request, names, results);
         if (request == ANSWER && Calls.has(this, Manifest.permission.RECORD_AUDIO)) answer(s.optBoolean("video"));
         else if (request == PICTURE && Calls.has(this, Manifest.permission.CAMERA)) pictures();
-        else hint.setText(request == ANSWER ? "Without the microphone nobody would hear you." : "The app may not use the camera.");
+        else hint.setText(request == ANSWER ? "Allow the microphone so they can hear you." : "Messages doesn't have permission to use "
+            + "the camera.");
         hint.setVisibility(View.VISIBLE);
     }
 
@@ -1008,7 +1010,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         all.add(action(wants ? R.drawable.i_video : R.drawable.i_video_off, wants ? "Turn the camera off" : "Turn the camera on", 8, "camera"));
         all.add(action(R.drawable.i_hang, "Hang up", 2, "no"));
         all.add(action(R.drawable.i_speaker, "Speaker", 9, "speaker"));
-        all.add(action(R.drawable.i_flip, "Turn the camera around", 10, "flip"));
+        all.add(action(R.drawable.i_flip, "Switch camera", 10, "flip"));
         b.setActions(all.subList(0, Math.min(all.size(), Math.max(1, getMaxNumPictureInPictureActions()))));
         if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(hides()).setSeamlessResizeEnabled(true);
         return b.build();

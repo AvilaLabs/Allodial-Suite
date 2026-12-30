@@ -16,10 +16,6 @@ import org.json.JSONObject;
 final class Effects extends FrameLayout implements Layer {
     static final String[] NAMES = {"Slam", "Loud", "Gentle", "Hidden", "Balloons", "Confetti", "Fireworks", "Lasers", "Heart", "Echo",
         "Spotlight"};
-    private static final String[] SAYS = {"It lands and shakes the others", "It comes up large", "It starts out quiet",
-        "Dust lies over it until it is rubbed off", "Balloons rise over the conversation", "Confetti falls over the conversation",
-        "Fireworks go up over the conversation", "Light sweeps out of it", "A heart grows out of it", "It is there many times",
-        "A light falls on it"};
 
     private final MainActivity on;
     private final String text;
@@ -28,7 +24,6 @@ final class Effects extends FrameLayout implements Layer {
     private final Runnable after;
     private final LinearLayout all, foot;
     private final FrameLayout stage;
-    private final TextView says;
     private final TextView[] pills = new TextView[NAMES.length];
     private final Sky sky;
     private final Line line;
@@ -64,14 +59,10 @@ final class Effects extends FrameLayout implements Layer {
         foot = Look.column(on);
         int side = Look.dp(on, 14);
         foot.setPadding(side, 0, side, side);
-        says = Look.text(on, "", 14.5f, R.color.dim);
-        says.setGravity(Gravity.CENTER);
-        says.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        Look.add(foot, says, 0);
         rows("The message", 0, 4);
         rows("The whole conversation", 4, 8);
         rows(null, 8, 11);
-        Look.add(foot, Look.pill(on, Look.FULL, later ? "Use it for my next message" : "Send", () -> {
+        Look.add(foot, Look.pill(on, Look.FULL, later ? "Use for my next message" : "Send", () -> {
             int k = chosen + 1;
             close();
             send.accept(k);
@@ -112,7 +103,6 @@ final class Effects extends FrameLayout implements Layer {
             pills[i].setTextColor(on.getColor(is ? R.color.on_accent : R.color.ink));
             pills[i].setSelected(is);
         }
-        says.setText(SAYS[k]);
         sky.stop();
         try {
             java.util.List<JSONObject> l = tray.notes(text);

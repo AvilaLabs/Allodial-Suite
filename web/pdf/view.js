@@ -33,14 +33,14 @@ class Sheet {
       this.words = t; this.view.app.search?.paint(this);
       const parts = await engine.reading(this.i); if (!this.near || v !== this.v || engine !== this.view.app.engine) return;
       this.read.replaceChildren(...parts.map((p) => (p.tag === 'figure' ? h('p', { role: 'img', 'aria-label': p.text }) : h(p.tag === 'li' ? 'p' : p.tag, {}, p.text))));
-      if (!parts.length) this.read.append(h('p', {}, 'There is no text on this page. It may be a scanned picture.'));
+      if (!parts.length) this.read.append(h('p', {}, 'No text on this page. It may be scanned.'));
     } catch (e) { if (!(e instanceof Pdf.Stopped)) this.words = { s: '', q: new Float32Array(), ids: new Int32Array(), lines: [] }; }
   }
   empty() { if (!this.near) return; this.near = false; this.job?.stop(); this.canvas.width = this.detail.width = 0; this.el.replaceChildren(); this.layer = this.have = this.sharp = this.canvas = this.detail = this.read = this.fields = this.links = this.over = this.said = null; }
   tell(notes) {
     if (!this.said || this.notes.join() === notes.join() && this.said.firstChild) return;
     this.notes = notes;
-    this.said.replaceChildren(...(notes.length ? [h('p', {}, notes.join(' '), ' ', !Pdf.inApp() && ui.button('Open it with the browser’s own viewer', () => this.view.app.browserView(), 'alpdf-text'))] : []));
+    this.said.replaceChildren(...(notes.length ? [h('p', {}, notes.join(' '), ' ', !Pdf.inApp() && ui.button('Open in the browser’s viewer', () => this.view.app.browserView(), 'alpdf-text'))] : []));
   }
 }
 
@@ -141,7 +141,7 @@ class View {
   /** These pages look different now, or all of them. */
   stale(ids = null, ink = false) { for (const x of this.sheets) if (!ids || ids.has(x.id)) { x.v++; if (ink) { x.words = undefined; if (x.near) x.loadText(); } if (x.near) this.app.dress(x); } this.pump(); }
   want(x) {
-    const dpr = Math.min(3, globalThis.devicePixelRatio || 1), full = this.k * dpr, most = Math.sqrt(DOTS / (x.w * x.h)), k = Math.min(full, most);
+    const dpr = Math.min(3, (globalThis.devicePixelRatio || 1) * (globalThis.visualViewport?.scale || 1)), full = this.k * dpr, most = Math.sqrt(DOTS / (x.w * x.h)), k = Math.min(full, most);
     return { k, full, key: `${x.v} ${k.toFixed(4)}` };
   }
   /** The part that is seen, if the picture of the whole page is too coarse. */

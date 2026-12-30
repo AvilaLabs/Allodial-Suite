@@ -207,7 +207,7 @@ final class CrokinoleView extends FlickView {
         aiming = sliding = false;
         note = "";
         if (ours) for (int[] one : track.events) if (one[1] == Step.Track.TABLE && ours(one[2]))
-            note = one[3] == 1 ? "It has to touch one of theirs, so it came off." : "It lay on the outer line, so it came off.";
+            note = one[3] == 1 ? "It didn\'t hit one of theirs, so it was removed." : "It landed on the outer line, so it was removed.";
         sound(Tones.CLACK, .3f, .8f);
         if (ours) feel(false);
     }

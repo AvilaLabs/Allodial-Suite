@@ -292,15 +292,15 @@ final class Gauge {
         Show(MainActivity on) { super(on); }
 
         @Override android.view.View make() {
-            android.widget.LinearLayout c = plain("What calls take");
-            say(c, "The last twenty calls, without who it was. This stays on this phone.", 8);
+            android.widget.LinearLayout c = plain("Data used by calls");
+            say(c, "Technical details of your last 20 calls, without names. Stored only on this phone.", 8);
             JSONArray all = all(on);
-            if (all.length() == 0) say(c, "There are none yet. A call has to last at least ten seconds.", 14);
+            if (all.length() == 0) say(c, "No calls yet. Calls shorter than ten seconds aren't listed.", 14);
             else {
                 android.widget.LinearLayout r = Look.row(on);
                 r.addView(Look.pill(on, Look.SOFT, "Copy", () -> {
                     on.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("calls", all.toString()));
-                    on.tell("Copied, with every ten seconds of each call.");
+                    on.tell("Copied");
                 }));
                 r.addView(Look.pill(on, Look.PLAIN, "Delete", () -> {
                     clear(on);
@@ -309,10 +309,11 @@ final class Gauge {
                 Look.add(c, r, 14);
             }
             boolean logs = CallLog.wanted(on);
-            say(c, logs ? "The next calls write down what happens to each picture, without who it is or what is seen. The last ten files are kept. A cable reaches them, and so does every app that may "
-                + "read all files. Press volume down during a call when the picture stands still." : "For a test, a call can write down what happens to each picture.", 14);
+            say(c, logs ? "Your next calls will save a video performance log, without names or images. The last ten are kept. Press volume "
+                + "down during a call when the video freezes." : "Save a video performance log during "
+                    + "calls, for testing.", 14);
             android.widget.LinearLayout w = Look.row(on);
-            w.addView(Look.pill(on, logs ? Look.SOFT : Look.PLAIN, logs ? "Stop writing it down" : "Write it down", () -> {
+            w.addView(Look.pill(on, logs ? Look.SOFT : Look.PLAIN, logs ? "Stop logging" : "Start logging", () -> {
                 CallLog.want(on, !logs);
                 on.back();
             }));

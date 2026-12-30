@@ -17,7 +17,7 @@ await live('find', 7412, async (w) => {
   w.check('it shows where', await b.js(`${b.item('Shopping.txt')}.querySelector('.where').textContent`) === '… for the roof', await b.js(`${b.item('Shopping.txt')}.querySelector('.where').textContent`));
   await sleep(300); await b.shot('find-pictures'); await b.js(`S.layout='list';render()`); await sleep(400); await b.shot('find-list'); await b.js(`S.layout='pictures';render()`);
   await look('needle'); await w.until('at the end of a long one', async () => (await b.names()).join() === 'Long.txt');
-  await look('xyzzy'); await w.until('nothing', () => b.js(`$('#page').textContent.includes('Nothing has “xyzzy” in it')`)); await b.shot('find-nothing');
+  await look('xyzzy'); await w.until('nothing', () => b.js(`$('#page').textContent.includes('No results for “xyzzy”')`)); await b.shot('find-nothing');
   await look('ladder'); await a.js(`change([[${F('Roof.txt')},{body:words2body('a ladder too'),size:12,ver:null}]],'edited');render()`);
   await w.until('something new turns up by itself', async () => (await b.names()).join() === 'Roof.txt,Shopping.txt', 15000);
   await b.key('Escape'); await sleep(300);

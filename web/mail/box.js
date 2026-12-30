@@ -339,9 +339,9 @@ Mail.Box = class {
         return { raw: await this.open_(f.more[0].subarray(x.b[0], x.b[0] + x.b[1])), parts: x.m };
       } catch (e) { this.lost = e; }
     }
-    throw F.bad(this.whole(m.id) ? 'This mail isn’t on your computer yet. It comes as soon as Drive has it.'
-      : this.never?.has(m.id) || !m.at.length ? 'The text of this mail is missing in Drive, and your provider doesn’t have the mail any more either.'
-        : 'The text of this mail is missing in Drive. Mail fetches it from your provider again, unless it still comes from another computer.');
+    throw F.bad(this.whole(m.id) ? 'This email hasn’t synced yet.'
+      : this.never?.has(m.id) || !m.at.length ? 'The text of this email is missing, and your provider no longer has it.'
+        : 'The text of this email is missing. Mail will download it again from your provider.');
   }
   async open_(b) { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); }
   /** The last few files with letters stay in the memory. */
@@ -426,7 +426,7 @@ Mail.Box = class {
   }
   /** The mails of a pack again, for writing them into another. */
   async takeOut(p) {
-    if (p.kind !== 'fresh' && this.brought && !this.brought.has(p.id)) throw Object.assign(new Error('These letters have to be there first.'), { needs: p.id });
+    if (p.kind !== 'fresh' && this.brought && !this.brought.has(p.id)) throw Object.assign(new Error('These characters have to come first.'), { needs: p.id });
     const f = p.kind === 'fresh' ? null : this.brought?.get(p.id) ?? await this.lettersOf(p.id), words = p.kind === 'fresh' ? null : Mail.files.wordsBack(p.words, p.keys.length), out = [];
     p.keys.forEach((k, i) => {
       const x = JSON.parse((f ? f.rows : p.rows).get(k)?.[1] ?? 'null'), m = this.mails.get(k);

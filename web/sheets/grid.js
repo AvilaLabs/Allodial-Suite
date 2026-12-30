@@ -48,7 +48,7 @@ class Grid {
   box(a) { const s = this.sheet, x = this.colX(a.c1), y = this.rowY(a.r1); return { x, y, w: this.colX(a.c2) + s.C.sizeAt(a.c2) - x, h: this.rowY(a.r2) + s.R.sizeAt(a.r2) - y }; }
 
   resize() {
-    const w = this.scroller.clientWidth, h2 = this.scroller.clientHeight, d = devicePixelRatio || 1;
+    const w = this.scroller.clientWidth, h2 = this.scroller.clientHeight, d = Math.min(4, (devicePixelRatio || 1) * (globalThis.visualViewport?.scale || 1));
     if (!w || !h2) return;
     this.w = w / this.zoom; this.h = h2 / this.zoom;
     this.canvas.width = Math.round(w * d); this.canvas.height = Math.round(h2 * d);

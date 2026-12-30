@@ -40,7 +40,7 @@ t.say(`${N} books, ${merges} merges, ${undos} steps undone`);
   t.same('undone is only what was done here', [b.undo().what, b.get('a').name.first, b.get('a').tel[0].value], ['the name', 'Ana', '2']);
   b.redo(); t.same('and done again', [b.get('a').name.first, b.get('a').tel[0].value], ['Anna', '2']);
   await b.save(); b.changed(other({ name: { first: 'Anita', last: 'Ruiz' } })); b.undo();
-  t.same('what somebody wrote since then stays', [b.get('a').name.first, b.get('a').also], ['Anita', []]);
+  t.same('what someone wrote since then stays', [b.get('a').name.first, b.get('a').also], ['Anita', []]);
   b.change({ people: [F.with(b.get('a'), { gone: Date.now() })] }); b.undo(); t.check('deleted and back', !b.get('a').gone);
   for (const s of 'abc') b.change({ people: [F.with(b.get('a'), { note: b.get('a').note + s })] }, { key: 'k' }); b.change({ people: [F.with(b.get('a'), { star: 1 })] }); b.revert('k');
   t.same('one thing taken back from further down', [b.get('a').note, b.get('a').star], ['x', 1]);
@@ -51,7 +51,7 @@ t.say(`${N} books, ${merges} merges, ${undos} steps undone`);
 {
   let fail = true; const said = [], b = new C.Book({ save: async () => { if (fail) throw new Error('The disk is full.'); } }, C.blank()); b.on('says', (s) => said.push(s));
   b.change({ people: [F.person({ name: { first: 'A' } })] });
-  let threw = ''; await b.close().catch((e) => (threw = e.message)); t.check('closing says that it can’t be saved', /couldn’t be saved/.test(threw) && b.unsaved && said.length === 1, [threw, said]);
+  let threw = ''; await b.close().catch((e) => (threw = e.message)); t.check('closing says that it can’t be saved', /Couldn’t save/.test(threw) && b.unsaved && said.length === 1, [threw, said]);
   fail = false; await b.close(); t.check('and works later', !b.unsaved && b.shut);
   const r = new C.Book({ readonly: true, save: async () => { throw new Error('no'); } }, C.blank()); t.check('a book that is only for reading stays as it is', r.change({ people: [F.person({ name: { first: 'A' } })] }) === false && !r.unsaved); await r.close();
 }

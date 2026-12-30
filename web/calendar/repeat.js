@@ -255,7 +255,7 @@ const ordinal = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st',
 /** "Every 2 weeks on Monday and Friday, 10 times". `start` is the first wall time. */
 function ruleWords(text, start, first = 1) {
   const r = readRule(text);
-  if (!r) return 'In a way that this calendar can’t show';
+  if (!r) return 'Custom repeat';
   const [, m, d] = dateOf(div(start / DAY)), unit = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[r.freq], days = r.days || [], n = r.every;
   const sorted = [...days].sort((a, b) => mod(a[1] - first, 7) - mod(b[1] - first, 7)), five = days.length === 5 && days.every(([k, w]) => !k && w > 0 && w < 6), seven = days.length === 7 && days.every(([k]) => !k);
   const some = () => (seven ? 'day' : five ? 'weekday' : list(sorted.map(([, w]) => NAMES[w])));

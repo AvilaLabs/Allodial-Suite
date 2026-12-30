@@ -51,7 +51,7 @@ try {
   await ben.press('Share your screen'); await until('they see the screen', async () => await shows(ann, 'Ben’s screen', 3) && await shows(cat, 'Ben’s screen', 3)); await sleep(1500); await ann.press('People'); await sleep(500); await ann.shot('7-screen'); await cat.shot('7-screen-phone');
   await ben.press('Stop sharing'); await until('and no more', () => ann.js(`![...meeting.tiles.keys()].some((k)=>k[0]==='s')`));
   await ann.press('People'); await ann.js(`meeting.media.call('sendAway',meeting.s.people.find((p)=>p.name==='Cat').seat)`); await until('Cat is taken out', () => cat.js(`/taken out/.test(document.body.textContent)`)); await cat.shot('8-out-phone');
-  await ann.press('Leave'); await sleep(200); await ann.shot('9-ending'); await ann.press('End it for everybody'); await until('it is over for Ben', () => ben.js(`/taken out|over/.test(document.body.textContent)`)); await until('and for Ann', () => ann.js(`/You left/.test(document.body.textContent)`)); await ann.shot('9-left');
+  await ann.press('Leave'); await sleep(200); await ann.shot('9-ending'); await ann.press('End meeting for everyone'); await until('it is over for Ben', () => ben.js(`/taken out|over/.test(document.body.textContent)`)); await until('and for Ann', () => ann.js(`/You left/.test(document.body.textContent)`)); await ann.shot('9-left');
 } catch (e) { bad++; console.log('STOPPED', e.stack); }
 check('no errors', !errors.length, errors.slice(0, 8));
 browser.kill(); host.kill(); await sleep(500); rmSync(prof, { recursive: true, force: true });

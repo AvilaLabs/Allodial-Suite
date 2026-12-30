@@ -33,7 +33,7 @@ live('touch', 7472, async (w) => {
   check('Back puts the tool away', await back() && await app('tools.kind') === 'select');
 
   // writing on the page
-  await tap('[data-tool=text]'); await tap([110, 480]); await size(412, 560); await p.type('Paid'); await sleep(700); check('what somebody writes is large enough to read', await p.js("parseFloat(getComputedStyle(document.querySelector('.alpdf-write')).fontSize)") >= 14);
+  await tap('[data-tool=text]'); await tap([110, 480]); await size(412, 560); await p.type('Paid'); await sleep(700); check('what someone writes is large enough to read', await p.js("parseFloat(getComputedStyle(document.querySelector('.alpdf-write')).fontSize)") >= 14);
   check('and in sight above the keyboard', await p.js("(() => { const r = document.querySelector('.alpdf-write').getBoundingClientRect(), v = page.app.view.el.getBoundingClientRect(); return r.top >= v.top && r.bottom <= v.bottom && r.left >= 0 && r.right <= innerWidth; })()")); await p.shot('phone writes');
   await tap('.alpdf-dot'); check('the colors come up', await p.js("!!document.querySelector('.alpdf-dye.handsheet')")); await tap('.alpdf-dye button:nth-child(3)'); check('and writing goes on', await p.js("document.activeElement.className === 'alpdf-write'"));
   check('Back ends it', await back() && !await app('tools.write')); await size(412, 915); await sleep(500); same('and the whole page is back', await app('view.k'), fit);
@@ -43,7 +43,7 @@ live('touch', 7472, async (w) => {
   const field = '.alpdf-field.text'; await tap(field); await sleep(300); check('a field gets large too', await app('view.k') > fit * 1.5 && await p.js("document.activeElement.classList.contains('alpdf-field')")); await p.type('Ann'); check('Back leaves it', await back()); await sleep(500); same('and the page is whole again', await app('view.k'), fit); same('the name stays', await p.js(`document.querySelector('${field}').value`), 'Ann');
 
   // panels, and pages
-  await tap('[aria-label="Put on the page"]'); check('more things come from below', await p.js("(() => { const r = document.querySelector('.handsheet').getBoundingClientRect(); return r.left === 0 && Math.abs(r.bottom - innerHeight) < 2; })()")); await tap(await line('Note')); same('a line is chosen', await app('tools.kind'), 'note'); await back();
+  await tap('[aria-label="Insert"]'); check('more things come from below', await p.js("(() => { const r = document.querySelector('.handsheet').getBoundingClientRect(); return r.left === 0 && Math.abs(r.bottom - innerHeight) < 2; })()")); await tap(await line('Note')); same('a line is chosen', await app('tools.kind'), 'note'); await back();
   await tap('[aria-label="More"]'); check('Back closes a menu', await back() && !await p.js("document.querySelector('.handsheet')"));
   await p.js('Pdf.inApp = () => true'); await tap('[aria-label="More"]'); check('the app doesn’t offer the browser’s viewer', !/browser/.test(await p.js("document.querySelector('.alpdf-menu').textContent"))); await back();
   await tap('[aria-label="Find"]'); await p.type('house'); await sleep(400); check('finding says how many', /1 of \d/.test(await app('search.say.textContent'))); same('its buttons are large enough', await small('.alpdf-search'), []); check('Back closes it and leaves nothing marked', await back() && await app('search.el.hidden') && await app('view.sel') === null);

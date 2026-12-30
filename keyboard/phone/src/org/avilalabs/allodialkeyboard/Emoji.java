@@ -48,7 +48,7 @@ final class Emoji extends View {
         }
     }
 
-    private static final String[] GROUPS = {"Used lately", "Smileys & Emotion", "People & Body", "Animals & Nature", "Food & Drink", "Travel & Places",
+    private static final String[] GROUPS = {"Recently used", "Smileys & Emotion", "People & Body", "Animals & Nature", "Food & Drink", "Travel & Places",
         "Activities", "Objects", "Symbols", "Flags"};
     private static final String[] SIGNS = {"", "🙂", "👋", "🐻", "🍎", "🚗", "⚽", "💡", "🔣", "🏁"};
     private static List<List<One>> all;

@@ -35,7 +35,7 @@ function programs(near, leave) {
     draw(); made.get(k).focus();
   };
   const tile = (k) => { if (!made.has(k)) made.set(k, tiles([[PROGRAMS[k].name, () => press(k), signOf(k), { 'data-own': k }]]).firstChild); return made.get(k); };
-  const pencil = h('button', { class: 'round', onclick: () => { edit = !edit; draw(); } }), first = h('div', { class: 'tiles' }), others = h('div', { class: 'tiles' }), hint = h('p', {}, 'Press one to add it or take it out. Drag to put them in order.');
+  const pencil = h('button', { class: 'round', onclick: () => { edit = !edit; draw(); } }), first = h('div', { class: 'tiles' }), others = h('div', { class: 'tiles' }), hint = h('p', {}, 'Click to add or remove. Drag to reorder.');
   box.append(h('section', {}, h('div', { class: 'top' }, h('h2', {}, 'Favorites'), pencil), first, hint), others);
   function draw() {
     const was = new Map([...made].filter(([, b]) => b.isConnected).map(([k, b]) => [k, b.getBoundingClientRect()]));
@@ -47,7 +47,7 @@ function programs(near, leave) {
     for (const [k, b] of made) {
       const here = S.view === 'app' && S.kind === k && !edit, a = was.get(k), r = b.getBoundingClientRect();
       b.toggleAttribute('aria-current', here);
-      b.setAttribute('aria-label', !edit ? PROGRAMS[k].name : Me.apps().includes(k) ? `Take ${PROGRAMS[k].name} out of the favourites` : `Add ${PROGRAMS[k].name} to the favourites`);
+      b.setAttribute('aria-label', !edit ? PROGRAMS[k].name : Me.apps().includes(k) ? `Remove ${PROGRAMS[k].name} from favorites` : `Add ${PROGRAMS[k].name} to favorites`);
       if (a && !still() && k !== held && Math.abs(a.left - r.left) + Math.abs(a.top - r.top) > 1) b.animate([{ transform: `translate(${a.left - r.left}px,${a.top - r.top}px)` }, { transform: 'none' }], { duration: 200, easing: EASE });
     }
   }

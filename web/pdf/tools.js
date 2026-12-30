@@ -4,11 +4,11 @@
 
 (() => {
 const { ui, Trouble, upright } = Pdf, { button, tool, menu, popup, closePopup, toast, mark, dialog } = ui;
-const NAMES = { select: 'Select', highlight: 'Highlight', underline: 'Underline', strike: 'Strikethrough', note: 'Note', text: 'Write text', draw: 'Draw', box: 'Rectangle', oval: 'Oval', line: 'Line', arrow: 'Arrow', tick: 'Tick', cross: 'Cross', dot: 'Dot', picture: 'Picture', black: 'Black out', crop: 'Crop' };
+const NAMES = { select: 'Select', highlight: 'Highlight', underline: 'Underline', strike: 'Strikethrough', note: 'Note', text: 'Add text', draw: 'Draw', box: 'Rectangle', oval: 'Oval', line: 'Line', arrow: 'Arrow', tick: 'Tick', cross: 'Cross', dot: 'Dot', picture: 'Picture', black: 'Redact', crop: 'Crop' };
 const KEYS = { v: 'select', h: 'highlight', u: 'underline', s: 'strike', n: 'note', t: 'text', d: 'draw', r: 'box', o: 'oval', l: 'line', a: 'arrow', x: 'tick' };
 const COLORS = { Yellow: [1, 0.86, 0.25], Green: [0.45, 0.85, 0.45], Blue: [0.15, 0.4, 0.9], Pink: [0.96, 0.5, 0.72], Red: [0.8, 0.1, 0.1], Grey: [0.45, 0.45, 0.45], Black: [0, 0, 0] };
 const css = (c) => (c?.length === 3 ? `rgb(${c.map((v) => Math.round(v * 255)).join(' ')})` : c?.length === 1 ? `rgb(${Array(3).fill(Math.round(c[0] * 255)).join(' ')})` : '#000');
-const HINTS = { highlight: 'Wipe over the words.', underline: 'Wipe under the words.', strike: 'Wipe over the words.', note: 'Tap where the note goes.', text: 'Tap where the text goes.', tick: 'Tap where it goes.', cross: 'Tap where it goes.', dot: 'Tap where it goes.', box: 'Pull it over the page.', oval: 'Pull it over the page.', line: 'Pull it over the page.', arrow: 'Pull it to where it points.' }; // on a phone
+const HINTS = { highlight: 'Wipe over the words.', underline: 'Wipe under the words.', strike: 'Wipe over the words.', note: 'Tap to place the note.', text: 'Tap to place the text.', tick: 'Tap to place it.', cross: 'Tap to place it.', dot: 'Tap to place it.', box: 'Drag on the page.', oval: 'Drag on the page.', line: 'Drag on the page.', arrow: 'Drag to where it should point.' }; // on a phone
 const TEXTUAL = new Set(['highlight', 'underline', 'strike']), SHAPES = new Set(['box', 'oval', 'line', 'arrow']), SIGNS = new Set(['tick', 'cross', 'dot']);
 const START = { highlight: { color: COLORS.Yellow }, underline: { color: COLORS.Green }, strike: { color: COLORS.Red }, note: { color: COLORS.Yellow }, text: { color: COLORS.Black, size: 12 }, draw: { color: COLORS.Blue, width: 2 }, box: { color: COLORS.Red, width: 2 }, oval: { color: COLORS.Red, width: 2 }, line: { color: COLORS.Red, width: 2 }, arrow: { color: COLORS.Red, width: 2 }, tick: { color: COLORS.Black, size: 14 }, cross: { color: COLORS.Black, size: 14 }, dot: { color: COLORS.Black, size: 14 } };
 const when = (d) => (d ? d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
@@ -47,7 +47,7 @@ class Tools {
   marks(x) { if (x.marked?.doc !== this.doc || x.marked.v !== x.v) x.marked = { doc: this.doc, v: x.v, l: Pdf.marksOf(this.doc, x.i).filter((m) => !m.hidden).reverse() }; return x.marked.l; }
   dressLinks(x) {
     const l = (x.linked = Pdf.linksOf(this.doc, x.i));
-    x.links.replaceChildren(...l.map((k) => { const b = h('button', { type: 'button', class: 'alpdf-link', role: 'link', 'aria-label': k.to.url ? `Link to ${k.to.url}` : k.to.refused ? 'A link that isn’t followed' : k.text || `Go to page ${(k.to.page ?? 0) + 1}`, onclick: () => this.follow(k, b) }); Object.assign(b.style, this.view.spot(x, k.rect)); k.el = b; return b; }));
+    x.links.replaceChildren(...l.map((k) => { const b = h('button', { type: 'button', class: 'alpdf-link', role: 'link', 'aria-label': k.to.url ? `Link to ${k.to.url}` : k.to.refused ? 'Blocked link' : k.text || `Go to page ${(k.to.page ?? 0) + 1}`, onclick: () => this.follow(k, b) }); Object.assign(b.style, this.view.spot(x, k.rect)); k.el = b; return b; }));
   }
   dressMarks(x) {
     const had = document.activeElement?.closest?.('.alpdf-mark')?.dataset.num, at = x.over.querySelector('.alpdf-marks') || x.over.appendChild(h('div', { class: 'alpdf-marks' }));
@@ -263,7 +263,7 @@ class Tools {
       const w = this.write, text = area.value.replace(/\s+$/, ''); if (w.kept === `${text} ${w.size} ${w.color} ${rect}`) return; w.kept = `${text} ${w.size} ${w.color} ${rect}`;
       if (!text.trim()) return;
       if (ref && !this.doc.get(ref)) ref = null; // somebody else took it away
-      if (!ref) { ref = this.put(x.i, { kind: 'text', text, rect, color: w.color, size: w.size }); if (ref) { const p = this.app.book.past.at(-1); p.join = `write:${ref.num}`; this.hold(ref.num, x); } } else this.app.do('Write text', (t) => { Pdf.changeMark(t, ref, { text, rect, color: w.color, size: w.size }); return true; }, { join: `write:${ref.num}` });
+      if (!ref) { ref = this.put(x.i, { kind: 'text', text, rect, color: w.color, size: w.size }); if (ref) { const p = this.app.book.past.at(-1); p.join = `write:${ref.num}`; this.hold(ref.num, x); } } else this.app.do('Add text', (t) => { Pdf.changeMark(t, ref, { text, rect, color: w.color, size: w.size }); return true; }, { join: `write:${ref.num}` });
     };
     let timer = 0;
     this.write = { ...st, kept: o ? `${was} ${st.size} ${st.color} ${rect}` : '', keep, area, x, set: (c) => { Object.assign(this.write, c); look(); keep(); area.focus(); }, get ref() { return ref; }, done: () => {
@@ -285,7 +285,7 @@ class Tools {
   follow({ to, el }) {
     if (to.page !== undefined) { this.app.jump(to.page, to); return; }
     if (to.step) { this.app.jump(this.view.at + to.step); return; }
-    if (!to.url) { toast(to.script ? 'This link would run a script. Nothing in a file is run here.' : 'This link leads to something on another computer or starts a program. It isn’t followed.'); return; }
+    if (!to.url) { toast(to.script ? 'This link would run a script, so it’s blocked.' : 'This link would open a program or another computer, so it’s blocked.'); return; }
     let at = to.url; try { at = new URL(to.url).href; } catch { /* it is shown as it is */ }
     const box = h('div', { class: 'alpdf-card alpdf-goes' }, h('p', { class: 'alpdf-hint' }, 'This link leads to'), h('p', { class: 'alpdf-address' }, at), h('div', { class: 'actions end' }, button('Copy it', () => { this.app.copyText(at); closePopup(); }), h('a', { class: 'solid', href: at, target: '_blank', rel: 'noopener noreferrer', onclick: () => closePopup() }, 'Open it')));
     popup(el, box, { back: this.view.el }); box.querySelector('a').focus();
@@ -297,7 +297,7 @@ class Tools {
     const keep = () => { clearTimeout(timer); if (text.value !== (this.doc.get(m.ref) ? Pdf.words(this.doc.get(m.ref).get('Contents')) : text.value)) this.app.do('Change a note', (t) => { Pdf.changeMark(t, m.ref, { text: text.value }); return true; }, { join }); };
     const answer = ui.area('', () => {}, { placeholder: 'Answer', 'aria-label': 'Answer', maxlength: 20000 }), send = () => { if (!answer.value.trim()) return; keep(); this.app.do('Answer', (t) => { Pdf.reply(t, x.page.ref, m.ref, { text: answer.value.trim(), by: this.app.name }); return true; }); this.card(); };
     answer.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-    const who = (q) => h('p', { class: 'alpdf-who' }, h('strong', {}, q.by || 'Somebody'), ' ', when(q.when));
+    const who = (q) => h('p', { class: 'alpdf-who' }, h('strong', {}, q.by || 'Someone'), ' ', when(q.when));
     const box = h('div', { class: 'alpdf-card' }, who(m), m.kind === 'text' ? h('p', {}, m.text) : text, (m.replies || []).map((r) => h('div', { class: 'alpdf-answer' }, who(r), h('p', {}, r.text))), !this.app.readonly && h('div', { class: 'alpdf-sendrow' }, answer, tool('send', 'Send the answer', send)), !this.app.readonly && h('div', { class: 'actions' }, button(m.done ? 'Open again' : 'Done', () => { keep(); closePopup(); this.app.do(m.done ? 'Open again' : 'Done', (t) => { Pdf.reply(t, x.page.ref, m.ref, { done: !m.done, by: this.app.name }); return true; }); }), may && button('Delete', () => { closePopup(); this.drop(on); })));
     const p = popup(near, box, { back: this.view.el }); this.flushCard = keep; new MutationObserver((_, o) => { if (!p.isConnected) { o.disconnect(); keep(); if (this.flushCard === keep) this.flushCard = null; } }).observe(p.parentNode, { childList: true });
     requestAnimationFrame(() => { text.tall(); answer.tall(); if (write || (may && !m.text)) text.focus(); });
@@ -308,9 +308,9 @@ class Tools {
     const m = this.hit(p), l = this.linkAt(p), edit = !this.app.readonly, near = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }), setAttribute() {}, removeAttribute() {}, contains: () => false }; at.remove();
     if (m) this.pick(m); const sel = this.view.sel;
     menu(near, [
-      sel && ['Copy', () => this.app.copy(), { icon: 'copy', keys: 'Ctrl+C' }], sel && edit && ['Highlight', () => this.markIf('highlight'), { icon: 'highlight', keys: 'H' }], sel && edit && ['Underline', () => this.markIf('underline'), { icon: 'underline', keys: 'U' }], sel && edit && ['Strikethrough', () => this.markIf('strike'), { icon: 'strike', keys: 'S' }], sel && edit && ['Black out', () => this.choose('black'), { icon: 'black' }], null,
-      m && [m.m.text || m.m.kind === 'note' ? 'Open the note' : 'Add a note', () => this.card(), { icon: 'note' }], m && this.may(m.m) && ['Delete', () => this.drop(m), { icon: 'drop', keys: 'Del' }], null,
-      l && ['Open the link', () => this.follow(l), { icon: 'link' }], !sel && ['Mark all text', () => this.view.selectAll(), { keys: 'Ctrl+A' }], !m && edit && ['Put a note here', () => { if (this.app.may()) this.put(p.i, { kind: 'note', rect: [p.x - 10, p.y - 10, p.x + 10, p.y + 10] }, (o) => { this.pick(o); this.card(true); }); }, { icon: 'note' }], ['Turn this page', () => this.app.turnPage(p.i, 90), { icon: 'turn', off: !edit }],
+      sel && ['Copy', () => this.app.copy(), { icon: 'copy', keys: 'Ctrl+C' }], sel && edit && ['Highlight', () => this.markIf('highlight'), { icon: 'highlight', keys: 'H' }], sel && edit && ['Underline', () => this.markIf('underline'), { icon: 'underline', keys: 'U' }], sel && edit && ['Strikethrough', () => this.markIf('strike'), { icon: 'strike', keys: 'S' }], sel && edit && ['Redact', () => this.choose('black'), { icon: 'black' }], null,
+      m && [m.m.text || m.m.kind === 'note' ? 'Open note' : 'Add a note', () => this.card(), { icon: 'note' }], m && this.may(m.m) && ['Delete', () => this.drop(m), { icon: 'drop', keys: 'Del' }], null,
+      l && ['Open link', () => this.follow(l), { icon: 'link' }], !sel && ['Highlight all text', () => this.view.selectAll(), { keys: 'Ctrl+A' }], !m && edit && ['Put a note here', () => { if (this.app.may()) this.put(p.i, { kind: 'note', rect: [p.x - 10, p.y - 10, p.x + 10, p.y + 10] }, (o) => { this.pick(o); this.card(true); }); }, { icon: 'note' }], ['Rotate this page', () => this.app.turnPage(p.i, 90), { icon: 'turn', off: !edit }],
     ], { back: this.view.el });
   }
   markIf(kind) { if (this.app.may()) this.markText(kind); }
@@ -369,8 +369,8 @@ class Fill {
   label(f) { return `${f.tip || f.name || 'Field'}${f.must ? ', needed' : ''}${f.fixed ? ', can’t be changed' : ''}`; }
   make(x, f, s) {
     const off = f.fixed || this.app.readonly, size = Pdf.textStyle(Pdf.above(s.d, 'DA') ?? this.doc.root.dict('AcroForm')?.get('DA')).size, r = Pdf.upright(s.d.numbers('Rect', 4) || [0, 0, 1, 1]), tall = r[3] - r[1], props = { class: `alpdf-field ${f.kind}${f.must ? ' must' : ''}`, 'aria-label': this.label(f), title: f.tip || null, 'aria-required': f.must ? 'true' : null };
-    if (f.kind === 'sign') return h('button', { type: 'button', ...props, 'aria-label': `${this.label(f)}, a place for a signature`, onclick: () => toast(f.signed ? 'There is a digital signature here. This program doesn’t check it.' : 'This is a place for a signature. This program doesn’t sign.') });
-    if (f.kind === 'push') return h('button', { type: 'button', ...props, onclick: () => toast('This button starts something in other programs. Here it does nothing.') });
+    if (f.kind === 'sign') return h('button', { type: 'button', ...props, 'aria-label': `${this.label(f)}, signature field`, onclick: () => toast(f.signed ? 'Digital signature. It isn’t verified here.' : 'Signature field. You can’t sign it here.') });
+    if (f.kind === 'push') return h('button', { type: 'button', ...props, onclick: () => toast('This button doesn’t work here.') });
     if (f.kind === 'tick' || f.kind === 'radio') {
       const e = h('input', { type: f.kind === 'tick' ? 'checkbox' : 'radio', name: f.kind === 'radio' ? `alpdf-${this.uid}-${f.ref.num}` : null, disabled: off, ...props });
       e.addEventListener('click', (q) => { if (!this.app.may()) q.preventDefault(); });

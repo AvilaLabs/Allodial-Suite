@@ -447,7 +447,7 @@ moving. What is in your Allodial Drive folder stays there in any case.
 
 **Moving to another server** works the same way, and so does moving back to this computer. Drive copies every piece first, from the old server too if this
 computer doesn't have it, and only then goes over. Before that it writes into the notes at the old server where your files are now. Your other
-computers read this and show it, and each of them goes on using the old server until you press "Go along" there. A stolen computer could write the same thing, which is
+computers read this and show it, and each of them goes on using the old server until you press "Switch" there. A stolen computer could write the same thing, which is
 why nobody goes along without being asked. Whoever does go along has to find something under your key on the new server, or stays where they are. The address
 that is passed on has no word in it that could open a place.
 

@@ -26,12 +26,12 @@ window.Meetings = (() => {
   function show(give) {
     if (Phone) return Phone.meeting(give);
     const name = `meeting-${++n}-${Date.now()}`; open.set(name, give);
-    if (!window.open(`/version-${document.documentElement.dataset.version}/meet/`, name)) { open.delete(name); toast('The browser didn’t open the window. Allow it beside the address'); }
+    if (!window.open(`/version-${document.documentElement.dataset.version}/meet/`, name)) { open.delete(name); toast('Your browser blocked the window. Allow pop-ups next to the address bar'); }
   }
   function start(lead) {
     if (!Servers.away()) return Servers.sheet('meet');
     let made = null;
-    show(async () => { made = await make({ lead: made?.lead || lead }); if (!made) throw new Error('Drive has no server now'); const b = bytes(made.lead); return { ...of(made.link), lead: [...b.subarray(1)] }; });
+    show(async () => { made = await make({ lead: made?.lead || lead }); if (!made) throw new Error('Drive isn’t connected to a server'); const b = bytes(made.lead); return { ...of(made.link), lead: [...b.subarray(1)] }; });
   }
   const of = (link) => { const m = LINK.exec(link); return m && { link: m[2], url: m[1].replace(/^http/, 'ws') + '/meet/line', invite: link, name: Me.name() || '' }; };
   /** Somebody else's meeting. True if it is one. */

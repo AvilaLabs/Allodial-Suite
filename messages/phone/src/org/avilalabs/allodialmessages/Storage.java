@@ -60,7 +60,7 @@ final class Storage extends Page {
     }
 
     private void people(JSONObject s, ArrayList<JSONObject> l, long sum) {
-        say(c, l.isEmpty() ? "Nothing is stored yet." : "Messages, photos and files take " + size(sum) + " on this phone.", 10);
+        say(c, l.isEmpty() ? "Nothing is stored yet." : "Messages, photos and files use " + size(sum) + " on this phone.", 10);
         if (l.isEmpty()) return;
         LinearLayout card = Look.card(c, 20);
         long most = Math.max(1, l.get(0).optLong("bytes"));
@@ -107,8 +107,8 @@ final class Storage extends Page {
         JSONArray l = o.optJSONArray("largest");
         int k = l == null ? 0 : l.length();
         boolean alone = n == People.SELF;
-        say(c, alone ? k == 0 ? "There are no photos or files in your notes." : size(o.optLong("bytes")) + " in your notes, the largest first." : k == 0 ? "You and " + People.name(p) + " haven't sent each other any photos or files." : size(o.optLong("bytes")) + " with " + People.name(p)
-            + ", the largest first. Deleting something here removes it from this phone only.", 10);
+        say(c, alone ? k == 0 ? "No photos or files in your notes." : size(o.optLong("bytes")) + " in your notes, largest first." : k == 0 ? "You and " + People.name(p) + " haven't shared any photos or files." : size(o.optLong("bytes")) + " with " + People.name(p)
+            + ", largest first. Deleting here only removes it from this phone.", 10);
         if (k == 0) return;
         LinearLayout card = Look.card(c, 20);
         for (int i = 0; i < k; i++) {
@@ -144,7 +144,7 @@ final class Storage extends Page {
             Look.press(r, Look.round(0, 0), 0, () -> on.push(new Talk(on, n, id)));
             r.addView(Look.button(on, R.drawable.i_trash, on.getColor(R.color.mid), "Delete " + name, () -> {
                 Sheet q = new Sheet(on, alone ? "Delete this note?" : "Delete this from your phone?");
-                Look.add(q.in, Look.text(on, alone ? "There is no other copy." : People.name(p) + " keeps a copy.", 15, R.color.mid), 6);
+                Look.add(q.in, Look.text(on, alone ? "This can’t be undone." : People.name(p) + " keeps a copy.", 15, R.color.mid), 6);
                 Look.add(q.in, Look.pill(on, Look.FULL, "Delete", () -> {
                     q.close();
                     on.command("delete", n, id);

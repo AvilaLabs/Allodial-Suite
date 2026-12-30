@@ -6,8 +6,8 @@
 (() => {
 const HERE = document.currentScript.src;
 const WORDS = {
-  none: 'No camera was found on this device.',
-  busy: 'The camera is in use by another program. Close that program and try again.',
+  none: 'No camera found.',
+  busy: 'The camera is in use by another program. Close it and try again.',
   refused: 'The camera isn’t allowed here. Allow it in the settings of your browser or device, and try again.',
   unable: 'This page can’t use a camera.',
   lost: 'The camera stopped. Check that it is still connected and try again.',

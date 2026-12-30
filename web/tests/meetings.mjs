@@ -11,7 +11,7 @@ await live('meetings', port, async (w) => {
   w.quiet = /Failed to load|status of (401|403|404|409|503)/;
   const box = (p) => p.js(`[...document.querySelectorAll('dialog[open]')].at(-1)?.textContent||''`);
   const FAKE = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-popup-blocking'], A = await w.browser(undefined, FAKE), a = await A.window(); await a.ready(); await a.add([['One.txt', 'words']]); await a.safe();
-  w.check('without a server it says what is needed', await a.js(`(Meetings.start(),true)`) && /A server passes everything on/.test(await box(a))); await a.js(`document.querySelector('dialog[open]').close()`);
+  w.check('without a server it says what is needed', await a.js(`(Meetings.start(),true)`) && /need a server/.test(await box(a))); await a.js(`document.querySelector('dialog[open]').close()`);
   await a.js(`real.storage('look', ${JSON.stringify(code)}).then(() => real.storage('yes'))`); await w.until('Drive is on the server', () => a.js(`Servers.away()`));
   const made = await a.js(`Meetings.make({})`), again = await a.js(`Meetings.make({lead:${JSON.stringify(made.lead)}})`);
   w.check('a link for browsers', /^http:\/\/127\.0\.0\.1:7392\/meet\/#[\w-]{44}$/.test(made.link), made); w.check('and the same one again', again.link === made.link);

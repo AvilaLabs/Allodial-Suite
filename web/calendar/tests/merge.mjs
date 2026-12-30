@@ -73,7 +73,7 @@ for (let i = 0; i < Math.ceil(N / 12); i++) {
   const last = new Map();
   for (let s = 0; s < 14; s++) { const p = r.of(P); if (r() < 0.5) { const e = [...p.d.events.values()][0], v = r() < 0.5 && e; let d; if (v) { const w = W(); d = new Map(p.d.events).set(v.id, C.editEvent(v, { title: w })); last.set(v.id, w); p.d = C.stamped({ ...p.d, events: d }, p.name); } else p.d = C.stamped(edit(p.d).d, p.name); send(p); } else take(p); }
   let rounds = 0; while (P.some((p) => p.box.length) && rounds++ < 400) for (const p of P) take(p);
-  check('everybody has the same', new Set(P.map((p) => text(C.writeFile(p.d)))).size === 1 && rounds < 400, P.map((p) => text(C.writeFile(p.d))));
+  check('everyone has the same', new Set(P.map((p) => text(C.writeFile(p.d)))).size === 1 && rounds < 400, P.map((p) => text(C.writeFile(p.d))));
 }
 // An old value doesn't come back because the version that both had is older than what both know.
 {

@@ -184,7 +184,7 @@ Meet.Line = class {
     if (what === KNOCK) {
       const k = this.ask(ASK.heard, b);
       if (!k) return;
-      const p = { point: k.slice(0, 32), name: text.decode(k.subarray(32)).trim() || 'Somebody' };
+      const p = { point: k.slice(0, 32), name: text.decode(k.subarray(32)).trim() || 'Someone' };
       if (who >= WAITING) { if (this.leads) this.waiting.set(who, p); return this.on.changed(); }
       this.names.set(who, p);
       const known = this.people.get(who);

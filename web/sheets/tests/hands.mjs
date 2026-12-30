@@ -39,5 +39,5 @@ await live('hands', 7554, async (w) => {
     return {bad:bad.slice(0,8),n:bad.length,done,merges,huge,kinds:Object.keys(count).length};
   })()`).catch((e) => ({ bad: [`${from}: ${e.message}`], n: 1, done: 0, merges: 0, kinds: 0 })); all.bad.push(...out.bad); all.n += out.n; all.done += out.done; all.merges += out.merges; all.kinds = Math.max(all.kinds, out.kinds); if (/no answer/.test(out.bad[0])) break; }
   const out = all; out.bad.length = Math.min(out.bad.length, 8);
-  w.say(`${out.done} commands of ${out.kinds} kinds in ${N} files, ${out.merges} times with something from somebody else`); w.same('nothing goes wrong', out.n, 0); for (const b of out.bad) w.say(b);
+  w.say(`${out.done} commands of ${out.kinds} kinds in ${N} files, ${out.merges} times with something from someone else`); w.same('nothing goes wrong', out.n, 0); for (const b of out.bad) w.say(b);
 });

@@ -293,7 +293,7 @@ function difference(e, key, own) {
 /** What a file has in it: { method, calendars: [{ name, color, about, events }], left }, where `left` says what didn't come in and why. */
 function readIcs(input, { keepCancelled = false, home } = {}) {
   const top = blocks(unfold(input)), cals = top.kids.filter((k) => k.name === 'VCALENDAR'), counts = {}, tell = (what, n = 1) => { counts[what] = (counts[what] || 0) + n; };
-  if (!cals.length && !top.kids.some((k) => k.name === 'VEVENT')) throw new Error('There is no calendar in this file.');
+  if (!cals.length && !top.kids.some((k) => k.name === 'VEVENT')) throw new Error('No calendar in this file.');
   const calendars = [], strange = new Set(), raw = [];
   let method = '';
   for (const c of cals.length ? cals : [top]) {
@@ -323,10 +323,10 @@ function readIcs(input, { keepCancelled = false, home } = {}) {
     calendars.push({ name, color: colourOf(first(c, 'X-APPLE-CALENDAR-COLOR')?.value || first(c, 'COLOR')?.value), about: words(c, 'X-WR-CALDESC'), events });
   }
   const n = (k, a, b) => counts[k] && `${counts[k].toLocaleString('en')} ${counts[k] === 1 ? a : b}`, left = [
-    n('broken', 'event has no date that can be read.', 'events have no date that can be read.'), n('todo', 'to-do stayed out, as this calendar only has events.', 'to-dos stayed out, as this calendar only has events.'),
-    n('journal', 'journal entry stayed out.', 'journal entries stayed out.'), n('other', 'thing of another kind stayed out.', 'things of another kind stayed out.'), n('large', 'attachment inside of an event stayed out, as it is too large.', 'attachments inside of events stayed out, as they are too large.'),
-    n('twice', 'event was there twice, and the newer one is in.', 'events were there twice, and the newer ones are in.'), n('later', 'change was for one date and all later ones. Only that date has it.', 'changes were for one date and all later ones. Only those dates have them.'),
-    n('rule', 'event repeats in a way that can’t be shown here. You see it once.', 'events repeat in a way that can’t be shown here. You see them once.'),
+    n('broken', 'event has no date that can be read.', 'events have no date that can be read.'), n('todo', 'to-do was skipped. Calendar only supports events.', 'to-dos were skipped. Calendar only supports events.'),
+    n('journal', 'journal entry was skipped.', 'journal entries were skipped.'), n('other', 'unsupported item was skipped.', 'unsupported items were skipped.'), n('large', 'event attachment was too large and was skipped.', 'event attachments were too large and were skipped.'),
+    n('twice', 'duplicate event was skipped.', 'duplicate events were skipped.'), n('later', 'change for a date and all later ones was only applied to that date.', 'changes for a date and all later ones were only applied to those dates.'),
+    n('rule', 'event repeats in an unsupported way and shows only once.', 'events repeat in an unsupported way and show only once.'),
     strange.size && `The time zone ${Calendar.listWords([...strange].slice(0, 3).map((s) => `“${s}”`))} isn’t known. Please check the times.`,
   ].filter(Boolean);
   return { method, calendars, left, raw };
@@ -466,9 +466,9 @@ async function readFiles(bytes, name) {
     if (!/\.ics$/i.test(path) || /(^|\/)(__MACOSX|\._)/.test(path)) continue;
     const file = path.split('/').pop().replace(/\.ics$/i, '');
     if (++n > 500) { out.left.push('Only the first 500 files were read.'); break; }
-    try { const b = await get(); if ((room -= b.length) < 0) { out.left.push('The rest is too much for one calendar.'); break; } const r = readIcs(b); for (const c of r.calendars) { c.name ||= file.replace(/_[a-z0-9]+@.*$|@.*$/i, ''); out.calendars.push(c); } out.left.push(...r.left.map((s) => `${file}: ${s}`)); } catch (e) { out.left.push(`${file} couldn’t be read. ${e.message}`); }
+    try { const b = await get(); if ((room -= b.length) < 0) { out.left.push('The calendar is full. The rest was skipped.'); break; } const r = readIcs(b); for (const c of r.calendars) { c.name ||= file.replace(/_[a-z0-9]+@.*$|@.*$/i, ''); out.calendars.push(c); } out.left.push(...r.left.map((s) => `${file}: ${s}`)); } catch (e) { out.left.push(`${file} couldn’t be read. ${e.message}`); }
   }
-  if (!n) throw new Error('There is no calendar in this file.');
+  if (!n) throw new Error('No calendar in this file.');
   return out;
 }
 const importer = async (bytes, name) => {

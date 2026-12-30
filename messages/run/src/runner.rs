@@ -118,7 +118,7 @@ impl Shared {
         if !c.is_empty() {
             if let Err(e) = self.keep.write(&c) {
                 p.not_written(c);
-                return Err(format!("This couldn't be written down. {e}"));
+                return Err(format!("Couldn't save. {e}"));
             }
         }
         drop(p);

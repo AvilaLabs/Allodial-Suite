@@ -203,6 +203,16 @@ public final class MainActivity extends Activity {
         web.destroy();
     }
 
+    /** The size of letters or of the screen can change while the page is open. It is told, and nothing is loaded again. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (web != null) letters();
+    }
+
+    private void letters() {
+        say("letters", o -> o.put("viewport", web.viewport()));
+    }
+
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
         b.putString("place", place);
@@ -431,8 +441,8 @@ public final class MainActivity extends Activity {
                     String app = app(m), name = Kin.called(app);
                     if (on) Ask.people(this, app, why -> reply(n, o -> {
                         o.put("on", why == Ask.YES);
-                        if (why == Ask.NONE) o.put("why", name + " isn’t set up yet, or it can’t tell whether it has the same key");
-                        else if (why == Ask.UPDATE) o.put("why", name + " and Drive are from different versions, so update both and try again");
+                        if (why == Ask.NONE) o.put("why", name + " isn’t set up yet, or uses a different key");
+                        else if (why == Ask.UPDATE) o.put("why", name + " and Drive are different versions. Update both and try again");
                         else if (why == Ask.WRONG) o.put("why", "The answer of " + name + " can’t be read");
                     }));
                     else {
@@ -487,6 +497,7 @@ public final class MainActivity extends Activity {
     /** The files are there, so what waited for them goes in now. */
     private void begun() {
         ready = true;
+        letters();
         say("hello", o -> {
             o.put("lock", lock.asks()).put("can", lock.can());
             JSONObject s = new JSONObject();
@@ -596,7 +607,7 @@ public final class MainActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, to).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException e) {
-            tell("Nothing on this phone opens that");
+            tell("No app on this phone can open that");
         }
     }
 
@@ -634,7 +645,7 @@ public final class MainActivity extends Activity {
         } catch (ActivityNotFoundException e) {
             chosen = null;
             then.onReceiveValue(null);
-            tell("This phone has nothing to choose files with");
+            tell("No app on this phone can choose files");
         }
     }
 
@@ -647,7 +658,7 @@ public final class MainActivity extends Activity {
                 .setType(kind == null ? "application/octet-stream" : kind).putExtra(Intent.EXTRA_TITLE, name), SAVE);
         } catch (ActivityNotFoundException e) {
             saving = -1;
-            reply(n, o -> o.put("why", "This phone has nothing to save files with"));
+            reply(n, o -> o.put("why", "No app on this phone can save files"));
         }
     }
 
@@ -694,13 +705,13 @@ public final class MainActivity extends Activity {
                 all.removeIf(u -> !files.fits(u));
             }
             if (then != null) then.onReceiveValue(all.isEmpty() ? null : all.toArray(new Uri[0]));
-            else if (!all.isEmpty()) tell("Android closed Drive in between. Choose the files again.");
+            else if (!all.isEmpty()) tell("Android closed Drive. Choose the files again.");
         } else if (request == SAVE) {
             int n = saving;
             saving = -1;
             Uri to = good && data != null ? data.getData() : null;
             if (n < 0) {
-                if (to != null) tell("Android closed Drive in between. Save the file again.");
+                if (to != null) tell("Android closed Drive. Save the file again.");
                 return;
             }
             if (!files.fits(to)) {
@@ -711,7 +722,7 @@ public final class MainActivity extends Activity {
                 int id = files.put(to);
                 reply(n, o -> o.put("id", id));
             } catch (IOException e) {
-                reply(n, o -> o.put("why", "It can't be written there"));
+                reply(n, o -> o.put("why", "Can't save there"));
             }
         } else if (request == CAMERA) {
             int n = camera;

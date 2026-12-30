@@ -74,10 +74,10 @@ class Run {
       try { x = r.next(); } catch { break; }
       if (x === END) break;
       if (!(x instanceof Cmd)) { args.push(x); if (args.length > 64) args.shift(); continue; }
-      if (++this.ops > MOST.ops) throw new Trouble('This page has too much on it, so only a part is shown.', 'heavy');
+      if (++this.ops > MOST.ops) throw new Trouble('This page is too complex, so only part of it is shown.', 'heavy');
       if (!(this.ops & 63)) {
         const t = now();
-        if (t > this.end) throw new Trouble('This page takes too long to draw, so only a part is shown.', 'heavy');
+        if (t > this.end) throw new Trouble('This page is too complex, so only part of it is shown.', 'heavy');
         if (t > this.rest) { yield null; this.rest = now() + this.slice; }
       }
       const c = x.cmd;

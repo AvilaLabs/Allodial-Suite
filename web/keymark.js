@@ -50,7 +50,7 @@ const KeyMark = (() => {
     return drawn('sheet', 'A sheet of paper with twelve words written by hand', `<svg viewBox="0 0 220 230"><path class="page" d="M14 10H206V220H14z"/><path class="head" d="M30 36h62"/>${long.map(line).join('')}</svg>`);
   }
   /** The key and the app that it opens. Without `bytes` nobody knows how the key looks, and its sign stands there. */
-  const opened = (bytes, app) => drawn('opened', 'Your key, and the app that it opens', `<span class="mark">${bytes ? small(bytes) : sign()}</span><i></i><span class="sign">${app}</span>`);
+  const opened = (bytes, app) => drawn('opened', 'Your key and the app it opens', `<span class="mark">${bytes ? small(bytes) : sign()}</span><i></i><span class="sign">${app}</span>`);
   return { land, small, sign, sheet, opened, read: (hex) => hex.match(/../g).slice(0, 16).map((x) => parseInt(x, 16)) };
 })();
 if (typeof module !== 'undefined') module.exports = KeyMark;

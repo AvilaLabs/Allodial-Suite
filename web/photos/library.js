@@ -10,10 +10,35 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- looking at one picture -----------------------------------------------------------------------------------------------
 
+// The worker that makes pictures smaller, for as long as there is something for it to do.
+const HERE = typeof document === 'undefined' ? '' : document.currentScript?.src, waits = new Map();
+let hand = null, asked = 0;
+function rest() { hand?.terminate(); hand = null; for (const ok of waits.values()) ok(null); waits.clear(); }
+/** What the worker says. Null if there is none, or it died or says nothing, and then the page does it itself. */
+function ask(message, over = []) {
+  if (!HERE || typeof Worker === 'undefined') return Promise.resolve(null);
+  try {
+    if (!hand) {
+      hand = new Worker(new URL('../shrink.js', HERE));
+      hand.onmessage = ({ data }) => waits.get(data.n)?.(data);
+      hand.onerror = (e) => { e.preventDefault?.(); rest(); };
+    }
+    return new Promise((ok) => {
+      const n = ++asked, late = setTimeout(rest, 20000);
+      waits.set(n, (x) => { clearTimeout(late); waits.delete(n); ok(x?.failed ? null : x); });
+      hand.postMessage({ ...message, n }, over);
+    });
+  } catch { return Promise.resolve(null); }
+}
 function canvas(w, h) { const c = new OffscreenCanvas(w, h), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; return [c, x]; }
 /** A picture made smaller, as { data, hue, w, h }. Its short side is `side`, and it is never longer than `long`. */
 async function shrink(source, w, h, side = SIDE, long = LONG, quality = 0.62) {
-  const k = Math.min(1, side / Math.min(w, h), long / Math.max(w, h)), [cw, ch] = [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))], [c, x] = canvas(cw, ch);
+  const k = Math.min(1, side / Math.min(w, h), long / Math.max(w, h)), [cw, ch] = [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
+  // The worker gets a picture of its own, since the one here is wanted again if it fails. A film's is taken out of its <video>.
+  const map = typeof Worker === 'undefined' ? null : await createImageBitmap(source).catch(() => null), made = map && await ask({ map, cw, ch, quality }, [map]);
+  map?.close();
+  if (made) return { data: made.data, hue: made.hue, w, h };
+  const [c, x] = canvas(cw, ch);
   x.drawImage(source, 0, 0, cw, ch);
   const [t, u] = canvas(1, 2); u.drawImage(c, 0, 0, 1, 2);
   const px = u.getImageData(0, 0, 1, 2).data, hue = [0, 1, 2, 4, 5, 6].map((i) => Math.round(px[i] / 17).toString(16)).join(''); void t;
@@ -24,7 +49,7 @@ function still(blob) {
   const v = document.createElement('video'), url = URL.createObjectURL(new Blob([blob], { type: 'video/mp4' }));
   Object.assign(v, { muted: true, preload: 'auto', playsInline: true });
   const done = new Promise((ok, no) => {
-    const t = setTimeout(() => no(new Error('It takes too long.')), 12000);
+    const t = setTimeout(() => no(new Error('It took too long to load.')), 12000);
     v.onerror = () => { clearTimeout(t); no(new Error('This browser can’t play it.')); };
     v.onloadeddata = () => { const to = Number.isFinite(v.duration) ? Math.min(1, v.duration / 3) : 0; v.onseeked = () => { clearTimeout(t); ok(v); }; v.currentTime = to || 0.001; };
   });
@@ -264,7 +289,7 @@ class Library {
     return url;
   }
   async close() {
-    this.over = true; this.stop?.(); document.removeEventListener('visibilitychange', this.woken);
+    this.over = true; this.stop?.(); rest(); document.removeEventListener('visibilitychange', this.woken);
     for (const t of [this.looking, this.sorting, this.flushTimer]) clearTimeout(t);
     if (this.changedFacts || this.fresh.size) await this.flush().catch(() => {}); // it can be made again
     for (const u of this.urls.values()) URL.revokeObjectURL(u); for (const s of this.sharps.values()) URL.revokeObjectURL(s.url);

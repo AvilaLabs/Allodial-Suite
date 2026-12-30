@@ -13,7 +13,7 @@ const patient = (p, ms, why) => { let t; return Promise.race([p, new Promise((_,
 const ME = crypto.getRandomValues(new Uint8Array(16)), lines = new Map();
 async function pass(what, ...parts) {
   let r;
-  try { r = await fetch('/mail', { method: 'POST', body: join([what], ME, ...parts) }); } catch { throw new Trouble('The program behind this page doesn’t answer.', 'away'); }
+  try { r = await fetch('/mail', { method: 'POST', body: join([what], ME, ...parts) }); } catch { throw new Trouble('Mail isn’t responding. Try reloading the page.', 'away'); }
   const b = new Uint8Array(await r.arrayBuffer());
   if (!r.ok) throw new Trouble(words(b.slice(0, 300)), 'away');
   return b;
@@ -28,7 +28,7 @@ async function listen() {
       const b = await pass(3), v = new DataView(b.buffer);
       for (let at = 0; at < b.length; ) {
         const id = v.getUint32(at), over = b[at + 4], n = v.getUint32(at + 5), l = lines.get(id);
-        if (over) l?.end(new Trouble('The connection was cut.', 'cut')); else l?.came(b.subarray(at + 9, at + 9 + n));
+        if (over) l?.end(new Trouble('The connection was lost.', 'cut')); else l?.came(b.subarray(at + 9, at + 9 + n));
         at += 9 + n;
       }
     }
@@ -80,8 +80,8 @@ class Line {
   /** The next line of an SMTP server, or of an IMAP server before TLS. */
   async read() {
     for (this.rest ??= ''; !this.rest.includes('\n'); this.rest += words(this.got.shift())) {
-      if (this.rest.length > 16384) throw new Trouble('The server sends a line that never ends.');
-      while (!this.got.length) { if (this.over) throw this.over; await patient(new Promise((r) => (this.wake = r)), 60e3, 'The server doesn’t answer.'); this.wake = null; }
+      if (this.rest.length > 16384) throw new Trouble('The server sent an invalid response.');
+      while (!this.got.length) { if (this.over) throw this.over; await patient(new Promise((r) => (this.wake = r)), 60e3, 'The server isn’t responding.'); this.wake = null; }
     }
     const n = this.rest.indexOf('\n'), l = this.rest.slice(0, n).replace(/\r$/, '');
     this.rest = this.rest.slice(n + 1);
@@ -93,7 +93,7 @@ class Line {
     return this.flush();
   }
   begin() {
-    if (this.got.length || this.rest) throw new Trouble('The server says too much before the connection is safe. Nothing was sent.');
+    if (this.got.length || this.rest) throw new Trouble('The server sent data before the connection was secure. Nothing was sent.');
     call('begin', four(this.tls));
     return this.flush();
   }
@@ -128,7 +128,7 @@ class Imap {
         await line.say('a STARTTLS\r\n');
         let l;
         do l = await line.read(); while (l.startsWith('*'));
-        if (!/^a OK/i.test(l)) throw new Trouble('The server doesn’t offer an encrypted connection there. Nothing was sent.');
+        if (!/^a OK/i.test(l)) throw new Trouble('The server doesn’t support encrypted connections. Nothing was sent.');
         await line.begin();
       }
       line.answer = (a, bytes) => me.answer(a, bytes);
@@ -146,20 +146,20 @@ class Imap {
   get changes() { return this.caps.has('CONDSTORE') || this.caps.has('QRESYNC'); }
 
   async login(user, secret) {
-    if (/[\r\n\0]/.test(user + secret)) throw new Trouble('The address or the password has something in it that can’t be sent.', 'login');
+    if (/[\r\n\0]/.test(user + secret)) throw new Trouble('The address or password contains unsupported characters.', 'login');
     this.fresh = false;
     try {
       // PLAIN takes any letters, and LOGIN is what every server knows.
       if (this.caps.has('AUTH=PLAIN')) {
         const b = btoa(String.fromCharCode(...text(`\0${user}\0${secret}`)));
         await (this.caps.has('SASL-IR') ? this.ask(`AUTHENTICATE PLAIN ${b}`) : this.ask('AUTHENTICATE PLAIN', [text(b)], true));
-      } else if (this.caps.has('LOGINDISABLED')) throw new Trouble('This server doesn’t take a password.', 'login');
+      } else if (this.caps.has('LOGINDISABLED')) throw new Trouble('This server doesn’t accept passwords.', 'login');
       else await this.ask('LOGIN ', [text(user), ' ', text(secret)]);
     } catch (e) {
       if (e.kind !== 'no') throw e;
       // What the server says goes along, but never what was sent to it.
       const said = e.said && ![secret, btoa(String.fromCharCode(...text(`\0${user}\0${secret}`)))].some((x) => e.said.includes(x)) ? ` It says “${e.said.slice(0, 200)}”` : '';
-      throw new Trouble(e.code === 'UNAVAILABLE' ? `The server can’t check the password at the moment.${said}` : `The server doesn’t take this address with this password.${said}`, e.code === 'UNAVAILABLE' ? 'line' : 'login');
+      throw new Trouble(e.code === 'UNAVAILABLE' ? `The server can’t check the password right now.${said}` : `The server didn’t accept this address and password.${said}`, e.code === 'UNAVAILABLE' ? 'line' : 'login');
     }
   }
 
@@ -172,7 +172,7 @@ class Imap {
     if (a.tag === '*') {
       if (k === 'CAPABILITY') this.learn(a.data);
       else if (k === 'BYE') this.bye = a.text;
-      else if (this.hello) { const [ok, no] = this.hello; this.hello = null; if (k === 'OK' || k === 'PREAUTH') ok(); else no(new Trouble('The server doesn’t want to talk at the moment.')); }
+      else if (this.hello) { const [ok, no] = this.hello; this.hello = null; if (k === 'OK' || k === 'PREAUTH') ok(); else no(new Trouble('The server is unavailable right now.')); }
       if (k === 'EXISTS') { this.exists = a.n; this.news(); }
       if (k === 'EXPUNGE' || k === 'VANISHED') { if (k === 'EXPUNGE') this.exists = Math.max(0, this.exists - 1); this.news(); }
       // What a mail holds may be somewhere in the answer, so all counted bytes are taken out of it.
@@ -210,7 +210,7 @@ class Imap {
       this.line.say(`${line}\r\n`);
     })().catch((e) => this.over(e));
     // A server may take long, but not without a sign of life.
-    const watch = setInterval(() => { if (Date.now() - Math.max(this.line.heard || 0, since) > (o.patience || 90e3)) this.line.end(new Trouble('The server doesn’t answer any more.', 'cut')); }, 5000), since = Date.now();
+    const watch = setInterval(() => { if (Date.now() - Math.max(this.line.heard || 0, since) > (o.patience || 90e3)) this.line.end(new Trouble('The server stopped responding.', 'cut')); }, 5000), since = Date.now();
     return all.finally(() => clearInterval(watch));
   }
 
@@ -233,10 +233,10 @@ class Imap {
     const ready = new Promise((r) => (on = r));
     this.asked.more = () => on(true);
     all.catch(() => {}).then(() => on(false));
-    if (!(await patient(ready, 30e3, 'The server doesn’t answer any more.').catch((e) => { this.line.end(e); }))) return;
+    if (!(await patient(ready, 30e3, 'The server stopped responding.').catch((e) => { this.line.end(e); }))) return;
     // Servers hang up after half an hour, and some networks after a few minutes without a word.
     const again = setTimeout(() => this.run(() => this.ask('NOOP')).catch(() => {}), 9 * 60e3);
-    this.idles = { end: async () => { clearTimeout(again); this.line.say('DONE\r\n'); await patient(all, 20e3, 'The server doesn’t answer any more.').catch((e) => { if (e.kind === 'cut') this.line.end(e); }); } };
+    this.idles = { end: async () => { clearTimeout(again); this.line.say('DONE\r\n'); await patient(all, 20e3, 'The server stopped responding.').catch((e) => { if (e.kind === 'cut') this.line.end(e); }); } };
     if (this.missed) this.news();
   }
   async wakeUp() { const i = this.idles; this.idles = null; if (i) await i.end(); if (this.gone) throw this.gone; }
@@ -326,10 +326,10 @@ class Imap {
   }
   /** One part of a mail, as it was before it was packed for the way. */
   async part(uid, path, encoding) {
-    if (!/^\d{1,3}(\.\d{1,3}){0,9}$/.test(path)) throw new Trouble('This part isn’t there.', 'no');
+    if (!/^\d{1,3}(\.\d{1,3}){0,9}$/.test(path)) throw new Trouble('This part is missing.', 'no');
     let raw = null;
     await this.fetch([uid], `UID BODY.PEEK[${path}]`, (_, m) => { for (const [k, v] of m) if (k.startsWith('BODY[')) raw = v instanceof Uint8Array ? v : text(v ?? ''); });
-    if (!raw) throw new Trouble('The provider doesn’t have this mail any more.', 'no');
+    if (!raw) throw new Trouble('Your provider no longer has this email.', 'no');
     const head = text(`Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: ${/^[a-z0-9-]{1,30}$/i.test(encoding) ? encoding : '8bit'}\r\n\r\n`);
     return call('part', piece('1'), piece(join(head, raw)));
   }
@@ -394,7 +394,7 @@ function leaves(s) {
 
 /** Sends one mail. If it is cut off after everything was said nobody knows if it went, and `kind` is 'unsure' then. */
 async function send({ host, port, later, user, pass: secret }, from, to, bytes, test) {
-  const plain = (a) => { if (!/^[\x21-\x3b\x3d\x3f-\x7e]+@[a-z0-9.-]+$/i.test(a)) throw new Trouble(`${a} isn’t an address that mail can be sent to.`, 'no'); return a; };
+  const plain = (a) => { if (!/^[\x21-\x3b\x3d\x3f-\x7e]+@[a-z0-9.-]+$/i.test(a)) throw new Trouble(`${a} isn’t a valid email address.`, 'no'); return a; };
   const line = await patient(Line.open(host, port, later), 30e3, `${host} doesn’t answer.`);
   let sure = true;
   const answer = async () => { const all = []; let l; do { l = await line.read(); all.push(l.slice(4)); } while (/^\d{3}-/.test(l) && all.length < 100); return [+l.slice(0, 3), all]; };
@@ -404,7 +404,7 @@ async function send({ host, port, later, user, pass: secret }, from, to, bytes, 
     // The computer's own name or address stays out of it.
     let can = await ask('EHLO [127.0.0.1]', 2);
     if (later) {
-      if (!can.some((x) => /^STARTTLS$/i.test(x))) throw new Trouble('The server doesn’t offer an encrypted connection there. Nothing was sent.');
+      if (!can.some((x) => /^STARTTLS$/i.test(x))) throw new Trouble('The server doesn’t support encrypted connections. Nothing was sent.');
       await ask('STARTTLS', 2);
       await line.begin();
       can = await ask('EHLO [127.0.0.1]', 2);
@@ -412,22 +412,22 @@ async function send({ host, port, later, user, pass: secret }, from, to, bytes, 
     const ways = upper(can.find((x) => /^AUTH[ =]/i.test(x))), b64 = (s) => btoa(String.fromCharCode(...text(s)));
     try {
       if (/ PLAIN\b/.test(ways) || !/ LOGIN\b/.test(ways)) await ask(`AUTH PLAIN ${b64(`\0${user}\0${secret}`)}`, 2, 'login'); else { await ask('AUTH LOGIN', 3, 'login'); await ask(b64(user), 3, 'login'); await ask(b64(secret), 2, 'login'); }
-    } catch (e) { if (e.kind === 'login') throw new Trouble(e.n >= 400 && e.n < 500 ? 'The server for sending can’t check the password at the moment.' : 'The server for sending doesn’t take this address with this password.', e.n < 500 ? 'line' : 'login'); throw e; }
+    } catch (e) { if (e.kind === 'login') throw new Trouble(e.n >= 400 && e.n < 500 ? 'The outgoing server can’t check the password right now.' : 'The outgoing server didn’t accept this address and password.', e.n < 500 ? 'line' : 'login'); throw e; }
     if (test) return void line.say('QUIT\r\n');
     const most = +/^SIZE (\d+)$/im.exec(can.join('\n'))?.[1] || 0;
-    if (most && bytes.length > most) throw new Trouble(`This mail is too large. The provider takes ${Math.floor(most / 1.4e6)} MB with all files.`, 'no');
+    if (most && bytes.length > most) throw new Trouble(`This email is too large. Your provider allows ${Math.floor(most / 1.4e6)} MB including attachments.`, 'no');
     await ask(`MAIL FROM:<${plain(from)}>${most ? ` SIZE=${bytes.length}` : ''}`, 2);
     // Either everybody gets it or nobody, so nobody has to find out who did.
-    for (const a of to) try { await ask(`RCPT TO:<${plain(a)}>`, 2); } catch (e) { if (e.n) e.message = `The server doesn’t take mail for ${a}. Nothing was sent. (${e.message})`; throw e; }
+    for (const a of to) try { await ask(`RCPT TO:<${plain(a)}>`, 2); } catch (e) { if (e.n) e.message = `The server doesn’t accept email for ${a}. Nothing was sent. (${e.message})`; throw e; }
     await ask('DATA', 3);
     sure = false;
     line.say(dots(bytes));
     line.say('.\r\n');
     const [n, all] = await answer();
     sure = true;
-    if (Math.floor(n / 100) !== 2) throw new Trouble(`The server refused the mail (${n} ${all.join(' ').slice(0, 300)}).`, n < 500 ? 'line' : 'no');
+    if (Math.floor(n / 100) !== 2) throw new Trouble(`The server rejected the email (${n} ${all.join(' ').slice(0, 300)}).`, n < 500 ? 'line' : 'no');
     try { line.say('QUIT\r\n'); } catch {}
-  } catch (e) { throw sure ? e : new Trouble('The connection was cut while the mail was being sent, so it isn’t sure if it went out.', 'unsure'); } finally { line.sending.finally(() => line.end()); }
+  } catch (e) { throw sure ? e : new Trouble('The connection dropped while sending, so the email may or may not have been sent.', 'unsure'); } finally { line.sending.finally(() => line.end()); }
 }
 /** A line that begins with a dot gets a second one, and it ends with a line. */
 function dots(b) {
@@ -478,8 +478,8 @@ const started = (async () => {
   await Engine.start(module);
   return module;
 })();
-started.then((module) => postMessage({ module }), () => postMessage({ broken: 'The part of Mail that connects can’t start in this browser.' }));
+started.then((module) => postMessage({ module }), () => postMessage({ broken: 'Mail can’t connect in this browser.' }));
 
 self.onmessage = async ({ data: { n, ask, ...m } }) => {
-  try { await started; postMessage({ n, ok: await DO[ask](m) }); } catch (e) { postMessage({ n, why: e instanceof Trouble ? e.message : 'Something went wrong in Mail itself.', kind: e.kind || 'broken', at: e instanceof Trouble ? undefined : String(e.stack).slice(0, 600) }); }
+  try { await started; postMessage({ n, ok: await DO[ask](m) }); } catch (e) { postMessage({ n, why: e instanceof Trouble ? e.message : 'Something went wrong in Mail.', kind: e.kind || 'broken', at: e instanceof Trouble ? undefined : String(e.stack).slice(0, 600) }); }
 };

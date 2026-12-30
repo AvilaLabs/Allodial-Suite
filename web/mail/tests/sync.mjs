@@ -245,7 +245,7 @@ for (const kind of ['gmail', 'icloud', 'dovecot']) await it(`${kind}: a mail tha
   const bare = [...shelf.files].find(([, f]) => f.name.endsWith(' letters.almail') && Mail.files.read(f.bytes).rows.size === 6)[0], kept = shelf.files.get(bare); shelf.files.delete(bare);
   p.drop(p.folder(at), there('M5'));
   const store = shelf.computer('two'), e = await new Mail.Box(store, { wait: 1e9 }).open(); store.away = true;
-  assert.ok([...e.mails.values()].some((m) => m.about.s === 'M3')); await assert.rejects(text(e, 'M3'), /missing in Drive. Mail fetches it/);
+  assert.ok([...e.mails.values()].some((m) => m.about.s === 'M3')); await assert.rejects(text(e, 'M3'), /is missing. Mail will download it/);
   const line = Mail.Sync.Account.prototype.line, none = there('M6').uid; ends.push(() => { Mail.Sync.Account.prototype.line = line; });
   Mail.Sync.Account.prototype.line = async function (what, m, ...r) { const l = await line.call(this, what, m, ...r); return what === 'about' && m.folder === at ? l.filter(([n]) => n !== none) : l; };
   let asked = 0; const b = await computer(shelf, 'two'), read = b.workers.read; b.workers.read = (what, m, ...r) => { if (what === 'take') asked += m.mails.length; return read.call(b.workers, what, m, ...r); };
@@ -253,7 +253,7 @@ for (const kind of ['gmail', 'icloud', 'dovecot']) await it(`${kind}: a mail tha
   await b.on();
   await until('the text is back', async () => { b.acct().poke(); b.acct().all = true; return (await text(b.box, 'M3')).includes('word3 ') && (await text(b.box, 'M4')).includes('word4 ') && (await text(b.box, 'M7')).includes('word7 '); }, 15000);
   await sleep(600); b.acct().poke(); await sleep(300);
-  await assert.rejects(text(b.box, 'M6'), /your provider doesn’t have the mail any more/);
+  await assert.rejects(text(b.box, 'M6'), /your provider no longer has it/);
   assert.deepEqual(['M3', 'M5', 'M7', 'M8'].map((s) => b.m(s)?.boxes ?? []), [['inbox'], [], ['trash'], []], 'a deleted mail came back');
   assert.ok(asked <= 5, `${asked} mails were fetched`);
   assert.ok(!b.told.some((x) => x.came), 'an old mail was announced as new');
@@ -278,7 +278,7 @@ await it('a file that can’t be read for a moment isn’t taken for a lost one'
     let asked = 0; const b = await computer(shelf, 'two'), read = b.workers.read; b.workers.read = (what, m, ...r) => { if (what === 'take') asked += m.mails.length; return read.call(b.workers, what, m, ...r); };
     await b.on(); for (let i = 0; i < 8; i++) { b.acct().poke(); await sleep(400); }
     assert.equal(asked, 0, `${asked} fetched, though only ${name} couldn’t be read`);
-    if (b.m('M3')) await assert.rejects(b.box.letter(b.m('M3')), /isn’t on your computer yet/);
+    if (b.m('M3')) await assert.rejects(b.box.letter(b.m('M3')), /hasn’t synced yet/);
     shelf.computer = make; await b.stop();
   }
 });
@@ -323,7 +323,7 @@ async function mixed(seed, { me: names = ['one', 'two'], stop = false } = {}) {
         const uid = 1 + j * 1000 + round * 10 + i, k = `u${uid}`, brings = !one || j === round % 2;
         if (brings) b.add('a1', { key: k, about: { f: ['Bo', 'bo@example.com'], t: [], s: k, p: '', d: uid, n: uid }, words: [], letter: Buffer.from(k) });
         if (brings) { mine.add(`a1/${k}`); b.set(`p:a1/INBOX/${uid}`, [k, ''], { large: pick(2) > 0 }); } else b.set(`x:${uid}`, 1);
-        const does = ([['look', 'save'], ['save', 'look'], ['look', 'save', 'tidy']][pick(3)]).filter((x) => brings || x !== 'tidy').map((x) => b[x](true).catch((e) => { if (!/isn’t there/.test(e.message)) throw e; }));
+        const does = ([['look', 'save'], ['save', 'look'], ['look', 'save', 'tidy']][pick(3)]).filter((x) => brings || x !== 'tidy').map((x) => b[x](true).catch((e) => { if (!/is missing/.test(e.message)) throw e; }));
         await (stop && !j ? Promise.race([Promise.all(does), until('it goes on or was stopped', () => left < 0, 1e4)]) : Promise.all(does));
         if (stop && !j && left < 0) return;
         for (const x of mine) if (b.mails.get(x)?.at.length && !b.fresh.has(x) && !b.dirty) stored.add(x);
@@ -335,7 +335,7 @@ async function mixed(seed, { me: names = ['one', 'two'], stop = false } = {}) {
   }
   for (let i = 0; i < 4; i++) for (const b of boxes.slice(stop ? 1 : 0)) { await b.look(); await b.save(true); if (!one) await b.tidy(); }
   const last = await new Mail.Box(shelf.computer('three'), { wait: 1e9 }).open();
-  if (stop && left >= 0) wrong.push(`${seed}: nobody was stopped`); if (stored.size < 5) wrong.push(`${seed}: only ${stored.size} were stored`);
+  if (stop && left >= 0) wrong.push(`${seed}: no one was stopped`); if (stored.size < 5) wrong.push(`${seed}: only ${stored.size} were stored`);
   lacks(last, 'a new computer', stop ? stored : [...put.values()].flatMap((x) => [...x]));
   return wrong;
 }
@@ -355,7 +355,7 @@ await it('a window that takes over doesn’t remove what it hasn’t read', asyn
   for (const x of [b, await open('three')]) { await x.look(); assert.deepEqual([1, 2, 3].filter((i) => !x.mails.get(`a1/u${i}`)?.at.length), []); }
 });
 
-await it('a host that doesn’t answer keeps nobody from storing', async () => {
+await it('a host that doesn’t answer keeps no one from storing', async () => {
   const add = (b, n) => { for (let i = n; i < n + 5; i++) { b.add('a1', { key: `u${i}`, about: { f: ['Bo', 'bo@example.com'], t: [], s: `u${i}`, p: '', d: i, n: i }, words: [], letter: Buffer.from(`u${i}`) }); b.set(`p:a1/INBOX/${i}`, [`u${i}`, ''], { large: true }); } };
   const soon = (what, p) => Promise.race([p, sleep(3000).then(() => { throw new Error(`${what} waits for the host`); })]);
   for (const name of [/^State/, /^New/, / list/, / letters/]) {
@@ -365,7 +365,7 @@ await it('a host that doesn’t answer keeps nobody from storing', async () => {
     await b.look(); add(b, 100); await b.save(true); await b.writePack((await b.takeOut([...b.packs.values()].find((x) => x.kind === 'fresh')))); await b.save(true);
     let asked = 0; const read = c.read; c.read = (id, o) => (name.test(shelf.files.get(id)?.name) ? (asked++, new Promise(() => {})) : read(id, o));
     a.look().catch(() => {}); if (/letters/.test(name)) a.tidy().catch(() => {});
-    await until(`somebody waits for ${name}`, () => asked);
+    await until(`someone waits for ${name}`, () => asked);
     add(a, 200); await soon('storing', a.save(true)); assert.ok(!a.dirty, 'not all is stored');
     add(a, 300); a.keep('accounts', 's:x', 1); await soon('closing', a.close());
     const last = await new Mail.Box(shelf.computer('three'), { wait: 1e9 }).open();
@@ -397,7 +397,7 @@ await it('sending, and the copy of it is there once', async () => {
     post({ id: 'x3', state: 'none' }); post({ id: 'x4', to: [['nobody@example.com']] });
     await until('refused', () => c.box.all('drafts', 'o:').find((o) => o.id === 'x4').state === 'refused');
     post({ id: 'x5', by: 'two' });
-    await sleep(200); assert.equal(p.sent.length, 3, 'only the computer where it was written sends it');
+    await sleep(200); assert.equal(p.sent.length, 3, 'only the computer where you wrote it sends it');
     await c.stop(); p.stop();
   }
 });
@@ -416,16 +416,16 @@ await it('the host can’t be reached for a while', async () => {
   const c = await computer(shelf);
   await c.on();
   shelf.down = true;
-  p.put(mail('Kept'));
-  await until('it is shown', () => c.m('Kept'));
-  c.box.act([c.m('Kept')], { star: 1 });
+  p.put(mail('Saved'));
+  await until('it is shown', () => c.m('Saved'));
+  c.box.act([c.m('Saved')], { star: 1 });
   await sleep(400);
   assert.ok(c.box.dirty && c.box.problem);
   shelf.down = false;
   await c.box.save(true);
   assert.ok(!c.box.dirty && !c.box.problem);
   await c.stop();
-  assert.ok((await computer(shelf, 'one', { sync: false })).m('Kept').star);
+  assert.ok((await computer(shelf, 'one', { sync: false })).m('Saved').star);
 });
 console.log(`${bad} bad, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 process.exit(bad ? 1 : 0);

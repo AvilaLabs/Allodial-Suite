@@ -39,18 +39,18 @@ class Sheet {
     v.live = h('div', { class: 'als-live', role: 'status', 'aria-live': 'polite' });
     this.help = h('div', { class: 'als-help', hidden: true }); this.tip = h('div', { class: 'als-tip', hidden: true });
     this.frame = h('div', { class: 'als-charts' }); v.grid.layer.prepend(this.frame);
-    this.name = h('input', { class: 'als-name', 'aria-label': 'Where you are. Type a cell or a name to go there', spellcheck: 'false', autocomplete: 'off' });
+    this.name = h('input', { class: 'als-name', 'aria-label': 'Current cell. Enter a cell or name to go to it', spellcheck: 'false', autocomplete: 'off' });
     this.name.addEventListener('focus', () => this.name.select());
     this.name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); this.jump(this.name.value.trim()); } if (e.key === 'Escape') { this.on_selection(); v.cell.focus(); } });
     this.name.addEventListener('blur', () => this.on_selection());
     const names = h('button', { class: 'als-tool als-small', 'aria-label': 'Names', title: 'Names', onclick: () => this.names(names) }, mark('down'));
     this.fx = h('button', { class: 'als-fx', title: 'Functions', 'aria-label': 'Functions', onclick: () => this.functions(this.fx) }, 'fx');
-    this.yes = h('button', { class: 'als-tool als-small', title: 'Keep', 'aria-label': 'Keep what was typed', hidden: true, onpointerdown: (e) => e.preventDefault(), onclick: () => v.commit() }, mark('check'));
-    this.no = h('button', { class: 'als-tool als-small', title: 'Cancel', 'aria-label': 'Leave it as it was', hidden: true, onpointerdown: (e) => e.preventDefault(), onclick: () => v.cancel() }, mark('close'));
+    this.yes = h('button', { class: 'als-tool als-small', title: 'Keep', 'aria-label': 'Enter', hidden: true, onpointerdown: (e) => e.preventDefault(), onclick: () => v.commit() }, mark('check'));
+    this.no = h('button', { class: 'als-tool als-small', title: 'Cancel', 'aria-label': 'Cancel', hidden: true, onpointerdown: (e) => e.preventDefault(), onclick: () => v.cancel() }, mark('close'));
     v.bar.el.classList.add('als-bar-field');
     this.formula = h('div', { class: 'als-line' }, h('div', { class: 'als-where' }, this.name, names), this.fx, this.no, this.yes, v.bar.el);
     this.tools = this.readonly ? null : this.toolbar();
-    this.tabs = h('div', { class: 'als-tabs', role: 'tablist', 'aria-label': 'Sheets' }); this.sums = h('button', { class: 'als-sums', title: 'What the selected cells come to', onclick: () => this.totals() }); this.zoomer = h('button', { class: 'als-zoom', title: 'Size on the screen', 'aria-label': 'Size on the screen', onclick: () => this.zooming() }, '100%'); this.state = h('button', { class: 'als-state', role: 'status', tabindex: '-1', onclick: () => { if (this.view.book?.circular.size) this.circles(this.state); else if (this.view.adding) { this.view.adding = false; this.on_adding(); } } });
+    this.tabs = h('div', { class: 'als-tabs', role: 'tablist', 'aria-label': 'Sheets' }); this.sums = h('button', { class: 'als-sums', title: 'Totals of the selected cells', onclick: () => this.totals() }); this.zoomer = h('button', { class: 'als-zoom', title: 'Zoom', 'aria-label': 'Zoom', onclick: () => this.zooming() }, '100%'); this.state = h('button', { class: 'als-state', role: 'status', tabindex: '-1', onclick: () => { if (this.view.book?.circular.size) this.circles(this.state); else if (this.view.adding) { this.view.adding = false; this.on_adding(); } } });
     this.foot = h('div', { class: 'als-foot' }, !this.readonly && h('button', { class: 'als-tool', title: K('New sheet (Shift+F11)'), 'aria-label': 'New sheet', onclick: () => this.on_new() }, mark('add')), h('button', { class: 'als-tool', title: 'All sheets', 'aria-label': 'All sheets', onclick: (e) => menu(e.currentTarget, v.book.sheets.map((s) => [s.name, () => v.go(s), { on: s === v.sheet }]), { up: true, back: v.cell.box }) }, mark('left')), this.tabs, this.state, this.sums, this.zoomer);
     this.side = h('div', { class: 'als-side', role: 'complementary', hidden: true });
     this.el = h('div', { class: `als${this.readonly ? ' als-readonly' : ''}` }, this.tools, this.formula, h('div', { class: 'als-body' }, v.grid.el, this.side), this.foot, this.help, this.tip, v.live);
@@ -81,8 +81,8 @@ class Sheet {
       group(quick('undo', K('Undo (Ctrl+Z)'), () => v.undo()), quick('redo', K('Redo (Ctrl+Y)'), () => v.redo())),
       group(drop('format', 'Number format', (el) => this.formats(el), [h('span', {}, 'Automatic'), mark('down')]), quick('less', 'Fewer decimals', () => v.decimals(-1)), quick('extra', 'More decimals', () => v.decimals(1))),
       group(drop('size', 'Size and font', (el) => this.fonts(el), [h('span', {}, '10'), mark('down')]), quick('bold', K('Bold (Ctrl+B)'), () => v.toggle('bold')), quick('italic', K('Italic (Ctrl+I)'), () => v.toggle('italic')), quick('strike', K('Strike through (Ctrl+5)'), () => v.toggle('strike')), colour('ink', 'Text color', 'color', 'Automatic'), colour('fill', 'Fill color', 'fill', 'No fill')),
-      group(drop('edges', 'Borders', (el) => this.edges(el)), quick('join', 'Merge cells, or take them apart', () => v.join()), drop('left', 'Alignment', (el) => this.alignment(el)), quick('wrap', 'Wrap text', () => v.toggle('wrap'))),
-      group(drop('filter', 'Filter and views', (el) => this.filterMenu(el)), button('column', 'Chart', () => this.addChart()), drop('sum', K('Sum and other totals (Alt+=)'), (el) => menu(el, [['Sum', () => v.sum('SUM'), { keys: K('Alt+=') }], ['Average', () => v.sum('AVERAGE')], ['Count', () => v.sum('COUNT')], ['Largest', () => v.sum('MAX')], ['Smallest', () => v.sum('MIN')], null, ['More functions', () => this.functions(el)]], { back })), drop('add', 'Put something in', (el) => this.adds(el)), ...(this.extra = this.adding().filter((x) => x && x[2].icon !== 'column').map(([name, act, o]) => button(`put-${o.icon}`, o.keys ? `${name} (${o.keys})` : name, act, mark(o.icon), { 'data-word': WORDS[o.icon] || name }))), drop('more', 'More', (el) => this.more(el))), this.context = h('div', { class: 'als-group als-context' }));
+      group(drop('edges', 'Borders', (el) => this.edges(el)), quick('join', 'Merge or unmerge cells', () => v.join()), drop('left', 'Alignment', (el) => this.alignment(el)), quick('wrap', 'Wrap text', () => v.toggle('wrap'))),
+      group(drop('filter', 'Filter and views', (el) => this.filterMenu(el)), button('column', 'Chart', () => this.addChart()), drop('sum', K('Sum and other totals (Alt+=)'), (el) => menu(el, [['Sum', () => v.sum('SUM'), { keys: K('Alt+=') }], ['Average', () => v.sum('AVERAGE')], ['Count', () => v.sum('COUNT')], ['Largest', () => v.sum('MAX')], ['Smallest', () => v.sum('MIN')], null, ['More functions', () => this.functions(el)]], { back })), drop('add', 'Insert', (el) => this.adds(el)), ...(this.extra = this.adding().filter((x) => x && x[2].icon !== 'column').map(([name, act, o]) => button(`put-${o.icon}`, o.keys ? `${name} (${o.keys})` : name, act, mark(o.icon), { 'data-word': WORDS[o.icon] || name }))), drop('more', 'More', (el) => this.more(el))), this.context = h('div', { class: 'als-group als-context' }));
     b.format.classList.add('als-wide'); b.size.classList.add('als-wide');
     // One button can be reached with Tab, and the arrows go on from there.
     bar.addEventListener('keydown', (e) => { const l = [...bar.querySelectorAll('button:not([hidden])')], i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key]; if (i < 0) return; if (e.key === 'Escape') { v.cell.focus(); return; } if (to !== undefined) { e.preventDefault(); l[(to + l.length) % l.length].focus(); } });
@@ -108,29 +108,29 @@ class Sheet {
     const v = this.view, go = (which) => () => { closePopup(); v.borders(which, `${this.line} ${this.lineColour}`); v.cell.focus(); };
     const pic = (d) => { const s = h('span', { class: 'icon' }); s.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3.5 3.5h13v13h-13zM10 3.5v13M3.5 10h13" fill="none" stroke="currentColor" stroke-dasharray="1 2" opacity=".5"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`; return s; }; // only ever our own drawings
     const l = [['all', 'All', 'M3.5 3.5h13v13h-13zM10 3.5v13M3.5 10h13'], ['outer', 'Around', 'M3.5 3.5h13v13h-13z'], ['inner', 'Inside', 'M10 3.5v13M3.5 10h13'], ['rows', 'Between rows', 'M3.5 10h13'], ['cols', 'Between columns', 'M10 3.5v13'], ['top', 'Top', 'M3.5 3.5h13'], ['bottom', 'Bottom', 'M3.5 16.5h13'], ['left', 'Left', 'M3.5 3.5v13'], ['right', 'Right', 'M16.5 3.5v13'], ['none', 'None', '']];
-    const kind = h('select', { 'aria-label': 'Kind of line' }, LINES.map(([k, t]) => h('option', { value: k, selected: k === this.line }, t))), ink = h('input', { type: 'color', value: this.lineColour, 'aria-label': 'Color of the line' });
+    const kind = h('select', { 'aria-label': 'Line type' }, LINES.map(([k, t]) => h('option', { value: k, selected: k === this.line }, t))), ink = h('input', { type: 'color', value: this.lineColour, 'aria-label': 'Line color' });
     kind.addEventListener('change', () => { this.line = kind.value; }); ink.addEventListener('change', () => { this.lineColour = ink.value.toLowerCase(); });
     popup(el, h('div', { class: 'als-edges' }, h('div', { class: 'als-edge-grid' }, l.map(([k, t, d]) => h('button', { class: 'als-tool', title: t, 'aria-label': t, onclick: go(k) }, pic(d)))), h('div', { class: 'als-edge-line' }, kind, ink)), { back: v.cell.box });
   }
   /** What can be put in. The bar shows as much of it as there is room for, and the plus has all. */
   adding() {
     const one = (type, more) => () => { const id = this.newCheck({ type, ...more }); if (id && type !== 'box') this.checks(id); };
-    return [['Chart', () => this.addChart(), { icon: 'column' }], ['Small chart in a cell', () => this.sparkline(), { icon: 'line' }], ['Pivot table', () => this.newPivot(), { icon: 'pivot' }], ['Table', () => this.on_table(), { icon: 'table', keys: K('Ctrl+T') }], null, ['Tick boxes', one('box'), { icon: 'box' }], ['List to choose from', one('list', { items: ['Open', 'In progress', 'Done'] }), { icon: 'list' }], ['Colors by rule', () => this.rules(), { icon: 'scale' }], null, ['Comment', () => this.on_talk(), { icon: 'talk', keys: K('Ctrl+Alt+M') }], ['Note', () => this.on_note(), { icon: 'note', keys: K('Shift+F2') }]];
+    return [['Chart', () => this.addChart(), { icon: 'column' }], ['Sparkline', () => this.sparkline(), { icon: 'line' }], ['Pivot table', () => this.newPivot(), { icon: 'pivot' }], ['Table', () => this.on_table(), { icon: 'table', keys: K('Ctrl+T') }], null, ['Checkboxes', one('box'), { icon: 'box' }], ['Dropdown list', one('list', { items: ['Open', 'In progress', 'Done'] }), { icon: 'list' }], ['Colors by rule', () => this.rules(), { icon: 'scale' }], null, ['Comment', () => this.on_talk(), { icon: 'talk', keys: K('Ctrl+Alt+M') }], ['Note', () => this.on_note(), { icon: 'note', keys: K('Shift+F2') }]];
   }
   adds(el) { menu(el, this.adding(), { back: this.view.cell.box, right: true }); }
   more(el) {
     const v = this.view, s = v.sheet, { r, c } = v.at, kept = v.book.kept.length, talks = s.things.talks.size;
-    menu(el, [['Everything you can do', () => this.on_palette(), { keys: K('Ctrl+/'), icon: 'search' }], ['Find and replace', () => this.on_find(), { keys: K('Ctrl+F') }], ['Names', () => this.nameList()], Hand.on && ['Filter', () => this.on_filters(), { icon: 'filter' }], [talks ? `Comments (${talks})` : 'Comments', () => this.talkPanel()], kept ? [`Left over from merging (${kept})`, () => this.kept()] : false, null,
-      'Data', ['Sort by columns…', () => this.sorting()], ['Split text into columns…', () => this.splitting()], ['Take out duplicates…', () => this.duplicates()], ['What may be typed', () => this.checks()], ['Guarded cells', () => this.guards()], ['Bring in a text file…', () => this.bringIn()], null,
+    menu(el, [['All commands', () => this.on_palette(), { keys: K('Ctrl+/'), icon: 'search' }], ['Find and replace', () => this.on_find(), { keys: K('Ctrl+F') }], ['Names', () => this.nameList()], Hand.on && ['Filter', () => this.on_filters(), { icon: 'filter' }], [talks ? `Comments (${talks})` : 'Comments', () => this.talkPanel()], kept ? [`Left over from merging (${kept})`, () => this.kept()] : false, null,
+      'Data', ['Sort by columns…', () => this.sorting()], ['Split text into columns…', () => this.splitting()], ['Remove duplicates…', () => this.duplicates()], ['Data validation', () => this.checks()], ['Protected cells', () => this.guards()], ['Import text file…', () => this.bringIn()], null,
       'Sheet', s.frozen[0] || s.frozen[1] ? ['Don’t freeze anything', () => v.freeze(0, 0), { icon: 'freeze' }] : false, ['Freeze the first row', () => v.freeze(1, s.frozen[1]), { on: s.frozen[0] === 1 && !s.frozen[1] }], ['Freeze the first column', () => v.freeze(s.frozen[0], 1), { on: s.frozen[1] === 1 && !s.frozen[0] }], r || c ? [`Freeze up to ${cellName(Math.max(0, r - 1), Math.max(0, c - 1))}`, () => v.freeze(r, c)] : false,
-      [s.more.plain ? 'Show the grid' : 'Hide the grid', () => v.run([{ t: 'prop', s: s.id, what: 'plain', v: s.more.plain ? null : true }])], [v.grid.breaksOn ? 'Hide the page breaks' : 'Show the page breaks', () => this.showBreaks(!v.grid.breaksOn)], null, ['Print or save as PDF…', () => this.on_print(), { keys: K('Ctrl+P'), icon: 'print' }], ['Start from a template…', () => this.templates()], Hand.on ? ['Size on the screen', () => this.zooming()] : ['Keys', () => this.keys()]], { back: v.cell.box, right: true });
+      [s.more.plain ? 'Show grid' : 'Hide grid', () => v.run([{ t: 'prop', s: s.id, what: 'plain', v: s.more.plain ? null : true }])], [v.grid.breaksOn ? 'Hide the page breaks' : 'Show the page breaks', () => this.showBreaks(!v.grid.breaksOn)], null, ['Print or save as PDF…', () => this.on_print(), { keys: K('Ctrl+P'), icon: 'print' }], ['Start from a template…', () => this.templates()], Hand.on ? ['Zoom', () => this.zooming()] : ['Keys', () => this.keys()]], { back: v.cell.box, right: true });
   }
   /** Buttons that only matter for the cells that are selected. */
   contextual() {
     const v = this.view, s = v.sheet, { r, c } = v.at, l = [], x = s.cell(r, c), src = x?.from || x, t = Sheets.tableAt(s, r, c), k = Sheets.checkAt(s, r, c), w = this.context; if (!w) return;
     if (x && (isErr(x.val) || src.f?.wrong || src.f?.mistake)) l.push(['wrong', 'What is wrong?', () => this.explain()]);
     const texts = src?.f && !isErr(src.val) ? v.passed(src) : [];
-    if (texts.length) l.push(['texts', texts.length === 1 ? '1 text is left out' : `${texts.length.toLocaleString('en-US')} texts are left out`, () => this.numbersMenu(w.querySelector('.als-texts'), texts)]); else if (Sheets.numberLike(x) && v.sumsOver(x).length) l.push(['texts', 'A text, so sums leave it out', () => this.numbersMenu(w.querySelector('.als-texts'), [[s, r, c]])]);
+    if (texts.length) l.push(['texts', texts.length === 1 ? '1 text value is ignored' : `${texts.length.toLocaleString('en-US')} text values are ignored`, () => this.numbersMenu(w.querySelector('.als-texts'), texts)]); else if (Sheets.numberLike(x) && v.sumsOver(x).length) l.push(['texts', 'Text, so it’s not included in sums', () => this.numbersMenu(w.querySelector('.als-texts'), [[s, r, c]])]);
     if (this.pivotAt(r, c)) l.push(['pivot', 'Pivot table', () => this.pivotPanel()]); else if (t) l.push(['table', t[1].name || 'Table', () => this.tablePanel()]);
     if (k?.type === 'list') l.push(['list', 'List', () => { const id = [...s.things.checks].find(([, y]) => y === k)?.[0]; this.checks(id); }]);
     if (s.things.talks.size && Sheets.talks(s).some(([, , p, q]) => p === r && q === c)) l.push(['talk', 'Comment', () => this.on_talk()]);
@@ -143,18 +143,18 @@ class Sheet {
   /** What can be done about texts such as 007 that a sum leaves out. */
   numbersMenu(near, l) {
     const v = this.view, [s, r, c] = l[0];
-    menu(near, [[l.length === 1 ? 'Make it a number' : 'Make them numbers', () => this.numbers(l)], l.length > 1 || s !== v.sheet || r !== v.at.r || c !== v.at.c ? ['Go to the first one', () => { v.go(s); v.pick(r, c); }] : false], { back: v.cell.box });
+    menu(near, [[l.length === 1 ? 'Convert to number' : 'Convert to numbers', () => this.numbers(l)], l.length > 1 || s !== v.sheet || r !== v.at.r || c !== v.at.c ? ['Go to first', () => { v.go(s); v.pick(r, c); }] : false], { back: v.cell.box });
   }
   keys() {
-    const l = [['Everything you can do', 'Ctrl+/'], ['Edit a cell', 'F2'], ['A new line in a cell', 'Alt+Enter'], ['Fill all selected cells', 'Ctrl+Enter'], ['Dollar signs in a reference', 'F4'], ['To the edge of the data', 'Ctrl+arrow'], ['Select more', 'Shift+arrow'], ['Go to a cell', 'Ctrl+G'], ['Add to the selection', 'Shift+F8'], ['Select a column', 'Ctrl+Space'], ['Select a row', 'Shift+Space'], ['Select all', 'Ctrl+A'], ['Fill down', 'Ctrl+D'], ['Fill to the right', 'Ctrl+R'], ['Fill like the examples', 'Ctrl+E'], ['Same as above', "Ctrl+'"], ['Paste values only', 'Ctrl+Shift+V'], ['Open a list or filter', 'Alt+↓'], ['Today', 'Ctrl+;'], ['Now', 'Ctrl+Shift+;'], ['Sum', 'Alt+='], ['Insert cells', 'Ctrl++'], ['Delete cells', 'Ctrl+-'], ['Hide rows', 'Ctrl+9'], ['Group rows', 'Alt+Shift+→'], ['Next sheet', 'Ctrl+PageDown'], ['Find', 'Ctrl+F'], ['Replace', 'Ctrl+H'], ['Number format', 'Ctrl+1'], ['Percent', 'Ctrl+Shift+5'], ['Dollars', 'Ctrl+Shift+4'], ['Date', 'Ctrl+Shift+3'], ['Border around', 'Ctrl+Shift+7'], ['Table', 'Ctrl+T'], ['Filter', 'Ctrl+Shift+L'], ['Chart', 'Alt+F1'], ['Comment', 'Ctrl+Alt+M'], ['Note', 'Shift+F2'], ['Where this comes from', 'Ctrl+['], ['What uses this', 'Ctrl+]'], ['Work it out again', 'F9'], ['Print', 'Ctrl+P']];
+    const l = [['All commands', 'Ctrl+/'], ['Edit a cell', 'F2'], ['New line in a cell', 'Alt+Enter'], ['Fill all selected cells', 'Ctrl+Enter'], ['Toggle absolute reference', 'F4'], ['Go to edge of data', 'Ctrl+arrow'], ['Select more', 'Shift+arrow'], ['Go to a cell', 'Ctrl+G'], ['Add to the selection', 'Shift+F8'], ['Select a column', 'Ctrl+Space'], ['Select a row', 'Shift+Space'], ['Select all', 'Ctrl+A'], ['Fill down', 'Ctrl+D'], ['Fill right', 'Ctrl+R'], ['Flash fill', 'Ctrl+E'], ['Same as above', "Ctrl+'"], ['Paste values only', 'Ctrl+Shift+V'], ['Open a list or filter', 'Alt+↓'], ['Today', 'Ctrl+;'], ['Now', 'Ctrl+Shift+;'], ['Sum', 'Alt+='], ['Insert cells', 'Ctrl++'], ['Delete cells', 'Ctrl+-'], ['Hide rows', 'Ctrl+9'], ['Group rows', 'Alt+Shift+→'], ['Next sheet', 'Ctrl+PageDown'], ['Find', 'Ctrl+F'], ['Replace', 'Ctrl+H'], ['Number format', 'Ctrl+1'], ['Percent', 'Ctrl+Shift+5'], ['Dollars', 'Ctrl+Shift+4'], ['Date', 'Ctrl+Shift+3'], ['Border around', 'Ctrl+Shift+7'], ['Table', 'Ctrl+T'], ['Filter', 'Ctrl+Shift+L'], ['Chart', 'Alt+F1'], ['Comment', 'Ctrl+Alt+M'], ['Note', 'Shift+F2'], ['Trace precedents', 'Ctrl+['], ['Trace dependents', 'Ctrl+]'], ['Work it out again', 'F9'], ['Print', 'Ctrl+P']];
     const box = dialog('Keys', h('dl', { class: 'als-keys' }, l.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, h('kbd', {}, K(b)))))), [h('button', { class: 'quiet edge', onclick: () => box.close() }, 'Close')], this.view.cell.box);
   }
   on_busy() { this.on_unsaved(); }
   on_adding() { this.on_unsaved(); }
   on_filling() { /* the grid shows what it will be */ }
-  on_unsaved() { const v = this.view; const round = !v.busy && !v.failed && v.book?.circular.size; this.state.textContent = v.busy ? 'Working it out…' : v.failed ? 'Not saved' : round ? 'Going in circles' : v.adding === 'more' ? 'Clicks add to the selection' : v.adding ? 'Clicks stretch the selection' : ''; this.state.classList.toggle('als-wrong', !!v.failed || !!round); this.state.classList.toggle('press', !!round || !!v.adding); if (this.buttons) { this.buttons.undo.disabled = !v.undos.length; this.buttons.redo.disabled = !v.redos.length; } }
+  on_unsaved() { const v = this.view; const round = !v.busy && !v.failed && v.book?.circular.size; this.state.textContent = v.busy ? 'Calculating…' : v.failed ? 'Not saved' : round ? 'Circular formulas' : v.adding === 'more' ? 'Add to selection on click' : v.adding ? 'Extend selection on click' : ''; this.state.classList.toggle('als-wrong', !!v.failed || !!round); this.state.classList.toggle('press', !!round || !!v.adding); if (this.buttons) { this.buttons.undo.disabled = !v.undos.length; this.buttons.redo.disabled = !v.redos.length; } }
   on_saved() { this.on_unsaved(); }
-  on_failed(e) { this.on_unsaved(); const why = String(e?.message || '').replace(/[.\s]+$/, ''); toast(`This couldn’t be saved${why && `. ${why[0].toUpperCase()}${why.slice(1)}`}. It is tried again soon.`); }
+  on_failed(e) { this.on_unsaved(); const why = String(e?.message || '').replace(/[.\s]+$/, ''); toast(`This couldn’t be saved${why && `. ${why[0].toUpperCase()}${why.slice(1)}`}. Trying again soon.`); }
   on_cells() { this.on_selection(); this.charts(); this.on_unsaved(); if (this.finding) this.look(false); this.view.grid.breaksAt = null; this.welcome(); if (this.filled && this.filled.at.u !== this.view.undos.length) { this.filled.remove(); this.filled = null; } if (this.view.sheet?.viewing && !this.strip) this.viewBar(); this.panelSoon(); }
   /** The open panel follows what is selected and what changes, as soon as there is time for it. */
   panelSoon() { if (this.side.hidden) return; clearTimeout(this.paneling); this.paneling = setTimeout(() => this.repanel(), 60); }
@@ -193,7 +193,7 @@ class Sheet {
     this.sumsAre = { n, all, sum, lo, hi, form, err };
     const show = (x) => this.shownSum(x), out = [];
     if (n > 1) { out.push(['Average', show(sum / n)], ['Count', all.toLocaleString('en-US')], ['Sum', show(sum)]); } else if (all > 1) out.push(['Count', all.toLocaleString('en-US')]);
-    if (texts && n) out.push(['Texts left out', texts.toLocaleString('en-US')]);
+    if (texts && n) out.push(['Text ignored', texts.toLocaleString('en-US')]);
     this.sums.replaceChildren(...out.map(([k, x]) => h('span', {}, k + ' ', h('strong', {}, x))));
     this.sums.hidden = !out.length;
   }
@@ -208,13 +208,13 @@ class Sheet {
     if (!text) { v.cell.focus(); return; }
     const f = Sheets.parse(text, 0, 0, v.book.sheetId), p = !f.wrong && f.parts.length === 1 && f.parts[0].k && f.parts[0].k !== 'gone' ? f.parts[0] : null, named = v.book.names.get(text.toLowerCase());
     const go = (x, own) => { const q = Sheets.resolve(x, 0, 0), s = v.book.sheet(x.s || own); if (!q || !s) return; v.go(s); v.choose(q); v.grid.see(q.r1, q.c1); };
-    if (p) go(p, v.sheet.id); else if (named?.f?.parts.length === 1 && named.f.parts[0].k) go(named.f.parts[0], v.book.sheets[0].id); else if (named) this.nameList(); else if (this.readonly) toast('There is nothing with that name'); else this.define(text, areaName(v.range));
+    if (p) go(p, v.sheet.id); else if (named?.f?.parts.length === 1 && named.f.parts[0].k) go(named.f.parts[0], v.book.sheets[0].id); else if (named) this.nameList(); else if (this.readonly) toast('Name not found'); else this.define(text, areaName(v.range));
     v.cell.focus();
   }
   define(name, where, old) {
     const v = this.view, { book } = v, low = name.toLowerCase();
-    if (!/^[A-Za-z_\u0080-\uffff][\w.\u0080-\uffff]{0,254}$/.test(name) || /^[A-Za-z]{1,3}\d+$/.test(name) || /^r\d*c?\d*$|^c\d*$|^true$|^false$/i.test(name)) { toast('A name begins with a letter, has no spaces, and doesn’t look like a cell'); return false; }
-    if (low !== old && book.names.has(low)) { toast('There is a name like that already'); return false; }
+    if (!/^[A-Za-z_\u0080-\uffff][\w.\u0080-\uffff]{0,254}$/.test(name) || /^[A-Za-z]{1,3}\d+$/.test(name) || /^r\d*c?\d*$|^c\d*$|^true$|^false$/i.test(name)) { toast('Names start with a letter, have no spaces and can’t look like a cell reference'); return false; }
+    if (low !== old && book.names.has(low)) { toast('That name is already used'); return false; }
     const f = book.parse(where.replace(/^=/, ''), v.sheet, 0, 0);
     if (f.wrong) { toast(f.wrong); return false; }
     // A name means the same cells everywhere, so its references are fixed and say which sheet they are on.
@@ -229,14 +229,14 @@ class Sheet {
     const v = this.view, { book } = v, list = h('div', { class: 'als-names' }), say = (n) => Sheets.textOf(n.f, 0, 0, book.sheetName);
     const draw = () => {
       list.replaceChildren(...[...book.names].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([id, n]) => { const a = h('input', { value: n.name, 'aria-label': 'Name', disabled: this.readonly }), b = h('input', { value: say(n), 'aria-label': `What ${n.name} means`, disabled: this.readonly, spellcheck: 'false' }), keep = () => { if (a.value.trim() === n.name && b.value === say(n)) return; if (!this.define(a.value.trim(), b.value, id)) { a.value = n.name; b.value = say(n); } draw(); }; a.addEventListener('change', keep); b.addEventListener('change', keep); return h('div', {}, a, b, !this.readonly && h('button', { class: 'als-tool', 'aria-label': `Delete ${n.name}`, title: 'Delete', onclick: () => { v.run([{ t: 'name', id, v: null }]); draw(); } }, mark('drop'))); }));
-      if (!book.names.size) list.append(h('p', { class: 'als-hint' }, 'There are no names yet. Select some cells and type a name into the box at the top left, and then you can use it in formulas.'));
+      if (!book.names.size) list.append(h('p', { class: 'als-hint' }, 'No names yet. Select cells and enter a name in the box at the top left to use it in formulas.'));
     };
     draw();
     const box = dialog('Names', list, [h('button', { class: 'quiet edge', onclick: () => box.close() }, 'Close')], v.cell.box);
   }
   /** Values that both sides had changed and that have no cell to stay with. */
   kept() {
-    const v = this.view, list = h('div', { class: 'als-kept' }), draw = () => { list.replaceChildren(h('p', { class: 'als-hint' }, 'Two people changed these at the same time. One of the two is in use, and this is the other.'), ...v.book.kept.map((k) => h('div', {}, h('span', {}, k[0]), h('strong', {}, k[1]), !this.readonly && h('button', { class: 'quiet', onclick: () => { v.run([{ t: 'kept', v: v.book.kept.filter((x) => x !== k) }]); if (v.book.kept.length) draw(); else box.close(); } }, 'Done with it')))); };
+    const v = this.view, list = h('div', { class: 'als-kept' }), draw = () => { list.replaceChildren(h('p', { class: 'als-hint' }, 'These were changed in two places at once. This is the version that isn’t used.'), ...v.book.kept.map((k) => h('div', {}, h('span', {}, k[0]), h('strong', {}, k[1]), !this.readonly && h('button', { class: 'quiet', onclick: () => { v.run([{ t: 'kept', v: v.book.kept.filter((x) => x !== k) }]); if (v.book.kept.length) draw(); else box.close(); } }, 'Done')))); };
     draw();
     const box = dialog('Left over from merging', list, [h('button', { class: 'quiet edge', onclick: () => box.close() }, 'Close')], v.cell.box);
   }
@@ -254,7 +254,7 @@ class Sheet {
     const v = this.view, e = v.editing, box = this.help;
     this.el.classList.toggle('als-ref', e?.text[0] === '=');
     if (!e) { box.hidden = true; this.list = null; return; }
-    if (e.warned && e.warned === e.text) { this.list = null; box.replaceChildren(h('p', { class: 'als-wrong' }, e.wrong), h('p', { class: 'als-hint' }, e.fixed ? Hand.on ? 'Type something else, or touch the cross to leave the cell as it was.' : 'Type something else, or press Escape to leave the cell as it was.' : e.text[0] === '=' && e.wrong !== undefined ? 'Press Enter again to keep it as it is.' : 'Make it shorter.')); this.float(); return; }
+    if (e.warned && e.warned === e.text) { this.list = null; box.replaceChildren(h('p', { class: 'als-wrong' }, e.wrong), h('p', { class: 'als-hint' }, e.fixed ? Hand.on ? 'Enter something else, or tap the cross to cancel.' : 'Enter something else, or press Esc to cancel.' : e.text[0] === '=' && e.wrong !== undefined ? 'Press Enter again to keep it.' : 'Make it shorter.')); this.float(); return; }
     const a = e.point && !e.point.typed ? { ...Sheets.around(e.text, e.point.from), word: '' } : Sheets.around(e.text, e.field.box.selectionStart);
     if (!a) { box.hidden = true; this.list = null; return; }
     const found = Sheets.complete(a.word, [...v.book.names.values()].map((n) => n.name));
@@ -351,7 +351,7 @@ class Sheet {
     return t;
   }
   free(name) { const { book } = this.view; let n = name; for (let i = 2; book.sheetNamed(n); i++) n = `${name.slice(0, 90)} ${i}`; return n; }
-  rename(s, name) { const v = this.view; if (!name || name === s.name) return; const o = v.book.sheetNamed(name); if (o && o !== s) { toast('There is a sheet with that name already'); return; } v.run([{ t: 'prop', s: s.id, what: 'name', v: name }]); }
+  rename(s, name) { const v = this.view; if (!name || name === s.name) return; const o = v.book.sheetNamed(name); if (o && o !== s) { toast('A sheet with that name already exists'); return; } v.run([{ t: 'prop', s: s.id, what: 'name', v: name }]); }
   on_new(doc, name) {
     const v = this.view, l = v.book.sheets, i = l.indexOf(v.sheet);
     if (this.readonly) return;
@@ -379,15 +379,15 @@ class Sheet {
     if (!ro) l.push(['Cut', cut('cut'), { keys: K('Ctrl+X') }]);
     l.push(['Copy', cut('copy'), { keys: K('Ctrl+C') }]);
     if (!ro) {
-      l.push(['Paste', () => v.pasteMenu(), { keys: K('Ctrl+V') }], ['Paste values only', () => v.pasteMenu({ values: true }), { keys: K('Ctrl+Shift+V') }], v.clip?.live && !v.clip.cut ? ['Paste looks only', () => v.pasteMenu({ looks: true })] : false, null);
-      const bad = v.sheet.cell(v.at.r, v.at.c), src = bad?.from || bad; if (bad && (isErr(bad.val) || src.f?.wrong || src.f?.mistake)) l.push(['What is wrong here?', () => this.explain()], null);
+      l.push(['Paste', () => v.pasteMenu(), { keys: K('Ctrl+V') }], ['Paste values only', () => v.pasteMenu({ values: true }), { keys: K('Ctrl+Shift+V') }], v.clip?.live && !v.clip.cut ? ['Paste formatting only', () => v.pasteMenu({ looks: true })] : false, null);
+      const bad = v.sheet.cell(v.at.r, v.at.c), src = bad?.from || bad; if (bad && (isErr(bad.val) || src.f?.wrong || src.f?.mistake)) l.push(['Explain error', () => this.explain()], null);
       if (what === 'cols' || what === 'rows') {
         const col = what === 'cols', n = col ? cols : rows, w = col ? 'column' : 'row', s = v.sheet;
-        l.push([`Insert ${many(n, w)} ${col ? 'to the left' : 'above'}`, () => v.insert(what)], [`Insert ${many(n, w)} ${col ? 'to the right' : 'below'}`, () => v.insert(what, true)], [`Delete ${col ? (n === 1 ? `column ${colName(a.c1)}` : `${n} columns`) : n === 1 ? `row ${seen[0] + 1}` : `${n.toLocaleString('en-US')} rows`}`, () => v.remove(what)], ['Clear', () => v.clear()], null, [`Hide ${n === 1 ? 'it' : 'them'}`, () => v.hide(what, true)], (col ? s.C.hidden : s.R.hidden).size ? ['Show what is hidden here', () => v.hide(what, false)] : false, [col ? 'As wide as needed' : 'As high as needed', () => v.fit(what, col ? a.c1 : a.r1)], [col ? 'Width…' : 'Height…', () => this.measure(what)], null, [n === 1 ? 'Group' : 'Group them', () => v.group(what, 1)], v.lines(what).some((p) => (col ? s.C : s.R).level.get((col ? s.C : s.R).id(p))) ? ['Take out of the group', () => v.group(what, -1)] : false, null);
+        l.push([`Insert ${many(n, w)} ${col ? 'to the left' : 'above'}`, () => v.insert(what)], [`Insert ${many(n, w)} ${col ? 'to the right' : 'below'}`, () => v.insert(what, true)], [`Delete ${col ? (n === 1 ? `column ${colName(a.c1)}` : `${n} columns`) : n === 1 ? `row ${seen[0] + 1}` : `${n.toLocaleString('en-US')} rows`}`, () => v.remove(what)], ['Clear', () => v.clear()], null, [`Hide ${n === 1 ? 'it' : 'them'}`, () => v.hide(what, true)], (col ? s.C.hidden : s.R.hidden).size ? ['Unhide', () => v.hide(what, false)] : false, [col ? 'Auto-fit column width' : 'Auto-fit row height', () => v.fit(what, col ? a.c1 : a.r1)], [col ? 'Width…' : 'Height…', () => this.measure(what)], null, [n === 1 ? 'Group' : 'Group them', () => v.group(what, 1)], v.lines(what).some((p) => (col ? s.C : s.R).level.get((col ? s.C : s.R).id(p))) ? ['Ungroup', () => v.group(what, -1)] : false, null);
         if (col) l.push(['Sort A to Z', () => v.sort(v.sortable(a.c1), [{ c: a.c1 }])], ['Sort Z to A', () => v.sort(v.sortable(a.c1), [{ c: a.c1, down: true }])]);
         l.push([`Freeze up to ${col ? `column ${colName(a.c2)}` : `row ${a.r2 + 1}`}`, () => (col ? v.freeze(s.frozen[0], a.c2 + 1) : v.freeze(a.r2 + 1, s.frozen[1])), { off: col ? a.c2 >= 30 : a.r2 >= 100 }]);
       } else {
-        l.push([`Insert ${many(rows, 'row')} above`, () => v.insert('rows')], [`Insert ${many(cols, 'column')} to the left`, () => v.insert('cols')], [`Delete ${many(rows, 'row')}`, () => v.remove('rows')], [`Delete ${many(cols, 'column')}`, () => v.remove('cols')], ['Insert cells…', () => this.on_shift(true), { keys: K('Ctrl++') }], ['Delete cells…', () => this.on_shift(false), { keys: K('Ctrl+-') }], null, ['Sort A to Z', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c }])], ['Sort Z to A', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c, down: true }])], a.r1 !== a.r2 || a.c1 !== a.c2 ? ['Sort by more columns…', () => this.sorting()] : false, null, ['Comment', () => this.on_talk(), { keys: K('Ctrl+Alt+M') }], [v.sheet.cell(v.at.r, v.at.c)?.n ? 'Change the note' : 'Add a note', () => this.on_note()], ['Colors by rule', () => this.rules()], ['What may be typed', () => this.checks()], v.sheet.cell(v.at.r, v.at.c)?.x ? ['See what else was typed here', () => this.clash(v.at.r, v.at.c)] : false, Sheets.numberLike(v.sheet.cell(v.at.r, v.at.c)) ? ['Turn into a number', () => this.numbering()] : false, ['Clear', () => v.clear()], ['Clear all looks', () => v.plain()]);
+        l.push([`Insert ${many(rows, 'row')} above`, () => v.insert('rows')], [`Insert ${many(cols, 'column')} left`, () => v.insert('cols')], [`Delete ${many(rows, 'row')}`, () => v.remove('rows')], [`Delete ${many(cols, 'column')}`, () => v.remove('cols')], ['Insert cells…', () => this.on_shift(true), { keys: K('Ctrl++') }], ['Delete cells…', () => this.on_shift(false), { keys: K('Ctrl+-') }], null, ['Sort A to Z', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c }])], ['Sort Z to A', () => v.sort(v.sortable(v.at.c), [{ c: v.at.c, down: true }])], a.r1 !== a.r2 || a.c1 !== a.c2 ? ['Sort by more columns…', () => this.sorting()] : false, null, ['Comment', () => this.on_talk(), { keys: K('Ctrl+Alt+M') }], [v.sheet.cell(v.at.r, v.at.c)?.n ? 'Change the note' : 'Add a note', () => this.on_note()], ['Colors by rule', () => this.rules()], ['Data validation', () => this.checks()], v.sheet.cell(v.at.r, v.at.c)?.x ? ['See the other value', () => this.clash(v.at.r, v.at.c)] : false, Sheets.numberLike(v.sheet.cell(v.at.r, v.at.c)) ? ['Convert to number', () => this.numbering()] : false, ['Clear', () => v.clear()], ['Clear all formatting', () => v.plain()]);
       }
     }
     menu({ x, y }, l, { back });
@@ -403,7 +403,7 @@ class Sheet {
     const v = this.view, a = v.sortable(v.at.c), whole = a.asked ? { ...a, r1: a.r1 - (a.head ? 1 : 0) } : v.trimmed(v.range), head = a.asked ? !!a.head : v.heading(whole);
     const title = h('input', { type: 'checkbox', checked: head }), rows = h('div', { class: 'als-sorts' });
     const cols = () => Array.from({ length: Math.min(200, a.c2 - a.c1 + 1) }, (_, i) => [a.c1 + i, (title.checked && Sheets.shownText(v.sheet, whole.r1, a.c1 + i)) || `Column ${colName(a.c1 + i)}`]);
-    const add = () => rows.append(h('div', {}, h('select', { 'aria-label': 'Sort by' }, cols().map(([c, t]) => h('option', { value: String(c) }, t))), h('select', { 'aria-label': 'Order' }, h('option', { value: '' }, 'A to Z'), h('option', { value: '1' }, 'Z to A')), h('button', { class: 'als-tool', 'aria-label': 'Leave this out', onclick: (e) => { if (rows.children.length > 1) e.currentTarget.parentElement.remove(); } }, mark('close'))));
+    const add = () => rows.append(h('div', {}, h('select', { 'aria-label': 'Sort by' }, cols().map(([c, t]) => h('option', { value: String(c) }, t))), h('select', { 'aria-label': 'Order' }, h('option', { value: '' }, 'A to Z'), h('option', { value: '1' }, 'Z to A')), h('button', { class: 'als-tool', 'aria-label': 'Remove this column', onclick: (e) => { if (rows.children.length > 1) e.currentTarget.parentElement.remove(); } }, mark('close'))));
     add();
     title.addEventListener('change', () => { for (const s of rows.querySelectorAll('select:first-child')) { const was = s.value; s.replaceChildren(...cols().map(([c, t]) => h('option', { value: String(c) }, t))); s.value = was; } });
     const box = dialog('Sort', h('div', { class: 'als-form' }, h('label', { class: 'als-check' }, title, 'The first row has headings'), rows, h('button', { class: 'quiet', onclick: add }, 'Then by another column')), [h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'solid', onclick: () => { const keys = [...rows.children].map((d) => { const [x, y] = d.querySelectorAll('select'); return { c: +x.value, down: !!y.value }; }); box.close(); v.sort(title.checked ? { ...whole, r1: whole.r1 + 1 } : whole, keys); } }, 'Sort')], v.cell.box);
@@ -423,7 +423,7 @@ class Sheet {
     const v = this.view, s = v.sheet, x = s.cell(r, c), set = (e, f) => { closePopup(); v.run([{ t: 'cell', s: s.id, r: s.R.id(r), c: s.C.id(c), e, ...(f && { f }) }]); };
     const say = (o) => { if (typeof o === 'string' && o[0] === '=' && o[1] !== '#') return Sheets.textOf(Sheets.decode(o, s.id, r, c, v.book.places).f, r, c, v.book.sheetName); return typeof o === 'string' ? o.replace(/^'/, '') : typeof o === 'number' ? Sheets.show(o, styleOf(x.s).format).text : String(o).toUpperCase(); };
     const now = v.book.value(x), rest = (o) => { const l = [now, ...x.x].filter((q) => q !== o && q !== null); return l.length ? l : null; };
-    popup(this.under(r, c), h('div', { class: 'als-clash' }, h('p', {}, 'Two people typed into this cell at the same time. This was typed too.'), x.x.map((o) => h('div', {}, h('strong', {}, say(o)), !this.readonly && h('button', { class: 'quiet edge', onclick: () => set(Sheets.pack(o, x.s, x.n, rest(o))) }, 'Use it'))), !this.readonly && h('button', { class: 'quiet', onclick: () => set(Sheets.pack(now, x.s, x.n), x.f) }, 'Keep it as it is')), { back: v.cell.box, focus: false });
+    popup(this.under(r, c), h('div', { class: 'als-clash' }, h('p', {}, 'This cell was edited in two places at once. This is the other value.'), x.x.map((o) => h('div', {}, h('strong', {}, say(o)), !this.readonly && h('button', { class: 'quiet edge', onclick: () => set(Sheets.pack(o, x.s, x.n, rest(o))) }, 'Use it'))), !this.readonly && h('button', { class: 'quiet', onclick: () => set(Sheets.pack(now, x.s, x.n), x.f) }, 'Keep it as it is')), { back: v.cell.box, focus: false });
   }
   on_hover(p) {
     const v = this.view; clearTimeout(this.waiting);
@@ -434,7 +434,7 @@ class Sheet {
     this.hint(null);
     if (key) this.waiting = setTimeout(() => {
       const say = src?.f?.wrong || src?.f?.mistake || (isErr(x?.val) ? x.val.say : ''), help = say && !this.readonly ? this.mends(m.r1, m.c1)[0]?.[0] : null;
-      this.hint(key, this.under(m.r1, m.c1), [say && h('p', {}, isErr(x.val) && h('strong', {}, `${x.val.code} `), say), help && h('p', { class: 'als-hint' }, `${help}? Right click for this.`), why && h('p', {}, check.say || why), ...talks.slice(0, 3).map(([, y]) => h('div', { class: 'als-said' }, h('p', {}, h('strong', {}, y.by || 'Someone'), h('small', {}, this.ago(y.when))), h('p', { class: 'als-pre' }, y.text), Sheets.replies(y).length > 0 && h('p', { class: 'als-hint' }, countOf(Sheets.replies(y).length, 'reply', 'replies')))), x?.n && h('p', { class: 'als-pre' }, x.n), x?.x && h('p', {}, `Somebody else typed ${x.x.length === 1 ? 'something' : 'other things'} here at the same time. Click the red corner to see it.`)]);
+      this.hint(key, this.under(m.r1, m.c1), [say && h('p', {}, isErr(x.val) && h('strong', {}, `${x.val.code} `), say), help && h('p', { class: 'als-hint' }, `${help}? Right click for this.`), why && h('p', {}, check.say || why), ...talks.slice(0, 3).map(([, y]) => h('div', { class: 'als-said' }, h('p', {}, h('strong', {}, y.by || 'Someone'), h('small', {}, this.ago(y.when))), h('p', { class: 'als-pre' }, y.text), Sheets.replies(y).length > 0 && h('p', { class: 'als-hint' }, countOf(Sheets.replies(y).length, 'reply', 'replies')))), x?.n && h('p', { class: 'als-pre' }, x.n), x?.x && h('p', {}, `Someone else typed ${x.x.length === 1 ? 'something' : 'other things'} here at the same time. Click the red corner to see it.`)]);
     }, 350);
   }
   hint(key, at, what) {
@@ -453,7 +453,7 @@ class Sheet {
     let a = v.trimmed(v.range);
     if (a.r1 === a.r2 && a.c1 === a.c2) a = v.region(a.r1, a.c1);
     if (a.r1 === a.r2) { toast('Select a table with a row of headings first'); return; }
-    if (s.merged.some((m) => m.r1 !== m.r2 && m.r1 <= a.r2 && m.r2 >= a.r1 && m.c1 <= a.c2 && m.c2 >= a.c1)) { toast('Take the merged cells apart first'); return; }
+    if (s.merged.some((m) => m.r1 !== m.r2 && m.r1 <= a.r2 && m.r2 >= a.r1 && m.c1 <= a.c2 && m.c2 >= a.c1)) { toast('Unmerge cells first'); return; }
     v.run([{ t: 'prop', s: s.id, what: 'filter', v: { range: v.book.rangeOut(s, { sheet: s, ...a }), columns: {} } }]);
   }
   on_filter({ x, y, c, f }) {
@@ -481,7 +481,7 @@ class Sheet {
     const v = this.view;
     if (this.finding) { if (replace) this.finding.more.hidden = false; this.finding.what.select(); this.finding.what.focus(); return; }
     const what = h('input', { type: 'search', placeholder: 'Find', 'aria-label': 'Find' }), by = h('input', { placeholder: 'Replace with', 'aria-label': 'Replace with' }), n = h('span', { class: 'als-count', role: 'status' });
-    const box2 = (t) => { const i = h('input', { type: 'checkbox' }); i.addEventListener('change', () => this.look(true)); return [i, h('label', { class: 'als-check' }, i, t)]; }, [cased, l1] = box2('Same capitals'), [entire, l2] = box2('Whole cell'), [inside, l3] = box2('In formulas'), [every, l4] = box2('All sheets'), [pattern, l5] = box2('Pattern'); l5.title = 'Regular expression: . is any letter, \\d a digit, * as many as there are, ( ) a part that is $1 in the replacement';
+    const box2 = (t) => { const i = h('input', { type: 'checkbox' }); i.addEventListener('change', () => this.look(true)); return [i, h('label', { class: 'als-check' }, i, t)]; }, [cased, l1] = box2('Match case'), [entire, l2] = box2('Whole cell'), [inside, l3] = box2('In formulas'), [every, l4] = box2('All sheets'), [pattern, l5] = box2('Pattern'); l5.title = 'Regular expression: . matches any character, \\d a digit, * repeats, and ( ) is $1 in the replacement';
     const more = h('div', { class: 'als-replace', hidden: !replace }, h('div', { class: 'als-row' }, by, h('button', { class: 'quiet edge', onclick: () => this.replace(false) }, 'Replace'), h('button', { class: 'quiet edge', onclick: () => this.replace(true) }, 'All')));
     const box = h('div', { class: 'als-find', role: 'search' }, h('div', { class: 'als-row' }, what, n, h('button', { class: 'als-tool', 'aria-label': 'The one before', title: 'The one before', onclick: () => this.next(-1) }, mark('up')), h('button', { class: 'als-tool', 'aria-label': 'Next', title: 'Next', onclick: () => this.next(1) }, mark('down')), h('button', { class: 'als-tool', 'aria-label': 'Close', title: 'Close', onclick: () => this.unfind() }, mark('close'))), more, h('div', { class: 'als-row als-options' }, l1, l2, l3, l4, l5, !this.readonly && h('button', { class: 'quiet', hidden: replace, onclick: (e) => { more.hidden = false; e.currentTarget.hidden = true; by.focus(); } }, 'Replace')));
     this.finding = { box, what, by, n, more, cased, entire, inside, every, pattern, hits: [], at: -1 };
@@ -495,7 +495,7 @@ class Sheet {
   look(go) {
     const v = this.view, f = this.finding, q = f.what.value;
     f.hits = []; f.bad = null;
-    let re = null; if (q && f.pattern.checked) try { re = Sheets.regex(f.entire.checked ? `^(?:${q})$` : q, !f.cased.checked); } catch (e) { f.bad = String(e.message || 'This isn’t a pattern'); }
+    let re = null; if (q && f.pattern.checked) try { re = Sheets.regex(f.entire.checked ? `^(?:${q})$` : q, !f.cased.checked); } catch (e) { f.bad = String(e.message || 'Invalid pattern'); }
     if (q && !f.bad) {
       const fix = (t) => (f.cased.checked ? t : t.toLowerCase()), w = fix(q), fits = re ? (t) => re.test(t) : (t) => { t = fix(t); return f.entire.checked ? t === w : t.includes(w); };
       for (const s of f.every.checked ? v.book.sheets : [v.sheet]) s.each((x) => { if (f.hits.length >= 100000 || (x.val === null && !x.f)) return; const t = f.inside.checked ? (x.f ? v.book.formulaText(x) : typeof x.v === 'number' ? Sheets.plain(x.v) : Sheets.shownText(s, x.r, x.c)) : Sheets.shownText(s, x.r, x.c); if (fits(t)) f.hits.push({ s, r1: x.r, c1: x.c, r2: x.r, c2: x.c }); });
@@ -530,7 +530,7 @@ class Sheet {
       steps.push({ t: 'cell', s: x.s.id, r: x.s.R.id(x.r1), c: x.s.C.id(x.c1), e: t.e, ...(t.f && { f: t.f }) });
     }
     v.run(steps);
-    if (all || !steps.length) toast(steps.length ? `${countOf(steps.length, 'cell')} changed${left ? `, and ${left} left alone` : ''}${v.leftOut(veiled.size)}` : veiled.size ? 'Nothing was changed, because a filter hides it' : f.inside.checked ? 'Nothing could be changed' : 'This comes from a formula. Tick In formulas to change those.');
+    if (all || !steps.length) toast(steps.length ? `${countOf(steps.length, 'cell')} changed${left ? `, and ${left} left alone` : ''}${v.leftOut(veiled.size)}` : veiled.size ? 'Nothing was changed because the cells are hidden by a filter' : f.inside.checked ? 'Nothing could be changed' : 'This is the result of a formula. Select “In formulas” to change it.');
     if (!all && steps.length) { const k = f.at; this.look(false); f.at = k - 1; this.next(1); }
   }
 
@@ -606,7 +606,7 @@ Sheets.open = function open(element, file, options) {
   return {
     ready, menus: () => (s.dead || s.gone || s.readonly || !s.view?.book ? [] : s.menus()),
     async changed(bytes) { await ready; if (!s.dead && !s.gone) await s.view.changed(bytes); },
-    async close() { await ready; if (s.gone) return; if (!s.dead) { if (s.view.editing) { if (!s.view.commit()) s.view.commit(); } await s.view.flush(); if (s.view.unsaved && !s.readonly) throw new Error('This couldn’t be saved, so it is still open.'); } s.end(); },
+    async close() { await ready; if (s.gone) return; if (!s.dead) { if (s.view.editing) { if (!s.view.commit()) s.view.commit(); } await s.view.flush(); if (s.view.unsaved && !s.readonly) throw new Error('Couldn’t save, so this is still open.'); } s.end(); },
     save: () => (s.dead || s.gone ? undefined : s.view.flush()),
     get unsaved() { return !s.dead && !s.gone && !s.readonly && !!s.view.unsaved; },
     /** The file as it is on the screen, for the draft. It isn't saved with that. */

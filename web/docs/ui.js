@@ -93,8 +93,8 @@
           b('colour', 'Text color', (e) => this.colours(e, 'color', COLOURS), '', { class: 'ink', 'aria-haspopup': 'true' }), b('mark', 'Highlight', (e) => this.colours(e, 'mark', MARKS), '', { class: 'ink', 'aria-haspopup': 'true' }), gap(),
           b('link', 'Link', () => this.link(), 'Ctrl+K'), b('comment', 'Comment', () => this.comment(), 'Ctrl+Alt+M'), gap(),
           list('left', 'Alignment', (e) => this.aligns(e)), b('bullet', 'Bulleted list', () => ed.do('toggleList', 'bullet'), 'Ctrl+Shift+8', { 'aria-pressed': 'false' }), b('number', 'Numbered list', () => ed.do('toggleList', 'number'), 'Ctrl+Shift+7', { 'aria-pressed': 'false' }), b('check', 'Checklist', () => ed.do('toggleList', 'check'), 'Ctrl+Shift+9', { 'aria-pressed': 'false' }), gap(),
-          list('add', 'Insert', (e) => this.insert(e)), ...(this.extra = [b('putpic', 'Picture', () => this.pickPic(), '', { 'data-word': 'Picture', draw: 'picture' }), b('puttable', 'Put in a table', (e) => this.sizesOf(e), '', { 'data-word': 'Table', draw: 'table', 'aria-haspopup': 'true' }), b('putnote', 'Footnote', () => this.note(), 'Ctrl+Alt+F', { 'data-word': 'Footnote', draw: 'note' }), this.addCard && b('putcard', 'Note beside the text', () => this.addCard(), 'Ctrl+Alt+N', { 'data-word': 'Note', draw: 'pin' }),
-            b('puteq', 'Equation', () => this.equation(), 'Ctrl+Alt+E', { 'data-word': 'Equation', draw: 'equation' }), b('putbreak', 'Page break', () => ed.do('addBreak'), 'Ctrl+Enter', { 'data-word': 'Page break', draw: 'breaks' }), b('putrule', 'Line across', () => ed.do('addRule'), '', { 'data-word': 'Line', draw: 'rule' }), b('puttoc', 'Table of contents', () => ed.do('addToc'), '', { 'data-word': 'Contents', draw: 'contents' }), b('putheads', 'Header, footer and page numbers', () => this.setup(), '', { 'data-word': 'Header and footer', draw: 'margins' })].filter(Boolean)), this.table, ...end);
+          list('add', 'Insert', (e) => this.insert(e)), ...(this.extra = [b('putpic', 'Picture', () => this.pickPic(), '', { 'data-word': 'Picture', draw: 'picture' }), b('puttable', 'Put in a table', (e) => this.sizesOf(e), '', { 'data-word': 'Table', draw: 'table', 'aria-haspopup': 'true' }), b('putnote', 'Footnote', () => this.note(), 'Ctrl+Alt+F', { 'data-word': 'Footnote', draw: 'note' }), this.addCard && b('putcard', 'Side note', () => this.addCard(), 'Ctrl+Alt+N', { 'data-word': 'Note', draw: 'pin' }),
+            b('puteq', 'Equation', () => this.equation(), 'Ctrl+Alt+E', { 'data-word': 'Equation', draw: 'equation' }), b('putbreak', 'Page break', () => ed.do('addBreak'), 'Ctrl+Enter', { 'data-word': 'Page break', draw: 'breaks' }), b('putrule', 'Horizontal line', () => ed.do('addRule'), '', { 'data-word': 'Line', draw: 'rule' }), b('puttoc', 'Table of contents', () => ed.do('addToc'), '', { 'data-word': 'Contents', draw: 'contents' }), b('putheads', 'Header, footer and page numbers', () => this.setup(), '', { 'data-word': 'Header and footer', draw: 'margins' })].filter(Boolean)), this.table, ...end);
       }
       for (const e of this.bar.querySelectorAll('[data-do]')) this.b[e.dataset.do] = e;
       if (this.extra) this.fit = fitBar(this.bar, this.extra, this.b.add);
@@ -196,19 +196,19 @@
       });
       this.pop(near, box, o);
     }
-    styles(e) { const now = E.get(this.ed.doc, this.ed.sel.h.id).a.style; this.menu(e, STYLES.map(([s, name, k]) => [name, () => this.ed.do('setStyle', s), { on: s === now, class: 'is-' + s, keys: k && `Ctrl+Alt+${k}` }]).concat([null, ['Change how styles look', () => this.looks(), { stays: true }]])); }
-    aligns(e) { const { a } = E.get(this.ed.doc, this.ed.sel.h.id), set = (align) => () => this.ed.paras(() => ({ align })), gap = (v) => () => this.ed.paras(() => ({ line: v })); this.menu(e, [['Left', set(undefined), { on: !a.align, keys: 'Ctrl+Shift+L' }], ['Center', set('center'), { on: a.align === 'center', keys: 'Ctrl+Shift+E' }], ['Right', set('right'), { on: a.align === 'right', keys: 'Ctrl+Shift+R' }], ['Justified', set('justify'), { on: a.align === 'justify', keys: 'Ctrl+Shift+J' }], null, ['Usual line spacing', gap(undefined), { on: !a.line }], ['Tight', gap(1.15), { on: a.line === 1.15 }], ['Wide', gap(1.8), { on: a.line === 1.8 }], ['Double', gap(2.2), { on: a.line === 2.2 }], null, ['More indent', () => this.ed.do('indent', 1), { keys: 'Ctrl+]' }], ['Less indent', () => this.ed.do('indent', -1), { keys: 'Ctrl+[' }]]); }
+    styles(e) { const now = E.get(this.ed.doc, this.ed.sel.h.id).a.style; this.menu(e, STYLES.map(([s, name, k]) => [name, () => this.ed.do('setStyle', s), { on: s === now, class: 'is-' + s, keys: k && `Ctrl+Alt+${k}` }]).concat([null, ['Edit styles', () => this.looks(), { stays: true }]])); }
+    aligns(e) { const { a } = E.get(this.ed.doc, this.ed.sel.h.id), set = (align) => () => this.ed.paras(() => ({ align })), gap = (v) => () => this.ed.paras(() => ({ line: v })); this.menu(e, [['Left', set(undefined), { on: !a.align, keys: 'Ctrl+Shift+L' }], ['Center', set('center'), { on: a.align === 'center', keys: 'Ctrl+Shift+E' }], ['Right', set('right'), { on: a.align === 'right', keys: 'Ctrl+Shift+R' }], ['Justified', set('justify'), { on: a.align === 'justify', keys: 'Ctrl+Shift+J' }], null, ['Default spacing', gap(undefined), { on: !a.line }], ['Tight', gap(1.15), { on: a.line === 1.15 }], ['Wide', gap(1.8), { on: a.line === 1.8 }], ['Double', gap(2.2), { on: a.line === 2.2 }], null, ['More indent', () => this.ed.do('indent', 1), { keys: 'Ctrl+]' }], ['Less indent', () => this.ed.do('indent', -1), { keys: 'Ctrl+[' }]]); }
     colours(e, name, all) {
       const { ed } = this, now = ed.now()[name], set = (v) => { this.shut(); if (v !== now) ed.look(name, v ?? null); ed.focus(); };
       const b = all.map(([n, c]) => h('button', { type: 'button', 'aria-label': n, title: n, 'aria-pressed': String(c === now), style: `background:${name === 'mark' ? D.draw.wash(c) : D.draw.ink(c)}`, onclick: () => set(c) }));
-      const box = h('div', { class: 'docs-colours' }, b, h('button', { type: 'button', class: 'none', onclick: () => set(null) }, name === 'mark' ? 'No highlight' : 'Usual color'));
+      const box = h('div', { class: 'docs-colours' }, b, h('button', { type: 'button', class: 'none', onclick: () => set(null) }, name === 'mark' ? 'No highlight' : 'Default color'));
       box.addEventListener('keydown', (k) => { const l = [...box.children], i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 7, ArrowUp: i - 7 }[k.key]; if (to !== undefined) { k.preventDefault(); l[Math.max(0, Math.min(l.length - 1, to))].focus(); } });
       if (this.popped?.from === e) { this.shut(); return; }
       this.pop(e, box);
     }
     insert(e) {
       const { ed } = this, flat = !!E.placeOf(ed.doc, ed.sel.h.id).story || !!E.tableAt(ed.doc, ed.sel.h.id);
-      this.menu(e, [['Picture', () => this.pickPic(), { stays: true }], ['Table', () => this.sizesOf(e), { off: flat, stays: true }], ['Footnote', () => this.note(), { off: !!E.placeOf(ed.doc, ed.sel.h.id).story, keys: 'Ctrl+Alt+F' }], this.addCard && ['Note beside the text', () => this.addCard(), { stays: true, keys: 'Ctrl+Alt+N' }], ['Link', () => this.link(), { stays: true, keys: 'Ctrl+K' }], ['Equation', () => this.equation(), { stays: true, keys: 'Ctrl+Alt+E' }], ['Page break', () => ed.do('addBreak'), { off: flat, keys: 'Ctrl+Enter' }], ['Line across', () => ed.do('addRule'), { off: flat }], ['Table of contents', () => ed.do('addToc'), { off: flat }], null, ['Header, footer and page numbers', () => this.setup(), { stays: true }]].filter((l) => l !== undefined));
+      this.menu(e, [['Picture', () => this.pickPic(), { stays: true }], ['Table', () => this.sizesOf(e), { off: flat, stays: true }], ['Footnote', () => this.note(), { off: !!E.placeOf(ed.doc, ed.sel.h.id).story, keys: 'Ctrl+Alt+F' }], this.addCard && ['Side note', () => this.addCard(), { stays: true, keys: 'Ctrl+Alt+N' }], ['Link', () => this.link(), { stays: true, keys: 'Ctrl+K' }], ['Equation', () => this.equation(), { stays: true, keys: 'Ctrl+Alt+E' }], ['Page break', () => ed.do('addBreak'), { off: flat, keys: 'Ctrl+Enter' }], ['Horizontal line', () => ed.do('addRule'), { off: flat }], ['Table of contents', () => ed.do('addToc'), { off: flat }], null, ['Header, footer and page numbers', () => this.setup(), { stays: true }]].filter((l) => l !== undefined));
     }
     note() { this.ed.do('addNote'); this.ed.reveal(); }
     pickPic() {
@@ -236,13 +236,13 @@
     more(e) {
       if (Hand.on) return this.handMore(e);
       const { ed } = this, settled = [...ed.doc.comments.values()].filter((c) => c.done).length;
-      this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], settled && ed.readonly ? ['Settled comments', () => this.settled(), { stays: true }] : false, this.write ? ['Writing mode', () => this.write(), { on: this.writes, keys: 'Ctrl+Shift+F', off: ed.readonly }] : false, ['Keep the line in the middle', () => this.typewriter(), { on: ed.typewriter, off: ed.readonly }], ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the picture', () => this.describe(), { stays: true }] : false,
+      this.menu(e, [ed.readonly ? false : ['Page setup', () => this.setup(), { stays: true }], ['Find and replace', () => this.findOpen(true), { keys: 'Ctrl+H', stays: true, off: ed.readonly }], ['Word count', () => this.count(), { stays: true }], settled && ed.readonly ? ['Resolved comments', () => this.settled(), { stays: true }] : false, this.write ? ['Writing mode', () => this.write(), { on: this.writes, keys: 'Ctrl+Shift+F', off: ed.readonly }] : false, ['Keep current line centered', () => this.typewriter(), { on: ed.typewriter, off: ed.readonly }], ['Zoom', () => this.zooms(e), { stays: true, off: ed.flowing }], null, ed.pic && !ed.readonly ? ['Describe the image', () => this.describe(), { stays: true }] : false,
         ['Print or save as PDF', () => this.print(), { keys: 'Ctrl+P', stays: true }], ['Download as', () => this.downloads(e), { stays: true }], null,
-        ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ed.readonly ? false : ['$$ becomes ₿', () => { Coin.on = !Coin.on; }, { on: Coin.on }], ed.readonly ? false : ['Mark spelling', () => { prefer('spelling', !prefs.spelling); ed.spell(); if (prefs.spelling) this.say('Your browser marks it. Some browsers can be set to send the text to a company for that'); }, { on: prefs.spelling }], ['All commands', () => this.palette(), { stays: true, keys: 'Ctrl+/' }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
+        ed.readonly ? false : ['Clear formatting', () => ed.plain(), { keys: 'Ctrl+\\' }], ed.readonly ? false : ['Smart quotes and dashes', () => prefer('smart', !prefs.smart), { on: prefs.smart }], ed.readonly ? false : ['$$ becomes ₿', () => { Coin.on = !Coin.on; }, { on: Coin.on }], ed.readonly ? false : ['Mark spelling', () => { prefer('spelling', !prefs.spelling); ed.spell(); if (prefs.spelling) this.say('Uses your browser’s spell checker. Some browsers may send the text to an online service'); }, { on: prefs.spelling }], ['All commands', () => this.palette(), { stays: true, keys: 'Ctrl+/' }], ['Keyboard', () => this.keys(), { stays: true }]].filter((l) => l !== false), { end: true });
     }
     zooms(near) { const { ed } = this; this.menu(near, [0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => [`${z * 100}%`, () => { const top = ed.anchor(); ed.zoom = z; ed.resize(); ed.show({ top }); }, { on: ed.zoom === z }]), { end: true }); }
     downloads(near) {
-      this.menu(near, [['Word', 'docx'], ['Markdown', 'md'], ['Web page', 'html'], ['Plain text', 'txt']].map(([n, k]) => [n, () => this.download(k)]).concat(this.ed.doc.cards.size && this.cardText ? [null, ['Only the notes beside the text', () => this.give(new Blob([this.cardText()], { type: 'text/plain' }), `${this.ed.file.name || 'Document'}, notes.txt`)]] : []), { end: true });
+      this.menu(near, [['Word', 'docx'], ['Markdown', 'md'], ['Web page', 'html'], ['Plain text', 'txt']].map(([n, k]) => [n, () => this.download(k)]).concat(this.ed.doc.cards.size && this.cardText ? [null, ['Only side notes', () => this.give(new Blob([this.cardText()], { type: 'text/plain' }), `${this.ed.file.name || 'Document'}, notes.txt`)]] : []), { end: true });
     }
     give(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
@@ -277,8 +277,8 @@
       return h('label', { class: 'docs-goal' }, h('span', {}, 'Goal in words'), input);
     }
     keys() {
-      const l = [['Bold, italic, underline', 'Ctrl+B  I  U'], ['Strike through', 'Ctrl+Shift+X'], ['Link', 'Ctrl+K'], ['Heading 1 to 4', 'Ctrl+Alt+1 to 4'], ['Normal text', 'Ctrl+Alt+0'], ['Lists', 'Ctrl+Shift+7  8  9'], ['Tick an item', 'Ctrl+Alt+Enter'], ['More or less indent', 'Ctrl+]  ['], ['Comment', 'Ctrl+Alt+M'], ['Footnote', 'Ctrl+Alt+F'], ['Page break', 'Ctrl+Enter'], ['Paste without formatting', 'Ctrl+Shift+V'], ['Find, replace', 'Ctrl+F  H'], ['All commands', 'Ctrl+/'], ['Equation', 'Ctrl+Alt+E'], ['Move a paragraph or row', 'Alt+Shift+↑  ↓'], ['Suggest instead of change', 'Ctrl+Alt+S'], ['Writing mode', 'Ctrl+Shift+F'], ['Note beside the text', 'Ctrl+Alt+N'], ['Hide or show the notes', 'Ctrl+Alt+H'], ['Leave the text with Tab', 'Esc, then Tab']];
-      const box = this.dialog('Keyboard', h('p', {}, 'At the start of a line, #, -, 1., [], > and ``` followed by a space make a heading, a list, a checklist, a quote and code. Three dashes and Enter draw a line. A / on an empty line lists everything that can be put there. **bold**, *italic*, `code` and $$x^2$$ work while you type.'), h('div', { class: 'docs-count' }, l.flatMap(([a, b]) => [h('span', {}, a), h('b', {}, key(b))])), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => box.close() }, 'Close')));
+      const l = [['Bold, italic, underline', 'Ctrl+B  I  U'], ['Strikethrough', 'Ctrl+Shift+X'], ['Link', 'Ctrl+K'], ['Heading 1 to 4', 'Ctrl+Alt+1 to 4'], ['Normal text', 'Ctrl+Alt+0'], ['Lists', 'Ctrl+Shift+7  8  9'], ['Check an item', 'Ctrl+Alt+Enter'], ['More or less indent', 'Ctrl+]  ['], ['Comment', 'Ctrl+Alt+M'], ['Footnote', 'Ctrl+Alt+F'], ['Page break', 'Ctrl+Enter'], ['Paste without formatting', 'Ctrl+Shift+V'], ['Find, replace', 'Ctrl+F  H'], ['All commands', 'Ctrl+/'], ['Equation', 'Ctrl+Alt+E'], ['Move a paragraph or row', 'Alt+Shift+↑  ↓'], ['Suggesting mode', 'Ctrl+Alt+S'], ['Writing mode', 'Ctrl+Shift+F'], ['Side note', 'Ctrl+Alt+N'], ['Hide or show the notes', 'Ctrl+Alt+H'], ['Move focus out of the text', 'Esc, then Tab']];
+      const box = this.dialog('Keyboard', h('p', {}, 'Start a line with #, -, 1., [], > or ``` and a space for a heading, list, checklist, quote or code. Type three dashes and Enter for a line. Type / on an empty line to insert something. **bold**, *italic*, `code` and $$x^2$$ work while you type.'), h('div', { class: 'docs-count' }, l.flatMap(([a, b]) => [h('span', {}, a), h('b', {}, key(b))])), h('div', { class: 'actions end' }, h('button', { class: 'solid', type: 'button', onclick: () => box.close() }, 'Close')));
     }
     setup() {
       const { ed } = this, { page, header, footer, first } = ed.doc;
@@ -297,8 +297,8 @@
         h('div', { class: 'actions' }, pick([['a4', 'A4'], ['letter', 'Letter']], size, (v) => { size = v; }), pick([[false, 'Upright'], [true, 'Sideways']], wide, (v) => { wide = v; }), pick([[1, 'One column'], [2, 'Two'], [3, 'Three']], columns, (v) => { columns = v; })),
         h('fieldset', {}, h('legend', {}, 'Margins in millimeters'), h('div', { class: 'four' }, m.map((e, i) => h('label', {}, ['Top', 'Right', 'Bottom', 'Left'][i], e)))),
         h('fieldset', {}, h('legend', {}, 'Header'), h('div', { class: 'slots' }, top)),
-        h('fieldset', {}, h('legend', {}, 'Footer'), h('div', { class: 'slots' }, low), h('p', {}, '{page} stands for the number of the page, {pages} for how many there are, {title} for the title and {date} for today.'), h('button', { type: 'button', class: 'quiet edge', style: 'justify-self:start', onclick: () => { low[1].value = 'Page {page} of {pages}'; } }, 'Number the pages')),
-        h('label', { class: 'tick' }, skip, 'Leave them out on the first page'),
+        h('fieldset', {}, h('legend', {}, 'Footer'), h('div', { class: 'slots' }, low), h('p', {}, '{page} is the page number, {pages} the page count, {title} the title and {date} today’s date.'), h('button', { type: 'button', class: 'quiet edge', style: 'justify-self:start', onclick: () => { low[1].value = 'Page {page} of {pages}'; } }, 'Number the pages')),
+        h('label', { class: 'tick' }, skip, 'Hide on the first page'),
         h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'solid' }, 'Save'))));
     }
 
@@ -325,10 +325,10 @@
     describe() {
       const { ed } = this, spot = ed.pic;
       if (!spot) return;
-      const now = F.slice(E.get(ed.doc, spot.id).runs, spot.at, spot.at + 1)[0].o.alt || '', input = h('input', { type: 'text', value: now, maxlength: 1000, placeholder: 'What does the picture show?', 'aria-label': 'What the picture shows' });
+      const now = F.slice(E.get(ed.doc, spot.id).runs, spot.at, spot.at + 1)[0].o.alt || '', input = h('input', { type: 'text', value: now, maxlength: 1000, placeholder: 'Describe the image', 'aria-label': 'Alt text' });
       this.pop(this.box || ed.root, h('form', { class: 'docs-ask', onsubmit: (e) => { e.preventDefault(); this.shut(); ed.apply({ doc: E.setThing(ed.doc, spot, { alt: input.value.trim() }).doc, sel: ed.sel }, 'edit', { follow: false }); ed.focus(); } }, input, h('button', { class: 'solid' }, 'Save')), { floats: true });
     }
-    visit(url) { if (url?.[0] === '#') { const id = url.slice(1); if (E.placeOf(this.ed.doc, id)) this.ed.go({ id, at: 0 }); else this.say('The place it leads to is gone'); return; } const l = F.link(url); if (l) window.open(l, '_blank', 'noopener,noreferrer'); }
+    visit(url) { if (url?.[0] === '#') { const id = url.slice(1); if (E.placeOf(this.ed.doc, id)) this.ed.go({ id, at: 0 }); else this.say('This link’s target was deleted'); return; } const l = F.link(url); if (l) window.open(l, '_blank', 'noopener,noreferrer'); }
     /** The whole link around the cursor. */
     around() {
       const { ed } = this, { id, at } = ed.sel.h, { runs } = E.get(ed.doc, id), u = ed.now().link || F.slice(runs, at, at + 1)[0]?.a.link;
@@ -340,7 +340,7 @@
     showLink(a) {
       const { ed } = this, l = this.around(), url = a.getAttribute('href');
       if (!l) return;
-      this.pop(a, h('div', { class: 'docs-ask' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title: url, onclick: (e) => { e.preventDefault(); this.shut(); this.visit(url); } }, url[0] === '#' ? this.named(url) || 'A place that is gone' : url.replace(/^https?:\/\/(www\.)?|^mailto:/, '')), h('button', { type: 'button', class: 'quiet', onclick: () => { ed.sel = l.sel; this.link(); } }, 'Edit'), h('button', { type: 'button', class: 'quiet', onclick: () => { this.shut(); ed.apply({ doc: E.letters(ed.doc, l.sel, () => ({ link: undefined })).doc, sel: ed.sel }); ed.focus(); } }, 'Remove')), { floats: true, focus: false });
+      this.pop(a, h('div', { class: 'docs-ask' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title: url, onclick: (e) => { e.preventDefault(); this.shut(); this.visit(url); } }, url[0] === '#' ? this.named(url) || 'Deleted target' : url.replace(/^https?:\/\/(www\.)?|^mailto:/, '')), h('button', { type: 'button', class: 'quiet', onclick: () => { ed.sel = l.sel; this.link(); } }, 'Edit'), h('button', { type: 'button', class: 'quiet', onclick: () => { this.shut(); ed.apply({ doc: E.letters(ed.doc, l.sel, () => ({ link: undefined })).doc, sel: ed.sel }); ed.focus(); } }, 'Remove')), { floats: true, focus: false });
     }
     /** The first words of the paragraph that a link leads to. */
     named(url) { const b = E.get(this.ed.doc, url.slice(1)); return b ? F.plain(b.runs).slice(0, 80) : ''; }
@@ -357,7 +357,7 @@
       };
       const save = (to) => {
         const v = input.value.trim(), url = to || (now[0] === '#' && v === this.named(now)) ? to || now : !v ? undefined : F.link(v) || F.link(/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(v) ? 'mailto:' + v : /^[\w-]+(\.[\w-]+)+([/?#:]|$)/.test(v) ? 'https://' + v : '');
-        if (v && !url) { this.say('Only addresses of web pages and mail can be linked'); return; }
+        if (v && !url) { this.say('Only web and email addresses can be linked'); return; }
         this.shut();
         if (E.shut(sel)) { if (url) ed.apply(E.put(ed.doc, sel, [F.run(to ? this.named(to) : v, F.look({ ...ed.now(), link: url }))])); } else ed.apply({ doc: E.letters(ed.doc, sel, () => ({ link: url })).doc, sel: { a: sel.h, h: sel.h } });
         ed.focus();
@@ -380,7 +380,7 @@
         const act = (name, label, f) => h('button', { type: 'button', class: 'round', 'aria-label': label, title: label, onclick: f }, pic(name));
         const words = h('input', { placeholder: 'Find', 'aria-label': 'Find', spellcheck: 'false', oninput: () => { this.hit = null; this.look(true); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); this.step(e.shiftKey ? -1 : 1); } } }), says = h('span', { 'aria-live': 'polite' });
         const other = h('input', { placeholder: 'Replace with', 'aria-label': 'Replace with', spellcheck: 'false', onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); this.swap(); } } });
-        const exact = h('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Match capital letters', title: 'Match capital letters', class: 'round', onclick: () => { const on = exact.getAttribute('aria-pressed') !== 'true'; exact.setAttribute('aria-pressed', String(on)); exact.style.color = on ? 'var(--accent)' : ''; this.look(true); } }, 'Aa');
+        const exact = h('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Match case', title: 'Match case', class: 'round', onclick: () => { const on = exact.getAttribute('aria-pressed') !== 'true'; exact.setAttribute('aria-pressed', String(on)); exact.style.color = on ? 'var(--accent)' : ''; this.look(true); } }, 'Aa');
         exact.style.textAlign = 'center';
         const whole = h('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Whole words only', title: 'Whole words only', class: 'round', html: svg(20, `<path ${line} d="M3 7v6M17 7v6M6.5 10h7"/>`), onclick: () => { const on = whole.getAttribute('aria-pressed') !== 'true'; whole.setAttribute('aria-pressed', String(on)); whole.style.color = on ? 'var(--accent)' : ''; this.look(true); } });
         const row = h('div', {}, other, h('button', { type: 'button', onclick: () => this.swap() }, 'Replace'), h('button', { type: 'button', onclick: () => this.swap(true) }, 'All'));
@@ -454,7 +454,7 @@
       if (sig === this.heads) { if (this.side.children.length) return; }
       this.heads = sig;
       const low = Math.min(...all.map((x) => x.level));
-      this.side.replaceChildren(h('h2', {}, 'Headings'), ...(all.length ? all.map((x) => h('button', { type: 'button', style: `--deep:${Math.min(4, x.level - low)}`, 'data-to': x.id, onclick: () => { if (this.dragged) return; ed.go({ id: x.id, at: 0 }); if (ed.flowing && this.side) this.outline(); }, onpointerdown: (e) => this.dragHead(e, x), onkeydown: (e) => { if (e.altKey && e.shiftKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); this.moveHead(x, e.key === 'ArrowUp' ? -1 : 1); } } }, x.text)) : [h('p', {}, 'Headings of the document are listed here.')]));
+      this.side.replaceChildren(h('h2', {}, 'Headings'), ...(all.length ? all.map((x) => h('button', { type: 'button', style: `--deep:${Math.min(4, x.level - low)}`, 'data-to': x.id, onclick: () => { if (this.dragged) return; ed.go({ id: x.id, at: 0 }); if (ed.flowing && this.side) this.outline(); }, onpointerdown: (e) => this.dragHead(e, x), onkeydown: (e) => { if (e.altKey && e.shiftKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); this.moveHead(x, e.key === 'ArrowUp' ? -1 : 1); } } }, x.text)) : [h('p', {}, 'Headings will show up here.')]));
       this.nowHeading();
     }
     nowHeading() {
@@ -507,7 +507,7 @@
       if (ed.readonly) return;
       if (E.shut(ed.sel)) { // the word that the cursor is in
         const b = E.get(ed.doc, ed.sel.h.id), n = ed.sel.h.at, s = F.plain(b.runs), l = /[\p{L}\p{N}]*$/u.exec(s.slice(0, n))[0].length, r = /^[\p{L}\p{N}]*/u.exec(s.slice(n))[0].length;
-        if (!l && !r) return this.say('Select the words that the comment is about');
+        if (!l && !r) return this.say('Select the text to comment on');
         ed.sel = { a: { id: b.id, at: n - l }, h: { id: b.id, at: n + r } };
       }
       this.draft = { sel: ed.sel };
@@ -564,7 +564,7 @@
       const area = h('textarea', { rows: 1, placeholder: 'Answer', 'aria-label': 'Answer', onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ed.focus(); } } });
       const send = () => { const text = area.value.trim(); if (!text) return; area.blur(); change((d) => E.setComment(d, id, { replies: [...d.comments.get(id).replies, { id: F.newId(), by: ed.options.name || '', at: Date.now(), text }] })); this.cards(); this.have.get(id)?.focus({ preventScroll: true }); };
       const e = h('div', { class: 'docs-card', role: 'article', 'aria-label': 'Comment', tabindex: 0 }, one(c), c.replies.map((r) => h('div', { class: 'answer' }, one(r))),
-        ed.readonly ? null : [area, h('div', { class: 'row' }, h('button', { type: 'button', onclick: send }, 'Answer'), h('button', { type: 'button', onclick: () => { this.talking = null; change((d) => E.setComment(d, id, { done: 1 })); this.say('Settled. It stays in the file'); ed.focus(); } }, 'Settle'), h('button', { type: 'button', onclick: () => { this.talking = null; change((d) => E.setComment(d, id, null)); ed.focus(); } }, 'Delete'))]);
+        ed.readonly ? null : [area, h('div', { class: 'row' }, h('button', { type: 'button', onclick: send }, 'Answer'), h('button', { type: 'button', onclick: () => { this.talking = null; change((d) => E.setComment(d, id, { done: 1 })); this.say('Resolved'); ed.focus(); } }, 'Settle'), h('button', { type: 'button', onclick: () => { this.talking = null; change((d) => E.setComment(d, id, null)); ed.focus(); } }, 'Delete'))]);
       const open = () => { if (this.talking !== id) { this.talking = id; this.cards(); } };
       e.addEventListener('pointerdown', open);
       e.addEventListener('focus', open);
@@ -572,7 +572,7 @@
     }
     newCard() {
       const { ed } = this;
-      const area = h('textarea', { rows: 2, placeholder: 'What do you want to say about it?', 'aria-label': 'Comment', onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); drop(); } } });
+      const area = h('textarea', { rows: 2, placeholder: 'Add a comment', 'aria-label': 'Comment', onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); drop(); } } });
       const over = () => { this.draft = null; ed.drafting = false; ed.keepSel = !!this.find; area.blur(); this.stale = true; };
       const drop = () => { over(); this.cards(); this.soon(); ed.focus(); };
       const send = () => { const text = area.value.trim(), { sel } = this.draft; if (!text) return drop(); over(); const out = E.addComment(ed.doc, sel, text, ed.options.name || ''); this.talking = out.id; ed.apply({ doc: out.doc, sel: { a: sel.h, h: sel.h } }, 'edit', { follow: false }); ed.focus(); this.cards(); };
@@ -714,7 +714,7 @@
         if (ed.shut) return;
         doc = F.read(bytes);
       } catch (e) {
-        ed.root.replaceChildren(h('div', { class: 'docs-broken', role: 'alert' }, h('h2', {}, 'It can’t be opened'), h('p', {}, e.message || 'Something is wrong with this file.')));
+        ed.root.replaceChildren(h('div', { class: 'docs-broken', role: 'alert' }, h('h2', {}, 'It can’t be opened'), h('p', {}, e.message || 'This file has a problem.')));
         options.ready?.(e);
         return;
       }

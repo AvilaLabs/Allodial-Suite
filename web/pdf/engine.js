@@ -40,7 +40,7 @@ class Engine {
   /** { picture, notes }. `rect` is the part that is wanted, in dots. */
   async render({ page: n, k, turn = 0, rect = null, without = [], marks = true, bare = false }, stop) {
     const { doc } = this, page = doc.pages[n];
-    if (!page) throw new Trouble('There is no such page.');
+    if (!page) throw new Trouble('That page doesn’t exist.');
     const f = doc.frame(page), { w, h, m } = place(f, k, turn), [x, y, rw, rh] = rect || [0, 0, Math.max(1, Math.ceil(w - 1e-3)), Math.max(1, Math.ceil(h - 1e-3))], key = [this.id(page), k, m, x, y, rw, rh].join(' ');
     let had = this.drawn.find((d) => d.key === key); const { version } = this;
     if (!had) {
@@ -53,8 +53,8 @@ class Engine {
       for (let i = 0; i < 300; i++) ctx.restore();
       // The page is put together by itself, and then laid on white paper.
       if (!bare) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, rw, rh); }
-      if ((page.dict.list('Annots') || []).some((d) => d instanceof Dict && ['3D', 'Movie', 'Sound', 'Screen', 'RichMedia'].includes(d.name('Subtype')))) notes.add('There is sound, video or a model in 3D on this page, which this program doesn’t play.');
-      if (run.notes.has('letters')) notes.add('A font for some of the letters isn’t in the file, so they can’t be shown.');
+      if ((page.dict.list('Annots') || []).some((d) => d instanceof Dict && ['3D', 'Movie', 'Sound', 'Screen', 'RichMedia'].includes(d.name('Subtype')))) notes.add('This page has audio, video or 3D content that can’t be played here.');
+      if (run.notes.has('letters')) notes.add('Some characters can’t be shown because their font isn’t in the file.');
       had = { key, c, notes: [...notes], ctx, bad: notes.size };
       if (version === this.version) this.drawn.push(had); // otherwise the page became another one in the meantime
       let room = 30e6;
@@ -89,7 +89,7 @@ class Engine {
     }
   }
   /** A page as a small picture. */
-  small({ page, size, turn = 0 }, stop) { const p = this.doc.pages[page]; if (!p) throw new Trouble('There is no such page.'); const f = this.doc.frame(p), one = place(f, 1, turn); return this.render({ page, k: size / Math.max(one.w, one.h), turn }, stop); }
+  small({ page, size, turn = 0 }, stop) { const p = this.doc.pages[page]; if (!p) throw new Trouble('That page doesn’t exist.'); const f = this.doc.frame(p), one = place(f, 1, turn); return this.render({ page, k: size / Math.max(one.w, one.h), turn }, stop); }
   async text({ page: n }, stop) {
     const page = this.doc.pages[n], id = page && this.id(page);
     if (this.texts.has(id)) return this.texts.get(id);

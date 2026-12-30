@@ -66,7 +66,7 @@ fn host(folder: &str, port: &str, address: Option<&str>, listen: Option<&str>) -
     let door = suite_host::guard::door(folder.as_ref()).map_err(|e| e.to_string())?;
     let way = door.way(&if address.contains(':') { address.into() } else { format!("{address}:{port}") }).letters();
     if suite_core::tunnel::Way::read(&way).is_none() {
-        return Err("This isn't an address. Write it like 192.168.1.20 or home.example.".into());
+        return Err("Enter an address like 192.168.1.20 or home.example.".into());
     }
     println!("This is its code. Whoever has it can use this host, so only give it to them.\n\n{way}\n");
     println!("{}", String::from_utf8_lossy(&code(&way)?));
@@ -84,7 +84,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
     let run = |a: &[&str]| app.call(&a.iter().map(|s| s.as_bytes().to_vec()).collect::<Vec<_>>());
     if !String::from_utf8_lossy(&run(&["state"])?).contains("\"ready\":true") {
         let n: usize = n.parse().ok().filter(|n| (1..=4).contains(n)).ok_or("The number is from 1 to 4.")?;
-        println!("This is for trying out. Everybody knows these words: {}", PEOPLE[n - 1]);
+        println!("This is for trying out. Everyone knows these words: {}", PEOPLE[n - 1]);
         run(&["setup", &(n - 1).to_string(), host, pace, name])?;
         while !String::from_utf8_lossy(&run(&["approve"])?).contains("\"ready\":true") {}
     }

@@ -4,7 +4,7 @@
 
 (() => {
 const { Trouble, MOST } = Pdf;
-const no = (s = 'A picture on this page is damaged.') => new Trouble(s, 'picture');
+const no = (s = 'An image on this page is damaged.') => new Trouble(s, 'picture');
 const QE = [0x5601, 0x3401, 0x1801, 0x0ac1, 0x0521, 0x0221, 0x5601, 0x5401, 0x4801, 0x3801, 0x3001, 0x2401, 0x1c01, 0x1601, 0x5601, 0x5401, 0x5101, 0x4801, 0x3801, 0x3401, 0x3001, 0x2801, 0x2401, 0x2201, 0x1c01, 0x1801, 0x1601, 0x1401, 0x1201, 0x1101, 0x0ac1, 0x09c1, 0x08a1, 0x0521, 0x0441, 0x02a1, 0x0221, 0x0141, 0x0111, 0x0085, 0x0049, 0x0025, 0x0015, 0x0009, 0x0005, 0x0001, 0x5601];
 const MORE = [1, 2, 3, 4, 5, 38, 7, 8, 9, 10, 11, 12, 13, 29, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 45, 46];
 const LESS = [1, 6, 9, 12, 29, 33, 6, 14, 14, 14, 17, 18, 20, 21, 14, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 46];
@@ -132,7 +132,7 @@ function letters(g, cx, p, symbols, long) {
 
 function dictionary(b, at, end, given) {
   const flags = b[at] << 8 | b[at + 1];
-  if (flags & 1) throw no('A picture on this page is in a rare kind of JBIG2 that this program can’t show.');
+  if (flags & 1) throw no('An image on this page uses an unsupported format (JBIG2).');
   const agg = flags >> 1 & 1, t = flags >> 10 & 3, rt = flags >> 12 & 1, ats = [], rat = [], i8 = () => b[at++] << 24 >> 24, u32 = () => { const v = (b[at] << 24 | b[at + 1] << 16 | b[at + 2] << 8 | b[at + 3]) >>> 0; at += 4; return v; };
   at += 2;
   for (let i = 0; i < (t ? 1 : 4); i++) ats.push([i8(), i8()]);
@@ -192,7 +192,7 @@ function jbig2(data, globals, w, h) {
     if (kind === 0) segs.set(num, { symbols: dictionary(b, at, end, symbols()) });
     else if (kind === 48) { const pw = u32(); let ph = u32(); at += 8; const f = u8(); if (ph === 0xffffffff) ph = h; page = bitmap(pw, ph); if (f & 4) page.b.fill(1); } else if (kind === 4 || kind === 6 || kind === 7) {
       const r = info(), f = u16();
-      if (f & 1) throw no('A picture on this page is in a rare kind of JBIG2 that this program can’t show.');
+      if (f & 1) throw no('An image on this page uses an unsupported format (JBIG2).');
       const p = { w: r.w, h: r.h, refine: f >> 1 & 1, strips: 1 << (f >> 2 & 3), corner: f >> 4 & 3, turned: f >> 6 & 1, how: f >> 7 & 3, fill: f >> 9 & 1, gap: f << 17 >> 27, rt: f >> 15 & 1, rat: [], cr: new Uint8Array(8192) };
       if (p.refine && !p.rt) for (let i = 0; i < 2; i++) p.rat.push([i8(), i8()]);
       p.count = u32();
@@ -206,7 +206,7 @@ function jbig2(data, globals, w, h) {
       ready(r, region(new Guess(b, at, end), new Uint8Array(65536), r.w, r.h, t, ats, f >> 3 & 1));
     } else if (kind === 40 || kind === 42 || kind === 43) {
       const r = info(), f = u8(), rat = [];
-      if (f & 2) throw no('A picture on this page is in a rare kind of JBIG2 that this program can’t show.');
+      if (f & 2) throw no('An image on this page uses an unsupported format (JBIG2).');
       if (!(f & 1)) for (let i = 0; i < 2; i++) rat.push([i8(), i8()]);
       const ref = segs.get(refs.at(-1))?.map || page;
       if (!ref) throw no();

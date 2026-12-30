@@ -290,7 +290,7 @@ class Month extends View {
     const { app } = this, list = app.list(day, day + 1), box = h('div', { class: 'alcal-daylist' }, h('header', {}, h('span', {}, dayWords(day, { weekday: 'long' })), h('strong', {}, dayWords(day, { day: 'numeric', month: 'long' }))), list.map((s) => { const b = eventButton(app, s, 'line'); b.append(h('i', { class: 'alcal-dot' }), h('span', {}, s.day ? null : h('small', {}, `${clock(mod(s.a, DAY), app.clock, true)} `), s.e.title || 'No title')); b.onclick = () => app.card(s, near); return b; }));
     app.layer.popup(near.closest('.alcal-mweek').querySelector(`[data-day="${day}"]`), box, { label: dayWords(day, Calendar.LONG), kind: 'alcal-daypop' });
   }
-  dayBelow() { const { app } = this, d = app.day, list = app.list(d, d + 1); this.below.replaceChildren(h('h3', {}, dayWords(d, { weekday: 'long', day: 'numeric', month: 'long' })), ...(list.length ? list.map((s) => row(app, s, d)) : [h('p', { class: 'alcal-none-here' }, 'Nothing on this day')])); }
+  dayBelow() { const { app } = this, d = app.day, list = app.list(d, d + 1); this.below.replaceChildren(h('h3', {}, dayWords(d, { weekday: 'long', day: 'numeric', month: 'long' })), ...(list.length ? list.map((s) => row(app, s, d)) : [h('p', { class: 'alcal-none-here' }, 'No events')])); }
   showSlot(slot) { this.mark?.classList.remove('alcal-cursor'); this.mark = slot && this.el.querySelector(`.alcal-mday[data-day="${slot.day}"]`); this.mark?.classList.add('alcal-cursor'); }
 }
 
@@ -324,7 +324,7 @@ class List extends View {
     const by = new Map(); for (const s of list) for (let d = Math.max(this.from, div(s.a / DAY)); d <= Math.min(this.to - 1, lastDay(s)); d++) { if (!by.has(d)) by.set(d, []); by.get(d).push(s); }
     if (app.today >= this.from && app.today < this.to && !by.has(app.today)) by.set(app.today, []);
     const top = this.scroll.scrollTop, out = [...by].sort((a, b) => a[0] - b[0]).map(([d, l]) => dayGroup(app, d, l, 'Nothing today'));
-    this.scroll.replaceChildren(h('button', { type: 'button', class: 'quiet alcal-earlier', onclick: () => app.turn(-1) }, 'Show earlier days'), ...out, h('p', { class: 'alcal-end' }, this.all ? (list.length ? `Nothing else until ${dayWords(this.to, { month: 'long', year: 'numeric' })}` : `There is nothing here yet. ${matchMedia('(pointer: coarse)').matches ? 'Tap the plus' : 'Press New, or type c,'} to add an event.`) : ''));
+    this.scroll.replaceChildren(h('button', { type: 'button', class: 'quiet alcal-earlier', onclick: () => app.turn(-1) }, 'Show earlier days'), ...out, h('p', { class: 'alcal-end' }, this.all ? (list.length ? `Nothing else until ${dayWords(this.to, { month: 'long', year: 'numeric' })}` : `No events yet. ${matchMedia('(pointer: coarse)').matches ? 'Tap the plus' : 'Press New, or type c,'} to add an event.`) : ''));
     this.scroll.scrollTop = top;
   }
   start() { this.scroll.scrollTop = 0; }
@@ -341,7 +341,7 @@ class Found extends View {
     const all = [...(next.length ? ['Coming up', ...next] : []), ...(past.length ? ['Before', ...past] : [])], { scroll } = this; let n = this.asked === app.query ? Math.max(FIRST, scroll.childElementCount) : FIRST;
     const more = () => { scroll.append(...all.slice(n, n + FIRST).map(line)); n += FIRST; if (n < all.length) this.rest = setTimeout(more, 20); };
     this.asked = app.query; clearTimeout(this.rest); if (n < all.length) this.rest = setTimeout(more, 250);
-    scroll.replaceChildren(...(all.length ? all.slice(0, n).map(line) : [h('p', { class: 'alcal-end' }, `Nothing has “${app.query}” in its title, place, notes or guests.`)]));
+    scroll.replaceChildren(...(all.length ? all.slice(0, n).map(line) : [h('p', { class: 'alcal-end' }, `No results for “${app.query}”.`)]));
     app.say(l.length ? `${l.length} found` : 'Nothing found');
   }
   start() { this.scroll.scrollTop = 0; } see() {} end() { clearTimeout(this.rest); super.end?.(); }

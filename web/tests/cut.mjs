@@ -6,7 +6,7 @@ await live('cut', 7404, async (w) => {
   await a.js(`moveTo([${F('One.txt')}.id],${F('Work')}.id)`); await a.safe();
   w.quiet = /ERR_CONNECTION_REFUSED|Failed to load/;
   await w.stop();
-  await w.until('it says there is no connection', () => a.js(`$('#foot').textContent.includes('No connection')`), 6000);
+  await w.until('it says there is no connection', () => a.js(`$('#foot').textContent.includes('Offline')`), 6000);
   await a.add([['Offline.txt', 'written without a connection'], ['Large.bin', 5000000]]); await a.js(`change([[${F('Work')},{name:'Job'}]],'renamed');render()`);
   await sleep(1500); await a.shot('live-offline'); w.check('they show already', (await a.names()).join() === 'Job,Large.bin,Offline.txt', await a.names());
   await w.start();

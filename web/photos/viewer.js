@@ -13,7 +13,7 @@ class Viewer {
     this.acts = h('div', { class: 'actions' });
     this.bar = h('div', { class: 'alp-viewbar' }, round('back', 'Back to the pictures', () => this.close()), this.title, this.acts);
     this.panel = h('aside', { class: 'alp-panel', hidden: true, 'aria-label': 'Details' });
-    this.prev = round('back', 'Previous picture', () => this.step(-1)); this.next = round('next', 'Next picture', () => this.step(1));
+    this.prev = round('back', 'Previous photo', () => this.step(-1)); this.next = round('next', 'Next photo', () => this.step(1));
     this.prev.classList.add('alp-prev'); this.next.classList.add('alp-next');
     this.middle = h('div', { class: 'alp-middle' }, this.stage, this.prev, this.next);
     this.el = h('div', { class: 'alp-view', role: 'dialog', 'aria-label': 'Picture', tabindex: '-1' }, h('div', { class: 'alp-black' }), this.bar, this.middle, this.panel);
@@ -107,7 +107,7 @@ class Viewer {
     box.replaceChildren(v); box.style.background = '#000';
     if (it.fact?.none === P.NONE.large) P.looking.study(b.blob, it.name).then((s) => this.lib.met(it, s)).catch(() => {});
   }
-  cannot(box, it) { const kind = ending(it.name).toUpperCase(); this.trouble(box, `This browser can’t show ${/^HEI[CF]$/.test(kind) ? 'HEIC pictures' : `this ${kind} file`}.`, 'The file is kept safely all the same, and you can open it in another program.'); }
+  cannot(box, it) { const kind = ending(it.name).toUpperCase(); this.trouble(box, `This browser can’t show ${/^HEI[CF]$/.test(kind) ? 'HEIC pictures' : `this ${kind} file`}.`, 'The file is still in Drive. You can open it in another program.'); }
   trouble(box, first, then, again) { box.replaceChildren(h('div', { class: 'alp-trouble' }, mark('photos'), h('h2', {}, first), h('p', {}, then), h('div', {}, again && button('Try again', again, 'quiet edge'), button('Download', () => this.app.download([this.it.id]), 'quiet edge')))); box.classList.add('told'); box.style.background = 'none'; box.removeAttribute('style'); }
   /** The picture as large as there is room, and then as somebody zoomed it. */
   fit() {
@@ -220,7 +220,7 @@ class Viewer {
     this.title.replaceChildren(h('strong', {}, it.how === P.HOW.file ? `Added ${D.said.date(it.t)}` : D.said.date(it.t) + (it.day ? '' : `, ${D.said.time(it.t)}`)), h('span', {}, [P.finding.placeName(near), it.note.split('\n')[0]].filter(Boolean).join(' · ') || it.name));
     const low = app.foot; (low ? this.el : this.bar).append(this.acts);
     this.acts.replaceChildren(...[
-      !ro && round(it.star ? 'starred' : 'star', it.star ? 'Not a favorite any more' : 'Favorite', () => app.star([it.id]), { 'aria-pressed': String(!!it.star) }),
+      !ro && round(it.star ? 'starred' : 'star', it.star ? 'Removed from favorites' : 'Favorite', () => app.star([it.id]), { 'aria-pressed': String(!!it.star) }),
       !ro && !it.video && round('edit', 'Edit', () => this.edit()),
       !low && round('play', 'Slide show', () => this.play()),
       round('info', 'Details', () => this.toggleInfo(), { 'aria-pressed': String(this.info) }),
@@ -230,7 +230,7 @@ class Viewer {
     this.prev.disabled = this.at === 0; this.next.disabled = this.at === this.items.length - 1;
     this.el.setAttribute('aria-label', app.grid.label(it));
   }
-  details() { if (this.info && !this.editor && !this.panel.contains(document.activeElement?.closest?.('.alp-note'))) this.panel.replaceChildren(round('close', 'Close the details', () => this.toggleInfo(), { class: 'round alp-shut' }), P.known(this.app, this.it, this.it.said)); }
+  details() { if (this.info && !this.editor && !this.panel.contains(document.activeElement?.closest?.('.alp-note'))) this.panel.replaceChildren(round('close', 'Close details', () => this.toggleInfo(), { class: 'round alp-shut' }), P.known(this.app, this.it, this.it.said)); }
   toggleInfo() { this.info = this.app.infoOpen = !this.info; this.panel.hidden = !this.info; this.el.classList.toggle('informed', this.info); this.head(); this.panel.replaceChildren(); this.details(); if (this.info && !still()) this.panel.animate([{ transform: this.app.foot ? 'translateY(24px)' : 'translateX(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: EASE }); if (!this.info) this.el.focus({ preventScroll: true }); }
   /** Something changed, here or on another computer. */
   fresh(items) {
@@ -244,10 +244,10 @@ class Viewer {
   async edit() {
     if (this.editor || this.it.video || this.app.readonly) return;
     const it = this.it;
-    if (!/^(?:jpe?g|jpe|jfif|png|webp|avif|bmp)$/.test(ending(it.name))) { P.ui.toast(ending(it.name) === 'gif' ? 'GIF pictures can’t be edited here, as they can move' : 'This kind of picture can’t be edited here'); return; }
+    if (!/^(?:jpe?g|jpe|jfif|png|webp|avif|bmp)$/.test(ending(it.name))) { P.ui.toast(ending(it.name) === 'gif' ? 'GIFs can’t be edited here' : 'This file type can’t be edited here'); return; }
     let b; try { b = await this.load(it); } catch (e) { P.ui.toast(e.message); return; }
     if (this.it !== it || this.editor) return;
-    if (it.said?.moves) { P.ui.toast('This picture moves, so it can’t be edited here'); return; }
+    if (it.said?.moves) { P.ui.toast('Animated images can’t be edited here'); return; }
     this.zoom(1, undefined, undefined, false);
     this.editor = new P.Editor(this, it, b.blob);
     try { await this.editor.start(); } catch { this.editor?.stop(); P.ui.toast('This browser can’t open this picture for editing'); }

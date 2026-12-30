@@ -5,19 +5,19 @@ Mail.providers = {
   gmail: {
     name: 'Gmail', ends: /@(gmail|googlemail)\.com$/i, imap: { host: 'imap.gmail.com', port: 993 }, smtp: { host: 'smtp.gmail.com', port: 465 },
     steps: ['Turn on 2-Step Verification in your Google Account, if it isn’t on yet.', ['Open ', 'https://myaccount.google.com/apppasswords', ' and sign in.'], 'Give it a name, such as Allodial Mail, and choose Create.', 'Copy the 16 letters into the field below.'],
-    note: 'Google doesn’t offer app passwords with Advanced Protection, with only security keys as the second step, or if a workplace or school has turned them off.',
+    note: 'App passwords aren’t available with Advanced Protection, with security keys as the only second step, or if your workplace or school has turned them off.',
   },
   icloud: {
     name: 'iCloud', ends: /@(icloud|me|mac)\.com$/i, imap: { host: 'imap.mail.me.com', port: 993 }, smtp: { host: 'smtp.mail.me.com', port: 587, later: true },
-    steps: ['Turn on two-factor authentication for your Apple Account, if it isn’t on yet.', ['Open ', 'https://account.apple.com', ' and sign in.'], 'Go to Sign-In and Security, and then to App-Specific Passwords.', 'Make a new one and copy it into the field below.'],
-    note: 'The address has to be the one from iCloud, and not another one that you sign in to Apple with.',
+    steps: ['Turn on two-factor authentication for your Apple Account, if it isn’t on yet.', ['Open ', 'https://account.apple.com', ' and sign in.'], 'Go to Sign-In and Security, and then to App-Specific Passwords.', 'Create a new password and copy it into the field below.'],
+    note: 'Use your iCloud email address, even if you sign in to Apple with a different one.',
   },
   yahoo: {
     name: 'Yahoo', ends: /@(yahoo\.[a-z.]+|ymail\.com|rocketmail\.com)$/i, imap: { host: 'imap.mail.yahoo.com', port: 993 }, smtp: { host: 'smtp.mail.yahoo.com', port: 465 },
     steps: [['Open ', 'https://login.yahoo.com/account/security', ' and sign in.'], 'Go to External connections and choose Create app password.', 'Give it a name, such as Allodial Mail, and choose Generate password.', 'Copy it into the field below.'],
     note: 'Yahoo doesn’t offer app passwords for every account.',
   },
-  other: { name: 'Another one', steps: ['Your provider’s help pages have the names of its servers for IMAP and SMTP.', 'Use the password of your mail. If you sign in there with a second step, you need an app password, which you make in your account there.'] },
+  other: { name: 'Another one', steps: ['Your provider’s help pages have the names of its servers for IMAP and SMTP.', 'Use your email password. If you use two-step sign-in, create an app password in your account settings.'] },
 };
 /** The provider of an address, if it is one of them. Outlook.com only lets programs in that Microsoft has registered. */
 Mail.providerOf = (mail) => (/@(outlook|hotmail|live|msn)\.[a-z.]+$/i.test(mail) ? 'outlook' : Object.keys(Mail.providers).find((k) => Mail.providers[k].ends?.test(mail)) ?? 'other');

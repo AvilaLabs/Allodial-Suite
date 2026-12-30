@@ -101,20 +101,20 @@ const Me = (() => {
       g.drawImage(b, (b.width - k) / 2, (b.height - k) / 2, k, k, 0, 0, 320, 320); b.close();
       const jpeg = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.88 })).arrayBuffer());
       set('picture', `data:image/jpeg;base64,${btoa(Array.from(jpeg, (x) => String.fromCharCode(x)).join(''))}`);
-    } catch { toast('This picture can’t be read'); }
+    } catch { toast('This image can’t be read'); }
   }
   function open() {
     const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (pick.files[0]) take(pick.files[0]); pick.value = ''; } });
-    const big = h('button', { class: 'big', 'aria-label': 'Choose a picture', title: 'Choose a picture', onclick: () => pick.click() }), away = h('button', { class: 'quiet', onclick: () => { set('picture', ''); big.focus(); } }, 'Take it away');
-    const field = h('input', { type: 'text', value: name(), placeholder: 'Your name, if you want one', 'aria-label': 'Your name', maxlength: Profile.NAME, spellcheck: 'false', autocomplete: 'off' });
+    const big = h('button', { class: 'big', 'aria-label': 'Choose an image', title: 'Choose an image', onclick: () => pick.click() }), away = h('button', { class: 'quiet', onclick: () => { set('picture', ''); big.focus(); } }, 'Take it away');
+    const field = h('input', { type: 'text', value: name(), placeholder: 'Your name (optional)', 'aria-label': 'Your name', maxlength: Profile.NAME, spellcheck: 'false', autocomplete: 'off' });
     const keep = () => { const s = field.value.trim(); if (s !== name()) set('name', s); };
     field.addEventListener('change', keep);
     field.addEventListener('keydown', (e) => { if (e.key === 'Enter') { keep(); closePopup(); face.focus(); } });
     const line = (text, act, on) => h('button', { role: 'menuitemcheckbox', 'aria-checked': on === undefined ? null : String(!!on()), class: on?.() ? 'on' : null, onclick: (e) => { act(); if (on) { const b = e.currentTarget; b.classList.toggle('on', !!on()); b.setAttribute('aria-checked', String(!!on())); } } }, text);
     const parts = (string().match(/.{1,4}/g) || []).map((s) => h('span', {}, s));
-    const box = h('div', { class: 'mine', role: 'dialog', 'aria-label': 'You' }, h('div', { class: 'who' }, big, h('div', { class: 'both' }, h('button', { class: 'quiet', onclick: () => pick.click() }, 'Choose a picture'), away), field),
-      h('button', { class: 'string', title: 'Copy it', 'aria-label': 'Copy the string of your key', onclick: async () => { try { await navigator.clipboard.writeText(string()); toast('Copied'); } catch { toast('It can’t be copied here'); } } }, parts),
-      h('p', {}, 'This belongs to your Allodial Key, and is the same on each of your computers.'),
+    const box = h('div', { class: 'mine', role: 'dialog', 'aria-label': 'You' }, h('div', { class: 'who' }, big, h('div', { class: 'both' }, h('button', { class: 'quiet', onclick: () => pick.click() }, 'Choose an image'), away), field),
+      h('button', { class: 'string', title: 'Copy it', 'aria-label': 'Copy your ID', onclick: async () => { try { await navigator.clipboard.writeText(string()); toast('Copied'); } catch { toast('Couldn’t copy'); } } }, parts),
+      h('p', {}, 'Linked to your Allodial Key and the same on all your computers.'),
       h('div', { class: 'menu' }, line('Dark', darkLight, dark), line('Type $$ for ₿', () => { Coin.on = !Coin.on; }, () => Coin.on), line(Phone ? 'This phone and your key' : 'Computers and your key', () => { closePopup(); go('computers'); }), real && line('Add a device', () => { closePopup(); Device.add(); })), pick);
     popup(face, box);
     popped.me = () => { big.replaceChildren(portrait()); away.hidden = !now.picture?.[1]; };

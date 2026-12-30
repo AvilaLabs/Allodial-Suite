@@ -55,56 +55,56 @@ final class Games {
 
     static String[] how(int kind) {
         return switch (kind) {
-            case FOUR -> new String[] {"Drop a disc into a column.", "Four next to each other win, also slanted.",
-                "Watch what your disc makes room for."};
+            case FOUR -> new String[] {"Drop a disc into a column.", "Four in a row wins, in any direction."};
             case EIGHT -> new String[] {"Drag to aim, then pull the cue down and let go.",
-                "Pocket all full or all striped balls, and then the eight.",
-                "After a foul the other one puts the white ball where they like."};
-            case SEA -> new String[] {"Hide five ships. Nobody sees them, and both phones check it at the end.",
-                "Choose three squares each turn and fire.", "Whoever sinks all five first has won."};
-            case CHESS -> new String[] {"Tap a piece to see where it can go.",
-                "All rules count: castling, taking in passing, and a pawn that arrives becomes what you choose.",
-                "The same position three times, or fifty quiet moves, is a draw."};
-            case CUPS -> new String[] {"Swipe up to throw. How fast you swipe is how far it goes.",
-                "You have two throws. If both go in, you get them again.", "Clear all ten cups to win."};
-            case DRAUGHTS -> new String[] {"Go forward on the dark squares, one step at a time.",
-                "Jump over a piece to take it. If you can, you have to.", "At the far side a man becomes a king and can go back."};
-            case REVERSI -> new String[] {"Put a stone so that others lie between it and one of yours.",
-                "All of those turn over and are yours.", "Whoever has more at the end has won. Corners never turn."};
-            case DOTS -> new String[] {"Draw a line between two dots.", "Whoever closes a box gets it, and draws again.",
+                "Pocket all your solids or stripes, then the eight ball.",
+                "After a foul, your opponent can place the cue ball anywhere."};
+            case SEA -> new String[] {"Hide your five ships.",
+                "Choose three squares each turn and fire.", "Sink all five to win."};
+            case CHESS -> new String[] {"Tap a piece to see its moves.",
+                "Castling, en passant and promotion all work.",
+                "Threefold repetition and the fifty-move rule end in a draw."};
+            case CUPS -> new String[] {"Swipe up to throw. The faster you swipe, the farther it goes.",
+                "You get two throws per turn. Make both to go again.", "Clear all ten cups to win."};
+            case DRAUGHTS -> new String[] {"Move diagonally forward, one square at a time.",
+                "Jump over a piece to capture it. If you can jump, you must.", "Reach the far side to become a king, which can also move "
+                    + "backward."};
+            case REVERSI -> new String[] {"Place a piece so that you trap your opponent’s between two of yours.",
+                "The trapped pieces become yours.", "The most pieces at the end wins. Corners can\'t be flipped."};
+            case DOTS -> new String[] {"Draw a line between two dots.", "Complete a box to claim it and go again.",
                 "Most boxes win."};
-            case FIVE -> new String[] {"Put a stone where two lines cross.", "Five next to each other win, also slanted.",
-                "An open row of three has to be stopped."};
+            case FIVE -> new String[] {"Place a stone where two lines cross.", "Five in a row wins, in any direction."};
             case SIX, SEVEN -> new String[] {"Make words out of the letters. You have one minute.",
-                "You both get the same letters, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
+                "You both get the same letters. Play whenever you like.", "Longer words score much more."};
             case HUNT -> new String[] {"Drag from letter to letter, in any direction. You have 80 seconds.",
-                "You both get the same letters, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
+                "You both get the same letters. Play whenever you like.", "Longer words score much more."};
             case BLOCKS -> new String[] {"Move the blocks together into words, across or down. You have 80 seconds.",
-                "You both get the same blocks, and each of you plays when it suits.", "Long words are worth much more. At the end you see both lists."};
-            case MANCALA -> new String[] {"Take all stones out of one of your pits. They fall one by one along the board, and into your store on the way.",
-                "If the last one falls into your store, you go again. If it falls into an empty pit of yours, you get it and all stones across from it.",
-                "When one side is empty, the other one keeps what is left there. Most stones win."};
-            case LIAR -> new String[] {"Each of you has five dice under a cup. Lift yours to look at them. The other one never sees them.",
-                "Say how many of a number lie under both cups together. Each bid has to be higher: more dice, or as many of a higher number.",
-                "Ones count as every number, so nobody bids on them.",
-                "If you don't believe a bid, say \"Liar!\" and both cups are lifted. Whoever was wrong loses a die. Without dice you have lost."};
-            case SKETCH -> new String[] {"Pick one of three things and draw it. The other one watches how it came to be and puts the word together from twelve letters.",
-                "Then it is the other way around. There are five guesses for each drawing, and whoever needs fewer wins."};
-            case ARCHERY -> new String[] {"Pull the string down, move the sight, and let go before your arm gets tired.",
-                "Aim against the wind. You both get the same one, and it changes with every arrow.",
-                "Three rounds of three arrows, each farther away. You see each other's arrows after every round."};
-            case DARTS -> new String[] {"Flick up to throw. How fast you flick decides how high the dart lands.",
-                "You both start with 301, and each turn has three darts. The narrow outer ring counts double, the inner one three times.",
-                "You have to end at exactly zero. If you throw too much, the turn doesn't count."};
-            case BASKET -> new String[] {"Flick the ball at the hoop. You have 45 seconds, and there is always another ball.",
-                "After 15 seconds the hoop begins to move, and later it gets faster.",
-                "Each of you plays when it suits. The hoop moves the same way for both, and you see the result when both have played."};
-            case GOLF -> new String[] {"Pull back anywhere and let go. The farther you pull, the harder the shot.",
-                "Four holes, and both play the same ones. Sand is slow, arrows show where it goes down, and water costs one stroke more.",
-                "A hole ends after seven strokes and then counts eight. Fewest strokes win."};
-            case CROKINOLE -> new String[] {"Pull a disc back and let go. Drag along the line to start from another place.",
-                "If the other one has discs on the board, you have to touch one of them, or your disc comes off.",
-                "The hole counts 20, and the rings count 15, 10 and 5 at the end. You have eight discs each."};
+                "You both get the same blocks. Play whenever you like.", "Longer words score much more."};
+            case MANCALA -> new String[] {"Pick a pit to drop its stones one by one around the board and into your store.",
+                "If your last stone lands in your store, go again. If it lands in an empty pit on your side, you capture it and the stones "
+                    + "across from it.",
+                "The game ends when one side is empty. The most stones wins."};
+            case LIAR -> new String[] {"You each have five dice under a cup. Only you can see yours.",
+                "Bid how many of a number are under both cups. Each bid has to raise the count or the number.",
+                "Ones are wild, so you can’t bid on them.",
+                "Don't believe a bid? Call \"Liar!\" Whoever is wrong loses a die. Lose all your dice and you lose."};
+            case SKETCH -> new String[] {"Pick one of three words and draw it. The other person guesses it from twelve letters.",
+                "Then you switch. You get five guesses per drawing, and fewer guesses wins."};
+            case ARCHERY -> new String[] {"Pull the string, aim, and let go before your arm gets tired.",
+                "Watch the wind. It changes with every arrow and is the same for both of you.",
+                "Three rounds of three arrows, each from farther away."};
+            case DARTS -> new String[] {"Flick up to throw. The faster you flick, the higher the dart lands.",
+                "You start with 301 and get three darts per turn. The outer ring counts double and the inner ring triple.",
+                "You have to finish on exactly zero. If you go over, the turn doesn't count."};
+            case BASKET -> new String[] {"Flick the ball at the hoop. You have 45 seconds.",
+                "The hoop starts moving after 15 seconds.",
+                "Play whenever you like. You’ll see the result when you’ve both played."};
+            case GOLF -> new String[] {"Pull back and let go. The farther you pull, the harder the shot.",
+                "Four holes, the same for both of you. Sand slows the ball, arrows show slopes, and water costs a stroke.",
+                "The limit is seven strokes per hole, which counts as eight. Fewest strokes wins."};
+            case CROKINOLE -> new String[] {"Pull a disc back and let go. Drag along the line to move it.",
+                "If your opponent has discs on the board, you have to hit one, or your disc is removed.",
+                "The hole is worth 20, and the rings 15, 10 and 5. You get eight discs each."};
             default -> new String[0];
         };
     }
@@ -144,12 +144,12 @@ final class Games {
         if (over(e)) return switch (e.optString("end")) {
             case "won" -> "You won";
             case "lost" -> name + " won";
-            default -> e.optString("why").equals("apart") ? "Couldn't be finished" : "Nobody won";
+            default -> e.optString("why").equals("apart") ? "Couldn't be finished" : "No one won";
         };
         JSONObject v = e.optJSONObject("view");
-        if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? e.optInt("game") == BASKET ? "Getting ready" : "Mixing the letters" : switch (v.optString("phase")) {
+        if (rounds(e.optInt("game"))) return e.optBoolean("tossing") || v == null ? e.optInt("game") == BASKET ? "Getting ready" : "Shuffling the letters" : switch (v.optString("phase")) {
             case "ready" -> "Your turn";
-            case "play" -> "Your clock is running";
+            case "play" -> "Your turn";
             case "show" -> e.optInt("game") == BASKET ? "Comparing the throws" : "Comparing the words";
             default -> v.optString("other").equals("play") ? name + " is playing" : name + "'s turn";
         };
@@ -169,21 +169,21 @@ final class Games {
         if (v == null) v = new JSONObject();
         boolean won = won(e);
         if (over(e)) return switch (e.optString("why")) {
-            case "apart" -> "A phone was replaced twice in between, and its moves are lost. This game doesn't count.";
+            case "apart" -> "Some moves were lost when a phone was replaced. This game doesn't count.";
             case "gave-up" -> won ? name + " gave up." : "You gave up.";
             case "mate" -> "Checkmate.";
-            case "stalemate" -> "Stalemate. There is no move left, and no check.";
-            case "again" -> "The same position came three times.";
-            case "quiet" -> "A long time passed without anything taken.";
-            case "bare" -> "Nobody has enough left to win.";
-            case "agreed" -> "You agreed on a draw.";
-            case "no-move" -> won ? name + " has no move left." : "You have no move left.";
+            case "stalemate" -> "Stalemate.";
+            case "again" -> "Draw by repetition.";
+            case "quiet" -> "Draw by the move limit.";
+            case "bare" -> "Neither side can win.";
+            case "agreed" -> "Draw by agreement.";
+            case "no-move" -> won ? name + " has no moves left." : "You have no moves left.";
             case "full" -> "The board is full.";
-            case "eight" -> "The eight is in.";
-            case "eight-early" -> won ? name + " sank the eight too early." : "The eight went in too early.";
-            case "sunk" -> won ? v.optString("checked").equals("1") ? "All five are sunk, and the answers were checked."
-                : "All five are sunk." : "Your ships are gone.";
-            case "lied" -> won ? name + "'s phone gave wrong answers." : "The answers from this phone were wrong.";
+            case "eight" -> "You sank the eight ball.";
+            case "eight-early" -> won ? name + " sank the eight ball too early." : "You sank the eight ball too early.";
+            case "sunk" -> won ? v.optString("checked").equals("1") ? "All five ships are sunk."
+                : "All five ships are sunk." : "Your ships are gone.";
+            case "lied" -> won ? name + "'s phone reported wrong hits." : "This phone reported wrong hits.";
             case "both-clear" -> "Both tables are clear.";
             case "stones", "boxes" -> count(e, v);
             case "words" -> points(v);
@@ -193,34 +193,36 @@ final class Games {
             case "points" -> hits(v);
             case "zero" -> won ? "You got to zero first." : name + " got to zero first.";
             case "baskets", "strokes", "discs" -> tally(e, v);
-            case "changed" -> e.optInt("game") >= ARCHERY ? won ? name + "'s phone showed something else than it sent first." : "This phone showed something else than it sent first."
-                : won ? name + "'s list is not the one that was sent first." : "The list from this phone is not the one that was sent first.";
+            case "changed" -> e.optInt("game") >= ARCHERY ? won ? name + "'s phone changed its hidden pieces." : "This "
+                + "phone changed its hidden pieces."
+                : won ? name + "'s word list was changed after sending." : "This phone’s word list was changed after sending.";
             default -> "";
         };
         if (rounds(e.optInt("game")) && !e.optBoolean("tossing")) return switch (v.optString("phase")) {
-            case "ready" -> (v.optString("other").equals("done") ? name + " has played. " : "") + "The clock starts with the button, and it doesn't stop.";
+            case "ready" -> (v.optString("other").equals("done") ? name + " has played. " : "") + "The clock starts when you tap the "
+                + "button.";
             case "wait" -> e.optInt("game") == BASKET ? "You see the result when " + name + " has played too." : "You see both lists when " + name + " has played too.";
-            case "show" -> "It goes on when " + name + "'s phone has answered.";
+            case "show" -> "Waiting for " + name + "'s phone.";
             default -> "";
         };
         if (e.optInt("game") == ARCHERY && !e.optBoolean("tossing")) return archery(v, name);
         if (e.optInt("game") >= DARTS && !e.optBoolean("tossing")) return flick(e, v, name);
-        if (e.optBoolean("tossing")) return "It goes on when " + name + "'s phone has answered.";
+        if (e.optBoolean("tossing")) return "Waiting for " + name + "'s phone.";
         if (e.optInt("game") == CHESS && v.optString("offered").equals("1"))
             return e.optBoolean("turn") ? name + " offers a draw." : "You offered a draw.";
         if (!v.optString("check").isEmpty()) return "Check.";
         if (v.optString("passed").equals("1")) return e.optBoolean("turn") ? name + " had no move." : "You had no move.";
-        if (v.optString("phase").equals("place") && e.optBoolean("turn")) return "Drag a ship to move it, tap it to turn it.";
+        if (v.optString("phase").equals("place") && e.optBoolean("turn")) return "Drag a ship to move it. Tap to rotate.";
         if (e.optInt("game") == EIGHT) return pool(e, v, name);
         if (e.optInt("game") == SKETCH) return SketchView.more(e, v, name);
-        if (e.optInt("game") == LIAR) return v.optString("phase").equals("show") ? "Both phones are needed for that, so it goes on when " + name + "'s is reached."
+        if (e.optInt("game") == LIAR) return v.optString("phase").equals("show") ? "Waiting for " + name + "'s phone."
             : !v.optString("bids").isEmpty() ? ""
-            : v.optString("round").equals("1") && e.optBoolean("turn") ? "Tap your cup to see your dice, then bid how many lie under both cups." : LiarView.told(v, name);
+            : v.optString("round").equals("1") && e.optBoolean("turn") ? "Tap your cup to see your dice, then make a bid." : LiarView.told(v, name);
         if (v.optString("again").equals("1")) return (e.optBoolean("turn") ? "Into your store, so you go" : "Into the store, so " + name + " goes") + " again.";
         if (v.optString("last").equals("1") && e.optInt("game") == CUPS) return "The last two throws.";
         if (e.optInt("game") == MANCALA && e.optBoolean("turn")) {
             String[] pits = v.optString("pits").split(",", -1);
-            if (pits.length > 6 && pits[6].isEmpty()) return "Tap one of your pits. They have the light rims.";
+            if (pits.length > 6 && pits[6].isEmpty()) return "Tap one of your pits.";
         }
         return "";
     }
@@ -229,18 +231,18 @@ final class Games {
         boolean turn = e.optBoolean("turn");
         // A foul was made by whoever doesn't have the turn now.
         String did = switch (v.optString("foul")) {
-            case "white" -> turn ? name + " sank the white ball. " : "You sank the white ball. ";
+            case "white" -> turn ? name + " sank the cue ball. " : "You sank the cue ball. ";
             case "nothing" -> turn ? name + " hit nothing. " : "You hit nothing. ";
             case "wrong" -> turn ? name + " hit a wrong ball first. " : "You hit a wrong ball first. ";
             case "cushion" -> "No ball reached a cushion after that. ";
             default -> "";
         };
-        if (!did.isEmpty()) return did + (turn ? "Put the white ball where you like." : name + " puts it anywhere.");
-        if (!v.optString("broken").equals("1")) return turn ? "Open the game with a strong shot." : "";
+        if (!did.isEmpty()) return did + (turn ? "Place the cue ball anywhere." : name + " puts it anywhere.");
+        if (!v.optString("broken").equals("1")) return turn ? "Break!" : "";
         return switch (v.optString("group")) {
-            case "1" -> "You have the full balls.";
-            case "2" -> "You have the striped balls.";
-            default -> "The first ball that goes in decides who has which.";
+            case "1" -> "You’re solids.";
+            case "2" -> "You\'re stripes.";
+            default -> "The first ball pocketed decides who is solids or stripes.";
         };
     }
 
@@ -284,7 +286,7 @@ final class Games {
         return switch (v.optString("phase")) {
             case "shoot" -> "Round " + (r + 1) + " of 3, " + far[Math.min(r, far.length - 1)] + " meters. " + (shot == 0 ? "Three arrows." : shot == 1 ? "Two arrows left." : "One arrow left.");
             case "wait" -> "You see all the arrows when " + name + " has shot too.";
-            default -> "It goes on when " + name + "'s phone has answered.";
+            default -> "Waiting for " + name + "'s phone.";
         };
     }
 
@@ -294,7 +296,9 @@ final class Games {
         switch (e.optInt("game")) {
             case DARTS -> {
                 int left = v.optInt("left");
-                if (left == 3 && v.optString(turn ? "their-last" : "last").equals("bust")) return turn ? name + " threw too much. That turn didn't count." : "That was too much. The turn didn't count.";
+                if (left == 3 && v.optString(turn ? "their-last" : "last").equals("bust")) return turn ? name + " went over. That turn "
+                    + "didn't count." : "You went over. "
+                    + "That turn didn't count.";
                 return !turn ? "" : left == 3 ? "Three darts." : left == 2 ? "Two darts left." : "One dart left.";
             }
             case GOLF -> {
@@ -304,8 +308,8 @@ final class Games {
             }
             default -> {
                 if (!turn) return "";
-                for (String d : v.optString("discs").split(" ")) if (!d.isEmpty() && Integer.parseInt(d.substring(0, d.indexOf(','))) / 8 != v.optInt("side")) return "You have to touch one of theirs.";
-                return "None of theirs is on the board, so aim for the middle.";
+                for (String d : v.optString("discs").split(" ")) if (!d.isEmpty() && Integer.parseInt(d.substring(0, d.indexOf(','))) / 8 != v.optInt("side")) return "You have to hit one of theirs.";
+                return "Aim for the middle.";
             }
         }
     }

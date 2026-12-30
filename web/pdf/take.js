@@ -49,7 +49,7 @@ function bare(b) {
 async function readPicture(bytes, most = 4000) {
   const j = jpegHead(bytes);
   if (j && (j.turn === 1 || !j.turn) && Math.max(j.w, j.h) <= Math.max(most, 5000)) return { jpeg: bare(bytes), w: j.w, h: j.h, n: j.n };
-  let im; try { im = await createImageBitmap(new Blob([bytes])); } catch { throw new Trouble('This picture can’t be read.'); }
+  let im; try { im = await createImageBitmap(new Blob([bytes])); } catch { throw new Trouble('This image can’t be read.'); }
   const k = Math.min(1, most / Math.max(im.width, im.height)), w = Math.max(1, Math.round(im.width * k)), h = Math.max(1, Math.round(im.height * k)), c = Pdf.canvas(w, h), ctx = Pdf.context(c);
   ctx.imageSmoothingQuality = 'high'; ctx.drawImage(im, 0, 0, w, h); im.close?.();
   const d = ctx.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3), alpha = new Uint8Array(w * h); let clear = false;

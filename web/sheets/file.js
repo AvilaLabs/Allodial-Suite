@@ -256,7 +256,7 @@ function read(bytes) {
   let j;
   try { j = JSON.parse(typeof bytes === 'string' ? bytes : new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad(); }
   if (!plainObject(j) || j.allodial !== 'sheets') bad('This isn’t a file of Allodial Sheets.');
-  if (j.version > VERSION) bad('A newer version of Allodial Sheets made this file. Update this one to open it.');
+  if (j.version > VERSION) bad('This file was made by a newer version of Allodial Sheets. Update to open it.');
   const doc = { sheets: new Map(), names: new Map(), kept: [] }, ids = new Map([['', '']]);
   for (const [k, v] of Object.entries(j.styles || {})) { if (!plainObject(v)) bad(); ids.set(k, styleId(v)); }
   const fix = (id) => { const s = ids.get(id); if (s === undefined) bad(); return s; };

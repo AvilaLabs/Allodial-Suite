@@ -33,7 +33,7 @@ final class Settings extends Page {
         Look.heading(in, "Privacy", 22);
         LinearLayout a = Look.card(in, 0);
         Toggle[] lock = {null};
-        lock[0] = Toggle.line(a, R.drawable.i_lock, "App lock", "Asks for your fingerprint or screen lock when you come back after a minute.",
+        lock[0] = Toggle.line(a, R.drawable.i_lock, "App lock", "Require your fingerprint or screen lock after 1 minute away",
             on.kept("lock", false), is -> {
                 if (is && !Guard.can(on)) {
                     lock[0].set(false);
@@ -45,27 +45,27 @@ final class Settings extends Page {
                     else lock[0].set(!is);
                 });
             });
-        Toggle.line(a, R.drawable.i_shot, "Allow screenshots", "The words of a key can never be captured.", on.kept("shots", true),
+        Toggle.line(a, R.drawable.i_shot, "Allow screenshots", "The screens with your key always block screenshots", on.kept("shots", true),
             is -> on.keep("shots", is));
         int days = s.optInt("seal_days");
         Look.line(a, R.drawable.i_old, "Lock old messages", span(days), Look.small(on, R.drawable.i_next, R.color.dim), () -> old(on, days));
         int sealed = s.optInt("sealed"), open = s.optInt("shown");
-        if (open > 0) Look.line(a, R.drawable.i_close, "Close the older messages", open + (open == 1 ? " is" : " are") + " open now.", null,
+        if (open > 0) Look.line(a, R.drawable.i_close, "Lock older messages", open + (open == 1 ? " is" : " are") + " open now.", null,
             () -> on.command("close-old"));
-        else if (sealed > 0) Look.line(a, R.drawable.i_search, "Open older messages", sealed + (sealed == 1 ? " is" : " are") + " locked. Your key "
-            + "opens them for ten minutes.", null, () -> open(on));
+        else if (sealed > 0) Look.line(a, R.drawable.i_search, "Open older messages", sealed + (sealed == 1 ? " is" : " are") + " locked. "
+            + "Your key unlocks them for ten minutes.", null, () -> open(on));
 
         Look.heading(in, "This phone", 26);
         LinearLayout b = Look.card(in, 0);
         Look.line(b, R.drawable.i_bell, "Receive messages", Stay.name(on), Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
         if (Stay.mode(on) != Stay.OFF) Look.line(b, R.drawable.i_chat, "Notifications show", Stay.says(on), Look.small(on, R.drawable.i_next, R.color.dim),
             () -> Stay.show(on));
-        Look.line(b, R.drawable.i_call, "Calls", "How they are connected, and when they ring", Look.small(on, R.drawable.i_next, R.color.dim),
+        Look.line(b, R.drawable.i_call, "Calls", "Privacy, data use and ringing", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> Calls.choose(on));
         Look.line(b, R.drawable.i_clock, "Recent calls", null, Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Recent(on)));
         Look.line(b, R.drawable.k_keys, "Keyboard", on.board.ours() ? "Allodial" : "The phone's own", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Keyboard(on)));
-        Look.line(b, R.drawable.i_storage, "Storage", "What each conversation takes", Look.small(on, R.drawable.i_next, R.color.dim),
+        Look.line(b, R.drawable.i_storage, "Storage", "Manage storage by chat", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Storage(on, 0)));
         Look.line(b, R.drawable.i_server, "Server", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
             Look.small(on, R.drawable.i_next, R.color.dim), () -> People.host(on));
@@ -75,16 +75,16 @@ final class Settings extends Page {
             First.Kind k = First.kind(on, on.kept("kind", "used"));
             Look.line(b, R.drawable.key, First.ofKinds(on, "title"), k.title(), Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Kind(on, k)));
         }
-        Look.line(b, R.drawable.i_info, "What this app doesn't do", null, Look.small(on, R.drawable.i_next, R.color.dim),
+        Look.line(b, R.drawable.i_info, "Good to know", null, Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new People.Limits(on)));
 
-        TextView t = say(in, s.optBoolean("own") ? "You are " + s.optString("name") + ". If you lose this phone, your key and the code of the server "
-            + "bring your contacts back on another one." : "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
+        TextView t = say(in, s.optBoolean("own") ? "You are " + s.optString("name") + ". If you lose this phone, you can restore your "
+            + "contacts with your key and the server code." : "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
             + switch (s.optInt("generation")) {
                 case 0 -> "never replaced";
                 case 1 -> "replaced once";
                 default -> "replaced " + s.optInt("generation") + " times";
-            } + ". A new phone will ask for both.", 22);
+            } + ". You\'ll need both to set up a new phone.", 22);
         t.setTextSize(14);
         t.setTextColor(on.getColor(R.color.dim));
         t.setPadding(Look.dp(on, 4), 0, 0, 0);
@@ -116,8 +116,8 @@ final class Settings extends Page {
 
     private static void old(MainActivity on, int now) {
         Sheet s = new Sheet(on, "Lock old messages");
-        Look.add(s.in, Look.text(on, "Locked messages stay on this phone, and only your key opens them. If somebody breaks into the phone, they "
-            + "read what isn't locked yet. With \"Never\", that is everything.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, "Older messages are locked on this phone until you unlock them with your key. If someone gets into "
+            + "your phone, they can only read what isn't locked.", 15, R.color.mid), 8);
         for (int d : new int[] {30, 365, 0}) s.choice(span(d), d == now, () -> on.command("seal-days", d));
     }
 }

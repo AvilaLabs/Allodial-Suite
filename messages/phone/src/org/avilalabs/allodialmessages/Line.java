@@ -735,7 +735,7 @@ final class Line extends ViewGroup {
         if (!n.reply.isEmpty() && quote != null) s.append(". Reply to ").append(quote.getText());
         Note m = mark(u);
         if (!m.marks[0].isEmpty()) s.append(". You reacted with ").append(m.marks[0]);
-        if (!m.marks[1].isEmpty()) s.append(". ").append(talk.group() ? "Somebody else" : talk.name()).append(" reacted with ").append(m.marks[1]);
+        if (!m.marks[1].isEmpty()) s.append(". ").append(talk.group() ? "Someone else" : talk.name()).append(" reacted with ").append(m.marks[1]);
         s.append(". ").append(Talk.clock(on, n.at));
         if (!said.isEmpty() && (!talk.alone() || u.w.e.has("before"))) s.append(". ").append(talk.alone() ? "Edited" : said);
         if (talk.selecting() && talk.chosen(u)) s.append(". Selected");
@@ -757,10 +757,10 @@ final class Line extends ViewGroup {
         i.setLongClickable(true);
         i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
         i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Reactions and more"));
-        if (u.w.links.length > 0) i.addAction(new AccessibilityAction(R.id.link, "Open the link"));
+        if (u.w.links.length > 0) i.addAction(new AccessibilityAction(R.id.link, "Open link"));
         if (covered()) i.addAction(new AccessibilityAction(R.id.show, "Show it"));
         if (canSwipe()) i.addAction(new AccessibilityAction(R.id.reply, "Reply"));
-        if (!u.n.reply.isEmpty()) i.addAction(new AccessibilityAction(R.id.jump, "Go to what it answers"));
+        if (!u.n.reply.isEmpty()) i.addAction(new AccessibilityAction(R.id.jump, "Go to the original message"));
         if (u.w.e.has("before")) i.addAction(new AccessibilityAction(R.id.before, "Earlier versions"));
     }
 
@@ -828,17 +828,19 @@ final class Line extends ViewGroup {
         Seal s = new Seal(yes ? 1 : wrong ? 2 : 0, yes && System.currentTimeMillis() / 1000 - u.n.e.optLong("proof_at") < 20);
         r.addView(s, new LinearLayout.LayoutParams(dp(38), dp(38)));
         String title = mine ? yes ? known ? "It's really " + who : "Confirmed with " + who + "'s key" : no ? "Not confirmed" : wrong ? "This isn't " + who + "'s key" : "Waiting for " + who
-            : yes ? "You confirmed it's you" : no ? "You didn't confirm" : who + " wants to be sure it's you";
+            : yes ? "You confirmed it's you" : no ? "You didn't confirm" : who + " asked you to confirm it's you";
         TextView t = Look.weight(Look.text(on, title, 16.5f, wrong ? R.color.red : R.color.ink), 580);
         t.setPadding(dp(11), 0, 0, 0);
         Look.add(r, t, 0, 0, 1);
         Look.add(c, r, 0, LayoutParams.MATCH_PARENT, 0);
         if (!u.n.text.isBlank()) Look.add(c, Look.text(on, "\u201c" + u.n.text + "\u201d", 15.5f, R.color.ink), 10, LayoutParams.WRAP_CONTENT, 0);
-        String words = mine ? yes ? (known ? who + "'s key confirmed this question. " : "Compare the four words with " + who + " once, so you know whose key it is. ") + at + "." : no ? who + "'s phone answered \"Not now\". Anybody who holds the phone could do that, so "
-            + "check in another way if it matters." : wrong ? "An answer came, but not from " + who + "'s key. Don't share anything until you have talked." : who + " has to "
-            + "confirm it with the key." : yes ? at : no ? "You can still write as usual." : "Confirm it with your key. Only do it if you expected this question.";
+        String words = mine ? yes ? (known ? who + " confirmed this with their key. " : "Compare the four words with " + who + " to make "
+            + "sure it’s their key. ") + at + "." : no ? who + " chose \"Not now\". If it's important, check another way." : wrong ? "The answer wasn’t signed with " + who + "'s key. Don't share anything until "
+                + "you've talked to them." : who + " has "
+                + "to confirm with their key." : yes ? at : no ? "You can keep chatting." : "Confirm with your key, but only if you "
+                + "expected this.";
         Look.add(c, Look.text(on, words, 14.5f, R.color.mid), 8, LayoutParams.WRAP_CONTENT, 0);
-        if (open) Look.add(c, Look.text(on, "Code " + u.n.e.optString("code") + (mine ? "" : ". The same one is on your key."), 13, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
+        if (open) Look.add(c, Look.text(on, "Code " + u.n.e.optString("code") + (mine ? "" : ". Your key shows the same one."), 13, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
         if (!mine && open) {
             Look.add(c, Look.pill(on, Look.FULL, "Confirm it's me", () -> on.act(() -> Core.json("prove", talk.n, id, 1), on::fresh)), 14);
             Look.add(c, Look.pill(on, Look.PLAIN, "Not now", () -> on.command("prove", talk.n, id, 0)), 2);
@@ -924,7 +926,7 @@ final class Line extends ViewGroup {
         try {
             on.startActivity(new Intent(where.startsWith("mailto:") ? Intent.ACTION_SENDTO : Intent.ACTION_VIEW, android.net.Uri.parse(where)));
         } catch (android.content.ActivityNotFoundException x) {
-            on.tell("This phone has nothing to open it with.");
+            on.tell("No app on this phone can open it.");
         }
     }
 }

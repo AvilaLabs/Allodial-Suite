@@ -25,7 +25,7 @@ function cells(text, mark) {
     if (i >= n) break;
     if (text[i] === mark) { i++; if (i >= n) row.push(''); continue; }
     i += text[i] === '\r' && text[i + 1] === '\n' ? 2 : 1;
-    if (i < n) { rows.push((row = [])); if (rows.length > ROWS) throw new Error('This table has more rows than a sheet can have.'); }
+    if (i < n) { rows.push((row = [])); if (rows.length > ROWS) throw new Error('This table has too many rows for a sheet.'); }
   }
   return rows;
 }
@@ -85,7 +85,7 @@ function planned(s, p) {
 /** A text as rows, with what each column holds. `o` may say more: { code, mark, columns }. */
 function csvRows(bytes, o = {}) {
   const text = decode(bytes, o.code), rows = cells(text, o.mark), wide = rows.reduce((m, l) => Math.max(m, l.length), 0);
-  if (wide > COLS) throw new Error('This table has more columns than a sheet can have.');
+  if (wide > COLS) throw new Error('This table has too many columns for a sheet.');
   const found = Array.from({ length: wide }, (_, c) => plan(rows, c));
   if (found.some((p) => p.comma)) for (const p of found) if (p.unsure) p.order = 'dmy'; // who writes 3,5 writes the day first
   return { rows, wide, columns: found.map((p, c) => ({ ...p, ...o.columns?.[c] })) };

@@ -33,7 +33,7 @@ const Engine = (() => {
   };
   const CALL = { open: 0, heard: 1, say: 2, wire: 3, begin: 4, close: 5, answers: 6, look: 20, part: 21, show: 22, clean: 23, write: 24, name: 25, encode: 26, digest: 27, trim: 28 };
   function call(what, ...parts) {
-    if (broken != null) throw new Trouble('Something went wrong in Mail itself. Close it and open it again.', 'broken');
+    if (broken != null) throw new Trouble('Something went wrong in Mail. Close it and open it again.', 'broken');
     const n = parts.reduce((n, x) => n + x.length, 0);
     let how, out;
     try {

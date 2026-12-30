@@ -225,7 +225,7 @@ fn socket(host: &SocketAddr, at: Listen) -> Result<UdpSocket, String> {
     } else {
         UdpSocket::bind("[::]:0").or_else(|_| UdpSocket::bind("0.0.0.0:0"))
     };
-    let s = s.map_err(|e| format!("The network can't be used. {e}"))?;
+    let s = s.map_err(|e| format!("No network. {e}"))?;
     s.set_read_timeout(Some(Duration::from_millis(500))).map_err(|e| e.to_string())?;
     suite_host::calls::before_downloads(&s);
     Ok(s)
@@ -493,13 +493,13 @@ impl Calls {
         let d = {
             let mut r = lock(&self.room);
             if r.busy() {
-                return Err("You are in a call already.".into());
+                return Err("You're already in a call.".into());
             }
             (r.live, r.side) = (None, None);
             let due = millis() + u64::from(after) * 1000;
             r.trial = Some(Trial { block: block.clone(), due, late: 0, state: "", why: "" });
             self.changed(&mut r);
-            r.desk.clone().ok_or("This server can't connect calls.")?
+            r.desk.clone().ok_or("This server doesn't support calls.")?
         };
         *lock(&d.rang) = Some(Instant::now());
         desk::ring_later(&d.line, &block, after).map_err(|e| e.to_string())
@@ -554,7 +554,7 @@ impl Calls {
         if let Some(l) = r.live.as_mut().filter(|l| !l.is_over()) {
             second = l.n != n && l.call.state() == State::Talking && free;
             if !second && (l.n != n || l.call.state() != State::Incoming) {
-                return Err("You are in a call already.".into());
+                return Err("You're already in a call.".into());
             }
             if !second {
                 // They are calling at this moment, perhaps without a sound here yet. So both want the same.
@@ -565,7 +565,7 @@ impl Calls {
                 return Ok(());
             }
         }
-        let d = r.desk.clone().ok_or("This server can't connect calls.")?;
+        let d = r.desk.clone().ok_or("This server doesn't support calls.")?;
         let once = Once::new(&mut random);
         let ring = Ring::new(&once, &mut random);
         // It is written down before anything is sent, like all that uses the keys of the conversation.
@@ -882,7 +882,7 @@ impl Calls {
             "call-settings" => {
                 let mut r = lock(&self.room);
                 if args.len() > 2 {
-                    let d = r.desk.clone().ok_or("This server can't connect calls.")?;
+                    let d = r.desk.clone().ok_or("This server doesn't support calls.")?;
                     let flags = if yes(1) { RELAYED } else { 0 } | if yes(2) { THRIFTY } else { 0 };
                     d.shared.keep.write(&[(SETTINGS.into(), Some(vec![flags]))]).map_err(|e| e.to_string())?;
                     r.flags = flags;
@@ -906,7 +906,7 @@ impl Calls {
             "call-try" => self.try_out(num(1)?.min(120) as u8).and_then(|()| ok()),
             // How it is with the connection that rings (`bell`), and looking after it.
             "call-bell" => {
-                let d = lock(&self.room).desk.clone().ok_or("This server can't connect calls.")?;
+                let d = lock(&self.room).desk.clone().ok_or("This server doesn't support calls.")?;
                 Ok(d.bell.show(num(1)?, Duration::from_millis(num(2)?.min(3_600_000))).into_bytes())
             }
             // For tests in an emulator (`bell::STOPPED`).

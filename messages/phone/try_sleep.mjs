@@ -51,26 +51,26 @@ try {
   check('it receives from the start', /ServiceRecord.*\.Stay/.test(sh(`dumpsys activity services ${APP}`)));
   console.log('\nIt asks for what it needs');
   sh('input keyevent BACK'); await sleep(1200);
-  await until('the list says so', () => find('Let calls and messages reach you')); await picture('50-list');
+  await until('the list says so', () => find('Turn on notifications')); await picture('50-list');
   sh('input keyevent HOME'); await sleep(1500);
   { const t = Date.now(); await say('call-start|1|0'); await until('the other phone is reached', async () => (await last()).reached);
-    await sleep(3000); const s = await last(); check('without notifications nobody claims that it rings', s.state === 'calling' && !s.rang, [s, Date.now() - t]);
+    await sleep(3000); const s = await last(); check('without notifications no one claims that it rings', s.state === 'calling' && !s.rang, [s, Date.now() - t]);
     await say('call-end'); await sleep(3000); await say('call-seen'); }
   sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
-  await press('Let calls and messages reach you', 1500); await picture('51-asks'); await press('Allow', 1500); await picture('52-notifications');
+  await press('Turn on notifications', 1500); await picture('51-asks'); await press('Allow', 1500); await picture('52-notifications');
   await press(/^allow$/i, 1800); await picture('53-battery'); await press(/^allow$/i, 1800); await picture('54-done');
   check('Android has exempted the app', sh('dumpsys deviceidle whitelist').includes(APP));
-  check('nothing is left to ask', !find('Let calls and messages reach you') && !find('Calls may not reach you'), screen().map((n) => n.says));
+  check('nothing is left to ask', !find('Turn on notifications') && !find('You may miss calls'), screen().map((n) => n.says));
 
   console.log('\nSomebody has taken something away again');
   wake(); sh(`dumpsys deviceidle whitelist -${APP}`); await talk(); sh('input keyevent BACK'); await sleep(2500);
-  await until('the app has noticed', () => find('Calls may not reach you')); await picture('55-broken');
+  await until('the app has noticed', () => find('You may miss calls')); await picture('55-broken');
   sh(`dumpsys deviceidle whitelist +${APP}`); sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(3000);
-  check('and that it is right again', !find('Calls may not reach you'));
+  check('and that it is right again', !find('You may miss calls'));
 
   console.log('\nA call for trying');
   sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
-  await press('Settings', 1500); await press('Calls', 1500, true); await press('Does this phone ring?', 1800); await picture('56-try'); await press('Call this phone', 1500); doze();
+  await press('Settings', 1500); await press('Calls', 1500, true); await press('Test your ringer', 1800); await picture('56-try'); await press('Call this phone', 1500); doze();
   await until('it rings', () => /category=call/.test(sh(`dumpsys notification --noredact | grep -A25 "NotificationRecord.*${APP}"`)), 40000); await sleep(1500); await picture('57-test-call');
   // Android asks for the microphone, so the test call still rings when the phone sleeps, and that silences it. The next call may not inherit that.
   await press('Answer', 1000); await picture('58-it-works'); await sleep(3000);

@@ -45,7 +45,7 @@ class Order {
   /** All of `l` do `what` at the same time. Somebody whose file was taken away in the meantime tries again another time. */
   async all(l, what) {
     let left = 0, failed = null;
-    for (const b of l) if (!this.dead.has(b.name)) { left++; b.left = true; what(b).catch((e) => { if (!/isn’t there|isn’t a file of/.test(e.message)) failed = e; }).then(() => { if (b.left) left--; b.left = false; }); }
+    for (const b of l) if (!this.dead.has(b.name)) { left++; b.left = true; what(b).catch((e) => { if (!/is missing|isn’t a file of/.test(e.message)) failed = e; }).then(() => { if (b.left) left--; b.left = false; }); }
     for (let still = 0; left && !failed; ) {
       await next();
       this.waits = this.waits.filter((x) => !this.dead.has(x.me));

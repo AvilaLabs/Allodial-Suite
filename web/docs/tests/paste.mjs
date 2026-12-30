@@ -15,7 +15,7 @@ const PAGE = `<html><body><article><h1 style="color:rgb(200,0,0);font-size:40px"
   <div>Text in a <strong>box</strong>   with
      spaces and <a href="https://example.org/a?b=c&amp;d">a link</a>.<br>Next line</div>
   <ol start="3"><li>three<li>four<ul><li>under</ul></ol>
-  <blockquote><p>Said by somebody</p></blockquote><pre><code class="x">let a = 1;
+  <blockquote><p>Said by someone</p></blockquote><pre><code class="x">let a = 1;
   let b = 2;
 </code></pre><p>Code <code>inline</code>, H<sub>2</sub>O</p>
   <table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>
@@ -35,9 +35,9 @@ await live('paste', 7503, async (w) => {
   await fresh(); await paste(GOOGLE);
   await is('Google Docs', ['{"style":"h2","text":["From Google"]}', '{"text":["Some ",["bold",{"b":1}],[" slanted",{"i":1}]," ",["link",{"link":"https://example.org/"}]]}', '{"list":"bullet","text":["one"]}', '{"list":"bullet","level":1,"text":["two"]}', '{"list":"check","done":1,"text":["ticked"]}', '{}', '{"text":[["marked",{"mark":"#ffff00"}]]}']);
   await fresh(); await paste(PAGE);
-  await is('a web page', ['{"style":"h1","text":["A page"]}', '{"text":["Text in a ",["box",{"b":1}]," with spaces and ",["a link",{"link":"https://example.org/a?b=c&d"}],".\\nNext line"]}', '{"list":"number","start":3,"text":["three"]}', '{"list":"number","text":["four"]}', '{"list":"bullet","level":1,"text":["under"]}', '{"style":"quote","text":["Said by somebody"]}', '{"style":"code","text":["let a = 1;"]}', '{"style":"code","text":["  let b = 2;"]}', '{"text":["Code ",["inline",{"code":1}],", H",["2",{"up":"sub"}],"O"]}',
+  await is('a web page', ['{"style":"h1","text":["A page"]}', '{"text":["Text in a ",["box",{"b":1}]," with spaces and ",["a link",{"link":"https://example.org/a?b=c&d"}],".\\nNext line"]}', '{"list":"number","start":3,"text":["three"]}', '{"list":"number","text":["four"]}', '{"list":"bullet","level":1,"text":["under"]}', '{"style":"quote","text":["Said by someone"]}', '{"style":"code","text":["let a = 1;"]}', '{"style":"code","text":["  let b = 2;"]}', '{"text":["Code ",["inline",{"code":1}],", H",["2",{"up":"sub"}],"O"]}',
     '{"kind":"table","head":1,"cols":[100,100],"rows":[{"cells":[[{"text":["A"]}],[{"text":["B"]}]]},{"cells":[[{"text":["1"]}],[{"text":["2"]}]]}]}', '{"text":[{"pic","w":10,"h":8,"alt":"Mine"}]}']);
-  check('it says what was left out', /picture is only/.test(await t.js(`document.querySelector('.docs-says')?.textContent||''`)), await t.js(`document.querySelector('.docs-says')?.textContent||''`));
+  check('it says what was left out', /image linked from the web/.test(await t.js(`document.querySelector('.docs-says')?.textContent||''`)), await t.js(`document.querySelector('.docs-says')?.textContent||''`));
   await t.shot('paste-web');
 
   await fresh(); await paste('<p>So <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>a</mi></mrow><annotation encoding="application/x-tex">\\frac{a}{b}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">ab</span></span> and <math><msup><mi>x</mi><mn>2</mn></msup></math></p><hr><table><caption>Prices</caption><tr><td rowspan="2">A</td><td align="right">1</td></tr><tr><td>2</td></tr></table>');

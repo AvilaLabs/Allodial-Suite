@@ -187,9 +187,9 @@ final class Offer extends Page {
     private LinearLayout tried(LinearLayout bar) {
         LinearLayout c = Start.page(on, false, false);
         Start.title(c, "Try the keyboard", 28, small());
-        Start.text(c, "You have it in Messages already. Write anything you like. It isn't sent, saved or learned.", small());
+        Start.text(c, "This is the keyboard in Messages. Nothing you type here is sent or saved.", small());
         Field e = write(c);
-        TextView hint = Look.add(c, Look.text(on, "Glide from letter to letter to write a whole word.", 14, R.color.dim), 8);
+        TextView hint = Look.add(c, Look.text(on, "You can also swipe from letter to letter.", 14, R.color.dim), 8);
         hint.setPadding(Look.dp(on, 4), 0, 0, 0);
         hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         e.addTextChangedListener(new android.text.TextWatcher() {
@@ -204,7 +204,7 @@ final class Offer extends Page {
                 int words = is.isEmpty() ? 0 : is.split("\\s+").length;
                 if (told || !glided && (words < 4 || words == 4 && !Character.isWhitespace(x.charAt(x.length() - 1)))) return;
                 told = true;
-                hint.setText("₿ has its own key behind ?123. Hold it for $ and other currencies.");
+                hint.setText("₿ is under ?123. Hold it for $ and other currencies.");
             }
 
             @Override public void afterTextChanged(android.text.Editable x) { }
@@ -232,22 +232,22 @@ final class Offer extends Page {
         p.topMargin = Look.dp(on, 14);
         c.addView(art, p);
         Start.title(c, "Use it in your other apps too?", 16, small);
-        Start.text(c, apart ? "The separate app Allodial Keyboard does that. It never asked Android for access to the internet, so Android gives it none."
-            : "It can be the keyboard of your whole phone. It sends nothing of what you type.", small);
-        String link = "What it does with what you type";
-        var learns = new SpannableStringBuilder("It learns the words you use. They stay in an encrypted file on this phone, and you can read or delete them. " + link);
+        Start.text(c, apart ? "You already have the Allodial Keyboard app, which has no internet access."
+            : "You can use it everywhere on your phone. What you type is never sent anywhere.", small);
+        String link = "How it handles what you type";
+        var learns = new SpannableStringBuilder("It learns the words you use and keeps them encrypted on this phone. " + link);
         learns.setSpan(new UnderlineSpan(), learns.length() - link.length(), learns.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         Start.text(c, "", small);
         TextView t = (TextView) c.getChildAt(c.getChildCount() - 1);
         t.setText(learns);
         t.setOnClickListener(v -> go(ABOUT));
         t.setAccessibilityDelegate(Look.BUTTON);
-        Start.text(c, "It knows only English so far, and it has no voice typing and no GIFs. You can always go back to your phone's own keyboard.", small);
+        Start.text(c, "English only for now, without voice typing or GIFs. You can switch back at any time.", small);
         c.addView(new View(on), new LinearLayout.LayoutParams(1, Look.dp(on, 8)));
-        if (apart) Start.way(c, "Use Allodial Keyboard", "The separate app, without access to the internet", small, this::theirs);
-        Start.way(c, "Use the one in Messages", apart
-            ? "Nothing to install. But Messages can use the internet, so here you rely on us and not on Android"
-            : "Nothing to install. Messages can use the internet, so here you rely on us and not on Android.", small, () -> go(STEPS));
+        if (apart) Start.way(c, "Use Allodial Keyboard", "The separate app, with no internet access", small, this::theirs);
+        Start.way(c, "Use the Messages keyboard", apart
+            ? "Nothing to install, but Messages itself has internet access"
+            : "Nothing to install", small, () -> go(STEPS));
         ends(bar, null, null);
         return c;
     }
@@ -269,12 +269,11 @@ final class Offer extends Page {
     private LinearLayout todo(LinearLayout bar) {
         shown = spread(on);
         boolean allowed = shown > 0;
-        LinearLayout c = column("Two things to do in Android");
+        LinearLayout c = column("Turn on the keyboard");
         say(c, "No app can do them for you.", 12);
-        step(c, 1, "Allow the keyboard", "Turn on Allodial Keyboard in the list. Android then warns you that it may collect all the text you type, passwords too. "
-            + "It says so for every keyboard you add, and it's right to. Allow only one that you trust.", !allowed, allowed, 24);
-        step(c, 2, "Choose it", "Android shows your keyboards. Press Allodial Keyboard.", allowed, false, 22);
-        ends(bar, allowed ? "Choose it" : "Open Android's list", () -> {
+        step(c, 1, "Turn on Allodial Keyboard", "Android will warn you that it can see what you type. It shows this for every keyboard.", !allowed, allowed, 24);
+        step(c, 2, "Select it", "Pick Allodial Keyboard from the list.", allowed, false, 22);
+        ends(bar, allowed ? "Select it" : "Open settings", () -> {
             if (spread(on) > 0) {
                 on.board.pick();
                 return;
@@ -313,8 +312,8 @@ final class Offer extends Page {
     }
 
     private LinearLayout done(LinearLayout bar) {
-        LinearLayout c = column("Your phone types with it now");
-        say(c, "If you want the other one back, open Messages, then Settings, then Keyboard, and press “Use another keyboard”.", 12);
+        LinearLayout c = column("You’re all set");
+        say(c, "Allodial Keyboard is now your phone's keyboard. You can change it in Messages under Settings > Keyboard.", 12);
         write(c);
         Start.ends(bar, null, null, "Done", this::end);
         return c;
@@ -322,19 +321,18 @@ final class Offer extends Page {
 
     private LinearLayout about() {
         boolean apart = apart();
-        LinearLayout c = column("What it does with what you type");
-        part(c, "The internet", apart
-            ? "The app has no permission to use it, and Android enforces that. You can check it in Android's settings, among the permissions of the app. Look again "
-                + "after an update, because Android doesn't ask you about this one."
-            : "The keyboard sends nothing of what you type. But it is part of Messages, and Messages can use the internet, so here you rely on us and not on Android.");
-        part(c, "What it keeps", "The words you use, which ones follow each other, where your fingers land, and the emoji you used lately. They are in one "
-            + "encrypted file that other apps can't open and that is left out of backups.");
-        part(c, "What it never learns", "What you type in a password field, anything with a digit in it, and rows of words that could be a key. An app can also ask "
-            + "it not to learn, as private tabs do.");
-        part(c, "Deleting it", (apart ? "Open Allodial Keyboard" : "Open Messages, then Settings, then Keyboard,")
-            + " and press “What it has learned”. You can forget single words, turn learning off or delete everything.");
-        part(c, "What you have to trust", "Every keyboard sees what you type, and Android can't keep an app from handing something to another app. This one "
-            + "doesn't. Its source code is public, but nobody outside the project has reviewed it yet.");
+        LinearLayout c = column("How it handles what you type");
+        part(c, "Internet access", apart
+            ? "The app has no internet permission. You can check this in Android's settings under the app's permissions."
+            : "The keyboard never sends what you type. It is part of Messages, though, and Messages has internet access. If you want "
+                + "Android to enforce it, use the separate Allodial Keyboard app.");
+        part(c, "What it saves", "The words you use, which words you use together, where you tap, and your recent emoji. This is stored in "
+            + "an encrypted file that other apps can't open, and it isn't backed up.");
+        part(c, "What it doesn’t save", "Passwords, anything with a number in it, words that could be a key, and anything typed in a "
+            + "private browser tab.");
+        part(c, "Delete learned words", (apart ? "Open Allodial Keyboard" : "Go to Settings > Keyboard in Messages")
+            + " and tap “Learned words”. You can remove single words, turn learning off, or delete everything.");
+        part(c, "Open source", "The source code is public. It hasn't had an outside review yet.");
         return c;
     }
 

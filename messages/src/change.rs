@@ -8,8 +8,8 @@ use suite_core::wire::{Reader, Writer};
 /// A text can be changed this many times.
 pub const EDITS_MOST: usize = 10;
 pub const FACE_MOST: usize = 64 * 1024;
-const TOO_LATE: Problem = "A message can be changed for an hour after it was sent.";
-const GONE_TOO_LONG: Problem = "A message can be unsent for a day after it was sent.";
+const TOO_LATE: Problem = "You can only edit a message for an hour.";
+const GONE_TOO_LONG: Problem = "You can only unsend a message for a day.";
 const CLOCK_SECOND: u32 = 10;
 
 /// What nobody else learns about somebody: where they are in the list, their picture, and what was begun and not sent.
@@ -125,15 +125,15 @@ impl Phone {
         let i = self.here(n)?;
         let text = clean(text.trim_end(), true);
         if text.len() > TEXT_MOST {
-            return Err("This is too long for one message.");
+            return Err("This message is too long.");
         }
         let c = &mut self.contacts[i];
         let clock = c.tick(now);
-        let e = c.entry_mut(id).filter(|e| e.mine).ok_or("This message can't be changed.")?;
+        let e = c.entry_mut(id).filter(|e| e.mine).ok_or("This message can't be edited.")?;
         if !e.takes(&text) {
             return Err(match e.what() {
-                Some(What::Text { .. }) => "There is nothing left of it. Take it back if you don't want it.",
-                _ => "This message can't be changed.",
+                Some(What::Text { .. }) => "A message can't be empty. You can unsend it instead.",
+                _ => "This message can't be edited.",
             });
         }
         if e.text().unwrap_or_default() == text {
@@ -157,7 +157,7 @@ impl Phone {
             return Err(TOO_LATE);
         }
         if e.edits.len() >= EDITS_MOST {
-            return Err("It was changed ten times already.");
+            return Err("You can only edit a message ten times.");
         }
         e.edits.push((now, text.clone()));
         self.keep(i, id);
@@ -172,7 +172,7 @@ impl Phone {
         let c = &self.contacts[i];
         let clock = c.tick(now);
         let ours = |e: &&Entry| e.mine && matches!(e.what(), Some(What::Text { .. } | What::File { .. }));
-        let e = c.entry(id).filter(ours).ok_or("This message can't be taken back.")?;
+        let e = c.entry(id).filter(ours).ok_or("This message can't be unsent.")?;
         if e.draft {
             // Nobody has heard of it yet.
             self.erase(i, id);

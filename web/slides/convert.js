@@ -68,7 +68,7 @@ What it could be, and what we need for it
 
 # We could start on Saturday
 
-Somebody has to open the gate for the lorry
+Someone has to open the gate for the lorry
 `;
   /** The made-up deck of the page that has Slides alone. */
   function sample() {

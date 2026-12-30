@@ -44,7 +44,7 @@
   const MOST = 3840;
   /** A picture that somebody picked, as { bytes, type, w, h }. One that is very large is made smaller, and an unusual kind becomes a usual one. */
   async function picture(file) {
-    const bytes = new Uint8Array(await file.arrayBuffer()), p = F.docs.picture(bytes), no = () => new Error('This kind of picture can’t be shown here.');
+    const bytes = new Uint8Array(await file.arrayBuffer()), p = F.docs.picture(bytes), no = () => new Error('This image type isn’t supported.');
     if (p && p.w && p.h && Math.max(p.w, p.h) <= MOST && bytes.length < 12e6) return { bytes, ...p };
     if (/svg/.test(file.type) || /\.svg$/i.test(file.name || '')) return drawing(file, no);
     let map;

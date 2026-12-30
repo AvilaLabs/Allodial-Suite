@@ -135,7 +135,7 @@
       if (this.over) { if (d > 0) this.close(); else { this.over = false; this.cover.hidden = true; this.told(); } return; }
       if (d > 0) {
         if (this.n < this.last) { this.n++; this.build(this.n); this.told(); return; }
-        if (this.i === this.slides.length - 1) { this.over = true; this.cover.className = 'sl-cover'; this.cover.textContent = 'That was the last slide'; this.cover.hidden = false; this.told(); return; }
+        if (this.i === this.slides.length - 1) { this.over = true; this.cover.className = 'sl-cover'; this.cover.textContent = 'End of slideshow'; this.cover.hidden = false; this.told(); return; }
         this.i++; this.n = 0;
         this.draw(this.slide.a.trans);
       } else {
@@ -231,8 +231,8 @@
     /** There is only this screen, so whoever speaks decides. */
     ask() {
       const web = /^(http|file)/.test(location.protocol) && !finger(), no = h('button', { type: 'button', class: 'quiet', onclick: () => this.unask() }, 'Cancel');
-      this.box.append(this.asks = h('div', { class: 'sl-who', role: 'alertdialog', 'aria-labelledby': 'sl-who', 'aria-describedby': 'sl-who-why' }, h('h2', { id: 'sl-who' }, 'Everybody who sees this screen would see your notes'),
-        h('p', { id: 'sl-who-why' }, `A second window couldn’t be opened, so your notes can only be next to the slide.${web ? ' If your browser held the window back, allow it there and try again.' : ''}`),
+      this.box.append(this.asks = h('div', { class: 'sl-who', role: 'alertdialog', 'aria-labelledby': 'sl-who', 'aria-describedby': 'sl-who-why' }, h('h2', { id: 'sl-who' }, 'Anyone who can see this screen would see your notes'),
+        h('p', { id: 'sl-who-why' }, `A second window couldn’t be opened, so your notes can only be next to the slide.${web ? ' If your browser blocked the window, allow pop-ups and try again.' : ''}`),
         h('div', { class: 'actions end' }, no, h('button', { type: 'button', class: 'solid', onclick: () => { this.unask(); this.agreed = true; this.box.classList.add('beside'); this.box.append(this.view = this.build2()); this.spoken(); } }, 'Show them here'))));
       no.focus();
     }
@@ -252,9 +252,9 @@
       const b = (icon, label, act) => h('button', { type: 'button', class: 'round', 'aria-label': label, title: label, onclick: (e) => { e.stopPropagation(); act(); } }, pic(icon));
       this.v = { now: h('div', { class: 'mini' }), then: h('div', { class: 'mini' }), notes: h('div', { class: 'said' }), time: h('b', { class: 'time', role: 'timer' }), clock: h('span'), of: h('span'), stop: h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); if (this.paused) { this.began += Date.now() - this.paused; this.paused = 0; } else this.paused = Date.now(); this.time(); } }, 'Pause') };
       const { v } = this;
-      v.hides = h('div', { class: 'hides' }, h('h2', {}, 'Is this the screen that only you see?'), h('p', {}, 'The slides may be on this one too, and then everybody would see your notes. Move this window to your own screen first. If the browser notices that, your notes appear by themselves.'),
+      v.hides = h('div', { class: 'hides' }, h('h2', {}, 'Is this your private screen?'), h('p', {}, 'Your audience may see this screen. Move this window to your own screen before showing your notes.'),
         h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); this.agreed = true; this.drawSpeaker(); } }, 'Show my notes here'));
-      v.open = h('p', { class: 'open', role: 'note' }, 'Whoever sees this screen sees your notes');
+      v.open = h('p', { class: 'open', role: 'note' }, 'Notes are visible to anyone who can see this screen');
       const frame = h('div', { class: 'now' }, v.now);
       frame.addEventListener('pointermove', (e) => { if (!this.points) return; const r = v.now.getBoundingClientRect(), p = this.wall.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (x < 0 || y < 0 || x > 1 || y > 1) this.lase(null); else this.lase(p.left + x * p.width, p.top + y * p.height); });
       frame.addEventListener('pointerleave', () => { if (this.points) this.lase(null); });
@@ -263,7 +263,7 @@
       return h('div', { class: 'sl-speaker' }, h('header', {}, v.time, v.stop, h('button', { type: 'button', class: 'quiet', onclick: (e) => { e.stopPropagation(); this.began = Date.now(); if (this.paused) this.paused = this.began; this.time(); } }, 'From zero'), v.open, h('span', { class: 'gap' }), v.clock), frame, h('div', { class: 'then' }, h('p', {}, 'Next'), v.then),
         h('div', { class: 'notes' }, h('div', { class: 'tools' }, b('before', 'Back', () => this.go(-1)), v.of, b('next', 'Next', () => this.go(1)), b('motion', 'Pointer', () => this.pointer()), b('eye', 'Black screen', () => this.dark(this.black ? null : 'black')), h('span', { class: 'gap' }), h('button', { type: 'button', class: 'round', 'aria-label': 'Smaller notes', onclick: (e) => { e.stopPropagation(); size(-2); } }, 'A−'), h('button', { type: 'button', class: 'round', 'aria-label': 'Larger notes', onclick: (e) => { e.stopPropagation(); size(2); } }, 'A+'), b('close', 'End', () => this.close())), v.notes), v.hides);
     }
-    time() { const { v } = this; if (!v) return; v.time.textContent = clock((this.paused || Date.now()) - this.began); v.stop.textContent = this.paused ? 'Go on' : 'Pause'; v.clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    time() { const { v } = this; if (!v) return; v.time.textContent = clock((this.paused || Date.now()) - this.began); v.stop.textContent = this.paused ? 'Resume' : 'Pause'; v.clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
     drawSpeaker() {
       const { v, deck } = this;
       if (!this.view || !v) return;
@@ -337,7 +337,7 @@
         try { window.print(); } finally { document.title = name; }
         // Where printing goes on in the background it's still needed, and is taken away when somebody goes on working.
         if (this.paper) for (const n of ['pointerdown', 'keydown']) document.addEventListener(n, () => { if (this.paper === paper) this.unprint(); }, { once: true, signal: desk.end.signal });
-      } }, h('p', {}, 'For a PDF, choose “Save as PDF” as the printer.'), kind('slides', 'One slide on each page', true), kind('notes', 'Slides with your notes below'), skips && h('label', { class: 'check' }, all, h('span', {}, 'Skipped slides too')), h('div', { class: 'actions end' }, h('button', { class: 'quiet', type: 'button', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'solid' }, 'Print'))));
+      } }, h('p', {}, 'To make a PDF, choose “Save as PDF” as the printer.'), kind('slides', 'One slide on each page', true), kind('notes', 'Slides with your notes below'), skips && h('label', { class: 'check' }, all, h('span', {}, 'Include skipped slides')), h('div', { class: 'actions end' }, h('button', { class: 'quiet', type: 'button', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'solid' }, 'Print'))));
     };
     desk.listen(window, 'beforeprint', () => { if (!this.printing && !this.showing && desk.root.offsetParent) sheets(); });
     desk.listen(window, 'afterprint', () => this.unprint());

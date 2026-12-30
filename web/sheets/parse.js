@@ -96,13 +96,13 @@ function words(parts) {
     WORDS.lastIndex = 0;
     while (WORDS.lastIndex < p.length) {
       const at = WORDS.lastIndex, m = WORDS.exec(p);
-      if (!m) wrong(p[at] === '"' ? 'A text has no closing quote.' : `“${p[at]}” doesn’t belong here.`);
+      if (!m) wrong(p[at] === '"' ? 'Missing closing quote.' : `“${p[at]}” doesn’t belong here.`);
       const x = m[0];
       if (m[1] !== undefined) out.push({ t: 'text', v: m[1].replace(/""/g, '"') });
       else if (m[2] !== undefined) out.push({ t: 'num', v: Sheets.fifteen(+x) });
       else if (m[3] !== undefined) out.push({ t: 'word', v: x });
       else if (/^\s/.test(x)) out.push({ t: 'space' });
-      else if (x.length > 2 && x[0] === '#') { const e = ERRORS.get(x.toUpperCase()); if (!e) wrong(`${x} is not an error Excel has.`); out.push({ t: 'err', v: e }); }
+      else if (x.length > 2 && x[0] === '#') { const e = ERRORS.get(x.toUpperCase()); if (!e) wrong(`${x} isn’t a valid error value.`); out.push({ t: 'err', v: e }); }
       else out.push({ t: x });
     }
   }
@@ -117,7 +117,7 @@ const LEVEL = { '=': 1, '<>': 1, '<': 1, '>': 1, '<=': 1, '>=': 1, '&': 2, '+': 
 function tree(parts) {
   const w = words(parts);
   let i = 0, deep = 0;
-  const is = (t) => w[i]?.t === t, take = (t) => { if (!is(t)) wrong(w[i] ? 'Something is missing or out of place.' : t === ')' ? 'A closing bracket is missing.' : 'The formula ends too early.'); return w[i++]; };
+  const is = (t) => w[i]?.t === t, take = (t) => { if (!is(t)) wrong(w[i] ? 'Something is missing or out of place.' : t === ')' ? 'Missing closing parenthesis.' : 'The formula is incomplete.'); return w[i++]; };
   function binary(level) {
     if (level > 5) return unary();
     let a = binary(level + 1);
@@ -126,7 +126,7 @@ function tree(parts) {
   }
   function unary() {
     if (is('-') || is('+') || is('@')) {
-      if (++deep > DEEP) wrong('This is too deep.');
+      if (++deep > DEEP) wrong('This formula has too many levels.');
       const op = w[i++].t, a = unary();
       deep--;
       return op === '@' ? { t: 'one', a } : { t: 'un', op, a };
@@ -152,18 +152,18 @@ function tree(parts) {
   }
   function list() {
     const args = [];
-    if (++deep > DEEP) wrong('This is too deep.');
+    if (++deep > DEEP) wrong('This formula has too many levels.');
     if (is(')')) { i++; deep--; return args; }
     for (;;) {
       args.push(is(',') || is(')') ? { t: 'none' } : binary(1));
       if (is(')')) { i++; deep--; return args; }
-      if (!is(',') && w[i]?.t === ';') wrong('Put commas between the parts, not semicolons.');
+      if (!is(',') && w[i]?.t === ';') wrong('Use commas, not semicolons.');
       take(',');
     }
   }
   function atom() {
     const x = w[i++];
-    if (!x) wrong('The formula ends too early.');
+    if (!x) wrong('The formula is incomplete.');
     switch (x.t) {
       case 'num': return { t: 'num', v: x.v };
       case 'text': return { t: 'text', v: x.v };
@@ -176,7 +176,7 @@ function tree(parts) {
         return { t: 'name', v: x.v };
       }
       case '(': {
-        if (++deep > DEEP) wrong('This is too deep.');
+        if (++deep > DEEP) wrong('This formula has too many levels.');
         let a = binary(1);
         if (is(',')) { const all = [a]; while (is(',')) { i++; all.push(binary(1)); } a = { t: 'union', all }; }
         take(')'); deep--;
@@ -203,7 +203,7 @@ function tree(parts) {
     }
   }
   const a = binary(1);
-  if (i < w.length) wrong(w[i].t === ')' ? 'There is a closing bracket too many.' : w[i].t === ',' ? 'There is a comma too many.' : 'Something is missing or out of place.');
+  if (i < w.length) wrong(w[i].t === ')' ? 'Extra closing parenthesis.' : w[i].t === ',' ? 'Extra comma.' : 'Something is missing or out of place.');
   return a;
 }
 
@@ -214,7 +214,7 @@ class Formula {
   constructor(parts, key) {
     this.parts = parts; this.key = key; this.wrong = null; this.tree = null; this.run = null;
     this.refs = parts.filter((p) => typeof p !== 'string' && p.k !== 'gone');
-    try { this.tree = tree(parts); } catch (e) { if (!(e instanceof Wrong) && !(e instanceof RangeError)) throw e; this.wrong = e instanceof Wrong ? e.message : 'This is too deep.'; }
+    try { this.tree = tree(parts); } catch (e) { if (!(e instanceof Wrong) && !(e instanceof RangeError)) throw e; this.wrong = e instanceof Wrong ? e.message : 'This formula has too many levels.'; }
   }
 }
 const mark = (x) => (x.k === 'gone' ? '\u0001!' : `\u0001${x.s ?? ''}|${x.k}|${x.r1}${x.R1 ? '$' : ''}|${x.c1}${x.C1 ? '$' : ''}` + (x.k === 'cell' ? '\u0002' : `|${x.r2}${x.R2 ? '$' : ''}|${x.c2}${x.C2 ? '$' : ''}\u0002`));

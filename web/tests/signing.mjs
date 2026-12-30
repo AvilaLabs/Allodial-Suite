@@ -31,19 +31,19 @@ export function signing(w) {
   const opened = (p) => () => p.js(`S.ready&&!document.querySelector('dialog.start')`);
   /** Opens Drive with the test words as if they were somebody's own, and a password. */
   const own = async (p, pass = PASS) => {
-    await is(p, 'Your files, and only yours'); await press(p, 'I’ve used'); await press(p, 'On paper');
+    await is(p, 'Private file storage'); await press(p, 'I’ve used'); await press(p, 'On paper');
     await p.js(`(()=>{const f=$('dialog textarea');f.value=${JSON.stringify(ABOUT)};f.dispatchEvent(new Event('input'))})()`); await press(p, 'Continue');
     await choose(p, pass); await w.until('it is open, or says that nothing is there', async () => await opened(p)() || await title(p) === 'Your Allodial Key opens this too'); if (!(await opened(p)())) await press(p, 'Open Drive'); await w.until('it is open', opened(p));
   };
   /** The new one, up to its first code. */
-  const begin = async (p) => { await w.until('the start is there', () => title(p)); if (await title(p) === 'Your files, and only yours') await press(p, 'I’ve used'); await is(p, 'Where is your key?'); await press(p, 'In Drive on another device'); await is(p, 'Show this to your other device'); return shown(p); };
+  const begin = async (p) => { await w.until('the start is there', () => title(p)); if (await title(p) === 'Private file storage') await press(p, 'I’ve used'); await is(p, 'Where is your key?'); await press(p, 'In Drive on another device'); await is(p, 'Show this to your other device'); return shown(p); };
   /** The open one, up to its camera. */
-  const add = async (p, pass = PASS) => { await p.js(`go('computers')`); await sleep(300); await p.click(p.text('Add a device', '#page'), { wait: 250 }); if (pass) { await w.until('it asks for the password', () => p.js(`!!$('dialog.device-box .secret')`)); await fill(p, pass); await press(p, 'Continue'); await is(p, 'Read the code on the new device'); } };
+  const add = async (p, pass = PASS) => { await p.js(`go('computers')`); await sleep(300); await p.click(p.text('Add a device', '#page'), { wait: 250 }); if (pass) { await w.until('it asks for the password', () => p.js(`!!$('dialog.device-box .secret')`)); await fill(p, pass); await press(p, 'Continue'); await is(p, 'Scan the code on the new device'); } };
   /** Everything from the first code to the letters of the second one on the new device. */
   const meet = async (fresh, old) => {
-    await see(old, await shown(fresh)); await is(old, 'Do both show the same letters?');
+    await see(old, await shown(fresh)); await is(old, 'Do both devices show the same letters?');
     const one = [await letters(fresh), await letters(old)]; await press(old, 'Yes, the same'); await is(old, 'Show this to the new device');
-    await press(fresh, 'Read its code'); await is(fresh, 'Read the code on the other one'); await see(fresh, await shown(old)); await is(fresh, 'Do both show the same letters?');
+    await press(fresh, 'Read its code'); await is(fresh, 'Scan the code on the other device'); await see(fresh, await shown(old)); await is(fresh, 'Do both devices show the same letters?');
     const two = [await letters(fresh), await letters(old)];
     w.check('the letters are the same on both, each time', one[0] === one[1] && two[0] === two[1] && one[0] !== two[0] && /^[02-9ac-hj-np-z]{8}$/.test(one[0]) && /^[02-9ac-hj-np-z]{8}$/.test(two[0]), [one, two]);
   };

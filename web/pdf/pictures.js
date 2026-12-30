@@ -83,7 +83,7 @@ function open(s, run, mask) {
   const cs = d.raw('ColorSpace'), doc = run.doc, l = d.list('Decode'), decode = l && l.every((v) => typeof v === 'number') ? l : null;
   if (u.left === 'DCTDecode') {
     const j = Pdf.jpegLook(u.bytes);
-    if (!j || j.w * j.h > MOST.pixels) throw new Trouble('A picture on this page is damaged.', 'picture');
+    if (!j || j.w * j.h > MOST.pixels) throw new Trouble('An image on this page is damaged.', 'picture');
     let space = cs != null ? Pdf.space(cs, doc, run.res) : j.n === 1 ? GRAY : j.n === 4 ? CMYK : RGB;
     if (space.n !== j.n) space = j.n === 1 ? GRAY : j.n === 4 ? CMYK : RGB;
     const usual = !decode || decode.every((v, i) => v === (i & 1));
@@ -91,8 +91,8 @@ function open(s, run, mask) {
     const t = u.with?.get('ColorTransform'), p = Pdf.jpeg(u.bytes, typeof t === 'number' ? !!t : null);
     return { b: p.data, w: p.w, h: p.h, n: p.n, bits: 8, space, decode };
   }
-  if (u.left) throw new Trouble(u.left === 'JPXDecode' ? 'A picture on this page is in JPEG 2000, which this program can’t show.' : u.left === 'JBIG2Decode' ? 'A picture on this page is in JBIG2, which this program can’t show.' : 'A picture on this page is packed in a way that this program doesn’t know.', 'picture');
-  if (!(w > 0 && h > 0) || w * h > MOST.pixels) throw new Trouble('A picture on this page is too large.', 'picture');
+  if (u.left) throw new Trouble(u.left === 'JPXDecode' ? 'An image on this page uses an unsupported format (JPEG 2000).' : u.left === 'JBIG2Decode' ? 'An image on this page uses an unsupported format (JBIG2).' : 'An image on this page uses an unsupported format.', 'picture');
+  if (!(w > 0 && h > 0) || w * h > MOST.pixels) throw new Trouble('An image on this page is too large.', 'picture');
   const space = mask ? GRAY : cs != null ? Pdf.space(cs, doc, run.res) : GRAY;
   if (/^(CCITTFax|JBIG2)Decode$|^CCF$/.test(Pdf.nameOf([].concat(d.get('Filter')).at(-1)) || '')) bits = 1;
   if (![1, 2, 4, 8, 16].includes(bits)) bits = 8;

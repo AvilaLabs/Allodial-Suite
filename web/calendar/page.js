@@ -17,7 +17,7 @@ const layer = () => now.program.app.layer;
 /** Asks first if something would be lost. */
 function leave(go) {
   if (!dirty && !now?.program.unsaved) { go(); return; }
-  const box = layer().dialog('Leave this one?', h('p', {}, 'What you have changed isn’t saved to your computer yet.'), [button('Stay', () => box.close()), button('Leave it', () => { box.close(); go(); }, 'solid')]);
+  const box = layer().dialog('Leave this one?', h('p', {}, 'Your changes aren’t saved to your computer yet.'), [button('Stay', () => box.close()), button('Leave it', () => { box.close(); go(); }, 'solid')]);
 }
 async function read(f) {
   const end = /\.(\w+)$/.exec(f.name)?.[1].toLowerCase();
