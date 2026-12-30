@@ -71,7 +71,7 @@ fn two_people_on_one_computer() {
     for (o, n, name) in [(&a, "0", "Ana"), (&b, "1", "Ben")] {
         let s = o.call(&["setup", n, &at, "1", name]).unwrap();
         assert!(s.contains("Share the watch-only key"), "{s}");
-        (0..3).for_each(|_| drop(o.call(&["approve"]).unwrap()));
+        (0..5).for_each(|_| drop(o.call(&["approve"]).unwrap()));
     }
     a.call(&["invite", "Ben"]).unwrap();
     let letters = field(&a.call(&["state"]).unwrap(), "letters")[0].to_string();
@@ -224,7 +224,7 @@ fn two_people_on_one_computer() {
     let s = new.call(&["approve"]);
     // The book is from the first minutes, and may be from before Ben was added.
     if let Ok(s) = s {
-        (0..3).for_each(|_| drop(new.call(&["approve"]).unwrap()));
+        (0..5).for_each(|_| drop(new.call(&["approve"]).unwrap()));
         println!("{} in the book", field(&s, "found")[0]);
         if field(&s, "found")[0] == "1" {
             new.call(&["move"]).unwrap();
@@ -359,7 +359,7 @@ fn notes_to_oneself_without_a_host() {
     let at = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
     let mut a = start(&root, "a");
     a.call(&["setup", "0", &at, "1", "Ana"]).unwrap();
-    (0..3).for_each(|_| drop(a.call(&["approve"]).unwrap()));
+    (0..5).for_each(|_| drop(a.call(&["approve"]).unwrap()));
     let say = |o: &One, a: &[&str]| o.call(a).unwrap();
     assert!(say(&a, &["state"]).contains("\"contacts\":[]"));
     let n = field(&say(&a, &["self"]), "n")[0].to_string();
