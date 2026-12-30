@@ -78,7 +78,7 @@ const Meeting = (() => {
     document.addEventListener('keydown', (e) => { if (!room || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'm') room.b.mic.click(); else if (e.key === 'v') room.b.cam.click(); else if (e.key === 'h') room.b.hand.click(); });
     const say = (words) => { room.says.textContent = words; room.says.hidden = false; clearTimeout(saying); saying = setTimeout(() => { saying = null; line(); }, 4000); };
     /** What lasts, such as a lost connection. */
-    const line = () => { if (saying) return; const s = me.s, words = !s.open ? 'The connection is gone. Trying again…' : s.lost ? 'Whoever runs the meeting has lost the connection. Nobody new can come in until they’re back.' : s.thin ? 'This month’s traffic is used up, so there are only voices.' : ''; room.says.textContent = words; room.says.hidden = !words; };
+    const line = () => { if (saying || !room) return; const s = me.s, words = !s.open ? 'The connection is gone. Trying again…' : s.lost ? 'Whoever runs the meeting has lost the connection. Nobody new can come in until they’re back.' : s.thin ? 'This month’s traffic is used up, so there are only voices.' : ''; room.says.textContent = words; room.says.hidden = !words; };
 
     function state(s) {
       me.s = s;
