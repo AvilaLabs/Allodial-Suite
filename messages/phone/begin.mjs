@@ -29,5 +29,7 @@ export async function begin({ gone = async () => {}, press, type, noKeys, screen
   await sees('it says what a hot seed is, by itself', 'This is a hot seed'); await picture('hot'); await press('Continue', 1200);
   await sees('the key opens Messages', 'Your key now opens Messages'); await sleep(1500); await picture('opens');
   await press('Open Messages', 1500);
+  // The keyboard is offered for the whole phone.
+  await press('Not now', 1500);
   return { mine, asked };
 }

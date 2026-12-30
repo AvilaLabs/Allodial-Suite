@@ -169,6 +169,10 @@ public final class MainActivity extends Activity {
             case "new-group" -> new GroupNew(this);
             case "settings" -> new Settings(this);
             case "keyboard" -> new Keyboard(this);
+            case "offer-try" -> new Offer(this);
+            case "offer-other" -> new Offer(this, Offer.OTHER);
+            case "offer-steps" -> new Offer(this, Offer.STEPS);
+            case "offer-done" -> new Offer(this, Offer.DONE);
             case "storage" -> new Storage(this, n);
             case "calls" -> new Recent(this);
             default -> null;
@@ -233,6 +237,11 @@ public final class MainActivity extends Activity {
         super.onWindowFocusChanged(has);
         board.focus(has);
         if (has && front() instanceof Keyboard k) k.fresh();
+        // Android writes down what was chosen a moment after its list has gone.
+        if (has && front() instanceof Offer o) {
+            o.fresh();
+            main.postDelayed(() -> { if (front() == o) o.fresh(); }, 500);
+        }
     }
 
     @Override protected void onStart() {
