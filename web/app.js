@@ -1376,7 +1376,7 @@ function firstStart(how, number) {
     if (r.not) return none(r.not);
     if (!r.part) return; // somebody said no
     mark = KeyMark.read(r.drawing);
-    try { await use(() => real.keys.handed(r.part), (ready) => too(ready)); } catch (e) { none(3, e.message); }
+    try { await use(() => real.keys.handed(r.part), (ready) => too(ready), true); } catch (e) { none(3, e.message); }
   }
   /** Why there was none: 1 it has none, 2 somebody wants another key here, 3 it can't be read, 4 one of the two apps is too old for the other. */
   function none(why, wrong) {
@@ -1566,15 +1566,15 @@ function firstStart(how, number) {
       h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: leaveKey }, 'Try another key'), h('button', { class: 'solid', autofocus: true, onclick: done }, 'Open Drive')));
   }
   /** `list` is the words, or what takes the key of another device or app. `made` is whether the key is new, or the page that comes then. */
-  async function use(list, made) {
+  async function use(list, made, handed) {
     let ready = false;
     starting = () => { ready = true; }; // it can be open before the words are answered
     try { await (typeof list === 'function' ? list() : real.keys.words(list)); } catch (e) { starting = done; throw e; }
     // What the other apps need can only be made as long as the words are here. Nothing here depends on it.
     if (Phone && !how && typeof list === 'string') {
       for (const app of Object.keys(Phone.both.APPS)) await real.keys.forApp(app, list).then((part) => Phone.both.keep(app, part)).catch(console.warn);
-      Phone.both.have();
     }
+    if (Phone && !how) Phone.both.have(!handed);
     fresh = null;
     Kind.is(typeof list === 'function' ? 'given' : made ? 'made' : 'typed');
     const then = made ? () => (typeof made === 'function' ? made : after)(() => ready) : typeof list === 'string' && !how ? nothing : done;
@@ -1906,7 +1906,7 @@ function follow() {
   }
   real.start({
     view: (v) => { view = v; take(); },
-    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.given = s.newer; S.kept = s.kept; S.password = s.password; S.generation = s.generation; S.number = s.number; if (s.who && s.who !== S.who) { S.who = s.who; Me.draw(); } real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(s.needs === 'new' ? null : s.needs, s.number); if (s.needs === 'sure') askWhose(s.found); },
+    state: (s) => { S.online = s.online; S.safe = s.safe; S.trouble = s.notes[0] ? s.notes[0][0].toUpperCase() + s.notes[0].slice(1) : null; S.over = s.over || s.newer; S.newer = s.newer && !s.over; S.given = s.newer; S.kept = s.kept; S.password = s.password; S.generation = s.generation; S.number = s.number; S.sharing = s.sharing; if (s.who && s.who !== S.who) { S.who = s.who; Me.draw(); } real.desktop?.follow(s.generation); S.ready || !S.trouble ? status() : render(); newKeyThere(S.over); if (S.how !== s.how) { S.how = s.how; notice(); } if (s.needs && !starting) firstStart(s.needs === 'new' ? null : s.needs, s.number); if (s.needs === 'sure') askWhose(s.found); },
     sync: (which, p) => {
       for (const id of which) {
         const f = id.sync ? id : S.files.get(id);

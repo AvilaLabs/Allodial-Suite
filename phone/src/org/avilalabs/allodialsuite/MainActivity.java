@@ -421,8 +421,11 @@ public final class MainActivity extends Activity {
                         reply(n, o -> o.put("on", false));
                     }
                 }
-                // Drive was opened with the words, so what Messages keeps for it isn't needed any more.
-                case "have" -> Ask.have(this, Kin.MESSAGES);
+                // Drive has a key. If it isn't from Messages, that one may still keep something that nobody needs any more, and so may Drive.
+                case "have" -> {
+                    Part.opened(this);
+                    if (on) Ask.have(this, Kin.MESSAGES);
+                }
                 case "forget" -> {
                     Part.forget(this);
                     reply(n, o -> o.put("on", true));

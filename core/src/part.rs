@@ -44,12 +44,18 @@ pub type OfPay = Option<Branch>;
 /// What Drive encrypts with. Its generation isn't that of the everyday branch, which is only for sharing.
 pub type OfDrive = Numbered;
 
-/// The front of a part, up to and with the everyday branch.
-fn front(seed: &[u8; 64], app: u8, wallet: u32) -> Vec<u8> {
-    let mut out = [&[VERSION][..], &keys::mark(seed), &[app, WALLETS.len() as u8]].concat();
-    for w in WALLETS.map(|w| keys::watched(seed, w)) {
+pub(crate) fn write_watches(all: &[Watched; 3]) -> Vec<u8> {
+    let mut out = vec![all.len() as u8];
+    for w in all {
         out.extend([&w.wallet.to_be_bytes()[..], &w.key, &w.chain, &w.hash_owner].concat());
     }
+    out
+}
+
+/// The front of a part, up to and with the everyday branch.
+fn front(seed: &[u8; 64], app: u8, wallet: u32) -> Vec<u8> {
+    let mut out = [&[VERSION][..], &keys::mark(seed), &[app]].concat();
+    out.extend(write_watches(&WALLETS.map(|w| keys::watched(seed, w))));
     let b = keys::first_branch(seed, wallet);
     out.extend([&[0; 4][..], &b.key, &b.chain].concat());
     out
@@ -73,25 +79,25 @@ pub fn for_drive(seed: &[u8; 64]) -> Vec<u8> {
 }
 
 /// Reads one field after the other. None if there is nothing more, or if it isn't what it should be.
-struct Fields<'a>(&'a [u8]);
+pub(crate) struct Fields<'a>(pub(crate) &'a [u8]);
 
 impl Fields<'_> {
-    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+    pub(crate) fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
         let (a, rest) = self.0.split_first_chunk()?;
         self.0 = rest;
         Some(*a)
     }
 
-    fn number(&mut self) -> Option<u32> {
+    pub(crate) fn number(&mut self) -> Option<u32> {
         self.take().map(u32::from_be_bytes)
     }
 
-    fn branch(&mut self) -> Option<Branch> {
+    pub(crate) fn branch(&mut self) -> Option<Branch> {
         let b = Branch { key: self.take()?, chain: self.take()? };
         SecretKey::from_slice(&b.key).is_ok().then_some(b)
     }
 
-    fn watches(&mut self) -> Option<[Watched; 3]> {
+    pub(crate) fn watches(&mut self) -> Option<[Watched; 3]> {
         let [count] = self.take()?;
         let mut all: Vec<Watched> = vec![];
         if count > WALLETS_MOST {

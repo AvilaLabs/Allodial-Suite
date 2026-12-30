@@ -310,7 +310,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   /** `there` is whether that app is on this phone, `can` whether there is a screen lock, `kept` whether there is a part, `choice` what somebody wants, and `people`
    *  whether both show the same people, if that can be said yet. The page can put a part there and never gets it back. */
   const both = { APPS, look: (app) => ask('both', { app }), choose: (app, choice) => ask('choose', { app, choice }), keep: (app, part) => ask('keep', { app, part }), fetch: () => ask('fetch'),
-    people: (app, on) => ask('people', { app, on }), have: () => say('have'), forget: () => ask('forget') };
+    people: (app, on) => ask('people', { app, on }), have: (on) => say('have', { on }), forget: () => ask('forget') };
   const shared = (app) => {
     const o = APPS[app], box = h('div', { class: 'conn' });
     const show = async () => {

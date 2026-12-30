@@ -220,7 +220,7 @@ function makeReal() {
   const moves = [];
   const moved = (e) => { if (moves.length < 6000) moves.push(performance.now(), e.timeStamp, e.clientX ?? 0, e.clientY ?? 0); };
   for (const what of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup']) addEventListener(what, moved, { passive: true, capture: true });
-  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords', new Uint8Array(new Float64Array(moves).buffer)), check: (w) => tell('check', w), drawing: (w) => tell('drawing', w), forApp: (app, w) => tell('forApp', [app, w]), handed: (part) => tell('handed', part), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), device: (step, value) => tell('device', [step, value]), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
+  const keys = { askApp, words: (w) => tell('words', w), newWords: () => tell('newWords', new Uint8Array(new Float64Array(moves).buffer)), check: (w) => tell('check', w), drawing: (w) => tell('drawing', w), forApp: (app, w) => tell('forApp', [app, w]), share: (w) => tell('share', w), handed: (part) => tell('handed', part), choose: (p) => tell('choose', p), password: (p) => tell('password', p), look: () => tell('try'), begin: () => tell('begin'), again: () => tell('again'), device: (step, value) => tell('device', [step, value]), leave: () => { if (desktop?.folder?.at) desktop.stop(); port.postMessage({ leave: true }); } };
 
   // ---- drafts ---------------------------------------------------------------------------------------------------
 

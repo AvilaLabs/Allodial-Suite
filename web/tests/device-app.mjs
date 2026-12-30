@@ -36,7 +36,7 @@ await live('device-app', 7466, async (w) => {
   // An answer can't be used for the other thing.
   w.check('a newer key isn’t taken from it', /isn't here yet/.test(await a.js(`real.nextKey(null).then(()=>'',(e)=>e.message)`)));
   await meet(c, a); await press(c, 'Yes, the same'); await choose(c); await w.until('the new one opens', opened(c)); await w.until('with everything, also from under the key before', async () => (await c.names()).join() === 'Mine.txt,Two.txt' && await textOf(c, 'Mine.txt') === 'under the first key' && await textOf(c, 'Two.txt') === 'under the second');
-  w.check('and knows the number of its key', await c.js(`S.number===1&&S.how==='device'`), await c.js('[S.number,S.how]')); w.check('the string at the top is the same', await c.js('Me.string') === await a.js('Me.string')); await press(a, 'Done'); await c.add([['Three.txt', '3']]); await c.safe();
+  w.check('and knows the number of its key', await c.js(`S.number===1&&S.how==='device'`), await c.js('[S.number,S.how]')); w.check('neither has anything for sharing, as the app gives nothing for that', await a.js('S.sharing') === 'none' && await c.js('S.sharing') === 'none'); w.check('the string at the top is the same', await c.js('Me.string') === await a.js('Me.string')); await press(a, 'Done'); await c.add([['Three.txt', '3']]); await c.safe();
   // the key is replaced
   await goOn(A, a, 2); await a.safe(); await w.until('the added one hears of it', () => c.js(`$('dialog h2')?.textContent==='There is a new key'`), 15000); await press(c, 'Later');
   await c.js(`Device.add()`); await is(c, 'That can’t be done now'); await c.shot('device-over'); w.check('it adds nothing before it has the new key', /Use the new key here first/.test(await says(c))); await press(c, 'Close');
@@ -73,7 +73,7 @@ await live('device-app', 7466, async (w) => {
   const kept = (p, app = 'messages') => p.js(`app.filter(m=>m.what==='keep'&&m.app==='${app}').map(m=>m.part)`), [part] = await kept(f);
   w.check('there is a part for Messages', /^03[0-9a-f]{16}0103[0-9a-f]{806}$/.test(part), part); w.check('typed words give the same one', (await kept(g)).join() === part);
   const [money] = await kept(f, 'pay'); w.check('and another one for Pay, of the same key', /^03[0-9a-f]{16}0203[0-9a-f]{872}$/.test(money) && money.slice(0, 18) === part.slice(0, 18), money);
-  w.check('Messages hears that Drive has its key', await g.js(`app.filter(m=>m.what==='have').length`) === 1);
+  w.check('Messages hears that Drive has its key', await g.js(`JSON.stringify(app.filter(m=>m.what==='have').map(m=>m.on))`) === '[true]');
   // With Messages on the phone, it has the key already. The part is made up here from the words, in the way that Allodial Key has it.
   const own = drivePart(made.join(' ')), drawing = 'c3'.repeat(16), [, m] = await hand({ there: true });
   await is(m, 'Your files, and only yours'); await m.shot('phone-shared'); await press(m, 'Use the key from Allodial Messages'); await sleep(300); await is(m, 'Your files, and only yours'); w.check('a no changes nothing', !(await m.js('S.ready')));
@@ -82,7 +82,7 @@ await live('device-app', 7466, async (w) => {
   }
   await m.js(`kin.fetch={drawing:'${drawing}',part:'00'}`); await press(m, 'Use the key from Allodial Messages'); await is(m, 'The answer of Messages can’t be read'); w.check('something else opens nothing', !(await m.js('S.ready'))); w.check('and it says what to do', /type the key from your paper once/.test(await says(m))); await press(m, 'Back');
   await m.js(`kin.fetch={drawing:'${drawing}',part:'${own}'}`); await press(m, 'Use the key from Allodial Messages'); await is(m, 'Your Allodial Key opens this too'); await sleep(900); await m.shot('phone-shared-opens'); await press(m, 'Open Drive'); await w.until('it opens Drive without any words', isOpen(m));
-  w.check('it is the same key', await m.js('Me.string') === await f.js('Me.string')); w.check('and it has no words to make a part from', (await kept(m)).length + (await kept(m, 'pay')).length === 0); w.check('so there is nothing to delete either', !(await m.js(`app.some(m=>m.what==='have')`)));
+  w.check('it is the same key', await m.js('Me.string') === await f.js('Me.string')); w.check('and it has no words to make a part from', (await kept(m)).length + (await kept(m, 'pay')).length === 0); w.check('Messages isn’t asked to delete what it has just given', await m.js(`JSON.stringify(app.filter(m=>m.what==='have').map(m=>m.on))`) === '[false]');
   await m.js(`go('computers')`); await w.until('it says that it never saw the words', () => m.js(`/There is no part for Pay\\. Drive has never seen your words/.test($('#page').textContent)`));
   const same = (x) => m.js(`[...document.querySelectorAll('#page .switchrow')].filter(b=>/Both show the same people/.test(b.textContent))${x}`), on = (is) => () => same(`[0].getAttribute('aria-checked')==='${is}'`);
   w.check('only an app that is there can show the same people', await same('.length') === 1 && await on(false)()); await same(`[0].scrollIntoView({block:'center'})`); await m.shot('phone-people');

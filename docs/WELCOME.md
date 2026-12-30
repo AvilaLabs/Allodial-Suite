@@ -516,7 +516,8 @@ know belongs to a later app and is passed over. Then comes what only this app ge
 All of these are of generation 0. The words, the entropy and the root are never in a part. What it can do is on the page where you allow it, for all apps in
 `handover/…/Allow.java`. No part may allow more than that page says, so the page changes first. The bytes are in `core/src/part.rs`.
 
-Drive doesn't use its everyday branch yet, and there is no app for Pay. They are in the parts now because nobody could add them later without the words.
+Drive keeps its everyday branch and the watch-only keys in its notes and doesn't use them yet, and there is no app for Pay. They are in the parts now because
+nobody could add them later without the words.
 
 The steps under an owner key aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can work out
 the private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record. Every
@@ -526,8 +527,8 @@ leads further up, into another branch, or to the savings.
 The part lies in the storage of the app, sealed with ChaCha20-Poly1305. The key for that takes a secret in Android's key store that only works after your
 fingerprint or your screen lock. The app makes this secret, uses it once and puts it there, so you aren't asked for anything while you make your key.
 Without a screen lock no part is kept, and the second app asks for the paper. The page of Drive can put a part there and can't read it back. Each part has a
-file and a secret of its own, named after the app it's for. It is deleted after it was handed over, if you turn it off in the settings, if that app was
-opened with the words, or if the app that keeps it forgets its key.
+file and a secret of its own, named after the app it's for. It is deleted after it was handed over, if you turn it off in the settings, if that app has
+its key from somewhere else by then, or if the app that keeps it forgets its key.
 
 Drive keeps a part for Messages and one for Pay. Messages keeps one for Drive and one for Pay. A new app asks Drive first and then Messages, and then you type
 the words. An app that was opened with a part has never seen the words. So it can't make parts for others, and it says so.
@@ -586,14 +587,15 @@ Two more things go the same way, by starting the same activity, and the same che
 | What is asked | What goes with it | What comes back |
 |---|---|---|
 | Whether both show the same people | the mark of the key | yes or no |
-| That the part for the one who asks is deleted | nothing | nothing. The parts for other apps stay |
+| That the part for the one who asks is deleted | nothing | whether the other app has a key too. The parts for other apps stay |
 
 **The same people.** The page that hands over a part has a switch, "Both show the same people". An app that has its key already asks for this alone, from its
 settings. If the two marks differ, the page says that the other app has another key, and nothing is joined. Each app notes the yes for itself, and only what
 both have noted counts. So you can turn it off in either app, at once and without the other. What the other app has by then stays there. The switch is only
 in builds for tests until there is something that goes from one app to the other.
 
-**An app that was opened with the words** tells the other one to delete what it keeps for it. Nothing relies on this.
+**An app that got its key in another way**, from the words or from another device, tells the other one to delete what it keeps for it. If the other one has a
+key too, the app that asks also deletes what it keeps for that one. So once both have a key, neither keeps a part for the other. Nothing relies on this.
 
 Android's own permissions between apps of one maker look simpler. Its documentation advises checking the certificate instead, because an app that was
 installed earlier can define the same permission first [6]. A link with a scheme of its own, such as `allodial://`, is out as well, since any app can claim

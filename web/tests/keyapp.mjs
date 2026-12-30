@@ -4,7 +4,8 @@ import { createCipheriv, createECDH, createHash, createHmac } from 'node:crypto'
 const sha = (...b) => { const h = createHash('sha256'); b.forEach((x) => h.update(x)); return h.digest(); };
 const th = (tag, ...b) => sha(sha(tag), sha(tag), ...b);
 export const NAME = 'program:allodial-suite';
-export const everyday = (who, g) => createHmac('sha256', who).update(String(g)).digest();
+/** `who` is a name, or gives the keys itself. */
+export const everyday = (who, g) => typeof who === 'function' ? who(g) : createHmac('sha256', who).update(String(g)).digest();
 /** What the app would send back. `more` are other keys with the newest number, from before a seed was added. `given` is what it gave
  *  before, which it always gives again and adds to. */
 export function answer(who, url, newest, more = [], given = []) {

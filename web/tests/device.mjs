@@ -8,22 +8,22 @@ await live('device', 7464, async (w) => {
   const A = await w.browser(), a = await window(A); await own(a);
   await a.add([['Plan.txt', 'from the laptop'], ['Second.txt', '2']]); await a.safe();
   const B = await w.browser(), b = await window(B); const first = await begin(b); await count(B); await b.shot('device-new-1');
-  w.check('the first code is a version and a point', first.length === 34 && first[0] === 0 && [2, 3].includes(first[1]), first);
+  w.check('the first code is a version and a point', first.length === 34 && first[0] === 1 && [2, 3].includes(first[1]), first);
   // the open one asks for its password first
   await add(a, null); await is(a, 'Add a device'); await w.until('it asks for the password', () => a.js(`!!$('dialog.device-box .secret')`)); await a.shot('device-old-password');
   await fill(a, 'four quiet hedgehog'); await press(a, 'Continue'); await w.until('a wrong one doesn’t do', async () => /isn't the password/.test(await hint(a)));
   for (const [step, value] of [['look', first], ['give', []]]) w.check(`nor is there a way around it with ${step}`, /took too long or was used|Start again/.test(await a.js(`real.keys.device('${step}',Uint8Array.from(${JSON.stringify(value)})).then(()=>'',(e)=>e.message)`)));
   await fill(a, 'four quiet hedgehogs'); await press(a, 'Continue'); await is(a, 'Read the code on the new device'); await a.shot('device-old-1');
   // codes that aren't one
-  const off = [0, 2, ...Array(31).fill(0), 5];
-  for (const [what, bytes, re] of [['something else', [1, 2, 3], /isn’t a code for signing in/], ['a link', [...Buffer.from('https://example.org/')], /isn’t a code/], ['a cut one', first.slice(0, 33), /isn’t a code/], ['one that is no point', off, /isn’t a code/], ['another version', [1, ...first.slice(1)], /another version/]]) await says(a, bytes, re), w.check(`${what} changes nothing`, await title(a) === 'Read the code on the new device');
+  const off = [1, 2, ...Array(31).fill(0), 5];
+  for (const [what, bytes, re] of [['something else', [1, 2, 3], /isn’t a code for signing in/], ['a link', [...Buffer.from('https://example.org/')], /isn’t a code/], ['a cut one', first.slice(0, 33), /isn’t a code/], ['one that is no point', off, /isn’t a code/], ['another version', [0, ...first.slice(1)], /another version/]]) await says(a, bytes, re), w.check(`${what} changes nothing`, await title(a) === 'Read the code on the new device');
   // the letters differ
   await see(a, first); await is(a, 'Do both show the same letters?'); await a.shot('device-old-2');
   w.check('they are those of the new one', await letters(a) === await letters(b), [await letters(a), await letters(b)]); w.check('and nothing else is shown yet', await shown(a) === null);
   await press(a, 'No'); await is(a, 'No device was added'); w.check('not after a no either', await shown(a) === null); w.check('and the worker forgot it', /Start again/.test(await a.js(`real.keys.device('give').then(()=>'',(e)=>e.message)`))); await a.shot('device-old-no');
   await press(a, 'Start again'); await w.until('it asks for the password again', () => a.js(`!!$('dialog.device-box .secret')`)); await fill(a, 'four quiet hedgehogs'); await press(a, 'Continue'); await is(a, 'Read the code on the new device');
   await see(a, first); await is(a, 'Do both show the same letters?'); await press(a, 'Yes, the same'); await is(a, 'Show this to the new device'); await a.shot('device-old-3');
-  const second = await shown(a); w.check('the second code has its size', second.length > 86 && second.length <= 126, second.length);
+  const second = await shown(a); w.check('the second code has its size', second[0] === 1 && second.length > 154 && second.length <= 192, second.length);
   // the new one reads
   await press(b, 'Read its code'); await is(b, 'Read the code on the other one'); await b.shot('device-new-2');
   const spoiled = [...second]; spoiled[60] ^= 1;
@@ -41,6 +41,7 @@ await live('device', 7464, async (w) => {
   await choose(b, 'another good password'); await w.until('it is open', opened(b));
   await w.until('with the same files', async () => (await b.names()).join() === 'Plan.txt,Second.txt'); w.check('and what is in them', await textOf(b, 'Plan.txt') === 'from the laptop'); await b.shot('device-new-open');
   w.check('it is the same Drive', await b.js('Me.string') === await a.js('Me.string') && (await b.js(`$('.low p').textContent`)).startsWith('An early version'));
+  w.check('and both have the same for sharing', await a.js('S.sharing') === 'ready' && await b.js('S.sharing') === 'ready', [await a.js('S.sharing'), await b.js('S.sharing')]);
   // both ways
   await press(a, 'Done'); await b.add([['Third.txt', 'from the phone']]); await b.safe(); await a.js(`go('files')`); await w.until('the first one sees what the new one adds', async () => (await a.names()).length === 3 && await textOf(a, 'Third.txt') === 'from the phone');
   // the next start, and this one can add a device itself

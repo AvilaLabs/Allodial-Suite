@@ -3,9 +3,11 @@
 //! It knows nothing about folders. `drive` puts one on top of it, and `web` a browser, which has none.
 
 use crate::crypto::{self, sha256, th, Key, Lane, Proof, Seal, BLOCK, PIECE_ROOM};
+use crate::device::wipe;
 use crate::host::{By, Have, Host, Name, Put, LEAVING, NUMBERS};
 use crate::keys::drawn;
 use crate::model::*;
+use crate::share::{self, Sharing};
 use crate::stream::{record, Incoming, Message, Seen, APART, HEAD};
 use crate::wire::{Reader, Writer};
 use crate::{Fail, Result};
@@ -84,17 +86,20 @@ pub trait Keep: Send {
     fn load(&self, name: &str) -> Result<Vec<u8>>;
     /// Notes which key is in use, which is the last one, without the key itself. The ones from before are sealed under it.
     fn keys(&mut self, roots: &[Key]) -> Result<()> {
-        self.save("key", &note_keys(roots))
+        self.save("key", &note_keys(roots, None))
     }
 }
 
 /// What the notes are written as. Until the first release this program reads no others.
-const NOTES: &[u8; 8] = b"notes 3\n";
+const NOTES: &[u8; 8] = b"notes 4\n";
 
-/// What the notes say about the keys. Only somebody who has the last one gets anything out of it.
-pub fn note_keys(roots: &[Key]) -> Vec<u8> {
+/// What the notes say about the keys, and what Drive has for sharing. Only somebody who has the last key gets anything out of it.
+///
+/// Sealed are how many keys there were before (4), these keys (32 each), and the rest as `share` writes it.
+pub fn note_keys(roots: &[Key], sharing: Option<&Sharing>) -> Vec<u8> {
     let (last, before) = roots.split_last().expect("there is always one in use");
-    let sealed = crypto::seal_salted(&th("allodial-suite/v0/keys-before", &[last]), &before.concat());
+    let plain = [&(before.len() as u32).to_be_bytes()[..], &before.concat(), &share::write(sharing)].concat();
+    let sealed = crypto::seal_salted(&th("allodial-suite/v0/keys-before", &[last]), &plain);
     [&NOTES[..], &th("allodial-suite/v0/key-in-use", &[last]), &sealed].concat()
 }
 
@@ -108,12 +113,14 @@ pub fn is_readable(note: &[u8]) -> bool {
     note.starts_with(NOTES)
 }
 
-/// All the keys that are needed with these notes, if the one in use is among those that somebody has.
-pub fn known_keys(have: &[Key], note: &[u8]) -> Option<Vec<Key>> {
+/// All the keys that are needed with these notes, if the one in use is among those that somebody has, and what there is for sharing.
+pub fn known_keys(have: &[Key], note: &[u8]) -> Option<(Vec<Key>, Option<Sharing>)> {
     let (name, sealed) = note.strip_prefix(NOTES)?.split_at_checked(32)?;
     let last = have.iter().find(|k| th("allodial-suite/v0/key-in-use", &[*k]) == *name)?;
-    let before = crypto::open_salted(&th("allodial-suite/v0/keys-before", &[last]), sealed)?;
-    Some([before.as_chunks::<32>().0, &[*last]].concat())
+    let plain = crypto::open_salted(&th("allodial-suite/v0/keys-before", &[last]), sealed)?;
+    let (count, rest) = plain.split_first_chunk()?;
+    let (before, sharing) = rest.split_at_checked((u32::from_be_bytes(*count) as usize).checked_mul(32)?)?;
+    Some(([before.as_chunks::<32>().0, &[*last]].concat(), share::read(sharing)?))
 }
 
 pub struct Rows {
@@ -264,7 +271,7 @@ impl Rows {
             n => Found::Files(n),
         };
         // A thief who gets this computer must not get the keys that come next.
-        rows.roots.truncate(rows.generation as usize + 1);
+        rows.forget_later();
         rows.keep.keys(&rows.roots)?;
         Ok((rows, found))
     }
@@ -285,7 +292,7 @@ impl Rows {
                     .into(),
             ));
         }
-        let roots = known_keys(have, &note).ok_or_else(other)?;
+        let roots = known_keys(have, &note).ok_or_else(other)?.0;
         let mut rows = Rows::blank(keep, roots, out);
         let bytes = rows.keep.entries()?;
         let (events, good) = read_journal(&bytes);
@@ -424,6 +431,13 @@ impl Rows {
     /// Which of the computers with this key it is.
     pub fn number(&self) -> u8 {
         self.computer
+    }
+
+    /// Keys that come after the one in use have no business in memory. Cutting them off alone would leave them in the room behind the list.
+    fn forget_later(&mut self) {
+        let n = self.generation as usize + 1;
+        self.roots.iter_mut().skip(n).for_each(|k| wipe(k));
+        self.roots.truncate(n);
     }
 
     /// The keys so far. The last one is in use.
@@ -1762,7 +1776,7 @@ impl Rows {
         let row = (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number, self.base);
         let lanes = (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone());
         let blocks = (self.read.clone(), self.settled_read.clone());
-        self.roots.truncate(self.generation as usize + 1);
+        self.forget_later();
         let moved = self.cross_over(new, &mine.3, read);
         match moved {
             Ok((computer, base, remover)) => self.begin(computer, base, remover),

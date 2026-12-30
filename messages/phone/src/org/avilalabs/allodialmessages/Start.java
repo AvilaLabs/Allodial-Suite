@@ -971,7 +971,8 @@ final class Start extends Page {
             on.fresh(s);
             if (r.n > 0) on.push(new Person(on, r.n));
             on.keep("kind", from ? "given" : made ? "made" : "typed");
-            // Drive may still keep something for this app, which nobody needs any more.
+            Part.opened(on);
+            // Drive may still keep something for this app, or this one for Drive, and nobody needs that any more.
             if (!from) Ask.have(on, Kin.DRIVE);
             if (made || from) on.push(new Opened(on, of, r.wrong, from));
             else if (r.wrong != null) on.tell(r.wrong);

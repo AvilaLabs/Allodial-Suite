@@ -34,6 +34,8 @@ public final class Ask extends Activity {
     private static Intent more;
     /** The secret of this one question and its point, if it's about a part. */
     private static byte[] question;
+    /** Whether it only says that this app has a key. */
+    private static boolean had;
 
     /** Whether the other app is on this phone and from the same maker. */
     public static boolean can(Activity from, String who) { return Kin.is(from, who); }
@@ -58,9 +60,10 @@ public final class Ask extends Activity {
         else begin(from, who, new Intent().putExtra("people", mark), only(then));
     }
 
-    /** This app was opened with the words, so the other one can delete what it keeps for it. */
+    /** This app has a key, so the other one can delete what it keeps for it. If that one has a key too, this app does the same. */
     public static void have(Activity from, String who) {
-        if (Kin.is(from, who)) begin(from, who, new Intent().putExtra("have", true), only(why -> { }));
+        if (!Kin.is(from, who)) return;
+        begin(from, who, new Intent().putExtra("have", true), only(why -> { if (why == YES) Part.drop(from, who); }));
     }
 
     private static Then only(IntConsumer then) {
@@ -76,6 +79,7 @@ public final class Ask extends Activity {
         Ask.who = who;
         Ask.more = more;
         Ask.then = then;
+        had = more.hasExtra("have");
         from.startActivity(new Intent(from, Ask.class).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
     }
 
@@ -116,7 +120,7 @@ public final class Ask extends Activity {
         // It is looked at again who that was, as the other app can have been replaced meanwhile.
         boolean ours = Kin.is(this, who), same = false;
         if (question == null) {
-            if (ours) Same.set(this, who, true);
+            if (ours && !had) Same.set(this, who, true);
             end(ours ? YES : WRONG);
             return;
         }

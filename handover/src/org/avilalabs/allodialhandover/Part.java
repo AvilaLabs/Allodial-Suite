@@ -51,6 +51,11 @@ public final class Part {
 
     public static boolean is(Context c, String app) { return file(c, app).length() > LONG; }
 
+    /** Notes that this app has a key, so that others don't go on keeping a part for it. */
+    public static void opened(Context c) { notes(c).edit().putBoolean("opened", true).commit(); }
+
+    static boolean isOpen(Context c) { return notes(c).getBoolean("opened", false); }
+
     /** This app forgets its key, and with it everything that came from the key. */
     public static void forget(Context c) {
         for (String app : Kin.ALL) drop(c, app);

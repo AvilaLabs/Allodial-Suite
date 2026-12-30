@@ -188,9 +188,13 @@ fn branch(seed: &[u8; 64], path: &[u32]) -> Branch {
     Branch { key: key.secret_bytes(), chain }
 }
 
-/// Generation 0 of the everyday keys of a wallet. Every step above and below is hardened.
+/// The everyday keys of a wallet in one generation. Every step above and below is hardened.
+pub(crate) fn everyday_branch(seed: &[u8; 64], wallet: u32, generation: u32) -> Branch {
+    branch(seed, &[PURPOSE, wallet, 1, generation])
+}
+
 pub(crate) fn first_branch(seed: &[u8; 64], wallet: u32) -> Branch {
-    branch(seed, &[PURPOSE, wallet, 1, 0])
+    everyday_branch(seed, wallet, 0)
 }
 
 /// The first account of Pay, for test coins (BIP86). An app that was opened with typed words uses the ones after it.

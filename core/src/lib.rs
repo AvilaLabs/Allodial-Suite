@@ -15,6 +15,7 @@ pub mod letters;
 pub mod model;
 pub mod part;
 pub mod rows;
+pub mod share;
 pub mod stream;
 pub mod tunnel;
 pub mod web;

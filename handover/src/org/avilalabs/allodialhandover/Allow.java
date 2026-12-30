@@ -74,8 +74,9 @@ public abstract class Allow extends Activity {
         }
         if (version != Ask.VERSION) end(UPDATE);
         else if (have) {
-            // It was opened with the words, so nobody needs what is kept for it.
+            // It has a key, so nobody needs what is kept for it. If this app has one too, the same goes for what is kept there.
             Part.drop(this, who);
+            if (Part.isOpen(this)) setResult(RESULT_OK);
             finish();
         } else if (question != null && question.length == 33) part(theirs != null);
         else if (question == null && theirs != null && theirs.length == 8) people(theirs);

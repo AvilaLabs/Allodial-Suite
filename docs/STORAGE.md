@@ -100,12 +100,14 @@ point takes the 33 bytes of its compressed form, and numbers have their highest 
 
 - **The new device** makes a secret `t` and its point `T = t*G`, for this one time. It asks the random source for 32 bytes twice, `r1` and `r2`, checks
   them as it does for new words, and takes `t = TH("allodial-suite/v0/device-secret", r1 || r2)`.
-- **The first code** has 34 bytes, the version `00` and then `T`.
+- **The first code** has 34 bytes, the version `01` and then `T`.
 - **The open device** refuses the code if its length or version is another one, or if `T` isn't a point on the curve. It makes `e` and `E = e*G` in the same way. It works out
   `S = SHA256(e*T)`, with `e*T` as a compressed point, and `k = TH("allodial-suite/v0/device", S || T || E)`.
-- **The second code** has 86 to 126 bytes, the version `00`, then `E`, then what ChaCha20-Poly1305 gives under `k`, with a nonce of 12 zero bytes and no
-  further data. Encrypted are the number of the key in 4 bytes, the key that Drive uses now in 32, and the name of the open device in UTF-8. The name
-  is cut to 40 bytes at most, and never inside a character. The last 16 bytes are the tag.
+- **The second code** has 154 to 192 bytes, the version `01`, then `E`, then what ChaCha20-Poly1305 gives under `k`, with a nonce of 12 zero bytes and no
+  further data. Encrypted are the number of the key in 4 bytes, the key that Drive uses now in 32, what Drive has for sharing in 68, and the name of the
+  open device in UTF-8. The 68 bytes are the generation in 4, and a private key and a chain code of 32 each. They are all zero if there is nothing for
+  sharing. The name is cut to 38 bytes at most, and never inside a character. The last 16 bytes are the tag. With error correction at level L, 192 bytes
+  just fit into a code of 49 by 49 cells.
 - **The new device** works out the same `k` from `S = SHA256(t*E)` and opens it.
 - **The letters** are the first 5 bytes of PBKDF2 with HMAC-SHA512 and 2^18 rounds, 5 bits to a letter, highest bits first, in the alphabet of Bitcoin's
   addresses, `qpzry9x8gf2tvdw0s3jn54khce6mua7l`. For the first code, the password is its 34 bytes and the salt is `allodial-suite/v0/device-code-1`. For the
@@ -284,12 +286,23 @@ file that you had in the folder there already when it heard of it, as in two cop
 hasn't followed yet says so, and calls nothing safe. As soon as it knows, it keeps what you change on it to itself, since the thief could read it under
 the old key. It is sent under the new one.
 
+A thief who finds Drive open on the page doesn't find a later key in the memory of its engine either. If you type the words, the engine works out the later
+keys for a moment and wipes them as soon as it has the one it uses. Only a later key that the Allodial Key app gave stays there until Drive goes on with
+it. The page can't wipe what the browser itself remembers of the words that you typed.
+
 After that the thief hears nothing new and nobody listens to them. What they could read before, they can still read. So can they read what another of
 your computers sends in the seconds before it hears of the new key.
 
 It asks for your words, or for the key that the Allodial Key app has after you replaced the everyday key there. Either way the key in use has to come along, or Drive refuses the new one. The app gives the keys it gave before each time, so that
 is nearly always so. If your other computers went on with a key from in between, Drive asks the app for those too. It can also be that another computer
 isn't done yet, or that it has another key with the same number as one of yours. Drive says so, lets you look again, and only then asks for more keys.
+
+**What Drive shares with changes too.** Sharing isn't built yet, but Drive keeps what it takes from the first day, since only the words lead to it. This is a
+branch of keys with a generation of its own, in the same sealed note as the keys. The stolen computer has it as well, so it has to change with the key.
+Its generation then becomes the number of the new key, and every computer with the words comes to the same one by itself. If you type the words, Drive
+changes both at once. The Allodial Key app doesn't give this branch yet. Then Drive notes that the second step is still to be done, and does it when
+you type the words the next time. Until then nothing may be shared with the old one. A Drive that was only ever opened with the app has no branch,
+and it takes the words once.
 
 It can stop at any point, because the connection goes or the computer does. Until everything is written down the old key opens Drive, and after that the new
 one does. The tests stop it after each single step.
@@ -410,7 +423,8 @@ Allodial Key's repository in `ALLODIAL_KEY`, it and `web/tests` also open Drive 
 For signing in with another device, `core/src/device.rs` tries every value of every byte in both codes, codes that are cut or too long, a point that isn't on
 the curve, and a code for somebody else. `web/tests/device.mjs` and the three beside it paint what one browser shows in front of the camera of another, where it is
 filmed and read as always. They also read the codes from pictures of the whole screen, light and dark. They say no on each side, close it in the middle, let the time run out, and then look for the secrets in the memory of the engine, in the notes and in what the page was told. One of them has the page as a phone shows it. No real camera
-and no real phone is used there.
+and no real phone is used there. `web/tests/sharing.mjs` locks a computer out with the words and with the app, finishes the second step, and looks for later
+keys in the memory of the engine.
 
 No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
 

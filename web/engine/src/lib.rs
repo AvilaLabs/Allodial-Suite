@@ -3,6 +3,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -12,10 +13,49 @@ use suite_core::device;
 use suite_core::keys::Numbered;
 use suite_core::model::{FileData, Id};
 use suite_core::rows::{hex, in_use, is_readable, known_keys, note_keys, Keep, Outside};
+use suite_core::share::{self, Offer, Sharing};
 use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, part, Fail, Result};
 use suite_host::{read_piece, refusal, Ask, Carry, Far};
+
+/// Keys are copied from one list to the next, and no list wipes itself when it goes. So everything small is wiped as it is given back. No key is
+/// ever in a larger block, and wiping those would only take time.
+struct Wiping;
+
+const SMALL: usize = 4096;
+
+unsafe impl GlobalAlloc for Wiping {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        unsafe {
+            if layout.size() <= SMALL {
+                device::wipe(std::slice::from_raw_parts_mut(at, layout.size()));
+            }
+            System.dealloc(at, layout)
+        }
+    }
+
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        unsafe {
+            if layout.size() > SMALL {
+                return System.realloc(at, layout, size);
+            }
+            let new = System.alloc(Layout::from_size_align_unchecked(size, layout.align()));
+            if !new.is_null() {
+                std::ptr::copy_nonoverlapping(at, new, layout.size().min(size));
+                self.dealloc(at, layout);
+            }
+            new
+        }
+    }
+}
+
+#[global_allocator]
+static MEMORY: Wiping = Wiping;
 
 /// The words everybody knows, for looking around.
 const TEST_WORDS: &str =
@@ -83,6 +123,9 @@ struct Notes {
     root: Numbered,
     /// Every root that was given, to know their numbers.
     given: Vec<Numbered>,
+    /// What Drive has for sharing, and what was given for it. That goes once it is open or has the new key.
+    sharing: Option<Sharing>,
+    offer: Offer,
     entries: Vec<Vec<u8>>,
     small: BTreeMap<String, Vec<u8>>,
     todo: Vec<Write>,
@@ -123,6 +166,22 @@ fn over_notes(root: &Key) -> Key {
 impl Notes {
     fn seal(&self, place: &[u8], plain: &[u8]) -> Vec<u8> {
         seal_under(&self.key, place, plain)
+    }
+
+    /// What there is for sharing comes from what was given last. It is in the same note as the keys, so both are written at once or neither is.
+    fn note(&mut self, roots: &[Key], moved: bool) {
+        self.sharing = share::after(self.sharing.as_ref(), &self.offer, self.root.0, moved);
+        let note = note_keys(roots, self.sharing.as_ref());
+        if self.small.insert("key".into(), note.clone()).as_ref() != Some(&note) {
+            self.todo.push(Write::Small("key".into(), note));
+        }
+    }
+
+    /// Whatever could lead to a later key. A thief who comes now must not find it.
+    fn forget(&mut self) {
+        self.given.iter_mut().for_each(|g| device::wipe(&mut g.1));
+        self.given.clear();
+        self.offer = Offer::default();
     }
 
     /// What it takes to get in the next time. All of it is written at once.
@@ -183,11 +242,11 @@ impl Keep for Shared {
 
     fn keys(&mut self, roots: &[Key]) -> Result<()> {
         let mut n = self.0.lock().expect("one thread");
-        let (root, note) = (*roots.last().expect("there is always one in use"), note_keys(roots));
+        let root = *roots.last().expect("there is always one in use");
         let number = n.given.iter().find(|g| g.1 == root).map_or(n.root.0, |g| g.0);
+        let moved = n.small.contains_key("key") && n.root.1 != root;
         n.root = (number, root);
-        n.small.insert("key".into(), note.clone());
-        n.todo.push(Write::Small("key".into(), note));
+        n.note(roots, moved);
         n.way_in();
         Ok(())
     }
@@ -220,6 +279,21 @@ enum How {
 
 const HOW: [(How, &str); 4] = [(How::Words, "words"), (How::App, "app"), (How::Try, "try"), (How::Device, "device")];
 
+/// What somebody gave.
+struct Got {
+    how: How,
+    /// The oldest first.
+    keys: Vec<Numbered>,
+    /// What came with them for sharing.
+    offer: Offer,
+}
+
+impl Drop for Got {
+    fn drop(&mut self) {
+        self.keys.iter_mut().for_each(|k| device::wipe(&mut k.1));
+    }
+}
+
 /// Signing in on one device with another. Which half of this is used depends on which of the two this one is. Nothing in here is
 /// ever written down, and the page only gets the codes and their letters.
 #[derive(Default)]
@@ -228,20 +302,12 @@ struct Signing {
     until: f64,
     /// On the new device, what opens the second code. It is gone once that has happened.
     new: Option<device::New>,
-    /// The key from that code and what the old device is called, and whether somebody has said that the letters are the same.
-    brought: Option<(Numbered, String, bool)>,
+    /// What was in that code and what the old device is called, and whether somebody has said that the letters are the same.
+    brought: Option<(device::Given, String, bool)>,
     /// On the old device, somebody has shown that they can open Drive here.
     may: bool,
     /// The new device, once its code was read.
     to: Option<device::Point>,
-}
-
-impl Drop for Signing {
-    fn drop(&mut self) {
-        if let Some(((_, key), ..)) = &mut self.brought {
-            device::wipe(key);
-        }
-    }
 }
 
 /// How long a code counts, and how long a key that came waits for somebody to choose a password.
@@ -250,11 +316,10 @@ const LONG: f64 = 600.0;
 
 #[derive(Default)]
 struct Engine {
-    /// What somebody gave to open it, or to go on after a computer was stolen, the oldest first. It is only kept in
-    /// memory.
-    given: Option<(How, Vec<Numbered>)>,
+    /// What somebody gave to open it, or to go on after a computer was stolen. It is only kept in memory.
+    given: Option<Got>,
     /// The same, while somebody still has to say that it is right.
-    offered: Option<(How, Vec<Numbered>)>,
+    offered: Option<Got>,
     /// There are notes, and this is what they say about the key. It has to be given first.
     locked: Option<(How, u32, Vec<u8>)>,
     /// Opens the answer of the Allodial Key app. The second says that it is only asked to show that somebody may add a device.
@@ -307,11 +372,12 @@ impl Engine {
                 let web = self.web()?;
                 let (mark, who, over, s) = (web.mark(), web.who(), web.state().over, web.status().clone());
                 let generation = web.generation();
+                let sharing = self.sharing()?;
                 let new = self.seen.replace(mark) != Some(mark);
                 let notes: Vec<String> = s.notes.iter().map(|n| text(n)).collect();
                 let notes = notes.join(",");
                 let (online, safe) = (s.online, s.safe);
-                format!("{{\"new\":{new},\"over\":{over},\"newer\":{newer},\"generation\":{generation},\"number\":{number},\"who\":\"{who}\",\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
+                format!("{{\"new\":{new},\"over\":{over},\"newer\":{newer},\"generation\":{generation},\"number\":{number},\"sharing\":\"{sharing}\",\"who\":\"{who}\",\"online\":{online},\"safe\":{safe},\"notes\":[{notes}]}}")
                     .into()
             }
             2 => self.web()?.beat()?.to_string().into(),
@@ -366,17 +432,19 @@ impl Engine {
                 let what = r.byte().ok_or_else(odd)?;
                 let back_to = if what > 0 { Some(r.num().ok_or_else(odd)?) } else { None };
                 if self.how == Some(How::Try) {
-                    self.given = Some((How::Try, Self::from_words(TEST_WORDS)?));
+                    self.given = Some(Self::from_words(How::Try, TEST_WORDS)?);
                 }
                 let mut more = what != 2;
                 while more {
                     let mut roots = self.later().ok_or_else(|| Fail::Disk("the new key isn't here yet".into()))?;
-                    let app = self.given.as_ref().is_some_and(|g| g.0 == How::App);
+                    let app = self.given.as_ref().is_some_and(|g| g.how == How::App);
                     if !app {
                         roots.truncate(2); // words lead to every key there will ever be, so it is one at a time
                     }
                     if let (Some(n), Some(g)) = (&self.notes, &self.given) {
-                        n.0.lock().expect("one thread").given.extend(&g.1);
+                        let mut n = n.0.lock().expect("one thread");
+                        n.given.extend(&g.keys);
+                        n.offer = g.offer.clone();
                     }
                     let web = self.web()?;
                     web.next_key(&roots)?;
@@ -384,7 +452,9 @@ impl Engine {
                     more = if app { self.later().is_some() } else { web.state().over };
                 }
                 self.given = None; // so that a thief doesn't find the keys that come after this one
-                                   // The key is changed by now, whatever comes of the files.
+                self.notes()?.forget();
+                device::scrub();
+                // The key is changed by now, whatever comes of the files.
                 match back_to.map_or(Ok(0), |when| self.web()?.go_back(when)) {
                     Ok(n) => n.to_string().into(),
                     Err(Fail::Crash) => return Err(Fail::Crash),
@@ -436,7 +506,7 @@ impl Engine {
             21 => {
                 // Whether these words do, before anything goes on with them.
                 let words = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
-                self.judge(How::Words, &Self::from_words(&words)?)?;
+                self.judge(How::Words, &Self::keys_of(&words)?)?;
                 vec![]
             }
             // What is being written is also kept by the page, sealed under the key of the notes. First it is cut into pieces, of which
@@ -478,7 +548,31 @@ impl Engine {
                 device::scrub();
                 part
             }
+            35 => {
+                // The words again, so that Drive has what it takes for sharing. That is the second step of a lock-out, if the app gave
+                // the new key, or the first time for a Drive that was opened with the app.
+                let words = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
+                let got = Self::from_words(How::Words, &words)?;
+                self.judge(got.how, &got.keys)?;
+                let roots = self.web()?.roots().to_vec();
+                let mut n = self.notes()?;
+                n.offer = got.offer.clone();
+                n.note(&roots, false);
+                n.forget();
+                drop(n);
+                device::scrub();
+                format!("\"{}\"", self.sharing()?).into()
+            }
             _ => return Err(odd()),
+        })
+    }
+
+    /// `none`, or `ready`, or `behind` if the key is a new one and what Drive shares with is still from before.
+    fn sharing(&self) -> Result<&'static str> {
+        Ok(match &self.notes()?.sharing {
+            None => "none",
+            Some(s) if s.done => "ready",
+            Some(_) => "behind",
         })
     }
 
@@ -508,9 +602,9 @@ impl Engine {
             26 => {
                 // A code that doesn't do leaves everything as it is, so the camera can go on looking.
                 let new = s.new.as_ref().ok_or_else(over)?;
-                let (key, name) = new.open(r.0).map_err(no)?;
+                let (given, name) = new.open(r.0).map_err(no)?;
                 let letters = device::letters_two(&new.point(), r.0);
-                (s.until, s.new, s.brought) = (now + SHORT, None, Some((key, name, false)));
+                (s.until, s.new, s.brought) = (now + SHORT, None, Some((given, name, false)));
                 letters.into()
             }
             27 => {
@@ -525,8 +619,9 @@ impl Engine {
                         "This device already has a Drive. It can’t join another one yet, and nothing was changed.",
                     ));
                 }
-                let key = s.brought.as_ref().filter(|b| b.2).ok_or_else(over)?.0;
-                self.given = Some((How::Device, vec![key]));
+                let given = &s.brought.as_ref().filter(|b| b.2).ok_or_else(over)?.0;
+                let offer = Offer::from_device(given.branch.clone());
+                self.given = Some(Got { how: How::Device, keys: vec![given.key], offer });
                 self.signing = Signing::default();
                 vec![]
             }
@@ -576,8 +671,10 @@ impl Engine {
                     return Err(no("There is a new key, and it isn’t here yet. Use the new key here first, and then add the device."));
                 }
                 let key = (self.number(), *self.web()?.roots().last().expect("there is always one in use"));
+                let branch = self.notes()?.sharing.as_ref().map(|s| (s.generation, s.branch.clone()));
                 let random = |b: &mut [u8]| unsafe { random(b.as_mut_ptr(), b.len()) };
-                let code = device::answer(&to, &key, &self.name, random).map_err(Fail::Disk)?;
+                let given = device::Given { key, branch };
+                let code = device::answer(&to, &given, &self.name, random).map_err(Fail::Disk)?;
                 self.answered.push(to);
                 let letters = device::letters_two(&to, &code);
                 [&code[..], letters.as_bytes()].concat()
@@ -614,8 +711,13 @@ impl Engine {
         Ok(root)
     }
 
-    fn from_words(words: &str) -> Result<Vec<Numbered>> {
+    fn keys_of(words: &str) -> Result<Vec<Numbered>> {
         keys::from_words(words, GENERATIONS - 1).map_err(Fail::Disk)
+    }
+
+    fn from_words(how: How, words: &str) -> Result<Got> {
+        let offer = Offer::from_words(words, GENERATIONS - 1).map_err(Fail::Disk)?;
+        Ok(Got { how, keys: Self::keys_of(words)?, offer })
     }
 
     /// Whether the app gave a later key already. If another computer has gone on, it has to be the one that took.
@@ -636,7 +738,7 @@ impl Engine {
 
     /// The key in use and those that come after it, if any of them are here.
     fn later(&self) -> Option<Vec<Key>> {
-        self.after(&self.given.as_ref()?.1)
+        self.after(&self.given.as_ref()?.keys)
     }
 
     fn after(&self, given: &[Numbered]) -> Option<Vec<Key>> {
@@ -657,10 +759,11 @@ impl Engine {
     ///
     /// Beside that it says which numbers there is no key for, and those there is one for that came since the one in use.
     fn give(&mut self, r: &mut Reader) -> Result<String> {
-        let (how, keys) = match r.byte().ok_or_else(odd)? {
+        let plain = |how, keys| Got { how, keys, offer: Offer::default() };
+        let got = match r.byte().ok_or_else(odd)? {
             0 => {
                 let words = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
-                (How::Words, Self::from_words(&words)?)
+                Self::from_words(How::Words, &words)?
             }
             1 => {
                 let (secret, only_shows) =
@@ -671,23 +774,24 @@ impl Engine {
                 if only_shows {
                     return self.shown(&keys);
                 }
-                (How::App, keys)
+                plain(How::App, keys)
             }
-            2 => (How::Try, Self::from_words(TEST_WORDS)?),
+            2 => Self::from_words(How::Try, TEST_WORDS)?,
             4 => {
                 let password = String::from_utf8(r.0.to_vec()).map_err(|_| odd())?;
                 let number = self.locked.as_ref().ok_or_else(odd)?.1;
-                (How::Words, vec![(number, self.with_password(&password)?)])
+                plain(How::Words, vec![(number, self.with_password(&password)?)])
             }
             // What another app of ours handed over on this phone. The app has checked who it was.
             5 => {
                 let part = part::drive(r.0).ok_or_else(|| Fail::Disk(OLD_PART.into()))?;
-                (How::Words, vec![part.own])
+                Got { how: How::Words, offer: Offer::from_part(&part), keys: vec![part.own] }
             }
             _ => self.offered.take().ok_or_else(odd)?, // the same ones again, as something may have changed at the host
         };
         self.offered = None;
-        let says = self.judge(how, &keys)?;
+        let (how, keys) = (got.how, &got.keys);
+        let says = self.judge(how, keys)?;
         let newest = keys.last().ok_or_else(odd)?.0;
         let from = if self.web.is_some() { self.number() } else { 0 };
         let list = |here: bool, top: u32| {
@@ -698,9 +802,9 @@ impl Engine {
         let out = format!("{{\"key\":\"{says}\",\"newest\":{newest},\"missing\":[{missing}],\"have\":[{have}]}}");
         self.fits = None;
         match says {
-            "ready" => self.given = Some((how, keys)),
+            "ready" => self.given = Some(got),
             "older" => {}
-            _ => self.offered = Some((how, keys)),
+            _ => self.offered = Some(got),
         }
         Ok(out)
     }
@@ -778,7 +882,9 @@ impl Engine {
             password: self.password.clone(),
             how: How::Words,
             root: (0, [0; 32]),
-            given: self.given.iter().flat_map(|g| g.1.clone()).collect(),
+            given: self.given.iter().flat_map(|g| g.keys.clone()).collect(),
+            sharing: None,
+            offer: self.given.as_ref().map(|g| g.offer.clone()).unwrap_or_default(),
             entries: vec![],
             small: BTreeMap::new(),
             todo: vec![],
@@ -793,10 +899,10 @@ impl Engine {
             n.root.0 = u32::from_be_bytes(number.try_into().map_err(|_| damaged())?);
             let own = lock.zip(locked).and_then(|(lock, b)| open_note(&lock, b"root", b)?.try_into().ok());
             if n.how == How::Try {
-                n.given = Self::from_words(TEST_WORDS)?;
+                n.given = Self::keys_of(TEST_WORDS)?;
             }
             let have: Vec<Key> = n.given.iter().map(|g| g.1).chain(own).collect();
-            let Some(all) = known_keys(&have, note) else {
+            let Some((all, sharing)) = known_keys(&have, note) else {
                 self.locked = Some((n.how, n.root.0, note.to_vec()));
                 self.pass = pass.map(<[u8]>::to_vec);
                 let (how, password) = (HOW[n.how as usize].1, pass.is_some());
@@ -806,9 +912,11 @@ impl Engine {
             let seal = seal.and_then(|b| open_note(&over_notes(&n.root.1), b"seal", b)).ok_or_else(damaged)?;
             n.key = seal.try_into().map_err(|_| damaged())?;
             n.small.insert("key".into(), note.to_vec());
+            n.sharing = sharing;
+            n.note(&all, false); // words can bring what another way in had not
             (have, 0)
         } else {
-            let Some((how, given)) = &self.given else { return Ok("{\"locked\":null}".into()) };
+            let Some(Got { how, keys: given, .. }) = &self.given else { return Ok("{\"locked\":null}".into()) };
             n.how = *how;
             fill(&mut n.key);
             (given.iter().map(|g| g.1).collect(), if *how == How::App { given.len() as u32 - 1 } else { 0 })
@@ -832,6 +940,8 @@ impl Engine {
             clock: Box::new(|| unsafe { clock() } as u64),
         };
         self.web = Some(Web::open(Box::new(notes.clone()), roots, first, out, &name)?);
+        notes.0.lock().expect("one thread").forget();
+        device::scrub();
         self.name = name;
         if how != How::App {
             self.given = None;

@@ -75,13 +75,13 @@ def letters(secret, salt, rounds):
     return "".join("qpzry9x8gf2tvdw0s3jn54khce6mua7l"[n >> 5 * i & 31] for i in range(7, -1, -1))
 
 
-def example(t, e, number, key, name, rounds):
+def example(t, e, number, key, branch, name, rounds):
     T, E = times(t, G), times(e, G)
     shared = times(e, T)
     assert shared == times(t, E)
-    one = b"\0" + ser(T)
+    one = b"\1" + ser(T)
     under = th(b"allodial-suite/v0/device", sha(ser(shared)), ser(T), ser(E))
-    two = b"\0" + ser(E) + seal(under, number.to_bytes(4, "big") + key + name)
+    two = b"\1" + ser(E) + seal(under, number.to_bytes(4, "big") + key + branch + name)
     return [one.hex(), letters(one, b"allodial-suite/v0/device-code-1", rounds),
             two.hex(), letters(ser(T) + two, b"allodial-suite/v0/device-code-2", rounds)]
 
@@ -91,8 +91,9 @@ if __name__ == "__main__":
     rounds = 1 << int(re.search(r"ROUNDS: u32 = 1 << (\d+)", source)[1])
     five, nine = int.from_bytes(bytes([5] * 32), "big"), int.from_bytes(bytes([9] * 32), "big")
     everyone = [
-        example(five, nine, 0, sha(b"a key"), b"Firefox on Linux", rounds),
-        example(int.from_bytes(sha(b"t"), "big"), int.from_bytes(sha(b"e"), "big"), 70000, sha(b"another"), b"", rounds),
+        example(five, nine, 0, sha(b"a key"),
+                (1).to_bytes(4, "big") + sha(b"a branch") + sha(b"its chain"), b"Firefox on Linux", rounds),
+        example(int.from_bytes(sha(b"t"), "big"), int.from_bytes(sha(b"e"), "big"), 70000, sha(b"another"), bytes(68), b"", rounds),
     ]
     there = re.sub(r"\\\s+", "", source)
     for one in everyone:
