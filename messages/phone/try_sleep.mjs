@@ -58,6 +58,7 @@ try {
   sh('input keyevent HOME'); await sleep(500); sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
   await press('Settings', 1500); await press('Calls', 1500, true); await press('Does this phone ring?', 1800); await picture('56-try'); await press('Call this phone', 1500); doze();
   await until('it rings', () => /category=call/.test(sh(`dumpsys notification --noredact | grep -A25 "NotificationRecord.*${APP}"`)), 40000); await sleep(1500); await picture('57-test-call');
+  // Android asks for the microphone, so the test call still rings when the phone sleeps, and that silences it. The next call may not inherit that.
   await press('Answer', 1000); await picture('58-it-works'); await sleep(3000);
 
   console.log('\nThe phone sleeps');
@@ -101,8 +102,10 @@ try {
   await call('after ten minutes');
   // Long enough for the phone to be asleep again.
   await sleep(90000); await say('write|1|Good night||0|0'); await sleep(2000);
-  { const t = Date.now(); await until('a message is shown', () => /New message/.test(sh('dumpsys notification --noredact')), 1100000); const s = Math.round((Date.now() - t) / 1000);
-    check(`it was shown ${s} s after it was written`, s < 30 && dozes(), sh('dumpsys deviceidle | grep mState=')); }
+  { const t = Date.now(); await until('a message is shown', () => /new message/i.test(sh('dumpsys notification --noredact')), 1100000); const s = Math.round((Date.now() - t) / 1000);
+    check(`it was shown ${s} s after it was written`, s < 30 && dozes(), sh('dumpsys deviceidle | grep mState='));
+    // Many calls were missed before, one of them without a network. None of them counts as a message.
+    const says = /android\.text=String \((.*new message.*)\)/i.exec(sh('dumpsys notification --noredact'))?.[1]; check(`it says "${says}"`, /^New message, \d+ missed calls$/.test(says)); }
 
   console.log('\nThe other one can\'t be reached');
   wake(); await talk(); await say('quit').catch(() => {});

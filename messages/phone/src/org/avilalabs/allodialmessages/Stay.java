@@ -287,8 +287,10 @@ public final class Stay extends Service {
         int says = kept(this).getBoolean("lock", false) ? THAT : kept(this).getInt("says", WHO);
         boolean comes = p.optBoolean("coming");
         int calls = Math.min(unread, p.optInt("unread_calls")), words = unread - calls;
-        String much = words == 0 ? "" : words > 1 ? words + " new messages" : !comes && p.optString("missed").equals("late") ? p.optString("last") : "New message",
-            rang = calls == 0 ? "" : calls == 1 ? "Missed call" : calls + " missed calls";
+        // A single one that came too late says also whether it had a picture.
+        boolean late = !comes && words == 0 && p.optString("missed").equals("late");
+        String much = words == 0 ? "" : words > 1 ? words + " new messages" : "New message",
+            rang = calls == 0 ? "" : calls > 1 ? calls + " missed calls" : late ? p.optString("last") : "Missed call";
         much = much.isEmpty() || rang.isEmpty() ? much + rang : much + ", " + rang.toLowerCase(java.util.Locale.ROOT);
         Notification bare = build("Messages", much, p, quiet).build();
         if (says == THAT) return bare;

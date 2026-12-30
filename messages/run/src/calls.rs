@@ -1285,7 +1285,7 @@ fn numbers(l: &Live, now: u64) -> String {
         j.num("repairs", n.repairs);
         j.num("mended", n.mended);
         j.num("voice_heard", l.call.ear.heard);
-        j.num("voice_played", l.call.ear.played);
+        j.num("voice_played", l.call.ear.all());
         j.num("voice_made", l.call.ear.made);
         j.num("waits", l.call.ear.aim() / MS);
         j.num("pictures", l.call.eye.taken);
