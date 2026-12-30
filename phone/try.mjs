@@ -128,7 +128,8 @@ try {
   for (const n of await js(`[...document.querySelectorAll('.typed i')].map((e) => +e.textContent)`)) {
     const w = made[n - 1];
     for (const c of w.slice(0, 4)) await touch(`[...document.querySelectorAll('.letters button')].find((b) => b.textContent === '${c}')`);
-    if (await js(`![...document.querySelectorAll('.typed button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
+    // A short word is taken by itself, and after the last one the page is gone already.
+    if (await js(`[...document.querySelectorAll('.offers button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
   }
   // The page goes on by itself after the third right word, and that can be sooner than this looks.
   const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'This is a hot seed', typed);
