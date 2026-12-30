@@ -18,6 +18,8 @@ pub const RECORD_MOST: usize = 40 * 1024;
 pub const SMALL_MOST: usize = 12 * 1024;
 /// 64 parts of nearly 1 MB.
 pub const PARTS_MOST: usize = 64;
+/// How long the way to a server can be.
+pub const WAY_MOST: usize = 326;
 /// How many heights the drawing of a voice has.
 pub const WAVE_MOST: usize = 64;
 /// How long a message can be changed, and how long it can be taken back, in seconds. Both sides count it by the clock of the messages.
@@ -123,6 +125,24 @@ pub enum What {
     },
     /// Whether nobody should ring for messages (`knock`).
     Quiet(bool),
+    /// "We know each other here. Let us use that app together too." It has the invitation of that app, and the row if they have
+    /// changed their key there.
+    Introduce {
+        wallet: u32,
+        invitation: Vec<u8>,
+        way: Vec<u8>,
+        row: Vec<u8>,
+    },
+    /// A document of Drive that they share.
+    Document {
+        number: [u8; 16],
+        name: String,
+        /// 1 to read it and 2 to change it.
+        rights: u8,
+        sealed: Vec<u8>,
+    },
+    /// Their new keys for other apps, as `kin::Row` has them.
+    Rows(Vec<(u32, Vec<u8>)>),
     /// What somebody changed about a group. Every phone writes it down from the signed words, and it is never sent.
     Changed {
         by: Mid,
@@ -208,6 +228,10 @@ pub fn clean(s: &str, lines: bool) -> String {
                     || matches!(*c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'))
         })
         .collect()
+}
+
+fn wallet(r: &mut Reader) -> Option<u32> {
+    r.num()?.try_into().ok().filter(|w| *w < 1 << 31)
 }
 
 fn text(r: &mut Reader, most: usize, lines: bool) -> Option<String> {
@@ -361,6 +385,26 @@ impl What {
                 put_maybe(w, ring.as_ref().map(|r| &r[..]));
             }
             What::Quiet(quiet) => w.raw(&[45, (*quiet).into()]),
+            What::Introduce { wallet, invitation, way, row } => {
+                w.byte(46);
+                w.num((*wallet).into());
+                [invitation, way, row].iter().for_each(|b| w.bytes(b));
+            }
+            What::Document { number, name, rights, sealed } => {
+                w.byte(47);
+                w.raw(number);
+                w.bytes(name.as_bytes());
+                w.byte(*rights);
+                w.bytes(sealed);
+            }
+            What::Rows(all) => {
+                w.byte(48);
+                w.byte(all.len() as u8);
+                for (wallet, row) in all {
+                    w.num((*wallet).into());
+                    w.bytes(row);
+                }
+            }
             What::Changed { by, kind, who, text } => {
                 w.byte(50);
                 w.raw(by);
@@ -490,6 +534,22 @@ impl What {
                 ring: maybe(r)?.map(Box::new),
             },
             45 => What::Quiet(r.byte()? == 1),
+            46 => What::Introduce {
+                wallet: wallet(r)?,
+                invitation: r.bytes()?.to_vec(),
+                way: r.bytes().filter(|b| b.len() <= WAY_MOST)?.to_vec(),
+                row: r.bytes()?.to_vec(),
+            },
+            47 => What::Document {
+                number: r.array()?,
+                name: text(r, 120, false)?,
+                rights: r.byte().filter(|n| (1..=2).contains(n))?,
+                sealed: r.bytes().filter(|b| b.len() <= 1024)?.to_vec(),
+            },
+            48 => {
+                let count = r.byte().filter(|n| (1..=8).contains(n))?;
+                What::Rows((0..count).map(|_| Some((wallet(r)?, r.bytes()?.to_vec()))).collect::<Option<_>>()?)
+            }
             50 => What::Changed { by: r.array()?, kind: r.byte()?, who: r.array()?, text: text(r, 2100, true)? },
             52 => What::Invite {
                 group: r.array()?,

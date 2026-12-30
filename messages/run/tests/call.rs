@@ -127,7 +127,7 @@ fn two(root: &Path, no_udp: bool) -> (One, One) {
     let (a, b) = (One::new(root, "a"), One::new(root, "b"));
     for (one, person, name) in [(&a, "0", "Ana"), (&b, "1", "Ben")] {
         one.call(&["setup", person, &code, "1", name]).unwrap();
-        for _ in 0..3 {
+        for _ in 0..5 {
             one.call(&["approve"]).unwrap();
         }
         one.0.call(&[b"call-can".to_vec(), vec![1, 4, 56, 4, 56]]).unwrap();
@@ -504,7 +504,7 @@ fn a_second_call() {
     let c = One::new(&root, "c");
     let code = std::fs::read_to_string(root.join("code")).unwrap();
     c.call(&["setup", "2", &code, "1", "Cem"]).unwrap();
-    for _ in 0..3 {
+    for _ in 0..5 {
         c.call(&["approve"]).unwrap();
     }
     c.call(&["invite", "Ben"]).unwrap();

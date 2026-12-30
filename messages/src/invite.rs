@@ -21,6 +21,8 @@ pub fn server(key: &[u8; 33]) -> Server {
 /// What the other person gets.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Invitation {
+    /// Which app it is for, by the number of its wallet.
+    pub wallet: u32,
     /// Which server both of them have to use.
     pub server: Server,
     pub secret: [u8; 16],
@@ -48,6 +50,7 @@ impl Mine {
 
     pub fn invitation(&self, known: Point) -> Invitation {
         Invitation {
+            wallet: CHAT,
             server: self.server,
             secret: self.secret,
             once: self.once.point,
@@ -63,7 +66,7 @@ pub fn commit(number: &[u8; 16]) -> [u8; 16] {
 
 impl Invitation {
     pub fn bytes(&self) -> Vec<u8> {
-        let front = [&[VERSION], &CHAT.to_be_bytes()[..], &self.server].concat();
+        let front = [&[VERSION], &self.wallet.to_be_bytes()[..], &self.server].concat();
         [&front[..], &self.secret, &self.once, &self.known, &self.commit].concat()
     }
 
@@ -88,20 +91,26 @@ impl Invitation {
     }
 
     fn from_bytes(b: &[u8]) -> Result<Option<Invitation>, &'static str> {
-        let mut r = Reader(b);
-        let Some((_, wallet)) = r.byte().zip(r.array()) else { return Ok(None) };
-        match u32::from_be_bytes(wallet) {
-            CHAT => {}
-            PAY => return Err("This invitation is for Allodial Pay. Open it there."),
-            FILE => return Err("This invitation is for Allodial Drive. Open it there."),
-            _ => return Err("This invitation is for an app that this version doesn't know."),
+        let Some(i) = Invitation::whole_from(b) else { return Ok(None) };
+        match i.wallet {
+            CHAT => Ok(Some(i)),
+            PAY => Err("This invitation is for Allodial Pay. Open it there."),
+            FILE => Err("This invitation is for Allodial Drive. Open it there."),
+            _ => Err("This invitation is for an app that this version doesn't know."),
         }
-        let mut read = || {
-            let (server, secret, once) = (r.array()?, r.array()?, r.array()?);
-            Some(Invitation { server, secret, once, known: r.array()?, commit: r.array()? })
-        };
-        let i = read();
-        Ok(i.filter(|_| r.is_empty()))
+    }
+
+    fn whole_from(b: &[u8]) -> Option<Invitation> {
+        let mut r = Reader(b.strip_prefix(&[VERSION])?);
+        let wallet = u32::from_be_bytes(r.array()?);
+        let (server, secret, once) = (r.array()?, r.array()?, r.array()?);
+        let i = Invitation { wallet, server, secret, once, known: r.array()?, commit: r.array()? };
+        r.is_empty().then_some(i)
+    }
+
+    /// One for another app, which came from a contact and not from the person in front of the screen.
+    pub fn of(wallet: u32, b: &[u8]) -> Option<Invitation> {
+        Invitation::whole_from(b).filter(|i| i.wallet == wallet)
     }
 
     /// One that was written down.

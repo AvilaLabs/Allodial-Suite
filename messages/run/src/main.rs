@@ -86,9 +86,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
         let n: usize = n.parse().ok().filter(|n| (1..=4).contains(n)).ok_or("The number is from 1 to 4.")?;
         println!("This is for trying out. Everybody knows these words: {}", PEOPLE[n - 1]);
         run(&["setup", &(n - 1).to_string(), host, pace, name])?;
-        for _ in 0..3 {
-            run(&["approve"])?;
-        }
+        while !String::from_utf8_lossy(&run(&["approve"])?).contains("\"ready\":true") {}
     }
     println!("{HELP}");
     for line in std::io::stdin().lock().lines() {

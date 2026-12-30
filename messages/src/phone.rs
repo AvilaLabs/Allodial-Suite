@@ -9,15 +9,15 @@ use crate::games::{self, Begins, Play, Sent, Start, Taken};
 use crate::group::list::may;
 use crate::hello::{self, hear, say, To};
 use crate::invite::{self, commit, Invitation, Mine, Server};
-use crate::kin::List;
+use crate::kin::{self, Checked, Kin, List, Person, Signed};
 use crate::knock::{self, Knocks};
 use crate::pool::{day_of, Place, Pool, BACK, DAY};
 use crate::prove;
 use crate::ratchet::Tag;
 use crate::seal::{hash, open, pad, seal, unpad, Key, Pair, Point, Random};
 use crate::talk::{Session, Waiting};
-use crate::tree::{renews, Branch, Renewal, Watch, CHAT, SEAL};
-use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, RECORD_MOST, TEXT_MOST};
+use crate::tree::{renews, Branch, Owner as _, Renewal, Watch, CHAT, SEAL};
+use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, RECORD_MOST, TEXT_MOST, WAY_MOST};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use suite_core::crypto::{open_piece, piece_name, seal_piece, BLOCK, PIECE_LARGE, PIECE_ROOM, PIECE_SMALL};
 use suite_core::host::{Blocks, Name, Put, Sheet};
@@ -257,6 +257,8 @@ pub struct Contact {
     pub(crate) lifted: (VecDeque<(u64, Id)>, u64),
     /// For each kind of game: how often they won, how often we did, and how often nobody.
     pub score: BTreeMap<u8, [u64; 3]>,
+    /// What they and we said about other apps.
+    pub kin: Kin,
     /// What makes it a group.
     pub crowd: Option<Box<Crowd>>,
 }
@@ -606,6 +608,7 @@ impl Contact {
             touched: HashMap::new(),
             lifted: (VecDeque::new(), 0),
             score: BTreeMap::new(),
+            kin: Kin::default(),
             crowd: None,
         }
     }
@@ -798,6 +801,7 @@ impl Contact {
         if let Some(s) = &self.session {
             s.write(&mut w);
         }
+        w.bytes(&if self.kin.is_empty() { vec![] } else { self.kin.write() });
         for (kind, score) in &self.score {
             w.byte(*kind);
             score.iter().for_each(|n| w.num(*n));
@@ -855,6 +859,10 @@ impl Contact {
         }
         if r.byte()? == 1 {
             c.session = Some(Session::read(&mut r)?);
+        }
+        let kin = r.bytes()?;
+        if !kin.is_empty() {
+            c.kin = Kin::read(kin)?;
         }
         while let Some(kind) = r.byte() {
             c.score.insert(kind, [r.num()?, r.num()?, r.num()?]);
@@ -2423,13 +2431,23 @@ impl Phone {
             | What::Pin { .. }
             | What::ForOne { .. }
             | What::Offer { .. } => {}
-            What::Ask { .. } | What::Taken | What::Unknown(_) | What::Invite { .. } => {
+            What::Ask { .. } | What::Taken | What::Unknown(_) | What::Invite { .. } | What::Document { .. } => {
                 c.unread += 1;
                 self.insert(i, Entry::new(&r, false, now));
             }
             What::Quiet(quiet) => {
                 let (n, quiet) = (c.n, *quiet);
                 self.wished(n, quiet);
+            }
+            What::Introduce { wallet, invitation, way, row } => {
+                let who = kin::Known { list: &c.list, context: &c.their_context };
+                c.kin.asks(*wallet, [invitation, way, row], &who, now);
+            }
+            What::Rows(all) => {
+                let who = kin::Known { list: &c.list, context: &c.their_context };
+                for (wallet, row) in all {
+                    c.kin.row(*wallet, row, &who, now);
+                }
             }
             What::Got { .. } | What::Used => {}
         }
@@ -2536,6 +2554,10 @@ impl Phone {
             self.note(i, Note::NewPhone, now, random);
             // It has only the mark of our owner keys.
             self.hi(i, None, now, random);
+            let ours = self.contacts[i].kin.ours();
+            if !ours.is_empty() {
+                self.push(i, What::Rows(ours), now, random);
+            }
         }
         let again = Some((now, self.me.pace * 30));
         let c = &mut self.contacts[i];
@@ -2734,6 +2756,9 @@ impl Phone {
                 self.tags_for = None;
                 self.touch(i);
             }
+            if self.contacts[i].kin.tick(now) {
+                self.touch(i);
+            }
         }
         if !self.shown.is_empty() && now >= self.shown_until {
             self.close_old();
@@ -2765,6 +2790,88 @@ impl Phone {
             self.forget(i, &id);
             self.erase(i, &id);
         }
+    }
+
+    // ---- other apps -------------------------------------------------------------------------------------
+
+    /// Asks somebody to use another app with us too. The invitation and the way to the server come from that app, and `row` if our key there isn't the first one.
+    pub fn introduce(
+        &mut self,
+        n: u32,
+        wallet: u32,
+        (invitation, way): (&[u8], &[u8]),
+        row: Option<Signed>,
+        now: u64,
+        random: Random,
+    ) -> Result<(), Problem> {
+        let i = self.one_person(n)?;
+        let of = Invitation::of(wallet, invitation).filter(|i| row.is_none_or(|r| r.key == i.known));
+        if wallet == CHAT || kin::context_in(wallet, "chat/").is_none() || of.is_none() || way.len() > WAY_MOST {
+            return Err("This isn't an invitation for another app.");
+        }
+        let c = &mut self.contacts[i];
+        if !c.kin.may_ask(wallet, now) {
+            return Err("You asked them less than two weeks ago.");
+        }
+        let row = row.map(|r| r.write()).unwrap_or_default();
+        self.push(i, What::Introduce { wallet, invitation: invitation.to_vec(), way: way.to_vec(), row }, now, random);
+        Ok(())
+    }
+
+    /// Tells somebody our new key in another app, once the owner key has signed for it. A new phone of theirs hears it again.
+    pub fn tell_row(&mut self, n: u32, wallet: u32, row: Signed, now: u64, random: Random) -> Result<(), Problem> {
+        let i = self.one_person(n)?;
+        let c = &mut self.contacts[i];
+        let watch = self.me.watches.iter().find(|w| w.wallet == wallet && wallet != CHAT);
+        let context = kin::context_in(wallet, &c.context);
+        let good = watch.zip(context).and_then(|(w, context)| {
+            Some(renews(&w.owner(&context)?, &context, row.generation, &row.key, &row.renewal))
+        });
+        if good != Some(true) {
+            return Err("Your device hasn't signed for that key.");
+        }
+        if c.kin.own(wallet, row) {
+            self.push(i, What::Rows(vec![(wallet, row.write())]), now, random);
+        }
+        Ok(())
+    }
+
+    /// The question about another app is answered, one way or the other. Nothing is sent.
+    pub fn card_over(&mut self, n: u32, wallet: u32) -> Result<Option<kin::Card>, Problem> {
+        let i = self.here(n)?;
+        let card = self.contacts[i].kin.over(wallet);
+        self.touch(i);
+        Ok(card)
+    }
+
+    fn one_person(&self, n: u32) -> Result<usize, Problem> {
+        let i = self.here(n)?;
+        let c = &self.contacts[i];
+        match c.is_alone() || c.crowd.is_some() || c.owner.is_none() {
+            true => Err("This only works with somebody you've connected with."),
+            false => Ok(i),
+        }
+    }
+
+    /// A contact for the other apps on this phone that show the same people.
+    pub fn person(&self, n: u32) -> Option<Person> {
+        let c = self.contact(n).filter(|c| c.crowd.is_none() && c.owner.is_some())?;
+        let checked = match (c.met, c.compared) {
+            (true, _) => Checked::Scanned,
+            (_, true) => Checked::Words,
+            _ => Checked::No,
+        };
+        Some(Person {
+            number: c.person,
+            name: c.name.clone(),
+            their_name: c.their_name.clone(),
+            context: c.context.clone(),
+            their_context: c.their_context.clone(),
+            checked,
+            generation: if c.replaced.is_some() { c.their_generation } else { 0 },
+            list: c.list.clone(),
+            rows: c.kin.rows.iter().map(|(w, s)| (*w, *s)).collect(),
+        })
     }
 
     // ---- a new phone ------------------------------------------------------------------------------------
