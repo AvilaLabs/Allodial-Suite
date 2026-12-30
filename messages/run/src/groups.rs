@@ -257,8 +257,10 @@ pub fn row(j: &mut Json, p: &Phone, c: &Contact) {
     j.num("mentions", w.called);
     j.num("notify", w.notify);
     j.list("faces", |j| {
-        let others = g.iter().flat_map(|g| g.state().members.iter().filter(|m| m.id != g.me));
-        others.take(3).for_each(|m| face(j, p, c.n, &m.id));
+        // Ourselves only if there aren't three others.
+        let mut all: Vec<&Member> = g.iter().flat_map(|g| &g.state().members).collect();
+        all.sort_by_key(|m| g.is_some_and(|g| m.id == g.me));
+        all.into_iter().take(3).for_each(|m| face(j, p, c.n, &m.id));
     });
 }
 
