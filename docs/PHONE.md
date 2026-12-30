@@ -124,6 +124,11 @@ That deletes what the app has in the emulator. It checks the first start, a docu
 button, the camera, rotation, dark and light, coming back after Android ended the app, the icons, that nothing but Mail's process may use the network, that
 nothing readable is in the storage, and that a backup gets nothing.
 
+    node phone/try-server.mjs emulator-5554 target/phone/allodial-suite-emulator.apk target/debug/allodial-drive
+
+This one starts a server on your computer and moves the files of the app there. It leaves the app while a file is on its way, takes the network away and
+kills the server. It counts what goes through the connection, so that nothing is sent before you agree or while you use something else.
+
 
 ## 8. What it can't do yet
 
