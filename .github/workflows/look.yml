@@ -1,0 +1,68 @@
+# Only here while two failures are looked into. It goes away again.
+name: Look
+on:
+  push:
+    branches: [ci]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BROWSER: /usr/bin/google-chrome
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: versions
+      run: |
+        google-chrome --version
+        chromium --version || chromium-browser --version || true
+        node -v
+    - name: the contacts test, three times as it is
+      run: |
+        for i in 1 2 3; do timeout 200 node web/contacts/tests/touch.mjs 2>&1 | grep -E '^(==|BAD|STOPPED)' | cut -c1-200 || true; done
+    - name: the contacts test, looked into
+      run: |
+        python3 - <<'PY'
+        s = open('web/contacts/tests/touch.mjs').read()
+        line = next(l for l in s.splitlines() if l.lstrip().startswith("await tap(await b.row('Clara Hoffmann')); w.same('a tap opens'"))
+        look = '''  await p.js(`window.seen=[];for(const t of ['pointerdown','pointerup','pointercancel','touchstart','touchend','touchcancel','click','contextmenu','scroll'])addEventListener(t,(e)=>seen.push(Math.round(performance.now())+' '+t+' '+Math.round(e.clientX??e.changedTouches?.[0]?.clientX??0)+','+Math.round(e.clientY??e.changedTouches?.[0]?.clientY??0)+' '+String(e.target.className||e.target.nodeName)),true)`);
+          await sleep(+(process.env.WAIT || 0));
+          const look = () => p.js(`JSON.stringify({at:page.app.at,top:page.app.list.box.scrollTop,held:String(page.app.list.held),sliding:String(page.app.list.sliding)})`);
+          w.say('before ' + await look()); const where = await b.row('Clara Hoffmann'); w.say('the row ' + JSON.stringify(where) + ' ' + await p.js(`(()=>{const e=document.elementFromPoint(${where[0]},${where[1]});return e&&e.className+' | '+e.closest('.alc-row')?.innerText})()`));
+          await tap(where); w.say('after ' + await look()); w.say(await p.js(`seen.join('\\\\n     ')`));
+          if ((await at()) === 'list') { await tap(await b.row('Clara Hoffmann')); w.say('a second tap ' + await look()); }
+        '''
+        s = s.replace(line, look + line.replace("await tap(await b.row('Clara Hoffmann')); ", ''))
+        open('web/contacts/tests/zz-look.mjs', 'w').write(s)
+        PY
+        for wait in 0 2000; do echo "== waiting $wait ms first"; WAIT=$wait timeout 200 node web/contacts/tests/zz-look.mjs 2>&1 | head -60 | cut -c1-300 || true; done
+    - name: what the browser logs when such a text is parsed
+      run: |
+        cat > look.mjs <<'JS'
+        import { spawn } from 'node:child_process';
+        import { createServer } from 'node:http';
+        const rules = "default-src 'none'; script-src 'self'";
+        const html = '<b onclick="top.hacked=40">bold</b><img src=x onerror=top.hacked=41>';
+        const s = createServer((q, r) => {
+          if (q.url === '/a.js') { r.writeHead(200, { 'content-type': 'text/javascript', 'content-security-policy': rules }); return r.end(`new DOMParser().parseFromString(${JSON.stringify(html)},'text/html')`); }
+          r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': rules }); r.end('<!doctype html><script src=a.js></script>');
+        });
+        await new Promise((ok) => s.listen(7999, '127.0.0.1', ok));
+        for (const bin of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+          const b = spawn(bin, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=/tmp/p' + Math.random(), '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+          let url;
+          try { url = await new Promise((ok, no) => { let e = ''; b.on('error', no); b.stderr.on('data', (d) => { e += d; const m = /ws:\/\/\S+/.exec(e); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser')), 20000).unref(); }); } catch (e) { console.log(bin, e.message); continue; }
+          const ws = new WebSocket(url); await new Promise((r) => (ws.onopen = r));
+          let n = 0; const wait = new Map(), logs = [], send = (method, params, sessionId) => new Promise((r) => { wait.set(++n, r); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
+          ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) wait.get(m.id)?.(m); else if (m.method === 'Log.entryAdded') logs.push(m.params.entry.level + ' ' + m.params.entry.text.slice(0, 90)); };
+          const t = (await send('Target.createTarget', { url: 'about:blank' })).result.targetId, id = (await send('Target.attachToTarget', { targetId: t, flatten: true })).result.sessionId;
+          await send('Log.enable', {}, id); await send('Page.navigate', { url: 'http://127.0.0.1:7999/' }, id); await new Promise((r) => setTimeout(r, 1500));
+          console.log(bin, (await send('Browser.getVersion')).result.product, logs.length, 'entries', logs);
+          process.kill(-b.pid);
+        }
+        process.exit(0);
+        JS
+        timeout 90 node look.mjs
