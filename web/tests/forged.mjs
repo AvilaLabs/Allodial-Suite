@@ -13,7 +13,7 @@ await live('forged', 7421, async (w) => {
   const [A, a] = await start(forger, 0);
   await w.until('it asks whose key that is', async () => /Did your own Allodial Key answer/.test(await says(a))); await a.shot('forged-first'); await sleep(1500);
   w.check('nothing is written down before', [await notes(a), stored() - before, await a.js('S.ready||false')].join() === '0,0,false', [await notes(a), stored() - before]);
-  for (const x of ['real.nextKey(null)', 'real.keys.again()']) w.check(`${x.slice(0, 15)} doesn’t get around it`, /whose key/.test(await fails(a, x)), await fails(a, x));
+  for (const x of ['real.nextKey(null)', 'real.keys.again()']) w.check(`${x.slice(0, 15)} doesn’t get around it`, /confirm the key first/.test(await fails(a, x)), await fails(a, x));
   await a.load(); await w.until('it starts over if the window is closed', async () => /No account needed/.test(await says(a)));
   await give(A, a, 'Use Allodial Key', forger, 0); await w.until('and asks again', async () => /Did your own/.test(await says(a))); await a.unwatched(() => a.click(a.text('No, or', 'dialog'), { wait: 900 }));
   await w.until('a no forgets it', async () => /No account needed/.test(await says(a))); w.check('altogether', await notes(a) === 0 && stored() === before);
@@ -38,7 +38,7 @@ await live('forged', 7421, async (w) => {
   const still = async (over = false) => w.check('nothing has moved', await a.js(`!window.went&&S.number===0&&S.generation===0&&S.over===${over}`), await a.js('[window.went,S.number,S.generation,S.over]'));
   const both = async () => {
     await give(A, a, 'Continue', forger, 1); await w.until('a key without mine isn’t taken', async () => /current key is missing/.test(await says(a)));
-    w.check('not even by force', /makes no sense/.test(await fails(a, 'real.keys.begin()')) && /isn't here yet/.test(await fails(a, 'real.nextKey(null)')));
+    w.check('not even by force', /Reload the page/.test(await fails(a, 'real.keys.begin()')) && /isn't here yet/.test(await fails(a, 'real.nextKey(null)')));
     url = await give(A, a, 'Ask for it', forger, 1); w.check('it asks for mine', earlier(url) === '0', url); await w.until('and gives up', async () => /doesn’t have your key/.test(await says(a)));
   };
   await as(); await both(); await a.shot('forged-next'); await still(); await a.js(`$('dialog.box').shut()`);

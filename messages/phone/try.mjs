@@ -410,7 +410,7 @@ all: try {
   if (game) await say(`play|1|${game.id}|03`).catch((e) => check('the other one can move', false, e.message));
 
   console.log('\nIs it really Ben?');
-  await press('Check who it is', 1500);
+  await press('Verify', 1500);
   if (!find(/^Ask Ben/)) await press(/^Check that it's really Ben/, 1200);
   await picture('9-check');
   await press(/^Your question/, 900); await type('Is this your new number?'); await noKeys();
@@ -461,7 +461,7 @@ all: try {
   await press('Send', 1200); await noKeys();
   await sees('it stands here', /(^|\. )You: Rent 20₿/);
   await plus();
-  check('nothing is offered that takes another person', !['Games', 'Send with an effect', 'Check who it is'].some((s) => find(s)));
+  check('nothing is offered that takes another person', !['Games', 'Send with an effect', 'Verify'].some((s) => find(s)));
   await press('Photos and videos', 1500); await press(/^Photo, /, 1200);
   await press('Add a message', 1200); await type('The meter'); await press('Send', 2500); await noKeys();
   await sees('a photo with words is one note', /(^|\. )You: Photo\. The meter/);

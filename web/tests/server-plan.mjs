@@ -50,7 +50,7 @@ await live('server-plan', port, async (w) => {
   await a.js(`$('dialog a.solid').addEventListener('click', (e) => e.preventDefault())`); await a.js(`$('dialog a.solid').click()`); await pays(again, 3);
   await w.until('three months more', async () => /Your plan is active until/.test(await box(a)), 120000); await a.shot('plan-renewed'); await a.click(a.text('Done', 'dialog'));
   // As if the end were near.
-  for (const [days, says] of [[29, /Your plan ends on/], [-3, /Your plan ended on.*goes on working until/], [-20, /Your plan has ended/]]) {
+  for (const [days, says] of [[29, /Your plan ends on/], [-3, /Your plan ended on.*keeps working until/], [-20, /Your plan has ended/]]) {
     await a.js(`Servers.pretend(${days})`); await w.until(`${days} days before the end it says so`, () => a.js(`$('#plan-line')?.textContent||''`).then((t) => says.test(t))); await a.shot(`plan-line${days}`);
   }
   await a.click(a.text('Not now', '#plan-line')); w.check('it goes away', !(await a.js(`!!$('#plan-line')`)));

@@ -104,7 +104,7 @@ async function calm() {
 }
 /** Opens Drive with the words, from the first page on. */
 async function typeInDrive(list) {
-  await press("I've used an Allodial app before"); await press('On paper'); await sees('Drive asks for the words', 'Type your key');
+  await press("I've used an Allodial app before"); await press('On paper'); await sees('Drive asks for the words', 'Enter your key');
   await drive(`(()=>{const p=document.querySelector('.pad');p.value=${JSON.stringify(list)};p.dispatchEvent(new Event('input'));[...document.querySelectorAll('dialog.start button')].find(b=>b.textContent==='Continue').click()})()`);
   await until('Drive is open', () => drive(`S.ready&&S.how==='words'`), 40000); await calm();
 }
@@ -247,7 +247,7 @@ try {
 
   console.log('-- something kept by another version');
   clear(MESSAGES); await startDrive(); await drive(`(async()=>{await Phone.both.choose('messages',0);const p=await real.keys.forApp('messages',${JSON.stringify(WORDS)});return Phone.both.keep('messages','02'+p.slice(2))})()`);
-  await toKey(); await press('Use your key from Allodial Drive', 2000); await press('Allow'); await pin(); await sees('it says what to do', /Drive kept this for another version of Messages, so enter the key from your paper\./); await picture('messages-old'); await press('Type my key'); await sees('and leads there', 'Type your key'); clear(MESSAGES); await toKey();
+  await toKey(); await press('Use your key from Allodial Drive', 2000); await press('Allow'); await pin(); await sees('it says what to do', /Drive’s version doesn’t match\. Enter the key from your paper\./); await picture('messages-old'); await press('Enter my key'); await sees('and leads there', 'Enter your key'); clear(MESSAGES); await toKey();
 
   console.log('-- the screen lock is taken away');
   await startDrive(); await keep(); check('there is a part', kept(DRIVE) > 0);
@@ -292,7 +292,7 @@ try {
 
   /** Opens Messages with the words, from the first page on. */
   const typeInMessages = async () => {
-  await toKey(); await press('Use another key'); await press("I've used an Allodial app before"); await press('On paper'); await sees('Messages asks for the words', 'Type your key');
+  await toKey(); await press('Use another key'); await press("I've used an Allodial app before"); await press('On paper'); await sees('Messages asks for the words', 'Enter your key');
   for (const w of WORDS.split(' ')) { const s = screen(); for (const l of w.slice(0, 4)) { const k = s.find((n) => n.says === l); if (k) sh(`input tap ${k.x} ${k.y}`); } await sleep(250); const n = screen().filter((n) => n.says === w).pop(); if (n) sh(`input tap ${n.x} ${n.y}`); await sleep(200); }
   await press('Continue', 1500); await sees('it shows whose key it is', 'Your Allodial Key opens this too'); await press('Continue', 4000);
   // The host has an address book for these words by now, so this phone takes the place of the one before.

@@ -18,7 +18,7 @@ await live('server-gone', 7480, async (w) => {
     await a.js(`go('storage')`); await a.click(a.text('Save to a server')); await a.click(a.text('Use my own server', 'dialog')); await connect(a, code); await w.until('it connects', async () => /Connected to/.test(await box(a))); await a.click(a.text('Move them', 'dialog'));
     await w.until('the files are on the server', () => a.js(`!!S.place.server&&S.place.at===S.place.notes&&S.safe&&S.online`), 60000);
     const before = here().length; w.check('the copies are still here', before >= 14, before);
-    w.check('no one offers to give up a server that answers', !/gone for good/.test(await menu(a)));
+    w.check('no one offers to give up a server that answers', !/permanently gone/.test(await menu(a)));
     const r = await a.js(`real.storage('gone',S.place.at).then(()=>'given up',(e)=>e.message)`); w.check('and the app doesn’t either', /is online, so nothing was changed/.test(r) && await a.js(`!!S.place.server`), r);
 
     // whoever moves to a server keeps everything here too, until they say otherwise
@@ -36,7 +36,7 @@ await live('server-gone', 7480, async (w) => {
     await one.kill(); await w.until('it can’t be reached', async () => /can’t be reached/.test(await foot(a)), 60000);
     await pick(a, 'The server is permanently gone'); await w.until('it says what is lost', async () => /were only on the server and can’t be opened after this/.test(await box(a)) && /and \d+ more/.test(await box(a))); await a.shot('server-gone-ask');
     await a.click(a.text('Cancel', 'dialog')); await sleep(500); w.check('a no changes nothing', await a.js(`!!S.place.server`));
-    one = await serve(); await pick(a, 'The server is permanently gone').catch(() => {}); if (/gone for good/.test(await box(a))) { await w.until('it has looked', async () => /only on the server/.test(await box(a))); await a.click(a.text('It’s permanently gone', 'dialog')); await w.until('it answers after all', async () => /is online, so nothing was changed/.test(await box(a)), 40000); await a.click(a.text('Cancel', 'dialog')); }
+    one = await serve(); await pick(a, 'The server is permanently gone').catch(() => {}); if (/permanently gone/.test(await box(a))) { await w.until('it has looked', async () => /only on the server/.test(await box(a))); await a.click(a.text('It’s permanently gone', 'dialog')); await w.until('it answers after all', async () => /is online, so nothing was changed/.test(await box(a)), 40000); await a.click(a.text('Cancel', 'dialog')); }
     w.check('so nothing was given up', await a.js(`!!S.place.server`)); await a.safe(60000); await a.js(`go('storage')`);
     // keep all but a few of them here again, by opening them
     await a.js(`real.storage('near',true)`); const missing = () => { const all = new Set(here().map((f) => f.split('/').at(-1))); return pieces(`${w.dir}/first/places/${readdirSync(w.dir + '/first/places')[0]}/pieces`).filter((f) => !all.has(f.split('/').at(-1))); };

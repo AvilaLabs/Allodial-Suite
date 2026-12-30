@@ -31,7 +31,7 @@ live('open', 8101, async (w) => {
   // links
   const link = tools.pdf([['<</Type/Annot/Subtype/Link/Rect[100 690 200 712]/A<</S/URI/URI(https://example.org/a?b=1)>>>>'], ['<</Type/Annot/Subtype/Link/Rect[100 640 200 662]/A<</S/JavaScript/JS(app.alert\\(1\\))>>>>'], ['<</Type/Annot/Subtype/Link/Rect[100 590 200 612]/A<</S/URI/URI(javascript:alert\\(1\\))>>>>']], 'BT /F1 14 Tf 100 695 Td (A web link) Tj 0 -50 Td (A script) Tj 0 -50 Td (Another) Tj ET', '/Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>', [0, 0, 612, 792], '/Annots[1 0 R 2 0 R 3 0 R]');
   await p.open(link); await p.calm(); await p.click(await p.spot(0, 130, 700)); same('a link shows where it leads first', await p.js("[document.querySelector('.alpdf-address').textContent, document.querySelector('.alpdf-goes a').getAttribute('rel')]"), ['https://example.org/a?b=1', 'noopener noreferrer']); await p.shot('link'); await p.key('Escape');
-  for (const y of [650, 600]) { await p.click(await p.spot(0, 130, y)); w.check('a script is never followed', await p.js("!document.querySelector('.alpdf-goes') && /run|followed/.test(document.querySelector('.alpdf-toasts')?.textContent)"), y); }
+  for (const y of [650, 600]) { await p.click(await p.spot(0, 130, y)); w.check('a script is never followed', await p.js("!document.querySelector('.alpdf-goes') && /blocked/.test(document.querySelector('.alpdf-toasts')?.textContent)"), y); }
   // where somebody stopped
   await p.js("globalThis.kept = Pdf.sample(), page.show(kept, 'Again').then(() => true)"); await p.js('page.app.view.go(1)'); await sleep(700); await p.js("page.show(kept, 'Again').then(() => true)"); await sleep(200); same('it opens again where one stopped', (await at())[0], 1);
   // for screen readers

@@ -51,7 +51,7 @@ t.say(`${N} books, ${merges} merges, ${undos} steps undone`);
 {
   let fail = true; const said = [], b = new C.Book({ save: async () => { if (fail) throw new Error('The disk is full.'); } }, C.blank()); b.on('says', (s) => said.push(s));
   b.change({ people: [F.person({ name: { first: 'A' } })] });
-  let threw = ''; await b.close().catch((e) => (threw = e.message)); t.check('closing says that it can’t be saved', /couldn’t be saved/.test(threw) && b.unsaved && said.length === 1, [threw, said]);
+  let threw = ''; await b.close().catch((e) => (threw = e.message)); t.check('closing says that it can’t be saved', /Couldn’t save/.test(threw) && b.unsaved && said.length === 1, [threw, said]);
   fail = false; await b.close(); t.check('and works later', !b.unsaved && b.shut);
   const r = new C.Book({ readonly: true, save: async () => { throw new Error('no'); } }, C.blank()); t.check('a book that is only for reading stays as it is', r.change({ people: [F.person({ name: { first: 'A' } })] }) === false && !r.unsaved); await r.close();
 }

@@ -24,7 +24,7 @@ for (const o of [{}, { wide: true }, { sizesLater: true }]) {
   const l = await P.unzip.list(new Blob([zip(some, o)])); t.same('names and sizes', l.map((x) => [x.name, x.size]), [['Takeout/a.txt', 23], ['Takeout/ü/b.bin', 70000]]);
   t.same('what is in it', [await (await l[0].open()).text(), (await l[1].open()).size], ['hello hello hello hello', 70000]);
 }
-await t.failsLater('not a zip', () => P.unzip.list(new Blob(['hello'])), /whole zip/); await t.failsLater('cut off', () => P.unzip.list(new Blob([zip(some).subarray(0, 3000)])), /whole zip/);
+await t.failsLater('not a zip', () => P.unzip.list(new Blob(['hello'])), /zip file is incomplete/); await t.failsLater('cut off', () => P.unzip.list(new Blob([zip(some).subarray(0, 3000)])), /zip file is incomplete/);
 { const b = zip(some); b[45] ^= 1; const l = await P.unzip.list(new Blob([b])); await t.failsLater('damaged inside', () => l[0].open(), /damaged/); }
 { const R = random(2), b = zip(some); for (let i = 0; i < 1500; i++) { const c = b.slice(); for (let k = R.int(5); k >= 0; k--) c[R.yes(0.5) ? b.length - 1 - R.int(200) : R.int(b.length)] = R.int(256); try { for (const x of await P.unzip.list(new Blob([c]))) await x.open(); } catch (e) { t.check('a damaged zip says so', e.constructor === Error, e.stack); } } }
 t.same('the hash', await P.unzip.hash(new Blob(['abc'])), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');

@@ -34,8 +34,8 @@ await live('device', 7464, async (w) => {
   for (const step of ['yes', 'use', 'read']) w.check(`after a no there is no ${step}`, /Start again/.test(await b.js(`real.keys.device('${step}',Uint8Array.from(${JSON.stringify(second)})).then(()=>'',(e)=>e.message)`)));
   // Once more. The code from before is over, on both.
   await press(b, 'Start again'); await is(b, 'Show this to your other device'); const next = await shown(b); w.check('another code this time', next.join() !== first.join());
-  await press(a, 'Done'); w.check('the box is closed', !(await a.js(`!!$('dialog')`))); await add(a); await says(a, first, /used already/); await see(a, next); await is(a, 'Do both devices show the same letters?'); await press(a, 'Yes, the same'); await is(a, 'Show this to the new device'); await press(b, 'Read its code'); await is(b, 'Scan the code on the other device');
-  await says(b, second, /for another device/); await see(b, await shown(a)); await is(b, 'Do both devices show the same letters?');
+  await press(a, 'Done'); w.check('the box is closed', !(await a.js(`!!$('dialog')`))); await add(a); await says(a, first, /already used/); await see(a, next); await is(a, 'Do both devices show the same letters?'); await press(a, 'Yes, the same'); await is(a, 'Show this to the new device'); await press(b, 'Read its code'); await is(b, 'Scan the code on the other device');
+  await says(b, second, /for a different device/); await see(b, await shown(a)); await is(b, 'Do both devices show the same letters?');
   w.check('a second code counts once', /Start again/.test(await b.js(`real.keys.device('read',Uint8Array.from(${JSON.stringify(await shown(a))})).then(()=>'',(e)=>e.message)`)));
   await press(b, 'Yes, the same'); await is(b, 'Choose a password'); await b.shot('device-new-4'); w.check('still nothing is written or sent', await notes(b) === 0 && await B.inWorker('self.sent') === 0);
   await choose(b, 'another good password'); await w.until('it is open', opened(b));
@@ -54,5 +54,5 @@ await live('device', 7464, async (w) => {
   await begin(c); await add(b, 'another good password'); await meet(c, b); await press(c, 'Yes, the same'); await w.until('it opens without a password', opened(c)); await w.until('with everything', async () => (await c.names()).length === 3); await press(b, 'Done');
   await add(c, null); await w.until('and says that whoever sits there can add one', () => c.js(`/anyone using this computer/.test($('dialog.device-box')?.textContent)`)); await c.shot('device-old-nothing'); await press(c, 'Cancel');
   // with the test words
-  const T = await w.browser(), t = await window(T); await t.ready(); await eyes(t); await add(t, null); await w.until('test words are said to be that', () => t.js(`/test words that everyone knows/.test($('dialog.device-box')?.textContent)`)); await press(t, 'Continue'); await is(t, 'Scan the code on the new device');
+  const T = await w.browser(), t = await window(T); await t.ready(); await eyes(t); await add(t, null); await w.until('test words are said to be that', () => t.js(`/public test words/.test($('dialog.device-box')?.textContent)`)); await press(t, 'Continue'); await is(t, 'Scan the code on the new device');
 });

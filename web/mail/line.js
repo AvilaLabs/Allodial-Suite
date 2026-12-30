@@ -159,7 +159,7 @@ class Imap {
       if (e.kind !== 'no') throw e;
       // What the server says goes along, but never what was sent to it.
       const said = e.said && ![secret, btoa(String.fromCharCode(...text(`\0${user}\0${secret}`)))].some((x) => e.said.includes(x)) ? ` It says “${e.said.slice(0, 200)}”` : '';
-      throw new Trouble(e.code === 'UNAVAILABLE' ? `The server can’t check the password at the moment.${said}` : `The server doesn’t take this address with this password.${said}`, e.code === 'UNAVAILABLE' ? 'line' : 'login');
+      throw new Trouble(e.code === 'UNAVAILABLE' ? `The server can’t check the password right now.${said}` : `The server didn’t accept this address and password.${said}`, e.code === 'UNAVAILABLE' ? 'line' : 'login');
     }
   }
 

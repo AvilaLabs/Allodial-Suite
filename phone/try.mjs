@@ -304,7 +304,7 @@ try {
   const nets = () => Object.fromEntries(sh(`for p in $(pgrep -f ${APP}); do echo $(cat /proc/$p/cmdline | tr '\\0' ' ') $(grep Groups /proc/$p/status); done`).split('\n').filter((l) => l.startsWith(APP)).map((l) => [l.split(' ')[0], / 3003( |$)/.test(l)]));
   const line = await worker(`(async () => { const b = new Uint8Array(26); b[0] = 1; b.set([3, 225], 17); b.set(new TextEncoder().encode('1.1.1.1'), 19); const r = new Uint8Array(await (await fetch('/mail', { method: 'POST', body: b })).arrayBuffer()); return new TextDecoder().decode(r); })()`);
   check('only what carries Mail may use the network at all', JSON.stringify(nets()) === JSON.stringify({ [APP]: false, [`${APP}:line`]: true }), nets());
-  check('and it does try to reach a server for mail', left() > 0 && /doesn.t answer/.test(line), [left(), line]);
+  check('and it does try to reach a server for mail', left() > 0 && /doesn.t answer|isn.t responding|Can.t reach|can.t reach/.test(line), [left(), line]);
   check('the page can\'t make a connection that Android doesn\'t show', await js(`typeof RTCPeerConnection + typeof webkitRTCPeerConnection + typeof WebTransport`) === 'undefinedundefinedundefined');
 
   console.log('\nWhat is stored');

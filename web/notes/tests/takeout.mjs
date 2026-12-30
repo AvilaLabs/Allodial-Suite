@@ -25,7 +25,7 @@ await live('takeout', 7808, async (w) => {
   await bring(whole); await w.until('it says how far it is', () => says('%'), 9000); await t.click(t.button('Stop', '.toast')); await sleep(500); w.check('it can be stopped', await t.is('a.board.notes.length===1&&!document.querySelector(".nt-ask")'));
   await w.until('and is ready again', () => t.is('!a.reading'));
   await bring(whole); await w.until('it asks', async () => (await dialog()).includes('More than one board can have'), 50000); const asked = await dialog(); w.say(asked); await sleep(200); await t.shot('takeout'); await t.look(true); await t.size(390, 780, true); await sleep(200); await t.shot('takeout-phone'); await t.size(1360, 860); await t.look(false);
-  w.check('it says how large they are, and what one board can have', /These notes take up \d+ MB with their pictures/.test(asked) && asked.includes('can have 16 MB')); w.check('nothing came in yet', await t.is('a.board.notes.length') === 1);
+  w.check('it says how large they are, and what one board can have', /These notes take up \d+ MB with their pictures/.test(asked) && asked.includes('can hold 16 MB')); w.check('nothing came in yet', await t.is('a.board.notes.length') === 1);
   await t.click(t.button('Cancel', '.nt-ask')); await sleep(300); w.check('Cancel leaves everything', await t.is('a.board.notes.length===1&&window.made.length===0'));
   // On several boards.
   await bring(whole); await w.until('it asks again', async () => (await dialog()).includes('More than one'), 50000); await sleep(200); await t.key('Enter'); await w.until('the others are made', () => t.js('window.made.length>0')); await sleep(400);

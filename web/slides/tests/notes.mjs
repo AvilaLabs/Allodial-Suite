@@ -19,7 +19,7 @@ live('notes', 7716, async (w) => {
   await begin(); check('presenting shows no notes', !SAID.test(await here()));
   await p.key('s'); await until('a window opens for them', other); await sleep(300);
   check('nothing changes on the screen with the slide', !SAID.test(await here()) && !await p.js(`!!${view}||!!${ask}`));
-  check('and the window says why it is still empty', /only you see/.test(await there()) && !SAID.test(await there()) && !/Second/.test(await there()), await there());
+  check('and the window says why it is still empty', /your private screen/.test(await there()) && !SAID.test(await there()) && !/Second/.test(await there()), await there());
   const { result: { targetInfos } } = await w.raw('Target.getTargets'), t = targetInfos.find((q) => q.type === 'page' && q.url === 'about:blank' && /^Notes/.test(q.title)), win = t && (await w.raw('Browser.getWindowForTarget', { targetId: t.targetId })).result;
   const shot = async (name) => { if (!process.env.SHOTS || !t) return; const { result: { sessionId } } = await w.raw('Target.attachToTarget', { targetId: t.targetId, flatten: true }), { result } = await w.raw('Page.captureScreenshot', { format: 'png' }, sessionId); if (result?.data) (await import('node:fs')).writeFileSync(`${process.env.SHOTS}/${name}.png`, Buffer.from(result.data, 'base64')); };
   await shot('notes-hidden');
@@ -29,7 +29,7 @@ live('notes', 7716, async (w) => {
   else {
     await move(1500); check('on another screen the notes are there', SAID.test(await there()) && /Second/.test(await there()) && !/Whoever/.test(await there()), [await places(), await there()]); await shot('notes-shown');
     check('and still not where the slide is', !SAID.test(await here()));
-    await move(60); check('back beside the slide they hide', !SAID.test(await there()) && /only you see/.test(await there()), [await places(), await there()]);
+    await move(60); check('back beside the slide they hide', !SAID.test(await there()) && /your private screen/.test(await there()), [await places(), await there()]);
   }
   // A program around the page can know it better
   await p.js(`(Slides.apart=true,1)`); await sleep(500); check('a program can say that it is another screen', SAID.test(await there()));

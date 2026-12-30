@@ -41,7 +41,7 @@ await live('server-taken', 7485, async (w) => {
 
     // The thief comes before another computer of the owner has named the right one, as each does when it starts with the words.
     await a.js(`go('storage')`); await menu(a, 'Protect it'); host = await a.js('S.place.at'); const said = await names(A, 0, THIEF); w.check('the thief names a key', said[0] === 200, said);
-    await words(a); await press(a, 'Use them'); await w.until('the words find out', async () => /somebody else who has your key was there first/.test(await box(a))); await look(a, 'taken-late'); await press(a, 'Not now');
+    await words(a); await press(a, 'Use them'); await w.until('the words find out', async () => /Someone else with your key/.test(await box(a))); await look(a, 'taken-late'); await press(a, 'Not now');
 
     await run(['web', w.dir + '/two', String(w.port + 3)], /http:/); const B = await w.browser(), b = await B.window(`http://127.0.0.1:${w.port + 3}/`); await eyes(b);
     await w.until('the other computer asks', () => b.js(`!!$('dialog.start')`)); await press(b, 'My files are on a server'); await connect(b, codes[0]); await w.until('the other computer is connected', async () => /Connected to/.test(await box(b))); await typed(b);

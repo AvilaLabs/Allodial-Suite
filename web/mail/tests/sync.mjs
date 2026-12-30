@@ -323,7 +323,7 @@ async function mixed(seed, { me: names = ['one', 'two'], stop = false } = {}) {
         const uid = 1 + j * 1000 + round * 10 + i, k = `u${uid}`, brings = !one || j === round % 2;
         if (brings) b.add('a1', { key: k, about: { f: ['Bo', 'bo@example.com'], t: [], s: k, p: '', d: uid, n: uid }, words: [], letter: Buffer.from(k) });
         if (brings) { mine.add(`a1/${k}`); b.set(`p:a1/INBOX/${uid}`, [k, ''], { large: pick(2) > 0 }); } else b.set(`x:${uid}`, 1);
-        const does = ([['look', 'save'], ['save', 'look'], ['look', 'save', 'tidy']][pick(3)]).filter((x) => brings || x !== 'tidy').map((x) => b[x](true).catch((e) => { if (!/isn’t there/.test(e.message)) throw e; }));
+        const does = ([['look', 'save'], ['save', 'look'], ['look', 'save', 'tidy']][pick(3)]).filter((x) => brings || x !== 'tidy').map((x) => b[x](true).catch((e) => { if (!/is missing/.test(e.message)) throw e; }));
         await (stop && !j ? Promise.race([Promise.all(does), until('it goes on or was stopped', () => left < 0, 1e4)]) : Promise.all(does));
         if (stop && !j && left < 0) return;
         for (const x of mine) if (b.mails.get(x)?.at.length && !b.fresh.has(x) && !b.dirty) stored.add(x);

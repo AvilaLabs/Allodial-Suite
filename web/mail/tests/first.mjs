@@ -6,7 +6,7 @@ live('first', 7950, async (w) => {
   fill(p);
   await t.shot('first');
   w.check('two ways, and one is for later', await t.js(`[...document.querySelectorAll('.almail-choice')].map(e=>e.disabled).join()`) === 'false,true');
-  await t.click(t.button('Connect your emailGmail, iCloud, Yahoo or any other with IMAP. It stays at your provider, and you read and write it here.'));
+  await t.click(t.button('Connect your emailGmail, iCloud, Yahoo or any other IMAP account.'));
   await t.shot('connect');
   await t.click(`([...document.querySelectorAll('.way')].at(-2))`);
   await t.js(`document.querySelector('.almail-setup details').open=true`);

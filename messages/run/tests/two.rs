@@ -283,7 +283,7 @@ fn own_words_and_a_host_with_a_code() {
     // An invitation for another host is refused before anything is sent.
     let other = suite_core::tunnel::Door::new(&mut suite_messages_run::random).way("127.0.0.1:9").letters();
     let elsewhere = format!("{} {other}", letters.split(' ').next().unwrap());
-    assert!(b.call(&["accept", &elsewhere, "Eve"]).unwrap_err().contains("another server"));
+    assert!(b.call(&["accept", &elsewhere, "Eve"]).unwrap_err().contains("different server"));
 
     // Proving takes the words, and only the right ones. The key it is checked with comes with the first message.
     b.call(&["write", "1", "hello, Ana", "", "0", "0"]).unwrap();

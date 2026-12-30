@@ -409,18 +409,18 @@ mod tests {
         let new = New::new(source(0)).unwrap();
         let mut one = new.code();
         one[0] = 0;
-        assert!(read(&one).unwrap_err().contains("another version"));
+        assert!(read(&one).unwrap_err().contains("different version"));
         let mut two = answer(&new.point(), &key(), "", source(1)).unwrap();
         two[0] = 0;
-        assert!(new.open(&two).unwrap_err().contains("another version"));
-        assert!(new.open(&two[..100]).unwrap_err().contains("another version"));
+        assert!(new.open(&two).unwrap_err().contains("different version"));
+        assert!(new.open(&two[..100]).unwrap_err().contains("different version"));
     }
 
     #[test]
     fn a_code_for_another_device() {
         let (new, other) = (New::new(source(0)).unwrap(), New::new(source(5)).unwrap());
         let code = answer(&other.point(), &key(), "", source(1)).unwrap();
-        assert!(new.open(&code).unwrap_err().contains("another device"));
+        assert!(new.open(&code).unwrap_err().contains("different device"));
         assert!(other.open(&code).is_ok());
     }
 

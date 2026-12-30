@@ -163,7 +163,7 @@ def own_key(at: pathlib.Path):
     (files / 'More.txt').write_text('more')
     a = App(at)
     a.until('with a keyring it opens again without asking', "S.ready&&!document.querySelector('dialog.start')&&S.how==='app'")
-    check('and says where the key is', a.js("(go('computers'),document.querySelector('#page').innerText)").count('in the keyring') == 1)
+    check('and says where the key is', a.js("(go('computers'),document.querySelector('#page').innerText)").count('in this computer’s keyring') == 1)
     a.until('and so does the folder', f"!!{FILE % '`More.txt`'}")
     check('the next key has to come from there too', 'new key' in a.js('real.nextKey(null).catch(e=>e.message)'))
     a.close()
@@ -571,7 +571,7 @@ def long_answers(a: App):
             else:
                 a.js(BUTTON % 'Try again')
                 # Another computer went on above, and its key isn't one of these.
-                a.until('300 keys with it arrive whole', f"/isn’t done yet|a key that isn’t here/.test({says})")
+                a.until('300 keys with it arrive whole', f"/isn’t finished yet|a key that isn’t here/.test({says})")
         finally:
             app.kill()
             app.wait()

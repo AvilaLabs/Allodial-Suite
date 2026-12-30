@@ -22,7 +22,7 @@ await live('server-on', 7475, async (w) => {
 
     // on to the second one
     await pick(a, 'Move to another server'); await connect(a, codes[1]);
-    await w.until('it asks first, and says what the others and the old server have to do with it', async () => /no files of yours yet/.test(await box(a)) && /14 files, .* will be will be uploaded/.test(await box(a)) && /other computers hear/.test(await box(a)) && /stay on it, encrypted/.test(await box(a))); await a.shot('server-on-ask');
+    await w.until('it asks first, and says what the others and the old server have to do with it', async () => /no files of yours yet/.test(await box(a)) && /14 files, .* will be uploaded/.test(await box(a)) && /other computers will ask you/.test(await box(a)) && /stay there, encrypted/.test(await box(a))); await a.shot('server-on-ask');
     w.check('nothing has moved yet', await there(a, P)); await a.click(a.text('Move them', 'dialog'), { wait: 60 }); await two.kill(); await sleep(1500);
     w.check('and it isn’t there while the new one is away', !(await there(a, Q)), await foot(a)); two = await serve('second', Q);
     await w.until('it is on the second', () => there(a, Q), 90000); await a.add([['After.txt', 'after the move']]); await a.safe(60000); await sleep(300); await a.shot('server-on-moved');

@@ -143,7 +143,7 @@ function read(bytes) {
   let end = -1;
   for (let i = bytes.indexOf(10); i >= 0; i = bytes.indexOf(10, i + 1)) if (bytes[i + 1] === 10) { end = i; break; }
   let all, head;
-  try { all = new TextDecoder('utf-8', { fatal: true }).decode(end < 0 ? bytes : bytes.subarray(0, end)).split('\n'); head = JSON.parse(all[0]); } catch { throw new Error('This isn’t an address book, or it is damaged.'); }
+  try { all = new TextDecoder('utf-8', { fatal: true }).decode(end < 0 ? bytes : bytes.subarray(0, end)).split('\n'); head = JSON.parse(all[0]); } catch { throw new Error('This isn’t an address book, or it’s damaged.'); }
   if (!isMap(head) || !Number.isInteger(head.alcontacts)) throw new Error('This isn’t an address book.');
   if (head.alcontacts > VERSION) throw new Error('This address book was written by a newer version of Contacts. Update this one to open it.');
   if (end < 0) throw damaged('It is cut off before its end.');

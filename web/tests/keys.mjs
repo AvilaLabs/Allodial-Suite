@@ -40,7 +40,7 @@ await live('keys', 7418, async (w) => {
   const [Q, q] = await start(other, 6); await sure(q, 'Six.txt'); await q.js('theNextKey(dialog(),null,()=>window.has=true)'); await q.js(`$('dialog.box').showModal()`); await give(Q, q, 'Continue', other, 7); await w.until('the key is there', () => q.js('window.has')); await q.js(`($('dialog.box').shut(),real.nextKey(null))`);
   await w.until('one is on it', () => q.js('S.number===7&&!S.over'), 15000);
   await w.until('the other hears of it', () => p.js(`$('dialog h2')?.textContent==='There is a new key'`), 15000); await p.click(p.text('Use the new key', 'dialog')); url = await give(P, p, 'Continue', twin, 7); w.check('nothing is asked for that is there', earlier(url) === null, url);
-  await w.until('none of its keys is in use', async () => /isn’t done yet/.test(await says(p))); await p.shot('app-waiting-other'); await p.click(p.text('Look again', 'dialog')); await w.until('nor a moment later', async () => /a key that isn’t here/.test(await says(p)));
+  await w.until('none of its keys is in use', async () => /isn’t finished yet/.test(await says(p))); await p.shot('app-waiting-other'); await p.click(p.text('Look again', 'dialog')); await w.until('nor a moment later', async () => /a key that isn’t here/.test(await says(p)));
   url = await give(P, p, 'Ask for more', twin, 7, [everyday(other, 7)]); w.check('now by the numbers it has', earlier(url) === '7,6', url);
   await w.until('and it goes on with all files', async () => await p.js(`!$('dialog')&&S.number===7&&!S.over`) && (await p.names()).length === 3, 15000);
 });
