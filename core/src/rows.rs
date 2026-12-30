@@ -3,6 +3,7 @@
 //! It knows nothing about folders. `drive` puts one on top of it, and `web` a browser, which has none.
 
 use crate::crypto::{self, sha256, th, Key, Lane, Proof, Seal, BLOCK, PIECE_ROOM};
+use crate::device::wipe;
 use crate::host::{By, Have, Host, Name, Put, LEAVING, NUMBERS};
 use crate::keys::drawn;
 use crate::model::*;
@@ -264,7 +265,7 @@ impl Rows {
             n => Found::Files(n),
         };
         // A thief who gets this computer must not get the keys that come next.
-        rows.roots.truncate(rows.generation as usize + 1);
+        rows.forget_later();
         rows.keep.keys(&rows.roots)?;
         Ok((rows, found))
     }
@@ -424,6 +425,13 @@ impl Rows {
     /// Which of the computers with this key it is.
     pub fn number(&self) -> u8 {
         self.computer
+    }
+
+    /// Keys that come after the one in use have no business in memory. Cutting them off alone would leave them in the room behind the list.
+    fn forget_later(&mut self) {
+        let n = self.generation as usize + 1;
+        self.roots.iter_mut().skip(n).for_each(|k| wipe(k));
+        self.roots.truncate(n);
     }
 
     /// The keys so far. The last one is in use.
@@ -1762,7 +1770,7 @@ impl Rows {
         let row = (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number, self.base);
         let lanes = (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone());
         let blocks = (self.read.clone(), self.settled_read.clone());
-        self.roots.truncate(self.generation as usize + 1);
+        self.forget_later();
         let moved = self.cross_over(new, &mine.3, read);
         match moved {
             Ok((computer, base, remover)) => self.begin(computer, base, remover),

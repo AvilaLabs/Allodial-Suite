@@ -3,6 +3,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,45 @@ use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, part, Fail, Result};
 use suite_host::{read_piece, refusal, Ask, Carry, Far};
+
+/// Keys are copied from one list to the next, and no list wipes itself when it goes. So blocks are wiped as they are given back. The
+/// longest list of keys is an answer of the Allodial Key app, with 36 bytes for each. Larger blocks than this hold pieces of files and
+/// lists of what is in Drive, and wiping those would only take time.
+struct Wiping;
+
+const SMALL: usize = 64 * 1024;
+
+unsafe impl GlobalAlloc for Wiping {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        unsafe {
+            if layout.size() <= SMALL {
+                device::wipe(std::slice::from_raw_parts_mut(at, layout.size()));
+            }
+            System.dealloc(at, layout)
+        }
+    }
+
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        unsafe {
+            if layout.size() > SMALL {
+                return System.realloc(at, layout, size);
+            }
+            let new = System.alloc(Layout::from_size_align_unchecked(size, layout.align()));
+            if !new.is_null() {
+                std::ptr::copy_nonoverlapping(at, new, layout.size().min(size));
+                self.dealloc(at, layout);
+            }
+            new
+        }
+    }
+}
+
+#[global_allocator]
+static MEMORY: Wiping = Wiping;
 
 /// The words everybody knows, for looking around.
 const TEST_WORDS: &str =
@@ -81,7 +121,7 @@ struct Notes {
     how: How,
     /// The root in use, with its number at Allodial Key.
     root: Numbered,
-    /// Every root that was given, to know their numbers.
+    /// Every root that was given, to know their numbers. They go once it is open or has the new key.
     given: Vec<Numbered>,
     entries: Vec<Vec<u8>>,
     small: BTreeMap<String, Vec<u8>>,
@@ -118,6 +158,12 @@ fn over_notes(root: &Key) -> Key {
 impl Notes {
     fn seal(&self, place: &[u8], plain: &[u8]) -> Vec<u8> {
         seal_under(&self.key, place, plain)
+    }
+
+    /// Whatever could lead to a later key. A thief who comes now must not find it.
+    fn forget(&mut self) {
+        self.given.iter_mut().for_each(|g| device::wipe(&mut g.1));
+        self.given.clear();
     }
 
     /// What it takes to get in the next time. All of it is written at once.
@@ -379,7 +425,11 @@ impl Engine {
                     more = if app { self.later().is_some() } else { web.state().over };
                 }
                 self.given = None; // so that a thief doesn't find the keys that come after this one
-                                   // The key is changed by now, whatever comes of the files.
+                if let Some(n) = &self.notes {
+                    n.0.lock().expect("one thread").forget();
+                }
+                device::scrub();
+                // The key is changed by now, whatever comes of the files.
                 match back_to.map_or(Ok(0), |when| self.web()?.go_back(when)) {
                     Ok(n) => n.to_string().into(),
                     Err(Fail::Crash) => return Err(Fail::Crash),
@@ -818,6 +868,8 @@ impl Engine {
             clock: Box::new(|| unsafe { clock() } as u64),
         };
         self.web = Some(Web::open(Box::new(notes.clone()), roots, first, out, &name)?);
+        notes.0.lock().expect("one thread").forget();
+        device::scrub();
         self.name = name;
         if how != How::App {
             self.given = None;
