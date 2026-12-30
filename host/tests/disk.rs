@@ -431,3 +431,33 @@ fn a_damaged_piece_is_noticed_and_replaced() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A clock that jumps, or a computer that was off for a year, doesn't end the 30 days at once.
+#[test]
+fn a_clock_that_jumps() {
+    const DAY: u64 = 86_400;
+    let dir = std::env::temp_dir().join(format!("allodial-jumps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let h = DiskHost::open(&dir).unwrap();
+    let now = h.now().unwrap();
+    let start = h.age(now);
+    assert_eq!(start, now);
+    assert_eq!(h.age(now + 3600), start + 3600);
+    assert_eq!(h.age(now + 400 * DAY), start + 3600 + DAY, "forward, only a day of it counts");
+    assert_eq!(h.age(now + 7200), start + 3600 + DAY, "back, nothing does");
+    assert_eq!(h.age(now + 7300), start + 3600 + DAY + 100, "and it goes on from there");
+    drop(h);
+    // Without what was written down it begins with the last thing that was let go.
+    std::fs::remove_file(dir.join("age")).unwrap();
+    std::fs::write(dir.join("leaving").join("ab".repeat(32)), (now - 90 * DAY).to_be_bytes()).unwrap();
+    let h = DiskHost::open(&dir).unwrap();
+    assert_eq!(h.age(now), now - 90 * DAY);
+    assert_eq!(h.age(now + 5), now - 90 * DAY + 5);
+    drop(h);
+    // And otherwise with that.
+    std::fs::write(dir.join("age"), [(now - 9 * DAY).to_be_bytes(), 77u64.to_be_bytes()].concat()).unwrap();
+    let h = DiskHost::open(&dir).unwrap();
+    assert_eq!(h.age(now), 77 + DAY);
+    drop(h);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

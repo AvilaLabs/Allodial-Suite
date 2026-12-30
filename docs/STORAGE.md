@@ -184,7 +184,8 @@ them any more, and then asks the host to let their pieces go. What is in use now
 The name of a piece is a hash of a secret that only somebody with your key can work out. To let a piece go you show the host that secret, so nobody else can ask for
 it. The host marks the piece and deletes it 30 days later. Until then any of your computers can take that back, and each of them does
 so once a day for every piece that is still needed. That is why a thief with one of your computers can't destroy your files. You have 30 days to
-notice, lock the computer out and go back to how things were before.
+notice, lock the computer out and go back to how things were before. The host doesn't trust its clock with this. It looks about once an hour, and however
+far the clock has moved since the last look, one day at most counts. A clock that jumps ahead can't end the 30 days early, and on a computer that was off for a while they last longer.
 
 If you change your mind, you can undo it right away, or go back in time to before you removed it. After 30 days it is gone, and your seed doesn't
 bring it back either. The same goes for old versions that Drive removes by itself, so going back in time can reach a little further than the history does. A computer that is still set to put back something the host has already deleted marks it as gone again.
@@ -467,7 +468,7 @@ that the signature was made with the same key as everybody else's, or the shop c
 What this doesn't hide is time. If you pay and your place opens a minute later, whoever has both the shop and the server can guess that the two belong together. The fewer people buy, the better that guess is.
 
 A payment in bitcoin opens the place as soon as it's seen, for three days, and the whole time counts once it's in a block. You can buy up to 15 months ahead, and what you buy is added at the end. Storage shows the last day and how
-full your place is. Drive reminds you 30 days, 7 days and 1 day before the end, with a line above your files that you can take away.
+full your place is. Drive reminds you 30 days, 7 days and 1 day before the end, with a line above your files that you can take away. If you like, it puts that day into your calendar, as one event that moves when you renew.
 
 After the last day everything works as before for 14 more days. For another 90 days you can open, download and remove files and move them away, and new ones wait on your computer. After that the place is removed. The server counts those days itself, on seven
 days in a row, so a clock that is wrong for a moment removes nothing. If you renew before that, all of it goes on.

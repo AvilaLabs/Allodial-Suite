@@ -40,6 +40,8 @@ pub struct DiskHost {
     next: AtomicU64,
     /// When it last looked for pieces whose time has come.
     swept: AtomicU64,
+    /// The time of the clock when it last looked, and this host's own time then.
+    age: Mutex<(u64, u64)>,
     /// Only for the place of one key among others.
     room: Option<Count>,
     _alone: fs::File,
@@ -55,6 +57,10 @@ struct Count {
 
 /// This much of the disk stays free, so that lanes can grow and things can be removed when no more pieces fit: 5 percent, and 1 GB at most.
 const RESERVE: u64 = 1_000_000_000;
+
+/// A clock can jump, and what waits for its 30 days would be gone at once. So however far it went since the last look, this is the
+/// most that counts. A computer that is off for long keeps such things longer.
+const MOST: u64 = 86_400;
 
 /// How many bytes are free on the disk that has this folder, and how many it has.
 pub fn free(p: &Path) -> Result<(u64, u64)> {
@@ -129,6 +135,7 @@ impl DiskHost {
             turns: Mutex::default(),
             next: AtomicU64::new(0),
             swept: AtomicU64::new(0),
+            age: Mutex::new(age(root)?),
             room: None,
             _alone: alone,
         })
@@ -151,7 +158,19 @@ impl DiskHost {
         f()
     }
 
-    /// Deletes what was let go long enough ago.
+    /// This host's own time, by which things go. It follows the clock, but not where that jumps.
+    pub fn age(&self, clock: u64) -> u64 {
+        let mut a = self.age.lock().unwrap_or_else(|e| e.into_inner());
+        a.1 = match *a {
+            (0, 0) => clock,
+            (0, last) => last,
+            (then, age) => age.saturating_add(clock.saturating_sub(then).min(MOST)),
+        };
+        a.0 = clock;
+        a.1
+    }
+
+    /// Deletes what was let go long enough ago, by this host's own time.
     pub fn sweep(&self, now: u64) -> Result<()> {
         for f in fs::read_dir(self.root.join("leaving"))? {
             let mark = f?;
@@ -469,6 +488,21 @@ fn size(p: &Path) -> Result<u64> {
     }
 }
 
+/// What was written down of this host's own time. Without it that is the last time something was let go, so that nothing goes early.
+fn age(root: &Path) -> Result<(u64, u64)> {
+    if let Ok(Ok(b)) = fs::read(root.join("age")).map(<[u8; 16]>::try_from) {
+        let half = |i: usize| u64::from_be_bytes(b[i..i + 8].try_into().expect("8 bytes"));
+        return Ok((half(0), half(8)));
+    }
+    let mut last = 0;
+    for d in ["leaving", "lanes-leaving"] {
+        for f in fs::read_dir(root.join(d))? {
+            last = last.max(since(&f?.path())?.unwrap_or(0));
+        }
+    }
+    Ok((0, last))
+}
+
 /// All files in the folders of a folder.
 fn bytes_in(p: &Path) -> Result<u64> {
     let mut n = 0;
@@ -555,7 +589,11 @@ impl Host for DiskHost {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let now = t.map_err(|_| Fail::Host("the clock is wrong".into()))?.as_secs();
         if now.abs_diff(self.swept.load(Relaxed)) > 3600 && self.swept.swap(now, Relaxed) != now {
-            self.sweep(now)?;
+            let age = self.age(now);
+            // A full disk can't take this, and still has to be swept.
+            let _ =
+                suite_core::disk::write_whole(&self.root.join("age"), &[now.to_be_bytes(), age.to_be_bytes()].concat());
+            self.sweep(age)?;
         }
         Ok(now)
     }
@@ -620,7 +658,7 @@ impl Host for DiskHost {
     }
 
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
-        let now = self.now()?;
+        let now = self.age(self.now()?);
         for name in pieces.iter().map(Proof::name) {
             self.in_turn(&name, || {
                 let mark = self.mark(&name);
@@ -643,7 +681,7 @@ impl Host for DiskHost {
     }
 
     fn leave_lanes(&self, lanes: &[(Name, [u8; 32])], go: bool) -> Result<Vec<bool>> {
-        let now = self.now()?;
+        let now = self.age(self.now()?);
         let mut may = Vec::new();
         for (name, secret) in lanes {
             may.push(self.in_turn(name, || {
@@ -664,6 +702,8 @@ impl Host for DiskHost {
     }
 
     fn how_lanes(&self, names: &[Name]) -> Result<Vec<LaneIs>> {
+        let now = self.now()?;
+        let behind = now.saturating_sub(self.age(now)); // whoever asks goes by the clock
         let how = |n| {
             self.in_turn(n, || {
                 Ok(if self.is_gone(n) {
@@ -671,7 +711,7 @@ impl Host for DiskHost {
                 } else if !self.path("lanes", n).is_file() {
                     LaneIs::No
                 } else {
-                    since(&self.beside("lanes-leaving", n))?.map_or(LaneIs::There, LaneIs::Leaving)
+                    since(&self.beside("lanes-leaving", n))?.map_or(LaneIs::There, |t| LaneIs::Leaving(t + behind))
                 })
             })
         };

@@ -91,6 +91,7 @@ const Servers = (() => {
     return box(wrong ? wrong[0] : ours() ? 'Your files are on the server of Avila Labs' : `Your files are on your server at ${address(p.server)}`, says,
       h('div', { class: 'both' }, plan && button('Renew', buy, soon(plan) ? 'solid' : 'quiet edge'), p.on && button('Go along', () => own(p.on)), old && button('The old server is gone for good', () => gone(old)), h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
         ['Add another computer', another],
+        plan && !plan.starting && !isOver(plan) && ['Put the end in my calendar', () => note(plan.until)],
         !ours() && ['Change its address', newAddress],
         ['Move to another server', () => own()],
         [`Move back to this ${IT}`, home],
@@ -148,7 +149,7 @@ const Servers = (() => {
       clearTimeout(timer);
       if (ours()) {
         done = true;
-        show(h('h2', {}, 'Thank you'), h('p', {}, r.plan.starting ? 'Your payment is on its way, and nothing changes for you meanwhile. The new time is added when the payment is in a block.' : `Your plan goes until ${date(r.plan.until)} now.`), h('div', { class: 'actions end' }, button('Done', () => box.shut(), 'solid')));
+        show(h('h2', {}, 'Thank you'), h('p', {}, r.plan.starting ? 'Your payment is on its way, and nothing changes for you meanwhile. The new time is added when the payment is in a block.' : `Your plan goes until ${date(r.plan.until)} now.`), h('div', { class: 'actions end' }, !r.plan.starting && !kept.get('plan-noted') && button('Put the end in my calendar', () => { box.shut(); note(r.plan.until); }, 'quiet'), button('Done', () => box.shut(), 'solid')));
         return render();
       }
       if (start?.step) { done = true; box.shut(); start.opening(); return void said(ask('begin')); }
@@ -178,10 +179,33 @@ const Servers = (() => {
           await ask('stop');
           if (r.place) toast('Your plan is ready', 'Use it', buy);
         }
+        if (ours() && r.plan && before && r.plan.until > before.until && !r.plan.starting && kept.get('plan-noted')) note(r.plan.until, true);
         if (ours() && r.plan && before && r.plan.until > before.until && !r.plan.starting) toast(`Your plan goes until ${date(r.plan.until)} now`);
       }
     } catch { looked = Date.now() - often + 6e4; } // again in a minute
     remind();
+  }
+  /** Puts the last day of the plan into the calendar that was changed last. It is one event, which moves when the plan is renewed. */
+  async function note(until, quiet) {
+    try {
+      await loaded('calendar');
+      const f = [...S.files.values()].filter((x) => x.type === 'calendar' && !x.side && !cur(x).gone).sort((a, b) => cur(b).t - cur(a).t)[0];
+      const d = Calendar.readFile(f ? await bytesOf(f, cur(f)) : Calendar.blank()), day = (n) => { const t = new Date((until + n * 86400) * 1000); return `${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, '0')}${String(t.getDate()).padStart(2, '0')}`; };
+      const about = 'Nothing renews by itself. Everything goes on working for 14 more days, and you can renew under Storage in Allodial Drive.';
+      const [e] = Calendar.readIcs(['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:allodial-plan', `DTSTART;VALUE=DATE:${day(0)}`, `DTEND;VALUE=DATE:${day(1)}`, 'SUMMARY:Your plan at Avila Labs ends', `DESCRIPTION:${about.replace(/,/g, '\\,')}`, 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-P7D', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')).calendars[0].events;
+      const old = d.events.get(e.id);
+      if (quiet && !old) return; // it was taken out again
+      d.events.set(e.id, { ...old, ...e, cal: old?.cal || [...d.cals.keys()][0], seq: (old?.seq || 0) + 1 });
+      const bytes = Calendar.writeFile(d), body = holding(Calendar, bytes);
+      if (f) await change([[f, { body, size: bytes.length, ver: null, on: cur(f).ver ?? 'mine', goesOn: true }]], 'edited');
+      else {
+        const x = { id: real.newId(), type: 'calendar', v: [], sync: { state: 'safe' } };
+        S.files.set(x.id, x);
+        await change([[x, { name: freeName(`${PROGRAMS.calendar.blank}.${Calendar.ending}`, null), parent: null, gone: false, body, size: bytes.length }]], 'added');
+      }
+      kept.set('plan-noted', '1');
+      if (!quiet) toast(`${date(until)} is in your calendar`);
+    } catch (e) { if (!quiet) toast(`That didn’t work. ${e.message}`); }
   }
   /** A line above the files, 30, 7 and 1 days before the end and after it. Somebody who takes it away sees it again at the next of these. */
   function remind() {
@@ -208,6 +232,7 @@ const Servers = (() => {
   setInterval(() => mind(), 5000);
   /** For the test, as if the plan ended in so many days. */
   const pretend = (days) => { const until = Date.now() / 1000 + days * 86400; full.plan = { until, writes: until + 14 * 86400, gone: until + 104 * 86400 }; looked = Date.now(); remind(); };
+  const noted = (days) => note(Date.now() / 1000 + days * 86400);
   const pretendFull = (part) => { full.used = full.limit * part; looked = Date.now(); remind(); };
 
   let last = null;
@@ -472,5 +497,5 @@ const Servers = (() => {
   const connection = () => (away() ? `Your files are on ${ours() ? 'the server of Avila Labs' : `your server at ${address(is().server)}`}. It gets everything encrypted, and never sees what your files are or what they are called. It can see the address that you connect from and when.`
     : `Nothing leaves this ${IT}. ${Phone ? 'Drive' : 'A program here'} keeps everything encrypted.`);
 
-  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address, taken, left, mind, pretend, pretendFull };
+  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address, taken, left, mind, pretend, pretendFull, noted };
 })();
