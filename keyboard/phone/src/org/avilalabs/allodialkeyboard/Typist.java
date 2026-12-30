@@ -110,6 +110,8 @@ final class Typist {
         if (!again || page == Plan.DIGITS || number) page = number ? Plan.DIGITS : Plan.LETTERS;
         end = info.initialSelEnd;
         marked = info.initialSelStart != info.initialSelEnd;
+        // The same field can begin anew with a word still open in it.
+        if (to != null) to.finishComposingText();
         read(info.getInitialTextBeforeCursor(TAIL, 0));
         shift = SMALL;
         fresh();
@@ -658,6 +660,8 @@ final class Typist {
 
     /** The cursor stays where it is now. */
     void stay() {
+        // A word that stayed open in the field would be replaced by whatever is written next.
+        leaveIt();
         read(null);
         fresh();
     }
