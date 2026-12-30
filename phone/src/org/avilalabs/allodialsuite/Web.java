@@ -184,7 +184,8 @@ final class Web extends WebView {
         }
         if (!on.opened()) return nothing();
         if (path.equals("/mail")) return bytes(new Later(() -> Line.ask(on, body)));
-        if (!path.equals("/")) return nothing();
+        // The first byte says how it went, and this is a no. Without one the page takes it that the app is busy, and goes on asking.
+        if (!path.equals("/")) return bytes(new ByteArrayInputStream(new byte[] {2}));
         if (!waits) return bytes(new Later(() -> Core.run(Core.ASK, Core.NONE, body)));
         byte[] a = Core.run(Core.ASK, Core.NONE, body);
         int[] status = {200, 400, 404, 409, 500};
