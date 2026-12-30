@@ -214,7 +214,8 @@ class Library {
 
   keep(key, blob, n) { const p = { blob, n, at: null }; p.ready = blob.slice(0, 300000).arrayBuffer().then((b) => { p.at = SMALL.index(new Uint8Array(b), blob.size).at; return p; }); this.packs.set(key, p); return p.ready; }
   async pack(key) {
-    const id = this.facts.packs.get(key), n = this.drive.own.list(SMALL.ending).find((f) => f.id === id)?.n; let p = this.packs.get(key);
+    let p = this.packs.get(key); if (p?.ready && !p.at) return p.ready; // it is being read
+    const id = this.facts.packs.get(key), n = this.drive.own.list(SMALL.ending).find((f) => f.id === id)?.n;
     if (p && (p.n === n || p.n === undefined || n === undefined)) { p.n = n; return p.ready ?? p; }
     if (!id || n === undefined) return null;
     p = { n, at: null, ready: null };

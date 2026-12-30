@@ -63,7 +63,7 @@ class Grid {
     const add = [];
     for (const id of want) { let t = this.tiles.get(id); const i = this.index.get(id); if (!t) { t = this.tile(this.items[i]); this.tiles.set(id, t); add.push(t); } else if (!whole) continue; this.put(t, i); }
     if (add.length) this.space.append(...add);
-    this.paint(new Set(see.map((x) => x.id)));
+    if (fast) { cancelAnimationFrame(this.painting); this.painting = 0; } else this.paint(new Set(see.map((x) => x.id))); // the colors are enough for what flies past
     const heads = new Set();
     for (let n = L.headAt(top - NEAR); n < L.heads.length && L.heads[n].y < top + H + NEAR; n++) { const x = L.heads[n], k = `${x.kind}${x.t}${x.from}`; heads.add(k); let e = this.heads.get(k); if (!e) { e = this.head(x); this.heads.set(k, e); this.space.append(e); } e.x = x; Object.assign(e.style, { transform: `translate(${x.x}px,${x.y}px)`, width: `${x.w}px` }); }
     for (const [k, e] of this.heads) if (!heads.has(k)) { e.remove(); this.heads.delete(k); }
