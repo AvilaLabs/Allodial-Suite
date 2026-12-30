@@ -14,7 +14,15 @@ async function film(name, f) {
   await sleep(1200); await f(); await new Promise((r) => p.once('exit', r)); await sleep(300);
   if (shots) adb('pull', `/data/local/tmp/${name}.mp4`, join(shots, `${name}.mp4`));
 }
-const home = () => sh('input keyevent HOME'), back = async () => { sh(`am start -n ${APP}/.CallPage`); await until('it is large again', () => !isSmall()); };
+const home = () => sh('input keyevent HOME');
+/** Touches the small window, and then the button in its middle, as somebody does who wants the call back. */
+const back = async () => {
+  const at = /mBounds=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)/.exec(sh('dumpsys activity activities | grep -A12 "mode=pinned"'))?.slice(1).map(Number);
+  if (!check('the small window has a place', at)) return;
+  const tap = `input tap ${(at[0] + at[2]) >> 1} ${(at[1] + at[3]) >> 1}`;
+  sh(tap); await sleep(900); sh(tap);
+  await until('it is large again', () => !isSmall());
+};
 const dial = async (what) => { await talk(); const n = screen().find((x) => x.says === what && x.top < 200); if (n) touch(n); else check(`there is ${what}`, false, screen().map((x) => x.says)); };
 /** Pictures of the app that arrive at the other one in some seconds. */
 const goes = async (ms) => { const a = seen?.pictures.length || 0; await sleep(ms); return (seen?.pictures.length || 0) - a; };
