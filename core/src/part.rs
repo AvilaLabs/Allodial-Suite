@@ -8,27 +8,29 @@ use crate::keys::{self, Messages, Numbered};
 use secp256k1::ecdh::SharedSecret;
 use secp256k1::{PublicKey, Secp256k1, SecretKey};
 
-const VERSION: u8 = 1;
+/// The part for Messages, and the one for Drive. Version 1 of that had a key that was made in another way.
+const MESSAGES: u8 = 1;
+const DRIVE: u8 = 2;
 const HEAD: usize = 9;
 
-fn head(seed: &[u8; 64]) -> Vec<u8> {
-    [&[VERSION][..], &keys::mark(seed)].concat()
+fn head(version: u8, seed: &[u8; 64]) -> Vec<u8> {
+    [&[version][..], &keys::mark(seed)].concat()
 }
 
-/// The mark of the key that a part belongs to, and the rest of it.
-fn opened(part: &[u8]) -> Option<([u8; 8], &[u8])> {
+/// The mark of the key that a part belongs to, and the rest of it, if it is this kind of part.
+fn opened(version: u8, part: &[u8]) -> Option<([u8; 8], &[u8])> {
     let (head, rest) = part.split_at_checked(HEAD)?;
-    (head[0] == VERSION).then(|| (head[1..].try_into().expect("eight"), rest))
+    (head[0] == version).then(|| (head[1..].try_into().expect("eight"), rest))
 }
 
 /// With this, Messages can write and answer as somebody. It can't open old messages, and nothing in it opens a file.
 pub fn for_messages(seed: &[u8; 64]) -> Vec<u8> {
     let m = keys::for_messages(seed);
-    [&head(seed)[..], &m.watch.0, &m.watch.1, &m.branch.0, &m.branch.1, &m.seal].concat()
+    [&head(MESSAGES, seed)[..], &m.watch.0, &m.watch.1, &m.branch.0, &m.branch.1, &m.seal].concat()
 }
 
 pub fn messages(part: &[u8]) -> Option<([u8; 8], Messages)> {
-    let (mark, b) = opened(part)?;
+    let (mark, b) = opened(MESSAGES, part)?;
     if b.len() != 161 {
         return None;
     }
@@ -42,11 +44,11 @@ pub fn messages(part: &[u8]) -> Option<([u8; 8], Messages)> {
 /// The part for Drive is the key that it encrypts with, and its number.
 pub fn for_drive(seed: &[u8; 64]) -> Vec<u8> {
     let (number, key) = keys::for_drive(seed, 0);
-    [&head(seed)[..], &number.to_be_bytes(), &key].concat()
+    [&head(DRIVE, seed)[..], &number.to_be_bytes(), &key].concat()
 }
 
 pub fn drive(part: &[u8]) -> Option<([u8; 8], Numbered)> {
-    let (mark, b) = opened(part)?;
+    let (mark, b) = opened(DRIVE, part)?;
     let (number, key) = b.split_at_checked(4)?;
     Some((mark, (u32::from_be_bytes(number.try_into().expect("four")), key.try_into().ok()?)))
 }
@@ -119,7 +121,9 @@ pub fn run(what: u8, mut random: impl FnMut(&mut [u8]), a: &[u8], b: &[u8]) -> O
         2 => {
             let (secret, name) = a.split_first_chunk::<32>()?;
             let part = take(secret, text(name)?, b)?;
-            Some([&keys::drawing(&opened(&part)?.0)[..], &part].concat())
+            // Whether it is the right one for this app is looked at when it is used, so that it can say what is wrong.
+            let mark = part.get(1..HEAD)?.try_into().expect("eight");
+            Some([&keys::drawing(&mark)[..], &part].concat())
         }
         3 => keep(a.get(..32)?, a.get(32..)?, b),
         4 => kept(a, b),
@@ -153,9 +157,10 @@ mod tests {
         assert_eq!(drive(&d), Some((keys::mark(&seed), keys::from_words(ABOUT, 0).unwrap()[0])));
         assert_eq!((messages(&d), drive(&m)), (None, None), "the other one");
         for (part, n) in [(&m, m.len()), (&d, d.len())] {
-            let mut later = part.clone();
-            later[0] = 2;
-            for b in [&later[..], &part[..n - 1], &[&part[..], &[0]].concat(), &[]] {
+            let (mut later, mut before) = (part.clone(), part.clone());
+            later[0] = 9;
+            before[0] -= 1;
+            for b in [&later[..], &before, &part[..n - 1], &[&part[..], &[0]].concat(), &[]] {
                 assert_eq!((messages(b), drive(b)), (None, None));
             }
         }

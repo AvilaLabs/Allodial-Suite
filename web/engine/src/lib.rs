@@ -90,6 +90,12 @@ struct Notes {
 
 /// These aren't sealed under `key`, since they are what it takes to get to it.
 const OUTSIDE: [&str; 5] = ["key", "seal", "how", "root", "pass"];
+/// What the other app kept for Drive before the key was made in another way.
+const OLD_PART: &str = "The other app has your key from an earlier test version, and Drive can’t use that. Delete both apps, install them again, and \
+                        type your key once more.";
+/// Drive can't tell the two apart. With several seeds the key is made from all of them, and one alone gives another.
+const OTHER_WORDS: &str = "These words aren’t the key that Drive was opened with. If your key is made from more than one seed, the words of one of them \
+                           aren’t enough. Then use the Allodial Key app, which puts them together.";
 const OLD_NOTES: &str =
     "What Drive has noted on this device is from another test version, and this one can’t read it. Delete the data of \
                          this page, or delete the app and install it again. Then sign in with your key.";
@@ -670,7 +676,7 @@ impl Engine {
             }
             // What another app of ours handed over on this phone. The app has checked who it was.
             5 => {
-                let (_, key) = part::drive(r.0).ok_or_else(|| Fail::Disk("this part of a key can't be read".into()))?;
+                let (_, key) = part::drive(r.0).ok_or_else(|| Fail::Disk(OLD_PART.into()))?;
                 (How::Words, vec![key])
             }
             _ => self.offered.take().ok_or_else(odd)?, // the same ones again, as something may have changed at the host
@@ -710,8 +716,11 @@ impl Engine {
     fn judge(&self, how: How, keys: &[Numbered]) -> Result<&'static str> {
         let app = how == How::App;
         let wrong = || {
-            let what = if app { "this Allodial Key isn't the one" } else { "these words aren't the ones" };
-            Err(Fail::Disk(format!("{what} that Drive was opened with")))
+            Err(Fail::Disk(if app {
+                "this Allodial Key isn't the one that Drive was opened with".into()
+            } else {
+                OTHER_WORDS.into()
+            }))
         };
         let (newest, all) = (keys.last().ok_or_else(odd)?.0, keys.iter().map(|k| k.1).collect::<Vec<_>>());
         let Some(web) = &self.web else {

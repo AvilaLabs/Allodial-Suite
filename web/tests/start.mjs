@@ -79,7 +79,7 @@ await live('start', 7414, async (w) => {
   await b.add([['Also.txt', 'x']]); await b.safe();
   // forgotten, so the words it is, and a new password
   await sleep(2000); await b.load(); await w.until('it asks for its own', async () => await h1(b) === 'Welcome back'); await b.click(b.text('I forgot it', 'dialog'));
-  await type(b, 'legal winner thank year wave sausage worth useful legal winner thank yellow'); await w.until('other words don’t do', async () => /aren't the ones/.test(await hint(b)));
+  await type(b, 'legal winner thank year wave sausage worth useful legal winner thank yellow'); await w.until('other words don’t do', async () => /aren’t the key that Drive was opened with/.test(await hint(b)));
   await type(b, words.join(' ')); await choose(b, 'the third password'); await w.until('it is open again', opened(b)); await sleep(2000);
   await b.load(); await w.until('from then on', async () => await h1(b) === 'Welcome back'); await fill(b, 'another good password'); await b.click(b.text('Open', 'dialog')); await w.until('the old one is over', async () => /isn't the password/.test(await hint(b))); await fill(b, 'the third password'); await b.click(b.text('Open', 'dialog')); await w.until('and the new one opens it', opened(b));
   // words that open nothing say so

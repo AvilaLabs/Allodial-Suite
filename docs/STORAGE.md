@@ -26,6 +26,15 @@ The suite uses your Allodial Key. Your seed gives a separate key for encryption 
 other key in here is a hash of that one, with a different label for each use. Nobody can get from it to the everyday key that you sign in with, or to
 your words.
 
+It is made from the private everyday key for the name `program:allodial-suite` and the chain code that BIP32 gives beside it. The chain code counts
+because of quantum computers. One that is large enough could work out a private key from its public half, but the chain code isn't in the public half and
+is never given to anybody. If your key is made from several seeds, both go in for each seed.
+
+    secret = TH("authority/v0/everyday-hash", k_1 || c_1 || ... || k_n || c_n)
+    key    = TH("authority/v0/encryption-key-2", secret)
+
+`k_i` and `c_i` are what stands at `m / 75698983' / 0' / 1' / generation' / c0' / c1' / c2' / c3'` of seed `i`, and `TH` is the tagged hash of BIP340.
+
 Allodial Key is the only way to open Drive. If you don't have a key yet, Drive makes one with you, as a Bitcoin wallet does. You write down 12 words, it
 asks you to type three of them, and you choose a password. The words are the key. They work in the Allodial Key app too and give the same files there. Drive
 forgets them once it is open. From then on the password opens Drive in that browser, and if you forget it you type the words again.
@@ -36,7 +45,8 @@ If you have a key already, there are three ways.
   public half in the link. The app asks you, and seals the encryption key for that public half. The browser carries the answer back behind a `#`, and that
   part of an address isn't sent to any server. Drive takes it out of the address bar at once, and only the program that asked can open it. The app has to
   be on the same computer. How it answers is in section 12 of its protocol. If you say no there, Drive hears of it and stops waiting.
-- **With the key on your paper.** You type it once and choose a password.
+- **With the key on your paper.** You type it once and choose a password. Drive works out the same thing from the words that the app gives. If your key is made from
+  several seeds, the words of one aren't enough, and Drive says so. Then the app is the way, since it puts them together.
 - **With another device** where Drive is open. Each reads a code from the screen of the other. How that works is at the end of this section.
 
 **Where the words come from.** They are 128 random bits, which is as strong as the keys of Bitcoin are. Drive takes 512 bits from the random source of

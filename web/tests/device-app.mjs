@@ -16,7 +16,7 @@ function drivePart(words) {
     const key = i.subarray(0, 32), next = hmac(i.subarray(32), Buffer.from([0]), key, at), sum = (BigInt('0x' + next.subarray(0, 32).toString('hex')) + BigInt('0x' + key.toString('hex'))) % N;
     i = Buffer.concat([Buffer.from(sum.toString(16).padStart(64, '0'), 'hex'), next.subarray(32)]);
   }
-  return Buffer.concat([Buffer.from([1]), Buffer.alloc(8, 9), Buffer.alloc(4), th('authority/v0/encryption-key', i.subarray(0, 32))]).toString('hex');
+  return Buffer.concat([Buffer.from([2]), Buffer.alloc(8, 9), Buffer.alloc(4), th('authority/v0/encryption-key-2', th('authority/v0/everyday-hash', i))]).toString('hex');
 }
 await live('device-app', 7466, async (w) => {
   const { asked, reply, earlier, says, give, sure, start, opened } = keyapp(w), { lit, letters, opened: isOpen, eyes, window, is, press, begin, add, meet, choose, see, shown } = signing(w);

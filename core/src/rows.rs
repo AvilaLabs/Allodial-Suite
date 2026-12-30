@@ -89,7 +89,7 @@ pub trait Keep: Send {
 }
 
 /// What the notes are written as. Until the first release this program reads no others.
-const NOTES: &[u8; 8] = b"notes 2\n";
+const NOTES: &[u8; 8] = b"notes 3\n";
 
 /// What the notes say about the keys. Only somebody who has the last one gets anything out of it.
 pub fn note_keys(roots: &[Key]) -> Vec<u8> {
@@ -1744,7 +1744,7 @@ impl Rows {
     /// counts. Those that follow bring what they said themselves, and of the others only what counts.
     pub fn next_generation(&mut self, roots: &[Key]) -> Result<()> {
         let Some(at) = roots.iter().position(|r| r == self.root()) else {
-            return Err(Fail::Disk("these words aren't the ones this folder was set up with".into()));
+            return Err(Fail::Disk("this isn't the key that this folder was set up with".into()));
         };
         let later = &roots[at + 1..];
         let last = later.last().ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;

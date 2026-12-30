@@ -503,6 +503,9 @@ Neither app has the words any more, and neither can work out the other's part. S
 Both also carry the mark of the seed, eight bytes by which two apps can tell if they have the same key. The words, the entropy and the root are never in
 it. What it can do is on the page where you allow it.
 
+A part begins with its version, 1 for Messages and 2 for Drive. Version 1 for Drive had a key that was made in another way, and Drive refuses it with a
+sentence.
+
 The steps under the owner key of CHAT aren't hardened. Whoever has the watch-only key with its chain code and the private owner key of any one context can
 work out the private key of that whole branch. So no private owner key may ever be in a part, in an app that has the watch-only key, or in the same record.
 A test makes sure that a part has exactly the fields above and that nothing in it leads further up or into another branch.
