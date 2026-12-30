@@ -14,19 +14,20 @@ export async function begin({ gone = async () => {}, press, type, noKeys, screen
   await picture('names');
   await press('Next', 900); await picture('need');
   await press('This is my first one', 5500); await sees('it says what a key is', 'An account you own'); await picture('one');
-  await press('Next', 2500); await sees('and that nobody can reset it', 'Nobody can reset it'); await picture('reset');
-  await press('On this phone', 4500); await sees('the key is there', 'This is your Allodial Key'); await picture('made');
-  await press('Write it down', 2000); await picture('write');
+  await press('Next', 5500); await sees('and that any website can accept it', 'One key for any website'); await picture('sites');
+  await press('Next', 2500); await sees('and that nobody can reset it', 'You write them on paper, and nobody can reset them.'); await picture('reset');
+  await press('On this phone', 4500); await sees('the words are the key', 'These 12 words are your key'); await picture('words');
   const mine = [];
   for (const m of screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean)) mine[m[1] - 1] = m[2];
-  await press('They\'re on my paper', 1500); await picture('prove');
+  await press('My key is on paper', 1500); await picture('prove');
   const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]), letters = screen().filter((n) => /^[a-z]$/.test(n.says));
   for (const w of asked) {
     for (const l of w.slice(0, 4)) { const k = letters.find((n) => n.says === l); if (k) touch(k); }
     await sleep(300);
     await press(w, 500, true);
   }
-  await sees('the key opens Messages, and it goes on by itself', 'Your key now opens Messages'); await sleep(1500); await picture('opens');
+  await sees('it says what a hot seed is, by itself', 'This is a hot seed'); await picture('hot'); await press('Continue', 1200);
+  await sees('the key opens Messages', 'Your key now opens Messages'); await sleep(1500); await picture('opens');
   await press('Open Messages', 1500);
   return { mine, asked };
 }

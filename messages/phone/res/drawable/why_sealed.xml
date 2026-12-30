@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by signs.mjs -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="44dp" android:height="44dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:strokeColor="@color/dim" android:strokeWidth="2" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M4.4,17 a3.6,3.6 0 1 1 7.2,0 a3.6,3.6 0 1 1 -7.2,0 Z" />
+    <path android:strokeColor="@color/dim" android:strokeWidth="2" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M2 29c0-8 12-8 12 0" />
+    <path android:strokeColor="@color/dim" android:strokeWidth="2" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M36.4,17 a3.6,3.6 0 1 1 7.2,0 a3.6,3.6 0 1 1 -7.2,0 Z" />
+    <path android:strokeColor="@color/dim" android:strokeWidth="2" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M34 29c0-8 12-8 12 0" />
+    <path android:strokeColor="@color/key" android:strokeWidth="2" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M20,20 h8 a2,2 0 0 1 2,2 v6 a2,2 0 0 1 -2,2 h-8 a2,2 0 0 1 -2,-2 v-6 a2,2 0 0 1 2,-2 Z" />
+    <path android:strokeColor="@color/key" android:strokeWidth="2" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M20.5 20v-3a3.5 3.5 0 0 1 7 0v3" />
+</vector>

@@ -182,6 +182,10 @@ public final class MainActivity extends Activity {
 
     boolean kept(String what, boolean otherwise) { return kept.getBoolean(what, otherwise); }
 
+    String kept(String what, String otherwise) { return kept.getString(what, otherwise); }
+
+    void keep(String what, String is) { kept.edit().putString(what, is).apply(); }
+
     void keep(String what, boolean is) {
         kept.edit().putBoolean(what, is).apply();
         cover();

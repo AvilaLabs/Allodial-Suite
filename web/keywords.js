@@ -16,11 +16,18 @@ const KeyWords = (() => {
   }
 
   /** A piece of land with a stone at each corner. The words lie in it, three to a corner, or it is empty and small. `corners` are those of the drawing
-   *  of the key, and then it is that land. */
+   *  of the key, and then it is that land. With words it is open at first, and `set` closes it with the first `n` stones. */
   function land(words, corners = [[17, 19], [83, 17], [84, 83], [16, 82]]) {
     const at = corners.map(([x, y], i) => `${[22, 376, 380, 22][i] + (x - [17, 83, 84, 16][i]) * 1.5} ${[22, 20, 270, 272][i] + (y - [19, 17, 83, 82][i]) * 1.5}`), box = h('div', { class: `keyland${words ? '' : ' small'}` });
     box.innerHTML = `<svg viewBox="0 0 400 290" aria-hidden="true"><path class="ground" d="M${at.join(' ')}z"/>${at.map((a, i) => `<path class="side" pathLength="1" d="M${a} ${at[(i + 1) % 4]}"/>`).join('')}${at.map((a) => { const [x, y] = a.split(' '); return `<circle r="${words ? 8 : 11}" cx="${x}" cy="${y}"/>`; }).join('')}</svg>`;
-    if (words) box.append(h('ol', { class: 'words' }, words.map((w, i) => h('li', { style: `grid-area:${i % 3 + (i > 5 ? 5 : 1)}/${Math.floor(i / 3) % 2 + 1}` }, w))));
+    if (words) box.append(h('ol', { class: 'words' }, words.map((w, i) => h('li', { style: `grid-area:${i % 3 + (i > 5 ? 5 : 1)}/${Math.floor(i / 3) % 2 + 1}` }, h('b', {}, w)))));
+    const stones = [...box.querySelectorAll('circle')], sides = [...box.querySelectorAll('.side')], order = [0, 1, 3, 2]; // the third group of words is at the bottom left
+    box.set = (n) => {
+      const is = [0, 1, 2, 3].map((i) => order.indexOf(i) < n);
+      stones.forEach((s, i) => s.classList.toggle('is', is[i]));
+      sides.forEach((s, i) => s.classList.toggle('is', is[i] && is[(i + 1) % 4]));
+      box.classList.toggle('whole', n > 3);
+    };
     return box;
   }
 
@@ -29,7 +36,7 @@ const KeyWords = (() => {
   function pad(asked) {
     let list = asked ? asked.map(() => '') : [], at = 0, now = '';
     const shown = h('ol', { class: asked ? 'typed few' : 'typed' }), offers = h('div', { class: 'offers' }), keys = h('div', { class: 'letters' });
-    const el = h('div', { class: 'pad', tabindex: 0, autofocus: true, role: 'group', 'aria-label': asked ? 'The words from your paper' : 'Your words' }, shown, offers, keys);
+    const el = h('div', { class: 'pad', tabindex: 0, autofocus: true, role: 'group', 'aria-label': asked ? 'The words from your paper' : 'Your key' }, shown, offers, keys);
     const most = asked ? asked.length : 24, full = () => at >= most;
     const next = () => { const i = list.indexOf(''); at = i < 0 ? list.length : i; };
     const said = () => { draw(); el.dispatchEvent(new Event('input')); };
