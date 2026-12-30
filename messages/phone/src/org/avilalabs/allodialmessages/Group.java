@@ -80,6 +80,7 @@ final class Group extends Page {
         say(in, (people == 1 ? "1 person" : people + " people") + (about.isEmpty() ? "" : ". " + about), 6).setGravity(Gravity.CENTER);
         tools(in, p);
         members(in, g);
+        pinned(in, g);
         LinearLayout k = Look.card(in, 12);
         if (named) Look.line(k, R.drawable.i_edit, "Name and description", null, next(), () -> rename(g));
         Look.line(k, R.drawable.i_shield, "What people may do", null, next(), () -> on.push(new May(on, n)));
@@ -161,6 +162,25 @@ final class Group extends Page {
             return new JSONObject().put("name", member.optString("name"));
         } catch (JSONException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    private void pinned(LinearLayout in, JSONObject g) {
+        JSONArray all = g.optJSONArray("pinned");
+        if (all == null || all.length() == 0) return;
+        Look.heading(in, "Pinned messages", 22);
+        LinearLayout k = Look.card(in, 0);
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject x = all.optJSONObject(i);
+            String id = x.optString("id");
+            LinearLayout r = Look.line(k, R.drawable.i_pin, x.optString("text").replace('\n', ' '), x.optString("writer"), null, () -> {
+                on.pop();
+                if (on.front() instanceof Talk t) t.jump(id);
+                else on.push(new Talk(on, n, id));
+            });
+            TextView t = (TextView) ((LinearLayout) r.getChildAt(1)).getChildAt(0);
+            t.setMaxLines(2);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
     }
 

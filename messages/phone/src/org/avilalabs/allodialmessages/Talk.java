@@ -44,6 +44,13 @@ final class Talk extends Page {
     private LinearLayout top;
     private Face face;
     private TextView name, under, bar, day;
+    /** In a group: what its page has, such as who is in it and what is pinned. Null until it is known. */
+    JSONObject info;
+    /** The line with what is pinned, and which of them it shows. */
+    private LinearLayout pinned;
+    private TextView pinnedText;
+    private int shownPin;
+    private String pins = "";
     /** Something that would be good to do, and that nobody has to. */
     private LinearLayout offer;
     private String offered = "";
@@ -195,6 +202,23 @@ final class Talk extends Page {
         bar.setPadding(dp(16), dp(2), dp(16), dp(10));
         bar.setVisibility(View.GONE);
         top.addView(bar);
+        pinned = Look.row(on);
+        pinned.setPadding(dp(12), 0, dp(12), 0);
+        pinned.setMinimumHeight(dp(36));
+        android.widget.ImageView pin = new android.widget.ImageView(on);
+        pin.setImageDrawable(Look.icon(on, R.drawable.i_pin, ink.accent));
+        pinned.addView(pin, new LinearLayout.LayoutParams(dp(17), dp(17)));
+        pinnedText = Look.text(on, "", 14, R.color.ink);
+        pinnedText.setSingleLine();
+        pinnedText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pinnedText.setPadding(dp(9), 0, 0, 0);
+        Look.add(pinned, pinnedText, 0, 0, 1);
+        pinned.setVisibility(View.GONE);
+        pinned.setAccessibilityDelegate(Look.BUTTON);
+        Look.press(pinned, Look.round(on.getColor(R.color.side), dp(12)), dp(12), this::nextPin);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        at.setMargins(dp(12), 0, dp(12), dp(6));
+        top.addView(pinned, at);
         offer = new LinearLayout(on);
         offer.setOrientation(LinearLayout.VERTICAL);
         offer.setPadding(dp(16), dp(6), dp(6), dp(6));
@@ -330,6 +354,50 @@ final class Talk extends Page {
         write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") ? View.VISIBLE : View.INVISIBLE);
         write.tray.keep(p.optJSONArray("tray"));
         pull();
+        if (group()) Group.fetch(on, n, g -> {
+            info = g;
+            grouped();
+        });
+    }
+
+    private void grouped() {
+        JSONArray all = info.optJSONArray("pinned");
+        String now = String.valueOf(all);
+        if (now.equals(pins)) return;
+        pins = now;
+        shownPin = 0;
+        showPin();
+    }
+
+    private void showPin() {
+        JSONArray all = info.optJSONArray("pinned");
+        boolean any = all != null && all.length() > 0;
+        pinned.setVisibility(any ? View.VISIBLE : View.GONE);
+        if (!any) return;
+        JSONObject x = all.optJSONObject(shownPin % all.length());
+        String who = x.optString("writer"), words = (who.isEmpty() ? "" : who + ": ") + x.optString("text").replace('\n', ' ');
+        pinnedText.setText(words);
+        pinned.setContentDescription("Pinned message. " + words);
+    }
+
+    /** Goes to the one that is shown, and shows the one before it. */
+    private void nextPin() {
+        JSONArray all = info.optJSONArray("pinned");
+        if (all == null || all.length() == 0) return;
+        jump(all.optJSONObject(shownPin % all.length()).optString("id"));
+        shownPin = (shownPin + 1) % all.length();
+        showPin();
+    }
+
+    /** Whether the group lets us do this, and whether this message is pinned there. */
+    boolean may(String what) {
+        return info != null && info.optJSONObject("buttons") != null && info.optJSONObject("buttons").optBoolean(what);
+    }
+
+    boolean isPinned(String id) {
+        JSONArray all = info == null ? null : info.optJSONArray("pinned");
+        for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i).optString("id").equals(id)) return true;
+        return false;
     }
 
     private void offer(JSONObject p, String st) {

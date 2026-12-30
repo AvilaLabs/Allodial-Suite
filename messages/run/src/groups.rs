@@ -432,11 +432,14 @@ pub fn page(j: &mut Json, p: &Phone, c: &Contact) {
     });
     j.list("pinned", |j| {
         for id in w.pinned() {
-            let Some(e) = c.entry(&id) else { continue };
+            // What was taken away since isn't said again here.
+            let Some(e) = c.entry(&id).filter(|e| !matches!(e.what(), Some(What::Taken))) else { continue };
+            if e.among.as_ref().is_some_and(|a| a.removed.is_some()) {
+                continue;
+            }
             j.object(|j| {
                 j.put("id", &hexed(&id));
-                let said = e.text().map(|t| p.spoken(n, t));
-                j.put("text", &said.unwrap_or_else(|| crate::app::short(e)));
+                j.put("text", &p.spoken(n, &crate::app::short(e)));
                 if let Some(a) = &e.among {
                     j.put("writer", &name(p, n, &a.by));
                 }
