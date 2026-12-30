@@ -304,7 +304,7 @@ function allow() {
   at.app = gives;
   show('allow', NEW, h1(`Let ${asks} use your key?`),
     p(asks === 'Messages' ? 'It gets its own part of your key. With that it can write and answer as you in Messages. It can’t open your files.' : 'It gets its own part of your key. With that it can open and change your files in Drive, and share as you. It can’t read your messages.'),
-    p('The 12 words aren’t on this phone, and nobody has to type them.'), actions(quiet('Not now', () => { at.app = asks; from(); }), solid('Allow', finger)));
+    p('It can also show people that you are the same person in our other apps.'), p('The 12 words aren’t on this phone, and nobody has to type them.'), actions(quiet('Not now', () => { at.app = asks; from(); }), solid('Allow', finger)));
   function finger() {
     $('#over').className = 'is';
     $('#over').replaceChildren(h('div', {}, h('strong', {}, 'Allodial ' + gives), h('p', {}, `Give ${asks} its part of your key`), h('button', { class: 'finger', 'aria-label': 'Touch the sensor', onclick: () => { at.app = asks; asks === 'Messages' ? (at.invited ? names() : done()) : nothing(); },

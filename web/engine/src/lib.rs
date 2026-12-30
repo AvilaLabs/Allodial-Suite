@@ -90,9 +90,8 @@ struct Notes {
 
 /// These aren't sealed under `key`, since they are what it takes to get to it.
 const OUTSIDE: [&str; 5] = ["key", "seal", "how", "root", "pass"];
-/// What the other app kept for Drive before the key was made in another way.
-const OLD_PART: &str = "The other app has your key from an earlier test version, and Drive can’t use that. Delete both apps, install them again, and \
-                        type your key once more.";
+/// What Messages kept is from a version that this one doesn't know. Nothing of it is used.
+const OLD_PART: &str = "Messages kept this for another version of Drive, so type the key from your paper once.";
 /// Drive can't tell the two apart. With several seeds the key is made from all of them, and one alone gives another.
 const OTHER_WORDS: &str = "These words aren’t the key that Drive was opened with. If your key is made from more than one seed, the words of one of them \
                            aren’t enough. Then use the Allodial Key app, which puts them together.";
@@ -467,9 +466,15 @@ impl Engine {
                 hex(&keys::drawing(&keys::mark(&seed))).into()
             }
             34 => {
-                // The part of the key that Messages needs. The app keeps it sealed, and the page can't get it back.
+                // The part of the key that another app needs. The first byte says which, as in the parts themselves. The app keeps it sealed, and
+                // the page can't get it back.
+                let make = match r.byte().ok_or_else(odd)? {
+                    1 => part::for_messages,
+                    2 => part::for_pay,
+                    _ => return Err(odd()),
+                };
                 let words = std::str::from_utf8(r.0).map_err(|_| odd())?;
-                let part = part::for_messages(&keys::seed(words).map_err(Fail::Disk)?);
+                let part = make(&keys::seed(words).map_err(Fail::Disk)?);
                 device::scrub();
                 part
             }

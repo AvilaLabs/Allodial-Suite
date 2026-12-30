@@ -37,6 +37,8 @@ pub const PEOPLE: [&str; 4] = [
 /// In the place of one of those, for somebody with a key of their own. The app only has what a signing device would give it. The
 /// words themselves are typed each time the owner's key is needed, and forgotten after it.
 const OWN: u8 = 255;
+/// What Drive kept is from a version that this one doesn't know.
+const OLD: &str = "Drive kept this for another version of Messages, so type the key from your paper once.";
 
 type Out = Result<Vec<u8>, String>;
 
@@ -417,7 +419,7 @@ impl App {
                 if i.shared.is_some() {
                     return Err("The app is set up already.".into());
                 }
-                let p = suite_core::part::messages(a.bytes()?).ok_or("This part of a key can't be read.")?;
+                let p = suite_core::part::messages(a.bytes()?).ok_or(OLD)?;
                 i.settings = Settings {
                     person: OWN,
                     host: host_in(a.text()?)?,

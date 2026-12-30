@@ -3,6 +3,7 @@ package org.avilalabs.allodialmessages;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import org.avilalabs.allodialhandover.Kin;
 import org.json.JSONObject;
 
 /** What can be set for the whole app. */
@@ -22,7 +23,7 @@ final class Settings extends Page {
     @Override void update(JSONObject s) {
         String now = s.optInt("sealed") + " " + s.optInt("shown") + " " + s.optInt("seal_days") + " " + s.optString("host") + s.optString("name")
             + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true) + Stay.name(Stay.mode(on)) + Stay.says(on)
-            + on.board.ours() + ForDrive.now(on);
+            + on.board.ours() + ForApp.now(on, Kin.DRIVE) + ForApp.now(on, Kin.PAY);
         if (now.equals(shown)) return;
         shown = now;
         c.removeAllViews();
@@ -67,7 +68,8 @@ final class Settings extends Page {
             () -> on.push(new Storage(on, 0)));
         Look.line(b, R.drawable.i_server, "Server", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
             Look.small(on, R.drawable.i_next, R.color.dim), () -> People.host(on));
-        if (s.optBoolean("own")) Look.line(b, R.drawable.key, ForDrive.TITLE, ForDrive.now(on), Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new ForDrive(on)));
+        if (s.optBoolean("own")) for (String app : ForApp.ALL) Look.line(b, R.drawable.key, ForApp.title(app), ForApp.now(on, app), Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> on.push(new ForApp(on, app)));
         if (s.optBoolean("own")) {
             First.Kind k = First.kind(on, on.kept("kind", "used"));
             Look.line(b, R.drawable.key, First.ofKinds(on, "title"), k.title(), Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Kind(on, k)));

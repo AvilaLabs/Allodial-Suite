@@ -1144,7 +1144,7 @@ const Kind = (() => {
     return h('div', { class: 'conn kind' }, h('strong', {}, FIRST.kinds.title), h('p', {}, h('b', {}, k.title)), h('p', {}, k.text, k.later && ` ${k.later}`), h('p', {}, `Keep it on paper. ${FIRST.asked}`),
       k.move && move && h('button', { class: 'quiet edge', onclick: move }, k.move), h('button', { class: 'link', onclick: what }, FIRST.kinds.what));
   }
-  return { is, section };
+  return { is, now, section };
 })();
 
 /** The folder that the desktop app keeps the same. */
@@ -1158,9 +1158,11 @@ function folderHere() {
   return box;
 }
 
+/** What is kept for the other apps goes with the key. */
+async function leaveKey() { if (Phone) await Phone.both.forget(); return real.keys.leave(); }
 function forgetHere(unsure) {
   const back = { words: 'You can open them again with your key.', app: 'You can open them again with your Allodial Key.', device: 'You can open them again with your key, or with another device where Drive is open.' }[S.how] || '';
-  ask('Forget everything here?', `${unsure ? 'What hasn’t reached the server yet is lost. ' : S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', () => { Kind.is(null); return real.keys.leave(); });
+  ask('Forget everything here?', `${unsure ? 'What hasn’t reached the server yet is lost. ' : S.safe && S.online ? '' : 'Not everything has reached the server yet, and what hasn’t is lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there, but they aren’t kept the same any more.' : 'The files stay where they are.'} ${back}`, 'Forget it', () => { Kind.is(null); return leaveKey(); });
 }
 
 function stolen(c) {
@@ -1356,7 +1358,7 @@ function firstStart(how, number) {
   let near = null; // whether Messages is on this phone, which can have the same key
   function welcome() {
     room(false);
-    if (Phone && real && !near) return Phone.both.look().then((is) => { near = is; if (box.isConnected && !card.firstChild) welcome(); });
+    if (Phone && real && !near) return Phone.both.look('messages').then((is) => { near = is; if (box.isConnected && !card.firstChild) welcome(); });
     const say = [h('h1', {}, 'Your files, and only yours'), h('p', {}, 'You don’t sign up with anybody here. One key of your own opens every Allodial app.')];
     if (near?.there) return step(say, h('div', { class: 'ways' }, way('Use the key from Allodial Messages', 'It’s on this phone, and you don’t type your key', fetched), way('Use another key', null, other)), early());
     step(say,
@@ -1374,15 +1376,16 @@ function firstStart(how, number) {
     if (r.not) return none(r.not);
     if (!r.part) return; // somebody said no
     mark = KeyMark.read(r.drawing);
-    try { await use(() => real.keys.handed(r.part), (ready) => too(ready)); } catch (e) { none(3); }
+    try { await use(() => real.keys.handed(r.part), (ready) => too(ready)); } catch (e) { none(3, e.message); }
   }
-  /** Why there was none: 1 it has none, 2 somebody wants another key here, 3 it can't be read. */
-  function none(why) {
+  /** Why there was none: 1 it has none, 2 somebody wants another key here, 3 it can't be read, 4 one of the two apps is too old for the other. */
+  function none(why, wrong) {
     room(false);
-    step(h('h1', {}, why === 2 ? 'You wanted another key here' : why === 3 ? 'The answer of Messages can’t be read' : 'Messages has nothing for Drive'),
-      h('p', {}, why === 2 ? 'That’s what you chose in Messages. So Drive gets a key of its own, with its own sheet of paper.' : why === 3 ? 'Nothing was used of it. The key on your paper opens Drive too.'
-        : 'Maybe Messages isn’t set up yet, or it has given Drive its part before. It also keeps none if the phone had no screen lock, or if you turned it off. The key on your paper opens Drive too.'),
-      h('div', { class: 'ways' }, why === 2 && way('Get another key', 'Have a pen and paper ready', first), way('Type my key', 'From the paper with the one that you want to use here', () => typed(back(() => none(why)))), why !== 2 && way('I have no key yet', 'Get your Allodial Key. Have a pen and paper ready', first)),
+    step(h('h1', {}, why === 2 ? 'You wanted another key here' : why === 3 ? 'The answer of Messages can’t be read' : why === 4 ? 'Update both apps first' : 'Messages has nothing for Drive'),
+      h('p', {}, why === 2 ? 'That’s what you chose in Messages. So Drive gets a key of its own, with its own sheet of paper.' : why === 3 ? wrong || 'Nothing was used of it. The key on your paper opens Drive too.'
+        : why === 4 ? 'Messages and Drive are from different versions, so update both and try again. Or type the key from your paper, which opens Drive too.'
+        : 'Maybe Messages isn’t set up yet, or it has given Drive its part before. It also keeps none if the phone had no screen lock, if you turned it off, or if Messages got its key from another app itself. The key on your paper opens Drive too.'),
+      h('div', { class: 'ways' }, why === 2 && way('Get another key', 'Have a pen and paper ready', first), way('Type my key', 'From the paper with the one that you want to use here', () => typed(back(() => none(why, wrong)))), why !== 2 && way('I have no key yet', 'Get your Allodial Key. Have a pen and paper ready', first)),
       h('div', { class: 'actions' }, back(welcome)));
   }
   /** The key came from Messages, and nobody has seen the words here. */
@@ -1396,10 +1399,15 @@ function firstStart(how, number) {
   /** One quiet line. Whoever doesn't press it has the part kept. */
   const advanced = (to) => Phone && real && h('button', { class: 'link advanced', onclick: () => share(to) }, 'Advanced');
   async function share(to) {
-    const is = await Phone.both.look();
+    const { APPS: others, look, choose } = Phone.both, all = await Promise.all(Object.keys(others).map(look));
     room(true);
-    step(h('h1', {}, 'Messages and this key'), h('p', {}, is.can ? 'Messages is another app from us. This is about what it gets if you install it.' : Phone.both.LOCK),
-      h('div', { class: 'ways' }, Phone.both.CHOICES.map(([name, small], i) => { const w = way(name, small, async () => { await Phone.both.choose(i); to(); }); w.setAttribute('aria-pressed', String(i === is.choice)); return w; })), h('div', { class: 'actions' }, back(to)));
+    step(h('h1', {}, 'Our other apps and this key'), h('p', {}, 'This is about what they get if you install them.'),
+      h('div', { class: 'ways' }, Object.entries(others).map(([app, o], n) => way(o.name, o.choices[all[n].choice][0], () => one(app, o, all[n])))), h('div', { class: 'actions' }, back(to)));
+    function one(app, o, is) {
+      room(true);
+      step(h('h1', {}, `${o.name} and this key`), h('p', {}, is.can ? `${o.name} is another app from us. This is about what it gets if you install it.` : o.lock),
+        h('div', { class: 'ways' }, o.choices.map(([name, small], i) => { const w = way(name, small, async () => { await choose(app, i); share(to); }); w.setAttribute('aria-pressed', String(i === is.choice)); return w; })), h('div', { class: 'actions' }, back(() => share(to))));
+    }
   }
   /** The page that comes `by` pages after this one. web/first.js has the order and what they say. */
   const beside = (name, by) => FIRST.order[FIRST.order.indexOf(name) + by];
@@ -1485,7 +1493,7 @@ function firstStart(how, number) {
   /** Drive is open with a new key and has written nothing yet. An answer doesn't say who made it, so only the person can. */
   function whose({ files, names }) {
     room(false);
-    const no = h('button', { class: 'quiet', onclick: real.keys.leave }, files ? 'No, they aren’t' : 'No, or I’m not sure'), yes = (label) => h('button', { class: 'solid', onclick: () => { opening(); real.keys.begin(); } }, label);
+    const no = h('button', { class: 'quiet', onclick: leaveKey }, files ? 'No, they aren’t' : 'No, or I’m not sure'), yes = (label) => h('button', { class: 'solid', onclick: () => { opening(); real.keys.begin(); } }, label);
     if (files) return step(h('h1', {}, 'Are these your files?'), h('p', {}, files > names.length ? `The key that came opens ${words.count(files, 'file')}. These were changed last.` : `The key that came opens ${files > 1 ? 'these files' : 'this file'}.`), h('ul', { class: 'found' }, names.map((n) => h('li', {}, n))),
       h('p', { class: 'note' }, 'If you don’t know them, the key isn’t yours. Somebody else who uses this computer may have answered instead of Allodial Key.'), h('div', { class: 'actions' }, no, yes('Yes, open them')));
     step(h('h1', {}, 'Did your own Allodial Key answer?'), h('p', {}, 'There are no files under the key that came. That’s right if you’re new here.'),
@@ -1555,15 +1563,18 @@ function firstStart(how, number) {
     room(false);
     scene(KeyMark.opened(mark, APPS.drive.svg), h('h1', {}, 'Your Allodial Key opens this too'), h('p', {}, 'Is this the drawing that you know from your other apps? If it’s another one, you typed another key.'),
       h('p', {}, 'There are no files here yet. For now each phone and computer keeps its own.'),
-      h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: real.keys.leave }, 'Try another key'), h('button', { class: 'solid', autofocus: true, onclick: done }, 'Open Drive')));
+      h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: leaveKey }, 'Try another key'), h('button', { class: 'solid', autofocus: true, onclick: done }, 'Open Drive')));
   }
   /** `list` is the words, or what takes the key of another device or app. `made` is whether the key is new, or the page that comes then. */
   async function use(list, made) {
     let ready = false;
     starting = () => { ready = true; }; // it can be open before the words are answered
     try { await (typeof list === 'function' ? list() : real.keys.words(list)); } catch (e) { starting = done; throw e; }
-    // What Messages needs can only be made as long as the words are here. Nothing here depends on it.
-    if (Phone && !how && typeof list === 'string') await real.keys.forMessages(list).then(Phone.both.keep).catch(console.warn);
+    // What the other apps need can only be made as long as the words are here. Nothing here depends on it.
+    if (Phone && !how && typeof list === 'string') {
+      for (const app of Object.keys(Phone.both.APPS)) await real.keys.forApp(app, list).then((part) => Phone.both.keep(app, part)).catch(console.warn);
+      Phone.both.have();
+    }
     fresh = null;
     Kind.is(typeof list === 'function' ? 'given' : made ? 'made' : 'typed');
     const then = made ? () => (typeof made === 'function' ? made : after)(() => ready) : typeof list === 'string' && !how ? nothing : done;
