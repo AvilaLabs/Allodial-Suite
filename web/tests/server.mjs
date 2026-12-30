@@ -2,7 +2,7 @@
 import { live, R, sleep, F, textOf } from './live.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-await live('server', 7405, async (w) => {
+await live('server', 7470, async (w) => {
   const bin = (process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', folder = w.dir + '/server', where = `127.0.0.1:${w.port + 1}`, others = [];
   const run = async (args, ready) => { const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'inherit'] }); let s = ''; p.stdout.on('data', (d) => (s += d)); others.push(p); for (let i = 0; i < 100 && !ready.test(s); i++) await sleep(50); return { said: s, kill: () => new Promise((r) => { p.once('exit', r); p.kill('SIGKILL'); }) }; };
   const serve = () => run(['serve', folder, where], /Stop with/), codeIn = (s) => /allodrive1\S+/.exec(s)?.[0];

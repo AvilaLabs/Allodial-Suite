@@ -56,6 +56,18 @@ fn block(lane: u8, n: u32) -> Vec<u8> {
     vec![(n as u8) ^ lane; BLOCK]
 }
 
+/// A whole lane, which may need more than one answer.
+fn read_lane(h: &dyn Host, lane: Name) -> Vec<(u32, Vec<u8>)> {
+    let mut all = Vec::new();
+    loop {
+        let mut got = h.get_blocks(&[(lane, all.len() as u32)]).unwrap();
+        all.append(&mut got.lanes[0]);
+        if !got.more {
+            return all;
+        }
+    }
+}
+
 /// A piece that was stored. If somebody asked to let it go and got no answer, both can be.
 #[derive(Debug)]
 enum Is {
@@ -97,7 +109,7 @@ fn killed_again_and_again() {
             }
         }
         for (&lane, &many) in lanes.lock().unwrap().iter() {
-            let got = me.get_blocks(&[([lane; 32], 0)]).unwrap().lanes.remove(0);
+            let got = read_lane(&*me, [lane; 32]);
             assert!(got.len() as u32 >= many, "lane {lane} has {} of {many}", got.len());
             assert!(got.iter().enumerate().all(|(i, (n, b))| i as u32 == *n && *b == block(lane, *n)));
         }
@@ -159,9 +171,7 @@ fn killed_again_and_again() {
             _ => {}
         }
     }
-    let all = me.get_blocks(&(0..4).map(|w| ([w; 32], 0)).collect::<Vec<(Name, u32)>>()).unwrap();
-    let blocks: u64 = all.lanes.iter().map(|l| l.len() as u64).sum();
-    assert!(!all.more);
+    let blocks: u64 = (0..4).map(|w| read_lane(&*me, [w; 32]).len() as u64).sum();
     assert_eq!(r.leaving, leaving);
     // A block that was cut off takes room until the next one comes.
     let more = r.used - used - 4 * 64 - blocks * (BLOCK as u64 + 4);
