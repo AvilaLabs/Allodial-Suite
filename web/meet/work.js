@@ -112,7 +112,8 @@ class Eye {
       this.decoder.configure({ codec: NAMES[codec], optimizeForLatency: true }); this.codec = codec;
     }
     if (this.decoder.decodeQueueSize > 8 && !key) { this.late = true; return this.ask(); }
-    if (this.late && !key) return;
+    if (this.late && !key) return this.ask();
+    if (flags & SPARE && this.decoder.decodeQueueSize > 3) return;
     this.late = false;
     this.decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: (this.time += 33000), data: b.subarray(1) }));
   }

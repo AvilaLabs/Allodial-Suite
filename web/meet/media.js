@@ -39,7 +39,8 @@ Meet.Media = class {
       const kind = t.kind === 'video' ? 'camera' : 'voice', old = this.tracks[kind];
       this.tracks[kind] = t; old?.stop();
       t.onended = () => { if (this.tracks[kind] === t) { delete this.tracks[kind]; this.on.ended?.(kind); } };
-      if (this.joined) kind === 'camera' ? this.film(t, 'camera') : this.listen(t);
+      if (!this.joined) continue;
+      if (kind === 'camera') { this.film(t, 'camera'); this.put({ set: { cam: true } }); } else this.listen(t);
     }
   }
   async join({ url, link, lead, name, least }) {

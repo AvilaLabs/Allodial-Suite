@@ -181,10 +181,18 @@ const Meeting = (() => {
     const more = (b, p) => { const m = menu(h('button', { onclick: () => { media.call('letLead', p.seat); say(`${p.name} can run this meeting too, now and later.`); } }, 'Let them run it too'), h('button', { class: 'bad', onclick: () => media.call('sendAway', p.seat) }, `Take ${p.name} out`)), r = b.getBoundingClientRect(); Object.assign(m.style, { right: `${innerWidth - r.right}px`, top: `${Math.min(r.bottom + 4, innerHeight - 120)}px` }); };
     const ending = () => { const r = room.b.leave.getBoundingClientRect(), m = menu(h('button', { onclick: () => leave() }, 'Leave, and the others go on'), h('button', { class: 'bad', onclick: () => { for (const p of me.s.people) media.call('sendAway', p.seat); setTimeout(leave, 300); } }, 'End it for everybody')); Object.assign(m.style, { right: `${Math.max(8, innerWidth - r.right - 40)}px`, bottom: `${innerHeight - r.top + 12}px` }); };
 
-    function ended(what) { if (what === 'camera') media.camera(false); if (what === 'voice') media.mute(true); }
+    let fell = 0;
+    function ended(what) { if (what === 'camera') { fell = Date.now(); media.camera(false); } if (what === 'voice') media.mute(true); }
     function over(why) { awake?.release?.().catch(() => {}); media.leave(); shut(why); }
     function leave() { media.call('leave'); }
     addEventListener('pagehide', () => media.call('leave'));
+    // A phone takes the camera away from an app that isn't in front, sometimes before the page hears that it isn't.
+    let dark = false;
+    if (location.host === 'allodial.invalid') document.addEventListener('visibilitychange', () => {
+      if (!me.s) return;
+      if (document.hidden) { dark = me.s.cam || Date.now() - fell < 3000; if (me.s.cam) media.camera(false).then(place); }
+      else if (dark) { dark = false; media.camera(true).then(place, () => {}); }
+    });
     Object.assign(me, { place, tiles, leave });
     return me;
   }
@@ -197,10 +205,10 @@ if (document.getElementById('meet')) {
   // So does an ordinary guest who opens the link in Drive, whose page is then Drive's own and not the server's.
   const root = document.getElementById('meet'), url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/meet/line`;
   const begin = (o) => { window.meeting = Meeting.open({ root, url, ...o, link: Meet.readLink(o.link) }); };
-  if (window.name.startsWith('meeting-')) {
+  if (window.name.startsWith('meeting-') || location.host === 'allodial.invalid') {
     (async () => {
       let o, why = 'Go back to Drive, and open the meeting there again.';
-      try { o = await window.opener?.Meetings?.given(window.name); } catch (e) { why = e.message; }
+      try { o = window.name ? await window.opener?.Meetings?.given(window.name) : await fetch('given').then((r) => r.ok && r.json()); } catch (e) { why = e.message; }
       if (o) begin({ ...o, lead: o.lead && Uint8Array.from(o.lead) }); else Meeting.sorry(root, 'The meeting couldn’t be opened', why);
     })();
   } else begin({ link: location.hash.slice(1), invite: location.href, ...window.leads });
