@@ -10,7 +10,7 @@ await live('keywords', 7672, async (w) => {
   w.check('each of the 12 is asked for equally often', counts && counts[0] === 0 && counts.slice(1).every((n) => Math.abs(n - 3000) < 300), counts);
   // the letters
   await a.c('Emulation.setDeviceMetricsOverride', { width: 360, height: 700, deviceScaleFactor: 2, mobile: true });
-  await a.js(`(()=>{window.show=(asked)=>{window.said=0;window.p=KeyWords.pad(asked);p.addEventListener('input',()=>said++);$('.card').replaceChildren(h('h1',{},asked?'Look at your paper':'Type your words'),p)};window.tap=(s)=>{for(const c of s){const b=[...p.querySelectorAll('.letters button')].find(b=>b.textContent===c);if(!b||b.disabled)return c;b.click()}return ''};show()})()`);
+  await a.js(`(()=>{window.show=(asked)=>{window.said=0;window.p=KeyWords.pad(asked);p.addEventListener('input',()=>said++);$('.card').replaceChildren(h('h1',{},asked?'Type three words of your key':'Type your key'),p)};window.tap=(s)=>{for(const c of s){const b=[...p.querySelectorAll('.letters button')].find(b=>b.textContent===c);if(!b||b.disabled)return c;b.click()}return ''};show()})()`);
   const offers = () => a.js(`[...p.querySelectorAll('.offers button')].map(b=>b.textContent).filter(Boolean)`), value = () => a.js('p.value');
   w.check('a letter that no word goes on with can’t be pressed', await a.js(`tap('zx')`) === 'x'); await a.click(`(p.querySelector('.less'))`);
   await a.js(`tap('dril')`); w.check('four letters offer the word', (await offers()).join() === 'drill' && await value() === ''); await a.js(`tap('l')`); w.check('the fifth finishes it, and doesn’t go into the next', await value() === 'drill' && await a.js(`p.querySelector('.now b').textContent===''`));

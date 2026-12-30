@@ -1,7 +1,6 @@
 package org.avilalabs.allodialmessages;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -9,9 +8,6 @@ import java.util.List;
  * every app, so this keeps to the numbers in web/keymark.js. docs/WELCOME.md has the rules, and what the drawing can't do.
  */
 final class Land {
-    /** One for each random bit in 12 words. */
-    static final int POINTS = 128;
-
     /** x and y of each, and the corners go round clockwise from the one at the top left. */
     final double[][] corners, cut;
     final double[][][] fields;
@@ -41,17 +37,6 @@ final class Land {
 
     static double[] mix(double[] a, double[] b, double t) { return new double[] {a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t}; }
 
-    /** How far a point is inside of a field. Less than nothing is outside. */
-    private static double inside(double[][] f, double[] p) {
-        double least = Double.MAX_VALUE;
-        for (int i = 0; i < 4; i++) {
-            double[] a = f[i], b = f[(i + 1) % 4];
-            double dx = b[0] - a[0], dy = b[1] - a[1];
-            least = Math.min(least, (dx * (p[1] - a[1]) - dy * (p[0] - a[0])) / Math.hypot(dx, dy));
-        }
-        return least;
-    }
-
     /** The rows of a field, `gap` from each other. Each is a line that is cut off where it comes near a border. */
     List<double[][]> rows(int field, double gap, double edge) {
         double[][] f = fields[field];
@@ -75,19 +60,5 @@ final class Land {
             if (to - from > 3) all.add(new double[][] {{ox + ux * from, oy + uy * from}, {ox + ux * to, oy + uy * to}});
         }
         return all;
-    }
-
-    /** The 124 points that aren't stones, along the rows. If there are more, those nearest to a border go, and of equal ones the last. */
-    List<double[]> sown() {
-        for (double s = 8; ; s -= .04) {
-            List<double[]> all = new ArrayList<>();
-            for (int k = 0; k < 2; k++) for (double[][] row : rows(k, s * 1.45, 5.5)) {
-                int n = (int) Math.floor(Math.hypot(row[1][0] - row[0][0], row[1][1] - row[0][1]) / s);
-                for (int i = 0; i <= n; i++) all.add(mix(row[0], row[1], n == 0 ? .5 : (double) i / n));
-            }
-            if (all.size() < POINTS - 4) continue;
-            all.sort(Comparator.comparingLong(p -> -Math.round(Math.max(inside(fields[0], p), inside(fields[1], p)) * 1000)));
-            return all.subList(0, POINTS - 4);
-        }
     }
 }

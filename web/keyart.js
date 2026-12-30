@@ -1,8 +1,9 @@
-// The drawings of the second version of the first start: a login that turns into one button, the sites that could take a key, the points
-// that become the 12 words, and three small ones for what follows from the key. They move to web/keymark.js if this version is chosen.
+// What is drawn on the pages on which somebody gets their Allodial Key: a login that turns into one button, the sites that could accept a key,
+// the points that become the 12 words, the small ones for what follows from the key, and a shop that nobody has. web/first.js says what stands
+// beside them, and `says` makes elements out of that. The drawing of the key itself is in web/keymark.js. Messages has the same in KeyArt.java.
 'use strict';
 
-const Draw = (() => {
+const KeyArt = (() => {
   const quietly = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clamp = (x) => Math.max(0, Math.min(1, x)), part = (t, a, b) => clamp((t - a) / (b - a)), soft = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -107,12 +108,33 @@ const Draw = (() => {
   const WHY = {
     number: small('<rect x="13" y="5" width="22" height="38" rx="4"/><path d="M19 17h.1M24 17h.1M29 17h.1M19 23h.1M24 23h.1M29 23h.1M19 29h.1M24 29h.1M29 29h.1" stroke-width="3"/><path class="mine" d="M7 41 41 7"/>'),
     sealed: small(`${person(8, 17)}${person(40, 17)}<g class="mine"><rect x="18" y="20" width="12" height="10" rx="2"/><path d="M20.5 20v-3a3.5 3.5 0 0 1 7 0v3"/></g>`),
-    apart: small(`${key(3, 15, 0.19)}<path class="mine" d="M23 20 32 11M24 24H32M23 28 32 37" stroke-dasharray="1 4"/><circle cx="39" cy="9" r="4"/><path d="M35 20h8v8h-8z"/><path d="M39 34.5 43.5 42h-9z"/>`),
+    apart: small(`${key(3, 15, 0.19)}<path class="mine" d="M23 20h.1M26.5 16.5h.1M30 13h.1M24 24h.1M28.5 24h.1M33 24h.1M23 28h.1M26.5 31.5h.1M30 35h.1"/><circle cx="39" cy="9" r="4"/><path d="M35 20h8v8h-8z"/><path d="M39 34.5 43.5 42h-9z"/>`),
     reset: small('<rect x="7" y="14" width="34" height="20" rx="4"/><path d="M15 24h.1M22 24h.1M29 24h.1" stroke-width="3.5"/><path class="mine" d="M7 41 41 7"/>'),
     file: small('<path d="M12 5H28L36 13V43H12ZM28 5V13H36"/><g class="mine"><rect x="18" y="26" width="12" height="10" rx="2"/><path d="M20.5 26v-3a3.5 3.5 0 0 1 7 0v3"/></g>'),
     paper: small(`<path d="M10 6H38V42H10Z"/><path class="mine" d="M16 15H22M27 15H33M16 23H22M27 23H33M16 31H22M27 31H33"/>`),
   };
-  /** Three lines with a drawing each. */
-  const why = (list) => { const e = document.createElement('ul'); e.className = 'why'; for (const [what, title, text] of list) { const li = document.createElement('li'); li.innerHTML = WHY[what]; const s = document.createElement('span'), b = document.createElement('strong'); b.textContent = title; s.append(b, ` ${text}`); li.append(s); e.append(li); } return e; };
-  return { login, sites, become, why, LOGO };
+  /** A page of somebody else, so it doesn't look like ours. `go` is what its button does, and without it somebody is signed in already. */
+  function shop(go) {
+    const button = go && h('button', { class: 'withkey', autofocus: true, onclick: go, html: `<svg viewBox="0 0 96 96" aria-hidden="true">${LOGO}</svg>Continue with your Allodial Key` });
+    return h('div', { class: 'shop' }, h('div', { class: 'top' }, h('b', {}, 'A made-up shop'), h('span', {}, go ? 'Sign in' : 'You’re signed in')),
+      h('div', { class: 'mid' }, go ? [h('p', {}, 'No email and no password needed'), button] : [h('p', {}, 'Welcome. The shop knows you as'), h('code', {}, '7c1e 09ab f3d2 58e0'), h('p', {}, 'That’s a key for this shop alone.')]));
+  }
+
+  /** The title and the body of a page of web/first.js. `does` has a function for each choice and link. */
+  function says(page, does = {}) {
+    const out = [h('h1', {}, page.title)];
+    let group = null, last = '';
+    const into = (kind, make) => { if (last !== kind) out.push(group = make()); return group; };
+    for (const b of page.body) {
+      const kind = ['why', 'way', 'strong', 'ask', 'note', 'link', 'text'].find((k) => b[k]);
+      if (kind === 'why') into(kind, () => h('ul', { class: 'why' })).append(h('li', {}, h('span', { class: 'what', html: WHY[b.why] }), h('span', {}, h('strong', {}, b.title), ` ${b.text}`)));
+      else if (kind === 'way') into(kind, () => h('div', { class: 'ways' })).append(h('button', { class: 'way', onclick: does[b.does] }, h('strong', {}, b.way), h('span', {}, b.text)));
+      else if (kind === 'link') out.push(h('p', {}, h('button', { class: 'link', onclick: does[b.does] }, b.link)));
+      else out.push(h('p', { class: kind === 'text' ? null : kind }, b[kind]));
+      last = kind;
+    }
+    return out;
+  }
+  return { login, sites, become, shop, says, SITES, WHY };
 })();
+if (typeof module !== 'undefined') module.exports = KeyArt;

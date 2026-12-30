@@ -37,7 +37,7 @@ await live('device-look', 7465, async (w) => {
   }
   // without a camera
   const N = await w.browser(), n = await window(N, false); await is(n, 'Your files, and only yours'); await press(n, 'I’ve used'); await press(n, 'In Drive on another device'); await is(n, 'The camera can’t be used'); await look(n, 'none-new', ['phone', 'laptop']);
-  await press(n, 'Type my words'); await is(n, 'Type your words');
+  await press(n, 'Type my key'); await is(n, 'Type your key');
   await eyes(a, false); await add(a, null); await is(a, 'The camera can’t be used'); await look(a, 'none-old', ['phone', 'laptop']); await press(a, 'Close');
   // there is one, and it isn't allowed
   await eyes(n); await press(n, 'Back'); await begin(n); await n.js(`filmed.refuse='NotAllowedError'`); await press(n, 'Read its code'); await is(n, 'The camera can’t be used'); w.check('no camera is on', await lit(n) === 0);

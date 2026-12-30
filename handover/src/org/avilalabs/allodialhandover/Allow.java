@@ -71,7 +71,7 @@ public abstract class Allow extends Activity {
         LinearLayout c = page();
         text(c, "Let " + name() + " use your key?", 26, INK, 28);
         text(c, "It gets its own part of your key. " + does(), 15.5f, MID, 10);
-        text(c, "Your words aren't on this phone, and nobody has to type them.", 15.5f, MID, 10);
+        text(c, "The 12 words aren't on this phone, and nobody has to type them.", 15.5f, MID, 10);
         hint = text(c, "", 14, COPPER, 10);
         hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         yes = ends(c, "Not now", this::finish, "Allow", this::allow);

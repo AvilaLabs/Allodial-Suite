@@ -93,6 +93,7 @@ Mail.drive = (() => {
     }
     since = 0;
     const root = h('div', { style: 'height:100%' }), box = h('dialog', { class: 'viewer almail-viewer', 'aria-label': 'Mail' }, root);
+    box.app = 'mail';
     box.addEventListener('cancel', (e) => e.preventDefault()); // Escape has other things to do in Mail
     document.body.append(box);
     box.showModal();

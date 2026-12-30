@@ -84,7 +84,7 @@ const Device = (() => {
     const again = () => signIn(at), back = () => button('Back', () => { over(); at.back(); });
     const trouble = (title, text) => { over(); me.show(title, [say(text)], [back(), button('Start again', again, true)]); };
     const late = () => trouble('That took too long', 'A code counts for three minutes. What was made for it is forgotten, and nothing was opened.');
-    const none = (why, kind) => { over(); me.show('The camera can’t be used', [say(why || 'Drive found no camera on this device, and it needs one to read the code of the other.'), allow(kind), say('You can type your words instead.')], [back(), h('span', {}, why ? button('Try again', again) : null, button('Type my words', () => at.words(), true))]); };
+    const none = (why, kind) => { over(); me.show('The camera can’t be used', [say(why || 'Drive found no camera on this device, and it needs one to read the code of the other.'), allow(kind), say('You can type your key instead.')], [back(), h('span', {}, why ? button('Try again', again) : null, button('Type my key', () => at.words(), true))]); };
     if (!(await sees())) return now === me && none();
     let mine;
     try { mine = await tell('new'); } catch (e) { return now === me && trouble('That didn’t work', e.message); }
@@ -128,7 +128,7 @@ const Device = (() => {
   // ---- the device where Drive is open ---------------------------------------------------------------------------------
 
   /** What the page about the computers, or about the phone, says of this. */
-  const section = () => h('div', { class: 'conn' }, h('strong', {}, 'A new device'), h('p', {}, 'It gets your key from this one, and you don’t have to type your words. Each of the two reads a code from the screen of the other.'),
+  const section = () => h('div', { class: 'conn' }, h('strong', {}, 'A new device'), h('p', {}, 'It gets your key from this one, and you don’t have to type it. Each of the two reads a code from the screen of the other.'),
     h('button', { class: 'quiet edge', onclick: add }, 'Add a device'));
 
   function add() {
@@ -145,7 +145,7 @@ const Device = (() => {
     const again = () => start(box), cancel = (text = 'Cancel') => button(text, () => box.shut());
     const trouble = (title, text) => { over(); me.show(title, [say(text)], [cancel('Close'), button('Start again', again, true)]); };
     const late = () => trouble('That took too long', 'What was begun here counts for three minutes. No device was added.');
-    const none = (why, kind) => { over(); me.show('The camera can’t be used', [say(why || 'Drive found no camera on this device, and it needs one to read the code of the new one.'), allow(kind), say('Without it, open Drive on the new device with your words or with the Allodial Key app.')], [cancel('Close'), why && button('Try again', again, true)].filter(Boolean)); };
+    const none = (why, kind) => { over(); me.show('The camera can’t be used', [say(why || 'Drive found no camera on this device, and it needs one to read the code of the new one.'), allow(kind), say('Without it, open Drive on the new device with the key on your paper or with the Allodial Key app.')], [cancel('Close'), why && button('Try again', again, true)].filter(Boolean)); };
     me.show('Add a device', [say('One moment')], [cancel()]);
     if (!(await sees())) return now === me && none();
     let needs;

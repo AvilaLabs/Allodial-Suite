@@ -99,7 +99,7 @@ async function drive(code) {
 const startDrive = async () => { sh(`am start -W -n ${DRIVE}/.MainActivity`); await sleep(2500); }, startMessages = async () => { sh(`am start -W -n ${MESSAGES}/.MainActivity`); await sleep(2000); };
 /** Opens Drive with the words, from the first page on. */
 async function typeInDrive(list) {
-  await press("I've used an Allodial app before"); await press('On paper'); await sees('Drive asks for the words', 'Type your words');
+  await press("I've used an Allodial app before"); await press('On paper'); await sees('Drive asks for the words', 'Type your key');
   await drive(`(()=>{const p=document.querySelector('.pad');p.value=${JSON.stringify(list)};p.dispatchEvent(new Event('input'));[...document.querySelectorAll('dialog.start button')].find(b=>b.textContent==='Continue').click()})()`);
   await until('Drive is open', () => drive(`S.ready&&S.how==='words'`), 40000);
 }
@@ -215,7 +215,7 @@ try {
   await startDrive(); await until('Drive opens', () => drive('S.ready'));
   await drive(`(async()=>{await Phone.both.choose(0);return Phone.both.keep(await real.keys.forMessages(${JSON.stringify(WORDS)}))})()`); check('there is a part again', kept(DRIVE) > 0);
   await toKey(); await press('Use the key from Allodial Drive', 2000); await press('Allow'); await pin();
-  await sees('it notices, and doesn\'t begin again', "You've used Messages with this key"); await sees('and asks for the paper', /needs the words from your paper/); await picture('messages-before');
+  await sees('it notices, and doesn\'t begin again', "You've used Messages with this key"); await sees('and asks for the paper', /type the key from your paper/); await picture('messages-before');
 
   console.log('-- another key is wanted');
   clear(MESSAGES); await startDrive(); await drive('Phone.both.choose(2)'); await toKey(); await press('Use the key from Allodial Drive', 2000);
@@ -251,7 +251,7 @@ try {
   swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'one', 'new byte[5000]')); await back(); await press('Use the key from Allodial Drive', 2000); await sees('and a long one', "Drive's answer can't be read");
 
   console.log('-- the other way round');
-  swap(DRIVE, d); clear(MESSAGES); await toKey(); await press('Use another key'); await press("I've used an Allodial app before"); await press('On paper'); await sees('Messages asks for the words', 'Type your words');
+  swap(DRIVE, d); clear(MESSAGES); await toKey(); await press('Use another key'); await press("I've used an Allodial app before"); await press('On paper'); await sees('Messages asks for the words', 'Type your key');
   for (const w of WORDS.split(' ')) { const s = screen(); for (const l of w.slice(0, 4)) { const k = s.find((n) => n.says === l); if (k) sh(`input tap ${k.x} ${k.y}`); } await sleep(250); const n = screen().filter((n) => n.says === w).pop(); if (n) sh(`input tap ${n.x} ${n.y}`); await sleep(200); }
   await press('Continue', 1500); await sees('it shows whose key it is', 'Your Allodial Key opens this too'); await press('Continue', 4000);
   // The host has an address book for these words by now, so this phone takes the place of the one before.

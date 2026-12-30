@@ -51,8 +51,8 @@ final class Settings extends Page {
         int sealed = s.optInt("sealed"), open = s.optInt("shown");
         if (open > 0) Look.line(a, R.drawable.i_close, "Close the older messages", open + (open == 1 ? " is" : " are") + " open now.", null,
             () -> on.command("close-old"));
-        else if (sealed > 0) Look.line(a, R.drawable.i_search, "Open older messages", sealed + (sealed == 1 ? " is" : " are") + " locked. The words of your "
-            + "key open them for ten minutes.", null, () -> open(on));
+        else if (sealed > 0) Look.line(a, R.drawable.i_search, "Open older messages", sealed + (sealed == 1 ? " is" : " are") + " locked. Your key "
+            + "opens them for ten minutes.", null, () -> open(on));
 
         Look.heading(in, "This phone", 26);
         LinearLayout b = Look.card(in, 0);
@@ -68,10 +68,14 @@ final class Settings extends Page {
         Look.line(b, R.drawable.i_server, "Server", s.optString("host") + (s.optBoolean("online") ? "" : ", not connected"),
             Look.small(on, R.drawable.i_next, R.color.dim), () -> People.host(on));
         if (s.optBoolean("own")) Look.line(b, R.drawable.key, ForDrive.TITLE, ForDrive.now(on), Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new ForDrive(on)));
+        if (s.optBoolean("own")) {
+            First.Kind k = First.kind(on, on.kept("kind", "used"));
+            Look.line(b, R.drawable.key, First.ofKinds(on, "title"), k.title(), Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Kind(on, k)));
+        }
         Look.line(b, R.drawable.i_info, "What this app doesn't do", null, Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new People.Limits(on)));
 
-        TextView t = say(in, s.optBoolean("own") ? "You are " + s.optString("name") + ". If you lose this phone, your words and the code of the server "
+        TextView t = say(in, s.optBoolean("own") ? "You are " + s.optString("name") + ". If you lose this phone, your key and the code of the server "
             + "bring your contacts back on another one." : "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
             + switch (s.optInt("generation")) {
                 case 0 -> "never replaced";
@@ -83,13 +87,33 @@ final class Settings extends Page {
         t.setPadding(Look.dp(on, 4), 0, 0, 0);
     }
 
+    /** Where the key was made, and what is better in the long run. */
+    private static final class Kind extends Page {
+        private final First.Kind k;
+
+        Kind(MainActivity on, First.Kind k) {
+            super(on);
+            this.k = k;
+        }
+
+        @Override View make() {
+            LinearLayout c = plain(First.ofKinds(on, "title"));
+            Look.heading(c, k.title(), 14);
+            say(c, k.text() + (k.later().isEmpty() ? "" : " " + k.later()), 8);
+            say(c, "Keep it on paper. " + First.asked(on), 8);
+            Look.heading(c, First.ofKinds(on, "what"), 26);
+            Start.about(c);
+            return Look.scroll(c);
+        }
+    }
+
     private static String span(int days) { return days == 0 ? "Never" : days == 365 ? "After a year" : days == 1 ? "After a day" : "After " + days + " days"; }
 
     static void open(MainActivity on) { on.act(() -> Core.json("open-old"), on::fresh); }
 
     private static void old(MainActivity on, int now) {
         Sheet s = new Sheet(on, "Lock old messages");
-        Look.add(s.in, Look.text(on, "Locked messages stay on this phone, and only the words of your key open them. If somebody breaks into the phone, they "
+        Look.add(s.in, Look.text(on, "Locked messages stay on this phone, and only your key opens them. If somebody breaks into the phone, they "
             + "read what isn't locked yet. With \"Never\", that is everything.", 15, R.color.mid), 8);
         for (int d : new int[] {30, 365, 0}) s.choice(span(d), d == now, () -> on.command("seal-days", d));
     }
