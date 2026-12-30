@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use suite_core::crypto::{piece_name, Key};
 use suite_core::drive::{hex, Drive};
 use suite_core::host::{Have, Host, Name};
-use suite_core::rows::place_secret;
+use suite_core::rows::{place_id, place_secret};
 use suite_core::Fail;
 use suite_host::places::Invitation;
 use suite_host::server::reply;
@@ -530,6 +530,289 @@ fn to_another_server_and_back() {
     settle(&mut [&mut two], || true);
     assert_eq!(two.gone_on(), None);
     assert!(!files(&dir2).contains_key("only here"));
+}
+
+/// The keys that come one after the other from the same words, and that of a thief.
+const KEYS: [Key; 5] = [ROOT, [22; 32], [23; 32], [24; 32], [25; 32]];
+const THIEF: Key = [66; 32];
+
+fn with_key(s: &Storage, code: &str, root: &Key) -> Arc<dyn Host> {
+    let at = Invitation::read(code).unwrap().way.which();
+    s.place(&at, &place_secret(root, &at)).unwrap().unwrap()
+}
+
+/// Says at the server which key comes next, as whoever has the key `with` can do.
+fn names(s: &Storage, code: &str, with: &Key, next: &Key) -> suite_core::Result<()> {
+    let at = Invitation::read(code).unwrap().way.which();
+    with_key(s, code, with).next_key(&place_id(next, &at))
+}
+
+fn is_closed<T>(r: suite_core::Result<T>) -> bool {
+    matches!(r, Err(Fail::Closed(_)))
+}
+
+/// Moves to this server, and opens the place there under `root`.
+fn go(s: &Storage, code: &str, root: &Key) {
+    s.ask(&format!("look {code}")).unwrap();
+    s.ask("begin").unwrap();
+    with_key(s, code, root).let_in(&Invitation::read(code).unwrap().word).unwrap();
+    s.ask("use").unwrap();
+}
+
+/// Back to this computer.
+fn home(s: &Storage) {
+    for what in ["home", "begin", "use"] {
+        s.ask(what).unwrap();
+    }
+}
+
+/// Somebody who stole a computer has its key, and names one of their own as the next. If the owner has said it first, that comes too late, also
+/// after the key was changed once and twice, and at each server that the files were moved to.
+#[test]
+fn a_thief_cannot_name_the_next_key() {
+    let f = Folder::new("names");
+    let (first, second) = (Server::new(f.0.join("first")), Server::new(f.0.join("second")));
+    let (dir, s) = (f.0.join("one's"), starts(&f.0.join("one"))().unwrap());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a"), b"a").unwrap();
+    let mut one = Drive::create(&dir, vec![KEYS[0]], outside(s.clone())).unwrap().0;
+    settle(&mut [&mut one], || true);
+    go(&s, &first.code, &KEYS[0]);
+    let next = |code: &str, root: &Key| with_key(&s, code, root).how().unwrap().next;
+    // Only the key in use hears whether there is a next one.
+    assert_eq!(next(&first.code, &KEYS[0]), Some(false));
+    names(&s, &first.code, &KEYS[0], &KEYS[1]).unwrap();
+    assert_eq!((next(&first.code, &KEYS[0]), next(&first.code, &KEYS[1])), (Some(true), None));
+    settle(&mut [&mut one], || true);
+    for (server, other, n) in [(&first, &second, 0), (&second, &first, 1)] {
+        assert!(is_closed(names(&s, &server.code, &KEYS[n], &THIEF)));
+        one.next_generation_and(&KEYS[n..n + 2], Some(&KEYS[n + 2])).unwrap();
+        settle(&mut [&mut one], || true);
+        assert_eq!(next(&server.code, &KEYS[n + 1]), Some(true), "it is said in the same go");
+        assert_eq!(next(&server.code, &KEYS[n]), None);
+        assert!(is_closed(names(&s, &server.code, &KEYS[n], &THIEF)));
+        assert!(is_closed(names(&s, &server.code, &KEYS[n + 1], &THIEF)));
+        if n == 0 {
+            go(&s, &other.code, &KEYS[1]);
+            names(&s, &other.code, &KEYS[1], &KEYS[2]).unwrap();
+            settle(&mut [&mut one], || true);
+        }
+    }
+    assert_eq!(one.roots(), &KEYS[..3]);
+    assert_eq!(files(&dir).len(), 1);
+}
+
+/// The key was changed twice before Drive heard of it, and the server expects the one in between.
+#[test]
+fn a_key_that_was_skipped() {
+    let f = Folder::new("skipped");
+    let server = Server::new(f.0.join("server"));
+    let (dir, s) = (f.0.join("one's"), starts(&f.0.join("one"))().unwrap());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a"), b"a").unwrap();
+    s.ask(&format!("look {}", server.code)).unwrap();
+    s.ask("first").unwrap();
+    s.ask("in").unwrap();
+    with_key(&s, &server.code, &KEYS[0]).let_in(&Invitation::read(&server.code).unwrap().word).unwrap();
+    let mut one = Drive::create(&dir, KEYS[..3].to_vec(), outside(s.clone())).unwrap().0;
+    settle(&mut [&mut one], || true);
+    assert!(is_closed(names(&s, &server.code, &KEYS[0], &THIEF)));
+    one.next_generation(&KEYS[..3]).unwrap();
+    settle(&mut [&mut one], || true);
+    assert_eq!(one.roots().last(), Some(&KEYS[2]));
+}
+
+/// The key was changed twice while this computer was off, and by now the server has forgotten the one here and the one in between.
+#[test]
+fn a_computer_that_was_off_for_long() {
+    let f = Folder::new("off");
+    let mut server = Server::new(f.0.join("server"));
+    let (dir, dir2) = (f.0.join("one's"), f.0.join("two's"));
+    let (s, s2) = (starts(&f.0.join("one"))().unwrap(), starts(&f.0.join("two"))().unwrap());
+    for (d, s) in [(&dir, &s), (&dir2, &s2)] {
+        fs::create_dir_all(d).unwrap();
+        s.ask(&format!("look {}", server.code)).unwrap();
+        s.ask("first").unwrap();
+        s.ask("in").unwrap();
+    }
+    fs::write(dir.join("a"), b"a").unwrap();
+    with_key(&s, &server.code, &KEYS[0]).let_in(&Invitation::read(&server.code).unwrap().word).unwrap();
+    let mut one = Drive::create(&dir, vec![KEYS[0]], outside(s.clone())).unwrap().0;
+    let mut two = Drive::create(&dir2, vec![KEYS[0]], outside(s2.clone())).unwrap().0;
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+    names(&s, &server.code, &KEYS[0], &KEYS[1]).unwrap();
+    for n in 0..2 {
+        assert_eq!(one.one_at_a_time(&KEYS[n..]), Ok(2));
+        one.next_generation_and(&KEYS[n..n + 2], Some(&KEYS[n + 2])).unwrap();
+        settle(&mut [&mut one], || true);
+    }
+    fs::write(dir.join("b"), b"b").unwrap();
+    settle(&mut [&mut one], || true);
+    server.kill();
+    // The time until which they may read is behind their ids.
+    let at = Invitation::read(&server.code).unwrap().way.which();
+    let list = fs::read_dir(server.folder.join("places")).unwrap().next().unwrap().unwrap().path().join("place");
+    let mut b = fs::read(&list).unwrap();
+    for key in &KEYS[..2] {
+        let i = b.windows(32).position(|w| w == place_id(key, &at)).unwrap() + 32;
+        (b[i + 3], b[i + 4]) = (0x80, 0);
+    }
+    let n = b.len() - 32;
+    let sum = suite_core::crypto::sha256(&b[..n]);
+    b[n..].copy_from_slice(&sum);
+    fs::write(&list, b).unwrap();
+    server.start();
+
+    let _ = two.round();
+    let r = two.next_generation(&KEYS[..2]);
+    assert!(matches!(&r, Err(Fail::Taken(why)) if why.contains("doesn't know")), "{r:?}");
+    let n = two.one_at_a_time(&KEYS).unwrap();
+    assert_eq!(n, 3);
+    two.next_generation_and(&KEYS[..n], KEYS.get(n)).unwrap();
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+    assert_eq!((two.roots().last(), files(&dir2).len()), (Some(&KEYS[2]), 2));
+}
+
+/// Nobody had said it, and the thief was first. What the thief has done by then differs. The files go on in another place, on every computer.
+#[test]
+fn a_thief_was_first() {
+    for (takes, says_over) in [(false, false), (true, false), (true, true)] {
+        let f = Folder::new(&format!("first-{takes}-{says_over}"));
+        let (server, new) = (Server::new(f.0.join("server")), Server::new(f.0.join("new")));
+        let (dir, dir2) = (f.0.join("one's"), f.0.join("two's"));
+        let (s, s2) = (starts(&f.0.join("one"))().unwrap(), starts(&f.0.join("two"))().unwrap());
+        for d in [&dir, &dir2] {
+            fs::create_dir_all(d).unwrap();
+        }
+        for i in 0..10usize {
+            fs::write(dir.join(format!("{i}")), vec![i as u8; i * 9000 + 1]).unwrap();
+        }
+        for s in [&s, &s2] {
+            s.ask(&format!("look {}", server.code)).unwrap();
+            s.ask("first").unwrap();
+            s.ask("in").unwrap();
+        }
+        with_key(&s, &server.code, &KEYS[0]).let_in(&Invitation::read(&server.code).unwrap().word).unwrap();
+        let mut one = Drive::create(&dir, vec![KEYS[0]], outside(s.clone())).unwrap().0;
+        settle(&mut [&mut one], || true);
+        let mut two = Drive::create(&dir2, vec![KEYS[0]], outside(s2.clone())).unwrap().0;
+        settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+
+        let thief_dir = f.0.join("thief's");
+        fs::create_dir_all(&thief_dir).unwrap();
+        let st = starts(&f.0.join("thief"))().unwrap();
+        st.ask(&format!("look {}", server.code)).unwrap();
+        st.ask("first").unwrap();
+        st.ask("in").unwrap();
+        let mut thief = Drive::create(&thief_dir, vec![KEYS[0]], outside(st.clone())).unwrap().0;
+        settle(&mut [&mut thief, &mut one, &mut two], || files(&dir) == files(&thief_dir));
+        names(&st, &server.code, &KEYS[0], &THIEF).unwrap();
+        if says_over {
+            thief.next_generation(&[KEYS[0], THIEF]).unwrap();
+        } else if takes {
+            with_key(&st, &server.code, &THIEF).put_piece([1; 32], b"mine").unwrap();
+        }
+        let _ = (one.round(), two.round());
+        fs::write(dir.join("later one"), b"one").unwrap();
+        fs::write(dir2.join("later two"), b"two").unwrap();
+        let _ = (one.round(), two.round());
+
+        // The lock-out says so and nothing has changed.
+        let before = (one.roots().to_vec(), one.state.over);
+        for _ in 0..2 {
+            let r = one.next_generation_and(&KEYS[..2], Some(&KEYS[2]));
+            assert!(matches!(r, Err(Fail::Taken(_))), "{r:?}");
+            assert_eq!((one.roots().to_vec(), one.state.over), before);
+        }
+        // Without a key that somebody has just given it doesn't get past a key that is over.
+        home(&s);
+        if says_over {
+            for _ in 0..3 {
+                let _ = one.round();
+            }
+            assert_ne!(one.at(), [0; 32]);
+        }
+        one.next_generation_and(&KEYS[..2], Some(&KEYS[2])).unwrap();
+        settle(&mut [&mut one], || true);
+        assert_eq!((one.at(), one.roots()), ([0; 32], &KEYS[..2]));
+        assert_eq!(files(&dir).len(), 11);
+        assert_eq!(one.lacking_at(&*s.place(&[0; 32], &KEYS[1]).unwrap().unwrap()).unwrap(), Vec::<String>::new());
+
+        // From there on it is as with any other server.
+        go(&s, &new.code, &KEYS[1]);
+        names(&s, &new.code, &KEYS[1], &KEYS[2]).unwrap();
+        settle(&mut [&mut one], || true);
+        assert!(is_closed(names(&s, &new.code, &KEYS[1], &THIEF)));
+
+        // The other computer does the same, and both are together again.
+        home(&s2);
+        two.next_generation_and(&KEYS[..2], Some(&KEYS[2])).unwrap();
+        go(&s2, &new.code, &KEYS[1]);
+        settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+        assert_eq!(files(&dir).len(), 12);
+        for d in [&mut one, &mut two] {
+            d.next_generation_and(&KEYS[1..3], Some(&KEYS[3])).unwrap();
+        }
+        settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+        assert_eq!((one.roots(), two.roots()), (&KEYS[..3], &KEYS[..3]));
+    }
+}
+
+/// Changing the key stops after each step, at a server that is one's own and at one that somebody else has taken. A thief tries it in between.
+#[test]
+fn changing_the_key_stops_anywhere() {
+    for taken in [false, true] {
+        let f = Folder::new(&format!("stops-{taken}"));
+        let server = Server::new(f.0.join("server"));
+        let mut whole = false;
+        for stop in 0..80 {
+            let code = server.another(None);
+            let (dir, start) = (f.0.join(format!("{stop}'s")), starts(&f.0.join(format!("{stop}"))));
+            let s = start().unwrap();
+            // Each round is another person, since the server has a place for each key.
+            let key = |n: u8| -> Key { suite_core::crypto::sha256(&[&[stop as u8, n], &b"stops"[..]].concat()) };
+            let keys: Vec<Key> = (0..4).map(key).collect();
+            fs::create_dir_all(&dir).unwrap();
+            for i in 0..4usize {
+                fs::write(dir.join(format!("{i}")), vec![i as u8 + 1; i * 9000 + 1]).unwrap();
+            }
+            s.ask(&format!("look {code}")).unwrap();
+            s.ask("first").unwrap();
+            s.ask("in").unwrap();
+            with_key(&s, &code, &keys[0]).let_in(&Invitation::read(&code).unwrap().word).unwrap();
+            let mut one = Drive::create(&dir, vec![keys[0]], outside(s.clone())).unwrap().0;
+            settle(&mut [&mut one], || true);
+            if taken {
+                names(&s, &code, &keys[0], &key(66)).unwrap();
+                with_key(&s, &code, &key(66)).put_piece([1; 32], b"mine").unwrap();
+                home(&s);
+            }
+            fs::write(dir.join("not sent"), b"yet").unwrap();
+            one.stop_after = Some(stop);
+            let r = one.next_generation_and(&keys[..2], Some(&keys[2]));
+            assert!(matches!(r, Ok(()) | Err(Fail::Crash)), "{r:?}");
+            drop(one);
+            if !taken {
+                assert!(stop == 0 || is_closed(names(&s, &code, &keys[0], &key(66))), "stopped at {stop}");
+            }
+            let mut one = Drive::open(&dir, &keys, outside(s.clone())).unwrap();
+            if one.roots().last() == Some(&keys[0]) {
+                one.next_generation_and(&keys[..2], Some(&keys[2])).unwrap();
+            }
+            settle(&mut [&mut one], || true);
+            assert_eq!((one.roots(), files(&dir).len()), (&keys[..2], 5));
+            assert_eq!(one.at() == [0; 32], taken);
+            if !taken {
+                assert_eq!(with_key(&s, &code, &keys[1]).how().unwrap().next, Some(true), "stopped at {stop}");
+            }
+            if r.is_ok() {
+                println!("it takes {stop} steps");
+                whole = true;
+                break;
+            }
+        }
+        assert!(whole);
+    }
 }
 
 fn one_has(dir: &Path, name: &str) -> bool {

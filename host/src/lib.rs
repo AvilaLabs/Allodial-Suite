@@ -297,7 +297,14 @@ pub fn read_how(b: &[u8], many: usize) -> Option<Vec<LaneIs>> {
 /// Each number has its kind before it, so a program skips those it doesn't know.
 pub fn write_room(r: &Room) -> Vec<u8> {
     let mut w = Writer::default();
-    for (kind, n) in [(0, Some(r.time)), (1, Some(r.used)), (2, Some(r.leaving)), (3, r.limit), (4, r.free)] {
+    for (kind, n) in [
+        (0, Some(r.time)),
+        (1, Some(r.used)),
+        (2, Some(r.leaving)),
+        (3, r.limit),
+        (4, r.free),
+        (5, r.next.map(u64::from)),
+    ] {
         if let Some(n) = n {
             w.byte(kind);
             w.raw(&n.to_be_bytes());
@@ -316,6 +323,7 @@ pub fn read_room(b: &[u8]) -> Option<Room> {
             2 => room.leaving = n,
             3 => room.limit = Some(n),
             4 => room.free = Some(n),
+            5 => room.next = Some(n == 1),
             _ => {}
         }
     }

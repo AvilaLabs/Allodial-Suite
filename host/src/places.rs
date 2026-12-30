@@ -346,7 +346,10 @@ impl Host for Guest {
     }
 
     fn how(&self) -> Result<Room> {
-        self.reads()?.how()
+        let p = self.place()?;
+        let may = p.may(&self.id)?;
+        let next = (may == May::All).then(|| lock(&p.about).next.is_some());
+        Ok(Room { next, ..p.disk()?.how()? })
     }
 
     fn let_in(&self, word: &Word) -> Result<Room> {

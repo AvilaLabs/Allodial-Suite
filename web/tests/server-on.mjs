@@ -26,8 +26,8 @@ await live('server-on', 7475, async (w) => {
     w.check('nothing has moved yet', await there(a, P)); await a.click(a.text('Move them', 'dialog'), { wait: 60 }); await two.kill(); await sleep(1500);
     w.check('and it isn’t there while the new one is away', !(await there(a, Q)), await foot(a)); two = await serve('second', Q);
     await w.until('it is on the second', () => there(a, Q), 90000); await a.add([['After.txt', 'after the move']]); await a.safe(60000); await sleep(300); await a.shot('server-on-moved');
-    await a.js(`go('storage')`); await a.js(`(window.boxes=new Set(),window.seeing=setInterval(()=>boxes.add([/Everything is safe/.test($('#foot').textContent),/Everything is on it/.test($('.holds').textContent)].join()),0))`); await a.add([['Said.txt', 'x']]); await a.safe(60000); await sleep(300);
-    w.check('the box says the same as the line all the time', !(await a.js(`[...boxes]`)).some((x) => x === 'false,true') && /Everything is on it/.test(await at(a)), [await a.js(`(clearInterval(seeing),[...boxes])`), await at(a)]); await a.js(`remove([[...S.files.values()].find((f)=>cur(f)?.name==='Said.txt').id])`); await a.safe(60000); await a.js(`go('files')`);
+    await a.js(`go('storage')`); await a.js(`(window.boxes=new Set(),window.lines=new Set(),window.seeing=setInterval(()=>{const k=[/Everything is safe/.test($('#foot').textContent),/Everything is on it/.test($('.holds').textContent)].join();boxes.add(k);if(k==='false,true')lines.add($('#foot').textContent)},0))`); await a.js(`(async()=>{await addReal([new File(['x'],'Said.txt')]);go('storage')})()`); await a.safe(60000); await sleep(300); // Storage stays on screen, so the box is one that somebody sees
+    w.check('the box says the same as the line all the time', !(await a.js(`[...boxes]`)).some((x) => x === 'false,true') && /Everything is on it/.test(await at(a)), [await a.js(`(clearInterval(seeing),[...lines])`), await a.js(`[...boxes]`), await at(a)]); await a.js(`remove([[...S.files.values()].find((f)=>cur(f)?.name==='Said.txt').id])`); await a.safe(60000); await a.js(`go('files')`);
 
     // the other one hears of it and stays where it is until somebody says so
     await b.js(`go('storage')`); await w.until('the other computer hears of it', async () => new RegExp(`moved your files to 127.0.0.1:${Q}`).test(await foot(b)) && /until you go along/.test(await at(b)), 60000); await b.shot('server-on-other');
@@ -40,7 +40,7 @@ await live('server-on', 7475, async (w) => {
     await one.kill(); await b.add([['No first.txt', 'x']]); await w.until('the first server isn’t needed any more', async () => (await a.names()).includes('No first.txt'), 60000);
 
     // back to this computer
-    await a.js(`go('storage')`); await pick(a, 'Move back to this computer'); w.check('it says what that means', /17 files/.test(await box(a)) && /is lost/.test(await box(a)) && /go on using the server/.test(await box(a)), await box(a)); await a.shot('server-on-back');
+    await a.js(`go('storage')`); await pick(a, 'Move back to this computer'); w.check('it says what that means', /18 files/.test(await box(a)) && /is lost/.test(await box(a)) && /go on using the server/.test(await box(a)), await box(a)); await a.shot('server-on-back');
     await a.click(a.text('Cancel', 'dialog')); await sleep(1200); w.check('a no is a no here too', await there(a, Q));
     await pick(a, 'Move back to this computer'); await a.click(a.text('Move them back', 'dialog'));
     await w.until('they are here', () => a.js(`!S.place.server&&S.place.at===S.place.notes&&S.safe`), 60000); await sleep(300); w.check('and it says so', /Saved on this computer/.test(await foot(a)) && /Your files are on this computer/.test(await at(a)), await foot(a));

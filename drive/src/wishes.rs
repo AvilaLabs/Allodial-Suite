@@ -107,7 +107,9 @@ fn one(d: &mut Drive, w: &Wish, roots: &[Key]) -> Result<String> {
             while d.generation() < to {
                 // One at a time, as with words nobody knows which of the later ones another computer has taken.
                 let at = roots.iter().position(|r| Some(r) == d.roots().last()).unwrap_or(0);
-                d.next_generation(&roots[at..roots.len().min(at + 2)])?;
+                let later = &roots[at..];
+                let n = d.one_at_a_time(later)?;
+                d.next_generation_and(&later[..n], later.get(n))?;
             }
             Ok(match when {
                 Some(when) => format!("this folder has the new key, and {}", put_back(d, when)?),

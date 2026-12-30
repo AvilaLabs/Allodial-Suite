@@ -8,7 +8,7 @@ const PIECE = 1024 * 1024 - 20;
 const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32, drawing: 33, forApp: 34, share: 35 };
 
 // These are about where the files are.
-Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48 });
+Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48, nameNext: 49, lacking: 50, drop: 51 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -215,7 +215,7 @@ async function doDraft(port, m) {
 
 const windows = new Set(); // the port of each
 const all = (m) => windows.forEach((p) => p.postMessage(m));
-let lock = null, view = null, state = { online: true, safe: true, notes: [] }, how = null; // `how` says where the key came from
+let lock = null, view = null, state = { online: true, safe: false, notes: [] }, how = null; // `how` says where the key came from, and nothing is safe before the first round has said so
 
 /** Tells the windows how things are, at once if that was quiet for a while. With many files it takes longer, and
  *  then it happens less often, so it takes only a part of the time. The wait has a limit, since a computer that
@@ -445,6 +445,8 @@ async function nextKey(port, { to, only }) {
     const n = told('next', to == null ? new Bytes().byte(0) : new Bytes().byte(only ? 2 : 1).num(Math.floor(to / 1000)));
     unsent();
     await keep();
+    // Somebody else has the place there by now. Nothing was changed, and the keys wait until somebody has said what to do.
+    if (n.taken) return port.postMessage({ moved: n });
     say({ ...state, over: false, safe: false, notes: [] });
     port.postMessage({ moved: n });
     look();
@@ -493,10 +495,13 @@ async function lookAtStorage() {
 
 /** Brings every piece to the server that somebody said yes to. All goes on as before until it is there, and then the app changes over in
  *  one step. After that each round reads what others did here meanwhile, brings the last pieces, and says everything there. */
+// `leaving` says that somebody else has the old server by now, so what it doesn't give any more is left behind.
+let leaving = false;
 async function moveThere() {
   if (moves || !place.next?.begun || place.failed) return;
-  const { at, word } = place.next, to = () => new Bytes().raw(unhex(at)), mine = (moves = { over: false }), off = () => mine.over || !place.next?.begun; // another window can stop it too, or be done first
+  const { at, word } = place.next, to = () => new Bytes().raw(unhex(at)), mine = (moves = { over: false }), kept = leaving, off = () => mine.over || !place.next?.begun; // another window can stop it too, or be done first
   const step = few(3);
+  mine.end = new Promise((ok) => { mine.ended = ok; });
   try {
     if (AWAY.test(at)) await patiently(async () => call('letIn', to().raw(unhex(word))), off);
     for (let from = 0, all = 1, done = 0, gone = 0; from < all && !off(); ) {
@@ -507,7 +512,8 @@ async function moveThere() {
       tell();
       await Promise.all(r.lacks.map((n) => step(async () => {
         if (off()) return;
-        const got = await patiently(() => post(call('bring', new Bytes().num(n))), off), ask = call('pass', to().num(n).raw(got));
+        // Only a server that can't be reached is asked again then. A no stays a no.
+        const got = await patiently(() => post(call('bring', new Bytes().num(n))).catch((e) => { if (!kept || !(e instanceof Refused) || e.wait === 5e3) throw e; }), off), ask = got ? call('pass', to().num(n).raw(got)) : '';
         if (!ask.length) gone++;
         else if ((await patiently(() => post(ask), off))[0] !== 1) throw new Refused('There is something else under the name of a piece.');
         done++;
@@ -525,15 +531,32 @@ async function moveThere() {
     moves = null;
     place = { ...place, moving: null };
     say({ ...state });
+    mine.ended();
   }
 }
+
+/** Somebody else has the server by now. Brings everything back to this computer, as far as it can still be had, and says what is missing. */
+async function leaveServer() {
+  leaving = true;
+  try {
+    place = { ...place, failed: null, moved: false };
+    if (AWAY.test(place.at)) {
+      await askStorage('home');
+      await askStorage('begin');
+      moveThere();
+      await moves?.end;
+      if (AWAY.test(place.at)) throw new Refused(place.failed || 'Moving them back was stopped.');
+    }
+  } finally { leaving = false; }
+}
+const HOME = () => new Bytes().raw(new Uint8Array(32));
 
 /** Copies what isn't on this computer yet, if somebody wants all of it here too. The app keeps what passes through it. */
 let keeping = false;
 async function keepHere() {
   if (keeping || !place.near || !place.server) return;
   keeping = true;
-  const here = () => new Bytes().raw(new Uint8Array(32)), step = few(2);
+  const here = HOME, step = few(2);
   try {
     for (let from = 0, all = 1; from < all && place.near; ) {
       const r = told('lacks', here().num(from));
@@ -570,6 +593,15 @@ async function doStorage(what, value) {
   else if (what === 'near') { await askStorage(value ? 'near' : 'far'); keepHere(); }
   else if (what === 'address') await askStorage('address ' + value.trim());
   else if (what === 'full') return JSON.parse(words(call('full')));
+  // Which key comes next is said before anything goes there. Without a value for `next` it is the server in use.
+  else if (what === 'next') {
+    const at = unhex((place.next && !place.next.begun ? place.next : place).at);
+    if (place.next && !place.next.begun) call('letIn', new Bytes().raw(at).raw(unhex(place.next.word)));
+    if (!told('nameNext', new Bytes().raw(at).raw(text(value)))) throw new Refused('This server expects another key already, and not the next one from your words. So somebody else who has your key was there first. Look under Computers for one that you don’t know, and lock it out');
+  }
+  else if (what === 'lacking') return told('lacking', HOME());
+  else if (what === 'leave') await leaveServer();
+  else if (what === 'drop') call('drop');
   say({ ...state });
   return null;
 }

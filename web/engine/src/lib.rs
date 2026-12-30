@@ -13,7 +13,9 @@ use suite_core::device;
 use suite_core::host::{Have, Host, Name};
 use suite_core::keys::Numbered;
 use suite_core::model::{FileData, Id};
-use suite_core::rows::{hex, in_use, is_readable, known_host, known_keys, note_keys, place_secret, Keep, Outside};
+use suite_core::rows::{
+    hex, in_use, is_readable, known_host, known_keys, note_keys, place_id, place_secret, Keep, Outside,
+};
 use suite_core::share::{self, Offer, Sharing};
 use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
@@ -475,16 +477,22 @@ impl Engine {
                 while more {
                     let mut roots = self.later().ok_or_else(|| Fail::Disk("the new key isn't here yet".into()))?;
                     let app = self.given.as_ref().is_some_and(|g| g.how == How::App);
-                    if !app {
-                        roots.truncate(2); // words lead to every key there will ever be, so it is one at a time
-                    }
                     if let (Some(n), Some(g)) = (&self.notes, &self.given) {
                         let mut n = n.0.lock().expect("one thread");
                         n.given.extend(&g.keys);
                         n.offer = g.offer.clone();
                     }
                     let web = self.web()?;
-                    web.next_key(&roots)?;
+                    // Words lead to every key there will ever be, so it is one at a time, and the host hears of the one after it as well. The app
+                    // doesn't give that one.
+                    let turned = if app { web.next_key(&roots, None) } else { web.next_key_of(&roots) };
+                    roots.iter_mut().for_each(|r| device::wipe(r));
+                    // The keys stay for now, as somebody has to say first that the files leave this host.
+                    if let Err(Fail::Taken(why)) = &turned {
+                        return Ok(format!("{{\"taken\":{}}}", text(why)).into());
+                    }
+                    turned?;
+                    let web = self.web()?;
                     // Another computer may have gone on more than once.
                     more = if app { self.later().is_some() } else { web.state().over };
                 }
@@ -600,7 +608,16 @@ impl Engine {
                 device::scrub();
                 format!("\"{}\"", self.sharing()?).into()
             }
-            40..=48 => self.about_places(what, r)?,
+            40..=50 => self.about_places(what, r)?,
+            51 => {
+                // Somebody has thought better of it, so the keys that were given go.
+                self.given = None;
+                if let Some(n) = &self.notes {
+                    n.0.lock().expect("one thread").forget();
+                }
+                device::scrub();
+                vec![]
+            }
             _ => return Err(odd()),
         })
     }
@@ -700,6 +717,22 @@ impl Engine {
                 let at = self.place()?.0;
                 how_full(&*self.web()?.host_at(&at)?)?.into()
             }
+            // Says at that host which key comes after the one in use, from the words. It is false if somebody else's is expected there already.
+            49 => {
+                let at = r.array().ok_or_else(odd)?;
+                let words = std::str::from_utf8(r.0).map_err(|_| odd())?;
+                let mut given = Self::keys_of(words)?;
+                let said = self.name_next(&at, &given);
+                given.iter_mut().for_each(|g| device::wipe(&mut g.1));
+                device::scrub();
+                said?.to_string().into()
+            }
+            // The files that a host doesn't have whole.
+            50 => {
+                let at = r.array().ok_or_else(odd)?;
+                let names = self.web()?.lacking_at(&at)?;
+                format!("[{}]", names.iter().map(|n| text(n)).collect::<Vec<_>>().join(",")).into()
+            }
             _ => {
                 let web = self.web()?;
                 let (n, why) = match web.status().trouble.as_ref().and_then(|t| t.kind()) {
@@ -710,6 +743,17 @@ impl Engine {
                 format!("{{\"at\":\"{}\",\"trouble\":{n},\"why\":{why},\"on\":{on}}}", hex(&web.at())).into()
             }
         })
+    }
+
+    fn name_next(&mut self, at: &Name, given: &[Numbered]) -> Result<bool> {
+        self.judge(How::Words, given)?;
+        let mut later = self.after(given).ok_or_else(odd)?;
+        let id = place_id(&later[1], at);
+        later.iter_mut().for_each(|r| device::wipe(r));
+        match self.web()?.host_at(at)?.next_key(&id) {
+            Err(Fail::Closed(_)) => Ok(false),
+            r => r.map(|()| true),
+        }
     }
 
     /// Adding a device, or being the one that is added. 25 to 28 are for the new one, 29 to 31 for the old one, and 32 forgets it all.
@@ -1193,7 +1237,8 @@ fn how_full(host: &dyn Host) -> Result<String> {
     let r = host.how()?;
     let or = |n: Option<u64>| n.map_or("null".into(), |n| n.to_string());
     let (used, leaving, limit, free) = (r.used, r.leaving, or(r.limit), or(r.free));
-    Ok(format!("{{\"used\":{used},\"leaving\":{leaving},\"limit\":{limit},\"free\":{free}}}"))
+    let next = r.next.map_or("null".into(), |n| n.to_string());
+    Ok(format!("{{\"used\":{used},\"leaving\":{leaving},\"limit\":{limit},\"free\":{free},\"next\":{next}}}"))
 }
 
 /// As JSON has it.

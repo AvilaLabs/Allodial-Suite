@@ -54,6 +54,8 @@ pub struct Room {
     pub limit: Option<u64>,
     /// What still fits on the disk.
     pub free: Option<u64>,
+    /// Whether somebody has said which key comes after the one in use. Only that one hears it, and not which it is.
+    pub next: Option<bool>,
 }
 
 pub trait Host: Send + Sync {
