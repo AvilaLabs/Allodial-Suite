@@ -75,7 +75,10 @@ impl Line {
     /// Begins TLS. What came before it doesn't count, so nothing of it may be left over.
     pub fn begin(&mut self) -> Result<(), String> {
         if self.tls.is_none() {
-            self.tls = Some(ClientConnection::new(config(), self.host.clone()).map_err(|e| why(&e))?);
+            let mut tls = ClientConnection::new(config(), self.host.clone()).map_err(|e| why(&e))?;
+            // A mail is said in one go, and it is often larger than what rustls holds by itself.
+            tls.set_buffer_limit(None);
+            self.tls = Some(tls);
         }
         Ok(())
     }
@@ -156,5 +159,14 @@ fn why(e: &rustls::Error) -> String {
         }
         E::InvalidMessage(_) => "The server doesn’t speak TLS there. Nothing was sent.".into(),
         _ => format!("The encrypted connection failed ({e})."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_large_mail_is_taken_whole() {
+        let mut l = super::Line::open("example.com", false).unwrap();
+        l.say(&vec![b'a'; 1 << 20]).unwrap();
     }
 }
